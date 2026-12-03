@@ -1,6 +1,6 @@
 # Kế hoạch: Công cụ quản lý khách hàng, đơn hàng, công nợ — HH86 Food
 
-> Trạng thái: **bản nháp, chờ chủ duyệt** (cập nhật 03/12/2026).
+> Trạng thái: **bản nháp, chờ chủ duyệt lại** (cập nhật 03/12/2026). Bước 0 chỉ bắt đầu sau khi chủ duyệt bản này.
 > Tài liệu này **không chứa** tên khách, số điện thoại, giá vốn hay số nợ thật. Mọi ví dụ trong tài liệu đều là dữ liệu giả.
 
 ---
@@ -36,7 +36,10 @@ Sổ mới chỉ ghi được một phần nhỏ thực tế. Phần lớn thôn
 | Ngân sách | Dưới 500.000đ mỗi tháng |
 | Chu kỳ tái mua | Khách có từ 3 đơn trở lên: lấy khoảng cách **trung vị** giữa các lần mua (trung vị là giá trị ở giữa khi xếp các khoảng cách từ ngắn đến dài). Khách ít đơn hơn: dùng số chủ nhập; nếu chưa có thì dùng mặc định của nhóm khách; nếu vẫn không có thì ghi **N/A**. Chủ luôn sửa tay được. Khách cỗ/tiệc chỉ được nhắc theo ngày hẹn |
 | Cách thu tiền | Không có lịch cố định: khách mới thường trả sau 2–3 ngày, khách quen sau 1–2 tuần. Có các hình thức gối đầu (trả đơn cũ khi lấy đơn mới), chốt nợ theo tuần hoặc tháng, đặt cọc (với cỗ/tiệc) |
-| AI | Dùng API AI trả phí, có **trần chi phí mỗi tháng**. Che số điện thoại trước khi gửi cho AI |
+| Hướng công nghệ | **Phương án C** (chủ đồng ý hướng đi, 03/12/2026) |
+| Chỗ chạy app | **Cloudflare, gói miễn phí.** Chỉ chốt sau khi kiểm xong điều khoản thương mại và chạy thử Next.js (mục 1.4). Chưa dùng Vercel Pro |
+| AI | Dùng API AI trả phí. **Trần chi phí: 150.000đ/tháng**, tăng sau nếu cần. Nhà cung cấp AI được chọn ở Bước 4, sau khi thử 20 đoạn chat mẫu. Che số điện thoại trước khi gửi cho AI |
+| Tài khoản và khóa bí mật | Chủ tự tạo tài khoản Supabase (và Cloudflare) ở Bước 0, có hướng dẫn từng bước. **Không dán khóa bí mật (key) vào chat** (xem mục 1.5) |
 | Quyền của nhân viên | Thấy công nợ của khách mình phụ trách. Khoản thu do nhân viên ghi phải chờ chủ xác nhận. Không thấy giá vốn, không thấy tổng nợ của công ty |
 | Nhắc việc | Giai đoạn 1: mở app là thấy việc cần làm. **Nhắc việc hằng ngày** (email hoặc thông báo trên điện thoại) để sang **giai đoạn 2** |
 | Giá bán | Có bảng giá theo nhóm khách, cộng thêm giá riêng đã hứa với từng khách (ghi rõ ngày và nguồn) |
@@ -85,7 +88,7 @@ App mới **giữ đúng tinh thần của Sổ**:
 - **Supabase:** cơ sở dữ liệu, đăng nhập và phân quyền.
 - **App web cài lên điện thoại** (dạng PWA, cài từ trình duyệt mà không cần qua kho ứng dụng).
 - **API AI:** có trần chi phí mỗi tháng.
-- **Nơi chạy app:** chờ duyệt ở mục 1.3.
+- **Nơi chạy app:** Cloudflare gói miễn phí, chờ hai điều kiện ở mục 1.4.
 
 ### 1.3 Giá và điều khoản (nguồn chính thức, ngày kiểm 03/12/2026)
 
@@ -106,11 +109,31 @@ App mới **giữ đúng tinh thần của Sổ**:
 - Giả định 1.000 lượt rút dữ liệu mỗi tháng, mỗi lượt khoảng 2.000 token đầu vào và 500 token đầu ra.
 - Tổng: khoảng 2 triệu token đầu vào × 0,10 USD + 0,5 triệu token đầu ra × 0,50 USD ≈ **0,45 USD/tháng**.
 
-Mô hình AI cụ thể sẽ chọn theo kết quả thử độ chính xác ở Bước 4. Trần chi phí đề xuất: 100.000đ/tháng.
+Nhà cung cấp AI được chọn ở Bước 4, sau khi thử 20 đoạn chat mẫu. **Trần chi phí: 150.000đ/tháng** (chủ đã chốt).
 
-**Chỗ chạy app (chủ chọn sau khi kiểm lại điều khoản):**
-- (a) Cloudflare gói miễn phí: chỉ chọn nếu điều khoản cho phép dùng thương mại.
-- (b) Vercel Pro, 20 USD/tháng: đã rõ được phép dùng thương mại, nhưng chiếm phần lớn ngân sách.
+### 1.4 Chỗ chạy app: Cloudflare gói miễn phí (chủ đã chọn, chờ hai điều kiện)
+
+**Điều kiện 1 — Điều khoản có cho dùng thương mại không:**
+- Văn bản áp dụng cho gói miễn phí là *Self-Serve Subscription Agreement* của Cloudflare. Trang [cloudflare.com/website-terms](https://www.cloudflare.com/website-terms/) ghi rõ điều khoản website không áp dụng cho dịch vụ thuộc thỏa thuận này.
+- Theo các bài trên diễn đàn cộng đồng Cloudflare ([1](https://community.cloudflare.com/t/is-commercial-use-allowed-on-the-free-plan-for-pages-functions-kv/971058), [2](https://community.cloudflare.com/t/free-plan-terms-in-2026-static-brochure-site-for-a-small-business-on-pages/973141)), mục 2.2.1 của thỏa thuận này không cấm dùng gói miễn phí cho mục đích thương mại. Ngoại lệ là không được thu thập dữ liệu thẻ thanh toán. App của HH86 không thu thẻ.
+- **Tình trạng: chưa đạt.** Đây là ý kiến cộng đồng, chưa phải văn bản chính thức. Ở Bước 0 phải đọc trực tiếp mục 2.2.1 của thỏa thuận, ghi ngày kiểm, rồi mới chốt.
+
+**Điều kiện 2 — Next.js có chạy được không:**
+- Cloudflare hiện khuyên chạy Next.js trên **Workers** bằng bộ chuyển đổi OpenNext, thay cho cách cũ trên Pages (`next-on-pages`). Cách cũ chỉ còn được duy trì, không phát triển thêm. Bộ chuyển đổi OpenNext **đang ở bản beta**. Nguồn: [blog.cloudflare.com](https://blog.cloudflare.com/deploying-nextjs-apps-to-cloudflare-workers-with-the-opennext-adapter), [opennext.js.org/cloudflare](https://opennext.js.org/cloudflare/get-started).
+- **Rủi ro:** gói miễn phí giới hạn mỗi lượt xử lý dùng tối đa 10 mili giây thời gian máy (mục 1.3). Next.js dựng trang phía máy chủ có thể vượt giới hạn này.
+- **Phép thử ở Bước 0:**
+  1. Đưa một app Next.js mẫu lên Cloudflare gói miễn phí.
+  2. Mở thử 50 lần các trang Hôm nay và Hồ sơ khách (dùng dữ liệu giả).
+  3. **Đạt** khi không lỗi lượt nào và mỗi trang mở trong dưới 2 giây trên điện thoại dùng 4G.
+- **Nếu không đạt, đổi sang phương án dự phòng:** làm app dạng **trang tĩnh**. Trang tĩnh trên Cloudflare được miễn phí số lượt truy cập. App đọc và ghi thẳng vào Supabase; quyền vẫn được khóa trong cơ sở dữ liệu nên an toàn như cũ. Phần gọi AI chạy trên máy chủ của Supabase (Edge Functions), để khóa AI không bao giờ nằm trên điện thoại.
+- Kết quả hai điều kiện được trình chủ duyệt. **Chưa dùng Vercel Pro.**
+
+### 1.5 Quy tắc với khóa bí mật (key)
+
+- Chủ **không dán** khóa bí mật (key) nào vào chat với AI, tin nhắn hay tài liệu.
+- Chủ tự dán khóa trực tiếp vào phần cài đặt của Supabase / Cloudflare, theo hướng dẫn từng bước. AI chỉ hướng dẫn, không cần nhìn thấy khóa.
+- Code trên GitHub không chứa khóa. Có bước tự kiểm tra trước mỗi lần lưu code: nếu phát hiện khóa thì chặn lại.
+- Khóa có quyền cao nhất của Supabase (`service_role`) không bao giờ được đưa vào phần app chạy trên điện thoại.
 
 **Quy tắc:** Không đăng ký gói trả phí, không nhập thẻ thanh toán, không bật tính năng tính tiền khi chưa có chủ duyệt bằng văn bản (tin nhắn trong phiên làm việc là đủ).
 
@@ -329,8 +352,9 @@ Chia thành các bước nhỏ, bước nào cũng kiểm tra được. **Không
 **Bước 0 — Nền móng, thiết kế với dữ liệu giả, kiểm tra phân quyền (chưa có dữ liệu thật)**
 
 Việc cần làm:
-- Kiểm lại giá và điều khoản ở mục 1.3 trên trang chính thức, ghi ngày kiểm. Chủ chọn chỗ chạy app và duyệt chi phí.
-- Chủ tự tạo tài khoản Supabase (mình hướng dẫn từng bước).
+- Kiểm lại giá và điều khoản ở mục 1.3 trên trang chính thức, ghi ngày kiểm.
+- Đọc trực tiếp mục 2.2.1 trong thỏa thuận dịch vụ của Cloudflare. Chạy phép thử Next.js trên Cloudflare gói miễn phí (mục 1.4). Trình kết quả để chủ chốt: giữ Next.js, hay đổi sang app dạng trang tĩnh.
+- Chủ tự tạo tài khoản Supabase và Cloudflare, làm theo hướng dẫn từng bước. Khóa bí mật do chủ tự dán vào phần cài đặt của từng dịch vụ, không dán vào chat (mục 1.5).
 - Tạo app có màn hình đăng nhập và khung phân quyền.
 - Nạp **dữ liệu giả**: khoảng 15 khách hư cấu, 60 đơn, vài khoản nợ quá hạn, 1 đơn cỗ/tiệc, 1 điều chỉnh giao thiếu, 1 khoản cọc.
 - Dựng các màn hình Hôm nay, Hồ sơ khách, Ghi thu trên dữ liệu giả để chủ dùng thử trên điện thoại và góp ý giao diện.
@@ -338,6 +362,8 @@ Việc cần làm:
 - Chạy sao lưu, rồi thử khôi phục lần đầu.
 
 ✅ Kiểm tra:
+- Điều khoản Cloudflare đã được đọc trực tiếp, có ghi ngày kiểm. Phép thử Next.js đạt, hoặc đã chuyển sang app dạng trang tĩnh. Chủ đã duyệt kết quả.
+- Trong code trên GitHub không có khóa bí mật nào; bước tự kiểm tra trước khi lưu code đang hoạt động.
 - Đăng nhập được, cài được app lên màn hình chính của điện thoại. Tài khoản lạ không vào được.
 - **Tài khoản A** không thấy khách của B (kể cả khi mở thẳng bằng đường link), không thấy giá vốn, không thấy tổng nợ, không xác nhận được khoản thu.
 - **Tài khoản B** cũng như vậy theo chiều ngược lại.
@@ -389,10 +415,16 @@ Việc cần làm:
 - Che số điện thoại trước khi gửi cho AI.
 - AI trả kết quả theo mẫu cố định; phần mềm kiểm tra lại.
 - Có cảnh báo trùng.
-- Có trần chi phí: vượt trần thì AI tự dừng và báo chủ.
+- Có trần chi phí **150.000đ/tháng**: khi dùng tới 80% trần thì báo chủ; vượt trần thì AI tự dừng, các chức năng khác của app vẫn chạy bình thường.
 - Xác minh điều khoản về việc nhà cung cấp AI có dùng dữ liệu để huấn luyện hay không (mục 1.3) trước khi gửi dữ liệu thật.
 
-**Bộ thử:** 30 đoạn chat và ghi chú cuộc gọi **giả** (đã đổi tên, đổi số), kèm đáp án đúng do chủ duyệt. Bộ thử phủ các tình huống: đặt hàng, thu một phần, gối đầu, hẹn trả, hứa giá, đổi ngày giao, trả hàng, đoạn chat không có giao dịch nào.
+**Vòng chọn nhà cung cấp AI** (chủ đã chốt cách làm):
+- Lấy **20 đoạn chat mẫu giả** từ bộ thử bên dưới, cho 2–3 nhà cung cấp AI chạy thử.
+- So sánh theo ba tiêu chí: độ chính xác (theo bảng ngưỡng bên dưới), chi phí ước tính mỗi tháng, điều khoản về dữ liệu.
+- Trình bảng so sánh để chủ chọn. **Chưa phát sinh chi phí AI nào trước khi chủ duyệt.**
+- Nhà cung cấp được chọn sau đó phải qua bài thử nghiệm thu đầy đủ bên dưới.
+
+**Bộ thử nghiệm thu:** 30 đoạn chat và ghi chú cuộc gọi **giả** (đã đổi tên, đổi số), kèm đáp án đúng do chủ duyệt. Bộ thử phủ các tình huống: đặt hàng, thu một phần, gối đầu, hẹn trả, hứa giá, đổi ngày giao, trả hàng, đoạn chat không có giao dịch nào.
 
 **Chạy lặp:** chạy toàn bộ bộ thử **5 lần**. **Cả 5 lần đều phải đạt.** Mỗi khi đổi mô hình AI hoặc đổi câu lệnh cho AI thì chạy lại từ đầu.
 
@@ -442,8 +474,13 @@ Việc cần làm:
 
 ## 8. Việc chủ cần quyết
 
-1. Duyệt phương án C.
-2. Chọn cách chuyển dữ liệu: **(a)** thí điểm ghi cả hai nơi, hay **(b)** chuyển hẳn tại ngày chốt (mục 5).
-3. Sau khi mình kiểm lại điều khoản trên trang chính thức: chọn chỗ chạy app (Cloudflare miễn phí nếu được phép dùng thương mại, hoặc Vercel Pro 20 USD/tháng).
-4. Trần chi phí AI mỗi tháng (đề xuất 100.000đ).
-5. Thuế suất VAT áp dụng cho từng dòng sản phẩm: chủ cung cấp theo hướng dẫn của kế toán hoặc cơ quan thuế. Tài liệu này không tự giả định thuế suất.
+**Đã chốt (03/12/2026):**
+- Đồng ý hướng phương án C. Bước 0 chỉ bắt đầu sau khi chủ duyệt lại bản kế hoạch này.
+- Chạy app trên Cloudflare gói miễn phí, với hai điều kiện ở mục 1.4. Chưa dùng Vercel Pro.
+- Trần chi phí AI 150.000đ/tháng. Nhà cung cấp AI được chọn ở Bước 4, sau khi thử 20 đoạn chat mẫu.
+- Chủ tự tạo tài khoản Supabase ở Bước 0, có hướng dẫn từng bước. Không dán khóa bí mật vào chat.
+
+**Còn chờ chủ quyết:**
+1. **Duyệt lại toàn bộ bản kế hoạch này.** Đây là điều kiện để bắt đầu Bước 0.
+2. Chọn cách chuyển dữ liệu: **(a)** thí điểm ghi cả hai nơi, hay **(b)** chuyển hẳn tại ngày chốt (mục 5). Cần chốt trước Bước 1.
+3. Thuế suất VAT cho từng dòng sản phẩm: chủ cung cấp theo hướng dẫn của kế toán hoặc cơ quan thuế. Tài liệu này không tự giả định thuế suất. Cần có trước Bước 2.
