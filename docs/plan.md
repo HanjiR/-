@@ -538,6 +538,7 @@ Việc cần làm:
 - Bước 0 thử cả hai cách chạy app (mục 1.5), ưu tiên cách đơn giản, ít phần cần bảo trì.
 - Bắt buộc đọc chính sách dữ liệu của nhà cung cấp AI và ghi kết quả trước Bước 4. Nhà cung cấp AI được chọn ở Bước 4, sau khi thử 20 đoạn chat mẫu.
 - Chủ tự tạo tài khoản Supabase ở Bước 0, có hướng dẫn từng bước. Không dán khóa bí mật vào chat.
+- 03/12/2026: Thêm `CLAUDE.md` gồm 10 quy tắc làm việc cho AI, và `.gitignore` để các file `.env*` không bị đưa lên GitHub.
 
 **Còn chờ chủ quyết:**
 1. **Duyệt lại toàn bộ bản kế hoạch này.** Đây là điều kiện để bắt đầu Bước 0.
