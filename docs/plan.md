@@ -1,95 +1,142 @@
 # Kế hoạch: Công cụ quản lý khách hàng, đơn hàng, công nợ — HH86 Food
 
-> Tài liệu này **không chứa** tên khách, số điện thoại, giá vốn hay số nợ thật. Mọi ví dụ đều là dữ liệu giả.
+> Trạng thái: **bản nháp, chờ chủ duyệt** (cập nhật 03/12/2026).
+> Tài liệu này **không chứa** tên khách, số điện thoại, giá vốn hay số nợ thật. Mọi ví dụ trong tài liệu đều là dữ liệu giả.
 
 ---
 
-## 0. Bối cảnh và những gì đã chốt qua phỏng vấn
+## 0. Bối cảnh và những gì đã chốt
 
-**Vì sao làm:** Thông tin khách, đơn, công nợ đang nằm rải rác (Zalo, điện thoại, Sheet, các cuộc chat AI) nên phải nhập lại nhiều lần, dễ quên lời hứa và quên nhắc nợ. Kỳ thử "P1 – live pilot 24/11–01/12/2026" trên Sheet cho thấy hai điểm vướng: **nhập trên điện thoại quá khó** (Sheet nhiều cột, phải kéo ngang) và **AI trong chat hay sai hoặc quên quy tắc** (phải kiểm lại, dễ ghi trùng hoặc ghi nhầm cột).
+**Vì sao cần làm:** Thông tin về khách, đơn hàng và công nợ đang nằm rải rác ở Zalo, điện thoại, Sheet và các cuộc chat AI. Hậu quả là phải nhập lại nhiều lần, dễ quên lời hứa với khách và quên nhắc nợ. Kỳ thử "P1 – live pilot 24/11–01/12/2026" trên Sheet gặp hai vướng mắc:
+- Nhập liệu trên điện thoại quá khó: Sheet nhiều cột, phải kéo ngang.
+- AI trong chat hay ghi sai hoặc quên quy tắc, nên phải kiểm lại; dễ ghi trùng hoặc ghi nhầm cột.
 
 **Mục tiêu:** Một app web dùng tốt trên điện thoại. Mỗi việc chỉ ghi một lần. App tự nhắc nợ và nhắc tái mua. Mọi con số đều có nguồn. Sẵn sàng cho đội 3–6 người.
 
+### Quy mô hiện tại
+
+| Chỉ số | Giá trị | Nguồn |
+|---|---|---|
+| Khách đang mua có trong Sổ | 3 (cả 3 thuộc nhóm "Hải sản tươi") | Đếm tab Khách hàng, 03/12/2026 |
+| Khách tiềm năng trong Sổ | 73 đầu mối từ năm 2025 | Đếm tab Khách tiềm năng, 03/12/2026 |
+| Khoản công nợ trong Sổ | 2 khoản, thuộc 1 khách | Đếm tab Công nợ, 03/12/2026 |
+| Giao dịch trong Sổ | 18 dòng: 8 bán, 5 thu, 4 nhập, 1 điều chỉnh. Gồm 2 khách và 5 SKU, chủ yếu trong kỳ pilot | Đếm tab Giao dịch, 03/12/2026 |
+| Khách sỉ đang mua thực tế | Dưới 20 | Chủ ước tính, 03/12/2026 |
+| Số đơn thực tế mỗi tháng | Dưới 100 | Chủ ước tính, 03/12/2026 |
+| Số khách và số đơn chính xác | **N/A**: sẽ đếm lại khi nhập dữ liệu ở Bước 1 | — |
+
+Sổ mới chỉ ghi được một phần nhỏ thực tế. Phần lớn thông tin vẫn nằm ở Zalo và trong trí nhớ của chủ.
+
+### Các quyết định đã chốt qua phỏng vấn
+
 | Câu hỏi | Câu trả lời |
 |---|---|
-| Quy mô | Trên 200 khách sỉ hoặc trên 800 đơn/tháng |
 | Số người dùng trong 6–12 tháng | 3–6 người |
-| Người bảo trì | Bạn tự làm cùng AI (Claude/Codex) |
-| Ngân sách | Dưới 500.000đ/tháng |
-| Chu kỳ tái mua | Khách có từ 3 đơn trở lên: lấy **khoảng cách trung vị** giữa các lần mua. Khách ít đơn hơn: dùng số bạn nhập, nếu không có thì dùng mặc định của nhóm khách, nếu vẫn không có thì ghi **N/A**. Bạn luôn sửa tay được. Khách cỗ/tiệc **không** nhắc theo chu kỳ, chỉ nhắc theo ngày hẹn bạn đặt |
-| Cách thu tiền | Không có lịch cố định. Khách mới thường trả sau 2–3 ngày, khách quen 1–2 tuần. Có các kiểu: gối đầu, chốt nợ theo tuần/tháng, đặt cọc (cỗ/tiệc) |
-| AI | Dùng API AI trả phí, có **trần chi phí tháng**. Che bớt số điện thoại trước khi gửi |
-| Quyền nhân viên | Thấy công nợ của khách mình phụ trách. Ghi tiền thu thì ở trạng thái "chờ chủ xác nhận". Không thấy giá vốn và tổng nợ cả công ty |
-| Thông báo | Giai đoạn đầu chỉ cần mở app là thấy, chưa gửi thông báo |
-| Giá bán | Bảng giá theo nhóm khách, cộng giá riêng đã hứa cho từng khách (có ngày và nguồn) |
-| Chạy song song | Ghi vào app. App xuất bản sao sang **một file Sheet riêng** để đối chiếu. Sổ cũ chỉ được đọc, không bị sửa |
+| Người bảo trì | Chủ tự làm, cùng AI (Claude/Codex) |
+| Ngân sách | Dưới 500.000đ mỗi tháng |
+| Chu kỳ tái mua | Khách có từ 3 đơn trở lên: lấy khoảng cách **trung vị** giữa các lần mua (trung vị là giá trị ở giữa khi xếp các khoảng cách từ ngắn đến dài). Khách ít đơn hơn: dùng số chủ nhập; nếu chưa có thì dùng mặc định của nhóm khách; nếu vẫn không có thì ghi **N/A**. Chủ luôn sửa tay được. Khách cỗ/tiệc chỉ được nhắc theo ngày hẹn |
+| Cách thu tiền | Không có lịch cố định: khách mới thường trả sau 2–3 ngày, khách quen sau 1–2 tuần. Có các hình thức gối đầu (trả đơn cũ khi lấy đơn mới), chốt nợ theo tuần hoặc tháng, đặt cọc (với cỗ/tiệc) |
+| AI | Dùng API AI trả phí, có **trần chi phí mỗi tháng**. Che số điện thoại trước khi gửi cho AI |
+| Quyền của nhân viên | Thấy công nợ của khách mình phụ trách. Khoản thu do nhân viên ghi phải chờ chủ xác nhận. Không thấy giá vốn, không thấy tổng nợ của công ty |
+| Nhắc việc | Giai đoạn 1: mở app là thấy việc cần làm. **Nhắc việc hằng ngày** (email hoặc thông báo trên điện thoại) để sang **giai đoạn 2** |
+| Giá bán | Có bảng giá theo nhóm khách, cộng thêm giá riêng đã hứa với từng khách (ghi rõ ngày và nguồn) |
 
-**Sổ hiện tại (chỉ ghi lại cấu trúc):** Ngoài 4 tab chính còn có tab "Bắt đầu". Cụ thể:
-- **Khách hàng:** khoảng 300 dòng, cột A–W, có cột "Nhắc việc" tự tính, có phân nhóm A/B/C.
-- **Công nợ:** cột A–K. Mỗi khoản nợ có một mã. Đã tách khoản "đã đối chiếu" với khoản "chưa xác minh / cần kiểm tra"; chỉ khoản đã đối chiếu mới được cộng vào tổng.
-- **Khách tiềm năng:** cột A–AA, các đầu mối từ năm 2025.
-- **Giao dịch:** đã có thiết kế sổ cái tốt, gồm các cột Mã GD, Ngày phát sinh, Loại GD, Mã KH/NCC, SKU, Kg, Đơn giá, Số tiền riêng, Mã đơn/nợ gốc, Hạn trả, Mã chứng từ/nguồn, Khóa chống trùng, Trạng thái, Mã GD điều chỉnh, Ghi nhận lúc, Người xác nhận, Ghi chú/lý do, Giá trị, Thực thu, Thực chi, Nhập kg, Xuất kg, Cảnh báo trùng.
+### Cấu trúc Sổ hiện tại
 
-App mới **giữ đúng tinh thần đó**: không xóa dòng gốc, sửa sai bằng dòng điều chỉnh, có khóa chống trùng, có người xác nhận.
+Phần này chỉ ghi tên cột, dùng để ghép cột khi nhập dữ liệu.
+
+- **Khách hàng** (tiêu đề ở dòng 5): Mã KH, Khách / Cơ sở, Nhóm khách, Ưu tiên, Giai đoạn, Bước tiếp theo, Hạn xử lý, Nhắc việc, Quan hệ, Người liên hệ, Điện thoại / Zalo, Khu vực, Nhu cầu / ngày cần / kg, Lần liên hệ gần nhất, Phản hồi / vướng mắc, Ghi chú / nguồn, Ngày mua gần nhất, Chu kỳ mua (ngày), Dự kiến mua lại, Còn phải thu (₫), Tình trạng mua, Số lượt gọi lại, Kết quả kéo lại.
+- **Công nợ** (tiêu đề ở dòng 4): Mã khoản nợ, Mã KH, Ngày bán, Hạn thanh toán, Phải thu, Đã thu lũy kế, Còn phải thu, Trạng thái, Ngày thu gần nhất, Chứng từ / ghi chú, Xác minh. Tab này tách khoản "đã đối chiếu" với khoản "cần kiểm tra"; chỉ khoản đã đối chiếu được cộng vào tổng.
+- **Khách tiềm năng** (tiêu đề ở dòng 5): 27 cột, gồm Mã lịch sử, Nhóm / công việc, Lịch sử 2025, Tình trạng hiện tại, Bước tiếp theo, Điều kiện thanh toán, Ngày dự kiến nhập lại, Mã KH hiện tại…
+- **Giao dịch** (tiêu đề ở dòng 3): sổ cái gồm Mã GD, Ngày phát sinh, Loại GD (BÁN / THU / NHẬP / ĐIỀU CHỈNH), Mã KH/NCC, SKU, Kg, Đơn giá, Số tiền riêng, Mã đơn/nợ gốc, Hạn trả, Mã chứng từ/nguồn, Khóa chống trùng, Trạng thái (ĐÃ GHI / REVIEW / CHỜ XÁC NHẬN), Mã GD điều chỉnh, Ghi nhận lúc, Người xác nhận, Ghi chú/lý do, Giá trị, Thực thu, Thực chi, Nhập kg, Xuất kg, Cảnh báo trùng.
+
+App mới **giữ đúng tinh thần của Sổ**:
+- Không xóa dòng gốc.
+- Sửa sai bằng dòng điều chỉnh.
+- Có khóa chống trùng.
+- Có người xác nhận.
 
 ---
 
-## 1. So sánh phương án công nghệ
+## 1. Phương án công nghệ
 
-| Tiêu chí | A. Nâng cấp Google Sheet + Apps Script + AI | B. Công cụ no-code (AppSheet, Glide…) | C. Tự xây app web (PWA) + cơ sở dữ liệu Supabase |
+### 1.1 So sánh
+
+| Tiêu chí | A. Nâng cấp Google Sheet + Apps Script + AI | B. Công cụ no-code (AppSheet) | C. Tự xây app web cài lên điện thoại + Supabase |
 |---|---|---|---|
-| Dùng trên điện thoại | Kém. Pilot P1 đã cho thấy điều này | Tốt, có sẵn giao diện điện thoại | Tốt, thiết kế riêng cho điện thoại và "cài" được lên màn hình chính |
-| Chi phí/tháng | ~0đ + phí AI | Tính theo đầu người. Với 3–6 người dễ vượt 500.000đ (*ước tính, cần kiểm tra bảng giá hiện hành*) | ~0đ ở gói miễn phí + phí AI (trần ~200.000đ). Khi đội lớn, nâng gói cơ sở dữ liệu (~25 USD/tháng, *cần kiểm tra*) |
-| Tự bảo trì được không | Dễ lúc đầu, nhưng rối khi công thức nhiều lên | Dễ, nhưng bị giới hạn bởi tính năng của nền tảng | Cần nhờ AI viết code. Bù lại, code nằm trên GitHub, có lịch sử thay đổi, quay lại bản cũ được |
-| Bảo mật dữ liệu khách và nợ | Yếu. Ai mở được file thì thấy hết cột. Khó giấu giá vốn với nhân viên | Khá. Có lọc theo người dùng | Mạnh. Quyền được đặt **ngay trong cơ sở dữ liệu**: nhân viên không thể lấy dữ liệu ngoài quyền, kể cả khi giao diện có lỗi |
-| Mở rộng khi thêm người, thêm sản phẩm | Kém khi có trên 800 đơn/tháng và nhiều người ghi cùng lúc | Khá, nhưng chi phí tăng theo số người | Tốt. Sản phẩm là một danh sách; thêm người không tốn thêm tiền ở quy mô này |
+| Dùng trên điện thoại | Kém: đúng vướng mắc đã gặp ở P1 | Tốt, có sẵn giao diện điện thoại | Tốt: màn hình thiết kế riêng cho điện thoại, cài lên màn hình chính như app |
+| Chi phí mỗi tháng | Khoảng 0đ, cộng phí AI | 5–10 USD mỗi người dùng (xem mục 1.3). Với 3–6 người: 15–60 USD | 0 USD ở gói miễn phí, cộng phí AI rất nhỏ (xem mục 1.3). Khi cần sao lưu tự động: Supabase Pro từ 25 USD |
+| Chủ tự bảo trì được không | Dễ lúc đầu, rối dần khi công thức nhiều lên | Dễ, nhưng bị giới hạn trong khuôn của nền tảng | Cần nhờ AI viết code. Bù lại, code nằm trên GitHub, có lịch sử thay đổi, quay lại bản cũ được |
+| Bảo mật dữ liệu khách và nợ | Yếu: ai mở được file là thấy hết. Khó giấu giá vốn | Khá: có lọc dữ liệu theo người dùng | Mạnh: quyền được khóa ngay trong cơ sở dữ liệu |
+| Mở rộng khi thêm người, thêm sản phẩm | Đủ dùng ở quy mô hiện tại. Phân quyền theo người thì khó | Tốt, nhưng chi phí tăng theo số người | Tốt: thêm người không tốn thêm phí ở quy mô này |
 | Bắt đầu dùng sớm | Ngay | 1–2 tuần | Bước 1 dùng được sau khoảng 1–2 tuần làm cùng AI |
-| AI rút dữ liệu từ chat, có duyệt | Khó làm chắc chắn (đúng như lỗi đã gặp ở P1) | Hạn chế | Làm chuẩn được: AI chỉ tạo **bản nháp**, phần mềm tự kiểm tra trùng và đúng định dạng, bạn bấm duyệt rồi mới lưu |
+| AI rút dữ liệu từ chat, có duyệt trước khi lưu | Khó làm chắc chắn (lỗi đã gặp ở P1) | Hạn chế | Làm chuẩn được: AI chỉ tạo bản nháp, phần mềm kiểm tra, chủ duyệt rồi mới lưu |
 
-### Đề xuất: Phương án C
+### 1.2 Đề xuất: Phương án C
 
-Lý do, nói đơn giản:
-1. Hai điểm vướng của P1 (khó nhập trên điện thoại, AI ghi sai) chỉ được giải quyết tận gốc khi có **màn hình nhập riêng cho điện thoại** và **phần mềm kiểm tra trước khi lưu**, thay vì trông vào việc AI nhớ quy tắc.
-2. Quy mô trên 200 khách sỉ, trên 800 đơn/tháng, 3–6 người là quá sức Sheet. No-code thì tính tiền theo đầu người, dễ vượt ngân sách 500.000đ.
-3. Việc phân quyền (nhân viên không thấy giá vốn, chỉ thấy khách mình phụ trách) cần được khóa ở tầng dữ liệu. Supabase làm được việc này sẵn.
-4. Bạn đã quen GitHub và đã dùng AI viết code. Mọi thay đổi đều có lịch sử và quay lại được.
+Ở quy mô thật (dưới 20 khách sỉ, dưới 100 đơn/tháng), Sheet vẫn chịu được khối lượng dữ liệu. Phương án C được chọn **không phải vì dữ liệu nhiều**, mà vì ba lý do sau:
+1. Hai vướng mắc của P1 (khó nhập trên điện thoại, AI ghi sai) chỉ hết hẳn khi có màn hình nhập riêng cho điện thoại và có phần mềm kiểm tra trước khi lưu.
+2. Phân quyền cho đội 3–6 người (nhân viên chỉ thấy khách mình phụ trách, không thấy giá vốn) cần được khóa ở tầng dữ liệu. Sheet không làm được việc này.
+3. Chi phí giữ được dưới 500.000đ/tháng. AppSheet tính tiền theo đầu người nên sẽ tăng dần khi thêm người.
 
-**Thành phần:**
-- **Cơ sở dữ liệu, đăng nhập, phân quyền:** Supabase. Máy chủ chọn đặt tại Singapore cho nhanh.
-- **App web dạng PWA:** "cài" lên màn hình điện thoại như một app bình thường.
-- **AI:** API của một nhà cung cấp lớn, có trần chi phí.
-- **Nơi chạy app:** Cần bạn duyệt một điểm. **Gói miễn phí (Hobby) của Vercel chỉ cho dùng phi thương mại** (*cần kiểm tra lại điều khoản hiện hành*), mà app nội bộ của công ty là dùng thương mại. Có hai cách:
-  - (a) Cloudflare Pages, gói miễn phí cho phép dùng thương mại (*cần kiểm tra*).
-  - (b) Vercel Pro, khoảng 20 USD/tháng.
+**Trong lúc xây Bước 0–1, chủ vẫn dùng Sổ như hiện nay.** App không làm gián đoạn công việc.
 
-  Kế hoạch mặc định chọn (a) để giữ trong ngân sách. Website hiện tại vẫn để nguyên trên Vercel.
+**Các thành phần:**
+- **Supabase:** cơ sở dữ liệu, đăng nhập và phân quyền.
+- **App web cài lên điện thoại** (dạng PWA, cài từ trình duyệt mà không cần qua kho ứng dụng).
+- **API AI:** có trần chi phí mỗi tháng.
+- **Nơi chạy app:** chờ duyệt ở mục 1.3.
 
-**Rủi ro cần biết:**
-- Gói miễn phí của Supabase không có sao lưu tự động. App sẽ **tự xuất bản sao hằng ngày** sang Sheet riêng hoặc Google Drive.
-- Dự án ở gói miễn phí sẽ tạm dừng nếu 7 ngày không ai dùng. Với việc dùng hằng ngày thì không ảnh hưởng.
+### 1.3 Giá và điều khoản (nguồn chính thức, ngày kiểm 03/12/2026)
+
+**Phương pháp kiểm:** Ngày 03/12/2026, máy chủ của phiên làm việc này bị chặn truy cập trực tiếp vào các trang dưới đây. Vì vậy các con số được lấy qua công cụ tìm kiếm **trên tên miền chính thức** của từng hãng. **Trước khi phát sinh bất kỳ chi phí nào, phải mở trực tiếp trang chính thức để kiểm lại, ghi ngày kiểm, và trình chủ duyệt.**
+
+| Hạng mục | Nội dung | Nguồn chính thức | Tình trạng |
+|---|---|---|---|
+| Vercel Hobby (miễn phí) | Chỉ được dùng cho mục đích cá nhân, phi thương mại. App nội bộ của công ty là dùng thương mại, nên **không dùng gói này** | [vercel.com/legal/terms](https://vercel.com/legal/terms), [vercel.com/docs/plans/hobby](https://vercel.com/docs/plans/hobby) | Đã thấy qua tìm kiếm; cần mở trang kiểm lại |
+| Vercel Pro | 20 USD/tháng, đã gồm 1 người được triển khai app. Mỗi người triển khai thêm: 20 USD/tháng. Người chỉ xem: miễn phí. Giá chưa gồm thuế | [vercel.com/docs/plans/pro-plan](https://vercel.com/docs/plans/pro-plan) | Như trên |
+| Cloudflare Workers, gói miễn phí | 100.000 lượt truy cập mỗi ngày; mỗi lượt xử lý tối đa 10 mili giây | [developers.cloudflare.com/workers/platform/limits](https://developers.cloudflare.com/workers/platform/limits/), [developers.cloudflare.com/workers/platform/pricing](https://developers.cloudflare.com/workers/platform/pricing/) | Giới hạn đã thấy. **Chưa xác minh được việc có cho dùng thương mại hay không: N/A** |
+| Supabase, gói miễn phí | Cơ sở dữ liệu tối đa 500 MB. **Không có sao lưu tự động**, không tải được bản sao lưu. Dự án bị tạm dừng nếu khoảng một tuần không có hoạt động | [supabase.com/pricing](https://supabase.com/pricing), [supabase.com/docs/guides/platform/free-project-pausing](https://supabase.com/docs/guides/platform/free-project-pausing) | Đã thấy qua tìm kiếm |
+| Supabase Pro | Từ 25 USD/tháng. Có sao lưu hằng ngày, giữ trong 7 ngày. Không bị tạm dừng | [supabase.com/pricing](https://supabase.com/pricing) | Như trên |
+| AppSheet | Starter: 5 USD/người/tháng. Core: 10 USD/người/tháng | [about.appsheet.com/pricing](https://about.appsheet.com/pricing/) | Như trên |
+| Claude Haiku 5.5 (API) | Với câu hỏi dưới 100.000 token: 0,10 USD cho mỗi triệu token đầu vào, 0,50 USD cho mỗi triệu token đầu ra | [platform.claude.com/docs/en/about-claude/pricing](https://platform.claude.com/docs/en/about-claude/pricing) | Như trên |
+| AI có dùng dữ liệu gửi qua API để huấn luyện không | **N/A**: chưa tìm được điều khoản chính thức | Điều khoản thương mại của nhà cung cấp AI | Phải xác minh trước Bước 4 |
+
+**Ước tính phí AI**, tính từ giá Haiku 5.5 ở trên (token là đơn vị đo lượng chữ AI đọc và viết; một đoạn chat ngắn khoảng vài nghìn token):
+- Giả định 1.000 lượt rút dữ liệu mỗi tháng, mỗi lượt khoảng 2.000 token đầu vào và 500 token đầu ra.
+- Tổng: khoảng 2 triệu token đầu vào × 0,10 USD + 0,5 triệu token đầu ra × 0,50 USD ≈ **0,45 USD/tháng**.
+
+Mô hình AI cụ thể sẽ chọn theo kết quả thử độ chính xác ở Bước 4. Trần chi phí đề xuất: 100.000đ/tháng.
+
+**Chỗ chạy app (chủ chọn sau khi kiểm lại điều khoản):**
+- (a) Cloudflare gói miễn phí: chỉ chọn nếu điều khoản cho phép dùng thương mại.
+- (b) Vercel Pro, 20 USD/tháng: đã rõ được phép dùng thương mại, nhưng chiếm phần lớn ngân sách.
+
+**Quy tắc:** Không đăng ký gói trả phí, không nhập thẻ thanh toán, không bật tính năng tính tiền khi chưa có chủ duyệt bằng văn bản (tin nhắn trong phiên làm việc là đủ).
 
 ---
 
 ## 2. Ai được làm gì (phân quyền)
 
-Vai trò là **một danh sách**, sau này thêm vai trò mới không cần làm lại phần mềm.
+Vai trò là **một danh sách**, sau này thêm vai trò mới không cần làm lại app.
 
 | Quyền | Chủ (owner) | Kế toán | Nhân viên bán hàng | Marketing |
 |---|---|---|---|---|
 | Xem khách | Tất cả | Tất cả | Chỉ khách mình phụ trách | Chỉ khách tiềm năng, không có công nợ |
-| Xem / ghi đơn | Tất cả | Xem tất cả | Khách mình phụ trách | — |
-| Xem công nợ | Tất cả + tổng toàn công ty | Tất cả + tổng | Nợ của khách mình phụ trách, không có tổng | — |
-| Ghi tiền thu | Ghi và xác nhận | Ghi và xác nhận | Ghi ở trạng thái **chờ xác nhận** | — |
+| Xem / ghi đơn hàng | Tất cả | Xem tất cả | Khách mình phụ trách | — |
+| Ghi điều chỉnh đơn (giao thiếu, nhầm, trả hàng) | Ghi và duyệt | Ghi và duyệt | Ghi, chờ duyệt | — |
+| Xem công nợ | Tất cả, kèm tổng toàn công ty | Tất cả, kèm tổng | Nợ của khách mình phụ trách, không có tổng | — |
+| Ghi tiền thu | Ghi và xác nhận | Ghi và xác nhận | Ghi, **chờ xác nhận** | — |
 | Giá vốn, lợi nhuận | Có | Có | Không | Không |
-| Sửa danh mục sản phẩm, bảng giá | Có | Không | Không | Không |
+| Sửa sản phẩm, bảng giá, thuế VAT | Có | Không | Không | Không |
 | Thêm người, đổi quyền | **Chỉ chủ** | Không | Không | Không |
-| Dùng AI rút dữ liệu / trợ lý | Có | Có | Có, trong phạm vi quyền của mình | Có, trong phạm vi quyền của mình |
+| Xem và tải file sao lưu | **Chỉ chủ** | Không | Không | Không |
+| Dùng AI | Có | Có | Trong phạm vi quyền của mình | Trong phạm vi quyền của mình |
 
 **Nguyên tắc chung:**
 - Mọi thay đổi đều được ghi nhật ký: ai sửa, lúc nào, giá trị trước và sau.
-- Không xóa giao dịch đã ghi. Sửa sai bằng dòng điều chỉnh.
-- Trợ lý AI chỉ đọc được dữ liệu trong quyền của người đang hỏi.
-- Giá vốn để ở một bảng riêng mà nhân viên không có quyền đọc.
+- Không xóa giao dịch đã ghi; sai thì sửa bằng dòng điều chỉnh.
+- AI chỉ đọc được dữ liệu trong quyền của người đang hỏi.
 
 ---
 
@@ -97,158 +144,306 @@ Vai trò là **một danh sách**, sau này thêm vai trò mới không cần l�
 
 Viết bằng lời. Mỗi "bảng" giống một tab trong Sheet.
 
-- **Người dùng và Vai trò:** tên, vai trò, trạng thái hoạt động.
-- **Nhóm khách:** nhà hàng, chợ hải sản, cửa hàng, cỗ cưới/tiệc, đại lý/đối tác, khách lẻ online… Mỗi nhóm có *chu kỳ mặc định* (có thể để trống) và *số ngày trả nợ mặc định*.
-- **Khách hàng:** mã khách (giữ mã cũ của Sổ), tên, nhóm, người phụ trách, khu vực, điểm giao, liên hệ, hạng A/B/C, chu kỳ nhập tay, số ngày trả nợ riêng, trạng thái (đang mua / tiềm năng / ngừng), nguồn.
-- **Sản phẩm:** một danh sách gồm mã SKU, tên, dòng chất lượng, đơn vị (kg / hộp / gói), quy cách (số miếng/kg nếu có), **đang bán / ẩn**. Thêm, sửa, ẩn sản phẩm không cần đổi cấu trúc dữ liệu. Giá vốn lưu ở bảng riêng.
-- **Bảng giá:** giá theo nhóm khách và theo SKU, kèm ngày hiệu lực.
-- **Lời hứa:** khách, loại lời hứa (giá / ngày giao / số lượng / điểm giao / bên chịu cước / khác), nội dung, hạn, trạng thái (mở / đã giữ / đã đổi), nguồn.
-- **Đơn hàng và Dòng đơn:** ngày đặt, ngày giao hẹn, điểm giao, bên chịu cước, trạng thái (nháp → đã chốt → đã giao → hủy). Mỗi dòng đơn gồm SKU, số lượng, đơn vị, đơn giá, thành tiền.
-- **Khoản phải thu (công nợ):** sinh ra khi đơn được giao. Gồm số tiền, hạn trả (tự tính theo số ngày trả nợ của khách, sửa được), mức đối chiếu (đã đối chiếu / chưa xác minh — giữ như Sổ hiện tại), ngày hẹn trả.
-- **Tiền thu:** ngày, số tiền, hình thức thanh toán, người ghi, trạng thái (chờ xác nhận / đã xác nhận).
-  - Phần **phân bổ** cho biết tiền thu trả cho khoản nợ nào. Mặc định trừ **khoản cũ nhất trước** (phù hợp kiểu gối đầu); có thể chọn tay khoản cụ thể.
-  - **Tiền cọc** là tiền thu chưa gắn với khoản nợ nào.
-- **Lần nhắc nợ / liên hệ:** ngày, kênh, kết quả, ngày hẹn trả mới. Nhờ đó app biết "đã nhắc chưa".
-- **Bước tiếp theo:** mỗi khách có một việc kế tiếp và một ngày hẹn.
-- **Ghi chú / tương tác:** nội dung tóm tắt và nguồn (Zalo / điện thoại / gặp trực tiếp).
-- **Bản nháp từ AI:** đoạn văn gốc, kết quả AI rút ra, cảnh báo trùng, người duyệt, trạng thái.
-- **Đợt nhập dữ liệu:** dữ liệu được lấy từ file nào, tab nào, dòng nào, vào lúc nào. Dùng để truy nguồn.
+- **Người dùng, Vai trò.**
+- **Nhóm khách:** gồm chu kỳ mua mặc định (được để trống) và số ngày trả nợ mặc định.
+- **Khách hàng:**
+  - Mã khách (giữ nguyên mã cũ trong Sổ), tên, nhóm, người phụ trách, khu vực, điểm giao, liên hệ, hạng ưu tiên.
+  - Chu kỳ chủ nhập tay, số ngày trả nợ riêng.
+  - Thông tin xuất hóa đơn: có cần hóa đơn VAT không, tên đơn vị, mã số thuế.
+  - Trạng thái, nguồn của thông tin.
+- **Sản phẩm:**
+  - Là một danh sách: thêm, sửa, ẩn sản phẩm mà không phải đổi cấu trúc dữ liệu.
+  - Mỗi sản phẩm có: mã SKU, tên, dòng chất lượng, đơn vị, quy cách (số miếng/kg), **thuế suất VAT mặc định** (chủ nhập), trạng thái đang bán hoặc ẩn.
+  - Giá vốn để ở một bảng riêng mà nhân viên không có quyền xem.
+- **Bảng giá:**
+  - Giá theo nhóm khách và theo SKU, có ngày hiệu lực.
+  - Mỗi giá ghi rõ là **giá chưa VAT** hay **giá đã gồm VAT**.
+- **Lời hứa với khách:** loại (giá, ngày giao, số lượng, điểm giao, bên chịu cước, khác), nội dung, hạn, trạng thái, nguồn.
+- **Đơn hàng, Dòng đơn:**
+  - Mỗi dòng đơn có: SKU, số lượng, đơn giá, giá này đã gồm VAT hay chưa, thuế suất VAT, tiền trước thuế, tiền VAT, tổng tiền.
+  - Thuế suất và giá được **chép cố định vào đơn** lúc chốt đơn. Sau này đổi bảng giá cũng không làm thay đổi đơn cũ.
+- **Điều chỉnh đơn** (mới thêm):
+  - Loại điều chỉnh:
+    - **Giao thiếu:** giảm số lượng đã giao.
+    - **Giao nhầm:** trừ sản phẩm sai, cộng sản phẩm đúng.
+    - **Trả hàng:** giảm số lượng và giảm tiền.
+    - Đổi giá sau khi đã giao (nếu có).
+  - Gắn với dòng đơn gốc. Ghi rõ lý do, bằng chứng (ảnh, tin nhắn, phiếu giao), người ghi, người duyệt.
+  - Khi được duyệt, app tự tạo **dòng điều chỉnh công nợ** (có thể là số âm) kèm phần điều chỉnh VAT tương ứng. Không sửa đè lên đơn gốc.
+- **Khoản phải thu (công nợ):**
+  - Tự sinh ra khi đơn đã giao.
+  - Hạn trả tự tính theo số ngày trả nợ của khách; sửa tay được.
+  - Có mức đối chiếu: "đã đối chiếu" hoặc "cần kiểm tra".
+  - Có ngày khách hẹn trả.
+- **Tiền thu và phân bổ:**
+  - Mặc định trừ vào **khoản nợ cũ nhất trước**; chọn tay được khoản cụ thể.
+  - Tiền cọc là tiền thu chưa gắn vào khoản nợ nào.
+  - Mỗi khoản thu có trạng thái: chờ xác nhận hoặc đã xác nhận.
+- **Lần nhắc nợ / lần liên hệ, Bước tiếp theo, Ghi chú.**
+- **Bản nháp do AI tạo:** gồm đoạn văn gốc, kết quả AI rút ra, mức độ chắc chắn của từng ô, cảnh báo trùng, người duyệt.
+- **Đợt nhập dữ liệu:** ghi rõ lấy từ file nào, tab nào, dòng nào, lúc nào.
+- **Số dư đầu kỳ:** chỉ dùng nếu chọn cách chuyển dữ liệu (b) ở mục 5.
 - **Nhật ký thay đổi.**
+- **Nhật ký sao lưu và thử khôi phục.**
 
-**Số nào cũng có nguồn:**
-- Mỗi con số trên màn hình đều bấm vào được để xem nó lấy từ các giao dịch nào.
-- Thiếu dữ liệu thì hiện **N/A**.
-- Báo cáo tách riêng **tiền dự kiến thu** (nợ đến hạn) và **tiền đã thu** (chỉ tính khoản đã xác nhận).
+### Cách hiển thị số liệu
 
-**Cách tính "đến kỳ tái mua":**
-- Ngày dự kiến mua lại = ngày mua gần nhất + chu kỳ.
-- Chu kỳ lấy theo thứ tự ưu tiên: số bạn sửa tay → trung vị (nếu khách có từ 3 đơn) → số bạn nhập cho khách → mặc định của nhóm → N/A.
-- "Lâu chưa mua" = đã quá 1,5 lần chu kỳ. Hệ số 1,5 chỉnh được.
-- Khách cỗ/tiệc: chỉ nhắc theo ngày hẹn.
-- App hiện thêm dòng sản phẩm khách hay lấy và số kg trung bình mỗi lần.
+- Bấm vào con số nào cũng thấy danh sách giao dịch tạo nên nó.
+- Thiếu dữ liệu thì hiện **N/A**, không tự đoán.
+- Tách riêng **tiền dự kiến thu** và **tiền đã thu**. Tiền đã thu chỉ tính các khoản đã xác nhận.
+- Báo cáo hiện cả số trước VAT và số sau VAT.
+
+### Cách tính ngày tái mua
+
+- **Ngày dự kiến mua lại** = ngày mua gần nhất + chu kỳ.
+- **Chu kỳ lấy theo thứ tự ưu tiên:** số chủ sửa tay → trung vị (nếu khách có từ 3 đơn trở lên) → số chủ nhập → mặc định của nhóm khách → N/A.
+- **Lâu chưa mua:** khi thời gian kể từ lần mua gần nhất vượt quá 1,5 lần chu kỳ. Hệ số 1,5 chỉnh được.
 
 ---
 
 ## 4. Các màn hình (thiết kế cho điện thoại, dùng một tay)
 
-1. **Hôm nay:** các thẻ việc xếp theo mức ưu tiên.
-   - Nhắc nợ: quá hạn, đến hạn hôm nay, đến ngày hẹn trả.
-   - Đến kỳ tái mua.
-   - Lâu chưa mua.
-   - Đơn cần giao hôm nay hoặc ngày mai.
-   - Lời hứa sắp tới hạn.
+1. **Hôm nay** — danh sách việc trong ngày:
+   - Nợ cần nhắc: quá hạn, đến hạn, hoặc đến ngày khách hẹn trả.
+   - Khách đến kỳ tái mua; khách lâu chưa mua.
+   - Đơn cần giao.
+   - Lời hứa sắp đến hạn.
    - Khách chưa có bước tiếp theo.
 
-   Mỗi thẻ có các nút: Gọi, Mở Zalo, "Đã nhắc", "Hẹn ngày", "Ghi thu".
-2. **Danh sách khách:** tìm theo tên, mã khách hoặc số điện thoại; lọc theo nhóm, người phụ trách, hạng A/B/C.
-3. **Hồ sơ khách:** tóm tắt (đang nợ, chu kỳ, ngày dự kiến mua lại, sản phẩm hay lấy), lịch sử đơn theo sản phẩm, công nợ và tiền thu, lời hứa còn mở, ghi chú, bước tiếp theo.
-4. **Ghi nhanh:** chọn khách → thêm sản phẩm bằng nút bấm → app tự điền giá đã hứa hoặc giá theo nhóm → lưu. Ghi tiền thu chỉ trong 3 lần chạm.
-5. **Dán chat / ghi chú (AI):**
-   - Dán đoạn văn → AI rút ra bản nháp gồm khách, sản phẩm, số lượng, lời hứa, tiền thu, tiền còn nợ, bước tiếp theo.
-   - Mỗi mục có ô tích chọn.
-   - App cảnh báo trùng (cùng khách, cùng ngày, cùng số tiền).
-   - Bạn sửa nếu cần, bấm **Duyệt** rồi mới lưu.
-6. **Công nợ:** danh sách nợ theo tuổi nợ (0–7 ngày, 8–14 ngày, 15–30 ngày, trên 30 ngày); khoản chờ xác nhận; khoản chưa xác minh.
-7. **Báo cáo dòng tiền:** theo ngày hoặc tuần, gồm đã thu, dự kiến thu, doanh số đã giao, nợ mới phát sinh. Mỗi số đều có nguồn.
-8. **Tính lượng cho cỗ/tiệc:**
-   - Nhập: số khách, số người mỗi mâm, số miếng mỗi người, số miếng mỗi kg, % dự phòng (mặc định 5%).
-   - Cách tính: số mâm = số khách chia số người mỗi mâm, làm tròn lên. Tổng số miếng = số mâm × số người mỗi mâm × số miếng mỗi người. Số kg = tổng số miếng ÷ số miếng mỗi kg. Cộng phần dự phòng, rồi làm tròn lên mỗi nấc 0,5 kg.
-   - Có nút "tạo đơn nháp" từ kết quả.
-9. **Trợ lý AI:** hỏi nhanh, ví dụ "chuẩn bị cuộc gọi với khách X", "tuần này ai nợ quá hạn?". Trợ lý **chỉ đọc**, trả lời kèm nguồn, chỉ trong quyền của người hỏi.
-10. **Cài đặt (chỉ chủ):** sản phẩm, bảng giá, nhóm khách, người dùng và vai trò, trần chi phí AI, xuất dữ liệu.
-11. **Đối chiếu với Sổ cũ:** bảng so lệch số nợ và số đơn theo từng khách giữa app và Sổ.
+   Mỗi việc có các nút: Gọi, Zalo, Đã nhắc, Hẹn ngày, Ghi thu.
+2. **Danh sách khách**: tìm kiếm và lọc.
+3. **Hồ sơ khách**: thông tin chính, lịch sử đơn theo từng sản phẩm, công nợ, các lần thu tiền và điều chỉnh, lời hứa còn mở, bước tiếp theo.
+4. **Ghi nhanh**:
+   - Ghi đơn: app tự điền giá đã hứa hoặc giá theo nhóm, tự tính VAT.
+   - Ghi thu: khoảng 3 lần chạm.
+   - **Ghi điều chỉnh** (giao thiếu, nhầm, trả hàng): mở từ ngay trong đơn.
+5. **Dán chat / ghi chú (AI)** → bản nháp → kiểm tra trùng → chủ duyệt rồi mới lưu.
+6. **Công nợ**: xếp theo số ngày đã nợ; tách riêng khoản chờ xác nhận và khoản cần kiểm tra.
+7. **Báo cáo dòng tiền** theo ngày và theo tuần.
+8. **Tính lượng cỗ/tiệc**: chi tiết ở mục dưới.
+9. **Trợ lý AI**: chỉ đọc dữ liệu, mỗi câu trả lời đều kèm nguồn.
+10. **Cài đặt** (chỉ chủ vào được): sản phẩm, bảng giá, thuế VAT, nhóm khách, người dùng, trần chi phí AI, sao lưu.
+11. **Đối chiếu**: chi tiết ở mục 5.
+
+### Công cụ tính lượng cỗ/tiệc
+
+**Thông tin cần nhập:**
+- Số khách thực tế.
+- Số người mỗi mâm. Chỉ dùng để hiển thị số mâm, **không làm tròn mâm lên**.
+- Số miếng mỗi người.
+- Số miếng mỗi kg (quy cách sản phẩm).
+- Dự phòng, chọn một trong hai: **theo kg** hoặc **theo %**.
+- Cách làm tròn kg, chọn một trong bốn: không làm tròn / làm tròn lên mỗi 0,5 kg / làm tròn lên mỗi 1 kg / làm tròn gần nhất mỗi 0,5 kg.
+
+**Cách tính:**
+1. Số miếng = số khách × số miếng mỗi người.
+2. Số kg = số miếng ÷ số miếng mỗi kg.
+3. Cộng dự phòng:
+   - Nếu dự phòng theo kg: số miếng dự phòng = số kg dự phòng × số miếng mỗi kg.
+   - Nếu dự phòng theo %: số kg dự phòng = số kg × %.
+4. Tổng kg = số kg + dự phòng. Sau đó làm tròn theo cách đã chọn.
+5. Số mâm = số khách ÷ số người mỗi mâm. Ví dụ: 83 mâm và 2 người lẻ.
+
+**Phép thử bắt buộc (phải ra đúng):**
+- Nhập: 500 khách, mâm 6 người, 1 miếng/người, 18 miếng/kg.
+- Kết quả trước dự phòng: **500 miếng**, khoảng **27,8 kg**; 83 mâm và 2 người lẻ.
+- Thêm 1 kg dự phòng: **518 miếng**, khoảng **28,8 kg**.
+- Làm tròn lên mỗi 1 kg: **chốt 29 kg**.
+
+Kết quả có nút **"Tạo đơn nháp"** để chuyển thẳng thành đơn hàng.
 
 ---
 
-## 5. Chạy song song và chuyển dữ liệu từ Sổ khách hàng
+## 5. Chạy song song và chuyển dữ liệu: hai cách để chủ chọn
 
-1. **Sổ cũ chỉ được đọc.** App không bao giờ ghi vào file Sổ khách hàng.
-2. **Lấy dữ liệu:**
-   - Bạn tải từng tab về dạng CSV (hoặc cấp quyền chỉ-đọc), đưa vào màn hình nhập dữ liệu.
-   - App hiện bảng **ghép cột** (cột Sổ → trường trong app) để bạn duyệt. Bảng này được làm khi bắt đầu Bước 1, vì dòng tiêu đề của các tab Khách hàng, Công nợ, Khách tiềm năng nằm dưới phần ghi chú đầu tab.
-   - Mỗi dòng được nhập đều mang theo nguồn (tab và số dòng) và mã gốc.
-3. **Thứ tự chuyển:**
-   1. Khách hàng và Công nợ (Bước 1).
-   2. Giao dịch, để tính chu kỳ (Bước 1).
-   3. Khách tiềm năng (Bước 3).
-4. **Khoản "chưa xác minh / cần kiểm tra"** được chuyển sang với nguyên trạng thái đó và **không cộng vào tổng** cho đến khi bạn xác nhận.
-5. **Trong thời gian song song:**
-   - Mọi việc mới đều ghi vào app.
-   - App xuất **bản sao vào một file Sheet riêng** ("HH86 – Bản sao từ app"), cập nhật hằng ngày.
-   - Mỗi tuần, màn hình Đối chiếu liệt kê các khách bị lệch để bạn xử lý.
-6. **Tiêu chí bỏ hẳn Sổ cũ:** 2 tuần liên tiếp không còn lệch chưa giải thích được, và bạn đồng ý. Sau đó Sổ cũ chỉ còn là kho lưu trữ.
+**Thực tế cần tính đến:** Sổ cũ không còn được cập nhật đều (mới có 3 khách và 18 giao dịch). Vì vậy so app với Sổ **không chứng minh được app đúng**. Phải đối chiếu với **bằng chứng bên ngoài**:
+- Sao kê ngân hàng.
+- Tin nhắn Zalo có số tiền.
+- Phiếu giao hàng hoặc hóa đơn.
+- Xác nhận số dư nợ trực tiếp từ khách.
 
----
+Dù chọn cách nào, **Sổ cũ chỉ được đọc**: app không ghi vào Sổ, không sửa, không xóa dòng nào.
 
-## 6. Thứ tự làm — từng bước nhỏ, bước nào cũng kiểm tra được
+### Cách (a): Thí điểm 10–20 khách, ghi cả hai nơi trong 2 tuần
 
-Mỗi bước kết thúc bằng một buổi bạn tự dùng thử trên điện thoại. Không bước nào được thay đổi dữ liệu gốc, quyền truy cập hay chi phí khi chưa có bạn duyệt.
+**Làm thế nào:**
+- Chọn 10–20 khách. Vì tổng số khách sỉ dưới 20, gần như là toàn bộ khách sỉ.
+- Mỗi đơn, mỗi khoản thu đều ghi cả vào app và vào Sổ.
+- Cuối mỗi tuần, so ba nguồn với nhau: app, Sổ, và bằng chứng ngoài (sao kê, Zalo).
 
-**Bước 0 — Nền móng (2–3 ngày)**
-- Tạo dự án Supabase. Bạn tự tạo tài khoản; mình hướng dẫn từng bước.
-- Tạo app trống có đăng nhập. Chỉ tài khoản chủ vào được.
-- Đặt sẵn khung phân quyền theo vai trò ngay từ đầu.
+**Ưu điểm:**
+- Có hai sổ độc lập để bắt lỗi của nhau.
+- Nếu app có lỗi thì vẫn còn Sổ.
+- Dễ tin số liệu của app hơn.
 
-✅ *Kiểm tra:* Đăng nhập được trên điện thoại. "Cài" được lên màn hình chính. Tài khoản lạ không vào được.
+**Nhược điểm:**
+- Phải nhập đôi suốt 2 tuần, đúng điều chủ muốn bỏ.
+- Chính việc nhập đôi lại sinh lỗi: quên ghi ở một bên, gây lệch giả.
+- Sổ đang không được cập nhật đều, nên phải bắt đầu ghi Sổ nghiêm túc trở lại.
 
-**Bước 1 — Nhắc công nợ và nhắc tái mua cho khách sỉ (dùng thật ngay)**
-- 1a. Nhập Khách hàng và Công nợ từ CSV, có bảng ghép cột, đánh dấu nguồn.
-- 1b. Màn hình **Hôm nay**, phần nhắc nợ: quá hạn, đến hạn, đến ngày hẹn trả. Có các nút "Đã nhắc", "Hẹn ngày trả", "Ghi thu" (tiền trừ khoản cũ nhất trước).
-- 1c. Nhập Giao dịch → tính chu kỳ (theo thứ tự ưu tiên ở mục 3) → phần **đến kỳ tái mua** và **lâu chưa mua**. Cho sửa chu kỳ tay; đặt chu kỳ mặc định theo nhóm.
-- 1d. Hồ sơ khách bản gọn: nợ, lịch sử mua theo sản phẩm, chu kỳ, các lần nhắc.
+### Cách (b): Chuyển hẳn tại một ngày chốt, rồi đối chiếu với bằng chứng ngoài
 
-✅ *Kiểm tra:*
-- Tổng nợ đã đối chiếu trên app **khớp đúng** với dòng "Tổng đã đối chiếu còn phải thu" của tab Công nợ.
-- Đối chiếu tay 10 khách ngẫu nhiên.
-- Số khách bị đánh dấu quá hạn khớp với cột Nhắc việc trong Sổ.
-- Với 5 khách quen, chu kỳ app tính ra hợp lý theo hiểu biết của bạn. Khách thiếu dữ liệu hiện N/A.
+**Làm thế nào:**
+1. Chọn một **ngày chốt**.
+2. Với từng khách, lập **số dư nợ đầu kỳ** tại ngày chốt, kèm bằng chứng: sao kê, tin Zalo, hoặc khách xác nhận.
+3. Khoản nào không có bằng chứng thì nhập với trạng thái "cần kiểm tra" và **không cộng vào tổng**.
+4. Nhập lịch sử mua (từ Sổ và trí nhớ của chủ) chỉ để tính chu kỳ tái mua, không dùng để tính nợ.
+5. Từ ngày chốt trở đi, **chỉ ghi vào app**.
+6. Mỗi tuần, đối chiếu "tiền đã thu" trong app với sao kê ngân hàng, và đối chiếu số dư nợ với khách khi nhắc nợ.
 
-**Bước 2 — Ghi đơn và ghi tiền thu nhanh trên điện thoại, kèm bản sao để đối chiếu**
-- Danh mục sản phẩm và bảng giá (theo nhóm, cộng giá riêng của từng khách).
-- Form ghi đơn và ghi tiền thu. Tiền cọc. Đơn tự sinh khoản nợ và hạn trả.
-- Xuất bản sao hằng ngày sang Sheet riêng. Màn hình Đối chiếu tuần.
+**Ưu điểm:**
+- Ghi một lần, đúng mục tiêu ban đầu.
+- Đối chiếu với bằng chứng thật nên chắc chắn hơn đối chiếu với Sổ.
+- Ở quy mô dưới 20 khách, lập số dư đầu kỳ chỉ mất vài giờ.
 
-✅ *Kiểm tra:* Ghi một đơn hoặc một khoản thu trong dưới 30 giây. Sau 1 tuần, bảng đối chiếu không còn lệch chưa giải thích được. Thêm hoặc ẩn một sản phẩm mà không cần sửa code.
+**Nhược điểm:**
+- Không có sổ dự phòng: nếu app lỗi ngay những ngày đầu, phải dựa vào sao kê và tin nhắn để dựng lại.
+- Cần dành vài giờ để lập số dư đầu kỳ.
+- Phụ thuộc vào việc sao lưu và khôi phục phải chạy tốt (xem mục 6).
 
-**Bước 3 — Lời hứa và bước tiếp theo**
-- Ghi lời hứa (giá, ngày giao, số lượng, điểm giao, bên chịu cước).
-- Thẻ "lời hứa sắp tới hạn" và "khách chưa có bước tiếp theo".
-- Nhập tab Khách tiềm năng.
+**Nếu chọn (b), mình gợi ý giảm rủi ro như sau:** chỉ chốt sau khi Bước 0 đã qua phép thử khôi phục sao lưu. Trong 2 tuần đầu, giữ thêm một bản xuất hằng ngày sang file chỉ chủ xem được.
 
-✅ *Kiểm tra:* Lời hứa được tạo hiện đúng hạn trên màn hình Hôm nay. Khi ghi đơn, app tự điền giá đã hứa.
-
-**Bước 4 — Dán chat, AI rút dữ liệu, bạn duyệt rồi mới lưu**
-- Che bớt số điện thoại trước khi gửi cho AI.
-- Kết quả trả về theo mẫu cố định, phần mềm kiểm tra lại.
-- Cảnh báo trùng. Trần chi phí tháng: vượt thì tự dừng và báo bạn.
-
-✅ *Kiểm tra:* Dùng 20 đoạn chat mẫu (đã đổi tên và số) để đo tỉ lệ rút đúng. Không có gì được lưu khi chưa bấm Duyệt. Dán lại cùng một đoạn thì app báo trùng.
-
-**Bước 5 — Báo cáo dòng tiền theo ngày và tuần**
-
-✅ *Kiểm tra:* Số "đã thu" bằng đúng tổng các khoản thu đã xác nhận. Bấm vào số nào cũng thấy danh sách nguồn.
-
-**Bước 6 — Công cụ tính lượng cho cỗ/tiệc**
-
-✅ *Kiểm tra:* Tính tay 3 ví dụ và so với kết quả của app. Tạo được đơn nháp từ kết quả.
-
-**Bước 7 — Mở cho nhân viên**
-- Thêm người dùng và gán khách phụ trách.
-- Tiền thu do nhân viên ghi ở trạng thái chờ chủ xác nhận.
-
-✅ *Kiểm tra:* Đăng nhập bằng tài khoản nhân viên thử: không thấy khách của người khác, không thấy giá vốn, không thấy tổng nợ. Thử cố mở bằng đường link trực tiếp cũng bị chặn.
-
-**Bước 8 — Trợ lý AI hỏi đáp (chỉ đọc)**
-
-✅ *Kiểm tra:* Câu trả lời nào cũng kèm nguồn. Nhân viên hỏi về khách không thuộc mình thì bị từ chối.
-
-**Bước 9 — Chuyển hẳn khỏi Sổ cũ** khi đạt tiêu chí ở mục 5.6 và bạn đồng ý.
+**Chủ chọn: (a) hay (b)?** Chưa chốt.
 
 ---
 
-## 7. Việc cần bạn duyệt trước khi bắt đầu Bước 0
+## 6. Sao lưu và khôi phục
 
-1. Đồng ý chọn phương án C.
-2. Chọn nơi chạy app: Cloudflare Pages miễn phí (mặc định) hay Vercel Pro (khoảng 20 USD/tháng).
-3. Chọn nhà cung cấp API AI và mức trần chi phí tháng (đề xuất 200.000đ).
-4. Tự tạo tài khoản Supabase (và Cloudflare nếu chọn). Mình hướng dẫn, không thao tác thay.
+- **Lịch sao lưu:** mỗi ngày tự xuất toàn bộ dữ liệu ra một file, lưu ở nơi **chỉ tài khoản chủ xem được**: thư mục Google Drive riêng của chủ, không chia sẻ với ai. Nhân viên và kế toán không có quyền đọc.
+- **Lý do phải tự sao lưu:** gói miễn phí của Supabase không có sao lưu tự động (xem mục 1.3). Nếu sau này lên gói Pro, vẫn giữ bản tự xuất này như một lớp an toàn thứ hai.
+- **Thử khôi phục thật:**
+  - Lấy một file sao lưu, khôi phục vào một cơ sở dữ liệu thử mới tinh.
+  - So sánh: số khách, số đơn, số khoản nợ, tổng nợ đã đối chiếu, tổng đã thu phải **khớp đúng** với bản đang chạy.
+  - Kết quả được ghi vào nhật ký thử khôi phục.
+- **Lịch thử:** lần đầu ở Bước 0 (với dữ liệu giả), lần hai ngay sau khi nhập dữ liệu thật ở Bước 1, sau đó mỗi tháng một lần.
+- File sao lưu và bản xuất để đối chiếu **không bao giờ** gửi qua tin nhắn, email hay tài liệu chung.
+
+---
+
+## 7. Thứ tự làm
+
+Chia thành các bước nhỏ, bước nào cũng kiểm tra được. **Không bước nào được thay đổi dữ liệu gốc, quyền truy cập hay phát sinh chi phí khi chưa có chủ duyệt.**
+
+### Giai đoạn 1 — dùng được ngay cho nhắc nợ và nhắc tái mua
+
+**Bước 0 — Nền móng, thiết kế với dữ liệu giả, kiểm tra phân quyền (chưa có dữ liệu thật)**
+
+Việc cần làm:
+- Kiểm lại giá và điều khoản ở mục 1.3 trên trang chính thức, ghi ngày kiểm. Chủ chọn chỗ chạy app và duyệt chi phí.
+- Chủ tự tạo tài khoản Supabase (mình hướng dẫn từng bước).
+- Tạo app có màn hình đăng nhập và khung phân quyền.
+- Nạp **dữ liệu giả**: khoảng 15 khách hư cấu, 60 đơn, vài khoản nợ quá hạn, 1 đơn cỗ/tiệc, 1 điều chỉnh giao thiếu, 1 khoản cọc.
+- Dựng các màn hình Hôm nay, Hồ sơ khách, Ghi thu trên dữ liệu giả để chủ dùng thử trên điện thoại và góp ý giao diện.
+- Tạo **hai tài khoản nhân viên giả**, A và B, mỗi người phụ trách một nhóm khách giả khác nhau.
+- Chạy sao lưu, rồi thử khôi phục lần đầu.
+
+✅ Kiểm tra:
+- Đăng nhập được, cài được app lên màn hình chính của điện thoại. Tài khoản lạ không vào được.
+- **Tài khoản A** không thấy khách của B (kể cả khi mở thẳng bằng đường link), không thấy giá vốn, không thấy tổng nợ, không xác nhận được khoản thu.
+- **Tài khoản B** cũng như vậy theo chiều ngược lại.
+- Khoản thu do A ghi hiện ở trạng thái "chờ xác nhận" bên tài khoản chủ.
+- Khôi phục sao lưu khớp đúng các số tổng.
+- Chủ đồng ý với giao diện.
+
+**Chỉ khi Bước 0 đạt hết các điểm trên mới được nhập dữ liệu thật.**
+
+**Bước 1 — Nhắc công nợ và nhắc tái mua cho khách sỉ, với dữ liệu thật**
+
+- 1a. Chủ chọn cách chuyển dữ liệu (a) hoặc (b) ở mục 5. Ghép cột từ Sổ sang app, chủ duyệt bảng ghép cột. Nhập khách hàng và công nợ (hoặc số dư đầu kỳ nếu chọn cách b), kèm nguồn.
+- 1b. Màn hình Hôm nay phần nhắc nợ, với các nút Đã nhắc, Hẹn ngày trả, Ghi thu (trừ vào khoản cũ nhất trước).
+- 1c. Nhập lịch sử mua, tính chu kỳ, hiện danh sách khách đến kỳ tái mua và khách lâu chưa mua. Chủ sửa được chu kỳ của từng khách và mặc định của từng nhóm.
+- 1d. Hồ sơ khách bản gọn.
+- Đếm lại số khách sỉ và số đơn thật, cập nhật vào bảng quy mô ở mục 0.
+- Thử khôi phục sao lưu lần hai, lần này với dữ liệu thật.
+
+✅ Kiểm tra:
+- Tổng nợ đã đối chiếu khớp với bằng chứng: với cách (a) là khớp Sổ cộng sao kê; với cách (b) là khớp bảng số dư đầu kỳ đã có bằng chứng.
+- Kiểm tay toàn bộ khách sỉ (dưới 20 khách nên kiểm hết được).
+- Chu kỳ tái mua hợp lý theo hiểu biết của chủ; khách thiếu dữ liệu hiện N/A.
+
+**Bước 2 — Ghi đơn, ghi thu, ghi điều chỉnh nhanh trên điện thoại**
+
+- Danh mục sản phẩm, bảng giá, VAT.
+- Ghi đơn hàng; tự sinh khoản nợ kèm hạn trả.
+- Ghi tiền thu, tiền cọc.
+- Ghi điều chỉnh: giao thiếu, giao nhầm, trả hàng.
+- Màn hình Đối chiếu theo tuần.
+
+✅ Kiểm tra:
+- Ghi một đơn hoặc một khoản thu trong dưới 30 giây.
+- Thử ba tình huống giả, mỗi tình huống công nợ và VAT đều đúng như tính tay:
+  - Giao thiếu 2 kg.
+  - Giao nhầm dòng sản phẩm.
+  - Trả lại 1 kg.
+- Thêm hoặc ẩn một sản phẩm mà không cần sửa code.
+
+### Giai đoạn 2
+
+**Bước 3 — Lời hứa với khách, bước tiếp theo, nhập khách tiềm năng.**
+
+✅ Kiểm tra: lời hứa hiện đúng hạn trên màn hình Hôm nay; khi ghi đơn, app tự điền giá đã hứa.
+
+**Bước 4 — Dán chat, AI rút dữ liệu, chủ duyệt rồi mới lưu**
+
+Việc cần làm:
+- Che số điện thoại trước khi gửi cho AI.
+- AI trả kết quả theo mẫu cố định; phần mềm kiểm tra lại.
+- Có cảnh báo trùng.
+- Có trần chi phí: vượt trần thì AI tự dừng và báo chủ.
+- Xác minh điều khoản về việc nhà cung cấp AI có dùng dữ liệu để huấn luyện hay không (mục 1.3) trước khi gửi dữ liệu thật.
+
+**Bộ thử:** 30 đoạn chat và ghi chú cuộc gọi **giả** (đã đổi tên, đổi số), kèm đáp án đúng do chủ duyệt. Bộ thử phủ các tình huống: đặt hàng, thu một phần, gối đầu, hẹn trả, hứa giá, đổi ngày giao, trả hàng, đoạn chat không có giao dịch nào.
+
+**Chạy lặp:** chạy toàn bộ bộ thử **5 lần**. **Cả 5 lần đều phải đạt.** Mỗi khi đổi mô hình AI hoặc đổi câu lệnh cho AI thì chạy lại từ đầu.
+
+**Ngưỡng đạt** (tính trên từng lần chạy):
+
+| Nội dung AI rút ra | Ngưỡng |
+|---|---|
+| Số tiền (thu, nợ, cọc) và số lượng | **100%**: hoặc đúng, hoặc được đánh dấu "không chắc" để chủ tự điền. Không chấp nhận sai mà không báo |
+| Nhận đúng khách | ≥ 95% |
+| Đúng sản phẩm / dòng sản phẩm | ≥ 95% |
+| Lời hứa và bước tiếp theo | ≥ 90% |
+| Đoạn chat không có giao dịch | Không tạo giao dịch nào (100%) |
+| Dán lại đúng đoạn đã duyệt trước đó | Phát hiện trùng 100% |
+| Lưu dữ liệu khi chưa bấm Duyệt | 0 trường hợp |
+
+✅ Kiểm tra: bảng kết quả của cả 5 lần chạy, chủ duyệt rồi mới bật cho dữ liệu thật.
+
+**Bước 5 — Báo cáo dòng tiền theo ngày và theo tuần.**
+
+✅ Kiểm tra: "tiền đã thu" bằng tổng các khoản thu đã xác nhận, và khớp với sao kê ngân hàng của tuần đó.
+
+**Bước 6 — Công cụ tính lượng cỗ/tiệc.**
+
+✅ Kiểm tra: phép thử 500 khách ở mục 4 ra đúng 500 miếng, ≈27,8 kg, 518 miếng, ≈28,8 kg, chốt 29 kg. Thêm 2 ví dụ do chủ tự tính tay.
+
+**Bước 7 — Nhắc việc hằng ngày**
+
+- Mỗi sáng gửi một email hoặc thông báo trên điện thoại.
+- Nội dung chỉ gồm **số lượng việc** và đường link vào app. **Không ghi tên khách, không ghi số nợ.**
+
+✅ Kiểm tra: nhận được nhắc việc 5 ngày liền; nội dung không chứa dữ liệu nhạy cảm.
+
+**Bước 8 — Mở cho nhân viên thật**
+
+✅ Kiểm tra: chạy lại đúng các phép thử phân quyền của Bước 0, lần này với tài khoản thật.
+
+**Bước 9 — Trợ lý AI hỏi đáp (chỉ đọc).**
+
+✅ Kiểm tra: mỗi câu trả lời đều kèm nguồn; nhân viên hỏi về khách không thuộc mình thì bị từ chối.
+
+**Bước 10 — Ngừng hẳn Sổ cũ**
+
+- Điều kiện: 2 tuần liên tiếp không còn khoản lệch nào chưa giải thích được so với bằng chứng ngoài, và chủ đồng ý.
+- Sau đó Sổ cũ chỉ giữ làm lưu trữ.
+
+---
+
+## 8. Việc chủ cần quyết
+
+1. Duyệt phương án C.
+2. Chọn cách chuyển dữ liệu: **(a)** thí điểm ghi cả hai nơi, hay **(b)** chuyển hẳn tại ngày chốt (mục 5).
+3. Sau khi mình kiểm lại điều khoản trên trang chính thức: chọn chỗ chạy app (Cloudflare miễn phí nếu được phép dùng thương mại, hoặc Vercel Pro 20 USD/tháng).
+4. Trần chi phí AI mỗi tháng (đề xuất 100.000đ).
+5. Thuế suất VAT áp dụng cho từng dòng sản phẩm: chủ cung cấp theo hướng dẫn của kế toán hoặc cơ quan thuế. Tài liệu này không tự giả định thuế suất.
