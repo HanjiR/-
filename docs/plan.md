@@ -41,7 +41,7 @@ Sổ mới chỉ ghi được một phần nhỏ thực tế. Phần lớn thôn
 | AI | Dùng API AI trả phí. **Trần chi phí: 100.000đ/tháng**, tăng sau nếu cần. Nhà cung cấp AI được chọn ở Bước 4, sau khi thử 20 đoạn chat mẫu. Che số điện thoại trước khi gửi cho AI |
 | Cách chuyển dữ liệu | **Cách (b): chuyển hẳn tại một ngày chốt.** Chủ tự lập danh sách công nợ đầu kỳ từ sao kê, Zalo và phiếu giao (mục 5) |
 | Mốc xem lại hướng đi | Sau Bước 2: nếu trong 2 tuần chủ không dùng app mỗi ngày thì **dừng và xem lại hướng** (mục 7) |
-| Tài khoản và khóa bí mật | Chủ tự tạo tài khoản Supabase (và Cloudflare) ở Bước 0, có hướng dẫn từng bước. **Không dán khóa bí mật (key) vào chat** (xem mục 1.5) |
+| Tài khoản và khóa bí mật | Chủ tự tạo tài khoản Supabase (và Cloudflare) ở Bước 0, có hướng dẫn từng bước. **Không dán khóa bí mật (key) vào chat** (xem mục 1.6) |
 | Quyền của nhân viên | Thấy công nợ của khách mình phụ trách. Khoản thu do nhân viên ghi phải chờ chủ xác nhận. Không thấy giá vốn, không thấy tổng nợ của công ty |
 | Nhắc việc | Giai đoạn 1: mở app là thấy việc cần làm. **Nhắc việc hằng ngày** (email hoặc thông báo trên điện thoại) để sang **giai đoạn 2** |
 | Giá bán | Có bảng giá theo nhóm khách, cộng thêm giá riêng đã hứa với từng khách (ghi rõ ngày và nguồn) |
@@ -130,14 +130,38 @@ Phần dưới đây là các điểm mình đã tìm hiểu về **Cloudflare g
 **Điều kiện 2 — Next.js có chạy được không:**
 - Cloudflare hiện khuyên chạy Next.js trên **Workers** bằng bộ chuyển đổi OpenNext, thay cho cách cũ trên Pages (`next-on-pages`). Cách cũ chỉ còn được duy trì, không phát triển thêm. Bộ chuyển đổi OpenNext **đang ở bản beta**. Nguồn: [blog.cloudflare.com](https://blog.cloudflare.com/deploying-nextjs-apps-to-cloudflare-workers-with-the-opennext-adapter), [opennext.js.org/cloudflare](https://opennext.js.org/cloudflare/get-started).
 - **Rủi ro:** gói miễn phí giới hạn mỗi lượt xử lý dùng tối đa 10 mili giây thời gian máy (mục 1.3). Next.js dựng trang phía máy chủ có thể vượt giới hạn này.
-- **Phép thử ở Bước 0:**
-  1. Đưa một app Next.js mẫu lên Cloudflare gói miễn phí.
-  2. Mở thử 50 lần các trang Hôm nay và Hồ sơ khách (dùng dữ liệu giả).
-  3. **Đạt** khi không lỗi lượt nào và mỗi trang mở trong dưới 2 giây trên điện thoại dùng 4G.
-- **Nếu không đạt, đổi sang phương án dự phòng:** làm app dạng **trang tĩnh**. Trang tĩnh trên Cloudflare được miễn phí số lượt truy cập. App đọc và ghi thẳng vào Supabase; quyền vẫn được khóa trong cơ sở dữ liệu nên an toàn như cũ. Phần gọi AI chạy trên máy chủ của Supabase (Edge Functions), để khóa AI không bao giờ nằm trên điện thoại.
-- Kết quả hai điều kiện được trình chủ, cùng với kết quả chủ tự kiểm giá và điều khoản. Chủ chốt chỗ chạy app.
+- **Ở Bước 0 thử cả hai cách** (chủ đã chốt, xem mục 1.5). Không còn coi trang tĩnh chỉ là phương án dự phòng.
 
-### 1.5 Quy tắc với khóa bí mật (key)
+### 1.5 Phép thử hai cách chạy app ở Bước 0
+
+Hai cách được thử trên **cùng một bộ màn hình mẫu** (Hôm nay, Hồ sơ khách, Ghi thu), **cùng dữ liệu giả** và **cùng Supabase**. Chưa dùng dữ liệu thật.
+
+| | Cách 1: Next.js trên Cloudflare | Cách 2: App trang tĩnh + Supabase |
+|---|---|---|
+| Hoạt động thế nào | Có một máy chủ trên Cloudflare (Workers, qua công cụ chuyển đổi OpenNext) dựng trang rồi gửi về điện thoại | Cloudflare chỉ gửi các file giao diện có sẵn. Điện thoại đọc và ghi dữ liệu thẳng với Supabase. Phần gọi AI chạy trên máy chủ của Supabase (Edge Functions) |
+| Bảo mật | Quyền được khóa trong Supabase | Quyền được khóa trong Supabase, giống cách 1 |
+
+**Bảng so sánh sẽ trình chủ sau khi thử.** Ô nào chưa đo được thì ghi N/A.
+
+| Tiêu chí | Cách đo | Cách 1 | Cách 2 |
+|---|---|---|---|
+| Chạy ổn trên gói miễn phí | Mở 50 lần mỗi màn hình mẫu, đếm số lần lỗi | (đo) | (đo) |
+| Tốc độ trên điện thoại | Thời gian mở trang trên 4G, có ghi điều kiện đo | (đo) | (đo) |
+| Số phần cần bảo trì | Đếm số dịch vụ, công cụ chuyển đổi và nơi phải cài đặt riêng | (đếm) | (đếm) |
+| Phần còn ở bản thử (beta) | Liệt kê, kèm nguồn chính thức | (liệt kê) | (liệt kê) |
+| Các bước để đưa một bản sửa lên mạng | Đếm số bước, ghi thời gian từ lúc sửa đến lúc thấy trên điện thoại | (đo) | (đo) |
+| Rủi ro lộ khóa bí mật | Kiểm xem có khóa nào nằm trong file gửi về điện thoại không (phải là 0) | (kiểm) | (kiểm) |
+| Chi phí ở quy mô hiện tại | Theo giá chủ tự kiểm ở mục 1.4 | (theo giá) | (theo giá) |
+| Đổi chỗ chạy khác về sau có dễ không | Mô tả ngắn | (mô tả) | (mô tả) |
+
+**Nguyên tắc chọn (chủ đã đặt): ưu tiên cách đơn giản hơn, ít phần cần bảo trì hơn.**
+- Nếu cả hai cách đều đạt về độ ổn định, tốc độ và bảo mật, chọn cách có **ít phần cần bảo trì hơn**. Cách mạnh hơn không được chọn chỉ vì mạnh hơn.
+- Cách nào có lỗi khi mở thử, hoặc có khóa bí mật lọt về điện thoại, thì bị loại.
+- Chủ duyệt bảng so sánh rồi mới chốt. Cách không được chọn sẽ bị xóa khỏi code, không giữ song song.
+
+- Kết quả được trình chủ cùng với giá và điều khoản chủ tự kiểm. Sau đó chủ chốt chỗ chạy app và cách chạy app.
+
+### 1.6 Quy tắc với khóa bí mật (key)
 
 - Chủ **không dán** khóa bí mật (key) nào vào chat với AI, tin nhắn hay tài liệu.
 - Chủ tự dán khóa trực tiếp vào phần cài đặt của Supabase / Cloudflare, theo hướng dẫn từng bước. AI chỉ hướng dẫn, không cần nhìn thấy khóa.
@@ -364,8 +388,8 @@ Chia thành các bước nhỏ, bước nào cũng kiểm tra được. **Không
 
 Việc cần làm:
 - Kiểm lại giá và điều khoản ở mục 1.3 trên trang chính thức, ghi ngày kiểm.
-- Chủ tự kiểm giá và điều khoản trên trang chính thức (mục 1.4). Nếu vẫn cân nhắc Cloudflare: mình chạy phép thử Next.js trên gói miễn phí. Trình kết quả để chủ **chốt chỗ chạy app**, và chọn giữ Next.js hay đổi sang app dạng trang tĩnh. Chưa chốt thì chưa đưa app lên mạng.
-- Chủ tự tạo tài khoản Supabase và Cloudflare, làm theo hướng dẫn từng bước. Khóa bí mật do chủ tự dán vào phần cài đặt của từng dịch vụ, không dán vào chat (mục 1.5).
+- Chủ tự kiểm giá và điều khoản trên trang chính thức (mục 1.4). Chạy **phép thử hai cách** (mục 1.5): Next.js trên Cloudflare, và app trang tĩnh + Supabase. Phép thử dùng dữ liệu giả. Trình bảng so sánh để chủ **chốt chỗ chạy app và cách chạy app**, theo nguyên tắc ưu tiên cách đơn giản, ít phần cần bảo trì. Chưa chốt thì chưa đưa app lên mạng để dùng thật.
+- Chủ tự tạo tài khoản Supabase và Cloudflare, làm theo hướng dẫn từng bước. Khóa bí mật do chủ tự dán vào phần cài đặt của từng dịch vụ, không dán vào chat (mục 1.6).
 - Tạo app có màn hình đăng nhập và khung phân quyền.
 - Nạp **dữ liệu giả**: khoảng 15 khách hư cấu, 60 đơn, vài khoản nợ quá hạn, 1 đơn cỗ/tiệc, 1 điều chỉnh giao thiếu, 1 khoản cọc.
 - Dựng các màn hình Hôm nay, Hồ sơ khách, Ghi thu trên dữ liệu giả để chủ dùng thử trên điện thoại và góp ý giao diện.
@@ -373,7 +397,7 @@ Việc cần làm:
 - Chạy sao lưu, rồi thử khôi phục lần đầu.
 
 ✅ Kiểm tra:
-- Chủ đã chốt chỗ chạy app sau khi tự kiểm giá và điều khoản, có ghi ngày kiểm. Nếu dùng Cloudflare: phép thử Next.js đạt, hoặc đã chuyển sang app dạng trang tĩnh.
+- Chủ đã chốt chỗ chạy app sau khi tự kiểm giá và điều khoản, có ghi ngày kiểm. Bảng so sánh hai cách chạy app đã đủ số đo (ô nào không đo được ghi N/A). Chủ đã chọn một cách; cách còn lại đã được xóa khỏi code.
 - Trong code trên GitHub không có khóa bí mật nào; bước tự kiểm tra trước khi lưu code đang hoạt động.
 - Đăng nhập được, cài được app lên màn hình chính của điện thoại. Tài khoản lạ không vào được.
 - **Tài khoản A** không thấy khách của B (kể cả khi mở thẳng bằng đường link), không thấy giá vốn, không thấy tổng nợ, không xác nhận được khoản thu.
@@ -510,11 +534,13 @@ Việc cần làm:
 - Đồng ý hướng phương án C. Bước 0 chỉ bắt đầu sau khi chủ duyệt lại bản kế hoạch này.
 - Cách chuyển dữ liệu: **(b)**, chuyển hẳn tại ngày chốt. Chủ tự lập công nợ đầu kỳ từ sao kê, Zalo và phiếu giao.
 - Mốc xem lại hướng đi sau Bước 2 (mục 7).
-- Trần chi phí AI **100.000đ/tháng**. Nhà cung cấp AI được chọn ở Bước 4, sau khi thử 20 đoạn chat mẫu.
+- Trần chi phí AI **100.000đ/tháng**, báo động khi dùng tới 80%.
+- Bước 0 thử cả hai cách chạy app (mục 1.5), ưu tiên cách đơn giản, ít phần cần bảo trì.
+- Bắt buộc đọc chính sách dữ liệu của nhà cung cấp AI và ghi kết quả trước Bước 4. Nhà cung cấp AI được chọn ở Bước 4, sau khi thử 20 đoạn chat mẫu.
 - Chủ tự tạo tài khoản Supabase ở Bước 0, có hướng dẫn từng bước. Không dán khóa bí mật vào chat.
 
 **Còn chờ chủ quyết:**
 1. **Duyệt lại toàn bộ bản kế hoạch này.** Đây là điều kiện để bắt đầu Bước 0.
 2. **Chỗ chạy app**: chủ tự kiểm giá và điều khoản trên trang chính thức rồi chốt (mục 1.4). Cần chốt trước khi đưa app lên mạng ở Bước 0.
 3. Ngày chốt để chuyển dữ liệu: chọn khi Bước 1 sẵn sàng.
-4. Thuế suất VAT cho từng dòng sản phẩm: chủ cung cấp theo hướng dẫn của kế toán hoặc cơ quan thuế. Tài liệu này không tự giả định thuế suất. Cần có trước Bước 2.
+4. Thuế suất VAT cho từng dòng sản phẩm: **chủ hỏi kế toán và gửi trước Bước 2** (đã hẹn 03/12/2026). Tài liệu này không tự giả định thuế suất. Chưa nhận được thuế suất thì Bước 2 chưa bật phần tính VAT, và ô thuế suất hiện N/A.
