@@ -161,7 +161,7 @@ Phần dưới đây là các điểm mình đã tìm hiểu về **Cloudflare g
 
 ### 1.5 Phép thử hai cách chạy app ở Bước 0
 
-Hai cách được thử trên **cùng một bộ màn hình mẫu** (Hôm nay, Hồ sơ khách, Ghi thu), **cùng dữ liệu giả** và **cùng Supabase**. Chưa dùng dữ liệu thật.
+Hai cách được thử trên **cùng 2 màn hình mẫu** (danh sách khách, nhập đơn), **cùng dữ liệu giả** và **cùng Supabase**. Chưa dùng dữ liệu thật.
 
 | | Cách 1: Next.js trên Cloudflare | Cách 2: App trang tĩnh + Supabase |
 |---|---|---|
@@ -211,7 +211,9 @@ Vai trò là **một danh sách**, sau này thêm vai trò mới không cần l�
 | Xem công nợ | Tất cả, kèm tổng toàn công ty | Tất cả, kèm tổng | Nợ của khách mình phụ trách, không có tổng | — |
 | Ghi tiền thu | Ghi và xác nhận | Ghi và xác nhận | Ghi, **chờ xác nhận** | — |
 | Giá vốn, lợi nhuận | Có | Có | Không | Không |
-| Sửa sản phẩm, bảng giá, thuế VAT | Có | Không | Không | Không |
+| Sửa sản phẩm, bảng giá, tỉ lệ khoản thu thêm mặc định | Có | Không | Không | Không |
+| Sửa tỉ lệ khoản thu thêm trên một đơn | Có | Có | Được sửa, nhưng phải chờ chủ duyệt | — |
+| Xem bộ đếm doanh thu năm, xuất sổ doanh thu (S1a-HKD) | Có | Có | Không | Không |
 | Thêm người, đổi quyền | **Chỉ chủ** | Không | Không | Không |
 | Xem và tải file sao lưu | **Chỉ chủ** | Không | Không | Không |
 | Dùng AI | Có | Có | Trong phạm vi quyền của mình | Trong phạm vi quyền của mình |
@@ -241,19 +243,21 @@ Viết bằng lời. Mỗi "bảng" giống một tab trong Sheet.
 - **Khách hàng:**
   - Mã khách (giữ nguyên mã cũ trong Sổ), tên, nhóm, người phụ trách, khu vực, điểm giao, liên hệ, hạng ưu tiên.
   - Chu kỳ chủ nhập tay, số ngày trả nợ riêng.
-  - Thông tin xuất hóa đơn: có cần hóa đơn VAT không, tên đơn vị, mã số thuế.
+  - Thông tin xuất hóa đơn: có cần hóa đơn không, tên đơn vị, mã số thuế.
+  - **Tỉ lệ khoản thu thêm riêng** của khách. Để trống thì dùng mức mặc định trong cài đặt.
   - Trạng thái, nguồn của thông tin.
 - **Sản phẩm:**
   - Là một danh sách: thêm, sửa, ẩn sản phẩm mà không phải đổi cấu trúc dữ liệu.
-  - Mỗi sản phẩm có: mã SKU, tên, dòng chất lượng, đơn vị, quy cách (số miếng/kg), **thuế suất VAT mặc định** (chủ nhập), trạng thái đang bán hoặc ẩn.
+  - Mỗi sản phẩm có: mã SKU, tên, dòng chất lượng, đơn vị, quy cách (số miếng/kg), trạng thái đang bán hoặc ẩn.
   - Giá vốn để ở một bảng riêng mà nhân viên không có quyền xem.
 - **Bảng giá:**
   - Giá theo nhóm khách và theo SKU, có ngày hiệu lực.
-  - Mỗi giá ghi rõ là **giá chưa VAT** hay **giá đã gồm VAT**.
+  - Giá trong bảng giá là **tiền hàng**, chưa gồm khoản thu thêm.
 - **Lời hứa với khách:** loại (giá, ngày giao, số lượng, điểm giao, bên chịu cước, khác), nội dung, hạn, trạng thái, nguồn.
 - **Đơn hàng, Dòng đơn:**
-  - Mỗi dòng đơn có: SKU, số lượng, đơn giá, giá này đã gồm VAT hay chưa, thuế suất VAT, tiền trước thuế, tiền VAT, tổng tiền.
-  - Thuế suất và giá được **chép cố định vào đơn** lúc chốt đơn. Sau này đổi bảng giá cũng không làm thay đổi đơn cũ.
+  - Mỗi dòng đơn có: SKU, số lượng, đơn giá, tiền hàng.
+  - Mỗi đơn tách riêng hai phần **"Tiền hàng"** và **"Khoản thu thêm"** (xem mục 3.1).
+  - Giá và tỉ lệ thu thêm được **chép cố định vào đơn** lúc chốt đơn. Sau này đổi bảng giá hay đổi tỉ lệ cũng không làm thay đổi đơn cũ.
 - **Điều chỉnh đơn** (mới thêm):
   - Loại điều chỉnh:
     - **Giao thiếu:** giảm số lượng đã giao.
@@ -261,9 +265,10 @@ Viết bằng lời. Mỗi "bảng" giống một tab trong Sheet.
     - **Trả hàng:** giảm số lượng và giảm tiền.
     - Đổi giá sau khi đã giao (nếu có).
   - Gắn với dòng đơn gốc. Ghi rõ lý do, bằng chứng (ảnh, tin nhắn, phiếu giao), người ghi, người duyệt.
-  - Khi được duyệt, app tự tạo **dòng điều chỉnh công nợ** (có thể là số âm) kèm phần điều chỉnh VAT tương ứng. Không sửa đè lên đơn gốc.
+  - Khi được duyệt, app tự tạo **dòng điều chỉnh công nợ** (có thể là số âm) kèm phần điều chỉnh khoản thu thêm, tính theo tỉ lệ của đơn gốc. Không sửa đè lên đơn gốc.
 - **Khoản phải thu (công nợ):**
   - Tự sinh ra khi đơn đã giao.
+  - **Gồm cả tiền hàng và khoản thu thêm.** Mỗi khoản nợ lưu tách hai phần này.
   - Hạn trả tự tính theo số ngày trả nợ của khách; sửa tay được.
   - Có mức đối chiếu: "đã đối chiếu" hoặc "cần kiểm tra".
   - Có ngày khách hẹn trả.
@@ -277,13 +282,48 @@ Viết bằng lời. Mỗi "bảng" giống một tab trong Sheet.
 - **Số dư đầu kỳ:** chỉ dùng nếu chọn cách chuyển dữ liệu (b) ở mục 5.
 - **Nhật ký thay đổi.**
 - **Nhật ký sao lưu và thử khôi phục.**
+- **Bộ đếm doanh thu lũy kế theo năm** (xem mục 3.2).
+
+### 3.1 Khoản thu thêm (thay cho phần VAT ở bản trước; cập nhật 03/12/2026)
+
+- **Mức 4,5%** đã có sẵn từ thỏa thuận với khách. Nguồn: chủ cung cấp ngày 03/12/2026.
+- **Tên gọi trên app** là "Khoản thu thêm", một nhãn trung tính. **Tên gọi chính thức và cách kê khai thuế** chờ cơ quan thuế xác nhận. Chưa xác nhận thì app không gọi khoản này bằng tên thuế nào.
+- **Tỉ lệ lấy theo thứ tự ưu tiên:** tỉ lệ sửa trên đơn → tỉ lệ riêng của khách → mức mặc định trong cài đặt (4,5%). Mọi lần sửa tỉ lệ đều được ghi nhật ký.
+- **Cách tính:**
+  - Khoản thu thêm = tiền hàng × tỉ lệ, làm tròn đến 1 đồng. Tiền lưu bằng số nguyên đồng.
+  - Tổng phải thu = tiền hàng + khoản thu thêm.
+  - Ví dụ giả: tiền hàng 1.000.000đ → khoản thu thêm 45.000đ → tổng phải thu 1.045.000đ.
+- **Điều chỉnh đơn** (giao thiếu, giao nhầm, trả hàng): khoản thu thêm được điều chỉnh theo đúng tỉ lệ của đơn gốc.
+- **Khi khách trả một phần (đề xuất, chờ chủ duyệt):**
+  - Tiền thu được chia vào hai phần theo đúng tỉ lệ giữa tiền hàng và khoản thu thêm của khoản nợ được trả.
+  - Phần lẻ do làm tròn tính vào tiền hàng.
+- **Báo cáo dòng tiền** tách hai phần ở mọi chỉ số (dự kiến thu, đã thu, nợ mới): **tiền hàng** và **khoản thu thêm**.
+
+### 3.2 Bộ đếm doanh thu năm và sổ doanh thu (cập nhật 03/12/2026)
+
+- **Mốc doanh thu: 1.000.000.000đ/năm.**
+  - Nguồn: theo Nghị định 141/2026, do chủ cung cấp ngày 03/12/2026. **Mình chưa đối chiếu văn bản gốc.**
+  - Mốc này sửa được trong Cài đặt (chỉ chủ).
+- **Cảnh báo khi đạt 80% mốc**, tức 800.000.000đ với mốc hiện tại. Tỉ lệ 80% cũng chỉnh được.
+  - Khi đó, màn hình Hôm nay hiện việc cần làm: **"Chuẩn bị hóa đơn điện tử trước khi vượt mốc"**.
+  - Thông báo hằng ngày chỉ có từ Bước 7. Trước đó, việc này chỉ hiện trên màn Hôm nay.
+- **Doanh thu được tính thế nào (đề xuất, chờ kế toán xác nhận):**
+  - Lấy tiền hàng của các đơn **đã giao** trong năm dương lịch, trừ các điều chỉnh đã duyệt.
+  - Ghi nhận theo ngày giao.
+- **Khoản thu thêm có tính vào doanh thu không: N/A, chờ xác nhận.**
+  - Trong lúc chờ, bộ đếm hiện **cả hai con số**: "chỉ tiền hàng" và "gồm cả khoản thu thêm".
+  - Cảnh báo bật ngay khi **một trong hai** con số chạm 80%, để không bị trễ.
+- **Xuất sổ doanh thu theo mẫu S1a-HKD:**
+  - Chỉ chủ và kế toán được xuất.
+  - Các cột phải lấy đúng theo **mẫu chính thức**. Chủ hoặc kế toán cung cấp mẫu gốc trước khi làm phần này; chưa có mẫu thì phần này chờ, các cột ghi N/A.
+  - File xuất chỉ lưu ở nơi chủ kiểm soát.
 
 ### Cách hiển thị số liệu
 
 - Bấm vào con số nào cũng thấy danh sách giao dịch tạo nên nó.
 - Thiếu dữ liệu thì hiện **N/A**, không tự đoán.
 - Tách riêng **tiền dự kiến thu** và **tiền đã thu**. Tiền đã thu chỉ tính các khoản đã xác nhận.
-- Báo cáo hiện cả số trước VAT và số sau VAT.
+- Báo cáo tách **tiền hàng** và **khoản thu thêm** (mục 3.1).
 
 ### Cách tính ngày tái mua
 
@@ -306,15 +346,15 @@ Viết bằng lời. Mỗi "bảng" giống một tab trong Sheet.
 2. **Danh sách khách**: tìm kiếm và lọc.
 3. **Hồ sơ khách**: thông tin chính, lịch sử đơn theo từng sản phẩm, công nợ, các lần thu tiền và điều chỉnh, lời hứa còn mở, bước tiếp theo.
 4. **Ghi nhanh**:
-   - Ghi đơn: app tự điền giá đã hứa hoặc giá theo nhóm, tự tính VAT.
+   - Ghi đơn: app tự điền giá đã hứa hoặc giá theo nhóm, tự tính khoản thu thêm và hiện tách hai phần trước khi lưu.
    - Ghi thu: khoảng 3 lần chạm.
    - **Ghi điều chỉnh** (giao thiếu, nhầm, trả hàng): mở từ ngay trong đơn.
 5. **Dán chat / ghi chú (AI)**: dán đoạn chat → AI soạn bản nháp → app kiểm tra trùng → hiện thẻ kết quả, mỗi mục có ba nút **Duyệt / Sửa / Bỏ**. Ô nào AI không chắc thì để trống và tô màu, để người dùng tự điền.
 6. **Công nợ**: xếp theo số ngày đã nợ; tách riêng khoản chờ xác nhận và khoản cần kiểm tra.
-7. **Báo cáo dòng tiền** theo ngày và theo tuần.
+7. **Báo cáo dòng tiền** theo ngày và theo tuần, tách tiền hàng và khoản thu thêm. Có thêm bộ đếm doanh thu năm (chỉ chủ và kế toán xem).
 8. **Tính lượng cỗ/tiệc**: chi tiết ở mục dưới.
 9. **Trợ lý AI**: hỏi đáp trong phạm vi quyền của người đăng nhập, mỗi câu trả lời đều kèm nguồn. Nếu cần ghi dữ liệu, trợ lý chỉ tạo thẻ xác nhận (Duyệt / Sửa / Bỏ), không tự ghi.
-10. **Cài đặt** (chỉ chủ vào được): sản phẩm, bảng giá, thuế VAT, nhóm khách, người dùng, trần chi phí AI, sao lưu.
+10. **Cài đặt** (chỉ chủ vào được): sản phẩm, bảng giá, tỉ lệ khoản thu thêm mặc định, mốc doanh thu năm và mức cảnh báo, nhóm khách, người dùng, trần chi phí AI, sao lưu.
 11. **Đối chiếu**: chi tiết ở mục 5.
 
 ### Công cụ tính lượng cỗ/tiệc
@@ -422,25 +462,35 @@ Chia thành các bước nhỏ, bước nào cũng kiểm tra được. **Không
 
 **Bước 0a — Bản mẫu bấm thử (dữ liệu giả, chưa phải code thật)**
 
+**Giới hạn (cập nhật 03/12/2026): chỉ làm 2 màn hình mẫu.**
+1. **Danh sách khách:** tìm kiếm, lọc, bấm vào một khách.
+2. **Nhập đơn trên điện thoại:** chọn khách → chọn sản phẩm → app tự điền giá → hiện tách **tiền hàng** và **khoản thu thêm** → lưu.
+
 Việc cần làm:
-- Dựng một **bản mẫu để bấm thử trên điện thoại**. Bản mẫu chỉ gồm giao diện: không có cơ sở dữ liệu, không cần tài khoản, không lưu được gì. Mọi số liệu trong bản mẫu là dữ liệu giả.
-- Bản mẫu có các màn hình:
-  1. **Hôm nay.**
-  2. **Nhập đơn trên điện thoại:** chọn khách → chọn sản phẩm → app tự điền giá → lưu.
-  3. **Ghi thu.**
-  4. **Công nợ:** xếp theo số ngày nợ, có khoản chờ xác nhận và khoản cần kiểm tra.
-  5. **Duyệt kết quả AI:** thẻ kết quả với ba nút **Duyệt / Sửa / Bỏ**, có ô để trống khi AI không chắc.
-  6. **Tính lượng cỗ/tiệc:** đã cài sẵn phép thử 500 khách.
-  7. **Hồ sơ khách.**
-- Chủ bấm thử và góp ý. Sửa bản mẫu cho đến khi chủ đồng ý.
-- Cách chủ xem bản mẫu (mở file, hay dùng một đường link riêng tư chỉ chủ xem được) sẽ **hỏi chủ trước** khi làm, theo quy tắc 9 trong CLAUDE.md.
+- Bản mẫu chỉ gồm giao diện: không có cơ sở dữ liệu, không cần tài khoản, không lưu được gì. Mọi số liệu đều là dữ liệu giả.
+- Các màn hình còn lại chưa làm ở đây. Mỗi màn sẽ có bản mẫu bấm thử riêng, dựng **ở đầu bước làm ra màn đó**:
+  - Bước 1: Hôm nay, Công nợ, Hồ sơ khách.
+  - Bước 2: Ghi thu.
+  - Bước 4: Duyệt kết quả AI (Duyệt / Sửa / Bỏ).
+  - Bước 6: Tính lượng cỗ/tiệc.
+- Chủ bấm thử, góp ý, rồi duyệt.
+- Cách chủ xem bản mẫu (mở file, hay dùng đường link riêng tư chỉ chủ xem được) sẽ **hỏi chủ trước** khi làm, theo quy tắc 9 trong CLAUDE.md.
 
 ✅ Kiểm tra:
-- Chủ mở được đủ 7 màn hình trên điện thoại và bấm thử được từ đầu đến cuối luồng nhập đơn.
-- Màn cỗ/tiệc ra đúng kết quả phép thử: 500 miếng, ≈27,8 kg → 518 miếng, ≈28,8 kg → chốt 29 kg.
+- Trên điện thoại, chủ mở được cả 2 màn và đi hết luồng nhập một đơn giả.
+- Đơn giả 1.000.000đ tiền hàng hiện đúng khoản thu thêm 45.000đ và tổng phải thu 1.045.000đ.
 - Chủ duyệt giao diện. **Chưa duyệt thì chưa sang Bước 0.**
 
 **Bước 0 — Nền móng, thiết kế với dữ liệu giả, kiểm tra phân quyền (chưa có dữ liệu thật)**
+
+**Giới hạn của Bước 0 (cập nhật 03/12/2026):**
+- Giao diện chỉ gồm **2 màn hình** đã duyệt ở Bước 0a (danh sách khách, nhập đơn), cộng với màn đăng nhập.
+- Phép thử hai cách chạy app cũng chỉ dùng 2 màn này.
+
+**Trần thời gian (đề xuất, chủ chỉnh nếu muốn):**
+- Bước 0a: tối đa **2 ngày làm việc**.
+- Bước 0: tối đa **5 ngày làm việc**, tính từ khi chủ tạo xong tài khoản Supabase.
+- Nếu chạm trần mà chưa đạt hết các điểm kiểm tra thì **dừng lại và báo chủ**: đã xong gì, còn gì, vướng ở đâu, cần thêm bao lâu. Chủ quyết định làm tiếp hay đổi cách, rồi mới làm tiếp.
 
 Việc cần làm:
 - Kiểm lại giá và điều khoản ở mục 1.3 trên trang chính thức, ghi ngày kiểm.
@@ -448,7 +498,7 @@ Việc cần làm:
 - Chủ tự tạo tài khoản Supabase và Cloudflare, làm theo hướng dẫn từng bước. Khóa bí mật do chủ tự dán vào phần cài đặt của từng dịch vụ, không dán vào chat (mục 1.6).
 - Tạo app có màn hình đăng nhập và khung phân quyền.
 - Nạp **dữ liệu giả**: khoảng 15 khách hư cấu, 60 đơn, vài khoản nợ quá hạn, 1 đơn cỗ/tiệc, 1 điều chỉnh giao thiếu, 1 khoản cọc.
-- Dựng các màn hình Hôm nay, Hồ sơ khách, Ghi thu trên dữ liệu giả để chủ dùng thử trên điện thoại và góp ý giao diện.
+- Dựng 2 màn hình danh sách khách và nhập đơn (theo bản mẫu đã duyệt) trên dữ liệu giả, để chủ dùng thử trên điện thoại.
 - Tắt chức năng tự đăng ký. Chủ thêm tài khoản bằng cách mời qua email.
 - Tạo **tài khoản giả cho từng vai trò**: chủ, kế toán, nhân viên bán hàng A, nhân viên bán hàng B, marketing. A và B phụ trách hai nhóm khách giả khác nhau.
 - Chạy sao lưu, rồi thử khôi phục lần đầu.
@@ -487,7 +537,8 @@ Việc cần làm:
 
 **Bước 2 — Ghi đơn, ghi thu, ghi điều chỉnh nhanh trên điện thoại**
 
-- Danh mục sản phẩm, bảng giá, VAT.
+- Danh mục sản phẩm, bảng giá, khoản thu thêm (mặc định 4,5%; sửa được theo khách và theo đơn).
+- Bộ đếm doanh thu năm, cảnh báo ở 80% mốc, việc "chuẩn bị hóa đơn điện tử" hiện trên màn Hôm nay (mục 3.2).
 - Ghi đơn hàng; tự sinh khoản nợ kèm hạn trả.
 - Ghi tiền thu, tiền cọc.
 - Ghi điều chỉnh: giao thiếu, giao nhầm, trả hàng.
@@ -495,7 +546,10 @@ Việc cần làm:
 
 ✅ Kiểm tra:
 - Ghi một đơn hoặc một khoản thu trong dưới 30 giây.
-- Thử ba tình huống giả, mỗi tình huống công nợ và VAT đều đúng như tính tay:
+- Đơn giả 1.000.000đ tiền hàng ra đúng khoản thu thêm 45.000đ và tổng phải thu 1.045.000đ. Sửa tỉ lệ riêng cho một khách giả và sửa tỉ lệ trên một đơn giả: cả hai đều tính đúng, có ghi nhật ký.
+- Công nợ gồm cả khoản thu thêm. Khách trả một phần thì tiền được chia đúng vào hai phần.
+- Bộ đếm doanh thu: nạp đơn giả cho tới khi vượt 80% mốc (có thể hạ mốc trong cài đặt để thử) thì cảnh báo và việc hóa đơn điện tử hiện lên.
+- Thử ba tình huống giả, mỗi tình huống công nợ và khoản thu thêm đều đúng như tính tay:
   - Giao thiếu 2 kg.
   - Giao nhầm dòng sản phẩm.
   - Trả lại 1 kg.
@@ -564,9 +618,12 @@ Việc cần làm:
 
 ✅ Kiểm tra: bảng kết quả của cả 5 lần chạy, chủ duyệt rồi mới bật cho dữ liệu thật.
 
-**Bước 5 — Báo cáo dòng tiền theo ngày và theo tuần.**
+**Bước 5 — Báo cáo dòng tiền theo ngày và theo tuần, tách tiền hàng và khoản thu thêm; xuất sổ doanh thu S1a-HKD.**
 
-✅ Kiểm tra: "tiền đã thu" bằng tổng các khoản thu đã xác nhận, và khớp với sao kê ngân hàng của tuần đó.
+✅ Kiểm tra:
+- "Tiền đã thu" bằng tổng các khoản thu đã xác nhận, và khớp với sao kê ngân hàng của tuần đó.
+- Hai phần tiền hàng và khoản thu thêm cộng lại bằng đúng tổng.
+- File S1a-HKD xuất ra đúng các cột của mẫu chính thức do chủ hoặc kế toán cung cấp. Chưa có mẫu thì phần này ghi N/A và chờ.
 
 **Bước 6 — Công cụ tính lượng cỗ/tiệc.**
 
@@ -611,12 +668,13 @@ Việc cần làm:
 - Bước 0 thử cả hai cách chạy app (mục 1.5), ưu tiên cách đơn giản, ít phần cần bảo trì.
 - Bắt buộc đọc chính sách dữ liệu của nhà cung cấp AI và ghi kết quả trước Bước 4. Nhà cung cấp AI được chọn ở Bước 4, sau khi thử 20 đoạn chat mẫu.
 - Chủ tự tạo tài khoản Supabase ở Bước 0, có hướng dẫn từng bước. Không dán khóa bí mật vào chat.
+- 03/12/2026: Đổi phần VAT thành **khoản thu thêm** (mặc định 4,5%, mục 3.1). Thêm bộ đếm doanh thu năm và sổ doanh thu S1a-HKD (mục 3.2). Giới hạn Bước 0a và Bước 0 ở 2 màn hình mẫu, có trần thời gian.
 - 03/12/2026: Thêm Bước 0a (bản mẫu bấm thử), kiểm thử phân quyền theo từng vai trò, kiểm thử bởi agent độc lập, quy định không có trang đăng ký công khai, tách công cụ AI thành nhóm đọc và nhóm ghi, file `prompts/extract.md`, và mục "Ba câu hỏi gốc".
 - 03/12/2026: Thêm `CLAUDE.md` gồm 10 quy tắc làm việc cho AI, và `.gitignore` để các file `.env*` không bị đưa lên GitHub.
 
 **Còn chờ chủ quyết:**
-1. **Duyệt lại toàn bộ bản kế hoạch này.** Đây là điều kiện để bắt đầu Bước 0.
+1. **Duyệt lại toàn bộ bản kế hoạch này**, gồm cả trần thời gian cho Bước 0a và Bước 0 (đề xuất 2 và 5 ngày làm việc). Đây là điều kiện để bắt đầu Bước 0.
 2. **Chỗ chạy app**: chủ tự kiểm giá và điều khoản trên trang chính thức rồi chốt (mục 1.4). Cần chốt trước khi đưa app lên mạng ở Bước 0.
 3. Ngày chốt để chuyển dữ liệu: chọn khi Bước 1 sẵn sàng.
-4. Thuế suất VAT cho từng dòng sản phẩm: **chủ hỏi kế toán và gửi trước Bước 2** (đã hẹn 03/12/2026). Tài liệu này không tự giả định thuế suất. Chưa nhận được thuế suất thì Bước 2 chưa bật phần tính VAT, và ô thuế suất hiện N/A.
+4. **Khoản thu thêm và thuế (cập nhật 03/12/2026):** mức 4,5% đã có từ thỏa thuận với khách, **không còn là điều kiện chặn Bước 2**. Chỉ còn chờ ba việc: (a) tên gọi chính thức và cách kê khai thuế, chờ cơ quan thuế xác nhận; (b) khoản thu thêm có tính vào doanh thu không, hiện N/A; (c) mẫu gốc S1a-HKD do chủ hoặc kế toán cung cấp, cần có trước Bước 5.
 5. Duyệt con số dùng để đối chiếu ở mốc 2 tuần (số phút ghi sổ mỗi ngày, xem "Ba câu hỏi gốc"), và tự bấm giờ 3 ngày trước Bước 0.
