@@ -19,3 +19,13 @@ App quản lý khách hàng, đơn hàng, công nợ của HH86 Food. Kế hoạ
 8. **Không bao giờ ghi vào Google Sheet "Sổ khách hàng" cũ.** Chỉ được đọc.
 9. **Dừng và hỏi chủ trước** khi làm bất cứ việc gì liên quan đến: chi phí, quyền truy cập, dữ liệu thật, lịch chạy tự động, hoặc đưa app lên mạng.
 10. **Ghi lại quyết định ngay.** Khi một quyết định thay đổi, cập nhật `docs/plan.md` ngay lúc đó và ghi rõ ngày (dd/mm/yyyy).
+11. **Commit trước mỗi thay đổi lớn và báo chủ.** Thay đổi lớn là thay đổi về bảng dữ liệu, phân quyền hoặc giao diện. Trước khi làm, commit phần đang có để quay lại được, rồi báo chủ mã commit đó.
+
+## Mẫu báo lỗi
+
+Khi chủ báo lỗi, hoặc khi AI báo lỗi cho chủ, dùng mẫu sau:
+
+- **Ở màn hình nào / làm thao tác gì:** …
+- **Mong đợi:** điều lẽ ra phải xảy ra.
+- **Thực tế:** điều đã xảy ra.
+- **Ảnh chụp màn hình:** khoanh đỏ chỗ sai. Ảnh chỉ được chứa dữ liệu giả; nếu lỡ có dữ liệu thật thì che đi trước khi gửi.

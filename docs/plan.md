@@ -5,6 +5,33 @@
 
 ---
 
+## Ba câu hỏi gốc
+
+**1. Ai gặp vấn đề?**
+- Trước hết là chủ HH86: hiện tự làm phần lớn việc bán hàng, chăm khách và theo dõi tiền.
+- Sau này là nhân viên bán hàng và kế toán, khi đội lên 3–6 người.
+- Gián tiếp là khách sỉ: bị nhắc nợ muộn hoặc nhắc nhầm, bị quên lời hứa về giá hay ngày giao.
+
+**2. Hiện đang xử lý thế nào?**
+- Thông tin nằm ở bốn nơi: Zalo, điện thoại, Sheet "Sổ khách hàng" và các cuộc chat AI.
+- Cùng một việc phải chép đi chép lại nhiều lần.
+- Nhắc nợ và nhắc tái mua dựa vào trí nhớ, cộng với cột Nhắc việc trong Sổ.
+- Sổ không được cập nhật đều: ngày 03/12/2026 mới có 3 khách và 18 giao dịch, trong khi thực tế có dưới 20 khách sỉ.
+
+**3. Nếu không giải quyết thì mất gì?**
+- Tiền thu chậm, vì quên nhắc nợ hoặc không biết khoản nào đã quá hạn.
+- Mất đơn, vì không nhắc khách đúng kỳ nhập lại.
+- Mất uy tín, vì quên lời hứa với khách.
+- Mất thời gian ghi sổ mỗi ngày.
+
+**Con số dùng để đối chiếu ở mốc 2 tuần sau Bước 2:** **số phút mỗi ngày chủ dành cho việc ghi sổ và tìm thông tin khách, nợ, đơn.**
+- **Mức hiện tại: N/A.** Chủ tự bấm giờ trong 3 ngày làm việc trước khi bắt đầu Bước 0, rồi lấy số trung bình.
+- **Ở mốc 2 tuần:** chủ bấm giờ lại 3 ngày theo đúng cách cũ để so sánh.
+- **Kết quả mong đợi:** số phút giảm. Nếu không giảm, đây là một lý do để dừng và xem lại hướng đi (mục 7).
+- Con số này do chủ đề xuất chọn, chờ chủ duyệt.
+
+---
+
 ## 0. Bối cảnh và những gì đã chốt
 
 **Vì sao cần làm:** Thông tin về khách, đơn hàng và công nợ đang nằm rải rác ở Zalo, điện thoại, Sheet và các cuộc chat AI. Hậu quả là phải nhập lại nhiều lần, dễ quên lời hứa với khách và quên nhắc nợ. Kỳ thử "P1 – live pilot 24/11–01/12/2026" trên Sheet gặp hai vướng mắc:
@@ -194,6 +221,15 @@ Vai trò là **một danh sách**, sau này thêm vai trò mới không cần l�
 - Không xóa giao dịch đã ghi; sai thì sửa bằng dòng điều chỉnh.
 - AI chỉ đọc được dữ liệu trong quyền của người đang hỏi.
 
+**Tài khoản:**
+- **Không có trang đăng ký công khai.** Chức năng tự đăng ký bị tắt ngay trong Supabase, không chỉ ẩn trên giao diện.
+- Chỉ chủ mới thêm được tài khoản, bằng cách mời qua email và gán vai trò.
+- Khóa một tài khoản không làm mất dữ liệu người đó đã ghi.
+
+**Công cụ AI tách làm hai nhóm:**
+- **Nhóm đọc:** tra cứu khách, đơn, công nợ, lời hứa. AI dùng **đúng phiên đăng nhập của người đang dùng**, nên chỉ thấy dữ liệu người đó được phép xem. AI không bao giờ dùng khóa quản trị.
+- **Nhóm ghi:** tạo đơn, ghi tiền thu, ghi lời hứa, hẹn ngày… AI **không tự ghi**. AI chỉ tạo một **thẻ xác nhận**, hiện đúng những gì sắp được lưu, với ba nút **Duyệt / Sửa / Bỏ**. Chỉ khi người dùng bấm Duyệt, dữ liệu mới được lưu, và lưu theo quyền của chính người đó.
+
 ---
 
 ## 3. Dữ liệu cần lưu
@@ -273,11 +309,11 @@ Viết bằng lời. Mỗi "bảng" giống một tab trong Sheet.
    - Ghi đơn: app tự điền giá đã hứa hoặc giá theo nhóm, tự tính VAT.
    - Ghi thu: khoảng 3 lần chạm.
    - **Ghi điều chỉnh** (giao thiếu, nhầm, trả hàng): mở từ ngay trong đơn.
-5. **Dán chat / ghi chú (AI)** → bản nháp → kiểm tra trùng → chủ duyệt rồi mới lưu.
+5. **Dán chat / ghi chú (AI)**: dán đoạn chat → AI soạn bản nháp → app kiểm tra trùng → hiện thẻ kết quả, mỗi mục có ba nút **Duyệt / Sửa / Bỏ**. Ô nào AI không chắc thì để trống và tô màu, để người dùng tự điền.
 6. **Công nợ**: xếp theo số ngày đã nợ; tách riêng khoản chờ xác nhận và khoản cần kiểm tra.
 7. **Báo cáo dòng tiền** theo ngày và theo tuần.
 8. **Tính lượng cỗ/tiệc**: chi tiết ở mục dưới.
-9. **Trợ lý AI**: chỉ đọc dữ liệu, mỗi câu trả lời đều kèm nguồn.
+9. **Trợ lý AI**: hỏi đáp trong phạm vi quyền của người đăng nhập, mỗi câu trả lời đều kèm nguồn. Nếu cần ghi dữ liệu, trợ lý chỉ tạo thẻ xác nhận (Duyệt / Sửa / Bỏ), không tự ghi.
 10. **Cài đặt** (chỉ chủ vào được): sản phẩm, bảng giá, thuế VAT, nhóm khách, người dùng, trần chi phí AI, sao lưu.
 11. **Đối chiếu**: chi tiết ở mục 5.
 
@@ -384,6 +420,26 @@ Chia thành các bước nhỏ, bước nào cũng kiểm tra được. **Không
 
 ### Giai đoạn 1 — dùng được ngay cho nhắc nợ và nhắc tái mua
 
+**Bước 0a — Bản mẫu bấm thử (dữ liệu giả, chưa phải code thật)**
+
+Việc cần làm:
+- Dựng một **bản mẫu để bấm thử trên điện thoại**. Bản mẫu chỉ gồm giao diện: không có cơ sở dữ liệu, không cần tài khoản, không lưu được gì. Mọi số liệu trong bản mẫu là dữ liệu giả.
+- Bản mẫu có các màn hình:
+  1. **Hôm nay.**
+  2. **Nhập đơn trên điện thoại:** chọn khách → chọn sản phẩm → app tự điền giá → lưu.
+  3. **Ghi thu.**
+  4. **Công nợ:** xếp theo số ngày nợ, có khoản chờ xác nhận và khoản cần kiểm tra.
+  5. **Duyệt kết quả AI:** thẻ kết quả với ba nút **Duyệt / Sửa / Bỏ**, có ô để trống khi AI không chắc.
+  6. **Tính lượng cỗ/tiệc:** đã cài sẵn phép thử 500 khách.
+  7. **Hồ sơ khách.**
+- Chủ bấm thử và góp ý. Sửa bản mẫu cho đến khi chủ đồng ý.
+- Cách chủ xem bản mẫu (mở file, hay dùng một đường link riêng tư chỉ chủ xem được) sẽ **hỏi chủ trước** khi làm, theo quy tắc 9 trong CLAUDE.md.
+
+✅ Kiểm tra:
+- Chủ mở được đủ 7 màn hình trên điện thoại và bấm thử được từ đầu đến cuối luồng nhập đơn.
+- Màn cỗ/tiệc ra đúng kết quả phép thử: 500 miếng, ≈27,8 kg → 518 miếng, ≈28,8 kg → chốt 29 kg.
+- Chủ duyệt giao diện. **Chưa duyệt thì chưa sang Bước 0.**
+
 **Bước 0 — Nền móng, thiết kế với dữ liệu giả, kiểm tra phân quyền (chưa có dữ liệu thật)**
 
 Việc cần làm:
@@ -393,7 +449,8 @@ Việc cần làm:
 - Tạo app có màn hình đăng nhập và khung phân quyền.
 - Nạp **dữ liệu giả**: khoảng 15 khách hư cấu, 60 đơn, vài khoản nợ quá hạn, 1 đơn cỗ/tiệc, 1 điều chỉnh giao thiếu, 1 khoản cọc.
 - Dựng các màn hình Hôm nay, Hồ sơ khách, Ghi thu trên dữ liệu giả để chủ dùng thử trên điện thoại và góp ý giao diện.
-- Tạo **hai tài khoản nhân viên giả**, A và B, mỗi người phụ trách một nhóm khách giả khác nhau.
+- Tắt chức năng tự đăng ký. Chủ thêm tài khoản bằng cách mời qua email.
+- Tạo **tài khoản giả cho từng vai trò**: chủ, kế toán, nhân viên bán hàng A, nhân viên bán hàng B, marketing. A và B phụ trách hai nhóm khách giả khác nhau.
 - Chạy sao lưu, rồi thử khôi phục lần đầu.
 
 ✅ Kiểm tra:
@@ -403,8 +460,11 @@ Việc cần làm:
 - **Tài khoản A** không thấy khách của B (kể cả khi mở thẳng bằng đường link), không thấy giá vốn, không thấy tổng nợ, không xác nhận được khoản thu.
 - **Tài khoản B** cũng như vậy theo chiều ngược lại.
 - Khoản thu do A ghi hiện ở trạng thái "chờ xác nhận" bên tài khoản chủ.
+- **Không có cách nào tự đăng ký**, kể cả gọi thẳng vào Supabase. Thử đăng ký bằng một email lạ thì bị từ chối.
+- **Kiểm thử phân quyền theo từng vai trò:** đăng nhập lần lượt bằng tài khoản giả của chủ, kế toán, bán hàng A, bán hàng B, marketing. Thử **từng dòng trong bảng phân quyền ở mục 2**: việc được phép thì làm được, việc không được phép thì bị chặn, kể cả khi mở thẳng bằng đường link. Kết quả ghi thành bảng "vai trò × quyền: đạt / không đạt".
+- **Kiểm thử bởi một agent độc lập:** giao cho một AI agent mới, **không có bối cảnh của quá trình xây dựng**. Agent này chỉ nhận đường link bản chạy thử, các tài khoản giả và danh sách việc cần thử. Nó tự thử dùng app và cố vượt quyền, rồi viết báo cáo. Báo cáo được chuyển nguyên văn cho chủ. Mọi lỗi agent tìm ra phải được sửa và thử lại.
 - Khôi phục sao lưu khớp đúng các số tổng.
-- Chủ đồng ý với giao diện.
+- Giao diện khớp với bản mẫu chủ đã duyệt ở Bước 0a.
 
 **Chỉ khi Bước 0 đạt hết các điểm trên mới được nhập dữ liệu thật.**
 
@@ -460,6 +520,12 @@ Việc cần làm:
 Việc cần làm:
 - Che số điện thoại trước khi gửi cho AI.
 - AI trả kết quả theo mẫu cố định; phần mềm kiểm tra lại.
+- **Câu lệnh (prompt) trích xuất được lưu ở file `prompts/extract.md`** trong repo, có lịch sử thay đổi. Nguyên tắc ghi trong file:
+  - **Không suy đoán.** Chỉ lấy những gì có trong đoạn chat.
+  - **Thiếu hoặc không chắc thì để trống** và đánh dấu "không chắc". Không tự điền giá, số lượng, ngày hay tên khách.
+  - Ví dụ trong file chỉ dùng dữ liệu giả.
+  - Mỗi lần sửa file này phải chạy lại toàn bộ bộ thử ở dưới.
+- Màn duyệt kết quả có ba nút **Duyệt / Sửa / Bỏ** cho từng mục (như bản mẫu ở Bước 0a).
 - Có cảnh báo trùng.
 - Có trần chi phí **100.000đ/tháng**: khi dùng tới 80% trần thì báo chủ; vượt trần thì AI tự dừng, các chức năng khác của app vẫn chạy bình thường.
 - Các chức năng của bước này được liệt kê ở trên, nhưng chỉ được làm sau khi qua điều kiện bắt buộc bên dưới.
@@ -515,11 +581,18 @@ Việc cần làm:
 
 **Bước 8 — Mở cho nhân viên thật**
 
-✅ Kiểm tra: chạy lại đúng các phép thử phân quyền của Bước 0, lần này với tài khoản thật.
+✅ Kiểm tra: chạy lại phép thử phân quyền theo từng vai trò (chủ, kế toán, bán hàng, marketing) của Bước 0, lần này với tài khoản thật, và cho agent độc lập thử lại một lần nữa.
 
-**Bước 9 — Trợ lý AI hỏi đáp (chỉ đọc).**
+**Bước 9 — Trợ lý AI hỏi đáp**
 
-✅ Kiểm tra: mỗi câu trả lời đều kèm nguồn; nhân viên hỏi về khách không thuộc mình thì bị từ chối.
+- Nhóm công cụ đọc dùng phiên đăng nhập của người đang hỏi.
+- Nhóm công cụ ghi chỉ tạo thẻ xác nhận (Duyệt / Sửa / Bỏ), xem mục 2.
+
+✅ Kiểm tra:
+- Mỗi câu trả lời đều kèm nguồn.
+- Nhân viên hỏi về khách không thuộc mình thì bị từ chối. Thử với từng vai trò.
+- Yêu cầu AI "ghi thu 1 triệu cho khách X" thì AI chỉ tạo thẻ xác nhận. Nếu bấm Bỏ, dữ liệu không thay đổi gì (kiểm qua nhật ký thay đổi).
+- Agent độc lập thử dụ AI vượt quyền hoặc tự ghi dữ liệu, và không làm được.
 
 **Bước 10 — Ngừng hẳn Sổ cũ**
 
@@ -538,6 +611,7 @@ Việc cần làm:
 - Bước 0 thử cả hai cách chạy app (mục 1.5), ưu tiên cách đơn giản, ít phần cần bảo trì.
 - Bắt buộc đọc chính sách dữ liệu của nhà cung cấp AI và ghi kết quả trước Bước 4. Nhà cung cấp AI được chọn ở Bước 4, sau khi thử 20 đoạn chat mẫu.
 - Chủ tự tạo tài khoản Supabase ở Bước 0, có hướng dẫn từng bước. Không dán khóa bí mật vào chat.
+- 03/12/2026: Thêm Bước 0a (bản mẫu bấm thử), kiểm thử phân quyền theo từng vai trò, kiểm thử bởi agent độc lập, quy định không có trang đăng ký công khai, tách công cụ AI thành nhóm đọc và nhóm ghi, file `prompts/extract.md`, và mục "Ba câu hỏi gốc".
 - 03/12/2026: Thêm `CLAUDE.md` gồm 10 quy tắc làm việc cho AI, và `.gitignore` để các file `.env*` không bị đưa lên GitHub.
 
 **Còn chờ chủ quyết:**
@@ -545,3 +619,4 @@ Việc cần làm:
 2. **Chỗ chạy app**: chủ tự kiểm giá và điều khoản trên trang chính thức rồi chốt (mục 1.4). Cần chốt trước khi đưa app lên mạng ở Bước 0.
 3. Ngày chốt để chuyển dữ liệu: chọn khi Bước 1 sẵn sàng.
 4. Thuế suất VAT cho từng dòng sản phẩm: **chủ hỏi kế toán và gửi trước Bước 2** (đã hẹn 03/12/2026). Tài liệu này không tự giả định thuế suất. Chưa nhận được thuế suất thì Bước 2 chưa bật phần tính VAT, và ô thuế suất hiện N/A.
+5. Duyệt con số dùng để đối chiếu ở mốc 2 tuần (số phút ghi sổ mỗi ngày, xem "Ba câu hỏi gốc"), và tự bấm giờ 3 ngày trước Bước 0.
