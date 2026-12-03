@@ -37,8 +37,10 @@ Sổ mới chỉ ghi được một phần nhỏ thực tế. Phần lớn thôn
 | Chu kỳ tái mua | Khách có từ 3 đơn trở lên: lấy khoảng cách **trung vị** giữa các lần mua (trung vị là giá trị ở giữa khi xếp các khoảng cách từ ngắn đến dài). Khách ít đơn hơn: dùng số chủ nhập; nếu chưa có thì dùng mặc định của nhóm khách; nếu vẫn không có thì ghi **N/A**. Chủ luôn sửa tay được. Khách cỗ/tiệc chỉ được nhắc theo ngày hẹn |
 | Cách thu tiền | Không có lịch cố định: khách mới thường trả sau 2–3 ngày, khách quen sau 1–2 tuần. Có các hình thức gối đầu (trả đơn cũ khi lấy đơn mới), chốt nợ theo tuần hoặc tháng, đặt cọc (với cỗ/tiệc) |
 | Hướng công nghệ | **Phương án C** (chủ đồng ý hướng đi, 03/12/2026) |
-| Chỗ chạy app | **Cloudflare, gói miễn phí.** Chỉ chốt sau khi kiểm xong điều khoản thương mại và chạy thử Next.js (mục 1.4). Chưa dùng Vercel Pro |
-| AI | Dùng API AI trả phí. **Trần chi phí: 150.000đ/tháng**, tăng sau nếu cần. Nhà cung cấp AI được chọn ở Bước 4, sau khi thử 20 đoạn chat mẫu. Che số điện thoại trước khi gửi cho AI |
+| Chỗ chạy app | **Chưa chốt.** Chủ tự mở trang chính thức để kiểm giá và điều khoản (mục 1.4). Chưa dùng Vercel Pro |
+| AI | Dùng API AI trả phí. **Trần chi phí: 100.000đ/tháng**, tăng sau nếu cần. Nhà cung cấp AI được chọn ở Bước 4, sau khi thử 20 đoạn chat mẫu. Che số điện thoại trước khi gửi cho AI |
+| Cách chuyển dữ liệu | **Cách (b): chuyển hẳn tại một ngày chốt.** Chủ tự lập danh sách công nợ đầu kỳ từ sao kê, Zalo và phiếu giao (mục 5) |
+| Mốc xem lại hướng đi | Sau Bước 2: nếu trong 2 tuần chủ không dùng app mỗi ngày thì **dừng và xem lại hướng** (mục 7) |
 | Tài khoản và khóa bí mật | Chủ tự tạo tài khoản Supabase (và Cloudflare) ở Bước 0, có hướng dẫn từng bước. **Không dán khóa bí mật (key) vào chat** (xem mục 1.5) |
 | Quyền của nhân viên | Thấy công nợ của khách mình phụ trách. Khoản thu do nhân viên ghi phải chờ chủ xác nhận. Không thấy giá vốn, không thấy tổng nợ của công ty |
 | Nhắc việc | Giai đoạn 1: mở app là thấy việc cần làm. **Nhắc việc hằng ngày** (email hoặc thông báo trên điện thoại) để sang **giai đoạn 2** |
@@ -88,7 +90,7 @@ App mới **giữ đúng tinh thần của Sổ**:
 - **Supabase:** cơ sở dữ liệu, đăng nhập và phân quyền.
 - **App web cài lên điện thoại** (dạng PWA, cài từ trình duyệt mà không cần qua kho ứng dụng).
 - **API AI:** có trần chi phí mỗi tháng.
-- **Nơi chạy app:** Cloudflare gói miễn phí, chờ hai điều kiện ở mục 1.4.
+- **Nơi chạy app:** chưa chốt (mục 1.4).
 
 ### 1.3 Giá và điều khoản (nguồn chính thức, ngày kiểm 03/12/2026)
 
@@ -109,9 +111,16 @@ App mới **giữ đúng tinh thần của Sổ**:
 - Giả định 1.000 lượt rút dữ liệu mỗi tháng, mỗi lượt khoảng 2.000 token đầu vào và 500 token đầu ra.
 - Tổng: khoảng 2 triệu token đầu vào × 0,10 USD + 0,5 triệu token đầu ra × 0,50 USD ≈ **0,45 USD/tháng**.
 
-Nhà cung cấp AI được chọn ở Bước 4, sau khi thử 20 đoạn chat mẫu. **Trần chi phí: 150.000đ/tháng** (chủ đã chốt).
+Nhà cung cấp AI được chọn ở Bước 4, sau khi thử 20 đoạn chat mẫu. **Trần chi phí: 100.000đ/tháng** (chủ đã chốt).
 
-### 1.4 Chỗ chạy app: Cloudflare gói miễn phí (chủ đã chọn, chờ hai điều kiện)
+### 1.4 Chỗ chạy app: chưa chốt
+
+**Cách làm đã thống nhất:**
+- Chủ tự mở trang chính thức của từng nhà cung cấp để kiểm giá và điều khoản, rồi ghi ngày kiểm vào bảng ở mục 1.3.
+- Chỗ chạy app phải được chốt **trước khi đưa app lên mạng** ở Bước 0. Trước thời điểm đó, giao diện với dữ liệu giả có thể xem trên bản chạy thử, chưa cần chỗ chạy chính thức.
+- Chưa dùng Vercel Pro, chưa phát sinh chi phí nào.
+
+Phần dưới đây là các điểm mình đã tìm hiểu về **Cloudflare gói miễn phí** (lựa chọn đang được cân nhắc), để chủ tiện kiểm tra.
 
 **Điều kiện 1 — Điều khoản có cho dùng thương mại không:**
 - Văn bản áp dụng cho gói miễn phí là *Self-Serve Subscription Agreement* của Cloudflare. Trang [cloudflare.com/website-terms](https://www.cloudflare.com/website-terms/) ghi rõ điều khoản website không áp dụng cho dịch vụ thuộc thỏa thuận này.
@@ -126,7 +135,7 @@ Nhà cung cấp AI được chọn ở Bước 4, sau khi thử 20 đoạn chat 
   2. Mở thử 50 lần các trang Hôm nay và Hồ sơ khách (dùng dữ liệu giả).
   3. **Đạt** khi không lỗi lượt nào và mỗi trang mở trong dưới 2 giây trên điện thoại dùng 4G.
 - **Nếu không đạt, đổi sang phương án dự phòng:** làm app dạng **trang tĩnh**. Trang tĩnh trên Cloudflare được miễn phí số lượt truy cập. App đọc và ghi thẳng vào Supabase; quyền vẫn được khóa trong cơ sở dữ liệu nên an toàn như cũ. Phần gọi AI chạy trên máy chủ của Supabase (Edge Functions), để khóa AI không bao giờ nằm trên điện thoại.
-- Kết quả hai điều kiện được trình chủ duyệt. **Chưa dùng Vercel Pro.**
+- Kết quả hai điều kiện được trình chủ, cùng với kết quả chủ tự kiểm giá và điều khoản. Chủ chốt chỗ chạy app.
 
 ### 1.5 Quy tắc với khóa bí mật (key)
 
@@ -285,7 +294,9 @@ Kết quả có nút **"Tạo đơn nháp"** để chuyển thẳng thành đơn
 - Phiếu giao hàng hoặc hóa đơn.
 - Xác nhận số dư nợ trực tiếp từ khách.
 
-Dù chọn cách nào, **Sổ cũ chỉ được đọc**: app không ghi vào Sổ, không sửa, không xóa dòng nào.
+**Chủ đã chọn cách (b)** (03/12/2026). Cách (a) được giữ lại bên dưới chỉ để tham khảo.
+
+Dù với cách nào, **Sổ cũ chỉ được đọc**: app không ghi vào Sổ, không sửa, không xóa dòng nào.
 
 ### Cách (a): Thí điểm 10–20 khách, ghi cả hai nơi trong 2 tuần
 
@@ -304,11 +315,11 @@ Dù chọn cách nào, **Sổ cũ chỉ được đọc**: app không ghi vào S
 - Chính việc nhập đôi lại sinh lỗi: quên ghi ở một bên, gây lệch giả.
 - Sổ đang không được cập nhật đều, nên phải bắt đầu ghi Sổ nghiêm túc trở lại.
 
-### Cách (b): Chuyển hẳn tại một ngày chốt, rồi đối chiếu với bằng chứng ngoài
+### Cách (b) — ĐÃ CHỌN: Chuyển hẳn tại một ngày chốt, rồi đối chiếu với bằng chứng ngoài
 
 **Làm thế nào:**
 1. Chọn một **ngày chốt**.
-2. Với từng khách, lập **số dư nợ đầu kỳ** tại ngày chốt, kèm bằng chứng: sao kê, tin Zalo, hoặc khách xác nhận.
+2. Chủ lập **danh sách công nợ đầu kỳ** tại ngày chốt, cho từng khách, từ ba nguồn: **sao kê ngân hàng, tin nhắn Zalo và phiếu giao**. Khoản nào cũng ghi rõ đến từ nguồn nào. App có màn hình nhập danh sách này: mỗi khoản phải điền nguồn bằng chứng, để trống thì app không cho lưu.
 3. Khoản nào không có bằng chứng thì nhập với trạng thái "cần kiểm tra" và **không cộng vào tổng**.
 4. Nhập lịch sử mua (từ Sổ và trí nhớ của chủ) chỉ để tính chu kỳ tái mua, không dùng để tính nợ.
 5. Từ ngày chốt trở đi, **chỉ ghi vào app**.
@@ -324,9 +335,9 @@ Dù chọn cách nào, **Sổ cũ chỉ được đọc**: app không ghi vào S
 - Cần dành vài giờ để lập số dư đầu kỳ.
 - Phụ thuộc vào việc sao lưu và khôi phục phải chạy tốt (xem mục 6).
 
-**Nếu chọn (b), mình gợi ý giảm rủi ro như sau:** chỉ chốt sau khi Bước 0 đã qua phép thử khôi phục sao lưu. Trong 2 tuần đầu, giữ thêm một bản xuất hằng ngày sang file chỉ chủ xem được.
+**Cách giảm rủi ro cho (b):** chỉ chốt sau khi Bước 0 đã qua phép thử khôi phục sao lưu. Trong 2 tuần đầu, giữ thêm một bản xuất hằng ngày sang file chỉ chủ xem được.
 
-**Chủ chọn: (a) hay (b)?** Chưa chốt.
+**Chủ đã chốt: cách (b).** Ngày chốt cụ thể sẽ do chủ chọn khi Bước 1 sẵn sàng, sau khi phép thử khôi phục sao lưu ở Bước 0 đã đạt.
 
 ---
 
@@ -353,7 +364,7 @@ Chia thành các bước nhỏ, bước nào cũng kiểm tra được. **Không
 
 Việc cần làm:
 - Kiểm lại giá và điều khoản ở mục 1.3 trên trang chính thức, ghi ngày kiểm.
-- Đọc trực tiếp mục 2.2.1 trong thỏa thuận dịch vụ của Cloudflare. Chạy phép thử Next.js trên Cloudflare gói miễn phí (mục 1.4). Trình kết quả để chủ chốt: giữ Next.js, hay đổi sang app dạng trang tĩnh.
+- Chủ tự kiểm giá và điều khoản trên trang chính thức (mục 1.4). Nếu vẫn cân nhắc Cloudflare: mình chạy phép thử Next.js trên gói miễn phí. Trình kết quả để chủ **chốt chỗ chạy app**, và chọn giữ Next.js hay đổi sang app dạng trang tĩnh. Chưa chốt thì chưa đưa app lên mạng.
 - Chủ tự tạo tài khoản Supabase và Cloudflare, làm theo hướng dẫn từng bước. Khóa bí mật do chủ tự dán vào phần cài đặt của từng dịch vụ, không dán vào chat (mục 1.5).
 - Tạo app có màn hình đăng nhập và khung phân quyền.
 - Nạp **dữ liệu giả**: khoảng 15 khách hư cấu, 60 đơn, vài khoản nợ quá hạn, 1 đơn cỗ/tiệc, 1 điều chỉnh giao thiếu, 1 khoản cọc.
@@ -362,7 +373,7 @@ Việc cần làm:
 - Chạy sao lưu, rồi thử khôi phục lần đầu.
 
 ✅ Kiểm tra:
-- Điều khoản Cloudflare đã được đọc trực tiếp, có ghi ngày kiểm. Phép thử Next.js đạt, hoặc đã chuyển sang app dạng trang tĩnh. Chủ đã duyệt kết quả.
+- Chủ đã chốt chỗ chạy app sau khi tự kiểm giá và điều khoản, có ghi ngày kiểm. Nếu dùng Cloudflare: phép thử Next.js đạt, hoặc đã chuyển sang app dạng trang tĩnh.
 - Trong code trên GitHub không có khóa bí mật nào; bước tự kiểm tra trước khi lưu code đang hoạt động.
 - Đăng nhập được, cài được app lên màn hình chính của điện thoại. Tài khoản lạ không vào được.
 - **Tài khoản A** không thấy khách của B (kể cả khi mở thẳng bằng đường link), không thấy giá vốn, không thấy tổng nợ, không xác nhận được khoản thu.
@@ -375,7 +386,10 @@ Việc cần làm:
 
 **Bước 1 — Nhắc công nợ và nhắc tái mua cho khách sỉ, với dữ liệu thật**
 
-- 1a. Chủ chọn cách chuyển dữ liệu (a) hoặc (b) ở mục 5. Ghép cột từ Sổ sang app, chủ duyệt bảng ghép cột. Nhập khách hàng và công nợ (hoặc số dư đầu kỳ nếu chọn cách b), kèm nguồn.
+- 1a. Chủ chọn **ngày chốt**.
+  - Nhập danh sách khách: ghép cột từ tab Khách hàng của Sổ sang app, chủ duyệt bảng ghép cột.
+  - Nhập **danh sách công nợ đầu kỳ** do chủ lập. Mỗi khoản ghi rõ nguồn: sao kê, Zalo hoặc phiếu giao.
+  - Từ ngày chốt trở đi, chỉ ghi vào app.
 - 1b. Màn hình Hôm nay phần nhắc nợ, với các nút Đã nhắc, Hẹn ngày trả, Ghi thu (trừ vào khoản cũ nhất trước).
 - 1c. Nhập lịch sử mua, tính chu kỳ, hiện danh sách khách đến kỳ tái mua và khách lâu chưa mua. Chủ sửa được chu kỳ của từng khách và mặc định của từng nhóm.
 - 1d. Hồ sơ khách bản gọn.
@@ -383,7 +397,7 @@ Việc cần làm:
 - Thử khôi phục sao lưu lần hai, lần này với dữ liệu thật.
 
 ✅ Kiểm tra:
-- Tổng nợ đã đối chiếu khớp với bằng chứng: với cách (a) là khớp Sổ cộng sao kê; với cách (b) là khớp bảng số dư đầu kỳ đã có bằng chứng.
+- Tổng nợ đã đối chiếu trên app khớp đúng với danh sách công nợ đầu kỳ chủ lập. Mọi khoản trong tổng đều có nguồn bằng chứng; khoản nào thiếu bằng chứng thì nằm ở mục "cần kiểm tra" và không được cộng vào tổng.
 - Kiểm tay toàn bộ khách sỉ (dưới 20 khách nên kiểm hết được).
 - Chu kỳ tái mua hợp lý theo hiểu biết của chủ; khách thiếu dữ liệu hiện N/A.
 
@@ -403,6 +417,14 @@ Việc cần làm:
   - Trả lại 1 kg.
 - Thêm hoặc ẩn một sản phẩm mà không cần sửa code.
 
+### 🚦 Mốc xem lại hướng đi (sau Bước 2)
+
+- **Thời gian theo dõi:** 2 tuần, tính từ ngày Bước 2 qua kiểm tra.
+- **Cách đo:** app ghi lại mỗi ngày chủ có mở app và có thao tác hay không (ghi đơn, ghi thu, đánh dấu đã nhắc, hẹn ngày). Chỉ mở app mà không làm gì thì không tính. Số liệu lấy từ nhật ký thay đổi, không dựa vào cảm nhận.
+- **Đạt:** chủ dùng app **mỗi ngày làm việc** trong 2 tuần. Khi đó mới sang Giai đoạn 2.
+- **Không đạt: dừng làm tính năng mới và xem lại hướng đi.** Cùng chủ tìm nguyên nhân: app khó dùng, thiếu tính năng, hay quy trình chưa hợp. Sau đó chủ quyết một trong ba hướng: sửa rồi đo lại 2 tuần / đổi hướng / dừng hẳn.
+- **Dữ liệu vẫn an toàn trong mọi trường hợp:** vẫn có bản sao lưu và bản xuất hằng ngày, chủ luôn lấy lại được toàn bộ dữ liệu.
+
 ### Giai đoạn 2
 
 **Bước 3 — Lời hứa với khách, bước tiếp theo, nhập khách tiềm năng.**
@@ -415,8 +437,18 @@ Việc cần làm:
 - Che số điện thoại trước khi gửi cho AI.
 - AI trả kết quả theo mẫu cố định; phần mềm kiểm tra lại.
 - Có cảnh báo trùng.
-- Có trần chi phí **150.000đ/tháng**: khi dùng tới 80% trần thì báo chủ; vượt trần thì AI tự dừng, các chức năng khác của app vẫn chạy bình thường.
-- Xác minh điều khoản về việc nhà cung cấp AI có dùng dữ liệu để huấn luyện hay không (mục 1.3) trước khi gửi dữ liệu thật.
+- Có trần chi phí **100.000đ/tháng**: khi dùng tới 80% trần thì báo chủ; vượt trần thì AI tự dừng, các chức năng khác của app vẫn chạy bình thường.
+- Các chức năng của bước này được liệt kê ở trên, nhưng chỉ được làm sau khi qua điều kiện bắt buộc bên dưới.
+
+**Điều kiện bắt buộc trước Bước 4 — đọc chính sách dữ liệu của nhà cung cấp AI:**
+- Với mỗi nhà cung cấp được đưa vào thử, đọc **chính sách dữ liệu và điều khoản dùng API chính thức**. Trả lời bốn câu hỏi:
+  1. Dữ liệu gửi qua API có được dùng để huấn luyện AI không?
+  2. Dữ liệu được lưu bao lâu?
+  3. Dữ liệu được lưu ở đâu?
+  4. Có tắt được việc lưu không?
+- Ghi đường link nguồn và ngày đọc. Câu nào không tìm được câu trả lời thì ghi N/A.
+- Nhà cung cấp nào dùng dữ liệu API để huấn luyện, hoặc không trả lời được câu 1, thì **bị loại**.
+- Trình chủ duyệt. Chưa duyệt thì không gửi bất kỳ dữ liệu nào cho AI, kể cả dữ liệu giả.
 
 **Vòng chọn nhà cung cấp AI** (chủ đã chốt cách làm):
 - Lấy **20 đoạn chat mẫu giả** từ bộ thử bên dưới, cho 2–3 nhà cung cấp AI chạy thử.
@@ -476,11 +508,13 @@ Việc cần làm:
 
 **Đã chốt (03/12/2026):**
 - Đồng ý hướng phương án C. Bước 0 chỉ bắt đầu sau khi chủ duyệt lại bản kế hoạch này.
-- Chạy app trên Cloudflare gói miễn phí, với hai điều kiện ở mục 1.4. Chưa dùng Vercel Pro.
-- Trần chi phí AI 150.000đ/tháng. Nhà cung cấp AI được chọn ở Bước 4, sau khi thử 20 đoạn chat mẫu.
+- Cách chuyển dữ liệu: **(b)**, chuyển hẳn tại ngày chốt. Chủ tự lập công nợ đầu kỳ từ sao kê, Zalo và phiếu giao.
+- Mốc xem lại hướng đi sau Bước 2 (mục 7).
+- Trần chi phí AI **100.000đ/tháng**. Nhà cung cấp AI được chọn ở Bước 4, sau khi thử 20 đoạn chat mẫu.
 - Chủ tự tạo tài khoản Supabase ở Bước 0, có hướng dẫn từng bước. Không dán khóa bí mật vào chat.
 
 **Còn chờ chủ quyết:**
 1. **Duyệt lại toàn bộ bản kế hoạch này.** Đây là điều kiện để bắt đầu Bước 0.
-2. Chọn cách chuyển dữ liệu: **(a)** thí điểm ghi cả hai nơi, hay **(b)** chuyển hẳn tại ngày chốt (mục 5). Cần chốt trước Bước 1.
-3. Thuế suất VAT cho từng dòng sản phẩm: chủ cung cấp theo hướng dẫn của kế toán hoặc cơ quan thuế. Tài liệu này không tự giả định thuế suất. Cần có trước Bước 2.
+2. **Chỗ chạy app**: chủ tự kiểm giá và điều khoản trên trang chính thức rồi chốt (mục 1.4). Cần chốt trước khi đưa app lên mạng ở Bước 0.
+3. Ngày chốt để chuyển dữ liệu: chọn khi Bước 1 sẵn sàng.
+4. Thuế suất VAT cho từng dòng sản phẩm: chủ cung cấp theo hướng dẫn của kế toán hoặc cơ quan thuế. Tài liệu này không tự giả định thuế suất. Cần có trước Bước 2.
