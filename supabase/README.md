@@ -1,0 +1,14 @@
+# Cơ sở dữ liệu HH86 (Supabase)
+
+- `migrations/`: các file tạo và thay đổi bảng, chạy theo thứ tự số trong tên file. Đã chạy rồi thì **không sửa file cũ**; muốn thay đổi thì thêm file mới.
+- `tests/buoc0_kiem_thu.sql`: bộ kiểm thử phân quyền và cách tính tiền. Bộ thử chạy trong một giao dịch rồi `ROLLBACK` ở cuối, nên không để lại dữ liệu. Chỉ chạy trên cơ sở dữ liệu thử có dữ liệu giả.
+
+## Bước 0
+
+| File | Nội dung |
+|---|---|
+| `20261204130000_buoc0_bang.sql` | 17 bảng theo `docs/schema-buoc0.md`; bật khóa quyền (RLS) cho mọi bảng |
+| `20261204130100_buoc0_quy_tac.sql` | Chặn xóa, nhật ký thay đổi, tự tính tiền, khóa đơn đã giao, tự sinh công nợ, trừ nợ cũ nhất trước |
+| `20261204130200_buoc0_phan_quyen.sql` | Ai xem và ghi được gì; người chưa đăng nhập không có quyền gì |
+
+Khi bị chặn, cơ sở dữ liệu trả về mã lỗi dạng `HH86_…`. App sẽ dịch các mã này sang tiếng Việt bằng file ngôn ngữ.
