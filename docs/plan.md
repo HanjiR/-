@@ -681,10 +681,11 @@ Việc cần làm:
 - Được thử Cloudflare ở Bước 0. Chủ tự kiểm giá và điều khoản trên trang chính thức **trước khi đưa dữ liệu thật lên**.
 - Mẫu S1a-HKD: chủ sẽ gửi file chính thức.
 - Bắt đầu Bước 0a ngày 04/12/2026. Trần 2 ngày làm việc tính đến hết 07/12/2026 (thứ Hai).
+- 04/12/2026: Bản mẫu Bước 0a được đăng lên một đường link **riêng tư, chỉ chủ xem được**, theo lựa chọn của chủ. Bản mẫu chỉ có dữ liệu giả. Link nằm trong cuộc trò chuyện, không ghi vào repo.
 
 **Còn chờ chủ quyết:**
-1. **Ngày chốt chuyển dữ liệu: N/A.** Trong tin nhắn duyệt, ô này vẫn để trống ("[điền ngày]"). Cần có trước Bước 1.
-2. **Con số đo ở mốc 2 tuần: N/A.** Ô này cũng còn để trống ("[điền]"). Đề xuất của mình vẫn là số phút ghi sổ mỗi ngày. Cần chốt, và chủ bấm giờ 3 ngày, trước Bước 0.
+1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
+2. **Con số đo ở mốc 2 tuần: N/A.** Ngày 04/12/2026, chủ nêu ví dụ "số khoản công nợ quên nhắc hoặc nhắc trễ trong một tháng", nhưng chưa chốt chọn con số nào và chưa có số ước lượng hiện tại. Cần chốt trước Bước 0.
 3. Chỗ chạy app chính thức: chốt sau phép thử ở Bước 0 và sau khi chủ tự kiểm giá, điều khoản.
 4. Khoản thu thêm: chờ cơ quan thuế xác nhận tên gọi chính thức và cách kê khai; chờ xác nhận có tính vào doanh thu không (hiện N/A).
 5. File mẫu S1a-HKD chính thức, cần có trước Bước 5.
