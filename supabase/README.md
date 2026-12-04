@@ -18,4 +18,11 @@
 - File này được sinh bởi `seed/tao_du_lieu_gia.py`, không sửa tay. Muốn đổi dữ liệu giả thì sửa file `.py` rồi sinh lại.
 - Dữ liệu đã nạp **không xóa được**, nên chỉ nạp vào project chạy thử, không bao giờ nạp vào project dữ liệu thật. File tự dừng nếu cơ sở dữ liệu đã có khách.
 
+## Sao lưu và thử khôi phục (`sao-luu/sao_luu.py`)
+
+- `xuat`: xuất toàn bộ dữ liệu các bảng ra một file JSON, kèm "dấu vân tay" (số dòng và mã băm) của từng bảng tại lúc xuất. Phần tài khoản đăng nhập chỉ lấy mã, **không lấy email hay mật khẩu**.
+- `khoi_phuc`: sinh file SQL để nạp lại dữ liệu vào một cơ sở dữ liệu mới đã chạy đủ các file trong `migrations/`.
+- So dấu vân tay của bản khôi phục với bản gốc. Phải khớp cả 17 bảng.
+- File sao lưu **không** đưa vào repo, **không** gửi qua tin nhắn hay email. Khi có dữ liệu thật, file chỉ nằm trong Google Drive riêng của chủ (mục 6 của `docs/plan.md`).
+
 Khi bị chặn, cơ sở dữ liệu trả về mã lỗi dạng `HH86_…`. App sẽ dịch các mã này sang tiếng Việt bằng file ngôn ngữ.

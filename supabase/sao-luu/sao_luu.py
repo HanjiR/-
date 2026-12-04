@@ -22,10 +22,11 @@ import sys
 TABLES = ["roles", "profiles", "settings", "customer_groups", "customers", "products", "product_costs",
           "group_prices", "promises", "orders", "order_lines", "order_adjustments", "receivables", "payments",
           "payment_allocations", "backup_log", "audit_log"]
+IDENTITY_ID = ["product_costs", "group_prices", "payment_allocations", "backup_log", "audit_log"]
 GENERATED = {"orders": ["grand_total"], "receivables": ["total_amount"]}
 
 FINGERPRINT_SQL = "set timezone = 'UTC';\n" + "\nunion all\n".join(
-    f"select '{t}' as bang, count(*) as so_dong, md5(coalesce(string_agg(x::text, '|' order by x::text), '')) as ma_bam "
+    f"select '{t}' as bang, count(*) as so_dong, md5(coalesce(string_agg(x::text, '|' order by x::text collate \"C\"), '')) as ma_bam "
     f"from public.{t} x" for t in TABLES) + ";"
 
 
@@ -45,12 +46,16 @@ def export(path):
     data = {"tables": {}}
     data["auth_user_ids"] = [r["id"] for r in api_query("select id from auth.users order by id")]
     for t in TABLES:
-        rows = api_query(f"select coalesce(json_agg(x order by x::text), '[]'::json) as j from public.{t} x")[0]["j"]
-        data["tables"][t] = rows
+        # Giữ nguyên văn bản JSON do Postgres trả về (không đọc qua Python), để số như 29.000 không bị đổi thành 29.
+        data["tables"][t] = api_query(f"select coalesce(json_agg(x order by x::text), '[]'::json)::text as j from public.{t} x")[0]["j"]
     data["fingerprint"] = api_query(FINGERPRINT_SQL)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False)
-    print("Đã xuất:", {t: len(v) for t, v in data["tables"].items()})
+    print("Đã xuất:", {t: len(json.loads(v)) for t, v in data["tables"].items()})
+
+
+def sql_str(text):
+    return "'" + text.replace("'", "''") + "'"
 
 
 def lit(v):
@@ -65,20 +70,21 @@ def restore_sql(src, out):
         lines.append("insert into auth.users (id) select (x->>0)::uuid from json_array_elements("
                      + lit([[i] for i in data["auth_user_ids"]]) + "::json) x on conflict do nothing;")
     for t in TABLES:
-        rows = data["tables"][t]
+        raw = data["tables"][t]
+        rows = json.loads(raw)
         if not rows:
             continue
         cols = [c for c in rows[0].keys() if c not in GENERATED.get(t, [])]
         collist = ", ".join(cols)
         # Bảng roles, settings đã có dòng mặc định từ migrations: ghi đè bằng dữ liệu sao lưu.
-        conflict = " on conflict (code) do nothing" if t == "roles" else \
+        conflict = " on conflict (code) do update set created_at = excluded.created_at, created_by = excluded.created_by" if t == "roles" else \
             " on conflict (id) do update set " + ", ".join(f"{c} = excluded.{c}" for c in cols if c != "id") if t == "settings" else ""
         lines.append(f"insert into public.{t} ({collist}) overriding system value "
-                     f"select {collist} from json_populate_recordset(null::public.{t}, {lit(rows)}::json){conflict};")
-    for t in TABLES:
-        lines.append(f"do $$ declare s text := pg_get_serial_sequence('public.{t}', 'id'); begin "
-                     f"if s is not null then perform setval(s, greatest((select coalesce(max(id), 0) from public.{t}), 1)); end if; "
-                     f"exception when others then null; end $$;")
+                     f"select {collist} from json_populate_recordset(null::public.{t}, {sql_str(raw)}::json){conflict};")
+    # Đặt lại bộ đếm của các cột số tự tăng, để dòng mới sau khôi phục không trùng số.
+    for t in IDENTITY_ID:
+        lines.append(f"select setval(pg_get_serial_sequence('public.{t}', 'id'), "
+                     f"greatest((select coalesce(max(id), 0) from public.{t}), 1));")
     lines.append("select setval(pg_get_serial_sequence('public.orders', 'order_no'), "
                  "greatest((select coalesce(max(order_no), 0) from public.orders), 1));")
     lines.append("commit;")

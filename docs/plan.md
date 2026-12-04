@@ -796,6 +796,15 @@ Việc cần làm:
   - Bước tải file riêng của Cloudflare bị proxy của môi trường đám mây chặn, nên các file giao diện được gói vào worker (`cloudflare/gen-assets.mjs`).
   - Chờ chủ dán khóa công khai lên Cloudflare và thử trên điện thoại.
 - 04/12/2026: Chủ dán khóa công khai lên Cloudflare (loại Secret) và **đăng nhập được app trên mạng**. Chủ yêu cầu phần công nợ, thanh toán, lịch sử đơn; đã ghi ở Bước 2. Chủ chọn **làm xong Bước 0 trước** (sao lưu/khôi phục, so sánh hai cách chạy app).
+- 04/12/2026: Chủ xác nhận khách KH-0001 và đơn #81 (do chủ thêm khi thử app) là **tên tự đặt**, không phải khách thật.
+- 04/12/2026: **Thử sao lưu và khôi phục lần đầu (dữ liệu giả): đạt.**
+  - Sao lưu bằng `supabase/sao-luu/sao_luu.py`, khôi phục vào một cơ sở dữ liệu mới ở máy tạm.
+  - Đủ 17/17 bảng khớp cả số dòng lẫn mã băm nội dung.
+  - Số tổng khớp đúng: 16 khách, 61 đơn, 55 khoản nợ, tổng còn nợ 18.477.925đ, tổng đã thu 60.609.925đ (số giả).
+  - Bộ kiểm thử 63/63 đạt trên bản khôi phục.
+  - Đã ghi vào bảng nhật ký sao lưu (dòng số 1, kết quả "khớp").
+  - Hai lỗi của script phát hiện trong lần thử đầu đã sửa: thứ tự sắp xếp chữ khác nhau giữa hai máy; số 29.000 bị viết thành 29.
+  - **Chưa làm:** tự sao lưu mỗi ngày vào Google Drive riêng của chủ. Việc này là chạy tự động và cấp quyền, sẽ hỏi chủ trước Bước 1.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
