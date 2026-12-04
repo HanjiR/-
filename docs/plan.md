@@ -26,7 +26,7 @@
 
 **Con số dùng để đối chiếu ở mốc 2 tuần sau Bước 2** (chủ chốt ngày 04/12/2026): **số khoản công nợ bị quên nhắc hoặc nhắc trễ trong một tháng.**
 - **Định nghĩa (đề xuất, chờ chủ duyệt):** một khoản nợ bị tính là "quên hoặc nhắc trễ" khi đã qua hạn trả, hoặc qua ngày khách hẹn trả, quá 1 ngày mà vẫn chưa có lần nhắc nào được ghi lại.
-- **Mức hiện tại: N/A.** Chủ có định ghi "khoảng … khoản/tháng" nhưng chưa điền số. Cần chủ ước lượng một con số trước Bước 0.
+- **Mức hiện tại: khoảng 5 khoản/tháng.** Đây là **ước lượng của chủ, chưa đo** (chủ cung cấp ngày 04/12/2026). Nguồn: ước lượng của chủ, không có số liệu đo. Khi so ở mốc 2 tuần cần nhớ đây là ước lượng, không phải số đo.
 - **Ở mốc 2 tuần:** app tự đếm từ nhật ký nhắc nợ, không dựa vào cảm nhận. Số đếm trong 2 tuần được nhân 2 để so với mức một tháng.
 - **Kết quả mong đợi:** số khoản giảm so với mức hiện tại. Nếu không giảm, đây là một lý do để dừng và xem lại hướng đi (mục 7).
 
@@ -169,6 +169,8 @@ Hai cách được thử trên **cùng 2 màn hình mẫu** (danh sách khách, 
 | Bảo mật | Quyền được khóa trong Supabase | Quyền được khóa trong Supabase, giống cách 1 |
 
 **Bảng so sánh sẽ trình chủ sau khi thử.** Ô nào chưa đo được thì ghi N/A.
+
+**Chủ đã đồng ý (04/12/2026):** ở Bước 0 thử Cloudflare **chỉ bằng dữ liệu giả**. Chủ tự kiểm giá và điều khoản chính thức trước khi đưa dữ liệu thật lên. Chưa kiểm xong thì không đưa dữ liệu thật lên Cloudflare.
 
 | Tiêu chí | Cách đo | Cách 1 | Cách 2 |
 |---|---|---|---|
@@ -715,9 +717,11 @@ Việc cần làm:
 - 04/12/2026: Thêm nhóm khách **Khách lẻ** (theo góp ý của chủ). Mặc định: không nhắc theo chu kỳ, trả tiền ngay (0 ngày), có bảng giá riêng. Chủ sửa được trong Cài đặt.
 - 04/12/2026: Con số đo ở mốc 2 tuần là số khoản công nợ quên hoặc nhắc trễ trong một tháng. Ngày chốt chuyển dữ liệu: chưa chốt, phải có trước Bước 1.
 
+- 04/12/2026: Mức hiện tại của con số đo: **khoảng 5 khoản/tháng**, ước lượng của chủ, chưa đo. Ngày chốt: vẫn chưa chốt. Hosting: Bước 0 thử Cloudflare chỉ bằng dữ liệu giả; chủ tự kiểm giá và điều khoản trước khi đưa dữ liệu thật lên.
+
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
-2. **Mức hiện tại của con số đo: N/A.** Chủ đã chốt con số là "số khoản công nợ quên hoặc nhắc trễ trong một tháng" (04/12/2026), nhưng chưa điền số ước lượng hiện tại. Cần có trước Bước 0.
-3. Chỗ chạy app chính thức: chốt sau phép thử ở Bước 0 và sau khi chủ tự kiểm giá, điều khoản.
+2. **Định nghĩa "quên hoặc nhắc trễ"** (mục Ba câu hỏi gốc): đề xuất đang chờ chủ duyệt. Mức hiện tại đã có: khoảng 5 khoản/tháng, ước lượng chưa đo (04/12/2026).
+3. Chỗ chạy app chính thức: chốt sau phép thử ở Bước 0 và sau khi chủ tự kiểm giá, điều khoản. Bước 0 được thử Cloudflare bằng dữ liệu giả (04/12/2026).
 4. Khoản thu thêm: chờ cơ quan thuế xác nhận tên gọi chính thức và cách kê khai; chờ xác nhận có tính vào doanh thu không (hiện N/A).
 5. File mẫu S1a-HKD chính thức, cần có trước Bước 5.
