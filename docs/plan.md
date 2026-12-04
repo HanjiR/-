@@ -140,7 +140,7 @@ App mới **giữ đúng tinh thần của Sổ**:
 
 Nhà cung cấp AI được chọn ở Bước 4, sau khi thử 20 đoạn chat mẫu. **Trần chi phí: 100.000đ/tháng** (chủ đã chốt).
 
-### 1.4 Chỗ chạy app: chưa chốt
+### 1.4 Chỗ chạy app: đã chốt cách 2 trên Cloudflare Workers (04/12/2026), chờ chủ kiểm điều khoản trước khi có dữ liệu thật
 
 **Cách làm đã thống nhất:**
 - Chủ tự mở trang chính thức của từng nhà cung cấp để kiểm giá và điều khoản, rồi ghi ngày kiểm vào bảng ở mục 1.3.
@@ -814,6 +814,17 @@ Việc cần làm:
   - Supabase thật, 50 lần gọi phần đăng nhập công khai: **0/50 lỗi** (trung vị 0,91 giây, cũng đo từ máy làm việc).
   - Tốc độ trên 4G: chủ tự thử trên điện thoại rồi báo lại. Hiện ghi N/A.
   - Đã xóa code cách 1 (`cach1-nextjs/`) khỏi nhánh làm việc. Code còn trong lịch sử, ở commit 3dbc93c.
+- 04/12/2026: Thêm **bước tự quét khóa bí mật trước mỗi lần commit** (`scripts/kiem_khoa.mjs`, chạy qua `.githooks/pre-commit`). Đã thử: chặn đúng một khóa giả. Quét toàn repo và toàn bộ lịch sử commit: không có khóa nào. Mỗi máy mới cần bật một lần bằng lệnh `git config core.hooksPath .githooks`.
+- 04/12/2026: **Chủ chốt đóng Bước 0.** Các điểm kiểm tra đã đạt:
+  - Không có khóa bí mật trên GitHub, và có bước tự quét.
+  - Đăng nhập được, không tự đăng ký được (đã thử, bị từ chối), người chưa đăng nhập không đọc được dữ liệu.
+  - 63/63 mục kiểm thử đạt.
+  - Khôi phục sao lưu khớp đúng.
+  - Đã chọn cách 2 và xóa cách 1.
+- **Còn mở, chuyển thành điều kiện trước khi nhập dữ liệu thật ở Bước 1** (giữ nguyên quy tắc "chưa đạt thì chưa nhập dữ liệu thật"):
+  - Chủ tự đọc giá và điều khoản chính thức của Cloudflare gói miễn phí (mục 2.2.1 của Self-Serve Subscription Agreement) và của Supabase gói miễn phí, rồi ghi ngày kiểm vào mục 1.3.
+  - Kết quả thử 4G trên điện thoại của chủ: hiện N/A.
+  - Chủ xác nhận đã cài được app lên màn hình chính của điện thoại.
   - **Chưa làm:** tự sao lưu mỗi ngày vào Google Drive riêng của chủ. Việc này là chạy tự động và cấp quyền, sẽ hỏi chủ trước Bước 1.
 
 **Còn chờ chủ quyết:**

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Tự quét khóa bí mật trước mỗi lần commit. Cài một lần: git config core.hooksPath .githooks
+exec node scripts/kiem_khoa.mjs
