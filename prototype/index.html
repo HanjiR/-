@@ -83,8 +83,25 @@
     <div class="sheet-body">
       <div class="sheet-head"><strong data-i18n="picker.title"></strong>
         <button type="button" class="link" id="picker-close" data-i18n="picker.close"></button></div>
-      <input id="picker-search" class="search" type="search" data-i18n-placeholder="customers.searchPlaceholder">
-      <ul id="picker-list" class="cards compact"></ul>
+      <div id="picker-main">
+        <input id="picker-search" class="search" type="search" data-i18n-placeholder="customers.searchPlaceholder">
+        <button type="button" class="secondary add-customer" id="new-customer-open" data-i18n="newCustomer.open"></button>
+        <ul id="picker-list" class="cards compact"></ul>
+      </div>
+
+      <!-- Thêm khách mới -->
+      <form id="new-customer" hidden novalidate>
+        <div class="block-title" data-i18n="newCustomer.title"></div>
+        <label class="field"><span data-i18n="newCustomer.name"></span><input id="nc-name" type="text" autocomplete="off"></label>
+        <label class="field"><span data-i18n="newCustomer.phone"></span><input id="nc-phone" type="tel" inputmode="tel" autocomplete="off"></label>
+        <label class="field"><span data-i18n="newCustomer.group"></span><select id="nc-group"></select></label>
+        <div id="nc-warning" class="warning" hidden></div>
+        <p id="nc-error" class="error small" hidden></p>
+        <div class="stack">
+          <button type="submit" class="primary big" id="nc-save" data-i18n="newCustomer.save"></button>
+          <button type="button" class="secondary" id="nc-cancel" data-i18n="newCustomer.cancel"></button>
+        </div>
+      </form>
     </div>
   </div>
 

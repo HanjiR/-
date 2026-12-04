@@ -162,7 +162,8 @@ function newOrder(customerId) {
 
 function applyCustomerToOrder() {
   const o = state.order, c = D.customers.find(x => x.id === o.customerId);
-  o.deliveryPlace = c.deliveryPlace && c.deliveryPlace !== "N/A" ? c.deliveryPlace : "";
+  // Khách có điểm giao sẵn thì điền vào; không có thì giữ nguyên phần người dùng đã gõ.
+  if (c.deliveryPlace && c.deliveryPlace !== "N/A") o.deliveryPlace = c.deliveryPlace;
   o.rateOverride = null;
   o.lines.forEach(l => { if (l.source !== "edited") Object.assign(l, priceFor(c, l.sku)); });
 }
@@ -242,12 +243,108 @@ function renderTotals() {
 
 function openPicker() {
   $("picker-search").value = "";
+  showPickerList();
   renderPicker("");
   $("picker").hidden = false;
 }
+function pickerCard(c, extra) {
+  const isNew = c.isNew ? ` <span class="badge new">${t("newCustomer.badge")}</span>` : "";
+  return `<li class="card" data-pick="${c.id}"><div class="card-name">${esc(c.name)}${isNew}</div>
+    <div class="card-sub">${esc(c.id)} · ${esc(groupOf(c).name)} · ${esc(c.phone)}${extra ? " · <b>" + extra + "</b>" : ""}</div></li>`;
+}
 function renderPicker(q) {
-  $("picker-list").innerHTML = D.customers.filter(c => matches(c, q)).map(c =>
-    `<li class="card" data-pick="${c.id}"><div class="card-name">${esc(c.name)}</div><div class="card-sub">${esc(c.id)} · ${esc(groupOf(c).name)}</div></li>`).join("");
+  const list = D.customers.filter(c => matches(c, q));
+  $("picker-list").innerHTML = list.length ? list.map(c => pickerCard(c)).join("") : `<li class="muted small">${t("picker.empty")}</li>`;
+}
+function showPickerList() {
+  $("picker-main").hidden = false;
+  $("new-customer").hidden = true;
+}
+
+// ---------- thêm khách mới (ngay trong lúc nhập đơn) ----------
+const ncState = { confirmed: false };
+const digits = s => String(s || "").replace(/\D/g, "");
+function levenshtein(a, b) {
+  const m = a.length, n = b.length, d = Array.from({ length: m + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= n; j++) d[0][j] = j;
+  for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[m][n];
+}
+function similarName(a, b) {
+  const x = normalize(a).replace(/[^a-z0-9]+/g, " ").trim(), y = normalize(b).replace(/[^a-z0-9]+/g, " ").trim();
+  if (!x || !y) return false;
+  if (x === y) return true;
+  // Bỏ các chữ chung chung (nhà hàng, quán, cửa hàng, đại lý, chợ…) rồi so phần tên riêng.
+  const generic = new Set(["nha", "hang", "quan", "cua", "dai", "ly", "cho", "tiem", "quay", "co", "chi", "anh", "ba", "cong", "ty"]);
+  const core = s => s.split(" ").filter(w => !generic.has(w));
+  const cx = core(x), cy = core(y);
+  if (cx.length && cy.length) {
+    const [small, big] = cx.length <= cy.length ? [cx, cy] : [cy, cx];
+    if (small.join("").length >= 3 && small.every(w => big.includes(w))) return true;
+  }
+  if (Math.min(x.length, y.length) >= 4 && (x.includes(y) || y.includes(x))) return true;
+  return levenshtein(x, y) <= 2;
+}
+function findDuplicates(name, phone) {
+  const p = digits(phone);
+  const out = [];
+  D.customers.forEach(c => {
+    const reasons = [];
+    if (p.length >= 9 && digits(c.phone) === p) reasons.push(t("newCustomer.dupSamePhone"));
+    if (name.trim() && similarName(name, c.name)) reasons.push(t("newCustomer.dupSimilarName"));
+    if (reasons.length) out.push({ c, reasons });
+  });
+  return out;
+}
+function openNewCustomer() {
+  $("nc-name").value = $("picker-search").value.trim();
+  $("nc-phone").value = "";
+  $("nc-group").innerHTML = `<option value="">${t("newCustomer.pickGroup")}</option>` +
+    D.groups.map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join("");
+  $("picker-main").hidden = true;
+  $("new-customer").hidden = false;
+  ncState.confirmed = false;
+  updateNewCustomerWarning();
+  $("nc-name").focus();
+}
+function updateNewCustomerWarning() {
+  ncState.confirmed = false;
+  $("nc-error").hidden = true;
+  const dups = findDuplicates($("nc-name").value, $("nc-phone").value);
+  if (!dups.length) { $("nc-warning").hidden = true; $("nc-save").textContent = t("newCustomer.save"); return; }
+  $("nc-warning").innerHTML = `<b>${t("newCustomer.dupTitle")}</b>
+    <ul class="cards compact">${dups.map(d => pickerCard(d.c, d.reasons.join(", "))).join("")}</ul>
+    <p class="small">${t("newCustomer.dupHint")}</p>`;
+  $("nc-warning").hidden = false;
+  $("nc-save").textContent = t("newCustomer.saveAnyway");
+}
+function submitNewCustomer(e) {
+  e.preventDefault();
+  const name = $("nc-name").value.trim(), phone = $("nc-phone").value.trim(), group = $("nc-group").value;
+  const err = !name || !phone || !group ? t("newCustomer.required")
+    : (digits(phone).length < 9 || digits(phone).length > 11) ? t("newCustomer.phoneInvalid") : "";
+  if (err) { $("nc-error").textContent = err; $("nc-error").hidden = false; return; }
+  // Có khách giống thì phải bấm lần nữa ("Vẫn thêm khách mới") mới tạo.
+  if (findDuplicates(name, phone).length && !ncState.confirmed) {
+    ncState.confirmed = true;
+    $("nc-warning").scrollIntoView({ block: "nearest" });
+    return;
+  }
+  const n = D.customers.filter(c => c.isNew).length + 1;
+  const c = { id: "KH-MOI" + n, name, group, phone, area: null, owner: t("newCustomer.owner"), debt: 0, debtDue: null,
+    lastBuy: null, orderCount: 0, medianCycle: null, manualCycle: null, surchargeRate: null, payDays: null,
+    usual: null, deliveryPlace: null, promised: {}, isNew: true };
+  D.customers.push(c);
+  selectCustomerForOrder(c.id);
+}
+function selectCustomerForOrder(id) {
+  state.order.customerId = id;
+  applyCustomerToOrder();
+  $("picker").hidden = true;
+  showPickerList();
+  renderOrder();
+  renderCustomers();
 }
 
 function saveOrder() {
@@ -282,9 +379,14 @@ function bind() {
   $("picker").addEventListener("click", e => {
     if (e.target === $("picker")) $("picker").hidden = true;
     const li = e.target.closest("[data-pick]");
-    if (li) { state.order.customerId = li.dataset.pick; applyCustomerToOrder(); $("picker").hidden = true; renderOrder(); }
+    if (li) selectCustomerForOrder(li.dataset.pick);
   });
   $("picker-search").addEventListener("input", e => renderPicker(e.target.value));
+  $("new-customer-open").addEventListener("click", openNewCustomer);
+  $("nc-cancel").addEventListener("click", showPickerList);
+  $("nc-name").addEventListener("input", updateNewCustomerWarning);
+  $("nc-phone").addEventListener("input", updateNewCustomerWarning);
+  $("new-customer").addEventListener("submit", submitNewCustomer);
 
   $("product-buttons").addEventListener("click", e => {
     const b = e.target.closest("[data-sku]"); if (!b) return;

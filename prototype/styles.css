@@ -99,3 +99,8 @@ button { font: inherit; cursor: pointer; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; }
 .stack { display: grid; gap: 8px; }
+.add-customer { margin: 10px 0; color: var(--brand); }
+.warning { background: #fff3cd; border: 1px solid #f0d58a; color: #6b4f00; border-radius: 10px; padding: 10px 12px; font-size: 14px; margin: 8px 0; }
+.warning ul { margin: 8px 0; padding: 0; }
+.error { color: var(--red); font-weight: 600; }
+.badge.new { background: var(--brand); }
