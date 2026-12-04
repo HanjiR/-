@@ -1,6 +1,7 @@
 -- HH86 Food — Bước 0: bộ kiểm thử bảng dữ liệu và phân quyền.
 -- CHỈ chạy trên cơ sở dữ liệu thử (máy tạm hoặc project Supabase chỉ có dữ liệu giả).
 -- Toàn bộ chạy trong một giao dịch và ROLLBACK ở cuối, nên không để lại dữ liệu.
+-- Mã nhóm, mã sản phẩm, mã khách đều mang tiền tố riêng (t_, T-, KH-T) để chạy được cả khi project đã có dữ liệu giả của Bước 0.
 -- Mọi tên, số điện thoại, số tiền dưới đây đều là dữ liệu giả.
 
 begin;
@@ -69,24 +70,24 @@ insert into public.profiles (id, full_name, role) values
 
 -- Danh mục giả (nạp bằng tài khoản quản trị) ----------------------------------------
 insert into public.customer_groups (code, name, default_cycle_days, default_pay_days) values
-  ('restaurant', 'Nhà hàng', 7, 7), ('retail', 'Khách lẻ', null, 0);
+  ('t_restaurant', 'Nhà hàng', 7, 7), ('t_retail', 'Khách lẻ', null, 0);
 insert into public.products (sku, name, base_unit, pieces_per_kg) values
-  ('CM-1', 'Chả mực loại 1 (giả)', 'kg', 18), ('CC-1', 'Chả cá loại 1 (giả)', 'kg', null),
-  ('BANH-1', 'Bánh mẫu (giả)', 'piece', null);
-insert into public.product_costs (sku, cost, effective_from) values ('CM-1', 200000, '2026-01-01');
+  ('T-CM-1', 'Chả mực loại 1 (giả)', 'kg', 18), ('T-CC-1', 'Chả cá loại 1 (giả)', 'kg', null),
+  ('T-BANH-1', 'Bánh mẫu (giả)', 'piece', null);
+insert into public.product_costs (sku, cost, effective_from) values ('T-CM-1', 200000, '2026-01-01');
 insert into public.group_prices (group_code, sku, price, effective_from) values
-  ('restaurant', 'CM-1', 300000, '2026-01-01');
+  ('t_restaurant', 'T-CM-1', 300000, '2026-01-01');
 insert into public.customers (id, code, name, group_code, owner_id, phone, status) values
-  ('10000000-0000-0000-0000-0000000000a1', 'KH-T01', 'Nhà hàng Mẫu A1', 'restaurant', :A, '0900 000 101', 'active'),
-  ('10000000-0000-0000-0000-0000000000b1', 'KH-T02', 'Nhà hàng Mẫu B1', 'restaurant', :BB, '0900 000 102', 'active'),
-  ('10000000-0000-0000-0000-0000000000c1', 'KH-T03', 'Quán Mẫu Tiềm Năng', 'restaurant', :A, '0900 000 103', 'prospect');
+  ('10000000-0000-0000-0000-0000000000a1', 'KH-T01', 'Nhà hàng Mẫu A1', 't_restaurant', :A, '0900 000 101', 'active'),
+  ('10000000-0000-0000-0000-0000000000b1', 'KH-T02', 'Nhà hàng Mẫu B1', 't_restaurant', :BB, '0900 000 102', 'active'),
+  ('10000000-0000-0000-0000-0000000000c1', 'KH-T03', 'Quán Mẫu Tiềm Năng', 't_restaurant', :A, '0900 000 103', 'prospect');
 
 -- 1. Cách tính tiền ------------------------------------------------------------------
 select t.as_user(:O);
 insert into public.orders (id, customer_id, delivery_on) values
   ('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-0000000000a1', '2026-11-01');
 insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values
-  ('20000000-0000-0000-0000-000000000001', 'CM-1', 1, 1000000, 'manual');
+  ('20000000-0000-0000-0000-000000000001', 'T-CM-1', 1, 1000000, 'manual');
 select t.ok('01 Tiền hàng 1.000.000 → thu thêm 45.000 → tổng 1.045.000',
   (select goods_total = 1000000 and surcharge_total = 45000 and grand_total = 1045000
      from public.orders where id = '20000000-0000-0000-0000-000000000001'),
@@ -98,10 +99,10 @@ select t.ok('03 Thử gõ tay tổng tiền: app tự tính lại, tổng vẫn 
   (select goods_total = 1000000 from public.orders where id = '20000000-0000-0000-0000-000000000001'));
 select t.blocked('04 Sản phẩm tính theo miếng không nhận số lẻ',
   $$insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source)
-    values ('20000000-0000-0000-0000-000000000001', 'BANH-1', 1.5, 1000, 'manual')$$);
+    values ('20000000-0000-0000-0000-000000000001', 'T-BANH-1', 1.5, 1000, 'manual')$$);
 select t.runs('05 Số lượng kg nhận số lẻ 1,250',
   $$insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source)
-    values ('20000000-0000-0000-0000-000000000001', 'CC-1', 1.25, 100000, 'manual')$$);
+    values ('20000000-0000-0000-0000-000000000001', 'T-CC-1', 1.25, 100000, 'manual')$$);
 select t.ok('05b Tiền hàng cộng thêm 125.000, thu thêm tính lại',
   (select goods_total = 1125000 and surcharge_total = 50625 from public.orders where id = '20000000-0000-0000-0000-000000000001'),
   (select goods_total || ' / ' || surcharge_total from public.orders where id = '20000000-0000-0000-0000-000000000001'));
@@ -143,7 +144,7 @@ select t.runs('18 Bán hàng A sửa được số điện thoại khách của 
   $$update public.customers set phone = '0900 000 199' where code = 'KH-T01'$$);
 select t.runs('19 Bán hàng A thêm khách mới (cố gán cho B)',
   $$insert into public.customers (code, name, group_code, owner_id, surcharge_bp)
-    values ('KH-T04', 'Quán Mẫu Mới', 'retail', '00000000-0000-0000-0000-00000000000d', 0)$$);
+    values ('KH-T04', 'Quán Mẫu Mới', 't_retail', '00000000-0000-0000-0000-00000000000d', 0)$$);
 select t.ok('19b Khách mới vẫn thuộc về A, tỉ lệ riêng bị bỏ',
   (select owner_id = '00000000-0000-0000-0000-00000000000c' and surcharge_bp is null from public.customers where code = 'KH-T04'));
 select t.ok('20 Bán hàng A thấy công nợ của khách mình',
@@ -179,7 +180,7 @@ select t.blocked('27 Khoản thu đã xác nhận không sửa được số ti�
 insert into public.orders (id, customer_id, delivery_on) values
   ('20000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-0000000000a1', '2026-11-20');
 insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values
-  ('20000000-0000-0000-0000-000000000002', 'CM-1', 2, 300000, 'group');
+  ('20000000-0000-0000-0000-000000000002', 'T-CM-1', 2, 300000, 'group');
 update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-000000000002';
 insert into public.payments (id, customer_id, amount, method, status) values
   ('30000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-0000000000a1', 700000, 'transfer', 'confirmed');
@@ -220,7 +221,7 @@ select t.blocked('36 Kế toán không sửa được số tiền nợ',
   $$update public.receivables set goods_amount = 1 where order_id = '20000000-0000-0000-0000-000000000002'$$);
 select t.blocked('37 Kế toán không tạo được đơn',
   $$insert into public.orders (customer_id) values ('10000000-0000-0000-0000-0000000000b1')$$);
-select t.ok('38 Kế toán xem được giá vốn', (select count(*) = 1 from public.product_costs));
+select t.ok('38 Kế toán xem được giá vốn', (select count(*) = 1 from public.product_costs where sku = 'T-CM-1'));
 select t.ok('39 Kế toán xem được nhật ký thay đổi, có ghi lần sửa hạn trả',
   (select count(*) > 0 from public.audit_log where table_name = 'receivables' and action = 'update'));
 
@@ -229,7 +230,7 @@ select t.as_user(:A);
 insert into public.orders (id, customer_id, status) values
   ('20000000-0000-0000-0000-000000000003', '10000000-0000-0000-0000-0000000000a1', 'confirmed');
 insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values
-  ('20000000-0000-0000-0000-000000000003', 'CM-1', 1, 300000, 'group');
+  ('20000000-0000-0000-0000-000000000003', 'T-CM-1', 1, 300000, 'group');
 select t.blocked('40 Bán hàng không đổi thẳng tỉ lệ thu thêm của đơn',
   $$update public.orders set surcharge_bp = 0 where id = '20000000-0000-0000-0000-000000000003'$$);
 select t.runs('41 Bán hàng đề xuất tỉ lệ 3%',
@@ -261,7 +262,7 @@ select t.runs('46 Chủ duyệt hủy đơn',
 select t.as_user(:M);
 select t.ok('47 Marketing không đọc thẳng được bảng khách', (select count(*) = 0 from public.customers));
 select t.ok('48 Marketing chỉ thấy 1 khách tiềm năng qua danh sách riêng',
-  (select count(*) = 1 from public.marketing_prospects()));
+  (select count(*) = 1 from public.marketing_prospects() where code like 'KH-T%'));
 select t.ok('49 Marketing không thấy công nợ, tiền thu, bảng giá',
   (select (select count(*) from public.receivables) + (select count(*) from public.payments)
         + (select count(*) from public.group_prices) = 0));
@@ -283,9 +284,9 @@ select t.blocked('54 Người chưa đăng nhập không đọc được bảng 
 select t.as_user(:O);
 select t.blocked('55 Chủ không sửa được nhật ký thay đổi', $$update public.audit_log set actor = null$$);
 select t.blocked('56 Không đổi được đơn vị gốc của sản phẩm đã có đơn',
-  $$update public.products set base_unit = 'piece' where sku = 'CM-1'$$);
+  $$update public.products set base_unit = 'piece' where sku = 'T-CM-1'$$);
 select t.runs('57 Đổi tên sản phẩm được, mã giữ nguyên',
-  $$update public.products set name = 'Chả mực loại 1 mới (giả)' where sku = 'CM-1'$$);
+  $$update public.products set name = 'Chả mực loại 1 mới (giả)' where sku = 'T-CM-1'$$);
 select t.blocked('58 Chủ không tự hạ quyền của mình',
   $$update public.profiles set role = 'sales' where id = '00000000-0000-0000-0000-00000000000a'$$);
 

@@ -12,4 +12,10 @@
 | `20261204144735_buoc0_phan_quyen.sql` | Ai xem và ghi được gì; người chưa đăng nhập không có quyền gì |
 | `20261204145614_buoc0_bao_mat_hieu_nang.sql` | Khóa hàm `rls_auto_enable` với người dùng app; viết lại 3 luật bảng khách cho nhanh; thêm 8 chỉ mục |
 
+## Dữ liệu giả (chỉ cho project chạy thử)
+
+- `seed/buoc0_du_lieu_gia.sql`: 15 khách hư cấu, 60 đơn, vài khoản nợ quá hạn, 1 đơn cỗ/tiệc có cọc, 1 điều chỉnh giao thiếu, 2 khoản thu chờ xác nhận. Mọi khách do tài khoản chủ phụ trách.
+- File này được sinh bởi `seed/tao_du_lieu_gia.py`, không sửa tay. Muốn đổi dữ liệu giả thì sửa file `.py` rồi sinh lại.
+- Dữ liệu đã nạp **không xóa được**, nên chỉ nạp vào project chạy thử, không bao giờ nạp vào project dữ liệu thật. File tự dừng nếu cơ sở dữ liệu đã có khách.
+
 Khi bị chặn, cơ sở dữ liệu trả về mã lỗi dạng `HH86_…`. App sẽ dịch các mã này sang tiếng Việt bằng file ngôn ngữ.
