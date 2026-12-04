@@ -1,6 +1,6 @@
 # Kế hoạch: Công cụ quản lý khách hàng, đơn hàng, công nợ — HH86 Food
 
-> Trạng thái: **bản nháp, chờ chủ duyệt lại** (cập nhật 03/12/2026). Bước 0 chỉ bắt đầu sau khi chủ duyệt bản này.
+> Trạng thái: **đã duyệt ngày 04/12/2026**. Đang làm Bước 0a.
 > Tài liệu này **không chứa** tên khách, số điện thoại, giá vốn hay số nợ thật. Mọi ví dụ trong tài liệu đều là dữ liệu giả.
 
 ---
@@ -672,9 +672,19 @@ Việc cần làm:
 - 03/12/2026: Thêm Bước 0a (bản mẫu bấm thử), kiểm thử phân quyền theo từng vai trò, kiểm thử bởi agent độc lập, quy định không có trang đăng ký công khai, tách công cụ AI thành nhóm đọc và nhóm ghi, file `prompts/extract.md`, và mục "Ba câu hỏi gốc".
 - 03/12/2026: Thêm `CLAUDE.md` gồm 10 quy tắc làm việc cho AI, và `.gitignore` để các file `.env*` không bị đưa lên GitHub.
 
+**Đã chốt (04/12/2026):**
+- Chủ duyệt toàn bộ kế hoạch, gồm cả trần thời gian: Bước 0a tối đa 2 ngày làm việc, Bước 0 tối đa 5 ngày làm việc. Quá trần thì dừng và báo chủ.
+- Chủ duyệt `CLAUDE.md` và `.gitignore`.
+- Chủ duyệt hai đề xuất về khoản thu thêm:
+  - Khách trả một phần thì tiền thu được chia vào tiền hàng và khoản thu thêm theo đúng tỉ lệ của khoản nợ; phần lẻ tính vào tiền hàng.
+  - Nhân viên bán hàng được sửa tỉ lệ trên đơn, nhưng phải chờ chủ duyệt.
+- Được thử Cloudflare ở Bước 0. Chủ tự kiểm giá và điều khoản trên trang chính thức **trước khi đưa dữ liệu thật lên**.
+- Mẫu S1a-HKD: chủ sẽ gửi file chính thức.
+- Bắt đầu Bước 0a ngày 04/12/2026. Trần 2 ngày làm việc tính đến hết 07/12/2026 (thứ Hai).
+
 **Còn chờ chủ quyết:**
-1. **Duyệt lại toàn bộ bản kế hoạch này**, gồm cả trần thời gian cho Bước 0a và Bước 0 (đề xuất 2 và 5 ngày làm việc). Đây là điều kiện để bắt đầu Bước 0.
-2. **Chỗ chạy app**: chủ tự kiểm giá và điều khoản trên trang chính thức rồi chốt (mục 1.4). Cần chốt trước khi đưa app lên mạng ở Bước 0.
-3. Ngày chốt để chuyển dữ liệu: chọn khi Bước 1 sẵn sàng.
-4. **Khoản thu thêm và thuế (cập nhật 03/12/2026):** mức 4,5% đã có từ thỏa thuận với khách, **không còn là điều kiện chặn Bước 2**. Chỉ còn chờ ba việc: (a) tên gọi chính thức và cách kê khai thuế, chờ cơ quan thuế xác nhận; (b) khoản thu thêm có tính vào doanh thu không, hiện N/A; (c) mẫu gốc S1a-HKD do chủ hoặc kế toán cung cấp, cần có trước Bước 5.
-5. Duyệt con số dùng để đối chiếu ở mốc 2 tuần (số phút ghi sổ mỗi ngày, xem "Ba câu hỏi gốc"), và tự bấm giờ 3 ngày trước Bước 0.
+1. **Ngày chốt chuyển dữ liệu: N/A.** Trong tin nhắn duyệt, ô này vẫn để trống ("[điền ngày]"). Cần có trước Bước 1.
+2. **Con số đo ở mốc 2 tuần: N/A.** Ô này cũng còn để trống ("[điền]"). Đề xuất của mình vẫn là số phút ghi sổ mỗi ngày. Cần chốt, và chủ bấm giờ 3 ngày, trước Bước 0.
+3. Chỗ chạy app chính thức: chốt sau phép thử ở Bước 0 và sau khi chủ tự kiểm giá, điều khoản.
+4. Khoản thu thêm: chờ cơ quan thuế xác nhận tên gọi chính thức và cách kê khai; chờ xác nhận có tính vào doanh thu không (hiện N/A).
+5. File mẫu S1a-HKD chính thức, cần có trước Bước 5.
