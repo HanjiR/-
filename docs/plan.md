@@ -594,9 +594,21 @@ Việc cần làm:
 - Ghi tiền thu, tiền cọc.
 - Ghi điều chỉnh: giao thiếu, giao nhầm, trả hàng.
 - Màn hình Đối chiếu theo tuần.
+- **Chủ yêu cầu và đã quyết (04/12/2026), làm ở Bước 1–2 sau khi xong Bước 0:**
+  - Màn Nhập đơn có ô **"Đã giao luôn" (mặc định tích)** và ô **"Khách đã trả ngay" (mặc định bỏ trống)**. Lưu xong, đơn thành công nợ ngay, đếm ngày từ ngày giao. Đơn giao sau thì bỏ tích "Đã giao luôn".
+  - Hồ sơ khách có:
+    - **lịch sử đơn**: mỗi đơn ghi đã trả hay còn nợ, bao nhiêu ngày;
+    - nút **"Đã giao"** cho đơn chưa giao;
+    - nút **"Khách đã trả"**, tự điền đủ số tiền còn nợ, sửa được khi khách trả một phần. Mỗi lần trả là một dòng lịch sử, tự trừ vào khoản cũ nhất trước.
+  - Số liệu từng khách:
+    - **trung bình bao nhiêu kg mỗi tháng** (3 tháng gần nhất);
+    - **thường trả sau bao nhiêu ngày** (số ở giữa của các lần trả đủ gần nhất, đếm từ ngày giao đến ngày trả đủ). Thiếu dữ liệu thì ghi N/A.
+  - Lỗ hổng phát hiện khi chủ thử app: bản Bước 0 chưa có nút "Đã giao", nên đơn lưu từ app chưa thành công nợ. Sửa cùng phần này.
+  - Làm theo cách thường lệ: bản mẫu bấm thử → chủ duyệt → làm thật.
 
 ✅ Kiểm tra:
 - Ghi một đơn hoặc một khoản thu trong dưới 30 giây.
+- Lưu đơn với mặc định ("Đã giao luôn" tích sẵn): khách có thêm khoản nợ đúng số tiền, hạn trả đúng. Bấm "Khách đã trả" đủ số: nợ về 0, lịch sử còn đủ đơn và lần trả.
 - Đơn giả 1.000.000đ tiền hàng ra đúng khoản thu thêm 45.000đ và tổng phải thu 1.045.000đ. Sửa tỉ lệ riêng cho một khách giả và sửa tỉ lệ trên một đơn giả: cả hai đều tính đúng, có ghi nhật ký.
 - Công nợ gồm cả khoản thu thêm. Khách trả một phần thì tiền được chia đúng vào hai phần.
 - Bộ đếm doanh thu: nạp đơn giả cho tới khi vượt 80% mốc (có thể hạ mốc trong cài đặt để thử) thì cảnh báo và việc hóa đơn điện tử hiện lên.
@@ -777,6 +789,7 @@ Việc cần làm:
 - 04/12/2026: Đã đưa app cách 2 lên Cloudflare Workers (tên `hh86-app`, địa chỉ `….workers.dev`). Địa chỉ không ghi vào repo vì có chứa tên chủ.
   - Bước tải file riêng của Cloudflare bị proxy của môi trường đám mây chặn, nên các file giao diện được gói vào worker (`cloudflare/gen-assets.mjs`).
   - Chờ chủ dán khóa công khai lên Cloudflare và thử trên điện thoại.
+- 04/12/2026: Chủ dán khóa công khai lên Cloudflare (loại Secret) và **đăng nhập được app trên mạng**. Chủ yêu cầu phần công nợ, thanh toán, lịch sử đơn; đã ghi ở Bước 2. Chủ chọn **làm xong Bước 0 trước** (sao lưu/khôi phục, so sánh hai cách chạy app).
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
