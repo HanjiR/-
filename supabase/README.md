@@ -10,5 +10,6 @@
 | `20261204144726_buoc0_bang.sql` | 17 bảng theo `docs/schema-buoc0.md`; bật khóa quyền (RLS) cho mọi bảng |
 | `20261204144731_buoc0_quy_tac.sql` | Chặn xóa, nhật ký thay đổi, tự tính tiền, khóa đơn đã giao, tự sinh công nợ, trừ nợ cũ nhất trước |
 | `20261204144735_buoc0_phan_quyen.sql` | Ai xem và ghi được gì; người chưa đăng nhập không có quyền gì |
+| `20261204145614_buoc0_bao_mat_hieu_nang.sql` | Khóa hàm `rls_auto_enable` với người dùng app; viết lại 3 luật bảng khách cho nhanh; thêm 8 chỉ mục |
 
 Khi bị chặn, cơ sở dữ liệu trả về mã lỗi dạng `HH86_…`. App sẽ dịch các mã này sang tiếng Việt bằng file ngôn ngữ.

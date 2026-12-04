@@ -538,24 +538,36 @@ Việc cần làm:
 - Tạo app có màn hình đăng nhập và khung phân quyền.
 - Nạp **dữ liệu giả**: khoảng 15 khách hư cấu, 60 đơn, vài khoản nợ quá hạn, 1 đơn cỗ/tiệc, 1 điều chỉnh giao thiếu, 1 khoản cọc.
 - Dựng 2 màn hình danh sách khách và nhập đơn (theo bản mẫu đã duyệt) trên dữ liệu giả, để chủ dùng thử trên điện thoại.
-- Tắt chức năng tự đăng ký. Chủ thêm tài khoản bằng cách mời qua email.
-- Tạo **tài khoản giả cho từng vai trò**: chủ, kế toán, nhân viên bán hàng A, nhân viên bán hàng B, marketing. A và B phụ trách hai nhóm khách giả khác nhau.
+- **0.5 (cập nhật 04/12/2026):** Tắt chức năng tự đăng ký. Tạo **một tài khoản chủ** (chủ tự tạo theo hướng dẫn từng bước). Trước mắt chỉ chủ dùng app, nên **chưa tạo tài khoản giả cho các vai trò khác**.
 - Chạy sao lưu, rồi thử khôi phục lần đầu.
 
 ✅ Kiểm tra:
 - Chủ đã chốt chỗ chạy app sau khi tự kiểm giá và điều khoản, có ghi ngày kiểm. Bảng so sánh hai cách chạy app đã đủ số đo (ô nào không đo được ghi N/A). Chủ đã chọn một cách; cách còn lại đã được xóa khỏi code.
 - Trong code trên GitHub không có khóa bí mật nào; bước tự kiểm tra trước khi lưu code đang hoạt động.
 - Đăng nhập được, cài được app lên màn hình chính của điện thoại. Tài khoản lạ không vào được.
-- **Tài khoản A** không thấy khách của B (kể cả khi mở thẳng bằng đường link), không thấy giá vốn, không thấy tổng nợ, không xác nhận được khoản thu.
-- **Tài khoản B** cũng như vậy theo chiều ngược lại.
-- Khoản thu do A ghi hiện ở trạng thái "chờ xác nhận" bên tài khoản chủ.
 - **Không có cách nào tự đăng ký**, kể cả gọi thẳng vào Supabase. Thử đăng ký bằng một email lạ thì bị từ chối.
-- **Kiểm thử phân quyền theo từng vai trò:** đăng nhập lần lượt bằng tài khoản giả của chủ, kế toán, bán hàng A, bán hàng B, marketing. Thử **từng dòng trong bảng phân quyền ở mục 2**: việc được phép thì làm được, việc không được phép thì bị chặn, kể cả khi mở thẳng bằng đường link. Kết quả ghi thành bảng "vai trò × quyền: đạt / không đạt".
-- **Kiểm thử bởi một agent độc lập:** giao cho một AI agent mới, **không có bối cảnh của quá trình xây dựng**. Agent này chỉ nhận đường link bản chạy thử, các tài khoản giả và danh sách việc cần thử. Nó tự thử dùng app và cố vượt quyền, rồi viết báo cáo. Báo cáo được chuyển nguyên văn cho chủ. Mọi lỗi agent tìm ra phải được sửa và thử lại.
+- Tài khoản chủ đăng nhập được và có vai trò "chủ". Người chưa đăng nhập không đọc được dữ liệu nào.
+- Bộ kiểm thử tự động ở tầng cơ sở dữ liệu (`supabase/tests/`) vẫn đạt hết. Bộ này đã giả lập đủ các vai trò bằng tài khoản giả nằm trong một giao dịch rồi bỏ đi, không để lại tài khoản nào.
 - Khôi phục sao lưu khớp đúng các số tổng.
 - Giao diện khớp với bản mẫu chủ đã duyệt ở Bước 0a.
 
 **Chỉ khi Bước 0 đạt hết các điểm trên mới được nhập dữ liệu thật.**
+
+**🚦 Cổng trước khi thêm nhân viên đầu tiên (chuyển từ Bước 0 sang, ngày 04/12/2026)**
+
+Chưa đạt hết các điểm dưới đây thì **chưa được tạo tài khoản cho nhân viên thật nào**, dù đang ở bước nào.
+
+Việc cần làm:
+- Tạo **tài khoản giả cho từng vai trò** trên bản chạy thử (không phải bản có dữ liệu thật): chủ, kế toán, nhân viên bán hàng A, nhân viên bán hàng B, marketing. A và B phụ trách hai nhóm khách giả khác nhau.
+- Chủ thêm tài khoản bằng cách mời qua email. Chức năng tự đăng ký vẫn tắt.
+
+✅ Kiểm tra:
+- **Tài khoản A** không thấy khách của B (kể cả khi mở thẳng bằng đường link), không thấy giá vốn, không thấy tổng nợ, không xác nhận được khoản thu.
+- **Tài khoản B** cũng như vậy theo chiều ngược lại.
+- Khoản thu do A ghi hiện ở trạng thái "chờ xác nhận" bên tài khoản chủ.
+- **Kiểm thử phân quyền theo từng vai trò:** đăng nhập lần lượt bằng tài khoản giả của chủ, kế toán, bán hàng A, bán hàng B, marketing. Thử **từng dòng trong bảng phân quyền ở mục 2**: việc được phép thì làm được, việc không được phép thì bị chặn, kể cả khi mở thẳng bằng đường link. Kết quả ghi thành bảng "vai trò × quyền: đạt / không đạt".
+- **Kiểm thử bởi một agent độc lập:** giao cho một AI agent mới, **không có bối cảnh của quá trình xây dựng**. Agent này chỉ nhận đường link bản chạy thử, các tài khoản giả và danh sách việc cần thử. Nó tự thử dùng app và cố vượt quyền, rồi viết báo cáo. Báo cáo được chuyển nguyên văn cho chủ. Mọi lỗi agent tìm ra phải được sửa và thử lại.
+- Chủ duyệt kết quả, rồi mới tạo tài khoản cho nhân viên thật.
 
 **Bước 1 — Nhắc công nợ và nhắc tái mua cho khách sỉ, với dữ liệu thật**
 
@@ -741,6 +753,8 @@ Việc cần làm:
 - 04/12/2026: Tạo môi trường đám mây riêng "HH86 (HanjiR/-)". Token Supabase có giới hạn (chỉ 1 project, hạn 7 ngày; đọc và ghi: Database, Migrations, Auth config; chỉ đọc: Project settings, Advisors, Logs, Data API config; không có quyền xem khóa bí mật) được lưu dạng Bearer trong Network secrets. AI đã đọc được trạng thái project. Một token tạo trước đó bị lộ qua ảnh chụp màn hình: chủ thu hồi và tạo token mới.
 - 04/12/2026: Chủ duyệt bản nháp bảng dữ liệu Bước 0 (`docs/schema-buoc0.md`) và quyết 3 điểm: sửa/hủy đơn như đề xuất; kế toán sửa được hạn trả, ngày hẹn trả, thông tin xuất hóa đơn (có nhật ký); bỏ cột hạng ưu tiên.
 - 04/12/2026: Chủ cho phép chạy phần 0.4 lên project Supabase thử nghiệm. Đã tạo 17 bảng, 43 luật phân quyền; bộ kiểm thử 63 mục đạt 63/63 trên Supabase, không để lại dữ liệu thử. Báo cáo bảo mật của Supabase có 3 cảnh báo, chờ chủ duyệt cách xử lý.
+- 04/12/2026: Chủ duyệt và cho chạy file thứ 4 (`20261204145614_buoc0_bao_mat_hieu_nang.sql`): khóa hàm `rls_auto_enable` với người dùng app, viết lại 3 luật của bảng khách cho nhanh hơn, thêm 8 chỉ mục. Bộ kiểm thử 63/63 đạt ở máy tạm và trên Supabase, không để lại dữ liệu thử. Báo cáo bảo mật chỉ còn 1 cảnh báo cố ý (hàm `marketing_prospects`, để marketing xem khách mà không thấy công nợ).
+- 04/12/2026: **Đổi phạm vi phần 0.5:** chỉ tắt tự đăng ký và tạo một tài khoản chủ, vì trước mắt chỉ chủ dùng. Kiểm thử phân quyền bằng tài khoản giả theo vai trò và kiểm thử bởi agent độc lập chuyển sang **cổng trước khi thêm nhân viên đầu tiên** (mục 7).
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
