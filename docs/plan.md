@@ -765,6 +765,12 @@ Việc cần làm:
   - Các màn sau đăng nhập: giả lập phần đăng nhập, dùng dữ liệu giả lấy từ Supabase.
   - Quyền của app với tài khoản chủ trên Supabase: đọc đủ 10 bảng, tạo khách, tạo đơn 1.000.000đ ra đúng 45.000đ / 1.045.000đ. Mọi thao tác được bỏ đi sau khi thử, dữ liệu giả không đổi.
   - Chưa đưa lên mạng.
+- 04/12/2026: Chủ đồng ý đưa app cách 2 lên Cloudflare (dữ liệu giả). Cách làm:
+  - Dùng **Cloudflare Workers** gói miễn phí: Cloudflare gửi thẳng file giao diện.
+  - Một phần nhỏ (`cloudflare/worker.js`) trả `config.js` từ khóa công khai chủ dán trên trang Cloudflare. Lý do: AI không thấy khóa nên không thể đóng gói khóa vào app.
+  - Phần nhỏ này cũng gắn header bảo mật và chỉ trả ra khóa công khai.
+  - Token Cloudflare quyền hẹp, có hạn dùng, lưu trong Network secret.
+  - Đã thử ở máy tạm qua đúng cấu hình này: đạt.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).

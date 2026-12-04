@@ -1,0 +1,21 @@
+// Cài đặt đưa app cách 2 lên Cloudflare Workers (gói miễn phí).
+// Khóa công khai Supabase KHÔNG nằm ở đây: chủ dán nó trên trang Cloudflare (mục Variables and Secrets).
+{
+  "name": "hh86-app",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "../dist/app",
+    "binding": "ASSETS",
+    // Mọi yêu cầu đi qua worker.js trước, để luôn gắn các header bảo mật.
+    "run_worker_first": true
+  },
+  "vars": {
+    "SUPABASE_URL": "https://dvqauolygeecxtdzzcqy.supabase.co"
+  },
+  // Giữ nguyên các biến chủ đã dán trên trang Cloudflare khi đưa bản mới lên.
+  "keep_vars": true,
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false }
+}
