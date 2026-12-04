@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title data-i18n="app.title"></title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="banner" data-i18n="app.banner"></div>
+
+  <main>
+    <!-- Màn 1: Danh sách khách -->
+    <section id="screen-customers" class="screen" aria-labelledby="customers-title">
+      <h1 id="customers-title" data-i18n="customers.title"></h1>
+      <input id="search" class="search" type="search" autocomplete="off" data-i18n-placeholder="customers.searchPlaceholder">
+      <div id="group-filters" class="chips" role="group"></div>
+      <p id="customer-count" class="muted"></p>
+      <ul id="customer-list" class="cards"></ul>
+    </section>
+
+    <!-- Màn 2: Nhập đơn -->
+    <section id="screen-order" class="screen" hidden aria-labelledby="order-title">
+      <h1 id="order-title" data-i18n="order.title"></h1>
+
+      <div class="block">
+        <div class="block-title" data-i18n="order.customer"></div>
+        <div id="order-customer"></div>
+      </div>
+
+      <div class="block">
+        <div class="block-title" data-i18n="order.products"></div>
+        <p class="muted small" data-i18n="order.addProduct"></p>
+        <div id="product-buttons" class="product-grid"></div>
+      </div>
+
+      <div class="block">
+        <div class="block-title" data-i18n="order.lines"></div>
+        <ul id="order-lines" class="lines"></ul>
+      </div>
+
+      <div class="block">
+        <div class="block-title" data-i18n="order.delivery"></div>
+        <label class="field"><span data-i18n="order.deliveryDate"></span><input id="delivery-date" type="date"></label>
+        <label class="field"><span data-i18n="order.deliveryPlace"></span><input id="delivery-place" type="text"></label>
+        <label class="field"><span data-i18n="order.shippingPayer"></span>
+          <select id="shipping-payer">
+            <option value="na" data-i18n="order.shippingPayer.na"></option>
+            <option value="shop" data-i18n="order.shippingPayer.shop"></option>
+            <option value="customer" data-i18n="order.shippingPayer.customer"></option>
+          </select>
+        </label>
+      </div>
+
+      <div class="block">
+        <div class="block-title" data-i18n="order.surcharge"></div>
+        <label class="field"><span data-i18n="order.surchargeRate"></span>
+          <input id="surcharge-rate" type="number" inputmode="decimal" min="0" max="100" step="0.1">
+        </label>
+        <p id="surcharge-source" class="muted small"></p>
+      </div>
+
+      <div class="totals" id="totals"></div>
+
+      <button id="save-order" class="primary big" type="button" data-i18n="order.save"></button>
+      <p id="save-hint" class="muted small center"></p>
+    </section>
+  </main>
+
+  <nav class="tabbar">
+    <button type="button" class="tab active" data-screen="customers" data-i18n="nav.customers"></button>
+    <button type="button" class="tab" data-screen="order" data-i18n="nav.newOrder"></button>
+  </nav>
+
+  <!-- Tấm chi tiết khách -->
+  <div id="sheet" class="sheet" hidden role="dialog" aria-modal="true">
+    <div class="sheet-body" id="sheet-body"></div>
+  </div>
+
+  <!-- Chọn khách -->
+  <div id="picker" class="sheet" hidden role="dialog" aria-modal="true">
+    <div class="sheet-body">
+      <div class="sheet-head"><strong data-i18n="picker.title"></strong>
+        <button type="button" class="link" id="picker-close" data-i18n="picker.close"></button></div>
+      <input id="picker-search" class="search" type="search" data-i18n-placeholder="customers.searchPlaceholder">
+      <ul id="picker-list" class="cards compact"></ul>
+    </div>
+  </div>
+
+  <!-- Thông báo đã lưu -->
+  <div id="saved" class="sheet" hidden role="dialog" aria-modal="true">
+    <div class="sheet-body" id="saved-body"></div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

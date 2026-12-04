@@ -1,0 +1,336 @@
+// HH86 – Bản mẫu bấm thử (Bước 0a). Chỉ có giao diện, dữ liệu giả, không lưu gì.
+// Mọi chữ trên giao diện lấy từ messages/vi.json (quy tắc 1 trong CLAUDE.md).
+"use strict";
+
+let M = {};   // chữ giao diện
+let D = {};   // dữ liệu giả
+
+const state = {
+  screen: "customers",
+  search: "",
+  group: "all",
+  order: null,
+};
+
+// ---------- tiện ích ----------
+function t(key, vars) {
+  let s = M[key];
+  if (s === undefined) return key;
+  if (vars) for (const k in vars) s = s.replace("{" + k + "}", vars[k]);
+  return s;
+}
+const nf = new Intl.NumberFormat("vi-VN");
+function money(v) { return nf.format(v) + " " + t("common.currency"); }
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function parseDate(s) { const [y, m, d] = s.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d)); }
+function isoDate(dt) { return dt.toISOString().slice(0, 10); }
+function addDays(s, n) { const dt = parseDate(s); dt.setUTCDate(dt.getUTCDate() + n); return isoDate(dt); }
+function daysBetween(a, b) { return Math.round((parseDate(b) - parseDate(a)) / 86400000); }
+function fmtDate(s) { if (!s) return t("common.na"); const [y, m, d] = s.split("-"); return d + "/" + m + "/" + y; }
+function normalize(s) { return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase(); }
+const $ = id => document.getElementById(id);
+const groupOf = c => D.groups.find(g => g.id === c.group);
+const productOf = sku => D.products.find(p => p.sku === sku);
+
+// Tiền là số nguyên đồng. Tỉ lệ đổi sang phần vạn để tránh sai số thập phân.
+function surchargeOf(goods, ratePercent) {
+  const bp = Math.round(ratePercent * 100);
+  return Math.round(goods * bp / 10000);
+}
+
+// Chu kỳ: ≥3 đơn dùng trung vị → số chủ nhập → mặc định nhóm → N/A. Cỗ/tiệc: theo ngày hẹn.
+function cycleOf(c) {
+  const g = groupOf(c);
+  if (c.group === "event") return { days: null, source: "event" };
+  if (c.orderCount >= 3 && c.medianCycle) return { days: c.medianCycle, source: "median" };
+  if (c.manualCycle) return { days: c.manualCycle, source: "manual" };
+  if (g.defaultCycleDays) return { days: g.defaultCycleDays, source: "group" };
+  return { days: null, source: "na" };
+}
+
+function statusOf(c) {
+  const badges = [];
+  if (c.debt > 0 && c.debtDue && c.debtDue < D.today) badges.push("overdue");
+  const cy = cycleOf(c);
+  let next = null;
+  if (cy.days && c.lastBuy) {
+    next = addDays(c.lastBuy, cy.days);
+    const since = daysBetween(c.lastBuy, D.today);
+    if (since > cy.days * 1.5) badges.push("longAgo");
+    else if (daysBetween(D.today, next) <= 1) badges.push("dueSoon");
+  }
+  return { badges, next, cycle: cy };
+}
+
+function rateFor(c) {
+  if (c && c.surchargeRate !== null && c.surchargeRate !== undefined) return { rate: c.surchargeRate, source: "customer" };
+  return { rate: D.defaultSurchargeRate, source: "default" };
+}
+
+// ---------- chữ tĩnh ----------
+function applyStaticText() {
+  document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll("[data-i18n-placeholder]").forEach(el => { el.placeholder = t(el.dataset.i18nPlaceholder); });
+}
+
+// ---------- điều hướng ----------
+function show(screen) {
+  state.screen = screen;
+  $("screen-customers").hidden = screen !== "customers";
+  $("screen-order").hidden = screen !== "order";
+  document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.screen === screen));
+  if (screen === "order") renderOrder();
+  window.scrollTo(0, 0);
+}
+
+// ---------- Màn 1: danh sách khách ----------
+function matches(c, q) {
+  if (!q) return true;
+  const n = normalize(q);
+  return normalize(c.name).includes(n) || normalize(c.id).includes(n) || c.phone.replace(/\s/g, "").includes(q.replace(/\s/g, ""));
+}
+
+function renderFilters() {
+  const opts = [{ id: "all", name: t("customers.filterAll") }].concat(D.groups);
+  $("group-filters").innerHTML = opts.map(g =>
+    `<button type="button" class="chip${state.group === g.id ? " active" : ""}" data-group="${g.id}">${esc(g.name)}</button>`).join("");
+}
+
+function badgeHtml(badges) {
+  if (!badges.length) return "";
+  return `<div class="badges">${badges.map(b => `<span class="badge ${b}">${t("customers.badge." + b)}</span>`).join("")}</div>`;
+}
+
+function cycleText(cy) {
+  if (cy.source === "event") return t("customers.eventOnly");
+  if (!cy.days) return t("common.na");
+  return t("customers.cycleDays", { n: cy.days }) + " · " + t("customers.cycleSource." + cy.source);
+}
+
+function renderCustomers() {
+  const list = D.customers.filter(c => (state.group === "all" || c.group === state.group) && matches(c, state.search));
+  // Khách cần chú ý lên trước: quá hạn → lâu chưa mua → sắp tới kỳ.
+  const rank = c => { const b = statusOf(c).badges; return b.includes("overdue") ? 0 : b.includes("longAgo") ? 1 : b.includes("dueSoon") ? 2 : 3; };
+  list.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, "vi"));
+  $("customer-count").textContent = t("customers.count", { n: list.length });
+  if (!list.length) { $("customer-list").innerHTML = `<li class="muted">${t("customers.empty")}</li>`; return; }
+  $("customer-list").innerHTML = list.map(c => {
+    const st = statusOf(c);
+    const debt = c.debt > 0 ? `<span class="money debt">${money(c.debt)}</span>` : `<span class="muted small">${t("customers.noDebt")}</span>`;
+    const next = st.cycle.source === "event" ? t("customers.eventOnly") : fmtDate(st.next);
+    return `<li class="card" data-id="${c.id}" tabindex="0">
+      <div class="card-top"><span class="card-name">${esc(c.name)}</span>${debt}</div>
+      <div class="card-sub">${esc(c.id)} · ${esc(groupOf(c).name)} · ${esc(c.owner)}</div>
+      <div class="card-meta">
+        <span>${t("customers.lastBuy")}: <b>${fmtDate(c.lastBuy)}</b></span>
+        <span>${t("customers.nextBuy")}: <b>${next}</b></span>
+      </div>
+      ${badgeHtml(st.badges)}
+    </li>`;
+  }).join("");
+}
+
+function openCustomer(id) {
+  const c = D.customers.find(x => x.id === id);
+  const st = statusOf(c);
+  const r = rateFor(c);
+  const na = t("common.na");
+  $("sheet-body").innerHTML = `
+    <div class="sheet-head"><strong>${esc(c.name)}</strong><button type="button" class="link" data-close>${t("customers.close")}</button></div>
+    <div class="card-sub">${esc(c.id)} · ${esc(groupOf(c).name)} · ${esc(c.phone)}</div>
+    ${badgeHtml(st.badges)}
+    <dl class="kv">
+      <dt>${t("customers.debt")}</dt><dd>${c.debt > 0 ? `<span class="money debt">${money(c.debt)}</span>` : t("customers.noDebt")}</dd>
+      <dt>${t("customers.lastBuy")}</dt><dd>${fmtDate(c.lastBuy)}</dd>
+      <dt>${t("customers.cycle")}</dt><dd>${cycleText(st.cycle)}</dd>
+      <dt>${t("customers.nextBuy")}</dt><dd>${st.cycle.source === "event" ? t("customers.eventOnly") : fmtDate(st.next)}</dd>
+      <dt>${t("customers.usualProducts")}</dt><dd>${esc(c.usual || na)}</dd>
+      <dt>${t("customers.surchargeRate")}</dt><dd>${nf.format(r.rate)}% · ${t(r.source === "customer" ? "customers.surchargeCustom" : "customers.surchargeDefault")}</dd>
+      <dt>${t("customers.owner")}</dt><dd>${esc(c.owner)}</dd>
+    </dl>
+    <button type="button" class="primary big" data-order="${c.id}">${t("customers.createOrder")}</button>`;
+  $("sheet").hidden = false;
+}
+
+// ---------- Màn 2: nhập đơn ----------
+function newOrder(customerId) {
+  state.order = { customerId: customerId || null, lines: [], deliveryDate: addDays(D.today, 1), deliveryPlace: "", shippingPayer: "na", rateOverride: null };
+  if (customerId) applyCustomerToOrder();
+}
+
+function applyCustomerToOrder() {
+  const o = state.order, c = D.customers.find(x => x.id === o.customerId);
+  o.deliveryPlace = c.deliveryPlace && c.deliveryPlace !== "N/A" ? c.deliveryPlace : "";
+  o.rateOverride = null;
+  o.lines.forEach(l => { if (l.source !== "edited") Object.assign(l, priceFor(c, l.sku)); });
+}
+
+function priceFor(c, sku) {
+  if (c && c.promised[sku]) return { price: c.promised[sku].price, source: "promised", date: c.promised[sku].date };
+  const gp = c ? D.groupPrices[c.group][sku] : undefined;
+  if (gp !== undefined) return { price: gp, source: "group" };
+  return { price: 0, source: "none" };
+}
+
+function totals() {
+  const o = state.order, c = D.customers.find(x => x.id === o.customerId);
+  const goods = o.lines.reduce((s, l) => s + Math.round(l.qty * l.price), 0);
+  const base = rateFor(c);
+  const rate = o.rateOverride !== null ? o.rateOverride : base.rate;
+  const source = o.rateOverride !== null ? "order" : base.source;
+  const surcharge = surchargeOf(goods, rate);
+  const payDays = c ? (c.payDays !== null ? c.payDays : groupOf(c).payDays) : null;
+  const due = payDays !== null && o.deliveryDate ? addDays(o.deliveryDate, payDays) : null;
+  return { goods, rate, source, surcharge, total: goods + surcharge, payDays, due };
+}
+
+function renderOrder() {
+  if (!state.order) newOrder(null);
+  const o = state.order, c = D.customers.find(x => x.id === o.customerId);
+
+  $("order-customer").innerHTML = c
+    ? `<div class="chosen"><div><div class="card-name">${esc(c.name)}</div><div class="card-sub">${esc(c.id)} · ${esc(groupOf(c).name)}</div></div>
+       <button type="button" class="link" id="pick-customer">${t("order.changeCustomer")}</button></div>`
+    : `<button type="button" class="secondary" id="pick-customer">${t("order.pickCustomer")}</button>`;
+
+  $("product-buttons").innerHTML = D.products.map(p => {
+    const pr = priceFor(c, p.sku);
+    const inOrder = o.lines.some(l => l.sku === p.sku);
+    const sub = pr.source === "none" ? t("common.na") : money(pr.price) + "/" + t("common.kg");
+    return `<button type="button" class="product-btn${inOrder ? " in-order" : ""}" data-sku="${p.sku}">${esc(p.name)}<small>${sub}</small></button>`;
+  }).join("");
+
+  $("order-lines").innerHTML = o.lines.length ? o.lines.map((l, i) => {
+    const src = l.source === "promised" ? t("order.priceSource.promised", { date: fmtDate(l.date) }) : t("order.priceSource." + l.source);
+    return `<li class="line">
+      <div class="line-head"><span>${esc(productOf(l.sku).name)}</span><button type="button" class="link" data-remove="${i}">${t("order.remove")}</button></div>
+      <div class="line-grid">
+        <div><div class="small muted">${t("order.qty")} (${t("common.kg")})</div>
+          <div class="stepper"><button type="button" data-step="${i}" data-d="-0.5">−</button>
+          <input type="number" inputmode="decimal" step="0.5" min="0" value="${l.qty}" data-qty="${i}">
+          <button type="button" data-step="${i}" data-d="0.5">+</button></div></div>
+        <div><div class="small muted">${t("order.unitPrice")}</div>
+          <input class="price" type="number" inputmode="numeric" step="1000" min="0" value="${l.price}" data-price="${i}">
+          <div class="price-source${l.source === "promised" ? " promised" : ""}">${src}</div></div>
+      </div>
+      <div class="line-amount">${t("order.lineAmount")}: <b class="money">${money(Math.round(l.qty * l.price))}</b></div>
+    </li>`;
+  }).join("") : `<li class="muted small">${t("order.noLines")}</li>`;
+
+  $("delivery-date").value = o.deliveryDate;
+  $("delivery-place").value = o.deliveryPlace;
+  $("shipping-payer").value = o.shippingPayer;
+  renderTotals();
+}
+
+function renderTotals() {
+  const o = state.order, c = D.customers.find(x => x.id === o.customerId);
+  const tt = totals();
+  if (document.activeElement !== $("surcharge-rate")) $("surcharge-rate").value = tt.rate;
+  $("surcharge-source").textContent = t("order.surchargeRateSource." + tt.source);
+  $("totals").innerHTML = `
+    <div class="row"><span>${t("order.goodsTotal")}</span><b class="money" id="goods-total">${money(tt.goods)}</b></div>
+    <div class="row"><span>${t("order.surchargeAmount")} (${nf.format(tt.rate)}%)</span><b class="money" id="surcharge-total">${money(tt.surcharge)}</b></div>
+    <div class="row grand"><span>${t("order.grandTotal")}</span><span class="money" id="grand-total">${money(tt.total)}</span></div>
+    <div class="due">${t("order.dueDate")}: <b>${fmtDate(tt.due)}</b>${tt.payDays !== null ? " · " + t("order.dueDateHint", { n: tt.payDays }) : ""}</div>`;
+  const ok = !!c && o.lines.some(l => l.qty > 0);
+  $("save-order").disabled = !ok;
+  $("save-hint").textContent = ok ? "" : t("order.saveDisabled");
+}
+
+function openPicker() {
+  $("picker-search").value = "";
+  renderPicker("");
+  $("picker").hidden = false;
+}
+function renderPicker(q) {
+  $("picker-list").innerHTML = D.customers.filter(c => matches(c, q)).map(c =>
+    `<li class="card" data-pick="${c.id}"><div class="card-name">${esc(c.name)}</div><div class="card-sub">${esc(c.id)} · ${esc(groupOf(c).name)}</div></li>`).join("");
+}
+
+function saveOrder() {
+  const tt = totals();
+  $("saved-body").innerHTML = `
+    <h2>${t("order.saved.title")}</h2>
+    <p>${t("order.saved.body", { total: money(tt.total), due: fmtDate(tt.due) })}</p>
+    <div class="stack">
+      <button type="button" class="primary big" data-again>${t("order.saved.newOrder")}</button>
+      <button type="button" class="secondary" data-tocustomers>${t("order.saved.backToCustomers")}</button>
+    </div>`;
+  $("saved").hidden = false;
+}
+
+// ---------- sự kiện ----------
+function bind() {
+  document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => show(b.dataset.screen)));
+  $("search").addEventListener("input", e => { state.search = e.target.value; renderCustomers(); });
+  $("group-filters").addEventListener("click", e => {
+    const b = e.target.closest("[data-group]"); if (!b) return;
+    state.group = b.dataset.group; renderFilters(); renderCustomers();
+  });
+  $("customer-list").addEventListener("click", e => { const li = e.target.closest("[data-id]"); if (li) openCustomer(li.dataset.id); });
+  $("sheet").addEventListener("click", e => {
+    if (e.target === $("sheet") || e.target.closest("[data-close]")) $("sheet").hidden = true;
+    const b = e.target.closest("[data-order]");
+    if (b) { $("sheet").hidden = true; newOrder(b.dataset.order); show("order"); }
+  });
+
+  $("order-customer").addEventListener("click", e => { if (e.target.closest("#pick-customer")) openPicker(); });
+  $("picker-close").addEventListener("click", () => { $("picker").hidden = true; });
+  $("picker").addEventListener("click", e => {
+    if (e.target === $("picker")) $("picker").hidden = true;
+    const li = e.target.closest("[data-pick]");
+    if (li) { state.order.customerId = li.dataset.pick; applyCustomerToOrder(); $("picker").hidden = true; renderOrder(); }
+  });
+  $("picker-search").addEventListener("input", e => renderPicker(e.target.value));
+
+  $("product-buttons").addEventListener("click", e => {
+    const b = e.target.closest("[data-sku]"); if (!b) return;
+    const o = state.order, c = D.customers.find(x => x.id === o.customerId);
+    const line = o.lines.find(l => l.sku === b.dataset.sku);
+    if (line) line.qty += 1;
+    else o.lines.push(Object.assign({ sku: b.dataset.sku, qty: 1 }, priceFor(c, b.dataset.sku)));
+    renderOrder();
+  });
+  $("order-lines").addEventListener("click", e => {
+    const o = state.order;
+    const st = e.target.closest("[data-step]");
+    if (st) { const l = o.lines[+st.dataset.step]; l.qty = Math.max(0, Math.round((l.qty + Number(st.dataset.d)) * 2) / 2); renderOrder(); }
+    const rm = e.target.closest("[data-remove]");
+    if (rm) { o.lines.splice(+rm.dataset.remove, 1); renderOrder(); }
+  });
+  $("order-lines").addEventListener("change", e => {
+    const o = state.order;
+    if (e.target.dataset.qty !== undefined) { o.lines[+e.target.dataset.qty].qty = Math.max(0, Number(e.target.value) || 0); }
+    if (e.target.dataset.price !== undefined) { const l = o.lines[+e.target.dataset.price]; l.price = Math.max(0, Math.round(Number(e.target.value) || 0)); l.source = "edited"; }
+    // Vẽ lại sau khi ô nhập đã rời tiêu điểm xong, tránh lỗi khi người dùng bấm sang ô khác.
+    setTimeout(renderOrder, 0);
+  });
+  $("delivery-date").addEventListener("change", e => { state.order.deliveryDate = e.target.value; renderTotals(); });
+  $("delivery-place").addEventListener("input", e => { state.order.deliveryPlace = e.target.value; });
+  $("shipping-payer").addEventListener("change", e => { state.order.shippingPayer = e.target.value; });
+  $("surcharge-rate").addEventListener("input", e => {
+    const v = e.target.value === "" ? null : Math.max(0, Math.min(100, Number(e.target.value)));
+    state.order.rateOverride = v; renderTotals();
+  });
+  $("save-order").addEventListener("click", saveOrder);
+  $("saved").addEventListener("click", e => {
+    if (e.target.closest("[data-again]")) { $("saved").hidden = true; newOrder(null); renderOrder(); }
+    if (e.target.closest("[data-tocustomers]")) { $("saved").hidden = true; newOrder(null); show("customers"); }
+  });
+}
+
+async function init() {
+  [M, D] = await Promise.all([
+    fetch("messages/vi.json").then(r => r.json()),
+    fetch("data/fake-data.json").then(r => r.json()),
+  ]);
+  applyStaticText();
+  renderFilters();
+  renderCustomers();
+  newOrder(null);
+  bind();
+}
+init();
