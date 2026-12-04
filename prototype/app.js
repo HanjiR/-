@@ -424,11 +424,18 @@ function bind() {
   });
 }
 
-async function init() {
-  [M, D] = await Promise.all([
-    fetch("messages/vi.json").then(r => r.json()),
-    fetch("data/fake-data.json").then(r => r.json()),
-  ]);
+function init() {
+  // Hai file messages/vi.js và data/fake-data.js được nạp bằng thẻ <script> trong index.html,
+  // nên mở thẳng file index.html cũng chạy được (không cần fetch).
+  M = window.HH86_MESSAGES;
+  D = window.HH86_DATA;
+  if (!M || !D) {
+    const box = document.getElementById("load-error");
+    box.hidden = false;
+    if (M) box.textContent = M["app.loadError"];
+    console.error("HH86 prototype: messages or fake data failed to load");
+    return;
+  }
   applyStaticText();
   renderFilters();
   renderCustomers();

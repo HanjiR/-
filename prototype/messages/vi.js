@@ -1,9 +1,9 @@
-{
+// Tự động dùng cho bản mẫu. Chữ trên giao diện.
+window.HH86_MESSAGES = {
   "app.title": "HH86 – Bản mẫu",
   "app.banner": "BẢN MẪU · dữ liệu giả · không lưu thật",
   "nav.customers": "Khách hàng",
   "nav.newOrder": "Nhập đơn",
-
   "customers.title": "Khách hàng",
   "customers.searchPlaceholder": "Tìm theo tên, mã khách hoặc số điện thoại",
   "customers.filterAll": "Tất cả",
@@ -29,7 +29,6 @@
   "customers.owner": "Phụ trách",
   "customers.createOrder": "Tạo đơn cho khách này",
   "customers.close": "Đóng",
-
   "order.title": "Nhập đơn",
   "order.customer": "Khách",
   "order.pickCustomer": "Chọn khách",
@@ -69,11 +68,9 @@
   "order.saved.body": "Đây là bản mẫu nên không có gì được lưu thật. Ở app thật, đơn này sẽ tạo một khoản nợ {total}, hạn trả {due}.",
   "order.saved.newOrder": "Nhập đơn khác",
   "order.saved.backToCustomers": "Về danh sách khách",
-
   "picker.title": "Chọn khách",
   "picker.close": "Đóng",
   "picker.empty": "Không tìm thấy khách. Bấm \"+ Khách mới\" để thêm.",
-
   "newCustomer.open": "+ Khách mới",
   "newCustomer.title": "Thêm khách mới",
   "newCustomer.name": "Tên khách / cơ sở",
@@ -91,8 +88,8 @@
   "newCustomer.dupHint": "Nếu đúng là khách này, bấm vào tên để chọn. Nếu không, bấm \"Vẫn thêm khách mới\".",
   "newCustomer.badge": "Mới",
   "newCustomer.owner": "Chủ",
-
   "common.na": "N/A",
   "common.kg": "kg",
-  "common.currency": "đ"
-}
+  "common.currency": "đ",
+  "app.loadError": "Không tải được dữ liệu mẫu. Hãy tải lại trang."
+};

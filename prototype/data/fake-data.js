@@ -1,4 +1,5 @@
-{
+// Tự động dùng cho bản mẫu. DỮ LIỆU GIẢ.
+window.HH86_DATA = {
   "_note": "DỮ LIỆU GIẢ cho bản mẫu. Tên, số điện thoại, giá và số tiền đều là hư cấu.",
   "today": "2026-12-04",
   "defaultSurchargeRate": 4.5,
@@ -330,4 +331,4 @@
       "promised": {}
     }
   ]
-}
+};
