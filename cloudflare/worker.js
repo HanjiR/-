@@ -1,7 +1,9 @@
 // HH86 – phần nhỏ chạy trên Cloudflare cho app cách 2.
-// Mọi file giao diện do Cloudflare gửi thẳng (thư mục dist/app). Phần này chỉ làm 1 việc: trả về /config.js
+// Gửi các file giao diện (gói sẵn trong assets.gen.js từ dist/app) và trả về /config.js
 // từ cài đặt chủ đã dán trên Cloudflare (SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY), để khóa không nằm trong code.
 // Chỉ chấp nhận khóa CÔNG KHAI. Nếu lỡ dán khóa bí mật thì không trả khóa ra, app sẽ báo "chưa cài khóa".
+
+import ASSETS from "./assets.gen.js";
 
 function jwtRole(token) {
   const parts = token.split(".");
@@ -48,6 +50,18 @@ export default {
         headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": "no-store" },
       }));
     }
-    return withHeaders(await env.ASSETS.fetch(request));
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return withHeaders(new Response("Method Not Allowed", { status: 405 }));
+    }
+    const path = url.pathname === "/" ? "/index.html" : url.pathname;
+    const file = Object.prototype.hasOwnProperty.call(ASSETS, path) ? ASSETS[path] : null;
+    if (!file) return withHeaders(new Response("Not Found", { status: 404, headers: { "content-type": "text/plain" } }));
+    if (request.headers.get("if-none-match") === file.etag) {
+      return withHeaders(new Response(null, { status: 304, headers: { etag: file.etag } }));
+    }
+    const bytes = Uint8Array.from(atob(file.b64), c => c.charCodeAt(0));
+    return withHeaders(new Response(request.method === "HEAD" ? null : bytes, {
+      headers: { "content-type": file.type, etag: file.etag, "cache-control": "no-cache" },
+    }));
   },
 };

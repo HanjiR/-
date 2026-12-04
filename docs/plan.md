@@ -771,6 +771,12 @@ Việc cần làm:
   - Phần nhỏ này cũng gắn header bảo mật và chỉ trả ra khóa công khai.
   - Token Cloudflare quyền hẹp, có hạn dùng, lưu trong Network secret.
   - Đã thử ở máy tạm qua đúng cấu hình này: đạt.
+- 04/12/2026: Chủ tạo tài khoản Cloudflare gói Free, bật xác thực hai bước bằng khóa bảo mật. Chủ tạo token `claude-hh86-deploy`:
+  - dùng mẫu Workers, **đã bỏ quyền Zone**, chỉ áp cho 1 tài khoản, hết hạn 11/12/2026;
+  - lưu trong Network secret, AI không thấy giá trị.
+- 04/12/2026: Đã đưa app cách 2 lên Cloudflare Workers (tên `hh86-app`, địa chỉ `….workers.dev`). Địa chỉ không ghi vào repo vì có chứa tên chủ.
+  - Bước tải file riêng của Cloudflare bị proxy của môi trường đám mây chặn, nên các file giao diện được gói vào worker (`cloudflare/gen-assets.mjs`).
+  - Chờ chủ dán khóa công khai lên Cloudflare và thử trên điện thoại.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
