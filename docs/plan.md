@@ -758,6 +758,7 @@ Việc cần làm:
 - 04/12/2026: Phần 0.5 xong. Chủ tự tắt "Allow new users to sign up" (AI đọc lại cài đặt: `disable_signup = true`) và tự tạo tài khoản của mình trên dashboard. AI gán vai trò "chủ" cho tài khoản đó; có 1 dòng nhật ký thay đổi. Supabase hiện có đúng 1 tài khoản. Email chủ không ghi vào repo.
 - 04/12/2026: **Tách project dữ liệu thật và dữ liệu giả.** Dữ liệu giả không xóa được (cơ sở dữ liệu chặn xóa), nên project Supabase hiện tại được giữ làm **bản chạy thử lâu dài**, có dữ liệu giả. Dùng nó cho cổng trước khi thêm nhân viên và để thử các bản sửa. Khi nhập dữ liệu thật sẽ tạo project thứ hai "HH86 chính thức" (gói Free cho 2 project), chạy lại các file bảng, **không nạp dữ liệu giả**. Việc tạo project thứ hai sẽ hỏi chủ trước.
 - 04/12/2026: Soạn file dữ liệu giả `supabase/seed/buoc0_du_lieu_gia.sql` (15 khách, 60 đơn). Đã thử ở máy tạm. Bộ kiểm thử được chỉnh để chạy được cả khi project đã có dữ liệu giả: 63/63 đạt trên cả cơ sở dữ liệu trống và cơ sở dữ liệu đã nạp. Chờ chủ cho phép nạp lên Supabase.
+- 04/12/2026: Chủ cho phép; đã nạp dữ liệu giả lên project chạy thử. Số đếm thực tế trên Supabase: 15 khách, 60 đơn, 55 khoản nợ (12 khoản còn nợ, 6 khoản quá hạn), tổng còn nợ 18.477.925đ (số giả). Bộ kiểm thử 63/63 đạt trên Supabase sau khi nạp, không để lại dữ liệu thử.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
