@@ -1,6 +1,0 @@
-node_modules/
-.next/
-.open-next/
-lib/shared/
-app/globals.css
-.dev.vars

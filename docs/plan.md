@@ -168,14 +168,14 @@ Hai cách được thử trên **cùng 2 màn hình mẫu** (danh sách khách, 
 | Hoạt động thế nào | Có một máy chủ trên Cloudflare (Workers, qua công cụ chuyển đổi OpenNext) dựng trang rồi gửi về điện thoại | Cloudflare chỉ gửi các file giao diện có sẵn. Điện thoại đọc và ghi dữ liệu thẳng với Supabase. Phần gọi AI chạy trên máy chủ của Supabase (Edge Functions) |
 | Bảo mật | Quyền được khóa trong Supabase | Quyền được khóa trong Supabase, giống cách 1 |
 
-**Bảng so sánh sẽ trình chủ sau khi thử.** Ô nào chưa đo được thì ghi N/A.
+**Đã trình bảng so sánh và chủ chốt cách 2 (04/12/2026), xem nhật ký ở cuối file.** Ô nào chưa đo được thì ghi N/A.
 
 **Chủ đã đồng ý (04/12/2026):** ở Bước 0 thử Cloudflare **chỉ bằng dữ liệu giả**. Chủ tự kiểm giá và điều khoản chính thức trước khi đưa dữ liệu thật lên. Chưa kiểm xong thì không đưa dữ liệu thật lên Cloudflare.
 
 | Tiêu chí | Cách đo | Cách 1 | Cách 2 |
 |---|---|---|---|
-| Chạy ổn trên gói miễn phí | Mở 50 lần mỗi màn hình mẫu, đếm số lần lỗi | (đo) | (đo) |
-| Tốc độ trên điện thoại | Thời gian mở trang trên 4G, có ghi điều kiện đo | (đo) | (đo) |
+| Chạy ổn trên gói miễn phí | Mở 50 lần mỗi màn hình mẫu, đếm số lần lỗi | Ở máy: 0/50 mỗi màn hình; trên mạng: N/A | Trên mạng: 0/50 mỗi màn hình |
+| Tốc độ trên điện thoại | Thời gian mở trang trên 4G, có ghi điều kiện đo | N/A | N/A (chủ tự thử) |
 | Số phần cần bảo trì | Đếm số dịch vụ, công cụ chuyển đổi và nơi phải cài đặt riêng | (đếm) | (đếm) |
 | Phần còn ở bản thử (beta) | Liệt kê, kèm nguồn chính thức | (liệt kê) | (liệt kê) |
 | Các bước để đưa một bản sửa lên mạng | Đếm số bước, ghi thời gian từ lúc sửa đến lúc thấy trên điện thoại | (đo) | (đo) |
@@ -809,6 +809,11 @@ Việc cần làm:
   - Thử ở máy với Supabase giả: đăng nhập, danh sách, tìm kiếm, thẻ khách, nhập đơn, lưu đơn, cảnh báo khách trùng, thêm khách, đăng xuất đều đạt. Mở mỗi màn hình 50 lần: 0 lỗi.
   - Thử với Supabase thật: báo đúng khi sai mật khẩu. Không thấy khóa nào trong dữ liệu gửi về trình duyệt.
   - Chưa đưa lên Cloudflare: bộ lọc mạng của máy làm việc chặn bước tải file giao diện của OpenNext. Bảng so sánh đã trình chủ; chờ chủ chốt giữ một cách.
+- 04/12/2026: **Chủ chốt giữ cách 2 (trang tĩnh + Supabase, chạy trên Cloudflare Workers).** Lý do: cả hai cách đều đạt về bảo mật và chạy đúng; cách 2 ít phần cần bảo trì hơn hẳn và nhẹ hơn.
+  - Đo cách 2 trên mạng, 50 lần mỗi màn hình, mỗi lần là một trình duyệt mới không có bộ nhớ đệm. File giao diện tải thật từ Cloudflare; dữ liệu Supabase được giả lập vì chưa dùng mật khẩu của chủ. Kết quả: danh sách khách **0/50 lỗi** (trung vị 422 ms, chậm nhất 1.533 ms); nhập đơn **0/50 lỗi**. Đo từ máy làm việc trên đám mây, không phải điện thoại.
+  - Supabase thật, 50 lần gọi phần đăng nhập công khai: **0/50 lỗi** (trung vị 0,91 giây, cũng đo từ máy làm việc).
+  - Tốc độ trên 4G: chủ tự thử trên điện thoại rồi báo lại. Hiện ghi N/A.
+  - Đã xóa code cách 1 (`cach1-nextjs/`) khỏi nhánh làm việc. Code còn trong lịch sử, ở commit 3dbc93c.
   - **Chưa làm:** tự sao lưu mỗi ngày vào Google Drive riêng của chủ. Việc này là chạy tự động và cấp quyền, sẽ hỏi chủ trước Bước 1.
 
 **Còn chờ chủ quyết:**
