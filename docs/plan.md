@@ -337,7 +337,7 @@ Viết bằng lời. Mỗi "bảng" giống một tab trong Sheet.
 
 ### 3.3 Sẵn sàng cho tồn kho (cập nhật 04/12/2026)
 
-**Bản đầu chưa làm tồn kho** (nhập, xuất, tồn). Phần này để **giai đoạn sau** (mục 7). Bản đầu được thiết kế sao cho sau này gắn kho vào **không phải làm lại**. Cụ thể:
+**Bản đầu chưa làm tồn kho** (nhập, xuất, tồn). Khi làm, chỉ làm **kho thành phẩm**; kho nguyên liệu là app riêng (chủ chốt 04/12/2026). Phần này để **giai đoạn sau** (mục 7). Bản đầu được thiết kế sao cho sau này gắn kho vào **không phải làm lại**. Cụ thể:
 
 - **Dòng đơn có đủ thông tin để sau này tính phần xuất kho:** mã sản phẩm, đơn vị tính, số lượng đặt, số lượng đã giao, trạng thái giao.
 - **Mã sản phẩm ổn định:**
@@ -348,7 +348,7 @@ Viết bằng lời. Mỗi "bảng" giống một tab trong Sheet.
   - Mỗi sản phẩm có một đơn vị gốc (kg hoặc miếng). Đã có đơn dùng sản phẩm đó thì không đổi đơn vị gốc nữa.
   - Muốn bán theo đơn vị khác thì khai **hệ số quy đổi**, ví dụ 18 miếng = 1 kg, lấy từ quy cách sản phẩm. Không sửa đơn vị gốc.
 - **Mọi thay đổi tồn kho sau này là một dòng biến động**, không sửa, không xóa:
-  - Mỗi dòng ghi: ngày, mã sản phẩm, số lượng tăng hoặc giảm, lý do (nhập, xuất theo đơn, trả hàng, hao hụt, kiểm kê), chứng từ gốc, người ghi.
+  - Mỗi dòng ghi: ngày, mã sản phẩm, số lượng tăng hoặc giảm, lý do (nhập, xuất theo đơn, trả hàng, xuất khác: hỏng / biếu tặng / hàng mẫu, kiểm kê), chứng từ gốc, người ghi.
   - Số tồn = cộng dồn các dòng biến động. Số tồn không được lưu thành một con số để sửa tay.
   - Đúng nguyên tắc "không xóa, sửa bằng dòng điều chỉnh" của toàn app.
 - **Các điều chỉnh đơn ở bản đầu** (giao thiếu, giao nhầm, trả hàng) đã được ghi thành dòng điều chỉnh, có mã sản phẩm và số lượng. Khi có kho, các dòng này sẽ sinh dòng biến động kho tương ứng mà không cần nhập lại.
@@ -728,10 +728,18 @@ Việc cần làm:
 
 ### Giai đoạn sau (chưa xếp lịch)
 
-**Tồn kho: nhập, xuất, tồn** (ghi nhận 04/12/2026).
-- Làm sau khi bản đầu đã chạy ổn và chủ quyết định mở phần này.
-- Dựa trên phần chuẩn bị ở mục 3.3: sổ biến động kho, phần xuất kho tự sinh khi đơn được đánh dấu đã giao, nhập hàng, kiểm kê.
-- Khi bắt đầu sẽ có bản mẫu bấm thử và danh sách "Kiểm tra" riêng, theo đúng cách làm của các bước khác.
+**Tồn kho: chỉ kho thành phẩm (nhập, xuất, tồn)** (ghi nhận 04/12/2026, chủ chốt phạm vi 04/12/2026).
+- **Phạm vi:** app này chỉ làm **kho thành phẩm**, tức hàng đã làm xong để bán, như chả mực. **Kho nguyên liệu làm thành app riêng, không nằm trong dự án này.**
+- **Thời điểm:** chỉ bắt đầu **sau mốc kiểm tra 2 tuần** (mục "🚦 Mốc xem lại hướng đi"), và khi chủ quyết định mở phần này.
+- **Nhập:** ghi số lượng thành phẩm nhập kho.
+- **Xuất:**
+  - **Xuất theo đơn:** tự trừ khi đơn được đánh dấu đã giao, theo số lượng đã giao trên từng dòng đơn.
+  - **Xuất khác:** hàng hỏng, biếu tặng, hàng mẫu. **Bắt buộc ghi lý do.**
+- **Tồn:** chỉ **tự tính** bằng cách cộng dồn các dòng biến động. Không có ô để sửa tay số tồn.
+- **Kiểm kê:** đếm thực tế mà lệch với số tồn trên app thì ghi **một dòng điều chỉnh** cho phần chênh lệch, kèm người ghi và ngày. Không sửa hay xóa dòng cũ.
+- **Khi tồn không đủ:** chỉ **cảnh báo nhẹ** lúc nhập đơn. **Không chặn bán.**
+- Dựa trên phần chuẩn bị ở mục 3.3.
+- **Hiện chưa viết code, chưa thêm màn hình.** Khi bắt đầu sẽ làm bản mẫu bấm thử và danh sách "Kiểm tra" riêng, như các bước khác.
 
 ---
 
@@ -825,6 +833,7 @@ Việc cần làm:
   - Chủ tự đọc giá và điều khoản chính thức của Cloudflare gói miễn phí (mục 2.2.1 của Self-Serve Subscription Agreement) và của Supabase gói miễn phí, rồi ghi ngày kiểm vào mục 1.3.
   - Kết quả thử 4G trên điện thoại của chủ: hiện N/A.
   - Chủ xác nhận đã cài được app lên màn hình chính của điện thoại.
+- 04/12/2026: Chủ chốt phạm vi tồn kho (mục "Giai đoạn sau"). App này chỉ làm **kho thành phẩm**, sau mốc kiểm tra 2 tuần. Quy tắc: xuất tự trừ theo đơn đã giao; xuất khác (hỏng, biếu tặng, hàng mẫu) phải có lý do; tồn chỉ tự tính; kiểm kê lệch thì ghi dòng điều chỉnh; tồn không đủ chỉ cảnh báo nhẹ, không chặn bán. **Kho nguyên liệu làm app riêng, ngoài dự án này.** Chưa viết code, chưa thêm màn hình.
   - **Chưa làm:** tự sao lưu mỗi ngày vào Google Drive riêng của chủ. Việc này là chạy tự động và cấp quyền, sẽ hỏi chủ trước Bước 1.
 
 **Còn chờ chủ quyết:**
