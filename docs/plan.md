@@ -221,10 +221,10 @@ Vai trò là **một danh sách**, sau này thêm vai trò mới không cần l�
 
 | Quyền | Chủ (owner) | Kế toán | Nhân viên bán hàng | Marketing |
 |---|---|---|---|---|
-| Xem khách | Tất cả | Tất cả | Chỉ khách mình phụ trách | Chỉ khách tiềm năng, không có công nợ |
-| Xem / ghi đơn hàng | Tất cả | Xem tất cả | Khách mình phụ trách | — |
+| Xem khách | Tất cả | Tất cả; **sửa được thông tin xuất hóa đơn** (04/12/2026) | Chỉ khách mình phụ trách | Chỉ khách tiềm năng, không có công nợ |
+| Xem / ghi đơn hàng | Tất cả | Xem tất cả | Khách mình phụ trách. Sửa khi đơn còn Nháp/Đã chốt; hủy đơn Đã chốt phải chờ chủ duyệt (04/12/2026) | — |
 | Ghi điều chỉnh đơn (giao thiếu, nhầm, trả hàng) | Ghi và duyệt | Ghi và duyệt | Ghi, chờ duyệt | — |
-| Xem công nợ | Tất cả, kèm tổng toàn công ty | Tất cả, kèm tổng | Nợ của khách mình phụ trách, không có tổng | — |
+| Xem công nợ | Tất cả, kèm tổng toàn công ty | Tất cả, kèm tổng; **sửa được hạn trả, ngày khách hẹn trả** (04/12/2026) | Nợ của khách mình phụ trách, không có tổng | — |
 | Ghi tiền thu | Ghi và xác nhận | Ghi và xác nhận | Ghi, **chờ xác nhận** | — |
 | Giá vốn, lợi nhuận | Có | Có | Không | Không |
 | Sửa sản phẩm, bảng giá, tỉ lệ khoản thu thêm mặc định | Có | Không | Không | Không |
@@ -257,7 +257,7 @@ Viết bằng lời. Mỗi "bảng" giống một tab trong Sheet.
 - **Người dùng, Vai trò.**
 - **Nhóm khách:** gồm chu kỳ mua mặc định (được để trống) và số ngày trả nợ mặc định.
 - **Khách hàng:**
-  - Mã khách (giữ nguyên mã cũ trong Sổ), tên, nhóm, người phụ trách, khu vực, điểm giao, liên hệ, hạng ưu tiên.
+  - Mã khách (giữ nguyên mã cũ trong Sổ), tên, nhóm, người phụ trách, khu vực, điểm giao, liên hệ. (Bỏ hạng ưu tiên, chủ quyết 04/12/2026.)
   - Chu kỳ chủ nhập tay, số ngày trả nợ riêng.
   - Thông tin xuất hóa đơn: có cần hóa đơn không, tên đơn vị, mã số thuế.
   - **Tỉ lệ khoản thu thêm riêng** của khách. Để trống thì dùng mức mặc định trong cài đặt.
@@ -739,6 +739,7 @@ Việc cần làm:
 - 04/12/2026: Chủ đồng ý bắt đầu Bước 0. Ghi rõ nơi lưu từng loại khóa (mục 1.6).
 - 04/12/2026: Chủ tạo xong tài khoản Supabase (đăng nhập bằng GitHub, đã bật xác thực hai bước trên cả Supabase và GitHub), Organization "HH86 Test" gói Free, một project ở Singapore, cỡ Nano. **Trần 5 ngày làm việc của Bước 0 bắt đầu tính từ hôm nay.**
 - 04/12/2026: Tạo môi trường đám mây riêng "HH86 (HanjiR/-)". Token Supabase có giới hạn (chỉ 1 project, hạn 7 ngày; đọc và ghi: Database, Migrations, Auth config; chỉ đọc: Project settings, Advisors, Logs, Data API config; không có quyền xem khóa bí mật) được lưu dạng Bearer trong Network secrets. AI đã đọc được trạng thái project. Một token tạo trước đó bị lộ qua ảnh chụp màn hình: chủ thu hồi và tạo token mới.
+- 04/12/2026: Chủ duyệt bản nháp bảng dữ liệu Bước 0 (`docs/schema-buoc0.md`) và quyết 3 điểm: sửa/hủy đơn như đề xuất; kế toán sửa được hạn trả, ngày hẹn trả, thông tin xuất hóa đơn (có nhật ký); bỏ cột hạng ưu tiên.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).

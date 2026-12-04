@@ -63,7 +63,6 @@ Chỉ chủ được sửa.
 | Trạng thái | Tiềm năng / Đang mua / Ngừng |
 | Số điện thoại, Liên hệ khác | |
 | Khu vực, Điểm giao | |
-| Hạng ưu tiên | Xem câu hỏi 3 ở cuối |
 | Chu kỳ chủ sửa tay (ngày) | Để trống thì app tự tính |
 | Số ngày trả nợ riêng | Để trống thì theo nhóm |
 | Tỉ lệ thu thêm riêng | Để trống thì theo cài đặt. `0` nghĩa là không thu |
@@ -205,13 +204,13 @@ Tự ghi, không ai sửa được, kể cả chủ.
 
 | Bảng | Chủ | Kế toán | Bán hàng | Marketing |
 |---|---|---|---|---|
-| Khách hàng | Tất cả | Xem tất cả | Chỉ khách mình phụ trách | Chỉ khách **tiềm năng**, không có cột thu thêm và hóa đơn |
+| Khách hàng | Tất cả | Xem tất cả; sửa thông tin xuất hóa đơn | Chỉ khách mình phụ trách | Chỉ khách **tiềm năng**, không có cột thu thêm và hóa đơn |
 | Sản phẩm, Bảng giá | Xem, sửa | Xem | Xem | Xem sản phẩm |
 | Giá vốn | Xem, sửa | Xem | **Không** | **Không** |
 | Lời hứa | Tất cả | Xem tất cả | Khách mình phụ trách | Không |
 | Đơn, Dòng đơn | Tất cả | Xem tất cả | Khách mình phụ trách | Không |
 | Điều chỉnh đơn | Ghi và duyệt | Ghi và duyệt | Ghi, chờ duyệt | Không |
-| Công nợ | Tất cả, kèm tổng | Tất cả, kèm tổng | Khách mình phụ trách, **không có tổng** | Không |
+| Công nợ | Tất cả, kèm tổng | Tất cả, kèm tổng; sửa hạn trả, ngày hẹn trả | Khách mình phụ trách, **không có tổng** | Không |
 | Tiền thu | Ghi và xác nhận | Ghi và xác nhận | Ghi, **chờ xác nhận** | Không |
 | Cài đặt | Xem, sửa | Xem | Xem tỉ lệ mặc định | Không |
 | Vai trò, Hồ sơ người dùng | Thêm người, đổi quyền | Xem tên | Xem tên | Xem tên |
@@ -232,8 +231,8 @@ Tự ghi, không ai sửa được, kể cả chủ.
 
 ---
 
-## Câu hỏi cho chủ
+## Chủ đã quyết (04/12/2026)
 
-1. **Sửa và hủy đơn.** Đề xuất: đơn ở trạng thái Nháp hoặc Đã chốt thì người tạo được sửa. Đơn đã giao thì chỉ thay đổi qua Điều chỉnh. Nhân viên bán hàng hủy một đơn đã chốt thì cần chủ duyệt. Chủ đồng ý không?
-2. **Kế toán có được sửa** hạn trả, ngày khách hẹn trả và thông tin xuất hóa đơn của khách không? Đề xuất: **được** (bảng phân quyền hiện chỉ ghi "xem").
-3. **Hạng ưu tiên của khách** gồm những mức nào? Đề xuất: A (quan trọng) / B / C. Nếu chưa cần thì bỏ cột này.
+1. **Sửa và hủy đơn:** đơn Nháp hoặc Đã chốt thì người tạo được sửa. Đơn đã giao chỉ thay đổi qua Điều chỉnh. Nhân viên bán hàng hủy đơn Nháp được ngay; hủy đơn Đã chốt thì gửi yêu cầu, chủ duyệt mới hủy.
+2. **Kế toán được sửa** hạn trả, ngày khách hẹn trả và thông tin xuất hóa đơn của khách. Mọi lần sửa đều ghi vào Nhật ký thay đổi.
+3. **Bỏ cột hạng ưu tiên.**
