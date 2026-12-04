@@ -740,6 +740,7 @@ Việc cần làm:
 - 04/12/2026: Chủ tạo xong tài khoản Supabase (đăng nhập bằng GitHub, đã bật xác thực hai bước trên cả Supabase và GitHub), Organization "HH86 Test" gói Free, một project ở Singapore, cỡ Nano. **Trần 5 ngày làm việc của Bước 0 bắt đầu tính từ hôm nay.**
 - 04/12/2026: Tạo môi trường đám mây riêng "HH86 (HanjiR/-)". Token Supabase có giới hạn (chỉ 1 project, hạn 7 ngày; đọc và ghi: Database, Migrations, Auth config; chỉ đọc: Project settings, Advisors, Logs, Data API config; không có quyền xem khóa bí mật) được lưu dạng Bearer trong Network secrets. AI đã đọc được trạng thái project. Một token tạo trước đó bị lộ qua ảnh chụp màn hình: chủ thu hồi và tạo token mới.
 - 04/12/2026: Chủ duyệt bản nháp bảng dữ liệu Bước 0 (`docs/schema-buoc0.md`) và quyết 3 điểm: sửa/hủy đơn như đề xuất; kế toán sửa được hạn trả, ngày hẹn trả, thông tin xuất hóa đơn (có nhật ký); bỏ cột hạng ưu tiên.
+- 04/12/2026: Chủ cho phép chạy phần 0.4 lên project Supabase thử nghiệm. Đã tạo 17 bảng, 43 luật phân quyền; bộ kiểm thử 63 mục đạt 63/63 trên Supabase, không để lại dữ liệu thử. Báo cáo bảo mật của Supabase có 3 cảnh báo, chờ chủ duyệt cách xử lý.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
