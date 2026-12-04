@@ -276,12 +276,12 @@ function similarName(a, b) {
   if (!x || !y) return false;
   if (x === y) return true;
   // Bỏ các chữ chung chung (nhà hàng, quán, cửa hàng, đại lý, chợ…) rồi so phần tên riêng.
-  const generic = new Set(["nha", "hang", "quan", "cua", "dai", "ly", "cho", "tiem", "quay", "co", "chi", "anh", "ba", "cong", "ty"]);
+  const generic = new Set(["nha", "hang", "quan", "cua", "dai", "ly", "cho", "tiem", "quay", "co", "chi", "anh", "ba", "cong", "ty", "khach", "le", "online"]);
   const core = s => s.split(" ").filter(w => !generic.has(w));
   const cx = core(x), cy = core(y);
   if (cx.length && cy.length) {
     const [small, big] = cx.length <= cy.length ? [cx, cy] : [cy, cx];
-    if (small.join("").length >= 3 && small.every(w => big.includes(w))) return true;
+    if ((small.length >= 2 || small.join("").length >= 5) && small.every(w => big.includes(w))) return true;
   }
   if (Math.min(x.length, y.length) >= 4 && (x.includes(y) || y.includes(x))) return true;
   return levenshtein(x, y) <= 2;

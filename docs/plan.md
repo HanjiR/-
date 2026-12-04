@@ -683,6 +683,7 @@ Việc cần làm:
 - Bắt đầu Bước 0a ngày 04/12/2026. Trần 2 ngày làm việc tính đến hết 07/12/2026 (thứ Hai).
 - 04/12/2026: Bản mẫu Bước 0a được đăng lên một đường link **riêng tư, chỉ chủ xem được**, theo lựa chọn của chủ. Bản mẫu chỉ có dữ liệu giả. Link nằm trong cuộc trò chuyện, không ghi vào repo.
 - 04/12/2026: Bản mẫu có thêm nút "+ Khách mới" ngay trong màn Nhập đơn, cảnh báo khi trùng tên hoặc số điện thoại (theo góp ý của chủ).
+- 04/12/2026: Thêm nhóm khách **Khách lẻ** (theo góp ý của chủ). Mặc định: không nhắc theo chu kỳ, trả tiền ngay (0 ngày), có bảng giá riêng. Chủ sửa được trong Cài đặt.
 - 04/12/2026: Con số đo ở mốc 2 tuần là số khoản công nợ quên hoặc nhắc trễ trong một tháng. Ngày chốt chuyển dữ liệu: chưa chốt, phải có trước Bước 1.
 
 **Còn chờ chủ quyết:**
