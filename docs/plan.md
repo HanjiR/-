@@ -1,6 +1,6 @@
 # Kế hoạch: Công cụ quản lý khách hàng, đơn hàng, công nợ — HH86 Food
 
-> Trạng thái: **đã duyệt ngày 04/12/2026**. Bước 0a **xong**, chủ duyệt giao diện ngày 04/12/2026. Bước tiếp theo: Bước 0, chờ chủ đồng ý bắt đầu.
+> Trạng thái: **đã duyệt ngày 04/12/2026**. Bước 0a **xong**, chủ duyệt giao diện ngày 04/12/2026. Đang làm **Bước 0** (chủ đồng ý ngày 04/12/2026).
 > Tài liệu này **không chứa** tên khách, số điện thoại, giá vốn hay số nợ thật. Mọi ví dụ trong tài liệu đều là dữ liệu giả.
 
 ---
@@ -196,6 +196,20 @@ Hai cách được thử trên **cùng 2 màn hình mẫu** (danh sách khách, 
 - Chủ tự dán khóa trực tiếp vào phần cài đặt của Supabase / Cloudflare, theo hướng dẫn từng bước. AI chỉ hướng dẫn, không cần nhìn thấy khóa.
 - Code trên GitHub không chứa khóa. Có bước tự kiểm tra trước mỗi lần lưu code: nếu phát hiện khóa thì chặn lại.
 - Khóa có quyền cao nhất của Supabase (`service_role`) không bao giờ được đưa vào phần app chạy trên điện thoại.
+
+**Mỗi loại khóa nằm ở đâu (cập nhật 04/12/2026, phiên làm việc chạy trên claude.ai/code, tức trên đám mây):**
+
+| Loại | Nằm ở đâu | AI có cần không |
+|---|---|---|
+| Mật khẩu tài khoản Supabase, Cloudflare, mã dự phòng của xác thực hai bước | Trình quản lý mật khẩu của chủ, hoặc giấy cất kỹ | Không |
+| Mật khẩu cơ sở dữ liệu Supabase (đặt khi tạo dự án) | Trình quản lý mật khẩu của chủ | Không |
+| Khóa công khai của Supabase (*publishable key* / *anon key*) | Phần cài đặt biến môi trường trên Cloudflare. Không viết thẳng vào code. Khóa này được thiết kế để nằm trong app; an toàn nhờ quyền khóa trong cơ sở dữ liệu (RLS) | Chỉ cần tên biến |
+| Khóa bí mật của Supabase (*secret key* / `service_role`) | Chỉ ở trong Supabase (phần bí mật của Edge Functions). Không đưa vào app, không đưa cho AI | Không |
+| Token cá nhân Supabase (để AI tạo bảng, phân quyền ở Bước 0) | **Network secret** của môi trường đám mây riêng cho dự án này. Chủ dán vào form bảo mật; AI không nhìn thấy giá trị | Có, đặt hạn dùng, thu hồi khi xong Bước 0 |
+| Token API Cloudflare (để AI đưa bản chạy thử lên) | Như trên, quyền hẹp nhất có thể (chỉ Workers/Pages của một tài khoản), có hạn dùng | Có |
+
+- Không lưu khóa trong `.env.local` trên máy ảo đám mây: máy này là tạm thời, và AI đọc được mọi file trên đó. `.env.local` chỉ dùng khi chạy app trên máy tính của chủ.
+- Môi trường đám mây "Default" hiện dùng chung cho mọi dự án của chủ. Trước khi lưu token, AI đề xuất tạo **môi trường riêng cho dự án HH86** để token không lọt sang dự án khác. Chủ duyệt trên màn hình xác nhận.
 
 **Quy tắc:** Không đăng ký gói trả phí, không nhập thẻ thanh toán, không bật tính năng tính tiền khi chưa có chủ duyệt bằng văn bản (tin nhắn trong phiên làm việc là đủ).
 
@@ -722,10 +736,10 @@ Việc cần làm:
 - 04/12/2026: Mức hiện tại của con số đo: **khoảng 5 khoản/tháng**, ước lượng của chủ, chưa đo. Ngày chốt: vẫn chưa chốt. Hosting: Bước 0 thử Cloudflare chỉ bằng dữ liệu giả; chủ tự kiểm giá và điều khoản trước khi đưa dữ liệu thật lên.
 - 04/12/2026: Chủ duyệt định nghĩa "quên hoặc nhắc trễ": khoản nợ đã qua hạn trả, hoặc qua ngày khách hẹn trả, quá 1 ngày mà chưa có lần nhắc nào được ghi lại.
 - 04/12/2026: Chủ **duyệt giao diện bản mẫu Bước 0a**. Bước 0a xong, trong trần 2 ngày làm việc.
+- 04/12/2026: Chủ đồng ý bắt đầu Bước 0. Ghi rõ nơi lưu từng loại khóa (mục 1.6).
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
-2. **Đồng ý bắt đầu Bước 0** (tạo tài khoản Supabase và Cloudflare, chỉ dùng dữ liệu giả).
-3. Chỗ chạy app chính thức: chốt sau phép thử ở Bước 0 và sau khi chủ tự kiểm giá, điều khoản. Bước 0 được thử Cloudflare bằng dữ liệu giả (04/12/2026).
-4. Khoản thu thêm: chờ cơ quan thuế xác nhận tên gọi chính thức và cách kê khai; chờ xác nhận có tính vào doanh thu không (hiện N/A).
-5. File mẫu S1a-HKD chính thức, cần có trước Bước 5.
+2. Chỗ chạy app chính thức: chốt sau phép thử ở Bước 0 và sau khi chủ tự kiểm giá, điều khoản. Bước 0 được thử Cloudflare bằng dữ liệu giả (04/12/2026).
+3. Khoản thu thêm: chờ cơ quan thuế xác nhận tên gọi chính thức và cách kê khai; chờ xác nhận có tính vào doanh thu không (hiện N/A).
+4. File mẫu S1a-HKD chính thức, cần có trước Bước 5.
