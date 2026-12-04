@@ -604,6 +604,12 @@ Việc cần làm:
     - **trung bình bao nhiêu kg mỗi tháng** (3 tháng gần nhất);
     - **thường trả sau bao nhiêu ngày** (số ở giữa của các lần trả đủ gần nhất, đếm từ ngày giao đến ngày trả đủ). Thiếu dữ liệu thì ghi N/A.
   - Lỗ hổng phát hiện khi chủ thử app: bản Bước 0 chưa có nút "Đã giao", nên đơn lưu từ app chưa thành công nợ. Sửa cùng phần này.
+  - **Phiếu giao hàng cho đơn đã giao (ý tưởng của chủ, ghi 04/12/2026)**, kiểu phiếu xuất kho, để gửi khách sỉ xem.
+    - Phiếu ghi: mã đơn, tên khách, điểm giao, từng dòng sản phẩm (số lượng, đơn giá, thành tiền), tiền hàng, khoản thu thêm, tổng phải thu, hạn trả.
+    - Phiếu ghi **ngày giờ xác nhận đã giao (đến phút)** và người xác nhận.
+    - Phiếu **không** có giá vốn, ghi chú nội bộ hay thông tin của khách khác.
+    - Cần thêm cột lưu thời điểm xác nhận đã giao vào bảng đơn. Đây là thay đổi bảng dữ liệu, sẽ báo chủ trước khi làm. Hiện bảng mới chỉ lưu ngày giao; giờ xác nhận chỉ có trong nhật ký thay đổi.
+    - Cách gửi phiếu cho khách (ảnh, link, in ra) quyết khi làm bản mẫu.
   - Làm theo cách thường lệ: bản mẫu bấm thử → chủ duyệt → làm thật.
 
 ✅ Kiểm tra:
