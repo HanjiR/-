@@ -1,0 +1,5 @@
+/* Bổ sung riêng cho cách 1 (link thay cho nút bấm). */
+.card-link { display: block; color: inherit; text-decoration: none; }
+.button-link { display: block; text-align: center; text-decoration: none; }
+.tabbar .tab { text-decoration: none; display: flex; align-items: center; justify-content: center; }
+.topbar form { margin: 0; }

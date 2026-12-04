@@ -804,6 +804,10 @@ Việc cần làm:
   - Bộ kiểm thử 63/63 đạt trên bản khôi phục.
   - Đã ghi vào bảng nhật ký sao lưu (dòng số 1, kết quả "khớp").
   - Hai lỗi của script phát hiện trong lần thử đầu đã sửa: thứ tự sắp xếp chữ khác nhau giữa hai máy; số 29.000 bị viết thành 29.
+- 04/12/2026: **Dựng xong cách 1 (Next.js + OpenNext) để so sánh, thư mục `cach1-nextjs/`.** Có cùng 2 màn hình, dùng chung phần tính toán và chữ với cách 2.
+  - Thử ở máy với Supabase giả: đăng nhập, danh sách, tìm kiếm, thẻ khách, nhập đơn, lưu đơn, cảnh báo khách trùng, thêm khách, đăng xuất đều đạt. Mở mỗi màn hình 50 lần: 0 lỗi.
+  - Thử với Supabase thật: báo đúng khi sai mật khẩu. Không thấy khóa nào trong dữ liệu gửi về trình duyệt.
+  - Chưa đưa lên Cloudflare: bộ lọc mạng của máy làm việc chặn bước tải file giao diện của OpenNext. Bảng so sánh đã trình chủ; chờ chủ chốt giữ một cách.
   - **Chưa làm:** tự sao lưu mỗi ngày vào Google Drive riêng của chủ. Việc này là chạy tự động và cấp quyền, sẽ hỏi chủ trước Bước 1.
 
 **Còn chờ chủ quyết:**
