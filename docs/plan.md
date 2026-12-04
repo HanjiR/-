@@ -1,6 +1,6 @@
 # Kế hoạch: Công cụ quản lý khách hàng, đơn hàng, công nợ — HH86 Food
 
-> Trạng thái: **đã duyệt ngày 04/12/2026**. Đang làm Bước 0a.
+> Trạng thái: **đã duyệt ngày 04/12/2026**. Bước 0a **xong**, chủ duyệt giao diện ngày 04/12/2026. Bước tiếp theo: Bước 0, chờ chủ đồng ý bắt đầu.
 > Tài liệu này **không chứa** tên khách, số điện thoại, giá vốn hay số nợ thật. Mọi ví dụ trong tài liệu đều là dữ liệu giả.
 
 ---
@@ -504,6 +504,8 @@ Việc cần làm:
 - Đơn giả 1.000.000đ tiền hàng hiện đúng khoản thu thêm 45.000đ và tổng phải thu 1.045.000đ.
 - Chủ duyệt giao diện. **Chưa duyệt thì chưa sang Bước 0.**
 
+✅ **Bước 0a đã xong: chủ duyệt giao diện ngày 04/12/2026.** Bản mẫu gồm 2 màn đã duyệt, có thêm nút "+ Khách mới" và nhóm Khách lẻ theo góp ý của chủ. Bản mẫu nằm ở thư mục `prototype/`.
+
 **Bước 0 — Nền móng, thiết kế với dữ liệu giả, kiểm tra phân quyền (chưa có dữ liệu thật)**
 
 **Giới hạn của Bước 0 (cập nhật 03/12/2026):**
@@ -719,10 +721,11 @@ Việc cần làm:
 
 - 04/12/2026: Mức hiện tại của con số đo: **khoảng 5 khoản/tháng**, ước lượng của chủ, chưa đo. Ngày chốt: vẫn chưa chốt. Hosting: Bước 0 thử Cloudflare chỉ bằng dữ liệu giả; chủ tự kiểm giá và điều khoản trước khi đưa dữ liệu thật lên.
 - 04/12/2026: Chủ duyệt định nghĩa "quên hoặc nhắc trễ": khoản nợ đã qua hạn trả, hoặc qua ngày khách hẹn trả, quá 1 ngày mà chưa có lần nhắc nào được ghi lại.
+- 04/12/2026: Chủ **duyệt giao diện bản mẫu Bước 0a**. Bước 0a xong, trong trần 2 ngày làm việc.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
-2. **Duyệt giao diện bản mẫu Bước 0a:** chủ đang xem các màn (04/12/2026). Hạn Bước 0a: hết thứ Hai 07/12/2026.
+2. **Đồng ý bắt đầu Bước 0** (tạo tài khoản Supabase và Cloudflare, chỉ dùng dữ liệu giả).
 3. Chỗ chạy app chính thức: chốt sau phép thử ở Bước 0 và sau khi chủ tự kiểm giá, điều khoản. Bước 0 được thử Cloudflare bằng dữ liệu giả (04/12/2026).
 4. Khoản thu thêm: chờ cơ quan thuế xác nhận tên gọi chính thức và cách kê khai; chờ xác nhận có tính vào doanh thu không (hiện N/A).
 5. File mẫu S1a-HKD chính thức, cần có trước Bước 5.
