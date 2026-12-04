@@ -24,11 +24,11 @@
 - Mất uy tín, vì quên lời hứa với khách.
 - Mất thời gian ghi sổ mỗi ngày.
 
-**Con số dùng để đối chiếu ở mốc 2 tuần sau Bước 2:** **số phút mỗi ngày chủ dành cho việc ghi sổ và tìm thông tin khách, nợ, đơn.**
-- **Mức hiện tại: N/A.** Chủ tự bấm giờ trong 3 ngày làm việc trước khi bắt đầu Bước 0, rồi lấy số trung bình.
-- **Ở mốc 2 tuần:** chủ bấm giờ lại 3 ngày theo đúng cách cũ để so sánh.
-- **Kết quả mong đợi:** số phút giảm. Nếu không giảm, đây là một lý do để dừng và xem lại hướng đi (mục 7).
-- Con số này do chủ đề xuất chọn, chờ chủ duyệt.
+**Con số dùng để đối chiếu ở mốc 2 tuần sau Bước 2** (chủ chốt ngày 04/12/2026): **số khoản công nợ bị quên nhắc hoặc nhắc trễ trong một tháng.**
+- **Định nghĩa (đề xuất, chờ chủ duyệt):** một khoản nợ bị tính là "quên hoặc nhắc trễ" khi đã qua hạn trả, hoặc qua ngày khách hẹn trả, quá 1 ngày mà vẫn chưa có lần nhắc nào được ghi lại.
+- **Mức hiện tại: N/A.** Chủ có định ghi "khoảng … khoản/tháng" nhưng chưa điền số. Cần chủ ước lượng một con số trước Bước 0.
+- **Ở mốc 2 tuần:** app tự đếm từ nhật ký nhắc nợ, không dựa vào cảm nhận. Số đếm trong 2 tuần được nhân 2 để so với mức một tháng.
+- **Kết quả mong đợi:** số khoản giảm so với mức hiện tại. Nếu không giảm, đây là một lý do để dừng và xem lại hướng đi (mục 7).
 
 ---
 
@@ -682,10 +682,12 @@ Việc cần làm:
 - Mẫu S1a-HKD: chủ sẽ gửi file chính thức.
 - Bắt đầu Bước 0a ngày 04/12/2026. Trần 2 ngày làm việc tính đến hết 07/12/2026 (thứ Hai).
 - 04/12/2026: Bản mẫu Bước 0a được đăng lên một đường link **riêng tư, chỉ chủ xem được**, theo lựa chọn của chủ. Bản mẫu chỉ có dữ liệu giả. Link nằm trong cuộc trò chuyện, không ghi vào repo.
+- 04/12/2026: Bản mẫu có thêm nút "+ Khách mới" ngay trong màn Nhập đơn, cảnh báo khi trùng tên hoặc số điện thoại (theo góp ý của chủ).
+- 04/12/2026: Con số đo ở mốc 2 tuần là số khoản công nợ quên hoặc nhắc trễ trong một tháng. Ngày chốt chuyển dữ liệu: chưa chốt, phải có trước Bước 1.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
-2. **Con số đo ở mốc 2 tuần: N/A.** Ngày 04/12/2026, chủ nêu ví dụ "số khoản công nợ quên nhắc hoặc nhắc trễ trong một tháng", nhưng chưa chốt chọn con số nào và chưa có số ước lượng hiện tại. Cần chốt trước Bước 0.
+2. **Mức hiện tại của con số đo: N/A.** Chủ đã chốt con số là "số khoản công nợ quên hoặc nhắc trễ trong một tháng" (04/12/2026), nhưng chưa điền số ước lượng hiện tại. Cần có trước Bước 0.
 3. Chỗ chạy app chính thức: chốt sau phép thử ở Bước 0 và sau khi chủ tự kiểm giá, điều khoản.
 4. Khoản thu thêm: chờ cơ quan thuế xác nhận tên gọi chính thức và cách kê khai; chờ xác nhận có tính vào doanh thu không (hiện N/A).
 5. File mẫu S1a-HKD chính thức, cần có trước Bước 5.
