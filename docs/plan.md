@@ -737,6 +737,7 @@ Việc cần làm:
 - 04/12/2026: Chủ duyệt định nghĩa "quên hoặc nhắc trễ": khoản nợ đã qua hạn trả, hoặc qua ngày khách hẹn trả, quá 1 ngày mà chưa có lần nhắc nào được ghi lại.
 - 04/12/2026: Chủ **duyệt giao diện bản mẫu Bước 0a**. Bước 0a xong, trong trần 2 ngày làm việc.
 - 04/12/2026: Chủ đồng ý bắt đầu Bước 0. Ghi rõ nơi lưu từng loại khóa (mục 1.6).
+- 04/12/2026: Chủ tạo xong tài khoản Supabase (đăng nhập bằng GitHub, đã bật xác thực hai bước trên cả Supabase và GitHub), Organization "HH86 Test" gói Free, một project ở Singapore, cỡ Nano. **Trần 5 ngày làm việc của Bước 0 bắt đầu tính từ hôm nay.**
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
