@@ -207,6 +207,7 @@ Hai cách được thử trên **cùng 2 màn hình mẫu** (danh sách khách, 
 | Khóa bí mật của Supabase (*secret key* / `service_role`) | Chỉ ở trong Supabase (phần bí mật của Edge Functions). Không đưa vào app, không đưa cho AI | Không |
 | Token cá nhân Supabase (để AI tạo bảng, phân quyền ở Bước 0) | **Network secret** của môi trường đám mây riêng cho dự án này. Chủ dán vào form bảo mật; AI không nhìn thấy giá trị | Có, đặt hạn dùng, thu hồi khi xong Bước 0 |
 | Token API Cloudflare (để AI đưa bản chạy thử lên) | Như trên, quyền hẹp nhất có thể (chỉ Workers/Pages của một tài khoản), có hạn dùng | Có |
+| Khóa bí mật Supabase dành cho sao lưu tự động (`sb_secret_…`, tên `sao-luu-apps-script`) | **Thuộc tính tập lệnh (Script properties)** của Google Apps Script trong tài khoản Google của chủ (cập nhật 04/12/2026). Chỉ dùng để gọi hàm sao lưu. Tài khoản Google phải bật xác thực hai bước | Không |
 
 - Không lưu khóa trong `.env.local` trên máy ảo đám mây: máy này là tạm thời, và AI đọc được mọi file trên đó. `.env.local` chỉ dùng khi chạy app trên máy tính của chủ.
 - Môi trường đám mây "Default" hiện dùng chung cho mọi dự án của chủ. Trước khi lưu token, AI đề xuất tạo **môi trường riêng cho dự án HH86** để token không lọt sang dự án khác. Chủ duyệt trên màn hình xác nhận.
@@ -488,6 +489,11 @@ Dù với cách nào, **Sổ cũ chỉ được đọc**: app không ghi vào S�
   - Kết quả được ghi vào nhật ký thử khôi phục.
 - **Lịch thử:** lần đầu ở Bước 0 (với dữ liệu giả), lần hai ngay sau khi nhập dữ liệu thật ở Bước 1, sau đó mỗi tháng một lần.
 - File sao lưu và bản xuất để đối chiếu **không bao giờ** gửi qua tin nhắn, email hay tài liệu chung.
+- **Cách chạy tự động (chủ duyệt 04/12/2026):** dùng Google Apps Script trong tài khoản Google của chủ (thư mục `sao-luu-tu-dong/`).
+  - Mỗi ngày khoảng 2–3 giờ sáng: gọi hàm `hh86_sao_luu_xuat` trên Supabase, kiểm tra file đủ 17 bảng, lưu vào thư mục Drive "HH86 – Sao lưu (riêng tư)", rồi ghi một dòng vào `backup_log`.
+  - Không xóa file cũ. Lỗi thì Google gửi email cho chủ.
+  - Hàm xuất chỉ khóa bí mật gọi được.
+  - Định dạng file giống `sao_luu.py`, nên khôi phục bằng cùng một lệnh.
 
 ---
 
@@ -834,6 +840,10 @@ Việc cần làm:
   - Kết quả thử 4G trên điện thoại của chủ: hiện N/A.
   - Chủ xác nhận đã cài được app lên màn hình chính của điện thoại.
 - 04/12/2026: Chủ chốt phạm vi tồn kho (mục "Giai đoạn sau"). App này chỉ làm **kho thành phẩm**, sau mốc kiểm tra 2 tuần. Quy tắc: xuất tự trừ theo đơn đã giao; xuất khác (hỏng, biếu tặng, hàng mẫu) phải có lý do; tồn chỉ tự tính; kiểm kê lệch thì ghi dòng điều chỉnh; tồn không đủ chỉ cảnh báo nhẹ, không chặn bán. **Kho nguyên liệu làm app riêng, ngoài dự án này.** Chưa viết code, chưa thêm màn hình.
+- 04/12/2026: Chủ duyệt **sao lưu tự động hằng ngày vào Google Drive riêng** ("làm luôn").
+  - Đã chạy lên project chạy thử file `20261204190000_sao_luu_tu_dong.sql`. File này thêm 3 hàm, chỉ khóa bí mật gọi được; đã thử: khóa công khai gọi vào bị chặn (lỗi 401).
+  - Thử ở máy tạm: file do hàm xuất ra khôi phục khớp **17/17 bảng**. Dấu vân tay của hàm trùng với của `sao_luu.py`.
+  - Đoạn chạy Apps Script đã thử với Google giả lập. **Chờ chủ làm 3 việc:** tạo khóa bí mật trên Supabase, dán vào Apps Script, chạy thử lần đầu.
   - **Chưa làm:** tự sao lưu mỗi ngày vào Google Drive riêng của chủ. Việc này là chạy tự động và cấp quyền, sẽ hỏi chủ trước Bước 1.
 
 **Còn chờ chủ quyết:**

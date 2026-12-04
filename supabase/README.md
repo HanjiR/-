@@ -11,6 +11,7 @@
 | `20261204144731_buoc0_quy_tac.sql` | Chặn xóa, nhật ký thay đổi, tự tính tiền, khóa đơn đã giao, tự sinh công nợ, trừ nợ cũ nhất trước |
 | `20261204144735_buoc0_phan_quyen.sql` | Ai xem và ghi được gì; người chưa đăng nhập không có quyền gì |
 | `20261204145614_buoc0_bao_mat_hieu_nang.sql` | Khóa hàm `rls_auto_enable` với người dùng app; viết lại 3 luật bảng khách cho nhanh; thêm 8 chỉ mục |
+| `20261204190000_sao_luu_tu_dong.sql` | 3 hàm cho sao lưu tự động (xuất dữ liệu, số tổng, ghi nhật ký). Chỉ khóa bí mật gọi được |
 
 ## Dữ liệu giả (chỉ cho project chạy thử)
 
