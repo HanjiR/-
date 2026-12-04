@@ -755,6 +755,7 @@ Việc cần làm:
 - 04/12/2026: Chủ cho phép chạy phần 0.4 lên project Supabase thử nghiệm. Đã tạo 17 bảng, 43 luật phân quyền; bộ kiểm thử 63 mục đạt 63/63 trên Supabase, không để lại dữ liệu thử. Báo cáo bảo mật của Supabase có 3 cảnh báo, chờ chủ duyệt cách xử lý.
 - 04/12/2026: Chủ duyệt và cho chạy file thứ 4 (`20261204145614_buoc0_bao_mat_hieu_nang.sql`): khóa hàm `rls_auto_enable` với người dùng app, viết lại 3 luật của bảng khách cho nhanh hơn, thêm 8 chỉ mục. Bộ kiểm thử 63/63 đạt ở máy tạm và trên Supabase, không để lại dữ liệu thử. Báo cáo bảo mật chỉ còn 1 cảnh báo cố ý (hàm `marketing_prospects`, để marketing xem khách mà không thấy công nợ).
 - 04/12/2026: **Đổi phạm vi phần 0.5:** chỉ tắt tự đăng ký và tạo một tài khoản chủ, vì trước mắt chỉ chủ dùng. Kiểm thử phân quyền bằng tài khoản giả theo vai trò và kiểm thử bởi agent độc lập chuyển sang **cổng trước khi thêm nhân viên đầu tiên** (mục 7).
+- 04/12/2026: Phần 0.5 xong. Chủ tự tắt "Allow new users to sign up" (AI đọc lại cài đặt: `disable_signup = true`) và tự tạo tài khoản của mình trên dashboard. AI gán vai trò "chủ" cho tài khoản đó; có 1 dòng nhật ký thay đổi. Supabase hiện có đúng 1 tài khoản. Email chủ không ghi vào repo.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
