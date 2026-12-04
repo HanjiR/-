@@ -1,0 +1,101 @@
+"""Sao lưu và thử khôi phục cơ sở dữ liệu HH86 (Bước 0, mục 6 của docs/plan.md).
+
+Lệnh:
+  python3 sao_luu.py xuat <file.json>
+      Xuất toàn bộ dữ liệu các bảng public (và mã tài khoản trong auth.users, KHÔNG có email/mật khẩu)
+      qua Supabase Management API. Cần biến SUPABASE_PROJECT_REF; token gửi trong header Authorization
+      (ở môi trường đám mây, proxy tự chèn token: đặt SUPABASE_ACCESS_TOKEN=proxy-injected).
+  python3 sao_luu.py khoi_phuc <file.json> <file.sql>
+      Sinh file SQL để nạp lại dữ liệu vào một cơ sở dữ liệu MỚI đã chạy đủ các file supabase/migrations.
+      Chạy file SQL bằng tài khoản quản trị (cần tắt trigger trong lúc nạp).
+  python3 sao_luu.py dau_van_tay supabase | <psql...>
+      In số dòng và mã băm (md5) của từng bảng, để so bản gốc với bản khôi phục.
+
+File sao lưu chứa dữ liệu thật khi đã nhập dữ liệu thật: KHÔNG đưa vào repo, KHÔNG gửi qua tin nhắn hay email.
+"""
+import json
+import os
+import subprocess
+import sys
+
+# Thứ tự nạp theo ràng buộc giữa các bảng.
+TABLES = ["roles", "profiles", "settings", "customer_groups", "customers", "products", "product_costs",
+          "group_prices", "promises", "orders", "order_lines", "order_adjustments", "receivables", "payments",
+          "payment_allocations", "backup_log", "audit_log"]
+GENERATED = {"orders": ["grand_total"], "receivables": ["total_amount"]}
+
+FINGERPRINT_SQL = "set timezone = 'UTC';\n" + "\nunion all\n".join(
+    f"select '{t}' as bang, count(*) as so_dong, md5(coalesce(string_agg(x::text, '|' order by x::text), '')) as ma_bam "
+    f"from public.{t} x" for t in TABLES) + ";"
+
+
+def api_query(sql):
+    ref = os.environ["SUPABASE_PROJECT_REF"]
+    token = os.environ.get("SUPABASE_ACCESS_TOKEN", "")
+    r = subprocess.run(["curl", "-s", "--fail-with-body", "-X", "POST",
+                        f"https://api.supabase.com/v1/projects/{ref}/database/query",
+                        "-H", "Content-Type: application/json", "-H", f"Authorization: Bearer {token}",
+                        "--data-binary", "@-"], input=json.dumps({"query": sql}), capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit("Lỗi gọi Supabase: " + r.stdout[:300])
+    return json.loads(r.stdout)
+
+
+def export(path):
+    data = {"tables": {}}
+    data["auth_user_ids"] = [r["id"] for r in api_query("select id from auth.users order by id")]
+    for t in TABLES:
+        rows = api_query(f"select coalesce(json_agg(x order by x::text), '[]'::json) as j from public.{t} x")[0]["j"]
+        data["tables"][t] = rows
+    data["fingerprint"] = api_query(FINGERPRINT_SQL)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+    print("Đã xuất:", {t: len(v) for t, v in data["tables"].items()})
+
+
+def lit(v):
+    return "'" + json.dumps(v, ensure_ascii=False).replace("'", "''") + "'"
+
+
+def restore_sql(src, out):
+    data = json.load(open(src, encoding="utf-8"))
+    lines = ["-- Sinh bởi sao_luu.py. Nạp lại dữ liệu sao lưu vào cơ sở dữ liệu mới (đã chạy đủ migrations).",
+             "begin;", "set local session_replication_role = replica;  -- tắt trigger trong lúc nạp"]
+    if data["auth_user_ids"]:
+        lines.append("insert into auth.users (id) select (x->>0)::uuid from json_array_elements("
+                     + lit([[i] for i in data["auth_user_ids"]]) + "::json) x on conflict do nothing;")
+    for t in TABLES:
+        rows = data["tables"][t]
+        if not rows:
+            continue
+        cols = [c for c in rows[0].keys() if c not in GENERATED.get(t, [])]
+        collist = ", ".join(cols)
+        # Bảng roles, settings đã có dòng mặc định từ migrations: ghi đè bằng dữ liệu sao lưu.
+        conflict = " on conflict (code) do nothing" if t == "roles" else \
+            " on conflict (id) do update set " + ", ".join(f"{c} = excluded.{c}" for c in cols if c != "id") if t == "settings" else ""
+        lines.append(f"insert into public.{t} ({collist}) overriding system value "
+                     f"select {collist} from json_populate_recordset(null::public.{t}, {lit(rows)}::json){conflict};")
+    for t in TABLES:
+        lines.append(f"do $$ declare s text := pg_get_serial_sequence('public.{t}', 'id'); begin "
+                     f"if s is not null then perform setval(s, greatest((select coalesce(max(id), 0) from public.{t}), 1)); end if; "
+                     f"exception when others then null; end $$;")
+    lines.append("select setval(pg_get_serial_sequence('public.orders', 'order_no'), "
+                 "greatest((select coalesce(max(order_no), 0) from public.orders), 1));")
+    lines.append("commit;")
+    open(out, "w", encoding="utf-8").write("\n".join(lines) + "\n")
+    print("Đã sinh", out)
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+    if cmd == "xuat":
+        export(sys.argv[2])
+    elif cmd == "khoi_phuc":
+        restore_sql(sys.argv[2], sys.argv[3])
+    elif cmd == "dau_van_tay":
+        if sys.argv[2:] == ["supabase"]:
+            print(json.dumps(api_query(FINGERPRINT_SQL), ensure_ascii=False, indent=1))
+        else:
+            print(FINGERPRINT_SQL)
+    else:
+        sys.exit(__doc__)
