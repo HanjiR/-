@@ -248,6 +248,7 @@ Viết bằng lời. Mỗi "bảng" giống một tab trong Sheet.
   - Trạng thái, nguồn của thông tin.
 - **Sản phẩm:**
   - Là một danh sách: thêm, sửa, ẩn sản phẩm mà không phải đổi cấu trúc dữ liệu.
+  - **Mã sản phẩm (SKU) và đơn vị tính được giữ cố định** (xem mục 3.3).
   - Mỗi sản phẩm có: mã SKU, tên, dòng chất lượng, đơn vị, quy cách (số miếng/kg), trạng thái đang bán hoặc ẩn.
   - Giá vốn để ở một bảng riêng mà nhân viên không có quyền xem.
 - **Bảng giá:**
@@ -255,7 +256,7 @@ Viết bằng lời. Mỗi "bảng" giống một tab trong Sheet.
   - Giá trong bảng giá là **tiền hàng**, chưa gồm khoản thu thêm.
 - **Lời hứa với khách:** loại (giá, ngày giao, số lượng, điểm giao, bên chịu cước, khác), nội dung, hạn, trạng thái, nguồn.
 - **Đơn hàng, Dòng đơn:**
-  - Mỗi dòng đơn có: SKU, số lượng, đơn giá, tiền hàng.
+  - Mỗi dòng đơn có: SKU, **đơn vị tính** (kg hoặc miếng), số lượng đặt, **số lượng đã giao**, **trạng thái giao** (chưa giao / đã giao / giao một phần), đơn giá, tiền hàng.
   - Mỗi đơn tách riêng hai phần **"Tiền hàng"** và **"Khoản thu thêm"** (xem mục 3.1).
   - Giá và tỉ lệ thu thêm được **chép cố định vào đơn** lúc chốt đơn. Sau này đổi bảng giá hay đổi tỉ lệ cũng không làm thay đổi đơn cũ.
 - **Điều chỉnh đơn** (mới thêm):
@@ -317,6 +318,26 @@ Viết bằng lời. Mỗi "bảng" giống một tab trong Sheet.
   - Chỉ chủ và kế toán được xuất.
   - Các cột phải lấy đúng theo **mẫu chính thức**. Chủ hoặc kế toán cung cấp mẫu gốc trước khi làm phần này; chưa có mẫu thì phần này chờ, các cột ghi N/A.
   - File xuất chỉ lưu ở nơi chủ kiểm soát.
+
+### 3.3 Sẵn sàng cho tồn kho (cập nhật 04/12/2026)
+
+**Bản đầu chưa làm tồn kho** (nhập, xuất, tồn). Phần này để **giai đoạn sau** (mục 7). Bản đầu được thiết kế sao cho sau này gắn kho vào **không phải làm lại**. Cụ thể:
+
+- **Dòng đơn có đủ thông tin để sau này tính phần xuất kho:** mã sản phẩm, đơn vị tính, số lượng đặt, số lượng đã giao, trạng thái giao.
+- **Mã sản phẩm ổn định:**
+  - Đã dùng thì không đổi, không xóa, không dùng lại cho sản phẩm khác.
+  - Ngừng bán thì **ẩn**.
+  - Đổi tên sản phẩm thì vẫn giữ nguyên mã.
+- **Đơn vị tính ổn định:**
+  - Mỗi sản phẩm có một đơn vị gốc (kg hoặc miếng). Đã có đơn dùng sản phẩm đó thì không đổi đơn vị gốc nữa.
+  - Muốn bán theo đơn vị khác thì khai **hệ số quy đổi**, ví dụ 18 miếng = 1 kg, lấy từ quy cách sản phẩm. Không sửa đơn vị gốc.
+- **Mọi thay đổi tồn kho sau này là một dòng biến động**, không sửa, không xóa:
+  - Mỗi dòng ghi: ngày, mã sản phẩm, số lượng tăng hoặc giảm, lý do (nhập, xuất theo đơn, trả hàng, hao hụt, kiểm kê), chứng từ gốc, người ghi.
+  - Số tồn = cộng dồn các dòng biến động. Số tồn không được lưu thành một con số để sửa tay.
+  - Đúng nguyên tắc "không xóa, sửa bằng dòng điều chỉnh" của toàn app.
+- **Các điều chỉnh đơn ở bản đầu** (giao thiếu, giao nhầm, trả hàng) đã được ghi thành dòng điều chỉnh, có mã sản phẩm và số lượng. Khi có kho, các dòng này sẽ sinh dòng biến động kho tương ứng mà không cần nhập lại.
+- **Dữ liệu cũ:** tab Giao dịch của Sổ có loại "NHẬP" và hai cột "Nhập kg", "Xuất kg". Khi nhập dữ liệu ở Bước 1, các dòng này được giữ nguyên trong đợt nhập, kèm nguồn, nhưng **không tính vào công nợ**. Giai đoạn kho sẽ dùng lại.
+- **Chưa thêm màn hình nào** cho tồn kho ở bản đầu.
 
 ### Cách hiển thị số liệu
 
@@ -656,6 +677,13 @@ Việc cần làm:
 - Điều kiện: 2 tuần liên tiếp không còn khoản lệch nào chưa giải thích được so với bằng chứng ngoài, và chủ đồng ý.
 - Sau đó Sổ cũ chỉ giữ làm lưu trữ.
 
+### Giai đoạn sau (chưa xếp lịch)
+
+**Tồn kho: nhập, xuất, tồn** (ghi nhận 04/12/2026).
+- Làm sau khi bản đầu đã chạy ổn và chủ quyết định mở phần này.
+- Dựa trên phần chuẩn bị ở mục 3.3: sổ biến động kho, phần xuất kho tự sinh khi đơn được đánh dấu đã giao, nhập hàng, kiểm kê.
+- Khi bắt đầu sẽ có bản mẫu bấm thử và danh sách "Kiểm tra" riêng, theo đúng cách làm của các bước khác.
+
 ---
 
 ## 8. Việc chủ cần quyết
@@ -683,6 +711,7 @@ Việc cần làm:
 - Bắt đầu Bước 0a ngày 04/12/2026. Trần 2 ngày làm việc tính đến hết 07/12/2026 (thứ Hai).
 - 04/12/2026: Bản mẫu Bước 0a được đăng lên một đường link **riêng tư, chỉ chủ xem được**, theo lựa chọn của chủ. Bản mẫu chỉ có dữ liệu giả. Link nằm trong cuộc trò chuyện, không ghi vào repo.
 - 04/12/2026: Bản mẫu có thêm nút "+ Khách mới" ngay trong màn Nhập đơn, cảnh báo khi trùng tên hoặc số điện thoại (theo góp ý của chủ).
+- 04/12/2026: Tồn kho (nhập, xuất, tồn) để **giai đoạn sau**. Bản đầu chuẩn bị sẵn: dòng đơn có mã sản phẩm, đơn vị, số lượng đã giao, trạng thái giao; mã sản phẩm và đơn vị ổn định; thay đổi tồn sau này ghi bằng dòng biến động (mục 3.3).
 - 04/12/2026: Thêm nhóm khách **Khách lẻ** (theo góp ý của chủ). Mặc định: không nhắc theo chu kỳ, trả tiền ngay (0 ngày), có bảng giá riêng. Chủ sửa được trong Cài đặt.
 - 04/12/2026: Con số đo ở mốc 2 tuần là số khoản công nợ quên hoặc nhắc trễ trong một tháng. Ngày chốt chuyển dữ liệu: chưa chốt, phải có trước Bước 1.
 
