@@ -759,6 +759,12 @@ Việc cần làm:
 - 04/12/2026: **Tách project dữ liệu thật và dữ liệu giả.** Dữ liệu giả không xóa được (cơ sở dữ liệu chặn xóa), nên project Supabase hiện tại được giữ làm **bản chạy thử lâu dài**, có dữ liệu giả. Dùng nó cho cổng trước khi thêm nhân viên và để thử các bản sửa. Khi nhập dữ liệu thật sẽ tạo project thứ hai "HH86 chính thức" (gói Free cho 2 project), chạy lại các file bảng, **không nạp dữ liệu giả**. Việc tạo project thứ hai sẽ hỏi chủ trước.
 - 04/12/2026: Soạn file dữ liệu giả `supabase/seed/buoc0_du_lieu_gia.sql` (15 khách, 60 đơn). Đã thử ở máy tạm. Bộ kiểm thử được chỉnh để chạy được cả khi project đã có dữ liệu giả: 63/63 đạt trên cả cơ sở dữ liệu trống và cơ sở dữ liệu đã nạp. Chờ chủ cho phép nạp lên Supabase.
 - 04/12/2026: Chủ cho phép; đã nạp dữ liệu giả lên project chạy thử. Số đếm thực tế trên Supabase: 15 khách, 60 đơn, 55 khoản nợ (12 khoản còn nợ, 6 khoản quá hạn), tổng còn nợ 18.477.925đ (số giả). Bộ kiểm thử 63/63 đạt trên Supabase sau khi nạp, không để lại dữ liệu thử.
+- 04/12/2026: Chủ tự dán **khóa công khai** Supabase vào form bảo mật (Network secret của môi trường đám mây, dạng header `apikey`); AI không thấy giá trị. Thử bằng khóa này: đăng ký bằng email lạ bị từ chối (`signup_disabled`); người chưa đăng nhập không đọc được bảng khách, không gọi được danh sách tiềm năng.
+- 04/12/2026: Dựng **app cách 2** (trang tĩnh + Supabase) trong thư mục `app/`: màn đăng nhập (không có nút đăng ký), danh sách khách, nhập đơn, thêm khách mới có cảnh báo trùng; cài được lên màn hình chính. Bước đóng gói chặn khóa bí mật. Đã thử:
+  - Màn đăng nhập với Supabase thật: sai mật khẩu thì báo lỗi.
+  - Các màn sau đăng nhập: giả lập phần đăng nhập, dùng dữ liệu giả lấy từ Supabase.
+  - Quyền của app với tài khoản chủ trên Supabase: đọc đủ 10 bảng, tạo khách, tạo đơn 1.000.000đ ra đúng 45.000đ / 1.045.000đ. Mọi thao tác được bỏ đi sau khi thử, dữ liệu giả không đổi.
+  - Chưa đưa lên mạng.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).

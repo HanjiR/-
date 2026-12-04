@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#0b6e8a">
+  <title data-i18n="app.title">HH86</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="banner" data-i18n="app.banner"></div>
+  <p id="load-error" class="error center" role="alert" hidden>⚠</p>
+  <p id="boot" class="muted center" data-i18n="app.loading"></p>
+
+  <!-- Màn đăng nhập. Không có nút đăng ký: tài khoản do chủ cấp. -->
+  <section id="screen-login" class="screen login" hidden aria-labelledby="login-title">
+    <h1 id="login-title" data-i18n="login.title"></h1>
+    <p class="muted small" data-i18n="login.subtitle"></p>
+    <form id="login-form" novalidate>
+      <label class="field"><span data-i18n="login.email"></span>
+        <input id="login-email" type="email" autocomplete="username" inputmode="email"></label>
+      <label class="field"><span data-i18n="login.password"></span>
+        <input id="login-password" type="password" autocomplete="current-password"></label>
+      <p id="login-error" class="error small" role="alert" hidden></p>
+      <button id="login-submit" type="submit" class="primary big" data-i18n="login.submit"></button>
+    </form>
+    <p class="muted small center" data-i18n="login.forgot"></p>
+  </section>
+
+  <div id="app-shell" hidden>
+    <header class="topbar">
+      <span id="who" class="small"></span>
+      <button type="button" id="logout" class="link" data-i18n="header.logout"></button>
+    </header>
+    <p id="data-error" class="error center" role="alert" hidden></p>
+
+    <main>
+      <!-- Màn 1: Danh sách khách -->
+      <section id="screen-customers" class="screen" aria-labelledby="customers-title">
+        <h1 id="customers-title" data-i18n="customers.title"></h1>
+        <input id="search" class="search" type="search" autocomplete="off" data-i18n-placeholder="customers.searchPlaceholder">
+        <div id="group-filters" class="chips" role="group"></div>
+        <p id="customer-count" class="muted"></p>
+        <ul id="customer-list" class="cards"></ul>
+      </section>
+
+      <!-- Màn 2: Nhập đơn -->
+      <section id="screen-order" class="screen" hidden aria-labelledby="order-title">
+        <h1 id="order-title" data-i18n="order.title"></h1>
+
+        <div class="block">
+          <div class="block-title" data-i18n="order.customer"></div>
+          <div id="order-customer"></div>
+        </div>
+
+        <div class="block">
+          <div class="block-title" data-i18n="order.products"></div>
+          <p class="muted small" data-i18n="order.addProduct"></p>
+          <div id="product-buttons" class="product-grid"></div>
+        </div>
+
+        <div class="block">
+          <div class="block-title" data-i18n="order.lines"></div>
+          <ul id="order-lines" class="lines"></ul>
+        </div>
+
+        <div class="block">
+          <div class="block-title" data-i18n="order.delivery"></div>
+          <label class="field"><span data-i18n="order.deliveryDate"></span><input id="delivery-date" type="date"></label>
+          <label class="field"><span data-i18n="order.deliveryPlace"></span><input id="delivery-place" type="text"></label>
+          <label class="field"><span data-i18n="order.shippingPayer"></span>
+            <select id="shipping-payer">
+              <option value="unknown" data-i18n="order.shippingPayer.unknown"></option>
+              <option value="shop" data-i18n="order.shippingPayer.shop"></option>
+              <option value="customer" data-i18n="order.shippingPayer.customer"></option>
+            </select>
+          </label>
+        </div>
+
+        <div class="block">
+          <div class="block-title" data-i18n="order.surcharge"></div>
+          <label class="field"><span data-i18n="order.surchargeRate"></span>
+            <input id="surcharge-rate" type="number" inputmode="decimal" min="0" max="100" step="0.01">
+          </label>
+          <p id="surcharge-source" class="muted small"></p>
+        </div>
+
+        <div class="totals" id="totals"></div>
+
+        <p id="save-error" class="error small" role="alert" hidden></p>
+        <button id="save-order" class="primary big" type="button" data-i18n="order.save"></button>
+        <p id="save-hint" class="muted small center"></p>
+      </section>
+    </main>
+
+    <nav class="tabbar">
+      <button type="button" class="tab active" data-screen="customers" data-i18n="nav.customers"></button>
+      <button type="button" class="tab" data-screen="order" data-i18n="nav.newOrder"></button>
+    </nav>
+  </div>
+
+  <!-- Tấm chi tiết khách -->
+  <div id="sheet" class="sheet" hidden role="dialog" aria-modal="true">
+    <div class="sheet-body" id="sheet-body"></div>
+  </div>
+
+  <!-- Chọn khách -->
+  <div id="picker" class="sheet" hidden role="dialog" aria-modal="true">
+    <div class="sheet-body">
+      <div class="sheet-head"><strong data-i18n="picker.title"></strong>
+        <button type="button" class="link" id="picker-close" data-i18n="picker.close"></button></div>
+      <div id="picker-main">
+        <input id="picker-search" class="search" type="search" data-i18n-placeholder="customers.searchPlaceholder">
+        <button type="button" class="secondary add-customer" id="new-customer-open" data-i18n="newCustomer.open"></button>
+        <ul id="picker-list" class="cards compact"></ul>
+      </div>
+
+      <!-- Thêm khách mới -->
+      <form id="new-customer" hidden novalidate>
+        <div class="block-title" data-i18n="newCustomer.title"></div>
+        <label class="field"><span data-i18n="newCustomer.name"></span><input id="nc-name" type="text" autocomplete="off"></label>
+        <label class="field"><span data-i18n="newCustomer.phone"></span><input id="nc-phone" type="tel" inputmode="tel" autocomplete="off"></label>
+        <label class="field"><span data-i18n="newCustomer.group"></span><select id="nc-group"></select></label>
+        <div id="nc-warning" class="warning" hidden></div>
+        <p id="nc-error" class="error small" hidden></p>
+        <div class="stack">
+          <button type="submit" class="primary big" id="nc-save" data-i18n="newCustomer.save"></button>
+          <button type="button" class="secondary" id="nc-cancel" data-i18n="newCustomer.cancel"></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Thông báo đã lưu -->
+  <div id="saved" class="sheet" hidden role="dialog" aria-modal="true">
+    <div class="sheet-body" id="saved-body"></div>
+  </div>
+
+  <script src="messages/vi.js"></script>
+  <script src="config.js"></script>
+  <script src="vendor/supabase-js-2.120.0.js"></script>
+  <script src="js/logic.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
