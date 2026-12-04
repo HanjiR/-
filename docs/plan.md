@@ -642,6 +642,7 @@ Việc cần làm:
 
 Việc cần làm:
 - Che số điện thoại trước khi gửi cho AI.
+- **Khóa AI chỉ nằm ở hàm chạy phía máy chủ** (Supabase Edge Functions). Trình duyệt và điện thoại không bao giờ thấy khóa này. Kiểm tra: quét các file gửi về điện thoại, phải không có khóa AI nào (chủ chốt 04/12/2026).
 - AI trả kết quả theo mẫu cố định; phần mềm kiểm tra lại.
 - **Câu lệnh (prompt) trích xuất được lưu ở file `prompts/extract.md`** trong repo, có lịch sử thay đổi. Nguyên tắc ghi trong file:
   - **Không suy đoán.** Chỉ lấy những gì có trong đoạn chat.
