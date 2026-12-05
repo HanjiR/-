@@ -37,9 +37,12 @@ Chỉ thay nội dung file `Code.gs`. Không đụng vào khóa, không đặt l
 4. Mở file `sao-luu-tu-dong/Code.gs` trong repo này, chép **toàn bộ** nội dung, dán vào ô vừa xóa.
 5. Bấm biểu tượng **Lưu** (hình đĩa mềm) hoặc nhấn **Ctrl + S**.
 6. Thử chạy một lần: ở thanh trên cùng, chọn hàm **saoLuuHangNgay**, bấm **Chạy**.
-7. Xem **Nhật ký thực thi** ở dưới: phải có dòng `Đã sao lưu: HH86-sao-luu-… · 17 bảng · …`.
+7. Xem **Nhật ký thực thi** ở dưới: phải có dòng `Đã sao lưu: HH86-sao-luu-… · 18 bảng · …`
+   (từ 05/12/2026 hàm xuất trên Supabase đã có thêm bảng lần liên hệ, nên là 18 bảng, không còn 17).
    Nếu có chữ lỗi màu đỏ thì chụp màn hình phần nhật ký (che khóa nếu lỡ hiện) và gửi lại.
-8. Báo lại "đã dán Code.gs". Sau đó mới thêm bảng lần liên hệ vào sao lưu (file `20261205170000_sao_luu_them_lan_lien_he.sql`).
-   Lần chạy tiếp theo nhật ký sẽ ghi **18 bảng**.
+8. Mở thư mục **HH86 – Sao lưu (riêng tư)** trên Google Drive: phải có thêm một file mới, giờ trong tên file đúng lúc vừa chạy.
+
+**Phải dán trước 2 giờ sáng** kể từ ngày hàm xuất có 18 bảng: Code.gs cũ chỉ chấp nhận đúng 17 bảng, nên đêm đó sẽ báo lỗi
+(không mất dữ liệu, chỉ thiếu bản sao lưu đêm đó, và Google gửi email báo lỗi).
 
 Không cần chạy lại `caiLichHangNgay`: lịch 2 giờ sáng vẫn giữ nguyên.
