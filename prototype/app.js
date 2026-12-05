@@ -1331,12 +1331,12 @@ function submitLead(e) {
 // ---------- Xuất danh sách khách tiềm năng ra Excel (file CSV mở bằng Excel) ----------
 function leadRows() {
   const head = ["export.id", "export.name", "export.phone", "export.group", "export.job", "export.address", "export.area", "export.source", "export.referredBy", "export.need", "export.interest",
-    "export.owner", "export.status", "export.lostReason", "export.firstContact", "export.lastContact", "export.contacts", "export.calls", "export.lastChannel",
+    "export.owner", "export.status", "export.lostReason", "export.firstContact", "export.lastContact", "export.daysSince", "export.contacts", "export.calls", "export.lastChannel",
     "export.lastSay", "export.lastNote", "export.nextCall", "export.eventDate"].map(k => t(k));
   const rows = D.customers.filter(c => ["prospect", "lost"].includes(stageOf(c))).map(c => {
     const cs = contactStats(c), last = c.reminders.slice().sort((a, b) => (b.date + b.hm).localeCompare(a.date + a.hm))[0];
     return [c.id, c.name, c.phone, groupOf(c).name, c.job || "", c.address || "", c.area || "", sourceText(c), c.referredBy ? referrerText(c) : "", c.need || "", c.interest ? productOf(c.interest).name : "",
-      c.owner, t("stage." + stageOf(c)), c.lostReason || "", fmtDate(cs.first), fmtDate(cs.last), cs.total, cs.by.call, last ? t("channel." + (last.channel || "call")) : "",
+      c.owner, t("stage." + stageOf(c)), c.lostReason || "", fmtDate(cs.first), fmtDate(cs.last), cs.last ? daysBetween(cs.last, D.today) : "", cs.total, cs.by.call, last ? t("channel." + (last.channel || "call")) : "",
       last && last.say ? last.say : "", last && last.note ? last.note : "", c.nextCallOn ? fmtDate(c.nextCallOn) : "", c.eventDate ? fmtDate(c.eventDate) : ""];
   });
   return [head].concat(rows);
@@ -1668,7 +1668,7 @@ function eventCareSave() {
 }
 // ---------- Báo cáo khách tiềm năng: nguồn, nhóm khách, thông tin và nội dung trao đổi ----------
 // Gồm mọi khách vào từ đầu mối (có ngày liên hệ đầu tiên): đang theo, đã mua, không mua. Lọc theo ngày liên hệ đầu tiên.
-const leadRep = { days: null, dim: "cgroup", sel: "all" };
+const leadRep = { days: null, dim: "cgroup", sel: "all", sort: "new" };
 function leadStatus(c) { const s = stageOf(c); return s === "prospect" ? "following" : s === "lost" ? "lost" : "bought"; }
 function leadPool() {
   const from = leadRep.days ? addDays(D.today, -leadRep.days + 1) : null;
@@ -1688,7 +1688,8 @@ function leadRow(c) {
   const lines = [
     `${esc(c.phone)} · ${esc(c.job || t("leadrep.noJob"))}`,
     `${t("leadrep.address")}: ${esc(c.address || na)}`,
-    `${t("leadrep.source")}: ${esc(sourceText(c))}${c.referredBy ? " (" + t("leadrep.refBy", { name: esc(referrerText(c)) }) + ")" : ""} · ${t("leadrep.first", { date: fmtDate(c.firstContactOn) })}`,
+    `<b>${t("leadrep.arisen", { date: fmtDate(c.firstContactOn) })} · ${last ? t("leadrep.lastCall", { date: fmtDate(last.date), n: daysBetween(last.date, D.today) }) : t("leadrep.noCallYet")}</b>`,
+    `${t("leadrep.source")}: ${esc(sourceText(c))}${c.referredBy ? " (" + t("leadrep.refBy", { name: esc(referrerText(c)) }) + ")" : ""}`,
     c.need ? `${t("leadrep.need")}: ${esc(c.need)}` : "",
     last ? `${t("leadrep.last", { date: fmtDate(last.date), ch: t("channel." + (last.channel || "call")), n: c.reminders.length })}: <i>“${esc(last.say || na)}”</i>${last.note ? " — " + esc(last.note) : ""}` : t("leadrep.noContact"),
     st === "lost" ? t("profile.lostReason", { reason: esc(c.lostReason || na) }) : st === "following" ? (c.nextCallOn ? t("profile.nextCall", { date: fmtDate(c.nextCallOn) }) : t("leadrep.noNext")) : t("leadrep.boughtN", { n: c.orderCount || c.orders.length })
@@ -1707,7 +1708,10 @@ function renderLeadReport() {
     <div class="block"><div class="block-title">${t("leadrep.bySource")}</div>${pool.length ? leadTable(pool, c => c.source || "none", k => sectionLabel(k, "source"), "source") : `<p class="muted small">${t("detail.empty")}</p>`}</div>
     <div class="block"><div class="block-title">${t("leadrep.byGroup")}</div>${pool.length ? leadTable(pool, c => c.group, k => sectionLabel(k, "cgroup"), "cgroup") : ""}</div>
     <div class="block" id="lr-list"><div class="block-title">${t("leadrep.list")}</div>
-      ${groupedList(pool.slice().sort((a, b) => b.firstContactOn.localeCompare(a.firstContactOn)).map(leadRow), ["cgroup", "source", "status", "owner"], null, "leads")}</div>
+      <div class="dim-row"><span class="small muted">${t("leadrep.sortBy")}</span>${["new", "stale"].map(k => `<button type="button" class="chip small-chip${leadRep.sort === k ? " active" : ""}" data-act="lrsort" data-k="${k}">${t(k === "new" ? "leadrep.sortNew" : "leadrep.sortStale")}</button>`).join("")}</div>
+      ${groupedList(pool.slice().sort(leadRep.sort === "stale"
+        ? (a, b) => ((lastContact(a) || { date: "" }).date).localeCompare((lastContact(b) || { date: "" }).date) || a.firstContactOn.localeCompare(b.firstContactOn)
+        : (a, b) => b.firstContactOn.localeCompare(a.firstContactOn)).map(leadRow), ["cgroup", "source", "status", "owner"], null, "leads")}</div>
     <p class="muted small">${t("leadrep.note")}</p>`;
 }
 // ---------- Tổng hợp xử lý khách theo tuần / tháng ----------
@@ -1965,6 +1969,7 @@ function onAction(e) {
     case "closedetail": $("detail").hidden = true; break;
     case "ddim": if (el.dataset.scope === "leads") { leadRep.dim = el.dataset.d; leadRep.sel = "all"; renderLeadReport(); } else { detailState.dim = el.dataset.d; detailState.sel = "all"; renderDetail(); } break;
     case "dsel": if (el.dataset.scope === "leads") { leadRep.sel = el.dataset.s; renderLeadReport(); } else { detailState.sel = el.dataset.s; renderDetail(); $("detail").scrollTop = 0; } break;
+    case "lrsort": leadRep.sort = el.dataset.k; renderLeadReport(); break;
     case "lrdays": leadRep.days = el.dataset.d === "all" ? null : +el.dataset.d; renderLeadReport(); break;
     case "lrpick": leadRep.dim = el.dataset.d; leadRep.sel = el.dataset.s; renderLeadReport(); $("lr-list").scrollIntoView({ block: "start" }); break;
     case "go": show(el.dataset.screen); break;

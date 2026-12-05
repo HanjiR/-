@@ -1053,6 +1053,9 @@ Việc cần làm:
 
 - 05/12/2026: **Chủ duyệt bản mẫu v5.4.** Kết thúc phần bản mẫu. Bước tiếp: phần 1 trên app thật (Hôm nay với Đã nhắc, Hẹn ngày, Ghi phản hồi). Trước khi đổi bảng, giải thích các bảng và cột sẽ thêm và chờ chủ đồng ý.
 
+- 05/12/2026: **Phần 1 chọn cách (A):** chỉ thêm bảng "lần liên hệ" và ô "số ngày tạm ẩn" trong Cài đặt. Các cột mới của bảng khách (nghề nghiệp, địa chỉ, người giới thiệu, ngày đám, ngày liên hệ đầu, trạng thái không mua) để tới phần khách mới, sau mốc kiểm tra 2 tuần.
+- 05/12/2026: **Bản mẫu v5.5:** Báo cáo khách tiềm năng ghi rõ "Phát sinh khách" (ngày liên hệ đầu tiên) và "Gọi lại gần nhất" (ngày, cách đây bao nhiêu ngày; chưa gọi thì ghi "Chưa gọi lại lần nào"). Thêm cách sắp xếp "Lâu chưa gọi lại" để khách chưa gọi hoặc gọi lâu nhất lên đầu. File Excel thêm cột "Số ngày từ lần gọi gần nhất".
+
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
 2. Chỗ chạy app chính thức: chốt sau phép thử ở Bước 0 và sau khi chủ tự kiểm giá, điều khoản. Bước 0 được thử Cloudflare bằng dữ liệu giả (04/12/2026).
