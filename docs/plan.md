@@ -207,7 +207,7 @@ Hai cách được thử trên **cùng 2 màn hình mẫu** (danh sách khách, 
 | Khóa bí mật của Supabase (*secret key* / `service_role`) | Chỉ ở trong Supabase (phần bí mật của Edge Functions). Không đưa vào app, không đưa cho AI | Không |
 | Token cá nhân Supabase (để AI tạo bảng, phân quyền ở Bước 0) | **Network secret** của môi trường đám mây riêng cho dự án này. Chủ dán vào form bảo mật; AI không nhìn thấy giá trị | Có, đặt hạn dùng, thu hồi khi xong Bước 0 |
 | Token API Cloudflare (để AI đưa bản chạy thử lên) | Như trên, quyền hẹp nhất có thể (chỉ Workers/Pages của một tài khoản), có hạn dùng | Có |
-| Khóa bí mật Supabase dành cho sao lưu tự động (`sb_secret_…`, tên `sao-luu-apps-script`) | **Thuộc tính tập lệnh (Script properties)** của Google Apps Script trong tài khoản Google của chủ (cập nhật 04/12/2026). Chỉ dùng để gọi hàm sao lưu. Tài khoản Google phải bật xác thực hai bước | Không |
+| Khóa bí mật Supabase dành cho sao lưu tự động (`sb_secret_…`, tên `sao_luu_apps_script`) | **Thuộc tính tập lệnh (Script properties)** của Google Apps Script trong tài khoản Google của chủ (cập nhật 04/12/2026). Chỉ dùng để gọi hàm sao lưu. Tài khoản Google phải bật xác thực hai bước | Không |
 
 - Không lưu khóa trong `.env.local` trên máy ảo đám mây: máy này là tạm thời, và AI đọc được mọi file trên đó. `.env.local` chỉ dùng khi chạy app trên máy tính của chủ.
 - Môi trường đám mây "Default" hiện dùng chung cho mọi dự án của chủ. Trước khi lưu token, AI đề xuất tạo **môi trường riêng cho dự án HH86** để token không lọt sang dự án khác. Chủ duyệt trên màn hình xác nhận.
