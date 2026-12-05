@@ -1,4 +1,4 @@
--- HH86 Food — Bước 0: bộ kiểm thử bảng dữ liệu và phân quyền.
+-- HH86 Food — Bước 0 và bản hoàn chỉnh: bộ kiểm thử bảng dữ liệu và phân quyền.
 -- CHỈ chạy trên cơ sở dữ liệu thử (máy tạm hoặc project Supabase chỉ có dữ liệu giả).
 -- Toàn bộ chạy trong một giao dịch và ROLLBACK ở cuối, nên không để lại dữ liệu.
 -- Mã nhóm, mã sản phẩm, mã khách đều mang tiền tố riêng (t_, T-, KH-T) để chạy được cả khi project đã có dữ liệu giả của Bước 0.
@@ -289,6 +289,38 @@ select t.runs('57 Đổi tên sản phẩm được, mã giữ nguyên',
   $$update public.products set name = 'Chả mực loại 1 mới (giả)' where sku = 'T-CM-1'$$);
 select t.blocked('58 Chủ không tự hạ quyền của mình',
   $$update public.profiles set role = 'sales' where id = '00000000-0000-0000-0000-00000000000a'$$);
+
+-- 12. Giờ và người xác nhận giao, chi phí cước (bản hoàn chỉnh, 05/12/2026) ----------------
+select t.as_user(:O);
+select t.ok('59 Đơn chuyển sang Đã giao: tự ghi giờ và người xác nhận giao',
+  (select delivered_at is not null and delivered_by = '00000000-0000-0000-0000-00000000000a'
+     from public.orders where id = '20000000-0000-0000-0000-000000000001'));
+select t.blocked('60 Chủ không sửa được giờ xác nhận giao',
+  $$update public.orders set delivered_at = '2026-01-01' where id = '20000000-0000-0000-0000-000000000001'$$);
+insert into public.orders (id, customer_id, delivery_on, shipping_payer, shipping_cost, delivered_at, delivered_by) values
+  ('20000000-0000-0000-0000-0000000000c3', '10000000-0000-0000-0000-0000000000a1', '2026-11-25', 'shop', 30000,
+   '2026-01-01', '00000000-0000-0000-0000-00000000000b');
+select t.ok('61 Tạo đơn kèm giờ giao gõ sẵn: hệ thống bỏ đi, đơn chưa giao thì chưa có giờ giao',
+  (select delivered_at is null and delivered_by is null and shipping_cost = 30000
+     from public.orders where id = '20000000-0000-0000-0000-0000000000c3'));
+select t.blocked('62 Ghi cước khi khách chịu cước: bị chặn',
+  $$insert into public.orders (customer_id, shipping_payer, shipping_cost) values ('10000000-0000-0000-0000-0000000000a1', 'customer', 20000)$$);
+select t.blocked('63 Cước âm: bị chặn',
+  $$update public.orders set shipping_cost = -1 where id = '20000000-0000-0000-0000-0000000000c3'$$);
+insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values
+  ('20000000-0000-0000-0000-0000000000c3', 'T-CM-1', 1, 300000, 'group');
+update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-0000000000c3';
+select t.as_user(:A);
+select t.blocked('64 Bán hàng A không sửa được cước của đơn đã giao',
+  $$update public.orders set shipping_cost = 1000 where id = '20000000-0000-0000-0000-0000000000c3'$$);
+select t.as_user(:O);
+select t.runs('65 Chủ sửa được cước sau khi giao (cước thường biết sau)',
+  $$update public.orders set shipping_cost = 35000 where id = '20000000-0000-0000-0000-0000000000c3'$$);
+select t.ok('66 Nhật ký ghi lại lần sửa cước 30.000 → 35.000',
+  (select count(*) = 1 from public.audit_log where table_name = 'orders' and row_key = '20000000-0000-0000-0000-0000000000c3'
+     and (old_data ->> 'shipping_cost') = '30000' and (new_data ->> 'shipping_cost') = '35000'));
+select t.blocked('67 Đơn đã giao: sửa cước kèm sửa số khác vẫn bị khóa',
+  $$update public.orders set shipping_cost = 36000, delivery_place = 'Nơi khác' where id = '20000000-0000-0000-0000-0000000000c3'$$);
 
 -- Kết quả -----------------------------------------------------------------------------------
 select t.as_admin();
