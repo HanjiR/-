@@ -300,6 +300,16 @@ function todayCollect() {
   });
   return { rows: rows.sort((a, b) => b.amount - a.amount), total: rows.reduce((s, r) => s + r.amount, 0) };
 }
+// Tổng công nợ: mọi khách đang nợ, kèm ngày dự kiến trả (ngày khách hẹn nếu có, nếu không là hạn sớm nhất), xếp ngày sớm trước.
+function debtSchedule() {
+  const rows = D.customers.filter(c => c.debt > 0).map(c => {
+    const payOn = c.promisedPayOn || c.debtDue;
+    return { c, payOn, promised: !!c.promisedPayOn, days: daysBetween(D.today, payOn) };
+  }).sort((a, b) => a.payOn.localeCompare(b.payOn) || b.c.debt - a.c.debt);
+  const total = rows.reduce((s, r) => s + r.c.debt, 0);
+  const week = rows.filter(r => r.days >= 0 && r.days <= 7).reduce((s, r) => s + r.c.debt, 0);
+  return { rows, total, week };
+}
 // Khách cần gọi hôm nay: khách trong nhóm nợ cần nhắc, đến kỳ mua lại, lâu chưa mua (cả khách đã nhắc hôm nay), không tính khách đang ẩn.
 function todayCall(tasks) {
   const list = tasks.active.concat(tasks.done).filter(x => x.type !== "deliver");
@@ -348,7 +358,7 @@ function taskRow(x, state) {
     ${open ? `<div class="acts trow-more">${more}</div>` : ""}</li>`;
 }
 function renderToday() {
-  const rev = revenue(), tasks = todayTasks(), { active, done, hidden } = tasks, col = todayCollect(), call = todayCall(tasks);
+  const debtAll = debtSchedule(), rev = revenue(), tasks = todayTasks(), { active, done, hidden } = tasks, col = todayCollect(), call = todayCall(tasks);
   const limit = D.settings.todayLimit;
   if (todayState.shown === null) todayState.shown = limit;
   const shown = active.slice(0, todayState.shown), rest = active.length - shown.length;
@@ -364,7 +374,9 @@ function renderToday() {
       <button type="button" class="kpi" data-act="detail" data-kind="tcollect"><span class="kpi-label">${t("today.kpi.collect")}</span>
         <span class="kpi-num${col.total ? " red" : ""}">${money(col.total)}</span><span class="small muted">${t("today.kpi.collectSub", { n: col.rows.length })}</span></button>
       <button type="button" class="kpi" data-act="detail" data-kind="tcall"><span class="kpi-label">${t("today.kpi.call")}</span>
-        <span class="kpi-num">${nf.format(call.list.length)}</span><span class="small muted">${t("today.kpi.callSub", { done: call.done, hidden: hidden.length })}</span></button></div>`
+        <span class="kpi-num">${nf.format(call.list.length)}</span><span class="small muted">${t("today.kpi.callSub", { done: call.done, hidden: hidden.length })}</span></button>
+      <button type="button" class="kpi kpi-wide" data-act="detail" data-kind="tdebt"><span class="kpi-label">${t("today.kpi.debt")}</span>
+        <span class="kpi-num">${money(debtAll.total)}</span><span class="small muted">${t("today.kpi.debtSub", { n: debtAll.rows.length, week: money(debtAll.week) })}</span></button></div>`
     + `<div class="block"><div class="block-title">${t("today.todo")} <span class="count">${active.length}</span></div>
       ${summary ? `<p class="small muted">${summary}</p>` : ""}
       ${active.length ? `<ul class="trows">${shown.map(x => taskRow(x)).join("")}</ul>` : `<p class="muted small">${t("today.allDone")}</p>`}
@@ -1306,6 +1318,16 @@ function openDetail(kind, el) {
         : t("detail.tcollectOver", { n: over.length, due: fmtDate(over[0].due), days: daysBetween(over[0].due, D.today) })
           + (c.promisedPayOn && c.promisedPayOn > D.today ? " · " + t("today.promisedOn", { date: fmtDate(c.promisedPayOn) }) : "") }));
     total = r.total; note = t("detail.tcollectNote");
+  } else if (kind === "tdebt") {
+    const r = debtSchedule(); title = t("detail.tdebt", { date: fmtDate(D.today) });
+    let last = null;
+    rows = r.rows.map(({ c, payOn, promised, days }) => {
+      const when = days < 0 ? t("detail.tdebtLate", { n: -days }) : days === 0 ? t("detail.tdebtToday") : t("detail.tdebtIn", { n: days });
+      return { label: esc(c.name), amount: c.debt, act: `data-act="open" data-c="${c.id}"`, red: days < 0,
+        sub: t(promised ? "detail.tdebtPromised" : "detail.tdebtDue", { date: fmtDate(payOn), when })
+          + " · " + t("detail.tdebtOrders", { n: c.owing.length }) + (promised && c.debtDue < payOn ? " · " + t("detail.tdebtFirstDue", { date: fmtDate(c.debtDue) }) : "") };
+    });
+    total = r.total; note = t("detail.tdebtNote");
   } else if (kind === "tcall") {
     const tasks = todayTasks(), r = todayCall(tasks); title = t("detail.tcall", { date: fmtDate(D.today) });
     rows = r.list.map(x => ({ label: esc(x.c.name), amount: x.c.debt > 0 ? x.c.debt : null, act: `data-act="open" data-c="${x.c.id}"`,
@@ -1321,7 +1343,7 @@ function openDetail(kind, el) {
   $("detail-body").innerHTML = `
     <div class="sheet-head"><strong>${esc(title)}</strong><button type="button" class="link" data-act="closedetail">${t("customers.close")}</button></div>
     <ul class="tasks">${rows.map(r => `<li class="task"${r.act ? " " + r.act + ' tabindex="0"' : ""}><div class="task-top"><span>${r.label}</span><b class="money">${r.right || (r.amount === null ? "" : money(r.amount))}</b></div>
-      <div class="small muted">${r.sub}</div></li>`).join("") || `<li class="muted small">${t("detail.empty")}</li>`}</ul>
+      <div class="small ${r.red ? "red" : "muted"}">${r.sub}</div></li>`).join("") || `<li class="muted small">${t("detail.empty")}</li>`}</ul>
     ${total !== null ? `<div class="totals"><div class="row grand"><span>${t("detail.total")}</span><span class="money">${money(total)}</span></div></div>` : ""}
     ${note ? `<p class="muted small">${note}</p>` : ""}`;
   $("detail").hidden = false;

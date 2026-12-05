@@ -233,3 +233,4 @@ input.num { width: 70px; height: 36px; border: 1px solid var(--line); border-rad
 .kpi-num.red { color: var(--red); }
 .trow-money { color: var(--ink); font-size: 14px; }
 .trow-main .red .trow-money { color: var(--red); }
+.kpi-wide { grid-column: 1 / -1; }

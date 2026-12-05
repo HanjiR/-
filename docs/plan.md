@@ -390,6 +390,7 @@ Viết bằng lời. Mỗi "bảng" giống một tab trong Sheet.
    - **Hai con số đầu màn Hôm nay (chốt 05/12/2026)**, bấm vào số thì xem danh sách tạo nên nó:
      - "Cần thu hôm nay" = phần nợ đã quá hạn của mọi khách + toàn bộ nợ của khách hẹn trả đúng hôm nay. Mỗi khách chỉ tính một lần. Khoản chờ xác nhận và khoản cần kiểm tra không tính. Khách đã hẹn trả vào ngày sau nhưng có nợ quá hạn vẫn được tính, và danh sách có ghi ngày hẹn.
      - "Khách cần gọi hôm nay" = số khách trong các nhóm nợ cần nhắc, đến kỳ mua lại, lâu chưa mua. Tính cả khách đã nhắc hôm nay, không tính khách đang ẩn, không tính đơn cần giao. Mỗi khách chỉ tính một lần.
+     - "Tổng công nợ" (thêm 05/12/2026) = tổng nợ của mọi khách đang nợ (không tính khoản chờ xác nhận và khoản cần kiểm tra), kèm số tiền đến hạn trong 7 ngày tới. Bấm vào thì thấy từng khách với ngày dự kiến trả, xếp ngày sớm nhất trước. Ngày dự kiến trả là ngày khách hẹn nếu có, nếu không là hạn trả của đơn nợ cũ nhất. Mỗi dòng ghi đã quá bao nhiêu ngày hoặc còn bao nhiêu ngày.
 2. **Danh sách khách**: tìm kiếm và lọc.
 3. **Hồ sơ khách**: thông tin chính, lịch sử đơn theo từng sản phẩm, công nợ, các lần thu tiền và điều chỉnh, lời hứa còn mở, bước tiếp theo.
 4. **Ghi nhanh**:
@@ -943,6 +944,8 @@ Việc cần làm:
     4. Đối chiếu theo tuần; Cài đặt.
   - Mỗi phần là một bước riêng: giải thích trước, commit điểm lưu trước khi đổi bảng và báo mã commit, có kiểm thử máy chủ, đưa lên bản chạy thử (dữ liệu giả), báo danh sách "Kiểm tra", chờ chủ xác nhận rồi mới sang phần sau.
   - Chưa làm gì trên app thật cho tới khi chủ duyệt bản mẫu v4.1.
+
+- 05/12/2026: **Chủ xác nhận giữ quy tắc**: khách đã hẹn trả vào ngày sau nhưng lâu chưa mua vẫn hiện ở Hôm nay với lý do "lâu chưa mua". **Thêm "Tổng công nợ" lên đầu màn Hôm nay** để chủ theo dõi ngày trả của từng khách (cách tính ở mục 4). Bản mẫu v4.2, dữ liệu giả.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
