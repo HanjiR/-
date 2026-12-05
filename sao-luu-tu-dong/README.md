@@ -25,3 +25,21 @@ Mỗi ngày khoảng 2–3 giờ sáng (giờ Việt Nam), đoạn chạy này l
 - Ai vào được tài khoản Google của chủ thì đọc được khóa này, và đằng nào cũng đọc được các file sao lưu. Vì vậy tài khoản Google phải bật xác thực hai bước.
 
 Khi tạo project "HH86 chính thức", phải làm lại với khóa và địa chỉ của project đó.
+
+## Cập nhật Code.gs lên phiên bản 2 (05/12/2026)
+
+Phiên bản 2 tự đếm số bảng, không ghi cứng "17 bảng". Sau này thêm bảng mới (ví dụ bảng lần liên hệ) thì không phải sửa file này nữa.
+Chỉ thay nội dung file `Code.gs`. Không đụng vào khóa, không đặt lại lịch.
+
+1. Mở trang script.google.com bằng tài khoản Google đang chạy sao lưu, bấm vào dự án sao lưu HH86.
+2. Bên trái bấm **Code.gs**.
+3. Bấm vào ô soạn thảo, nhấn **Ctrl + A** (máy Mac: **Cmd + A**) để chọn hết, rồi nhấn **Delete**.
+4. Mở file `sao-luu-tu-dong/Code.gs` trong repo này, chép **toàn bộ** nội dung, dán vào ô vừa xóa.
+5. Bấm biểu tượng **Lưu** (hình đĩa mềm) hoặc nhấn **Ctrl + S**.
+6. Thử chạy một lần: ở thanh trên cùng, chọn hàm **saoLuuHangNgay**, bấm **Chạy**.
+7. Xem **Nhật ký thực thi** ở dưới: phải có dòng `Đã sao lưu: HH86-sao-luu-… · 17 bảng · …`.
+   Nếu có chữ lỗi màu đỏ thì chụp màn hình phần nhật ký (che khóa nếu lỡ hiện) và gửi lại.
+8. Báo lại "đã dán Code.gs". Sau đó mới thêm bảng lần liên hệ vào sao lưu (file `20261205170000_sao_luu_them_lan_lien_he.sql`).
+   Lần chạy tiếp theo nhật ký sẽ ghi **18 bảng**.
+
+Không cần chạy lại `caiLichHangNgay`: lịch 2 giờ sáng vẫn giữ nguyên.

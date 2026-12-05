@@ -189,3 +189,18 @@ button { font: inherit; cursor: pointer; }
 .contact-list { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .contact-list li { border-left: 3px solid var(--line); padding: 4px 8px; }
 textarea { width: 100%; font: inherit; padding: 10px; border: 1px solid var(--line); border-radius: 10px; box-sizing: border-box; }
+
+/* Phần 2: sửa, hủy, điều chỉnh đơn; chờ duyệt */
+.hist-actions { display: flex; gap: 16px; margin-top: 6px; }
+.link.danger { color: #b42318; }
+.warn-text { color: #8a5a00; }
+.adj-line { color: #444; }
+.adj-line.pending { color: #8a5a00; }
+.adj-line.rejected { color: #888; text-decoration: line-through; }
+.line.removed { opacity: .7; }
+.row-inline { display: flex; gap: 8px; }
+.row-inline select { flex: 1; }
+.approve { border: 2px solid #f0d58a; background: #fffaf0; }
+.approve-item { padding: 10px 0; border-top: 1px solid #f0e2b8; list-style: none; }
+.approve-item:first-child { border-top: 0; }
+#oform-body .line-grid label { display: grid; gap: 4px; }

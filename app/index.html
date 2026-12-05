@@ -43,6 +43,7 @@
       <section id="screen-today" class="screen" aria-labelledby="today-title">
         <h1 id="today-title" data-i18n="today.title"></h1>
         <p id="today-date" class="muted"></p>
+        <div id="today-approve" class="block approve" hidden></div>
         <div id="today-groups" class="chips" role="group"></div>
         <p id="today-notice" class="notice" role="status" hidden></p>
         <ul id="today-list" class="tasks"></ul>
@@ -239,6 +240,11 @@
         <button type="button" class="secondary" id="cresp-cancel" data-i18n="contact.cancel"></button>
       </div>
     </form>
+  </div>
+
+  <!-- Phần 2: sửa đơn, hủy đơn, điều chỉnh đơn đã giao (nội dung vẽ bằng app.js) -->
+  <div id="oform" class="sheet" hidden role="dialog" aria-modal="true">
+    <form class="sheet-body" id="oform-body" novalidate></form>
   </div>
 
   <!-- Phiếu giao hàng: chỉ hiện trên màn hình để chụp gửi khách, không có đường link công khai -->

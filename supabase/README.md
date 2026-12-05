@@ -2,6 +2,7 @@
 
 - `migrations/`: các file tạo và thay đổi bảng, chạy theo thứ tự số trong tên file. Đã chạy rồi thì **không sửa file cũ**; muốn thay đổi thì thêm file mới.
 - `tests/buoc0_kiem_thu.sql`: bộ kiểm thử phân quyền và cách tính tiền.
+- `tests/phan2_kiem_thu.sql`: bộ kiểm thử phần 2 (sửa, bỏ sản phẩm, hủy có lý do, điều chỉnh trong và quá 30 ngày) theo từng vai trò.
 - `tests/phan1_kiem_thu.sql`: bộ kiểm thử bảng lần liên hệ và quyền của từng vai trò (chủ, kế toán, bán hàng A/B, marketing, chưa đăng nhập). Cả hai bộ thử chạy trong một giao dịch rồi `ROLLBACK` ở cuối, nên không để lại dữ liệu. Chỉ chạy trên cơ sở dữ liệu thử có dữ liệu giả.
 
 ## Bước 0
@@ -16,6 +17,8 @@
 | `20261205100000_don_giao_va_cuoc.sql` | Bảng đơn thêm giờ và người xác nhận giao (hệ thống tự ghi, không sửa được) và chi phí cước khi HH86 chịu |
 | `20261205120000_tra_ngay_va_tra_truoc.sql` | Tiền khách trả ngay trừ vào chính đơn đó trước, dư thì trừ nợ cũ nhất trước; hết nợ thì phần dư thành tiền trả trước, tự trừ vào khoản nợ sau |
 | `20261205140000_phan1_lan_lien_he.sql` | Phần 1: bảng "lần liên hệ" (`contacts`: Đã nhắc, Hẹn ngày, Ghi phản hồi; không sửa, không xóa; bán hàng chỉ thấy và ghi khách mình phụ trách; kế toán chỉ ghi nhóm công nợ) và ô `settings.hide_days` (số ngày tạm ẩn, mặc định 2, chỉ chủ sửa) |
+| `20261205160000_phan2_sua_huy_dieu_chinh.sql` | Phần 2: `orders.cancel_reason` (bắt buộc khi hủy hoặc xin hủy); `order_lines.removed_at/removed_by` (bỏ sản phẩm khỏi đơn chưa giao bằng cách ghi "đã bỏ", không xóa, không tính tiền, không giao); trả hàng, giao nhầm quá 30 ngày kể từ ngày giao chỉ chủ duyệt |
+| `20261205170000_sao_luu_them_lan_lien_he.sql` | Sao lưu hằng ngày thêm bảng `contacts`. **Chỉ áp dụng sau khi chủ đã dán Code.gs phiên bản 2.** |
 
 ## Dữ liệu giả (chỉ cho project chạy thử)
 

@@ -1071,6 +1071,17 @@ Việc cần làm:
   - **Cần chủ duyệt trước khi có dữ liệu thật — sao lưu:** bảng `contacts` chưa có trong bản sao lưu hằng đêm. Muốn thêm thì phải sửa hàm xuất trên Supabase và file Apps Script chủ đang chạy (đang kiểm đúng 17 bảng, sẽ thành 18). Đây là thay đổi hệ thống đang chạy và lịch tự động, nên chưa làm. Trên bản chạy thử chỉ có dữ liệu giả nên chưa mất gì.
 
 - 05/12/2026: **Chủ xác nhận phần 1 đạt** trên bản chạy thử (commit `832b07f`). Bước tiếp: phần 2 (sửa, hủy đơn chưa giao; điều chỉnh đơn đã giao). Giải thích bảng và chờ chủ chọn trước khi làm.
+- 05/12/2026: **Phần 2: chủ chọn 1A, 2B, 3A, sao lưu: có.**
+  - **1A:** bỏ một sản phẩm khỏi đơn chưa giao thì ghi "đã bỏ" (giữ lại để xem, không xóa, không tính tiền, không giao). Đã bỏ thì không mở lại; muốn có lại thì thêm dòng mới.
+  - **2B:** "trong 1 tháng" = đúng 30 ngày kể từ **ngày thực giao** (giờ máy chủ ghi lúc bấm Đã giao, không ai sửa được). Ngày thứ 30 vẫn trong hạn, từ ngày 31 là quá hạn. Đơn cũ thiếu giờ giao thì lấy ngày giao.
+  - **3A:** hạn 30 ngày áp cho trả hàng và giao nhầm. Giao thiếu, đổi giá không có hạn nhưng vẫn phải duyệt. Quá hạn: app cảnh báo; kế toán ghi được nhưng tự chuyển "chờ duyệt", chỉ chủ duyệt; kế toán vẫn từ chối được.
+  - Hủy đơn hoặc xin hủy **bắt buộc ghi lý do** (cột mới `cancel_reason`). Bán hàng chỉ xin hủy, chủ duyệt. Kế toán không hủy, không sửa đơn.
+  - Giao nhầm ghi thành 2 dòng điều chỉnh: trừ sản phẩm trên đơn, cộng sản phẩm thực giao.
+  - Màn Hôm nay có khối **"Chờ duyệt: N việc"**: chủ thấy xin hủy, đề xuất tỉ lệ, điều chỉnh; kế toán chỉ thấy điều chỉnh.
+  - **Sao lưu:** thêm bảng lần liên hệ. Code.gs phiên bản 2 tự đếm số bảng (không ghi cứng 17). Thứ tự: chủ dán Code.gs mới trước, rồi mới áp dụng file `20261205170000_sao_luu_them_lan_lien_he.sql` (chưa áp dụng).
+- 05/12/2026: **Phần 2 đã làm trên bản chạy thử (dữ liệu giả), chờ chủ kiểm tra.** Điểm lưu trước khi đổi bảng: commit `befd4e0`.
+  - Bộ thử quyền SQL: phần 2 73/73 đạt; chạy lại Bước 0 80/80 và phần 1 42/42 đạt.
+  - Bộ thử phần 1 sửa lại để chỉ đếm dữ liệu giả của chính nó (trên bản chạy thử đã có 1 lần liên hệ do người dùng thật ghi lúc thử app). Bộ thử Bước 0 thêm lý do hủy cho đúng quy tắc mới.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).

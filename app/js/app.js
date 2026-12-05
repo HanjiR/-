@@ -102,18 +102,19 @@
       must(sb.from("group_prices").select("group_code, sku, price, effective_from")),
       must(sb.from("customers").select("id, code, name, group_code, owner_id, status, phone, area, delivery_place, manual_cycle_days, pay_days, surcharge_bp")),
       must(sb.from("promises").select("customer_id, kind, sku, promised_price, promised_on, status").eq("kind", "price").eq("status", "open")),
-      must(sb.from("orders").select("id, order_no, customer_id, status, delivery_on, delivery_place, delivered_at, delivered_by, shipping_payer, shipping_cost, surcharge_bp, goods_total, surcharge_total, grand_total")),
-      must(sb.from("order_lines").select("order_id, sku, unit, qty_ordered, unit_price, line_amount")),
+      must(sb.from("orders").select("id, order_no, customer_id, status, delivery_on, delivery_place, delivered_at, delivered_by, shipping_payer, shipping_cost, surcharge_bp, goods_total, surcharge_total, grand_total, cancel_requested_at, cancel_requested_by, cancel_reason, proposed_surcharge_bp")),
+      must(sb.from("order_lines").select("id, order_id, sku, unit, qty_ordered, unit_price, line_amount, removed_at")),
       must(sb.from("receivable_balances").select("id, order_id, customer_id, arisen_on, due_on, total_outstanding, goods_paid, surcharge_paid")),
       must(sb.from("profiles").select("id, full_name")),
     ]);
-    const [payments, allocations, credits, contacts] = await Promise.all([
+    const [payments, allocations, credits, contacts, adjustments] = await Promise.all([
       must(sb.from("payments").select("id, customer_id, paid_on, amount, method, status, is_deposit")),
       must(sb.from("payment_allocations").select("payment_id, receivable_id, goods_part, surcharge_part")),
       must(sb.from("customer_credits").select("customer_id, credit")),
       must(sb.from("contacts").select(CONTACT_COLS).order("contacted_at", { ascending: false })),
+      must(sb.from("order_adjustments").select("id, order_line_id, kind, sku, unit_price, qty_change, goods_change, surcharge_change, reason, status, created_at, created_by, approved_by")),
     ]);
-    D = L.buildModel({ settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles, payments, allocations, credits }, today);
+    D = L.buildModel({ settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles, payments, allocations, credits, adjustments }, today);
     D.longAgoPct = settings.long_ago_factor_pct;
     D.hideDays = settings.hide_days;
     D.contacts = contacts;
@@ -220,15 +221,34 @@
     $("sheet").hidden = false;
   }
   const kgOf = o => o.lines.reduce((x, l) => x + (l.unit === "kg" ? l.qty : 0), 0);
+  // Ai được làm gì với đơn (máy chủ cũng chặn): sửa và hủy: chủ, bán hàng; điều chỉnh: chủ, kế toán, bán hàng.
+  const canEditOrder = () => me && (me.role === "owner" || me.role === "sales");
+  const canAdjust = () => me && (me.role === "owner" || me.role === "accountant" || me.role === "sales");
+  const deliveredDateOf = o => o.deliveredAt ? vnParts(o.deliveredAt).date : o.deliveryOn;
+  function adjText(g) {
+    const r0 = g.rows[0], p = productOf(r0.sku);
+    if (g.kind === "price_change") return t("adj.row.price_change", { amount: money(g.goods) });
+    if (g.kind === "wrong_item") {
+      const minus = g.rows.find(r => r.qty < 0) || r0, plus = g.rows.find(r => r.qty > 0);
+      return t("adj.row.wrong_item", { qty: nf.format(Math.abs(minus.qty)), from: productOf(minus.sku).name,
+        to: plus ? productOf(plus.sku).name : t("common.na"), amount: money(g.goods) });
+    }
+    return t("adj.row." + g.kind, { qty: nf.format(Math.abs(r0.qty)), unit: unitText(p.unit), name: p.name, amount: money(g.goods) });
+  }
   function historyRow(o) {
-    let status, cls = "";
+    let status, cls = "", actions = "";
+    const editBtns = canEditOrder() && !sheetState.busy
+      ? `<button type="button" class="link" data-oedit="${esc(o.id)}">${t("oedit.open")}</button>
+         <button type="button" class="link danger" data-ocancel="${esc(o.id)}">${t("ocancel.open")}</button>` : "";
     if (o.status === "cancelled") {
-      status = t("history.cancelled"); cls = "cancelled";
+      status = t("history.cancelled") + (o.cancelReason ? " · " + esc(o.cancelReason) : ""); cls = "cancelled";
     } else if (o.status !== "delivered") {
       const confirm = sheetState.confirmDeliver === o.id;
       status = `${t("history.pending", { date: fmtDate(o.deliveryOn) })}
         <button type="button" class="${confirm ? "primary" : "secondary"} deliver-btn" data-deliver="${esc(o.id)}"${sheetState.busy ? " disabled" : ""}>${t(confirm ? "history.deliverConfirm" : "history.deliver")}</button>`;
       cls = "pending";
+      if (o.cancelRequestedAt) status += `<div class="small warn-text">${t("ocancel.requested", { who: esc(whoName(o.cancelRequestedBy)), reason: esc(o.cancelReason || "") })}</div>`;
+      actions = editBtns;
     } else if (o.outstanding !== null && o.outstanding <= 0) {
       status = o.paidFullOn ? t("history.paid", { n: Math.max(0, L.daysBetween(o.deliveryOn, o.paidFullOn)) }) : t("slip.paidFull");
       cls = "paid";
@@ -239,11 +259,16 @@
         + (o.paid ? " · " + t("history.partial", { amount: money(o.paid) }) : "");
       cls = over ? "overdue" : "owing";
     }
+    if (o.status === "delivered" && canAdjust()) actions = `<button type="button" class="link" data-oadj="${esc(o.id)}">${t("adj.open")}</button>`;
+    const adjs = L.adjustmentGroups(o.adjustments).map(g =>
+      `<div class="small adj-line ${g.status}">${esc(adjText(g))} · ${t("adj.status." + g.status)}</div>`).join("");
+    const removed = o.removedLines.length ? `<div class="small muted">${t("oedit.removedList", { names: esc(o.removedLines.map(l => productOf(l.sku).name).join(", ")) })}</div>` : "";
     const slip = o.status === "delivered" ? ` data-slip="${esc(o.id)}" tabindex="0"` : "";
     return `<li class="hist ${cls}"${slip}>
       <div class="hist-top"><span><b>${t("history.order", { no: o.no })}</b> · ${fmtDate(o.deliveryOn)} · ${t("history.kg", { n: nf.format(kgOf(o)) })}</span><b class="money">${money(o.total)}</b></div>
-      <div class="hist-status">${status}</div>
-      ${o.shippingCost ? `<div class="small muted">${t("history.shipping", { amount: money(o.shippingCost) })}</div>` : ""}</li>`;
+      <div class="hist-status">${status}</div>${removed}${adjs}
+      ${o.shippingCost ? `<div class="small muted">${t("history.shipping", { amount: money(o.shippingCost) })}</div>` : ""}
+      ${actions ? `<div class="hist-actions">${actions}</div>` : ""}</li>`;
   }
   function renderSheet() {
     const c = findCustomer(sheetState.customerId);
@@ -347,6 +372,7 @@
       + " · " + t(todayState.showHidden ? "today.hideHidden" : "today.showHidden");
     $("today-hidden").hidden = !(h && todayState.showHidden);
     $("today-hidden").innerHTML = h && todayState.showHidden ? `<li class="sect-head"><b>${t("today.hiddenTitle")}</b><span>${h}</span></li>` + tk.hidden.map(x => taskRow(x, true)).join("") : "";
+    renderApprovals();
     $("today-settings").hidden = !(me && me.role === "owner");
     if (document.activeElement !== $("hide-days")) $("hide-days").value = D.hideDays;
   }
@@ -530,6 +556,258 @@
       sheetState.notice = t("history.deliverFailed", { reason: reason(er) });
       renderSheet();
     }
+  }
+
+  // ---------- Phần 2: sửa, hủy đơn chưa giao; điều chỉnh đơn đã giao ----------
+  // Một tấm dùng chung (#oform). Mọi thay đổi đi qua máy chủ; máy chủ kiểm quyền và ghi nhật ký.
+  const of = { mode: null, orderId: null, customerId: null, busy: false, error: "" };
+  function openOform(mode, c, o) {
+    Object.assign(of, { mode, orderId: o.id, customerId: c.id, busy: false, error: "" });
+    if (mode === "edit") {
+      of.deliveryOn = o.deliveryOn || "";
+      of.lines = o.lines.map(l => ({ id: l.id, sku: l.sku, qty: l.qty, price: l.price, source: "keep", removed: false, orig: { qty: l.qty, price: l.price } }));
+      of.addSku = "";
+    }
+    if (mode === "cancel") of.reason = "";
+    if (mode === "adj") Object.assign(of, { lineId: o.lines.length ? o.lines[0].id : "", kind: "short", qty: "", toSku: "", toPrice: "", dir: "down", amount: "", reason: "" });
+    renderOform();
+    $("oform").hidden = false;
+  }
+  function closeOform() { $("oform").hidden = true; of.mode = null; }
+  function oformOrder() { const f = findOrder(of.orderId); return f ? f.o : null; }
+  function oformFoot(saveKey) {
+    return `${of.error ? `<p class="error small" role="alert">${esc(of.error)}</p>` : ""}
+      <div class="stack"><button type="submit" class="primary big" id="oform-save"${of.busy ? " disabled" : ""}>${t(of.busy ? "oform.saving" : saveKey)}</button>
+      <button type="button" class="secondary" data-oclose>${t("oform.close")}</button></div>`;
+  }
+  function renderOform() {
+    const c = findCustomer(of.customerId), o = oformOrder();
+    if (!c || !o) { closeOform(); return; }
+    const head = `<div class="sheet-head"><strong>${t("oform.title." + of.mode, { no: o.no })}</strong></div>
+      <p class="card-sub">${esc(c.name)} · ${esc(c.code)}</p>`;
+    let body = "";
+    if (of.mode === "edit") {
+      const goods = of.lines.filter(l => !l.removed).reduce((x, l) => x + L.lineAmount(l.qty, l.price), 0);
+      body = `<ul class="lines">${of.lines.map((l, i) => {
+        const p = productOf(l.sku);
+        if (l.removed) return `<li class="line removed"><div class="line-head"><span><s>${esc(p.name)}</s> · ${t("oedit.willRemove")}</span>
+          <button type="button" class="link" data-ounremove="${i}">${t("oedit.undo")}</button></div></li>`;
+        return `<li class="line"><div class="line-head"><span>${esc(p.name)}${l.id ? "" : ` <span class="badge new">${t("oedit.new")}</span>`}</span>
+          <button type="button" class="link danger" data-oremove="${i}">${t("oedit.remove")}</button></div>
+          <div class="line-grid"><label><span class="small muted">${t("order.qty")} (${unitText(p.unit)})</span>
+            <input type="number" inputmode="decimal" min="0" step="${stepOf(l.sku)}" value="${l.qty}" data-oqty="${i}"></label>
+          <label><span class="small muted">${t("order.unitPrice")}</span>
+            <input class="price" type="number" inputmode="numeric" min="0" step="1000" value="${l.price}" data-oprice="${i}"></label></div>
+          <div class="line-amount">${t("order.lineAmount")}: <b class="money" data-lamt="${i}">${money(L.lineAmount(l.qty, l.price))}</b></div></li>`;
+      }).join("")}</ul>
+        <div class="field"><span>${t("oedit.add")}</span><div class="row-inline">
+          <select id="oedit-add">${`<option value="">${t("oedit.pickProduct")}</option>` + D.products.filter(p => p.active !== false)
+            .map(p => `<option value="${esc(p.sku)}"${of.addSku === p.sku ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select>
+          <button type="button" class="secondary" data-oadd>${t("oedit.addBtn")}</button></div></div>
+        <label class="field"><span>${t("order.deliveryDate")}</span><input id="oedit-date" type="date" value="${esc(of.deliveryOn)}"></label>
+        <p class="row"><span>${t("oedit.goodsAfter")}</span> <b class="money" id="oedit-goods">${money(goods)}</b></p>
+        <p class="muted small">${t("oedit.hint")}</p>`;
+      return void ($("oform-body").innerHTML = head + body + oformFoot("oedit.save"));
+    }
+    if (of.mode === "cancel") {
+      const direct = me.role === "owner";
+      body = `<p>${t(direct ? "ocancel.directHint" : "ocancel.requestHint")}</p>
+        <label class="field"><span>${t("ocancel.reason")}</span><textarea id="ocancel-reason" rows="3" maxlength="500" placeholder="${esc(t("ocancel.reasonPh"))}">${esc(of.reason)}</textarea></label>`;
+      return void ($("oform-body").innerHTML = head + body + oformFoot(direct ? "ocancel.saveDirect" : "ocancel.saveRequest"));
+    }
+    // Điều chỉnh
+    const line = o.lines.find(l => l.id === of.lineId) || o.lines[0];
+    const late = L.isLateAdjustment(of.kind, deliveredDateOf(o), D.today);
+    const pv = adjPreview(o, line);
+    body = `<p class="muted small">${t("adj.deliveredOn", { date: fmtDate(deliveredDateOf(o)), n: Math.max(0, L.daysBetween(deliveredDateOf(o), D.today)) })}</p>
+      <label class="field"><span>${t("adj.line")}</span><select id="oadj-line">${o.lines.map(l => `<option value="${esc(l.id)}"${l.id === (line && line.id) ? " selected" : ""}>${esc(productOf(l.sku).name)} · ${nf.format(l.qty)} ${unitText(l.unit)} × ${money(l.price)}</option>`).join("")}</select></label>
+      <div class="field"><span>${t("adj.kind")}</span><div class="chips" role="group">${["short", "return", "wrong_item", "price_change"]
+        .map(k => `<button type="button" class="chip${of.kind === k ? " active" : ""}" data-okind="${k}">${t("adj.kind." + k)}</button>`).join("")}</div></div>
+      <p class="muted small">${t("adj.kindHint." + of.kind)}</p>
+      ${of.kind !== "price_change" ? `<label class="field"><span>${t(of.kind === "wrong_item" ? "adj.qtyWrong" : "adj.qty")} (${unitText(line ? line.unit : "kg")})</span>
+        <input id="oadj-qty" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(of.qty)}"></label>` : ""}
+      ${of.kind === "wrong_item" ? `<label class="field"><span>${t("adj.toSku")}</span><select id="oadj-tosku"><option value="">${t("oedit.pickProduct")}</option>${D.products
+          .filter(p => line && p.sku !== line.sku).map(p => `<option value="${esc(p.sku)}"${of.toSku === p.sku ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
+        <label class="field"><span>${t("adj.toPrice")}</span><input id="oadj-toprice" type="number" inputmode="numeric" min="0" step="1000" value="${esc(of.toPrice)}"></label>` : ""}
+      ${of.kind === "price_change" ? `<div class="field"><span>${t("adj.direction")}</span><div class="chips" role="group">${["down", "up"]
+          .map(d => `<button type="button" class="chip${of.dir === d ? " active" : ""}" data-odir="${d}">${t("adj.dir." + d)}</button>`).join("")}</div></div>
+        <label class="field"><span>${t("adj.amount")}</span><input id="oadj-amount" type="number" inputmode="numeric" min="0" step="1000" value="${esc(of.amount)}"></label>` : ""}
+      <label class="field"><span>${t("adj.reason")}</span><textarea id="oadj-reason" rows="2" maxlength="500" placeholder="${esc(t("adj.reasonPh"))}">${esc(of.reason)}</textarea></label>
+      <p class="row"><span>${t("adj.preview")}</span> <b class="money" id="oadj-pv">${pv === null ? t("common.na") : money(pv)}</b></p>
+      ${late ? `<p class="warning small">${t(me.role === "owner" ? "adj.lateOwner" : "adj.late", { n: L.RETURN_DAYS })}</p>` : ""}
+      <p class="muted small">${t(me.role === "sales" || (late && me.role !== "owner") ? "adj.willPend" : "adj.willApprove")}</p>`;
+    $("oform-body").innerHTML = head + body + oformFoot("adj.save");
+  }
+  // Tiền hàng thay đổi (chưa tính thu thêm), để người dùng xem trước. Máy chủ tính lại.
+  function adjPreview(o, line) {
+    if (!line) return null;
+    const q = Number(of.qty);
+    if (of.kind === "price_change") { const a = Math.round(Number(of.amount)); return a > 0 ? (of.dir === "down" ? -a : a) : null; }
+    if (!(q > 0)) return null;
+    if (of.kind === "wrong_item") { const p2 = Math.round(Number(of.toPrice)); return of.toSku && of.toPrice !== "" ? L.lineAmount(q, p2) - L.lineAmount(q, line.price) : null; }
+    return -L.lineAmount(q, line.price);
+  }
+  function readOformInputs() {
+    const v = id => $(id) ? $(id).value : undefined;
+    if (of.mode === "edit") {
+      document.querySelectorAll("[data-oqty]").forEach(el => {
+        const l = of.lines[+el.dataset.oqty]; let q = Math.max(0, Number(el.value) || 0);
+        if (productOf(l.sku).unit === "piece") q = Math.round(q);
+        l.qty = Math.round(q * 1000) / 1000;
+      });
+      document.querySelectorAll("[data-oprice]").forEach(el => {
+        const l = of.lines[+el.dataset.oprice], p = Math.max(0, Math.round(Number(el.value) || 0));
+        if (p !== l.price) { l.price = p; l.source = "manual"; }
+      });
+      if (v("oedit-date") !== undefined) of.deliveryOn = v("oedit-date");
+      if (v("oedit-add") !== undefined) of.addSku = v("oedit-add");
+    }
+    if (of.mode === "cancel") of.reason = v("ocancel-reason") || "";
+    if (of.mode === "adj") {
+      if (v("oadj-line") !== undefined) of.lineId = v("oadj-line");
+      if (v("oadj-qty") !== undefined) of.qty = v("oadj-qty");
+      if (v("oadj-tosku") !== undefined) of.toSku = v("oadj-tosku");
+      if (v("oadj-toprice") !== undefined) of.toPrice = v("oadj-toprice");
+      if (v("oadj-amount") !== undefined) of.amount = v("oadj-amount");
+      if (v("oadj-reason") !== undefined) of.reason = v("oadj-reason");
+    }
+  }
+  async function submitOform(e) {
+    e.preventDefault();
+    if (of.busy) return;
+    readOformInputs();
+    const o = oformOrder(), c = findCustomer(of.customerId);
+    of.error = "";
+    let notice;
+    try {
+      if (of.mode === "edit") notice = await saveOrderEdit(o);
+      else if (of.mode === "cancel") notice = await saveCancel(o);
+      else notice = await saveAdjustment(o);
+    } catch (er) {
+      of.busy = false;
+      // Lỗi nhập liệu: nhắc ngay. Lỗi từ máy chủ: tải lại dữ liệu (có thể đã lưu một phần) rồi nhắc.
+      if (er.hh86) { of.error = er.message; renderOform(); return; }
+      of.error = t("oform.failed", { reason: reason(er) });
+      await reloadAll(); renderOform(); return;
+    }
+    // Tải lại dữ liệu rồi mới đóng tấm, để hồ sơ khách hiện đúng số mới.
+    await reloadAll();
+    closeOform();
+    openCustomer(c.id, notice);
+  }
+  const userErr = key => Object.assign(new Error(t(key)), { hh86: true });
+  async function saveOrderEdit(o) {
+    const keep = of.lines.filter(l => !l.removed);
+    if (!keep.length) throw userErr("oedit.needOne");
+    if (keep.some(l => !(l.qty > 0))) throw userErr("oedit.qtyPositive");
+    of.busy = true; renderOform();
+    // Thứ tự: thêm dòng mới, sửa dòng cũ, rồi mới bỏ dòng — để đơn không lúc nào trống.
+    for (const l of of.lines.filter(x => !x.id && !x.removed))
+      await must(sb.from("order_lines").insert({ order_id: o.id, sku: l.sku, unit: productOf(l.sku).unit, qty_ordered: l.qty,
+        unit_price: l.price, price_source: l.source === "none" ? "manual" : l.source === "keep" ? "manual" : l.source }).select("id").single());
+    for (const l of of.lines.filter(x => x.id && !x.removed && (x.qty !== x.orig.qty || x.price !== x.orig.price))) {
+      const upd = { qty_ordered: l.qty, unit_price: l.price };
+      if (l.price !== l.orig.price) upd.price_source = "manual";
+      await must(sb.from("order_lines").update(upd).eq("id", l.id).select("id").single());
+    }
+    for (const l of of.lines.filter(x => x.id && x.removed))
+      await must(sb.from("order_lines").update({ removed_at: new Date().toISOString() }).eq("id", l.id).select("id").single());
+    if ((of.deliveryOn || null) !== (o.deliveryOn || null))
+      await must(sb.from("orders").update({ delivery_on: of.deliveryOn || null }).eq("id", o.id).select("id").single());
+    return t("oedit.saved", { no: o.no });
+  }
+  async function saveCancel(o) {
+    const r = of.reason.trim();
+    if (!r) throw userErr("ocancel.reasonRequired");
+    of.busy = true; renderOform();
+    if (me.role === "owner") {
+      await must(sb.from("orders").update({ status: "cancelled", cancel_reason: r }).eq("id", o.id).select("id").single());
+      return t("ocancel.doneDirect", { no: o.no });
+    }
+    await must(sb.from("orders").update({ cancel_requested_at: new Date().toISOString(), cancel_reason: r }).eq("id", o.id).select("id").single());
+    return t("ocancel.doneRequest", { no: o.no });
+  }
+  async function saveAdjustment(o) {
+    const line = o.lines.find(l => l.id === of.lineId);
+    const r = of.reason.trim(), q = Number(of.qty);
+    if (!line) throw userErr("adj.needLine");
+    if (of.kind !== "price_change" && !(q > 0)) throw userErr("adj.needQty");
+    if ((of.kind === "short" || of.kind === "return" || of.kind === "wrong_item") && q > line.qty) throw userErr("adj.tooMuch");
+    if (line.unit === "piece" && of.kind !== "price_change" && q !== Math.round(q)) throw userErr("adj.wholePieces");
+    if (of.kind === "wrong_item" && (!of.toSku || of.toPrice === "" || !(Number(of.toPrice) >= 0))) throw userErr("adj.needTo");
+    if (of.kind === "price_change" && !(Math.round(Number(of.amount)) > 0)) throw userErr("adj.needAmount");
+    if (!r) throw userErr("adj.needReason");
+    // Chủ và kế toán gửi "đã duyệt"; máy chủ tự để chờ duyệt khi không đủ quyền (bán hàng, hoặc trả hàng quá hạn).
+    const st = me.role === "owner" || me.role === "accountant" ? { status: "approved" } : {};
+    let rows;
+    if (of.kind === "price_change") {
+      const a = Math.round(Number(of.amount));
+      rows = [{ order_line_id: line.id, kind: "price_change", goods_change: of.dir === "down" ? -a : a, reason: r, ...st }];
+    } else if (of.kind === "wrong_item") {
+      rows = [{ order_line_id: line.id, kind: "wrong_item", qty_change: -q, reason: r, ...st },
+        { order_line_id: line.id, kind: "wrong_item", sku: of.toSku, unit_price: Math.round(Number(of.toPrice)), qty_change: q, reason: r, ...st }];
+    } else rows = [{ order_line_id: line.id, kind: of.kind, qty_change: -q, reason: r, ...st }];
+    of.busy = true; renderOform();
+    const saved = await must(sb.from("order_adjustments").insert(rows).select("status"));
+    return t(saved.every(x => x.status === "approved") ? "adj.savedApproved" : "adj.savedPending", { no: o.no });
+  }
+
+  // ---------- Phần 2: Chờ duyệt (chủ; kế toán chỉ thấy điều chỉnh) ----------
+  function pendingItems() {
+    if (!me || (me.role !== "owner" && me.role !== "accountant")) return [];
+    const owner = me.role === "owner", items = [];
+    D.customers.forEach(c => c.orders.forEach(o => {
+      if (owner && o.status === "confirmed" && o.cancelRequestedAt) items.push({ type: "cancel", c, o, at: o.cancelRequestedAt });
+      if (owner && (o.status === "confirmed" || o.status === "draft") && o.proposedBp !== null) items.push({ type: "rate", c, o, at: "" });
+      L.adjustmentGroups(o.adjustments).filter(g => g.status === "pending").forEach(g => {
+        const late = L.isLateAdjustment(g.kind, deliveredDateOf(o), D.today);
+        items.push({ type: "adj", c, o, g, late, at: g.at });
+      });
+    }));
+    return items.sort((a, b) => (a.at || "").localeCompare(b.at || ""));
+  }
+  const approveState = { busy: false, notice: "" };
+  function renderApprovals() {
+    const items = pendingItems();
+    $("today-approve").hidden = !items.length && !approveState.notice;
+    if ($("today-approve").hidden) return;
+    const row = (x, i) => {
+      let text, can = true, note = "";
+      if (x.type === "cancel") text = t("approve.cancel", { no: x.o.no, name: x.c.name, who: whoName(x.o.cancelRequestedBy), reason: x.o.cancelReason || "" });
+      else if (x.type === "rate") text = t("approve.rate", { no: x.o.no, name: x.c.name, from: pct(x.o.bp), to: pct(x.o.proposedBp) });
+      else {
+        text = t("approve.adj", { no: x.o.no, name: x.c.name, what: adjText(x.g), who: whoName(x.g.by), reason: x.g.reason });
+        if (x.late) { note = t(me.role === "owner" ? "approve.lateOwner" : "approve.lateOnlyOwner", { n: L.RETURN_DAYS }); can = me.role === "owner"; }
+      }
+      const dis = approveState.busy ? " disabled" : "";
+      return `<li class="approve-item"><div>${esc(text)}</div>${note ? `<div class="small warn-text">${esc(note)}</div>` : ""}
+        <div class="task-actions">${can ? `<button type="button" class="primary" data-approve="${i}"${dis}>${t("approve.yes")}</button>` : ""}
+        <button type="button" class="secondary" data-reject="${i}"${dis}>${t("approve.no")}</button></div></li>`;
+    };
+    $("today-approve").innerHTML = `<div class="block-title">${t("approve.title", { n: items.length })}</div>
+      ${approveState.notice ? `<p class="notice" role="status">${esc(approveState.notice)}</p>` : ""}
+      <ul class="tasks">${items.map(row).join("")}</ul>`;
+    $("today-approve").dataset.count = items.length;
+    approveState.items = items;
+  }
+  async function decide(i, yes) {
+    const x = (approveState.items || [])[i];
+    if (!x || approveState.busy) return;
+    approveState.busy = true; approveState.notice = ""; renderApprovals();
+    try {
+      if (x.type === "cancel")
+        await must(sb.from("orders").update(yes ? { status: "cancelled" } : { cancel_requested_at: null }).eq("id", x.o.id).select("id").single());
+      else if (x.type === "rate")
+        await must(sb.from("orders").update(yes ? { surcharge_bp: x.o.proposedBp } : { proposed_surcharge_bp: null }).eq("id", x.o.id).select("id").single());
+      else
+        await must(sb.from("order_adjustments").update({ status: yes ? "approved" : "rejected" }).in("id", x.g.rows.map(r => r.id)).select("id"));
+      approveState.notice = t(yes ? "approve.doneYes" : "approve.doneNo", { no: x.o.no });
+    } catch (er) {
+      approveState.notice = t("approve.failed", { reason: reason(er) });
+    }
+    approveState.busy = false;
+    await reloadAll();
+    renderApprovals();
   }
 
   // ---------- Phiếu giao hàng (không có giá vốn, ghi chú nội bộ hay chi phí cước) ----------
@@ -890,6 +1168,12 @@
         markDelivered(c, o);
         return;
       }
+      const oe = e.target.closest("[data-oedit]"), oc = e.target.closest("[data-ocancel]"), oa = e.target.closest("[data-oadj]");
+      if (oe || oc || oa) {
+        const o = c.orders.find(x => x.id === (oe || oc || oa).dataset[oe ? "oedit" : oc ? "ocancel" : "oadj"]);
+        if (o) openOform(oe ? "edit" : oc ? "cancel" : "adj", c, o);
+        return;
+      }
       const sl = e.target.closest("[data-slip]");
       if (sl) openSlip(c, c.orders.find(x => x.id === sl.dataset.slip));
     });
@@ -909,6 +1193,43 @@
     };
     $("today-list").addEventListener("click", onTask);
     $("today-hidden").addEventListener("click", onTask);
+    $("today-approve").addEventListener("click", e => {
+      const y = e.target.closest("[data-approve]"), n = e.target.closest("[data-reject]");
+      if (y) decide(+y.dataset.approve, true); else if (n) decide(+n.dataset.reject, false);
+    });
+    $("oform-body").addEventListener("submit", submitOform);
+    $("oform").addEventListener("click", e => {
+      if (e.target === $("oform") || e.target.closest("[data-oclose]")) { if (!of.busy) closeOform(); return; }
+      if (of.busy) return;
+      const pick = (sel, fn) => { const b = e.target.closest(sel); if (b) { readOformInputs(); fn(b); of.error = ""; renderOform(); return true; } return false; };
+      if (pick("[data-oremove]", b => { of.lines[+b.dataset.oremove].removed = true; })) return;
+      if (pick("[data-ounremove]", b => { of.lines[+b.dataset.ounremove].removed = false; })) return;
+      if (pick("[data-oadd]", () => {
+        if (!of.addSku) return;
+        const c = findCustomer(of.customerId), pr = L.priceFor(D, c, of.addSku);
+        of.lines.push({ id: null, sku: of.addSku, qty: 1, price: pr.price, source: pr.source, removed: false });
+        of.addSku = "";
+      })) return;
+      if (pick("[data-okind]", b => { of.kind = b.dataset.okind; })) return;
+      pick("[data-odir]", b => { of.dir = b.dataset.odir; });
+    });
+    // Gõ số: chỉ cập nhật số tiền xem trước (không vẽ lại cả tấm, để cú bấm Lưu ngay sau đó không bị mất).
+    $("oform").addEventListener("input", e => {
+      if (of.busy || !e.target.matches("input, textarea")) return;
+      readOformInputs();
+      const o = oformOrder(); if (!o) return;
+      if (of.mode === "edit") {
+        document.querySelectorAll("[data-lamt]").forEach(el => { const l = of.lines[+el.dataset.lamt]; el.textContent = money(L.lineAmount(l.qty, l.price)); });
+        $("oedit-goods").textContent = money(of.lines.filter(l => !l.removed).reduce((x, l) => x + L.lineAmount(l.qty, l.price), 0));
+      }
+      if (of.mode === "adj" && $("oadj-pv")) { const pv = adjPreview(o, o.lines.find(l => l.id === of.lineId)); $("oadj-pv").textContent = pv === null ? t("common.na") : money(pv); }
+    });
+    $("oform").addEventListener("change", e => {
+      if (of.busy || !e.target.matches("select")) return;
+      readOformInputs();
+      if (e.target.id === "oadj-tosku" && of.toSku && of.toPrice === "") of.toPrice = String(L.priceFor(D, findCustomer(of.customerId), of.toSku).price || "");
+      renderOform();
+    });
     $("today-hidden-line").addEventListener("click", () => { todayState.showHidden = !todayState.showHidden; renderToday(); });
     $("hide-days-save").addEventListener("click", saveHideDays);
     $("csched-form").addEventListener("submit", submitSchedule);

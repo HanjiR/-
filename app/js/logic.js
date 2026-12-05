@@ -54,7 +54,7 @@
     const orderCustomer = Object.fromEntries(raw.orders.map(o => [o.id, o.customer_id]));
     const deliveredIds = new Set(raw.orders.filter(o => o.status === "delivered").map(o => o.id));
     const usage = {};
-    raw.lines.filter(l => deliveredIds.has(l.order_id)).forEach(l => {
+    raw.lines.filter(l => deliveredIds.has(l.order_id) && !l.removed_at).forEach(l => {
       const cid = orderCustomer[l.order_id];
       const u = (usage[cid] = usage[cid] || {});
       const x = (u[l.sku] = u[l.sku] || { n: 0, qty: 0 });
@@ -97,9 +97,21 @@
   // Gom đơn, dòng đơn, khoản nợ, tiền thu thành lịch sử từng khách.
   // Ngày trả đủ của một đơn = ngày của khoản thu cuối cùng được trừ vào khoản nợ của đơn đó, khi đơn đã hết nợ.
   function buildHistory(raw, names) {
-    const linesBy = {};
-    (raw.lines || []).forEach(l => (linesBy[l.order_id] = linesBy[l.order_id] || []).push({
-      sku: l.sku, unit: l.unit, qty: Number(l.qty_ordered), price: Number(l.unit_price), amount: Number(l.line_amount) }));
+    // Dòng đã bỏ (phần 2) tách riêng: không tính tiền, không in phiếu, không tính kg.
+    const linesBy = {}, removedBy = {};
+    (raw.lines || []).forEach(l => {
+      const target = l.removed_at ? removedBy : linesBy;
+      (target[l.order_id] = target[l.order_id] || []).push({ id: l.id, sku: l.sku, unit: l.unit, qty: Number(l.qty_ordered),
+        price: Number(l.unit_price), amount: Number(l.line_amount), removedAt: l.removed_at || null });
+    });
+    const lineOrder = Object.fromEntries((raw.lines || []).map(l => [l.id, l.order_id]));
+    const adjBy = {};
+    (raw.adjustments || []).forEach(a => {
+      const oid = lineOrder[a.order_line_id]; if (!oid) return;
+      (adjBy[oid] = adjBy[oid] || []).push({ id: a.id, lineId: a.order_line_id, kind: a.kind, sku: a.sku, price: Number(a.unit_price),
+        qty: Number(a.qty_change), goods: Number(a.goods_change), surcharge: Number(a.surcharge_change), reason: a.reason,
+        status: a.status, at: a.created_at, by: a.created_by, approvedBy: a.approved_by || null });
+    });
     const recBy = {};
     (raw.balances || []).forEach(b => { if (b.order_id) recBy[b.order_id] = b; });
     const payById = Object.fromEntries((raw.payments || []).map(p => [p.id, p]));
@@ -117,7 +129,9 @@
         deliveredBy: o.delivered_by ? (names[o.delivered_by] || null) : null, place: o.delivery_place,
         shippingPayer: o.shipping_payer, shippingCost: o.shipping_cost === null || o.shipping_cost === undefined ? null : Number(o.shipping_cost),
         bp: o.surcharge_bp, goods: Number(o.goods_total), surcharge: Number(o.surcharge_total), total: Number(o.grand_total),
-        lines: linesBy[o.id] || [],
+        lines: linesBy[o.id] || [], removedLines: removedBy[o.id] || [], adjustments: adjBy[o.id] || [],
+        cancelRequestedAt: o.cancel_requested_at || null, cancelRequestedBy: o.cancel_requested_by || null,
+        cancelReason: o.cancel_reason || null, proposedBp: o.proposed_surcharge_bp ?? null, customerId: o.customer_id,
         due: r ? r.due_on : null, outstanding: out, paid: r ? Number(r.goods_paid) + Number(r.surcharge_paid) : 0,
         paidFullOn: r && out <= 0 ? (lastPay[r.id] || null) : null,
       };
@@ -129,6 +143,26 @@
       (payments[p.customer_id] = payments[p.customer_id] || []).push({ date: p.paid_on, amount: Number(p.amount), method: p.method, status: p.status }));
     Object.values(payments).forEach(list => list.sort((a, b) => b.date.localeCompare(a.date)));
     return { orders, payments };
+  }
+
+  // Phần 2: trả hàng, giao nhầm quá 30 ngày kể từ ngày thực giao thì chỉ chủ duyệt (máy chủ cũng chặn).
+  // Đúng 30 ngày vẫn trong hạn. deliveredDate: ngày giao theo giờ Việt Nam (yyyy-mm-dd).
+  const RETURN_DAYS = 30;
+  function isLateAdjustment(kind, deliveredDate, today) {
+    if (kind !== "return" && kind !== "wrong_item") return false;
+    if (!deliveredDate) return false;
+    return daysBetween(deliveredDate, today) > RETURN_DAYS;
+  }
+
+  // Gom các điều chỉnh ghi cùng lúc (giao nhầm = 2 dòng: trừ hàng sai, cộng hàng đúng) thành một việc.
+  function adjustmentGroups(list) {
+    const g = {};
+    (list || []).forEach(a => {
+      const k = a.lineId + "|" + a.kind + "|" + a.at;
+      (g[k] = g[k] || { key: k, lineId: a.lineId, kind: a.kind, at: a.at, by: a.by, reason: a.reason, status: a.status, rows: [], goods: 0, surcharge: 0 });
+      g[k].rows.push(a); g[k].goods += a.goods; g[k].surcharge += a.surcharge;
+    });
+    return Object.values(g).sort((a, b) => (a.at || "").localeCompare(b.at || ""));
   }
 
   // Trung bình kg mỗi tháng = tổng kg đã giao trong 90 ngày gần nhất ÷ 3. Chưa có đơn đã giao nào thì N/A (null).
@@ -346,5 +380,5 @@
   root.HH86Logic = { todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
-    todayTasks, contactInfo, customerContacts, dateOf };
+    todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, adjustmentGroups, RETURN_DAYS };
 })(typeof window !== "undefined" ? window : globalThis);

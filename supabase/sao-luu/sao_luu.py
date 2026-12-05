@@ -21,7 +21,8 @@ import sys
 # Thứ tự nạp theo ràng buộc giữa các bảng.
 TABLES = ["roles", "profiles", "settings", "customer_groups", "customers", "products", "product_costs",
           "group_prices", "promises", "orders", "order_lines", "order_adjustments", "receivables", "payments",
-          "payment_allocations", "backup_log", "audit_log"]
+          "payment_allocations", "contacts", "backup_log", "audit_log"]
+# 05/12/2026: thêm "contacts" (lần liên hệ, phần 1). File sao lưu cũ chưa có bảng này vẫn khôi phục được (bỏ qua bảng thiếu).
 IDENTITY_ID = ["product_costs", "group_prices", "payment_allocations", "backup_log", "audit_log"]
 GENERATED = {"orders": ["grand_total"], "receivables": ["total_amount"]}
 
@@ -70,7 +71,10 @@ def restore_sql(src, out):
         lines.append("insert into auth.users (id) select (x->>0)::uuid from json_array_elements("
                      + lit([[i] for i in data["auth_user_ids"]]) + "::json) x on conflict do nothing;")
     for t in TABLES:
-        raw = data["tables"][t]
+        raw = data["tables"].get(t)
+        if raw is None:
+            print("Lưu ý: file sao lưu không có bảng", t, "(file cũ hơn bảng này), bỏ qua.")
+            continue
         rows = json.loads(raw)
         if not rows:
             continue
