@@ -849,6 +849,16 @@ Việc cần làm:
   - Lần chạy đầu tạo file `HH86-sao-luu-2026-12-05-1000.json` trên Drive. Supabase ghi dòng nhật ký số 2 với số tổng khớp: 16 khách, 61 đơn, 55 khoản nợ, còn nợ 18.477.925đ, đã thu 60.609.925đ (số giả).
   - Đã đặt lịch chạy mỗi ngày 2–3 giờ sáng (1 lịch, hàm `saoLuuHangNgay`).
   - Việc tiếp theo: sáng 06/12 kiểm tra nhật ký sao lưu có dòng mới không. Theo mục 6, mỗi tháng thử khôi phục một lần.
+- 05/12/2026: **Chủ chốt thứ tự mới: làm xong bản hoàn chỉnh rồi mới tạo "HH86 chính thức" và chuyển dữ liệu.**
+  - Bản hoàn chỉnh **chỉ gồm 5 việc** chủ yêu cầu ngày 04/12 (mục Bước 2):
+    1. Ô "Đã giao luôn" và ô "Khách đã trả ngay" trên màn Nhập đơn.
+    2. Nút "Đã giao".
+    3. Nút "Khách đã trả".
+    4. Lịch sử đơn và số liệu từng khách (kg/tháng, thường trả sau bao nhiêu ngày).
+    5. Phiếu giao hàng.
+  - Màn Hôm nay (nhắc nợ, tái mua), giao thiếu/trả hàng, đối chiếu tuần và bộ đếm doanh thu vẫn làm sau, trên dữ liệu thật, theo Bước 1–2.
+  - **Phiếu giao hàng:** app hiện phiếu gọn trên màn hình, chủ chụp ảnh gửi Zalo. Không có đường link công khai nào.
+  - Cách làm: sửa bản mẫu bấm thử → chủ duyệt → làm thật trên project chạy thử → kiểm tra → tạo "HH86 chính thức".
   - **Chưa làm:** tự sao lưu mỗi ngày vào Google Drive riêng của chủ. Việc này là chạy tự động và cấp quyền, sẽ hỏi chủ trước Bước 1.
 
 **Còn chờ chủ quyết:**
