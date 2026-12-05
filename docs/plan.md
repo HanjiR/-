@@ -742,6 +742,7 @@ Việc cần làm:
   - **Xuất theo đơn:** tự trừ khi đơn được đánh dấu đã giao, theo số lượng đã giao trên từng dòng đơn.
   - **Xuất khác:** hàng hỏng, biếu tặng, hàng mẫu. **Bắt buộc ghi lý do.**
 - **Tồn:** chỉ **tự tính** bằng cách cộng dồn các dòng biến động. Không có ô để sửa tay số tồn.
+- **Báo cáo tổng hợp, phần Nhập** (05/12/2026): số kg thành phẩm nhập kho theo ngày, tuần, tháng, quý, năm, theo từng loại sản phẩm, đặt cạnh số đã giao. Phần Giao của báo cáo đã làm trước, trong bản hoàn chỉnh.
 - **Kiểm kê:** đếm thực tế mà lệch với số tồn trên app thì ghi **một dòng điều chỉnh** cho phần chênh lệch, kèm người ghi và ngày. Không sửa hay xóa dòng cũ.
 - **Khi tồn không đủ:** chỉ **cảnh báo nhẹ** lúc nhập đơn. **Không chặn bán.**
 - Dựa trên phần chuẩn bị ở mục 3.3.
@@ -859,6 +860,13 @@ Việc cần làm:
   - Màn Hôm nay (nhắc nợ, tái mua), giao thiếu/trả hàng, đối chiếu tuần và bộ đếm doanh thu vẫn làm sau, trên dữ liệu thật, theo Bước 1–2.
   - **Phiếu giao hàng:** app hiện phiếu gọn trên màn hình, chủ chụp ảnh gửi Zalo. Không có đường link công khai nào.
   - Cách làm: sửa bản mẫu bấm thử → chủ duyệt → làm thật trên project chạy thử → kiểm tra → tạo "HH86 chính thức".
+- 05/12/2026: **Thêm việc thứ 6 vào bản hoàn chỉnh: màn Báo cáo tổng hợp, phần Giao** (chủ yêu cầu).
+  - Chọn kỳ xem: ngày, tuần (thứ Hai đến Chủ nhật), tháng, quý, năm; có nút lùi/tiến kỳ.
+  - Tổng số kg đã giao và số đơn đã giao trong kỳ, tính từ các đơn đã giao.
+  - Xếp hạng khách theo số kg đã lấy, nhiều nhất lên đầu.
+  - Xếp hạng sản phẩm theo số kg bán được, loại bán chạy nhất lên đầu.
+  - **Phần Nhập** (thành phẩm nhập kho) nằm cạnh để so với số đã giao, nhưng làm cùng kho thành phẩm sau mốc kiểm tra 2 tuần. Trước đó cột Nhập ghi N/A.
+  - Không cần thêm bảng dữ liệu cho phần Giao.
   - **Chưa làm:** tự sao lưu mỗi ngày vào Google Drive riêng của chủ. Việc này là chạy tự động và cấp quyền, sẽ hỏi chủ trước Bước 1.
 
 **Còn chờ chủ quyết:**
