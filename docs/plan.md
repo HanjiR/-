@@ -1051,6 +1051,8 @@ Việc cần làm:
 
 - 05/12/2026: **Chủ chốt 2 quy tắc cho kho thành phẩm (làm ở giai đoạn sau):** (1) hàng khách trả lại mặc định nhập lại kho để bán tiếp, nhận trả/đổi trong 1 tháng kể từ ngày giao, quá hạn thì chỉ chủ duyệt; (2) kho không đủ vẫn cho giao, tồn được âm kèm cảnh báo để chủ kiểm đếm lại. Quy tắc 1 tháng áp dụng luôn cho điều chỉnh "trả hàng" khi làm phần 2 (sửa, hủy đơn, điều chỉnh). Chi tiết ở mục 3.3.
 
+- 05/12/2026: **Chủ duyệt bản mẫu v5.4.** Kết thúc phần bản mẫu. Bước tiếp: phần 1 trên app thật (Hôm nay với Đã nhắc, Hẹn ngày, Ghi phản hồi). Trước khi đổi bảng, giải thích các bảng và cột sẽ thêm và chờ chủ đồng ý.
+
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
 2. Chỗ chạy app chính thức: chốt sau phép thử ở Bước 0 và sau khi chủ tự kiểm giá, điều khoản. Bước 0 được thử Cloudflare bằng dữ liệu giả (04/12/2026).
