@@ -12,7 +12,7 @@
 let M = {};   // chữ giao diện
 let D = {};   // dữ liệu giả
 
-const state = { screen: "today", search: "", group: "all", stage: "all", order: null };
+const state = { screen: "today", search: "", group: "all", stage: "all", quick: "all", orderQ: "", order: null };
 const ME = () => t("newCustomer.owner");   // bản mẫu chỉ có vai trò Chủ
 
 // ---------- tiện ích ----------
@@ -243,7 +243,7 @@ function show(screen, keepScroll) {
   if (screen === "settings") renderSettings();
   if (screen === "scripts") renderScripts();
   if (screen === "analysis") renderAnalysis();
-  if (screen === "customers") { renderStageFilters(); renderCustomers(); }
+  if (screen === "customers") { renderStageFilters(); renderQuickFilters(); renderCustomers(); }
   if (!keepScroll) window.scrollTo(0, 0);
 }
 function toast(msg) {
@@ -279,6 +279,16 @@ function currentCare(c) {
   if (!cur) return null;
   if (cur.doneOn) return cur.doneOn === D.today ? cur : null;
   return daysBetween(cur.due, D.today) > 14 ? null : cur;
+}
+// Mốc chăm đã lỡ: mốc gần nhất đã đến hạn mà quá 14 ngày chưa gọi. Gọi muộn rồi bấm Đã nhắc / Ghi phản hồi thì mốc ghi là đã gọi.
+function missedCare(c) {
+  const due = careSteps(c).filter(x => x.due <= D.today);
+  const cur = due[due.length - 1];
+  return cur && !cur.doneOn && daysBetween(cur.due, D.today) > 14 ? cur : null;
+}
+function careTarget(c) { return currentCare(c) || missedCare(c); }
+function missedList() {
+  return D.customers.map(c => ({ c, m: missedCare(c) })).filter(x => x.m).sort((a, b) => b.m.due.localeCompare(a.m.due));
 }
 function groupOfTask(c, why) {
   if (TIER[why] <= 2) return "debt";
@@ -402,7 +412,7 @@ function taskRow(x, state) {
     ${open ? `<div class="acts trow-more">${more}</div>` : ""}</li>`;
 }
 function renderToday() {
-  const debtAll = debtSchedule(), rev = revenue(), tasks = todayTasks(), { active, done, hidden } = tasks, col = todayCollect(), call = todayCall(tasks);
+  const missed = missedList(), debtAll = debtSchedule(), rev = revenue(), tasks = todayTasks(), { active, done, hidden } = tasks, col = todayCollect(), call = todayCall(tasks);
   const limit = D.settings.todayLimit;
   if (todayState.shown === null) todayState.shown = limit;
   const shown = active.slice(0, todayState.shown), rest = active.length - shown.length;
@@ -423,6 +433,7 @@ function renderToday() {
         <span class="small muted">${t("today.kpi.callSub", { done: call.done, hidden: hidden.length })}</span></div>
       <button type="button" class="kpi kpi-wide" data-act="detail" data-kind="tdebt"><span class="kpi-label">${t("today.kpi.debt")}</span>
         <span class="kpi-num">${money(debtAll.total)}</span><span class="small muted">${t("today.kpi.debtSub", { n: debtAll.rows.length, week: money(debtAll.week) })}</span></button></div>`
+    + (missed.length ? `<button type="button" class="missed-line" data-act="detail" data-kind="missed">${t("today.missed", { n: missed.length })}</button>` : "")
     + `<div class="block"><div class="block-title">${t("today.todo")} <span class="count">${active.length}</span></div>
       ${summary ? `<p class="small muted">${summary}</p>` : ""}
       ${active.length ? `<ul class="trows">${shown.map(x => taskRow(x)).join("")}</ul>` : `<p class="muted small">${t("today.allDone")}</p>`}
@@ -439,7 +450,7 @@ function renderToday() {
 // Đã nhắc: một chạm là ghi xong (giờ, người nhắc). Hẹn ngày: chọn ngày khách hẹn trả, có thể ghi chú.
 function remindNow(c, kind) {
   const r = { date: D.today, hm: nowHM(), kind, note: "", by: ME() };
-  if (kind === "care") { const cur = currentCare(c); if (cur) r.step = cur.d; }
+  if (kind === "care") { const cur = careTarget(c); if (cur) r.step = cur.d; }
   c.reminders.unshift(r);
   c.nextCallOn = null;
   toast(t(kind === "debt" ? "remind.done" : "remind.contactDone", { name: c.name, hm: r.hm }));
@@ -481,7 +492,7 @@ function submitResp(e) {
   if (err) { $("resp-error").textContent = err; $("resp-error").hidden = false; return; }
   const r = { date: D.today, hm: nowHM(), kind: g === "debt" ? (promise ? "promise" : "debt") : g === "buy" ? "rebuy" : "care",
     resp: type, say: sc ? sc.say : t("resp.other"), note, next: $("resp-next").value.trim(), callOn: promise ? null : (date || null), by: ME() };
-  if (g === "care") { const cur = currentCare(c); if (cur) r.step = cur.d; }
+  if (g === "care") { const cur = careTarget(c); if (cur) r.step = cur.d; }
   if (promise) { r.promisedOn = date; c.promisedPayOn = date; c.nextCallOn = null; logC(c, t("log.promise", { date: fmtDate(date) })); }
   else { c.nextCallOn = date || null; c.nextCallGroup = date ? g : null; }
   c.reminders.unshift(r);
@@ -519,10 +530,22 @@ function rerenderOpen(c) {
 }
 
 // ---------- Danh sách khách ----------
+// Tìm khách: gõ tên, tên cửa hàng, mã, số điện thoại, khu vực, nơi giao, tên xuất hóa đơn. Gõ không dấu vẫn ra; nhiều từ thì khách phải có đủ các từ.
 function matches(c, q) {
-  if (!q) return true;
-  const n = normalize(q);
-  return normalize(c.name).includes(n) || normalize(c.id).includes(n) || (digits(q) && digits(c.phone).includes(digits(q)));
+  if (!q || !q.trim()) return true;
+  const hay = normalize([c.name, c.id, c.area, c.deliveryPlace, c.invoice && c.invoice.name, c.source].filter(Boolean).join(" "));
+  const ph = digits(c.phone), dq = digits(q);
+  if (dq.length >= 3 && ph.includes(dq)) return true;
+  return normalize(q).split(/\s+/).filter(Boolean).every(w => hay.includes(w) || (/^\d+$/.test(w) && ph.includes(w)));
+}
+const QUICK = {
+  debt: c => c.debt > 0,
+  overdue: c => c.debt > 0 && c.debtDue < D.today,
+  longAgo: c => statusOf(c).badges.includes("longAgo")
+};
+function renderQuickFilters() {
+  $("quick-filters").innerHTML = ["all", "debt", "overdue", "longAgo"].map(k =>
+    `<button type="button" class="chip${state.quick === k ? " active" : ""}" data-act="quick" data-q="${k}">${t("quick." + k)}${k === "all" ? "" : ` <span class="count">${D.customers.filter(QUICK[k]).length}</span>`}</button>`).join("");
 }
 function renderFilters() {
   const opts = [{ id: "all", name: t("customers.filterAll") }].concat(D.groups);
@@ -545,7 +568,7 @@ function renderStageFilters() {
   }).join("");
 }
 function renderCustomers() {
-  const list = D.customers.filter(c => (state.group === "all" || c.group === state.group) && (state.stage === "all" || stageOf(c) === state.stage) && matches(c, state.search));
+  const list = D.customers.filter(c => (state.group === "all" || c.group === state.group) && (state.stage === "all" || stageOf(c) === state.stage) && (state.quick === "all" || QUICK[state.quick](c)) && matches(c, state.search));
   const rank = c => { const b = statusOf(c).badges; return b.includes("overdue") ? 0 : b.includes("longAgo") ? 1 : b.includes("dueSoon") ? 2 : 3; };
   list.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, "vi"));
   $("customer-count").textContent = t("customers.count", { n: list.length });
@@ -629,6 +652,7 @@ function renderSheet() {
     </div>
     <div class="acts wide">${contactLinks(c)}
       <button type="button" class="act strong" data-act="resp" data-c="${c.id}">${t("today.respond")}</button>
+      ${careTarget(c) ? `<button type="button" class="act" data-act="cared" data-c="${c.id}">${t("profile.careDone", { d: careTarget(c).d })}</button>` : ""}
       ${c.debt > 0 ? `<button type="button" class="act" data-act="remind" data-c="${c.id}">${t("today.reminded")}</button>
       <button type="button" class="act" data-act="promise" data-c="${c.id}">${t("today.promise")}</button>` : ""}</div>
     ${stageBlock(c)}
@@ -976,6 +1000,13 @@ function totals() {
   const due = payDays !== null && o.deliveryDate ? addDays(o.deliveryDate, payDays) : null;
   return { goods, rate, source, surcharge, total: goods + surcharge, payDays, due };
 }
+// Tìm khách ngay trên màn Nhập đơn: hiện tối đa 6 khách khớp nhất.
+function orderResults() {
+  if (!state.orderQ.trim()) return "";
+  const list = D.customers.filter(c => matches(c, state.orderQ));
+  return list.length ? list.slice(0, 6).map(c => pickerCard(c)).join("") + (list.length > 6 ? `<li class="muted small">${t("order.moreResults", { n: list.length - 6 })}</li>` : "")
+    : `<li class="muted small">${t("picker.empty")}</li>`;
+}
 function renderOrder() {
   if (!state.order) newOrder(null);
   const o = state.order, c = findC(o.customerId);
@@ -984,7 +1015,9 @@ function renderOrder() {
   $("order-customer").innerHTML = c
     ? `<div class="chosen"><div><div class="card-name">${esc(c.name)}</div><div class="card-sub">${esc(c.id)} · ${esc(groupOf(c).name)}</div></div>
        ${o.editNo ? "" : `<button type="button" class="link" id="pick-customer">${t("order.changeCustomer")}</button>`}</div>`
-    : `<button type="button" class="secondary" id="pick-customer">${t("order.pickCustomer")}</button>`;
+    : `<input id="order-search" class="search" type="search" autocomplete="off" placeholder="${esc(t("customers.searchPlaceholder"))}" value="${esc(state.orderQ)}">
+       <ul id="order-results" class="cards compact">${orderResults()}</ul>
+       <button type="button" class="secondary" id="pick-customer">${t("order.pickCustomer")}</button>`;
   $("product-buttons").innerHTML = D.products.filter(p => p.active).map(p => {
     const pr = priceFor(c, p.sku);
     const inOrder = o.lines.some(l => l.sku === p.sku);
@@ -1554,6 +1587,11 @@ function openDetail(kind, el) {
           + " · " + t("detail.tdebtOrders", { n: c.owing.length }) + (promised && c.debtDue < payOn ? " · " + t("detail.tdebtFirstDue", { date: fmtDate(c.debtDue) }) : "") };
     });
     total = r.total; note = t("detail.tdebtNote");
+  } else if (kind === "missed") {
+    title = t("detail.missed");
+    rows = missedList().map(({ c, m }) => ({ label: esc(c.name), amount: null, act: `data-act="open" data-c="${c.id}"`, red: true,
+      sub: t("detail.missedSub", { d: m.d, date: fmtDate(m.due), n: daysBetween(m.due, D.today), first: fmtDate(c.lastBuy) }) }));
+    note = t("detail.missedNote");
   } else if (kind === "tcall") {
     const g = el.dataset.g, tasks = todayTasks(), r = todayCall(tasks, g);
     title = t(g ? "detail.tcallG" : "detail.tcall", { date: fmtDate(D.today), g: g ? t("group." + g) : "" });
@@ -1597,6 +1635,7 @@ function onAction(e) {
     case "rgroup": respState.g = el.dataset.g; respState.type = null; renderResp(); break;
     case "rtype": respState.type = el.dataset.r; renderResp(); break;
     case "stage": state.stage = el.dataset.s; renderStageFilters(); renderCustomers(); break;
+    case "quick": state.quick = el.dataset.q; renderQuickFilters(); renderCustomers(); break;
     case "scg": scriptState.g = el.dataset.g; renderScripts(); break;
     case "scsave": scriptsSave(); break;
     case "sctoggle": { const x = D.scripts.find(y => y.id === el.dataset.r); x.active = x.active === false; toast(t(x.active ? "scripts.shown" : "scripts.hidden", { say: x.say })); renderScripts(); break; }
@@ -1682,7 +1721,12 @@ function bind() {
   });
   $("paid-now").addEventListener("change", e => { state.order.paidNow = e.target.checked; state.order.paidAmount = null; renderOrder(); });
   $("paid-amount").addEventListener("input", e => { state.order.paidAmount = e.target.value === "" ? null : int(e.target.value); });
-  $("order-customer").addEventListener("click", e => { if (e.target.closest("#pick-customer")) openPicker(); });
+  $("order-customer").addEventListener("click", e => {
+    if (e.target.closest("#pick-customer")) openPicker();
+    const li = e.target.closest("[data-pick]");
+    if (li) { state.orderQ = ""; state.order.customerId = li.dataset.pick; applyCustomerToOrder(); renderOrder(); }
+  });
+  $("order-customer").addEventListener("input", e => { if (e.target.id === "order-search") { state.orderQ = e.target.value; $("order-results").innerHTML = orderResults(); } });
   $("picker-close").addEventListener("click", () => { $("picker").hidden = true; });
   $("picker").addEventListener("click", e => {
     if (e.target === $("picker")) $("picker").hidden = true;
@@ -1752,6 +1796,7 @@ function init() {
   applyStaticText();
   renderFilters();
   renderStageFilters();
+  renderQuickFilters();
   renderCustomers();
   newOrder(null);
   bind();

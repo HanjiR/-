@@ -979,6 +979,14 @@ Việc cần làm:
   - Kịch bản không xóa, chỉ ẩn, để số liệu cũ ở màn Phân tích vẫn giữ.
   - Khách tiềm năng có tên hoặc số điện thoại giống khách đã có thì cảnh báo, phải bấm Lưu lần nữa.
 
+- 05/12/2026: **Chủ đồng ý 4 chi tiết AI tự đặt trong v5** (thứ tự mức gấp, giai đoạn tự tính, mốc quá 14 ngày là đã lỡ, kịch bản chỉ ẩn không xóa). **Bản mẫu v5.1** thêm:
+  - Ở Hôm nay có dòng "Đã lỡ lịch chăm: N khách". Bấm vào thì xem danh sách. Gọi muộn rồi bấm "Đã gọi mốc" hoặc Ghi phản hồi thì mốc được ghi là đã gọi, khách ra khỏi danh sách.
+  - Ô tìm kiếm ở màn Khách hàng và màn Nhập đơn:
+    - tìm theo tên, tên cửa hàng, mã, số điện thoại (có hoặc không có dấu cách), khu vực, nơi giao, tên xuất hóa đơn;
+    - gõ không dấu, chữ hoa hay chữ thường đều ra;
+    - gõ nhiều từ thì khách phải có đủ các từ.
+  - Bộ lọc nhanh ở màn Khách hàng: Đang nợ, Quá hạn, Lâu chưa mua. Dùng chung được với lọc giai đoạn và lọc nhóm.
+
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
 2. Chỗ chạy app chính thức: chốt sau phép thử ở Bước 0 và sau khi chủ tự kiểm giá, điều khoản. Bước 0 được thử Cloudflare bằng dữ liệu giả (04/12/2026).
