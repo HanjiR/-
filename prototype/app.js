@@ -229,11 +229,11 @@ function applyStaticText() {
   document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
   document.querySelectorAll("[data-i18n-placeholder]").forEach(el => { el.placeholder = t(el.dataset.i18nPlaceholder); });
 }
-const SCREENS = ["today", "customers", "order", "debts", "more", "report", "recon", "settings", "scripts", "analysis"];
+const SCREENS = ["today", "customers", "order", "debts", "more", "report", "recon", "settings", "scripts", "analysis", "summary"];
 function show(screen, keepScroll) {
   state.screen = screen;
   SCREENS.forEach(s => { $("screen-" + s).hidden = s !== screen; });
-  const tab = ["report", "recon", "settings", "scripts", "analysis"].includes(screen) ? "more" : screen;
+  const tab = ["report", "recon", "settings", "scripts", "analysis", "summary"].includes(screen) ? "more" : screen;
   document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.screen === tab));
   if (screen === "today") renderToday();
   if (screen === "order") renderOrder();
@@ -243,6 +243,7 @@ function show(screen, keepScroll) {
   if (screen === "settings") renderSettings();
   if (screen === "scripts") renderScripts();
   if (screen === "analysis") renderAnalysis();
+  if (screen === "summary") renderSummary();
   if (screen === "customers") { renderStageFilters(); renderQuickFilters(); renderCustomers(); }
   if (!keepScroll) window.scrollTo(0, 0);
 }
@@ -450,6 +451,7 @@ function taskRow(x, state) {
     ${open ? `<div class="acts trow-more">${more}</div>` : ""}</li>`;
 }
 function renderToday() {
+  const wk = rangeOf("week", D.today), wkd = summaryData(wk[0], wk[1]), weekDone = new Set(["debt", "buy", "care"].flatMap(g => wkd[g].handled.map(c => c.id))).size;
   const missed = missedList(), debtAll = debtSchedule(), rev = revenue(), tasks = todayTasks(), { active, done, hidden } = tasks, col = todayCollect(), call = todayCall(tasks);
   const limit = D.settings.todayLimit;
   if (todayState.shown === null) todayState.shown = limit;
@@ -472,6 +474,7 @@ function renderToday() {
       <button type="button" class="kpi kpi-wide" data-act="detail" data-kind="tdebt"><span class="kpi-label">${t("today.kpi.debt")}</span>
         <span class="kpi-num">${money(debtAll.total)}</span><span class="small muted">${t("today.kpi.debtSub", { n: debtAll.rows.length, week: money(debtAll.week) })}</span></button></div>`
     + (missed.length ? `<button type="button" class="missed-line" data-act="detail" data-kind="missed">${t("today.missed", { n: missed.length })}</button>` : "")
+    + `<button type="button" class="week-line" data-act="go" data-screen="summary">${t("today.weekLine", { done: weekDone, back: backlogNow().length })}</button>`
     + `<div class="block"><div class="block-title">${t("today.todo")} <span class="count">${active.length}</span></div>
       ${summary ? `<p class="small muted">${summary}</p>` : ""}
       ${active.length ? `<ul class="trows">${shown.map(x => taskRow(x)).join("")}</ul>` : `<p class="muted small">${t("today.allDone")}</p>`}
@@ -578,7 +581,7 @@ function rerenderOpen(c) {
   renderCustomers();
   if (!$("sheet").hidden && sheetState.customerId === c.id) renderSheet();
   if (!$("odetail").hidden) renderOrderDetail();
-  if (["today", "debts", "report", "recon", "analysis"].includes(state.screen)) show(state.screen, true);
+  if (["today", "debts", "report", "recon", "analysis", "summary"].includes(state.screen)) show(state.screen, true);
 }
 
 // ---------- Danh sách khách ----------
@@ -1660,8 +1663,127 @@ function eventCareSave() {
   D.settings.eventCare = { before: b, after: a, referral: r, season: pad2(mm) + "-" + pad2(dd) };
   toast(t("settings.evSaved", { date: pad2(dd) + "/" + pad2(mm) })); renderSettings();
 }
+// ---------- Tổng hợp xử lý khách theo tuần / tháng ----------
+// Đã xử lý: khách có ít nhất một lần liên hệ trong kỳ (theo nhóm việc).
+// Tồn đọng chuyển sang kỳ sau: chỉ tính được cho kỳ đang chạy = việc còn trong danh sách Hôm nay chưa làm + khách đã lỡ lịch chăm.
+// Kỳ đã qua: tồn đọng là N/A (bản mẫu không lưu ảnh chụp danh sách cuối mỗi ngày; app thật sẽ cần, xem plan.md).
+const sumState = { period: "week", anchor: null };
+function needSince(x) {
+  const c = x.c, r = x.reasons[0];
+  if (r.why === "promised") return c.promisedPayOn;
+  if (r.why === "overdue" || r.why === "dueToday") return c.debtDue;
+  if (r.why === "care") return r.due;
+  if (r.why === "rebuy") return r.next;
+  if (r.why === "longAgo") return statusOf(c).next || c.lastBuy;
+  if (r.why === "callback") return c.nextCallOn;
+  return c.nextCallOn || c.firstContactOn || D.today;   // khách tiềm năng
+}
+function backlogNow() {
+  const tk = todayTasks();
+  const list = tk.active.filter(x => x.type !== "deliver").map(x => ({ c: x.c, g: x.type, since: needSince(x), why: x.reasons.map(r => reasonText(r, x.c)).join(" · ") }));
+  missedList().forEach(({ c, m }) => { if (!list.some(y => y.c === c)) list.push({ c, g: "care", since: m.due, why: t("sum.missedWhy", { label: m.label }) }); });
+  return list.sort((a, b) => a.since.localeCompare(b.since));
+}
+function summaryData(from, to) {
+  const end = to < D.today ? to : D.today, out = {};
+  ["debt", "buy", "care"].forEach(g => {
+    const recs = [];
+    D.customers.forEach(c => c.reminders.forEach(r => { if (KIND_OF[g].includes(r.kind) && r.date >= from && r.date <= end) recs.push({ c, r }); }));
+    const ids = [...new Set(recs.map(x => x.c.id))];
+    out[g] = { contacts: recs.length, handled: ids.map(findC), recs };
+  });
+  const pays = []; D.customers.forEach(c => c.payments.forEach(p => { if (p.kind === "pay" && p.status === "confirmed" && p.date >= from && p.date <= end) pays.push({ c, p }); }));
+  out.debt.extra = t("sum.extraDebt", { n: new Set(pays.map(x => x.c.id)).size, amount: money(pays.reduce((s2, x) => s2 + x.p.amount, 0)) });
+  const ordered = new Set(); D.customers.forEach(c => c.orders.forEach(o => { if (o.status !== "cancelled" && o.date >= from && o.date <= end && c.orderCount >= 2) ordered.add(c.id); }));
+  out.buy.extra = t("sum.extraBuy", { n: ordered.size });
+  const firstBuy = D.customers.filter(c => { const d = c.orders.filter(o => o.status === "delivered").map(o => o.date).sort()[0]; return d && d >= from && d <= end; }).length;
+  const lost = out.care.recs.filter(x => x.r.outcome === "lost").length;
+  out.care.extra = t("sum.extraCare", { n: firstBuy, lost });
+  const current = from <= D.today && D.today <= to;
+  out.current = current;
+  out.future = from > D.today;
+  if (current) {
+    const bl = backlogNow();
+    ["debt", "buy", "care"].forEach(g => { out[g].backlog = bl.filter(x => x.g === g); });
+    out.backlog = bl;
+  }
+  return out;
+}
+function renderSummary() {
+  if (!sumState.anchor) sumState.anchor = D.today;
+  const [from, to] = rangeOf(sumState.period, sumState.anchor), d = summaryData(from, to);
+  $("sum-label").textContent = periodLabel(sumState.period, sumState.anchor);
+  $("sum-next").disabled = d.current || d.future;
+  document.querySelectorAll("#sum-periods [data-sp]").forEach(b => b.classList.toggle("active", b.dataset.sp === sumState.period));
+  const handledAll = new Set(["debt", "buy", "care"].flatMap(g => d[g].handled.map(c => c.id))).size;
+  const card = g => {
+    const x = d[g], bl = x.backlog;
+    const old = bl ? bl.filter(y => daysBetween(y.since, D.today) > 7).length : 0;
+    return `<div class="block"><div class="block-title"><span class="gtag ${g}">${t("group." + g)}</span></div>
+      <div class="sum-grid">
+        <button type="button" class="sum-cell" data-act="detail" data-kind="sumdone" data-g="${g}"><span class="small muted">${t("sum.handled")}</span><b>${x.handled.length}</b><span class="small muted">${t("sum.contacts", { n: x.contacts })}</span></button>
+        ${bl ? `<button type="button" class="sum-cell${bl.length ? " warn" : ""}" data-act="detail" data-kind="sumback" data-g="${g}"><span class="small muted">${t("sum.backlog")}</span><b>${bl.length}</b><span class="small ${old ? "red" : "muted"}">${t("sum.old", { n: old })}</span></button>`
+          : `<div class="sum-cell na"><span class="small muted">${t("sum.backlog")}</span><b>${t("common.na")}</b><span class="small muted">${t(d.future ? "sum.future" : "sum.pastNa")}</span></div>`}
+      </div>
+      <p class="small muted">${x.extra}</p></div>`;
+  };
+  const rate = d.current && (handledAll + d.backlog.length) ? Math.round(handledAll / (handledAll + d.backlog.length) * 100) : null;
+  $("sum-body").innerHTML = `
+    <div class="block${d.current && d.backlog.length ? " alert" : ""}"><div class="block-title">${t("sum.overall")}</div>
+      <div class="sum-grid">
+        <div class="sum-cell"><span class="small muted">${t("sum.handled")}</span><b>${handledAll}</b><span class="small muted">${t("sum.customers")}</span></div>
+        ${d.current ? `<button type="button" class="sum-cell${d.backlog.length ? " warn" : ""}" data-act="detail" data-kind="sumback"><span class="small muted">${t("sum.carry")}</span><b>${d.backlog.length}</b><span class="small muted">${t("sum.customers")}</span></button>`
+          : `<div class="sum-cell na"><span class="small muted">${t("sum.carry")}</span><b>${t("common.na")}</b><span class="small muted">${t(d.future ? "sum.future" : "sum.pastNa")}</span></div>`}
+      </div>
+      ${rate !== null ? `<p class="small">${t("sum.rate", { p: rate })}</p><div class="rank-bar"><span style="width:${Math.max(2, rate)}%"></span></div>` : ""}
+    </div>
+    ${card("debt")}${card("buy")}${card("care")}
+    <p class="muted small">${t("sum.note")}</p>`;
+}
+
 // ---------- Bấm vào con số: xem các giao dịch tạo nên nó ----------
+// Các cách chia nhóm cho từng loại danh sách. Mỗi dòng có r.c (khách) và r.status (nhóm việc hoặc mức hạn).
+const DETAIL_DIMS = {
+  tcall: ["status", "cgroup", "owner"], tcollect: ["status", "cgroup", "owner"], tdebt: ["status", "cgroup", "owner"],
+  sumdone: ["cgroup", "owner"], sumback: ["status", "cgroup", "owner"], missed: ["cgroup", "owner"]
+};
+const STATUS_ORDER = ["debt", "buy", "care", "promisedToday", "over7", "over30", "overMore", "late", "today", "week", "later"];
+function sectionKey(r, dim) { return dim === "status" ? r.status : dim === "cgroup" ? r.c.group : r.c.owner; }
+function sectionLabel(k, dim) { return dim === "status" ? t("sect." + k) : dim === "cgroup" ? D.groups.find(g => g.id === k).name : k; }
+function rowHtml(r) {
+  return `<li class="task"${r.act ? " " + r.act + ' tabindex="0"' : ""}><div class="task-top"><span>${r.label}</span><b class="money">${r.right || (r.amount === null || r.amount === undefined ? "" : money(r.amount))}</b></div>
+      <div class="small ${r.red ? "red" : "muted"}">${r.sub}</div></li>`;
+}
+function groupedList(rows, dims, total) {
+  const totalHtml = (v, label) => v !== null ? `<div class="totals"><div class="row grand"><span>${label || t("detail.total")}</span><span class="money">${money(v)}</span></div></div>` : "";
+  if (!dims || !rows.length) return `<ul class="tasks">${rows.map(rowHtml).join("") || `<li class="muted small">${t("detail.empty")}</li>`}</ul>${totalHtml(total)}`;
+  const dim = detailState.dim || dims[0];
+  const keys = [...new Set(rows.map(r => sectionKey(r, dim)))];
+  keys.sort((a, b) => dim === "status" ? STATUS_ORDER.indexOf(a) - STATUS_ORDER.indexOf(b) : dim === "cgroup" ? D.groups.findIndex(g => g.id === a) - D.groups.findIndex(g => g.id === b) : String(a).localeCompare(String(b), "vi"));
+  const sel = keys.includes(detailState.sel) ? detailState.sel : "all";
+  const money_ = total !== null;
+  const sum = list => list.reduce((s2, r) => s2 + (r.amount || 0), 0);
+  const chips = `<div class="dim-row"><span class="small muted">${t("detail.sortBy")}</span>${dims.map(d => `<button type="button" class="chip small-chip${d === dim ? " active" : ""}" data-act="ddim" data-d="${d}">${t("dim." + d)}</button>`).join("")}</div>
+    <div class="chips sect-chips"><button type="button" class="chip${sel === "all" ? " active" : ""}" data-act="dsel" data-s="all">${t("detail.all")} <span class="count">${rows.length}</span></button>
+    ${keys.map(k => `<button type="button" class="chip${sel === k ? " active" : ""}" data-act="dsel" data-s="${esc(k)}">${esc(sectionLabel(k, dim))} <span class="count">${rows.filter(r => sectionKey(r, dim) === k).length}</span></button>`).join("")}</div>`;
+  const body = (sel === "all" ? keys : [sel]).map(k => {
+    const list = rows.filter(r => sectionKey(r, dim) === k);
+    return `<div class="sect"><div class="sect-head"><b>${esc(sectionLabel(k, dim))}</b><span>${t("detail.sectCount", { n: list.length })}${money_ ? " · " + money(sum(list)) : ""}</span></div>
+      <ul class="tasks">${list.map(rowHtml).join("")}</ul></div>`;
+  }).join("");
+  return chips + body + (money_ ? totalHtml(sel === "all" ? total : sum(rows.filter(r => sectionKey(r, dim) === sel)), sel === "all" ? null : t("detail.sectTotal", { name: sectionLabel(sel, dim) })) : "");
+}
+// Danh sách chi tiết. Danh sách dài thì chia nhóm: hàng nút chọn nhóm (có số lượng) và "Xếp theo" (nhóm việc / hạn, nhóm khách, người phụ trách).
+const detailState = { kind: null, data: {}, dim: null, sel: "all" };
 function openDetail(kind, el) {
+  Object.assign(detailState, { kind, data: Object.assign({}, el ? el.dataset : {}), dim: null, sel: "all" });
+  if (kind === "tcall" && detailState.data.g) detailState.sel = detailState.data.g;   // bấm vào một nhóm: mở sẵn nhóm đó
+  renderDetail();
+  $("detail").hidden = false;
+  $("detail").scrollTop = 0;
+}
+function renderDetail() {
+  const kind = detailState.kind, el = { dataset: detailState.data };
   let title = "", rows = [], total = null, note = "";
   const orderRow = (c, o, amount, sub) => ({ label: `${esc(c.name)} · ${t("history.order", { no: o.no })}`, sub, amount, act: `data-act="order" data-c="${c.id}" data-no="${o.no}"` });
   if (kind === "cdebt") {
@@ -1689,7 +1811,8 @@ function openDetail(kind, el) {
     total = r.goods; note = t("detail.revenueNote");
   } else if (kind === "tcollect") {
     const r = todayCollect(); title = t("detail.tcollect", { date: fmtDate(D.today) });
-    rows = r.rows.map(({ c, amount, promisedToday, over }) => ({ label: esc(c.name), amount, act: `data-act="open" data-c="${c.id}"`,
+    rows = r.rows.map(({ c, amount, promisedToday, over }) => ({ c, label: esc(c.name), amount, act: `data-act="open" data-c="${c.id}"`,
+      status: promisedToday ? "promisedToday" : (d => d <= 7 ? "over7" : d <= 30 ? "over30" : "overMore")(daysBetween(over[0].due, D.today)),
       sub: promisedToday ? t("detail.tcollectPromised", { total: money(c.debt) })
         : t("detail.tcollectOver", { n: over.length, due: fmtDate(over[0].due), days: daysBetween(over[0].due, D.today) })
           + (c.promisedPayOn && c.promisedPayOn > D.today ? " · " + t("today.promisedOn", { date: fmtDate(c.promisedPayOn) }) : "") }));
@@ -1699,21 +1822,34 @@ function openDetail(kind, el) {
     let last = null;
     rows = r.rows.map(({ c, payOn, promised, days }) => {
       const when = days < 0 ? t("detail.tdebtLate", { n: -days }) : days === 0 ? t("detail.tdebtToday") : t("detail.tdebtIn", { n: days });
-      return { label: esc(c.name), amount: c.debt, act: `data-act="open" data-c="${c.id}"`, red: days < 0,
+      return { c, label: esc(c.name), amount: c.debt, act: `data-act="open" data-c="${c.id}"`, red: days < 0,
+        status: days < 0 ? "late" : days === 0 ? "today" : days <= 7 ? "week" : "later",
         sub: t(promised ? "detail.tdebtPromised" : "detail.tdebtDue", { date: fmtDate(payOn), when })
           + " · " + t("detail.tdebtOrders", { n: c.owing.length }) + (promised && c.debtDue < payOn ? " · " + t("detail.tdebtFirstDue", { date: fmtDate(c.debtDue) }) : "") };
     });
     total = r.total; note = t("detail.tdebtNote");
   } else if (kind === "missed") {
     title = t("detail.missed");
-    rows = missedList().map(({ c, m }) => ({ label: esc(c.name), amount: null, act: `data-act="open" data-c="${c.id}"`, red: true,
+    rows = missedList().map(({ c, m }) => ({ c, label: esc(c.name), amount: null, act: `data-act="open" data-c="${c.id}"`, red: true,
       sub: t("detail.missedSub", { label: m.label, date: fmtDate(m.due), n: daysBetween(m.due, D.today) }) + " · " + (c.group === "event" ? t("today.eventOn", { date: fmtDate(c.eventDate) }) : t("detail.firstBuy", { date: fmtDate(c.lastBuy) })) }));
     note = t("detail.missedNote");
+  } else if (kind === "sumdone") {
+    const g = el.dataset.g, [from, to] = rangeOf(sumState.period, sumState.anchor), x = summaryData(from, to)[g];
+    title = t("detail.sumdone", { g: t("group." + g), label: periodLabel(sumState.period, sumState.anchor) });
+    rows = x.handled.map(c => { const rs = x.recs.filter(y => y.c === c).map(y => y.r).sort((a, b) => (b.date + b.hm).localeCompare(a.date + a.hm));
+      return { c, label: esc(c.name), amount: null, act: `data-act="open" data-c="${c.id}"`,
+        sub: t("detail.sumdoneSub", { n: rs.length, date: fmtDate(rs[0].date), ch: t("channel." + (rs[0].channel || "call")) }) + (rs[0].say ? " · “" + esc(rs[0].say) + "”" : "") }; });
+  } else if (kind === "sumback") {
+    const g = el.dataset.g, bl = backlogNow().filter(x => !g || x.g === g);
+    title = g ? t("detail.sumbackG", { g: t("group." + g) }) : t("detail.sumback");
+    rows = bl.map(x => ({ c: x.c, status: x.g, label: esc(x.c.name), amount: x.c.debt > 0 ? x.c.debt : null, act: `data-act="open" data-c="${x.c.id}"`,
+      red: daysBetween(x.since, D.today) > 7, sub: t("detail.sumbackSub", { n: Math.max(0, daysBetween(x.since, D.today)), date: fmtDate(x.since) }) + " · " + x.why }));
+    note = t("detail.sumbackNote");
   } else if (kind === "tcall") {
-    const g = el.dataset.g, tasks = todayTasks(), r = todayCall(tasks, g);
-    title = t(g ? "detail.tcallG" : "detail.tcall", { date: fmtDate(D.today), g: g ? t("group." + g) : "" });
-    rows = r.list.map(x => ({ label: esc(x.c.name), amount: x.c.debt > 0 ? x.c.debt : null, act: `data-act="open" data-c="${x.c.id}"`,
-      sub: (g ? "" : t("group." + x.type) + " · ") + x.reasons.map(rr => reasonText(rr, x.c)).join(" · ") + (x.ago === 0 ? " · " + t("today.remindedAt", { hm: x.remind.hm }) : "") }));
+    const tasks = todayTasks();
+    title = t("detail.tcall", { date: fmtDate(D.today) });
+    rows = todayCall(tasks).list.map(x => ({ c: x.c, status: x.type, label: esc(x.c.name), amount: x.c.debt > 0 ? x.c.debt : null, act: `data-act="open" data-c="${x.c.id}"`,
+      sub: "" + x.reasons.map(rr => reasonText(rr, x.c)).join(" · ") + (x.ago === 0 ? " · " + t("today.remindedAt", { hm: x.remind.hm }) : "") }));
     note = t("detail.tcallNote", { n: tasks.hidden.length, d: D.settings.hideDays });
   } else if (kind === "resp") {
     const g = el.dataset.g, id = el.dataset.r, sc = D.scripts.find(y => y.id === id);
@@ -1728,13 +1864,11 @@ function openDetail(kind, el) {
       rows.push({ label: esc(c.name), sub: fmtDate(p.date) + (p.kind === "deposit" ? " · " + t("pay.kind.deposit") : ""), amount: p.amount, act: `data-act="open" data-c="${c.id}"` }); }));
     total = rows.reduce((s, r) => s + r.amount, 0);
   }
+  const dims = DETAIL_DIMS[kind] || null;
   $("detail-body").innerHTML = `
     <div class="sheet-head"><strong>${esc(title)}</strong><button type="button" class="link" data-act="closedetail">${t("customers.close")}</button></div>
-    <ul class="tasks">${rows.map(r => `<li class="task"${r.act ? " " + r.act + ' tabindex="0"' : ""}><div class="task-top"><span>${r.label}</span><b class="money">${r.right || (r.amount === null ? "" : money(r.amount))}</b></div>
-      <div class="small ${r.red ? "red" : "muted"}">${r.sub}</div></li>`).join("") || `<li class="muted small">${t("detail.empty")}</li>`}</ul>
-    ${total !== null ? `<div class="totals"><div class="row grand"><span>${t("detail.total")}</span><span class="money">${money(total)}</span></div></div>` : ""}
+    ${groupedList(rows, dims, total)}
     ${note ? `<p class="muted small">${note}</p>` : ""}`;
-  $("detail").hidden = false;
 }
 
 // ---------- sự kiện ----------
@@ -1780,6 +1914,8 @@ function onAction(e) {
     case "usedeposit": useDeposit(c); break;
     case "detail": openDetail(el.dataset.kind, el); break;
     case "closedetail": $("detail").hidden = true; break;
+    case "ddim": detailState.dim = el.dataset.d; detailState.sel = "all"; renderDetail(); break;
+    case "dsel": detailState.sel = el.dataset.s; renderDetail(); $("detail").scrollTop = 0; break;
     case "go": show(el.dataset.screen); break;
     case "trow": todayState.open = todayState.open === el.dataset.key ? null : el.dataset.key; renderToday(); break;
     case "tmore": todayState.shown += D.settings.todayLimit; renderToday(); break;
@@ -1829,6 +1965,9 @@ function bind() {
   $("report-periods").addEventListener("click", e => { const b = e.target.closest("[data-period]"); if (!b) return; report.period = b.dataset.period; report.anchor = D.today; renderReport(); });
   $("report-prev").addEventListener("click", () => { report.anchor = shiftAnchor(report.period, report.anchor, -1); renderReport(); });
   $("report-next").addEventListener("click", () => { report.anchor = shiftAnchor(report.period, report.anchor, 1); renderReport(); });
+  $("sum-periods").addEventListener("click", e => { const b = e.target.closest("[data-sp]"); if (!b) return; sumState.period = b.dataset.sp; sumState.anchor = D.today; renderSummary(); });
+  $("sum-prev").addEventListener("click", () => { sumState.anchor = shiftAnchor(sumState.period, sumState.anchor, -1); renderSummary(); });
+  $("sum-next").addEventListener("click", () => { sumState.anchor = shiftAnchor(sumState.period, sumState.anchor, 1); renderSummary(); });
   $("recon-prev").addEventListener("click", () => { recon.anchor = shiftAnchor("week", recon.anchor, -1); renderRecon(); });
   $("recon-next").addEventListener("click", () => { recon.anchor = shiftAnchor("week", recon.anchor, 1); renderRecon(); });
   $("settings-body").addEventListener("change", e => {

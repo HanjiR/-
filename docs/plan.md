@@ -1013,6 +1013,18 @@ Việc cần làm:
     - Khi làm thật: **chỉ chủ được xuất**, vì file có số điện thoại khách (thông tin nhạy cảm). File xuất không đưa vào tài liệu chung.
   - Khi làm thật, bảng "lần liên hệ" (phần 1) có thêm cột kênh và kết quả; bảng khách có thêm ngày liên hệ đầu, trạng thái không mua và lý do, người giới thiệu, ngày đám. Sẽ báo chủ trước khi đổi bảng.
 
+- 05/12/2026: **Chủ duyệt bản mẫu v5.2, thêm chia nhóm danh sách và tổng hợp theo tuần, tháng.** Làm ở bản mẫu v5.3, dữ liệu giả. Mục đích: không để sót khách.
+  - **Danh sách dài thì chia nhóm.** Áp dụng khi bấm vào các số: Cần thu hôm nay, Khách cần gọi, Tổng công nợ, Đã lỡ.
+    - Đầu danh sách có hàng nút nhóm, mỗi nút ghi số khách; bấm một nút thì chỉ xem nhóm đó. Nút "Tất cả" xem hết, chia từng đoạn có tiêu đề (số khách, tổng tiền).
+    - Ô "Xếp theo" đổi cách chia: Nhóm việc / hạn (Khách công nợ, Đến thời điểm mua, Khách mới; hoặc hẹn trả hôm nay, quá hạn đến 7 / đến 30 / trên 30 ngày; hoặc quá hạn, đến hạn hôm nay, trong 7 ngày, sau đó), Nhóm khách (Đại lý, Nhà hàng, …), Người phụ trách.
+  - **Màn "Tổng hợp xử lý khách"** (Thêm → Tổng hợp xử lý khách), chọn Tuần hoặc Tháng, lùi về kỳ trước được.
+    - **Đã xử lý** = số khách có ít nhất một lần liên hệ (Đã nhắc hoặc Ghi phản hồi) trong kỳ, tính riêng 3 nhóm và gộp chung. Mỗi khách chỉ đếm một lần dù gọi nhiều lần; số lần liên hệ ghi ở dòng nhỏ.
+    - **Còn tồn / Chuyển sang kỳ sau** = việc còn trong danh sách Hôm nay chưa làm, cộng khách đã lỡ lịch chăm. Không tính việc giao hàng. Ghi rõ số khách chờ quá 7 ngày. Bấm vào để xem danh sách, khách chờ lâu nhất lên đầu.
+    - Thêm vài số trong kỳ: số khách đã trả tiền và tổng tiền; số khách quen có đơn; số khách mua đơn đầu tiên; số khách tiềm năng báo không mua.
+    - Màn Hôm nay có dòng "Tuần này: đã xử lý X khách · còn tồn Y khách", bấm vào mở màn tổng hợp.
+  - **Giới hạn của bản mẫu:** kỳ đã qua chỉ xem được số đã xử lý; số tồn của kỳ cũ ghi **N/A**, vì bản mẫu không lưu lại danh sách tồn từng ngày.
+    - Khi làm thật, muốn xem số tồn của kỳ cũ thì cần thêm một bảng lưu ảnh chụp danh sách tồn cuối mỗi ngày, và một lịch chạy tự động hằng đêm. Đây là đổi bảng và lịch chạy tự động, nên **phải hỏi chủ trước**. Chưa làm.
+
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
 2. Chỗ chạy app chính thức: chốt sau phép thử ở Bước 0 và sau khi chủ tự kiểm giá, điều khoản. Bước 0 được thử Cloudflare bằng dữ liệu giả (04/12/2026).

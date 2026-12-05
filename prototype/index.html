@@ -108,6 +108,7 @@
       <div class="stack">
         <button type="button" class="menu-btn" data-goto="report"><b data-i18n="report.title"></b><small data-i18n="more.reportHint"></small></button>
         <button type="button" class="menu-btn" data-goto="recon"><b data-i18n="recon.title"></b><small data-i18n="more.reconHint"></small></button>
+        <button type="button" class="menu-btn" data-goto="summary"><b data-i18n="sum.title"></b><small data-i18n="more.summaryHint"></small></button>
         <button type="button" class="menu-btn" data-goto="scripts"><b data-i18n="scripts.title"></b><small data-i18n="more.scriptsHint"></small></button>
         <button type="button" class="menu-btn" data-goto="analysis"><b data-i18n="analysis.title"></b><small data-i18n="more.analysisHint"></small></button>
         <button type="button" class="menu-btn" data-goto="settings"><b data-i18n="settings.title"></b><small data-i18n="more.settingsHint"></small></button>
@@ -145,6 +146,22 @@
       <h1 id="settings-title" data-i18n="settings.title"></h1>
       <div id="settings-body"></div>
     </section>
+    <!-- Tổng hợp xử lý khách theo tuần / tháng -->
+    <section id="screen-summary" class="screen" hidden aria-labelledby="sum-title">
+      <button type="button" class="link back" data-goto="more" data-i18n="more.back"></button>
+      <h1 id="sum-title" data-i18n="sum.title"></h1>
+      <div id="sum-periods" class="chips">
+        <button type="button" class="chip" data-sp="week" data-i18n="report.period.week"></button>
+        <button type="button" class="chip" data-sp="month" data-i18n="report.period.month"></button>
+      </div>
+      <div class="period-nav">
+        <button type="button" class="link" id="sum-prev" data-i18n="report.prev"></button>
+        <b id="sum-label"></b>
+        <button type="button" class="link" id="sum-next" data-i18n="report.next"></button>
+      </div>
+      <div id="sum-body"></div>
+    </section>
+
     <!-- Kịch bản theo nhóm -->
     <section id="screen-scripts" class="screen" hidden aria-labelledby="scripts-title">
       <button type="button" class="link back" data-goto="more" data-i18n="more.back"></button>
