@@ -12,7 +12,8 @@
  *
  * Mỗi lần chạy:
  *   1. Gọi hàm hh86_sao_luu_xuat trên Supabase (chỉ khóa bí mật gọi được, chỉ đọc).
- *   2. Kiểm tra file: đủ 17 bảng, số dòng khớp với dấu vân tay.
+ *   2. Kiểm tra file: tự đếm số bảng (không ghi cứng). Mỗi bảng trong "dấu vân tay" phải có trong file, số dòng phải khớp,
+ *      và số bảng không được ít hơn lần sao lưu trước (phòng mất bảng). Thêm bảng mới thì không phải sửa file này.
  *   3. Lưu file JSON vào thư mục riêng trên Drive (không chia sẻ với ai).
  *   4. Ghi một dòng vào nhật ký sao lưu (backup_log) trên Supabase.
  * Lỗi ở bất kỳ bước nào thì dừng và báo lỗi; Google tự gửi email báo lỗi cho chủ.
@@ -20,7 +21,8 @@
  */
 
 var TEN_THU_MUC = 'HH86 – Sao lưu (riêng tư)';
-var SO_BANG = 17;
+// Phiên bản 2 (05/12/2026): bỏ số bảng ghi cứng (trước là 17), tự đếm.
+var SO_BANG_TOI_THIEU = 17;   // số bảng lúc bắt đầu sao lưu; file nào ít hơn thì chắc chắn thiếu
 
 function caiDat_() {
   var p = PropertiesService.getScriptProperties();
@@ -62,10 +64,15 @@ function saoLuuHangNgay() {
   var text = goiHam_(cfg, 'hh86_sao_luu_xuat');
   var d = JSON.parse(text);
 
-  // Kiểm tra file trước khi lưu.
+  // Kiểm tra file trước khi lưu: tự đếm số bảng.
+  var props = PropertiesService.getScriptProperties();
   var bang = Object.keys(d.tables || {});
-  if (bang.length !== SO_BANG) throw new Error('File sao lưu thiếu bảng: có ' + bang.length + '/' + SO_BANG + '.');
-  (d.fingerprint || []).forEach(function (f) {
+  var vanTay = d.fingerprint || [];
+  if (vanTay.length !== bang.length) throw new Error('Số bảng trong file (' + bang.length + ') khác số bảng trong dấu vân tay (' + vanTay.length + ').');
+  var lanTruoc = Number(props.getProperty('SO_BANG_LAN_TRUOC') || SO_BANG_TOI_THIEU);
+  if (bang.length < lanTruoc) throw new Error('File sao lưu thiếu bảng: có ' + bang.length + ', lần trước có ' + lanTruoc + '.');
+  vanTay.forEach(function (f) {
+    if (!(f.bang in d.tables)) throw new Error('Thiếu bảng ' + f.bang + ' trong file.');
     var n = JSON.parse(d.tables[f.bang]).length;
     if (n !== Number(f.so_dong)) throw new Error('Bảng ' + f.bang + ': ' + n + ' dòng, dấu vân tay ghi ' + f.so_dong + '.');
   });
@@ -75,7 +82,8 @@ function saoLuuHangNgay() {
   if (file.getSize() < text.length * 0.9) throw new Error('File trên Drive không đủ dung lượng sau khi lưu.');
 
   var dong = goiHam_(cfg, 'hh86_sao_luu_ghi_nhat_ky', { ten_file: ten, so_tong: d.totals });
-  Logger.log('Đã sao lưu: ' + ten + ' · ' + JSON.stringify(d.totals) + ' · nhật ký dòng ' + dong);
+  props.setProperty('SO_BANG_LAN_TRUOC', String(bang.length));
+  Logger.log('Đã sao lưu: ' + ten + ' · ' + bang.length + ' bảng · ' + JSON.stringify(d.totals) + ' · nhật ký dòng ' + dong);
 }
 
 /** Chạy một lần để đặt lịch: mỗi ngày khoảng 2–3 giờ sáng (giờ Việt Nam). Chạy lại không tạo lịch trùng. */

@@ -241,7 +241,7 @@ select t.ok('41b Đơn vẫn dùng 4,5% khi chờ duyệt',
 select t.blocked('42 Bán hàng không tự hủy đơn đã chốt',
   $$update public.orders set status = 'cancelled' where id = '20000000-0000-0000-0000-000000000003'$$);
 select t.runs('43 Bán hàng gửi yêu cầu hủy',
-  $$update public.orders set cancel_requested_at = now() where id = '20000000-0000-0000-0000-000000000003'$$);
+  $$update public.orders set cancel_requested_at = now(), cancel_reason = 'Khách đổi ý (giả)' where id = '20000000-0000-0000-0000-000000000003'$$);
 select t.as_user(:K);
 select t.blocked('44 Kế toán không duyệt thay chủ đề xuất tỉ lệ',
   $$update public.orders set surcharge_bp = 300 where id = '20000000-0000-0000-0000-000000000003'$$);

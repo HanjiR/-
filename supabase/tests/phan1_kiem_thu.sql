@@ -69,7 +69,8 @@ insert into public.customers (id, code, name, group_code, owner_id, phone, statu
 
 -- 1. Số ngày tạm ẩn -------------------------------------------------------------------
 select t.as_user(:O);
-select t.ok('01 Mặc định tạm ẩn 2 ngày', (select hide_days = 2 from public.settings where id = 1));
+select t.ok('01 Mặc định tạm ẩn 2 ngày', (select column_default = '2' from information_schema.columns
+   where table_schema = 'public' and table_name = 'settings' and column_name = 'hide_days'));
 select t.runs('02 Chủ đổi được số ngày tạm ẩn thành 3', $$update public.settings set hide_days = 3 where id = 1$$);
 select t.blocked('03 Không nhận số ngày tạm ẩn âm', $$update public.settings set hide_days = -1 where id = 1$$);
 select t.as_user(:A);
@@ -150,11 +151,13 @@ select t.ok('29 Bán hàng A chỉ thấy khách mình trong danh sách khách',
 
 -- 5. Chủ, kế toán, marketing, người chưa đăng nhập -------------------------------------------
 select t.as_user(:O);
-select t.ok('30 Chủ thấy lần liên hệ của mọi khách', (select count(*) = 7 from public.contacts), (select count(*)::text from public.contacts));
+select t.ok('30 Chủ thấy lần liên hệ của mọi khách', (select count(*) = 7 from public.contacts c join public.customers k on k.id = c.customer_id where k.code like 'KH-T%'),
+  (select count(*)::text from public.contacts c join public.customers k on k.id = c.customer_id where k.code like 'KH-T%'));
 select t.runs('31 Chủ ghi được cho khách của bán hàng B',
   $$insert into public.contacts (customer_id, task_group, action, channel) values ('10000000-0000-0000-0000-0000000000b1', 'debt', 'reminded', 'facebook')$$);
 select t.as_user(:K);
-select t.ok('32 Kế toán thấy lần liên hệ của mọi khách', (select count(*) = 8 from public.contacts), (select count(*)::text from public.contacts));
+select t.ok('32 Kế toán thấy lần liên hệ của mọi khách', (select count(*) = 8 from public.contacts c join public.customers k on k.id = c.customer_id where k.code like 'KH-T%'),
+  (select count(*)::text from public.contacts c join public.customers k on k.id = c.customer_id where k.code like 'KH-T%'));
 select t.runs('33 Kế toán ghi được liên hệ nhắc nợ',
   $$insert into public.contacts (customer_id, task_group, action) values ('10000000-0000-0000-0000-0000000000b1', 'debt', 'reminded')$$);
 select t.blocked('34 Kế toán không ghi được liên hệ nhóm mua hàng hay chăm khách',
