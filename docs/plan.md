@@ -867,6 +867,12 @@ Việc cần làm:
   - Xếp hạng sản phẩm theo số kg bán được, loại bán chạy nhất lên đầu.
   - **Phần Nhập** (thành phẩm nhập kho) nằm cạnh để so với số đã giao, nhưng làm cùng kho thành phẩm sau mốc kiểm tra 2 tuần. Trước đó cột Nhập ghi N/A.
   - Không cần thêm bảng dữ liệu cho phần Giao.
+- 05/12/2026: **Ghi chi phí cước khi HH86 chịu** (chủ yêu cầu, để tính lời lãi). Thuộc bản hoàn chỉnh.
+  - Màn Nhập đơn: chọn "HH86 chịu" thì hiện ô "Chi phí cước HH86 chịu (đ)", số nguyên đồng. Chọn bên khác thì ô ẩn và xóa số đã nhập.
+  - Tiền cước là chi phí nội bộ: hiện trong lịch sử đơn của hồ sơ khách, **không in lên phiếu giao** gửi khách.
+  - Báo cáo tổng hợp có dòng tổng "Cước HH86 chịu" trong kỳ.
+  - Cần thêm cột `shipping_cost` (số nguyên đồng, không âm, chỉ có khi HH86 chịu) vào bảng đơn. Đây là thay đổi bảng, làm cùng cột giờ xác nhận giao.
+  - Tính lời lãi đầy đủ (tiền hàng − giá vốn − cước) để vào báo cáo sau, vì cần dữ liệu giá vốn thật.
   - **Chưa làm:** tự sao lưu mỗi ngày vào Google Drive riêng của chủ. Việc này là chạy tự động và cấp quyền, sẽ hỏi chủ trước Bước 1.
 
 **Còn chờ chủ quyết:**

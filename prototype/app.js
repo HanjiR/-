@@ -1,5 +1,5 @@
 // HH86 – Bản mẫu bấm thử (Bước 0a; v2 ngày 05/12/2026 thêm: Đã giao luôn / Khách đã trả ngay, nút Đã giao,
-// nút Khách đã trả, lịch sử đơn, số liệu từng khách, phiếu giao hàng). Chỉ có giao diện, dữ liệu giả, không lưu gì.
+// nút Khách đã trả, lịch sử đơn, số liệu từng khách, phiếu giao hàng, báo cáo tổng hợp phần Giao). Chỉ có giao diện, dữ liệu giả, không lưu gì.
 // Mọi chữ trên giao diện lấy từ messages/vi.json (quy tắc 1 trong CLAUDE.md).
 "use strict";
 
@@ -102,6 +102,7 @@ function buildHistory() {
       const hm = pad2(7 + Math.floor(rnd() * 10)) + ":" + pad2(Math.floor(rnd() * 60));
       const o = { no: 0, date, deliveredAt: date + " " + hm, deliveredBy: c.owner, place: c.deliveryPlace && c.deliveryPlace !== "N/A" ? c.deliveryPlace : null,
         lines: [{ sku: h.sku, qty, price }], rate, due: addDays(date, pd) };
+      if (c.group !== "market" && rnd() < 0.5) { o.shippingPayer = "shop"; o.shippingCost = (2 + Math.floor(rnd() * 4)) * 10000; }
       c.orders.push(o); all.push(o);
       const unpaid = i >= h.n - h.unpaid;
       const t = orderTotals(o).total;
@@ -170,6 +171,8 @@ function show(screen) {
   state.screen = screen;
   $("screen-customers").hidden = screen !== "customers";
   $("screen-order").hidden = screen !== "order";
+  $("screen-report").hidden = screen !== "report";
+  if (screen === "report") renderReport();
   document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.screen === screen));
   if (screen === "order") renderOrder();
   window.scrollTo(0, 0);
@@ -247,7 +250,8 @@ function historyRow(c, o) {
   const total = o.deliveredAt ? o.total : orderTotals(o).total;
   return `<li class="hist ${cls}"${o.deliveredAt ? ` data-slip="${o.no}" tabindex="0"` : ""}>
     <div class="hist-top"><span><b>${t("history.order", { no: o.no })}</b> · ${fmtDate(o.date)} · ${t("history.kg", { n: nf.format(kg) })}</span><b class="money">${money(total)}</b></div>
-    <div class="hist-status">${status}</div></li>`;
+    <div class="hist-status">${status}</div>
+    ${o.shippingCost ? `<div class="small muted">${t("history.shipping", { amount: money(o.shippingCost) })}</div>` : ""}</li>`;
 }
 function renderSheet() {
   const c = D.customers.find(x => x.id === sheetState.customerId);
@@ -354,7 +358,7 @@ function openSlip(c, o) {
 
 // ---------- Màn 2: nhập đơn ----------
 function newOrder(customerId) {
-  state.order = { customerId: customerId || null, lines: [], deliveryDate: D.today, deliveryPlace: "", shippingPayer: "na", rateOverride: null, delivered: true, paidNow: false };
+  state.order = { customerId: customerId || null, lines: [], deliveryDate: D.today, deliveryPlace: "", shippingPayer: "na", shippingCost: null, rateOverride: null, delivered: true, paidNow: false };
   if (customerId) applyCustomerToOrder();
 }
 
@@ -426,6 +430,8 @@ function renderOrder() {
   $("delivery-date").value = o.deliveryDate;
   $("delivery-place").value = o.deliveryPlace;
   $("shipping-payer").value = o.shippingPayer;
+  $("shipping-cost-row").hidden = o.shippingPayer !== "shop";
+  $("shipping-cost").value = o.shippingCost === null ? "" : o.shippingCost;
   renderTotals();
 }
 
@@ -554,7 +560,7 @@ function saveOrder() {
   const tt = totals();
   const o = state.order, c = D.customers.find(x => x.id === o.customerId);
   const rec = { no: D.nextOrderNo++, date: o.deliveryDate, deliveredAt: null, deliveredBy: null,
-    place: o.deliveryPlace || null, lines: o.lines.filter(l => l.qty > 0).map(l => ({ sku: l.sku, qty: l.qty, price: l.price })), rate: tt.rate, due: null };
+    place: o.deliveryPlace || null, shippingPayer: o.shippingPayer, shippingCost: o.shippingPayer === "shop" ? o.shippingCost : null, lines: o.lines.filter(l => l.qty > 0).map(l => ({ sku: l.sku, qty: l.qty, price: l.price })), rate: tt.rate, due: null };
   c.orders.push(rec);
   if (o.delivered) {
     markDelivered(c, rec);
@@ -573,6 +579,76 @@ function saveOrder() {
       <button type="button" class="secondary" data-tocustomers>${t("order.saved.backToCustomers")}</button>
     </div>`;
   $("saved").hidden = false;
+}
+
+// ---------- Màn 3: báo cáo tổng hợp (phần Giao; phần Nhập làm cùng kho thành phẩm) ----------
+const report = { period: "month", anchor: null };
+// Khoảng ngày [from, to] của kỳ chứa ngày a. Tuần tính từ thứ Hai.
+function rangeOf(period, a) {
+  const [y, m] = a.split("-").map(Number);
+  if (period === "day") return [a, a];
+  if (period === "week") { const wd = (parseDate(a).getUTCDay() + 6) % 7; const f = addDays(a, -wd); return [f, addDays(f, 6)]; }
+  if (period === "month") { const f = `${y}-${pad2(m)}-01`; return [f, addDays(addDays(f, 32).slice(0, 8) + "01", -1)]; }
+  if (period === "quarter") { const qm = Math.floor((m - 1) / 3) * 3 + 1; const f = `${y}-${pad2(qm)}-01`;
+    const nm = qm + 3 > 12 ? `${y + 1}-01-01` : `${y}-${pad2(qm + 3)}-01`; return [f, addDays(nm, -1)]; }
+  return [`${y}-01-01`, `${y}-12-31`];
+}
+function shiftAnchor(period, a, dir) {
+  const [from, to] = rangeOf(period, a);
+  return dir < 0 ? addDays(from, -1) : addDays(to, 1);
+}
+function periodLabel(period, a) {
+  const [from, to] = rangeOf(period, a), [y, m] = a.split("-").map(Number);
+  if (period === "day") return t("report.label.day", { d: fmtDate(a) });
+  if (period === "week") return t("report.label.week", { from: fmtDate(from).slice(0, 5), to: fmtDate(to) });
+  if (period === "month") return t("report.label.month", { m, y });
+  if (period === "quarter") return t("report.label.quarter", { q: Math.floor((m - 1) / 3) + 1, y });
+  return t("report.label.year", { y });
+}
+function renderReport() {
+  if (!report.anchor) report.anchor = D.today;
+  $("report-periods").innerHTML = ["day", "week", "month", "quarter", "year"].map(p =>
+    `<button type="button" class="chip${report.period === p ? " active" : ""}" data-period="${p}">${t("report.period." + p)}</button>`).join("");
+  $("report-label").textContent = periodLabel(report.period, report.anchor);
+  $("report-next").disabled = rangeOf(report.period, report.anchor)[1] >= D.today;
+  const [from, to] = rangeOf(report.period, report.anchor);
+  const byC = {}, byP = {}; let kg = 0, orders = 0, ship = 0, shipN = 0;
+  D.customers.forEach(c => c.orders.forEach(o => {
+    if (!o.deliveredAt || o.date < from || o.date > to) return;
+    orders++;
+    if (o.shippingCost) { ship += o.shippingCost; shipN++; }
+    o.lines.forEach(l => {
+      const q = productOf(l.sku).unit === "kg" ? l.qty : 0;
+      kg += q; byC[c.id] = (byC[c.id] || 0) + q; byP[l.sku] = (byP[l.sku] || 0) + q;
+    });
+  }));
+  const kgFmt = v => nf.format(Math.round(v * 10) / 10) + " " + t("unit.kg");
+  if (!orders) {
+    $("report-body").innerHTML = `${statsHtml(kgFmt(0), 0, 0)}<p class="muted">${t("report.empty")}</p>`;
+    return;
+  }
+  const cs = Object.entries(byC).sort((a, b) => b[1] - a[1]);
+  const ps = Object.entries(byP).sort((a, b) => b[1] - a[1]);
+  const max = cs[0][1], pct = v => Math.round(v / kg * 1000) / 10;
+  $("report-body").innerHTML = `${statsHtml(kgFmt(kg), orders, cs.length)}
+    <div class="block"><div class="block-title">${t("report.byCustomer")}</div>
+      <ol class="rank">${cs.map(([id, q], i) => { const c = D.customers.find(x => x.id === id);
+        return `<li><div class="rank-top"><span><span class="n">${i + 1}.</span>${esc(c.name)}</span><b>${kgFmt(q)}</b></div>
+          <div class="rank-bar"><span style="width:${Math.max(3, q / max * 100)}%"></span></div></li>`; }).join("")}</ol></div>
+    <div class="block"><div class="block-title">${t("report.byProduct")}</div>
+      <table class="prod-table"><thead><tr><th>${t("report.colProduct")}</th><th>${t("report.colDelivered")}</th><th>${t("report.colReceived")}</th></tr></thead>
+      <tbody>${ps.map(([sku, q], i) => `<tr><td>${esc(productOf(sku).name)}${i === 0 ? `<span class="badge top">${t("report.top")}</span>` : ""}
+        <div class="small muted">${t("report.share", { p: nf.format(pct(q)) })}</div></td><td><b>${kgFmt(q)}</b></td><td class="muted">${t("common.na")}</td></tr>`).join("")}</tbody></table></div>
+    <div class="block"><div class="block-title">${t("report.shipping")}</div>
+      <div>${shipN ? t("report.shippingValue", { amount: money(ship), n: shipN }) : `<span class="muted">${t("report.shippingNone")}</span>`}</div></div>
+    <p class="muted small">${t("report.basis")}</p>`;
+}
+function statsHtml(kgText, orders, customers) {
+  return `<div class="stat-row">
+    <div class="stat"><div class="small muted">${t("report.delivered")}</div><div class="stat-num">${kgText}</div>
+      <div class="small muted">${t("report.orders", { n: orders })} · ${t("report.customersCount", { n: customers })}</div></div>
+    <div class="stat na"><div class="small muted">${t("report.received")}</div><div class="stat-num">${t("common.na")}</div>
+      <div class="small muted">${t("report.receivedNA")}</div></div></div>`;
 }
 
 // ---------- sự kiện ----------
@@ -603,6 +679,9 @@ function bind() {
     if (sl) openSlip(c, c.orders.find(x => x.no === +sl.dataset.slip));
   });
   $("pay-form").addEventListener("submit", submitPay);
+  $("report-periods").addEventListener("click", e => { const b = e.target.closest("[data-period]"); if (!b) return; report.period = b.dataset.period; report.anchor = D.today; renderReport(); });
+  $("report-prev").addEventListener("click", () => { report.anchor = shiftAnchor(report.period, report.anchor, -1); renderReport(); });
+  $("report-next").addEventListener("click", () => { report.anchor = shiftAnchor(report.period, report.anchor, 1); renderReport(); });
   $("pay-cancel").addEventListener("click", () => { $("pay").hidden = true; });
   $("slip").addEventListener("click", e => { if (e.target === $("slip") || e.target.closest("[data-close-slip]")) $("slip").hidden = true; });
   $("delivered-now").addEventListener("change", e => {
@@ -650,7 +729,12 @@ function bind() {
   });
   $("delivery-date").addEventListener("change", e => { state.order.deliveryDate = e.target.value; renderTotals(); });
   $("delivery-place").addEventListener("input", e => { state.order.deliveryPlace = e.target.value; });
-  $("shipping-payer").addEventListener("change", e => { state.order.shippingPayer = e.target.value; });
+  $("shipping-payer").addEventListener("change", e => {
+    state.order.shippingPayer = e.target.value;
+    if (e.target.value !== "shop") { state.order.shippingCost = null; $("shipping-cost").value = ""; }
+    $("shipping-cost-row").hidden = e.target.value !== "shop";
+  });
+  $("shipping-cost").addEventListener("input", e => { state.order.shippingCost = e.target.value === "" ? null : Math.max(0, Math.round(Number(e.target.value) || 0)); });
   $("surcharge-rate").addEventListener("input", e => {
     const v = e.target.value === "" ? null : Math.max(0, Math.min(100, Number(e.target.value)));
     state.order.rateOverride = v; renderTotals();

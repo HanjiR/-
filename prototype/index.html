@@ -52,6 +52,10 @@
             <option value="customer" data-i18n="order.shippingPayer.customer"></option>
           </select>
         </label>
+        <div id="shipping-cost-row" hidden>
+          <label class="field"><span data-i18n="order.shippingCost"></span><input id="shipping-cost" type="number" inputmode="numeric" min="0" step="1000"></label>
+          <p class="muted small" data-i18n="order.shippingCostHint"></p>
+        </div>
       </div>
 
       <div class="block">
@@ -74,11 +78,24 @@
       <button id="save-order" class="primary big" type="button" data-i18n="order.save"></button>
       <p id="save-hint" class="muted small center"></p>
     </section>
+
+    <!-- Màn 3: Báo cáo tổng hợp -->
+    <section id="screen-report" class="screen" hidden aria-labelledby="report-title">
+      <h1 id="report-title" data-i18n="report.title"></h1>
+      <div id="report-periods" class="chips" role="group"></div>
+      <div class="period-nav">
+        <button type="button" class="link" id="report-prev" data-i18n="report.prev"></button>
+        <b id="report-label"></b>
+        <button type="button" class="link" id="report-next" data-i18n="report.next"></button>
+      </div>
+      <div id="report-body"></div>
+    </section>
   </main>
 
   <nav class="tabbar">
     <button type="button" class="tab active" data-screen="customers" data-i18n="nav.customers"></button>
     <button type="button" class="tab" data-screen="order" data-i18n="nav.newOrder"></button>
+    <button type="button" class="tab" data-screen="report" data-i18n="nav.report"></button>
   </nav>
 
   <!-- Tấm chi tiết khách -->
