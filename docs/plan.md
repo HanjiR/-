@@ -938,7 +938,7 @@ Việc cần làm:
 
 - 05/12/2026: **Chủ chọn thứ tự đưa các màn của bản mẫu v4.1 vào app thật** (cách A). Chủ duyệt bản mẫu v4.1 xong mới bắt đầu.
   - Thứ tự:
-    1. Màn Hôm nay, với nút Đã nhắc và Hẹn ngày (gồm hai con số đầu màn, dòng gọn, tạm ẩn khách vừa nhắc).
+    1. Màn Hôm nay, với nút Đã nhắc, Hẹn ngày và **Ghi phản hồi** (gồm các con số đầu màn, dòng gọn, tạm ẩn khách vừa nhắc). Thêm 05/12/2026: Ghi phản hồi gộp vào phần này.
     2. Sửa, hủy đơn chưa giao; ghi điều chỉnh (giao thiếu, giao nhầm, trả hàng).
     3. Tiền cọc; chọn đơn khi ghi thu.
     4. Đối chiếu theo tuần; Cài đặt.
@@ -946,6 +946,30 @@ Việc cần làm:
   - Chưa làm gì trên app thật cho tới khi chủ duyệt bản mẫu v4.1.
 
 - 05/12/2026: **Chủ xác nhận giữ quy tắc**: khách đã hẹn trả vào ngày sau nhưng lâu chưa mua vẫn hiện ở Hôm nay với lý do "lâu chưa mua". **Thêm "Tổng công nợ" lên đầu màn Hôm nay** để chủ theo dõi ngày trả của từng khách (cách tính ở mục 4). Bản mẫu v4.2, dữ liệu giả.
+
+- 05/12/2026: **Chủ chốt nhóm khách cần gọi, khách mới, ghi phản hồi và kịch bản.** Bản mẫu v5 là lượt chỉnh bản mẫu cuối cùng trước khi làm thật.
+  - "Khách cần gọi hôm nay" tách 3 nhóm, mỗi nhóm một số riêng, bấm vào thì xem danh sách:
+    - Khách công nợ;
+    - Khách đến thời điểm mua (gồm cả lâu chưa mua);
+    - Khách mới cần chăm.
+  - **Khách mới gồm cả khách tiềm năng và khách mua lần đầu**, chung một danh sách khách, chia giai đoạn: Tiềm năng (chưa mua) → Mua lần đầu (1 đơn đã giao) → Khách quen (từ 2 đơn).
+    - Lưu thêm: nguồn, nhu cầu, sản phẩm quan tâm, người phụ trách, ngày gọi lại.
+    - Khách tiềm năng: gọi theo ngày gọi lại do người gọi chọn.
+    - **Lịch chăm khách mua lần đầu mặc định: ngày 1, 7, 30** sau ngày giao đơn đầu, sửa được trong Cài đặt.
+  - **Ghi phản hồi mỗi lần gọi**:
+    - Nút "Đã nhắc" vẫn là một chạm.
+    - Nút "Ghi phản hồi" ghi: nhóm, loại câu trả lời, lời khách nói, bước tiếp theo, ngày gọi lại.
+  - **Kịch bản theo nhóm**:
+    - Mỗi dòng có dạng "Khách nói… → Mình trả lời…".
+    - Loại câu trả lời lấy từ chính danh sách kịch bản, có thêm "Khác".
+    - Chọn loại nào thì hiện gợi ý trả lời của loại đó.
+    - AI soạn bản nháp mẫu (dữ liệu giả), chủ sửa và duyệt.
+  - **Màn Phân tích**: đếm loại câu trả lời theo nhóm, bấm vào để xem các ghi chú.
+  - AI tự phân loại ghi chú và gợi ý kịch bản: để sau Bước 4 (cần duyệt chính sách dữ liệu và trần chi phí).
+  - **Thứ tự trên app thật:**
+    - "Ghi phản hồi" gộp vào phần 1. Bảng "lần liên hệ" thiết kế một lần, có sẵn các cột: nhóm, loại câu trả lời, lời khách nói, bước tiếp theo, ngày gọi lại.
+    - Khách mới, lịch chăm, kịch bản, màn Phân tích: làm **sau mốc kiểm tra 2 tuần**.
+  - Ghi chú lời khách là thông tin nội bộ nhạy cảm: chỉ nằm trong app có phân quyền, không đưa vào tài liệu chung. Kịch bản không chứa tên hay số điện thoại khách thật.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
