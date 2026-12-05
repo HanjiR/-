@@ -971,6 +971,14 @@ Việc cần làm:
     - Khách mới, lịch chăm, kịch bản, màn Phân tích: làm **sau mốc kiểm tra 2 tuần**.
   - Ghi chú lời khách là thông tin nội bộ nhạy cảm: chỉ nằm trong app có phân quyền, không đưa vào tài liệu chung. Kịch bản không chứa tên hay số điện thoại khách thật.
 
+- 05/12/2026: **Đã làm bản mẫu v5** (dữ liệu giả, đăng lên link riêng tư cũ). Các chi tiết AI tự đặt, chờ chủ xác nhận khi duyệt:
+  - Vị trí trong thứ tự mức gấp: đơn cần giao → **hẹn gọi lại → khách mới cần chăm** → đến kỳ mua lại → lâu chưa mua.
+  - Giai đoạn khách tự tính theo số đơn đã giao (0 / 1 / từ 2 đơn), không chọn tay.
+  - Mốc chăm quá 14 ngày mà chưa gọi thì coi là "đã lỡ", không hiện ở Hôm nay nữa (vẫn thấy trong hồ sơ).
+  - Ghi phản hồi có ngày gọi lại: hôm nay khách nằm ở "Đã làm hôm nay", từ hôm sau ẩn tới ngày gọi lại. Kiểu trả lời "Hẹn ngày trả" thì ghi luôn ngày khách hẹn trả.
+  - Kịch bản không xóa, chỉ ẩn, để số liệu cũ ở màn Phân tích vẫn giữ.
+  - Khách tiềm năng có tên hoặc số điện thoại giống khách đã có thì cảnh báo, phải bấm Lưu lần nữa.
+
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
 2. Chỗ chạy app chính thức: chốt sau phép thử ở Bước 0 và sau khi chủ tự kiểm giá, điều khoản. Bước 0 được thử Cloudflare bằng dữ liệu giả (04/12/2026).

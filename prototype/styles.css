@@ -234,3 +234,33 @@ input.num { width: 70px; height: 36px; border: 1px solid var(--line); border-rad
 .trow-money { color: var(--ink); font-size: 14px; }
 .trow-main .red .trow-money { color: var(--red); }
 .kpi-wide { grid-column: 1 / -1; }
+
+/* v5: nhóm khách, khách mới, ghi phản hồi, kịch bản, phân tích */
+.kpi-head { display: grid; gap: 2px; text-align: left; background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.kpi-split { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 4px 0; }
+.kpi-g { display: grid; gap: 0; justify-items: center; border: 1px solid var(--line); border-radius: 8px; background: #f6f8fa; padding: 4px 2px; font: inherit; font-size: 11px; color: var(--muted); cursor: pointer; min-height: 44px; }
+.kpi-g b { font-size: 16px; color: var(--ink); }
+.kpi-g.debt b { color: var(--red); }
+.gtag { display: inline-block; font-size: 11px; font-weight: 700; padding: 0 6px; border-radius: 99px; background: #eef1f4; color: var(--muted); }
+.gtag.debt { background: #fdecea; color: var(--red); }
+.gtag.buy { background: #fff4e0; color: #9a6400; }
+.gtag.care { background: #e7f3f6; color: var(--brand); }
+.badge.stage-prospect { background: #7b61c4; }
+.badge.stage-first { background: var(--brand); }
+.badge.stage-regular { background: #2e8b57; }
+.chips.wrap { flex-wrap: wrap; overflow: visible; }
+.chips.wrap .chip { flex: 0 1 auto; white-space: normal; text-align: left; }
+.script-box { background: #e7f3f6; border-radius: 10px; padding: 10px 12px; font-size: 14px; margin: 4px 0 10px; }
+textarea { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 8px; font: inherit; font-size: 15px; }
+.script-list { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 10px; }
+.script { border: 1px solid var(--line); border-radius: 10px; padding: 10px; background: #fff; }
+.script.off { opacity: .6; }
+.script.other { background: #f6f8fa; }
+.an-list { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 8px; }
+.an-list li { cursor: pointer; }
+.care-steps { list-style: none; padding: 0; margin: 4px 0 12px; font-size: 14px; display: grid; gap: 4px; }
+.care-steps li { padding-left: 10px; border-left: 3px solid var(--line); }
+.care-steps li.done { border-left-color: #2e8b57; }
+.care-steps li.due { border-left-color: var(--red); }
+.care-steps li.missed { border-left-color: var(--grey); color: var(--muted); }
+#resp, #lead { z-index: 14; }

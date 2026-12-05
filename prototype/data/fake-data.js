@@ -368,8 +368,30 @@ window.HH86_DATA = {
     "milestone": 1000000000,
     "warnPct": 80,
     "todayLimit": 10,
-    "hideDays": 2
+    "hideDays": 2,
+    "careDays": [1, 7, 30]
   },
+  "_scriptsNote": "KỊCH BẢN MẪU do AI soạn nháp, chủ sửa và duyệt. Không chứa tên hay số điện thoại khách thật.",
+  "scripts": [
+    { "id": "d1", "group": "debt", "promise": true, "say": "Hẹn ngày trả", "reply": "Dạ vâng, em ghi lại ngày anh/chị hẹn. Đến hôm đó em nhắn số tiền và số tài khoản để anh/chị chuyển cho tiện ạ." },
+    { "id": "d2", "group": "debt", "say": "Chưa có tiền, hàng chưa bán hết", "reply": "Dạ em hiểu ạ. Anh/chị trả trước một phần được không ạ? Phần còn lại mình hẹn một ngày cụ thể để em ghi sổ, đỡ phải gọi nhiều lần." },
+    { "id": "d3", "group": "debt", "say": "Nói là đã trả rồi", "reply": "Dạ để em kiểm lại. Anh/chị gửi giúp em ảnh chuyển khoản hoặc ngày trả, em đối chiếu sổ rồi báo lại ngay. Nếu em ghi thiếu, em sửa liền ạ." },
+    { "id": "d4", "group": "debt", "say": "Thắc mắc số tiền, hàng giao thiếu", "reply": "Dạ em gửi lại phiếu giao hàng từng đơn để anh/chị xem. Nếu giao thiếu hay nhầm, em ghi điều chỉnh và trừ đúng vào nợ ạ." },
+    { "id": "d5", "group": "debt", "say": "Xin trả gộp với đơn sau", "reply": "Dạ được ạ, nhưng mình chốt luôn ngày trả đơn cũ để em ghi lại, tránh dồn nợ nhiều quá ạ." },
+    { "id": "d6", "group": "debt", "say": "Không nghe máy, không trả lời", "reply": "Nhắn Zalo ngắn gọn: số tiền, hạn trả, số tài khoản. Hẹn gọi lại sau 1–2 ngày." },
+    { "id": "b1", "group": "buy", "say": "Đặt hàng luôn", "reply": "Dạ em lên đơn ngay. Anh/chị lấy như lần trước hay đổi gì không ạ? Giao chỗ cũ, giờ nào tiện ạ?" },
+    { "id": "b2", "group": "buy", "say": "Còn hàng, chưa cần", "reply": "Dạ vâng. Khoảng mấy ngày nữa anh/chị cần, em hẹn gọi lại đúng hôm đó để giao kịp ạ." },
+    { "id": "b3", "group": "buy", "say": "Chê giá cao", "reply": "Dạ em gửi lại bảng giá hiện tại. Nếu anh/chị lấy đều hoặc lấy nhiều hơn, em báo chủ xem có mức giá tốt hơn cho mình không ạ." },
+    { "id": "b4", "group": "buy", "say": "Đang lấy hàng chỗ khác", "reply": "Dạ không sao ạ. Anh/chị cho em biết lý do (giá, chất lượng hay giao hàng) để bên em cải thiện. Khi nào cần, em gửi hàng thử để anh/chị so sánh ạ." },
+    { "id": "b5", "group": "buy", "say": "Phàn nàn chất lượng lần trước", "reply": "Dạ em xin lỗi anh/chị. Anh/chị gửi em ảnh hoặc mô tả giúp em, em báo chủ xử lý: đổi hàng hoặc ghi điều chỉnh trừ tiền ạ." },
+    { "id": "b6", "group": "buy", "say": "Vắng khách, muốn lấy ít lại", "reply": "Dạ em hiểu. Mình lấy ít hơn nhưng giao đều hơn để hàng luôn tươi, anh/chị thấy được không ạ?" },
+    { "id": "c1", "group": "care", "say": "Hàng tới ổn, hài lòng", "reply": "Dạ cảm ơn anh/chị. Em lưu lại nhu cầu, lần sau anh/chị chỉ cần nhắn em số kg là em giao ạ." },
+    { "id": "c2", "group": "care", "say": "Muốn thử thêm loại khác", "reply": "Dạ em gửi anh/chị danh sách sản phẩm và giá. Anh/chị có muốn em gửi kèm ít hàng mẫu ở đơn sau không ạ?" },
+    { "id": "c3", "group": "care", "say": "Chưa dùng hết, chưa đánh giá", "reply": "Dạ vâng ạ, vài hôm nữa em hỏi lại anh/chị dùng thấy thế nào ạ." },
+    { "id": "c4", "group": "care", "say": "Hỏi giá, chưa quyết", "reply": "Dạ em gửi bảng giá theo nhóm khách và điều kiện thanh toán. Anh/chị cần khoảng bao nhiêu kg mỗi lần để em báo giá sát nhất ạ?" },
+    { "id": "c5", "group": "care", "say": "Chưa có nhu cầu", "reply": "Dạ cảm ơn anh/chị. Em xin phép lưu số, khi nào cần anh/chị nhắn em ạ. Hẹn gọi lại sau 1–2 tháng." },
+    { "id": "c6", "group": "care", "say": "Hẹn gặp, hẹn lấy hàng thử", "reply": "Dạ em ghi lịch, hôm đó em mang hàng mẫu tới. Anh/chị cho em xin giờ và địa điểm tiện nhất ạ." }
+  ],
   "pendingPayments": [
     {
       "customerId": "KH-M07",

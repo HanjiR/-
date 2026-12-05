@@ -4,13 +4,15 @@
 // v4 (05/12/2026, các màn Bước 1–2 còn thiếu): Hôm nay, Đã nhắc / Hẹn ngày trả, sửa – hủy đơn, ghi điều chỉnh,
 //   Công nợ, sửa chu kỳ, sửa thông tin khách, tiền cọc, chọn tay khoản nợ, bộ đếm doanh thu năm, Đối chiếu tuần,
 //   Cài đặt, bấm vào con số để xem giao dịch tạo nên nó.
+// v5 (05/12/2026, lượt chỉnh bản mẫu cuối): khách cần gọi chia 3 nhóm, khách mới (tiềm năng → mua lần đầu → khách quen),
+//   lịch chăm khách mua lần đầu, ghi phản hồi mỗi lần gọi, kịch bản theo nhóm, màn Phân tích.
 // Mọi chữ trên giao diện lấy từ messages/vi.js (quy tắc 1 trong CLAUDE.md).
 "use strict";
 
 let M = {};   // chữ giao diện
 let D = {};   // dữ liệu giả
 
-const state = { screen: "today", search: "", group: "all", order: null };
+const state = { screen: "today", search: "", group: "all", stage: "all", order: null };
 const ME = () => t("newCustomer.owner");   // bản mẫu chỉ có vai trò Chủ
 
 // ---------- tiện ích ----------
@@ -227,11 +229,11 @@ function applyStaticText() {
   document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
   document.querySelectorAll("[data-i18n-placeholder]").forEach(el => { el.placeholder = t(el.dataset.i18nPlaceholder); });
 }
-const SCREENS = ["today", "customers", "order", "debts", "more", "report", "recon", "settings"];
+const SCREENS = ["today", "customers", "order", "debts", "more", "report", "recon", "settings", "scripts", "analysis"];
 function show(screen, keepScroll) {
   state.screen = screen;
   SCREENS.forEach(s => { $("screen-" + s).hidden = s !== screen; });
-  const tab = ["report", "recon", "settings"].includes(screen) ? "more" : screen;
+  const tab = ["report", "recon", "settings", "scripts", "analysis"].includes(screen) ? "more" : screen;
   document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.screen === tab));
   if (screen === "today") renderToday();
   if (screen === "order") renderOrder();
@@ -239,6 +241,9 @@ function show(screen, keepScroll) {
   if (screen === "report") renderReport();
   if (screen === "recon") renderRecon();
   if (screen === "settings") renderSettings();
+  if (screen === "scripts") renderScripts();
+  if (screen === "analysis") renderAnalysis();
+  if (screen === "customers") { renderStageFilters(); renderCustomers(); }
   if (!keepScroll) window.scrollTo(0, 0);
 }
 function toast(msg) {
@@ -254,7 +259,33 @@ function contactLinks(c) {
 function lastRemind(c, kinds) { return c.reminders.find(r => kinds.includes(r.kind)); }
 // Hôm nay khi đông khách: một danh sách xếp theo mức gấp, chỉ hiện vài việc đầu; khách vừa nhắc tạm ẩn vài ngày.
 const todayState = { open: null, shown: null, showHidden: false };
-const TIER = { promised: 0, overdue: 1, dueToday: 2, deliver: 3, rebuy: 4, longAgo: 5 };
+// Mức gấp (chốt 05/12/2026): hẹn trả hôm nay → nợ quá hạn → đến hạn → đơn cần giao → hẹn gọi lại → khách mới cần chăm → đến kỳ mua lại → lâu chưa mua.
+const TIER = { promised: 0, overdue: 1, dueToday: 2, deliver: 3, callback: 4, care: 5, lead: 5, rebuy: 6, longAgo: 7 };
+const KIND_OF = { debt: ["debt", "promise"], buy: ["rebuy"], care: ["care"] };
+// Giai đoạn khách (chốt 05/12/2026): Tiềm năng (chưa có đơn đã giao) → Mua lần đầu (1 đơn) → Khách quen (từ 2 đơn).
+function stageOf(c) { return c.orderCount === 0 ? "prospect" : c.orderCount === 1 ? "first" : "regular"; }
+// Lịch chăm khách mua lần đầu: các mốc ngày sau ngày giao đơn đầu (mặc định 1, 7, 30; sửa trong Cài đặt).
+function careSteps(c) {
+  if (stageOf(c) !== "first") return [];
+  return D.settings.careDays.map(d => {
+    const due = addDays(c.lastBuy, d), r = c.reminders.find(x => x.kind === "care" && x.step === d);
+    return { d, due, doneOn: r ? r.date : null };
+  });
+}
+// Mốc chăm đang cần gọi: mốc gần nhất đã đến hạn. Mốc đã qua quá 14 ngày mà chưa gọi thì coi là đã lỡ.
+function currentCare(c) {
+  const due = careSteps(c).filter(x => x.due <= D.today);
+  const cur = due[due.length - 1];
+  if (!cur) return null;
+  if (cur.doneOn) return cur.doneOn === D.today ? cur : null;
+  return daysBetween(cur.due, D.today) > 14 ? null : cur;
+}
+function groupOfTask(c, why) {
+  if (TIER[why] <= 2) return "debt";
+  if (why === "care" || why === "lead") return "care";
+  if (why === "callback") return c.nextCallGroup || "buy";
+  return "buy";
+}
 function todayTasks() {
   const today = D.today, hideDays = D.settings.hideDays, active = [], done = [], hidden = [];
   D.customers.forEach(c => {
@@ -265,20 +296,26 @@ function todayTasks() {
       else if (c.debtDue < today) reasons.push({ why: "overdue", days: daysBetween(c.debtDue, today) });
       else if (c.debtDue === today) reasons.push({ why: "dueToday" });
     }
+    const stage = stageOf(c);
+    if (stage === "prospect" && (!c.nextCallOn || c.nextCallOn <= today)) reasons.push({ why: "lead" });
+    else if (c.nextCallOn && c.nextCallOn <= today) reasons.push({ why: "callback" });
+    const care = currentCare(c);
+    if (care) reasons.push({ why: "care", step: care.d, due: care.due });
     const st = statusOf(c);
-    if (st.badges.includes("dueSoon")) reasons.push({ why: "rebuy", next: st.next });
-    if (st.badges.includes("longAgo")) reasons.push({ why: "longAgo", days: daysBetween(c.lastBuy, today) });
+    if (stage === "regular" && st.badges.includes("dueSoon")) reasons.push({ why: "rebuy", next: st.next });
+    if (stage === "regular" && st.badges.includes("longAgo")) reasons.push({ why: "longAgo", days: daysBetween(c.lastBuy, today) });
     if (!reasons.length) return;
-    const isDebt = TIER[reasons[0].why] <= 2;
-    const r = lastRemind(c, isDebt ? ["debt", "promise"] : ["rebuy"]);
+    reasons.sort((x, y) => TIER[x.why] - TIER[y.why]);
+    const top = reasons[0], group = groupOfTask(c, top.why);
+    const r = top.why === "care" ? c.reminders.find(x => x.kind === "care" && x.step === top.step) : lastRemind(c, KIND_OF[group]);
     const ago = r ? daysBetween(r.date, today) : null;
     // Điểm trong cùng mức: nợ quá hạn thì nợ nhiều × quá hạn lâu trước; lâu chưa mua thì lâu hơn trước; đến kỳ thì kỳ sớm hơn trước.
-    const top = reasons[0];
     const score = top.why === "overdue" ? c.debt * Math.max(1, top.days) : top.why === "longAgo" ? top.days
-      : top.why === "rebuy" ? -daysBetween(today, top.next) : c.debt;
-    const task = { type: isDebt ? "debt" : "buy", c, reasons, tier: TIER[top.why], score, remind: r, ago };
+      : top.why === "rebuy" ? -daysBetween(today, top.next) : top.why === "care" ? daysBetween(top.due, today) : c.debt;
+    const task = { type: group, c, reasons, tier: TIER[top.why], score, remind: r, ago };
     if (r && ago === 0) done.push(task);
-    else if (r && hideDays > 0 && ago < hideDays && top.why !== "promised") hidden.push(task);
+    else if (c.nextCallOn && c.nextCallOn > today && top.why !== "promised") { task.callLater = c.nextCallOn; hidden.push(task); }
+    else if (r && top.why !== "care" && hideDays > 0 && ago < hideDays && top.why !== "promised") hidden.push(task);
     else active.push(task);
   });
   D.customers.forEach(c => c.orders.forEach(o => {
@@ -310,16 +347,20 @@ function debtSchedule() {
   const week = rows.filter(r => r.days >= 0 && r.days <= 7).reduce((s, r) => s + r.c.debt, 0);
   return { rows, total, week };
 }
-// Khách cần gọi hôm nay: khách trong nhóm nợ cần nhắc, đến kỳ mua lại, lâu chưa mua (cả khách đã nhắc hôm nay), không tính khách đang ẩn.
-function todayCall(tasks) {
-  const list = tasks.active.concat(tasks.done).filter(x => x.type !== "deliver");
-  return { list, done: tasks.done.filter(x => x.type !== "deliver").length };
+// Khách cần gọi hôm nay: 3 nhóm (công nợ, đến thời điểm mua, khách mới cần chăm), cả khách đã nhắc hôm nay, không tính khách đang ẩn.
+function todayCall(tasks, g) {
+  const all = tasks.active.concat(tasks.done).filter(x => x.type !== "deliver");
+  const list = g ? all.filter(x => x.type === g) : all;
+  return { list, done: list.filter(x => x.ago === 0).length, by: { debt: all.filter(x => x.type === "debt").length, buy: all.filter(x => x.type === "buy").length, care: all.filter(x => x.type === "care").length } };
 }
 function reasonText(x, c) {
   if (x.why === "promised") return t("today.why.promised", { date: fmtDate(c.promisedPayOn) });
   if (x.why === "overdue") return t("today.why.overdue", { n: x.days });
   if (x.why === "dueToday") return t("today.why.dueToday");
   if (x.why === "rebuy") return t("today.rebuyDue", { date: fmtDate(x.next) });
+  if (x.why === "care") return t("today.why.care", { d: x.step, date: fmtDate(x.due) });
+  if (x.why === "lead") return c.nextCallOn ? t("today.why.leadCall", { date: fmtDate(c.nextCallOn) }) : t("today.why.leadNew", { source: c.source || t("common.na") });
+  if (x.why === "callback") return t("today.why.callback", { date: fmtDate(c.nextCallOn) });
   return t("today.longAgoDays", { n: x.days });
 }
 function taskKey(x) { return x.type === "deliver" ? x.c.id + "|" + x.o.no : x.c.id; }
@@ -337,18 +378,21 @@ function taskRow(x, state) {
       <button type="button" class="act" data-act="open" data-c="${c.id}">${t("today.profile")}</button>
       <div class="small muted wide">${esc(o.place || t("common.na"))}</div>`;
   } else {
-    const isDebt = x.type === "debt";
     money_ = c.debt > 0 ? money(c.debt) : "";
     red = x.reasons.some(r => r.why === "overdue");
-    sub = x.reasons.map(r => reasonText(r, c)).join(" · ");
-    if (x.remind) sub += ` · <span class="${x.ago === 0 ? "ok" : "muted"}">${x.ago === 0 ? t("today.remindedAt", { hm: x.remind.hm }) : t("today.remindedOn", { date: fmtDate(x.remind.date), hm: x.remind.hm })}</span>`;
-    quick = `<button type="button" class="act mini" data-act="${isDebt ? "remind" : "contacted"}" data-c="${c.id}">${t("today.reminded")}</button>`;
-    more = `<a class="act" href="https://zalo.me/${p}" target="_blank" rel="noopener">${t("today.zalo")}</a>
+    sub = `<span class="gtag ${x.type}">${t("group." + x.type)}</span> ` + x.reasons.map(r => reasonText(r, c)).join(" · ");
+    if (x.callLater) sub += ` · ${t("today.callLater", { date: fmtDate(x.callLater) })}`;
+    if (x.remind) sub += ` · <span class="${x.ago === 0 ? "ok" : "muted"}">${x.ago === 0 ? t("today.remindedAt", { hm: x.remind.hm }) : t("today.remindedOn", { date: fmtDate(x.remind.date), hm: x.remind.hm })}${x.remind.say ? " · “" + esc(x.remind.say) + "”" : ""}</span>`;
+    const act = { debt: "remind", buy: "contacted", care: "cared" }[x.type];
+    quick = `<button type="button" class="act mini" data-act="${act}" data-c="${c.id}">${t("today.reminded")}</button>`;
+    more = `<button type="button" class="act strong" data-act="resp" data-c="${c.id}" data-g="${x.type}">${t("today.respond")}</button>
+      <a class="act" href="https://zalo.me/${p}" target="_blank" rel="noopener">${t("today.zalo")}</a>
       ${c.debt > 0 ? `<button type="button" class="act" data-act="promise" data-c="${c.id}">${t("today.promise")}</button>
-      <button type="button" class="act strong" data-act="pay" data-c="${c.id}">${t("today.pay")}</button>` : ""}
+      <button type="button" class="act" data-act="pay" data-c="${c.id}">${t("today.pay")}</button>` : ""}
       <button type="button" class="act" data-act="neworder" data-c="${c.id}">${t("today.newOrder")}</button>
       <button type="button" class="act" data-act="open" data-c="${c.id}">${t("today.profile")}</button>
-      <div class="small muted wide">${t("customers.lastBuy")}: ${fmtDate(c.lastBuy)} · ${esc(c.usual || t("common.na"))}</div>`;
+      <div class="small muted wide">${stageOf(c) === "prospect" ? t("today.leadInfo", { need: esc(c.need || t("common.na")), source: esc(c.source || t("common.na")) })
+        : `${t("customers.lastBuy")}: ${fmtDate(c.lastBuy)} · ${esc(c.usual || t("common.na"))}`}</div>`;
   }
   return `<li class="trow${state === "done" ? " done" : ""}${open ? " open" : ""}">
     <button type="button" class="trow-main" data-act="trow" data-key="${esc(key)}" aria-expanded="${open}">
@@ -363,8 +407,8 @@ function renderToday() {
   if (todayState.shown === null) todayState.shown = limit;
   const shown = active.slice(0, todayState.shown), rest = active.length - shown.length;
   const counts = {};
-  active.forEach(x => { const k = x.type === "deliver" ? "deliver" : x.reasons[0].why === "dueToday" || x.reasons[0].why === "promised" ? "overdue" : x.reasons[0].why; counts[k] = (counts[k] || 0) + 1; });
-  const summary = ["overdue", "deliver", "rebuy", "longAgo"].filter(k => counts[k]).map(k => t("today.sum." + k, { n: counts[k] })).join(" · ");
+  active.forEach(x => { counts[x.type] = (counts[x.type] || 0) + 1; });
+  const summary = ["debt", "deliver", "care", "buy"].filter(k => counts[k]).map(k => t("today.sum." + k, { n: counts[k] })).join(" · ");
   $("today-date").textContent = t("today.date", { date: fmtDate(D.today) });
   $("today-body").innerHTML =
     (rev.warn ? `<div class="block alert"><div class="block-title">${t("today.taxTitle")}</div>
@@ -373,8 +417,10 @@ function renderToday() {
     + `<div class="kpis">
       <button type="button" class="kpi" data-act="detail" data-kind="tcollect"><span class="kpi-label">${t("today.kpi.collect")}</span>
         <span class="kpi-num${col.total ? " red" : ""}">${money(col.total)}</span><span class="small muted">${t("today.kpi.collectSub", { n: col.rows.length })}</span></button>
-      <button type="button" class="kpi" data-act="detail" data-kind="tcall"><span class="kpi-label">${t("today.kpi.call")}</span>
-        <span class="kpi-num">${nf.format(call.list.length)}</span><span class="small muted">${t("today.kpi.callSub", { done: call.done, hidden: hidden.length })}</span></button>
+      <div class="kpi"><button type="button" class="kpi-head" data-act="detail" data-kind="tcall"><span class="kpi-label">${t("today.kpi.call")}</span>
+        <span class="kpi-num">${nf.format(call.list.length)}</span></button>
+        <span class="kpi-split">${["debt", "buy", "care"].map(g => `<button type="button" class="kpi-g ${g}" data-act="detail" data-kind="tcall" data-g="${g}"><span>${t("group.short." + g)}</span><b>${call.by[g]}</b></button>`).join("")}</span>
+        <span class="small muted">${t("today.kpi.callSub", { done: call.done, hidden: hidden.length })}</span></div>
       <button type="button" class="kpi kpi-wide" data-act="detail" data-kind="tdebt"><span class="kpi-label">${t("today.kpi.debt")}</span>
         <span class="kpi-num">${money(debtAll.total)}</span><span class="small muted">${t("today.kpi.debtSub", { n: debtAll.rows.length, week: money(debtAll.week) })}</span></button></div>`
     + `<div class="block"><div class="block-title">${t("today.todo")} <span class="count">${active.length}</span></div>
@@ -393,8 +439,54 @@ function renderToday() {
 // Đã nhắc: một chạm là ghi xong (giờ, người nhắc). Hẹn ngày: chọn ngày khách hẹn trả, có thể ghi chú.
 function remindNow(c, kind) {
   const r = { date: D.today, hm: nowHM(), kind, note: "", by: ME() };
+  if (kind === "care") { const cur = currentCare(c); if (cur) r.step = cur.d; }
   c.reminders.unshift(r);
-  toast(t(kind === "rebuy" ? "remind.contactDone" : "remind.done", { name: c.name, hm: r.hm }));
+  c.nextCallOn = null;
+  toast(t(kind === "debt" ? "remind.done" : "remind.contactDone", { name: c.name, hm: r.hm }));
+  rerenderOpen(c);
+}
+
+// ---------- Ghi phản hồi: loại câu trả lời lấy từ kịch bản của nhóm, kèm gợi ý trả lời ----------
+const respState = { c: null, g: "debt", type: null };
+function defaultGroup(c) {
+  const x = todayTasks(); const tk = x.active.concat(x.done, x.hidden).find(k => k.c === c && k.type !== "deliver");
+  return tk ? tk.type : c.debt > 0 ? "debt" : stageOf(c) === "regular" ? "buy" : "care";
+}
+function openResp(c, g) {
+  respState.c = c.id; respState.g = g || defaultGroup(c); respState.type = null;
+  $("resp-name").textContent = c.name + " · " + t("stage." + stageOf(c));
+  $("resp-note").value = ""; $("resp-next").value = ""; $("resp-date").value = ""; $("resp-date").min = D.today;
+  $("resp-error").hidden = true;
+  renderResp();
+  $("resp").hidden = false;
+}
+function renderResp() {
+  const sc = D.scripts.filter(x => x.group === respState.g && x.active !== false);
+  $("resp-groups").innerHTML = ["debt", "buy", "care"].map(g => `<button type="button" class="chip${respState.g === g ? " active" : ""}" data-act="rgroup" data-g="${g}">${t("group." + g)}</button>`).join("");
+  $("resp-types").innerHTML = sc.concat([{ id: "other", say: t("resp.other") }]).map(x =>
+    `<button type="button" class="chip${respState.type === x.id ? " active" : ""}" data-act="rtype" data-r="${x.id}">${esc(x.say)}</button>`).join("");
+  const cur = D.scripts.find(x => x.id === respState.type);
+  $("resp-script").hidden = !cur;
+  if (cur) $("resp-script").innerHTML = `<div class="small muted">${t("resp.suggest")}</div><div>${esc(cur.reply)}</div>`;
+  const promise = cur && cur.promise;
+  $("resp-date-label").textContent = t(promise ? "resp.promiseDate" : "resp.callDate");
+  $("resp-date-hint").textContent = t(promise ? "resp.promiseHint" : "resp.callHint", { d: D.settings.hideDays });
+}
+function submitResp(e) {
+  e.preventDefault();
+  const c = findC(respState.c), g = respState.g, type = respState.type, note = $("resp-note").value.trim(), date = $("resp-date").value;
+  const sc = D.scripts.find(x => x.id === type), promise = sc && sc.promise;
+  const err = !type ? t("resp.needType") : type === "other" && !note ? t("resp.needNote") : promise && !date ? t("resp.needPromiseDate")
+    : date && date < D.today ? t("resp.badDate") : "";
+  if (err) { $("resp-error").textContent = err; $("resp-error").hidden = false; return; }
+  const r = { date: D.today, hm: nowHM(), kind: g === "debt" ? (promise ? "promise" : "debt") : g === "buy" ? "rebuy" : "care",
+    resp: type, say: sc ? sc.say : t("resp.other"), note, next: $("resp-next").value.trim(), callOn: promise ? null : (date || null), by: ME() };
+  if (g === "care") { const cur = currentCare(c); if (cur) r.step = cur.d; }
+  if (promise) { r.promisedOn = date; c.promisedPayOn = date; c.nextCallOn = null; logC(c, t("log.promise", { date: fmtDate(date) })); }
+  else { c.nextCallOn = date || null; c.nextCallGroup = date ? g : null; }
+  c.reminders.unshift(r);
+  $("resp").hidden = true;
+  toast(t("resp.saved", { name: c.name }) + (r.callOn ? " " + t("resp.savedCall", { date: fmtDate(r.callOn) }) : ""));
   rerenderOpen(c);
 }
 function openPromise(c) {
@@ -423,7 +515,7 @@ function rerenderOpen(c) {
   renderCustomers();
   if (!$("sheet").hidden && sheetState.customerId === c.id) renderSheet();
   if (!$("odetail").hidden) renderOrderDetail();
-  if (["today", "debts", "report", "recon"].includes(state.screen)) show(state.screen, true);
+  if (["today", "debts", "report", "recon", "analysis"].includes(state.screen)) show(state.screen, true);
 }
 
 // ---------- Danh sách khách ----------
@@ -446,8 +538,14 @@ function cycleText(cy) {
   if (!cy.days) return t("common.na");
   return t("customers.cycleDays", { n: cy.days }) + " · " + t("customers.cycleSource." + cy.source);
 }
+function renderStageFilters() {
+  $("stage-filters").innerHTML = ["all", "prospect", "first", "regular"].map(k => {
+    const n = k === "all" ? D.customers.length : D.customers.filter(c => stageOf(c) === k).length;
+    return `<button type="button" class="chip${state.stage === k ? " active" : ""}" data-act="stage" data-s="${k}">${t(k === "all" ? "stage.all" : "stage." + k)} <span class="count">${n}</span></button>`;
+  }).join("");
+}
 function renderCustomers() {
-  const list = D.customers.filter(c => (state.group === "all" || c.group === state.group) && matches(c, state.search));
+  const list = D.customers.filter(c => (state.group === "all" || c.group === state.group) && (state.stage === "all" || stageOf(c) === state.stage) && matches(c, state.search));
   const rank = c => { const b = statusOf(c).badges; return b.includes("overdue") ? 0 : b.includes("longAgo") ? 1 : b.includes("dueSoon") ? 2 : 3; };
   list.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, "vi"));
   $("customer-count").textContent = t("customers.count", { n: list.length });
@@ -464,7 +562,8 @@ function renderCustomers() {
         <span>${t("customers.lastBuy")}: <b>${fmtDate(c.lastBuy)}</b></span>
         <span>${t("customers.nextBuy")}: <b>${next}</b></span>
       </div>
-      ${badgeHtml(st.badges)}
+      ${stageOf(c) === "regular" ? badgeHtml(st.badges) : `<div class="badges"><span class="badge stage-${stageOf(c)}">${t("stage." + stageOf(c))}</span>${st.badges.includes("overdue") ? `<span class="badge overdue">${t("customers.badge.overdue")}</span>` : ""}</div>`}
+      ${stageOf(c) === "prospect" ? `<div class="small muted">${esc(c.source || t("common.na"))} · ${c.nextCallOn ? t("profile.nextCall", { date: fmtDate(c.nextCallOn) }) : t("profile.notCalled")}</div>` : ""}
     </li>`;
   }).join("");
 }
@@ -512,7 +611,7 @@ function renderSheet() {
       : p.orderNo ? ` · ${t("profile.paidForOrder", { no: p.orderNo })}` : p.targets && p.targets.length ? ` · ${t("profile.paidChosen", { list: p.targets.map(n => "#" + n).join(", ") })}` : "";
     return `<li><span>${label}${extra}</span><b class="money">${money(p.amount)}</b></li>`;
   };
-  const reminders = c.reminders.slice(0, 8);
+  const reminders = c.reminders.slice(0, 12);
   $("sheet-body").innerHTML = `
     <div class="sheet-head"><strong>${esc(c.name)}</strong><button type="button" class="link" data-close>${t("customers.close")}</button></div>
     <div class="card-sub">${esc(c.id)} · ${esc(groupOf(c).name)} · <a href="tel:${digits(c.phone)}">${esc(c.phone)}</a>
@@ -528,9 +627,11 @@ function renderSheet() {
           ${c.debt > 0 ? ` · <button type="button" class="link inline" data-act="usedeposit" data-c="${c.id}">${t("profile.useDeposit")}</button>` : ""}</div>` : ""}</div>
       <button type="button" class="primary" data-act="pay" data-c="${c.id}">${t("profile.pay")}</button>
     </div>
-    ${c.debt > 0 ? `<div class="acts wide">${contactLinks(c)}
-      <button type="button" class="act" data-act="remind" data-c="${c.id}">${t("today.reminded")}</button>
-      <button type="button" class="act" data-act="promise" data-c="${c.id}">${t("today.promise")}</button></div>` : ""}
+    <div class="acts wide">${contactLinks(c)}
+      <button type="button" class="act strong" data-act="resp" data-c="${c.id}">${t("today.respond")}</button>
+      ${c.debt > 0 ? `<button type="button" class="act" data-act="remind" data-c="${c.id}">${t("today.reminded")}</button>
+      <button type="button" class="act" data-act="promise" data-c="${c.id}">${t("today.promise")}</button>` : ""}</div>
+    ${stageBlock(c)}
     <div class="block-title">${t("profile.stats")}</div>
     <dl class="kv">
       <dt>${t("profile.kgPerMonth")}</dt><dd>${c.kgPerMonth === null ? na : t("profile.kgPerMonthValue", { n: nf.format(c.kgPerMonth) })}</dd>
@@ -551,11 +652,30 @@ function renderSheet() {
     <div class="block-title section">${t("profile.payments")}</div>
     <ul class="pay-list">${pays.length ? pays.map(payRow).join("") : `<li class="muted small">${t("profile.paymentsEmpty")}</li>`}</ul>
     <div class="block-title section">${t("profile.reminders")}</div>
-    <ul class="pay-list">${reminders.length ? reminders.map(x => `<li><span>${fmtDate(x.date)} ${x.hm} · ${t("remind.kind." + x.kind)}${x.promisedOn ? " · " + t("today.promisedOn", { date: fmtDate(x.promisedOn) }) : ""}${x.note ? " · " + esc(x.note) : ""}</span><span class="muted small">${esc(x.by || c.owner)}</span></li>`).join("")
+    <ul class="pay-list">${reminders.length ? reminders.map(x => `<li class="contact"><span>${fmtDate(x.date)} ${x.hm} · <b>${t("remind.kind." + x.kind)}${x.step ? " · " + t("profile.careStep", { d: x.step }) : ""}</b>${x.say ? " · “" + esc(x.say) + "”" : ""}${x.promisedOn ? " · " + t("today.promisedOn", { date: fmtDate(x.promisedOn) }) : ""}
+      ${x.note ? `<br><span class="small">${t("profile.said")}: ${esc(x.note)}</span>` : ""}${x.next ? `<br><span class="small">${t("profile.nextStep")}: ${esc(x.next)}</span>` : ""}${x.callOn ? `<br><span class="small">${t("profile.nextCall", { date: fmtDate(x.callOn) })}</span>` : ""}</span><span class="muted small">${esc(x.by || c.owner)}</span></li>`).join("")
       : `<li class="muted small">${t("profile.remindersEmpty")}</li>`}</ul>
     <div class="block-title section">${t("profile.log")}</div>
     <ul class="pay-list">${c.log.length ? c.log.map(x => `<li><span>${esc(x.text)}</span><span class="muted small">${esc(x.at.slice(11))} ${fmtDate(x.at.slice(0, 10))}</span></li>`).join("")
       : `<li class="muted small">${t("profile.logEmpty")}</li>`}</ul>`;
+}
+
+// Khối "Khách mới" trong hồ sơ: giai đoạn, nguồn, nhu cầu, lịch chăm.
+function stageBlock(c) {
+  const stg = stageOf(c), na = t("common.na");
+  const info = (c.source || c.need || c.interest || stg !== "regular") ? `<dl class="kv">
+      <dt>${t("profile.stage")}</dt><dd><span class="badge stage-${stg}">${t("stage." + stg)}</span></dd>
+      <dt>${t("profile.source")}</dt><dd>${esc(c.source || na)}</dd>
+      <dt>${t("profile.need")}</dt><dd>${esc(c.need || na)}</dd>
+      <dt>${t("profile.interest")}</dt><dd>${c.interest ? esc(productOf(c.interest).name) : na}</dd>
+      <dt>${t("profile.nextCallLabel")}</dt><dd>${c.nextCallOn ? fmtDate(c.nextCallOn) : stg === "prospect" ? t("profile.notCalled") : na}</dd></dl>` : "";
+  const steps = careSteps(c);
+  const care = steps.length ? `<div class="small muted">${t("profile.careTitle", { date: fmtDate(c.lastBuy) })}</div><ul class="care-steps">${steps.map(x => {
+    const st = x.doneOn ? "done" : x.due > D.today ? "later" : daysBetween(x.due, D.today) > 14 ? "missed" : "due";
+    return `<li class="${st}"><b>${t("profile.careStep", { d: x.d })}</b> · ${fmtDate(x.due)} · ${t("profile.care." + st, { date: fmtDate(x.doneOn) })}</li>`;
+  }).join("")}</ul>` : "";
+  if (!info && !care) return "";
+  return `<div class="block-title">${t("profile.newTitle")} <button type="button" class="link inline" data-act="editc" data-c="${c.id}" data-focus="ce-source">${t("profile.edit")}</button></div>${info}${care}`;
 }
 
 // ---------- Chi tiết đơn: sửa, hủy, điều chỉnh, sửa hạn trả, phiếu ----------
@@ -791,6 +911,8 @@ function openEditCustomer(id, focus) {
   $("ce-cycle").value = c.cycleOverride ?? "";
   const auto = cycleOf(Object.assign({}, c, { cycleOverride: null }));
   $("ce-cycle-hint").textContent = t("cedit.cycleHint", { auto: cycleText(auto) });
+  $("ce-source").value = c.source || ""; $("ce-need").value = c.need || "";
+  $("ce-interest").innerHTML = `<option value="">${t("common.na")}</option>` + D.products.map(p => `<option value="${p.sku}"${p.sku === c.interest ? " selected" : ""}>${esc(p.name)}</option>`).join("");
   $("ce-invoice").checked = c.invoice.need; $("ce-inv-name").value = c.invoice.name; $("ce-inv-tax").value = c.invoice.tax;
   $("ce-inv-rows").hidden = !c.invoice.need;
   $("ce-error").hidden = true;
@@ -808,10 +930,11 @@ function submitEditCustomer(e) {
     : bad(payDays) || bad(cycle) || (cycle !== null && cycle < 1) ? t("cedit.badNumber") : bad(rate) || (rate !== null && rate > 100) ? t("cedit.badRate") : "";
   if (err) { $("ce-error").textContent = err; $("ce-error").hidden = false; return; }
   const next = { name, phone, group: $("ce-group").value, area: $("ce-area").value.trim() || null, deliveryPlace: $("ce-place").value.trim() || null,
-    payDays: payDays === null ? null : Math.round(payDays), surchargeRate: rate, cycleOverride: cycle === null ? null : Math.round(cycle) };
+    payDays: payDays === null ? null : Math.round(payDays), surchargeRate: rate, cycleOverride: cycle === null ? null : Math.round(cycle),
+    source: $("ce-source").value.trim() || null, need: $("ce-need").value.trim() || null, interest: $("ce-interest").value || null };
   const labels = { name: "cedit.name", phone: "cedit.phone", group: "cedit.group", area: "cedit.area", deliveryPlace: "cedit.place",
-    payDays: "cedit.payDays", surchargeRate: "cedit.rate", cycleOverride: "cedit.cycle" };
-  const shown = (k, v) => v === null || v === undefined || v === "" ? t("common.na") : k === "group" ? D.groups.find(g => g.id === v).name : String(v);
+    payDays: "cedit.payDays", surchargeRate: "cedit.rate", cycleOverride: "cedit.cycle", source: "profile.source", need: "profile.need", interest: "profile.interest" };
+  const shown = (k, v) => v === null || v === undefined || v === "" ? t("common.na") : k === "group" ? D.groups.find(g => g.id === v).name : k === "interest" ? productOf(v).name : String(v);
   const changes = Object.keys(next).filter(k => (c[k] ?? null) !== next[k]);
   changes.forEach(k => logC(c, t("log.edit", { field: t(labels[k]), from: shown(k, c[k]), to: shown(k, next[k]) })));
   Object.assign(c, next);
@@ -1051,6 +1174,42 @@ function selectCustomerForOrder(id) {
   renderOrder(); renderCustomers();
 }
 
+// ---------- Thêm khách tiềm năng ----------
+const leadState = { confirmed: false };
+function openLead() {
+  ["lead-name", "lead-phone", "lead-area", "lead-source", "lead-need"].forEach(id => { $(id).value = ""; });
+  $("lead-group").innerHTML = `<option value="">${t("newCustomer.pickGroup")}</option>` + D.groups.map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join("");
+  $("lead-interest").innerHTML = `<option value="">${t("common.na")}</option>` + D.products.filter(p => p.active).map(p => `<option value="${p.sku}">${esc(p.name)}</option>`).join("");
+  $("lead-owner").innerHTML = [t("newCustomer.owner"), "Sales A", "Sales B"].map(o => `<option>${esc(o)}</option>`).join("");
+  $("lead-call").value = D.today; $("lead-call").min = D.today;
+  leadState.confirmed = false; updateLeadWarning();
+  $("lead").hidden = false; $("lead-name").focus();
+}
+function updateLeadWarning() {
+  leadState.confirmed = false; $("lead-error").hidden = true;
+  const dups = findDuplicates($("lead-name").value, $("lead-phone").value);
+  $("lead-warning").hidden = !dups.length;
+  if (dups.length) $("lead-warning").innerHTML = `<b>${t("newCustomer.dupTitle")}</b><ul class="cards compact">${dups.map(d => pickerCard(d.c, d.reasons.join(", "))).join("")}</ul><p class="small">${t("newCustomer.dupHint")}</p>`;
+}
+function submitLead(e) {
+  e.preventDefault();
+  const name = $("lead-name").value.trim(), phone = $("lead-phone").value.trim(), group = $("lead-group").value, call = $("lead-call").value;
+  const err = !name || !phone || !group ? t("newCustomer.required") : (digits(phone).length < 9 || digits(phone).length > 11) ? t("newCustomer.phoneInvalid")
+    : call && call < D.today ? t("resp.badDate") : "";
+  if (err) { $("lead-error").textContent = err; $("lead-error").hidden = false; return; }
+  if (findDuplicates(name, phone).length && !leadState.confirmed) { leadState.confirmed = true; $("lead-warning").scrollIntoView({ block: "nearest" }); return; }
+  const n = D.customers.filter(c => c.id.startsWith("KH-TN")).length + 1;
+  const c = { id: "KH-TN" + pad2(n), name, group, phone, area: $("lead-area").value.trim() || null, owner: $("lead-owner").value, manualCycle: null, surchargeRate: null, payDays: null,
+    deliveryPlace: null, promised: {}, isNew: true, orders: [], payments: [], reminders: [], log: [], promisedPayOn: null, cycleOverride: null,
+    invoice: { need: false, name: "", tax: "" }, reconciled: null, source: $("lead-source").value.trim() || null, need: $("lead-need").value.trim() || null,
+    interest: $("lead-interest").value || null, nextCallOn: call && call > D.today ? call : null };
+  logC(c, t("log.lead"));
+  D.customers.push(c); derive(c);
+  $("lead").hidden = true;
+  renderStageFilters(); renderCustomers();
+  openCustomer(c.id, t("lead.saved", { name }));
+}
+
 // ---------- Công nợ ----------
 function renderDebts() {
   const rows = [];
@@ -1243,6 +1402,10 @@ function renderSettings() {
       <label class="field"><span>${t("settings.longAgo")}</span><input id="set-longago" type="number" min="1" step="0.1" inputmode="decimal" value="${D.longAgoFactor}"></label>
       <p class="muted small">${t("settings.moneyHint")}</p>
       <button type="button" class="primary" data-act="msave">${t("settings.saveMoney")}</button></div>
+    <div class="block"><div class="block-title">${t("settings.care")}</div>
+      <label class="field"><span>${t("settings.careDays")}</span><input id="set-care" type="text" inputmode="numeric" value="${D.settings.careDays.join(", ")}"></label>
+      <p class="muted small">${t("settings.careHint")}</p>
+      <button type="button" class="primary" data-act="csave">${t("settings.careSave")}</button></div>
     <p class="muted small">${t("settings.later")}</p>`;
 }
 function settingsAction(act, el) {
@@ -1282,6 +1445,69 @@ function settingsAction(act, el) {
     renderCustomers(); toast(t("settings.moneySaved"));
   }
   renderSettings();
+}
+
+// ---------- Kịch bản theo nhóm: "Khách nói… → Mình trả lời…" (không xóa, chỉ ẩn) ----------
+const scriptState = { g: "debt" };
+function renderScripts() {
+  const list = D.scripts.filter(x => x.group === scriptState.g);
+  $("scripts-body").innerHTML = `
+    <div class="chips">${["debt", "buy", "care"].map(g => `<button type="button" class="chip${scriptState.g === g ? " active" : ""}" data-act="scg" data-g="${g}">${t("group." + g)}</button>`).join("")}</div>
+    <p class="muted small">${t("scripts.hint")}</p>
+    <ul class="script-list">${list.map(x => `<li class="script${x.active === false ? " off" : ""}">
+      <label class="field"><span>${t("scripts.say")}</span><input type="text" data-say="${x.id}" value="${esc(x.say)}"></label>
+      <label class="field"><span>${t("scripts.reply")}</span><textarea rows="3" data-reply="${x.id}">${esc(x.reply)}</textarea></label>
+      <div class="row"><span class="small muted">${x.promise ? t("scripts.promiseFlag") : ""}${x.active === false ? t("scripts.isHidden") : ""}</span>
+        <button type="button" class="link" data-act="sctoggle" data-r="${x.id}">${t(x.active === false ? "settings.show" : "settings.hide")}</button></div></li>`).join("")}
+      <li class="script other"><b>${t("resp.other")}</b> <span class="small muted">${t("scripts.otherHint")}</span></li></ul>
+    <button type="button" class="primary" data-act="scsave">${t("scripts.save")}</button>
+    <div class="block"><div class="block-title">${t("scripts.add")}</div>
+      <label class="field"><span>${t("scripts.say")}</span><input id="sc-new-say" type="text"></label>
+      <label class="field"><span>${t("scripts.reply")}</span><textarea id="sc-new-reply" rows="3"></textarea></label>
+      <p id="sc-error" class="error small" hidden></p>
+      <button type="button" class="secondary" data-act="scadd">${t("settings.add")}</button></div>`;
+}
+function scriptsSave() {
+  let n = 0;
+  D.scripts.filter(x => x.group === scriptState.g).forEach(x => {
+    const say = document.querySelector(`[data-say="${x.id}"]`).value.trim(), reply = document.querySelector(`[data-reply="${x.id}"]`).value.trim();
+    if (say && (say !== x.say || reply !== x.reply)) { x.say = say; x.reply = reply; n++; }
+  });
+  toast(n ? t("scripts.saved", { n }) : t("cedit.noChange")); renderScripts();
+}
+function scriptsAdd() {
+  const say = $("sc-new-say").value.trim(), reply = $("sc-new-reply").value.trim();
+  if (!say || !reply) { $("sc-error").textContent = t("scripts.required"); $("sc-error").hidden = false; return; }
+  D.scripts.push({ id: scriptState.g[0] + "n" + (D.scripts.length + 1), group: scriptState.g, say, reply });
+  toast(t("scripts.added", { say })); renderScripts();
+}
+
+// ---------- Phân tích phản hồi: đếm loại câu trả lời theo nhóm ----------
+const anState = { days: 30 };
+function contactsIn(g, days) {
+  const from = addDays(D.today, -days + 1), out = [];
+  D.customers.forEach(c => c.reminders.forEach(r => { if (KIND_OF[g].includes(r.kind) && r.date >= from && r.date <= D.today) out.push({ c, r }); }));
+  return out.sort((a, b) => (b.r.date + b.r.hm).localeCompare(a.r.date + a.r.hm));
+}
+function renderAnalysis() {
+  const groups = ["debt", "buy", "care"].map(g => {
+    const all = contactsIn(g, anState.days), withResp = all.filter(x => x.r.resp);
+    const cnt = {}; withResp.forEach(x => { cnt[x.r.resp] = (cnt[x.r.resp] || 0) + 1; });
+    const rows = Object.keys(cnt).map(id => ({ id, n: cnt[id], say: (D.scripts.find(y => y.id === id) || { say: t("resp.other") }).say })).sort((a, b) => b.n - a.n);
+    return `<div class="block"><div class="block-title">${t("group." + g)} <span class="count">${withResp.length}</span></div>
+      <p class="small muted">${t("analysis.sub", { all: all.length, resp: withResp.length, none: all.length - withResp.length })}</p>
+      ${rows.length ? `<ul class="an-list">${rows.map(x => `<li data-act="detail" data-kind="resp" data-g="${g}" data-r="${x.id}" tabindex="0">
+        <div class="row"><span>${esc(x.say)}</span><b>${x.n} · ${Math.round(x.n / withResp.length * 100)}%</b></div>
+        <div class="rank-bar"><span style="width:${Math.max(3, x.n / withResp.length * 100)}%"></span></div></li>`).join("")}</ul>` : `<p class="muted small">${t("analysis.empty")}</p>`}</div>`;
+  }).join("");
+  $("analysis-body").innerHTML = `<div class="chips">${[7, 30, 90].map(d => `<button type="button" class="chip${anState.days === d ? " active" : ""}" data-act="andays" data-d="${d}">${t("analysis.days", { n: d })}</button>`).join("")}</div>
+    ${groups}<p class="muted small">${t("analysis.note")}</p>`;
+}
+function careSave() {
+  const raw = $("set-care").value.split(/[,\s]+/).filter(Boolean).map(Number);
+  const ok = raw.length >= 1 && raw.length <= 8 && raw.every((d, i) => Number.isInteger(d) && d >= 1 && d <= 365 && (i === 0 || d > raw[i - 1]));
+  if (!ok) { toast(t("settings.careInvalid")); return; }
+  D.settings.careDays = raw; toast(t("settings.careSaved", { list: raw.join(", ") })); renderSettings();
 }
 
 // ---------- Bấm vào con số: xem các giao dịch tạo nên nó ----------
@@ -1329,10 +1555,17 @@ function openDetail(kind, el) {
     });
     total = r.total; note = t("detail.tdebtNote");
   } else if (kind === "tcall") {
-    const tasks = todayTasks(), r = todayCall(tasks); title = t("detail.tcall", { date: fmtDate(D.today) });
+    const g = el.dataset.g, tasks = todayTasks(), r = todayCall(tasks, g);
+    title = t(g ? "detail.tcallG" : "detail.tcall", { date: fmtDate(D.today), g: g ? t("group." + g) : "" });
     rows = r.list.map(x => ({ label: esc(x.c.name), amount: x.c.debt > 0 ? x.c.debt : null, act: `data-act="open" data-c="${x.c.id}"`,
-      sub: x.reasons.map(rr => reasonText(rr, x.c)).join(" · ") + (x.ago === 0 ? " · " + t("today.remindedAt", { hm: x.remind.hm }) : "") }));
+      sub: (g ? "" : t("group." + x.type) + " · ") + x.reasons.map(rr => reasonText(rr, x.c)).join(" · ") + (x.ago === 0 ? " · " + t("today.remindedAt", { hm: x.remind.hm }) : "") }));
     note = t("detail.tcallNote", { n: tasks.hidden.length, d: D.settings.hideDays });
+  } else if (kind === "resp") {
+    const g = el.dataset.g, id = el.dataset.r, sc = D.scripts.find(y => y.id === id);
+    title = t("detail.resp", { g: t("group." + g), say: sc ? sc.say : t("resp.other"), n: anState.days });
+    rows = contactsIn(g, anState.days).filter(x => x.r.resp === id).map(({ c, r }) => ({ label: esc(c.name), amount: null, act: `data-act="open" data-c="${c.id}"`,
+      sub: `${fmtDate(r.date)} ${r.hm} · ${esc(r.by || c.owner)}${r.note ? " · " + t("profile.said") + ": " + esc(r.note) : ""}${r.next ? " · " + t("profile.nextStep") + ": " + esc(r.next) : ""}` }));
+    note = sc ? t("detail.respScript", { reply: sc.reply }) : "";
   } else if (kind === "weekpay") {
     const [from, to] = rangeOf("week", recon.anchor), m = el.dataset.m;
     title = t("detail.weekpay", { method: t("pay.method." + m), label: periodLabel("week", recon.anchor) });
@@ -1350,7 +1583,7 @@ function openDetail(kind, el) {
 }
 
 // ---------- sự kiện ----------
-function closeAllSheets() { ["sheet", "odetail", "adj", "pay", "slip", "detail", "promise", "cedit"].forEach(id => { $(id).hidden = true; }); }
+function closeAllSheets() { ["sheet", "odetail", "adj", "pay", "slip", "detail", "promise", "cedit", "resp", "lead"].forEach(id => { $(id).hidden = true; }); }
 function onAction(e) {
   const el = e.target.closest("[data-act]");
   if (!el) return;
@@ -1359,6 +1592,17 @@ function onAction(e) {
   switch (act) {
     case "open": $("detail").hidden = true; openCustomer(c.id); break;
     case "remind": remindNow(c, "debt"); break;
+    case "cared": remindNow(c, "care"); break;
+    case "resp": openResp(c, el.dataset.g); break;
+    case "rgroup": respState.g = el.dataset.g; respState.type = null; renderResp(); break;
+    case "rtype": respState.type = el.dataset.r; renderResp(); break;
+    case "stage": state.stage = el.dataset.s; renderStageFilters(); renderCustomers(); break;
+    case "scg": scriptState.g = el.dataset.g; renderScripts(); break;
+    case "scsave": scriptsSave(); break;
+    case "sctoggle": { const x = D.scripts.find(y => y.id === el.dataset.r); x.active = x.active === false; toast(t(x.active ? "scripts.shown" : "scripts.hidden", { say: x.say })); renderScripts(); break; }
+    case "scadd": scriptsAdd(); break;
+    case "andays": anState.days = +el.dataset.d; renderAnalysis(); break;
+    case "csave": careSave(); break;
     case "contacted": remindNow(c, "rebuy"); break;
     case "promise": openPromise(c); break;
     case "pay": openPay(c.id); break;
@@ -1400,7 +1644,7 @@ function bind() {
     const b = e.target.closest("[data-order]");
     if (b) { $("sheet").hidden = true; newOrder(b.dataset.order); show("order"); }
   });
-  ["odetail", "detail", "promise", "cedit", "adj", "pay"].forEach(id => $(id).addEventListener("click", e => { if (e.target === $(id)) $(id).hidden = true; }));
+  ["odetail", "detail", "promise", "cedit", "adj", "pay", "resp", "lead"].forEach(id => $(id).addEventListener("click", e => { if (e.target === $(id)) $(id).hidden = true; }));
   $("pay-form").addEventListener("submit", submitPay);
   $("pay-cancel").addEventListener("click", () => { $("pay").hidden = true; });
   ["pay-kind", "pay-target", "pay-amount"].forEach(id => $(id).addEventListener("input", updatePayForm));
@@ -1410,6 +1654,12 @@ function bind() {
   $("adj-cancel").addEventListener("click", () => { $("adj").hidden = true; });
   ["adj-kind", "adj-line", "adj-qty", "adj-newsku"].forEach(id => $(id).addEventListener("input", updateAdjPreview));
   $("cedit-form").addEventListener("submit", submitEditCustomer);
+  $("resp-form").addEventListener("submit", submitResp);
+  $("resp-cancel").addEventListener("click", () => { $("resp").hidden = true; });
+  $("lead-open").addEventListener("click", openLead);
+  $("lead-form").addEventListener("submit", submitLead);
+  $("lead-cancel").addEventListener("click", () => { $("lead").hidden = true; });
+  ["lead-name", "lead-phone"].forEach(id => $(id).addEventListener("input", updateLeadWarning));
   $("cedit-cancel").addEventListener("click", () => { $("cedit").hidden = true; });
   $("ce-invoice").addEventListener("change", e => { $("ce-inv-rows").hidden = !e.target.checked; });
   $("slip").addEventListener("click", e => { if (e.target === $("slip") || e.target.closest("[data-close-slip]")) $("slip").hidden = true; });
@@ -1501,6 +1751,7 @@ function init() {
   deriveAll();
   applyStaticText();
   renderFilters();
+  renderStageFilters();
   renderCustomers();
   newOrder(null);
   bind();
