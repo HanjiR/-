@@ -843,7 +843,12 @@ Việc cần làm:
 - 04/12/2026: Chủ duyệt **sao lưu tự động hằng ngày vào Google Drive riêng** ("làm luôn").
   - Đã chạy lên project chạy thử file `20261204190000_sao_luu_tu_dong.sql`. File này thêm 3 hàm, chỉ khóa bí mật gọi được; đã thử: khóa công khai gọi vào bị chặn (lỗi 401).
   - Thử ở máy tạm: file do hàm xuất ra khôi phục khớp **17/17 bảng**. Dấu vân tay của hàm trùng với của `sao_luu.py`.
-  - Đoạn chạy Apps Script đã thử với Google giả lập. **Chờ chủ làm 3 việc:** tạo khóa bí mật trên Supabase, dán vào Apps Script, chạy thử lần đầu.
+  - Đoạn chạy Apps Script đã thử với Google giả lập.
+- 05/12/2026: **Sao lưu tự động đã chạy thật.**
+  - Chủ đã tạo khóa `sao_luu_apps_script`, dán vào Apps Script (dự án "HH86 Food sao lưu"), cấp quyền, rồi chạy tay lần đầu lúc 10:00.
+  - Lần chạy đầu tạo file `HH86-sao-luu-2026-12-05-1000.json` trên Drive. Supabase ghi dòng nhật ký số 2 với số tổng khớp: 16 khách, 61 đơn, 55 khoản nợ, còn nợ 18.477.925đ, đã thu 60.609.925đ (số giả).
+  - Đã đặt lịch chạy mỗi ngày 2–3 giờ sáng (1 lịch, hàm `saoLuuHangNgay`).
+  - Việc tiếp theo: sáng 06/12 kiểm tra nhật ký sao lưu có dòng mới không. Theo mục 6, mỗi tháng thử khôi phục một lần.
   - **Chưa làm:** tự sao lưu mỗi ngày vào Google Drive riêng của chủ. Việc này là chạy tự động và cấp quyền, sẽ hỏi chủ trước Bước 1.
 
 **Còn chờ chủ quyết:**
