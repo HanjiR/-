@@ -107,18 +107,25 @@
       must(sb.from("receivable_balances").select("id, order_id, customer_id, arisen_on, due_on, total_outstanding, goods_paid, surcharge_paid")),
       must(sb.from("profiles").select("id, full_name")),
     ]);
-    const [payments, allocations, credits, contacts, adjustments] = await Promise.all([
-      must(sb.from("payments").select("id, customer_id, paid_on, amount, method, status, is_deposit")),
+    const [payments, allocations, credits, contacts, adjustments, depositUses, depositsHeld] = await Promise.all([
+      must(sb.from("payments").select("id, customer_id, order_id, paid_on, amount, method, status, is_deposit, created_at, created_by")),
       must(sb.from("payment_allocations").select("payment_id, receivable_id, goods_part, surcharge_part")),
       must(sb.from("customer_credits").select("customer_id, credit")),
       must(sb.from("contacts").select(CONTACT_COLS).order("contacted_at", { ascending: false })),
       must(sb.from("order_adjustments").select("id, order_line_id, kind, sku, unit_price, qty_change, goods_change, surcharge_change, reason, status, created_at, created_by, approved_by")),
+      must(sb.from("deposit_uses").select("id, customer_id, payment_id, order_id, amount, status, created_at, created_by, decided_by")),
+      must(sb.from("deposits_held").select("payment_id, customer_id, order_id, paid_on, amount, used, pending, held")),
     ]);
     D = L.buildModel({ settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles, payments, allocations, credits, adjustments }, today);
     D.longAgoPct = settings.long_ago_factor_pct;
     D.hideDays = settings.hide_days;
     D.contacts = contacts;
     D.balances = balances;
+    // Phần 3: khoản thu thô (cho mục Chờ duyệt), lần trừ cọc, cọc đang giữ.
+    D.payments = payments;
+    D.depositUses = depositUses;
+    D.depositsHeld = depositsHeld.map(x => ({ paymentId: x.payment_id, customerId: x.customer_id, orderId: x.order_id, paidOn: x.paid_on,
+      amount: Number(x.amount), used: Number(x.used), pending: Number(x.pending), held: Number(x.held) }));
     D.names = Object.fromEntries(profiles.map(p => [p.id, p.full_name]));
   }
 
@@ -248,6 +255,7 @@
       status = `${t("history.pending", { date: fmtDate(o.deliveryOn) })}
         <button type="button" class="${confirm ? "primary" : "secondary"} deliver-btn" data-deliver="${esc(o.id)}"${sheetState.busy ? " disabled" : ""}>${t(confirm ? "history.deliverConfirm" : "history.deliver")}</button>`;
       cls = "pending";
+      if (depositOfOrder(o.id) > 0) status += `<div class="small">${t("dep.onOrder", { amount: money(depositOfOrder(o.id)) })}</div>`;
       if (o.cancelRequestedAt) status += `<div class="small warn-text">${t("ocancel.requested", { who: esc(whoName(o.cancelRequestedBy)), reason: esc(o.cancelReason || "") })}</div>`;
       actions = editBtns;
     } else if (o.outstanding !== null && o.outstanding <= 0) {
@@ -285,9 +293,15 @@
         <div><div class="small muted">${t("customers.debt")}</div>
           <div class="debt-big">${c.debt > 0 ? `<span class="money debt">${money(c.debt)}</span>` : t("customers.noDebt")}</div>
           ${c.debt > 0 ? `<div class="small muted">${t("profile.debtDue")}: <b>${fmtDate(c.debtDue)}</b></div>` : ""}
-          ${c.credit > 0 ? `<div class="small">${t("profile.credit")}: <b class="money">${money(c.credit)}</b> · ${t("profile.creditHint")}</div>` : ""}</div>
-        ${c.debt > 0 ? `<button type="button" class="primary" data-pay="${esc(c.id)}">${t("profile.pay")}</button>` : ""}
+          ${c.credit > 0 ? `<div class="small">${t("profile.credit")}: <b class="money">${money(c.credit)}</b> · ${t("profile.creditHint")}</div>` : ""}
+          ${depositSummary(c)}</div>
+        <div class="debt-actions">
+          ${c.debt > 0 && canPay() ? `<button type="button" class="primary" data-pay="${esc(c.id)}">${t("profile.pay")}</button>` : ""}
+          ${c.debt > 0 && canPay() && depositFree(c.id) > 0 ? `<button type="button" class="secondary" data-duse="${esc(c.id)}">${t("duse.open")}</button>` : ""}
+          ${canPay() ? `<button type="button" class="link" data-deposit="${esc(c.id)}">${t("dep.open")}</button>` : ""}
+        </div>
       </div>
+      ${depositList(c)}
       <div class="block-title">${t("profile.stats")}</div>
       <dl class="kv">
         <dt>${t("profile.kgPerMonth")}</dt><dd>${c.kgPerMonth === null ? na : t("profile.kgPerMonthValue", { n: nf.format(c.kgPerMonth) })}</dd>
@@ -307,7 +321,7 @@
       <div class="block-title section">${t("profile.contacts")}</div>
       <ul class="contact-list">${contactHistory(c)}</ul>
       <div class="block-title section">${t("profile.payments")}</div>
-      <ul class="pay-list">${c.payments.length ? c.payments.map(p => `<li><span>${t("profile.paymentRow", { date: fmtDate(p.date), method: t("pay.method." + p.method) })}${p.status === "pending" ? ` · <i>${t("profile.paymentPending")}</i>` : ""}</span><b class="money">${money(p.amount)}</b></li>`).join("")
+      <ul class="pay-list">${c.payments.length ? c.payments.map(p => `<li class="${p.status === "rejected" ? "rejected" : ""}"><span>${t("profile.paymentRow", { date: fmtDate(p.date), method: t("pay.method." + p.method) })}${p.deposit ? " · " + t("dep.label") + orderNoText(c, p.orderId) : ""}${p.status === "pending" ? ` · <i>${t("profile.paymentPending")}</i>` : p.status === "rejected" ? ` · <i>${t("profile.paymentRejected")}</i>` : ""}</span><b class="money">${money(p.amount)}</b></li>`).join("")
         : `<li class="muted small">${t("profile.paymentsEmpty")}</li>`}</ul>`;
   }
   async function reloadAll() {
@@ -378,7 +392,7 @@
           : o.deliveryOn === D.today ? t("today.deliverToday") : t("today.deliverOn", { date: fmtDate(o.deliveryOn) });
         return `<li class="task" data-dorder="${esc(o.id)}" data-dcust="${esc(c.id)}">
           <div class="task-main" data-dprofile tabindex="0"><div class="task-top"><span class="card-name">${esc(c.name)}</span><b class="money">${money(o.total)}</b></div>
-          <div class="small${late ? " warn-text" : ""}">${t("history.order", { no: o.no })} · ${when}${o.cancelRequestedAt ? " · " + t("today.cancelAsked") : ""}</div></div>
+          <div class="small${late ? " warn-text" : ""}">${t("history.order", { no: o.no })} · ${when}${o.cancelRequestedAt ? " · " + t("today.cancelAsked") : ""}${depositOfOrder(o.id) > 0 ? " · " + t("dep.onOrderShort", { amount: money(depositOfOrder(o.id)) }) : ""}</div></div>
           <div class="task-actions"><button type="button" class="${confirm ? "primary" : "secondary"}" data-ddeliver>${t(confirm ? "history.deliverConfirm" : "history.deliver")}</button></div></li>`;
       }).join("")}</ul>`;
   }
@@ -391,7 +405,8 @@
       await must(sb.from("orders").update({ status: "delivered", delivery_on: D.today }).eq("id", oid).select("id").single());
       await reloadAll();
       const o2 = (findCustomer(cid).orders || []).find(x => x.id === oid) || o;
-      todayState.notice = t("history.delivered", { no: o2.no, time: o2.deliveredAt ? vnParts(o2.deliveredAt).hm : t("common.na"), total: money(o2.total), due: fmtDate(o2.due) });
+      todayState.notice = t("history.delivered", { no: o2.no, time: o2.deliveredAt ? vnParts(o2.deliveredAt).hm : t("common.na"), total: money(o2.total), due: fmtDate(o2.due) })
+        + depositDeliverNote(oid);
     } catch (er) {
       todayState.notice = t("history.deliverFailed", { reason: reason(er) });
     }
@@ -580,42 +595,141 @@
     }).join("");
   }
 
-  // ---------- Khách đã trả: ghi một khoản thu, máy chủ tự trừ vào đơn cũ nhất trước ----------
-  function openPay(id) {
-    const c = findCustomer(id);
+  // ---------- Khách đã trả / Ghi tiền cọc (phần 3) ----------
+  // Trả nợ: mặc định máy chủ tự trừ nợ cũ nhất trước; có thể chỉ định 1 đơn (trừ đơn đó trước, dư thì trừ nợ cũ nhất,
+  // hết nợ thì thành tiền trả trước). Tiền cọc: giữ riêng, không tự trừ; có thể gắn với 1 đơn chưa giao.
+  // Bán hàng ghi thì khoản thu chờ chủ hoặc kế toán xác nhận (máy chủ quyết, app chỉ báo lại).
+  function openPay(id, mode) {
+    const c = findCustomer(id), dep = mode === "deposit";
+    $("pay").dataset.id = id;
+    $("pay").dataset.mode = dep ? "deposit" : "pay";
+    $("pay-title").textContent = t(dep ? "dep.title" : "pay.title");
+    $("pay-owing-row").hidden = dep;
     $("pay-owing").textContent = money(c.debt);
-    $("pay-amount").value = c.debt;
+    $("pay-amount").value = dep ? "" : c.debt;
+    $("pay-amount-hint").hidden = dep;
+    $("pay-dep-hint").hidden = !dep;
+    const opts = dep ? c.orders.filter(o => o.status === "confirmed" || o.status === "draft")
+      : c.orders.filter(o => o.status === "delivered" && o.outstanding > 0);
+    $("pay-target-label").textContent = t(dep ? "dep.order" : "pay.target");
+    $("pay-target").innerHTML = `<option value="">${esc(t(dep ? "dep.noOrder" : "pay.targetAuto"))}</option>` + opts.map(o =>
+      `<option value="${esc(o.id)}">${esc(dep ? t("dep.orderOpt", { no: o.no, date: fmtDate(o.deliveryOn) }) : t("pay.targetOpt", { no: o.no, amount: money(o.outstanding) }))}</option>`).join("");
+    $("pay-target").value = "";
+    $("pay-target-wrap").hidden = !opts.length;
+    payHint();
     $("pay-method").value = "cash";
     $("pay-date").value = D.today;
     $("pay-date").max = D.today;
     $("pay-error").hidden = true;
     $("pay-extra").hidden = true;
     $("pay-save").disabled = false;
-    $("pay-save").textContent = t("pay.save");
-    $("pay").dataset.id = id;
+    $("pay-save").textContent = t(dep ? "dep.save" : "pay.save");
     $("pay").hidden = false;
+  }
+  function payHint() {
+    const dep = $("pay").dataset.mode === "deposit", c = findCustomer($("pay").dataset.id);
+    const o = c && c.orders.find(x => x.id === $("pay-target").value);
+    $("pay-fifo").hidden = dep;
+    $("pay-fifo").textContent = o ? t("pay.targetHint", { no: o.no }) : t("pay.fifo");
   }
   async function submitPay(e) {
     e.preventDefault();
-    const c = findCustomer($("pay").dataset.id);
+    const c = findCustomer($("pay").dataset.id), dep = $("pay").dataset.mode === "deposit";
     const amount = Math.round(Number($("pay-amount").value) || 0);
     if (amount <= 0) { $("pay-error").textContent = t("pay.invalid"); $("pay-error").hidden = false; return; }
     $("pay-save").disabled = true;
     $("pay-save").textContent = t("pay.saving");
     try {
       const row = await must(sb.from("payments").insert({ customer_id: c.id, amount, method: $("pay-method").value,
-        paid_on: $("pay-date").value || D.today, status: "confirmed" }).select("status").single());
+        paid_on: $("pay-date").value || D.today, status: "confirmed", is_deposit: dep, order_id: $("pay-target").value || null }).select("status").single());
       $("pay").hidden = true;
       await reloadAll();
       const c2 = findCustomer(c.id);
-      openCustomer(c.id, row.status === "pending" ? t("pay.pending")
+      openCustomer(c.id, dep ? t(row.status === "pending" ? "dep.pending" : "dep.done", { amount: money(amount) })
+        : row.status === "pending" ? t("pay.pending")
         : c2 && c2.debt <= 0 && c2.credit > 0 ? t("pay.doneCredit", { amount: money(amount), credit: money(c2.credit) })
         : t("pay.done", { amount: money(amount), left: money(c2 ? c2.debt : 0) }));
     } catch (er) {
-      $("pay-error").textContent = t("pay.failed", { reason: reason(er) });
+      $("pay-error").textContent = t(dep ? "dep.failed" : "pay.failed", { reason: reason(er) });
       $("pay-error").hidden = false;
       $("pay-save").disabled = false;
-      $("pay-save").textContent = t("pay.save");
+      $("pay-save").textContent = t(dep ? "dep.save" : "pay.save");
+    }
+  }
+
+  // ---------- Phần 3: tiền cọc đang giữ, trừ cọc vào nợ ----------
+  // Chủ, kế toán: trừ ngay. Bán hàng: gửi yêu cầu, chờ chủ hoặc kế toán duyệt (máy chủ quyết).
+  const canPay = () => !!me && (me.role === "owner" || me.role === "accountant" || me.role === "sales");
+  const canDecideMoney = () => !!me && (me.role === "owner" || me.role === "accountant");
+  const depositsOf = cid => (D.depositsHeld || []).filter(x => x.customerId === cid);
+  const depositFree = cid => depositsOf(cid).reduce((x, d) => x + Math.max(0, d.held - d.pending), 0);
+  const depositOfOrder = oid => (D.depositsHeld || []).filter(x => x.orderId === oid).reduce((x, d) => x + d.held, 0);
+  function orderNoText(c, oid) {
+    const o = oid && c.orders.find(x => x.id === oid);
+    return o ? " · " + t("dep.forOrder", { no: o.no }) : "";
+  }
+  function depositDeliverNote(oid) {
+    const held = depositOfOrder(oid);
+    return held > 0 ? " " + t("dep.deliverNote", { amount: money(held) }) : "";
+  }
+  function depositSummary(c) {
+    const list = depositsOf(c.id);
+    if (!list.length) return "";
+    const held = list.reduce((x, d) => x + d.held, 0), pending = list.reduce((x, d) => x + d.pending, 0);
+    return `<div class="small dep-sum">${t("dep.held")}: <b class="money">${money(held)}</b>${pending ? " · " + t("dep.pendingUse", { amount: money(pending) }) : ""}</div>`;
+  }
+  function depositList(c) {
+    const list = depositsOf(c.id);
+    if (!list.length) return "";
+    return `<ul class="dep-list">${list.map(d => `<li class="small">${t("dep.row", { amount: money(d.amount), date: fmtDate(d.paidOn) })}${orderNoText(c, d.orderId)}
+      · ${t("dep.rowHeld", { amount: money(d.held) })}</li>`).join("")}</ul>`;
+  }
+  function openDuse(cid) {
+    const c = findCustomer(cid);
+    const list = depositsOf(cid).filter(d => d.held - d.pending > 0);
+    if (!list.length) return;
+    $("duse").dataset.id = cid;
+    $("duse-owing").textContent = money(c.debt);
+    $("duse-from").innerHTML = list.map(d => `<option value="${esc(d.paymentId)}">${esc(t("duse.fromOpt", { amount: money(d.amount), date: fmtDate(d.paidOn), free: money(d.held - d.pending) }) + orderNoText(c, d.orderId))}</option>`).join("");
+    $("duse-from-wrap").hidden = list.length < 2;
+    const opts = c.orders.filter(o => o.status === "delivered" && o.outstanding > 0);
+    $("duse-order").innerHTML = `<option value="">${esc(t("duse.orderAuto"))}</option>` + opts.map(o =>
+      `<option value="${esc(o.id)}">${esc(t("pay.targetOpt", { no: o.no, amount: money(o.outstanding) }))}</option>`).join("");
+    $("duse-hint").textContent = t(canDecideMoney() ? "duse.hintNow" : "duse.hintAsk");
+    $("duse-save").textContent = t(canDecideMoney() ? "duse.save" : "duse.ask");
+    $("duse-save").disabled = false;
+    $("duse-error").hidden = true;
+    duseFrom();
+    $("duse").hidden = false;
+  }
+  function duseMax() {
+    const c = findCustomer($("duse").dataset.id), d = depositsOf(c.id).find(x => x.paymentId === $("duse-from").value);
+    return d ? Math.min(d.held - d.pending, c.debt) : 0;
+  }
+  function duseFrom() {
+    const max = duseMax();
+    $("duse-amount").value = max;
+    $("duse-max").textContent = t("duse.max", { amount: money(max) });
+  }
+  async function submitDuse(e) {
+    e.preventDefault();
+    const cid = $("duse").dataset.id, amount = Math.round(Number($("duse-amount").value) || 0), max = duseMax();
+    const err = amount <= 0 ? t("pay.invalid") : amount > max ? t("duse.tooMuch", { amount: money(max) }) : "";
+    if (err) { $("duse-error").textContent = err; $("duse-error").hidden = false; return; }
+    $("duse-save").disabled = true;
+    try {
+      const row = await must(sb.from("deposit_uses").insert({ payment_id: $("duse-from").value, amount, order_id: $("duse-order").value || null,
+        status: "approved" }).select("status").single());
+      $("duse").hidden = true;
+      await reloadAll();
+      const c2 = findCustomer(cid);
+      openCustomer(cid, row.status === "approved"
+        ? t("duse.done", { amount: money(amount), left: money(c2.debt), held: money(depositsOf(cid).reduce((x, d) => x + d.held, 0)) })
+        : t("duse.asked", { amount: money(amount) }));
+    } catch (er) {
+      $("duse-error").textContent = t("duse.failed", { reason: reason(er) });
+      $("duse-error").hidden = false;
+      $("duse-save").disabled = false;
     }
   }
 
@@ -628,7 +742,7 @@
       const o2 = (findCustomer(c.id).orders || []).find(x => x.id === o.id) || o;
       sheetState.busy = false;
       openCustomer(c.id, t("history.delivered", { no: o2.no, time: o2.deliveredAt ? vnParts(o2.deliveredAt).hm : t("common.na"),
-        total: money(o2.total), due: fmtDate(o2.due) }));
+        total: money(o2.total), due: fmtDate(o2.due) }) + depositDeliverNote(o.id));
     } catch (er) {
       sheetState.busy = false;
       sheetState.confirmDeliver = null;
@@ -831,7 +945,8 @@
     return t(saved.every(x => x.status === "approved") ? "adj.savedApproved" : "adj.savedPending", { no: o.no });
   }
 
-  // ---------- Phần 2: Chờ duyệt (chủ; kế toán chỉ thấy điều chỉnh) ----------
+  // ---------- Chờ duyệt (phần 2, thêm ở phần 3) ----------
+  // Chủ: tất cả. Kế toán: điều chỉnh, khoản thu chờ xác nhận (trả nợ, tiền cọc), yêu cầu trừ cọc.
   function pendingItems() {
     if (!me || (me.role !== "owner" && me.role !== "accountant")) return [];
     const owner = me.role === "owner", items = [];
@@ -843,6 +958,12 @@
         items.push({ type: "adj", c, o, g, late, at: g.at });
       });
     }));
+    (D.payments || []).filter(p => p.status === "pending").forEach(p => {
+      const c = findCustomer(p.customer_id); if (c) items.push({ type: "pay", c, p, at: p.created_at || "" });
+    });
+    (D.depositUses || []).filter(u => u.status === "pending").forEach(u => {
+      const c = findCustomer(u.customer_id); if (c) items.push({ type: "duse", c, u, at: u.created_at || "" });
+    });
     return items.sort((a, b) => (a.at || "").localeCompare(b.at || ""));
   }
   const approveState = { busy: false, notice: "" };
@@ -854,13 +975,20 @@
       let text, can = true, note = "";
       if (x.type === "cancel") text = t("approve.cancel", { no: x.o.no, name: x.c.name, who: whoName(x.o.cancelRequestedBy), reason: x.o.cancelReason || "" });
       else if (x.type === "rate") text = t("approve.rate", { no: x.o.no, name: x.c.name, from: pct(x.o.bp), to: pct(x.o.proposedBp) });
-      else {
+      else if (x.type === "pay") {
+        text = t(x.p.is_deposit ? "approve.deposit" : "approve.pay", { name: x.c.name, amount: money(Number(x.p.amount)),
+          method: t("pay.method." + x.p.method), date: fmtDate(x.p.paid_on) }) + (x.p.is_deposit ? orderNoText(x.c, x.p.order_id) : "")
+          + (x.p.created_by && D.names[x.p.created_by] ? t("approve.by", { who: whoName(x.p.created_by) }) : "");
+      } else if (x.type === "duse") {
+        text = t("approve.duse", { name: x.c.name, amount: money(Number(x.u.amount)), who: whoName(x.u.created_by) }) + orderNoText(x.c, x.u.order_id);
+        if (Number(x.u.amount) > x.c.debt) { note = t("approve.duseOver", { amount: money(x.c.debt) }); can = false; }
+      } else {
         text = t("approve.adj", { no: x.o.no, name: x.c.name, what: adjText(x.g), who: whoName(x.g.by), reason: x.g.reason });
         if (x.late) { note = t(me.role === "owner" ? "approve.lateOwner" : "approve.lateOnlyOwner", { n: L.RETURN_DAYS }); can = me.role === "owner"; }
       }
       const dis = approveState.busy ? " disabled" : "";
       return `<li class="approve-item"><div>${esc(text)}</div>${note ? `<div class="small warn-text">${esc(note)}</div>` : ""}
-        <div class="task-actions">${can ? `<button type="button" class="primary" data-approve="${i}"${dis}>${t("approve.yes")}</button>` : ""}
+        <div class="task-actions">${can ? `<button type="button" class="primary" data-approve="${i}"${dis}>${t(x.type === "pay" ? "approve.confirm" : "approve.yes")}</button>` : ""}
         <button type="button" class="secondary" data-reject="${i}"${dis}>${t("approve.no")}</button></div></li>`;
     };
     $("today-approve").innerHTML = `<div class="block-title">${t("approve.title", { n: items.length })}</div>
@@ -878,9 +1006,15 @@
         await must(sb.from("orders").update(yes ? { status: "cancelled" } : { cancel_requested_at: null }).eq("id", x.o.id).select("id").single());
       else if (x.type === "rate")
         await must(sb.from("orders").update(yes ? { surcharge_bp: x.o.proposedBp } : { proposed_surcharge_bp: null }).eq("id", x.o.id).select("id").single());
+      else if (x.type === "pay")
+        await must(sb.from("payments").update({ status: yes ? "confirmed" : "rejected" }).eq("id", x.p.id).select("id").single());
+      else if (x.type === "duse")
+        await must(sb.from("deposit_uses").update({ status: yes ? "approved" : "rejected" }).eq("id", x.u.id).select("id").single());
       else
         await must(sb.from("order_adjustments").update({ status: yes ? "approved" : "rejected" }).in("id", x.g.rows.map(r => r.id)).select("id"));
-      approveState.notice = t(yes ? "approve.doneYes" : "approve.doneNo", { no: x.o.no });
+      approveState.notice = x.type === "pay" ? t(yes ? "approve.donePayYes" : "approve.donePayNo", { amount: money(Number(x.p.amount)), name: x.c.name })
+        : x.type === "duse" ? t(yes ? "approve.doneDuseYes" : "approve.doneDuseNo", { amount: money(Number(x.u.amount)), name: x.c.name })
+        : t(yes ? "approve.doneYes" : "approve.doneNo", { no: x.o.no });
     } catch (er) {
       approveState.notice = t("approve.failed", { reason: reason(er) });
     }
@@ -1238,7 +1372,11 @@
       const c = findCustomer(sheetState.customerId);
       if (!c) return;
       const pay = e.target.closest("[data-pay]");
-      if (pay) { openPay(pay.dataset.pay); return; }
+      if (pay) { openPay(pay.dataset.pay, "pay"); return; }
+      const depo = e.target.closest("[data-deposit]");
+      if (depo) { openPay(depo.dataset.deposit, "deposit"); return; }
+      const du = e.target.closest("[data-duse]");
+      if (du) { openDuse(du.dataset.duse); return; }
       const dv = e.target.closest("[data-deliver]");
       if (dv) {
         if (sheetState.busy) return;
@@ -1349,9 +1487,13 @@
     $("paid-amount").addEventListener("input", e => {
       state.order.paidAmount = e.target.value === "" ? null : Math.max(0, Math.round(Number(e.target.value) || 0));
     });
+    $("pay-target").addEventListener("change", payHint);
+    $("duse-form").addEventListener("submit", submitDuse);
+    $("duse-cancel").addEventListener("click", () => { $("duse").hidden = true; });
+    $("duse-from").addEventListener("change", duseFrom);
     $("pay-amount").addEventListener("input", () => {
       const c = findCustomer($("pay").dataset.id), amount = Math.round(Number($("pay-amount").value) || 0);
-      const extra = c ? amount - c.debt : 0;
+      const extra = c && $("pay").dataset.mode !== "deposit" ? amount - c.debt : 0;
       $("pay-extra").hidden = extra <= 0;
       if (extra > 0) $("pay-extra").textContent = t("pay.extraHint", { amount: money(extra) });
     });

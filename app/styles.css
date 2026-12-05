@@ -219,3 +219,10 @@ div.kpi { cursor: default; }
 .kpi-g.active { border-color: var(--brand); background: #e8f4f7; }
 .more-btn { width: 100%; margin-top: 10px; min-height: 44px; }
 #today-less { display: block; margin: 6px auto 0; }
+
+/* Phần 3: tiền cọc */
+.debt-actions { display: grid; gap: 6px; justify-items: end; flex: none; }
+.debt-actions .secondary { min-height: 44px; }
+.dep-sum { margin-top: 4px; }
+.dep-list { list-style: none; margin: -6px 0 12px; padding: 0 2px; display: grid; gap: 4px; color: var(--muted, #666); }
+.pay-list li.rejected { text-decoration: line-through; opacity: .6; }

@@ -3,6 +3,7 @@
 - `migrations/`: các file tạo và thay đổi bảng, chạy theo thứ tự số trong tên file. Đã chạy rồi thì **không sửa file cũ**; muốn thay đổi thì thêm file mới.
 - `tests/buoc0_kiem_thu.sql`: bộ kiểm thử phân quyền và cách tính tiền.
 - `tests/phan2_kiem_thu.sql`: bộ kiểm thử phần 2 (sửa, bỏ sản phẩm, hủy có lý do, điều chỉnh trong và quá 30 ngày) theo từng vai trò.
+- `tests/phan3_kiem_thu.sql`: bộ kiểm thử phần 3 (chỉ định đơn khi ghi thu, tiền cọc, trừ cọc có duyệt, xác nhận khoản thu của bán hàng) theo từng vai trò.
 - `tests/phan1_kiem_thu.sql`: bộ kiểm thử bảng lần liên hệ và quyền của từng vai trò (chủ, kế toán, bán hàng A/B, marketing, chưa đăng nhập). Cả hai bộ thử chạy trong một giao dịch rồi `ROLLBACK` ở cuối, nên không để lại dữ liệu. Chỉ chạy trên cơ sở dữ liệu thử có dữ liệu giả.
 
 ## Bước 0
@@ -19,6 +20,7 @@
 | `20261205140000_phan1_lan_lien_he.sql` | Phần 1: bảng "lần liên hệ" (`contacts`: Đã nhắc, Hẹn ngày, Ghi phản hồi; không sửa, không xóa; bán hàng chỉ thấy và ghi khách mình phụ trách; kế toán chỉ ghi nhóm công nợ) và ô `settings.hide_days` (số ngày tạm ẩn, mặc định 2, chỉ chủ sửa) |
 | `20261205160000_phan2_sua_huy_dieu_chinh.sql` | Phần 2: `orders.cancel_reason` (bắt buộc khi hủy hoặc xin hủy); `order_lines.removed_at/removed_by` (bỏ sản phẩm khỏi đơn chưa giao bằng cách ghi "đã bỏ", không xóa, không tính tiền, không giao); trả hàng, giao nhầm quá 30 ngày kể từ ngày giao chỉ chủ duyệt |
 | `20261205170000_sao_luu_them_lan_lien_he.sql` | Sao lưu hằng ngày thêm bảng `contacts`. **Chỉ áp dụng sau khi chủ đã dán Code.gs phiên bản 2.** |
+| `20261205180000_phan3_tien_coc.sql` | Phần 3: bảng `deposit_uses` (lần trừ cọc), bảng xem `deposits_held` (cọc đang giữ), cọc chỉ gắn đơn chưa giao, cọc chỉ vào nợ qua lần trừ đã duyệt; sửa lỗi tiền chỉ định đơn bị trừ vào nợ đầu kỳ trước; sao lưu 19 bảng. |
 
 ## Dữ liệu giả (chỉ cho project chạy thử)
 

@@ -191,19 +191,39 @@
   <!-- Khách đã trả -->
   <div id="pay" class="sheet" hidden role="dialog" aria-modal="true">
     <form class="sheet-body" id="pay-form" novalidate>
-      <div class="sheet-head"><strong data-i18n="pay.title"></strong></div>
-      <p><span class="muted" data-i18n="pay.owing"></span>: <b class="money debt" id="pay-owing"></b></p>
+      <div class="sheet-head"><strong id="pay-title" data-i18n="pay.title"></strong></div>
+      <p id="pay-owing-row"><span class="muted" data-i18n="pay.owing"></span>: <b class="money debt" id="pay-owing"></b></p>
       <label class="field"><span data-i18n="pay.amount"></span><input id="pay-amount" type="number" inputmode="numeric" min="0" step="1000"></label>
-      <p class="muted small" data-i18n="pay.amountHint"></p>
+      <p class="muted small" id="pay-amount-hint" data-i18n="pay.amountHint"></p>
+      <p class="muted small" id="pay-dep-hint" data-i18n="dep.hint" hidden></p>
+      <label class="field" id="pay-target-wrap"><span id="pay-target-label" data-i18n="pay.target"></span><select id="pay-target"></select></label>
       <p id="pay-extra" class="warning small" hidden></p>
       <label class="field"><span data-i18n="pay.method"></span>
         <select id="pay-method"><option value="cash" data-i18n="pay.method.cash"></option><option value="transfer" data-i18n="pay.method.transfer"></option></select></label>
       <label class="field"><span data-i18n="pay.date"></span><input id="pay-date" type="date"></label>
-      <p class="muted small" data-i18n="pay.fifo"></p>
+      <p class="muted small" id="pay-fifo" data-i18n="pay.fifo"></p>
       <p id="pay-error" class="error small" role="alert" hidden></p>
       <div class="stack">
         <button type="submit" class="primary big" id="pay-save" data-i18n="pay.save"></button>
         <button type="button" class="secondary" id="pay-cancel" data-i18n="pay.cancel"></button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Phần 3: trừ cọc vào nợ -->
+  <div id="duse" class="sheet" hidden role="dialog" aria-modal="true">
+    <form class="sheet-body" id="duse-form" novalidate>
+      <div class="sheet-head"><strong data-i18n="duse.title"></strong></div>
+      <p><span class="muted" data-i18n="pay.owing"></span>: <b class="money debt" id="duse-owing"></b></p>
+      <label class="field" id="duse-from-wrap"><span data-i18n="duse.from"></span><select id="duse-from"></select></label>
+      <label class="field"><span data-i18n="duse.amount"></span><input id="duse-amount" type="number" inputmode="numeric" min="0" step="1000"></label>
+      <p class="muted small" id="duse-max"></p>
+      <label class="field"><span data-i18n="duse.order"></span><select id="duse-order"></select></label>
+      <p class="muted small" id="duse-hint"></p>
+      <p id="duse-error" class="error small" role="alert" hidden></p>
+      <div class="stack">
+        <button type="submit" class="primary big" id="duse-save"></button>
+        <button type="button" class="secondary" id="duse-cancel" data-i18n="pay.cancel"></button>
       </div>
     </form>
   </div>

@@ -139,8 +139,10 @@
     });
     Object.values(orders).forEach(list => list.sort((a, b) =>
       (b.deliveryOn || "").localeCompare(a.deliveryOn || "") || b.no - a.no));
-    (raw.payments || []).filter(p => !p.is_deposit && p.status !== "rejected").forEach(p =>
-      (payments[p.customer_id] = payments[p.customer_id] || []).push({ date: p.paid_on, amount: Number(p.amount), method: p.method, status: p.status }));
+    // Phần 3: lịch sử trả tiền có cả tiền cọc và khoản bị từ chối (ghi rõ), không ẩn dòng nào.
+    (raw.payments || []).forEach(p =>
+      (payments[p.customer_id] = payments[p.customer_id] || []).push({ date: p.paid_on, amount: Number(p.amount), method: p.method, status: p.status,
+        deposit: !!p.is_deposit, orderId: p.order_id || null }));
     Object.values(payments).forEach(list => list.sort((a, b) => b.date.localeCompare(a.date)));
     return { orders, payments };
   }
