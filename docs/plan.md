@@ -1123,6 +1123,13 @@ Việc cần làm:
   - Giao diện: "Khách đã trả" có ô "Trừ vào" (tự trừ nợ cũ nhất / chọn 1 đơn); nút "Ghi tiền cọc" (gắn được đơn chưa giao); hồ sơ khách hiện "Tiền cọc đang giữ" và nút "Trừ cọc vào nợ"; đơn có cọc ghi "có cọc"; bấm "Đã giao" đơn có cọc thì chỉ nhắc. Mục "Chờ duyệt" (chủ và kế toán) thêm khoản thu chờ xác nhận (trả nợ và tiền cọc) và yêu cầu trừ cọc; yêu cầu lớn hơn số đang nợ thì chỉ cho Từ chối. Lịch sử trả tiền hiện cả tiền cọc và khoản bị từ chối (gạch ngang).
   - Kiểm thử quyền (máy chủ, từng vai trò): phần 3 56/56; chạy lại bước 0 80/80, phần 1 42/42, phần 2 73/73. Kiểm thử trình duyệt với máy chủ giả: phần 3 chủ 11, bán hàng 7, kế toán 11; chạy lại phần 1, phần bù, phần 2: tất cả đạt.
   - Bản chạy thử có sẵn 2 khoản trả giả đang chờ xác nhận (không ghi người tạo); chúng sẽ hiện trong "Chờ duyệt".
+- 05/12/2026: **Chủ xác nhận phần 3 đạt.** Theo yêu cầu của chủ, bộ thử cố định `phan3_kiem_thu.sql` có thêm **nhóm thử khách có nợ đầu kỳ** (mục 8, thử 57–63): trả cho đơn được chọn, trả dư, trừ cọc, từ chối và xác nhận khoản thu của bán hàng. Kết quả 63/63. Đã thử ngược: cài lại tạm lỗi cũ thì 8 thử báo không đạt, nên lỗi quay lại sẽ bị bắt ngay. Commit `8648187`.
+- 05/12/2026: **Phần 4 (đối chiếu theo tuần, cài đặt): đã giải thích, CHƯA LÀM**, chờ chủ duyệt. Điểm lưu trước phần 4: commit `8648187`.
+  - Đối chiếu tiền tuần: thêm bảng `cash_checks` (mỗi lần đối chiếu một dòng; số theo app do máy chủ tính; lệch bắt buộc ghi lý do; không sửa, không xóa, đối chiếu lại là thêm dòng mới).
+  - Đối chiếu số dư nợ với khách: thêm bảng `balance_checks` (khớp hoặc lệch; số dư theo app do máy chủ tính; lệch bắt buộc ghi lệch thế nào; không tự sửa nợ, sửa bằng dòng điều chỉnh như cũ).
+  - Cài đặt (chỉ chủ): dùng bảng có sẵn (sản phẩm, bảng giá theo nhóm, nhóm khách, cài đặt chung). Thêm 1 cột `settings.today_limit` (số việc hiện sẵn ở Hôm nay, mặc định 10). Đề xuất thêm quy tắc: đổi giá là thêm dòng giá mới, không sửa dòng giá cũ, không đặt ngày áp dụng đã qua.
+  - Sao lưu thành 21 bảng (Code.gs tự đếm).
+  - Chưa làm ở phần 4: người dùng và phân quyền (cổng nhân viên), trần chi phí AI, sao lưu trong Cài đặt, lịch chăm khách mới, giá vốn.
   6. **Hoàn cọc để sau** (chưa làm ở phần 3). Ghi vào danh sách việc để sau: hoàn lại tiền cọc cho khách (khi hủy tiệc hoặc cọc dư), cần ghi bằng một dòng riêng, không xóa khoản cọc.
   - AI tự chọn (chủ có thể đổi): khi trừ cọc, tiền trừ vào đơn được gắn với cọc trước, rồi nợ cũ nhất; số trừ không vượt số cọc còn giữ và không vượt tổng nợ của khách; phần cọc chưa trừ vẫn là "cọc đang giữ", **không** tự thành tiền trả trước. Cọc đang giữ không làm giảm "Tổng công nợ" và "Cần thu hôm nay" cho đến khi được trừ.
 
