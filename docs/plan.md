@@ -356,6 +356,16 @@ Viết bằng lời. Mỗi "bảng" giống một tab trong Sheet.
 - **Dữ liệu cũ:** tab Giao dịch của Sổ có loại "NHẬP" và hai cột "Nhập kg", "Xuất kg". Khi nhập dữ liệu ở Bước 1, các dòng này được giữ nguyên trong đợt nhập, kèm nguồn, nhưng **không tính vào công nợ**. Giai đoạn kho sẽ dùng lại.
 - **Chưa thêm màn hình nào** cho tồn kho ở bản đầu.
 
+**Đối chiếu 4 điều kiện của chủ với bảng đang có trên app thật (05/12/2026).** Kết luận: **cả 4 điều làm được sau này mà không sửa bảng đơn** (`orders`, `order_lines`, `order_adjustments`). Phần 1 (Hôm nay, Đã nhắc, Hẹn ngày, Ghi phản hồi) chỉ thêm bảng "lần liên hệ" và vài cột ở bảng khách, không đụng bảng đơn và bảng sản phẩm. Không cần chừa thêm gì ở phần 1.
+1. **Đơn có từng dòng sản phẩm, sản phẩm là bảng riêng: ĐÃ CÓ.** Bảng `order_lines` mỗi dòng có mã sản phẩm (nối tới bảng `products`), đơn vị, số lượng đặt, số lượng đã giao, trạng thái giao. Đơn vị của dòng luôn lấy theo đơn vị gốc của sản phẩm, nên kho và đơn cùng một đơn vị. Số lượng lưu đến 3 chữ số lẻ (đến gam).
+2. **Đơn sang "đã giao" thì kho tự trừ: LÀM ĐƯỢC.** Lúc đơn chuyển sang Đã giao đã có một chỗ duy nhất trong cơ sở dữ liệu tự ghi số đã giao, giờ giao, người giao và tạo khoản nợ. Khi làm kho chỉ gắn thêm việc "ghi dòng xuất kho" vào đúng chỗ đó, không sửa bảng đơn.
+   - Lưu ý khi làm: tính theo **thay đổi của số lượng đã giao**, để giao thiếu hay giao bổ sung cũng trừ đúng.
+   - Đơn đã giao thì đã bị khóa (không sửa, không hủy). Giao thiếu, giao nhầm, trả hàng đi qua bảng điều chỉnh có mã sản phẩm và số lượng, nên kho cũng tự cộng/trừ theo khi điều chỉnh được duyệt.
+   - Khi làm cần chủ quyết: hàng trả về được bán lại hay tính là hỏng; đơn giao khi kho không đủ thì chặn hay cho âm kèm cảnh báo.
+3. **Nhập kho có ngày sản xuất / hạn dùng, hao hụt ghi bằng dòng điều chỉnh: LÀM ĐƯỢC bằng bảng mới.** Thêm bảng lô nhập (sản phẩm, số lượng, ngày sản xuất, hạn dùng, người nhập) và bảng dòng biến động kho như đã ghi ở trên. Hỏng, biếu, hàng mẫu, chênh lệch kiểm đếm là dòng điều chỉnh có lý do; không sửa, không xóa số cũ. Cơ sở dữ liệu đã có sẵn cơ chế chặn xóa và ghi nhật ký cho mọi bảng, bảng kho dùng lại được. Muốn biết lô nào đã xuất cho đơn nào thì ghi ở bảng kho (trừ lô cũ trước), không cần thêm cột vào dòng đơn.
+4. **Chỉ theo dõi 5–10 sản phẩm chính trước: LÀM ĐƯỢC.** Thêm một dấu "có theo dõi kho" cho sản phẩm: một cột mới ở **bảng sản phẩm**, không phải bảng đơn. Thêm cột mới không làm hỏng dữ liệu cũ. Sản phẩm không theo dõi thì giao đơn bình thường, không sinh dòng kho.
+- **Giữ từ giờ đến lúc làm kho:** đơn chỉ chuyển sang Đã giao qua đúng một đường như hiện nay. Mọi thay đổi số lượng sau khi giao đều đi qua bảng điều chỉnh. Mã sản phẩm và đơn vị gốc giữ ổn định như các ý ở trên.
+
 ### Cách hiển thị số liệu
 
 - Bấm vào con số nào cũng thấy danh sách giao dịch tạo nên nó.
@@ -1034,6 +1044,8 @@ Việc cần làm:
     - Có nút Thêm khách tiềm năng và Xuất Excel ngay trên màn.
   - **File Excel** thêm 3 cột: Nghề nghiệp, Địa chỉ, Ghi chú trao đổi gần nhất.
   - Khi làm thật: bảng khách thêm cột nghề nghiệp và địa chỉ (đổi bảng, sẽ báo chủ trước). Nhân viên chỉ thấy khách mình phụ trách; chỉ chủ được xuất file. Báo cáo này không đưa vào tài liệu chung vì có số điện thoại khách.
+
+- 05/12/2026: **Chủ hỏi 4 điều kiện để sau này thêm kho thành phẩm mà không sửa bảng đơn.** Đã đối chiếu với bảng thật: cả 4 điều làm được, không cần chừa thêm gì ở phần 1. Chi tiết ở mục 3.3. Kho vẫn để giai đoạn sau, chưa làm.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
