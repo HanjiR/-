@@ -935,6 +935,15 @@ Việc cần làm:
   - Để sau: thu gọn từng nhóm; lọc theo khu vực hoặc người phụ trách (gắn với cổng phân quyền).
   - Chưa đổi dữ liệu thật.
 
+- 05/12/2026: **Chủ chọn thứ tự đưa các màn của bản mẫu v4.1 vào app thật** (cách A). Chủ duyệt bản mẫu v4.1 xong mới bắt đầu.
+  - Thứ tự:
+    1. Màn Hôm nay, với nút Đã nhắc và Hẹn ngày (gồm hai con số đầu màn, dòng gọn, tạm ẩn khách vừa nhắc).
+    2. Sửa, hủy đơn chưa giao; ghi điều chỉnh (giao thiếu, giao nhầm, trả hàng).
+    3. Tiền cọc; chọn đơn khi ghi thu.
+    4. Đối chiếu theo tuần; Cài đặt.
+  - Mỗi phần là một bước riêng: giải thích trước, commit điểm lưu trước khi đổi bảng và báo mã commit, có kiểm thử máy chủ, đưa lên bản chạy thử (dữ liệu giả), báo danh sách "Kiểm tra", chờ chủ xác nhận rồi mới sang phần sau.
+  - Chưa làm gì trên app thật cho tới khi chủ duyệt bản mẫu v4.1.
+
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
 2. Chỗ chạy app chính thức: chốt sau phép thử ở Bước 0 và sau khi chủ tự kiểm giá, điều khoản. Bước 0 được thử Cloudflare bằng dữ liệu giả (04/12/2026).
