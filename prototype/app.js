@@ -1,4 +1,5 @@
-// HH86 – Bản mẫu bấm thử (Bước 0a). Chỉ có giao diện, dữ liệu giả, không lưu gì.
+// HH86 – Bản mẫu bấm thử (Bước 0a; v2 ngày 05/12/2026 thêm: Đã giao luôn / Khách đã trả ngay, nút Đã giao,
+// nút Khách đã trả, lịch sử đơn, số liệu từng khách, phiếu giao hàng). Chỉ có giao diện, dữ liệu giả, không lưu gì.
 // Mọi chữ trên giao diện lấy từ messages/vi.json (quy tắc 1 trong CLAUDE.md).
 "use strict";
 
@@ -69,6 +70,95 @@ function rateFor(c) {
   return { rate: D.defaultSurchargeRate, source: "default" };
 }
 
+// ---------- lịch sử đơn và trả tiền (dữ liệu giả, sinh cố định theo mã khách) ----------
+function seeded(str) {
+  let h = 2166136261;
+  for (const ch of str) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
+}
+const pad2 = n => String(n).padStart(2, "0");
+function nowHM() { const d = new Date(); return pad2(d.getHours()) + ":" + pad2(d.getMinutes()); }
+function payDaysOf(c) { return c.payDays !== null && c.payDays !== undefined ? c.payDays : groupOf(c).payDays; }
+function orderTotals(o) {
+  const goods = o.lines.reduce((s, l) => s + Math.round(l.qty * l.price), 0);
+  const surcharge = surchargeOf(goods, o.rate);
+  return { goods, surcharge, total: goods + surcharge };
+}
+
+function buildHistory() {
+  let no = 100;
+  const all = [];
+  D.customers.forEach(c => {
+    c.orders = []; c.payments = [];
+    const h = c.hist; if (!h) return;
+    const rnd = seeded(c.id), pd = payDaysOf(c), rate = rateFor(c).rate;
+    const last = h.anchor || { "KH-M01": "2026-11-27", "KH-M02": "2026-12-02", "KH-M03": "2026-11-20", "KH-M04": "2026-10-30",
+      "KH-M05": "2026-09-15", "KH-M06": "2026-11-29", "KH-M07": "2026-11-12", "KH-M09": "2026-11-18" }[c.id];
+    for (let i = 0; i < h.n; i++) {
+      const back = (h.n - 1 - i) * h.cycle + (i === h.n - 1 ? 0 : Math.floor(rnd() * 2));
+      const date = addDays(last, -back);
+      const qty = h.n === 1 ? h.qty : Math.max(1, h.qty + Math.round(rnd() * 2 - 1));
+      const price = (c.promised[h.sku] && c.promised[h.sku].date <= date) ? c.promised[h.sku].price : D.groupPrices[c.group][h.sku];
+      const hm = pad2(7 + Math.floor(rnd() * 10)) + ":" + pad2(Math.floor(rnd() * 60));
+      const o = { no: 0, date, deliveredAt: date + " " + hm, deliveredBy: c.owner, place: c.deliveryPlace && c.deliveryPlace !== "N/A" ? c.deliveryPlace : null,
+        lines: [{ sku: h.sku, qty, price }], rate, due: addDays(date, pd) };
+      c.orders.push(o); all.push(o);
+      const unpaid = i >= h.n - h.unpaid;
+      const t = orderTotals(o).total;
+      if (!unpaid) {
+        const payOn = addDays(date, pd === 0 ? 0 : Math.max(0, pd + Math.round(rnd() * 4 - 2)));
+        c.payments.push({ date: payOn < D.today ? payOn : D.today, amount: t, method: rnd() < 0.6 ? "transfer" : "cash" });
+      } else if (h.partial && i === h.n - h.unpaid) {
+        c.payments.push({ date: addDays(date, pd), amount: Math.round(t * 0.6 / 1000) * 1000, method: "transfer" });
+      }
+    }
+    if (h.pending) {
+      const o = { no: 0, date: addDays(D.today, 1), deliveredAt: null, deliveredBy: null, place: c.deliveryPlace,
+        lines: [{ sku: h.sku, qty: h.qty, price: D.groupPrices[c.group][h.sku] }], rate, due: null };
+      c.orders.push(o); all.push(o);
+    }
+  });
+  all.sort((a, b) => a.date.localeCompare(b.date)).forEach(o => { o.no = ++no; });
+  D.nextOrderNo = no + 1;
+}
+
+// Tính lại mọi con số của một khách từ lịch sử: nợ, hạn trả, lần mua gần nhất, chu kỳ, kg/tháng, thường trả sau bao lâu.
+// Tiền trả được trừ vào đơn đã giao cũ nhất trước.
+function derive(c) {
+  const delivered = c.orders.filter(o => o.deliveredAt).sort((a, b) => a.date.localeCompare(b.date) || a.no - b.no);
+  delivered.forEach(o => { Object.assign(o, orderTotals(o)); o.paid = 0; o.paidFullOn = null; });
+  c.payments.slice().sort((a, b) => a.date.localeCompare(b.date)).forEach(p => {
+    let left = p.amount;
+    for (const o of delivered) {
+      if (left <= 0) break;
+      const x = Math.min(left, o.total - o.paid);
+      if (x <= 0) continue;
+      o.paid += x; left -= x;
+      if (o.paid === o.total) o.paidFullOn = p.date;
+    }
+  });
+  const owing = delivered.filter(o => o.paid < o.total);
+  c.debt = owing.reduce((s, o) => s + o.total - o.paid, 0);
+  c.debtDue = owing.length ? owing.map(o => o.due).sort()[0] : null;
+  c.lastBuy = delivered.length ? delivered[delivered.length - 1].date : null;
+  c.orderCount = delivered.length;
+  const gaps = delivered.slice(1).map((o, i) => daysBetween(delivered[i].date, o.date));
+  c.medianCycle = delivered.length >= 3 ? median(gaps) : null;
+  const from = addDays(D.today, -90);
+  c.kgPerMonth = delivered.length ? Math.round(delivered.filter(o => o.date > from)
+    .reduce((s, o) => s + o.lines.reduce((x, l) => x + (productOf(l.sku).unit === "kg" ? l.qty : 0), 0), 0) / 3 * 10) / 10 : null;
+  const paidFull = delivered.filter(o => o.paidFullOn).slice(-5);
+  c.payAfter = paidFull.length ? { n: median(paidFull.map(o => daysBetween(o.date, o.paidFullOn))), k: paidFull.length } : null;
+  if (delivered.length) {
+    const cnt = {}; delivered.forEach(o => o.lines.forEach(l => { (cnt[l.sku] = cnt[l.sku] || []).push(l.qty); }));
+    const sku = Object.keys(cnt).sort((a, b) => cnt[b].length - cnt[a].length)[0];
+    const q = cnt[sku].slice().sort((x, y) => x - y), m = q.length >> 1;
+    c.usual = productOf(sku).name + " · " + nf.format(q.length % 2 ? q[m] : (q[m - 1] + q[m]) / 2) + " kg/lần";
+  } else c.usual = null;
+}
+function median(a) { if (!a.length) return null; const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2); }
+function deriveAll() { D.customers.forEach(derive); }
+
 // ---------- chữ tĩnh ----------
 function applyStaticText() {
   document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
@@ -132,17 +222,56 @@ function renderCustomers() {
   }).join("");
 }
 
-function openCustomer(id) {
-  const c = D.customers.find(x => x.id === id);
+const sheetState = { customerId: null, confirmDeliver: null, notice: "" };
+function openCustomer(id, notice) {
+  sheetState.customerId = id; sheetState.confirmDeliver = null; sheetState.notice = notice || "";
+  renderSheet();
+  $("sheet").hidden = false;
+}
+function historyRow(c, o) {
+  const kg = o.lines.reduce((x, l) => x + l.qty, 0);
+  let status, cls = "";
+  if (!o.deliveredAt) {
+    const confirm = sheetState.confirmDeliver === o.no;
+    status = `${t("history.pending", { date: fmtDate(o.date) })}
+      <button type="button" class="${confirm ? "primary" : "secondary"} deliver-btn" data-deliver="${o.no}">${t(confirm ? "history.deliverConfirm" : "history.deliver")}</button>`;
+    cls = "pending";
+  } else if (o.paid >= o.total) {
+    status = t("history.paid", { n: daysBetween(o.date, o.paidFullOn) }); cls = "paid";
+  } else {
+    const over = o.due < D.today;
+    status = t(over ? "history.owingOverdue" : "history.owing", { amount: money(o.total - o.paid), n: daysBetween(o.date, D.today) })
+      + (o.paid ? " · " + t("history.partial", { amount: money(o.paid) }) : "");
+    cls = over ? "overdue" : "owing";
+  }
+  const total = o.deliveredAt ? o.total : orderTotals(o).total;
+  return `<li class="hist ${cls}"${o.deliveredAt ? ` data-slip="${o.no}" tabindex="0"` : ""}>
+    <div class="hist-top"><span><b>${t("history.order", { no: o.no })}</b> · ${fmtDate(o.date)} · ${t("history.kg", { n: nf.format(kg) })}</span><b class="money">${money(total)}</b></div>
+    <div class="hist-status">${status}</div></li>`;
+}
+function renderSheet() {
+  const c = D.customers.find(x => x.id === sheetState.customerId);
   const st = statusOf(c);
   const r = rateFor(c);
   const na = t("common.na");
+  const orders = c.orders.slice().sort((a, b) => b.date.localeCompare(a.date) || b.no - a.no);
+  const pays = c.payments.slice().sort((a, b) => b.date.localeCompare(a.date));
   $("sheet-body").innerHTML = `
     <div class="sheet-head"><strong>${esc(c.name)}</strong><button type="button" class="link" data-close>${t("customers.close")}</button></div>
     <div class="card-sub">${esc(c.id)} · ${esc(groupOf(c).name)} · ${esc(c.phone)}</div>
     ${badgeHtml(st.badges)}
+    ${sheetState.notice ? `<p class="notice">${esc(sheetState.notice)}</p>` : ""}
+    <div class="debt-box">
+      <div><div class="small muted">${t("customers.debt")}</div>
+        <div class="debt-big">${c.debt > 0 ? `<span class="money debt">${money(c.debt)}</span>` : t("customers.noDebt")}</div>
+        ${c.debt > 0 ? `<div class="small muted">${t("profile.debtDue")}: <b>${fmtDate(c.debtDue)}</b></div>` : ""}</div>
+      ${c.debt > 0 ? `<button type="button" class="primary" data-pay="${c.id}">${t("profile.pay")}</button>` : ""}
+    </div>
+    <div class="block-title">${t("profile.stats")}</div>
     <dl class="kv">
-      <dt>${t("customers.debt")}</dt><dd>${c.debt > 0 ? `<span class="money debt">${money(c.debt)}</span>` : t("customers.noDebt")}</dd>
+      <dt>${t("profile.kgPerMonth")}</dt><dd>${c.kgPerMonth === null ? na : t("profile.kgPerMonthValue", { n: nf.format(c.kgPerMonth) })}</dd>
+      <dt>${t("profile.payAfter")}</dt><dd>${c.payAfter ? t("profile.payAfterValue", { n: c.payAfter.n, k: c.payAfter.k }) : na}</dd>
+      <dt>${t("profile.orderCount")}</dt><dd>${c.orderCount}</dd>
       <dt>${t("customers.lastBuy")}</dt><dd>${fmtDate(c.lastBuy)}</dd>
       <dt>${t("customers.cycle")}</dt><dd>${cycleText(st.cycle)}</dd>
       <dt>${t("customers.nextBuy")}</dt><dd>${st.cycle.source === "event" ? t("customers.eventOnly") : fmtDate(st.next)}</dd>
@@ -150,13 +279,82 @@ function openCustomer(id) {
       <dt>${t("customers.surchargeRate")}</dt><dd>${nf.format(r.rate)}% · ${t(r.source === "customer" ? "customers.surchargeCustom" : "customers.surchargeDefault")}</dd>
       <dt>${t("customers.owner")}</dt><dd>${esc(c.owner)}</dd>
     </dl>
-    <button type="button" class="primary big" data-order="${c.id}">${t("customers.createOrder")}</button>`;
-  $("sheet").hidden = false;
+    <button type="button" class="primary big" data-order="${c.id}">${t("customers.createOrder")}</button>
+    <div class="block-title section">${t("profile.history")}</div>
+    ${orders.some(o => o.deliveredAt) ? `<p class="muted small">${t("history.tapForSlip")}</p>` : ""}
+    <ul class="hist-list">${orders.length ? orders.map(o => historyRow(c, o)).join("") : `<li class="muted small">${t("profile.historyEmpty")}</li>`}</ul>
+    <div class="block-title section">${t("profile.payments")}</div>
+    <ul class="pay-list">${pays.length ? pays.map(p => `<li><span>${t("profile.paymentRow", { date: fmtDate(p.date), method: t("pay.method." + p.method) })}</span><b class="money">${money(p.amount)}</b></li>`).join("")
+      : `<li class="muted small">${t("profile.paymentsEmpty")}</li>`}</ul>`;
+}
+
+// ---------- Khách đã trả ----------
+function openPay(id) {
+  const c = D.customers.find(x => x.id === id);
+  $("pay-owing").textContent = money(c.debt);
+  $("pay-amount").value = c.debt;
+  $("pay-method").value = "cash";
+  $("pay-date").value = D.today;
+  $("pay-error").hidden = true;
+  $("pay").dataset.id = id;
+  $("pay").hidden = false;
+}
+function submitPay(e) {
+  e.preventDefault();
+  const c = D.customers.find(x => x.id === $("pay").dataset.id);
+  const amount = Math.round(Number($("pay-amount").value) || 0);
+  const err = amount <= 0 ? t("pay.invalid") : amount > c.debt ? t("pay.tooMuch", { amount: money(c.debt) }) : "";
+  if (err) { $("pay-error").textContent = err; $("pay-error").hidden = false; return; }
+  c.payments.push({ date: $("pay-date").value || D.today, amount, method: $("pay-method").value });
+  derive(c);
+  $("pay").hidden = true;
+  renderCustomers();
+  openCustomer(c.id, t("pay.done", { amount: money(amount), left: money(c.debt) }));
+}
+
+// ---------- Đã giao ----------
+function markDelivered(c, o) {
+  o.deliveredAt = D.today + " " + nowHM();
+  o.deliveredBy = t("newCustomer.owner");
+  o.date = D.today;
+  o.due = addDays(D.today, payDaysOf(c));
+  derive(c);
+}
+
+// ---------- Phiếu giao hàng ----------
+function openSlip(c, o) {
+  const [d, hm] = o.deliveredAt.split(" ");
+  const status = o.paid >= o.total ? t("slip.paidFull") : o.paid > 0 ? t("slip.paidPart", { paid: money(o.paid), left: money(o.total - o.paid) }) : t("slip.unpaid");
+  $("slip-body").innerHTML = `
+    <div class="slip" id="slip-paper">
+      <div class="slip-title">${t("slip.title")}</div>
+      <div class="slip-shop">${t("slip.shop")}</div>
+      <dl class="kv slip-kv">
+        <dt>${t("slip.no")}</dt><dd><b>#${o.no}</b></dd>
+        <dt>${t("slip.customer")}</dt><dd>${esc(c.name)}</dd>
+        <dt>${t("slip.place")}</dt><dd>${esc(o.place || t("common.na"))}</dd>
+        <dt>${t("slip.deliveredAt")}</dt><dd><b>${hm} · ${fmtDate(d)}</b></dd>
+        <dt>${t("slip.deliveredBy")}</dt><dd>${esc(o.deliveredBy)}</dd>
+      </dl>
+      <table class="slip-table"><thead><tr><th>${t("slip.product")}</th><th>${t("slip.qty")}</th><th>${t("slip.price")}</th><th>${t("slip.amount")}</th></tr></thead>
+        <tbody>${o.lines.map(l => `<tr><td>${esc(productOf(l.sku).name)}</td><td>${nf.format(l.qty)} ${t("unit." + productOf(l.sku).unit)}</td>
+          <td class="money">${nf.format(l.price)}</td><td class="money">${nf.format(Math.round(l.qty * l.price))}</td></tr>`).join("")}</tbody></table>
+      <div class="slip-sum">
+        <div class="row"><span>${t("order.goodsTotal")}</span><span class="money">${money(o.goods)}</span></div>
+        <div class="row"><span>${t("order.surchargeAmount")} (${nf.format(o.rate)}%)</span><span class="money">${money(o.surcharge)}</span></div>
+        <div class="row grand"><span>${t("order.grandTotal")}</span><span class="money">${money(o.total)}</span></div>
+        <div class="row"><span>${t("slip.due")}</span><span>${fmtDate(o.due)}</span></div>
+        <div class="row"><span>${t("slip.paidStatus")}</span><span><b>${status}</b></span></div>
+      </div>
+    </div>
+    <p class="muted small center">${t("slip.hint")}</p>
+    <button type="button" class="secondary" data-close-slip>${t("slip.close")}</button>`;
+  $("slip").hidden = false;
 }
 
 // ---------- Màn 2: nhập đơn ----------
 function newOrder(customerId) {
-  state.order = { customerId: customerId || null, lines: [], deliveryDate: addDays(D.today, 1), deliveryPlace: "", shippingPayer: "na", rateOverride: null };
+  state.order = { customerId: customerId || null, lines: [], deliveryDate: D.today, deliveryPlace: "", shippingPayer: "na", rateOverride: null, delivered: true, paidNow: false };
   if (customerId) applyCustomerToOrder();
 }
 
@@ -220,6 +418,11 @@ function renderOrder() {
     </li>`;
   }).join("") : `<li class="muted small">${t("order.noLines")}</li>`;
 
+  $("delivered-now").checked = o.delivered;
+  $("paid-now").checked = o.paidNow;
+  $("paid-now").disabled = !o.delivered;
+  $("paid-now-row").classList.toggle("disabled", !o.delivered);
+  $("delivery-date").disabled = o.delivered;
   $("delivery-date").value = o.deliveryDate;
   $("delivery-place").value = o.deliveryPlace;
   $("shipping-payer").value = o.shippingPayer;
@@ -349,10 +552,23 @@ function selectCustomerForOrder(id) {
 
 function saveOrder() {
   const tt = totals();
+  const o = state.order, c = D.customers.find(x => x.id === o.customerId);
+  const rec = { no: D.nextOrderNo++, date: o.deliveryDate, deliveredAt: null, deliveredBy: null,
+    place: o.deliveryPlace || null, lines: o.lines.filter(l => l.qty > 0).map(l => ({ sku: l.sku, qty: l.qty, price: l.price })), rate: tt.rate, due: null };
+  c.orders.push(rec);
+  if (o.delivered) {
+    markDelivered(c, rec);
+    if (o.paidNow) { c.payments.push({ date: D.today, amount: rec.total, method: "cash" }); derive(c); }
+  }
+  renderCustomers();
+  const msg = !o.delivered ? t("order.saved.pending", { date: fmtDate(rec.date) })
+    : o.paidNow ? t("order.saved.paid", { total: money(rec.total) }) : t("order.saved.debt", { total: money(rec.total), due: fmtDate(rec.due) });
   $("saved-body").innerHTML = `
-    <h2>${t("order.saved.title")}</h2>
-    <p>${t("order.saved.body", { total: money(tt.total), due: fmtDate(tt.due) })}</p>
+    <h2>${t("order.saved.titleNo", { no: rec.no })}</h2>
+    <p>${msg}</p>
+    <p class="muted small">${t("order.saved.note")}</p>
     <div class="stack">
+      ${o.delivered ? `<button type="button" class="secondary" data-slip-saved="${c.id}|${rec.no}">${t("order.saved.viewSlip")}</button>` : ""}
       <button type="button" class="primary big" data-again>${t("order.saved.newOrder")}</button>
       <button type="button" class="secondary" data-tocustomers>${t("order.saved.backToCustomers")}</button>
     </div>`;
@@ -371,8 +587,30 @@ function bind() {
   $("sheet").addEventListener("click", e => {
     if (e.target === $("sheet") || e.target.closest("[data-close]")) $("sheet").hidden = true;
     const b = e.target.closest("[data-order]");
-    if (b) { $("sheet").hidden = true; newOrder(b.dataset.order); show("order"); }
+    if (b) { $("sheet").hidden = true; newOrder(b.dataset.order); show("order"); return; }
+    const c = D.customers.find(x => x.id === sheetState.customerId);
+    const pay = e.target.closest("[data-pay]");
+    if (pay) { openPay(pay.dataset.pay); return; }
+    const dv = e.target.closest("[data-deliver]");
+    if (dv) {
+      const no = +dv.dataset.deliver, o = c.orders.find(x => x.no === no);
+      if (sheetState.confirmDeliver !== no) { sheetState.confirmDeliver = no; sheetState.notice = ""; renderSheet(); return; }
+      markDelivered(c, o); renderCustomers();
+      openCustomer(c.id, t("history.delivered", { no, time: nowHM(), total: money(o.total), due: fmtDate(o.due) }));
+      return;
+    }
+    const sl = e.target.closest("[data-slip]");
+    if (sl) openSlip(c, c.orders.find(x => x.no === +sl.dataset.slip));
   });
+  $("pay-form").addEventListener("submit", submitPay);
+  $("pay-cancel").addEventListener("click", () => { $("pay").hidden = true; });
+  $("slip").addEventListener("click", e => { if (e.target === $("slip") || e.target.closest("[data-close-slip]")) $("slip").hidden = true; });
+  $("delivered-now").addEventListener("change", e => {
+    const o = state.order; o.delivered = e.target.checked;
+    if (o.delivered) o.deliveryDate = D.today; else { o.paidNow = false; o.deliveryDate = addDays(D.today, 1); }
+    renderOrder();
+  });
+  $("paid-now").addEventListener("change", e => { state.order.paidNow = e.target.checked; });
 
   $("order-customer").addEventListener("click", e => { if (e.target.closest("#pick-customer")) openPicker(); });
   $("picker-close").addEventListener("click", () => { $("picker").hidden = true; });
@@ -419,6 +657,8 @@ function bind() {
   });
   $("save-order").addEventListener("click", saveOrder);
   $("saved").addEventListener("click", e => {
+    const sv = e.target.closest("[data-slip-saved]");
+    if (sv) { const [cid, no] = sv.dataset.slipSaved.split("|"); const c = D.customers.find(x => x.id === cid); openSlip(c, c.orders.find(x => x.no === +no)); return; }
     if (e.target.closest("[data-again]")) { $("saved").hidden = true; newOrder(null); renderOrder(); }
     if (e.target.closest("[data-tocustomers]")) { $("saved").hidden = true; newOrder(null); show("customers"); }
   });
@@ -436,6 +676,8 @@ function init() {
     console.error("HH86 prototype: messages or fake data failed to load");
     return;
   }
+  buildHistory();
+  deriveAll();
   applyStaticText();
   renderFilters();
   renderCustomers();
