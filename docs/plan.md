@@ -1056,6 +1056,20 @@ Việc cần làm:
 - 05/12/2026: **Phần 1 chọn cách (A):** chỉ thêm bảng "lần liên hệ" và ô "số ngày tạm ẩn" trong Cài đặt. Các cột mới của bảng khách (nghề nghiệp, địa chỉ, người giới thiệu, ngày đám, ngày liên hệ đầu, trạng thái không mua) để tới phần khách mới, sau mốc kiểm tra 2 tuần.
 - 05/12/2026: **Bản mẫu v5.5:** Báo cáo khách tiềm năng ghi rõ "Phát sinh khách" (ngày liên hệ đầu tiên) và "Gọi lại gần nhất" (ngày, cách đây bao nhiêu ngày; chưa gọi thì ghi "Chưa gọi lại lần nào"). Thêm cách sắp xếp "Lâu chưa gọi lại" để khách chưa gọi hoặc gọi lâu nhất lên đầu. File Excel thêm cột "Số ngày từ lần gọi gần nhất".
 
+- 05/12/2026: **Phần 1 đã làm trên bản chạy thử (dữ liệu giả), chờ chủ kiểm tra.** Điểm lưu trước khi đổi bảng: commit `f83844f`.
+  - **Bảng mới `contacts` (lần liên hệ).** Mỗi lần bấm Đã nhắc, Hẹn ngày, Ghi phản hồi là một dòng. Các cột:
+    - khách, giờ liên hệ (máy chủ tự ghi, không ghi lùi được), người ghi (máy chủ tự ghi);
+    - nhóm việc (công nợ / đến thời điểm mua / khách mới cần chăm), loại thao tác, kênh (gọi, Zalo, Facebook, tại cửa hàng);
+    - loại câu trả lời, lời khách nói, bước tiếp theo, ngày hẹn gọi lại, ngày khách hẹn trả (chỉ nhóm công nợ);
+    - kết quả với khách tiềm năng (chưa mua / mua / không mua, không mua bắt buộc lý do), mốc chăm (để trống, dùng sau mốc 2 tuần).
+    - Không ai sửa, không ai xóa, kể cả chủ. Ghi sai thì ghi thêm dòng mới. Mọi lần ghi vào nhật ký.
+    - Quyền: chủ xem và ghi tất cả; kế toán xem tất cả, chỉ ghi nhóm công nợ; bán hàng chỉ xem và ghi khách mình phụ trách; marketing và người chưa đăng nhập không xem, không ghi.
+  - **Cột mới `settings.hide_days`**: số ngày tạm ẩn khách vừa nhắc, mặc định 2, chỉ chủ sửa (ô ở cuối màn Hôm nay, chỉ chủ thấy).
+  - **Thay đổi so với lời giải thích trước (05/12/2026):** ngày khách hẹn trả **chỉ lưu trong bảng lần liên hệ, không ghi vào ô "ngày hẹn trả" của bảng công nợ**. Lý do: bảng công nợ chỉ cho chủ và kế toán sửa; để nhân viên ghi được hẹn trả mà không mở quyền sửa bảng công nợ, giữ ngày hẹn ở bảng lần liên hệ. Màn Hôm nay đọc ngày hẹn từ lần liên hệ gần nhất có hẹn trả. Ít đụng bảng cũ hơn.
+  - **Màn Hôm nay** (tab đầu tiên, mở app là vào thẳng): 3 nhóm có số đếm; mỗi khách hiện một lần theo việc gấp nhất (hẹn trả đã tới ngày → quá hạn → đến hạn hôm nay → hẹn gọi lại → khách tiềm năng chưa gọi → đến kỳ mua lại → lâu chưa mua). Dòng gọn có nút Gọi và Đã nhắc; bấm dòng hiện Hẹn ngày, Ghi phản hồi, Xem hồ sơ. Khách vừa liên hệ tạm ẩn theo số ngày cài đặt, có dòng "Đang ẩn N khách", bấm xem được. Khách hẹn trả ngày sau thì không bị nhắc nợ tới ngày hẹn; nếu lâu chưa mua thì vẫn hiện ở nhóm mua (quy tắc v4.2). Khách tiềm năng "Không mua" rời danh sách gọi nhưng vẫn còn trong danh sách khách. Chọn "Mua" thì mở màn nhập đơn.
+  - Hồ sơ khách có thêm "Lịch sử liên hệ".
+  - **Cần chủ duyệt trước khi có dữ liệu thật — sao lưu:** bảng `contacts` chưa có trong bản sao lưu hằng đêm. Muốn thêm thì phải sửa hàm xuất trên Supabase và file Apps Script chủ đang chạy (đang kiểm đúng 17 bảng, sẽ thành 18). Đây là thay đổi hệ thống đang chạy và lịch tự động, nên chưa làm. Trên bản chạy thử chỉ có dữ liệu giả nên chưa mất gì.
+
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
 2. Chỗ chạy app chính thức: chốt sau phép thử ở Bước 0 và sau khi chủ tự kiểm giá, điều khoản. Bước 0 được thử Cloudflare bằng dữ liệu giả (04/12/2026).

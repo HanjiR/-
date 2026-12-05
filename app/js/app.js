@@ -8,7 +8,7 @@
   let sb = null;       // kết nối Supabase
   let me = null;       // { id, full_name, role }
 
-  const state = { screen: "customers", search: "", group: "all", order: null, busy: false };
+  const state = { screen: "today", search: "", group: "all", order: null, busy: false };
 
   // ---------- tiện ích ----------
   function t(key, vars) {
@@ -96,7 +96,7 @@
   async function loadData() {
     const today = L.todayLocal();
     const [settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles] = await Promise.all([
-      must(sb.from("settings").select("default_surcharge_bp, long_ago_factor_pct").eq("id", 1).single()),
+      must(sb.from("settings").select("default_surcharge_bp, long_ago_factor_pct, hide_days").eq("id", 1).single()),
       must(sb.from("customer_groups").select("code, name, default_cycle_days, default_pay_days, is_active").order("name")),
       must(sb.from("products").select("sku, name, base_unit, is_active").order("sku")),
       must(sb.from("group_prices").select("group_code, sku, price, effective_from")),
@@ -107,13 +107,17 @@
       must(sb.from("receivable_balances").select("id, order_id, customer_id, arisen_on, due_on, total_outstanding, goods_paid, surcharge_paid")),
       must(sb.from("profiles").select("id, full_name")),
     ]);
-    const [payments, allocations, credits] = await Promise.all([
+    const [payments, allocations, credits, contacts] = await Promise.all([
       must(sb.from("payments").select("id, customer_id, paid_on, amount, method, status, is_deposit")),
       must(sb.from("payment_allocations").select("payment_id, receivable_id, goods_part, surcharge_part")),
       must(sb.from("customer_credits").select("customer_id, credit")),
+      must(sb.from("contacts").select(CONTACT_COLS).order("contacted_at", { ascending: false })),
     ]);
     D = L.buildModel({ settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles, payments, allocations, credits }, today);
     D.longAgoPct = settings.long_ago_factor_pct;
+    D.hideDays = settings.hide_days;
+    D.contacts = contacts;
+    D.names = Object.fromEntries(profiles.map(p => [p.id, p.full_name]));
   }
 
   async function enterApp() {
@@ -139,16 +143,18 @@
     renderFilters();
     renderCustomers();
     newOrder(null);
-    show("customers");
+    show("today");
   }
 
   // ---------- điều hướng ----------
   function show(screen) {
     state.screen = screen;
+    $("screen-today").hidden = screen !== "today";
     $("screen-customers").hidden = screen !== "customers";
     $("screen-order").hidden = screen !== "order";
     $("screen-report").hidden = screen !== "report";
     document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.screen === screen));
+    if (screen === "today") renderToday();
     if (screen === "order") renderOrder();
     if (screen === "report") renderReport();
     window.scrollTo(0, 0);
@@ -272,6 +278,8 @@
       <div class="block-title section">${t("profile.history")}</div>
       ${c.orders.some(o => o.status === "delivered") ? `<p class="muted small">${t("history.tapForSlip")}</p>` : ""}
       <ul class="hist-list">${c.orders.length ? c.orders.map(historyRow).join("") : `<li class="muted small">${t("profile.historyEmpty")}</li>`}</ul>
+      <div class="block-title section">${t("profile.contacts")}</div>
+      <ul class="contact-list">${contactHistory(c)}</ul>
       <div class="block-title section">${t("profile.payments")}</div>
       <ul class="pay-list">${c.payments.length ? c.payments.map(p => `<li><span>${t("profile.paymentRow", { date: fmtDate(p.date), method: t("pay.method." + p.method) })}${p.status === "pending" ? ` · <i>${t("profile.paymentPending")}</i>` : ""}</span><b class="money">${money(p.amount)}</b></li>`).join("")
         : `<li class="muted small">${t("profile.paymentsEmpty")}</li>`}</ul>`;
@@ -280,6 +288,191 @@
     try { await loadData(); $("data-error").hidden = true; }
     catch (er) { $("data-error").textContent = reason(er); $("data-error").hidden = false; }
     renderFilters(); renderCustomers();
+    if (state.screen === "today") renderToday();
+  }
+
+  // ---------- Màn Hôm nay (phần 1): Gọi, Đã nhắc, Hẹn ngày, Ghi phản hồi ----------
+  const CONTACT_COLS = "id, customer_id, contacted_at, task_group, action, channel, response_code, customer_said, next_step, call_back_on, promised_pay_on, outcome, lost_reason, created_by";
+  const GROUPS = ["debt", "buy", "care"];
+  const CHANNELS = ["call", "zalo", "facebook", "shop"];
+  const RESP = { debt: ["d1", "d2", "d3", "d4", "d5", "d6"], buy: ["b1", "b2", "b3", "b4", "b5", "b6"], care: ["c1", "c2", "c3", "c4", "c5", "c6"] };
+  const todayState = { group: "all", open: null, showHidden: false, notice: "" };
+  const whoName = id => (D.names && D.names[id]) || t("common.na");
+  // Kế toán chỉ ghi được liên hệ nhóm công nợ (máy chủ cũng chặn).
+  const canWriteGroup = g => me && (me.role === "owner" || me.role === "sales" || (me.role === "accountant" && g === "debt"));
+  function reasonText(r) {
+    if (r.why === "promised") return r.late > 0 ? t("reason.promisedLate", { date: fmtDate(r.date), n: r.late }) : t("reason.promised", { date: fmtDate(r.date) });
+    if (r.why === "overdue") return t("reason.overdue", { n: r.days });
+    if (r.why === "callback") return t("reason.callback", { date: fmtDate(r.date) });
+    if (r.why === "rebuy") return t("reason.rebuy", { date: fmtDate(r.next) });
+    if (r.why === "longAgo") return t("reason.longAgo", { n: r.days });
+    return t("reason." + r.why);
+  }
+  function tasksNow() { return L.todayTasks(D, D.contacts, D.hideDays, D.longAgoPct); }
+  function taskRow(x, hiddenRow) {
+    const c = x.c, open = todayState.open === c.id && !hiddenRow, ci = x.info;
+    const tel = c.phone ? `<a class="btn-call" href="tel:${esc(L.digits(c.phone))}" data-callnum>${t("today.call")}</a>` : `<span class="muted small">${t("today.noPhone")}</span>`;
+    const last = ci.last ? `<div class="small muted">${t("today.lastContact", { date: fmtDate(ci.lastDate), who: esc(whoName(ci.last.created_by)) })}</div>` : "";
+    const can = canWriteGroup(x.group);
+    return `<li class="task${open ? " open" : ""}" data-task="${esc(c.id)}" data-g="${x.group}">
+      <div class="task-main" data-toggle tabindex="0">
+        <div class="task-top"><span class="card-name">${esc(c.name)}</span>${c.debt > 0 ? `<b class="money debt">${money(c.debt)}</b>` : ""}</div>
+        <div class="small">${x.reasons.map(reasonText).map(esc).join(" · ")}</div>${last}
+      </div>
+      ${hiddenRow ? "" : `<div class="task-actions">${tel}${can ? `<button type="button" class="secondary" data-remind>${t("today.reminded")}</button>` : ""}</div>`}
+      ${open ? `<div class="task-more">
+        ${can ? `<button type="button" class="secondary" data-schedule>${t("today.schedule")}</button>
+        <button type="button" class="secondary" data-respond>${t("today.respond")}</button>` : ""}
+        <button type="button" class="link" data-profile>${t("today.profile")}</button></div>` : ""}
+    </li>`;
+  }
+  function renderToday() {
+    const tk = tasksNow();
+    const count = g => tk.active.filter(x => x.group === g).length;
+    $("today-date").textContent = t("today.date", { date: fmtDate(D.today) }) + " · " + t("today.doneToday", { n: tk.doneToday });
+    $("today-groups").innerHTML = [`<button type="button" class="chip${todayState.group === "all" ? " active" : ""}" data-tg="all">${t("today.all")} <span class="count">${tk.active.length}</span></button>`]
+      .concat(GROUPS.map(g => `<button type="button" class="chip${todayState.group === g ? " active" : ""}" data-tg="${g}">${t("group." + g)} <span class="count">${count(g)}</span></button>`)).join("");
+    const list = tk.active.filter(x => todayState.group === "all" || x.group === todayState.group);
+    const sections = (todayState.group === "all" ? GROUPS : [todayState.group]).map(g => {
+      const rows = list.filter(x => x.group === g);
+      if (!rows.length) return todayState.group === "all" ? "" : `<li class="muted small">${t("today.empty")}</li>`;
+      return `<li class="sect-head"><b>${t("group." + g)}</b><span>${rows.length}</span></li>` + rows.map(x => taskRow(x, false)).join("");
+    }).join("");
+    $("today-list").innerHTML = sections || `<li class="muted small">${t("today.empty")}</li>`;
+    $("today-notice").hidden = !todayState.notice;
+    $("today-notice").textContent = todayState.notice;
+    const h = tk.hidden.length;
+    $("today-hidden-line").hidden = !h;
+    $("today-hidden-line").textContent = (D.hideDays ? t("today.hiddenLine", { n: h, d: D.hideDays }) : t("today.hiddenLineZero", { n: h }))
+      + " · " + t(todayState.showHidden ? "today.hideHidden" : "today.showHidden");
+    $("today-hidden").hidden = !(h && todayState.showHidden);
+    $("today-hidden").innerHTML = h && todayState.showHidden ? `<li class="sect-head"><b>${t("today.hiddenTitle")}</b><span>${h}</span></li>` + tk.hidden.map(x => taskRow(x, true)).join("") : "";
+    $("today-settings").hidden = !(me && me.role === "owner");
+    if (document.activeElement !== $("hide-days")) $("hide-days").value = D.hideDays;
+  }
+  async function addContact(row) {
+    const saved = await must(sb.from("contacts").insert(row).select(CONTACT_COLS).single());
+    D.contacts.unshift(saved);
+    return saved;
+  }
+  async function remindNow(id, group) {
+    if (state.busy) return;
+    const c = findCustomer(id);
+    state.busy = true;
+    try {
+      await addContact({ customer_id: id, task_group: group, action: "reminded", channel: "call" });
+      todayState.open = null;
+      todayState.notice = D.hideDays ? t("today.remindedDone", { name: c.name, d: D.hideDays }) : t("today.remindedDoneZero", { name: c.name });
+    } catch (er) { todayState.notice = t("contact.failed", { reason: reason(er) }); }
+    finally { state.busy = false; }
+    renderToday();
+  }
+  // Hẹn ngày gọi lại.
+  function openSchedule(id, group) {
+    const c = findCustomer(id);
+    $("csched").dataset.id = id; $("csched").dataset.g = group;
+    $("csched-name").textContent = c.name; $("csched-group").textContent = t("group." + group);
+    $("csched-date").value = L.addDays(D.today, 1); $("csched-date").min = D.today;
+    $("csched-next").value = ""; $("csched-error").hidden = true;
+    $("csched-save").disabled = false; $("csched-save").textContent = t("contact.save");
+    $("csched").hidden = false;
+  }
+  async function submitSchedule(e) {
+    e.preventDefault();
+    const id = $("csched").dataset.id, g = $("csched").dataset.g, date = $("csched-date").value;
+    const err = !date ? t("contact.needDate") : date < D.today ? t("contact.pastDate") : "";
+    if (err) { $("csched-error").textContent = err; $("csched-error").hidden = false; return; }
+    $("csched-save").disabled = true; $("csched-save").textContent = t("contact.saving");
+    try {
+      await addContact({ customer_id: id, task_group: g, action: "scheduled", call_back_on: date, next_step: $("csched-next").value.trim() || null });
+      $("csched").hidden = true; todayState.open = null;
+      todayState.notice = t("today.saved", { name: findCustomer(id).name });
+      afterContactSaved(id);
+    } catch (er) {
+      $("csched-error").textContent = t("contact.failed", { reason: reason(er) }); $("csched-error").hidden = false;
+      $("csched-save").disabled = false; $("csched-save").textContent = t("contact.save");
+    }
+  }
+  // Ghi phản hồi: kênh, câu trả lời, lời khách nói, bước tiếp theo, hẹn gọi lại, hẹn trả, kết quả với khách tiềm năng.
+  const respState = { channel: "call", outcome: null };
+  function fillRespCodes() {
+    const g = $("cresp-group").value;
+    $("cresp-code").innerHTML = `<option value="">${t("contact.responsePick")}</option>` + RESP[g].map(k => `<option value="${k}">${esc(t("resp." + k))}</option>`).join("");
+    $("cresp-promise-row").hidden = g !== "debt";
+    if (g !== "debt") $("cresp-promise").value = "";
+  }
+  function renderRespChips() {
+    $("cresp-channels").innerHTML = CHANNELS.map(k => `<button type="button" class="chip${respState.channel === k ? " active" : ""}" data-ch="${k}">${t("channel." + k)}</button>`).join("");
+    $("cresp-outcomes").innerHTML = ["not_yet", "bought", "lost"].map(k => `<button type="button" class="chip${respState.outcome === k ? " active" : ""}" data-oc="${k}">${t("contact.outcome." + k)}</button>`).join("");
+    $("cresp-lost-row").hidden = respState.outcome !== "lost";
+    $("cresp-bought").hidden = respState.outcome !== "bought";
+  }
+  function openRespond(id, group) {
+    const c = findCustomer(id);
+    $("cresp").dataset.id = id;
+    $("cresp-name").textContent = c.name;
+    const groups = GROUPS.filter(canWriteGroup);
+    $("cresp-group").innerHTML = groups.map(g => `<option value="${g}"${g === group ? " selected" : ""}>${t("group." + g)}</option>`).join("");
+    fillRespCodes();
+    ["cresp-said", "cresp-next", "cresp-promise", "cresp-callback", "cresp-lost"].forEach(k => { $(k).value = ""; });
+    $("cresp-promise").min = D.today; $("cresp-callback").min = D.today;
+    respState.channel = "call"; respState.outcome = null;
+    $("cresp-outcome-row").hidden = c.status !== "prospect";
+    renderRespChips();
+    $("cresp-error").hidden = true; $("cresp-save").disabled = false; $("cresp-save").textContent = t("contact.save");
+    $("cresp").hidden = false;
+  }
+  async function submitRespond(e) {
+    e.preventDefault();
+    const id = $("cresp").dataset.id, c = findCustomer(id), g = $("cresp-group").value;
+    const code = $("cresp-code").value || null, said = $("cresp-said").value.trim(), promise = $("cresp-promise").value || null,
+      callback = $("cresp-callback").value || null, lost = $("cresp-lost").value.trim(), outcome = c.status === "prospect" ? respState.outcome : null;
+    const err = (promise && promise < D.today) || (callback && callback < D.today) ? t("contact.pastDate")
+      : outcome === "lost" && !lost ? t("contact.needLostReason")
+      : !code && !said && !outcome ? t("contact.needSomething") : "";
+    if (err) { $("cresp-error").textContent = err; $("cresp-error").hidden = false; return; }
+    $("cresp-save").disabled = true; $("cresp-save").textContent = t("contact.saving");
+    try {
+      await addContact({ customer_id: id, task_group: g, action: "response", channel: respState.channel, response_code: code,
+        customer_said: said || null, next_step: $("cresp-next").value.trim() || null, call_back_on: callback,
+        promised_pay_on: g === "debt" ? promise : null, outcome, lost_reason: outcome === "lost" ? lost : null });
+      $("cresp").hidden = true; todayState.open = null;
+      todayState.notice = t("today.saved", { name: c.name });
+      if (outcome === "bought") { newOrder(id); show("order"); return; }
+      afterContactSaved(id);
+    } catch (er) {
+      $("cresp-error").textContent = t("contact.failed", { reason: reason(er) }); $("cresp-error").hidden = false;
+      $("cresp-save").disabled = false; $("cresp-save").textContent = t("contact.save");
+    }
+  }
+  function afterContactSaved(id) {
+    if (!$("sheet").hidden && sheetState.customerId === id) renderSheet();
+    if (state.screen === "today") renderToday();
+  }
+  async function saveHideDays() {
+    const v = Number($("hide-days").value);
+    if (!Number.isInteger(v) || v < 0 || v > 30 || $("hide-days").value === "") { $("hide-days-msg").textContent = t("today.hideDaysBad"); $("hide-days-msg").hidden = false; return; }
+    try {
+      await must(sb.from("settings").update({ hide_days: v }).eq("id", 1).select("hide_days").single());
+      D.hideDays = v; $("hide-days-msg").textContent = t("today.hideDaysSaved", { d: v });
+    } catch (er) { $("hide-days-msg").textContent = t("contact.failed", { reason: reason(er) }); }
+    $("hide-days-msg").hidden = false;
+    renderToday();
+  }
+  function contactHistory(c) {
+    const list = L.customerContacts(D.contacts || [], c.id);
+    if (!list.length) return `<li class="muted small">${t("profile.contactsEmpty")}</li>`;
+    return list.map(x => {
+      const p = vnParts(x.contacted_at), extra = [];
+      if (x.response_code) extra.push("<i>“" + esc(t("resp." + x.response_code)) + "”</i>");
+      if (x.customer_said) extra.push(esc(x.customer_said));
+      if (x.next_step) extra.push(t("contact.next") + ": " + esc(x.next_step));
+      if (x.promised_pay_on) extra.push(t("profile.contactPromise", { date: fmtDate(x.promised_pay_on) }));
+      if (x.call_back_on) extra.push(t("profile.contactCallBack", { date: fmtDate(x.call_back_on) }));
+      if (x.outcome) extra.push(x.outcome === "lost" ? t("profile.contactLost", { reason: esc(x.lost_reason || "") }) : t("contact.outcome." + x.outcome));
+      return `<li><div class="small"><b>${t("profile.contactRow", { date: fmtDate(p.date), hm: p.hm, action: t("action." + x.action), channel: t("channel." + x.channel), who: esc(whoName(x.created_by)) })}</b> · ${t("group." + x.task_group)}</div>
+        ${extra.length ? `<div class="small">${extra.join(" · ")}</div>` : ""}</li>`;
+    }).join("");
   }
 
   // ---------- Khách đã trả: ghi một khoản thu, máy chủ tự trừ vào đơn cũ nhất trước ----------
@@ -700,6 +893,31 @@
       const sl = e.target.closest("[data-slip]");
       if (sl) openSlip(c, c.orders.find(x => x.id === sl.dataset.slip));
     });
+    $("today-groups").addEventListener("click", e => { const b = e.target.closest("[data-tg]"); if (!b) return; todayState.group = b.dataset.tg; todayState.notice = ""; renderToday(); });
+    const onTask = e => {
+      const li = e.target.closest("[data-task]"); if (!li) return;
+      const id = li.dataset.task, g = li.dataset.g;
+      if (e.target.closest("[data-callnum]")) return;
+      if (e.target.closest("[data-remind]")) { remindNow(id, g); return; }
+      if (e.target.closest("[data-schedule]")) { openSchedule(id, g); return; }
+      if (e.target.closest("[data-respond]")) { openRespond(id, g); return; }
+      if (e.target.closest("[data-profile]")) { openCustomer(id); return; }
+      if (e.target.closest("[data-toggle]")) {
+        if (li.closest("#today-hidden")) { openCustomer(id); return; }
+        todayState.open = todayState.open === id ? null : id; renderToday();
+      }
+    };
+    $("today-list").addEventListener("click", onTask);
+    $("today-hidden").addEventListener("click", onTask);
+    $("today-hidden-line").addEventListener("click", () => { todayState.showHidden = !todayState.showHidden; renderToday(); });
+    $("hide-days-save").addEventListener("click", saveHideDays);
+    $("csched-form").addEventListener("submit", submitSchedule);
+    $("csched-cancel").addEventListener("click", () => { $("csched").hidden = true; });
+    $("cresp-form").addEventListener("submit", submitRespond);
+    $("cresp-cancel").addEventListener("click", () => { $("cresp").hidden = true; });
+    $("cresp-group").addEventListener("change", fillRespCodes);
+    $("cresp-channels").addEventListener("click", e => { const b = e.target.closest("[data-ch]"); if (!b) return; respState.channel = b.dataset.ch; renderRespChips(); });
+    $("cresp-outcomes").addEventListener("click", e => { const b = e.target.closest("[data-oc]"); if (!b) return; respState.outcome = respState.outcome === b.dataset.oc ? null : b.dataset.oc; renderRespChips(); });
     $("pay-form").addEventListener("submit", submitPay);
     $("pay-cancel").addEventListener("click", () => { $("pay").hidden = true; });
     $("slip").addEventListener("click", e => { if (e.target === $("slip") || e.target.closest("[data-close-slip]")) $("slip").hidden = true; });

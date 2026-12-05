@@ -149,7 +149,8 @@ button { font: inherit; cursor: pointer; }
 #slip { z-index: 12; }
 
 /* v2: báo cáo tổng hợp */
-.tabbar { grid-template-columns: 1fr 1fr 1fr; }
+.tabbar { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.tab { font-size: 14px; padding: 14px 2px; white-space: nowrap; }
 .period-nav { display: flex; justify-content: space-between; align-items: center; margin: 6px 0 10px; }
 .stat-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
 .stat { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
@@ -167,3 +168,24 @@ button { font: inherit; cursor: pointer; }
 .prod-table th { color: var(--muted); font-weight: 600; font-size: 13px; }
 .badge.top { background: #2e8b57; margin-left: 6px; }
 .hist.cancelled { opacity: .6; }
+
+/* Phần 1: màn Hôm nay */
+.tasks { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.tasks .sect-head { display: flex; justify-content: space-between; align-items: center; background: #eef2f6; border-radius: 8px;
+  padding: 6px 10px; font-size: 14px; margin-top: 6px; }
+.task { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; }
+.task.open { border-color: var(--brand); }
+.task-main { cursor: pointer; }
+.task-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.task-top .card-name { min-width: 0; overflow-wrap: anywhere; }
+.task-actions, .task-more { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; align-items: center; }
+.task-actions > *, .task-more > button.secondary { flex: 1 1 0; min-height: 40px; }
+.btn-call { display: inline-flex; align-items: center; justify-content: center; border-radius: 10px; background: var(--brand);
+  color: var(--brand-ink); text-decoration: none; font-weight: 600; min-height: 40px; }
+.hidden-line { display: block; width: 100%; text-align: left; background: #f6f8fa; border: 1px dashed var(--line); border-radius: 10px;
+  padding: 10px 12px; margin: 0 0 12px; font: inherit; font-size: 14px; color: inherit; cursor: pointer; }
+[hidden] { display: none !important; }
+.chip .count { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 999px; background: rgba(0,0,0,.08); font-size: 12px; text-align: center; }
+.contact-list { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.contact-list li { border-left: 3px solid var(--line); padding: 4px 8px; }
+textarea { width: 100%; font: inherit; padding: 10px; border: 1px solid var(--line); border-radius: 10px; box-sizing: border-box; }

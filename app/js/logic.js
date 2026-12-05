@@ -276,7 +276,75 @@
     return "KH-" + String(max + 1).padStart(4, "0");
   }
 
+
+  // ---------- Màn Hôm nay (phần 1) ----------
+  // Thứ tự gấp: hẹn trả đã tới ngày → quá hạn → đến hạn hôm nay → hẹn gọi lại → khách tiềm năng chưa gọi → đến kỳ mua lại → lâu chưa mua.
+  const TIER = { promised: 0, overdue: 1, dueToday: 2, callback: 4, newLead: 5, rebuy: 6, longAgo: 7 };
+  // Ngày (giờ Việt Nam) của một mốc thời gian máy chủ.
+  function dateOf(ts) { return todayLocal(new Date(ts)); }
+  // Tóm tắt lịch sử liên hệ của một khách (danh sách đã xếp mới nhất trước).
+  function contactInfo(list) {
+    const last = list[0] || null;
+    const prom = list.find(x => x.promised_pay_on);
+    const outcome = list.find(x => x.task_group === "care" && x.outcome);
+    return {
+      last, lastDate: last ? dateOf(last.contacted_at) : null, count: list.length,
+      callback: last && last.call_back_on ? { date: last.call_back_on, group: last.task_group } : null,
+      promise: prom ? prom.promised_pay_on : null,
+      lost: !!(outcome && outcome.outcome === "lost"),
+    };
+  }
+  function groupOfTask(r) {
+    if (r.tier <= 2) return "debt";
+    if (r.why === "newLead") return "care";
+    if (r.why === "callback") return r.group;
+    return "buy";
+  }
+  // contacts: các dòng bảng lần liên hệ. Trả về { active, hidden, doneToday }.
+  function todayTasks(D, contacts, hideDays, longAgoPct) {
+    const today = D.today, by = {};
+    contacts.slice().sort((a, b) => b.contacted_at.localeCompare(a.contacted_at))
+      .forEach(x => (by[x.customer_id] = by[x.customer_id] || []).push(x));
+    const active = [], hidden = [];
+    let doneToday = 0;
+    D.customers.forEach(c => {
+      const ci = contactInfo(by[c.id] || []), R = [];
+      if (ci.lastDate === today) doneToday++;
+      if (c.debt > 0) {
+        if (ci.promise && ci.promise > today) { /* khách đã hẹn trả, chờ tới ngày */ }
+        else if (ci.promise) R.push({ why: "promised", date: ci.promise, late: daysBetween(ci.promise, today) });
+        else if (c.debtDue && c.debtDue < today) R.push({ why: "overdue", days: daysBetween(c.debtDue, today) });
+        else if (c.debtDue === today) R.push({ why: "dueToday" });
+      }
+      if (ci.callback && ci.callback.date <= today) R.push({ why: "callback", date: ci.callback.date, group: ci.callback.group });
+      if (c.status === "prospect") {
+        if (!ci.count) R.push({ why: "newLead" });
+      } else if (c.status === "active") {
+        const st = statusOf(D, c, longAgoPct);
+        if (st.badges.includes("longAgo")) R.push({ why: "longAgo", days: daysBetween(c.lastBuy, today), next: st.next });
+        else if (st.badges.includes("dueSoon")) R.push({ why: "rebuy", next: st.next });
+      }
+      if (c.status === "prospect" && ci.lost) { const i = R.findIndex(r => r.why === "callback" || r.why === "newLead"); if (i >= 0) R.splice(i, 1); }
+      if (!R.length) return;
+      R.forEach(r => { r.tier = TIER[r.why]; });
+      R.sort((a, b) => a.tier - b.tier);
+      const task = { c, reasons: R, group: groupOfTask(R[0]), info: ci };
+      // Khách vừa nhắc: tạm ẩn N ngày. Hẹn trả, hẹn gọi lại tới ngày thì chỉ ẩn khi đã liên hệ hôm nay.
+      const since = ci.lastDate ? daysBetween(ci.lastDate, today) : null;
+      const appointment = R[0].why === "promised" || R[0].why === "callback";
+      const isHidden = since !== null && (appointment ? since === 0 && ci.lastDate >= R[0].date : since < hideDays);
+      (isHidden ? hidden : active).push(task);
+    });
+    const order = (a, b) => a.reasons[0].tier - b.reasons[0].tier || (b.c.debt - a.c.debt) || a.c.name.localeCompare(b.c.name, "vi");
+    active.sort(order); hidden.sort(order);
+    return { active, hidden, doneToday };
+  }
+  function customerContacts(contacts, cid) {
+    return contacts.filter(x => x.customer_id === cid).sort((a, b) => b.contacted_at.localeCompare(a.contacted_at));
+  }
+
   root.HH86Logic = { todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
-    findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report };
+    findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
+    todayTasks, contactInfo, customerContacts, dateOf };
 })(typeof window !== "undefined" ? window : globalThis);

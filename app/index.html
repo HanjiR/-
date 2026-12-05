@@ -39,8 +39,27 @@
     <p id="data-error" class="error center" role="alert" hidden></p>
 
     <main>
+      <!-- Màn Hôm nay: khách cần gọi (phần 1) -->
+      <section id="screen-today" class="screen" aria-labelledby="today-title">
+        <h1 id="today-title" data-i18n="today.title"></h1>
+        <p id="today-date" class="muted"></p>
+        <div id="today-groups" class="chips" role="group"></div>
+        <p id="today-notice" class="notice" role="status" hidden></p>
+        <ul id="today-list" class="tasks"></ul>
+        <button type="button" id="today-hidden-line" class="hidden-line"></button>
+        <ul id="today-hidden" class="tasks" hidden></ul>
+        <p class="muted small" data-i18n="today.note"></p>
+        <div id="today-settings" class="block" hidden>
+          <div class="block-title" data-i18n="today.settingsTitle"></div>
+          <label class="field"><span data-i18n="today.hideDays"></span><input id="hide-days" type="number" inputmode="numeric" min="0" max="30" step="1"></label>
+          <p class="muted small" data-i18n="today.hideDaysHint"></p>
+          <button type="button" class="secondary" id="hide-days-save" data-i18n="today.hideDaysSave"></button>
+          <p id="hide-days-msg" class="small" role="status" hidden></p>
+        </div>
+      </section>
+
       <!-- Màn 1: Danh sách khách -->
-      <section id="screen-customers" class="screen" aria-labelledby="customers-title">
+      <section id="screen-customers" class="screen" hidden aria-labelledby="customers-title">
         <h1 id="customers-title" data-i18n="customers.title"></h1>
         <input id="search" class="search" type="search" autocomplete="off" data-i18n-placeholder="customers.searchPlaceholder">
         <div id="group-filters" class="chips" role="group"></div>
@@ -125,7 +144,8 @@
     </main>
 
     <nav class="tabbar">
-      <button type="button" class="tab active" data-screen="customers" data-i18n="nav.customers"></button>
+      <button type="button" class="tab active" data-screen="today" data-i18n="nav.today"></button>
+      <button type="button" class="tab" data-screen="customers" data-i18n="nav.customers"></button>
       <button type="button" class="tab" data-screen="order" data-i18n="nav.newOrder"></button>
       <button type="button" class="tab" data-screen="report" data-i18n="nav.report"></button>
     </nav>
@@ -179,6 +199,44 @@
       <div class="stack">
         <button type="submit" class="primary big" id="pay-save" data-i18n="pay.save"></button>
         <button type="button" class="secondary" id="pay-cancel" data-i18n="pay.cancel"></button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Hẹn ngày gọi lại -->
+  <div id="csched" class="sheet" hidden role="dialog" aria-modal="true">
+    <form class="sheet-body" id="csched-form" novalidate>
+      <div class="sheet-head"><strong data-i18n="contact.scheduleTitle"></strong></div>
+      <p><span class="muted" data-i18n="contact.customer"></span>: <b id="csched-name"></b> · <span id="csched-group"></span></p>
+      <label class="field"><span data-i18n="contact.callBack"></span><input id="csched-date" type="date"></label>
+      <label class="field"><span data-i18n="contact.next"></span><input id="csched-next" type="text" maxlength="500" autocomplete="off" data-i18n-placeholder="contact.nextPh"></label>
+      <p id="csched-error" class="error small" role="alert" hidden></p>
+      <div class="stack">
+        <button type="submit" class="primary big" id="csched-save" data-i18n="contact.save"></button>
+        <button type="button" class="secondary" id="csched-cancel" data-i18n="contact.cancel"></button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Ghi phản hồi -->
+  <div id="cresp" class="sheet" hidden role="dialog" aria-modal="true">
+    <form class="sheet-body" id="cresp-form" novalidate>
+      <div class="sheet-head"><strong data-i18n="contact.respondTitle"></strong></div>
+      <p><span class="muted" data-i18n="contact.customer"></span>: <b id="cresp-name"></b></p>
+      <label class="field"><span data-i18n="contact.group"></span><select id="cresp-group"></select></label>
+      <div class="field"><span data-i18n="contact.channel"></span><div id="cresp-channels" class="chips" role="group"></div></div>
+      <label class="field"><span data-i18n="contact.response"></span><select id="cresp-code"></select></label>
+      <label class="field"><span data-i18n="contact.said"></span><textarea id="cresp-said" rows="3" maxlength="1000" data-i18n-placeholder="contact.saidPh"></textarea></label>
+      <label class="field"><span data-i18n="contact.next"></span><input id="cresp-next" type="text" maxlength="500" autocomplete="off" data-i18n-placeholder="contact.nextPh"></label>
+      <label class="field" id="cresp-promise-row"><span data-i18n="contact.promise"></span><input id="cresp-promise" type="date"></label>
+      <label class="field"><span data-i18n="contact.callBack"></span><input id="cresp-callback" type="date"></label>
+      <div class="field" id="cresp-outcome-row"><span data-i18n="contact.outcome"></span><div id="cresp-outcomes" class="chips" role="group"></div></div>
+      <label class="field" id="cresp-lost-row" hidden><span data-i18n="contact.lostReason"></span><input id="cresp-lost" type="text" maxlength="500" autocomplete="off"></label>
+      <p id="cresp-bought" class="muted small" data-i18n="contact.boughtHint" hidden></p>
+      <p id="cresp-error" class="error small" role="alert" hidden></p>
+      <div class="stack">
+        <button type="submit" class="primary big" id="cresp-save" data-i18n="contact.save"></button>
+        <button type="button" class="secondary" id="cresp-cancel" data-i18n="contact.cancel"></button>
       </div>
     </form>
   </div>
