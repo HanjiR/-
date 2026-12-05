@@ -23,7 +23,8 @@
     <section id="screen-customers" class="screen" hidden aria-labelledby="customers-title">
       <h1 id="customers-title" data-i18n="customers.title"></h1>
       <input id="search" class="search" type="search" autocomplete="off" data-i18n-placeholder="customers.searchPlaceholder">
-      <button type="button" class="secondary add-customer" id="lead-open" data-i18n="lead.open"></button>
+<div class="two-btn">      <button type="button" class="secondary add-customer" id="lead-open" data-i18n="lead.open"></button>
+      <button type="button" class="secondary add-customer" data-act="export" data-i18n="export.open"></button></div>
       <div id="quick-filters" class="chips" role="group"></div>
       <div id="stage-filters" class="chips" role="group"></div>
       <div id="group-filters" class="chips" role="group"></div>
@@ -286,7 +287,10 @@
       <label class="field"><span data-i18n="cedit.payDays"></span><input id="ce-paydays" type="number" min="0" inputmode="numeric"></label>
       <label class="field"><span data-i18n="cedit.rate"></span><input id="ce-rate" type="number" min="0" max="100" step="0.1" inputmode="decimal"></label>
       <p class="muted small" data-i18n="cedit.blankHint"></p>
-      <label class="field"><span data-i18n="profile.source"></span><input id="ce-source" type="text" autocomplete="off"></label>
+      <label class="field"><span data-i18n="profile.source"></span><select id="ce-source"></select></label>
+      <label class="field" id="ce-source-note-row" hidden><span data-i18n="profile.sourceNote"></span><input id="ce-source-note" type="text" autocomplete="off"></label>
+      <label class="field"><span data-i18n="profile.referredBy"></span><input id="ce-ref" type="text" list="cust-names" autocomplete="off" data-i18n-placeholder="lead.refPh"></label>
+      <label class="field" id="ce-event-row" hidden><span data-i18n="profile.eventDate"></span><input id="ce-event" type="date"></label>
       <label class="field"><span data-i18n="profile.need"></span><input id="ce-need" type="text" autocomplete="off"></label>
       <label class="field"><span data-i18n="profile.interest"></span><select id="ce-interest"></select></label>
       <label class="check"><input type="checkbox" id="ce-invoice"><span><b data-i18n="cedit.invoice"></b></span></label>
@@ -309,9 +313,12 @@
       <div class="sheet-head"><strong data-i18n="resp.title"></strong></div>
       <p id="resp-name" class="small muted"></p>
       <div class="field"><span data-i18n="resp.group"></span><div id="resp-groups" class="chips wrap"></div></div>
+      <div class="field"><span data-i18n="resp.channel"></span><div id="resp-channels" class="chips wrap"></div></div>
       <div class="field"><span data-i18n="resp.type"></span><div id="resp-types" class="chips wrap"></div></div>
       <div id="resp-script" class="script-box" hidden></div>
       <label class="field"><span data-i18n="resp.note"></span><textarea id="resp-note" rows="3"></textarea></label>
+      <div class="field" id="resp-outcome-row" hidden><span data-i18n="resp.outcome"></span><div id="resp-outcomes" class="chips wrap"></div></div>
+      <label class="field" id="resp-lost-row" hidden><span data-i18n="resp.lostReason"></span><input id="resp-lost" type="text" autocomplete="off" data-i18n-placeholder="resp.lostPh"></label>
       <label class="field"><span data-i18n="resp.next"></span><input id="resp-next" type="text" autocomplete="off"></label>
       <label class="field"><span id="resp-date-label"></span><input id="resp-date" type="date"></label>
       <p class="muted small" id="resp-date-hint"></p>
@@ -332,10 +339,13 @@
       <label class="field"><span data-i18n="newCustomer.phone"></span><input id="lead-phone" type="tel" inputmode="tel" autocomplete="off"></label>
       <label class="field"><span data-i18n="newCustomer.group"></span><select id="lead-group"></select></label>
       <label class="field"><span data-i18n="cedit.area"></span><input id="lead-area" type="text" autocomplete="off"></label>
-      <label class="field"><span data-i18n="profile.source"></span><input id="lead-source" type="text" autocomplete="off" data-i18n-placeholder="lead.sourcePh"></label>
+      <label class="field"><span data-i18n="profile.source"></span><select id="lead-source"></select></label>
+      <label class="field" id="lead-source-note-row" hidden><span data-i18n="profile.sourceNote"></span><input id="lead-source-note" type="text" autocomplete="off"></label>
+      <label class="field" id="lead-ref-row" hidden><span data-i18n="profile.referredBy"></span><input id="lead-ref" type="text" list="cust-names" autocomplete="off" data-i18n-placeholder="lead.refPh"></label>
       <label class="field"><span data-i18n="profile.need"></span><input id="lead-need" type="text" autocomplete="off" data-i18n-placeholder="lead.needPh"></label>
       <label class="field"><span data-i18n="profile.interest"></span><select id="lead-interest"></select></label>
       <label class="field"><span data-i18n="customers.owner"></span><select id="lead-owner"></select></label>
+      <label class="field" id="lead-event-row" hidden><span data-i18n="profile.eventDate"></span><input id="lead-event" type="date"></label>
       <label class="field"><span data-i18n="lead.call"></span><input id="lead-call" type="date"></label>
       <div id="lead-warning" class="warning" hidden></div>
       <p id="lead-error" class="error small" role="alert" hidden></p>
@@ -361,6 +371,7 @@
     <div class="sheet-body" id="saved-body"></div>
   </div>
 
+  <datalist id="cust-names"></datalist>
   <div id="toast" class="toast" role="status" hidden></div>
 
   <script src="messages/vi.js"></script>

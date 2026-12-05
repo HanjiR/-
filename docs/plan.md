@@ -987,6 +987,32 @@ Việc cần làm:
     - gõ nhiều từ thì khách phải có đủ các từ.
   - Bộ lọc nhanh ở màn Khách hàng: Đang nợ, Quá hạn, Lâu chưa mua. Dùng chung được với lọc giai đoạn và lọc nhóm.
 
+- 05/12/2026: **Chủ duyệt bản mẫu v5.1, sửa quy tắc Cỗ/tiệc và bổ sung lịch sử liên hệ.** Làm ở bản mẫu v5.2, dữ liệu giả.
+  - **Cỗ/tiệc KHÔNG bỏ lịch chăm.** Lý do: chủ cỗ là người quyết định thực đơn và giới thiệu cho cả khu vực; mùa cỗ cưới dồn vào tháng 9 đến 12 âm lịch.
+    - Lịch riêng, tính từ **ngày đám**:
+      - trước đám (mặc định 3 ngày): xác nhận thực đơn, số mâm, giờ giao, cọc;
+      - sau đám (mặc định 1 ngày): hỏi cỗ có ổn không, bà con góp ý gì;
+      - sau đám khoảng 7 ngày: xin giới thiệu;
+      - **mỗi năm một lần** nhắc gọi lại chủ cỗ cũ trước mùa cỗ, vào ngày chủ tự đặt trong Cài đặt (dd/mm dương lịch, không dùng lịch âm). Ngày 01/12 trong bản mẫu là ngày giả để thử.
+    - Chủ cỗ cũ là khách Cỗ/tiệc đã có đám trước ngày nhắc năm đó. Khách đã có đám sắp tới sau ngày nhắc thì không nhắc nữa.
+    - Nhóm Cỗ/tiệc không dùng lịch ngày 1/7/30 của khách thường.
+    - Số "đã lỡ" tính theo đúng lịch của từng nhóm. Riêng mốc trước đám: lỡ khi đã qua ngày đám.
+  - **Lưu thêm:**
+    - ngày đám;
+    - người giới thiệu: chọn khách có sẵn, hoặc gõ tên người ngoài danh sách. Hồ sơ người giới thiệu có dòng "Đã giới thiệu: …".
+  - **Kiểm tra lịch sử liên hệ** (05/12/2026):
+    - Đã có từ v5: lời khách nói, bước tiếp theo, ngày gọi lại, người gọi, giờ gọi.
+    - Còn thiếu, đã bổ sung:
+      - ngày liên hệ đầu tiên;
+      - kênh của mỗi lần liên hệ: Gọi, Zalo, Facebook, Tại cửa hàng. Nút "Đã nhắc" ghi là Gọi;
+      - kết quả với khách tiềm năng: Mua / Chưa mua / Không mua, kèm lý do bắt buộc;
+      - số lần liên hệ và số cuộc đã gọi, đếm theo từng kênh.
+    - **Khách không mua chỉ đổi trạng thái** thành "Không mua", không xóa, mở lại được, có nhật ký. Chọn kết quả "Mua" thì mở luôn màn nhập đơn.
+  - **Nguồn khách chỉ có 5 lựa chọn:** Đến cửa hàng, Facebook, Zalo, Người quen giới thiệu, Khác (Khác thì ghi rõ).
+  - **Nút xuất danh sách khách tiềm năng ra Excel** (file CSV, mở bằng Excel). Gồm khách Tiềm năng và Không mua, các cột: mã, tên, số điện thoại, nhóm, khu vực, nguồn, người giới thiệu, nhu cầu, sản phẩm quan tâm, người phụ trách, trạng thái, lý do không mua, liên hệ lần đầu, liên hệ gần nhất, số lần liên hệ, số cuộc gọi, kênh gần nhất, câu trả lời gần nhất, ngày gọi lại, ngày đám.
+    - Khi làm thật: **chỉ chủ được xuất**, vì file có số điện thoại khách (thông tin nhạy cảm). File xuất không đưa vào tài liệu chung.
+  - Khi làm thật, bảng "lần liên hệ" (phần 1) có thêm cột kênh và kết quả; bảng khách có thêm ngày liên hệ đầu, trạng thái không mua và lý do, người giới thiệu, ngày đám. Sẽ báo chủ trước khi đổi bảng.
+
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
 2. Chỗ chạy app chính thức: chốt sau phép thử ở Bước 0 và sau khi chủ tự kiểm giá, điều khoản. Bước 0 được thử Cloudflare bằng dữ liệu giả (04/12/2026).

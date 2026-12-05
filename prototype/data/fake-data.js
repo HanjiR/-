@@ -272,6 +272,9 @@ window.HH86_DATA = {
         "pendingQty": 30
       },
       "name": "Tiệc cưới Mẫu nhà anh Tùng",
+      "eventDate": "2026-12-20",
+      "source": "referral",
+      "referredBy": "KH-M01",
       "group": "event",
       "phone": "0900 000 005",
       "area": "Khu E (giả)",
@@ -369,7 +372,8 @@ window.HH86_DATA = {
     "warnPct": 80,
     "todayLimit": 10,
     "hideDays": 2,
-    "careDays": [1, 7, 30]
+    "careDays": [1, 7, 30],
+    "eventCare": { "before": 3, "after": 1, "referral": 7, "season": "12-01" }
   },
   "_scriptsNote": "KỊCH BẢN MẪU do AI soạn nháp, chủ sửa và duyệt. Không chứa tên hay số điện thoại khách thật.",
   "scripts": [

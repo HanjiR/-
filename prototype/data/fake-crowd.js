@@ -76,7 +76,7 @@
   const say = id => D.scripts.find(s => s.id === id).say;
   const rec = (kind, g, date, extra) => {
     const sc = pick(byGroup(g));
-    return Object.assign({ date, hm: hm(), kind, resp: sc.id, say: sc.say, note: pick(notes[sc.id]), next: "", callOn: null, by: pick(["Chủ", "Sales A", "Sales B"]) }, extra || {});
+    return Object.assign({ date, hm: hm(), kind, channel: pick(["call", "call", "call", "zalo", "zalo", "facebook", "shop"]), resp: sc.id, say: sc.say, note: pick(notes[sc.id]), next: "", callOn: null, by: pick(["Chủ", "Sales A", "Sales B"]) }, extra || {});
   };
   // Lịch sử phản hồi cũ (3–60 ngày trước) cho khách quen, để màn Phân tích có số liệu.
   D.customers.filter(c => c.id.startsWith("KH-G")).forEach(c => {
@@ -89,7 +89,7 @@
     c.reminders = (c.reminders || []).concat(old).sort((a, b) => b.date.localeCompare(a.date));
   });
   // Khách mua lần đầu: đánh dấu đã gọi một số mốc chăm đã qua.
-  D.customers.filter(c => c.hist && c.hist.n === 1 && c.hist.anchor).forEach(c => {
+  D.customers.filter(c => c.hist && c.hist.n === 1 && c.hist.anchor && c.group !== "event").forEach(c => {
     D.settings.careDays.forEach(d => {
       const due = addDays(c.hist.anchor, d);
       if (due < D.today && rnd() < 0.55) {
@@ -103,7 +103,7 @@
   const prefixes = ["Nhà hàng Mẫu", "Quán Mẫu", "Cửa hàng Mẫu", "Bếp ăn Mẫu", "Quầy Mẫu"];
   const groups = { "Nhà hàng Mẫu": "restaurant", "Quán Mẫu": "restaurant", "Cửa hàng Mẫu": "shop", "Bếp ăn Mẫu": "agent", "Quầy Mẫu": "market" };
   const words = ["Rạng Đông", "Biển Bạc", "Cánh Buồm", "Phố Cổ", "Hải Đăng", "Trăng Non", "Gió Nam", "Thuyền Rồng", "Đảo Ngọc", "Sóng Xanh", "Mỏ Neo", "Cát Trắng", "Bến Cá", "Sao Mai"];
-  const sources = ["Khách quen giới thiệu", "Nhắn Zalo hỏi giá", "Gặp ở chợ", "Facebook", "Tự tìm đến cửa hàng"];
+  const sources = ["shop", "facebook", "zalo", "referral", "other"];
   const needs = ["Cần chả mực khoảng 5 kg/tuần (giả)", "Hỏi chả cá cho bếp ăn, 10 kg/tuần (giả)", "Muốn lấy ruốc và mắm bán lẻ (giả)", "Cần hàng cho mùa cưới (giả)", "Đang so giá với mối cũ (giả)"];
   const skus = ["CM-1", "CM-2", "CC-1", "RT-1", "MT"];
   words.forEach((w, i) => {
@@ -111,7 +111,9 @@
     const c = { id: "KH-TN" + String(n).padStart(2, "0"), name: `${pre} ${w} (tiềm năng)`, group: groups[pre],
       phone: "0900 2" + String(n).padStart(2, "0") + " " + String(300 + n).slice(-3), area: "Khu " + "ABCDEFGH"[Math.floor(rnd() * 8)] + " (giả)",
       owner: pick(["Chủ", "Sales A", "Sales B"]), manualCycle: null, surchargeRate: null, payDays: null, deliveryPlace: null, promised: {}, hist: null,
-      source: pick(sources), need: pick(needs), interest: pick(skus), reminders: [] };
+      source: pick(sources), need: pick(needs), interest: pick(skus), reminders: [], firstContactOn: addDays(D.today, -(5 + Math.floor(rnd() * 40))) };
+    if (c.source === "other") c.sourceNote = "Hội chợ ẩm thực (giả)";
+    if (c.source === "referral") c.referredBy = pick(["KH-M01", "KH-M04", "KH-G010", "KH-G020"]);
     const r = rnd();
     if (r < 0.3) c.nextCallOn = null;                                   // mới thêm, chưa gọi lần nào
     else if (r < 0.6) c.nextCallOn = addDays(D.today, -Math.floor(rnd() * 3));   // đến ngày gọi lại
@@ -122,6 +124,43 @@
       r1.callOn = c.nextCallOn; r1.next = "Gửi bảng giá, gọi lại (giả)";
       c.reminders.push(r1);
     }
+    // Hai khách đã báo không mua: chỉ đổi trạng thái, vẫn giữ trong danh sách.
+    if (i === 3 || i === 9) {
+      c.nextCallOn = null; c.leadStatus = "lost"; c.lostReason = i === 3 ? "Đã có mối quen, giá thấp hơn (giả)" : "Không hợp khẩu vị khách quán (giả)";
+      c.reminders = [Object.assign(rec("care", "care", addDays(D.today, -6)), { outcome: "lost", lostReason: c.lostReason })];
+    }
     D.customers.push(c);
   });
+  // 8 chủ cỗ GIẢ (nhóm Cỗ/tiệc): đám sắp tới, vừa xong, xong 7 ngày, và chủ cỗ cũ để thử nhắc trước mùa cỗ.
+  const ev = [
+    { name: "Đám cưới Mẫu nhà chị Hoa", event: 2, booked: true },      // trước đám
+    { name: "Đám cưới Mẫu nhà anh Bình", event: -1 },                   // sau đám 1 ngày
+    { name: "Mừng thọ Mẫu nhà cụ Lâm", event: -7 },                     // xin giới thiệu
+    { name: "Đám cưới Mẫu nhà anh Dũng", event: -80 },                  // chủ cỗ cũ
+    { name: "Tân gia Mẫu nhà chị Mai", event: -150 },
+    { name: "Đám cưới Mẫu nhà anh Quân", event: -260 },
+    { name: "Giỗ họ Mẫu nhà ông Thành", event: -320 },
+    { name: "Đám cưới Mẫu nhà chị Yến", event: -40 }
+  ];
+  ev.forEach((e, i) => {
+    const n = i + 1, date = addDays(D.today, e.event);
+    const c = { id: "KH-CT" + String(n).padStart(2, "0"), name: e.name + " (giả)", group: "event", phone: "0900 3" + String(n).padStart(2, "0") + " " + String(500 + n).slice(-3),
+      area: "Xã " + "ABCDEF"[i % 6] + " (giả)", owner: "Chủ", manualCycle: null, surchargeRate: null, payDays: null, deliveryPlace: "Nhà văn hóa thôn (giả)", promised: {},
+      eventDate: date, source: i % 3 === 0 ? "referral" : pick(["shop", "zalo", "facebook"]), need: "Cỗ khoảng " + (20 + i * 5) + " mâm (giả)", interest: "CM-1", reminders: [],
+      firstContactOn: addDays(date, -20) };
+    c.hist = e.booked ? { sku: "CM-1", qty: 20, n: 0, cycle: 0, unpaid: 0, pending: true, pendingDate: date, pendingQty: 25 }
+      : { sku: "CM-1", qty: 15 + i * 3, n: 1, cycle: 0, unpaid: 0, anchor: date };
+    if (c.source === "referral") c.referredBy = i === 0 ? "KH-CT04" : i === 3 ? "KH-M05" : "KH-CT02";
+    // Các mốc đã gọi (giả): mốc trước đám và sau đám của các đám cũ.
+    if (e.event < 0) c.reminders.push(Object.assign(rec("care", "care", addDays(date, -3)), { step: "before", eventOn: date, resp: "c6", say: say("c6"), note: "Chốt thực đơn, số mâm, giờ giao (giả)" }));
+    if (e.event <= -7) {
+      ["after"].forEach(k => c.reminders.push(Object.assign(rec("care", "care", addDays(date, k === "before" ? -3 : 1)), { step: k, eventOn: date })));
+      if (e.event <= -40) c.reminders.push(Object.assign(rec("care", "care", addDays(date, 7)), { step: "referral", eventOn: date, resp: "c1", say: say("c1"), note: "Hứa giới thiệu cho họ hàng (giả)" }));
+    }
+    if (n === 6) c.reminders.push(Object.assign(rec("care", "care", "2026-12-02"), { step: "season-2026", resp: "c6", say: say("c6"), note: "Nhà có đám cưới con út tháng tới (giả)" }));
+    c.reminders.sort((a, b) => b.date.localeCompare(a.date));
+    D.customers.push(c);
+  });
+  // Ai giới thiệu ai (giả): vài khách quen do chủ cỗ giới thiệu.
+  ["KH-G005", "KH-G015", "KH-G025"].forEach((id, i) => { const c = D.customers.find(x => x.id === id); if (c) { c.source = "referral"; c.referredBy = ["KH-CT02", "KH-CT04", "KH-CT04"][i]; } });
 })();

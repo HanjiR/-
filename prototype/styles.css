@@ -267,3 +267,6 @@ textarea { width: 100%; border: 1px solid var(--line); border-radius: 8px; paddi
 .missed-line { display: block; width: 100%; text-align: left; background: #f6f8fa; border: 1px dashed var(--grey); border-radius: 10px; padding: 10px 12px; margin: -4px 0 12px; font: inherit; font-size: 14px; color: var(--ink); cursor: pointer; }
 #order-results { margin: 6px 0; }
 #order-results:empty { display: none; }
+.badge.stage-lost { background: var(--grey); }
+.two-btn { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.two-btn .add-customer { margin: 10px 0 0; font-size: 14px; }
