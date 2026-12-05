@@ -894,7 +894,7 @@ Việc cần làm:
   - Khách không còn nợ mà vẫn trả dư: phần dư ghi thành **tiền trả trước** của khách, không mất; khi khách có khoản nợ mới thì tự trừ vào.
   - Tiền cọc (cỗ/tiệc) vẫn để riêng, không tự trừ.
   - Màn nhập đơn: tích "Khách đã trả ngay" thì hiện ô số tiền, điền sẵn bằng tổng đơn, sửa được. Màn "Khách đã trả" cho nhập số lớn hơn số nợ, có báo phần dư.
-  - Chủ đồng ý đưa bản mới lên Cloudflare (hh86-app), dữ liệu giả.
+  - Chủ đồng ý đưa bản mới lên Cloudflare (hh86-app), dữ liệu giả. **Đã đưa lên 05/12/2026**, chạy thử trên mạng không lỗi. Kiểm thử máy chủ 80/80 đạt ở máy tạm và trên project chạy thử.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
