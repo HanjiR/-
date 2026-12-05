@@ -252,8 +252,8 @@ select t.blocked('51 Không xóa được lần trừ cọc', $$delete from publ
 select t.blocked('52 Không xóa được khoản cọc', $$delete from public.payments where id = '60000000-0000-0000-0000-000000000011'$$);
 select t.ok('53 Lần trừ cọc có trong nhật ký thay đổi (gửi, duyệt, từ chối)',
   (select count(*) >= 5 from public.audit_log where table_name = 'deposit_uses'));
-select t.ok('54 Sao lưu có đủ 19 bảng, có bảng lần trừ cọc',
-  (select count(*) = 19 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
+select t.ok('54 Sao lưu có ít nhất 19 bảng (từ phần 4 là 21), có bảng lần trừ cọc',
+  (select count(*) >= 19 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
   and ((public.hh86_sao_luu_xuat() -> 'tables')::jsonb) ? 'deposit_uses');
 select t.as_user(null);
 select t.blocked('55 Chưa đăng nhập không đọc được lần trừ cọc', $$select * from public.deposit_uses$$);

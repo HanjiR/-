@@ -4,6 +4,7 @@
 - `tests/buoc0_kiem_thu.sql`: bộ kiểm thử phân quyền và cách tính tiền.
 - `tests/phan2_kiem_thu.sql`: bộ kiểm thử phần 2 (sửa, bỏ sản phẩm, hủy có lý do, điều chỉnh trong và quá 30 ngày) theo từng vai trò.
 - `tests/phan3_kiem_thu.sql`: bộ kiểm thử phần 3 (chỉ định đơn khi ghi thu, tiền cọc, trừ cọc có duyệt, xác nhận khoản thu của bán hàng) theo từng vai trò; có nhóm thử khách có nợ đầu kỳ (mục 8, chặn lỗi trừ nợ đầu kỳ trước đơn được chọn quay lại).
+- `tests/phan4_kiem_thu.sql`: bộ kiểm thử phần 4 (đối chiếu tiền tuần, đối chiếu số dư với khách, cài đặt chung, bảng giá, sản phẩm, nhóm khách) theo từng vai trò.
 - `tests/phan1_kiem_thu.sql`: bộ kiểm thử bảng lần liên hệ và quyền của từng vai trò (chủ, kế toán, bán hàng A/B, marketing, chưa đăng nhập). Cả hai bộ thử chạy trong một giao dịch rồi `ROLLBACK` ở cuối, nên không để lại dữ liệu. Chỉ chạy trên cơ sở dữ liệu thử có dữ liệu giả.
 
 ## Bước 0
@@ -21,6 +22,7 @@
 | `20261205160000_phan2_sua_huy_dieu_chinh.sql` | Phần 2: `orders.cancel_reason` (bắt buộc khi hủy hoặc xin hủy); `order_lines.removed_at/removed_by` (bỏ sản phẩm khỏi đơn chưa giao bằng cách ghi "đã bỏ", không xóa, không tính tiền, không giao); trả hàng, giao nhầm quá 30 ngày kể từ ngày giao chỉ chủ duyệt |
 | `20261205170000_sao_luu_them_lan_lien_he.sql` | Sao lưu hằng ngày thêm bảng `contacts`. **Chỉ áp dụng sau khi chủ đã dán Code.gs phiên bản 2.** |
 | `20261205180000_phan3_tien_coc.sql` | Phần 3: bảng `deposit_uses` (lần trừ cọc), bảng xem `deposits_held` (cọc đang giữ), cọc chỉ gắn đơn chưa giao, cọc chỉ vào nợ qua lần trừ đã duyệt; sửa lỗi tiền chỉ định đơn bị trừ vào nợ đầu kỳ trước; sao lưu 19 bảng. |
+| `20261205190000_phan4_doi_chieu_cai_dat.sql` | Phần 4: bảng `cash_checks` (đối chiếu tiền tuần), `balance_checks` (đối chiếu số dư với khách), hàm `hh86_tien_tuan`, cột `settings.today_limit`; bảng giá: không sửa dòng cũ, giá mới dùng ngay, đổi nhiều lần trong ngày được; sao lưu 21 bảng. |
 
 ## Dữ liệu giả (chỉ cho project chạy thử)
 

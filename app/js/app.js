@@ -96,10 +96,10 @@
   async function loadData() {
     const today = L.todayLocal();
     const [settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles] = await Promise.all([
-      must(sb.from("settings").select("default_surcharge_bp, long_ago_factor_pct, hide_days").eq("id", 1).single()),
+      must(sb.from("settings").select("default_surcharge_bp, long_ago_factor_pct, hide_days, revenue_threshold, revenue_alert_bp, today_limit").eq("id", 1).single()),
       must(sb.from("customer_groups").select("code, name, default_cycle_days, default_pay_days, is_active").order("name")),
       must(sb.from("products").select("sku, name, base_unit, is_active").order("sku")),
-      must(sb.from("group_prices").select("group_code, sku, price, effective_from")),
+      must(sb.from("group_prices").select("id, group_code, sku, price, effective_from")),
       must(sb.from("customers").select("id, code, name, group_code, owner_id, status, phone, area, delivery_place, manual_cycle_days, pay_days, surcharge_bp")),
       must(sb.from("promises").select("customer_id, kind, sku, promised_price, promised_on, status").eq("kind", "price").eq("status", "open")),
       must(sb.from("orders").select("id, order_no, customer_id, status, delivery_on, delivery_place, delivered_at, delivered_by, shipping_payer, shipping_cost, surcharge_bp, goods_total, surcharge_total, grand_total, cancel_requested_at, cancel_requested_by, cancel_reason, proposed_surcharge_bp")),
@@ -107,7 +107,7 @@
       must(sb.from("receivable_balances").select("id, order_id, customer_id, arisen_on, due_on, total_outstanding, goods_paid, surcharge_paid")),
       must(sb.from("profiles").select("id, full_name")),
     ]);
-    const [payments, allocations, credits, contacts, adjustments, depositUses, depositsHeld] = await Promise.all([
+    const [payments, allocations, credits, contacts, adjustments, depositUses, depositsHeld, balanceChecks, cashChecks] = await Promise.all([
       must(sb.from("payments").select("id, customer_id, order_id, paid_on, amount, method, status, is_deposit, created_at, created_by")),
       must(sb.from("payment_allocations").select("payment_id, receivable_id, goods_part, surcharge_part")),
       must(sb.from("customer_credits").select("customer_id, credit")),
@@ -115,6 +115,8 @@
       must(sb.from("order_adjustments").select("id, order_line_id, kind, sku, unit_price, qty_change, goods_change, surcharge_change, reason, status, created_at, created_by, approved_by")),
       must(sb.from("deposit_uses").select("id, customer_id, payment_id, order_id, amount, status, created_at, created_by, decided_by")),
       must(sb.from("deposits_held").select("payment_id, customer_id, order_id, paid_on, amount, used, pending, held")),
+      must(sb.from("balance_checks").select("id, customer_id, balance_app, result, note, created_at, created_by").order("created_at", { ascending: false })),
+      must(sb.from("cash_checks").select("id, week_start, pay_transfer_app, pay_cash_app, deposit_transfer_app, deposit_cash_app, transfer_actual, cash_actual, note, created_at, created_by").order("created_at", { ascending: false })),
     ]);
     D = L.buildModel({ settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles, payments, allocations, credits, adjustments }, today);
     D.longAgoPct = settings.long_ago_factor_pct;
@@ -127,6 +129,12 @@
     D.depositsHeld = depositsHeld.map(x => ({ paymentId: x.payment_id, customerId: x.customer_id, orderId: x.order_id, paidOn: x.paid_on,
       amount: Number(x.amount), used: Number(x.used), pending: Number(x.pending), held: Number(x.held) }));
     D.names = Object.fromEntries(profiles.map(p => [p.id, p.full_name]));
+    // Phần 4: đối chiếu, cài đặt.
+    D.balanceChecks = balanceChecks;
+    D.lastCheck = L.latestBalanceChecks(balanceChecks);
+    D.cashChecks = cashChecks;
+    D.todayLimit = settings.today_limit || 10;
+    D.raw = { settings, groups, products, groupPrices };
   }
 
   async function enterApp() {
@@ -152,6 +160,7 @@
     renderFilters();
     renderCustomers();
     newOrder(null);
+    todayState.shown = todayLimit();
     show("today");
   }
 
@@ -162,8 +171,13 @@
     $("screen-customers").hidden = screen !== "customers";
     $("screen-order").hidden = screen !== "order";
     $("screen-report").hidden = screen !== "report";
-    document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.screen === screen));
+    $("screen-recon").hidden = screen !== "recon";
+    $("screen-settings").hidden = screen !== "settings";
+    const tab = screen === "recon" || screen === "settings" ? "report" : screen;
+    document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.screen === tab));
     if (screen === "today") renderToday();
+    if (screen === "recon") { rc.notice = ""; rc.error = ""; openRecon(); }
+    if (screen === "settings") { st.notice = {}; st.error = {}; renderSettings(); }
     if (screen === "order") renderOrder();
     if (screen === "report") renderReport();
     window.scrollTo(0, 0);
@@ -302,6 +316,7 @@
         </div>
       </div>
       ${depositList(c)}
+      ${balanceCheckBlock(c)}
       <div class="block-title">${t("profile.stats")}</div>
       <dl class="kv">
         <dt>${t("profile.kgPerMonth")}</dt><dd>${c.kgPerMonth === null ? na : t("profile.kgPerMonthValue", { n: nf.format(c.kgPerMonth) })}</dd>
@@ -329,6 +344,8 @@
     catch (er) { $("data-error").textContent = reason(er); $("data-error").hidden = false; }
     renderFilters(); renderCustomers();
     if (state.screen === "today") renderToday();
+    if (state.screen === "report") renderReport();
+    if (state.screen === "recon") renderReconBalance();
   }
 
   // ---------- Màn Hôm nay (phần 1): Gọi, Đã nhắc, Hẹn ngày, Ghi phản hồi ----------
@@ -336,8 +353,9 @@
   const GROUPS = ["debt", "buy", "care"];
   const CHANNELS = ["call", "zalo", "facebook", "shop"];
   const RESP = { debt: ["d1", "d2", "d3", "d4", "d5", "d6"], buy: ["b1", "b2", "b3", "b4", "b5", "b6"], care: ["c1", "c2", "c3", "c4", "c5", "c6"] };
-  const TODAY_LIMIT = 10;   // chỉ hiện 10 việc gấp nhất, có nút "Xem thêm" (bản mẫu v4.1)
-  const todayState = { group: "all", open: null, showHidden: false, notice: "", shown: TODAY_LIMIT, confirmDeliver: null };
+  // Chỉ hiện N việc gấp nhất (mặc định 10, chủ đổi trong Cài đặt), có nút "Xem thêm" (bản mẫu v4.1).
+  const todayLimit = () => (D && D.todayLimit) || 10;
+  const todayState = { group: "all", open: null, showHidden: false, notice: "", shown: 10, confirmDeliver: null };
   const whoName = id => (D.names && D.names[id]) || t("common.na");
   // Kế toán chỉ ghi được liên hệ nhóm công nợ (máy chủ cũng chặn).
   const canWriteGroup = g => me && (me.role === "owner" || me.role === "sales" || (me.role === "accountant" && g === "debt"));
@@ -454,8 +472,8 @@
     }).join("");
     $("today-list").innerHTML = sections || `<li class="muted small">${t("today.empty")}</li>`;
     $("today-more").hidden = rest <= 0;
-    if (rest > 0) $("today-more").textContent = t("today.more", { n: Math.min(rest, TODAY_LIMIT), left: rest });
-    $("today-less").hidden = todayState.shown <= TODAY_LIMIT;
+    if (rest > 0) $("today-more").textContent = t("today.more", { n: Math.min(rest, todayLimit()), left: rest });
+    $("today-less").hidden = todayState.shown <= todayLimit();
     renderKpis(tk);
     renderDeliveries();
     $("today-notice").hidden = !todayState.notice;
@@ -468,7 +486,7 @@
     $("today-hidden").innerHTML = h && todayState.showHidden ? `<li class="sect-head"><b>${t("today.hiddenTitle")}</b><span>${h}</span></li>` + tk.hidden.map(x => taskRow(x, true)).join("") : "";
     renderApprovals();
     $("today-settings").hidden = !(me && me.role === "owner");
-    if (document.activeElement !== $("hide-days")) $("hide-days").value = D.hideDays;
+    renderTodayRecon();
   }
   async function addContact(row) {
     const saved = await must(sb.from("contacts").insert(row).select(CONTACT_COLS).single());
@@ -568,16 +586,6 @@
   function afterContactSaved(id) {
     if (!$("sheet").hidden && sheetState.customerId === id) renderSheet();
     if (state.screen === "today") renderToday();
-  }
-  async function saveHideDays() {
-    const v = Number($("hide-days").value);
-    if (!Number.isInteger(v) || v < 0 || v > 30 || $("hide-days").value === "") { $("hide-days-msg").textContent = t("today.hideDaysBad"); $("hide-days-msg").hidden = false; return; }
-    try {
-      await must(sb.from("settings").update({ hide_days: v }).eq("id", 1).select("hide_days").single());
-      D.hideDays = v; $("hide-days-msg").textContent = t("today.hideDaysSaved", { d: v });
-    } catch (er) { $("hide-days-msg").textContent = t("contact.failed", { reason: reason(er) }); }
-    $("hide-days-msg").hidden = false;
-    renderToday();
   }
   function contactHistory(c) {
     const list = L.customerContacts(D.contacts || [], c.id);
@@ -1023,6 +1031,297 @@
     renderApprovals();
   }
 
+  // ---------- Phần 4: đối chiếu số dư với khách ----------
+  // Ghi "khớp" hoặc "lệch" (bắt buộc ghi lệch thế nào). Không tự sửa nợ. Số dư theo app do máy chủ tính lúc ghi.
+  const canCheckBalance = () => !!me && (me.role === "owner" || me.role === "accountant" || me.role === "sales");
+  const canRecon = () => !!me && (me.role === "owner" || me.role === "accountant");
+  const balState = { customerId: null, bad: false, busy: false, error: "" };
+  function checkText(x) {
+    if (!x) return t("bcheck.never");
+    return t(x.result === "ok" ? "bcheck.okAt" : "bcheck.badAt", { date: fmtDate(vnParts(x.created_at).date), who: whoName(x.created_by),
+      amount: money(Number(x.balance_app)), note: x.note || "" });
+  }
+  function balanceCheckBlock(c) {
+    if (!canCheckBalance()) return "";
+    const last = D.lastCheck[c.id], open = balState.customerId === c.id && balState.bad, dis = balState.busy ? " disabled" : "";
+    return `<div class="bcheck ${last && last.result === "mismatch" ? "bad" : ""}" data-bcust="${esc(c.id)}">
+      <div class="small"><b>${t("bcheck.title")}:</b> ${esc(checkText(last))}</div>
+      <p class="muted small">${t("bcheck.hint", { amount: money(c.debt) })}</p>
+      ${open ? `<label class="field"><span>${t("bcheck.badPrompt")}</span><input class="bcheck-note" type="text" maxlength="1000" autocomplete="off"></label>
+        ${balState.error ? `<p class="error small" role="alert">${esc(balState.error)}</p>` : ""}
+        <div class="task-actions"><button type="button" class="primary" data-bsave${dis}>${t("bcheck.badSave")}</button>
+        <button type="button" class="secondary" data-bcancel${dis}>${t("pay.cancel")}</button></div>`
+      : `<div class="task-actions"><button type="button" class="secondary" data-bok${dis}>${t("bcheck.ok")}</button>
+        <button type="button" class="secondary" data-bbad${dis}>${t("bcheck.bad")}</button></div>`}</div>`;
+  }
+  async function saveBalanceCheck(cid, result, note, after) {
+    balState.busy = true; balState.error = ""; after();
+    try {
+      await must(sb.from("balance_checks").insert({ customer_id: cid, result, note: note || null }).select("id").single());
+      balState.customerId = null; balState.bad = false; balState.busy = false;
+      await reloadAll();
+      return t(result === "ok" ? "bcheck.savedOk" : "bcheck.savedBad");
+    } catch (er) {
+      balState.busy = false; balState.error = t("bcheck.failed", { reason: reason(er) }); after();
+      return null;
+    }
+  }
+  // Khách có lần đối chiếu gần nhất là "lệch": danh sách Cần xử lý (chủ, kế toán). Tự hết khi lần sau ghi "khớp".
+  function mismatchList() {
+    if (!canRecon() || !D.lastCheck) return [];
+    return Object.values(D.lastCheck).filter(x => x.result === "mismatch").map(x => ({ x, c: findCustomer(x.customer_id) }))
+      .filter(y => y.c).sort((a, b) => a.x.created_at.localeCompare(b.x.created_at));
+  }
+  function renderTodayRecon() {
+    const n = mismatchList().length;
+    $("today-recon").hidden = !n;
+    $("today-recon").innerHTML = n ? `<span>${t("recon.todayLine", { n })}</span> <button type="button" class="link" data-go="recon">${t("recon.view")}</button>` : "";
+  }
+
+  // ---------- Phần 4: màn Đối chiếu theo tuần (chủ, kế toán) ----------
+  // Tuần: thứ Hai đến Chủ nhật. Tiền theo app: khoản thu đã xác nhận, tách trả nợ và tiền cọc (máy chủ tính).
+  const rc = { anchor: null, app: null, error: "", notice: "", busy: false, loading: false };
+  const weekOf = a => L.rangeOf("week", a);
+  async function openRecon() {
+    if (!canRecon()) { show("report"); return; }
+    if (!rc.anchor) rc.anchor = D.today;
+    rc.app = null; rc.error = ""; rc.loading = true;
+    renderRecon();
+    await loadReconApp();
+  }
+  async function loadReconApp() {
+    try {
+      const rows = await must(sb.rpc("hh86_tien_tuan", { ws: weekOf(rc.anchor)[0] }));
+      const r = (Array.isArray(rows) ? rows[0] : rows) || {};
+      rc.app = { payT: Number(r.pay_transfer) || 0, payC: Number(r.pay_cash) || 0, depT: Number(r.deposit_transfer) || 0, depC: Number(r.deposit_cash) || 0 };
+    } catch (er) { rc.error = t("recon.loadFailed", { reason: reason(er) }); }
+    rc.loading = false;
+    renderRecon();
+  }
+  function weekPayments(from, to) {
+    return (D.payments || []).filter(p => p.status === "confirmed" && p.paid_on >= from && p.paid_on <= to)
+      .sort((a, b) => a.paid_on.localeCompare(b.paid_on));
+  }
+  function reconDiff() {
+    const a = rc.app; if (!a || !$("rc-transfer")) return null;
+    const tr = $("rc-transfer").value, ca = $("rc-cash").value;
+    if (tr === "" || ca === "") return null;
+    return { t: Math.round(Number(tr)) - (a.payT + a.depT), c: Math.round(Number(ca)) - (a.payC + a.depC) };
+  }
+  function diffText(d) {
+    if (!d) return "";
+    const one = (label, v) => label + ": " + (v === 0 ? t("recon.match") : t("recon.diff", { amount: (v > 0 ? "+" : "−") + money(Math.abs(v)) }));
+    return one(t("recon.transferShort"), d.t) + " · " + one(t("recon.cashShort"), d.c);
+  }
+  function renderRecon() {
+    const [from, to] = weekOf(rc.anchor);
+    $("rc-label").textContent = t("report.label.week", { from: fmtDate(from).slice(0, 5), to: fmtDate(to) });
+    $("rc-next").disabled = to >= D.today;
+    const a = rc.app, checks = (D.cashChecks || []).filter(x => x.week_start === from);
+    const last = checks[0];
+    let cash;
+    if (rc.loading) cash = `<p class="muted">${t("recon.loading")}</p>`;
+    else if (!a) cash = `<p class="error small">${esc(rc.error)}</p>`;
+    else {
+      const sumT = a.payT + a.depT, sumC = a.payC + a.depC;
+      let lastTxt = `<p class="muted small">${t("recon.notYet")}</p>`;
+      if (last) {
+        const dT = Number(last.transfer_actual) - (Number(last.pay_transfer_app) + Number(last.deposit_transfer_app));
+        const dC = Number(last.cash_actual) - (Number(last.pay_cash_app) + Number(last.deposit_cash_app));
+        const changed = Number(last.pay_transfer_app) !== a.payT || Number(last.pay_cash_app) !== a.payC
+          || Number(last.deposit_transfer_app) !== a.depT || Number(last.deposit_cash_app) !== a.depC;
+        const at = vnParts(last.created_at);
+        lastTxt = `<div class="rc-last ${dT || dC ? "bad" : "ok"}"><div class="small"><b>${t("recon.lastTitle")}</b> · ${t("recon.savedAt", { at: at.hm + " " + fmtDate(at.date), by: whoName(last.created_by) })}</div>
+          <div class="small">${t("recon.lastActual", { tr: money(Number(last.transfer_actual)), ca: money(Number(last.cash_actual)) })}</div>
+          <div class="small">${esc(diffText({ t: dT, c: dC }))}${last.note ? " · " + esc(last.note) : ""}</div>
+          ${changed ? `<div class="small warn-text">${t("recon.changed")}</div>` : ""}
+          ${checks.length > 1 ? `<div class="small muted">${t("recon.earlier", { n: checks.length - 1 })}</div>` : ""}</div>`;
+      }
+      const list = weekPayments(from, to);
+      cash = `<dl class="kv rc-kv">
+          <dt>${t("recon.payTransfer")}</dt><dd class="money">${money(a.payT)}</dd>
+          <dt>${t("recon.depTransfer")}</dt><dd class="money">${money(a.depT)}</dd>
+          <dt><b>${t("recon.transferApp")}</b></dt><dd class="money" id="rc-sum-t"><b>${money(sumT)}</b></dd>
+          <dt>${t("recon.payCash")}</dt><dd class="money">${money(a.payC)}</dd>
+          <dt>${t("recon.depCash")}</dt><dd class="money">${money(a.depC)}</dd>
+          <dt><b>${t("recon.cashApp")}</b></dt><dd class="money" id="rc-sum-c"><b>${money(sumC)}</b></dd>
+        </dl>
+        <details class="rc-list"><summary>${t("recon.listTitle", { n: list.length })}</summary>
+          <ul class="pay-list">${list.length ? list.map(p => { const c = findCustomer(p.customer_id);
+            return `<li><span>${fmtDate(p.paid_on)} · ${esc(c ? c.name : t("common.na"))} · ${t("pay.method." + p.method)}${p.is_deposit ? " · " + t("dep.label") : ""}</span><b class="money">${money(Number(p.amount))}</b></li>`; }).join("")
+            : `<li class="muted small">${t("recon.listEmpty")}</li>`}</ul></details>
+        <form id="rc-form" novalidate>
+          <label class="field"><span>${t("recon.bank")}</span><input id="rc-transfer" type="number" inputmode="numeric" min="0" step="1000"></label>
+          <label class="field"><span>${t("recon.cashReal")}</span><input id="rc-cash" type="number" inputmode="numeric" min="0" step="1000"></label>
+          <p id="rc-diff" class="small"></p>
+          <label class="field"><span>${t("recon.note")}</span><input id="rc-note" type="text" maxlength="1000" autocomplete="off"></label>
+          <p class="muted small">${t("recon.hint")}</p>
+          ${rc.error ? `<p class="error small" role="alert">${esc(rc.error)}</p>` : ""}
+          ${rc.notice ? `<p class="notice" role="status">${esc(rc.notice)}</p>` : ""}
+          <button type="submit" class="primary big" id="rc-save"${rc.busy ? " disabled" : ""}>${t("recon.save")}</button>
+        </form>${lastTxt}`;
+    }
+    $("rc-cash-body").innerHTML = cash;
+    renderReconBalance();
+  }
+  function renderReconBalance() {
+    // Số dư với khách: Cần xử lý trước, rồi mọi khách đang nợ.
+    const bad = mismatchList();
+    const debtors = D.customers.filter(c => c.debt > 0).sort((x, y) => y.debt - x.debt);
+    $("rc-balance-body").innerHTML = `
+      <div class="block-title">${t("recon.badTitle", { n: bad.length })}</div>
+      ${bad.length ? `<ul class="tasks">${bad.map(({ x, c }) => `<li class="task bad"><div class="task-main" data-rcust="${esc(c.id)}" tabindex="0">
+          <div class="task-top"><span class="card-name">${esc(c.name)}</span><b class="money">${money(c.debt)}</b></div>
+          <div class="small">${esc(checkText(x))}</div></div></li>`).join("")}</ul>` : `<p class="muted small">${t("recon.badEmpty")}</p>`}
+      <div class="block-title section">${t("recon.debtTitle")}</div>
+      <p class="muted small">${t("recon.debtHint")}</p>
+      <ul class="tasks">${debtors.map(c => `<li class="task"><div class="task-main" data-rcust="${esc(c.id)}" tabindex="0">
+          <div class="task-top"><span class="card-name">${esc(c.name)}</span><b class="money">${money(c.debt)}</b></div>
+          <div class="small">${esc(checkText(D.lastCheck[c.id]))}</div></div></li>`).join("") || `<li class="muted small">${t("recon.noDebt")}</li>`}</ul>`;
+  }
+  async function submitRecon(e) {
+    e.preventDefault();
+    const [from] = weekOf(rc.anchor), d = reconDiff(), note = $("rc-note").value.trim();
+    const keep = () => { const v = [$("rc-transfer").value, $("rc-cash").value, $("rc-note").value]; return () => { renderRecon(); if ($("rc-transfer")) { [$("rc-transfer").value, $("rc-cash").value, $("rc-note").value] = v; $("rc-diff").textContent = diffText(reconDiff()); } }; };
+    rc.notice = "";
+    if (!d) { rc.error = t("recon.needBoth"); keep()(); return; }
+    if ((d.t || d.c) && !note) { rc.error = t("recon.needNote"); keep()(); return; }
+    rc.busy = true; rc.error = "";
+    try {
+      await must(sb.from("cash_checks").insert({ week_start: from, transfer_actual: Math.round(Number($("rc-transfer").value)),
+        cash_actual: Math.round(Number($("rc-cash").value)), note: note || null }).select("id").single());
+      await reloadAll();
+      rc.notice = t(d.t || d.c ? "recon.savedBad" : "recon.saved");
+    } catch (er) { rc.error = t("recon.failed", { reason: reason(er) }); }
+    rc.busy = false;
+    await loadReconApp();
+  }
+
+  // ---------- Phần 4: màn Cài đặt (chỉ chủ; máy chủ cũng chặn) ----------
+  // Đổi giá là thêm dòng giá mới, dùng ngay từ lúc lưu; đơn cũ giữ giá đã lưu. Mọi thay đổi có nhật ký.
+  const st = { group: null, notice: {}, error: {} };
+  function setMsg(sec, ok, text) { st.notice[sec] = ok ? text : ""; st.error[sec] = ok ? "" : text; }
+  function msgHtml(sec) {
+    return (st.error[sec] ? `<p class="error small" role="alert">${esc(st.error[sec])}</p>` : "")
+      + (st.notice[sec] ? `<p class="notice" role="status">${esc(st.notice[sec])}</p>` : "");
+  }
+  function renderSettings() {
+    if (!me || me.role !== "owner") { show("report"); return; }
+    const S = D.raw.settings, groups = D.raw.groups, products = D.raw.products.slice().sort((a, b) => a.sku.localeCompare(b.sku));
+    if (!st.group || !groups.some(g => g.code === st.group)) st.group = (groups.find(g => g.is_active) || groups[0] || {}).code;
+    const cur = L.currentPrices(D.raw.groupPrices, D.today)[st.group] || {};
+    const num = (id, v, attrs) => `<input id="${id}" type="number" inputmode="decimal" value="${v === null || v === undefined ? "" : esc(String(v))}" ${attrs || ""}>`;
+    $("settings-body").innerHTML = `
+      <section class="block" id="set-money">
+        <div class="block-title">${t("settings.money")}</div>
+        <label class="field"><span>${t("settings.defaultRate")}</span>${num("s-rate", S.default_surcharge_bp / 100, 'min="0" max="100" step="0.1"')}</label>
+        <label class="field"><span>${t("settings.milestone")}</span>${num("s-threshold", S.revenue_threshold, 'min="1" step="1000000"')}</label>
+        <label class="field"><span>${t("settings.warnPct")}</span>${num("s-alert", S.revenue_alert_bp / 100, 'min="0.01" max="100" step="1"')}</label>
+        <label class="field"><span>${t("settings.todayLimit")}</span>${num("s-limit", S.today_limit, 'min="3" max="50" step="1"')}</label>
+        <label class="field"><span>${t("settings.hideDays")}</span>${num("s-hide", S.hide_days, 'min="0" max="30" step="1"')}</label>
+        <label class="field"><span>${t("settings.longAgo")}</span>${num("s-longago", S.long_ago_factor_pct / 100, 'min="1" step="0.1"')}</label>
+        <p class="muted small">${t("settings.moneyHint")}</p>
+        ${msgHtml("money")}
+        <button type="button" class="primary" data-sset="money">${t("settings.saveMoney")}</button>
+      </section>
+      <section class="block" id="set-prices">
+        <div class="block-title">${t("settings.prices")}</div>
+        <div class="chips">${groups.map(g => `<button type="button" class="chip${g.code === st.group ? " active" : ""}" data-sgroup="${esc(g.code)}">${esc(g.name)}</button>`).join("")}</div>
+        <p class="muted small">${t("settings.pricesHint")}</p>
+        <ul class="set-rows">${products.map(p => `<li class="set-row${p.is_active ? "" : " off"}"><span>${esc(p.name)}<br><span class="small muted">${esc(p.sku)} · ${t("settings.priceNow")}: ${cur[p.sku] === undefined ? t("common.na") : money(cur[p.sku])}${p.is_active ? "" : " · " + t("settings.hiddenTag")}</span></span>
+          <input type="number" inputmode="numeric" min="0" step="1000" data-sprice="${esc(p.sku)}" placeholder="${esc(t("settings.newPrice"))}" aria-label="${esc(t("settings.newPrice") + " · " + p.name)}"></li>`).join("")}</ul>
+        ${msgHtml("prices")}
+        <button type="button" class="primary" data-sset="prices">${t("settings.savePrices")}</button>
+      </section>
+      <section class="block" id="set-groups">
+        <div class="block-title">${t("settings.groups")}</div>
+        <p class="muted small">${t("settings.groupsHint")}</p>
+        <ul class="set-rows">${groups.map(g => `<li class="set-row grp"><span>${esc(g.name)}</span>
+          <label class="small">${t("settings.cycle")}<input type="number" inputmode="numeric" min="1" step="1" data-scycle="${esc(g.code)}" value="${g.default_cycle_days === null ? "" : g.default_cycle_days}"></label>
+          <label class="small">${t("settings.payDays")}<input type="number" inputmode="numeric" min="0" step="1" data-spay="${esc(g.code)}" value="${g.default_pay_days}"></label></li>`).join("")}</ul>
+        ${msgHtml("groups")}
+        <button type="button" class="primary" data-sset="groups">${t("settings.saveGroups")}</button>
+      </section>
+      <section class="block" id="set-products">
+        <div class="block-title">${t("settings.products")}</div>
+        <p class="muted small">${t("settings.productsHint")}</p>
+        <ul class="set-rows">${products.map(p => `<li class="set-row${p.is_active ? "" : " off"}"><input type="text" maxlength="120" data-sname="${esc(p.sku)}" value="${esc(p.name)}" aria-label="${esc(t("settings.productName"))}">
+          <span class="small muted">${esc(p.sku)} · ${unitText(p.base_unit)}${p.is_active ? "" : " · " + t("settings.hiddenTag")}</span>
+          <button type="button" class="link" data-stoggle="${esc(p.sku)}">${t(p.is_active ? "settings.hide" : "settings.show")}</button></li>`).join("")}</ul>
+        <button type="button" class="secondary" data-sset="names">${t("settings.saveNames")}</button>
+        <div class="set-new">
+          <input id="s-new-sku" type="text" maxlength="20" autocomplete="off" placeholder="${esc(t("settings.newSku"))}" aria-label="${esc(t("settings.newSku"))}">
+          <input id="s-new-name" type="text" maxlength="120" autocomplete="off" placeholder="${esc(t("settings.newName"))}" aria-label="${esc(t("settings.newName"))}">
+          <select id="s-new-unit" aria-label="${esc(t("settings.unit"))}"><option value="kg">${unitText("kg")}</option><option value="piece">${unitText("piece")}</option></select>
+          <button type="button" class="secondary" data-sset="add">${t("settings.add")}</button>
+        </div>
+        ${msgHtml("products")}
+      </section>
+      <p class="muted small">${t("settings.later")}</p>`;
+  }
+  async function saveSettings(sec) {
+    st.notice = {}; st.error = {};
+    const sec2 = sec === "names" || sec === "add" ? "products" : sec;
+    const bad = key => { setMsg(sec2, false, t(key)); renderSettings(); };
+    try {
+      if (sec === "money") {
+        const v = id => $(id).value.trim() === "" ? NaN : Number($(id).value);
+        const rate = L.percentToBp(v("s-rate")), th = Math.round(v("s-threshold")), al = L.percentToBp(v("s-alert")),
+          lim = v("s-limit"), hide = v("s-hide"), la = Math.round(v("s-longago") * 100);
+        if (!(rate >= 0 && rate <= 10000) || !(th > 0) || !(al >= 1 && al <= 10000) || !Number.isInteger(lim) || lim < 3 || lim > 50
+          || !Number.isInteger(hide) || hide < 0 || hide > 30 || !(la >= 100)) return bad("settings.moneyInvalid");
+        await must(sb.from("settings").update({ default_surcharge_bp: rate, revenue_threshold: th, revenue_alert_bp: al, today_limit: lim,
+          hide_days: hide, long_ago_factor_pct: la }).eq("id", 1).select("id").single());
+        await reloadAll(); todayState.shown = todayLimit();
+        setMsg(sec2, true, t("settings.moneySaved"));
+      } else if (sec === "prices") {
+        const rows = [...document.querySelectorAll("[data-sprice]")].filter(i => i.value.trim() !== "")
+          .map(i => ({ group_code: st.group, sku: i.dataset.sprice, price: Math.round(Number(i.value)), effective_from: D.today }));
+        if (!rows.length) return bad("settings.pricesNone");
+        if (rows.some(r => !(r.price >= 0))) return bad("settings.priceInvalid");
+        await must(sb.from("group_prices").insert(rows).select("id"));
+        await reloadAll();
+        setMsg(sec2, true, t("settings.pricesSaved", { n: rows.length }));
+      } else if (sec === "groups") {
+        const changes = D.raw.groups.map(g => {
+          const cy = document.querySelector(`[data-scycle="${g.code}"]`).value.trim(), pd = document.querySelector(`[data-spay="${g.code}"]`).value.trim();
+          return { g, cycle: cy === "" ? null : Number(cy), pay: pd === "" ? NaN : Number(pd) };
+        }).filter(x => x.cycle !== x.g.default_cycle_days || x.pay !== x.g.default_pay_days);
+        if (!changes.length) return bad("settings.nothing");
+        if (changes.some(x => (x.cycle !== null && (!Number.isInteger(x.cycle) || x.cycle < 1)) || !Number.isInteger(x.pay) || x.pay < 0)) return bad("settings.groupsInvalid");
+        for (const x of changes) await must(sb.from("customer_groups").update({ default_cycle_days: x.cycle, default_pay_days: x.pay }).eq("code", x.g.code).select("code").single());
+        await reloadAll();
+        setMsg(sec2, true, t("settings.groupsSaved", { n: changes.length }));
+      } else if (sec === "names") {
+        const changes = D.raw.products.map(p => ({ p, name: document.querySelector(`[data-sname="${p.sku}"]`).value.trim() })).filter(x => x.name !== x.p.name);
+        if (!changes.length) return bad("settings.nothing");
+        if (changes.some(x => !x.name)) return bad("settings.newRequired");
+        for (const x of changes) await must(sb.from("products").update({ name: x.name }).eq("sku", x.p.sku).select("sku").single());
+        await reloadAll();
+        setMsg(sec2, true, t("settings.namesSaved", { n: changes.length }));
+      } else if (sec === "add") {
+        const sku = $("s-new-sku").value.trim().toUpperCase(), name = $("s-new-name").value.trim();
+        if (!sku || !name) return bad("settings.newRequired");
+        if (!/^[A-Z0-9][A-Z0-9-]{1,19}$/.test(sku)) return bad("settings.skuInvalid");
+        if (D.raw.products.some(p => p.sku === sku)) return bad("settings.skuTaken");
+        await must(sb.from("products").insert({ sku, name, base_unit: $("s-new-unit").value }).select("sku").single());
+        await reloadAll();
+        setMsg(sec2, true, t("settings.added", { name }));
+      }
+    } catch (er) { setMsg(sec2, false, t("settings.failed", { reason: reason(er) })); }
+    renderSettings();
+  }
+  async function toggleProduct(sku) {
+    const p = D.raw.products.find(x => x.sku === sku); if (!p) return;
+    st.notice = {}; st.error = {};
+    try {
+      await must(sb.from("products").update({ is_active: !p.is_active }).eq("sku", sku).select("sku").single());
+      await reloadAll();
+      setMsg("products", true, t(p.is_active ? "settings.hidden" : "settings.shown", { name: p.name }));
+    } catch (er) { setMsg("products", false, t("settings.failed", { reason: reason(er) })); }
+    renderSettings();
+  }
+
   // ---------- Phiếu giao hàng (không có giá vốn, ghi chú nội bộ hay chi phí cước) ----------
   function openSlip(c, o) {
     const na = t("common.na");
@@ -1327,6 +1626,10 @@
   }
   function renderReport() {
     if (!rep.anchor) rep.anchor = D.today;
+    const nBad = mismatchList().length;
+    $("report-tools").innerHTML = (canRecon() ? `<button type="button" class="secondary" data-go="recon">${t("recon.open")}${nBad ? ` <span class="count bad">${nBad}</span>` : ""}</button>` : "")
+      + (me && me.role === "owner" ? `<button type="button" class="secondary" data-go="settings">${t("settings.open")}</button>` : "");
+    $("report-tools").hidden = !$("report-tools").innerHTML;
     $("report-periods").innerHTML = ["day", "week", "month", "quarter", "year"].map(p =>
       `<button type="button" class="chip${rep.period === p ? " active" : ""}" data-period="${p}">${t("report.period." + p)}</button>`).join("");
     $("report-label").textContent = periodLabel(rep.period, rep.anchor);
@@ -1377,6 +1680,15 @@
       if (depo) { openPay(depo.dataset.deposit, "deposit"); return; }
       const du = e.target.closest("[data-duse]");
       if (du) { openDuse(du.dataset.duse); return; }
+      if (e.target.closest("[data-bok]")) { saveBalanceCheck(c.id, "ok", null, renderSheet).then(m => { if (m) openCustomer(c.id, m); }); return; }
+      if (e.target.closest("[data-bbad]")) { balState.customerId = c.id; balState.bad = true; balState.error = ""; renderSheet(); const n = document.querySelector("#sheet-body .bcheck-note"); if (n) n.focus(); return; }
+      if (e.target.closest("[data-bcancel]")) { balState.customerId = null; balState.bad = false; balState.error = ""; renderSheet(); return; }
+      if (e.target.closest("[data-bsave]")) {
+        const note = (document.querySelector("#sheet-body .bcheck-note") || {}).value || "";
+        if (!note.trim()) { balState.error = t("bcheck.needNote"); renderSheet(); return; }
+        saveBalanceCheck(c.id, "mismatch", note.trim(), renderSheet).then(m => { if (m) openCustomer(c.id, m); });
+        return;
+      }
       const dv = e.target.closest("[data-deliver]");
       if (dv) {
         if (sheetState.busy) return;
@@ -1394,14 +1706,14 @@
       const sl = e.target.closest("[data-slip]");
       if (sl) openSlip(c, c.orders.find(x => x.id === sl.dataset.slip));
     });
-    const pickGroup = g => { todayState.group = todayState.group === g && g !== "all" ? "all" : g; todayState.notice = ""; todayState.shown = TODAY_LIMIT; renderToday(); };
+    const pickGroup = g => { todayState.group = todayState.group === g && g !== "all" ? "all" : g; todayState.notice = ""; todayState.shown = todayLimit(); renderToday(); };
     $("today-groups").addEventListener("click", e => { const b = e.target.closest("[data-tg]"); if (b) pickGroup(b.dataset.tg); });
     $("today-kpis").addEventListener("click", e => {
       const g = e.target.closest("[data-tg]"); if (g) { pickGroup(g.dataset.tg); return; }
       const k = e.target.closest("[data-kpi]"); if (k) openDetail(k.dataset.kpi);
     });
-    $("today-more").addEventListener("click", () => { todayState.shown += TODAY_LIMIT; renderToday(); });
-    $("today-less").addEventListener("click", () => { todayState.shown = TODAY_LIMIT; renderToday(); });
+    $("today-more").addEventListener("click", () => { todayState.shown += todayLimit(); renderToday(); });
+    $("today-less").addEventListener("click", () => { todayState.shown = todayLimit(); renderToday(); });
     $("today-deliver").addEventListener("click", e => {
       const li = e.target.closest("[data-dorder]"); if (!li) return;
       if (e.target.closest("[data-ddeliver]")) { deliverFromToday(li.dataset.dcust, li.dataset.dorder); return; }
@@ -1464,7 +1776,20 @@
       renderOform();
     });
     $("today-hidden-line").addEventListener("click", () => { todayState.showHidden = !todayState.showHidden; renderToday(); });
-    $("hide-days-save").addEventListener("click", saveHideDays);
+    $("open-settings").addEventListener("click", () => show("settings"));
+    document.addEventListener("click", e => { const g = e.target.closest("[data-go]"); if (g) show(g.dataset.go); });
+    $("rc-back").addEventListener("click", () => show("report"));
+    $("settings-back").addEventListener("click", () => show("report"));
+    $("rc-prev").addEventListener("click", () => { rc.anchor = L.shiftAnchor("week", rc.anchor, -1); rc.notice = ""; openRecon(); });
+    $("rc-next").addEventListener("click", () => { rc.anchor = L.shiftAnchor("week", rc.anchor, 1); rc.notice = ""; openRecon(); });
+    $("rc-cash-body").addEventListener("submit", e => { if (e.target.id === "rc-form") submitRecon(e); });
+    $("rc-cash-body").addEventListener("input", e => { if (e.target.id === "rc-transfer" || e.target.id === "rc-cash") $("rc-diff").textContent = diffText(reconDiff()); });
+    $("rc-balance-body").addEventListener("click", e => { const r = e.target.closest("[data-rcust]"); if (r) openCustomer(r.dataset.rcust); });
+    $("settings-body").addEventListener("click", e => {
+      const b = e.target.closest("[data-sset]"); if (b) { saveSettings(b.dataset.sset); return; }
+      const g = e.target.closest("[data-sgroup]"); if (g) { st.group = g.dataset.sgroup; st.notice = {}; st.error = {}; renderSettings(); return; }
+      const tg = e.target.closest("[data-stoggle]"); if (tg) toggleProduct(tg.dataset.stoggle);
+    });
     $("csched-form").addEventListener("submit", submitSchedule);
     $("csched-cancel").addEventListener("click", () => { $("csched").hidden = true; });
     $("cresp-form").addEventListener("submit", submitRespond);

@@ -1143,6 +1143,12 @@ Việc cần làm:
   - Sửa giá vốn trong Cài đặt: chủ chưa chọn, nên **chưa làm** ở phần 4.
   6. **Hoàn cọc để sau** (chưa làm ở phần 3). Ghi vào danh sách việc để sau: hoàn lại tiền cọc cho khách (khi hủy tiệc hoặc cọc dư), cần ghi bằng một dòng riêng, không xóa khoản cọc.
   - AI tự chọn (chủ có thể đổi): khi trừ cọc, tiền trừ vào đơn được gắn với cọc trước, rồi nợ cũ nhất; số trừ không vượt số cọc còn giữ và không vượt tổng nợ của khách; phần cọc chưa trừ vẫn là "cọc đang giữ", **không** tự thành tiền trả trước. Cọc đang giữ không làm giảm "Tổng công nợ" và "Cần thu hôm nay" cho đến khi được trừ.
+- 05/12/2026: **Phần 4 đã làm xong trên bản chạy thử, chờ chủ kiểm tra.** Điểm lưu trước khi làm: commit `9333158`.
+  - Máy chủ: bảng `cash_checks`, `balance_checks`, cột `settings.today_limit` (3–50), giá theo nhóm thêm dòng mới và dùng ngay (không sửa dòng cũ, ngày đã qua tự đổi thành hôm nay). Bộ thử `phan4_kiem_thu.sql` 55/55; các bộ thử cũ vẫn đạt. Sao lưu 21 bảng.
+  - Màn **Đối chiếu** (Báo cáo → Đối chiếu, chủ và kế toán): tiền vào trong tuần (thứ Hai → Chủ nhật), tách trả nợ và tiền cọc, chuyển khoản và tiền mặt; chỉ tính khoản thu đã xác nhận. Nhập số thực nhận, app hiện lệch ngay; có lệch phải ghi chú. Lưu rồi không sửa, ghi sai thì ghi lần mới. Nếu sau đó số theo app thay đổi, app nhắc đối chiếu lại.
+  - **Đối chiếu số dư** trong hồ sơ khách (chủ, kế toán, bán hàng với khách mình): nút Khớp / Lệch; lệch phải ghi lệch thế nào; không tự sửa nợ. Danh sách **Cần xử lý** hiện trên Hôm nay và màn Đối chiếu (chỉ chủ, kế toán).
+  - Màn **Cài đặt** (chỉ chủ; mở từ Hôm nay hoặc Báo cáo): phụ thu mặc định, mốc doanh thu, mức báo trước, số việc trên Hôm nay, số ngày tạm ẩn (chuyển từ Hôm nay vào đây), hệ số "lâu chưa đặt"; giá mặc định theo nhóm; chu kỳ và số ngày được nợ của nhóm; sản phẩm (đổi tên, ẩn/hiện, thêm mới; mã và đơn vị không đổi).
+  - Chưa làm: sửa giá vốn (chờ chủ quyết), hoàn cọc, cổng nhân viên.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).

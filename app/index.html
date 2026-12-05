@@ -44,6 +44,7 @@
         <h1 id="today-title" data-i18n="today.title"></h1>
         <p id="today-date" class="muted"></p>
         <div id="today-approve" class="block approve" hidden></div>
+        <div id="today-recon" class="block recon-line" hidden></div>
         <div id="today-kpis" class="kpis"></div>
         <div id="today-deliver" class="block" hidden></div>
         <div id="today-groups" class="chips" role="group"></div>
@@ -56,10 +57,8 @@
         <p class="muted small" data-i18n="today.note"></p>
         <div id="today-settings" class="block" hidden>
           <div class="block-title" data-i18n="today.settingsTitle"></div>
-          <label class="field"><span data-i18n="today.hideDays"></span><input id="hide-days" type="number" inputmode="numeric" min="0" max="30" step="1"></label>
-          <p class="muted small" data-i18n="today.hideDaysHint"></p>
-          <button type="button" class="secondary" id="hide-days-save" data-i18n="today.hideDaysSave"></button>
-          <p id="hide-days-msg" class="small" role="status" hidden></p>
+          <p class="muted small" data-i18n="today.settingsHint"></p>
+          <button type="button" class="secondary" id="open-settings" data-i18n="settings.open"></button>
         </div>
       </section>
 
@@ -144,7 +143,32 @@
           <b id="report-label"></b>
           <button type="button" class="link" id="report-next" data-i18n="report.next"></button>
         </div>
+        <div id="report-tools" class="report-tools" hidden></div>
         <div id="report-body"></div>
+      </section>
+
+      <!-- Phần 4: Đối chiếu theo tuần (chủ, kế toán) -->
+      <section id="screen-recon" class="screen" hidden aria-labelledby="recon-title">
+        <button type="button" class="link" id="rc-back" data-i18n="recon.back"></button>
+        <h1 id="recon-title" data-i18n="recon.title"></h1>
+        <div class="period-nav">
+          <button type="button" class="link" id="rc-prev" data-i18n="report.prev"></button>
+          <b id="rc-label"></b>
+          <button type="button" class="link" id="rc-next" data-i18n="report.next"></button>
+        </div>
+        <div class="block">
+          <div class="block-title" data-i18n="recon.cashTitle"></div>
+          <p class="muted small" data-i18n="recon.cashHint"></p>
+          <div id="rc-cash-body"></div>
+        </div>
+        <div class="block" id="rc-balance-body"></div>
+      </section>
+
+      <!-- Phần 4: Cài đặt (chỉ chủ) -->
+      <section id="screen-settings" class="screen" hidden aria-labelledby="settings-title">
+        <button type="button" class="link" id="settings-back" data-i18n="recon.back"></button>
+        <h1 id="settings-title" data-i18n="settings.title"></h1>
+        <div id="settings-body"></div>
       </section>
     </main>
 

@@ -26,11 +26,12 @@
     return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2);
   }
 
-  // Giá đang áp dụng: dòng có ngày hiệu lực gần nhất mà không sau hôm nay.
+  // Giá đang áp dụng: dòng có ngày hiệu lực gần nhất mà không sau hôm nay; cùng ngày thì dòng ghi sau cùng (số id lớn hơn).
+  // Phần 4: đổi giá là thêm dòng mới, dùng ngay; một ngày đổi nhiều lần được.
   function currentPrices(rows, today) {
     const out = {};
     rows.filter(r => r.effective_from <= today)
-      .sort((a, b) => a.effective_from < b.effective_from ? -1 : 1)
+      .sort((a, b) => a.effective_from < b.effective_from ? -1 : a.effective_from > b.effective_from ? 1 : (Number(a.id) || 0) - (Number(b.id) || 0))
       .forEach(r => { (out[r.group_code] = out[r.group_code] || {})[r.sku] = r.price; });
     return out;
   }
@@ -184,6 +185,13 @@
     const out = [];
     D.customers.forEach(c => c.orders.forEach(o => { if (o.status === "confirmed") out.push({ c, o }); }));
     return out.sort((a, b) => (a.o.deliveryOn || "9999").localeCompare(b.o.deliveryOn || "9999") || a.o.no - b.o.no);
+  }
+
+  // Phần 4: lần đối chiếu số dư gần nhất của từng khách. list: các dòng balance_checks (mới nhất trước hoặc bất kỳ).
+  function latestBalanceChecks(list) {
+    const out = {};
+    (list || []).forEach(x => { const cur = out[x.customer_id]; if (!cur || x.created_at > cur.created_at) out[x.customer_id] = x; });
+    return out;
   }
 
   // Phần 2: trả hàng, giao nhầm quá 30 ngày kể từ ngày thực giao thì chỉ chủ duyệt (máy chủ cũng chặn).
@@ -422,5 +430,5 @@
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
     todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, adjustmentGroups, RETURN_DAYS,
-    todayCollect, debtSchedule, deliveriesDue };
+    todayCollect, debtSchedule, deliveriesDue, latestBalanceChecks };
 })(typeof window !== "undefined" ? window : globalThis);
