@@ -658,7 +658,7 @@
       <div class="block"><div class="block-title">${t("report.byCustomer")}</div>
         <ol class="rank">${r.byCustomer.map((x, i) => { const c = findCustomer(x.id);
           return `<li><div class="rank-top"><span><span class="n">${i + 1}.</span>${esc(c ? c.name : t("common.na"))}</span><b>${kgFmt(x.kg)}</b></div>
-            <div class="rank-bar"><span style="width:${Math.max(3, x.kg / max * 100)}%"></span></div></li>`; }).join("")}</ol></div>
+            <div class="rank-bar"><span data-w="${Math.max(3, x.kg / max * 100)}"></span></div></li>`; }).join("")}</ol></div>
       <div class="block"><div class="block-title">${t("report.byProduct")}</div>
         <table class="prod-table"><thead><tr><th>${t("report.colProduct")}</th><th>${t("report.colDelivered")}</th><th>${t("report.colReceived")}</th></tr></thead>
         <tbody>${r.byProduct.map((p, i) => `<tr><td>${esc(productOf(p.sku).name)}${i === 0 && p.kg > 0 ? `<span class="badge top">${t("report.top")}</span>` : ""}
@@ -666,6 +666,8 @@
       <div class="block"><div class="block-title">${t("report.shipping")}</div>
         <div>${r.shippingOrders ? t("report.shippingValue", { amount: money(r.shipping), n: r.shippingOrders }) : `<span class="muted">${t("report.shippingNone")}</span>`}</div></div>
       <p class="muted small">${t("report.basis")}</p>`;
+    // Đặt độ dài thanh bằng JS: trang chặn thuộc tính style viết thẳng trong HTML (chính sách bảo mật).
+    $("report-body").querySelectorAll("[data-w]").forEach(el => { el.style.width = el.dataset.w + "%"; });
   }
 
   // ---------- sự kiện ----------
