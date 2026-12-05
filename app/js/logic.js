@@ -67,6 +67,9 @@
       if (!d.oldestDue || b.due_on < d.oldestDue) d.oldestDue = b.due_on;
     });
 
+    // Lịch sử đơn và trả tiền của từng khách (bản hoàn chỉnh, 05/12/2026).
+    const hist = buildHistory(raw, names);
+
     const customers = raw.customers.map(c => {
       const ds = [...new Set((delivered[c.id] || []).map(o => o.delivery_on))].sort();
       const gaps = ds.slice(1).map((d, i) => daysBetween(ds[i], d));
@@ -81,9 +84,100 @@
         manualCycle: c.manual_cycle_days, surchargeBp: c.surcharge_bp, payDays: c.pay_days,
         usual: top ? { sku: top[0], qty: Math.round(top[1].qty / top[1].n * 10) / 10 } : null,
         deliveryPlace: c.delivery_place, promised: promised[c.id] || {},
+        orders: (hist.orders[c.id] || []), payments: (hist.payments[c.id] || []),
+        kgPerMonth: kgPerMonth(hist.orders[c.id] || [], today), payAfter: payAfter(hist.orders[c.id] || []),
       };
     });
     return { today, defaultBp: raw.settings.default_surcharge_bp, groups, products, groupPrices, customers };
+  }
+
+  // Gom đơn, dòng đơn, khoản nợ, tiền thu thành lịch sử từng khách.
+  // Ngày trả đủ của một đơn = ngày của khoản thu cuối cùng được trừ vào khoản nợ của đơn đó, khi đơn đã hết nợ.
+  function buildHistory(raw, names) {
+    const linesBy = {};
+    (raw.lines || []).forEach(l => (linesBy[l.order_id] = linesBy[l.order_id] || []).push({
+      sku: l.sku, unit: l.unit, qty: Number(l.qty_ordered), price: Number(l.unit_price), amount: Number(l.line_amount) }));
+    const recBy = {};
+    (raw.balances || []).forEach(b => { if (b.order_id) recBy[b.order_id] = b; });
+    const payById = Object.fromEntries((raw.payments || []).map(p => [p.id, p]));
+    const lastPay = {};
+    (raw.allocations || []).forEach(a => {
+      const p = payById[a.payment_id]; if (!p) return;
+      if (!lastPay[a.receivable_id] || p.paid_on > lastPay[a.receivable_id]) lastPay[a.receivable_id] = p.paid_on;
+    });
+    const orders = {}, payments = {};
+    (raw.orders || []).filter(o => o.status !== "draft").forEach(o => {
+      const r = recBy[o.id];
+      const out = r ? Number(r.total_outstanding) : null;
+      const x = {
+        id: o.id, no: o.order_no, status: o.status, deliveryOn: o.delivery_on, deliveredAt: o.delivered_at || null,
+        deliveredBy: o.delivered_by ? (names[o.delivered_by] || null) : null, place: o.delivery_place,
+        shippingPayer: o.shipping_payer, shippingCost: o.shipping_cost === null || o.shipping_cost === undefined ? null : Number(o.shipping_cost),
+        bp: o.surcharge_bp, goods: Number(o.goods_total), surcharge: Number(o.surcharge_total), total: Number(o.grand_total),
+        lines: linesBy[o.id] || [],
+        due: r ? r.due_on : null, outstanding: out, paid: r ? Number(r.goods_paid) + Number(r.surcharge_paid) : 0,
+        paidFullOn: r && out <= 0 ? (lastPay[r.id] || null) : null,
+      };
+      (orders[o.customer_id] = orders[o.customer_id] || []).push(x);
+    });
+    Object.values(orders).forEach(list => list.sort((a, b) =>
+      (b.deliveryOn || "").localeCompare(a.deliveryOn || "") || b.no - a.no));
+    (raw.payments || []).filter(p => !p.is_deposit && p.status !== "rejected").forEach(p =>
+      (payments[p.customer_id] = payments[p.customer_id] || []).push({ date: p.paid_on, amount: Number(p.amount), method: p.method, status: p.status }));
+    Object.values(payments).forEach(list => list.sort((a, b) => b.date.localeCompare(a.date)));
+    return { orders, payments };
+  }
+
+  // Trung bình kg mỗi tháng = tổng kg đã giao trong 90 ngày gần nhất ÷ 3. Chưa có đơn đã giao nào thì N/A (null).
+  function kgPerMonth(orders, today) {
+    const done = orders.filter(o => o.status === "delivered" && o.deliveryOn);
+    if (!done.length) return null;
+    const from = addDays(today, -90);
+    const kg = done.filter(o => o.deliveryOn > from && o.deliveryOn <= today)
+      .reduce((s, o) => s + o.lines.reduce((x, l) => x + (l.unit === "kg" ? l.qty : 0), 0), 0);
+    return Math.round(kg / 3 * 10) / 10;
+  }
+  // Thường trả sau bao nhiêu ngày: số ở giữa của tối đa 5 lần trả đủ gần nhất (từ ngày giao đến ngày trả đủ).
+  function payAfter(orders) {
+    const xs = orders.filter(o => o.status === "delivered" && o.paidFullOn && o.deliveryOn)
+      .sort((a, b) => a.deliveryOn.localeCompare(b.deliveryOn)).slice(-5)
+      .map(o => Math.max(0, daysBetween(o.deliveryOn, o.paidFullOn)));
+    return xs.length ? { n: median(xs), k: xs.length } : null;
+  }
+
+  // ---------- báo cáo tổng hợp (phần Giao) ----------
+  const pad2 = n => String(n).padStart(2, "0");
+  // Khoảng ngày [from, to] của kỳ chứa ngày a. Tuần tính từ thứ Hai.
+  function rangeOf(period, a) {
+    const [y, m] = a.split("-").map(Number);
+    if (period === "day") return [a, a];
+    if (period === "week") { const wd = (parseDate(a).getUTCDay() + 6) % 7; const f = addDays(a, -wd); return [f, addDays(f, 6)]; }
+    if (period === "month") { const f = `${y}-${pad2(m)}-01`; const n = m === 12 ? `${y + 1}-01-01` : `${y}-${pad2(m + 1)}-01`; return [f, addDays(n, -1)]; }
+    if (period === "quarter") { const qm = Math.floor((m - 1) / 3) * 3 + 1; const f = `${y}-${pad2(qm)}-01`;
+      const n = qm + 3 > 12 ? `${y + 1}-01-01` : `${y}-${pad2(qm + 3)}-01`; return [f, addDays(n, -1)]; }
+    return [`${y}-01-01`, `${y}-12-31`];
+  }
+  function shiftAnchor(period, a, dir) { const [f, t] = rangeOf(period, a); return dir < 0 ? addDays(f, -1) : addDays(t, 1); }
+  // Gom các đơn đã giao trong [from, to] theo ngày giao: tổng kg, số đơn, xếp hạng khách và sản phẩm, tổng cước HH86 chịu.
+  function report(D, from, to) {
+    const byC = {}, byP = {}; let kg = 0, orders = 0, ship = 0, shipN = 0;
+    D.customers.forEach(c => c.orders.forEach(o => {
+      if (o.status !== "delivered" || !o.deliveryOn || o.deliveryOn < from || o.deliveryOn > to) return;
+      orders++;
+      if (o.shippingCost) { ship += o.shippingCost; shipN++; }
+      o.lines.forEach(l => {
+        const q = l.unit === "kg" ? l.qty : 0;
+        kg += q; byC[c.id] = (byC[c.id] || 0) + q;
+        const p = (byP[l.sku] = byP[l.sku] || { kg: 0, pieces: 0 });
+        if (l.unit === "kg") p.kg += q; else p.pieces += l.qty;
+      });
+    }));
+    const r3 = v => Math.round(v * 1000) / 1000;
+    return {
+      kg: r3(kg), orders, customers: Object.keys(byC).length, shipping: ship, shippingOrders: shipN,
+      byCustomer: Object.entries(byC).map(([id, q]) => ({ id, kg: r3(q) })).sort((a, b) => b.kg - a.kg),
+      byProduct: Object.entries(byP).map(([sku, v]) => ({ sku, kg: r3(v.kg), pieces: v.pieces })).sort((a, b) => b.kg - a.kg || b.pieces - a.pieces),
+    };
   }
 
   function groupOf(D, c) { return D.groups.find(g => g.id === c.group) || { id: c.group, name: c.group, defaultCycleDays: null, payDays: 0 }; }
@@ -181,5 +275,5 @@
 
   root.HH86Logic = { todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
-    findDuplicates, nextCustomerCode };
+    findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report };
 })(typeof window !== "undefined" ? window : globalThis);

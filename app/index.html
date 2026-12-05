@@ -79,6 +79,10 @@
               <option value="customer" data-i18n="order.shippingPayer.customer"></option>
             </select>
           </label>
+          <div id="shipping-cost-row" hidden>
+            <label class="field"><span data-i18n="order.shippingCost"></span><input id="shipping-cost" type="number" inputmode="numeric" min="0" step="1000"></label>
+            <p class="muted small" data-i18n="order.shippingCostHint"></p>
+          </div>
         </div>
 
         <div class="block">
@@ -89,17 +93,37 @@
           <p id="surcharge-source" class="muted small"></p>
         </div>
 
+        <div class="block">
+          <label class="check"><input type="checkbox" id="delivered-now"><span><b data-i18n="order.deliveredNow"></b>
+            <small class="muted" data-i18n="order.deliveredNowHint"></small></span></label>
+          <label class="check" id="paid-now-row"><input type="checkbox" id="paid-now"><span><b data-i18n="order.paidNow"></b>
+            <small class="muted" data-i18n="order.paidNowHint"></small></span></label>
+        </div>
+
         <div class="totals" id="totals"></div>
 
         <p id="save-error" class="error small" role="alert" hidden></p>
         <button id="save-order" class="primary big" type="button" data-i18n="order.save"></button>
         <p id="save-hint" class="muted small center"></p>
       </section>
+
+      <!-- Màn 3: Báo cáo tổng hợp (phần Giao; phần Nhập làm cùng kho thành phẩm) -->
+      <section id="screen-report" class="screen" hidden aria-labelledby="report-title">
+        <h1 id="report-title" data-i18n="report.title"></h1>
+        <div id="report-periods" class="chips" role="group"></div>
+        <div class="period-nav">
+          <button type="button" class="link" id="report-prev" data-i18n="report.prev"></button>
+          <b id="report-label"></b>
+          <button type="button" class="link" id="report-next" data-i18n="report.next"></button>
+        </div>
+        <div id="report-body"></div>
+      </section>
     </main>
 
     <nav class="tabbar">
       <button type="button" class="tab active" data-screen="customers" data-i18n="nav.customers"></button>
       <button type="button" class="tab" data-screen="order" data-i18n="nav.newOrder"></button>
+      <button type="button" class="tab" data-screen="report" data-i18n="nav.report"></button>
     </nav>
   </div>
 
@@ -133,6 +157,30 @@
         </div>
       </form>
     </div>
+  </div>
+
+  <!-- Khách đã trả -->
+  <div id="pay" class="sheet" hidden role="dialog" aria-modal="true">
+    <form class="sheet-body" id="pay-form" novalidate>
+      <div class="sheet-head"><strong data-i18n="pay.title"></strong></div>
+      <p><span class="muted" data-i18n="pay.owing"></span>: <b class="money debt" id="pay-owing"></b></p>
+      <label class="field"><span data-i18n="pay.amount"></span><input id="pay-amount" type="number" inputmode="numeric" min="0" step="1000"></label>
+      <p class="muted small" data-i18n="pay.amountHint"></p>
+      <label class="field"><span data-i18n="pay.method"></span>
+        <select id="pay-method"><option value="cash" data-i18n="pay.method.cash"></option><option value="transfer" data-i18n="pay.method.transfer"></option></select></label>
+      <label class="field"><span data-i18n="pay.date"></span><input id="pay-date" type="date"></label>
+      <p class="muted small" data-i18n="pay.fifo"></p>
+      <p id="pay-error" class="error small" role="alert" hidden></p>
+      <div class="stack">
+        <button type="submit" class="primary big" id="pay-save" data-i18n="pay.save"></button>
+        <button type="button" class="secondary" id="pay-cancel" data-i18n="pay.cancel"></button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Phiếu giao hàng: chỉ hiện trên màn hình để chụp gửi khách, không có đường link công khai -->
+  <div id="slip" class="sheet" hidden role="dialog" aria-modal="true">
+    <div class="sheet-body" id="slip-body"></div>
   </div>
 
   <!-- Thông báo đã lưu -->
