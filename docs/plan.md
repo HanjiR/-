@@ -896,6 +896,26 @@ Việc cần làm:
   - Màn nhập đơn: tích "Khách đã trả ngay" thì hiện ô số tiền, điền sẵn bằng tổng đơn, sửa được. Màn "Khách đã trả" cho nhập số lớn hơn số nợ, có báo phần dư.
   - Chủ đồng ý đưa bản mới lên Cloudflare (hh86-app), dữ liệu giả. **Đã đưa lên 05/12/2026**, chạy thử trên mạng không lỗi. Kiểm thử máy chủ 80/80 đạt ở máy tạm và trên project chạy thử.
 
+- 05/12/2026: **Chủ duyệt làm bản mẫu v4: thêm các màn Bước 1–2 còn thiếu** (cách A, chỉ dữ liệu giả, chỉ ở bản mẫu).
+  - Làm:
+    - màn Hôm nay (nợ cần nhắc, đến kỳ mua lại, lâu chưa mua, đơn cần giao, việc hóa đơn điện tử);
+    - nút Đã nhắc và Hẹn ngày trả, có nhật ký nhắc nợ;
+    - sửa, hủy đơn chưa giao; ghi điều chỉnh (giao thiếu, giao nhầm, trả hàng);
+    - màn Công nợ;
+    - sửa chu kỳ mua lại của khách và của nhóm;
+    - sửa thông tin khách;
+    - ghi tiền cọc;
+    - chọn tay khoản nợ khi ghi thu;
+    - bộ đếm doanh thu năm;
+    - màn Đối chiếu theo tuần;
+    - Cài đặt (sản phẩm, bảng giá, nhóm khách, tỉ lệ, mốc doanh thu);
+    - bấm vào con số thì thấy các giao dịch tạo nên nó.
+  - Để dành:
+    - xác nhận khoản thu chờ xác nhận, duyệt tỉ lệ do bán hàng đề xuất: làm ở cổng trước khi thêm nhân viên đầu tiên;
+    - lời hứa và bước tiếp theo: Bước 3;
+    - máy tính cỗ/tiệc: Bước 6.
+  - Chưa đổi bảng dữ liệu thật, chưa tạo "HH86 chính thức". Khi làm thật, cần thêm bảng "lần nhắc nợ" (mục 3 đã ghi), sẽ báo chủ trước.
+
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
 2. Chỗ chạy app chính thức: chốt sau phép thử ở Bước 0 và sau khi chủ tự kiểm giá, điều khoản. Bước 0 được thử Cloudflare bằng dữ liệu giả (04/12/2026).
