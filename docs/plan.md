@@ -734,6 +734,10 @@ Việc cần làm:
 
 ### Giai đoạn sau (chưa xếp lịch)
 
+**Danh sách "Bước sau"** (ý mới nảy ra sau khi chốt bản mẫu v3 ngày 05/12/2026; chưa làm, xếp lịch sau):
+- Phần Nhập thành phẩm của báo cáo tổng hợp: làm cùng kho thành phẩm (đã ghi ở dưới).
+- Báo cáo lời lãi: tiền hàng − giá vốn − cước HH86 chịu, theo kỳ, theo khách, theo sản phẩm. Cần giá vốn thật.
+
 **Tồn kho: chỉ kho thành phẩm (nhập, xuất, tồn)** (ghi nhận 04/12/2026, chủ chốt phạm vi 04/12/2026).
 - **Phạm vi:** app này chỉ làm **kho thành phẩm**, tức hàng đã làm xong để bán, như chả mực. **Kho nguyên liệu làm thành app riêng, không nằm trong dự án này.**
 - **Thời điểm:** chỉ bắt đầu **sau mốc kiểm tra 2 tuần** (mục "🚦 Mốc xem lại hướng đi"), và khi chủ quyết định mở phần này.
@@ -873,6 +877,12 @@ Việc cần làm:
   - Báo cáo tổng hợp có dòng tổng "Cước HH86 chịu" trong kỳ.
   - Cần thêm cột `shipping_cost` (số nguyên đồng, không âm, chỉ có khi HH86 chịu) vào bảng đơn. Đây là thay đổi bảng, làm cùng cột giờ xác nhận giao.
   - Tính lời lãi đầy đủ (tiền hàng − giá vốn − cước) để vào báo cáo sau, vì cần dữ liệu giá vốn thật.
+- 05/12/2026: **Chủ duyệt và chốt bản mẫu v3** (bản mẫu v2 cộng màn Báo cáo tổng hợp và ô chi phí cước). **Không thêm tính năng mới vào bản hoàn chỉnh.** Ý mới nảy ra thì ghi vào danh sách "Bước sau" (mục 7, phần Giai đoạn sau).
+  - Thứ tự làm thật trên project chạy thử:
+    1. Commit, báo mã commit.
+    2. Thêm vào bảng đơn: giờ và người xác nhận giao, chi phí cước.
+    3. Làm các màn thật theo bản mẫu đã chốt.
+  - **Chưa tạo "HH86 chính thức".**
   - **Chưa làm:** tự sao lưu mỗi ngày vào Google Drive riêng của chủ. Việc này là chạy tự động và cấp quyền, sẽ hỏi chủ trước Bước 1.
 
 **Còn chờ chủ quyết:**
