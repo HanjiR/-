@@ -259,6 +259,62 @@ select t.as_user(null);
 select t.blocked('55 Chưa đăng nhập không đọc được lần trừ cọc', $$select * from public.deposit_uses$$);
 select t.blocked('56 Chưa đăng nhập không đọc được cọc đang giữ', $$select * from public.deposits_held$$);
 
+-- 8. Khách có nợ đầu kỳ: chặn lỗi cũ quay lại (thêm 05/12/2026) ------------------------------------
+-- Lỗi cũ: khách có nợ đầu kỳ (không gắn đơn) thì tiền "trả cho đơn này" bị trừ vào nợ đầu kỳ trước.
+-- Khách A3: nợ đầu kỳ 400.000 (30 ngày trước), đơn X đã giao 600.000, đơn tiệc Y 500.000 có cọc.
+select t.as_admin();
+insert into public.customers (id, code, name, group_code, owner_id, phone, status, surcharge_bp) values
+  ('10000000-0000-0000-0000-0000000000a3', 'KH-T04', 'Quán Mẫu A3 (nợ đầu kỳ)', 't_event', :A, '0900 000 104', 'active', 0);
+create function t.bal3() returns text language sql as $$
+  select 'đầu kỳ ' || coalesce(sum(total_outstanding) filter (where order_id is null), 0)
+      || ' · X ' || coalesce(sum(total_outstanding) filter (where order_id = '20000000-0000-0000-0000-000000000031'), 0)
+      || ' · Y ' || coalesce(sum(total_outstanding) filter (where order_id = '20000000-0000-0000-0000-000000000032'), 0)
+    from public.receivable_balances where customer_id = '10000000-0000-0000-0000-0000000000a3'
+$$;
+grant execute on function t.bal3() to authenticated;
+select t.as_user(:O);
+insert into public.receivables (id, customer_id, source_kind, goods_amount, arisen_on, due_on) values
+  ('50000000-0000-0000-0000-000000000031', '10000000-0000-0000-0000-0000000000a3', 'opening', 400000, current_date - 30, current_date - 23);
+insert into public.orders (id, customer_id, status, delivery_on) values
+  ('20000000-0000-0000-0000-000000000031', '10000000-0000-0000-0000-0000000000a3', 'confirmed', current_date),
+  ('20000000-0000-0000-0000-000000000032', '10000000-0000-0000-0000-0000000000a3', 'confirmed', current_date + 3);
+insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values
+  ('20000000-0000-0000-0000-000000000031', 'T-CM-1', 6, 100000, 'group'),
+  ('20000000-0000-0000-0000-000000000032', 'T-CM-1', 5, 100000, 'group');
+update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-000000000031';
+
+
+insert into public.payments (customer_id, order_id, amount, method, status) values
+  ('10000000-0000-0000-0000-0000000000a3', '20000000-0000-0000-0000-000000000031', 200000, 'cash', 'confirmed');
+select t.ok('57 Nợ đầu kỳ: trả 200.000 cho đơn X thì vào đơn X, KHÔNG vào nợ đầu kỳ', t.bal3() = 'đầu kỳ 400000 · X 400000 · Y 0', t.bal3());
+insert into public.payments (customer_id, order_id, amount, method, status) values
+  ('10000000-0000-0000-0000-0000000000a3', '20000000-0000-0000-0000-000000000031', 700000, 'transfer', 'confirmed');
+select t.ok('58 Nợ đầu kỳ: trả dư 700.000 cho đơn X: X hết nợ, dư 300.000 trừ nợ đầu kỳ (cũ nhất)', t.bal3() = 'đầu kỳ 100000 · X 0 · Y 0', t.bal3());
+
+insert into public.payments (id, customer_id, order_id, amount, method, is_deposit, status) values
+  ('60000000-0000-0000-0000-000000000031', '10000000-0000-0000-0000-0000000000a3', '20000000-0000-0000-0000-000000000032', 300000, 'cash', true, 'confirmed');
+update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-000000000032';
+select t.ok('59 Nợ đầu kỳ: giao đơn tiệc Y có cọc, cọc không tự trừ', t.bal3() = 'đầu kỳ 100000 · X 0 · Y 500000', t.bal3());
+insert into public.deposit_uses (payment_id, amount, status) values ('60000000-0000-0000-0000-000000000031', 300000, 'approved');
+select t.ok('60 Nợ đầu kỳ: trừ cọc 300.000 (không chọn đơn) thì vào đơn Y gắn với cọc, KHÔNG vào nợ đầu kỳ', t.bal3() = 'đầu kỳ 100000 · X 0 · Y 200000', t.bal3());
+
+select t.as_user(:A);
+insert into public.payments (id, customer_id, order_id, amount, method) values
+  ('60000000-0000-0000-0000-000000000032', '10000000-0000-0000-0000-0000000000a3', '20000000-0000-0000-0000-000000000032', 150000, 'cash'),
+  ('60000000-0000-0000-0000-000000000033', '10000000-0000-0000-0000-0000000000a3', '20000000-0000-0000-0000-000000000032', 250000, 'cash');
+select t.as_user(:K);
+update public.payments set status = 'rejected' where id = '60000000-0000-0000-0000-000000000032';
+select t.ok('61 Nợ đầu kỳ: kế toán từ chối khoản 150.000 bán hàng ghi cho đơn Y: nợ không đổi, khoản đó vẫn còn trong sổ',
+  t.bal3() = 'đầu kỳ 100000 · X 0 · Y 200000'
+  and (select status = 'rejected' from public.payments where id = '60000000-0000-0000-0000-000000000032'), t.bal3());
+select t.as_user(:O);
+update public.payments set status = 'confirmed' where id = '60000000-0000-0000-0000-000000000033';
+select t.ok('62 Nợ đầu kỳ: chủ xác nhận khoản 250.000 cho đơn Y: Y hết nợ trước, dư 50.000 trừ nợ đầu kỳ', t.bal3() = 'đầu kỳ 50000 · X 0 · Y 0', t.bal3());
+insert into public.payments (customer_id, amount, method, status) values ('10000000-0000-0000-0000-0000000000a3', 120000, 'cash', 'confirmed');
+select t.ok('63 Nợ đầu kỳ: trả 120.000 không chọn đơn: hết nợ đầu kỳ, dư 70.000 thành tiền trả trước',
+  t.bal3() = 'đầu kỳ 0 · X 0 · Y 0'
+  and (select credit = 70000 from public.customer_credits where customer_id = '10000000-0000-0000-0000-0000000000a3'), t.bal3());
+
 -- Kết quả -----------------------------------------------------------------------------------
 select t.as_admin();
 \pset pager off
