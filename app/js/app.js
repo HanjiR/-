@@ -107,11 +107,12 @@
       must(sb.from("receivable_balances").select("id, order_id, customer_id, arisen_on, due_on, total_outstanding, goods_paid, surcharge_paid")),
       must(sb.from("profiles").select("id, full_name")),
     ]);
-    const [payments, allocations] = await Promise.all([
+    const [payments, allocations, credits] = await Promise.all([
       must(sb.from("payments").select("id, customer_id, paid_on, amount, method, status, is_deposit")),
       must(sb.from("payment_allocations").select("payment_id, receivable_id, goods_part, surcharge_part")),
+      must(sb.from("customer_credits").select("customer_id, credit")),
     ]);
-    D = L.buildModel({ settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles, payments, allocations }, today);
+    D = L.buildModel({ settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles, payments, allocations, credits }, today);
     D.longAgoPct = settings.long_ago_factor_pct;
   }
 
@@ -190,7 +191,8 @@
     if (!list.length) { $("customer-list").innerHTML = `<li class="muted">${t("customers.empty")}</li>`; return; }
     $("customer-list").innerHTML = list.map(c => {
       const st = statusOf(c);
-      const debt = c.debt > 0 ? `<span class="money debt">${money(c.debt)}</span>` : `<span class="muted small">${t("customers.noDebt")}</span>`;
+      const debt = c.debt > 0 ? `<span class="money debt">${money(c.debt)}</span>`
+        : c.credit > 0 ? `<span class="small">${t("customers.credit", { amount: money(c.credit) })}</span>` : `<span class="muted small">${t("customers.noDebt")}</span>`;
       const next = st.cycle.source === "event" ? t("customers.eventOnly") : fmtDate(st.next);
       return `<li class="card" data-id="${esc(c.id)}" tabindex="0">
         <div class="card-top"><span class="card-name">${esc(c.name)}</span>${debt}</div>
@@ -250,7 +252,8 @@
       <div class="debt-box">
         <div><div class="small muted">${t("customers.debt")}</div>
           <div class="debt-big">${c.debt > 0 ? `<span class="money debt">${money(c.debt)}</span>` : t("customers.noDebt")}</div>
-          ${c.debt > 0 ? `<div class="small muted">${t("profile.debtDue")}: <b>${fmtDate(c.debtDue)}</b></div>` : ""}</div>
+          ${c.debt > 0 ? `<div class="small muted">${t("profile.debtDue")}: <b>${fmtDate(c.debtDue)}</b></div>` : ""}
+          ${c.credit > 0 ? `<div class="small">${t("profile.credit")}: <b class="money">${money(c.credit)}</b> · ${t("profile.creditHint")}</div>` : ""}</div>
         ${c.debt > 0 ? `<button type="button" class="primary" data-pay="${esc(c.id)}">${t("profile.pay")}</button>` : ""}
       </div>
       <div class="block-title">${t("profile.stats")}</div>
@@ -288,6 +291,7 @@
     $("pay-date").value = D.today;
     $("pay-date").max = D.today;
     $("pay-error").hidden = true;
+    $("pay-extra").hidden = true;
     $("pay-save").disabled = false;
     $("pay-save").textContent = t("pay.save");
     $("pay").dataset.id = id;
@@ -297,8 +301,7 @@
     e.preventDefault();
     const c = findCustomer($("pay").dataset.id);
     const amount = Math.round(Number($("pay-amount").value) || 0);
-    const err = amount <= 0 ? t("pay.invalid") : amount > c.debt ? t("pay.tooMuch", { amount: money(c.debt) }) : "";
-    if (err) { $("pay-error").textContent = err; $("pay-error").hidden = false; return; }
+    if (amount <= 0) { $("pay-error").textContent = t("pay.invalid"); $("pay-error").hidden = false; return; }
     $("pay-save").disabled = true;
     $("pay-save").textContent = t("pay.saving");
     try {
@@ -308,6 +311,7 @@
       await reloadAll();
       const c2 = findCustomer(c.id);
       openCustomer(c.id, row.status === "pending" ? t("pay.pending")
+        : c2 && c2.debt <= 0 && c2.credit > 0 ? t("pay.doneCredit", { amount: money(amount), credit: money(c2.credit) })
         : t("pay.done", { amount: money(amount), left: money(c2 ? c2.debt : 0) }));
     } catch (er) {
       $("pay-error").textContent = t("pay.failed", { reason: reason(er) });
@@ -375,7 +379,8 @@
   // ---------- Màn 2: nhập đơn ----------
   function newOrder(customerId) {
     state.order = { customerId: customerId || null, lines: [], deliveryDate: D.today,
-      deliveryPlace: "", shippingPayer: "unknown", shippingCost: null, rateOverrideBp: null, delivered: true, paidNow: false };
+      deliveryPlace: "", shippingPayer: "unknown", shippingCost: null, rateOverrideBp: null, delivered: true, paidNow: false,
+      paidAmount: null };   // null = bằng tổng đơn
     if (customerId) applyCustomerToOrder();
   }
   function applyCustomerToOrder() {
@@ -423,6 +428,7 @@
     $("paid-now").checked = o.paidNow;
     $("paid-now").disabled = !o.delivered;
     $("paid-now-row").classList.toggle("disabled", !o.delivered);
+    $("paid-amount-row").hidden = !(o.delivered && o.paidNow);
     $("delivery-date").disabled = o.delivered;
     $("delivery-date").value = o.deliveryDate;
     $("delivery-place").value = o.deliveryPlace;
@@ -442,6 +448,7 @@
       <div class="row"><span>${t("order.surchargeAmount")} (${pct(tt.bp)}%)</span><b class="money" id="surcharge-total">${money(tt.surcharge)}</b></div>
       <div class="row grand"><span>${t("order.grandTotal")}</span><span class="money" id="grand-total">${money(tt.total)}</span></div>
       <div class="due">${t("order.dueDate")}: <b>${fmtDate(tt.due)}</b>${tt.payDays !== null ? " · " + t("order.dueDateHint", { n: tt.payDays }) : ""}</div>`;
+    if (document.activeElement !== $("paid-amount")) $("paid-amount").value = o.paidAmount === null ? tt.total : o.paidAmount;
     const ok = !!c && o.lines.some(l => l.qty > 0) && !state.busy;
     $("save-order").disabled = !ok;
     $("save-hint").textContent = c && o.lines.some(l => l.qty > 0) ? "" : t("order.saveDisabled");
@@ -519,7 +526,7 @@
       const c = { id: row.id, code: row.code, name: row.name, group: row.group_code, phone: row.phone || "", area: row.area,
         status: row.status, owner: me.full_name, debt: 0, debtDue: null, lastBuy: null, orderCount: 0, medianCycle: null,
         manualCycle: null, surchargeBp: row.surcharge_bp, payDays: row.pay_days, usual: null, deliveryPlace: row.delivery_place,
-        promised: {}, orders: [], payments: [], kgPerMonth: null, payAfter: null, isNew: true };
+        promised: {}, orders: [], payments: [], credit: 0, kgPerMonth: null, payAfter: null, isNew: true };
       D.customers.push(c);
       renderCustomers();
       selectCustomerForOrder(c.id);
@@ -539,13 +546,17 @@
     const lines = o.lines.filter(l => l.qty > 0);
     if (!c || !lines.length || state.busy) return;
     const tt = L.totals(D, o);
+    if (o.delivered && o.paidNow && o.paidAmount !== null && o.paidAmount <= 0) {
+      $("save-error").textContent = t("order.paidInvalid"); $("save-error").hidden = false; return;
+    }
+    const creditBefore = c.credit || 0;
     state.busy = true;
     $("save-error").hidden = true;
     $("save-order").disabled = true;
     $("save-order").textContent = t("order.saving");
     const id = crypto.randomUUID();
     const delivered = o.delivered, paidNow = o.delivered && o.paidNow;
-    let created = null, saved = null, payErr = null, payPending = false;
+    let created = null, saved = null, payErr = null, payPending = false, paidAmount = 0;
     try {
       const head = { id, customer_id: c.id, delivery_on: (delivered ? D.today : o.deliveryDate) || null,
         delivery_place: o.deliveryPlace || null, shipping_payer: o.shippingPayer };
@@ -558,7 +569,9 @@
         .eq("id", id).select("order_no, grand_total").single());
       if (paidNow) {
         try {
-          const p = await must(sb.from("payments").insert({ customer_id: c.id, amount: Number(saved.grand_total), method: "cash",
+          // Tiền trả ngay gắn với đơn này: máy chủ trừ vào đơn này trước, dư thì trừ nợ cũ, còn dư là tiền trả trước.
+          paidAmount = o.paidAmount === null ? Number(saved.grand_total) : o.paidAmount;
+          const p = await must(sb.from("payments").insert({ customer_id: c.id, order_id: id, amount: paidAmount, method: "cash",
             paid_on: D.today, status: "confirmed" }).select("status").single());
           payPending = p.status === "pending";
         } catch (er) { payErr = er; }
@@ -575,7 +588,7 @@
     }
     if (!saved) return;
     await reloadAll();
-    showSaved(saved, tt, { id, delivered, paidNow, payErr, payPending });
+    showSaved(saved, tt, { id, delivered, paidNow, payErr, payPending, paidAmount, creditBefore, customerId: c.id });
   }
   function showSaved(saved, tt, x) {
     const mismatch = Number(saved.grand_total) !== tt.total
@@ -583,8 +596,20 @@
     const f = findOrder(x.id);
     const due = f && f.o.due ? f.o.due : tt.due;
     const total = money(saved.grand_total);
-    let msg = !x.delivered ? t("order.saved.pending", { date: fmtDate(state.order.deliveryDate) })
-      : x.paidNow && !x.payErr ? t("order.saved.paid", { total }) : t("order.saved.debt", { total, due: fmtDate(due) });
+    let msg;
+    if (!x.delivered) msg = t("order.saved.pending", { date: fmtDate(state.order.deliveryDate) });
+    else if (!x.paidNow || x.payErr || x.payPending) msg = t("order.saved.debt", { total, due: fmtDate(due) });
+    else {
+      const left = f && f.o.outstanding !== null ? Math.max(0, f.o.outstanding) : 0;
+      msg = left > 0 ? t("order.saved.paidPart", { paid: money(x.paidAmount), left: money(left), due: fmtDate(due) }) : t("order.saved.paid", { total });
+      const extra = x.paidAmount - Number(saved.grand_total);
+      if (extra > 0) {
+        const c2 = findCustomer(x.customerId);
+        const toCredit = Math.max(0, Math.min(extra, (c2 ? c2.credit : 0) - x.creditBefore));
+        if (extra - toCredit > 0) msg += " " + t("order.saved.extraOld", { amount: money(extra - toCredit) });
+        if (toCredit > 0) msg += " " + t("order.saved.extraCredit", { amount: money(toCredit) });
+      }
+    }
     if (x.payErr) msg += " " + t("order.saved.paidFailed", { no: saved.order_no, reason: reason(x.payErr) });
     if (x.payPending) msg += " " + t("pay.pending");
     $("saved-body").innerHTML = `
@@ -684,7 +709,16 @@
       if (o.delivered) o.deliveryDate = D.today; else { o.paidNow = false; o.deliveryDate = L.addDays(D.today, 1); }
       renderOrder();
     });
-    $("paid-now").addEventListener("change", e => { state.order.paidNow = e.target.checked; });
+    $("paid-now").addEventListener("change", e => { state.order.paidNow = e.target.checked; state.order.paidAmount = null; renderOrder(); });
+    $("paid-amount").addEventListener("input", e => {
+      state.order.paidAmount = e.target.value === "" ? null : Math.max(0, Math.round(Number(e.target.value) || 0));
+    });
+    $("pay-amount").addEventListener("input", () => {
+      const c = findCustomer($("pay").dataset.id), amount = Math.round(Number($("pay-amount").value) || 0);
+      const extra = c ? amount - c.debt : 0;
+      $("pay-extra").hidden = extra <= 0;
+      if (extra > 0) $("pay-extra").textContent = t("pay.extraHint", { amount: money(extra) });
+    });
     $("order-customer").addEventListener("click", e => { if (e.target.closest("#pick-customer")) openPicker(); });
     $("picker-close").addEventListener("click", () => { $("picker").hidden = true; });
     $("picker").addEventListener("click", e => {

@@ -69,6 +69,8 @@
 
     // Lịch sử đơn và trả tiền của từng khách (bản hoàn chỉnh, 05/12/2026).
     const hist = buildHistory(raw, names);
+    // Tiền trả trước của khách (khách trả dư khi không còn nợ), lấy từ máy chủ.
+    const credits = Object.fromEntries((raw.credits || []).map(x => [x.customer_id, Number(x.credit)]));
 
     const customers = raw.customers.map(c => {
       const ds = [...new Set((delivered[c.id] || []).map(o => o.delivery_on))].sort();
@@ -84,6 +86,7 @@
         manualCycle: c.manual_cycle_days, surchargeBp: c.surcharge_bp, payDays: c.pay_days,
         usual: top ? { sku: top[0], qty: Math.round(top[1].qty / top[1].n * 10) / 10 } : null,
         deliveryPlace: c.delivery_place, promised: promised[c.id] || {},
+        credit: credits[c.id] || 0,
         orders: (hist.orders[c.id] || []), payments: (hist.payments[c.id] || []),
         kgPerMonth: kgPerMonth(hist.orders[c.id] || [], today), payAfter: payAfter(hist.orders[c.id] || []),
       };

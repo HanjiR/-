@@ -98,6 +98,10 @@
             <small class="muted" data-i18n="order.deliveredNowHint"></small></span></label>
           <label class="check" id="paid-now-row"><input type="checkbox" id="paid-now"><span><b data-i18n="order.paidNow"></b>
             <small class="muted" data-i18n="order.paidNowHint"></small></span></label>
+          <div id="paid-amount-row" hidden>
+            <label class="field"><span data-i18n="order.paidAmount"></span><input id="paid-amount" type="number" inputmode="numeric" min="0" step="1000"></label>
+            <p class="muted small" data-i18n="order.paidAmountHint"></p>
+          </div>
         </div>
 
         <div class="totals" id="totals"></div>
@@ -166,6 +170,7 @@
       <p><span class="muted" data-i18n="pay.owing"></span>: <b class="money debt" id="pay-owing"></b></p>
       <label class="field"><span data-i18n="pay.amount"></span><input id="pay-amount" type="number" inputmode="numeric" min="0" step="1000"></label>
       <p class="muted small" data-i18n="pay.amountHint"></p>
+      <p id="pay-extra" class="warning small" hidden></p>
       <label class="field"><span data-i18n="pay.method"></span>
         <select id="pay-method"><option value="cash" data-i18n="pay.method.cash"></option><option value="transfer" data-i18n="pay.method.transfer"></option></select></label>
       <label class="field"><span data-i18n="pay.date"></span><input id="pay-date" type="date"></label>

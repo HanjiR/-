@@ -13,6 +13,7 @@
 | `20261204145614_buoc0_bao_mat_hieu_nang.sql` | Khóa hàm `rls_auto_enable` với người dùng app; viết lại 3 luật bảng khách cho nhanh; thêm 8 chỉ mục |
 | `20261204190000_sao_luu_tu_dong.sql` | 3 hàm cho sao lưu tự động (xuất dữ liệu, số tổng, ghi nhật ký). Chỉ khóa bí mật gọi được |
 | `20261205100000_don_giao_va_cuoc.sql` | Bảng đơn thêm giờ và người xác nhận giao (hệ thống tự ghi, không sửa được) và chi phí cước khi HH86 chịu |
+| `20261205120000_tra_ngay_va_tra_truoc.sql` | Tiền khách trả ngay trừ vào chính đơn đó trước, dư thì trừ nợ cũ nhất trước; hết nợ thì phần dư thành tiền trả trước, tự trừ vào khoản nợ sau |
 
 ## Dữ liệu giả (chỉ cho project chạy thử)
 

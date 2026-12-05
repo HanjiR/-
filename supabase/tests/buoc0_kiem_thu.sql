@@ -322,6 +322,56 @@ select t.ok('66 Nhật ký ghi lại lần sửa cước 30.000 → 35.000',
 select t.blocked('67 Đơn đã giao: sửa cước kèm sửa số khác vẫn bị khóa',
   $$update public.orders set shipping_cost = 36000, delivery_place = 'Nơi khác' where id = '20000000-0000-0000-0000-0000000000c3'$$);
 
+-- 13. Khách trả ngay, trả dư, tiền trả trước (bản hoàn chỉnh, 05/12/2026) -----------------
+-- Khách riêng cho phần này. Mỗi đơn 1 kg × 300.000 + 4,5% = 313.500.
+select t.as_admin();
+insert into public.customers (id, code, name, group_code, owner_id, phone, status) values
+  ('10000000-0000-0000-0000-0000000000d0', 'T-D0', 'Khách trả trước (giả)', 't_restaurant',
+   '00000000-0000-0000-0000-00000000000c', '0900000990', 'active');
+select t.as_user(:O);
+insert into public.orders (id, customer_id, delivery_on) values
+  ('20000000-0000-0000-0000-0000000000d1', '10000000-0000-0000-0000-0000000000d0', '2026-11-01'),
+  ('20000000-0000-0000-0000-0000000000d2', '10000000-0000-0000-0000-0000000000d0', '2026-11-20');
+insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values
+  ('20000000-0000-0000-0000-0000000000d1', 'T-CM-1', 1, 300000, 'group'),
+  ('20000000-0000-0000-0000-0000000000d2', 'T-CM-1', 1, 300000, 'group');
+update public.orders set status = 'delivered'
+ where id in ('20000000-0000-0000-0000-0000000000d1', '20000000-0000-0000-0000-0000000000d2');
+-- Khách trả ngay đơn d2, trả dư 100.000: đơn d2 hết nợ trước, phần dư trừ vào đơn cũ d1.
+insert into public.payments (customer_id, order_id, amount, method, status) values
+  ('10000000-0000-0000-0000-0000000000d0', '20000000-0000-0000-0000-0000000000d2', 413500, 'cash', 'confirmed');
+select t.ok('68 Trả ngay: trừ vào chính đơn đó trước, dù khách còn nợ đơn cũ hơn',
+  (select total_outstanding = 0 from public.receivable_balances where order_id = '20000000-0000-0000-0000-0000000000d2'));
+select t.ok('69 Phần dư 100.000 trừ vào nợ cũ: đơn d1 còn 213.500',
+  (select total_outstanding = 213500 from public.receivable_balances where order_id = '20000000-0000-0000-0000-0000000000d1'));
+-- Trả dư khi đã hết nợ: phần dư thành tiền trả trước.
+insert into public.payments (customer_id, amount, method, status) values
+  ('10000000-0000-0000-0000-0000000000d0', 263500, 'transfer', 'confirmed');
+select t.ok('70 Hết nợ mà vẫn dư 50.000: ghi thành tiền trả trước, không mất',
+  (select coalesce(sum(total_outstanding), 0) = 0 from public.receivable_balances where customer_id = '10000000-0000-0000-0000-0000000000d0')
+  and (select credit = 50000 from public.customer_credits where customer_id = '10000000-0000-0000-0000-0000000000d0'));
+-- Đơn mới được giao: tiền trả trước tự trừ vào.
+insert into public.orders (id, customer_id, delivery_on) values
+  ('20000000-0000-0000-0000-0000000000d3', '10000000-0000-0000-0000-0000000000d0', '2026-12-01');
+insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values
+  ('20000000-0000-0000-0000-0000000000d3', 'T-CM-1', 1, 300000, 'group');
+update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-0000000000d3';
+select t.ok('71 Đơn mới giao: tự trừ 50.000 tiền trả trước, còn nợ 263.500, hết tiền trả trước',
+  (select total_outstanding = 263500 from public.receivable_balances where order_id = '20000000-0000-0000-0000-0000000000d3')
+  and not exists (select 1 from public.customer_credits where customer_id = '10000000-0000-0000-0000-0000000000d0'));
+select t.blocked('72 Gắn khoản thu vào đơn của khách khác: bị chặn',
+  $$insert into public.payments (customer_id, order_id, amount, method, status) values
+    ('10000000-0000-0000-0000-0000000000d0', '20000000-0000-0000-0000-000000000001', 1000, 'cash', 'confirmed')$$);
+select t.ok('73 Tổng tiền khớp: đã thu 677.000 = đã trừ vào nợ 677.000',
+  (select sum(amount) = 677000 from public.payments where customer_id = '10000000-0000-0000-0000-0000000000d0')
+  and (select sum(pa.goods_part + pa.surcharge_part) = 677000 from public.payment_allocations pa
+         join public.payments py on py.id = pa.payment_id where py.customer_id = '10000000-0000-0000-0000-0000000000d0'));
+select t.as_user(:BB);
+select t.ok('74 Bán hàng B không thấy tiền trả trước của khách người khác',
+  not exists (select 1 from public.customer_credits where customer_id = '10000000-0000-0000-0000-0000000000d0'));
+select t.as_user(null);
+select t.blocked('75 Chưa đăng nhập không đọc được tiền trả trước', $$select * from public.customer_credits$$);
+
 -- Kết quả -----------------------------------------------------------------------------------
 select t.as_admin();
 \pset pager off

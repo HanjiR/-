@@ -888,13 +888,16 @@ Việc cần làm:
   - Việc 2: bảng đơn có thêm giờ giao, người xác nhận giao (máy chủ tự ghi lúc đơn chuyển sang Đã giao, không ai gõ tay được) và chi phí cước HH86 chịu (chỉ khi HH86 chịu cước; không âm; sau khi giao chỉ chủ hoặc kế toán sửa được, có nhật ký). 55 đơn đã giao cũ được điền giờ giao lấy từ nhật ký thay đổi. Kiểm thử 72/72 đạt.
   - Việc 3: app thật có đủ 7 phần của bản mẫu v3: ô tích "Đã giao luôn", "Khách đã trả ngay"; nút "Đã giao" bấm 2 lần; nút "Khách đã trả"; hồ sơ khách (lịch sử đơn, lịch sử trả tiền, số liệu); phiếu giao hàng; tab Báo cáo (phần Giao); ô chi phí cước.
   - **Chưa đưa bản mới lên mạng (Cloudflare).** Chờ chủ đồng ý (quy tắc 9).
+- 05/12/2026: **Chủ chọn cách trừ tiền khách trả** (cách b).
+  - "Khách đã trả ngay": tiền trừ vào chính đơn đó trước.
+  - Trả dư: phần dư tự trừ vào nợ cũ của khách, khoản nợ cũ nhất trước (như cách "Khách đã trả").
+  - Khách không còn nợ mà vẫn trả dư: phần dư ghi thành **tiền trả trước** của khách, không mất; khi khách có khoản nợ mới thì tự trừ vào.
+  - Tiền cọc (cỗ/tiệc) vẫn để riêng, không tự trừ.
+  - Màn nhập đơn: tích "Khách đã trả ngay" thì hiện ô số tiền, điền sẵn bằng tổng đơn, sửa được. Màn "Khách đã trả" cho nhập số lớn hơn số nợ, có báo phần dư.
+  - Chủ đồng ý đưa bản mới lên Cloudflare (hh86-app), dữ liệu giả.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
 2. Chỗ chạy app chính thức: chốt sau phép thử ở Bước 0 và sau khi chủ tự kiểm giá, điều khoản. Bước 0 được thử Cloudflare bằng dữ liệu giả (04/12/2026).
 3. Khoản thu thêm: chờ cơ quan thuế xác nhận tên gọi chính thức và cách kê khai; chờ xác nhận có tính vào doanh thu không (hiện N/A).
 4. File mẫu S1a-HKD chính thức, cần có trước Bước 5.
-5. **Tiền "Khách đã trả ngay" trừ vào đơn nào** (ghi nhận 05/12/2026).
-   - Hiện nay mọi khoản trả đều tự trừ vào đơn cũ nhất trước, kể cả tiền khách trả ngay lúc nhận hàng.
-   - Hệ quả: nếu khách còn nợ đơn cũ, phiếu giao của đơn mới vẫn ghi "Chưa thanh toán", dù tổng nợ của khách không tăng.
-   - Chờ chủ chọn: giữ như hiện nay, hoặc tiền trả ngay trừ vào chính đơn đó trước (phải sửa quy tắc trừ tiền trên máy chủ).
