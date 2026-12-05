@@ -1070,6 +1070,8 @@ Việc cần làm:
   - Hồ sơ khách có thêm "Lịch sử liên hệ".
   - **Cần chủ duyệt trước khi có dữ liệu thật — sao lưu:** bảng `contacts` chưa có trong bản sao lưu hằng đêm. Muốn thêm thì phải sửa hàm xuất trên Supabase và file Apps Script chủ đang chạy (đang kiểm đúng 17 bảng, sẽ thành 18). Đây là thay đổi hệ thống đang chạy và lịch tự động, nên chưa làm. Trên bản chạy thử chỉ có dữ liệu giả nên chưa mất gì.
 
+- 05/12/2026: **Chủ xác nhận phần 1 đạt** trên bản chạy thử (commit `832b07f`). Bước tiếp: phần 2 (sửa, hủy đơn chưa giao; điều chỉnh đơn đã giao). Giải thích bảng và chờ chủ chọn trước khi làm.
+
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
 2. Chỗ chạy app chính thức: chốt sau phép thử ở Bước 0 và sau khi chủ tự kiểm giá, điều khoản. Bước 0 được thử Cloudflare bằng dữ liệu giả (04/12/2026).
