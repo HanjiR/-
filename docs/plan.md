@@ -381,6 +381,12 @@ Viết bằng lời. Mỗi "bảng" giống một tab trong Sheet.
    - Khách chưa có bước tiếp theo.
 
    Mỗi việc có các nút: Gọi, Zalo, Đã nhắc, Hẹn ngày, Ghi thu.
+   - **Khi đông khách (chốt 05/12/2026):**
+     - Chỉ hiện các việc gấp nhất. Mặc định 10 việc, chỉnh được trong Cài đặt. Phần còn lại nằm sau nút "Xem thêm".
+     - Thứ tự: hẹn trả hôm nay → nợ quá hạn (nợ nhiều, quá hạn lâu trước) → đến hạn → đơn cần giao → đến kỳ mua lại → lâu chưa mua.
+     - Mỗi khách một dòng gọn, luôn có sẵn nút Gọi và Đã nhắc. Bấm mở dòng mới hiện Zalo, Hẹn ngày, Ghi thu, Tạo đơn.
+     - Khách vừa nhắc tạm ẩn 2 ngày (chỉnh được trong Cài đặt). Có dòng "Đang ẩn N khách đã nhắc" để mở xem, khỏi sót.
+     - Việc đã làm trong ngày chuyển xuống cuối.
 2. **Danh sách khách**: tìm kiếm và lọc.
 3. **Hồ sơ khách**: thông tin chính, lịch sử đơn theo từng sản phẩm, công nợ, các lần thu tiền và điều chỉnh, lời hứa còn mở, bước tiếp theo.
 4. **Ghi nhanh**:
@@ -915,6 +921,15 @@ Việc cần làm:
     - lời hứa và bước tiếp theo: Bước 3;
     - máy tính cỗ/tiệc: Bước 6.
   - Chưa đổi bảng dữ liệu thật, chưa tạo "HH86 chính thức". Khi làm thật, cần thêm bảng "lần nhắc nợ" (mục 3 đã ghi), sẽ báo chủ trước.
+
+- 05/12/2026: **Chủ chọn cách tối ưu màn Hôm nay khi đông khách** (cách A, làm vào bản mẫu, dữ liệu giả).
+  - Làm:
+    - chỉ hiện các việc gấp nhất (mặc định 10), có nút "Xem thêm";
+    - dòng gọn có sẵn nút Gọi và Đã nhắc, các nút khác hiện khi mở dòng;
+    - khách vừa nhắc tạm ẩn 2 ngày, chỉnh được trong Cài đặt, có dòng "Đang ẩn N khách đã nhắc";
+    - thêm khoảng 150 khách giả vào bản mẫu để thử khi đông khách.
+  - Để sau: thu gọn từng nhóm; lọc theo khu vực hoặc người phụ trách (gắn với cổng phân quyền).
+  - Chưa đổi dữ liệu thật.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
