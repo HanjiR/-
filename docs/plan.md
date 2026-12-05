@@ -1136,6 +1136,11 @@ Việc cần làm:
   3. Đồng ý: chủ và kế toán đối chiếu tiền tuần; chủ, kế toán, bán hàng (khách mình phụ trách) ghi khớp hoặc lệch số dư với khách.
   4. Chủ hỏi lại "lệch thì chủ và kế toán sửa à": AI đã giải thích thêm, chờ chủ chọn.
   5. Chủ hỏi lại về giá (giá vốn, giá sỉ, giá lẻ, giá riêng của khách): AI đã giải thích thêm, chờ chủ chọn.
+- 05/12/2026: **Chủ chọn 4A, 5A và duyệt làm phần 4.**
+  - 4A: bấm "Lệch" chỉ ghi lại, không tự sửa nợ. Sửa bằng các nút đã có, theo quyền (bán hàng đề xuất thì chờ duyệt; chủ hoặc kế toán duyệt; nợ đầu kỳ chỉ chủ sửa). Khách có lần đối chiếu gần nhất là "Lệch" nằm trong danh sách **"Cần xử lý"** của chủ và kế toán, tự hết khi có lần đối chiếu sau ghi "khớp".
+  - 5A: đổi giá mặc định (bảng giá theo nhóm) thì **giá mới dùng ngay từ lúc bấm Lưu**; đơn cũ giữ giá đã lưu; không đặt ngày đã qua; không sửa dòng giá cũ (mỗi lần đổi là một dòng mới).
+  - Giá sỉ, giá lẻ = bảng giá theo nhóm (nhóm Khách lẻ là giá lẻ); giá riêng của khách = "giá đã hứa" (màn ghi giá riêng thuộc Bước 3); giá vốn có bảng riêng. Không thêm loại giá mới.
+  - Sửa giá vốn trong Cài đặt: chủ chưa chọn, nên **chưa làm** ở phần 4.
   6. **Hoàn cọc để sau** (chưa làm ở phần 3). Ghi vào danh sách việc để sau: hoàn lại tiền cọc cho khách (khi hủy tiệc hoặc cọc dư), cần ghi bằng một dòng riêng, không xóa khoản cọc.
   - AI tự chọn (chủ có thể đổi): khi trừ cọc, tiền trừ vào đơn được gắn với cọc trước, rồi nợ cũ nhất; số trừ không vượt số cọc còn giữ và không vượt tổng nợ của khách; phần cọc chưa trừ vẫn là "cọc đang giữ", **không** tự thành tiền trả trước. Cọc đang giữ không làm giảm "Tổng công nợ" và "Cần thu hôm nay" cho đến khi được trừ.
 
