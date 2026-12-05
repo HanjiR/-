@@ -1108,7 +1108,7 @@ Việc cần làm:
   - Danh sách việc chỉ hiện **10 việc gấp nhất**, có nút "Xem thêm" (mỗi lần 10) và "Thu gọn".
   - Kiểm thử trình duyệt với máy chủ giả, 3 vai trò: phần bù 11/11 mỗi vai; chạy lại phần 1 (15/8/8) và phần 2 (16/12/10), tất cả đạt, không có lỗi JavaScript.
 - 05/12/2026: **Chủ xác nhận phần bù của phần 1 đạt.**
-- 05/12/2026: **Chủ trả lời 6 câu của phần 3 (tiền cọc, chọn đơn khi ghi thu).** Đã giải thích sẽ đổi bảng nào; **CHƯA LÀM**, chờ chủ duyệt.
+- 05/12/2026: **Chủ trả lời 6 câu của phần 3 (tiền cọc, chọn đơn khi ghi thu).** Đã giải thích sẽ đổi bảng nào; **CHƯA LÀM**, chờ chủ duyệt. Điểm lưu trước phần 3: commit `4195c0e`.
   1. Ghi thu: mặc định tự trừ nợ cũ nhất trước. Thêm lựa chọn **chỉ định 1 đơn**. **Chưa làm chọn nhiều đơn** (không thêm bảng chọn nhiều đơn).
   2. Tiền dư (sau đơn được chỉ định) trừ tiếp nợ cũ nhất; hết nợ thì thành tiền trả trước.
   3. Trừ cọc vào nợ: **chủ và kế toán làm thẳng**; **bán hàng gửi yêu cầu, chờ chủ hoặc kế toán duyệt** ở mục "Chờ duyệt".
