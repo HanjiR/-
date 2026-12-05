@@ -387,6 +387,9 @@ Viết bằng lời. Mỗi "bảng" giống một tab trong Sheet.
      - Mỗi khách một dòng gọn, luôn có sẵn nút Gọi và Đã nhắc. Bấm mở dòng mới hiện Zalo, Hẹn ngày, Ghi thu, Tạo đơn.
      - Khách vừa nhắc tạm ẩn 2 ngày (chỉnh được trong Cài đặt). Có dòng "Đang ẩn N khách đã nhắc" để mở xem, khỏi sót.
      - Việc đã làm trong ngày chuyển xuống cuối.
+   - **Hai con số đầu màn Hôm nay (chốt 05/12/2026)**, bấm vào số thì xem danh sách tạo nên nó:
+     - "Cần thu hôm nay" = phần nợ đã quá hạn của mọi khách + toàn bộ nợ của khách hẹn trả đúng hôm nay. Mỗi khách chỉ tính một lần. Khoản chờ xác nhận và khoản cần kiểm tra không tính. Khách đã hẹn trả vào ngày sau nhưng có nợ quá hạn vẫn được tính, và danh sách có ghi ngày hẹn.
+     - "Khách cần gọi hôm nay" = số khách trong các nhóm nợ cần nhắc, đến kỳ mua lại, lâu chưa mua. Tính cả khách đã nhắc hôm nay, không tính khách đang ẩn, không tính đơn cần giao. Mỗi khách chỉ tính một lần.
 2. **Danh sách khách**: tìm kiếm và lọc.
 3. **Hồ sơ khách**: thông tin chính, lịch sử đơn theo từng sản phẩm, công nợ, các lần thu tiền và điều chỉnh, lời hứa còn mở, bước tiếp theo.
 4. **Ghi nhanh**:
@@ -928,6 +931,7 @@ Việc cần làm:
     - dòng gọn có sẵn nút Gọi và Đã nhắc, các nút khác hiện khi mở dòng;
     - khách vừa nhắc tạm ẩn 2 ngày, chỉnh được trong Cài đặt, có dòng "Đang ẩn N khách đã nhắc";
     - thêm khoảng 150 khách giả vào bản mẫu để thử khi đông khách.
+  - Thêm (chủ nhắn trong lúc đang làm): hai con số đầu màn Hôm nay, "Cần thu hôm nay" và "Khách cần gọi hôm nay", bấm vào để xem danh sách (cách tính ghi ở mục 4).
   - Để sau: thu gọn từng nhóm; lọc theo khu vực hoặc người phụ trách (gắn với cổng phân quyền).
   - Chưa đổi dữ liệu thật.
 

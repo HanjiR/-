@@ -366,7 +366,9 @@ window.HH86_DATA = {
   ],
   "settings": {
     "milestone": 1000000000,
-    "warnPct": 80
+    "warnPct": 80,
+    "todayLimit": 10,
+    "hideDays": 2
   },
   "pendingPayments": [
     {

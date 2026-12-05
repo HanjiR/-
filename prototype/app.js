@@ -252,77 +252,130 @@ function contactLinks(c) {
   return `<a class="act" href="tel:${p}">${t("today.call")}</a><a class="act" href="https://zalo.me/${p}" target="_blank" rel="noopener">${t("today.zalo")}</a>`;
 }
 function lastRemind(c, kinds) { return c.reminders.find(r => kinds.includes(r.kind)); }
-function renderToday() {
-  const today = D.today, rev = revenue();
-  const debt = [], rebuy = [], longAgo = [];
+// Hôm nay khi đông khách: một danh sách xếp theo mức gấp, chỉ hiện vài việc đầu; khách vừa nhắc tạm ẩn vài ngày.
+const todayState = { open: null, shown: null, showHidden: false };
+const TIER = { promised: 0, overdue: 1, dueToday: 2, deliver: 3, rebuy: 4, longAgo: 5 };
+function todayTasks() {
+  const today = D.today, hideDays = D.settings.hideDays, active = [], done = [], hidden = [];
   D.customers.forEach(c => {
+    const reasons = [];
     if (c.debt > 0) {
-      let why = null;
-      if (c.promisedPayOn && c.promisedPayOn > today) why = null;                 // khách đã hẹn ngày sau: chưa nhắc
-      else if (c.promisedPayOn && c.promisedPayOn <= today) why = "promised";
-      else if (c.debtDue < today) why = "overdue";
-      else if (c.debtDue === today) why = "dueToday";
-      if (why) debt.push({ c, why, days: Math.max(0, daysBetween(c.debtDue, today)) });
+      if (c.promisedPayOn && c.promisedPayOn > today) { /* khách đã hẹn ngày sau: chưa nhắc */ }
+      else if (c.promisedPayOn) reasons.push({ why: "promised" });
+      else if (c.debtDue < today) reasons.push({ why: "overdue", days: daysBetween(c.debtDue, today) });
+      else if (c.debtDue === today) reasons.push({ why: "dueToday" });
     }
     const st = statusOf(c);
-    if (st.badges.includes("dueSoon")) rebuy.push({ c, st });
-    if (st.badges.includes("longAgo")) longAgo.push({ c, st });
+    if (st.badges.includes("dueSoon")) reasons.push({ why: "rebuy", next: st.next });
+    if (st.badges.includes("longAgo")) reasons.push({ why: "longAgo", days: daysBetween(c.lastBuy, today) });
+    if (!reasons.length) return;
+    const isDebt = TIER[reasons[0].why] <= 2;
+    const r = lastRemind(c, isDebt ? ["debt", "promise"] : ["rebuy"]);
+    const ago = r ? daysBetween(r.date, today) : null;
+    // Điểm trong cùng mức: nợ quá hạn thì nợ nhiều × quá hạn lâu trước; lâu chưa mua thì lâu hơn trước; đến kỳ thì kỳ sớm hơn trước.
+    const top = reasons[0];
+    const score = top.why === "overdue" ? c.debt * Math.max(1, top.days) : top.why === "longAgo" ? top.days
+      : top.why === "rebuy" ? -daysBetween(today, top.next) : c.debt;
+    const task = { type: isDebt ? "debt" : "buy", c, reasons, tier: TIER[top.why], score, remind: r, ago };
+    if (r && ago === 0) done.push(task);
+    else if (r && hideDays > 0 && ago < hideDays && top.why !== "promised") hidden.push(task);
+    else active.push(task);
   });
-  const remindedToday = c => { const r = lastRemind(c, ["debt", "promise"]); return r && r.date === today ? r : null; };
-  debt.sort((a, b) => (!!remindedToday(a.c) - !!remindedToday(b.c)) || b.days - a.days);
-  const deliveries = [];
-  D.customers.forEach(c => c.orders.forEach(o => { if (o.status === "pending") deliveries.push({ c, o }); }));
-  deliveries.sort((a, b) => a.o.date.localeCompare(b.o.date));
-
-  const debtRow = ({ c, why, days }) => {
-    const r = remindedToday(c);
-    const whyText = why === "promised" ? t("today.why.promised", { date: fmtDate(c.promisedPayOn) })
-      : why === "overdue" ? t("today.why.overdue", { n: days }) : t("today.why.dueToday");
-    return `<li class="task${r ? " done" : ""}">
-      <div class="task-top"><button type="button" class="link name" data-act="open" data-c="${c.id}">${esc(c.name)}</button>
-        <b class="money debt">${money(c.debt)}</b></div>
-      <div class="small ${why === "overdue" ? "red" : "muted"}">${whyText}</div>
-      ${r ? `<div class="small ok">${t("today.remindedAt", { hm: r.hm })}${r.promisedOn ? " · " + t("today.promisedOn", { date: fmtDate(r.promisedOn) }) : ""}</div>` : ""}
-      <div class="acts">${contactLinks(c)}
-        <button type="button" class="act" data-act="remind" data-c="${c.id}">${t("today.reminded")}</button>
-        <button type="button" class="act" data-act="promise" data-c="${c.id}">${t("today.promise")}</button>
-        <button type="button" class="act strong" data-act="pay" data-c="${c.id}">${t("today.pay")}</button></div></li>`;
-  };
-  const buyRow = ({ c, st }, kind) => {
-    const r = lastRemind(c, ["rebuy"]);
-    const done = r && r.date === today;
-    return `<li class="task${done ? " done" : ""}">
-      <div class="task-top"><button type="button" class="link name" data-act="open" data-c="${c.id}">${esc(c.name)}</button>
-        <span class="small muted">${t("customers.lastBuy")}: ${fmtDate(c.lastBuy)}</span></div>
-      <div class="small muted">${kind === "rebuy" ? t("today.rebuyDue", { date: fmtDate(st.next) }) : t("today.longAgoDays", { n: daysBetween(c.lastBuy, today) })}
-        · ${esc(c.usual || t("common.na"))}</div>
-      ${done ? `<div class="small ok">${t("today.contactedAt", { hm: r.hm })}</div>` : ""}
-      <div class="acts">${contactLinks(c)}
-        <button type="button" class="act" data-act="contacted" data-c="${c.id}">${t("today.reminded")}</button>
-        <button type="button" class="act strong" data-act="neworder" data-c="${c.id}">${t("today.newOrder")}</button></div></li>`;
-  };
-  const delRow = ({ c, o }) => {
-    const confirm = sheetState.confirmDeliver === c.id + "|" + o.no;
-    const late = o.date < today, isToday = o.date === today;
-    return `<li class="task">
-      <div class="task-top"><button type="button" class="link name" data-act="open" data-c="${c.id}">${esc(c.name)}</button>
-        <b class="money">${money(baseTotals(o).total)}</b></div>
-      <div class="small ${late ? "red" : "muted"}">${t("history.order", { no: o.no })} · ${t(late ? "today.deliverLate" : isToday ? "today.deliverToday" : "today.deliverOn", { date: fmtDate(o.date) })} · ${esc(o.place || t("common.na"))}</div>
-      <div class="acts"><button type="button" class="act" data-act="order" data-c="${c.id}" data-no="${o.no}">${t("today.viewOrder")}</button>
-        <button type="button" class="act ${confirm ? "primary" : "strong"}" data-act="deliver" data-c="${c.id}" data-no="${o.no}">${t(confirm ? "history.deliverConfirm" : "history.deliver")}</button></div></li>`;
-  };
-  const section = (title, n, body, empty) => `<div class="block"><div class="block-title">${title} <span class="count">${n}</span></div>
-    ${n ? `<ul class="tasks">${body}</ul>` : `<p class="muted small">${empty}</p>`}</div>`;
-  $("today-date").textContent = t("today.date", { date: fmtDate(today) });
+  D.customers.forEach(c => c.orders.forEach(o => {
+    if (o.status === "pending") active.push({ type: "deliver", c, o, tier: TIER.deliver, score: -daysBetween(today, o.date) });
+  }));
+  const order = (a, b) => a.tier - b.tier || b.score - a.score || a.c.name.localeCompare(b.c.name, "vi");
+  return { active: active.sort(order), done: done.sort(order), hidden: hidden.sort(order) };
+}
+// Hai con số đầu màn Hôm nay.
+// Cần thu hôm nay: phần nợ đã quá hạn của mọi khách + toàn bộ nợ của khách hẹn trả đúng hôm nay (không cộng trùng).
+function todayCollect() {
+  const rows = [];
+  D.customers.forEach(c => {
+    if (!(c.debt > 0)) return;
+    const promisedToday = c.promisedPayOn === D.today;
+    const over = c.owing.filter(o => o.due < D.today);
+    const amount = promisedToday ? c.debt : over.reduce((s, o) => s + o.total - o.paid, 0);
+    if (amount > 0) rows.push({ c, amount, promisedToday, over });
+  });
+  return { rows: rows.sort((a, b) => b.amount - a.amount), total: rows.reduce((s, r) => s + r.amount, 0) };
+}
+// Khách cần gọi hôm nay: khách trong nhóm nợ cần nhắc, đến kỳ mua lại, lâu chưa mua (cả khách đã nhắc hôm nay), không tính khách đang ẩn.
+function todayCall(tasks) {
+  const list = tasks.active.concat(tasks.done).filter(x => x.type !== "deliver");
+  return { list, done: tasks.done.filter(x => x.type !== "deliver").length };
+}
+function reasonText(x, c) {
+  if (x.why === "promised") return t("today.why.promised", { date: fmtDate(c.promisedPayOn) });
+  if (x.why === "overdue") return t("today.why.overdue", { n: x.days });
+  if (x.why === "dueToday") return t("today.why.dueToday");
+  if (x.why === "rebuy") return t("today.rebuyDue", { date: fmtDate(x.next) });
+  return t("today.longAgoDays", { n: x.days });
+}
+function taskKey(x) { return x.type === "deliver" ? x.c.id + "|" + x.o.no : x.c.id; }
+function taskRow(x, state) {
+  const c = x.c, key = taskKey(x), open = todayState.open === key, p = digits(c.phone);
+  const call = `<a class="act mini" href="tel:${p}">${t("today.call")}</a>`;
+  let money_ = "", sub = "", red = false, quick = "", more = "";
+  if (x.type === "deliver") {
+    const o = x.o, late = o.date < D.today, confirm = sheetState.confirmDeliver === key;
+    money_ = money(baseTotals(o).total); red = late;
+    sub = `${t("today.kind.deliver")} · ${t("history.order", { no: o.no })} · ${t(late ? "today.deliverLate" : o.date === D.today ? "today.deliverToday" : "today.deliverOn", { date: fmtDate(o.date) })}`;
+    quick = `<button type="button" class="act mini ${confirm ? "primary" : "strong"}" data-act="deliver" data-c="${c.id}" data-no="${o.no}">${t(confirm ? "history.deliverConfirm" : "history.deliver")}</button>`;
+    more = `<a class="act" href="https://zalo.me/${p}" target="_blank" rel="noopener">${t("today.zalo")}</a>
+      <button type="button" class="act" data-act="order" data-c="${c.id}" data-no="${o.no}">${t("today.viewOrder")}</button>
+      <button type="button" class="act" data-act="open" data-c="${c.id}">${t("today.profile")}</button>
+      <div class="small muted wide">${esc(o.place || t("common.na"))}</div>`;
+  } else {
+    const isDebt = x.type === "debt";
+    money_ = c.debt > 0 ? money(c.debt) : "";
+    red = x.reasons.some(r => r.why === "overdue");
+    sub = x.reasons.map(r => reasonText(r, c)).join(" · ");
+    if (x.remind) sub += ` · <span class="${x.ago === 0 ? "ok" : "muted"}">${x.ago === 0 ? t("today.remindedAt", { hm: x.remind.hm }) : t("today.remindedOn", { date: fmtDate(x.remind.date), hm: x.remind.hm })}</span>`;
+    quick = `<button type="button" class="act mini" data-act="${isDebt ? "remind" : "contacted"}" data-c="${c.id}">${t("today.reminded")}</button>`;
+    more = `<a class="act" href="https://zalo.me/${p}" target="_blank" rel="noopener">${t("today.zalo")}</a>
+      ${c.debt > 0 ? `<button type="button" class="act" data-act="promise" data-c="${c.id}">${t("today.promise")}</button>
+      <button type="button" class="act strong" data-act="pay" data-c="${c.id}">${t("today.pay")}</button>` : ""}
+      <button type="button" class="act" data-act="neworder" data-c="${c.id}">${t("today.newOrder")}</button>
+      <button type="button" class="act" data-act="open" data-c="${c.id}">${t("today.profile")}</button>
+      <div class="small muted wide">${t("customers.lastBuy")}: ${fmtDate(c.lastBuy)} · ${esc(c.usual || t("common.na"))}</div>`;
+  }
+  return `<li class="trow${state === "done" ? " done" : ""}${open ? " open" : ""}">
+    <button type="button" class="trow-main" data-act="trow" data-key="${esc(key)}" aria-expanded="${open}">
+      <b class="trow-name">${esc(c.name)}</b>
+      <span class="small ${red ? "red" : "muted"}">${money_ ? `<b class="money trow-money">${money_}</b> · ` : ""}${sub}</span></button>
+    <span class="trow-quick">${call}${quick}</span>
+    ${open ? `<div class="acts trow-more">${more}</div>` : ""}</li>`;
+}
+function renderToday() {
+  const rev = revenue(), tasks = todayTasks(), { active, done, hidden } = tasks, col = todayCollect(), call = todayCall(tasks);
+  const limit = D.settings.todayLimit;
+  if (todayState.shown === null) todayState.shown = limit;
+  const shown = active.slice(0, todayState.shown), rest = active.length - shown.length;
+  const counts = {};
+  active.forEach(x => { const k = x.type === "deliver" ? "deliver" : x.reasons[0].why === "dueToday" || x.reasons[0].why === "promised" ? "overdue" : x.reasons[0].why; counts[k] = (counts[k] || 0) + 1; });
+  const summary = ["overdue", "deliver", "rebuy", "longAgo"].filter(k => counts[k]).map(k => t("today.sum." + k, { n: counts[k] })).join(" · ");
+  $("today-date").textContent = t("today.date", { date: fmtDate(D.today) });
   $("today-body").innerHTML =
     (rev.warn ? `<div class="block alert"><div class="block-title">${t("today.taxTitle")}</div>
       <p class="small">${t("today.taxBody", { pct: D.settings.warnPct, goods: money(rev.goods), withSur: money(rev.withSur), milestone: money(D.settings.milestone) })}</p>
       <button type="button" class="link" data-act="go" data-screen="report">${t("today.taxOpen")}</button></div>` : "")
-    + section(t("today.debt"), debt.length, debt.map(debtRow).join(""), t("today.debtEmpty"))
-    + section(t("today.deliveries"), deliveries.length, deliveries.map(delRow).join(""), t("today.deliveriesEmpty"))
-    + section(t("today.rebuy"), rebuy.length, rebuy.map(x => buyRow(x, "rebuy")).join(""), t("today.rebuyEmpty"))
-    + section(t("today.longAgo"), longAgo.length, longAgo.map(x => buyRow(x, "longAgo")).join(""), t("today.longAgoEmpty"))
-    + `<p class="muted small">${t("today.note")}</p>`;
+    + `<div class="kpis">
+      <button type="button" class="kpi" data-act="detail" data-kind="tcollect"><span class="kpi-label">${t("today.kpi.collect")}</span>
+        <span class="kpi-num${col.total ? " red" : ""}">${money(col.total)}</span><span class="small muted">${t("today.kpi.collectSub", { n: col.rows.length })}</span></button>
+      <button type="button" class="kpi" data-act="detail" data-kind="tcall"><span class="kpi-label">${t("today.kpi.call")}</span>
+        <span class="kpi-num">${nf.format(call.list.length)}</span><span class="small muted">${t("today.kpi.callSub", { done: call.done, hidden: hidden.length })}</span></button></div>`
+    + `<div class="block"><div class="block-title">${t("today.todo")} <span class="count">${active.length}</span></div>
+      ${summary ? `<p class="small muted">${summary}</p>` : ""}
+      ${active.length ? `<ul class="trows">${shown.map(x => taskRow(x)).join("")}</ul>` : `<p class="muted small">${t("today.allDone")}</p>`}
+      ${rest > 0 ? `<button type="button" class="secondary more-btn" data-act="tmore">${t("today.more", { n: Math.min(rest, limit), left: rest })}</button>` : ""}
+      ${todayState.shown > limit ? `<button type="button" class="link" data-act="tless">${t("today.less", { n: limit })}</button>` : ""}</div>`
+    + (hidden.length ? `<div class="block muted-block">
+      <button type="button" class="link hidden-toggle" data-act="thidden" aria-expanded="${todayState.showHidden}">${t(todayState.showHidden ? "today.hiddenHide" : "today.hiddenShow", { n: hidden.length, d: D.settings.hideDays })}</button>
+      ${todayState.showHidden ? `<ul class="trows">${hidden.map(x => taskRow(x, "hidden")).join("")}</ul>` : ""}</div>` : "")
+    + (done.length ? `<div class="block"><div class="block-title">${t("today.doneTitle")} <span class="count">${done.length}</span></div>
+      <ul class="trows">${done.map(x => taskRow(x, "done")).join("")}</ul></div>` : "")
+    + `<p class="muted small">${t("today.note", { d: D.settings.hideDays })}</p>`;
 }
 
 // Đã nhắc: một chạm là ghi xong (giờ, người nhắc). Hẹn ngày: chọn ngày khách hẹn trả, có thể ghi chú.
@@ -1173,6 +1226,8 @@ function renderSettings() {
       <label class="field"><span>${t("settings.defaultRate")}</span><input id="set-rate" type="number" min="0" max="100" step="0.1" inputmode="decimal" value="${D.defaultSurchargeRate}"></label>
       <label class="field"><span>${t("settings.milestone")}</span><input id="set-milestone" type="number" min="1" step="1000000" inputmode="numeric" value="${D.settings.milestone}"></label>
       <label class="field"><span>${t("settings.warnPct")}</span><input id="set-warn" type="number" min="1" max="100" inputmode="numeric" value="${D.settings.warnPct}"></label>
+      <label class="field"><span>${t("settings.todayLimit")}</span><input id="set-tlimit" type="number" min="3" max="100" inputmode="numeric" value="${D.settings.todayLimit}"></label>
+      <label class="field"><span>${t("settings.hideDays")}</span><input id="set-hide" type="number" min="0" max="30" inputmode="numeric" value="${D.settings.hideDays}"></label>
       <label class="field"><span>${t("settings.longAgo")}</span><input id="set-longago" type="number" min="1" step="0.1" inputmode="decimal" value="${D.longAgoFactor}"></label>
       <p class="muted small">${t("settings.moneyHint")}</p>
       <button type="button" class="primary" data-act="msave">${t("settings.saveMoney")}</button></div>
@@ -1208,8 +1263,10 @@ function settingsAction(act, el) {
   }
   if (act === "msave") {
     const rate = Number($("set-rate").value), ms = int($("set-milestone").value), warn = int($("set-warn").value), la = Number($("set-longago").value);
-    if (!(rate >= 0 && rate <= 100) || ms <= 0 || !(warn >= 1 && warn <= 100) || !(la >= 1)) { toast(t("settings.moneyInvalid")); return; }
+    const tl = int($("set-tlimit").value), hd = $("set-hide").value === "" ? NaN : int($("set-hide").value);
+    if (!(rate >= 0 && rate <= 100) || ms <= 0 || !(warn >= 1 && warn <= 100) || !(la >= 1) || !(tl >= 3 && tl <= 100) || !(hd >= 0 && hd <= 30)) { toast(t("settings.moneyInvalid")); return; }
     D.defaultSurchargeRate = rate; D.settings.milestone = ms; D.settings.warnPct = warn; D.longAgoFactor = la;
+    D.settings.todayLimit = tl; D.settings.hideDays = hd; todayState.shown = null;
     renderCustomers(); toast(t("settings.moneySaved"));
   }
   renderSettings();
@@ -1242,6 +1299,18 @@ function openDetail(kind, el) {
     const r = revenue(); title = t("detail.revenue", { y: r.year });
     rows = r.rows.sort((a, b) => b.o.date.localeCompare(a.o.date)).map(({ c, o }) => orderRow(c, o, o.goods, t("detail.revenueSub", { date: fmtDate(o.date), adj: o.adjGoods ? money(o.adjGoods) : "0" })));
     total = r.goods; note = t("detail.revenueNote");
+  } else if (kind === "tcollect") {
+    const r = todayCollect(); title = t("detail.tcollect", { date: fmtDate(D.today) });
+    rows = r.rows.map(({ c, amount, promisedToday, over }) => ({ label: esc(c.name), amount, act: `data-act="open" data-c="${c.id}"`,
+      sub: promisedToday ? t("detail.tcollectPromised", { total: money(c.debt) })
+        : t("detail.tcollectOver", { n: over.length, due: fmtDate(over[0].due), days: daysBetween(over[0].due, D.today) })
+          + (c.promisedPayOn && c.promisedPayOn > D.today ? " · " + t("today.promisedOn", { date: fmtDate(c.promisedPayOn) }) : "") }));
+    total = r.total; note = t("detail.tcollectNote");
+  } else if (kind === "tcall") {
+    const tasks = todayTasks(), r = todayCall(tasks); title = t("detail.tcall", { date: fmtDate(D.today) });
+    rows = r.list.map(x => ({ label: esc(x.c.name), amount: x.c.debt > 0 ? x.c.debt : null, act: `data-act="open" data-c="${x.c.id}"`,
+      sub: x.reasons.map(rr => reasonText(rr, x.c)).join(" · ") + (x.ago === 0 ? " · " + t("today.remindedAt", { hm: x.remind.hm }) : "") }));
+    note = t("detail.tcallNote", { n: tasks.hidden.length, d: D.settings.hideDays });
   } else if (kind === "weekpay") {
     const [from, to] = rangeOf("week", recon.anchor), m = el.dataset.m;
     title = t("detail.weekpay", { method: t("pay.method." + m), label: periodLabel("week", recon.anchor) });
@@ -1285,6 +1354,10 @@ function onAction(e) {
     case "detail": openDetail(el.dataset.kind, el); break;
     case "closedetail": $("detail").hidden = true; break;
     case "go": show(el.dataset.screen); break;
+    case "trow": todayState.open = todayState.open === el.dataset.key ? null : el.dataset.key; renderToday(); break;
+    case "tmore": todayState.shown += D.settings.todayLimit; renderToday(); break;
+    case "tless": todayState.shown = D.settings.todayLimit; todayState.open = null; renderToday(); break;
+    case "thidden": todayState.showHidden = !todayState.showHidden; renderToday(); break;
     case "reconsave": reconSave(); break;
     case "reconok": reconCustomer(c, true); break;
     case "reconbad": recon.bad = c.id; renderRecon(); if ($("recon-note")) $("recon-note").focus(); break;

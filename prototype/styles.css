@@ -209,3 +209,27 @@ input.num { width: 70px; height: 36px; border: 1px solid var(--line); border-rad
 #adj, #pay { z-index: 13; }
 #slip { z-index: 14; }
 #detail { z-index: 15; }
+
+/* v4.1: Hôm nay dạng dòng gọn khi đông khách */
+.trows { list-style: none; margin: 6px 0 0; padding: 0; border-top: 1px solid var(--line); }
+.trow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.trow.done { opacity: .7; }
+.trow-main { display: grid; gap: 2px; width: 100%; overflow: hidden; text-align: left; background: none; border: 0; padding: 4px 0; font: inherit; color: inherit; min-width: 0; cursor: pointer; }
+.trow-line { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.trow-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trow-line .money { white-space: nowrap; font-size: 14px; }
+.trow-quick { display: flex; gap: 6px; }
+.act.mini { flex: 0 0 auto; min-height: 44px; min-width: 56px; padding: 6px 8px; font-size: 13px; }
+.trow-more { grid-column: 1 / -1; margin-top: 2px; }
+.trow-more .wide { flex-basis: 100%; }
+.trow.open { background: #f7fafb; }
+.more-btn { width: 100%; margin-top: 10px; min-height: 44px; }
+.muted-block { background: #f6f8fa; }
+.hidden-toggle { padding: 0; text-align: left; }
+.kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.kpi { display: grid; gap: 2px; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; color: var(--ink); font: inherit; cursor: pointer; }
+.kpi-label { font-size: 13px; color: var(--muted); font-weight: 600; }
+.kpi-num { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; text-decoration: underline dotted; text-underline-offset: 4px; }
+.kpi-num.red { color: var(--red); }
+.trow-money { color: var(--ink); font-size: 14px; }
+.trow-main .red .trow-money { color: var(--red); }
