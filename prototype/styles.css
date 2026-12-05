@@ -160,3 +160,52 @@ button { font: inherit; cursor: pointer; }
 .prod-table th:first-child, .prod-table td:first-child { text-align: left; }
 .prod-table th { color: var(--muted); font-weight: 600; font-size: 13px; }
 .badge.top { background: #2e8b57; margin-left: 6px; }
+
+/* v4: Hôm nay, Công nợ, chi tiết đơn, điều chỉnh, đối chiếu, cài đặt */
+.tabbar { grid-template-columns: repeat(5, 1fr); }
+.tab { font-size: 13px; padding: 14px 0; }
+.red { color: var(--red); }
+.ok { color: #2e8b57; font-weight: 600; }
+.count { display: inline-block; min-width: 22px; padding: 0 6px; border-radius: 99px; background: #eef1f4; color: var(--muted); font-size: 12px; text-align: center; margin-left: 4px; }
+.tasks { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 8px; }
+.task { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 14px; background: #fff; }
+.task[data-act] { cursor: pointer; }
+.task.done { background: #f3f8f5; }
+.task-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.link.name { padding: 0; font-weight: 700; color: var(--ink); text-align: left; }
+.link.inline { padding: 0; font-size: inherit; }
+.acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.acts.wide { margin: -4px 0 14px; }
+.act { flex: 1 1 auto; min-height: 40px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: #f6f8fa;
+  color: var(--ink); font-size: 14px; font-weight: 600; text-decoration: none; text-align: center; display: inline-flex; align-items: center; justify-content: center; }
+.act.strong { background: #e7f3f6; border-color: #b9dbe4; color: var(--brand); }
+.act.primary { background: var(--brand); color: #fff; border-color: var(--brand); }
+.block.alert { border-color: #f0b8b0; background: #fdf3f1; }
+.tap { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+.stat-num.tap, .debt-big .tap { font-weight: inherit; }
+.stat-num.red { color: var(--red); }
+.row { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; font-size: 14px; align-items: center; }
+.rank-bar.warn span { background: var(--red); }
+.menu-btn { display: grid; gap: 2px; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; color: var(--ink); }
+.menu-btn small { color: var(--muted); }
+.back { padding: 10px 0 0; }
+.danger { background: var(--red); color: #fff; border: 0; border-radius: var(--radius); padding: 12px 16px; font-weight: 700; width: 100%; min-height: 48px; }
+.inline-date { height: 36px; border: 1px solid var(--line); border-radius: 8px; padding: 0 6px; font-size: 14px; }
+.slip-table tr.adj td { color: var(--red); font-size: 12px; }
+.hist.cancelled { opacity: .6; border-left-color: var(--grey); }
+.set-list { list-style: none; margin: 6px 0 10px; padding: 0; display: grid; gap: 6px; }
+.set-list li { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; }
+.set-list li.off input { color: var(--muted); text-decoration: line-through; }
+.set-list input { height: 40px; border: 1px solid var(--line); border-radius: 8px; padding: 0 8px; font-size: 15px; min-width: 0; width: 100%; }
+.add-row { display: grid; grid-template-columns: 1fr 1.4fr auto; gap: 6px; }
+.add-row input, .add-row select { height: 40px; border: 1px solid var(--line); border-radius: 8px; padding: 0 8px; font-size: 15px; min-width: 0; }
+.add-row button { grid-column: 1 / -1; min-height: 40px; }
+input.num { width: 70px; height: 36px; border: 1px solid var(--line); border-radius: 8px; padding: 0 6px; font-size: 15px; text-align: right; }
+#pay-orders { margin: 4px 0 8px; }
+.toast { position: fixed; left: 12px; right: 12px; bottom: 76px; max-width: 520px; margin: 0 auto; background: #1d232b; color: #fff;
+  border-radius: 10px; padding: 12px 14px; font-size: 14px; z-index: 30; box-shadow: 0 6px 20px rgba(0,0,0,.2); }
+#odetail { z-index: 11; }
+#cedit, #promise { z-index: 12; }
+#adj, #pay { z-index: 13; }
+#slip { z-index: 14; }
+#detail { z-index: 15; }

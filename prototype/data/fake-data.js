@@ -151,7 +151,13 @@ window.HH86_DATA = {
   "customers": [
     {
       "id": "KH-M01",
-      "hist": {"sku":"CM-1","qty":3,"n":6,"cycle":7,"unpaid":1},
+      "hist": {
+        "sku": "CM-1",
+        "qty": 3,
+        "n": 6,
+        "cycle": 7,
+        "unpaid": 1
+      },
       "name": "Nhà hàng Mẫu Hoa Sen",
       "group": "restaurant",
       "phone": "0900 000 001",
@@ -170,7 +176,14 @@ window.HH86_DATA = {
     },
     {
       "id": "KH-M02",
-      "hist": {"sku":"CM-CHO","qty":5,"n":12,"cycle":3,"unpaid":0,"pending":true},
+      "hist": {
+        "sku": "CM-CHO",
+        "qty": 5,
+        "n": 12,
+        "cycle": 3,
+        "unpaid": 0,
+        "pending": true
+      },
       "name": "Quầy Mẫu Cô Lan (chợ)",
       "group": "market",
       "phone": "0900 000 002",
@@ -184,7 +197,13 @@ window.HH86_DATA = {
     },
     {
       "id": "KH-M03",
-      "hist": {"sku":"RT-1","qty":2,"n":4,"cycle":10,"unpaid":1},
+      "hist": {
+        "sku": "RT-1",
+        "qty": 2,
+        "n": 4,
+        "cycle": 10,
+        "unpaid": 1
+      },
       "name": "Cửa hàng Mẫu Biển Xanh",
       "group": "shop",
       "phone": "0900 000 003",
@@ -199,11 +218,26 @@ window.HH86_DATA = {
           "price": 395000,
           "date": "2026-10-28"
         }
-      }
+      },
+      "reminders": [
+        {
+          "date": "2026-12-04",
+          "hm": "16:40",
+          "kind": "debt",
+          "note": ""
+        }
+      ]
     },
     {
       "id": "KH-M04",
-      "hist": {"sku":"CM-2","qty":10,"n":2,"cycle":14,"unpaid":2,"partial":true},
+      "hist": {
+        "sku": "CM-2",
+        "qty": 10,
+        "n": 2,
+        "cycle": 14,
+        "unpaid": 2,
+        "partial": true
+      },
       "name": "Đại lý Mẫu Hạ Long Một",
       "group": "agent",
       "phone": "0900 000 004",
@@ -213,11 +247,30 @@ window.HH86_DATA = {
       "surchargeRate": 3,
       "payDays": null,
       "deliveryPlace": "Kho đại lý (giả)",
-      "promised": {}
+      "promised": {},
+      "promisedPayOn": "2026-12-05",
+      "reminders": [
+        {
+          "date": "2026-12-01",
+          "hm": "09:15",
+          "kind": "promise",
+          "promisedOn": "2026-12-05",
+          "note": "Khách hẹn trả đầu tháng (giả)"
+        }
+      ]
     },
     {
       "id": "KH-M05",
-      "hist": {"sku":"CM-1","qty":29,"n":1,"cycle":0,"unpaid":0},
+      "hist": {
+        "sku": "CM-1",
+        "qty": 29,
+        "n": 1,
+        "cycle": 0,
+        "unpaid": 0,
+        "pendingDate": "2026-12-20",
+        "pending": true,
+        "pendingQty": 30
+      },
       "name": "Tiệc cưới Mẫu nhà anh Tùng",
       "group": "event",
       "phone": "0900 000 005",
@@ -227,11 +280,24 @@ window.HH86_DATA = {
       "surchargeRate": null,
       "payDays": null,
       "deliveryPlace": "Nhà văn hóa thôn (giả)",
-      "promised": {}
+      "promised": {},
+      "deposits": [
+        {
+          "date": "2026-12-02",
+          "amount": 3000000,
+          "method": "transfer"
+        }
+      ]
     },
     {
       "id": "KH-M06",
-      "hist": {"sku":"CC-1","qty":4,"n":1,"cycle":0,"unpaid":0},
+      "hist": {
+        "sku": "CC-1",
+        "qty": 4,
+        "n": 1,
+        "cycle": 0,
+        "unpaid": 0
+      },
       "name": "Nhà hàng Mẫu Gió Đông",
       "group": "restaurant",
       "phone": "0900 000 006",
@@ -245,7 +311,13 @@ window.HH86_DATA = {
     },
     {
       "id": "KH-M07",
-      "hist": {"sku":"CM-5","qty":3,"n":8,"cycle":4,"unpaid":1},
+      "hist": {
+        "sku": "CM-5",
+        "qty": 3,
+        "n": 8,
+        "cycle": 4,
+        "unpaid": 1
+      },
       "name": "Quầy Mẫu Bà Hạnh (chợ)",
       "group": "market",
       "phone": "0900 000 007",
@@ -273,7 +345,13 @@ window.HH86_DATA = {
     },
     {
       "id": "KH-M09",
-      "hist": {"sku":"CM-1","qty":1,"n":1,"cycle":0,"unpaid":0},
+      "hist": {
+        "sku": "CM-1",
+        "qty": 1,
+        "n": 1,
+        "cycle": 0,
+        "unpaid": 0
+      },
       "name": "Chị Mẫu Thu (khách lẻ online)",
       "group": "retail",
       "phone": "0900 000 009",
@@ -284,6 +362,27 @@ window.HH86_DATA = {
       "payDays": null,
       "deliveryPlace": "Ship tận nhà (giả)",
       "promised": {}
+    }
+  ],
+  "settings": {
+    "milestone": 1000000000,
+    "warnPct": 80
+  },
+  "pendingPayments": [
+    {
+      "customerId": "KH-M07",
+      "date": "2026-12-04",
+      "amount": 200000,
+      "method": "cash",
+      "by": "Bán hàng A (giả)"
+    }
+  ],
+  "checkItems": [
+    {
+      "customerId": "KH-M08",
+      "amount": 1500000,
+      "arisen": "2026-11-15",
+      "note": "Nợ đầu kỳ chưa có bằng chứng (giả)"
     }
   ]
 };

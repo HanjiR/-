@@ -12,8 +12,15 @@
   <p id="load-error" class="error center" role="alert" hidden>⚠</p>
 
   <main>
+    <!-- Hôm nay: việc trong ngày -->
+    <section id="screen-today" class="screen" aria-labelledby="today-title">
+      <h1 id="today-title" data-i18n="today.title"></h1>
+      <p id="today-date" class="muted small"></p>
+      <div id="today-body"></div>
+    </section>
+
     <!-- Màn 1: Danh sách khách -->
-    <section id="screen-customers" class="screen" aria-labelledby="customers-title">
+    <section id="screen-customers" class="screen" hidden aria-labelledby="customers-title">
       <h1 id="customers-title" data-i18n="customers.title"></h1>
       <input id="search" class="search" type="search" autocomplete="off" data-i18n-placeholder="customers.searchPlaceholder">
       <div id="group-filters" class="chips" role="group"></div>
@@ -24,6 +31,8 @@
     <!-- Màn 2: Nhập đơn -->
     <section id="screen-order" class="screen" hidden aria-labelledby="order-title">
       <h1 id="order-title" data-i18n="order.title"></h1>
+      <div id="order-edit-bar" class="warning" hidden><span data-i18n="order.editHint"></span>
+        <button type="button" class="link" id="order-cancel-edit" data-i18n="order.cancelEdit"></button></div>
 
       <div class="block">
         <div class="block-title" data-i18n="order.customer"></div>
@@ -71,6 +80,10 @@
           <small class="muted" data-i18n="order.deliveredNowHint"></small></span></label>
         <label class="check" id="paid-now-row"><input type="checkbox" id="paid-now"><span><b data-i18n="order.paidNow"></b>
           <small class="muted" data-i18n="order.paidNowHint"></small></span></label>
+        <div id="paid-amount-row" hidden>
+          <label class="field"><span data-i18n="order.paidAmount"></span><input id="paid-amount" type="number" inputmode="numeric" min="0" step="1000"></label>
+          <p class="muted small" data-i18n="order.paidAmountHint"></p>
+        </div>
       </div>
 
       <div class="totals" id="totals"></div>
@@ -79,8 +92,25 @@
       <p id="save-hint" class="muted small center"></p>
     </section>
 
-    <!-- Màn 3: Báo cáo tổng hợp -->
+    <!-- Công nợ -->
+    <section id="screen-debts" class="screen" hidden aria-labelledby="debts-title">
+      <h1 id="debts-title" data-i18n="debts.title"></h1>
+      <div id="debts-body"></div>
+    </section>
+
+    <!-- Thêm: các màn ít dùng -->
+    <section id="screen-more" class="screen" hidden aria-labelledby="more-title">
+      <h1 id="more-title" data-i18n="more.title"></h1>
+      <div class="stack">
+        <button type="button" class="menu-btn" data-goto="report"><b data-i18n="report.title"></b><small data-i18n="more.reportHint"></small></button>
+        <button type="button" class="menu-btn" data-goto="recon"><b data-i18n="recon.title"></b><small data-i18n="more.reconHint"></small></button>
+        <button type="button" class="menu-btn" data-goto="settings"><b data-i18n="settings.title"></b><small data-i18n="more.settingsHint"></small></button>
+      </div>
+    </section>
+
+    <!-- Báo cáo tổng hợp -->
     <section id="screen-report" class="screen" hidden aria-labelledby="report-title">
+      <button type="button" class="link back" data-goto="more" data-i18n="more.back"></button>
       <h1 id="report-title" data-i18n="report.title"></h1>
       <div id="report-periods" class="chips" role="group"></div>
       <div class="period-nav">
@@ -90,12 +120,33 @@
       </div>
       <div id="report-body"></div>
     </section>
+
+    <!-- Đối chiếu theo tuần -->
+    <section id="screen-recon" class="screen" hidden aria-labelledby="recon-title">
+      <button type="button" class="link back" data-goto="more" data-i18n="more.back"></button>
+      <h1 id="recon-title" data-i18n="recon.title"></h1>
+      <div class="period-nav">
+        <button type="button" class="link" id="recon-prev" data-i18n="report.prev"></button>
+        <b id="recon-label"></b>
+        <button type="button" class="link" id="recon-next" data-i18n="report.next"></button>
+      </div>
+      <div id="recon-body"></div>
+    </section>
+
+    <!-- Cài đặt (chỉ chủ) -->
+    <section id="screen-settings" class="screen" hidden aria-labelledby="settings-title">
+      <button type="button" class="link back" data-goto="more" data-i18n="more.back"></button>
+      <h1 id="settings-title" data-i18n="settings.title"></h1>
+      <div id="settings-body"></div>
+    </section>
   </main>
 
   <nav class="tabbar">
-    <button type="button" class="tab active" data-screen="customers" data-i18n="nav.customers"></button>
+    <button type="button" class="tab active" data-screen="today" data-i18n="nav.today"></button>
+    <button type="button" class="tab" data-screen="customers" data-i18n="nav.customers"></button>
     <button type="button" class="tab" data-screen="order" data-i18n="nav.newOrder"></button>
-    <button type="button" class="tab" data-screen="report" data-i18n="nav.report"></button>
+    <button type="button" class="tab" data-screen="debts" data-i18n="nav.debts"></button>
+    <button type="button" class="tab" data-screen="more" data-i18n="nav.more"></button>
   </nav>
 
   <!-- Tấm chi tiết khách -->
@@ -135,18 +186,105 @@
     <form class="sheet-body" id="pay-form" novalidate>
       <div class="sheet-head"><strong data-i18n="pay.title"></strong></div>
       <p><span class="muted" data-i18n="pay.owing"></span>: <b class="money debt" id="pay-owing"></b></p>
+      <label class="field"><span data-i18n="pay.kind"></span>
+        <select id="pay-kind"><option value="pay" data-i18n="pay.kind.pay"></option><option value="deposit" data-i18n="pay.kind.deposit"></option></select></label>
+      <p class="muted small" id="pay-kind-hint"></p>
       <label class="field"><span data-i18n="pay.amount"></span><input id="pay-amount" type="number" inputmode="numeric" min="0" step="1000"></label>
       <p class="muted small" data-i18n="pay.amountHint"></p>
+      <p id="pay-extra" class="warning small" hidden></p>
+      <div id="pay-target-row">
+        <label class="field"><span data-i18n="pay.target"></span>
+          <select id="pay-target"><option value="fifo" data-i18n="pay.target.fifo"></option><option value="choose" data-i18n="pay.target.choose"></option></select></label>
+        <div id="pay-orders" hidden></div>
+      </div>
       <label class="field"><span data-i18n="pay.method"></span>
         <select id="pay-method"><option value="cash" data-i18n="pay.method.cash"></option><option value="transfer" data-i18n="pay.method.transfer"></option></select></label>
       <label class="field"><span data-i18n="pay.date"></span><input id="pay-date" type="date"></label>
       <p class="muted small" data-i18n="pay.fifo"></p>
-      <p id="pay-error" class="error small" hidden></p>
+      <p id="pay-error" class="error small" role="alert" hidden></p>
       <div class="stack">
         <button type="submit" class="primary big" data-i18n="pay.save"></button>
         <button type="button" class="secondary" id="pay-cancel" data-i18n="pay.cancel"></button>
       </div>
     </form>
+  </div>
+
+  <!-- Chi tiết đơn -->
+  <div id="odetail" class="sheet" hidden role="dialog" aria-modal="true">
+    <div class="sheet-body" id="odetail-body"></div>
+  </div>
+
+  <!-- Ghi điều chỉnh -->
+  <div id="adj" class="sheet" hidden role="dialog" aria-modal="true">
+    <form class="sheet-body" id="adj-form" novalidate>
+      <div class="sheet-head"><strong id="adj-title"></strong></div>
+      <label class="field"><span data-i18n="adj.kind"></span>
+        <select id="adj-kind"><option value="short" data-i18n="adj.kind.short"></option><option value="wrong" data-i18n="adj.kind.wrong"></option><option value="return" data-i18n="adj.kind.return"></option></select></label>
+      <p class="muted small" id="adj-hint"></p>
+      <label class="field"><span data-i18n="adj.line"></span><select id="adj-line"></select></label>
+      <label class="field"><span data-i18n="adj.qty"></span><input id="adj-qty" type="number" inputmode="decimal" min="0" step="0.5"></label>
+      <label class="field" id="adj-newsku-row" hidden><span data-i18n="adj.newSku"></span><select id="adj-newsku"></select></label>
+      <label class="field"><span data-i18n="adj.reason"></span><input id="adj-reason" type="text" autocomplete="off"></label>
+      <label class="field"><span data-i18n="adj.evidence"></span>
+        <select id="adj-evidence"><option value="photo" data-i18n="adj.evidence.photo"></option><option value="message" data-i18n="adj.evidence.message"></option><option value="slip" data-i18n="adj.evidence.slip"></option><option value="other" data-i18n="adj.evidence.other"></option></select></label>
+      <label class="field"><span data-i18n="adj.evidenceNote"></span><input id="adj-evnote" type="text" autocomplete="off"></label>
+      <div class="slip-sum" id="adj-preview"></div>
+      <p class="muted small" data-i18n="adj.ownerNote"></p>
+      <p id="adj-error" class="error small" role="alert" hidden></p>
+      <div class="stack">
+        <button type="submit" class="primary big" data-i18n="adj.save"></button>
+        <button type="button" class="secondary" id="adj-cancel" data-i18n="pay.cancel"></button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Hẹn ngày trả -->
+  <div id="promise" class="sheet" hidden role="dialog" aria-modal="true">
+    <form class="sheet-body" id="promise-form" novalidate>
+      <div class="sheet-head"><strong data-i18n="promise.title"></strong></div>
+      <p id="promise-name" class="card-name"></p>
+      <label class="field"><span data-i18n="promise.date"></span><input id="promise-date" type="date"></label>
+      <label class="field"><span data-i18n="promise.note"></span><input id="promise-note" type="text" autocomplete="off"></label>
+      <p class="muted small" data-i18n="promise.hint"></p>
+      <p id="promise-error" class="error small" role="alert" hidden></p>
+      <div class="stack">
+        <button type="submit" class="primary big" data-i18n="promise.save"></button>
+        <button type="button" class="secondary" id="promise-cancel" data-i18n="pay.cancel"></button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Sửa thông tin khách -->
+  <div id="cedit" class="sheet" hidden role="dialog" aria-modal="true">
+    <form class="sheet-body" id="cedit-form" novalidate>
+      <div class="sheet-head"><strong data-i18n="cedit.title"></strong></div>
+      <label class="field"><span data-i18n="cedit.name"></span><input id="ce-name" type="text" autocomplete="off"></label>
+      <label class="field"><span data-i18n="cedit.phone"></span><input id="ce-phone" type="tel" inputmode="tel" autocomplete="off"></label>
+      <label class="field"><span data-i18n="cedit.group"></span><select id="ce-group"></select></label>
+      <label class="field"><span data-i18n="cedit.area"></span><input id="ce-area" type="text" autocomplete="off"></label>
+      <label class="field"><span data-i18n="cedit.place"></span><input id="ce-place" type="text" autocomplete="off"></label>
+      <label class="field"><span data-i18n="cedit.cycle"></span><input id="ce-cycle" type="number" min="1" inputmode="numeric"></label>
+      <p class="muted small" id="ce-cycle-hint"></p>
+      <label class="field"><span data-i18n="cedit.payDays"></span><input id="ce-paydays" type="number" min="0" inputmode="numeric"></label>
+      <label class="field"><span data-i18n="cedit.rate"></span><input id="ce-rate" type="number" min="0" max="100" step="0.1" inputmode="decimal"></label>
+      <p class="muted small" data-i18n="cedit.blankHint"></p>
+      <label class="check"><input type="checkbox" id="ce-invoice"><span><b data-i18n="cedit.invoice"></b></span></label>
+      <div id="ce-inv-rows" hidden>
+        <label class="field"><span data-i18n="cedit.invName"></span><input id="ce-inv-name" type="text" autocomplete="off"></label>
+        <label class="field"><span data-i18n="cedit.invTax"></span><input id="ce-inv-tax" type="text" inputmode="numeric" autocomplete="off"></label>
+      </div>
+      <p class="muted small" data-i18n="cedit.logNote"></p>
+      <p id="ce-error" class="error small" role="alert" hidden></p>
+      <div class="stack">
+        <button type="submit" class="primary big" data-i18n="cedit.save"></button>
+        <button type="button" class="secondary" id="cedit-cancel" data-i18n="pay.cancel"></button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Bấm vào con số: các giao dịch tạo nên nó -->
+  <div id="detail" class="sheet" hidden role="dialog" aria-modal="true">
+    <div class="sheet-body" id="detail-body"></div>
   </div>
 
   <!-- Phiếu giao hàng -->
@@ -158,6 +296,8 @@
   <div id="saved" class="sheet" hidden role="dialog" aria-modal="true">
     <div class="sheet-body" id="saved-body"></div>
   </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
 
   <script src="messages/vi.js"></script>
   <script src="data/fake-data.js"></script>
