@@ -1088,8 +1088,15 @@ Việc cần làm:
   - Chỉ trên bản chạy thử, không đụng project chính thức.
   - **Đây là tài khoản thử. Phải TẮT sau khi dùng xong**: tắt hồ sơ (`is_active = false`), trả khách về cho chủ (phần cuối file trên), và cấm đăng nhập hoặc đổi mật khẩu trong Supabase. Không xóa vì hồ sơ và nhật ký thay đổi còn trỏ tới tài khoản. Tuyệt đối không mang 2 tài khoản này sang bản chính thức.
 
+- 05/12/2026: **Chủ báo đã xong các việc tự làm ở Bước 0:**
+  - Tự kiểm giá và điều khoản Cloudflare, Supabase trên trang chính thức. Ngày kiểm: 05/12/2026 (ngày chủ báo).
+  - Đo tốc độ mở app trên 4G. Số đo cụ thể: N/A (chủ chưa gửi số).
+  - Cài app lên màn hình chính điện thoại.
+  - Token Supabase "claude-hh86-buoc0A" đã thu hồi (xóa) từ trước.
+  - Còn lại: token Cloudflare `claude-hh86-deploy` hết hạn 11/12/2026. Trước ngày đó cần chủ quyết gia hạn hay tạo token mới.
+
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
-2. Chỗ chạy app chính thức: chốt sau phép thử ở Bước 0 và sau khi chủ tự kiểm giá, điều khoản. Bước 0 được thử Cloudflare bằng dữ liệu giả (04/12/2026).
+2. Chỗ chạy app chính thức: chủ đã tự kiểm giá, điều khoản (báo 05/12/2026). Còn chờ chủ nói chốt chính thức Cloudflare Workers (cách 2) cho dữ liệu thật.
 3. Khoản thu thêm: chờ cơ quan thuế xác nhận tên gọi chính thức và cách kê khai; chờ xác nhận có tính vào doanh thu không (hiện N/A).
 4. File mẫu S1a-HKD chính thức, cần có trước Bước 5.
