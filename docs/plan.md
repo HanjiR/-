@@ -1107,6 +1107,15 @@ Việc cần làm:
   - Khối **Đơn cần giao**: mọi đơn chờ giao, xếp theo ngày hẹn giao; đơn trễ ghi "trễ". Nút "Đã giao" phải bấm 2 lần.
   - Danh sách việc chỉ hiện **10 việc gấp nhất**, có nút "Xem thêm" (mỗi lần 10) và "Thu gọn".
   - Kiểm thử trình duyệt với máy chủ giả, 3 vai trò: phần bù 11/11 mỗi vai; chạy lại phần 1 (15/8/8) và phần 2 (16/12/10), tất cả đạt, không có lỗi JavaScript.
+- 05/12/2026: **Chủ xác nhận phần bù của phần 1 đạt.**
+- 05/12/2026: **Chủ trả lời 6 câu của phần 3 (tiền cọc, chọn đơn khi ghi thu).** Đã giải thích sẽ đổi bảng nào; **CHƯA LÀM**, chờ chủ duyệt.
+  1. Ghi thu: mặc định tự trừ nợ cũ nhất trước. Thêm lựa chọn **chỉ định 1 đơn**. **Chưa làm chọn nhiều đơn** (không thêm bảng chọn nhiều đơn).
+  2. Tiền dư (sau đơn được chỉ định) trừ tiếp nợ cũ nhất; hết nợ thì thành tiền trả trước.
+  3. Trừ cọc vào nợ: **chủ và kế toán làm thẳng**; **bán hàng gửi yêu cầu, chờ chủ hoặc kế toán duyệt** ở mục "Chờ duyệt".
+  4. Tiền cọc **gắn được vào đơn tiệc chưa giao**. Khi bấm "Đã giao" đơn đó, app **chỉ nhắc** là đơn có cọc đang giữ; **không tự trừ**.
+  5. **Duyệt khoản thu** (khoản thu do bán hàng ghi đang chờ xác nhận) **để đến lúc làm cổng phân quyền nhân viên**. Hệ quả: tiền cọc do bán hàng ghi sẽ ở trạng thái chờ xác nhận và chưa trừ vào nợ được cho đến lúc đó; cọc do chủ hoặc kế toán ghi dùng được ngay.
+  6. **Hoàn cọc để sau** (chưa làm ở phần 3). Ghi vào danh sách việc để sau: hoàn lại tiền cọc cho khách (khi hủy tiệc hoặc cọc dư), cần ghi bằng một dòng riêng, không xóa khoản cọc.
+  - AI tự chọn (chủ có thể đổi): khi trừ cọc, tiền trừ vào đơn được gắn với cọc trước, rồi nợ cũ nhất; số trừ không vượt số cọc còn giữ và không vượt tổng nợ của khách; phần cọc chưa trừ vẫn là "cọc đang giữ", **không** tự thành tiền trả trước. Cọc đang giữ không làm giảm "Tổng công nợ" và "Cần thu hôm nay" cho đến khi được trừ.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
