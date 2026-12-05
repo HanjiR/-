@@ -229,11 +229,11 @@ function applyStaticText() {
   document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
   document.querySelectorAll("[data-i18n-placeholder]").forEach(el => { el.placeholder = t(el.dataset.i18nPlaceholder); });
 }
-const SCREENS = ["today", "customers", "order", "debts", "more", "report", "recon", "settings", "scripts", "analysis", "summary"];
+const SCREENS = ["today", "customers", "order", "debts", "more", "report", "recon", "settings", "scripts", "analysis", "summary", "leads"];
 function show(screen, keepScroll) {
   state.screen = screen;
   SCREENS.forEach(s => { $("screen-" + s).hidden = s !== screen; });
-  const tab = ["report", "recon", "settings", "scripts", "analysis", "summary"].includes(screen) ? "more" : screen;
+  const tab = ["report", "recon", "settings", "scripts", "analysis", "summary", "leads"].includes(screen) ? "more" : screen;
   document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.screen === tab));
   if (screen === "today") renderToday();
   if (screen === "order") renderOrder();
@@ -244,6 +244,7 @@ function show(screen, keepScroll) {
   if (screen === "scripts") renderScripts();
   if (screen === "analysis") renderAnalysis();
   if (screen === "summary") renderSummary();
+  if (screen === "leads") renderLeadReport();
   if (screen === "customers") { renderStageFilters(); renderQuickFilters(); renderCustomers(); }
   if (!keepScroll) window.scrollTo(0, 0);
 }
@@ -581,14 +582,14 @@ function rerenderOpen(c) {
   renderCustomers();
   if (!$("sheet").hidden && sheetState.customerId === c.id) renderSheet();
   if (!$("odetail").hidden) renderOrderDetail();
-  if (["today", "debts", "report", "recon", "analysis", "summary"].includes(state.screen)) show(state.screen, true);
+  if (["today", "debts", "report", "recon", "analysis", "summary", "leads"].includes(state.screen)) show(state.screen, true);
 }
 
 // ---------- Danh sách khách ----------
 // Tìm khách: gõ tên, tên cửa hàng, mã, số điện thoại, khu vực, nơi giao, tên xuất hóa đơn. Gõ không dấu vẫn ra; nhiều từ thì khách phải có đủ các từ.
 function matches(c, q) {
   if (!q || !q.trim()) return true;
-  const hay = normalize([c.name, c.id, c.area, c.deliveryPlace, c.invoice && c.invoice.name, c.source].filter(Boolean).join(" "));
+  const hay = normalize([c.name, c.id, c.area, c.address, c.job, c.deliveryPlace, c.invoice && c.invoice.name, c.source].filter(Boolean).join(" "));
   const ph = digits(c.phone), dq = digits(q);
   if (dq.length >= 3 && ph.includes(dq)) return true;
   return normalize(q).split(/\s+/).filter(Boolean).every(w => hay.includes(w) || (/^\d+$/.test(w) && ph.includes(w)));
@@ -747,6 +748,8 @@ function stageBlock(c) {
   const ref = findC(c.referredBy);
   const info = `<dl class="kv">
       <dt>${t("profile.stage")}</dt><dd><span class="badge stage-${stg}">${t("stage." + stg)}</span>${stg === "lost" ? " · " + t("profile.lostReason", { reason: esc(c.lostReason || na) }) : ""}</dd>
+      <dt>${t("profile.job")}</dt><dd>${esc(c.job || na)}</dd>
+      <dt>${t("profile.address")}</dt><dd>${esc(c.address || na)}</dd>
       <dt>${t("profile.source")}</dt><dd>${esc(sourceText(c))}</dd>
       <dt>${t("profile.referredBy")}</dt><dd>${ref ? `<button type="button" class="link inline" data-act="open" data-c="${ref.id}">${esc(ref.name)}</button>` : esc(referrerText(c))}</dd>
       ${referred.length ? `<dt>${t("profile.referred")}</dt><dd>${referred.map(x => `<button type="button" class="link inline" data-act="open" data-c="${x.id}">${esc(x.name)}</button>`).join(", ")}</dd>` : ""}
@@ -992,7 +995,7 @@ function openEditCustomer(id, focus) {
   $("cedit").dataset.id = id;
   $("ce-name").value = c.name; $("ce-phone").value = c.phone;
   $("ce-group").innerHTML = D.groups.map(g => `<option value="${g.id}"${g.id === c.group ? " selected" : ""}>${esc(g.name)}</option>`).join("");
-  $("ce-area").value = c.area || ""; $("ce-place").value = c.deliveryPlace && c.deliveryPlace !== "N/A" ? c.deliveryPlace : "";
+  $("ce-area").value = c.area || ""; $("ce-address").value = c.address || ""; $("ce-job").value = c.job || ""; $("ce-place").value = c.deliveryPlace && c.deliveryPlace !== "N/A" ? c.deliveryPlace : "";
   $("ce-paydays").value = c.payDays ?? ""; $("ce-paydays").placeholder = t("cedit.groupDefault", { n: groupOf(c).payDays });
   $("ce-rate").value = c.surchargeRate ?? ""; $("ce-rate").placeholder = t("cedit.defaultRate", { n: nf.format(D.defaultSurchargeRate) });
   $("ce-cycle").value = c.cycleOverride ?? "";
@@ -1018,12 +1021,12 @@ function submitEditCustomer(e) {
   const err = !name || !phone ? t("cedit.required") : (digits(phone).length < 9 || digits(phone).length > 11) ? t("newCustomer.phoneInvalid")
     : bad(payDays) || bad(cycle) || (cycle !== null && cycle < 1) ? t("cedit.badNumber") : bad(rate) || (rate !== null && rate > 100) ? t("cedit.badRate") : "";
   if (err) { $("ce-error").textContent = err; $("ce-error").hidden = false; return; }
-  const next = { name, phone, group: $("ce-group").value, area: $("ce-area").value.trim() || null, deliveryPlace: $("ce-place").value.trim() || null,
+  const next = { name, phone, group: $("ce-group").value, area: $("ce-area").value.trim() || null, address: $("ce-address").value.trim() || null, job: $("ce-job").value.trim() || null, deliveryPlace: $("ce-place").value.trim() || null,
     payDays: payDays === null ? null : Math.round(payDays), surchargeRate: rate, cycleOverride: cycle === null ? null : Math.round(cycle),
     source: $("ce-source").value || null, sourceNote: $("ce-source").value === "other" ? $("ce-source-note").value.trim() || null : null,
     referredBy: resolveReferrer($("ce-ref").value, c.id), need: $("ce-need").value.trim() || null, interest: $("ce-interest").value || null,
     eventDate: $("ce-group").value === "event" ? $("ce-event").value || null : (c.eventDate || null) };
-  const labels = { name: "cedit.name", phone: "cedit.phone", group: "cedit.group", area: "cedit.area", deliveryPlace: "cedit.place",
+  const labels = { name: "cedit.name", phone: "cedit.phone", group: "cedit.group", area: "cedit.area", address: "profile.address", job: "profile.job", deliveryPlace: "cedit.place",
     payDays: "cedit.payDays", surchargeRate: "cedit.rate", cycleOverride: "cedit.cycle", source: "profile.source", sourceNote: "profile.sourceNote", referredBy: "profile.referredBy", need: "profile.need", interest: "profile.interest", eventDate: "profile.eventDate" };
   const shown = (k, v) => v === null || v === undefined || v === "" ? t("common.na") : k === "group" ? D.groups.find(g => g.id === v).name : k === "interest" ? productOf(v).name : k === "source" ? t("source." + v) : k === "referredBy" ? (findC(v) ? findC(v).name : String(v)) : k === "eventDate" ? fmtDate(v) : String(v);
   const changes = Object.keys(next).filter(k => (c[k] ?? null) !== next[k]);
@@ -1284,7 +1287,7 @@ function sourceOptions(sel) { return `<option value="">${t("common.na")}</option
 // ---------- Thêm khách tiềm năng ----------
 const leadState = { confirmed: false };
 function openLead() {
-  ["lead-name", "lead-phone", "lead-area", "lead-source-note", "lead-need", "lead-ref", "lead-event"].forEach(id => { $(id).value = ""; });
+  ["lead-name", "lead-phone", "lead-area", "lead-address", "lead-job", "lead-source-note", "lead-need", "lead-ref", "lead-event"].forEach(id => { $(id).value = ""; });
   $("lead-source").innerHTML = sourceOptions(""); fillNames(); updateLeadRows();
   $("lead-group").innerHTML = `<option value="">${t("newCustomer.pickGroup")}</option>` + D.groups.map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join("");
   $("lead-interest").innerHTML = `<option value="">${t("common.na")}</option>` + D.products.filter(p => p.active).map(p => `<option value="${p.sku}">${esc(p.name)}</option>`).join("");
@@ -1312,7 +1315,7 @@ function submitLead(e) {
   if (err) { $("lead-error").textContent = err; $("lead-error").hidden = false; return; }
   if (findDuplicates(name, phone).length && !leadState.confirmed) { leadState.confirmed = true; $("lead-warning").scrollIntoView({ block: "nearest" }); return; }
   const n = D.customers.filter(c => c.id.startsWith("KH-TN")).length + 1;
-  const c = { id: "KH-TN" + pad2(n), name, group, phone, area: $("lead-area").value.trim() || null, owner: $("lead-owner").value, manualCycle: null, surchargeRate: null, payDays: null,
+  const c = { id: "KH-TN" + pad2(n), name, group, phone, area: $("lead-area").value.trim() || null, address: $("lead-address").value.trim() || null, job: $("lead-job").value.trim() || null, owner: $("lead-owner").value, manualCycle: null, surchargeRate: null, payDays: null,
     deliveryPlace: null, promised: {}, isNew: true, orders: [], payments: [], reminders: [], log: [], promisedPayOn: null, cycleOverride: null,
     invoice: { need: false, name: "", tax: "" }, reconciled: null, source: $("lead-source").value, sourceNote: $("lead-source").value === "other" ? $("lead-source-note").value.trim() || null : null,
     referredBy: $("lead-source").value === "referral" ? resolveReferrer($("lead-ref").value) : null, need: $("lead-need").value.trim() || null,
@@ -1327,14 +1330,14 @@ function submitLead(e) {
 
 // ---------- Xuất danh sách khách tiềm năng ra Excel (file CSV mở bằng Excel) ----------
 function leadRows() {
-  const head = ["export.id", "export.name", "export.phone", "export.group", "export.area", "export.source", "export.referredBy", "export.need", "export.interest",
+  const head = ["export.id", "export.name", "export.phone", "export.group", "export.job", "export.address", "export.area", "export.source", "export.referredBy", "export.need", "export.interest",
     "export.owner", "export.status", "export.lostReason", "export.firstContact", "export.lastContact", "export.contacts", "export.calls", "export.lastChannel",
-    "export.lastSay", "export.nextCall", "export.eventDate"].map(k => t(k));
+    "export.lastSay", "export.lastNote", "export.nextCall", "export.eventDate"].map(k => t(k));
   const rows = D.customers.filter(c => ["prospect", "lost"].includes(stageOf(c))).map(c => {
     const cs = contactStats(c), last = c.reminders.slice().sort((a, b) => (b.date + b.hm).localeCompare(a.date + a.hm))[0];
-    return [c.id, c.name, c.phone, groupOf(c).name, c.area || "", sourceText(c), c.referredBy ? referrerText(c) : "", c.need || "", c.interest ? productOf(c.interest).name : "",
+    return [c.id, c.name, c.phone, groupOf(c).name, c.job || "", c.address || "", c.area || "", sourceText(c), c.referredBy ? referrerText(c) : "", c.need || "", c.interest ? productOf(c.interest).name : "",
       c.owner, t("stage." + stageOf(c)), c.lostReason || "", fmtDate(cs.first), fmtDate(cs.last), cs.total, cs.by.call, last ? t("channel." + (last.channel || "call")) : "",
-      last && last.say ? last.say : "", c.nextCallOn ? fmtDate(c.nextCallOn) : "", c.eventDate ? fmtDate(c.eventDate) : ""];
+      last && last.say ? last.say : "", last && last.note ? last.note : "", c.nextCallOn ? fmtDate(c.nextCallOn) : "", c.eventDate ? fmtDate(c.eventDate) : ""];
   });
   return [head].concat(rows);
 }
@@ -1663,6 +1666,50 @@ function eventCareSave() {
   D.settings.eventCare = { before: b, after: a, referral: r, season: pad2(mm) + "-" + pad2(dd) };
   toast(t("settings.evSaved", { date: pad2(dd) + "/" + pad2(mm) })); renderSettings();
 }
+// ---------- Báo cáo khách tiềm năng: nguồn, nhóm khách, thông tin và nội dung trao đổi ----------
+// Gồm mọi khách vào từ đầu mối (có ngày liên hệ đầu tiên): đang theo, đã mua, không mua. Lọc theo ngày liên hệ đầu tiên.
+const leadRep = { days: null, dim: "cgroup", sel: "all" };
+function leadStatus(c) { const s = stageOf(c); return s === "prospect" ? "following" : s === "lost" ? "lost" : "bought"; }
+function leadPool() {
+  const from = leadRep.days ? addDays(D.today, -leadRep.days + 1) : null;
+  return D.customers.filter(c => c.firstContactOn && (!from || c.firstContactOn >= from));
+}
+function lastContact(c) { return c.reminders.slice().sort((a, b) => (b.date + (b.hm || "")).localeCompare(a.date + (a.hm || "")))[0] || null; }
+function leadTable(pool, key, labelOf, dim) {
+  const keys = [...new Set(pool.map(key))];
+  const rows = keys.map(k => { const list = pool.filter(c => key(c) === k), n = s2 => list.filter(c => leadStatus(c) === s2).length;
+    return { k, label: labelOf(k), total: list.length, bought: n("bought"), following: n("following"), lost: n("lost") }; }).sort((a, b) => b.total - a.total);
+  const pct = r => r.total ? Math.round(r.bought / r.total * 100) + "%" : t("common.na");
+  return `<table class="lr-table"><thead><tr><th>${t("leadrep.col." + dim)}</th><th>${t("leadrep.colTotal")}</th><th>${t("leadrep.colBought")}</th><th>${t("leadrep.colFollowing")}</th><th>${t("leadrep.colLost")}</th><th>${t("leadrep.colRate")}</th></tr></thead>
+    <tbody>${rows.map(r => `<tr data-act="lrpick" data-d="${dim}" data-s="${esc(r.k)}" tabindex="0"><td>${esc(r.label)}</td><td><b>${r.total}</b></td><td>${r.bought}</td><td>${r.following}</td><td>${r.lost}</td><td>${pct(r)}</td></tr>`).join("")}</tbody></table>`;
+}
+function leadRow(c) {
+  const na = t("common.na"), last = lastContact(c), st = leadStatus(c);
+  const lines = [
+    `${esc(c.phone)} · ${esc(c.job || t("leadrep.noJob"))}`,
+    `${t("leadrep.address")}: ${esc(c.address || na)}`,
+    `${t("leadrep.source")}: ${esc(sourceText(c))}${c.referredBy ? " (" + t("leadrep.refBy", { name: esc(referrerText(c)) }) + ")" : ""} · ${t("leadrep.first", { date: fmtDate(c.firstContactOn) })}`,
+    c.need ? `${t("leadrep.need")}: ${esc(c.need)}` : "",
+    last ? `${t("leadrep.last", { date: fmtDate(last.date), ch: t("channel." + (last.channel || "call")), n: c.reminders.length })}: <i>“${esc(last.say || na)}”</i>${last.note ? " — " + esc(last.note) : ""}` : t("leadrep.noContact"),
+    st === "lost" ? t("profile.lostReason", { reason: esc(c.lostReason || na) }) : st === "following" ? (c.nextCallOn ? t("profile.nextCall", { date: fmtDate(c.nextCallOn) }) : t("leadrep.noNext")) : t("leadrep.boughtN", { n: c.orderCount || c.orders.length })
+  ].filter(Boolean);
+  return { c, status: st, label: esc(c.name), right: `<span class="badge lr-${st}">${t("sect." + st)}</span>`, sub: lines.join("<br>"), act: `data-act="open" data-c="${c.id}"` };
+}
+function renderLeadReport() {
+  const pool = leadPool(), n = s2 => pool.filter(c => leadStatus(c) === s2).length;
+  const days = [30, 90, "all"];
+  $("lr-body").innerHTML = `<div class="chips">${days.map(d => `<button type="button" class="chip${(leadRep.days || "all") === d ? " active" : ""}" data-act="lrdays" data-d="${d}">${d === "all" ? t("leadrep.allTime") : t("analysis.days", { n: d })}</button>`).join("")}</div>
+    <div class="block"><div class="sum-grid sum-grid3">
+      <div class="sum-cell"><span class="small muted">${t("sect.following")}</span><b>${n("following")}</b></div>
+      <div class="sum-cell"><span class="small muted">${t("sect.bought")}</span><b>${n("bought")}</b></div>
+      <div class="sum-cell"><span class="small muted">${t("sect.lost")}</span><b>${n("lost")}</b></div></div>
+      <p class="small muted">${t("leadrep.totalLine", { n: pool.length })}</p></div>
+    <div class="block"><div class="block-title">${t("leadrep.bySource")}</div>${pool.length ? leadTable(pool, c => c.source || "none", k => sectionLabel(k, "source"), "source") : `<p class="muted small">${t("detail.empty")}</p>`}</div>
+    <div class="block"><div class="block-title">${t("leadrep.byGroup")}</div>${pool.length ? leadTable(pool, c => c.group, k => sectionLabel(k, "cgroup"), "cgroup") : ""}</div>
+    <div class="block" id="lr-list"><div class="block-title">${t("leadrep.list")}</div>
+      ${groupedList(pool.slice().sort((a, b) => b.firstContactOn.localeCompare(a.firstContactOn)).map(leadRow), ["cgroup", "source", "status", "owner"], null, "leads")}</div>
+    <p class="muted small">${t("leadrep.note")}</p>`;
+}
 // ---------- Tổng hợp xử lý khách theo tuần / tháng ----------
 // Đã xử lý: khách có ít nhất một lần liên hệ trong kỳ (theo nhóm việc).
 // Tồn đọng chuyển sang kỳ sau: chỉ tính được cho kỳ đang chạy = việc còn trong danh sách Hôm nay chưa làm + khách đã lỡ lịch chăm.
@@ -1747,25 +1794,26 @@ const DETAIL_DIMS = {
   tcall: ["status", "cgroup", "owner"], tcollect: ["status", "cgroup", "owner"], tdebt: ["status", "cgroup", "owner"],
   sumdone: ["cgroup", "owner"], sumback: ["status", "cgroup", "owner"], missed: ["cgroup", "owner"]
 };
-const STATUS_ORDER = ["debt", "buy", "care", "promisedToday", "over7", "over30", "overMore", "late", "today", "week", "later"];
-function sectionKey(r, dim) { return dim === "status" ? r.status : dim === "cgroup" ? r.c.group : r.c.owner; }
-function sectionLabel(k, dim) { return dim === "status" ? t("sect." + k) : dim === "cgroup" ? D.groups.find(g => g.id === k).name : k; }
+const STATUS_ORDER = ["following", "bought", "lost", "debt", "buy", "care", "promisedToday", "over7", "over30", "overMore", "late", "today", "week", "later"];
+function sectionKey(r, dim) { return dim === "status" ? r.status : dim === "cgroup" ? r.c.group : dim === "source" ? r.c.source || "none" : r.c.owner; }
+function sectionLabel(k, dim) { return dim === "status" ? t("sect." + k) : dim === "cgroup" ? D.groups.find(g => g.id === k).name : dim === "source" ? (k === "none" ? t("leadrep.noSource") : t("source." + k)) : k; }
 function rowHtml(r) {
   return `<li class="task"${r.act ? " " + r.act + ' tabindex="0"' : ""}><div class="task-top"><span>${r.label}</span><b class="money">${r.right || (r.amount === null || r.amount === undefined ? "" : money(r.amount))}</b></div>
       <div class="small ${r.red ? "red" : "muted"}">${r.sub}</div></li>`;
 }
-function groupedList(rows, dims, total) {
+function groupedList(rows, dims, total, scope) {
+  const st = scope === "leads" ? leadRep : detailState, sc = scope === "leads" ? ' data-scope="leads"' : "";
   const totalHtml = (v, label) => v !== null ? `<div class="totals"><div class="row grand"><span>${label || t("detail.total")}</span><span class="money">${money(v)}</span></div></div>` : "";
   if (!dims || !rows.length) return `<ul class="tasks">${rows.map(rowHtml).join("") || `<li class="muted small">${t("detail.empty")}</li>`}</ul>${totalHtml(total)}`;
-  const dim = detailState.dim || dims[0];
+  const dim = st.dim || dims[0];
   const keys = [...new Set(rows.map(r => sectionKey(r, dim)))];
   keys.sort((a, b) => dim === "status" ? STATUS_ORDER.indexOf(a) - STATUS_ORDER.indexOf(b) : dim === "cgroup" ? D.groups.findIndex(g => g.id === a) - D.groups.findIndex(g => g.id === b) : String(a).localeCompare(String(b), "vi"));
-  const sel = keys.includes(detailState.sel) ? detailState.sel : "all";
+  const sel = keys.includes(st.sel) ? st.sel : "all";
   const money_ = total !== null;
   const sum = list => list.reduce((s2, r) => s2 + (r.amount || 0), 0);
-  const chips = `<div class="dim-row"><span class="small muted">${t("detail.sortBy")}</span>${dims.map(d => `<button type="button" class="chip small-chip${d === dim ? " active" : ""}" data-act="ddim" data-d="${d}">${t("dim." + d)}</button>`).join("")}</div>
-    <div class="chips sect-chips"><button type="button" class="chip${sel === "all" ? " active" : ""}" data-act="dsel" data-s="all">${t("detail.all")} <span class="count">${rows.length}</span></button>
-    ${keys.map(k => `<button type="button" class="chip${sel === k ? " active" : ""}" data-act="dsel" data-s="${esc(k)}">${esc(sectionLabel(k, dim))} <span class="count">${rows.filter(r => sectionKey(r, dim) === k).length}</span></button>`).join("")}</div>`;
+  const chips = `<div class="dim-row"><span class="small muted">${t("detail.sortBy")}</span>${dims.map(d => `<button type="button" class="chip small-chip${d === dim ? " active" : ""}" data-act="ddim"${sc} data-d="${d}">${t(scope === "leads" && d === "status" ? "dim.leadStatus" : "dim." + d)}</button>`).join("")}</div>
+    <div class="chips sect-chips"><button type="button" class="chip${sel === "all" ? " active" : ""}" data-act="dsel"${sc} data-s="all">${t("detail.all")} <span class="count">${rows.length}</span></button>
+    ${keys.map(k => `<button type="button" class="chip${sel === k ? " active" : ""}" data-act="dsel"${sc} data-s="${esc(k)}">${esc(sectionLabel(k, dim))} <span class="count">${rows.filter(r => sectionKey(r, dim) === k).length}</span></button>`).join("")}</div>`;
   const body = (sel === "all" ? keys : [sel]).map(k => {
     const list = rows.filter(r => sectionKey(r, dim) === k);
     return `<div class="sect"><div class="sect-head"><b>${esc(sectionLabel(k, dim))}</b><span>${t("detail.sectCount", { n: list.length })}${money_ ? " · " + money(sum(list)) : ""}</span></div>
@@ -1886,6 +1934,7 @@ function onAction(e) {
     case "rchan": respState.channel = el.dataset.k; renderResp(); break;
     case "rout": respState.outcome = el.dataset.k; renderResp(); break;
     case "export": exportLeads(); break;
+    case "leadopen": openLead(); break;
     case "resp": openResp(c, el.dataset.g); break;
     case "rgroup": respState.g = el.dataset.g; respState.type = null; renderResp(); break;
     case "rtype": respState.type = el.dataset.r; renderResp(); break;
@@ -1914,8 +1963,10 @@ function onAction(e) {
     case "usedeposit": useDeposit(c); break;
     case "detail": openDetail(el.dataset.kind, el); break;
     case "closedetail": $("detail").hidden = true; break;
-    case "ddim": detailState.dim = el.dataset.d; detailState.sel = "all"; renderDetail(); break;
-    case "dsel": detailState.sel = el.dataset.s; renderDetail(); $("detail").scrollTop = 0; break;
+    case "ddim": if (el.dataset.scope === "leads") { leadRep.dim = el.dataset.d; leadRep.sel = "all"; renderLeadReport(); } else { detailState.dim = el.dataset.d; detailState.sel = "all"; renderDetail(); } break;
+    case "dsel": if (el.dataset.scope === "leads") { leadRep.sel = el.dataset.s; renderLeadReport(); } else { detailState.sel = el.dataset.s; renderDetail(); $("detail").scrollTop = 0; } break;
+    case "lrdays": leadRep.days = el.dataset.d === "all" ? null : +el.dataset.d; renderLeadReport(); break;
+    case "lrpick": leadRep.dim = el.dataset.d; leadRep.sel = el.dataset.s; renderLeadReport(); $("lr-list").scrollIntoView({ block: "start" }); break;
     case "go": show(el.dataset.screen); break;
     case "trow": todayState.open = todayState.open === el.dataset.key ? null : el.dataset.key; renderToday(); break;
     case "tmore": todayState.shown += D.settings.todayLimit; renderToday(); break;

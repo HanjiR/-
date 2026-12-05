@@ -163,4 +163,40 @@
   });
   // Ai giới thiệu ai (giả): vài khách quen do chủ cỗ giới thiệu.
   ["KH-G005", "KH-G015", "KH-G025"].forEach((id, i) => { const c = D.customers.find(x => x.id === id); if (c) { c.source = "referral"; c.referredBy = ["KH-CT02", "KH-CT04", "KH-CT04"][i]; } });
+  // v5.4: thêm khách tiềm năng GIẢ thuộc nhóm Chợ hải sản, Cỗ/tiệc, Khách lẻ, Nhà hàng (đều chưa mua).
+  const more = [
+    { name: "Quầy hải sản Mẫu cô Lan", group: "market", job: "Bán quầy hải sản ở chợ", source: "shop", need: "Lấy chả mực loại chợ khoảng 3 kg/ngày (giả)", sku: "CM-1", call: 0, resp: "c4", note: "Hỏi giá sỉ loại dành cho chợ (giả)", ch: "shop", ago: 3 },
+    { name: "Sạp cá Mẫu anh Tư", group: "market", job: "Bán cá và hải sản tươi", source: "referral", ref: "KH-M02", need: "Muốn bán thêm chả cá (giả)", sku: "CC-1", call: 2, resp: "c6", note: "Hẹn mang hàng mẫu ra sạp sáng thứ bảy (giả)", ch: "call", ago: 5 },
+    { name: "Quầy hải sản Mẫu chị Thu", group: "market", job: "Bán hải sản khô", source: "zalo", need: "Mực khô, tôm nõn (giả)", sku: "RT-1", call: -1, resp: "c4", note: "Gửi ảnh hàng qua Zalo, chờ báo giá (giả)", ch: "zalo", ago: 8 },
+    { name: "Sạp chả Mẫu bà Hạnh", group: "market", job: "Bán chả, giò ở chợ", source: "facebook", need: "So giá với mối cũ (giả)", sku: "CM-2", call: null, ch: null },
+    { name: "Đám cưới Mẫu nhà anh Khoa", group: "event", job: "Gia đình tổ chức cưới", source: "referral", ref: "KH-CT02", need: "Cỗ khoảng 40 mâm (giả)", sku: "CM-1", call: 1, resp: "c4", note: "Hỏi giá theo mâm, nhà làm cỗ tự nấu (giả)", ch: "call", ago: 2, event: 45 },
+    { name: "Đám cưới Mẫu nhà chị Ngọc", group: "event", job: "Gia đình tổ chức cưới", source: "facebook", need: "Cỗ khoảng 30 mâm (giả)", sku: "CM-1", call: 4, resp: "c5", note: "Chưa chốt ngày, tháng sau gọi lại (giả)", ch: "facebook", ago: 6, event: 70 },
+    { name: "Bếp cỗ Mẫu ông Hòa", group: "event", job: "Nhận nấu cỗ thuê", source: "shop", need: "Nấu cỗ cưới cả mùa, cần mối chả mực ổn định (giả)", sku: "CM-1", call: 0, resp: "c6", note: "Muốn nếm thử trước khi giới thiệu cho chủ nhà (giả)", ch: "shop", ago: 4 },
+    { name: "Chị Mẫu Phương (khách lẻ)", group: "retail", job: "Nhân viên văn phòng, mua làm quà", source: "facebook", need: "Mua 2 kg làm quà Tết (giả)", sku: "CM-1", call: 3, resp: "c4", note: "Hỏi phí ship ra Hà Nội (giả)", ch: "facebook", ago: 1 },
+    { name: "Anh Mẫu Tuấn (khách lẻ)", group: "retail", job: "Giáo viên", source: "other", note2: "Thấy trên website (giả)", need: "Mua dùng trong nhà (giả)", sku: "CC-1", call: null, ch: null },
+    { name: "Nhà hàng Mẫu Vịnh Xanh (tiềm năng)", group: "restaurant", job: "Chủ nhà hàng hải sản", source: "zalo", need: "Món chả mực cho khách du lịch, 8 kg/tuần (giả)", sku: "CM-2", call: -2, resp: "c4", note: "Hỏi điều kiện công nợ 15 ngày (giả)", ch: "zalo", ago: 9 }
+  ];
+  const tn = D.customers.filter(c => c.id.startsWith("KH-TN")).length;
+  more.forEach((m, i) => {
+    const n = tn + i + 1;
+    const c = { id: "KH-TN" + String(n).padStart(2, "0"), name: m.name, group: m.group, phone: "0900 4" + String(n).padStart(2, "0") + " " + String(700 + n).slice(-3),
+      area: (m.group === "event" ? "Xã " : m.group === "market" ? "Chợ " : "Khu ") + "MNPQRS"[i % 6] + " (giả)", owner: ["Chủ", "Sales A", "Sales B"][i % 3], manualCycle: null, surchargeRate: null, payDays: null,
+      deliveryPlace: null, promised: {}, hist: null, source: m.source, need: m.need, interest: m.sku, reminders: [], job: m.job,
+      firstContactOn: addDays(D.today, -((m.ago || 2) + 3)), nextCallOn: m.call === null ? null : addDays(D.today, m.call) };
+    if (m.ref) c.referredBy = m.ref;
+    if (m.note2) c.sourceNote = m.note2;
+    if (m.event) c.eventDate = addDays(D.today, m.event);
+    if (m.resp) c.reminders.push({ date: addDays(D.today, -m.ago), hm: "09:" + String(10 + i).padStart(2, "0"), kind: "care", channel: m.ch, resp: m.resp, say: say(m.resp), note: m.note,
+      next: "Gửi bảng giá, gọi lại (giả)", callOn: c.nextCallOn, by: c.owner });
+    D.customers.push(c);
+  });
+  // v5.4: địa chỉ và nghề nghiệp (giả) cho khách tiềm năng và chủ cỗ.
+  const jobs = { restaurant: "Chủ nhà hàng", market: "Bán quầy hải sản ở chợ", shop: "Chủ cửa hàng đặc sản", agent: "Quản lý bếp ăn", event: "Gia đình tổ chức cỗ", retail: "Khách mua dùng trong nhà" };
+  const streets = ["Mẫu Một", "Mẫu Hai", "Mẫu Ba", "Mẫu Bốn", "Mẫu Năm", "Mẫu Sáu"];
+  D.customers.filter(c => c.firstContactOn).forEach((c, i) => {
+    if (!c.job) c.job = jobs[c.group] || null;
+    if (!c.address) c.address = c.group === "event" ? `Thôn ${streets[i % 6]}, ${c.area}` : `Số ${10 + i * 3} đường ${streets[i % 6]}, ${c.area}`;
+  });
+  // Một khách chưa ghi nghề nghiệp, để thử hiện N/A.
+  const noJob = D.customers.find(c => c.id === "KH-TN14"); if (noJob) noJob.job = null;
 })();

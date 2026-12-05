@@ -284,3 +284,16 @@ button.sum-cell { cursor: pointer; }
 .sum-cell.warn { border-color: #f0b8b0; background: #fdf3f1; }
 .sum-cell.warn b { color: var(--red); }
 .sum-cell.na b { color: var(--muted); }
+
+/* v5.4: Báo cáo khách tiềm năng */
+.sum-grid3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.lr-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.lr-table th { text-align: right; font-weight: 600; color: var(--muted, #667); padding: 6px 4px; border-bottom: 1px solid #e3e7ec; }
+.lr-table td { text-align: right; padding: 8px 4px; border-bottom: 1px solid #eef1f4; }
+.lr-table th:first-child, .lr-table td:first-child { text-align: left; }
+.lr-table tbody tr { cursor: pointer; }
+.lr-table tbody tr:active, .lr-table tbody tr:focus { background: #f2f7fa; outline: none; }
+.badge.lr-following { background: #e6f2f7; color: #0b5d79; }
+.badge.lr-bought { background: #e7f5ea; color: #1d6b33; }
+.badge.lr-lost { background: #f3f3f3; color: #666; }
+#lr-list .task .small { line-height: 1.5; }

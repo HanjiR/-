@@ -1025,6 +1025,16 @@ Việc cần làm:
   - **Giới hạn của bản mẫu:** kỳ đã qua chỉ xem được số đã xử lý; số tồn của kỳ cũ ghi **N/A**, vì bản mẫu không lưu lại danh sách tồn từng ngày.
     - Khi làm thật, muốn xem số tồn của kỳ cũ thì cần thêm một bảng lưu ảnh chụp danh sách tồn cuối mỗi ngày, và một lịch chạy tự động hằng đêm. Đây là đổi bảng và lịch chạy tự động, nên **phải hỏi chủ trước**. Chưa làm.
 
+- 05/12/2026: **Chủ duyệt v5.3, thêm báo cáo khách tiềm năng và thông tin khách.** Làm ở bản mẫu v5.4, dữ liệu giả. Lý do: prompt ban đầu đã nêu các nhóm khách sỉ (cỗ cưới/tiệc, nhà hàng, cửa hàng, chợ hải sản) và tab "Khách tiềm năng" của Sổ có cột "Nhóm / công việc", nhưng bản mẫu chưa thể hiện rõ.
+  - **Lưu thêm cho mọi khách:** nghề nghiệp / công việc (chữ tự do, ví dụ "bán quầy hải sản ở chợ", "nấu cỗ thuê") và địa chỉ cụ thể. Khu vực vẫn giữ riêng. Nhập ở ô Thêm khách tiềm năng và Sửa thông tin; sửa có nhật ký. Tìm kiếm tìm được theo nghề nghiệp và địa chỉ.
+  - **Màn "Báo cáo khách tiềm năng"** (Thêm → Báo cáo khách tiềm năng):
+    - Gồm mọi khách vào từ đầu mối (có ngày liên hệ đầu tiên), chia 3 trạng thái: Đang theo, Đã mua, Không mua. Lọc 30 ngày / 90 ngày / Tất cả theo ngày liên hệ đầu tiên.
+    - Bảng **Theo nguồn** và bảng **Theo nhóm khách** (Cỗ/tiệc, Chợ hải sản, Nhà hàng, …): số khách, đã mua, đang theo, không mua, tỉ lệ mua. Bấm một dòng thì danh sách bên dưới lọc theo dòng đó.
+    - Danh sách khách chia nhóm (Xếp theo: Nhóm khách, Nguồn, Trạng thái, Người phụ trách). Mỗi khách ghi: số điện thoại, nghề nghiệp, địa chỉ, nguồn và người giới thiệu, ngày liên hệ đầu, nhu cầu, lần trao đổi gần nhất (ngày, kênh, lời khách nói, ghi chú, tổng số lần), bước tiếp theo hoặc lý do không mua. Ô trống ghi rõ "Chưa ghi…" / N/A. Bấm tên để xem toàn bộ lịch sử trao đổi.
+    - Có nút Thêm khách tiềm năng và Xuất Excel ngay trên màn.
+  - **File Excel** thêm 3 cột: Nghề nghiệp, Địa chỉ, Ghi chú trao đổi gần nhất.
+  - Khi làm thật: bảng khách thêm cột nghề nghiệp và địa chỉ (đổi bảng, sẽ báo chủ trước). Nhân viên chỉ thấy khách mình phụ trách; chỉ chủ được xuất file. Báo cáo này không đưa vào tài liệu chung vì có số điện thoại khách.
+
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
 2. Chỗ chạy app chính thức: chốt sau phép thử ở Bước 0 và sau khi chủ tự kiểm giá, điều khoản. Bước 0 được thử Cloudflare bằng dữ liệu giả (04/12/2026).
