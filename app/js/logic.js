@@ -145,6 +145,45 @@
     return { orders, payments };
   }
 
+  // ---------- Phần 1 bù (05/12/2026): 3 con số đầu màn Hôm nay và Đơn cần giao ----------
+  // balances: các dòng receivable_balances (khoản nợ còn lại theo quyền người xem). promiseOf(cid): ngày khách hẹn trả gần nhất.
+  // Cần thu hôm nay = phần nợ đã quá hạn của mọi khách + toàn bộ nợ của khách hẹn trả đúng hôm nay (không cộng trùng).
+  function todayCollect(D, balances, promiseOf) {
+    const by = {};
+    (balances || []).filter(b => Number(b.total_outstanding) > 0).forEach(b => (by[b.customer_id] = by[b.customer_id] || []).push(b));
+    const rows = [];
+    Object.entries(by).forEach(([cid, list]) => {
+      const debt = list.reduce((s, b) => s + Number(b.total_outstanding), 0);
+      const over = list.filter(b => b.due_on < D.today).sort((a, b) => a.due_on.localeCompare(b.due_on));
+      const promisedToday = promiseOf(cid) === D.today;
+      const amount = promisedToday ? debt : over.reduce((s, b) => s + Number(b.total_outstanding), 0);
+      if (amount > 0) rows.push({ cid, amount, promisedToday, overCount: over.length, firstDue: over.length ? over[0].due_on : null });
+    });
+    rows.sort((a, b) => b.amount - a.amount);
+    return { rows, total: rows.reduce((s, r) => s + r.amount, 0) };
+  }
+  // Tổng công nợ: mọi khách đang nợ, ngày dự kiến trả = ngày khách hẹn (nếu còn hẹn từ hôm nay trở đi), nếu không là hạn sớm nhất.
+  function debtSchedule(D, balances, promiseOf) {
+    const by = {};
+    (balances || []).filter(b => Number(b.total_outstanding) > 0).forEach(b => (by[b.customer_id] = by[b.customer_id] || []).push(b));
+    const rows = Object.entries(by).map(([cid, list]) => {
+      const debt = list.reduce((s, b) => s + Number(b.total_outstanding), 0);
+      const firstDue = list.map(b => b.due_on).sort()[0];
+      const p = promiseOf(cid), promised = !!p && p >= D.today;
+      const payOn = promised ? p : firstDue;
+      return { cid, debt, payOn, promised, firstDue, days: daysBetween(D.today, payOn), count: list.length };
+    }).sort((a, b) => a.payOn.localeCompare(b.payOn) || b.debt - a.debt);
+    const total = rows.reduce((s, r) => s + r.debt, 0);
+    const week = rows.filter(r => r.days >= 0 && r.days <= 7).reduce((s, r) => s + r.debt, 0);
+    return { rows, total, week };
+  }
+  // Đơn cần giao: mọi đơn đã xác nhận, chưa giao, chưa hủy; trễ trước, rồi theo ngày hẹn giao.
+  function deliveriesDue(D) {
+    const out = [];
+    D.customers.forEach(c => c.orders.forEach(o => { if (o.status === "confirmed") out.push({ c, o }); }));
+    return out.sort((a, b) => (a.o.deliveryOn || "9999").localeCompare(b.o.deliveryOn || "9999") || a.o.no - b.o.no);
+  }
+
   // Phần 2: trả hàng, giao nhầm quá 30 ngày kể từ ngày thực giao thì chỉ chủ duyệt (máy chủ cũng chặn).
   // Đúng 30 ngày vẫn trong hạn. deliveredDate: ngày giao theo giờ Việt Nam (yyyy-mm-dd).
   const RETURN_DAYS = 30;
@@ -380,5 +419,6 @@
   root.HH86Logic = { todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
-    todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, adjustmentGroups, RETURN_DAYS };
+    todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, adjustmentGroups, RETURN_DAYS,
+    todayCollect, debtSchedule, deliveriesDue };
 })(typeof window !== "undefined" ? window : globalThis);

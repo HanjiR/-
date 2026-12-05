@@ -44,9 +44,13 @@
         <h1 id="today-title" data-i18n="today.title"></h1>
         <p id="today-date" class="muted"></p>
         <div id="today-approve" class="block approve" hidden></div>
+        <div id="today-kpis" class="kpis"></div>
+        <div id="today-deliver" class="block" hidden></div>
         <div id="today-groups" class="chips" role="group"></div>
         <p id="today-notice" class="notice" role="status" hidden></p>
         <ul id="today-list" class="tasks"></ul>
+        <button type="button" id="today-more" class="secondary more-btn" hidden></button>
+        <button type="button" id="today-less" class="link" hidden></button>
         <button type="button" id="today-hidden-line" class="hidden-line"></button>
         <ul id="today-hidden" class="tasks" hidden></ul>
         <p class="muted small" data-i18n="today.note"></p>
@@ -245,6 +249,11 @@
   <!-- Phần 2: sửa đơn, hủy đơn, điều chỉnh đơn đã giao (nội dung vẽ bằng app.js) -->
   <div id="oform" class="sheet" hidden role="dialog" aria-modal="true">
     <form class="sheet-body" id="oform-body" novalidate></form>
+  </div>
+
+  <!-- Phần 1 bù: xem chi tiết "Cần thu hôm nay", "Tổng công nợ" -->
+  <div id="tdetail" class="sheet" hidden role="dialog" aria-modal="true">
+    <div class="sheet-body" id="tdetail-body"></div>
   </div>
 
   <!-- Phiếu giao hàng: chỉ hiện trên màn hình để chụp gửi khách, không có đường link công khai -->

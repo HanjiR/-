@@ -204,3 +204,18 @@ textarea { width: 100%; font: inherit; padding: 10px; border: 1px solid var(--li
 .approve-item { padding: 10px 0; border-top: 1px solid #f0e2b8; list-style: none; }
 .approve-item:first-child { border-top: 0; }
 #oform-body .line-grid label { display: grid; gap: 4px; }
+
+/* Phần 1 bù: 3 con số đầu màn Hôm nay, Đơn cần giao, Xem thêm */
+.kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0 12px; }
+.kpi { display: grid; gap: 2px; align-content: start; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; color: var(--ink); font: inherit; cursor: pointer; }
+div.kpi { cursor: default; }
+.kpi-label { font-size: 13px; color: var(--muted); font-weight: 600; }
+.kpi-num { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.kpi-num.debt { color: var(--red); }
+.kpi-wide { grid-column: 1 / -1; }
+.kpi-split { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 4px 0; }
+.kpi-g { display: grid; justify-items: center; border: 1px solid var(--line); border-radius: 8px; background: #f6f8fa; padding: 4px 2px; font: inherit; font-size: 11px; color: var(--muted); cursor: pointer; min-height: 44px; }
+.kpi-g b { font-size: 16px; color: var(--ink); }
+.kpi-g.active { border-color: var(--brand); background: #e8f4f7; }
+.more-btn { width: 100%; margin-top: 10px; min-height: 44px; }
+#today-less { display: block; margin: 6px auto 0; }

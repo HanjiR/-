@@ -118,6 +118,7 @@
     D.longAgoPct = settings.long_ago_factor_pct;
     D.hideDays = settings.hide_days;
     D.contacts = contacts;
+    D.balances = balances;
     D.names = Object.fromEntries(profiles.map(p => [p.id, p.full_name]));
   }
 
@@ -321,7 +322,8 @@
   const GROUPS = ["debt", "buy", "care"];
   const CHANNELS = ["call", "zalo", "facebook", "shop"];
   const RESP = { debt: ["d1", "d2", "d3", "d4", "d5", "d6"], buy: ["b1", "b2", "b3", "b4", "b5", "b6"], care: ["c1", "c2", "c3", "c4", "c5", "c6"] };
-  const todayState = { group: "all", open: null, showHidden: false, notice: "" };
+  const TODAY_LIMIT = 10;   // chỉ hiện 10 việc gấp nhất, có nút "Xem thêm" (bản mẫu v4.1)
+  const todayState = { group: "all", open: null, showHidden: false, notice: "", shown: TODAY_LIMIT, confirmDeliver: null };
   const whoName = id => (D.names && D.names[id]) || t("common.na");
   // Kế toán chỉ ghi được liên hệ nhóm công nợ (máy chủ cũng chặn).
   const canWriteGroup = g => me && (me.role === "owner" || me.role === "sales" || (me.role === "accountant" && g === "debt"));
@@ -351,6 +353,75 @@
         <button type="button" class="link" data-profile>${t("today.profile")}</button></div>` : ""}
     </li>`;
   }
+  // ---------- Phần 1 bù: 3 con số đầu màn, Đơn cần giao, bảng xem chi tiết ----------
+  const promiseOf = cid => L.contactInfo(L.customerContacts(D.contacts || [], cid)).promise;
+  function renderKpis(tk) {
+    const col = L.todayCollect(D, D.balances, promiseOf), debt = L.debtSchedule(D, D.balances, promiseOf);
+    const by = g => tk.active.filter(x => x.group === g).length;
+    $("today-kpis").innerHTML = `
+      <button type="button" class="kpi" data-kpi="collect"><span class="kpi-label">${t("today.kpi.collect")}</span>
+        <span class="kpi-num${col.total ? " debt" : ""}">${money(col.total)}</span><span class="small muted">${t("today.kpi.collectSub", { n: col.rows.length })}</span></button>
+      <div class="kpi"><span class="kpi-label">${t("today.kpi.call")}</span><span class="kpi-num">${nf.format(tk.active.length)}</span>
+        <span class="kpi-split">${GROUPS.map(g => `<button type="button" class="kpi-g${todayState.group === g ? " active" : ""}" data-tg="${g}"><span>${t("group.short." + g)}</span><b>${by(g)}</b></button>`).join("")}</span>
+        <span class="small muted">${t("today.kpi.callSub", { done: tk.doneToday, hidden: tk.hidden.length })}</span></div>
+      <button type="button" class="kpi kpi-wide" data-kpi="debt"><span class="kpi-label">${t("today.kpi.debt")}</span>
+        <span class="kpi-num">${money(debt.total)}</span><span class="small muted">${t("today.kpi.debtSub", { n: debt.rows.length, week: money(debt.week) })}</span></button>`;
+  }
+  function renderDeliveries() {
+    const list = L.deliveriesDue(D);
+    $("today-deliver").hidden = !list.length;
+    if (!list.length) { $("today-deliver").innerHTML = ""; return; }
+    $("today-deliver").innerHTML = `<div class="block-title">${t("today.deliveries")} <span class="count">${list.length}</span></div>
+      <ul class="tasks">${list.map(({ c, o }) => {
+        const late = o.deliveryOn && o.deliveryOn < D.today, confirm = todayState.confirmDeliver === o.id;
+        const when = !o.deliveryOn ? t("common.na") : late ? t("today.deliverLate", { date: fmtDate(o.deliveryOn) })
+          : o.deliveryOn === D.today ? t("today.deliverToday") : t("today.deliverOn", { date: fmtDate(o.deliveryOn) });
+        return `<li class="task" data-dorder="${esc(o.id)}" data-dcust="${esc(c.id)}">
+          <div class="task-main" data-dprofile tabindex="0"><div class="task-top"><span class="card-name">${esc(c.name)}</span><b class="money">${money(o.total)}</b></div>
+          <div class="small${late ? " warn-text" : ""}">${t("history.order", { no: o.no })} · ${when}${o.cancelRequestedAt ? " · " + t("today.cancelAsked") : ""}</div></div>
+          <div class="task-actions"><button type="button" class="${confirm ? "primary" : "secondary"}" data-ddeliver>${t(confirm ? "history.deliverConfirm" : "history.deliver")}</button></div></li>`;
+      }).join("")}</ul>`;
+  }
+  async function deliverFromToday(cid, oid) {
+    const c = findCustomer(cid), o = c && c.orders.find(x => x.id === oid);
+    if (!o) return;
+    if (todayState.confirmDeliver !== oid) { todayState.confirmDeliver = oid; renderDeliveries(); return; }
+    todayState.confirmDeliver = null;
+    try {
+      await must(sb.from("orders").update({ status: "delivered", delivery_on: D.today }).eq("id", oid).select("id").single());
+      await reloadAll();
+      const o2 = (findCustomer(cid).orders || []).find(x => x.id === oid) || o;
+      todayState.notice = t("history.delivered", { no: o2.no, time: o2.deliveredAt ? vnParts(o2.deliveredAt).hm : t("common.na"), total: money(o2.total), due: fmtDate(o2.due) });
+    } catch (er) {
+      todayState.notice = t("history.deliverFailed", { reason: reason(er) });
+    }
+    renderToday();
+  }
+  function openDetail(kind) {
+    const name = cid => { const c = findCustomer(cid); return c ? c.name : t("common.na"); };
+    let title, total, rows, note;
+    if (kind === "collect") {
+      const r = L.todayCollect(D, D.balances, promiseOf);
+      title = t("detail.tcollect", { date: fmtDate(D.today) }); total = r.total; note = t("detail.tcollectNote");
+      rows = r.rows.map(x => ({ cid: x.cid, amount: x.amount, sub: x.promisedToday ? t("detail.tcollectPromised")
+        : t("detail.tcollectOver", { n: x.overCount, due: fmtDate(x.firstDue), days: L.daysBetween(x.firstDue, D.today) }) }));
+    } else {
+      const r = L.debtSchedule(D, D.balances, promiseOf);
+      title = t("detail.tdebt", { date: fmtDate(D.today) }); total = r.total; note = t("detail.tdebtNote");
+      rows = r.rows.map(x => {
+        const when = x.days < 0 ? t("detail.tdebtLate", { n: -x.days }) : x.days === 0 ? t("detail.tdebtToday") : t("detail.tdebtIn", { n: x.days });
+        return { cid: x.cid, amount: x.debt, sub: t(x.promised ? "detail.tdebtPromised" : "detail.tdebtDue", { date: fmtDate(x.payOn), when })
+          + " · " + t("detail.tdebtCount", { n: x.count }) };
+      });
+    }
+    $("tdetail-body").innerHTML = `<div class="sheet-head"><strong>${esc(title)}</strong><button type="button" class="link" data-tclose>${t("customers.close")}</button></div>
+      <p class="row"><span>${t("detail.total", { n: rows.length })}</span> <b class="money">${money(total)}</b></p>
+      <ul class="cards compact">${rows.length ? rows.map(x => `<li class="card" data-tcust="${esc(x.cid)}" tabindex="0">
+        <div class="card-top"><span class="card-name">${esc(name(x.cid))}</span><b class="money debt">${money(x.amount)}</b></div>
+        <div class="card-sub">${esc(x.sub)}</div></li>`).join("") : `<li class="muted small">${t("detail.empty")}</li>`}</ul>
+      <p class="muted small">${esc(note)}</p>`;
+    $("tdetail").hidden = false;
+  }
   function renderToday() {
     const tk = tasksNow();
     const count = g => tk.active.filter(x => x.group === g).length;
@@ -358,12 +429,20 @@
     $("today-groups").innerHTML = [`<button type="button" class="chip${todayState.group === "all" ? " active" : ""}" data-tg="all">${t("today.all")} <span class="count">${tk.active.length}</span></button>`]
       .concat(GROUPS.map(g => `<button type="button" class="chip${todayState.group === g ? " active" : ""}" data-tg="${g}">${t("group." + g)} <span class="count">${count(g)}</span></button>`)).join("");
     const list = tk.active.filter(x => todayState.group === "all" || x.group === todayState.group);
+    // Thứ tự hiện: theo nhóm (công nợ, đến thời điểm mua, khách mới), trong nhóm theo mức gấp. Chỉ hiện todayState.shown việc đầu.
+    const ordered = (todayState.group === "all" ? GROUPS : [todayState.group]).flatMap(g => list.filter(x => x.group === g));
+    const shown = ordered.slice(0, todayState.shown), rest = ordered.length - shown.length;
     const sections = (todayState.group === "all" ? GROUPS : [todayState.group]).map(g => {
-      const rows = list.filter(x => x.group === g);
+      const rows = shown.filter(x => x.group === g), all = list.filter(x => x.group === g).length;
       if (!rows.length) return todayState.group === "all" ? "" : `<li class="muted small">${t("today.empty")}</li>`;
-      return `<li class="sect-head"><b>${t("group." + g)}</b><span>${rows.length}</span></li>` + rows.map(x => taskRow(x, false)).join("");
+      return `<li class="sect-head"><b>${t("group." + g)}</b><span>${all}</span></li>` + rows.map(x => taskRow(x, false)).join("");
     }).join("");
     $("today-list").innerHTML = sections || `<li class="muted small">${t("today.empty")}</li>`;
+    $("today-more").hidden = rest <= 0;
+    if (rest > 0) $("today-more").textContent = t("today.more", { n: Math.min(rest, TODAY_LIMIT), left: rest });
+    $("today-less").hidden = todayState.shown <= TODAY_LIMIT;
+    renderKpis(tk);
+    renderDeliveries();
     $("today-notice").hidden = !todayState.notice;
     $("today-notice").textContent = todayState.notice;
     const h = tk.hidden.length;
@@ -1177,7 +1256,23 @@
       const sl = e.target.closest("[data-slip]");
       if (sl) openSlip(c, c.orders.find(x => x.id === sl.dataset.slip));
     });
-    $("today-groups").addEventListener("click", e => { const b = e.target.closest("[data-tg]"); if (!b) return; todayState.group = b.dataset.tg; todayState.notice = ""; renderToday(); });
+    const pickGroup = g => { todayState.group = todayState.group === g && g !== "all" ? "all" : g; todayState.notice = ""; todayState.shown = TODAY_LIMIT; renderToday(); };
+    $("today-groups").addEventListener("click", e => { const b = e.target.closest("[data-tg]"); if (b) pickGroup(b.dataset.tg); });
+    $("today-kpis").addEventListener("click", e => {
+      const g = e.target.closest("[data-tg]"); if (g) { pickGroup(g.dataset.tg); return; }
+      const k = e.target.closest("[data-kpi]"); if (k) openDetail(k.dataset.kpi);
+    });
+    $("today-more").addEventListener("click", () => { todayState.shown += TODAY_LIMIT; renderToday(); });
+    $("today-less").addEventListener("click", () => { todayState.shown = TODAY_LIMIT; renderToday(); });
+    $("today-deliver").addEventListener("click", e => {
+      const li = e.target.closest("[data-dorder]"); if (!li) return;
+      if (e.target.closest("[data-ddeliver]")) { deliverFromToday(li.dataset.dcust, li.dataset.dorder); return; }
+      if (e.target.closest("[data-dprofile]")) openCustomer(li.dataset.dcust);
+    });
+    $("tdetail").addEventListener("click", e => {
+      if (e.target === $("tdetail") || e.target.closest("[data-tclose]")) { $("tdetail").hidden = true; return; }
+      const c = e.target.closest("[data-tcust]"); if (c) { $("tdetail").hidden = true; openCustomer(c.dataset.tcust); }
+    });
     const onTask = e => {
       const li = e.target.closest("[data-task]"); if (!li) return;
       const id = li.dataset.task, g = li.dataset.g;

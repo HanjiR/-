@@ -1099,6 +1099,14 @@ Việc cần làm:
 - 05/12/2026: **Chủ đồng ý tạo đơn thử quá 30 ngày** trên bản chạy thử: đơn #177 của khách giả KH-M01, giao lùi về 26/10/2026 (ghi chú "ĐƠN THỬ quá 30 ngày (giả)"). Giờ giao được lùi bằng cách tạm tắt quy tắc khóa giờ giao trong cùng một giao dịch rồi bật lại ngay; có nhật ký thay đổi. Chỉ là dữ liệu giả.
 - 05/12/2026: **Sao lưu đã có bảng lần liên hệ** (áp dụng `20261205170000` trên bản chạy thử). Kiểm tra: file sao lưu có đủ 18/18 bảng, có các cột mới của phần 1 và 2 (`settings.hide_days`, `orders.cancel_reason`, `order_lines.removed_at`, `order_lines.removed_by`, bảng `contacts`); chỉ khóa bí mật gọi được hàm xuất. Khôi phục thử vào cơ sở dữ liệu tạm: 18/18 bảng khớp số dòng và mã băm. **Chủ phải dán Code.gs phiên bản 2 trước 2 giờ sáng 06/12/2026**, nếu không bản sao lưu đêm đó báo lỗi.
 - 05/12/2026: **Phần 3 (tiền cọc, chọn đơn khi ghi thu): đã giải thích, CHƯA LÀM**, chờ chủ chọn. Điểm lưu trước phần 3: commit `a9ef5f2`.
+- 05/12/2026: **Đã bù phần thiếu của phần 1 (chủ chọn A), chỉ đổi giao diện, không đổi bảng dữ liệu.** Điểm lưu trước khi làm: commit `dd338b7`.
+  - Đầu màn Hôm nay có 3 ô:
+    - **Cần thu hôm nay**: nợ đã quá hạn của mọi khách, cộng toàn bộ nợ của khách hẹn trả đúng hôm nay (không cộng trùng). Bấm vào thì ra danh sách khách.
+    - **Khách cần gọi hôm nay**: số việc còn phải làm, chia theo 3 nhóm. Bấm vào một nhóm thì lọc danh sách. Dòng phụ ghi số khách đã liên hệ hôm nay và số khách đang ẩn. Bản mẫu cũ cộng cả khách đã liên hệ; AI chọn chỉ đếm việc còn lại cho dễ hiểu, chủ có thể đổi.
+    - **Tổng công nợ**: tổng nợ còn lại, kèm số đến hạn trong 7 ngày tới. Bấm vào thì ra danh sách khách xếp theo ngày dự kiến trả (ngày khách hẹn, nếu không có thì ngày đến hạn).
+  - Khối **Đơn cần giao**: mọi đơn chờ giao, xếp theo ngày hẹn giao; đơn trễ ghi "trễ". Nút "Đã giao" phải bấm 2 lần.
+  - Danh sách việc chỉ hiện **10 việc gấp nhất**, có nút "Xem thêm" (mỗi lần 10) và "Thu gọn".
+  - Kiểm thử trình duyệt với máy chủ giả, 3 vai trò: phần bù 11/11 mỗi vai; chạy lại phần 1 (15/8/8) và phần 2 (16/12/10), tất cả đạt, không có lỗi JavaScript.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
