@@ -1098,7 +1098,7 @@ Việc cần làm:
 - 05/12/2026: **Chủ xác nhận phần 2 đạt.** Chủ chọn (A): bù phần thiếu của phần 1 (3 con số đầu màn Hôm nay, dòng Đơn cần giao, chỉ hiện 10 việc gấp nhất có "Xem thêm") trước phần 3. AI nhận đã làm sót phần này ở phần 1.
 - 05/12/2026: **Chủ đồng ý tạo đơn thử quá 30 ngày** trên bản chạy thử: đơn #177 của khách giả KH-M01, giao lùi về 26/10/2026 (ghi chú "ĐƠN THỬ quá 30 ngày (giả)"). Giờ giao được lùi bằng cách tạm tắt quy tắc khóa giờ giao trong cùng một giao dịch rồi bật lại ngay; có nhật ký thay đổi. Chỉ là dữ liệu giả.
 - 05/12/2026: **Sao lưu đã có bảng lần liên hệ** (áp dụng `20261205170000` trên bản chạy thử). Kiểm tra: file sao lưu có đủ 18/18 bảng, có các cột mới của phần 1 và 2 (`settings.hide_days`, `orders.cancel_reason`, `order_lines.removed_at`, `order_lines.removed_by`, bảng `contacts`); chỉ khóa bí mật gọi được hàm xuất. Khôi phục thử vào cơ sở dữ liệu tạm: 18/18 bảng khớp số dòng và mã băm. **Chủ phải dán Code.gs phiên bản 2 trước 2 giờ sáng 06/12/2026**, nếu không bản sao lưu đêm đó báo lỗi.
-- 05/12/2026: **Phần 3 (tiền cọc, chọn đơn khi ghi thu): đã giải thích, CHƯA LÀM**, chờ chủ chọn. Điểm lưu: commit ghi ở dưới.
+- 05/12/2026: **Phần 3 (tiền cọc, chọn đơn khi ghi thu): đã giải thích, CHƯA LÀM**, chờ chủ chọn. Điểm lưu trước phần 3: commit `a9ef5f2`.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
