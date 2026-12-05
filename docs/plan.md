@@ -1130,6 +1130,12 @@ Việc cần làm:
   - Cài đặt (chỉ chủ): dùng bảng có sẵn (sản phẩm, bảng giá theo nhóm, nhóm khách, cài đặt chung). Thêm 1 cột `settings.today_limit` (số việc hiện sẵn ở Hôm nay, mặc định 10). Đề xuất thêm quy tắc: đổi giá là thêm dòng giá mới, không sửa dòng giá cũ, không đặt ngày áp dụng đã qua.
   - Sao lưu thành 21 bảng (Code.gs tự đếm).
   - Chưa làm ở phần 4: người dùng và phân quyền (cổng nhân viên), trần chi phí AI, sao lưu trong Cài đặt, lịch chăm khách mới, giá vốn.
+- 05/12/2026: **Chủ trả lời câu hỏi phần 4 (lần 1):**
+  1. Tuần tính **từ thứ Hai đến Chủ nhật** (giờ Việt Nam).
+  2. **Tiền cọc tách riêng**: đối chiếu tiền tuần hiện tiền cọc thành dòng riêng (chuyển khoản, tiền mặt), không cộng lẫn vào tiền trả nợ.
+  3. Đồng ý: chủ và kế toán đối chiếu tiền tuần; chủ, kế toán, bán hàng (khách mình phụ trách) ghi khớp hoặc lệch số dư với khách.
+  4. Chủ hỏi lại "lệch thì chủ và kế toán sửa à": AI đã giải thích thêm, chờ chủ chọn.
+  5. Chủ hỏi lại về giá (giá vốn, giá sỉ, giá lẻ, giá riêng của khách): AI đã giải thích thêm, chờ chủ chọn.
   6. **Hoàn cọc để sau** (chưa làm ở phần 3). Ghi vào danh sách việc để sau: hoàn lại tiền cọc cho khách (khi hủy tiệc hoặc cọc dư), cần ghi bằng một dòng riêng, không xóa khoản cọc.
   - AI tự chọn (chủ có thể đổi): khi trừ cọc, tiền trừ vào đơn được gắn với cọc trước, rồi nợ cũ nhất; số trừ không vượt số cọc còn giữ và không vượt tổng nợ của khách; phần cọc chưa trừ vẫn là "cọc đang giữ", **không** tự thành tiền trả trước. Cọc đang giữ không làm giảm "Tổng công nợ" và "Cần thu hôm nay" cho đến khi được trừ.
 
