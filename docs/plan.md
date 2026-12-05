@@ -1082,6 +1082,11 @@ Việc cần làm:
 - 05/12/2026: **Phần 2 đã làm trên bản chạy thử (dữ liệu giả), chờ chủ kiểm tra.** Điểm lưu trước khi đổi bảng: commit `befd4e0`.
   - Bộ thử quyền SQL: phần 2 73/73 đạt; chạy lại Bước 0 80/80 và phần 1 42/42 đạt.
   - Bộ thử phần 1 sửa lại để chỉ đếm dữ liệu giả của chính nó (trên bản chạy thử đã có 1 lần liên hệ do người dùng thật ghi lúc thử app). Bộ thử Bước 0 thêm lý do hủy cho đúng quy tắc mới.
+- 05/12/2026: **Chủ duyệt tạo 2 TÀI KHOẢN THỬ trên bản chạy thử (dữ liệu giả)** để tự kiểm phần 2 bằng đăng nhập thật: `ban-hang-thu@hh86.test` (Bán hàng thử) và `ke-toan-thu@hh86.test` (Kế toán thử).
+  - Chủ tự tạo và tự đặt mật khẩu trong bảng điều khiển Supabase; mật khẩu không gửi qua chat. AI chỉ gán vai trò bằng `supabase/thu/tai_khoan_thu.sql`.
+  - Bán hàng thử phụ trách 4 khách giả: KH-M01, KH-M02, KH-M10, KH-M15. Các khách khác vẫn do chủ phụ trách.
+  - Chỉ trên bản chạy thử, không đụng project chính thức.
+  - **Đây là tài khoản thử. Phải TẮT sau khi dùng xong**: tắt hồ sơ (`is_active = false`), trả khách về cho chủ (phần cuối file trên), và cấm đăng nhập hoặc đổi mật khẩu trong Supabase. Không xóa vì hồ sơ và nhật ký thay đổi còn trỏ tới tài khoản. Tuyệt đối không mang 2 tài khoản này sang bản chính thức.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
