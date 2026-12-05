@@ -361,7 +361,9 @@ Viết bằng lời. Mỗi "bảng" giống một tab trong Sheet.
 2. **Đơn sang "đã giao" thì kho tự trừ: LÀM ĐƯỢC.** Lúc đơn chuyển sang Đã giao đã có một chỗ duy nhất trong cơ sở dữ liệu tự ghi số đã giao, giờ giao, người giao và tạo khoản nợ. Khi làm kho chỉ gắn thêm việc "ghi dòng xuất kho" vào đúng chỗ đó, không sửa bảng đơn.
    - Lưu ý khi làm: tính theo **thay đổi của số lượng đã giao**, để giao thiếu hay giao bổ sung cũng trừ đúng.
    - Đơn đã giao thì đã bị khóa (không sửa, không hủy). Giao thiếu, giao nhầm, trả hàng đi qua bảng điều chỉnh có mã sản phẩm và số lượng, nên kho cũng tự cộng/trừ theo khi điều chỉnh được duyệt.
-   - Khi làm cần chủ quyết: hàng trả về được bán lại hay tính là hỏng; đơn giao khi kho không đủ thì chặn hay cho âm kèm cảnh báo.
+   - **Chủ đã quyết (05/12/2026):**
+     - **Hàng khách trả lại mặc định nhập lại kho để bán tiếp.** Quy định nhận trả/đổi **trong 1 tháng** kể từ ngày giao. Quá 1 tháng thì app cảnh báo và chỉ chủ duyệt mới ghi được. Hàng trả về bị hỏng thì người ghi chọn lý do "hỏng", không nhập lại kho.
+     - **Kho không đủ vẫn cho giao, số tồn được phép âm**, hiện màu đỏ kèm cảnh báo, để chủ đếm lại hàng cho chuẩn. Sửa bằng dòng điều chỉnh "chênh lệch khi kiểm đếm", không sửa số cũ.
 3. **Nhập kho có ngày sản xuất / hạn dùng, hao hụt ghi bằng dòng điều chỉnh: LÀM ĐƯỢC bằng bảng mới.** Thêm bảng lô nhập (sản phẩm, số lượng, ngày sản xuất, hạn dùng, người nhập) và bảng dòng biến động kho như đã ghi ở trên. Hỏng, biếu, hàng mẫu, chênh lệch kiểm đếm là dòng điều chỉnh có lý do; không sửa, không xóa số cũ. Cơ sở dữ liệu đã có sẵn cơ chế chặn xóa và ghi nhật ký cho mọi bảng, bảng kho dùng lại được. Muốn biết lô nào đã xuất cho đơn nào thì ghi ở bảng kho (trừ lô cũ trước), không cần thêm cột vào dòng đơn.
 4. **Chỉ theo dõi 5–10 sản phẩm chính trước: LÀM ĐƯỢC.** Thêm một dấu "có theo dõi kho" cho sản phẩm: một cột mới ở **bảng sản phẩm**, không phải bảng đơn. Thêm cột mới không làm hỏng dữ liệu cũ. Sản phẩm không theo dõi thì giao đơn bình thường, không sinh dòng kho.
 - **Giữ từ giờ đến lúc làm kho:** đơn chỉ chuyển sang Đã giao qua đúng một đường như hiện nay. Mọi thay đổi số lượng sau khi giao đều đi qua bảng điều chỉnh. Mã sản phẩm và đơn vị gốc giữ ổn định như các ý ở trên.
@@ -1046,6 +1048,8 @@ Việc cần làm:
   - Khi làm thật: bảng khách thêm cột nghề nghiệp và địa chỉ (đổi bảng, sẽ báo chủ trước). Nhân viên chỉ thấy khách mình phụ trách; chỉ chủ được xuất file. Báo cáo này không đưa vào tài liệu chung vì có số điện thoại khách.
 
 - 05/12/2026: **Chủ hỏi 4 điều kiện để sau này thêm kho thành phẩm mà không sửa bảng đơn.** Đã đối chiếu với bảng thật: cả 4 điều làm được, không cần chừa thêm gì ở phần 1. Chi tiết ở mục 3.3. Kho vẫn để giai đoạn sau, chưa làm.
+
+- 05/12/2026: **Chủ chốt 2 quy tắc cho kho thành phẩm (làm ở giai đoạn sau):** (1) hàng khách trả lại mặc định nhập lại kho để bán tiếp, nhận trả/đổi trong 1 tháng kể từ ngày giao, quá hạn thì chỉ chủ duyệt; (2) kho không đủ vẫn cho giao, tồn được âm kèm cảnh báo để chủ kiểm đếm lại. Quy tắc 1 tháng áp dụng luôn cho điều chỉnh "trả hàng" khi làm phần 2 (sửa, hủy đơn, điều chỉnh). Chi tiết ở mục 3.3.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
