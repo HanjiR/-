@@ -315,3 +315,9 @@ div.kpi { cursor: default; }
 #rep-dfilter { width: 100%; margin: 4px 0 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 15px; background: var(--card); color: var(--ink); }
 .badge.adj { background: var(--brand); }
 .badge.warn { background: var(--amber); }
+/* Hủy việc giao nhầm (Bước 2, 06/12/2026) */
+.rev-guide { background: #eef6ff; border-left: 3px solid #1d4f91; padding: 6px 10px; border-radius: 6px; }
+.rev-line { color: #6b4f00; }
+.rev-line.rejected { color: var(--muted, #666); text-decoration: line-through; }
+.redeliver-note { color: #1d4f91; }
+.chip[disabled] { opacity: .45; cursor: not-allowed; }

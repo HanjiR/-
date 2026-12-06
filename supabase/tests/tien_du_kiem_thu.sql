@@ -282,8 +282,8 @@ select t.ok('38 Kế toán thấy tất cả', (select count(distinct customer_i
 select t.as_admin();
 select t.ok('39 Mỗi lần chuyển có nhật ký thay đổi', (
   select bool_and(exists (select 1 from public.audit_log g where g.table_name = 'credit_releases' and g.row_key = c.id::text)) from public.credit_releases c));
-select t.ok('40 Sao lưu 27 bảng, có bảng tiền dư và cột release_id', (
-  select count(*) = 27 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
+select t.ok('40 Sao lưu 28 bảng (từ Bước 2 Hủy việc giao), có bảng tiền dư và cột release_id', (
+  select count(*) = 28 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
   and (public.hh86_sao_luu_xuat() -> 'tables' ->> 'credit_releases') is not null
   and (select bool_and(x ? 'release_id') from jsonb_array_elements(((public.hh86_sao_luu_xuat() -> 'tables' ->> 'payment_allocations'))::jsonb) x));
 -- Kết quả -----------------------------------------------------------------------------------

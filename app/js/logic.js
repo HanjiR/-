@@ -157,7 +157,15 @@
         cost: adjCost[a.id] ? adjCost[a.id].cost : null, unit: unitOfSku[a.sku] || "kg" });
     });
     const recBy = {};
-    (raw.balances || []).forEach(b => { if (b.order_id) recBy[b.order_id] = b; });
+    // Khoản nợ đã bỏ (Hủy việc giao, từ 06/12/2026) không phải khoản nợ đang tính của đơn.
+    (raw.balances || []).forEach(b => { if (b.order_id && !b.voided_at) recBy[b.order_id] = b; });
+    // Yêu cầu Hủy việc giao của từng đơn (cũ trước, mới sau).
+    const revBy = {};
+    (raw.reversals || []).forEach(r => (revBy[r.order_id] = revBy[r.order_id] || []).push({ id: r.id, kind: r.kind, reason: r.reason,
+      status: r.status, at: r.created_at, by: r.created_by, decidedAt: r.decided_at || null, decidedBy: r.decided_by || null,
+      note: r.decision_note || "", monthClosed: !!r.month_closed, oldDeliveredAt: r.old_delivered_at || null, oldDeliveryOn: r.old_delivery_on || null,
+      oldAmount: r.old_amount === null || r.old_amount === undefined ? null : Number(r.old_amount) }));
+    Object.values(revBy).forEach(list => list.sort((a, b) => (a.at || "").localeCompare(b.at || "")));
     const payById = Object.fromEntries((raw.payments || []).map(p => [p.id, p]));
     const lastPay = {};
     (raw.allocations || []).forEach(a => {
@@ -192,6 +200,9 @@
         due: r ? r.due_on : null, outstanding: out, paid: r ? Number(r.goods_paid) + Number(r.surcharge_paid) : 0,
         paidFullOn: r && out <= 0 ? (lastPay[r.id] || null) : null,
         released: releasedBy[o.id] || 0,
+        reversals: revBy[o.id] || [], pendingReversal: (revBy[o.id] || []).find(r => r.status === "pending") || null,
+        undone: (revBy[o.id] || []).some(r => r.status === "approved" && r.kind === "undo_delivery"),
+        deliveryDateReason: o.delivery_date_reason || null,
         expenses: expBy[o.id] || [], profitApprovedAt: o.profit_approved_at || null, profitApprovedBy: o.profit_approved_by || null,
         createdBy: o.created_by || null,
         createdAt: o.created_at || null,

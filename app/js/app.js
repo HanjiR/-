@@ -103,12 +103,12 @@
       must(sb.from("group_prices").select("id, group_code, sku, price, effective_from")),
       must(sb.from("customers").select("id, code, name, group_code, owner_id, status, phone, area, delivery_place, manual_cycle_days, pay_days, surcharge_bp")),
       must(sb.from("promises").select("customer_id, kind, sku, promised_price, promised_on, status").eq("kind", "price").eq("status", "open")),
-      must(sb.from("orders").select("id, order_no, customer_id, status, delivery_on, delivery_place, delivered_at, delivered_by, shipping_payer, shipping_cost, surcharge_bp, goods_total, surcharge_total, grand_total, discount_total, cancel_requested_at, cancel_requested_by, cancel_reason, proposed_surcharge_bp, profit_approved_at, profit_approved_by, created_by, created_at, ordered_on")),
+      must(sb.from("orders").select("id, order_no, customer_id, status, delivery_on, delivery_place, delivered_at, delivered_by, shipping_payer, shipping_cost, surcharge_bp, goods_total, surcharge_total, grand_total, discount_total, cancel_requested_at, cancel_requested_by, cancel_reason, proposed_surcharge_bp, profit_approved_at, profit_approved_by, created_by, created_at, ordered_on, delivery_date_reason")),
       must(sb.from("order_lines").select("id, order_id, sku, unit, qty_ordered, unit_price, line_amount, removed_at, price_source")),
-      must(sb.from("receivable_balances").select("id, order_id, customer_id, arisen_on, due_on, total_outstanding, goods_paid, surcharge_paid")),
+      must(sb.from("receivable_balances").select("id, order_id, customer_id, arisen_on, due_on, total_outstanding, goods_paid, surcharge_paid, voided_at")),
       must(sb.from("profiles").select("id, full_name")),
     ]);
-    const [payments, allocations, credits, contacts, adjustments, depositUses, depositsHeld, balanceChecks, cashChecks, releases] = await Promise.all([
+    const [payments, allocations, credits, contacts, adjustments, depositUses, depositsHeld, balanceChecks, cashChecks, releases, reversals] = await Promise.all([
       must(sb.from("payments").select("id, customer_id, order_id, paid_on, amount, method, status, is_deposit, created_at, created_by")),
       must(sb.from("payment_allocations").select("payment_id, receivable_id, goods_part, surcharge_part, release_id")),
       must(sb.from("customer_credits").select("customer_id, credit")),
@@ -119,6 +119,7 @@
       must(sb.from("balance_checks").select("id, customer_id, balance_app, result, note, created_at, created_by").order("created_at", { ascending: false })),
       must(sb.from("cash_checks").select("id, week_start, pay_transfer_app, pay_cash_app, deposit_transfer_app, deposit_cash_app, transfer_actual, cash_actual, note, created_at, created_by").order("created_at", { ascending: false })),
       must(sb.from("credit_releases").select("id, customer_id, receivable_id, order_id, payment_id, goods_part, surcharge_part, to_deposit, source, reason, created_at, created_by")),
+      must(sb.from("delivery_reversals").select("id, order_id, customer_id, kind, reason, status, decision_note, month_closed, old_delivered_at, old_delivery_on, old_amount, created_at, created_by, decided_at, decided_by")),
     ]);
     // Giá vốn, giá vốn dòng đơn, chi phí phát sinh: chỉ tải khi là chủ. Máy chủ cũng chặn: người khác không đọc được.
     const owner = !!me && me.role === "owner";
@@ -131,7 +132,7 @@
       must(sb.from("monthly_expenses").select("id, month, category_id, amount, note, created_at, created_by")),
       must(sb.from("month_closes").select("id, month, action, reason, orders_count, revenue, cost, gross, order_expenses, profit_after, general_expenses, salary_total, net, missing_cost_lines, unapproved_orders, created_at, created_by")),
     ]) : [[], [], [], [], [], []];
-    D = L.buildModel({ settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles, payments, allocations, credits, adjustments, releases,
+    D = L.buildModel({ settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles, payments, allocations, credits, adjustments, releases, reversals,
       productCosts, lineCosts, expenses }, today);
     D.longAgoPct = settings.long_ago_factor_pct;
     D.hideDays = settings.hide_days;
@@ -284,6 +285,16 @@
     }
     return t("adj.row." + g.kind, { qty: nf.format(Math.abs(r0.qty)), unit: unitText(p.unit), name: p.name, amount: money(g.goods) });
   }
+  // Một dòng lịch sử Hủy việc giao: loại việc, trạng thái, lý do, người gửi và giờ, người duyệt và giờ.
+  const whenText = at => at ? `${vnParts(at).hm} ${fmtDate(vnParts(at).date)}` : t("approve.unknown");
+  function revText(r) {
+    const base = { kind: t("rev.kind." + r.kind), reason: r.reason, who: whoName(r.by), when: whenText(r.at) };
+    if (r.status === "pending") return t("rev.line.pending", base);
+    if (r.status === "rejected") return t("rev.line.rejected", Object.assign(base, { by2: whoName(r.decidedBy), when2: whenText(r.decidedAt) })) + (r.note ? " · " + r.note : "");
+    return t(r.by === r.decidedBy ? "rev.line.approvedDirect" : "rev.line.approved", Object.assign(base, { by2: whoName(r.decidedBy), when2: whenText(r.decidedAt) }))
+      + (r.monthClosed ? " · " + t("rev.closedTag") : "");
+  }
+  const canReverse = () => !!me && (me.role === "owner" || me.role === "sales");
   // Tiền dư của đơn trả hàng hoặc hủy (Bước 1, 06/12/2026): một dòng riêng trong lịch sử trả tiền, không phải tiền mới thu.
   function releaseRow(c, p) {
     const no = p.orderNo === null ? t("common.na") : p.orderNo;
@@ -315,17 +326,26 @@
       cls = over ? "overdue" : "owing";
     }
     if (o.status === "delivered" && canAdjust()) actions = `<button type="button" class="link" data-oadj="${esc(o.id)}">${t("adj.open")}</button>`;
+    // Hủy việc giao nhầm (Bước 2, 06/12/2026): chủ bấm có hiệu lực ngay, bán hàng gửi xin duyệt, kế toán không bấm.
+    if (o.status === "delivered" && canReverse() && !o.pendingReversal && !sheetState.busy)
+      actions += `<button type="button" class="link danger" data-orev="${esc(o.id)}">${t("rev.open")}</button>`;
+    if (o.status !== "delivered" && o.status !== "cancelled" && o.undone) {
+      status += `<div class="small redeliver-note" data-redeliver>${o.deliveryDateReason
+        ? t("rev.redateSet", { date: fmtDate(o.deliveryOn), reason: esc(o.deliveryDateReason) }) : t("rev.redeliverToday")}</div>`;
+      if (isOwner() && !sheetState.busy) actions += `<button type="button" class="link" data-oredate="${esc(o.id)}">${t("rev.redateOpen")}</button>`;
+    }
     if (isOwner() && o.status !== "cancelled" && !sheetState.busy) {
       actions += `<button type="button" class="link" data-ocost="${esc(o.id)}">${t("cost.open")}</button>`;
       if (!o.profitApprovedAt) status += `<div class="small warn-text">${t("cost.notApproved")}</div>`;
     }
     const adjs = L.adjustmentGroups(o.adjustments).map(g =>
       `<div class="small adj-line ${g.status}">${esc(adjText(g))} · ${t("adj.status." + g.status)}</div>`).join("");
+    const revs = (o.reversals || []).map(r => `<div class="small rev-line ${r.status}" data-rev="${esc(r.id)}">${esc(revText(r))}</div>`).join("");
     const removed = o.removedLines.length ? `<div class="small muted">${t("oedit.removedList", { names: esc(o.removedLines.map(l => productOf(l.sku).name).join(", ")) })}</div>` : "";
     const slip = o.status === "delivered" ? ` data-slip="${esc(o.id)}" tabindex="0"` : "";
     return `<li class="hist ${cls}"${slip}>
       <div class="hist-top"><span><b>${t("history.order", { no: o.no })}</b> · ${fmtDate(o.deliveryOn)} · ${t("history.kg", { n: nf.format(kgOf(o)) })}</span><b class="money"${o.status === "delivered" && L.effectiveLines(o).adjusted ? " data-hist-adjusted" : ""}>${money(o.status === "delivered" ? L.effectiveLines(o).total : o.total)}</b></div>
-      <div class="hist-status">${status}</div>${removed}${adjs}
+      <div class="hist-status">${status}</div>${removed}${adjs}${revs}
       ${o.shippingCost ? `<div class="small muted">${t("history.shipping", { amount: money(o.shippingCost) })}</div>` : ""}
       ${o.released ? `<div class="small release-note" data-hist-released>${t("release.onOrder", { amount: money(o.released) })}</div>` : ""}
       ${actions ? `<div class="hist-actions">${actions}</div>` : ""}</li>`;
@@ -816,6 +836,15 @@
       of.discount = o.discount || 0; of.origDiscount = o.discount || 0;
     }
     if (mode === "cancel") of.reason = "";
+    if (mode === "reverse") {
+      const hasAdj = o.adjustments.some(a => a.status === "approved");
+      Object.assign(of, { kind: hasAdj ? "cancel_order" : "undo_delivery", reason: "", monthClosed: null });
+      // Tháng của lần giao đã chốt chưa: hỏi máy chủ (mọi vai trò hỏi được, chỉ trả có/không).
+      sb.rpc("hh86_thang_da_chot", { p_day: o.deliveryOn || deliveredDateOf(o) }).then(r => {
+        if (of.mode === "reverse" && of.orderId === o.id && r && !r.error) { of.monthClosed = !!r.data; readOformInputs(); renderOform(); }
+      });
+    }
+    if (mode === "redate") Object.assign(of, { date: o.deliveryOn || D.today, reason: o.deliveryDateReason || "" });
     if (mode === "adj") Object.assign(of, { lineId: o.lines.length ? o.lines[0].id : "", kind: "short", qty: "", toSku: "", toPrice: "", dir: "down", amount: "", reason: "",
       fixKey: "", fixSku: "", fixQty: "", fixPrice: "" });
     if (mode === "cost") Object.assign(of, { from: from || "sheet",
@@ -855,7 +884,8 @@
           <select id="oedit-add">${`<option value="">${t("oedit.pickProduct")}</option>` + D.products.filter(p => p.active !== false)
             .map(p => `<option value="${esc(p.sku)}"${of.addSku === p.sku ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select>
           <button type="button" class="secondary" data-oadd>${t("oedit.addBtn")}</button></div></div>
-        <label class="field"><span>${t("order.deliveryDate")}</span><input id="oedit-date" type="date" value="${esc(of.deliveryOn)}"></label>
+        ${o.undone ? `<p class="small redeliver-note">${t(o.deliveryDateReason ? "rev.editDateSet" : "rev.editDateToday", { date: fmtDate(o.deliveryOn) })}</p>`
+          : `<label class="field"><span>${t("order.deliveryDate")}</span><input id="oedit-date" type="date" value="${esc(of.deliveryOn)}"></label>`}
         ${canDiscount() ? `<label class="field"><span>${t("order.discount")}</span><input id="oedit-discount" type="number" inputmode="numeric" min="0" step="1000" value="${of.discount || ""}"></label>` : ""}
         <p class="row"><span>${t("oedit.goodsAfter")}</span> <b class="money" id="oedit-goods">${money(goods - (of.discount || 0))}</b></p>
         <p class="muted small">${t("oedit.hint")}</p>`;
@@ -889,6 +919,28 @@
           <p class="muted small">${t("exp.adjustHint")}</p></div>
         ${profitHtml(p)}`;
       return void ($("oform-body").innerHTML = head + body + oformFoot(o.profitApprovedAt ? "cost.save" : "cost.saveApprove"));
+    }
+    if (of.mode === "reverse") {
+      const direct = me.role === "owner";
+      const hasAdj = o.adjustments.some(a => a.status === "approved"), pendAdj = o.adjustments.some(a => a.status === "pending");
+      body = `<p class="muted small">${t("rev.deliveredOn", { date: fmtDate(deliveredDateOf(o)), amount: money(L.effectiveLines(o).total) })}</p>
+        <p class="rev-guide small" data-rev-guide>${t("rev.guide")}</p>
+        <div class="field"><span>${t("rev.kind")}</span><div class="chips" role="group">${["undo_delivery", "cancel_order"].map(k =>
+          `<button type="button" class="chip${of.kind === k ? " active" : ""}" data-orkind="${k}"${k === "undo_delivery" && hasAdj ? " disabled" : ""}>${t("rev.kind." + k)}</button>`).join("")}</div></div>
+        <p class="muted small">${t("rev.kindHint." + of.kind)}</p>
+        ${hasAdj ? `<p class="muted small" data-rev-hasadj>${t("rev.hasAdj")}</p>` : ""}
+        ${pendAdj ? `<p class="warning small" data-rev-pendadj>${t("rev.pendAdj")}</p>` : ""}
+        ${o.paid > 0 ? `<p class="small" data-rev-paid>${t("rev.paid", { amount: money(o.paid) })}</p>` : ""}
+        ${of.monthClosed ? `<p class="warning small" data-rev-closed>${t("rev.closedWarn", { month: fmtDate(o.deliveryOn || deliveredDateOf(o)).slice(3) })}</p>` : ""}
+        <label class="field"><span>${t("rev.reason")}</span><textarea id="orev-reason" rows="3" maxlength="500" placeholder="${esc(t("rev.reasonPh"))}">${esc(of.reason)}</textarea></label>
+        <p class="muted small">${t(direct ? "rev.willApply" : "rev.willPend")}</p>`;
+      return void ($("oform-body").innerHTML = head + body + oformFoot(direct ? "rev.saveDirect" : "rev.saveRequest"));
+    }
+    if (of.mode === "redate") {
+      body = `<p class="muted small">${t("rev.redateHint")}</p>
+        <label class="field"><span>${t("order.deliveryDate")}</span><input id="oredate-date" type="date" value="${esc(of.date)}"></label>
+        <label class="field"><span>${t("rev.redateReason")}</span><textarea id="oredate-reason" rows="2" maxlength="500" placeholder="${esc(t("rev.redateReasonPh"))}">${esc(of.reason)}</textarea></label>`;
+      return void ($("oform-body").innerHTML = head + body + oformFoot("rev.redateSave"));
     }
     if (of.mode === "cancel") {
       const direct = me.role === "owner";
@@ -972,6 +1024,8 @@
       if (v("oedit-add") !== undefined) of.addSku = v("oedit-add");
     }
     if (of.mode === "cancel") of.reason = v("ocancel-reason") || "";
+    if (of.mode === "reverse" && v("orev-reason") !== undefined) of.reason = v("orev-reason");
+    if (of.mode === "redate") { if (v("oredate-date") !== undefined) of.date = v("oredate-date"); if (v("oredate-reason") !== undefined) of.reason = v("oredate-reason"); }
     if (of.mode === "cost") {
       document.querySelectorAll("[data-ccost]").forEach(el => { of.costs[el.dataset.ccost].cost = el.value.trim(); });
       document.querySelectorAll("[data-ccnote]").forEach(el => { of.costs[el.dataset.ccnote].note = el.value; });
@@ -1002,6 +1056,8 @@
     try {
       if (of.mode === "edit") notice = await saveOrderEdit(o);
       else if (of.mode === "cancel") notice = await saveCancel(o);
+      else if (of.mode === "reverse") notice = await saveReverse(o);
+      else if (of.mode === "redate") notice = await saveRedate(o);
       else if (of.mode === "cost") notice = await saveCostForm(o);
       else notice = await saveAdjustment(o);
     } catch (er) {
@@ -1082,6 +1138,23 @@
     if ((of.deliveryOn || null) !== (o.deliveryOn || null))
       await must(sb.from("orders").update({ delivery_on: of.deliveryOn || null }).eq("id", o.id).select("id").single());
     return t("oedit.saved", { no: o.no });
+  }
+  async function saveReverse(o) {
+    const r = (of.reason || "").trim();
+    if (!r) throw userErr("rev.reasonRequired");
+    of.busy = true; renderOform();
+    const direct = me.role === "owner";
+    await must(sb.from("delivery_reversals").insert({ order_id: o.id, customer_id: of.customerId, kind: of.kind, reason: r,
+      status: direct ? "approved" : "pending" }).select("id").single());
+    return t(direct ? "rev.doneDirect." + of.kind : "rev.doneRequest", { no: o.no });
+  }
+  async function saveRedate(o) {
+    const r = (of.reason || "").trim();
+    if (!of.date) throw userErr("rev.redateDateRequired");
+    if (!r) throw userErr("rev.redateReasonRequired");
+    of.busy = true; renderOform();
+    await must(sb.from("orders").update({ delivery_on: of.date, delivery_date_reason: r }).eq("id", o.id).select("id").single());
+    return t("rev.redateDone", { no: o.no, date: fmtDate(of.date) });
   }
   async function saveCancel(o) {
     const r = of.reason.trim();
@@ -1196,6 +1269,8 @@
     (D.payments || []).filter(p => p.status === "pending").forEach(p => {
       const c = findCustomer(p.customer_id); if (c) items.push({ type: "pay", c, p, at: p.created_at || "" });
     });
+    // Hủy việc giao chờ chủ duyệt: kế toán xem được, không duyệt được.
+    D.customers.forEach(c => c.orders.forEach(o => { if (o.pendingReversal) items.push({ type: "rev", c, o, r: o.pendingReversal, at: o.pendingReversal.at || "" }); }));
     (D.depositUses || []).filter(u => u.status === "pending").forEach(u => {
       const c = findCustomer(u.customer_id); if (c) items.push({ type: "duse", c, u, at: u.created_at || "" });
     });
@@ -1215,6 +1290,7 @@
         : x.type === "rate" || x.type === "profit" ? meta("approve.metaOrder", x.o.createdBy, x.o.createdAt)
         : x.type === "pay" ? meta("approve.meta", x.p.created_by, x.p.created_at)
         : x.type === "duse" ? meta("approve.meta", x.u.created_by, x.u.created_at)
+        : x.type === "rev" ? meta("approve.meta", x.r.by, x.r.at)
         : meta("approve.meta", x.g.by, x.g.at);
       if (x.type === "cancel") text = t("approve.cancel", { no: x.o.no, name: x.c.name, reason: x.o.cancelReason || "" });
       else if (x.type === "rate") text = t("approve.rate", { no: x.o.no, name: x.c.name, from: pct(x.o.bp), to: pct(x.o.proposedBp) });
@@ -1233,6 +1309,10 @@
       else if (x.type === "pay") {
         text = t(x.p.is_deposit ? "approve.deposit" : "approve.pay", { name: x.c.name, amount: money(Number(x.p.amount)),
           method: t("pay.method." + x.p.method), date: fmtDate(x.p.paid_on) }) + (x.p.is_deposit ? orderNoText(x.c, x.p.order_id) : "");
+      } else if (x.type === "rev") {
+        text = t("approve.rev", { no: x.o.no, name: x.c.name, kind: t("rev.kind." + x.r.kind), reason: x.r.reason, amount: money(L.effectiveLines(x.o).total) });
+        if (x.r.monthClosed) x.closed = t("rev.closedApprove");
+        if (me.role !== "owner") { note = t("approve.revOwnerOnly"); can = false; }
       } else if (x.type === "duse") {
         text = t("approve.duse", { name: x.c.name, amount: money(Number(x.u.amount)) }) + orderNoText(x.c, x.u.order_id);
         if (Number(x.u.amount) > x.c.debt) { note = t("approve.duseOver", { amount: money(x.c.debt) }); can = false; }
@@ -1245,7 +1325,9 @@
       if (x.type === "profit") return `<li class="approve-item"><div>${esc(text)}</div>${metaHtml}${x.loss ? `<div class="small loss-text" data-aloss>${esc(x.loss)}</div>` : ""}${note ? `<div class="small warn-text">${esc(note)}</div>` : ""}
         <div class="task-actions"><button type="button" class="secondary" data-aprofit="${i}"${dis}>${t("approve.profitOpen")}</button>
         <button type="button" class="primary" data-approve="${i}"${dis}>${t("approve.profitYes")}</button></div></li>`;
-      return `<li class="approve-item"><div>${esc(text)}</div>${metaHtml}${note ? `<div class="small warn-text">${esc(note)}</div>` : ""}
+      const closedHtml = x.closed ? `<div class="small warning" data-aclosed>${esc(x.closed)}</div>` : "";
+      if (x.type === "rev" && !can) return `<li class="approve-item" data-arev><div>${esc(text)}</div>${metaHtml}${closedHtml}<div class="small warn-text">${esc(note)}</div></li>`;
+      return `<li class="approve-item"${x.type === "rev" ? " data-arev" : ""}><div>${esc(text)}</div>${metaHtml}${closedHtml}${note ? `<div class="small warn-text">${esc(note)}</div>` : ""}
         <div class="task-actions">${can ? `<button type="button" class="primary" data-approve="${i}"${dis}>${t(x.type === "pay" ? "approve.confirm" : "approve.yes")}</button>` : ""}
         <button type="button" class="secondary" data-reject="${i}"${dis}>${t("approve.no")}</button></div></li>`;
     };
@@ -1270,6 +1352,8 @@
       }
       else if (x.type === "pay")
         await must(sb.from("payments").update({ status: yes ? "confirmed" : "rejected" }).eq("id", x.p.id).select("id").single());
+      else if (x.type === "rev")
+        await must(sb.from("delivery_reversals").update({ status: yes ? "approved" : "rejected" }).eq("id", x.r.id).select("id").single());
       else if (x.type === "duse")
         await must(sb.from("deposit_uses").update({ status: yes ? "approved" : "rejected" }).eq("id", x.u.id).select("id").single());
       else
@@ -1277,6 +1361,7 @@
       approveState.notice = x.type === "pay" ? t(yes ? "approve.donePayYes" : "approve.donePayNo", { amount: money(Number(x.p.amount)), name: x.c.name })
         : x.type === "duse" ? t(yes ? "approve.doneDuseYes" : "approve.doneDuseNo", { amount: money(Number(x.u.amount)), name: x.c.name })
         : x.type === "profit" ? t("approve.doneProfit", { no: x.o.no })
+        : x.type === "rev" ? t(yes ? "approve.doneRevYes" : "approve.doneRevNo", { no: x.o.no })
         : t(yes ? "approve.doneYes" : "approve.doneNo", { no: x.o.no });
     } catch (er) {
       approveState.notice = t("approve.failed", { reason: reason(er) });
@@ -2414,6 +2499,8 @@
       }
       const ocost = e.target.closest("[data-ocost]");
       if (ocost) { const o = c.orders.find(x => x.id === ocost.dataset.ocost); if (o) openOform("cost", c, o); return; }
+      const orv = e.target.closest("[data-orev]"), ord = e.target.closest("[data-oredate]");
+      if (orv || ord) { const o = c.orders.find(x => x.id === (orv ? orv.dataset.orev : ord.dataset.oredate)); if (o) openOform(orv ? "reverse" : "redate", c, o); return; }
       const oe = e.target.closest("[data-oedit]"), oc = e.target.closest("[data-ocancel]"), oa = e.target.closest("[data-oadj]");
       if (oe || oc || oa) {
         const o = c.orders.find(x => x.id === (oe || oc || oa).dataset[oe ? "oedit" : oc ? "ocancel" : "oadj"]);
@@ -2478,6 +2565,7 @@
         of.kind = b.dataset.okind;
         if (of.kind === "entry_fix" && !of.fixKey) { const o = oformOrder(); if (o) fixSelect(o, ""); }
       })) return;
+      if (pick("[data-orkind]", b => { if (!b.disabled) of.kind = b.dataset.orkind; })) return;
       pick("[data-odir]", b => { of.dir = b.dataset.odir; });
     });
     // Gõ số: chỉ cập nhật số tiền xem trước (không vẽ lại cả tấm, để cú bấm Lưu ngay sau đó không bị mất).

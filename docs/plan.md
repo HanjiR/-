@@ -1279,6 +1279,17 @@ Việc cần làm:
   - Hủy cả đơn đã giao: làm ở Bước 2, dùng chung cách chuyển tiền này.
   - Bộ thử chi phí tháng mục 73 thêm ghi chú cho tiền điện (chủ đã đặt "Điện nước" bắt buộc ghi chú trên bản chạy thử; AI không sửa dữ liệu đó).
 - 06/12/2026: **Chủ xác nhận Bước 1 đạt.** Sang Bước 2 (nút "Hủy việc giao nhầm"): chỉ chủ bấm trực tiếp, bán hàng gửi xin duyệt, **kế toán không bấm được**; bắt buộc lý do, ghi người và giờ, không xóa; dùng cho cả hủy cả đơn đã giao; dùng chung cách chuyển tiền dư của Bước 1; tính lại công nợ và báo cáo; tháng đã chốt có dòng vàng. Đổi bảng phải giải thích và chờ chủ duyệt.
+- 06/12/2026: **Chủ duyệt thiết kế Bước 2 ("Hủy việc giao nhầm")** gồm: bảng mới lưu vết yêu cầu (loại việc: đưa về chưa giao / hủy cả đơn, lưu để Bước 3 phân nhóm báo cáo), khoản nợ có cột "đã bỏ", chỉ máy chủ đổi trạng thái đơn đã giao khi yêu cầu được duyệt, tiền đã trả đi theo Bước 1; chủ bấm có hiệu lực ngay, bán hàng gửi yêu cầu, kế toán chỉ xem; đơn có điều chỉnh không được đưa về chưa giao; phí ship giữ nguyên (Bước 3); lý do ghi chữ (Bước 3 đổi sang danh sách). Sao lưu 28 bảng. Chỉnh thêm:
+  - (d) Giao lại sau "Đưa về chưa giao": ngày giao = ngày thật bấm giao lại theo giờ Việt Nam. Chủ được sửa ngày đó trước khi bấm giao nhưng phải ghi lý do, có nhật ký. Hạn trả hàng 30 ngày tính từ lần giao sau cùng.
+  - Form có dòng hướng dẫn: "Khách đã nhận hàng thật rồi trả thì dùng Trả hàng, chỉ dùng Hủy cả đơn khi đơn ghi nhầm hoặc không còn giá trị".
+- 06/12/2026: **Chủ yêu cầu thêm "Hoàn tiền cho khách"** (làm sau Bước 2, phải giải thích và chờ duyệt trước khi đổi bảng): dòng ghi riêng (số tiền, tiền mặt/chuyển khoản, lý do, người, giờ), không sửa không xóa; trừ vào tiền trả trước, không hoàn quá số đang có; dùng chung cho hoàn cọc; chủ và kế toán làm, bán hàng không; trên ngưỡng chủ đặt thì kế toán làm phải chờ chủ duyệt; là tiền ra trong dòng tiền thu chi, hiện ở màn khách; không phải chi phí, không trừ doanh thu thêm lần nữa.
+- 06/12/2026: **Bước 2 (Hủy việc giao nhầm) đã làm trên bản chạy thử, chờ chủ kiểm tra.** Điểm lưu: commit `9625fab`.
+  - Nút "Hủy việc giao nhầm" trên đơn đã giao, chọn "Đưa về chưa giao" hoặc "Hủy cả đơn", bắt buộc lý do, có dòng hướng dẫn chủ duyệt. Chủ lưu là có hiệu lực ngay; bán hàng gửi, chờ chủ duyệt trong mục Chờ duyệt; kế toán chỉ xem.
+  - Khoản nợ cũ giữ nguyên, đánh dấu "đã bỏ"; tiền khách đã trả đi theo Bước 1. Đơn có điều chỉnh chỉ Hủy cả đơn; còn điều chỉnh chờ duyệt thì chưa hủy được.
+  - Giao lại: ngày giao = ngày bấm giao (giờ Việt Nam), chủ sửa bằng nút "Sửa ngày giao lại" có lý do và nhật ký; hạn trả hàng 30 ngày tính từ lần giao sau cùng.
+  - Tháng đã chốt: form và mục Chờ duyệt có dòng vàng; số đã chốt giữ nguyên.
+  - Mỗi đơn chỉ có một khoản nợ đang tính (khoản đã bỏ vẫn giữ). Sao lưu 28 bảng.
+  - Bộ thử Sửa ghi sai mục 35 sửa lại cho đúng ý (trên bản chạy thử chủ đã tự làm một lần Giao nhầm, máy chủ ghi giá vốn đúng; dữ liệu đó giữ nguyên).
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
