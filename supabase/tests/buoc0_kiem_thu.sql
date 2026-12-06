@@ -221,7 +221,7 @@ select t.blocked('36 Kế toán không sửa được số tiền nợ',
   $$update public.receivables set goods_amount = 1 where order_id = '20000000-0000-0000-0000-000000000002'$$);
 select t.blocked('37 Kế toán không tạo được đơn',
   $$insert into public.orders (customer_id) values ('10000000-0000-0000-0000-0000000000b1')$$);
-select t.ok('38 Kế toán xem được giá vốn', (select count(*) = 1 from public.product_costs where sku = 'T-CM-1'));
+select t.ok('38 Kế toán không thấy giá vốn (chủ đổi 06/12/2026: chỉ chủ xem giá vốn)', (select count(*) = 0 from public.product_costs));
 select t.ok('39 Kế toán xem được nhật ký thay đổi, có ghi lần sửa hạn trả',
   (select count(*) > 0 from public.audit_log where table_name = 'receivables' and action = 'update'));
 

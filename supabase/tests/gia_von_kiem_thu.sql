@@ -104,7 +104,7 @@ select t.blocked('08 Không xóa được giá vốn', $$delete from public.prod
 
 -- 2. Các vai trò khác --------------------------------------------------------------------------------
 select t.as_user(:K);
-select t.ok('09 Kế toán xem được giá vốn', (select count(*) = 3 from public.product_costs where sku = 'T-CM-1'));
+select t.ok('09 Kế toán không thấy giá vốn (chủ đổi 06/12/2026: chỉ chủ xem giá vốn)', (select count(*) = 0 from public.product_costs));
 select t.blocked('10 Kế toán không thêm được giá vốn',
   $$insert into public.product_costs (sku, cost, effective_from) values ('T-CM-1', 1, current_date)$$);
 select t.as_user(:A);
@@ -123,8 +123,8 @@ select t.ok('15 Giá vốn có sẵn không bị đổi',
               where p.id is null or p.cost <> b.cost or p.effective_from <> b.effective_from or p.sku <> b.sku));
 select t.ok('16 Mỗi lần thêm giá vốn có trong nhật ký thay đổi',
   (select count(*) = 3 from public.audit_log where table_name = 'product_costs' and at >= now()));
-select t.ok('17 Sao lưu vẫn đủ 21 bảng, có bảng giá vốn',
-  (select count(*) = 21 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
+select t.ok('17 Sao lưu đủ 23 bảng (từ 06/12/2026), có bảng giá vốn',
+  (select count(*) = 23 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
   and ((public.hh86_sao_luu_xuat() -> 'tables')::jsonb) ? 'product_costs');
 
 -- Kết quả -----------------------------------------------------------------------------------

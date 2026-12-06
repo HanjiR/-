@@ -55,6 +55,7 @@
   function applyStaticText() {
     document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
     document.querySelectorAll("[data-i18n-placeholder]").forEach(el => { el.placeholder = t(el.dataset.i18nPlaceholder); });
+    document.querySelectorAll("[data-i18n-aria]").forEach(el => { el.setAttribute("aria-label", t(el.dataset.i18nAria)); });
   }
 
   // ---------- đăng nhập ----------
@@ -96,13 +97,13 @@
   async function loadData() {
     const today = L.todayLocal();
     const [settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles] = await Promise.all([
-      must(sb.from("settings").select("default_surcharge_bp, long_ago_factor_pct, hide_days, revenue_threshold, revenue_alert_bp, today_limit").eq("id", 1).single()),
+      must(sb.from("settings").select("default_surcharge_bp, long_ago_factor_pct, hide_days, revenue_threshold, revenue_alert_bp, today_limit, min_margin_per_kg").eq("id", 1).single()),
       must(sb.from("customer_groups").select("code, name, default_cycle_days, default_pay_days, is_active").order("name")),
       must(sb.from("products").select("sku, name, base_unit, is_active").order("sku")),
       must(sb.from("group_prices").select("id, group_code, sku, price, effective_from")),
       must(sb.from("customers").select("id, code, name, group_code, owner_id, status, phone, area, delivery_place, manual_cycle_days, pay_days, surcharge_bp")),
       must(sb.from("promises").select("customer_id, kind, sku, promised_price, promised_on, status").eq("kind", "price").eq("status", "open")),
-      must(sb.from("orders").select("id, order_no, customer_id, status, delivery_on, delivery_place, delivered_at, delivered_by, shipping_payer, shipping_cost, surcharge_bp, goods_total, surcharge_total, grand_total, discount_total, cancel_requested_at, cancel_requested_by, cancel_reason, proposed_surcharge_bp")),
+      must(sb.from("orders").select("id, order_no, customer_id, status, delivery_on, delivery_place, delivered_at, delivered_by, shipping_payer, shipping_cost, surcharge_bp, goods_total, surcharge_total, grand_total, discount_total, cancel_requested_at, cancel_requested_by, cancel_reason, proposed_surcharge_bp, profit_approved_at, profit_approved_by, created_by")),
       must(sb.from("order_lines").select("id, order_id, sku, unit, qty_ordered, unit_price, line_amount, removed_at, price_source")),
       must(sb.from("receivable_balances").select("id, order_id, customer_id, arisen_on, due_on, total_outstanding, goods_paid, surcharge_paid")),
       must(sb.from("profiles").select("id, full_name")),
@@ -118,7 +119,15 @@
       must(sb.from("balance_checks").select("id, customer_id, balance_app, result, note, created_at, created_by").order("created_at", { ascending: false })),
       must(sb.from("cash_checks").select("id, week_start, pay_transfer_app, pay_cash_app, deposit_transfer_app, deposit_cash_app, transfer_actual, cash_actual, note, created_at, created_by").order("created_at", { ascending: false })),
     ]);
-    D = L.buildModel({ settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles, payments, allocations, credits, adjustments }, today);
+    // Giá vốn, giá vốn dòng đơn, chi phí phát sinh: chỉ tải khi là chủ. Máy chủ cũng chặn: người khác không đọc được.
+    const owner = !!me && me.role === "owner";
+    const [productCosts, lineCosts, expenses] = owner ? await Promise.all([
+      must(sb.from("product_costs").select("id, sku, cost, effective_from")),
+      must(sb.from("order_line_costs").select("id, order_line_id, sku, unit_cost, source, kind, note, created_at")),
+      must(sb.from("order_expenses").select("id, order_id, kind, amount, note, created_at")),
+    ]) : [[], [], []];
+    D = L.buildModel({ settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles, payments, allocations, credits, adjustments,
+      productCosts, lineCosts, expenses }, today);
     D.longAgoPct = settings.long_ago_factor_pct;
     D.hideDays = settings.hide_days;
     D.contacts = contacts;
@@ -134,9 +143,7 @@
     D.lastCheck = L.latestBalanceChecks(balanceChecks);
     D.cashChecks = cashChecks;
     D.todayLimit = settings.today_limit || 10;
-    D.raw = { settings, groups, products, groupPrices, costs: [] };
-    // Giá vốn: chỉ tải khi là chủ (màn Cài đặt). Máy chủ cũng chặn: bán hàng, marketing không đọc được.
-    if (me && me.role === "owner") D.raw.costs = await must(sb.from("product_costs").select("id, sku, cost, effective_from"));
+    D.raw = { settings, groups, products, groupPrices, costs: productCosts };
   }
 
   async function enterApp() {
@@ -285,6 +292,10 @@
       cls = over ? "overdue" : "owing";
     }
     if (o.status === "delivered" && canAdjust()) actions = `<button type="button" class="link" data-oadj="${esc(o.id)}">${t("adj.open")}</button>`;
+    if (isOwner() && o.status !== "cancelled" && !sheetState.busy) {
+      actions += `<button type="button" class="link" data-ocost="${esc(o.id)}">${t("cost.open")}</button>`;
+      if (!o.profitApprovedAt) status += `<div class="small warn-text">${t("cost.notApproved")}</div>`;
+    }
     const adjs = L.adjustmentGroups(o.adjustments).map(g =>
       `<div class="small adj-line ${g.status}">${esc(adjText(g))} · ${t("adj.status." + g.status)}</div>`).join("");
     const removed = o.removedLines.length ? `<div class="small muted">${t("oedit.removedList", { names: esc(o.removedLines.map(l => productOf(l.sku).name).join(", ")) })}</div>` : "";
@@ -771,7 +782,7 @@
   // ---------- Phần 2: sửa, hủy đơn chưa giao; điều chỉnh đơn đã giao ----------
   // Một tấm dùng chung (#oform). Mọi thay đổi đi qua máy chủ; máy chủ kiểm quyền và ghi nhật ký.
   const of = { mode: null, orderId: null, customerId: null, busy: false, error: "" };
-  function openOform(mode, c, o) {
+  function openOform(mode, c, o, from) {
     Object.assign(of, { mode, orderId: o.id, customerId: c.id, busy: false, error: "" });
     if (mode === "edit") {
       of.deliveryOn = o.deliveryOn || "";
@@ -781,6 +792,9 @@
     }
     if (mode === "cancel") of.reason = "";
     if (mode === "adj") Object.assign(of, { lineId: o.lines.length ? o.lines[0].id : "", kind: "short", qty: "", toSku: "", toPrice: "", dir: "down", amount: "", reason: "" });
+    if (mode === "cost") Object.assign(of, { from: from || "sheet",
+      costs: Object.fromEntries(o.lines.map(l => [l.id, { cost: l.cost ? String(l.cost.cost) : "", note: "" }])),
+      expKind: "foam", expAmount: "", expNote: "" });
     renderOform();
     $("oform").hidden = false;
   }
@@ -820,6 +834,35 @@
         <p class="row"><span>${t("oedit.goodsAfter")}</span> <b class="money" id="oedit-goods">${money(goods - (of.discount || 0))}</b></p>
         <p class="muted small">${t("oedit.hint")}</p>`;
       return void ($("oform-body").innerHTML = head + body + oformFoot("oedit.save"));
+    }
+    if (of.mode === "cost") {
+      const delivered = o.status === "delivered";
+      const over = costOverrides(o), p = L.orderProfit(D, o, over, pendingExpense());
+      const exps = (o.expenses || []).map(e => `<li class="row small"><span>${esc(expenseName(e.kind))}${e.note ? " · " + esc(e.note) : ""} · ${fmtDate(L.dateOf(e.at))}</span><b class="money">${money(e.amount)}</b></li>`).join("")
+        + (o.shippingCost ? `<li class="row small"><span>${t("exp.shipping")}</span><b class="money">${money(o.shippingCost)}</b></li>` : "");
+      body = `<p class="small ${o.profitApprovedAt ? "muted" : "warn-text"}">${o.profitApprovedAt
+          ? t("cost.approvedAt", { date: fmtDate(L.dateOf(o.profitApprovedAt)), who: whoName(o.profitApprovedBy) }) : t("cost.notApproved")}</p>
+        ${delivered ? `<p class="muted small">${t("cost.deliveredHint")}</p>` : ""}
+        <ul class="lines">${o.lines.map(l => {
+          const pr = productOf(l.sku), x = of.costs[l.id];
+          const cur = over[l.id] !== undefined ? over[l.id] : (l.cost ? l.cost.cost : null);
+          return `<li class="line"><div class="line-head"><span>${esc(pr.name)} · ${nf.format(l.qty)} ${unitText(l.unit)} × ${money(l.price)}</span></div>
+            <div class="cost-row"><label><span class="small muted">${t("cost.label", { unit: unitText(l.unit) })}</span>
+              <input class="price" type="number" inputmode="numeric" min="0" step="1000" value="${esc(x.cost)}" data-ccost="${esc(l.id)}"></label>
+              <div class="small cost-source${l.cost && l.cost.source === "customer" ? " promised" : ""}">${l.cost
+                ? esc(costSourceText(l.cost.source, l.cost.source === "customer" ? customerCostDate(o, l) : null)) + (l.cost.note ? " · " + esc(l.cost.note) : "")
+                : t("cost.missing")}</div>
+              <input type="text" class="cost-note" maxlength="500" value="${esc(x.note)}" data-ccnote="${esc(l.id)}" placeholder="${esc(t(delivered ? "cost.reasonPh" : "cost.notePh"))}">
+              ${marginHtml(l.price, cur, l.unit)}</div></li>`;
+        }).join("")}</ul>
+        <div class="block"><div class="block-title small">${t("exp.title")}</div>
+          <ul class="exp-list">${exps || `<li class="muted small">${t("exp.none")}</li>`}</ul>
+          <div class="exp-add"><select id="ocost-kind" aria-label="${esc(t("exp.kind"))}">${EXPENSE_KINDS.map(k => `<option value="${k}"${of.expKind === k ? " selected" : ""}>${esc(expenseName(k))}</option>`).join("")}</select>
+            <input id="ocost-amount" type="number" inputmode="numeric" step="1000" value="${esc(of.expAmount)}" placeholder="${esc(t("exp.amount"))}" aria-label="${esc(t("exp.amount"))}">
+            <input id="ocost-note" type="text" maxlength="500" value="${esc(of.expNote)}" placeholder="${esc(t("exp.notePh"))}" aria-label="${esc(t("exp.notePh"))}"></div>
+          <p class="muted small">${t("exp.adjustHint")}</p></div>
+        ${profitHtml(p)}`;
+      return void ($("oform-body").innerHTML = head + body + oformFoot(o.profitApprovedAt ? "cost.save" : "cost.saveApprove"));
     }
     if (of.mode === "cancel") {
       const direct = me.role === "owner";
@@ -876,6 +919,13 @@
       if (v("oedit-add") !== undefined) of.addSku = v("oedit-add");
     }
     if (of.mode === "cancel") of.reason = v("ocancel-reason") || "";
+    if (of.mode === "cost") {
+      document.querySelectorAll("[data-ccost]").forEach(el => { of.costs[el.dataset.ccost].cost = el.value.trim(); });
+      document.querySelectorAll("[data-ccnote]").forEach(el => { of.costs[el.dataset.ccnote].note = el.value; });
+      if (v("ocost-kind") !== undefined) of.expKind = v("ocost-kind");
+      if (v("ocost-amount") !== undefined) of.expAmount = v("ocost-amount");
+      if (v("ocost-note") !== undefined) of.expNote = v("ocost-note");
+    }
     if (of.mode === "adj") {
       if (v("oadj-line") !== undefined) of.lineId = v("oadj-line");
       if (v("oadj-qty") !== undefined) of.qty = v("oadj-qty");
@@ -895,6 +945,7 @@
     try {
       if (of.mode === "edit") notice = await saveOrderEdit(o);
       else if (of.mode === "cancel") notice = await saveCancel(o);
+      else if (of.mode === "cost") notice = await saveCostForm(o);
       else notice = await saveAdjustment(o);
     } catch (er) {
       of.busy = false;
@@ -904,11 +955,41 @@
       await reloadAll(); renderOform(); return;
     }
     // Tải lại dữ liệu rồi mới đóng tấm, để hồ sơ khách hiện đúng số mới.
+    const fromApprove = of.mode === "cost" && of.from === "approve";
     await reloadAll();
     closeOform();
+    if (fromApprove) { approveState.notice = notice; renderApprovals(); return; }
     openCustomer(c.id, notice);
   }
   const canDiscount = () => !!me && me.role !== "accountant";
+  // Giá vốn, lãi, chi phí phát sinh: chỉ chủ thấy (máy chủ cũng chặn người khác).
+  const isOwner = () => !!me && me.role === "owner";
+  const EXPENSE_KINDS = ["foam", "ice", "bag", "label", "other"];
+  function costSourceText(src, date) {
+    if (src === "customer") return t("cost.src.customer", { date: date ? fmtDate(date) : t("common.na") });
+    return t("cost.src." + src);
+  }
+  // Lãi mỗi đơn vị của một dòng: đơn giá − giá vốn. Thấp hơn lãi tối thiểu (chỉ tính cho hàng theo kg) thì cảnh báo vàng.
+  function marginHtml(price, cost, unit) {
+    if (cost === null || cost === undefined) return `<div class="margin warn-text small" data-margin>${t("cost.missing")}</div>`;
+    const m = price - cost, low = unit === "kg" && D.minMargin !== null && m < D.minMargin;
+    return `<div class="margin small${low ? " warn-text" : ""}" data-margin>${t("cost.margin", { amount: money(m), unit: unitText(unit) })}${low ? " · " + t("cost.low", { min: money(D.minMargin) }) : ""}</div>`;
+  }
+  // Khối lãi của đơn (chỉ chủ): lãi gộp, chi phí phát sinh, lãi sau chi phí, lãi mỗi kg cả đơn.
+  function profitHtml(p) {
+    const na = t("common.na"), v = x => x === null ? na : money(x);
+    const lowAll = p.perKg !== null && D.minMargin !== null && p.perKg < D.minMargin;
+    return `<div class="profit-box" data-profit>
+      <div class="block-title small">${t("cost.profitTitle")}</div>
+      <div class="row"><span>${t("cost.revenue")}</span><span class="money">${money(p.revenue)}</span></div>
+      <div class="row"><span>${t("cost.cost")}</span><span class="money">${v(p.cost)}</span></div>
+      <div class="row"><span>${t("cost.gross")}</span><span class="money">${v(p.gross)}</span></div>
+      <div class="row"><span>${t("cost.expenses")}</span><span class="money">${money(p.expenses)}</span></div>
+      <div class="row grand"><span>${t("cost.profit")}</span><span class="money" data-profit-total>${v(p.profit)}</span></div>
+      ${p.perKg !== null ? `<div class="small${lowAll ? " warn-text" : " muted"}">${t("cost.perKg", { amount: money(p.perKg) })}${lowAll ? " · " + t("cost.low", { min: money(D.minMargin) }) : ""}</div>` : ""}
+      ${p.missing ? `<p class="warning small">${t("cost.missingLines", { n: p.missing })}</p>` : ""}</div>`;
+  }
+  const expenseName = k => t("exp.kind." + k);
   const userErr = key => Object.assign(new Error(t(key)), { hh86: true });
   async function saveOrderEdit(o) {
     const keep = of.lines.filter(l => !l.removed);
@@ -948,6 +1029,42 @@
     await must(sb.from("orders").update({ cancel_requested_at: new Date().toISOString(), cancel_reason: r }).eq("id", o.id).select("id").single());
     return t("ocancel.doneRequest", { no: o.no });
   }
+  // ---------- Giá vốn & lãi của một đơn (chỉ chủ) ----------
+  // Giá vốn đang gõ trong tấm (để xem trước lãi). Ô trống = giữ giá vốn đang dùng.
+  function costOverrides(o) {
+    const over = {};
+    o.lines.forEach(l => {
+      const x = of.costs && of.costs[l.id]; if (!x || x.cost === "") return;
+      const v = Number(x.cost); if (Number.isFinite(v) && v >= 0) over[l.id] = Math.round(v);
+    });
+    return over;
+  }
+  function pendingExpense() { const a = Number(of.expAmount); return of.expAmount !== "" && Number.isInteger(a) ? a : 0; }
+  // Ngày chủ chỉnh giá vốn riêng cho khách (để ghi "Giá vốn riêng cho khách này · ngày").
+  function customerCostDate(o, l) {
+    const c = findCustomer(o.customerId), m = c && c.costMemory ? c.costMemory[l.sku] : null;
+    return m ? m.date : (l.cost && l.cost.at ? L.dateOf(l.cost.at) : null);
+  }
+  async function saveCostForm(o) {
+    const delivered = o.status === "delivered";
+    const rows = [];
+    for (const l of o.lines) {
+      const x = of.costs[l.id], note = x.note.trim(), curCost = l.cost ? l.cost.cost : null;
+      if (x.cost === "") { if (note) throw userErr("cost.needCost"); continue; }
+      const v = Number(x.cost);
+      if (!Number.isInteger(v) || v < 0) throw userErr("cost.invalid");
+      if (v === curCost && !note) continue;
+      if (delivered && !note) throw userErr("cost.needReason");
+      rows.push({ order_line_id: l.id, unit_cost: v, note: note || null });
+    }
+    const exp = readExpense(of.expKind, of.expAmount, of.expNote, true);
+    of.busy = true; renderOform();
+    if (rows.length) await must(sb.from("order_line_costs").insert(rows).select("id"));
+    if (exp) await must(sb.from("order_expenses").insert({ order_id: o.id, kind: exp.kind, amount: exp.amount, note: exp.note || null }).select("id").single());
+    const approve = !o.profitApprovedAt;
+    if (approve) await must(sb.from("orders").update({ profit_approved_at: new Date().toISOString() }).eq("id", o.id).select("id").single());
+    return t(approve ? "cost.savedApproved" : "cost.saved", { no: o.no });
+  }
   async function saveAdjustment(o) {
     const line = o.lines.find(l => l.id === of.lineId);
     const r = of.reason.trim(), q = Number(of.qty);
@@ -981,6 +1098,8 @@
     D.customers.forEach(c => c.orders.forEach(o => {
       if (owner && o.status === "confirmed" && o.cancelRequestedAt) items.push({ type: "cancel", c, o, at: o.cancelRequestedAt });
       if (owner && (o.status === "confirmed" || o.status === "draft") && o.proposedBp !== null) items.push({ type: "rate", c, o, at: "" });
+      // Duyệt lãi (chủ): đơn người khác ghi, kể cả đơn đã giao, đến khi chủ duyệt. Không chặn giao hàng.
+      if (owner && (o.status === "confirmed" || o.status === "delivered") && !o.profitApprovedAt) items.push({ type: "profit", c, o, at: "" });
       L.adjustmentGroups(o.adjustments).filter(g => g.status === "pending").forEach(g => {
         const late = L.isLateAdjustment(g.kind, deliveredDateOf(o), D.today);
         items.push({ type: "adj", c, o, g, late, at: g.at });
@@ -1003,6 +1122,14 @@
       let text, can = true, note = "";
       if (x.type === "cancel") text = t("approve.cancel", { no: x.o.no, name: x.c.name, who: whoName(x.o.cancelRequestedBy), reason: x.o.cancelReason || "" });
       else if (x.type === "rate") text = t("approve.rate", { no: x.o.no, name: x.c.name, from: pct(x.o.bp), to: pct(x.o.proposedBp) });
+      else if (x.type === "profit") {
+        const p = L.orderProfit(D, x.o);
+        text = t("approve.profit", { no: x.o.no, name: x.c.name, who: x.o.createdBy ? whoName(x.o.createdBy) : t("common.na"),
+          status: t(x.o.status === "delivered" ? "approve.profitDelivered" : "approve.profitPending") })
+          + " " + (p.profit === null ? t("approve.profitMissing", { n: p.missing })
+            : t("approve.profitValue", { profit: money(p.profit), perKg: p.perKg === null ? t("common.na") : money(p.perKg) }));
+        if (p.perKg !== null && D.minMargin !== null && p.perKg < D.minMargin) note = t("cost.low", { min: money(D.minMargin) });
+      }
       else if (x.type === "pay") {
         text = t(x.p.is_deposit ? "approve.deposit" : "approve.pay", { name: x.c.name, amount: money(Number(x.p.amount)),
           method: t("pay.method." + x.p.method), date: fmtDate(x.p.paid_on) }) + (x.p.is_deposit ? orderNoText(x.c, x.p.order_id) : "")
@@ -1015,6 +1142,9 @@
         if (x.late) { note = t(me.role === "owner" ? "approve.lateOwner" : "approve.lateOnlyOwner", { n: L.RETURN_DAYS }); can = me.role === "owner"; }
       }
       const dis = approveState.busy ? " disabled" : "";
+      if (x.type === "profit") return `<li class="approve-item"><div>${esc(text)}</div>${note ? `<div class="small warn-text">${esc(note)}</div>` : ""}
+        <div class="task-actions"><button type="button" class="secondary" data-aprofit="${i}"${dis}>${t("approve.profitOpen")}</button>
+        <button type="button" class="primary" data-approve="${i}"${dis}>${t("approve.profitYes")}</button></div></li>`;
       return `<li class="approve-item"><div>${esc(text)}</div>${note ? `<div class="small warn-text">${esc(note)}</div>` : ""}
         <div class="task-actions">${can ? `<button type="button" class="primary" data-approve="${i}"${dis}>${t(x.type === "pay" ? "approve.confirm" : "approve.yes")}</button>` : ""}
         <button type="button" class="secondary" data-reject="${i}"${dis}>${t("approve.no")}</button></div></li>`;
@@ -1034,6 +1164,10 @@
         await must(sb.from("orders").update(yes ? { status: "cancelled" } : { cancel_requested_at: null }).eq("id", x.o.id).select("id").single());
       else if (x.type === "rate")
         await must(sb.from("orders").update(yes ? { surcharge_bp: x.o.proposedBp } : { proposed_surcharge_bp: null }).eq("id", x.o.id).select("id").single());
+      else if (x.type === "profit") {
+        if (!yes) throw new Error("no-reject");
+        await must(sb.from("orders").update({ profit_approved_at: new Date().toISOString() }).eq("id", x.o.id).select("id").single());
+      }
       else if (x.type === "pay")
         await must(sb.from("payments").update({ status: yes ? "confirmed" : "rejected" }).eq("id", x.p.id).select("id").single());
       else if (x.type === "duse")
@@ -1042,6 +1176,7 @@
         await must(sb.from("order_adjustments").update({ status: yes ? "approved" : "rejected" }).in("id", x.g.rows.map(r => r.id)).select("id"));
       approveState.notice = x.type === "pay" ? t(yes ? "approve.donePayYes" : "approve.donePayNo", { amount: money(Number(x.p.amount)), name: x.c.name })
         : x.type === "duse" ? t(yes ? "approve.doneDuseYes" : "approve.doneDuseNo", { amount: money(Number(x.u.amount)), name: x.c.name })
+        : x.type === "profit" ? t("approve.doneProfit", { no: x.o.no })
         : t(yes ? "approve.doneYes" : "approve.doneNo", { no: x.o.no });
     } catch (er) {
       approveState.notice = t("approve.failed", { reason: reason(er) });
@@ -1267,6 +1402,8 @@
         <p class="muted small">${t("settings.costsHint")}</p>
         <ul class="set-rows">${products.map(p => `<li class="set-row${p.is_active ? "" : " off"}" data-crow="${esc(p.sku)}"><span>${esc(p.name)}<br><span class="small muted">${esc(p.sku)} · ${t("settings.costNow")}: <b>${costNow[p.sku] === undefined ? t("common.na") : money(costNow[p.sku])}</b>${p.is_active ? "" : " · " + t("settings.hiddenTag")}</span></span>
           <input type="number" inputmode="numeric" min="0" step="1000" data-scost="${esc(p.sku)}" placeholder="${esc(t("settings.newCost"))}" aria-label="${esc(t("settings.newCost") + " · " + p.name)}"></li>`).join("")}</ul>
+        <label class="field"><span>${t("settings.minMargin")}</span>${num("s-minmargin", S.min_margin_per_kg, 'min="0" step="1000"')}</label>
+        <p class="muted small">${t("settings.minMarginHint")}</p>
         ${msgHtml("costs")}
         <button type="button" class="primary" data-sset="costs">${t("settings.saveCosts")}</button>
       </section>
@@ -1327,11 +1464,15 @@
       } else if (sec === "costs") {
         // Giá vốn mới: mỗi lần đổi là một dòng mới, dùng ngay; giá vốn cũ giữ nguyên để tính lời lãi các đơn trước.
         const cs = [...document.querySelectorAll("[data-scost]")].filter(i => i.value.trim() !== "");
-        if (!cs.length) return bad("settings.costsNone");
+        const mmIn = $("s-minmargin").value.trim(), mm = Number(mmIn);
+        const mmChanged = mmIn !== "" && mm !== Number(D.raw.settings.min_margin_per_kg);
+        if (!cs.length && !mmChanged) return bad("settings.costsNone");
         if (cs.some(i => !(Number(i.value) >= 0) || Math.round(Number(i.value)) !== Number(i.value))) return bad("settings.priceInvalid");
-        await must(sb.from("product_costs").insert(cs.map(i => ({ sku: i.dataset.scost, cost: Number(i.value), effective_from: D.today }))).select("id"));
+        if (mmChanged && (!Number.isInteger(mm) || mm < 0)) return bad("settings.minMarginInvalid");
+        if (cs.length) await must(sb.from("product_costs").insert(cs.map(i => ({ sku: i.dataset.scost, cost: Number(i.value), effective_from: D.today }))).select("id"));
+        if (mmChanged) await must(sb.from("settings").update({ min_margin_per_kg: mm }).eq("id", 1).select("id").single());
         await reloadAll();
-        setMsg(sec2, true, t("settings.costsSaved", { n: cs.length }));
+        setMsg(sec2, true, cs.length ? t("settings.costsSaved", { n: cs.length }) : t("settings.minMarginSaved"));
       } else if (sec === "groups") {
         const changes = D.raw.groups.map(g => {
           const cy = document.querySelector(`[data-scycle="${g.code}"]`).value.trim(), pd = document.querySelector(`[data-spay="${g.code}"]`).value.trim();
@@ -1416,14 +1557,17 @@
     state.order = { customerId: customerId || null, lines: [], deliveryDate: D.today,
       deliveryPlace: "", shippingPayer: "unknown", shippingCost: null, rateOverrideBp: null, delivered: true, paidNow: false,
       paidAmount: null,     // null = bằng tổng đơn
-      paidMethod: "", discount: 0 };
+      paidMethod: "", discount: 0, expenses: [] };
     if (customerId) applyCustomerToOrder();
   }
   function applyCustomerToOrder() {
     const o = state.order, c = findCustomer(o.customerId);
     if (c.deliveryPlace) o.deliveryPlace = c.deliveryPlace;
     o.rateOverrideBp = null;
-    o.lines.forEach(l => { if (l.source !== "manual") Object.assign(l, L.priceFor(D, c, l.sku)); });
+    o.lines.forEach(l => {
+      if (l.source !== "manual") Object.assign(l, L.priceFor(D, c, l.sku));
+      if (isOwner() && !l.costTouched) Object.assign(l, L.costFor(D, c, l.sku));
+    });
   }
   const stepOf = sku => productOf(sku).unit === "piece" ? 1 : 0.5;
 
@@ -1458,6 +1602,12 @@
             <div class="price-source${l.source === "promised" || l.source === "remembered" ? " promised" : ""}">${src}</div></div>
         </div>
         <div class="line-amount">${t("order.lineAmount")}: <b class="money">${money(L.lineAmount(l.qty, l.price))}</b></div>
+        ${isOwner() ? `<div class="cost-row">
+          <label><span class="small muted">${t("cost.label", { unit: unitText(p.unit) })}</span>
+            <input class="price" type="number" inputmode="numeric" step="1000" min="0" value="${l.cost === null || l.cost === undefined ? "" : l.cost}" data-cost="${i}" aria-label="${esc(t("cost.label", { unit: unitText(p.unit) }) + " · " + p.name)}"></label>
+          <div class="small cost-source${l.costSource === "customer" ? " promised" : ""}">${esc(costSourceText(l.costTouched ? "edited" : l.costSource, l.costDate))}</div>
+          <input type="text" class="cost-note" maxlength="500" value="${esc(l.costNote || "")}" data-cnote="${i}" placeholder="${esc(t("cost.notePh"))}" aria-label="${esc(t("cost.notePh"))}">
+          ${marginHtml(l.price, l.cost, p.unit)}</div>` : ""}
       </li>`;
     }).join("") : `<li class="muted small">${t("order.noLines")}</li>`;
 
@@ -1468,6 +1618,8 @@
     $("paid-amount-row").hidden = !(o.delivered && o.paidNow);
     setMethod("paid-method", o.paidMethod);
     $("discount-block").hidden = !canDiscount();
+    $("expense-block").hidden = !isOwner();
+    if (isOwner()) renderOrderExpenses();
     if (document.activeElement !== $("order-discount")) $("order-discount").value = o.discount ? o.discount : "";
     $("delivery-date").disabled = o.delivered;
     $("delivery-date").value = o.deliveryDate;
@@ -1489,11 +1641,35 @@
       <div class="row"><span>${t(tt.discount ? "order.goodsNet" : "order.goodsTotal")}</span><b class="money" id="goods-total">${money(tt.goods)}</b></div>
       <div class="row"><span>${t("order.surchargeAmount")} (${pct(tt.bp)}%)</span><b class="money" id="surcharge-total">${money(tt.surcharge)}</b></div>
       <div class="row grand"><span>${t("order.grandTotal")}</span><span class="money" id="grand-total">${money(tt.total)}</span></div>
-      <div class="due">${t("order.dueDate")}: <b>${fmtDate(tt.due)}</b>${tt.payDays !== null ? " · " + t("order.dueDateHint", { n: tt.payDays }) : ""}</div>`;
+      <div class="due">${t("order.dueDate")}: <b>${fmtDate(tt.due)}</b>${tt.payDays !== null ? " · " + t("order.dueDateHint", { n: tt.payDays }) : ""}</div>
+      ${isOwner() && o.lines.some(l => l.qty > 0) ? profitHtml(newOrderProfit(o, tt)) : ""}`;
     if (document.activeElement !== $("paid-amount")) $("paid-amount").value = o.paidAmount === null ? tt.total : o.paidAmount;
     const ok = !!c && o.lines.some(l => l.qty > 0) && !state.busy;
     $("save-order").disabled = !ok;
     $("save-hint").textContent = c && o.lines.some(l => l.qty > 0) ? "" : t("order.saveDisabled");
+  }
+
+  // Lãi của đơn đang nhập (chỉ chủ): tiền hàng sau chiết khấu − giá vốn − chi phí phát sinh (cước HH86 chịu + các khoản ghi thêm).
+  function newOrderProfit(o, tt) {
+    const items = o.lines.filter(l => l.qty > 0).map(l => ({ qty: l.qty, unit: productOf(l.sku).unit, amount: L.lineAmount(l.qty, l.price),
+      cost: l.cost === undefined ? null : l.cost }));
+    const exp = o.expenses.reduce((s, e) => s + e.amount, 0) + (o.shippingPayer === "shop" ? o.shippingCost || 0 : 0);
+    return L.profitOf(items, tt.goods, exp);
+  }
+  function renderOrderExpenses() {
+    const o = state.order;
+    $("expense-list").innerHTML = o.expenses.length ? o.expenses.map((e, i) => `<li class="row"><span>${esc(expenseName(e.kind))}${e.note ? " · " + esc(e.note) : ""}</span>
+      <span><b class="money">${money(e.amount)}</b> <button type="button" class="link" data-exprm="${i}">${t("order.remove")}</button></span></li>`).join("")
+      : `<li class="muted small">${t("exp.none")}</li>`;
+    if (!$("exp-kind").options.length) $("exp-kind").innerHTML = EXPENSE_KINDS.map(k => `<option value="${k}">${esc(expenseName(k))}</option>`).join("");
+  }
+  // Đọc ô chi phí đang nhập. Trả về khoản chi phí, null nếu bỏ trống, hoặc ném lỗi nhập liệu.
+  function readExpense(kind, amountText, note, allowNegative) {
+    if (String(amountText).trim() === "") return null;
+    const a = Number(amountText);
+    if (!Number.isInteger(a) || a === 0 || (!allowNegative && a < 0)) throw userErr("exp.invalid");
+    if ((a < 0 || kind === "other") && !note.trim()) throw userErr(a < 0 ? "exp.needNoteAdjust" : "exp.needNoteOther");
+    return { kind, amount: a, note: note.trim() };
   }
 
   // ---------- chọn khách ----------
@@ -1612,8 +1788,22 @@
       if (tt.source === "order") head.surcharge_bp = tt.bp;
       if (tt.discount) head.discount_total = tt.discount;
       created = await must(sb.from("orders").insert(head).select("order_no").single());
-      await must(sb.from("order_lines").insert(lines.map(l => ({ order_id: id, sku: l.sku, unit: productOf(l.sku).unit,
+      const lineIds = lines.map(() => crypto.randomUUID());
+      await must(sb.from("order_lines").insert(lines.map((l, i) => ({ id: lineIds[i], order_id: id, sku: l.sku, unit: productOf(l.sku).unit,
         qty_ordered: l.qty, unit_price: l.price, price_source: L.sourceToSave(D, c, l.sku, l.price, l.source) }))));
+      // Chủ: máy chủ đã tự điền giá vốn (riêng của khách hoặc của sản phẩm). Dòng nào chủ chỉnh khác đi (hoặc ghi chú nguyên liệu) thì ghi thêm.
+      if (isOwner()) {
+        const costRows = lines.map((l, i) => {
+          const auto = L.costFor(D, c, l.sku), note = (l.costNote || "").trim();
+          if (l.cost === null || l.cost === undefined) return null;
+          if (l.cost === auto.cost && note === (auto.costNote || "")) return null;
+          return { order_line_id: lineIds[i], unit_cost: l.cost, note: note || null };
+        }).filter(Boolean);
+        if (costRows.length) await must(sb.from("order_line_costs").insert(costRows).select("id"));
+      }
+      // Chi phí phát sinh (chỉ chủ) ghi trước khi xác nhận đơn: lỗi thì đơn chưa xác nhận, không mất dấu.
+      if (isOwner() && o.expenses.length)
+        await must(sb.from("order_expenses").insert(o.expenses.map(x => ({ order_id: id, kind: x.kind, amount: x.amount, note: x.note || null }))).select("id"));
       saved = await must(sb.from("orders").update(delivered ? { status: "delivered", delivery_on: D.today } : { status: "confirmed" })
         .eq("id", id).select("order_no, grand_total").single());
       if (paidNow) {
@@ -1690,6 +1880,23 @@
       <div class="stat na"><div class="small muted">${t("report.received")}</div><div class="stat-num">${t("common.na")}</div>
         <div class="small muted">${t("report.receivedNA")}</div></div></div>`;
   }
+  // Lãi theo tháng (chỉ chủ): mỗi tháng trong kỳ đang xem một thẻ, các cột theo thứ tự chủ yêu cầu.
+  function monthlyProfitHtml(from, to) {
+    const na = t("common.na"), v = x => x === null ? na : money(x);
+    const rows = L.monthlyProfit(D, from, to);
+    return `<div class="block" id="report-profit"><div class="block-title">${t("pr.title")}</div>
+      ${rows.map(r => { const [y, m] = r.month.split("-").map(Number);
+        return `<div class="profit-month" data-pmonth="${r.month}"><div class="row"><b>${t("report.label.month", { m, y })}</b><span class="small muted">${t("report.orders", { n: r.orders })}</span></div>
+          <dl class="kv">
+            <dt>${t("pr.revenue")}</dt><dd class="money">${money(r.revenue)}</dd>
+            <dt>${t("pr.cost")}</dt><dd class="money">${v(r.cost)}</dd>
+            <dt>${t("pr.gross")}</dt><dd class="money">${v(r.gross)}</dd>
+            <dt>${t("pr.expenses")}</dt><dd class="money">${money(r.expenses)}</dd>
+            <dt>${t("pr.totalCost")}</dt><dd class="money">${v(r.totalCost)}</dd>
+            <dt><b>${t("pr.profit")}</b></dt><dd class="money"><b>${v(r.profit)}</b></dd>
+          </dl>${r.missing ? `<p class="warning small">${t("cost.missingLines", { n: r.missing })}</p>` : ""}</div>`; }).join("")}
+      <p class="muted small">${t("pr.basis")}</p></div>`;
+  }
   function renderReport() {
     if (!rep.anchor) rep.anchor = D.today;
     const nBad = mismatchList().length;
@@ -1703,7 +1910,8 @@
     $("report-next").disabled = to >= D.today;
     const r = L.report(D, from, to);
     const kgFmt = v => nf.format(Math.round(v * 10) / 10) + " " + t("unit.kg");
-    if (!r.orders) { $("report-body").innerHTML = `${statsHtml(kgFmt(0), 0, 0)}<p class="muted">${t("report.empty")}</p>`; return; }
+    const profitBlock = isOwner() ? monthlyProfitHtml(from, to) : "";
+    if (!r.orders) { $("report-body").innerHTML = `${statsHtml(kgFmt(0), 0, 0)}<p class="muted">${t("report.empty")}</p>${profitBlock}`; return; }
     const max = r.byCustomer.length ? r.byCustomer[0].kg || 1 : 1;
     const share = v => r.kg ? Math.round(v / r.kg * 1000) / 10 : 0;
     const qtyText = p => p.kg || !p.pieces ? kgFmt(p.kg) : nf.format(p.pieces) + " " + unitText("piece");
@@ -1718,6 +1926,7 @@
           ${p.kg > 0 ? `<div class="small muted">${t("report.share", { p: nf.format(share(p.kg)) })}</div>` : ""}</td><td><b>${qtyText(p)}</b></td><td class="muted">${t("common.na")}</td></tr>`).join("")}</tbody></table></div>
       <div class="block"><div class="block-title">${t("report.shipping")}</div>
         <div>${r.shippingOrders ? t("report.shippingValue", { amount: money(r.shipping), n: r.shippingOrders }) : `<span class="muted">${t("report.shippingNone")}</span>`}</div></div>
+      ${profitBlock}
       <p class="muted small">${t("report.basis")}</p>`;
     // Đặt độ dài thanh bằng JS: trang chặn thuộc tính style viết thẳng trong HTML (chính sách bảo mật).
     $("report-body").querySelectorAll("[data-w]").forEach(el => { el.style.width = el.dataset.w + "%"; });
@@ -1763,6 +1972,8 @@
         markDelivered(c, o);
         return;
       }
+      const ocost = e.target.closest("[data-ocost]");
+      if (ocost) { const o = c.orders.find(x => x.id === ocost.dataset.ocost); if (o) openOform("cost", c, o); return; }
       const oe = e.target.closest("[data-oedit]"), oc = e.target.closest("[data-ocancel]"), oa = e.target.closest("[data-oadj]");
       if (oe || oc || oa) {
         const o = c.orders.find(x => x.id === (oe || oc || oa).dataset[oe ? "oedit" : oc ? "ocancel" : "oadj"]);
@@ -1805,6 +2016,8 @@
     $("today-list").addEventListener("click", onTask);
     $("today-hidden").addEventListener("click", onTask);
     $("today-approve").addEventListener("click", e => {
+      const pf = e.target.closest("[data-aprofit]");
+      if (pf) { const x = (approveState.items || [])[+pf.dataset.aprofit]; if (x && !approveState.busy) { approveState.notice = ""; openOform("cost", x.c, x.o, "approve"); } return; }
       const y = e.target.closest("[data-approve]"), n = e.target.closest("[data-reject]");
       if (y) decide(+y.dataset.approve, true); else if (n) decide(+n.dataset.reject, false);
     });
@@ -1834,6 +2047,15 @@
         $("oedit-goods").textContent = money(of.lines.filter(l => !l.removed).reduce((x, l) => x + L.lineAmount(l.qty, l.price), 0));
       }
       if (of.mode === "adj" && $("oadj-pv")) { const pv = adjPreview(o, o.lines.find(l => l.id === of.lineId)); $("oadj-pv").textContent = pv === null ? t("common.na") : money(pv); }
+      if (of.mode === "cost") {
+        const over = costOverrides(o);
+        document.querySelectorAll("#oform-body [data-ccost]").forEach(el => {
+          const l = o.lines.find(x => x.id === el.dataset.ccost), m = el.closest(".cost-row").querySelector("[data-margin]");
+          if (l && m) m.outerHTML = marginHtml(l.price, over[l.id] !== undefined ? over[l.id] : (l.cost ? l.cost.cost : null), l.unit);
+        });
+        const box = document.querySelector("#oform-body [data-profit]");
+        if (box) box.outerHTML = profitHtml(L.orderProfit(D, o, over, pendingExpense()));
+      }
     });
     $("oform").addEventListener("change", e => {
       if (of.busy || !e.target.matches("select")) return;
@@ -1914,7 +2136,8 @@
       const o = state.order, c = findCustomer(o.customerId);
       const line = o.lines.find(l => l.sku === b.dataset.sku);
       if (line) line.qty += 1;
-      else o.lines.push(Object.assign({ sku: b.dataset.sku, qty: 1 }, L.priceFor(D, c, b.dataset.sku)));
+      else o.lines.push(Object.assign({ sku: b.dataset.sku, qty: 1 }, L.priceFor(D, c, b.dataset.sku),
+        isOwner() ? Object.assign(L.costFor(D, c, b.dataset.sku), { costTouched: false }) : {}));
       renderOrder();
     });
     $("order-lines").addEventListener("click", e => {
@@ -1933,6 +2156,11 @@
         l.qty = Math.round(q * 1000) / 1000;
       }
       if (e.target.dataset.price !== undefined) { const l = o.lines[+e.target.dataset.price]; l.price = Math.max(0, Math.round(Number(e.target.value) || 0)); l.source = "manual"; }
+      if (e.target.dataset.cost !== undefined) {
+        const l = o.lines[+e.target.dataset.cost], v = e.target.value.trim();
+        l.cost = v === "" ? null : Math.max(0, Math.round(Number(v) || 0)); l.costTouched = true;
+      }
+      if (e.target.dataset.cnote !== undefined) { o.lines[+e.target.dataset.cnote].costNote = e.target.value; return; }
       setTimeout(renderOrder, 0);
     });
     $("delivery-date").addEventListener("change", e => { state.order.deliveryDate = e.target.value; renderTotals(); });
@@ -1944,12 +2172,27 @@
     });
     $("shipping-cost").addEventListener("input", e => {
       state.order.shippingCost = e.target.value === "" ? null : Math.max(0, Math.round(Number(e.target.value) || 0));
+      if (isOwner()) renderTotals();
     });
     $("surcharge-rate").addEventListener("input", e => {
       state.order.rateOverrideBp = e.target.value === "" ? null : Math.max(0, Math.min(10000, L.percentToBp(e.target.value)));
       renderTotals();
     });
     $("save-order").addEventListener("click", saveOrder);
+    $("exp-add").addEventListener("click", () => {
+      $("exp-error").hidden = true;
+      try {
+        const x = readExpense($("exp-kind").value, $("exp-amount").value, $("exp-note").value, false);
+        if (!x) throw userErr("exp.invalid");
+        state.order.expenses.push(x);
+        $("exp-amount").value = ""; $("exp-note").value = "";
+        renderOrderExpenses(); renderTotals();
+      } catch (er) { $("exp-error").textContent = er.message; $("exp-error").hidden = false; }
+    });
+    $("expense-list").addEventListener("click", e => {
+      const b = e.target.closest("[data-exprm]"); if (!b) return;
+      state.order.expenses.splice(+b.dataset.exprm, 1); renderOrderExpenses(); renderTotals();
+    });
     $("saved").addEventListener("click", e => {
       const sv = e.target.closest("[data-slip-saved]");
       if (sv) { const f = findOrder(sv.dataset.slipSaved); if (f) openSlip(f.c, f.o); return; }

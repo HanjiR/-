@@ -6,7 +6,8 @@
 - `tests/phan3_kiem_thu.sql`: bộ kiểm thử phần 3 (chỉ định đơn khi ghi thu, tiền cọc, trừ cọc có duyệt, xác nhận khoản thu của bán hàng) theo từng vai trò; có nhóm thử khách có nợ đầu kỳ (mục 8, chặn lỗi trừ nợ đầu kỳ trước đơn được chọn quay lại).
 - `tests/phan4_kiem_thu.sql`: bộ kiểm thử phần 4 (đối chiếu tiền tuần, đối chiếu số dư với khách, cài đặt chung, bảng giá, sản phẩm, nhóm khách) theo từng vai trò.
 - `tests/chiet_khau_kiem_thu.sql`: bộ kiểm thử chiết khấu theo đơn (cột `orders.discount_total`): tiền hàng sau chiết khấu, thu thêm, khoản nợ, quyền từng vai trò, khóa khi đã giao.
-- `tests/gia_von_kiem_thu.sql`: bộ kiểm thử giá vốn (`product_costs`): chỉ chủ thêm, không sửa dòng cũ, ngày đã qua tự thành hôm nay, kế toán chỉ xem, bán hàng và marketing không thấy.
+- `tests/gia_von_kiem_thu.sql`: bộ kiểm thử giá vốn (`product_costs`): chỉ chủ thêm, không sửa dòng cũ, ngày đã qua tự thành hôm nay, chỉ chủ xem (từ 06/12/2026 kế toán không còn xem), bán hàng và marketing không thấy.
+- `tests/gia_von_dong_don_kiem_thu.sql`: bộ kiểm thử giá vốn theo dòng đơn, giá vốn riêng theo khách, chi phí phát sinh, duyệt lãi, sao lưu 23 bảng (76 mục).
 - `tests/phan1_kiem_thu.sql`: bộ kiểm thử bảng lần liên hệ và quyền của từng vai trò (chủ, kế toán, bán hàng A/B, marketing, chưa đăng nhập). Cả hai bộ thử chạy trong một giao dịch rồi `ROLLBACK` ở cuối, nên không để lại dữ liệu. Chỉ chạy trên cơ sở dữ liệu thử có dữ liệu giả.
 
 ## Bước 0
@@ -27,6 +28,8 @@
 | `20261205190000_phan4_doi_chieu_cai_dat.sql` | Phần 4: bảng `cash_checks` (đối chiếu tiền tuần), `balance_checks` (đối chiếu số dư với khách), hàm `hh86_tien_tuan`, cột `settings.today_limit`; bảng giá: không sửa dòng cũ, giá mới dùng ngay, đổi nhiều lần trong ngày được; sao lưu 21 bảng. |
 | `20261206100000_chiet_khau_don.sql` | Chủ chọn 2bA: thêm cột `orders.discount_total` (chiết khấu riêng của đơn). Tiền hàng của đơn = tổng dòng − chiết khấu; thu thêm và khoản nợ tính trên số sau chiết khấu. Kế toán không đổi được; đơn đã giao thì khóa. Không thêm bảng (vẫn 21 bảng). |
 | `20261206120000_gia_von.sql` | Chủ chọn A: giá vốn sửa trong Cài đặt. Đổi quy tắc bảng `product_costs` giống bảng giá bán: không sửa dòng cũ (lỗi `HH86_COST_LOCKED`), ngày đã qua tự thành hôm nay, một ngày đổi nhiều lần được. Không thêm bảng, không thêm cột. |
+| `20261206140000_gia_von_dong_don.sql` | Chủ duyệt 06/12/2026: bảng `order_line_costs` (giá vốn từng dòng đơn, máy chủ tự điền giá vốn riêng của khách hoặc của sản phẩm; chủ chỉnh là thêm dòng; đơn đã giao phải có lý do) và `order_expenses` (chi phí phát sinh: xốp, đá, túi/hộp, tem/nhãn, khác), cả hai chỉ chủ xem và ghi, không sửa không xóa; cột `orders.profit_approved_at/by` (duyệt lãi, không chặn giao); cột `settings.min_margin_per_kg`; kế toán thôi xem giá vốn; sao lưu 23 bảng. |
+| `ban-chay-thu/chep_bu_gia_von_20261206.sql` | CHỈ bản chạy thử: chép bù giá vốn cho dòng đơn cũ theo giá vốn tại ngày đặt; đơn cũ đã giao coi như đã duyệt lãi. Không chạy trên dự án chính thức. |
 
 ## Dữ liệu giả (chỉ cho project chạy thử)
 

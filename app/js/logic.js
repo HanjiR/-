@@ -80,6 +80,9 @@
 
     // Lịch sử đơn và trả tiền của từng khách (bản hoàn chỉnh, 05/12/2026).
     const hist = buildHistory(raw, names);
+    // Giá vốn (chỉ chủ tải; người khác các danh sách này rỗng): giá vốn sản phẩm đang dùng, giá vốn riêng theo khách.
+    const costs = currentCosts(raw.productCosts || [], today);
+    const costMemory = rememberedCosts(raw);
     // Tiền trả trước của khách (khách trả dư khi không còn nợ), lấy từ máy chủ.
     const credits = Object.fromEntries((raw.credits || []).map(x => [x.customer_id, Number(x.credit)]));
 
@@ -97,12 +100,14 @@
         manualCycle: c.manual_cycle_days, surchargeBp: c.surcharge_bp, payDays: c.pay_days,
         usual: top ? { sku: top[0], qty: Math.round(top[1].qty / top[1].n * 10) / 10 } : null,
         deliveryPlace: c.delivery_place, promised: promised[c.id] || {}, remembered: remembered[c.id] || {},
+        costMemory: costMemory[c.id] || {},
         credit: credits[c.id] || 0,
         orders: (hist.orders[c.id] || []), payments: (hist.payments[c.id] || []),
         kgPerMonth: kgPerMonth(hist.orders[c.id] || [], today), payAfter: payAfter(hist.orders[c.id] || []),
       };
     });
-    return { today, defaultBp: raw.settings.default_surcharge_bp, groups, products, groupPrices, customers };
+    return { today, defaultBp: raw.settings.default_surcharge_bp, groups, products, groupPrices, customers, costs,
+      minMargin: raw.settings.min_margin_per_kg === undefined || raw.settings.min_margin_per_kg === null ? null : Number(raw.settings.min_margin_per_kg) };
   }
 
   const RETAIL_GROUP = "retail";   // nhóm Khách lẻ dùng giá lẻ; mọi nhóm khác dùng giá sỉ
@@ -126,11 +131,16 @@
   function buildHistory(raw, names) {
     // Dòng đã bỏ (phần 2) tách riêng: không tính tiền, không in phiếu, không tính kg.
     const linesBy = {}, removedBy = {};
+    const costOf = latestLineCosts(raw);
     (raw.lines || []).forEach(l => {
       const target = l.removed_at ? removedBy : linesBy;
       (target[l.order_id] = target[l.order_id] || []).push({ id: l.id, sku: l.sku, unit: l.unit, qty: Number(l.qty_ordered),
-        price: Number(l.unit_price), amount: Number(l.line_amount), removedAt: l.removed_at || null });
+        price: Number(l.unit_price), amount: Number(l.line_amount), removedAt: l.removed_at || null, cost: costOf[l.id] || null });
     });
+    const expBy = {};
+    (raw.expenses || []).forEach(e => (expBy[e.order_id] = expBy[e.order_id] || []).push({ id: e.id, kind: e.kind, amount: Number(e.amount),
+      note: e.note || "", at: e.created_at }));
+    Object.values(expBy).forEach(list => list.sort((a, b) => (a.at || "").localeCompare(b.at || "")));
     const lineOrder = Object.fromEntries((raw.lines || []).map(l => [l.id, l.order_id]));
     const adjBy = {};
     (raw.adjustments || []).forEach(a => {
@@ -162,6 +172,8 @@
         cancelReason: o.cancel_reason || null, proposedBp: o.proposed_surcharge_bp ?? null, customerId: o.customer_id,
         due: r ? r.due_on : null, outstanding: out, paid: r ? Number(r.goods_paid) + Number(r.surcharge_paid) : 0,
         paidFullOn: r && out <= 0 ? (lastPay[r.id] || null) : null,
+        expenses: expBy[o.id] || [], profitApprovedAt: o.profit_approved_at || null, profitApprovedBy: o.profit_approved_by || null,
+        createdBy: o.created_by || null,
       };
       (orders[o.customer_id] = orders[o.customer_id] || []).push(x);
     });
@@ -173,6 +185,102 @@
         deposit: !!p.is_deposit, orderId: p.order_id || null }));
     Object.values(payments).forEach(list => list.sort((a, b) => b.date.localeCompare(a.date)));
     return { orders, payments };
+  }
+
+  // ---------- Giá vốn theo dòng đơn, giá vốn riêng theo khách, lãi (chỉ chủ; chủ duyệt 06/12/2026) ----------
+  // Giá vốn đang dùng của một dòng đơn: lần ghi sau cùng (id lớn nhất) cho đúng sản phẩm của dòng. Không có = chưa có giá vốn.
+  function latestLineCosts(raw) {
+    const skuOf = Object.fromEntries((raw.lines || []).map(l => [l.id, l.sku]));
+    const out = {};
+    (raw.lineCosts || []).forEach(r => {
+      if (skuOf[r.order_line_id] !== r.sku) return;
+      const cur = out[r.order_line_id];
+      if (!cur || Number(r.id) > cur.id)
+        out[r.order_line_id] = { id: Number(r.id), cost: Number(r.unit_cost), source: r.source, kind: r.kind, note: r.note || "", at: r.created_at };
+    });
+    return out;
+  }
+  // Giá vốn riêng của khách cho từng sản phẩm (cùng cách máy chủ tự điền): lần ghi giá vốn sau cùng trên các đơn của khách
+  // (bỏ đơn nháp, đơn hủy, dòng đã bỏ). Lần đó là chủ chỉnh hoặc chép từ lần chủ chỉnh thì nhớ; là giá vốn sản phẩm thì thôi nhớ.
+  // Ngày ghi kèm là ngày chủ chỉnh gần nhất.
+  function rememberedCosts(raw) {
+    const ord = Object.fromEntries((raw.orders || []).filter(o => o.status === "confirmed" || o.status === "delivered").map(o => [o.id, o]));
+    const line = Object.fromEntries((raw.lines || []).filter(l => !l.removed_at && ord[l.order_id]).map(l => [l.id, l]));
+    const last = {}, lastOwner = {};
+    (raw.lineCosts || []).slice().sort((a, b) => Number(a.id) - Number(b.id)).forEach(r => {
+      const l = line[r.order_line_id]; if (!l || l.sku !== r.sku) return;
+      const k = ord[l.order_id].customer_id + "|" + r.sku;
+      last[k] = r;
+      if (r.source === "owner") lastOwner[k] = r;
+    });
+    const out = {};
+    Object.entries(last).forEach(([k, r]) => {
+      if (r.source !== "owner" && r.source !== "customer") return;
+      const [cid, sku] = k.split("|"), o = lastOwner[k] || r;
+      (out[cid] = out[cid] || {})[sku] = { cost: Number(r.unit_cost), note: r.note || "", date: o.created_at ? dateOf(o.created_at) : null };
+    });
+    return out;
+  }
+  // Giá vốn tự điền cho một dòng mới: giá vốn riêng của khách, nếu không có thì giá vốn sản phẩm, nếu không có thì chưa có.
+  function costFor(D, c, sku) {
+    const m = c && c.costMemory ? c.costMemory[sku] : null;
+    if (m) return { cost: m.cost, costSource: "customer", costDate: m.date, costNote: m.note };
+    const pc = D.costs ? D.costs[sku] : undefined;
+    if (pc !== undefined && pc !== null) return { cost: Number(pc), costSource: "product", costDate: null, costNote: "" };
+    return { cost: null, costSource: "none", costDate: null, costNote: "" };
+  }
+  // Lãi: items = [{ qty, unit, amount (tiền hàng của dòng), cost (giá vốn mỗi đơn vị, null = chưa có) }].
+  // revenue: tiền hàng sau chiết khấu (và điều chỉnh đã duyệt). expenses: chi phí phát sinh (cước HH86 chịu + các khoản khác).
+  // Thiếu giá vốn ở dòng nào thì giá vốn, lãi gộp, tổng chi phí, lãi sau chi phí = null (N/A), không hiện số sai.
+  function profitOf(items, revenue, expenses) {
+    const missing = items.filter(i => i.cost === null || i.cost === undefined).length;
+    const cost = items.reduce((s, i) => s + (i.cost === null || i.cost === undefined ? 0 : lineAmount(i.qty, i.cost)), 0);
+    const kg = Math.round(items.reduce((s, i) => s + (i.unit === "kg" ? i.qty : 0), 0) * 1000) / 1000;
+    const ok = !missing;
+    const profit = ok ? revenue - cost - expenses : null;
+    return { revenue, cost: ok ? cost : null, gross: ok ? revenue - cost : null, expenses, totalCost: ok ? cost + expenses : null,
+      profit, kg, perKg: ok && kg > 0 ? Math.round(profit / kg) : null, missing };
+  }
+  // Lãi của một đơn đã ghi. over: { lineId: giá vốn } để xem trước khi chủ đang chỉnh; extra: chi phí phát sinh đang nhập thêm.
+  // Có tính điều chỉnh đã duyệt (thiếu hàng, trả hàng, giao nhầm, đổi giá).
+  function orderProfit(D, o, over, extra) {
+    over = over || {};
+    const costOfLine = l => over[l.id] !== undefined ? over[l.id] : (l.cost ? l.cost.cost : null);
+    const items = o.lines.map(l => ({ qty: l.qty, unit: l.unit, amount: l.amount, cost: costOfLine(l) }));
+    let revenue = o.goods;
+    const lineById = Object.fromEntries(o.lines.map(l => [l.id, l]));
+    (o.adjustments || []).filter(a => a.status === "approved").forEach(a => {
+      revenue += a.goods;
+      if (!a.qty) return;
+      const l = lineById[a.lineId];
+      const unit = l ? l.unit : "kg";
+      const cost = l && a.sku === l.sku ? costOfLine(l) : (D.costs && D.costs[a.sku] !== undefined ? Number(D.costs[a.sku]) : null);
+      items.push({ qty: a.qty, unit, amount: a.goods, cost });
+    });
+    const exp = (o.expenses || []).reduce((s, e) => s + e.amount, 0) + (o.shippingCost || 0) + (extra || 0);
+    return profitOf(items, revenue, exp);
+  }
+  // Báo cáo lãi theo tháng (chỉ chủ): các đơn đã giao, theo ngày giao (giống báo cáo Giao). Mỗi tháng có trong [from, to] một dòng.
+  function monthlyProfit(D, from, to) {
+    const months = [];
+    for (let m = from.slice(0, 7); m <= to.slice(0, 7); ) {
+      months.push(m);
+      const [y, mm] = m.split("-").map(Number);
+      m = mm === 12 ? `${y + 1}-01` : `${y}-${pad2(mm + 1)}`;
+    }
+    const rows = Object.fromEntries(months.map(m => [m, { month: m, orders: 0, revenue: 0, cost: 0, expenses: 0, missing: 0 }]));
+    D.customers.forEach(c => c.orders.forEach(o => {
+      if (o.status !== "delivered" || !o.deliveryOn || o.deliveryOn < from || o.deliveryOn > to) return;
+      const r = rows[o.deliveryOn.slice(0, 7)]; if (!r) return;
+      const p = orderProfit(D, o);
+      r.orders++; r.revenue += p.revenue; r.expenses += p.expenses; r.missing += p.missing;
+      if (!p.missing) r.cost += p.cost;
+    }));
+    return months.map(m => {
+      const r = rows[m], ok = !r.missing;
+      return { month: m, orders: r.orders, revenue: r.revenue, cost: ok ? r.cost : null, gross: ok ? r.revenue - r.cost : null,
+        expenses: r.expenses, totalCost: ok ? r.cost + r.expenses : null, profit: ok ? r.revenue - r.cost - r.expenses : null, missing: r.missing };
+    });
   }
 
   // ---------- Phần 1 bù (05/12/2026): 3 con số đầu màn Hôm nay và Đơn cần giao ----------
@@ -468,7 +576,7 @@
     return contacts.filter(x => x.customer_id === cid).sort((a, b) => b.contacted_at.localeCompare(a.contacted_at));
   }
 
-  root.HH86Logic = { RETAIL_GROUP, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
+  root.HH86Logic = { RETAIL_GROUP, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
     todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, adjustmentGroups, RETURN_DAYS,

@@ -1173,6 +1173,18 @@ Việc cần làm:
 - 06/12/2026: **Chủ trả lời 2 câu trên.** Điểm lưu: commit ghi mục này. **AI đã giải thích cần thêm bảng/cột nào, CHƯA LÀM, chờ chủ duyệt.**
   1. **Giá vốn theo từng dòng đơn (chọn B2, chỉ chủ):** ở Nhập đơn, tài khoản chủ có cột giá vốn cho từng dòng, mặc định lấy giá vốn sản phẩm, chủ chỉnh được cho riêng đơn đó. Bán hàng và kế toán không thấy giá vốn. Giá vốn gốc của sản phẩm không đổi. Mọi lần chỉnh vào nhật ký. Đơn đã giao thì chỉnh giá vốn phải qua dòng điều chỉnh có ghi lý do. Đơn do bán hàng ghi vào Chờ duyệt để chủ xem lãi, chỉnh giá vốn rồi duyệt.
   2. **Giữ các yêu cầu trước:** chi phí phát sinh; báo cáo tháng có cột "Tổng chi phí" và "Lãi sau chi phí"; chỉ chủ thấy lãi (kế toán không thấy); nút + và − giữ bước 0,5 kg.
+- 06/12/2026: **Chủ duyệt phần A, B (4 điểm) và bổ sung giá vốn theo khách. Đã làm trên bản chạy thử, chờ chủ kiểm tra.** Điểm lưu trước khi làm: commit `c44eb46`.
+  - Bảng mới `order_line_costs` (giá vốn từng dòng đơn) và `order_expenses` (chi phí phát sinh: xốp đóng hàng, đá, túi/hộp, tem/nhãn, khác). Chỉ chủ xem và ghi; không sửa, không xóa; mọi lần ghi vào nhật ký.
+  - Máy chủ tự điền giá vốn cho mọi dòng đơn mới (cả đơn của bán hàng): giá vốn riêng của khách cho sản phẩm đó nếu chủ đã chỉnh trước đây, nếu không thì giá vốn sản phẩm. Chủ gõ lại đúng giá vốn sản phẩm thì thôi nhớ. Khách khác không bị ảnh hưởng. Giá vốn gốc của sản phẩm không đổi. Giá vốn riêng lấy từ lịch sử bảng giá vốn dòng đơn, không thêm bảng riêng.
+  - Đơn đã giao: đổi giá vốn là dòng điều chỉnh, bắt buộc lý do. Chi phí ghi sai thì thêm dòng số âm có ghi chú.
+  - Cột `orders.profit_approved_at/by`: đơn chủ tự ghi coi như đã duyệt; đơn người khác ghi nằm trong Chờ duyệt (kể cả đã giao) đến khi chủ duyệt; không chặn giao hàng. Người khác sửa dòng hoặc chiết khấu sau khi duyệt thì quay lại Chờ duyệt.
+  - Cột `settings.min_margin_per_kg` (mặc định 60.000đ, theo mức chủ nêu): lãi mỗi kg thấp hơn thì cảnh báo vàng, không chặn. Chủ đổi trong Cài đặt → Giá vốn.
+  - Chi tiết thêm trong bảng (không ngoài phạm vi đã giải thích): cột `sku` và `kind` trong bảng giá vốn dòng đơn, để biết giá vốn ghi cho sản phẩm nào và là lần tự điền, lần chỉnh hay lần điều chỉnh.
+  - Kế toán thôi xem giá vốn sản phẩm. Đã kiểm: không màn hay báo cáo nào của kế toán dùng giá vốn (app chỉ tải giá vốn khi là chủ; máy chủ không có hàm nào cho kế toán đọc giá vốn).
+  - App (chỉ chủ): ô giá vốn, nguồn giá vốn, ghi chú nguyên liệu và "Lãi: …/kg" ở từng dòng Nhập đơn; khối lãi của đơn; chi phí phát sinh; nút "Giá vốn & lãi" ở mỗi đơn; mục duyệt lãi trong Chờ duyệt; Báo cáo có "Lãi theo tháng": Tiền hàng, Giá vốn, Lãi gộp, Chi phí phát sinh, Tổng chi phí, Lãi sau chi phí. Thiếu giá vốn thì ghi N/A và cảnh báo. Khoản thu thêm không tính vào lãi (N/A, chờ thuế). Nút + và − giữ bước 0,5 kg.
+  - Sao lưu: 23 bảng; đã kiểm bản sao lưu đọc đủ dòng của 2 bảng chỉ chủ xem.
+  - Bản chạy thử: chép bù giá vốn cho 87 dòng đơn cũ theo giá vốn tại ngày đặt (`supabase/ban-chay-thu/chep_bu_gia_von_20261206.sql`). Đơn cũ đã giao coi như đã duyệt; 4 đơn cũ chưa giao để trong Chờ duyệt để chủ thử.
+  - Bộ thử máy chủ: `gia_von_dong_don_kiem_thu.sql` 76/76; bước 0 80, phần 1 42, phần 2 73, phần 3 63, phần 4 55, chiết khấu 22, giá vốn 17 đều đạt. Bộ thử trình duyệt đạt hết.
 - 06/12/2026: **Yêu cầu mới, CHƯA LÀM: màn "Chi phí tháng"** (chi phí chung).
   - Chỉ chủ thấy và nhập. Mỗi khoản có: tháng, loại (thuê xưởng, lương, điện nước, quảng cáo, khác), số tiền (số nguyên đồng), ghi chú.
   - Đầu tháng, màn Hôm nay nhắc nếu chưa nhập chi phí chung của tháng trước.

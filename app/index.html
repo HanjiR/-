@@ -114,6 +114,19 @@
           <p class="muted small" data-i18n="order.discountHint"></p>
         </div>
 
+        <div class="block" id="expense-block" hidden>
+          <div class="block-title" data-i18n="exp.title"></div>
+          <ul class="exp-list" id="expense-list"></ul>
+          <div class="exp-add">
+            <select id="exp-kind" data-i18n-aria="exp.kind"></select>
+            <input id="exp-amount" type="number" inputmode="numeric" min="0" step="1000" data-i18n-placeholder="exp.amount">
+            <input id="exp-note" type="text" maxlength="500" autocomplete="off" data-i18n-placeholder="exp.notePh">
+            <button type="button" class="secondary" id="exp-add" data-i18n="exp.add"></button>
+          </div>
+          <p class="error small" id="exp-error" role="alert" hidden></p>
+          <p class="muted small" data-i18n="exp.hint"></p>
+        </div>
+
         <div class="block">
           <div class="block-title" data-i18n="order.surcharge"></div>
           <label class="field"><span data-i18n="order.surchargeRate"></span>

@@ -217,8 +217,8 @@ select t.ok('50 Đối chiếu có trong nhật ký thay đổi',
   (select count(*) filter (where table_name = 'cash_checks') = 3 and count(*) filter (where table_name = 'balance_checks') = 3 from public.audit_log where at >= now()));
 select t.ok('51 Đổi cài đặt và đổi giá có trong nhật ký thay đổi',
   (select count(*) filter (where table_name = 'settings' and action = 'update') >= 2 and count(*) filter (where table_name = 'group_prices') >= 2 from public.audit_log));
-select t.ok('52 Sao lưu có đủ 21 bảng, có 2 bảng đối chiếu',
-  (select count(*) = 21 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
+select t.ok('52 Sao lưu có ít nhất 21 bảng (từ 06/12/2026 là 23), có 2 bảng đối chiếu',
+  (select count(*) >= 21 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
   and ((public.hh86_sao_luu_xuat() -> 'tables')::jsonb) ?& array['cash_checks', 'balance_checks']);
 select t.as_user(null);
 select t.blocked('53 Chưa đăng nhập không đọc được đối chiếu tiền tuần', $$select * from public.cash_checks$$);

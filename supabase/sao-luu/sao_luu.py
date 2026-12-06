@@ -20,12 +20,13 @@ import sys
 
 # Thứ tự nạp theo ràng buộc giữa các bảng.
 TABLES = ["roles", "profiles", "settings", "customer_groups", "customers", "products", "product_costs",
-          "group_prices", "promises", "orders", "order_lines", "order_adjustments", "receivables", "payments",
+          "group_prices", "promises", "orders", "order_lines", "order_line_costs", "order_expenses", "order_adjustments", "receivables", "payments",
           "deposit_uses", "payment_allocations", "contacts", "balance_checks", "cash_checks", "backup_log", "audit_log"]
 # 05/12/2026: thêm "contacts" (lần liên hệ, phần 1). File sao lưu cũ chưa có bảng này vẫn khôi phục được (bỏ qua bảng thiếu).
 # 05/12/2026: thêm "deposit_uses" (lần trừ cọc, phần 3): 19 bảng.
 # 05/12/2026: thêm "balance_checks", "cash_checks" (đối chiếu, phần 4): 21 bảng.
-IDENTITY_ID = ["product_costs", "group_prices", "payment_allocations", "backup_log", "audit_log"]
+# 06/12/2026: thêm "order_line_costs" (giá vốn dòng đơn), "order_expenses" (chi phí phát sinh): 23 bảng.
+IDENTITY_ID = ["product_costs", "order_line_costs", "group_prices", "payment_allocations", "backup_log", "audit_log"]
 GENERATED = {"orders": ["grand_total"], "receivables": ["total_amount"]}
 
 FINGERPRINT_SQL = "set timezone = 'UTC';\n" + "\nunion all\n".join(

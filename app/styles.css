@@ -255,3 +255,20 @@ div.kpi { cursor: default; }
 .set-row.price2 { grid-template-columns: 1fr; }
 .set-row.price2 label { display: block; }
 .set-row.price2 label input { margin-top: 4px; }
+
+/* Giá vốn, lãi, chi phí phát sinh (chỉ chủ thấy) */
+.cost-row { margin-top: 8px; padding: 8px; border-radius: 8px; background: #f6f7fb; border: 1px dashed var(--line); display: grid; gap: 4px; }
+.cost-row label { display: block; }
+.cost-row input { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; box-sizing: border-box; }
+.cost-source { color: var(--muted); }
+.cost-source.promised { color: var(--brand); font-weight: 600; }
+.margin { font-weight: 600; }
+.profit-box { margin-top: 12px; padding: 10px; border-radius: var(--radius); background: #f6f7fb; border: 1px solid var(--line); }
+.profit-box .row { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+.exp-list { list-style: none; padding: 0; margin: 6px 0; }
+.exp-list .row { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-top: 1px solid var(--line); }
+.exp-add { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.exp-add input, .exp-add select { padding: 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; min-width: 0; }
+.profit-month { padding: 8px 0; border-top: 1px solid var(--line); }
+.profit-month .row { display: flex; justify-content: space-between; gap: 8px; }
+.profit-month .kv dd { text-align: right; }

@@ -39,7 +39,7 @@ Chỉ thay nội dung file `Code.gs`. Không đụng vào khóa, không đặt l
 6. Thử chạy một lần: ở thanh trên cùng, chọn hàm **saoLuuHangNgay**, bấm **Chạy**.
 7. Xem **Nhật ký thực thi** ở dưới: phải có dòng `Đã sao lưu: HH86-sao-luu-… · 18 bảng · …`
    (từ 05/12/2026 hàm xuất trên Supabase đã có thêm bảng lần liên hệ, nên là 18 bảng, không còn 17;
-   sau phần 3 có thêm bảng lần trừ cọc nên là 19 bảng; sau phần 4 có thêm 2 bảng đối chiếu nên là **21 bảng**. Code.gs phiên bản 2 tự đếm, không cần dán lại).
+   sau phần 3 có thêm bảng lần trừ cọc nên là 19 bảng; sau phần 4 có thêm 2 bảng đối chiếu nên là 21 bảng; từ 06/12/2026 có thêm 2 bảng giá vốn dòng đơn và chi phí phát sinh nên là **23 bảng**. Code.gs phiên bản 2 tự đếm, không cần dán lại).
    Nếu có chữ lỗi màu đỏ thì chụp màn hình phần nhật ký (che khóa nếu lỡ hiện) và gửi lại.
 8. Mở thư mục **HH86 – Sao lưu (riêng tư)** trên Google Drive: phải có thêm một file mới, giờ trong tên file đúng lúc vừa chạy.
 
