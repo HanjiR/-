@@ -108,6 +108,12 @@
           </div>
         </div>
 
+        <div class="block" id="discount-block">
+          <div class="block-title" data-i18n="order.discountTitle"></div>
+          <label class="field"><span data-i18n="order.discount"></span><input id="order-discount" type="number" inputmode="numeric" min="0" step="1000"></label>
+          <p class="muted small" data-i18n="order.discountHint"></p>
+        </div>
+
         <div class="block">
           <div class="block-title" data-i18n="order.surcharge"></div>
           <label class="field"><span data-i18n="order.surchargeRate"></span>
@@ -123,6 +129,8 @@
             <small class="muted" data-i18n="order.paidNowHint"></small></span></label>
           <div id="paid-amount-row" hidden>
             <label class="field"><span data-i18n="order.paidAmount"></span><input id="paid-amount" type="number" inputmode="numeric" min="0" step="1000"></label>
+            <div class="field"><span data-i18n="order.paidMethod"></span>
+              <div class="chips method-pick" id="paid-method" role="group"><button type="button" class="chip" data-pm="cash" data-i18n="pay.method.cash"></button><button type="button" class="chip" data-pm="transfer" data-i18n="pay.method.transfer"></button></div></div>
             <p class="muted small" data-i18n="order.paidAmountHint"></p>
           </div>
         </div>
@@ -222,8 +230,8 @@
       <p class="muted small" id="pay-dep-hint" data-i18n="dep.hint" hidden></p>
       <label class="field" id="pay-target-wrap"><span id="pay-target-label" data-i18n="pay.target"></span><select id="pay-target"></select></label>
       <p id="pay-extra" class="warning small" hidden></p>
-      <label class="field"><span data-i18n="pay.method"></span>
-        <select id="pay-method"><option value="cash" data-i18n="pay.method.cash"></option><option value="transfer" data-i18n="pay.method.transfer"></option></select></label>
+      <div class="field"><span data-i18n="pay.method"></span>
+        <div class="chips method-pick" id="pay-method" role="group"><button type="button" class="chip" data-pm="cash" data-i18n="pay.method.cash"></button><button type="button" class="chip" data-pm="transfer" data-i18n="pay.method.transfer"></button></div></div>
       <label class="field"><span data-i18n="pay.date"></span><input id="pay-date" type="date"></label>
       <p class="muted small" id="pay-fifo" data-i18n="pay.fifo"></p>
       <p id="pay-error" class="error small" role="alert" hidden></p>

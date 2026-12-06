@@ -1152,6 +1152,13 @@ Việc cần làm:
 - 06/12/2026: **Chủ xác nhận phần 4 đạt** (kiểm tra 1–6). Chủ ghi thêm 2 yêu cầu, AI đã giải thích, **chờ chủ chọn rồi mới làm**:
   1. **Mọi khoản thu phải chọn tiền mặt hay chuyển khoản**, để sau này tách riêng khi đối chiếu thuế. AI kiểm lại thì thấy: nút "Khách đã trả" và "Ghi tiền cọc" đã có ô chọn (đang tự chọn sẵn Tiền mặt). Riêng ô "Khách trả luôn" khi nhập đơn **luôn ghi là tiền mặt**, không cho chọn. Đây là chỗ thiếu, cần sửa.
   2. **Giá:** mọi nhóm khách dùng chung **giá sỉ**, trừ Khách lẻ dùng **giá lẻ**. Khách lẻ có chiết khấu thì ghi riêng theo từng đơn. Khách sỉ nào có giá riêng thì chủ tự điền giá, và hệ thống phải **nhớ giá đã bán cho từng khách** (sỉ hoặc lẻ) để lần sau tự điền.
+- 06/12/2026: **Chủ chọn 1A, 2aA, 2bA.** Điểm lưu trước khi làm: commit `e6cdd30`. **Đã làm trên bản chạy thử, chờ chủ kiểm tra.**
+  - 1A: mọi chỗ ghi tiền (Khách đã trả, Ghi tiền cọc, Khách trả luôn khi nhập đơn) có 2 nút Tiền mặt / Chuyển khoản, **không chọn sẵn**; chưa bấm thì không lưu. Trước đây "Khách trả luôn" luôn ghi tiền mặt: đã sửa.
+  - Giá mặc định: **giá sỉ** dùng chung cho mọi nhóm đang dùng, trừ **Khách lẻ** (mã nhóm `retail`) dùng **giá lẻ**. Cài đặt có 2 ô cho mỗi sản phẩm; lưu giá sỉ là ghi cùng giá cho mọi nhóm sỉ (không đổi bảng). Nhóm nào đang có giá khác nhau thì Cài đặt ghi "các nhóm đang khác nhau", chủ lưu một lần là thống nhất. Không tự sửa giá cũ.
+  - 2aA: app tự điền giá theo thứ tự: giá đã hứa → **giá riêng đã bán cho khách này** (dòng gần nhất của sản phẩm đó là giá chủ tự sửa hoặc giá đã hứa) → giá sỉ hoặc giá lẻ mặc định. Chủ gõ đúng bằng giá mặc định thì ghi là giá mặc định, lần sau hết nhớ giá riêng. Lấy từ các dòng đơn đã có, không thêm bảng.
+  - 2bA: **chiết khấu theo đơn**, chỉ áp cho đơn đó. **Phải thêm 1 cột** `orders.discount_total` (không có chỗ nào sẵn để lưu). Tiền hàng của đơn = tổng dòng − chiết khấu; khoản thu thêm, khoản nợ và doanh thu tính trên số sau chiết khấu. Phiếu giao hàng in tiền hàng trước chiết khấu, chiết khấu, tiền hàng sau chiết khấu. Sửa được chiết khấu khi đơn chưa giao; đã giao thì khóa (giảm thêm thì dùng điều chỉnh). Kế toán không ghi chiết khấu.
+  - AI tự chọn (chủ có thể đổi): bán hàng ghi được chiết khấu như sửa đơn giá; duyệt chiết khấu của bán hàng để đến lúc làm cổng nhân viên. Ô chiết khấu hiện cho mọi khách (không chỉ khách lẻ).
+  - Bộ thử: `chiet_khau_kiem_thu.sql` 22/22; các bộ thử cũ vẫn đạt (bước 0 80, phần 1 42, phần 2 73, phần 3 63 gồm nhóm nợ đầu kỳ, phần 4 55 gồm đối chiếu tiền mặt/chuyển khoản). Bộ thử phần 4 sửa 2 chỗ đếm để không tính 2 lần đối chiếu số dư chủ đã ghi khi kiểm tra.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).

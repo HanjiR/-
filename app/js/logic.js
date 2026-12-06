@@ -49,6 +49,10 @@
       .sort((a, b) => a.promised_on < b.promised_on ? -1 : 1)
       .forEach(p => { (promised[p.customer_id] = promised[p.customer_id] || {})[p.sku] = { price: p.promised_price, date: p.promised_on }; });
 
+    // Giá đã bán cho từng khách (chủ chọn 2aA, 06/12/2026): lấy dòng gần nhất của mỗi sản phẩm trên các đơn không hủy.
+    // Chỉ nhớ khi dòng đó là giá chủ tự sửa hoặc giá đã hứa; dòng gần nhất theo giá mặc định thì không nhớ (đi theo giá mặc định).
+    const remembered = rememberedPrices(raw);
+
     const delivered = {};
     raw.orders.filter(o => o.status === "delivered" && o.delivery_on)
       .forEach(o => (delivered[o.customer_id] = delivered[o.customer_id] || []).push(o));
@@ -86,13 +90,29 @@
         medianCycle: gaps.length >= 2 ? median(gaps) : null,
         manualCycle: c.manual_cycle_days, surchargeBp: c.surcharge_bp, payDays: c.pay_days,
         usual: top ? { sku: top[0], qty: Math.round(top[1].qty / top[1].n * 10) / 10 } : null,
-        deliveryPlace: c.delivery_place, promised: promised[c.id] || {},
+        deliveryPlace: c.delivery_place, promised: promised[c.id] || {}, remembered: remembered[c.id] || {},
         credit: credits[c.id] || 0,
         orders: (hist.orders[c.id] || []), payments: (hist.payments[c.id] || []),
         kgPerMonth: kgPerMonth(hist.orders[c.id] || [], today), payAfter: payAfter(hist.orders[c.id] || []),
       };
     });
     return { today, defaultBp: raw.settings.default_surcharge_bp, groups, products, groupPrices, customers };
+  }
+
+  const RETAIL_GROUP = "retail";   // nhóm Khách lẻ dùng giá lẻ; mọi nhóm khác dùng giá sỉ
+  function rememberedPrices(raw) {
+    const ord = Object.fromEntries((raw.orders || []).filter(o => o.status !== "cancelled" && o.status !== "draft").map(o => [o.id, o]));
+    const last = {};
+    (raw.lines || []).filter(l => !l.removed_at && ord[l.order_id]).forEach(l => {
+      const o = ord[l.order_id], k = o.customer_id + "|" + l.sku, cur = last[k];
+      if (!cur || Number(o.order_no) > Number(cur.o.order_no) || (o.order_no === cur.o.order_no && String(l.id) > String(cur.l.id))) last[k] = { o, l };
+    });
+    const out = {};
+    Object.values(last).forEach(({ o, l }) => {
+      if (l.price_source !== "manual" && l.price_source !== "promised") return;
+      (out[o.customer_id] = out[o.customer_id] || {})[l.sku] = { price: Number(l.unit_price), date: o.delivery_on || null, no: o.order_no };
+    });
+    return out;
   }
 
   // Gom đơn, dòng đơn, khoản nợ, tiền thu thành lịch sử từng khách.
@@ -130,6 +150,7 @@
         deliveredBy: o.delivered_by ? (names[o.delivered_by] || null) : null, place: o.delivery_place,
         shippingPayer: o.shipping_payer, shippingCost: o.shipping_cost === null || o.shipping_cost === undefined ? null : Number(o.shipping_cost),
         bp: o.surcharge_bp, goods: Number(o.goods_total), surcharge: Number(o.surcharge_total), total: Number(o.grand_total),
+        discount: Number(o.discount_total || 0),
         lines: linesBy[o.id] || [], removedLines: removedBy[o.id] || [], adjustments: adjBy[o.id] || [],
         cancelRequestedAt: o.cancel_requested_at || null, cancelRequestedBy: o.cancel_requested_by || null,
         cancelReason: o.cancel_reason || null, proposedBp: o.proposed_surcharge_bp ?? null, customerId: o.customer_id,
@@ -298,24 +319,39 @@
     return { bp: D.defaultBp, source: "default" };
   }
 
+  // Thứ tự tự điền giá: giá đã hứa → giá đã bán cho khách này (giá riêng) → giá mặc định của nhóm (sỉ hoặc lẻ).
+  function groupPriceFor(D, c, sku) {
+    const gp = c && D.groupPrices[c.group] ? D.groupPrices[c.group][sku] : undefined;
+    return gp === undefined ? null : gp;
+  }
   function priceFor(D, c, sku) {
     if (c && c.promised[sku]) return { price: c.promised[sku].price, source: "promised", date: c.promised[sku].date };
-    const gp = c && D.groupPrices[c.group] ? D.groupPrices[c.group][sku] : undefined;
-    if (gp !== undefined) return { price: gp, source: "group" };
+    if (c && c.remembered && c.remembered[sku]) return { price: c.remembered[sku].price, source: "remembered", date: c.remembered[sku].date };
+    const gp = groupPriceFor(D, c, sku);
+    if (gp !== null) return { price: gp, source: "group" };
     return { price: 0, source: "none" };
+  }
+  // Nguồn giá ghi vào dòng đơn. Giá chủ gõ đúng bằng giá mặc định thì ghi là giá mặc định (lần sau không nhớ thành giá riêng).
+  function sourceToSave(D, c, sku, price, source) {
+    if (source === "promised" || source === "group") return source;
+    const gp = groupPriceFor(D, c, sku);
+    return gp !== null && Number(price) === Number(gp) ? "group" : "manual";
   }
 
   // order: { customerId, lines: [{qty, price}], deliveryDate, rateOverrideBp }
   function totals(D, order) {
     const c = D.customers.find(x => x.id === order.customerId);
-    const goods = order.lines.reduce((s, l) => s + lineAmount(l.qty, l.price), 0);
+    const gross = order.lines.reduce((s, l) => s + lineAmount(l.qty, l.price), 0);
+    // Chiết khấu riêng của đơn (2bA): trừ vào tiền hàng; thu thêm tính trên tiền hàng sau chiết khấu (máy chủ tính giống vậy).
+    const discount = Math.max(0, Math.round(Number(order.discount) || 0));
+    const goods = gross - discount;
     const base = rateFor(D, c);
     const bp = order.rateOverrideBp !== null && order.rateOverrideBp !== undefined ? order.rateOverrideBp : base.bp;
     const source = bp !== base.bp ? "order" : base.source;
-    const surcharge = surchargeOf(goods, bp);
+    const surcharge = surchargeOf(Math.max(0, goods), bp);
     const payDays = c ? (c.payDays !== null && c.payDays !== undefined ? c.payDays : groupOf(D, c).payDays) : null;
     const due = payDays !== null && order.deliveryDate ? addDays(order.deliveryDate, payDays) : null;
-    return { goods, bp, source, surcharge, total: goods + surcharge, payDays, due };
+    return { gross, discount, goods, bp, source, surcharge, total: goods + surcharge, payDays, due };
   }
 
   // ---------- nhận diện khách trùng ----------
@@ -426,7 +462,7 @@
     return contacts.filter(x => x.customer_id === cid).sort((a, b) => b.contacted_at.localeCompare(a.contacted_at));
   }
 
-  root.HH86Logic = { todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
+  root.HH86Logic = { RETAIL_GROUP, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
     todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, adjustmentGroups, RETURN_DAYS,

@@ -102,8 +102,8 @@
       must(sb.from("group_prices").select("id, group_code, sku, price, effective_from")),
       must(sb.from("customers").select("id, code, name, group_code, owner_id, status, phone, area, delivery_place, manual_cycle_days, pay_days, surcharge_bp")),
       must(sb.from("promises").select("customer_id, kind, sku, promised_price, promised_on, status").eq("kind", "price").eq("status", "open")),
-      must(sb.from("orders").select("id, order_no, customer_id, status, delivery_on, delivery_place, delivered_at, delivered_by, shipping_payer, shipping_cost, surcharge_bp, goods_total, surcharge_total, grand_total, cancel_requested_at, cancel_requested_by, cancel_reason, proposed_surcharge_bp")),
-      must(sb.from("order_lines").select("id, order_id, sku, unit, qty_ordered, unit_price, line_amount, removed_at")),
+      must(sb.from("orders").select("id, order_no, customer_id, status, delivery_on, delivery_place, delivered_at, delivered_by, shipping_payer, shipping_cost, surcharge_bp, goods_total, surcharge_total, grand_total, discount_total, cancel_requested_at, cancel_requested_by, cancel_reason, proposed_surcharge_bp")),
+      must(sb.from("order_lines").select("id, order_id, sku, unit, qty_ordered, unit_price, line_amount, removed_at, price_source")),
       must(sb.from("receivable_balances").select("id, order_id, customer_id, arisen_on, due_on, total_outstanding, goods_paid, surcharge_paid")),
       must(sb.from("profiles").select("id, full_name")),
     ]);
@@ -625,7 +625,7 @@
     $("pay-target").value = "";
     $("pay-target-wrap").hidden = !opts.length;
     payHint();
-    $("pay-method").value = "cash";
+    setMethod("pay-method", "");
     $("pay-date").value = D.today;
     $("pay-date").max = D.today;
     $("pay-error").hidden = true;
@@ -633,6 +633,12 @@
     $("pay-save").disabled = false;
     $("pay-save").textContent = t(dep ? "dep.save" : "pay.save");
     $("pay").hidden = false;
+  }
+  // Chủ chọn 1A (06/12/2026): mọi khoản thu phải bấm chọn Tiền mặt hoặc Chuyển khoản, không chọn sẵn.
+  function methodOf(id) { return $(id).dataset.value || ""; }
+  function setMethod(id, v) {
+    $(id).dataset.value = v || "";
+    $(id).querySelectorAll("[data-pm]").forEach(b => { b.classList.toggle("active", b.dataset.pm === v); b.setAttribute("aria-pressed", String(b.dataset.pm === v)); });
   }
   function payHint() {
     const dep = $("pay").dataset.mode === "deposit", c = findCustomer($("pay").dataset.id);
@@ -645,10 +651,11 @@
     const c = findCustomer($("pay").dataset.id), dep = $("pay").dataset.mode === "deposit";
     const amount = Math.round(Number($("pay-amount").value) || 0);
     if (amount <= 0) { $("pay-error").textContent = t("pay.invalid"); $("pay-error").hidden = false; return; }
+    if (!methodOf("pay-method")) { $("pay-error").textContent = t("pay.methodRequired"); $("pay-error").hidden = false; return; }
     $("pay-save").disabled = true;
     $("pay-save").textContent = t("pay.saving");
     try {
-      const row = await must(sb.from("payments").insert({ customer_id: c.id, amount, method: $("pay-method").value,
+      const row = await must(sb.from("payments").insert({ customer_id: c.id, amount, method: methodOf("pay-method"),
         paid_on: $("pay-date").value || D.today, status: "confirmed", is_deposit: dep, order_id: $("pay-target").value || null }).select("status").single());
       $("pay").hidden = true;
       await reloadAll();
@@ -768,6 +775,7 @@
       of.deliveryOn = o.deliveryOn || "";
       of.lines = o.lines.map(l => ({ id: l.id, sku: l.sku, qty: l.qty, price: l.price, source: "keep", removed: false, orig: { qty: l.qty, price: l.price } }));
       of.addSku = "";
+      of.discount = o.discount || 0; of.origDiscount = o.discount || 0;
     }
     if (mode === "cancel") of.reason = "";
     if (mode === "adj") Object.assign(of, { lineId: o.lines.length ? o.lines[0].id : "", kind: "short", qty: "", toSku: "", toPrice: "", dir: "down", amount: "", reason: "" });
@@ -806,7 +814,8 @@
             .map(p => `<option value="${esc(p.sku)}"${of.addSku === p.sku ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select>
           <button type="button" class="secondary" data-oadd>${t("oedit.addBtn")}</button></div></div>
         <label class="field"><span>${t("order.deliveryDate")}</span><input id="oedit-date" type="date" value="${esc(of.deliveryOn)}"></label>
-        <p class="row"><span>${t("oedit.goodsAfter")}</span> <b class="money" id="oedit-goods">${money(goods)}</b></p>
+        ${canDiscount() ? `<label class="field"><span>${t("order.discount")}</span><input id="oedit-discount" type="number" inputmode="numeric" min="0" step="1000" value="${of.discount || ""}"></label>` : ""}
+        <p class="row"><span>${t("oedit.goodsAfter")}</span> <b class="money" id="oedit-goods">${money(goods - (of.discount || 0))}</b></p>
         <p class="muted small">${t("oedit.hint")}</p>`;
       return void ($("oform-body").innerHTML = head + body + oformFoot("oedit.save"));
     }
@@ -861,6 +870,7 @@
         if (p !== l.price) { l.price = p; l.source = "manual"; }
       });
       if (v("oedit-date") !== undefined) of.deliveryOn = v("oedit-date");
+      if (v("oedit-discount") !== undefined) of.discount = v("oedit-discount") === "" ? 0 : Number(v("oedit-discount"));
       if (v("oedit-add") !== undefined) of.addSku = v("oedit-add");
     }
     if (of.mode === "cancel") of.reason = v("ocancel-reason") || "";
@@ -896,23 +906,31 @@
     closeOform();
     openCustomer(c.id, notice);
   }
+  const canDiscount = () => !!me && me.role !== "accountant";
   const userErr = key => Object.assign(new Error(t(key)), { hh86: true });
   async function saveOrderEdit(o) {
     const keep = of.lines.filter(l => !l.removed);
     if (!keep.length) throw userErr("oedit.needOne");
     if (keep.some(l => !(l.qty > 0))) throw userErr("oedit.qtyPositive");
+    const gross = keep.reduce((x, l) => x + L.lineAmount(l.qty, l.price), 0);
+    if (!Number.isInteger(of.discount) || of.discount < 0 || of.discount > gross) throw userErr("order.discountInvalid");
+    const c = findCustomer(of.customerId);
     of.busy = true; renderOform();
+    // Chiết khấu giảm thì ghi trước khi sửa dòng, tăng thì ghi sau, để không lúc nào chiết khấu lớn hơn tiền hàng.
+    const setDiscount = () => must(sb.from("orders").update({ discount_total: of.discount }).eq("id", o.id).select("id").single());
+    if (of.discount < of.origDiscount) await setDiscount();
     // Thứ tự: thêm dòng mới, sửa dòng cũ, rồi mới bỏ dòng — để đơn không lúc nào trống.
     for (const l of of.lines.filter(x => !x.id && !x.removed))
       await must(sb.from("order_lines").insert({ order_id: o.id, sku: l.sku, unit: productOf(l.sku).unit, qty_ordered: l.qty,
-        unit_price: l.price, price_source: l.source === "none" ? "manual" : l.source === "keep" ? "manual" : l.source }).select("id").single());
+        unit_price: l.price, price_source: L.sourceToSave(D, c, l.sku, l.price, l.source) }).select("id").single());
     for (const l of of.lines.filter(x => x.id && !x.removed && (x.qty !== x.orig.qty || x.price !== x.orig.price))) {
       const upd = { qty_ordered: l.qty, unit_price: l.price };
-      if (l.price !== l.orig.price) upd.price_source = "manual";
+      if (l.price !== l.orig.price) upd.price_source = L.sourceToSave(D, c, l.sku, l.price, "manual");
       await must(sb.from("order_lines").update(upd).eq("id", l.id).select("id").single());
     }
     for (const l of of.lines.filter(x => x.id && x.removed))
       await must(sb.from("order_lines").update({ removed_at: new Date().toISOString() }).eq("id", l.id).select("id").single());
+    if (of.discount > of.origDiscount) await setDiscount();
     if ((of.deliveryOn || null) !== (o.deliveryOn || null))
       await must(sb.from("orders").update({ delivery_on: of.deliveryOn || null }).eq("id", o.id).select("id").single());
     return t("oedit.saved", { no: o.no });
@@ -1199,7 +1217,7 @@
 
   // ---------- Phần 4: màn Cài đặt (chỉ chủ; máy chủ cũng chặn) ----------
   // Đổi giá là thêm dòng giá mới, dùng ngay từ lúc lưu; đơn cũ giữ giá đã lưu. Mọi thay đổi có nhật ký.
-  const st = { group: null, notice: {}, error: {} };
+  const st = { notice: {}, error: {} };
   function setMsg(sec, ok, text) { st.notice[sec] = ok ? text : ""; st.error[sec] = ok ? "" : text; }
   function msgHtml(sec) {
     return (st.error[sec] ? `<p class="error small" role="alert">${esc(st.error[sec])}</p>` : "")
@@ -1208,8 +1226,13 @@
   function renderSettings() {
     if (!me || me.role !== "owner") { show("report"); return; }
     const S = D.raw.settings, groups = D.raw.groups, products = D.raw.products.slice().sort((a, b) => a.sku.localeCompare(b.sku));
-    if (!st.group || !groups.some(g => g.code === st.group)) st.group = (groups.find(g => g.is_active) || groups[0] || {}).code;
-    const cur = L.currentPrices(D.raw.groupPrices, D.today)[st.group] || {};
+    // Giá sỉ: dùng chung cho mọi nhóm đang dùng, trừ Khách lẻ. Giá lẻ: nhóm Khách lẻ (chủ chốt 06/12/2026).
+    const cur = L.currentPrices(D.raw.groupPrices, D.today);
+    const wGroups = groups.filter(g => g.is_active && g.code !== L.RETAIL_GROUP).map(g => g.code);
+    const hasRetail = groups.some(g => g.is_active && g.code === L.RETAIL_GROUP);
+    const wholesaleNow = sku => [...new Set(wGroups.map(g => (cur[g] || {})[sku]).filter(v => v !== undefined))].sort((a, b) => a - b);
+    const retailNow = sku => { const v = (cur[L.RETAIL_GROUP] || {})[sku]; return v === undefined ? [] : [v]; };
+    const nowText = vs => !vs.length ? t("common.na") : vs.length === 1 ? money(vs[0]) : t("settings.mixed", { min: money(vs[0]), max: money(vs[vs.length - 1]) });
     const num = (id, v, attrs) => `<input id="${id}" type="number" inputmode="decimal" value="${v === null || v === undefined ? "" : esc(String(v))}" ${attrs || ""}>`;
     $("settings-body").innerHTML = `
       <section class="block" id="set-money">
@@ -1226,10 +1249,13 @@
       </section>
       <section class="block" id="set-prices">
         <div class="block-title">${t("settings.prices")}</div>
-        <div class="chips">${groups.map(g => `<button type="button" class="chip${g.code === st.group ? " active" : ""}" data-sgroup="${esc(g.code)}">${esc(g.name)}</button>`).join("")}</div>
         <p class="muted small">${t("settings.pricesHint")}</p>
-        <ul class="set-rows">${products.map(p => `<li class="set-row${p.is_active ? "" : " off"}"><span>${esc(p.name)}<br><span class="small muted">${esc(p.sku)} · ${t("settings.priceNow")}: ${cur[p.sku] === undefined ? t("common.na") : money(cur[p.sku])}${p.is_active ? "" : " · " + t("settings.hiddenTag")}</span></span>
-          <input type="number" inputmode="numeric" min="0" step="1000" data-sprice="${esc(p.sku)}" placeholder="${esc(t("settings.newPrice"))}" aria-label="${esc(t("settings.newPrice") + " · " + p.name)}"></li>`).join("")}</ul>
+        ${hasRetail ? "" : `<p class="warning small">${t("settings.noRetailGroup")}</p>`}
+        <ul class="set-rows">${products.map(p => `<li class="set-row price2${p.is_active ? "" : " off"}" data-prow="${esc(p.sku)}"><span>${esc(p.name)}<br><span class="small muted">${esc(p.sku)}${p.is_active ? "" : " · " + t("settings.hiddenTag")}</span></span>
+          <label class="small">${t("settings.wholesale")}: <b data-pnow="w">${esc(nowText(wholesaleNow(p.sku)))}</b>
+            <input type="number" inputmode="numeric" min="0" step="1000" data-swholesale="${esc(p.sku)}" placeholder="${esc(t("settings.newPrice"))}" aria-label="${esc(t("settings.wholesale") + " · " + p.name)}"></label>
+          <label class="small">${t("settings.retail")}: <b data-pnow="r">${esc(hasRetail ? nowText(retailNow(p.sku)) : t("common.na"))}</b>
+            <input type="number" inputmode="numeric" min="0" step="1000" data-sretail="${esc(p.sku)}" placeholder="${esc(t("settings.newPrice"))}" aria-label="${esc(t("settings.retail") + " · " + p.name)}"${hasRetail ? "" : " disabled"}></label></li>`).join("")}</ul>
         ${msgHtml("prices")}
         <button type="button" class="primary" data-sset="prices">${t("settings.savePrices")}</button>
       </section>
@@ -1275,13 +1301,18 @@
         await reloadAll(); todayState.shown = todayLimit();
         setMsg(sec2, true, t("settings.moneySaved"));
       } else if (sec === "prices") {
-        const rows = [...document.querySelectorAll("[data-sprice]")].filter(i => i.value.trim() !== "")
-          .map(i => ({ group_code: st.group, sku: i.dataset.sprice, price: Math.round(Number(i.value)), effective_from: D.today }));
-        if (!rows.length) return bad("settings.pricesNone");
-        if (rows.some(r => !(r.price >= 0))) return bad("settings.priceInvalid");
+        // Giá sỉ mới ghi cho mọi nhóm đang dùng trừ Khách lẻ; giá lẻ mới ghi cho nhóm Khách lẻ. Mỗi giá là một dòng mới, dùng ngay.
+        const wGroups = D.raw.groups.filter(g => g.is_active && g.code !== L.RETAIL_GROUP).map(g => g.code);
+        const hasRetail = D.raw.groups.some(g => g.is_active && g.code === L.RETAIL_GROUP);
+        const filled = sel => [...document.querySelectorAll(sel)].filter(i => i.value.trim() !== "");
+        const ws = filled("[data-swholesale]"), rs = hasRetail ? filled("[data-sretail]") : [];
+        if (!ws.length && !rs.length) return bad("settings.pricesNone");
+        if ([...ws, ...rs].some(i => !(Number(i.value) >= 0) || Math.round(Number(i.value)) !== Number(i.value))) return bad("settings.priceInvalid");
+        const rows = ws.flatMap(i => wGroups.map(g => ({ group_code: g, sku: i.dataset.swholesale, price: Number(i.value), effective_from: D.today })))
+          .concat(rs.map(i => ({ group_code: L.RETAIL_GROUP, sku: i.dataset.sretail, price: Number(i.value), effective_from: D.today })));
         await must(sb.from("group_prices").insert(rows).select("id"));
         await reloadAll();
-        setMsg(sec2, true, t("settings.pricesSaved", { n: rows.length }));
+        setMsg(sec2, true, t("settings.pricesSaved", { n: ws.length + rs.length }));
       } else if (sec === "groups") {
         const changes = D.raw.groups.map(g => {
           const cy = document.querySelector(`[data-scycle="${g.code}"]`).value.trim(), pd = document.querySelector(`[data-spay="${g.code}"]`).value.trim();
@@ -1343,7 +1374,9 @@
           <tbody>${o.lines.map(l => `<tr><td>${esc(productOf(l.sku).name)}</td><td>${nf.format(l.qty)} ${unitText(l.unit)}</td>
             <td class="money">${nf.format(l.price)}</td><td class="money">${nf.format(l.amount)}</td></tr>`).join("")}</tbody></table>
         <div class="slip-sum">
-          <div class="row"><span>${t("order.goodsTotal")}</span><span class="money">${money(o.goods)}</span></div>
+          ${o.discount ? `<div class="row"><span>${t("order.goodsGross")}</span><span class="money">${money(o.goods + o.discount)}</span></div>
+          <div class="row"><span>${t("order.discountRow")}</span><span class="money">−${money(o.discount)}</span></div>` : ""}
+          <div class="row"><span>${t(o.discount ? "order.goodsNet" : "order.goodsTotal")}</span><span class="money">${money(o.goods)}</span></div>
           <div class="row"><span>${t("order.surchargeAmount")} (${pct(o.bp)}%)</span><span class="money">${money(o.surcharge)}</span></div>
           <div class="row grand"><span>${t("order.grandTotal")}</span><span class="money">${money(o.total)}</span></div>
           <div class="row"><span>${t("slip.due")}</span><span>${fmtDate(o.due)}</span></div>
@@ -1363,7 +1396,8 @@
   function newOrder(customerId) {
     state.order = { customerId: customerId || null, lines: [], deliveryDate: D.today,
       deliveryPlace: "", shippingPayer: "unknown", shippingCost: null, rateOverrideBp: null, delivered: true, paidNow: false,
-      paidAmount: null };   // null = bằng tổng đơn
+      paidAmount: null,     // null = bằng tổng đơn
+      paidMethod: "", discount: 0 };
     if (customerId) applyCustomerToOrder();
   }
   function applyCustomerToOrder() {
@@ -1391,7 +1425,8 @@
 
     $("order-lines").innerHTML = o.lines.length ? o.lines.map((l, i) => {
       const p = productOf(l.sku), step = stepOf(l.sku);
-      const src = l.source === "promised" ? t("order.priceSource.promised", { date: fmtDate(l.date) }) : t("order.priceSource." + l.source);
+      const src = l.source === "promised" || l.source === "remembered" ? t("order.priceSource." + l.source, { date: l.date ? fmtDate(l.date) : t("common.na") })
+        : l.source === "group" ? t(c && c.group === L.RETAIL_GROUP ? "order.priceSource.retail" : "order.priceSource.wholesale") : t("order.priceSource." + l.source);
       return `<li class="line">
         <div class="line-head"><span>${esc(p.name)}</span><button type="button" class="link" data-remove="${i}">${t("order.remove")}</button></div>
         <div class="line-grid">
@@ -1401,7 +1436,7 @@
             <button type="button" data-step="${i}" data-d="${step}">+</button></div></div>
           <div><div class="small muted">${t("order.unitPrice")}</div>
             <input class="price" type="number" inputmode="numeric" step="1000" min="0" value="${l.price}" data-price="${i}">
-            <div class="price-source${l.source === "promised" ? " promised" : ""}">${src}</div></div>
+            <div class="price-source${l.source === "promised" || l.source === "remembered" ? " promised" : ""}">${src}</div></div>
         </div>
         <div class="line-amount">${t("order.lineAmount")}: <b class="money">${money(L.lineAmount(l.qty, l.price))}</b></div>
       </li>`;
@@ -1412,6 +1447,9 @@
     $("paid-now").disabled = !o.delivered;
     $("paid-now-row").classList.toggle("disabled", !o.delivered);
     $("paid-amount-row").hidden = !(o.delivered && o.paidNow);
+    setMethod("paid-method", o.paidMethod);
+    $("discount-block").hidden = !canDiscount();
+    if (document.activeElement !== $("order-discount")) $("order-discount").value = o.discount ? o.discount : "";
     $("delivery-date").disabled = o.delivered;
     $("delivery-date").value = o.deliveryDate;
     $("delivery-place").value = o.deliveryPlace;
@@ -1427,7 +1465,9 @@
     if (document.activeElement !== $("surcharge-rate")) $("surcharge-rate").value = tt.bp / 100;
     $("surcharge-source").textContent = t("order.surchargeRateSource." + tt.source);
     $("totals").innerHTML = `
-      <div class="row"><span>${t("order.goodsTotal")}</span><b class="money" id="goods-total">${money(tt.goods)}</b></div>
+      ${tt.discount ? `<div class="row"><span>${t("order.goodsGross")}</span><span class="money" id="goods-gross">${money(tt.gross)}</span></div>
+      <div class="row"><span>${t("order.discountRow")}</span><span class="money" id="discount-total">−${money(tt.discount)}</span></div>` : ""}
+      <div class="row"><span>${t(tt.discount ? "order.goodsNet" : "order.goodsTotal")}</span><b class="money" id="goods-total">${money(tt.goods)}</b></div>
       <div class="row"><span>${t("order.surchargeAmount")} (${pct(tt.bp)}%)</span><b class="money" id="surcharge-total">${money(tt.surcharge)}</b></div>
       <div class="row grand"><span>${t("order.grandTotal")}</span><span class="money" id="grand-total">${money(tt.total)}</span></div>
       <div class="due">${t("order.dueDate")}: <b>${fmtDate(tt.due)}</b>${tt.payDays !== null ? " · " + t("order.dueDateHint", { n: tt.payDays }) : ""}</div>`;
@@ -1532,6 +1572,12 @@
     if (o.delivered && o.paidNow && o.paidAmount !== null && o.paidAmount <= 0) {
       $("save-error").textContent = t("order.paidInvalid"); $("save-error").hidden = false; return;
     }
+    if (o.delivered && o.paidNow && !o.paidMethod) {
+      $("save-error").textContent = t("order.paidMethodRequired"); $("save-error").hidden = false; return;
+    }
+    if (tt.discount && (tt.discount > tt.gross || !Number.isInteger(Number(o.discount)))) {
+      $("save-error").textContent = t("order.discountInvalid"); $("save-error").hidden = false; return;
+    }
     const creditBefore = c.credit || 0;
     state.busy = true;
     $("save-error").hidden = true;
@@ -1545,16 +1591,17 @@
         delivery_place: o.deliveryPlace || null, shipping_payer: o.shippingPayer };
       if (o.shippingPayer === "shop" && o.shippingCost !== null) head.shipping_cost = o.shippingCost;
       if (tt.source === "order") head.surcharge_bp = tt.bp;
+      if (tt.discount) head.discount_total = tt.discount;
       created = await must(sb.from("orders").insert(head).select("order_no").single());
       await must(sb.from("order_lines").insert(lines.map(l => ({ order_id: id, sku: l.sku, unit: productOf(l.sku).unit,
-        qty_ordered: l.qty, unit_price: l.price, price_source: l.source === "none" ? "manual" : l.source }))));
+        qty_ordered: l.qty, unit_price: l.price, price_source: L.sourceToSave(D, c, l.sku, l.price, l.source) }))));
       saved = await must(sb.from("orders").update(delivered ? { status: "delivered", delivery_on: D.today } : { status: "confirmed" })
         .eq("id", id).select("order_no, grand_total").single());
       if (paidNow) {
         try {
           // Tiền trả ngay gắn với đơn này: máy chủ trừ vào đơn này trước, dư thì trừ nợ cũ, còn dư là tiền trả trước.
           paidAmount = o.paidAmount === null ? Number(saved.grand_total) : o.paidAmount;
-          const p = await must(sb.from("payments").insert({ customer_id: c.id, order_id: id, amount: paidAmount, method: "cash",
+          const p = await must(sb.from("payments").insert({ customer_id: c.id, order_id: id, amount: paidAmount, method: o.paidMethod,
             paid_on: D.today, status: "confirmed" }).select("status").single());
           payPending = p.status === "pending";
         } catch (er) { payErr = er; }
@@ -1787,7 +1834,6 @@
     $("rc-balance-body").addEventListener("click", e => { const r = e.target.closest("[data-rcust]"); if (r) openCustomer(r.dataset.rcust); });
     $("settings-body").addEventListener("click", e => {
       const b = e.target.closest("[data-sset]"); if (b) { saveSettings(b.dataset.sset); return; }
-      const g = e.target.closest("[data-sgroup]"); if (g) { st.group = g.dataset.sgroup; st.notice = {}; st.error = {}; renderSettings(); return; }
       const tg = e.target.closest("[data-stoggle]"); if (tg) toggleProduct(tg.dataset.stoggle);
     });
     $("csched-form").addEventListener("submit", submitSchedule);
@@ -1808,6 +1854,14 @@
       if (o.delivered) o.deliveryDate = D.today; else { o.paidNow = false; o.deliveryDate = L.addDays(D.today, 1); }
       renderOrder();
     });
+    // Nút chọn hình thức thu (Tiền mặt / Chuyển khoản).
+    document.addEventListener("click", e => {
+      const b = e.target.closest("[data-pm]"); if (!b) return;
+      const box = b.closest(".method-pick"); setMethod(box.id, b.dataset.pm);
+      if (box.id === "paid-method") { state.order.paidMethod = b.dataset.pm; $("save-error").hidden = true; }
+      if (box.id === "pay-method") $("pay-error").hidden = true;
+    });
+    $("order-discount").addEventListener("input", e => { state.order.discount = e.target.value === "" ? 0 : Number(e.target.value); renderTotals(); });
     $("paid-now").addEventListener("change", e => { state.order.paidNow = e.target.checked; state.order.paidAmount = null; renderOrder(); });
     $("paid-amount").addEventListener("input", e => {
       state.order.paidAmount = e.target.value === "" ? null : Math.max(0, Math.round(Number(e.target.value) || 0));

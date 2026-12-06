@@ -162,7 +162,7 @@ select t.as_user(:K);
 select t.runs('23 Kế toán ghi đối chiếu số dư khách A1',
   $$insert into public.balance_checks (customer_id, result) values ('10000000-0000-0000-0000-0000000000a1', 'ok')$$);
 select t.as_user(:O);
-select t.ok('24 Chủ thấy cả 3 lần đối chiếu số dư', (select count(*) = 3 from public.balance_checks));
+select t.ok('24 Chủ thấy cả 3 lần đối chiếu số dư', (select count(*) = 3 from public.balance_checks where customer_id::text like '10000000-%'));
 select t.as_user(:M);
 select t.ok('25 Marketing không thấy đối chiếu số dư', (select count(*) = 0 from public.balance_checks));
 select t.blocked('26 Marketing không ghi được đối chiếu số dư',
@@ -214,7 +214,7 @@ select t.as_admin();
 select t.blocked('48 Không xóa được đối chiếu tiền tuần', $$delete from public.cash_checks$$);
 select t.blocked('49 Không xóa được đối chiếu số dư', $$delete from public.balance_checks$$);
 select t.ok('50 Đối chiếu có trong nhật ký thay đổi',
-  (select count(*) filter (where table_name = 'cash_checks') = 3 and count(*) filter (where table_name = 'balance_checks') = 3 from public.audit_log));
+  (select count(*) filter (where table_name = 'cash_checks') = 3 and count(*) filter (where table_name = 'balance_checks') = 3 from public.audit_log where at >= now()));
 select t.ok('51 Đổi cài đặt và đổi giá có trong nhật ký thay đổi',
   (select count(*) filter (where table_name = 'settings' and action = 'update') >= 2 and count(*) filter (where table_name = 'group_prices') >= 2 from public.audit_log));
 select t.ok('52 Sao lưu có đủ 21 bảng, có 2 bảng đối chiếu',
