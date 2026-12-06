@@ -588,6 +588,7 @@ Chưa đạt hết các điểm dưới đây thì **chưa được tạo tài k
 Việc cần làm:
 - Tạo **tài khoản giả cho từng vai trò** trên bản chạy thử (không phải bản có dữ liệu thật): chủ, kế toán, nhân viên bán hàng A, nhân viên bán hàng B, marketing. A và B phụ trách hai nhóm khách giả khác nhau.
 - Chủ thêm tài khoản bằng cách mời qua email. Chức năng tự đăng ký vẫn tắt.
+- **Bắt buộc trước nhân viên đầu tiên (chủ yêu cầu 06/12/2026):** chiết khấu do bán hàng ghi phải **chờ chủ duyệt**, hoặc có **mức tối đa** (chủ chọn cách khi làm). Hiện bán hàng ghi chiết khấu được ngay, như sửa đơn giá; chưa làm xong việc này thì chưa tạo tài khoản nhân viên thật.
 
 ✅ Kiểm tra:
 - **Tài khoản A** không thấy khách của B (kể cả khi mở thẳng bằng đường link), không thấy giá vốn, không thấy tổng nợ, không xác nhận được khoản thu.
@@ -1159,6 +1160,8 @@ Việc cần làm:
   - 2bA: **chiết khấu theo đơn**, chỉ áp cho đơn đó. **Phải thêm 1 cột** `orders.discount_total` (không có chỗ nào sẵn để lưu). Tiền hàng của đơn = tổng dòng − chiết khấu; khoản thu thêm, khoản nợ và doanh thu tính trên số sau chiết khấu. Phiếu giao hàng in tiền hàng trước chiết khấu, chiết khấu, tiền hàng sau chiết khấu. Sửa được chiết khấu khi đơn chưa giao; đã giao thì khóa (giảm thêm thì dùng điều chỉnh). Kế toán không ghi chiết khấu.
   - AI tự chọn (chủ có thể đổi): bán hàng ghi được chiết khấu như sửa đơn giá; duyệt chiết khấu của bán hàng để đến lúc làm cổng nhân viên. Ô chiết khấu hiện cho mọi khách (không chỉ khách lẻ).
   - Bộ thử: `chiet_khau_kiem_thu.sql` 22/22; các bộ thử cũ vẫn đạt (bước 0 80, phần 1 42, phần 2 73, phần 3 63 gồm nhóm nợ đầu kỳ, phần 4 55 gồm đối chiếu tiền mặt/chuyển khoản). Bộ thử phần 4 sửa 2 chỗ đếm để không tính 2 lần đối chiếu số dư chủ đã ghi khi kiểm tra.
+- 06/12/2026: **Chủ xác nhận đạt: phần giá (giá sỉ/lẻ, giá riêng theo khách), chiết khấu theo đơn, chọn hình thức thu.** Chủ yêu cầu ghi vào cổng trước nhân viên đầu tiên: chiết khấu của bán hàng phải chờ duyệt hoặc có mức tối đa (đã ghi ở mục 7). Không đổi bảng thêm.
+  - Kiểm sao lưu: hàm xuất sao lưu đọc cả bảng nên tự có cột mới. Chạy thử hàm xuất trên bản chạy thử ngày 06/12/2026: 21 bảng, 63/63 đơn có cột `discount_total`. Code.gs chỉ kiểm tên bảng và số dòng, không cần dán bản mới. Sao lưu tự động đêm 05→06/12 đã chạy lúc 02:20 (nhật ký số 4). Sáng 07/12 xem nhật ký có dòng số 5.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
