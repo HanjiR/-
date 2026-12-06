@@ -1225,6 +1225,15 @@ Việc cần làm:
   - (a) Bỏ cả 2 ô ghi chú dòng đơn (nội bộ và in phiếu) khỏi nhập đơn, sửa đơn, lịch sử và phiếu. Hai cột `order_lines.internal_note` và `slip_note` vẫn còn trong bảng nhưng app không dùng, không xóa dữ liệu đã ghi; muốn bật lại thì chỉ sửa giao diện.
   - (b) Khách sỉ: phiếu mở ra là ngay "Bản gửi khách" (in Tên in trên phiếu). Bấm "Bản trong app" để xem tên loại đầy đủ, có cảnh báo không gửi khách. Khách lẻ: chỉ một bản, tên đầy đủ, không có nút chọn bản.
   - (c) Bản chạy thử: điền sẵn "Chả mực" làm Tên in trên phiếu cho CM-1 đến CM-5 và Chả mực chợ (file `supabase/ban-chay-thu/ten_in_cha_muc_20261206.sql`).
+- 06/12/2026: **Chủ xác nhận phần 2 (phiếu giao hàng) đạt.**
+- 06/12/2026: **Phần 3, màn "Chi phí tháng": AI giải thích 2 bảng mới, CHƯA LÀM, chờ chủ duyệt.** Điểm lưu: commit ghi mục này. Cả 2 bảng chỉ chủ xem và ghi (kế toán, bán hàng, marketing không thấy), không sửa, không xóa:
+  1. `monthly_expenses` (chi phí chung theo tháng): tháng, loại (thuê xưởng, lương, điện nước, quảng cáo, khác), số tiền (số nguyên đồng, khác 0; số âm là dòng điều chỉnh và bắt buộc ghi chú; loại "khác" bắt buộc ghi chú), ghi chú, người ghi, lúc ghi. Tháng đã chốt thì không ghi thêm được, phải mở lại tháng trước.
+  2. `month_closes` (chốt tháng): mỗi lần chốt hoặc mở lại là một dòng mới (không sửa dòng cũ). Dòng mới nhất cho biết tháng đang chốt hay đang mở. Lúc chốt, máy chủ tự tính và lưu lại: tiền hàng, giá vốn, lãi gộp, chi phí phát sinh, lãi sau chi phí, chi phí chung, lãi/lỗ thực, số dòng thiếu giá vốn, số đơn chưa duyệt lãi. Mở lại: chỉ chủ, bắt buộc ghi lý do (1a).
+  - Chỉ chốt được tháng đã qua. Tháng có dòng thiếu giá vốn hoặc đơn chưa duyệt lãi: đề xuất vẫn cho chốt nhưng hiện cảnh báo trước khi chốt và ghi lại số đó trong lần chốt.
+  - 3a: sau khi chốt, đơn của tháng đó vẫn điều chỉnh được; báo cáo tháng so số hiện tại với số đã lưu lúc chốt, khác thì hiện vàng "đã thay đổi X đ sau khi chốt". Không cần thêm bảng cho việc này.
+  - Nhắc ở Hôm nay: từ ngày 1 hằng tháng, khi tháng trước chưa có chi phí chung và chưa chốt.
+  - Báo cáo tháng: đã chốt thì hiện lãi/lỗ thực theo số đã chốt; chưa chốt thì hiện "tạm tính, chưa chốt".
+  - Sao lưu: thêm 2 bảng, thành 25 bảng.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
