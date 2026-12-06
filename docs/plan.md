@@ -1170,6 +1170,16 @@ Việc cần làm:
 - 06/12/2026: **Chủ hỏi 2 câu, AI đã giải thích, chờ chủ chọn (chưa làm):**
   1. **Lãi theo từng đơn:** khách xin giảm giá thì chủ cần cân đối để giữ lãi khoảng 60.000–70.000đ/kg. AI đề xuất: app tự lấy giá vốn theo ngày của đơn (không đổi bảng, vì giá vốn cũ không bị sửa), màn Nhập đơn hiện lãi mỗi kg từng dòng và lãi cả đơn (chỉ chủ thấy), có tính cả chiết khấu; dưới mức lãi tối thiểu (đặt trong Cài đặt) thì cảnh báo, không chặn. Hỏi lại chủ: "giảm cả giá vốn" là đổi loại hàng hoặc tỉ lệ cho riêng khách đó, hay chỉ là tính lại để biết còn lãi bao nhiêu.
   2. **Số lẻ khi cân:** đơn đã nhận số lẻ tới gram (lưu 3 chữ số sau dấu phẩy, ví dụ 5,5 kg hay 5,25 kg); nút +/− bước 0,5 kg, gõ tay được số khác; hàng tính theo cái thì chỉ số nguyên. Tiền = số lượng × đơn giá, làm tròn tới đồng. Kho thành phẩm (làm sau mốc 2 tuần) sẽ dùng cùng đơn vị và cùng cách lưu số lẻ.
+- 06/12/2026: **Chủ trả lời 2 câu trên.** Điểm lưu: commit ghi mục này. **AI đã giải thích cần thêm bảng/cột nào, CHƯA LÀM, chờ chủ duyệt.**
+  1. **Giá vốn theo từng dòng đơn (chọn B2, chỉ chủ):** ở Nhập đơn, tài khoản chủ có cột giá vốn cho từng dòng, mặc định lấy giá vốn sản phẩm, chủ chỉnh được cho riêng đơn đó. Bán hàng và kế toán không thấy giá vốn. Giá vốn gốc của sản phẩm không đổi. Mọi lần chỉnh vào nhật ký. Đơn đã giao thì chỉnh giá vốn phải qua dòng điều chỉnh có ghi lý do. Đơn do bán hàng ghi vào Chờ duyệt để chủ xem lãi, chỉnh giá vốn rồi duyệt.
+  2. **Giữ các yêu cầu trước:** chi phí phát sinh; báo cáo tháng có cột "Tổng chi phí" và "Lãi sau chi phí"; chỉ chủ thấy lãi (kế toán không thấy); nút + và − giữ bước 0,5 kg.
+- 06/12/2026: **Yêu cầu mới, CHƯA LÀM: màn "Chi phí tháng"** (chi phí chung).
+  - Chỉ chủ thấy và nhập. Mỗi khoản có: tháng, loại (thuê xưởng, lương, điện nước, quảng cáo, khác), số tiền (số nguyên đồng), ghi chú.
+  - Đầu tháng, màn Hôm nay nhắc nếu chưa nhập chi phí chung của tháng trước.
+  - Không sửa, không xóa; sai thì ghi dòng điều chỉnh. Có chốt tháng.
+  - Báo cáo tháng sau khi chốt hiện lãi/lỗ thực = "Lãi sau chi phí" của đơn hàng trừ chi phí chung.
+  - **Không tính hai lần:** nguyên liệu và hàng mua vào đã nằm trong giá vốn, không nhập vào chi phí chung.
+  - Thứ tự: làm sau khi xong phần giá vốn theo dòng đơn và chi phí phát sinh, và **trước cuối tháng đầu tiên chạy thật**. Trước khi làm phải giải thích bảng mới và chờ chủ duyệt.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
