@@ -1185,6 +1185,12 @@ Việc cần làm:
   - Sao lưu: 23 bảng; đã kiểm bản sao lưu đọc đủ dòng của 2 bảng chỉ chủ xem.
   - Bản chạy thử: chép bù giá vốn cho 87 dòng đơn cũ theo giá vốn tại ngày đặt (`supabase/ban-chay-thu/chep_bu_gia_von_20261206.sql`). Đơn cũ đã giao coi như đã duyệt; 4 đơn cũ chưa giao để trong Chờ duyệt để chủ thử.
   - Bộ thử máy chủ: `gia_von_dong_don_kiem_thu.sql` 76/76; bước 0 80, phần 1 42, phần 2 73, phần 3 63, phần 4 55, chiết khấu 22, giá vốn 17 đều đạt. Bộ thử trình duyệt đạt hết.
+- 06/12/2026: **Chủ xác nhận phần giá vốn, lãi và chi phí phát sinh đạt** (commit `c561b19`). Chủ tự đặt mức lãi tối thiểu thực tế trong Cài đặt.
+- 06/12/2026: **Màn "Chi phí tháng": AI đã giải thích bảng, CHƯA LÀM, chờ chủ duyệt.** Điểm lưu: commit ghi mục này. Đề xuất 2 bảng mới, chỉ chủ xem và ghi, không sửa không xóa:
+  1. `monthly_expenses` (chi phí chung): tháng, loại (thuê xưởng, lương, điện nước, quảng cáo, khác), số tiền (số nguyên đồng; số âm là dòng điều chỉnh, bắt buộc ghi chú), ghi chú.
+  2. `month_closes` (chốt tháng): mỗi lần chốt hoặc mở lại là một dòng mới; lúc chốt máy chủ tự tính và lưu lại các con số của tháng (tiền hàng, giá vốn, lãi gộp, chi phí phát sinh, lãi sau chi phí, chi phí chung, lãi/lỗ thực).
+  - Sao lưu: thêm 2 bảng (25 bảng). Câu hỏi chờ chủ trả lời: cho mở lại tháng đã chốt không; nhắc ở Hôm nay từ ngày nào; sau khi chốt mà đơn tháng đó bị điều chỉnh thì xử lý thế nào.
+- 06/12/2026: **Chủ hỏi: phiếu giao hàng không cho khách sỉ biết chả mực loại nào; hệ thống của chủ vẫn biết.** AI đã đưa cách làm, CHƯA LÀM, chờ chủ chọn.
 - 06/12/2026: **Yêu cầu mới, CHƯA LÀM: màn "Chi phí tháng"** (chi phí chung).
   - Chỉ chủ thấy và nhập. Mỗi khoản có: tháng, loại (thuê xưởng, lương, điện nước, quảng cáo, khác), số tiền (số nguyên đồng), ghi chú.
   - Đầu tháng, màn Hôm nay nhắc nếu chưa nhập chi phí chung của tháng trước.
