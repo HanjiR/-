@@ -262,7 +262,11 @@
     const exp = (o.expenses || []).reduce((s, e) => s + e.amount, 0) + (o.shippingCost || 0) + (extra || 0);
     return profitOf(items, revenue, exp);
   }
-  // Báo cáo lãi theo tháng (chỉ chủ): các đơn đã giao, theo ngày giao (giống báo cáo Giao). Mỗi tháng có trong [from, to] một dòng.
+  // Ngày tính tháng của đơn đã giao (phần 3, 06/12/2026): ngày giao (app ghi theo giờ Việt Nam lúc bấm giao);
+  // thiếu ngày giao thì lấy giờ giao máy chủ ghi, đổi sang giờ Việt Nam. Không lấy giờ máy chủ trước: đơn nhập từ sổ cũ
+  // có giờ đó là lúc nhập. Máy chủ dùng cùng quy tắc (private.order_month) khi chốt tháng.
+  function profitDay(o) { return o.deliveryOn || (o.deliveredAt ? dateOf(o.deliveredAt) : null); }
+  // Báo cáo lãi theo tháng (chỉ chủ): các đơn đã giao, theo ngày giao thật (giờ Việt Nam). Mỗi tháng có trong [from, to] một dòng.
   function monthlyProfit(D, from, to) {
     const months = [];
     for (let m = from.slice(0, 7); m <= to.slice(0, 7); ) {
@@ -272,8 +276,9 @@
     }
     const rows = Object.fromEntries(months.map(m => [m, { month: m, orders: 0, revenue: 0, cost: 0, expenses: 0, missing: 0 }]));
     D.customers.forEach(c => c.orders.forEach(o => {
-      if (o.status !== "delivered" || !o.deliveryOn || o.deliveryOn < from || o.deliveryOn > to) return;
-      const r = rows[o.deliveryOn.slice(0, 7)]; if (!r) return;
+      const day = o.status === "delivered" ? profitDay(o) : null;
+      if (!day || day < from || day > to) return;
+      const r = rows[day.slice(0, 7)]; if (!r) return;
       const p = orderProfit(D, o);
       r.orders++; r.revenue += p.revenue; r.expenses += p.expenses; r.missing += p.missing;
       if (!p.missing) r.cost += p.cost;
@@ -283,6 +288,30 @@
       return { month: m, orders: r.orders, revenue: r.revenue, cost: ok ? r.cost : null, gross: ok ? r.revenue - r.cost : null,
         expenses: r.expenses, totalCost: ok ? r.cost + r.expenses : null, profit: ok ? r.revenue - r.cost - r.expenses : null, missing: r.missing };
     });
+  }
+
+  // Chi phí chung của một tháng ("yyyy-mm"), chỉ chủ (phần 3, 06/12/2026): theo từng loại, nhóm Lương, tổng.
+  // Loại đã ẩn vẫn tính (khoản cũ không mất). Dòng số âm là điều chỉnh.
+  function monthGeneral(D, month) {
+    const cats = D.expCats || [], rows = (D.monthlyExp || []).filter(e => e.month.slice(0, 7) === month);
+    const byCat = cats.map(c => {
+      const items = rows.filter(e => Number(e.category_id) === Number(c.id)).sort((a, b) => (a.created_at || "").localeCompare(b.created_at || ""));
+      return { cat: c, items, total: items.reduce((x, e) => x + Number(e.amount), 0) };
+    }).filter(g => g.items.length);
+    const total = rows.reduce((x, e) => x + Number(e.amount), 0);
+    const salary = byCat.filter(g => g.cat.is_salary).reduce((x, g) => x + g.total, 0);
+    return { byCat, total, salary, count: rows.length, hasSalary: byCat.some(g => g.cat.is_salary) };
+  }
+  // Trạng thái chốt của tháng: lần chốt hoặc mở lại mới nhất (null = chưa chốt lần nào), lần chốt mới nhất, lịch sử (mới nhất trước).
+  function closeState(D, month) {
+    const hist = (D.closes || []).filter(c => c.month.slice(0, 7) === month).sort((a, b) => Number(b.id) - Number(a.id));
+    const last = hist[0] || null;
+    return { closed: !!last && last.action === "close", last, lastClose: hist.find(c => c.action === "close") || null, hist };
+  }
+  // Tháng trước của "yyyy-mm" và tháng sau.
+  function monthShift(month, n) {
+    const [y, m] = month.split("-").map(Number), d = new Date(Date.UTC(y, m - 1 + n, 1));
+    return d.toISOString().slice(0, 7);
   }
 
   // Giá vốn đã điều chỉnh (chỉ chủ): các dòng của đơn đã giao trong [from, to] dùng giá vốn khác giá vốn sản phẩm tại ngày đặt đơn.
@@ -297,7 +326,8 @@
     };
     const groups = {};
     D.customers.forEach(c => c.orders.forEach(o => {
-      if (o.status !== "delivered" || !o.deliveryOn || o.deliveryOn < from || o.deliveryOn > to) return;
+      const pday = o.status === "delivered" ? profitDay(o) : null;
+      if (!pday || pday < from || pday > to) return;
       o.lines.forEach(l => {
         if (!l.cost) return;
         const day = o.orderedOn || o.deliveryOn, def = defaultAt(l.sku, day);
@@ -619,7 +649,7 @@
     return contacts.filter(x => x.customer_id === cid).sort((a, b) => b.contacted_at.localeCompare(a.contacted_at));
   }
 
-  root.HH86Logic = { RETAIL_GROUP, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
+  root.HH86Logic = { RETAIL_GROUP, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
     todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, adjustmentGroups, RETURN_DAYS,

@@ -45,6 +45,7 @@
         <p id="today-date" class="muted"></p>
         <div id="today-approve" class="block approve" hidden></div>
         <div id="today-recon" class="block recon-line" hidden></div>
+        <div id="today-monthly" class="block recon-line" hidden></div>
         <div id="today-kpis" class="kpis"></div>
         <div id="today-deliver" class="block" hidden></div>
         <div id="today-groups" class="chips" role="group"></div>
@@ -183,6 +184,13 @@
           <div id="rc-cash-body"></div>
         </div>
         <div class="block" id="rc-balance-body"></div>
+      </section>
+
+      <!-- Phần 3 (06/12/2026): Chi phí tháng (chỉ chủ) -->
+      <section id="screen-monthly" class="screen" hidden aria-labelledby="monthly-title">
+        <button type="button" class="link" id="monthly-back" data-i18n="recon.back"></button>
+        <h1 id="monthly-title" data-i18n="mx.title"></h1>
+        <div id="monthly-body"></div>
       </section>
 
       <!-- Phần 4: Cài đặt (chỉ chủ) -->

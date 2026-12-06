@@ -20,13 +20,15 @@ import sys
 
 # Thứ tự nạp theo ràng buộc giữa các bảng.
 TABLES = ["roles", "profiles", "settings", "customer_groups", "customers", "products", "product_costs",
-          "group_prices", "promises", "orders", "order_lines", "order_line_costs", "order_expenses", "order_adjustments", "receivables", "payments",
+          "group_prices", "promises", "orders", "order_lines", "order_line_costs", "order_expenses", "order_adjustments",
+          "expense_categories", "monthly_expenses", "month_closes", "receivables", "payments",
           "deposit_uses", "payment_allocations", "contacts", "balance_checks", "cash_checks", "backup_log", "audit_log"]
 # 05/12/2026: thêm "contacts" (lần liên hệ, phần 1). File sao lưu cũ chưa có bảng này vẫn khôi phục được (bỏ qua bảng thiếu).
 # 05/12/2026: thêm "deposit_uses" (lần trừ cọc, phần 3): 19 bảng.
 # 05/12/2026: thêm "balance_checks", "cash_checks" (đối chiếu, phần 4): 21 bảng.
 # 06/12/2026: thêm "order_line_costs" (giá vốn dòng đơn), "order_expenses" (chi phí phát sinh): 23 bảng.
-IDENTITY_ID = ["product_costs", "order_line_costs", "group_prices", "payment_allocations", "backup_log", "audit_log"]
+# 06/12/2026 (phần 3): thêm "expense_categories" (loại chi phí chung), "monthly_expenses" (chi phí chung theo tháng), "month_closes" (chốt tháng): 26 bảng.
+IDENTITY_ID = ["product_costs", "order_line_costs", "expense_categories", "month_closes", "group_prices", "payment_allocations", "backup_log", "audit_log"]
 GENERATED = {"orders": ["grand_total"], "receivables": ["total_amount"]}
 
 FINGERPRINT_SQL = "set timezone = 'UTC';\n" + "\nunion all\n".join(
@@ -83,9 +85,9 @@ def restore_sql(src, out):
             continue
         cols = [c for c in rows[0].keys() if c not in GENERATED.get(t, [])]
         collist = ", ".join(cols)
-        # Bảng roles, settings đã có dòng mặc định từ migrations: ghi đè bằng dữ liệu sao lưu.
+        # Bảng roles, settings, expense_categories đã có dòng mặc định từ migrations: ghi đè bằng dữ liệu sao lưu.
         conflict = " on conflict (code) do update set created_at = excluded.created_at, created_by = excluded.created_by" if t == "roles" else \
-            " on conflict (id) do update set " + ", ".join(f"{c} = excluded.{c}" for c in cols if c != "id") if t == "settings" else ""
+            " on conflict (id) do update set " + ", ".join(f"{c} = excluded.{c}" for c in cols if c != "id") if t in ("settings", "expense_categories") else ""
         lines.append(f"insert into public.{t} ({collist}) overriding system value "
                      f"select {collist} from json_populate_recordset(null::public.{t}, {sql_str(raw)}::json){conflict};")
     # Đặt lại bộ đếm của các cột số tự tăng, để dòng mới sau khôi phục không trùng số.

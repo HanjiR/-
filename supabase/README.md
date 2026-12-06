@@ -7,8 +7,9 @@
 - `tests/phan4_kiem_thu.sql`: bộ kiểm thử phần 4 (đối chiếu tiền tuần, đối chiếu số dư với khách, cài đặt chung, bảng giá, sản phẩm, nhóm khách) theo từng vai trò.
 - `tests/chiet_khau_kiem_thu.sql`: bộ kiểm thử chiết khấu theo đơn (cột `orders.discount_total`): tiền hàng sau chiết khấu, thu thêm, khoản nợ, quyền từng vai trò, khóa khi đã giao.
 - `tests/gia_von_kiem_thu.sql`: bộ kiểm thử giá vốn (`product_costs`): chỉ chủ thêm, không sửa dòng cũ, ngày đã qua tự thành hôm nay, chỉ chủ xem (từ 06/12/2026 kế toán không còn xem), bán hàng và marketing không thấy.
-- `tests/gia_von_dong_don_kiem_thu.sql`: bộ kiểm thử giá vốn theo dòng đơn, giá vốn riêng theo khách, chi phí phát sinh, duyệt lãi, sao lưu 23 bảng (76 mục).
+- `tests/gia_von_dong_don_kiem_thu.sql`: bộ kiểm thử giá vốn theo dòng đơn, giá vốn riêng theo khách, chi phí phát sinh, duyệt lãi, sao lưu (76 mục).
 - `tests/phieu_giao_kiem_thu.sql`: bộ kiểm thử Tên in trên phiếu, ghi chú nội bộ và ghi chú in phiếu (31 mục).
+- `tests/chi_phi_thang_kiem_thu.sql`: bộ kiểm thử ngày tự điền theo giờ Việt Nam (mọi phút 00:00–06:59), loại chi phí chung, chi phí chung theo tháng, tháng theo giờ Việt Nam (23:30 cuối tháng, 00:30 đầu tháng), chốt tháng, mở lại, quyền, sao lưu 26 bảng (89 mục).
 - `tests/phan1_kiem_thu.sql`: bộ kiểm thử bảng lần liên hệ và quyền của từng vai trò (chủ, kế toán, bán hàng A/B, marketing, chưa đăng nhập). Cả hai bộ thử chạy trong một giao dịch rồi `ROLLBACK` ở cuối, nên không để lại dữ liệu. Chỉ chạy trên cơ sở dữ liệu thử có dữ liệu giả.
 
 ## Bước 0
@@ -31,6 +32,7 @@
 | `20261206120000_gia_von.sql` | Chủ chọn A: giá vốn sửa trong Cài đặt. Đổi quy tắc bảng `product_costs` giống bảng giá bán: không sửa dòng cũ (lỗi `HH86_COST_LOCKED`), ngày đã qua tự thành hôm nay, một ngày đổi nhiều lần được. Không thêm bảng, không thêm cột. |
 | `20261206140000_gia_von_dong_don.sql` | Chủ duyệt 06/12/2026: bảng `order_line_costs` (giá vốn từng dòng đơn, máy chủ tự điền giá vốn riêng của khách hoặc của sản phẩm; chủ chỉnh là thêm dòng; đơn đã giao phải có lý do) và `order_expenses` (chi phí phát sinh: xốp, đá, túi/hộp, tem/nhãn, khác), cả hai chỉ chủ xem và ghi, không sửa không xóa; cột `orders.profit_approved_at/by` (duyệt lãi, không chặn giao); cột `settings.min_margin_per_kg`; kế toán thôi xem giá vốn; sao lưu 23 bảng. |
 | `20261206160000_phieu_giao_ten_in.sql` | Chủ duyệt 06/12/2026 (phần 2, phiếu giao): cột `products.slip_name` (Tên in trên phiếu gửi khách sỉ, chỉ chủ sửa), `order_lines.internal_note` (ghi chú nội bộ, không in) và `order_lines.slip_note` (ghi chú in phiếu). Không thêm bảng, không đổi quyền. |
+| `20261206180000_chi_phi_thang.sql` | Chủ duyệt 06/12/2026 (phần 3, Chi phí tháng): ngày tự điền của `orders.ordered_on`, `payments.paid_on`, `promises.promised_on` theo giờ Việt Nam (chỉ đổi mặc định, không sửa dữ liệu cũ); bảng `expense_categories` (loại chi phí chung, chủ tự thêm/sửa/ẩn, có sẵn 8 loại), `monthly_expenses` (chi phí chung theo tháng, không sửa không xóa, tháng đã chốt không ghi thêm), `month_closes` (chốt/mở lại tháng, máy chủ tự tính và lưu số liệu lúc chốt, mở lại phải có lý do), cả ba chỉ chủ; hàm `hh86_so_lieu_thang` (chỉ chủ); tháng của đơn theo ngày giao (giờ Việt Nam); sao lưu 26 bảng. |
 | `ban-chay-thu/chep_bu_gia_von_20261206.sql` | CHỈ bản chạy thử: chép bù giá vốn cho dòng đơn cũ theo giá vốn tại ngày đặt; đơn cũ đã giao coi như đã duyệt lãi. Không chạy trên dự án chính thức. |
 
 ## Dữ liệu giả (chỉ cho project chạy thử)

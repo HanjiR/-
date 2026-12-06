@@ -123,8 +123,8 @@ select t.ok('15 Giá vốn có sẵn không bị đổi',
               where p.id is null or p.cost <> b.cost or p.effective_from <> b.effective_from or p.sku <> b.sku));
 select t.ok('16 Mỗi lần thêm giá vốn có trong nhật ký thay đổi',
   (select count(*) = 3 from public.audit_log where table_name = 'product_costs' and at >= now()));
-select t.ok('17 Sao lưu đủ 23 bảng (từ 06/12/2026), có bảng giá vốn',
-  (select count(*) = 23 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
+select t.ok('17 Sao lưu đủ 26 bảng (từ phần 3, 06/12/2026), có bảng giá vốn',
+  (select count(*) = 26 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
   and ((public.hh86_sao_luu_xuat() -> 'tables')::jsonb) ? 'product_costs');
 
 -- Kết quả -----------------------------------------------------------------------------------

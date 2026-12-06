@@ -121,11 +121,15 @@
     ]);
     // Giá vốn, giá vốn dòng đơn, chi phí phát sinh: chỉ tải khi là chủ. Máy chủ cũng chặn: người khác không đọc được.
     const owner = !!me && me.role === "owner";
-    const [productCosts, lineCosts, expenses] = owner ? await Promise.all([
+    // Phần 3 (06/12/2026): loại chi phí chung, chi phí chung theo tháng, chốt tháng — cũng chỉ chủ.
+    const [productCosts, lineCosts, expenses, expCats, monthlyExp, closes] = owner ? await Promise.all([
       must(sb.from("product_costs").select("id, sku, cost, effective_from")),
       must(sb.from("order_line_costs").select("id, order_line_id, sku, unit_cost, source, kind, note, created_at, created_by")),
       must(sb.from("order_expenses").select("id, order_id, kind, amount, note, created_at")),
-    ]) : [[], [], []];
+      must(sb.from("expense_categories").select("id, name, is_salary, note_required, sort_order, is_active").order("sort_order").order("id")),
+      must(sb.from("monthly_expenses").select("id, month, category_id, amount, note, created_at, created_by")),
+      must(sb.from("month_closes").select("id, month, action, reason, orders_count, revenue, cost, gross, order_expenses, profit_after, general_expenses, salary_total, net, missing_cost_lines, unapproved_orders, created_at, created_by")),
+    ]) : [[], [], [], [], [], []];
     D = L.buildModel({ settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles, payments, allocations, credits, adjustments,
       productCosts, lineCosts, expenses }, today);
     D.longAgoPct = settings.long_ago_factor_pct;
@@ -144,6 +148,9 @@
     D.cashChecks = cashChecks;
     D.todayLimit = settings.today_limit || 10;
     D.raw = { settings, groups, products, groupPrices, costs: productCosts };
+    D.expCats = expCats;
+    D.monthlyExp = monthlyExp;
+    D.closes = closes;
   }
 
   async function enterApp() {
@@ -182,11 +189,13 @@
     $("screen-report").hidden = screen !== "report";
     $("screen-recon").hidden = screen !== "recon";
     $("screen-settings").hidden = screen !== "settings";
-    const tab = screen === "recon" || screen === "settings" ? "report" : screen;
+    $("screen-monthly").hidden = screen !== "monthly";
+    const tab = screen === "recon" || screen === "settings" || screen === "monthly" ? "report" : screen;
     document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.screen === tab));
     if (screen === "today") renderToday();
     if (screen === "recon") { rc.notice = ""; rc.error = ""; openRecon(); }
     if (screen === "settings") { st.notice = {}; st.error = {}; renderSettings(); }
+    if (screen === "monthly") openMonthly();
     if (screen === "order") renderOrder();
     if (screen === "report") renderReport();
     window.scrollTo(0, 0);
@@ -489,6 +498,7 @@
     $("today-less").hidden = todayState.shown <= todayLimit();
     renderKpis(tk);
     renderDeliveries();
+    renderTodayMonthly();
     $("today-notice").hidden = !todayState.notice;
     $("today-notice").textContent = todayState.notice;
     const h = tk.hidden.length;
@@ -1249,6 +1259,166 @@
     $("today-recon").innerHTML = n ? `<span>${t("recon.todayLine", { n })}</span> <button type="button" class="link" data-go="recon">${t("recon.view")}</button>` : "";
   }
 
+  // ---------- Phần 3 (06/12/2026): màn Chi phí tháng (chỉ chủ) ----------
+  // Chi phí chung theo tháng (loại do chủ tự đặt trong Cài đặt), số liệu tháng do máy chủ tính, chốt tháng và mở lại.
+  // Tháng tính theo giờ Việt Nam. Chỉ chốt được tháng đã qua. Mở lại phải có lý do.
+  const mx = { month: null, fig: null, figMonth: null, loading: false, error: "", notice: "", busy: false,
+    confirm: "", reason: "", showMissing: false, showUnapproved: false, form: { cat: "", amount: "", note: "" } };
+  const curMonth = () => D.today.slice(0, 7);
+  const mxWho = id => (D.names && D.names[id]) || t("approve.unknown");
+  const monthLabel = m => { const [y, mm] = m.split("-").map(Number); return t("report.label.month", { m: mm, y }); };
+  const monthLower = m => { const [y, mm] = m.split("-").map(Number); return t("mx.monthLower", { m: mm, y }); };
+  const tsText = ts => { const p = vnParts(ts); return `${p.hm} ${fmtDate(p.date)}`; };
+  // Nhắc ở Hôm nay: từ ngày 1 hằng tháng, khi tháng trước chưa có khoản chi phí chung nào và chưa chốt.
+  function renderTodayMonthly() {
+    const el = $("today-monthly");
+    const prev = isOwner() ? L.monthShift(curMonth(), -1) : null;
+    const show = !!prev && !L.monthGeneral(D, prev).count && !L.closeState(D, prev).closed;
+    el.hidden = !show;
+    el.innerHTML = show ? `<span>${t("mx.todayLine", { month: monthLabel(prev) })}</span> <button type="button" class="link" data-mx-open="${prev}">${t("mx.open")}</button>` : "";
+  }
+  function openMonthly(month) {
+    if (!isOwner()) return show("today");
+    mx.month = month || mx.month || L.monthShift(curMonth(), -1);
+    mx.error = ""; mx.notice = ""; mx.confirm = ""; mx.reason = ""; mx.showMissing = false; mx.showUnapproved = false;
+    renderMonthly();
+    loadFigures();
+  }
+  async function loadFigures() {
+    const m = mx.month;
+    mx.loading = true; renderMonthly();
+    try {
+      const f = await must(sb.rpc("hh86_so_lieu_thang", { p_month: m + "-01" }));
+      if (mx.month === m) { mx.fig = f; mx.figMonth = m; }
+    } catch (er) { mx.error = t("mx.figFailed", { reason: reason(er) }); }
+    mx.loading = false;
+    if (state.screen === "monthly") renderMonthly();
+  }
+  function figuresHtml(f, closedRow) {
+    const na = t("common.na"), v = x => x === null || x === undefined ? na : money(Number(x));
+    const neg = x => x !== null && x !== undefined && Number(x) < 0 ? " loss-text" : "";
+    return `<dl class="kv mx-fig">
+        <dt>${t("pr.revenue")}</dt><dd class="money">${v(f.revenue)}</dd>
+        <dt>${t("pr.cost")}</dt><dd class="money">${v(f.cost)}</dd>
+        <dt>${t("pr.gross")}</dt><dd class="money">${v(f.gross)}</dd>
+        <dt>${t("pr.expenses")}</dt><dd class="money">${v(f.order_expenses)}</dd>
+        <dt>${t("pr.profit")}</dt><dd class="money${neg(f.profit_after)}">${v(f.profit_after)}</dd>
+        <dt>${t("mx.general")}</dt><dd class="money">${v(f.general_expenses)}</dd>
+        ${Number(f.salary_total) ? `<dt class="small muted">${t("mx.salaryOf")}</dt><dd class="money small muted">${v(f.salary_total)}</dd>` : ""}
+        <dt><b>${t("mx.net")}</b></dt><dd class="money${neg(f.net)}" data-mx-net><b>${v(f.net)}</b></dd>
+      </dl>
+      <p class="small muted">${closedRow ? t("mx.figClosed", { at: tsText(closedRow.created_at) }) : t("mx.figDraft")}${Number(f.orders_count) >= 0 ? " · " + t("report.orders", { n: f.orders_count }) : ""}</p>
+      ${Number(f.missing_cost_lines) ? `<p class="warning small">${t("cost.missingLines", { n: f.missing_cost_lines })}</p>` : ""}`;
+  }
+  // 3a: số hiện tại khác số đã chốt thì hiện vàng "đã thay đổi X đ sau khi chốt".
+  function changedSinceClose(cur, row) {
+    if (!cur || !row) return "";
+    const a = row.net === null ? null : Number(row.net), b = cur.net === null ? null : Number(cur.net);
+    if (a !== null && b !== null) return a === b ? "" : t("mx.changed", { amount: (b - a > 0 ? "+" : "−") + money(Math.abs(b - a)), now: money(b) });
+    if (a === null && b === null && Number(row.missing_cost_lines) === Number(cur.missing_cost_lines) && Number(row.revenue) === Number(cur.revenue)) return "";
+    return a === b ? "" : t("mx.changedNa", { now: b === null ? t("common.na") : money(b) });
+  }
+  function renderMonthly() {
+    const m = mx.month, cur = curMonth(), g = L.monthGeneral(D, m), cs = L.closeState(D, m);
+    const past = m < cur, canAdd = m <= cur && !cs.closed;
+    const f = mx.figMonth === m ? mx.fig : null;
+    const cats = (D.expCats || []).filter(c => c.is_active);
+    const selCat = cats.find(c => String(c.id) === String(mx.form.cat)) || null;
+    const items = g.byCat.map(x => `<li class="mx-cat" data-mx-cat="${x.cat.id}">
+        <div class="row"><b>${esc(x.cat.name)}${x.cat.is_active ? "" : ` <span class="small muted">(${t("settings.hiddenTag")})</span>`}</b><b class="money">${money(x.total)}</b></div>
+        <ul class="mx-items">${x.items.map(e => `<li class="small${Number(e.amount) < 0 ? " warn-text" : ""}"><span class="money">${money(Number(e.amount))}</span>${e.note ? " · " + esc(e.note) : ""}
+          <span class="muted"> · ${esc(mxWho(e.created_by))} · ${e.created_at ? tsText(e.created_at) : t("approve.unknown")}</span></li>`).join("")}</ul></li>`).join("");
+    const lc = cs.lastClose;
+    const missingList = f && mx.showMissing ? `<ul class="mx-list" data-mx-missing-list>${f.missing_list.map(x => `<li class="small">${t("mx.missingItem", { no: x.order_no, customer: esc(x.customer), product: esc(x.product) })}${x.adjustment ? " · " + t("mx.fromAdj") : ""}</li>`).join("")}</ul>` : "";
+    const unapprovedList = f && mx.showUnapproved ? `<ul class="mx-list" data-mx-unapproved-list>${f.unapproved_list.map(x => `<li class="small">${t("mx.unapprovedItem", { no: x.order_no, customer: esc(x.customer) })}</li>`).join("")}</ul>` : "";
+    let closeBlock = "";
+    if (cs.closed) {
+      closeBlock = `<label class="field"><span>${t("mx.reopenReason")}</span><input id="mx-reason" type="text" maxlength="500" value="${esc(mx.reason)}" placeholder="${esc(t("mx.reopenPh"))}"></label>
+        <button type="button" class="${mx.confirm === "reopen" ? "primary" : "secondary"}" data-mx-reopen${mx.busy ? " disabled" : ""}>${t(mx.confirm === "reopen" ? "mx.reopenConfirm" : "mx.reopen", { month: monthLower(m) })}</button>`;
+    } else if (!past) {
+      closeBlock = `<p class="muted small">${t("mx.onlyPast")}</p>`;
+    } else if (f) {
+      const nm = Number(f.missing_cost_lines), nu = Number(f.unapproved_orders);
+      closeBlock = `${nm ? `<p class="warning small" data-mx-warn-missing>${t("mx.warnMissing", { n: nm })} <button type="button" class="link" data-mx-toggle="missing">${t(mx.showMissing ? "mx.hideList" : "mx.showList")}</button></p>${missingList}` : ""}
+        ${nu ? `<p class="warning small" data-mx-warn-unapproved>${t("mx.warnUnapproved", { n: nu })} <button type="button" class="link" data-mx-toggle="unapproved">${t(mx.showUnapproved ? "mx.hideList" : "mx.showList")}</button></p>${unapprovedList}` : ""}
+        ${nm || nu ? `<p class="small">${t("mx.warnSaved")}</p>` : ""}
+        <button type="button" class="${mx.confirm === "close" ? "primary" : "secondary"}" data-mx-close${mx.busy || mx.loading ? " disabled" : ""}>${t(mx.confirm === "close" ? "mx.closeConfirm" : "mx.close", { month: monthLower(m) })}</button>`;
+    }
+    $("monthly-body").innerHTML = `
+      <div class="period-nav">
+        <button type="button" class="link" data-mx-month="${L.monthShift(m, -1)}">${t("report.prev")}</button>
+        <b id="mx-label">${monthLabel(m)}</b>
+        <button type="button" class="link" data-mx-month="${L.monthShift(m, 1)}"${m >= cur ? " disabled" : ""}>${t("report.next")}</button>
+      </div>
+      <p class="mx-status ${cs.closed ? "closed" : "open"}" data-mx-status>${cs.closed
+        ? t("mx.statusClosed", { at: tsText(cs.last.created_at), who: esc(mxWho(cs.last.created_by)) })
+        : t(cs.last ? "mx.statusReopened" : "mx.statusOpen")}</p>
+      ${mx.notice ? `<p class="notice" role="status">${esc(mx.notice)}</p>` : ""}
+      ${mx.error ? `<p class="error small" role="alert">${esc(mx.error)}</p>` : ""}
+      <section class="block" id="mx-general">
+        <div class="block-title">${t("mx.generalTitle")}</div>
+        <p class="muted small">${t("mx.generalHint")}</p>
+        ${g.count ? `<ul class="mx-cats">${items}</ul>
+          ${g.hasSalary ? `<div class="row mx-salary" data-mx-salary><span>${t("mx.salaryTotal")}</span><b class="money">${money(g.salary)}</b></div>` : ""}
+          <div class="row grand" data-mx-total><span>${t("mx.generalTotal")}</span><b class="money">${money(g.total)}</b></div>`
+          : `<p class="muted small">${t("mx.noGeneral")}</p>`}
+        ${canAdd ? `<div class="mx-add">
+          <select id="mx-cat" aria-label="${esc(t("mx.cat"))}"><option value="">${t("mx.pickCat")}</option>${cats.map(c => `<option value="${c.id}"${String(c.id) === String(mx.form.cat) ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select>
+          <input id="mx-amount" type="number" inputmode="numeric" step="1000" value="${esc(mx.form.amount)}" placeholder="${esc(t("mx.amountPh"))}" aria-label="${esc(t("mx.amount"))}">
+          <input id="mx-note" type="text" maxlength="500" value="${esc(mx.form.note)}" placeholder="${esc(t(selCat && selCat.note_required ? "mx.notePhRequired" : "mx.notePh"))}" aria-label="${esc(t("mx.note"))}">
+          <button type="button" class="primary" data-mx-add${mx.busy ? " disabled" : ""}>${t("mx.add")}</button></div>
+          <p class="muted small">${t("mx.addHint")}</p>`
+          : cs.closed ? `<p class="muted small">${t("mx.closedNoAdd")}</p>` : ""}
+      </section>
+      <section class="block" id="mx-figures">
+        <div class="block-title">${t("mx.figTitle")}</div>
+        ${cs.closed && lc ? `${figuresHtml(lc, lc)}${f && changedSinceClose(f, lc) ? `<p class="warning small" data-mx-changed>${changedSinceClose(f, lc)}</p>` : ""}`
+          : f ? figuresHtml(f, null) : `<p class="muted small">${t(mx.loading ? "mx.loading" : "mx.noFig")}</p>`}
+      </section>
+      <section class="block" id="mx-close">
+        <div class="block-title">${t("mx.closeTitle")}</div>
+        ${closeBlock}
+        ${cs.hist.length ? `<ol class="mx-hist" data-mx-hist>${cs.hist.map(h => `<li class="small">${t(h.action === "close" ? "mx.histClose" : "mx.histReopen",
+          { at: tsText(h.created_at), who: esc(mxWho(h.created_by)), net: h.net === null ? t("common.na") : money(Number(h.net)), reason: esc(h.reason || "") })}
+          ${h.action === "close" && (h.missing_cost_lines || h.unapproved_orders) ? " · " + t("mx.histWarn", { m: h.missing_cost_lines || 0, u: h.unapproved_orders || 0 }) : ""}</li>`).join("")}</ol>` : ""}
+      </section>`;
+  }
+  async function onMonthlyClick(e) {
+    const b = e.target.closest("button"); if (!b || b.disabled) return;
+    if (b.dataset.mxMonth) { mx.month = b.dataset.mxMonth; mx.fig = null; mx.figMonth = null; return openMonthly(mx.month); }
+    if (b.dataset.mxToggle) { const k = b.dataset.mxToggle === "missing" ? "showMissing" : "showUnapproved"; mx[k] = !mx[k]; return renderMonthly(); }
+    const run = async (fn, okText) => {
+      mx.busy = true; mx.error = ""; mx.notice = ""; renderMonthly();
+      try { await fn(); await reloadAll(); mx.notice = okText; }
+      catch (er) { mx.error = reason(er); }
+      mx.busy = false; mx.confirm = "";
+      renderMonthly(); loadFigures();
+    };
+    if (b.hasAttribute("data-mx-add")) {
+      const cat = (D.expCats || []).find(c => String(c.id) === String(mx.form.cat));
+      const amount = Number(mx.form.amount), note = mx.form.note.trim();
+      if (!cat) { mx.error = t("mx.needCat"); return renderMonthly(); }
+      if (!Number.isInteger(amount) || amount === 0) { mx.error = t("mx.needAmount"); return renderMonthly(); }
+      if ((amount < 0 || cat.note_required) && !note) { mx.error = t(amount < 0 ? "mx.needNoteAdjust" : "mx.needNoteCat", { cat: cat.name }); return renderMonthly(); }
+      return run(async () => {
+        await must(sb.from("monthly_expenses").insert({ month: mx.month + "-01", category_id: cat.id, amount, note: note || null }).select("id").single());
+        mx.form = { cat: mx.form.cat, amount: "", note: "" };
+      }, t("mx.added", { cat: cat.name, amount: money(amount) }));
+    }
+    if (b.hasAttribute("data-mx-close")) {
+      if (mx.confirm !== "close") { mx.confirm = "close"; return renderMonthly(); }
+      return run(() => must(sb.from("month_closes").insert({ month: mx.month + "-01", action: "close" }).select("id").single()),
+        t("mx.closed", { month: monthLower(mx.month) }));
+    }
+    if (b.hasAttribute("data-mx-reopen")) {
+      if (!mx.reason.trim()) { mx.error = t("mx.needReason"); return renderMonthly(); }
+      if (mx.confirm !== "reopen") { mx.confirm = "reopen"; return renderMonthly(); }
+      const r = mx.reason.trim();
+      return run(async () => { await must(sb.from("month_closes").insert({ month: mx.month + "-01", action: "reopen", reason: r }).select("id").single()); mx.reason = ""; },
+        t("mx.reopened", { month: monthLower(mx.month) }));
+    }
+  }
+
   // ---------- Phần 4: màn Đối chiếu theo tuần (chủ, kế toán) ----------
   // Tuần: thứ Hai đến Chủ nhật. Tiền theo app: khoản thu đã xác nhận, tách trả nợ và tiền cọc (máy chủ tính).
   const rc = { anchor: null, app: null, error: "", notice: "", busy: false, loading: false };
@@ -1448,11 +1618,28 @@
         </div>
         ${msgHtml("products")}
       </section>
+      <section class="block" id="set-ecats">
+        <div class="block-title">${t("ecat.title")}</div>
+        <p class="muted small">${t("ecat.hint")}</p>
+        <ul class="set-rows">${(D.expCats || []).map(c => `<li class="set-row ecat-row${c.is_active ? "" : " off"}" data-ecat="${c.id}">
+          <input type="text" maxlength="60" data-ecname="${c.id}" value="${esc(c.name)}" aria-label="${esc(t("ecat.name"))}">
+          <label class="small"><input type="checkbox" data-ecsal="${c.id}"${c.is_salary ? " checked" : ""}> ${t("ecat.salary")}</label>
+          <label class="small"><input type="checkbox" data-ecnote="${c.id}"${c.note_required ? " checked" : ""}> ${t("ecat.noteRequired")}</label>
+          <button type="button" class="link" data-ectoggle="${c.id}">${t(c.is_active ? "settings.hide" : "settings.show")}</button></li>`).join("")}</ul>
+        <button type="button" class="secondary" data-sset="ecats">${t("ecat.save")}</button>
+        <div class="set-new ecat-new">
+          <input id="s-ec-name" type="text" maxlength="60" autocomplete="off" placeholder="${esc(t("ecat.newName"))}" aria-label="${esc(t("ecat.newName"))}">
+          <label class="small"><input type="checkbox" id="s-ec-sal"> ${t("ecat.salary")}</label>
+          <label class="small"><input type="checkbox" id="s-ec-note"> ${t("ecat.noteRequired")}</label>
+          <button type="button" class="secondary" data-sset="ecadd">${t("settings.add")}</button>
+        </div>
+        ${msgHtml("ecats")}
+      </section>
 `;
   }
   async function saveSettings(sec) {
     st.notice = {}; st.error = {};
-    const sec2 = sec === "names" || sec === "add" ? "products" : sec;
+    const sec2 = sec === "names" || sec === "add" ? "products" : sec === "ecadd" ? "ecats" : sec;
     const bad = key => { setMsg(sec2, false, t(key)); renderSettings(); };
     try {
       if (sec === "money") {
@@ -1523,8 +1710,45 @@
         await must(sb.from("products").insert({ sku, name, base_unit: $("s-new-unit").value }).select("sku").single());
         await reloadAll();
         setMsg(sec2, true, t("settings.added", { name }));
+      } else if (sec === "ecats") {
+        // Loại chi phí chung (phần 3): đổi tên, nhóm Lương, bắt buộc ghi chú.
+        const changes = (D.expCats || []).map(c => ({ c, name: document.querySelector(`[data-ecname="${c.id}"]`).value.trim(),
+          sal: document.querySelector(`[data-ecsal="${c.id}"]`).checked, note: document.querySelector(`[data-ecnote="${c.id}"]`).checked }))
+          .filter(x => x.name !== x.c.name || x.sal !== x.c.is_salary || x.note !== x.c.note_required);
+        if (!changes.length) return bad("settings.nothing");
+        if (changes.some(x => !x.name)) return bad("ecat.nameRequired");
+        const lower = x => x.trim().toLowerCase();
+        const finalNames = (D.expCats || []).map(c => { const ch = changes.find(x => x.c.id === c.id); return lower(ch ? ch.name : c.name); });
+        if (new Set(finalNames).size !== finalNames.length) return bad("ecat.nameTaken");
+        for (const x of changes) {
+          const upd = {};
+          if (x.name !== x.c.name) upd.name = x.name;
+          if (x.sal !== x.c.is_salary) upd.is_salary = x.sal;
+          if (x.note !== x.c.note_required) upd.note_required = x.note;
+          await must(sb.from("expense_categories").update(upd).eq("id", x.c.id).select("id").single());
+        }
+        await reloadAll();
+        setMsg(sec2, true, t("ecat.saved", { n: changes.length }));
+      } else if (sec === "ecadd") {
+        const name = $("s-ec-name").value.trim();
+        if (!name) return bad("ecat.nameRequired");
+        if ((D.expCats || []).some(c => c.name.trim().toLowerCase() === name.toLowerCase())) return bad("ecat.nameTaken");
+        const order = Math.max(0, ...(D.expCats || []).map(c => Number(c.sort_order) || 0)) + 10;
+        await must(sb.from("expense_categories").insert({ name, is_salary: $("s-ec-sal").checked, note_required: $("s-ec-note").checked, sort_order: order }).select("id").single());
+        await reloadAll();
+        setMsg(sec2, true, t("ecat.added", { name }));
       }
-    } catch (er) { setMsg(sec2, false, t("settings.failed", { reason: reason(er) })); }
+    } catch (er) { setMsg(sec2, false, t("settings.failed", { reason: er && er.code === "23505" ? t("ecat.nameTaken") : reason(er) })); }
+    renderSettings();
+  }
+  async function toggleCategory(id) {
+    const c = (D.expCats || []).find(x => String(x.id) === String(id)); if (!c) return;
+    st.notice = {}; st.error = {};
+    try {
+      await must(sb.from("expense_categories").update({ is_active: !c.is_active }).eq("id", c.id).select("id").single());
+      await reloadAll();
+      setMsg("ecats", true, t(c.is_active ? "settings.hidden" : "settings.shown", { name: c.name }));
+    } catch (er) { setMsg("ecats", false, t("settings.failed", { reason: reason(er) })); }
     renderSettings();
   }
   async function toggleProduct(sku) {
@@ -1924,6 +2148,31 @@
         <div class="small muted">${t("report.receivedNA")}</div></div></div>`;
   }
   // Lãi theo tháng (chỉ chủ): mỗi tháng trong kỳ đang xem một thẻ, các cột theo thứ tự chủ yêu cầu.
+  // Phần 3: chi phí chung, nhóm Lương, lãi/lỗ thực của tháng. Đã chốt: theo số đã chốt; chưa chốt: tạm tính.
+  // 3a: đơn tháng đã chốt bị điều chỉnh sau đó thì hiện vàng "đã thay đổi X đ sau khi chốt".
+  function monthNet(r) {
+    const g = L.monthGeneral(D, r.month), cs = L.closeState(D, r.month), lc = cs.closed ? cs.lastClose : null;
+    const curNet = r.profit === null ? null : r.profit - g.total;
+    return { g, lc, curNet, net: lc ? (lc.net === null ? null : Number(lc.net)) : curNet,
+      general: lc ? Number(lc.general_expenses) : g.total, salary: lc ? Number(lc.salary_total) : g.salary };
+  }
+  function monthNetHtml(r) {
+    const x = monthNet(r), na = t("common.na"), v = n => n === null ? na : money(n);
+    return `<dt>${t("mx.general")}</dt><dd class="money" data-pgeneral>${money(x.general)}</dd>
+      ${x.salary ? `<dt class="small muted">${t("mx.salaryOf")}</dt><dd class="money small muted" data-psalary>${money(x.salary)}</dd>` : ""}
+      <dt><b>${t("mx.net")}</b></dt><dd class="money${x.net !== null && x.net < 0 ? " loss-text" : ""}" data-pnet><b>${v(x.net)}</b></dd>`;
+  }
+  function monthNetNote(r) {
+    const x = monthNet(r);
+    const tag = `<p class="small ${x.lc ? "" : "muted"}" data-pnet-tag>${x.lc ? t("mx.figClosed", { at: tsText(x.lc.created_at) }) : t("mx.figDraft")}</p>`;
+    let changed = "";
+    if (x.lc) {
+      const a = x.lc.net === null ? null : Number(x.lc.net), b = x.curNet;
+      if (a !== null && b !== null && a !== b) changed = t("mx.changed", { amount: (b - a > 0 ? "+" : "−") + money(Math.abs(b - a)), now: money(b) });
+      else if ((a === null) !== (b === null)) changed = t("mx.changedNa", { now: b === null ? t("common.na") : money(b) });
+    }
+    return tag + (changed ? `<p class="warning small" data-pchanged>${changed}</p>` : "");
+  }
   function monthlyProfitHtml(from, to) {
     const na = t("common.na"), v = x => x === null ? na : money(x);
     const rows = L.monthlyProfit(D, from, to);
@@ -1937,7 +2186,8 @@
             <dt>${t("pr.expenses")}</dt><dd class="money">${money(r.expenses)}</dd>
             <dt>${t("pr.totalCost")}</dt><dd class="money">${v(r.totalCost)}</dd>
             <dt><b>${t("pr.profit")}</b></dt><dd class="money${r.profit !== null && r.profit < 0 ? " loss-text" : ""}"><b>${v(r.profit)}</b></dd>
-          </dl>${r.missing ? `<p class="warning small">${t("cost.missingLines", { n: r.missing })}</p>` : ""}</div>`; }).join("")}
+            ${monthNetHtml(r)}
+          </dl>${r.missing ? `<p class="warning small">${t("cost.missingLines", { n: r.missing })}</p>` : ""}${monthNetNote(r)}</div>`; }).join("")}
       <p class="muted small">${t("pr.basis")}</p></div>`;
   }
   // Giá vốn đã điều chỉnh (chỉ chủ): theo sản phẩm + khách; bấm vào một dòng để xem từng lần chỉnh.
@@ -1962,7 +2212,7 @@
     if (!rep.anchor) rep.anchor = D.today;
     const nBad = mismatchList().length;
     $("report-tools").innerHTML = (canRecon() ? `<button type="button" class="secondary" data-go="recon">${t("recon.open")}${nBad ? ` <span class="count bad">${nBad}</span>` : ""}</button>` : "")
-      + (me && me.role === "owner" ? `<button type="button" class="secondary" data-go="settings">${t("settings.open")}</button>` : "");
+      + (me && me.role === "owner" ? `<button type="button" class="secondary" data-go="monthly">${t("mx.open")}</button><button type="button" class="secondary" data-go="settings">${t("settings.open")}</button>` : "");
     $("report-tools").hidden = !$("report-tools").innerHTML;
     $("report-periods").innerHTML = ["day", "week", "month", "quarter", "year"].map(p =>
       `<button type="button" class="chip${rep.period === p ? " active" : ""}" data-period="${p}">${t("report.period." + p)}</button>`).join("");
@@ -2134,8 +2384,18 @@
     $("today-hidden-line").addEventListener("click", () => { todayState.showHidden = !todayState.showHidden; renderToday(); });
     $("open-settings").addEventListener("click", () => show("settings"));
     document.addEventListener("click", e => { const g = e.target.closest("[data-go]"); if (g) show(g.dataset.go); });
+    document.addEventListener("click", e => { const g = e.target.closest("[data-mx-open]"); if (g) { mx.month = g.dataset.mxOpen; show("monthly"); } });
     $("rc-back").addEventListener("click", () => show("report"));
     $("settings-back").addEventListener("click", () => show("report"));
+    $("monthly-back").addEventListener("click", () => show("report"));
+    $("monthly-body").addEventListener("click", onMonthlyClick);
+    $("monthly-body").addEventListener("input", e => {
+      if (e.target.id === "mx-cat") mx.form.cat = e.target.value;
+      if (e.target.id === "mx-amount") mx.form.amount = e.target.value;
+      if (e.target.id === "mx-note") mx.form.note = e.target.value;
+      if (e.target.id === "mx-reason") mx.reason = e.target.value;
+    });
+    $("monthly-body").addEventListener("change", e => { if (e.target.id === "mx-cat") { mx.form.cat = e.target.value; renderMonthly(); } });
     $("rc-prev").addEventListener("click", () => { rc.anchor = L.shiftAnchor("week", rc.anchor, -1); rc.notice = ""; openRecon(); });
     $("rc-next").addEventListener("click", () => { rc.anchor = L.shiftAnchor("week", rc.anchor, 1); rc.notice = ""; openRecon(); });
     $("rc-cash-body").addEventListener("submit", e => { if (e.target.id === "rc-form") submitRecon(e); });
@@ -2143,7 +2403,8 @@
     $("rc-balance-body").addEventListener("click", e => { const r = e.target.closest("[data-rcust]"); if (r) openCustomer(r.dataset.rcust); });
     $("settings-body").addEventListener("click", e => {
       const b = e.target.closest("[data-sset]"); if (b) { saveSettings(b.dataset.sset); return; }
-      const tg = e.target.closest("[data-stoggle]"); if (tg) toggleProduct(tg.dataset.stoggle);
+      const tg = e.target.closest("[data-stoggle]"); if (tg) { toggleProduct(tg.dataset.stoggle); return; }
+      const ec = e.target.closest("[data-ectoggle]"); if (ec) toggleCategory(ec.dataset.ectoggle);
     });
     $("csched-form").addEventListener("submit", submitSchedule);
     $("csched-cancel").addEventListener("click", () => { $("csched").hidden = true; });

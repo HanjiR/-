@@ -285,3 +285,20 @@ div.kpi { cursor: default; }
 .set-names { display: flex; flex-direction: column; gap: 4px; }
 .set-names label { display: block; }
 .set-names label input { margin-top: 2px; }
+/* Phần 3 (06/12/2026): Chi phí tháng */
+.mx-status { font-weight: 600; margin: 4px 0 8px; }
+.mx-status.closed { color: var(--ok, #1e7a3c); }
+.mx-cats { list-style: none; padding: 0; margin: 8px 0; }
+.mx-cat { border-top: 1px solid var(--line); padding: 6px 0; }
+.mx-cat .row, .mx-salary, #mx-general .grand { display: flex; justify-content: space-between; gap: 8px; }
+.mx-items { list-style: none; padding: 0 0 0 8px; margin: 2px 0; }
+.mx-salary { padding: 4px 0; border-top: 1px dashed var(--line); }
+#mx-general .grand { font-weight: 800; border-top: 1px solid var(--ink); padding-top: 6px; margin-top: 4px; }
+.mx-add { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.mx-add select, .mx-add input { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+.mx-add #mx-note { grid-column: 1 / -1; }
+.mx-add button { grid-column: 1 / -1; }
+.mx-list { margin: 2px 0 8px 16px; padding: 0; }
+.mx-hist { margin: 10px 0 0 16px; padding: 0; }
+.ecat-row { grid-template-columns: 1fr auto auto auto !important; }
+.ecat-new { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
