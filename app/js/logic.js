@@ -147,13 +147,14 @@
     const adjCost = {};
     (raw.lineCosts || []).forEach(r => { if (r.adjustment_id && (!adjCost[r.adjustment_id] || Number(r.id) > adjCost[r.adjustment_id].id))
       adjCost[r.adjustment_id] = { id: Number(r.id), cost: Number(r.unit_cost) }; });
+    const unitOfSku = Object.fromEntries((raw.products || []).map(p => [p.sku, p.base_unit]));
     const adjBy = {};
     (raw.adjustments || []).forEach(a => {
       const oid = lineOrder[a.order_line_id]; if (!oid) return;
       (adjBy[oid] = adjBy[oid] || []).push({ id: a.id, lineId: a.order_line_id, kind: a.kind, sku: a.sku, price: Number(a.unit_price),
         qty: Number(a.qty_change), goods: Number(a.goods_change), surcharge: Number(a.surcharge_change), reason: a.reason,
         status: a.status, at: a.created_at, by: a.created_by, approvedBy: a.approved_by || null,
-        cost: adjCost[a.id] ? adjCost[a.id].cost : null });
+        cost: adjCost[a.id] ? adjCost[a.id].cost : null, unit: unitOfSku[a.sku] || "kg" });
     });
     const recBy = {};
     (raw.balances || []).forEach(b => { if (b.order_id) recBy[b.order_id] = b; });
@@ -443,12 +444,17 @@
       else r = rows.find(x => x.key === a.lineId && x.sku === a.sku && x.price === a.price)
         || rows.find(x => x.sku === a.sku && x.price === a.price);
       if (!r) {
-        r = { key: "x|" + a.sku + "|" + a.price, lineId: a.lineId, sku: a.sku, unit: unitOf ? unitOf(a.sku) : "kg", qty: 0, price: a.price, amount: 0, adjusted: true };
+        r = { key: "x|" + a.sku + "|" + a.price, lineId: a.lineId, sku: a.sku, unit: unitOf ? unitOf(a.sku) : (a.unit || "kg"), qty: 0, price: a.price, amount: 0, adjusted: true };
         rows.push(r);
       }
       r.qty = Math.round((r.qty + (a.qty || 0)) * 1000) / 1000; r.amount += a.goods; r.adjusted = true;
     });
-    return { rows: rows.filter(r => r.qty !== 0 || r.amount !== 0), goods, surcharge, total: goods + surcharge, adjusted: any };
+    const pending = (o.adjustments || []).some(a => a.status === "pending");
+    return { rows: rows.filter(r => r.qty !== 0 || r.amount !== 0), goods, surcharge, total: goods + surcharge, adjusted: any, pending };
+  }
+  // Số kg đã giao của một đơn, theo số đã sửa (B, 06/12/2026): dùng chung cho báo cáo, hồ sơ khách, Chờ duyệt.
+  function effKg(o) {
+    return Math.round(effectiveLines(o).rows.reduce((x, r) => x + (r.unit === "kg" ? r.qty : 0), 0) * 1000) / 1000;
   }
 
   // Trung bình kg mỗi tháng = tổng kg đã giao trong 90 ngày gần nhất ÷ 3. Chưa có đơn đã giao nào thì N/A (null).
@@ -457,7 +463,7 @@
     if (!done.length) return null;
     const from = addDays(today, -90);
     const kg = done.filter(o => o.deliveryOn > from && o.deliveryOn <= today)
-      .reduce((s, o) => s + o.lines.reduce((x, l) => x + (l.unit === "kg" ? l.qty : 0), 0), 0);
+      .reduce((s, o) => s + effKg(o), 0);
     return Math.round(kg / 3 * 10) / 10;
   }
   // Thường trả sau bao nhiêu ngày: số ở giữa của tối đa 5 lần trả đủ gần nhất (từ ngày giao đến ngày trả đủ).
@@ -482,13 +488,20 @@
   }
   function shiftAnchor(period, a, dir) { const [f, t] = rangeOf(period, a); return dir < 0 ? addDays(f, -1) : addDays(t, 1); }
   // Gom các đơn đã giao trong [from, to] theo ngày giao: tổng kg, số đơn, xếp hạng khách và sản phẩm, tổng cước HH86 chịu.
+  // Báo cáo theo kỳ: dùng số đã sửa (dòng đơn + điều chỉnh đã duyệt), cùng số với phiếu giao, công nợ và lãi theo tháng.
+  // days: từng ngày giao trong kỳ (mới nhất trước), mỗi ngày có các đơn (để rà và sửa).
   function report(D, from, to) {
-    const byC = {}, byP = {}; let kg = 0, orders = 0, ship = 0, shipN = 0;
+    const byC = {}, byP = {}, byDay = {}; let kg = 0, orders = 0, ship = 0, shipN = 0, goods = 0;
     D.customers.forEach(c => c.orders.forEach(o => {
       if (o.status !== "delivered" || !o.deliveryOn || o.deliveryOn < from || o.deliveryOn > to) return;
       orders++;
       if (o.shippingCost) { ship += o.shippingCost; shipN++; }
-      o.lines.forEach(l => {
+      const ef = effectiveLines(o), okg = effKg(o);
+      goods += ef.goods;
+      const d = (byDay[o.deliveryOn] = byDay[o.deliveryOn] || { day: o.deliveryOn, orders: [], kg: 0, goods: 0 });
+      d.orders.push({ customerId: c.id, order: o, kg: okg, goods: ef.goods, total: ef.total, rows: ef.rows, adjusted: ef.adjusted, pending: ef.pending });
+      d.kg += okg; d.goods += ef.goods;
+      ef.rows.forEach(l => {
         const q = l.unit === "kg" ? l.qty : 0;
         kg += q; byC[c.id] = (byC[c.id] || 0) + q;
         const p = (byP[l.sku] = byP[l.sku] || { kg: 0, pieces: 0 });
@@ -497,9 +510,11 @@
     }));
     const r3 = v => Math.round(v * 1000) / 1000;
     return {
-      kg: r3(kg), orders, customers: Object.keys(byC).length, shipping: ship, shippingOrders: shipN,
+      kg: r3(kg), orders, customers: Object.keys(byC).length, shipping: ship, shippingOrders: shipN, goods,
+      days: Object.values(byDay).map(d => Object.assign(d, { kg: r3(d.kg), orders: d.orders.sort((a, b) => b.order.no - a.order.no) }))
+        .sort((a, b) => b.day.localeCompare(a.day)),
       byCustomer: Object.entries(byC).map(([id, q]) => ({ id, kg: r3(q) })).sort((a, b) => b.kg - a.kg),
-      byProduct: Object.entries(byP).map(([sku, v]) => ({ sku, kg: r3(v.kg), pieces: v.pieces })).sort((a, b) => b.kg - a.kg || b.pieces - a.pieces),
+      byProduct: Object.entries(byP).map(([sku, v]) => ({ sku, kg: r3(v.kg), pieces: v.pieces })).filter(p => p.kg || p.pieces).sort((a, b) => b.kg - a.kg || b.pieces - a.pieces),
     };
   }
 
@@ -681,6 +696,6 @@
   root.HH86Logic = { RETAIL_GROUP, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
-    todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, adjustmentGroups, effectiveLines, RETURN_DAYS,
+    todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, adjustmentGroups, effectiveLines, effKg, RETURN_DAYS,
     todayCollect, debtSchedule, deliveriesDue, latestBalanceChecks };
 })(typeof window !== "undefined" ? window : globalThis);

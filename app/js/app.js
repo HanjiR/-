@@ -260,7 +260,8 @@
     renderSheet();
     $("sheet").hidden = false;
   }
-  const kgOf = o => o.lines.reduce((x, l) => x + (l.unit === "kg" ? l.qty : 0), 0);
+  // Số kg của đơn theo số đã sửa (dòng đơn + điều chỉnh đã duyệt), cùng số với báo cáo và phiếu giao (06/12/2026).
+  const kgOf = o => L.effKg(o);
   // Ai được làm gì với đơn (máy chủ cũng chặn): sửa và hủy: chủ, bán hàng; điều chỉnh: chủ, kế toán, bán hàng.
   const canEditOrder = () => me && (me.role === "owner" || me.role === "sales");
   const canAdjust = () => me && (me.role === "owner" || me.role === "accountant" || me.role === "sales");
@@ -301,7 +302,7 @@
       status = o.paidFullOn ? t("history.paid", { n: Math.max(0, L.daysBetween(o.deliveryOn, o.paidFullOn)) }) : t("slip.paidFull");
       cls = "paid";
     } else {
-      const left = o.outstanding === null ? o.total : o.outstanding;
+      const left = o.outstanding === null ? L.effectiveLines(o).total : o.outstanding;
       const over = !!o.due && o.due < D.today;
       status = t(over ? "history.owingOverdue" : "history.owing", { amount: money(left), n: Math.max(0, L.daysBetween(o.deliveryOn, D.today)) })
         + (o.paid ? " · " + t("history.partial", { amount: money(o.paid) }) : "");
@@ -317,7 +318,7 @@
     const removed = o.removedLines.length ? `<div class="small muted">${t("oedit.removedList", { names: esc(o.removedLines.map(l => productOf(l.sku).name).join(", ")) })}</div>` : "";
     const slip = o.status === "delivered" ? ` data-slip="${esc(o.id)}" tabindex="0"` : "";
     return `<li class="hist ${cls}"${slip}>
-      <div class="hist-top"><span><b>${t("history.order", { no: o.no })}</b> · ${fmtDate(o.deliveryOn)} · ${t("history.kg", { n: nf.format(kgOf(o)) })}</span><b class="money">${money(o.total)}</b></div>
+      <div class="hist-top"><span><b>${t("history.order", { no: o.no })}</b> · ${fmtDate(o.deliveryOn)} · ${t("history.kg", { n: nf.format(kgOf(o)) })}</span><b class="money"${o.status === "delivered" && L.effectiveLines(o).adjusted ? " data-hist-adjusted" : ""}>${money(o.status === "delivered" ? L.effectiveLines(o).total : o.total)}</b></div>
       <div class="hist-status">${status}</div>${removed}${adjs}
       ${o.shippingCost ? `<div class="small muted">${t("history.shipping", { amount: money(o.shippingCost) })}</div>` : ""}
       ${actions ? `<div class="hist-actions">${actions}</div>` : ""}</li>`;
@@ -800,7 +801,7 @@
   // Một tấm dùng chung (#oform). Mọi thay đổi đi qua máy chủ; máy chủ kiểm quyền và ghi nhật ký.
   const of = { mode: null, orderId: null, customerId: null, busy: false, error: "" };
   function openOform(mode, c, o, from) {
-    Object.assign(of, { mode, orderId: o.id, customerId: c.id, busy: false, error: "" });
+    Object.assign(of, { mode, orderId: o.id, customerId: c.id, busy: false, error: "", from: null });
     if (mode === "edit") {
       of.deliveryOn = o.deliveryOn || "";
       of.lines = o.lines.map(l => ({ id: l.id, sku: l.sku, qty: l.qty, price: l.price, source: "keep", removed: false, orig: { qty: l.qty, price: l.price } }));
@@ -1008,6 +1009,10 @@
     await reloadAll();
     closeOform();
     if (fromApprove) { approveState.notice = notice; renderApprovals(); return; }
+    if (of.from === "report" && o) {
+      renderReport();
+      const f = findOrder(o.id); if (f) return void openSlip(f.c, f.o, null, { from: "report", notice });
+    }
     openCustomer(c.id, notice);
   }
   const canDiscount = () => !!me && me.role !== "accountant";
@@ -1210,7 +1215,7 @@
         const p = L.orderProfit(D, x.o);
         text = t("approve.profit", { no: x.o.no, name: x.c.name,
           status: t(x.o.status === "delivered" ? "approve.profitDelivered" : "approve.profitPending"),
-          date: fmtDate(x.o.deliveryOn), kg: nf.format(Math.round(kgOf(x.o) * 1000) / 1000), goods: money(x.o.goods) })
+          date: fmtDate(x.o.deliveryOn), kg: nf.format(Math.round(kgOf(x.o) * 1000) / 1000), goods: money(L.effectiveLines(x.o).goods) })
           + " " + (p.profit === null ? t("approve.profitMissing", { n: p.missing })
             : t("approve.profitValue", { profit: money(p.profit), perKg: p.perKg === null ? t("common.na") : money(p.perKg) }));
         if (p.perKg !== null && D.minMargin !== null && p.perKg < D.minMargin) note = t("cost.low", { min: money(D.minMargin) });
@@ -1836,9 +1841,10 @@
     const p = rawProduct(sku);
     return forCustomer && c.group !== L.RETAIL_GROUP && p.slip_name ? p.slip_name : p.name;
   };
-  function openSlip(c, o, mode) {
+  function openSlip(c, o, mode, opts) {
     const wholesale = c.group !== L.RETAIL_GROUP;
-    slipState = { c, o, mode: wholesale ? (mode || "customer") : "customer" };
+    opts = opts || {};
+    slipState = { c, o, mode: wholesale ? (mode || "customer") : "customer", from: opts.from || null };
     const forCustomer = slipState.mode === "customer";
     const na = t("common.na");
     const when = o.deliveredAt ? vnParts(o.deliveredAt) : null;
@@ -1875,6 +1881,8 @@
         ${ef.adjusted ? `<p class="small muted" data-slip-adjusted>${t("slip.adjusted")}</p>` : ""}
       </div>
       <p class="muted small center">${forCustomer ? t(wholesale ? "slip.hintWholesale" : "slip.hintRetail") : t("slip.hintApp")}</p>
+      ${opts.notice ? `<p class="notice" data-slip-notice>${esc(opts.notice)}</p>` : ""}
+      ${slipState.from === "report" && o.status === "delivered" && canAdjust() ? `<button type="button" class="primary" data-slip-adj>${t("rdo.adjust")}</button>` : ""}
       <button type="button" class="secondary" data-close-slip>${t("slip.close")}</button>`;
     $("slip").hidden = false;
   }
@@ -2204,10 +2212,11 @@
     if (period === "quarter") return t("report.label.quarter", { q: Math.floor((m - 1) / 3) + 1, y });
     return t("report.label.year", { y });
   }
-  function statsHtml(kgText, orders, customers) {
+  function statsHtml(kgText, orders, customers, goods) {
     return `<div class="stat-row">
-      <div class="stat"><div class="small muted">${t("report.delivered")}</div><div class="stat-num">${kgText}</div>
-        <div class="small muted">${t("report.orders", { n: orders })} · ${t("report.customersCount", { n: customers })}</div></div>
+      <div class="stat"><div class="small muted">${t("report.delivered")}</div><div class="stat-num" data-rep-kg>${kgText}</div>
+        <div class="small muted">${t("report.orders", { n: orders })} · ${t("report.customersCount", { n: customers })}</div>
+        <div class="small" data-rep-goods>${t("report.goods", { amount: money(goods || 0) })}</div></div>
       <div class="stat na"><div class="small muted">${t("report.received")}</div><div class="stat-num">${t("common.na")}</div>
         <div class="small muted">${t("report.receivedNA")}</div></div></div>`;
   }
@@ -2241,8 +2250,12 @@
     const na = t("common.na"), v = x => x === null ? na : money(x);
     const rows = L.monthlyProfit(D, from, to);
     return `<div class="block" id="report-profit"><div class="block-title">${t("pr.title")}</div>
-      ${rows.map(r => { const [y, m] = r.month.split("-").map(Number);
-        return `<div class="profit-month" data-pmonth="${r.month}"><div class="row"><b>${t("report.label.month", { m, y })}</b><span class="small muted">${t("report.orders", { n: r.orders })}</span></div>
+      ${rows.map(cur => { const [y, m] = cur.month.split("-").map(Number);
+        // Tháng đã chốt: mọi dòng theo số đã chốt (cùng số với màn Chi phí tháng); số hiện tại ghi ở dòng vàng bên dưới.
+        const lc = monthNet(cur).lc, n = k => lc[k] === null || lc[k] === undefined ? null : Number(lc[k]);
+        const r = lc ? Object.assign({}, cur, { orders: n("orders_count"), revenue: n("revenue"), cost: n("cost"), gross: n("gross"), expenses: n("order_expenses"),
+          totalCost: n("cost") === null ? null : n("cost") + n("order_expenses"), profit: n("profit_after"), missing: n("missing_cost_lines") }) : cur;
+        return `<div class="profit-month" data-pmonth="${r.month}"${lc ? " data-pclosed" : ""}><div class="row"><b>${t("report.label.month", { m, y })}</b><span class="small muted">${t("report.orders", { n: r.orders })}</span></div>
           <dl class="kv">
             <dt>${t("pr.revenue")}</dt><dd class="money">${money(r.revenue)}</dd>
             <dt>${t("pr.cost")}</dt><dd class="money">${v(r.cost)}</dd>
@@ -2250,8 +2263,8 @@
             <dt>${t("pr.expenses")}</dt><dd class="money">${money(r.expenses)}</dd>
             <dt>${t("pr.totalCost")}</dt><dd class="money">${v(r.totalCost)}</dd>
             <dt><b>${t("pr.profit")}</b></dt><dd class="money${r.profit !== null && r.profit < 0 ? " loss-text" : ""}"><b>${v(r.profit)}</b></dd>
-            ${monthNetHtml(r)}
-          </dl>${r.missing ? `<p class="warning small">${t("cost.missingLines", { n: r.missing })}</p>` : ""}${monthNetNote(r)}</div>`; }).join("")}
+            ${monthNetHtml(cur)}
+          </dl>${r.missing ? `<p class="warning small">${t("cost.missingLines", { n: r.missing })}</p>` : ""}${monthNetNote(cur)}</div>`; }).join("")}
       <p class="muted small">${t("pr.basis")}</p></div>`;
   }
   // Giá vốn đã điều chỉnh (chỉ chủ): theo sản phẩm + khách; bấm vào một dòng để xem từng lần chỉnh.
@@ -2272,6 +2285,31 @@
       : `<p class="muted small">${t("cadj.none")}</p>`;
     return `<div class="block" id="report-costadj"><div class="block-title">${t("cadj.title")}</div>${body}<p class="muted small">${t("cadj.basis")}</p></div>`;
   }
+  // A (06/12/2026): khối "Đơn đã giao" của kỳ đang xem, để rà và sửa. Ngày, Tuần: hiện từng đơn theo ngày.
+  // Tháng, Quý, Năm: chỉ dòng tổng theo ngày, bấm vào ngày mới mở danh sách đơn. Số đã sửa; không có giá vốn.
+  function repOrdersHtml(r) {
+    const q = L.normalize(rep.dfilter || "");
+    const listAll = rep.period === "day" || rep.period === "week";
+    const days = r.days.map(d => {
+      const orders = q ? d.orders.filter(x => { const c = findCustomer(x.customerId); return c && L.normalize(c.name).includes(q); }) : d.orders;
+      return { day: d.day, orders, kg: Math.round(orders.reduce((s, x) => s + x.kg, 0) * 1000) / 1000, goods: orders.reduce((s, x) => s + x.goods, 0) };
+    }).filter(d => d.orders.length);
+    if (!days.length) return `<p class="muted small">${t("rdo.none")}</p>`;
+    const kgText = v => nf.format(Math.round(v * 1000) / 1000) + " " + t("unit.kg");
+    return days.map(d => {
+      const open = listAll || rep.openDay === d.day;
+      const head = t("rdo.dayRow", { date: fmtDate(d.day), n: d.orders.length, kg: kgText(d.kg), amount: money(d.goods) });
+      const list = open ? `<ul class="rdo-list">${d.orders.map(x => {
+        const c = findCustomer(x.customerId), items = x.rows.filter(l => l.qty).map(l => `${productOf(l.sku).name} ${nf.format(l.qty)} ${unitText(l.unit)}`).join(", ");
+        return `<li class="rdo-order" data-rorder="${esc(x.order.id)}" tabindex="0"><div class="rdo-top"><span><b>#${esc(x.order.no)}</b> · ${esc(c ? c.name : t("common.na"))}</span>
+          <b class="money" data-rdo-goods>${money(x.goods)}</b></div>
+          <div class="small muted">${esc(items)} · <span data-rdo-kg>${kgText(x.kg)}</span>
+          ${x.adjusted ? ` <span class="badge adj" data-rdo-adjusted>${t("rdo.adjusted")}</span>` : ""}${x.pending ? ` <span class="badge warn" data-rdo-pending>${t("rdo.pending")}</span>` : ""}</div></li>`;
+      }).join("")}</ul>` : "";
+      return `<div class="rdo-day" data-rdo-day="${d.day}">${listAll ? `<div class="rdo-head">${head}</div>`
+        : `<button type="button" class="rdo-head link" data-rday="${d.day}" aria-expanded="${open}">${open ? "▾" : "▸"} ${head}</button>`}${list}</div>`;
+    }).join("");
+  }
   function renderReport() {
     if (!rep.anchor) rep.anchor = D.today;
     const nBad = mismatchList().length;
@@ -2286,28 +2324,41 @@
     const r = L.report(D, from, to);
     const kgFmt = v => nf.format(Math.round(v * 10) / 10) + " " + t("unit.kg");
     const profitBlock = isOwner() ? monthlyProfitHtml(from, to) + costAdjHtml(from, to) : "";
-    if (!r.orders) { $("report-body").innerHTML = `${statsHtml(kgFmt(0), 0, 0)}<p class="muted">${t("report.empty")}</p>${profitBlock}`; return; }
+    if (!r.orders) { $("report-body").innerHTML = `${statsHtml(kgFmt(0), 0, 0, 0)}<p class="muted">${t("report.empty")}</p>${profitBlock}`; return; }
     const max = r.byCustomer.length ? r.byCustomer[0].kg || 1 : 1;
     const share = v => r.kg ? Math.round(v / r.kg * 1000) / 10 : 0;
     const qtyText = p => p.kg || !p.pieces ? kgFmt(p.kg) : nf.format(p.pieces) + " " + unitText("piece");
-    $("report-body").innerHTML = `${statsHtml(kgFmt(r.kg), r.orders, r.customers)}
+    rep.last = r;
+    $("report-body").innerHTML = `${statsHtml(kgFmt(r.kg), r.orders, r.customers, r.goods)}
       <div class="block"><div class="block-title">${t("report.byCustomer")}</div>
         <ol class="rank">${r.byCustomer.map((x, i) => { const c = findCustomer(x.id);
-          return `<li><div class="rank-top"><span><span class="n">${i + 1}.</span>${esc(c ? c.name : t("common.na"))}</span><b>${kgFmt(x.kg)}</b></div>
+          return `<li data-rep-cust="${esc(x.id)}"><div class="rank-top"><span><span class="n">${i + 1}.</span>${esc(c ? c.name : t("common.na"))}</span><b>${kgFmt(x.kg)}</b></div>
             <div class="rank-bar"><span data-w="${Math.max(3, x.kg / max * 100)}"></span></div></li>`; }).join("")}</ol></div>
       <div class="block"><div class="block-title">${t("report.byProduct")}</div>
         <table class="prod-table"><thead><tr><th>${t("report.colProduct")}</th><th>${t("report.colDelivered")}</th><th>${t("report.colReceived")}</th></tr></thead>
-        <tbody>${r.byProduct.map((p, i) => `<tr><td>${esc(productOf(p.sku).name)}${i === 0 && p.kg > 0 ? `<span class="badge top">${t("report.top")}</span>` : ""}
+        <tbody>${r.byProduct.map((p, i) => `<tr data-rep-prod="${esc(p.sku)}"><td>${esc(productOf(p.sku).name)}${i === 0 && p.kg > 0 ? `<span class="badge top">${t("report.top")}</span>` : ""}
           ${p.kg > 0 ? `<div class="small muted">${t("report.share", { p: nf.format(share(p.kg)) })}</div>` : ""}</td><td><b>${qtyText(p)}</b></td><td class="muted">${t("common.na")}</td></tr>`).join("")}</tbody></table></div>
       <div class="block"><div class="block-title">${t("report.shipping")}</div>
         <div>${r.shippingOrders ? t("report.shippingValue", { amount: money(r.shipping), n: r.shippingOrders }) : `<span class="muted">${t("report.shippingNone")}</span>`}</div></div>
+      <div class="block" id="rep-orders"><div class="block-title">${t("rdo.title")}</div>
+        <input id="rep-dfilter" type="search" value="${esc(rep.dfilter || "")}" placeholder="${esc(t("rdo.filterPh"))}" aria-label="${esc(t("rdo.filterPh"))}">
+        <p class="muted small">${t(rep.period === "day" || rep.period === "week" ? "rdo.hintList" : "rdo.hintDays")}</p>
+        <div id="rep-orders-list">${repOrdersHtml(r)}</div></div>
       ${profitBlock}
       <p class="muted small">${t("report.basis")}</p>`;
     // Đặt độ dài thanh bằng JS: trang chặn thuộc tính style viết thẳng trong HTML (chính sách bảo mật).
     $("report-body").querySelectorAll("[data-w]").forEach(el => { el.style.width = el.dataset.w + "%"; });
     if (!$("report-body").dataset.cadjBound) {
       $("report-body").dataset.cadjBound = "1";
+      $("report-body").addEventListener("input", e => {
+        if (e.target.id !== "rep-dfilter") return;
+        rep.dfilter = e.target.value; if (rep.last) $("rep-orders-list").innerHTML = repOrdersHtml(rep.last);
+      });
       $("report-body").addEventListener("click", e => {
+        const d = e.target.closest("[data-rday]");
+        if (d) { rep.openDay = rep.openDay === d.dataset.rday ? null : d.dataset.rday; $("rep-orders-list").innerHTML = repOrdersHtml(rep.last); return; }
+        const ro = e.target.closest("[data-rorder]");
+        if (ro) { const f = findOrder(ro.dataset.rorder); if (f) openSlip(f.c, f.o, null, { from: "report" }); return; }
         const b = e.target.closest("[data-cadj-toggle]"); if (!b) return;
         rep.openAdj = rep.openAdj === b.dataset.cadjToggle ? null : b.dataset.cadjToggle; renderReport();
       });
@@ -2490,7 +2541,11 @@
     $("pay-cancel").addEventListener("click", () => { $("pay").hidden = true; });
     $("slip").addEventListener("click", e => {
       const m = e.target.closest("[data-slip-mode]");
-      if (m && slipState) return void openSlip(slipState.c, slipState.o, m.dataset.slipMode);
+      if (m && slipState) return void openSlip(slipState.c, slipState.o, m.dataset.slipMode, { from: slipState.from });
+      if (e.target.closest("[data-slip-adj]") && slipState) {
+        const { c, o } = slipState; $("slip").hidden = true;
+        openOform("adj", c, o); of.from = "report"; return;
+      }
       if (e.target === $("slip") || e.target.closest("[data-close-slip]")) $("slip").hidden = true;
     });
     $("report-periods").addEventListener("click", e => { const b = e.target.closest("[data-period]"); if (!b) return; rep.period = b.dataset.period; rep.anchor = D.today; renderReport(); });

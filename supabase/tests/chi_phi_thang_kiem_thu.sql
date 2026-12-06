@@ -147,10 +147,13 @@ select t.ok('10 Ba ngày tự điền = ngày hôm nay theo giờ Việt Nam',
   and (select promised_on = private.vn_today() from public.promises where id = '60000000-0000-0000-0000-000000000d01'));
 
 -- B. Loại chi phí chung -------------------------------------------------------------------------------------------
+-- Chỉ kiểm 8 loại có sẵn (id 1–8); loại chủ tự thêm hoặc tự đánh dấu sau này trên bản chạy thử không làm bộ thử sai.
 select t.ok('11 Có sẵn 8 loại đúng thứ tự; 4 loại Lương thuộc nhóm Lương; "Khác" bắt buộc ghi chú', (
-  select string_agg(name || case when is_salary then '*' else '' end || case when note_required then '!' else '' end, ',' order by sort_order)
-       = 'Thuê xưởng,Lương chủ*,Lương kế toán*,Lương sales*,Lương thợ*,Điện nước,Quảng cáo,Khác!'
-    from public.expense_categories));
+  select string_agg(name, ',' order by sort_order) = 'Thuê xưởng,Lương chủ,Lương kế toán,Lương sales,Lương thợ,Điện nước,Quảng cáo,Khác'
+     and bool_and(is_salary) filter (where name in ('Lương chủ', 'Lương kế toán', 'Lương sales', 'Lương thợ'))
+     and bool_and(note_required) filter (where name = 'Khác')
+     and not bool_or(is_salary) filter (where name in ('Thuê xưởng', 'Khác'))
+    from public.expense_categories where id between 1 and 8));
 select t.as_user(:O);
 select t.runs('12 Chủ thêm loại mới "Lương thợ phụ" thuộc nhóm Lương',
   $$insert into public.expense_categories (name, is_salary, sort_order) values ('  Lương thợ phụ ', true, 55)$$);

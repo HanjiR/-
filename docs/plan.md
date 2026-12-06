@@ -1264,6 +1264,13 @@ Việc cần làm:
   - Giá vốn sản phẩm đúng lấy theo ngày giao (giá vốn riêng của khách nếu có). Từ nay "Giao nhầm" cũng được máy chủ tự ghi giá vốn như vậy; dòng điều chỉnh cũ không đổi.
   - App: Điều chỉnh → "Sửa ghi sai": chọn dòng đang ghi (đã gồm điều chỉnh đã duyệt) hoặc "+ Thêm sản phẩm quên ghi", sửa sản phẩm, số lượng, đơn giá đúng; xem trước tiền hàng thay đổi. Phiếu giao in số đã sửa (chỉ tính điều chỉnh đã duyệt), có dòng "Số trên phiếu đã gồm điều chỉnh sau khi giao". Nút loại điều chỉnh xuống dòng để không bị che.
   - Còn giữ như cũ (ngoài phạm vi): dòng đơn trên danh sách lịch sử và số kg trung bình vẫn tính theo dòng đơn gốc; tổng tiền trên dòng lịch sử là số gốc, còn nợ thì theo số đã sửa.
+- 06/12/2026: **Chủ duyệt A, B, C (chỉ đổi giao diện, không đổi bảng). Đã làm trên bản chạy thử, chờ chủ kiểm tra.** Điểm lưu: commit `9a43387`.
+  - **B, một số duy nhất "số đã sửa"** = dòng đơn + điều chỉnh đã duyệt (giao thiếu, trả hàng, giao nhầm, đổi giá, sửa ghi sai); điều chỉnh chờ duyệt không tính. Dùng chung cho: báo cáo (tổng kg, theo khách, theo sản phẩm, tiền hàng mới thêm), khối Đơn đã giao, danh sách đơn trong hồ sơ khách (kg, tổng tiền), trung bình kg/tháng của khách, phiếu giao, Chờ duyệt lãi. Công nợ và lãi theo tháng (app và máy chủ) vốn đã tính như vậy.
+  - **Tháng đã chốt:** thẻ "Lãi theo tháng" trong Báo cáo trước đây trộn số hiện tại (tiền hàng, giá vốn) với số đã chốt (lãi/lỗ thực). Sửa: mọi dòng theo số đã chốt (như màn Chi phí tháng), số hiện tại ghi ở dòng vàng "Đã thay đổi … sau khi chốt".
+  - **A, khối "Đơn đã giao" trong Báo cáo:** Ngày và Tuần hiện từng đơn theo ngày; Tháng, Quý, Năm hiện dòng tổng theo ngày, bấm ngày mới mở danh sách đơn. Mỗi đơn: số đơn, khách, sản phẩm và kg đã sửa, tiền hàng, nhãn "đã sửa", "có sửa chờ duyệt". Lọc theo tên khách. Bấm đơn mở phiếu giao, có nút "Điều chỉnh đơn này"; lưu xong quay lại phiếu với số mới. Không hiện giá vốn; quyền như cũ.
+  - Bộ thử so sánh: cùng một đơn có giao thiếu, trả hàng, đổi giá, sửa ghi sai và một lần sửa chờ duyệt, tháng đã chốt trước khi điều chỉnh: báo cáo, khối Đơn đã giao, hồ sơ khách, phiếu giao, công nợ (máy chủ), lãi theo tháng (app và máy chủ), số lượng cho Kho (máy chủ) ra cùng một số; số đã chốt giữ nguyên.
+  - Bộ thử chi phí tháng mục 11 chỉ kiểm 8 loại có sẵn (trên bản chạy thử chủ đã thêm "Tiền Internet" và đánh dấu "Điện nước", "Quảng cáo" thuộc nhóm Lương; AI không sửa dữ liệu đó).
+  - Nút "Hủy việc giao nhầm": chủ chưa chọn, chưa làm. Đơn hủy và hoàn: AI giải thích hiện trạng và đề xuất, chưa làm.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
