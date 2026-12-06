@@ -1271,6 +1271,7 @@ Việc cần làm:
   - Bộ thử so sánh: cùng một đơn có giao thiếu, trả hàng, đổi giá, sửa ghi sai và một lần sửa chờ duyệt, tháng đã chốt trước khi điều chỉnh: báo cáo, khối Đơn đã giao, hồ sơ khách, phiếu giao, công nợ (máy chủ), lãi theo tháng (app và máy chủ), số lượng cho Kho (máy chủ) ra cùng một số; số đã chốt giữ nguyên.
   - Bộ thử chi phí tháng mục 11 chỉ kiểm 8 loại có sẵn (trên bản chạy thử chủ đã thêm "Tiền Internet" và đánh dấu "Điện nước", "Quảng cáo" thuộc nhóm Lương; AI không sửa dữ liệu đó).
   - Nút "Hủy việc giao nhầm": chủ chưa chọn, chưa làm. Đơn hủy và hoàn: AI giải thích hiện trạng và đề xuất, chưa làm.
+- 06/12/2026: **Chủ xác nhận A, B, C đạt.** Chủ duyệt làm tiếp theo thứ tự, mỗi bước xong báo cáo kèm Kiểm tra rồi chờ: **Bước 1** sửa lỗi tiền dư khi trả hàng (tiền khách đã trả của đơn trả hàng hoặc hủy thành tiền trả trước, hiện rõ trên màn khách, có bảng lưu vết, không xóa); **Bước 2** nút "Hủy việc giao nhầm" (chủ bấm trực tiếp, bán hàng xin duyệt, bắt buộc lý do, ghi người và giờ, không xóa, tính lại công nợ và báo cáo, tháng đã chốt có dòng vàng; dùng cho cả hủy cả đơn đã giao); **Bước 3** đề xuất (a), (c), (d). Chốt: phí ship khách chịu **không** tính khoản thu thêm 4,5%; cước đơn hủy tính vào chi phí tháng **theo ngày hủy**; lý do chọn từ danh sách: Khách đổi ý, Không nhận hoặc không nghe máy, Sai địa chỉ, Hàng lỗi, Giao trễ, Khác (có ghi chú).
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
