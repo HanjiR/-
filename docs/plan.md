@@ -1149,6 +1149,9 @@ Việc cần làm:
   - **Đối chiếu số dư** trong hồ sơ khách (chủ, kế toán, bán hàng với khách mình): nút Khớp / Lệch; lệch phải ghi lệch thế nào; không tự sửa nợ. Danh sách **Cần xử lý** hiện trên Hôm nay và màn Đối chiếu (chỉ chủ, kế toán).
   - Màn **Cài đặt** (chỉ chủ; mở từ Hôm nay hoặc Báo cáo): phụ thu mặc định, mốc doanh thu, mức báo trước, số việc trên Hôm nay, số ngày tạm ẩn (chuyển từ Hôm nay vào đây), hệ số "lâu chưa đặt"; giá mặc định theo nhóm; chu kỳ và số ngày được nợ của nhóm; sản phẩm (đổi tên, ẩn/hiện, thêm mới; mã và đơn vị không đổi).
   - Chưa làm: sửa giá vốn (chờ chủ quyết), hoàn cọc, cổng nhân viên.
+- 06/12/2026: **Chủ xác nhận phần 4 đạt** (kiểm tra 1–6). Chủ ghi thêm 2 yêu cầu, AI đã giải thích, **chờ chủ chọn rồi mới làm**:
+  1. **Mọi khoản thu phải chọn tiền mặt hay chuyển khoản**, để sau này tách riêng khi đối chiếu thuế. AI kiểm lại thì thấy: nút "Khách đã trả" và "Ghi tiền cọc" đã có ô chọn (đang tự chọn sẵn Tiền mặt). Riêng ô "Khách trả luôn" khi nhập đơn **luôn ghi là tiền mặt**, không cho chọn. Đây là chỗ thiếu, cần sửa.
+  2. **Giá:** mọi nhóm khách dùng chung **giá sỉ**, trừ Khách lẻ dùng **giá lẻ**. Khách lẻ có chiết khấu thì ghi riêng theo từng đơn. Khách sỉ nào có giá riêng thì chủ tự điền giá, và hệ thống phải **nhớ giá đã bán cho từng khách** (sỉ hoặc lẻ) để lần sau tự điền.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
