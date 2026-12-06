@@ -103,7 +103,7 @@
       must(sb.from("group_prices").select("id, group_code, sku, price, effective_from")),
       must(sb.from("customers").select("id, code, name, group_code, owner_id, status, phone, area, delivery_place, manual_cycle_days, pay_days, surcharge_bp")),
       must(sb.from("promises").select("customer_id, kind, sku, promised_price, promised_on, status").eq("kind", "price").eq("status", "open")),
-      must(sb.from("orders").select("id, order_no, customer_id, status, delivery_on, delivery_place, delivered_at, delivered_by, shipping_payer, shipping_cost, surcharge_bp, goods_total, surcharge_total, grand_total, discount_total, cancel_requested_at, cancel_requested_by, cancel_reason, proposed_surcharge_bp, profit_approved_at, profit_approved_by, created_by, ordered_on")),
+      must(sb.from("orders").select("id, order_no, customer_id, status, delivery_on, delivery_place, delivered_at, delivered_by, shipping_payer, shipping_cost, surcharge_bp, goods_total, surcharge_total, grand_total, discount_total, cancel_requested_at, cancel_requested_by, cancel_reason, proposed_surcharge_bp, profit_approved_at, profit_approved_by, created_by, created_at, ordered_on")),
       must(sb.from("order_lines").select("id, order_id, sku, unit, qty_ordered, unit_price, line_amount, removed_at, price_source")),
       must(sb.from("receivable_balances").select("id, order_id, customer_id, arisen_on, due_on, total_outstanding, goods_paid, surcharge_paid")),
       must(sb.from("profiles").select("id, full_name")),
@@ -1124,12 +1124,21 @@
     if ($("today-approve").hidden) return;
     const row = (x, i) => {
       let text, can = true, note = "";
-      if (x.type === "cancel") text = t("approve.cancel", { no: x.o.no, name: x.c.name, who: whoName(x.o.cancelRequestedBy), reason: x.o.cancelReason || "" });
+      // Người ghi và lúc ghi của từng loại việc. Thiếu (dữ liệu cũ, dữ liệu giả) thì ghi "không rõ".
+      const meta = (key, by, at) => t(key, { who: by && D.names && D.names[by] ? D.names[by] : t("approve.unknown"),
+        when: at ? `${vnParts(at).hm} ${fmtDate(vnParts(at).date)}` : t("approve.unknown") });
+      x.meta = x.type === "cancel" ? meta("approve.meta", x.o.cancelRequestedBy, x.o.cancelRequestedAt)
+        : x.type === "rate" || x.type === "profit" ? meta("approve.metaOrder", x.o.createdBy, x.o.createdAt)
+        : x.type === "pay" ? meta("approve.meta", x.p.created_by, x.p.created_at)
+        : x.type === "duse" ? meta("approve.meta", x.u.created_by, x.u.created_at)
+        : meta("approve.meta", x.g.by, x.g.at);
+      if (x.type === "cancel") text = t("approve.cancel", { no: x.o.no, name: x.c.name, reason: x.o.cancelReason || "" });
       else if (x.type === "rate") text = t("approve.rate", { no: x.o.no, name: x.c.name, from: pct(x.o.bp), to: pct(x.o.proposedBp) });
       else if (x.type === "profit") {
         const p = L.orderProfit(D, x.o);
-        text = t("approve.profit", { no: x.o.no, name: x.c.name, who: x.o.createdBy ? whoName(x.o.createdBy) : t("common.na"),
-          status: t(x.o.status === "delivered" ? "approve.profitDelivered" : "approve.profitPending") })
+        text = t("approve.profit", { no: x.o.no, name: x.c.name,
+          status: t(x.o.status === "delivered" ? "approve.profitDelivered" : "approve.profitPending"),
+          date: fmtDate(x.o.deliveryOn), kg: nf.format(Math.round(kgOf(x.o) * 1000) / 1000), goods: money(x.o.goods) })
           + " " + (p.profit === null ? t("approve.profitMissing", { n: p.missing })
             : t("approve.profitValue", { profit: money(p.profit), perKg: p.perKg === null ? t("common.na") : money(p.perKg) }));
         if (p.perKg !== null && D.minMargin !== null && p.perKg < D.minMargin) note = t("cost.low", { min: money(D.minMargin) });
@@ -1139,20 +1148,20 @@
       }
       else if (x.type === "pay") {
         text = t(x.p.is_deposit ? "approve.deposit" : "approve.pay", { name: x.c.name, amount: money(Number(x.p.amount)),
-          method: t("pay.method." + x.p.method), date: fmtDate(x.p.paid_on) }) + (x.p.is_deposit ? orderNoText(x.c, x.p.order_id) : "")
-          + (x.p.created_by && D.names[x.p.created_by] ? t("approve.by", { who: whoName(x.p.created_by) }) : "");
+          method: t("pay.method." + x.p.method), date: fmtDate(x.p.paid_on) }) + (x.p.is_deposit ? orderNoText(x.c, x.p.order_id) : "");
       } else if (x.type === "duse") {
-        text = t("approve.duse", { name: x.c.name, amount: money(Number(x.u.amount)), who: whoName(x.u.created_by) }) + orderNoText(x.c, x.u.order_id);
+        text = t("approve.duse", { name: x.c.name, amount: money(Number(x.u.amount)) }) + orderNoText(x.c, x.u.order_id);
         if (Number(x.u.amount) > x.c.debt) { note = t("approve.duseOver", { amount: money(x.c.debt) }); can = false; }
       } else {
-        text = t("approve.adj", { no: x.o.no, name: x.c.name, what: adjText(x.g), who: whoName(x.g.by), reason: x.g.reason });
+        text = t("approve.adj", { no: x.o.no, name: x.c.name, what: adjText(x.g), reason: x.g.reason });
         if (x.late) { note = t(me.role === "owner" ? "approve.lateOwner" : "approve.lateOnlyOwner", { n: L.RETURN_DAYS }); can = me.role === "owner"; }
       }
       const dis = approveState.busy ? " disabled" : "";
-      if (x.type === "profit") return `<li class="approve-item"><div>${esc(text)}</div>${x.loss ? `<div class="small loss-text" data-aloss>${esc(x.loss)}</div>` : ""}${note ? `<div class="small warn-text">${esc(note)}</div>` : ""}
+      const metaHtml = `<div class="small muted" data-ameta>${esc(x.meta)}</div>`;
+      if (x.type === "profit") return `<li class="approve-item"><div>${esc(text)}</div>${metaHtml}${x.loss ? `<div class="small loss-text" data-aloss>${esc(x.loss)}</div>` : ""}${note ? `<div class="small warn-text">${esc(note)}</div>` : ""}
         <div class="task-actions"><button type="button" class="secondary" data-aprofit="${i}"${dis}>${t("approve.profitOpen")}</button>
         <button type="button" class="primary" data-approve="${i}"${dis}>${t("approve.profitYes")}</button></div></li>`;
-      return `<li class="approve-item"><div>${esc(text)}</div>${note ? `<div class="small warn-text">${esc(note)}</div>` : ""}
+      return `<li class="approve-item"><div>${esc(text)}</div>${metaHtml}${note ? `<div class="small warn-text">${esc(note)}</div>` : ""}
         <div class="task-actions">${can ? `<button type="button" class="primary" data-approve="${i}"${dis}>${t(x.type === "pay" ? "approve.confirm" : "approve.yes")}</button>` : ""}
         <button type="button" class="secondary" data-reject="${i}"${dis}>${t("approve.no")}</button></div></li>`;
     };

@@ -175,6 +175,7 @@
         paidFullOn: r && out <= 0 ? (lastPay[r.id] || null) : null,
         expenses: expBy[o.id] || [], profitApprovedAt: o.profit_approved_at || null, profitApprovedBy: o.profit_approved_by || null,
         createdBy: o.created_by || null,
+        createdAt: o.created_at || null,
       };
       (orders[o.customer_id] = orders[o.customer_id] || []).push(x);
     });

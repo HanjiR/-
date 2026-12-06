@@ -1210,6 +1210,10 @@ Việc cần làm:
   - (c) Báo cáo có mục "Giá vốn đã điều chỉnh" (chỉ chủ): đơn đã giao trong kỳ, gom theo sản phẩm + khách; số dòng, số lượng, giá vốn mặc định (giá vốn sản phẩm tại ngày đặt đơn) → giá vốn đã dùng, tổng chênh lệch tiền, ghi chú; bấm vào một dòng để xem từng lần chỉnh (đơn, ngày, ai chỉnh, số cũ → số mới, ghi chú). Không thêm bảng, không thêm cột.
   - Bộ thử: máy chủ 8 bộ đều đạt (không đổi bảng); trình duyệt đều đạt, có bộ mới cho chủ, kế toán, bán hàng (kế toán và bán hàng không thấy các mục này, app không đọc bảng giá vốn).
 
+- 06/12/2026: **Chủ xác nhận (c) và (d) đạt. Bước nhỏ chỉ đổi giao diện (không đổi bảng): Chờ duyệt ghi đủ người ghi và lúc ghi. Đã làm, chờ chủ kiểm tra.** Điểm lưu: commit `2591870`.
+  - Mọi loại trong Chờ duyệt (duyệt lãi, khoản thu, tiền cọc, xin hủy, đề xuất tỉ lệ thu thêm, điều chỉnh, trừ cọc) có dòng "Người ghi: <tên> · lúc <giờ> <ngày>". Duyệt lãi và đề xuất tỉ lệ ghi "Người ghi đơn". Thiếu người ghi hoặc giờ ghi (dữ liệu cũ, dữ liệu giả) thì ghi "không rõ".
+  - Duyệt lãi ghi theo thứ tự: trạng thái, ngày hẹn giao, số kg, tiền hàng, rồi lãi sau chi phí.
+
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
 2. Chỗ chạy app chính thức: chủ đã tự kiểm giá, điều khoản (báo 05/12/2026). Còn chờ chủ nói chốt chính thức Cloudflare Workers (cách 2) cho dữ liệu thật.
