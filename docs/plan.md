@@ -1278,6 +1278,7 @@ Việc cần làm:
   - Màn khách: Lịch sử trả tiền có dòng "Tiền dư đơn #… chuyển sang tiền trả trước" (hoặc "quay về tiền cọc") kèm lý do; dòng đơn có ghi chú số tiền đã chuyển. Ngày trả đủ của đơn vẫn theo lần trả thật.
   - Hủy cả đơn đã giao: làm ở Bước 2, dùng chung cách chuyển tiền này.
   - Bộ thử chi phí tháng mục 73 thêm ghi chú cho tiền điện (chủ đã đặt "Điện nước" bắt buộc ghi chú trên bản chạy thử; AI không sửa dữ liệu đó).
+- 06/12/2026: **Chủ xác nhận Bước 1 đạt.** Sang Bước 2 (nút "Hủy việc giao nhầm"): chỉ chủ bấm trực tiếp, bán hàng gửi xin duyệt, **kế toán không bấm được**; bắt buộc lý do, ghi người và giờ, không xóa; dùng cho cả hủy cả đơn đã giao; dùng chung cách chuyển tiền dư của Bước 1; tính lại công nợ và báo cáo; tháng đã chốt có dòng vàng. Đổi bảng phải giải thích và chờ chủ duyệt.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
