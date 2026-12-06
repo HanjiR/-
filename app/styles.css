@@ -228,6 +228,8 @@ div.kpi { cursor: default; }
 .dep-sum { margin-top: 4px; }
 .dep-list { list-style: none; margin: -6px 0 12px; padding: 0 2px; display: grid; gap: 4px; color: var(--muted, #666); }
 .pay-list li.rejected { text-decoration: line-through; opacity: .6; }
+.pay-list li.release { background: #eef6ff; padding: 6px; border-radius: 6px; }
+.release-note { color: #1d4f91; }
 
 /* Phần 4: đối chiếu và cài đặt */
 .recon-line { border: 2px solid #f1b8b0; background: #fff5f4; display: flex; justify-content: space-between; align-items: center; gap: 8px; }

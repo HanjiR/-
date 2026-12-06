@@ -161,8 +161,20 @@
     const payById = Object.fromEntries((raw.payments || []).map(p => [p.id, p]));
     const lastPay = {};
     (raw.allocations || []).forEach(a => {
+      // Dòng trừ ngược (tiền dư chuyển sang trả trước, từ 06/12/2026) không phải một lần trả.
+      if (a.release_id || Number(a.goods_part) + Number(a.surcharge_part) < 0) return;
       const p = payById[a.payment_id]; if (!p) return;
       if (!lastPay[a.receivable_id] || p.paid_on > lastPay[a.receivable_id]) lastPay[a.receivable_id] = p.paid_on;
+    });
+    // Tiền dư chuyển sang trả trước (Bước 1, 06/12/2026): khách đã trả cho đơn rồi trả hàng hoặc hủy.
+    const orderNoOf = Object.fromEntries((raw.orders || []).map(o => [o.id, o.order_no]));
+    const releasedBy = {}, releases = {};
+    (raw.releases || []).forEach(r => {
+      const amount = Number(r.goods_part) + Number(r.surcharge_part);
+      if (r.order_id) releasedBy[r.order_id] = (releasedBy[r.order_id] || 0) + amount;
+      (releases[r.customer_id] = releases[r.customer_id] || []).push({ id: r.id, date: todayLocal(new Date(r.created_at)), at: r.created_at,
+        amount, orderId: r.order_id || null, orderNo: r.order_id ? (orderNoOf[r.order_id] ?? null) : null,
+        toDeposit: !!r.to_deposit, source: r.source, reason: r.reason || "" });
     });
     const orders = {}, payments = {};
     (raw.orders || []).filter(o => o.status !== "draft").forEach(o => {
@@ -179,6 +191,7 @@
         cancelReason: o.cancel_reason || null, proposedBp: o.proposed_surcharge_bp ?? null, customerId: o.customer_id,
         due: r ? r.due_on : null, outstanding: out, paid: r ? Number(r.goods_paid) + Number(r.surcharge_paid) : 0,
         paidFullOn: r && out <= 0 ? (lastPay[r.id] || null) : null,
+        released: releasedBy[o.id] || 0,
         expenses: expBy[o.id] || [], profitApprovedAt: o.profit_approved_at || null, profitApprovedBy: o.profit_approved_by || null,
         createdBy: o.created_by || null,
         createdAt: o.created_at || null,
@@ -191,7 +204,10 @@
     (raw.payments || []).forEach(p =>
       (payments[p.customer_id] = payments[p.customer_id] || []).push({ date: p.paid_on, amount: Number(p.amount), method: p.method, status: p.status,
         deposit: !!p.is_deposit, orderId: p.order_id || null }));
-    Object.values(payments).forEach(list => list.sort((a, b) => b.date.localeCompare(a.date)));
+    // Dòng tiền dư nằm chung lịch sử trả tiền, ghi rõ là chuyển từ đơn nào (không phải tiền mới thu).
+    Object.entries(releases).forEach(([cid, list]) => list.forEach(r =>
+      (payments[cid] = payments[cid] || []).push(Object.assign({ release: true, status: "approved" }, r))));
+    Object.values(payments).forEach(list => list.sort((a, b) => b.date.localeCompare(a.date) || (b.at || "").localeCompare(a.at || "")));
     return { orders, payments };
   }
 

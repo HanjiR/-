@@ -108,9 +108,9 @@
       must(sb.from("receivable_balances").select("id, order_id, customer_id, arisen_on, due_on, total_outstanding, goods_paid, surcharge_paid")),
       must(sb.from("profiles").select("id, full_name")),
     ]);
-    const [payments, allocations, credits, contacts, adjustments, depositUses, depositsHeld, balanceChecks, cashChecks] = await Promise.all([
+    const [payments, allocations, credits, contacts, adjustments, depositUses, depositsHeld, balanceChecks, cashChecks, releases] = await Promise.all([
       must(sb.from("payments").select("id, customer_id, order_id, paid_on, amount, method, status, is_deposit, created_at, created_by")),
-      must(sb.from("payment_allocations").select("payment_id, receivable_id, goods_part, surcharge_part")),
+      must(sb.from("payment_allocations").select("payment_id, receivable_id, goods_part, surcharge_part, release_id")),
       must(sb.from("customer_credits").select("customer_id, credit")),
       must(sb.from("contacts").select(CONTACT_COLS).order("contacted_at", { ascending: false })),
       must(sb.from("order_adjustments").select("id, order_line_id, kind, sku, unit_price, qty_change, goods_change, surcharge_change, reason, status, created_at, created_by, approved_by")),
@@ -118,6 +118,7 @@
       must(sb.from("deposits_held").select("payment_id, customer_id, order_id, paid_on, amount, used, pending, held")),
       must(sb.from("balance_checks").select("id, customer_id, balance_app, result, note, created_at, created_by").order("created_at", { ascending: false })),
       must(sb.from("cash_checks").select("id, week_start, pay_transfer_app, pay_cash_app, deposit_transfer_app, deposit_cash_app, transfer_actual, cash_actual, note, created_at, created_by").order("created_at", { ascending: false })),
+      must(sb.from("credit_releases").select("id, customer_id, receivable_id, order_id, payment_id, goods_part, surcharge_part, to_deposit, source, reason, created_at, created_by")),
     ]);
     // Giá vốn, giá vốn dòng đơn, chi phí phát sinh: chỉ tải khi là chủ. Máy chủ cũng chặn: người khác không đọc được.
     const owner = !!me && me.role === "owner";
@@ -130,7 +131,7 @@
       must(sb.from("monthly_expenses").select("id, month, category_id, amount, note, created_at, created_by")),
       must(sb.from("month_closes").select("id, month, action, reason, orders_count, revenue, cost, gross, order_expenses, profit_after, general_expenses, salary_total, net, missing_cost_lines, unapproved_orders, created_at, created_by")),
     ]) : [[], [], [], [], [], []];
-    D = L.buildModel({ settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles, payments, allocations, credits, adjustments,
+    D = L.buildModel({ settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles, payments, allocations, credits, adjustments, releases,
       productCosts, lineCosts, expenses }, today);
     D.longAgoPct = settings.long_ago_factor_pct;
     D.hideDays = settings.hide_days;
@@ -283,6 +284,11 @@
     }
     return t("adj.row." + g.kind, { qty: nf.format(Math.abs(r0.qty)), unit: unitText(p.unit), name: p.name, amount: money(g.goods) });
   }
+  // Tiền dư của đơn trả hàng hoặc hủy (Bước 1, 06/12/2026): một dòng riêng trong lịch sử trả tiền, không phải tiền mới thu.
+  function releaseRow(c, p) {
+    const no = p.orderNo === null ? t("common.na") : p.orderNo;
+    return `<li class="release" data-release="${esc(p.id)}"><span>${t(p.toDeposit ? "release.rowDeposit" : "release.row", { date: fmtDate(p.date), no })}${p.reason ? `<div class="small muted">${esc(p.reason)}</div>` : ""}</span><b class="money">${money(p.amount)}</b></li>`;
+  }
   function historyRow(o) {
     let status, cls = "", actions = "";
     const editBtns = canEditOrder() && !sheetState.busy
@@ -321,6 +327,7 @@
       <div class="hist-top"><span><b>${t("history.order", { no: o.no })}</b> · ${fmtDate(o.deliveryOn)} · ${t("history.kg", { n: nf.format(kgOf(o)) })}</span><b class="money"${o.status === "delivered" && L.effectiveLines(o).adjusted ? " data-hist-adjusted" : ""}>${money(o.status === "delivered" ? L.effectiveLines(o).total : o.total)}</b></div>
       <div class="hist-status">${status}</div>${removed}${adjs}
       ${o.shippingCost ? `<div class="small muted">${t("history.shipping", { amount: money(o.shippingCost) })}</div>` : ""}
+      ${o.released ? `<div class="small release-note" data-hist-released>${t("release.onOrder", { amount: money(o.released) })}</div>` : ""}
       ${actions ? `<div class="hist-actions">${actions}</div>` : ""}</li>`;
   }
   function renderSheet() {
@@ -366,7 +373,7 @@
       <div class="block-title section">${t("profile.contacts")}</div>
       <ul class="contact-list">${contactHistory(c)}</ul>
       <div class="block-title section">${t("profile.payments")}</div>
-      <ul class="pay-list">${c.payments.length ? c.payments.map(p => `<li class="${p.status === "rejected" ? "rejected" : ""}"><span>${t("profile.paymentRow", { date: fmtDate(p.date), method: t("pay.method." + p.method) })}${p.deposit ? " · " + t("dep.label") + orderNoText(c, p.orderId) : ""}${p.status === "pending" ? ` · <i>${t("profile.paymentPending")}</i>` : p.status === "rejected" ? ` · <i>${t("profile.paymentRejected")}</i>` : ""}</span><b class="money">${money(p.amount)}</b></li>`).join("")
+      <ul class="pay-list">${c.payments.length ? c.payments.map(p => p.release ? releaseRow(c, p) : `<li class="${p.status === "rejected" ? "rejected" : ""}"><span>${t("profile.paymentRow", { date: fmtDate(p.date), method: t("pay.method." + p.method) })}${p.deposit ? " · " + t("dep.label") + orderNoText(c, p.orderId) : ""}${p.status === "pending" ? ` · <i>${t("profile.paymentPending")}</i>` : p.status === "rejected" ? ` · <i>${t("profile.paymentRejected")}</i>` : ""}</span><b class="money">${money(p.amount)}</b></li>`).join("")
         : `<li class="muted small">${t("profile.paymentsEmpty")}</li>`}</ul>`;
   }
   async function reloadAll() {

@@ -180,8 +180,8 @@ select t.ok('29 Nhật ký thay đổi ghi lại việc sửa Tên in trên phi�
   select count(*) filter (where table_name = 'products') >= 3 and count(*) filter (where table_name = 'order_lines') >= 4
     from public.audit_log where table_name in ('products', 'order_lines')
      and (new_data ? 'slip_name' or new_data ? 'slip_note')));
-select t.ok('30 Sao lưu đủ 26 bảng (từ phần 3), có các cột mới',
-  (select count(*) = 26 from jsonb_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::jsonb))
+select t.ok('30 Sao lưu đủ 27 bảng (từ Bước 1 tiền dư), có các cột mới',
+  (select count(*) = 27 from jsonb_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::jsonb))
   and (select (public.hh86_sao_luu_xuat() -> 'tables' -> 'products')::text like '%slip_name%')
   and (select (public.hh86_sao_luu_xuat() -> 'tables' -> 'order_lines')::text like '%slip_note%'));
 -- Kết quả -----------------------------------------------------------------------------------

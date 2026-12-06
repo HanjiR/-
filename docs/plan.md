@@ -1272,6 +1272,12 @@ Việc cần làm:
   - Bộ thử chi phí tháng mục 11 chỉ kiểm 8 loại có sẵn (trên bản chạy thử chủ đã thêm "Tiền Internet" và đánh dấu "Điện nước", "Quảng cáo" thuộc nhóm Lương; AI không sửa dữ liệu đó).
   - Nút "Hủy việc giao nhầm": chủ chưa chọn, chưa làm. Đơn hủy và hoàn: AI giải thích hiện trạng và đề xuất, chưa làm.
 - 06/12/2026: **Chủ xác nhận A, B, C đạt.** Chủ duyệt làm tiếp theo thứ tự, mỗi bước xong báo cáo kèm Kiểm tra rồi chờ: **Bước 1** sửa lỗi tiền dư khi trả hàng (tiền khách đã trả của đơn trả hàng hoặc hủy thành tiền trả trước, hiện rõ trên màn khách, có bảng lưu vết, không xóa); **Bước 2** nút "Hủy việc giao nhầm" (chủ bấm trực tiếp, bán hàng xin duyệt, bắt buộc lý do, ghi người và giờ, không xóa, tính lại công nợ và báo cáo, tháng đã chốt có dòng vàng; dùng cho cả hủy cả đơn đã giao); **Bước 3** đề xuất (a), (c), (d). Chốt: phí ship khách chịu **không** tính khoản thu thêm 4,5%; cước đơn hủy tính vào chi phí tháng **theo ngày hủy**; lý do chọn từ danh sách: Khách đổi ý, Không nhận hoặc không nghe máy, Sai địa chỉ, Hàng lỗi, Giao trễ, Khác (có ghi chú).
+- 06/12/2026: **Bước 1 (tiền dư khi trả hàng) đã làm trên bản chạy thử, chờ chủ kiểm tra.** Điểm lưu: commit `c7f55f5`.
+  - Khi đơn đã trả tiền bị giảm sau khi điều chỉnh được duyệt (trả hàng, giao thiếu, sửa ghi sai, đổi giá giảm), máy chủ tự chuyển phần khách đã trả dư: tiền trả thường thành **Tiền trả trước** (tự trừ vào khoản nợ khác như quy tắc cũ), tiền cọc quay về **Tiền cọc đang giữ** (dùng lại vẫn cần duyệt).
+  - Bảng mới "Tiền dư chuyển sang trả trước" lưu vết từng lần: khách, đơn, khoản thu gốc, số tiền, về đâu, lý do, người, giờ. Chỉ máy chủ ghi; không ai sửa, xóa. Dòng trả tiền cũ giữ nguyên, thêm một dòng trừ ngược.
+  - Màn khách: Lịch sử trả tiền có dòng "Tiền dư đơn #… chuyển sang tiền trả trước" (hoặc "quay về tiền cọc") kèm lý do; dòng đơn có ghi chú số tiền đã chuyển. Ngày trả đủ của đơn vẫn theo lần trả thật.
+  - Hủy cả đơn đã giao: làm ở Bước 2, dùng chung cách chuyển tiền này.
+  - Bộ thử chi phí tháng mục 73 thêm ghi chú cho tiền điện (chủ đã đặt "Điện nước" bắt buộc ghi chú trên bản chạy thử; AI không sửa dữ liệu đó).
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).

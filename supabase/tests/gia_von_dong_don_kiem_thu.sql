@@ -280,8 +280,8 @@ select t.ok('71 Mỗi lần ghi giá vốn và chi phí đều có trong nhật 
     = (select count(*) from public.order_line_costs where created_at >= now())
   and (select count(*) = 3 from public.audit_log where table_name = 'order_expenses' and at >= now()));
 select t.ok('72 Lãi tối thiểu mỗi kg mặc định 60.000', (select min_margin_per_kg = 60000 from public.settings where id = 1));
-select t.ok('73 Sao lưu đủ 26 bảng (từ phần 3), có 2 bảng giá vốn dòng đơn và chi phí phát sinh',
-  (select count(*) = 26 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
+select t.ok('73 Sao lưu đủ 27 bảng (từ Bước 1 tiền dư), có 2 bảng giá vốn dòng đơn và chi phí phát sinh',
+  (select count(*) = 27 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
   and ((public.hh86_sao_luu_xuat() -> 'tables')::jsonb) ? 'order_line_costs'
   and ((public.hh86_sao_luu_xuat() -> 'tables')::jsonb) ? 'order_expenses');
 select t.ok('74 Sao lưu đọc được cả 2 bảng chỉ chủ xem: số dòng trong bản sao lưu = số dòng thật',

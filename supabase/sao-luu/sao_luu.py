@@ -22,7 +22,7 @@ import sys
 TABLES = ["roles", "profiles", "settings", "customer_groups", "customers", "products", "product_costs",
           "group_prices", "promises", "orders", "order_lines", "order_line_costs", "order_expenses", "order_adjustments",
           "expense_categories", "monthly_expenses", "month_closes", "receivables", "payments",
-          "deposit_uses", "payment_allocations", "contacts", "balance_checks", "cash_checks", "backup_log", "audit_log"]
+          "deposit_uses", "credit_releases", "payment_allocations", "contacts", "balance_checks", "cash_checks", "backup_log", "audit_log"]
 # 05/12/2026: thêm "contacts" (lần liên hệ, phần 1). File sao lưu cũ chưa có bảng này vẫn khôi phục được (bỏ qua bảng thiếu).
 # 05/12/2026: thêm "deposit_uses" (lần trừ cọc, phần 3): 19 bảng.
 # 05/12/2026: thêm "balance_checks", "cash_checks" (đối chiếu, phần 4): 21 bảng.
@@ -30,6 +30,7 @@ TABLES = ["roles", "profiles", "settings", "customer_groups", "customers", "prod
 # 06/12/2026 (phần 3): thêm "expense_categories" (loại chi phí chung), "monthly_expenses" (chi phí chung theo tháng), "month_closes" (chốt tháng): 26 bảng.
 # 06/12/2026 (Sửa ghi sai): order_line_costs có thêm cột adjustment_id (trỏ tới order_adjustments). Vẫn 26 bảng. Khôi phục chạy ở
 # chế độ replica (tắt trigger và kiểm tra khóa ngoại) nên thứ tự nạp không gây lỗi, máy chủ cũng không tự ghi trùng giá vốn.
+# 06/12/2026 (Bước 1 tiền dư): thêm "credit_releases" (tiền dư chuyển sang trả trước), cột payment_allocations.release_id: 27 bảng.
 IDENTITY_ID = ["product_costs", "order_line_costs", "expense_categories", "month_closes", "group_prices", "payment_allocations", "backup_log", "audit_log"]
 GENERATED = {"orders": ["grand_total"], "receivables": ["total_amount"]}
 

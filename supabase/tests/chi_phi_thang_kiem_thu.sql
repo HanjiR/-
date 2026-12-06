@@ -283,7 +283,7 @@ select t.ok('63 Lần chốt lưu số máy chủ tự tính (không lấy số 
     from public.month_closes where month = '2025-01-01' order by id desc limit 1));
 select t.blocked_with('64 Chốt lại tháng đang chốt: bị chặn', 'HH86_MONTH_ALREADY_CLOSED', $$insert into public.month_closes (month, action) values ('2025-01-01', 'close')$$);
 select t.blocked_with('65 Tháng đã chốt: không nhập thêm chi phí chung', 'HH86_MONTH_CLOSED',
-  $$insert into public.monthly_expenses (month, category_id, amount) values ('2025-01-01', t.cat('Điện nước'), 800000)$$);
+  $$insert into public.monthly_expenses (month, category_id, amount, note) values ('2025-01-01', t.cat('Điện nước'), 800000, 'Tiền điện bù (giả)')$$);
 select t.blocked('66 Không sửa được lần chốt', $$update public.month_closes set net = 0 where month = '2025-01-01'$$);
 select t.blocked('67 Không xóa được lần chốt', $$delete from public.month_closes where month = '2025-01-01'$$);
 select t.as_admin();
@@ -304,7 +304,7 @@ select t.blocked('71 Kế toán không mở lại được tháng', $$insert int
 select t.as_user(:O);
 select t.runs('72 Chủ mở lại tháng 01 có lý do', $$insert into public.month_closes (month, action, reason) values ('2025-01-01', 'reopen', 'Quên tiền điện (giả)')$$);
 select t.runs('73 Tháng đã mở lại: nhập thêm được tiền điện 800.000',
-  $$insert into public.monthly_expenses (month, category_id, amount) values ('2025-01-01', t.cat('Điện nước'), 800000)$$);
+  $$insert into public.monthly_expenses (month, category_id, amount, note) values ('2025-01-01', t.cat('Điện nước'), 800000, 'Tiền điện bù (giả)')$$);
 select t.runs('74 Chủ chốt lại tháng 01', $$insert into public.month_closes (month, action) values ('2025-01-01', 'close')$$);
 select t.ok('75 Lần chốt mới: đủ giá vốn, lãi/lỗ thực = 230.000 − 18.000.000 = −17.770.000; 1 đơn chưa duyệt vẫn được ghi lại', (
   select profit_after = 230000 and general_expenses = 18000000 and net = -17770000 and missing_cost_lines = 0 and unapproved_orders = 1
@@ -322,8 +322,8 @@ select t.ok('79 Lần chốt tháng 02: 1 đơn, tiền hàng 300.000, lãi gộ
 select t.as_admin();
 select t.ok('80 Nhật ký thay đổi ghi lại loại chi phí, chi phí chung, chốt tháng',
   (select count(distinct table_name) = 3 from public.audit_log where table_name in ('expense_categories', 'monthly_expenses', 'month_closes')));
-select t.ok('81 Sao lưu đủ 26 bảng, có 3 bảng mới',
-  (select count(*) = 26 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
+select t.ok('81 Sao lưu đủ 27 bảng (từ Bước 1 tiền dư), có 3 bảng chi phí tháng',
+  (select count(*) = 27 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
   and (select bool_and((public.hh86_sao_luu_xuat() -> 'tables') ->> x is not null) from unnest(array['expense_categories', 'monthly_expenses', 'month_closes']) x));
 select t.ok('82 Sao lưu đọc được mọi bảng chỉ chủ xem: số dòng trong bản sao lưu = số dòng thật', (
   select bool_and(json_array_length(((public.hh86_sao_luu_xuat() -> 'tables') ->> x)::json) = (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from public.%I', x), false, true, '')))[1]::text::int)
