@@ -272,3 +272,11 @@ div.kpi { cursor: default; }
 .profit-month { padding: 8px 0; border-top: 1px solid var(--line); }
 .profit-month .row { display: flex; justify-content: space-between; gap: 8px; }
 .profit-month .kv dd { text-align: right; }
+
+/* Bán lỗ (chỉ chủ thấy); giá vốn đã điều chỉnh */
+.loss-text { color: #b3261e; font-weight: 700; }
+.cadj-list { list-style: none; padding: 0; margin: 6px 0; }
+.cadj { padding: 8px 0; border-top: 1px solid var(--line); }
+.cadj-head { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; color: inherit; min-height: 32px; }
+.cadj-events { margin: 6px 0 0 18px; padding: 0; }
+.cadj-total { display: flex; justify-content: space-between; gap: 8px; padding-top: 6px; border-top: 1px solid var(--line); }

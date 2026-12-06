@@ -107,6 +107,7 @@
       };
     });
     return { today, defaultBp: raw.settings.default_surcharge_bp, groups, products, groupPrices, customers, costs,
+      productCostRows: raw.productCosts || [], lineCostRows: raw.lineCosts || [],
       minMargin: raw.settings.min_margin_per_kg === undefined || raw.settings.min_margin_per_kg === null ? null : Number(raw.settings.min_margin_per_kg) };
   }
 
@@ -162,7 +163,7 @@
       const r = recBy[o.id];
       const out = r ? Number(r.total_outstanding) : null;
       const x = {
-        id: o.id, no: o.order_no, status: o.status, deliveryOn: o.delivery_on, deliveredAt: o.delivered_at || null,
+        id: o.id, no: o.order_no, status: o.status, deliveryOn: o.delivery_on, orderedOn: o.ordered_on || null, deliveredAt: o.delivered_at || null,
         deliveredBy: o.delivered_by ? (names[o.delivered_by] || null) : null, place: o.delivery_place,
         shippingPayer: o.shipping_payer, shippingCost: o.shipping_cost === null || o.shipping_cost === undefined ? null : Number(o.shipping_cost),
         bp: o.surcharge_bp, goods: Number(o.goods_total), surcharge: Number(o.surcharge_total), total: Number(o.grand_total),
@@ -281,6 +282,47 @@
       return { month: m, orders: r.orders, revenue: r.revenue, cost: ok ? r.cost : null, gross: ok ? r.revenue - r.cost : null,
         expenses: r.expenses, totalCost: ok ? r.cost + r.expenses : null, profit: ok ? r.revenue - r.cost - r.expenses : null, missing: r.missing };
     });
+  }
+
+  // Giá vốn đã điều chỉnh (chỉ chủ): các dòng của đơn đã giao trong [from, to] dùng giá vốn khác giá vốn sản phẩm tại ngày đặt đơn.
+  // Gom theo sản phẩm + khách. Chênh lệch = số lượng × (mặc định − đã dùng): số dương là giá vốn đã dùng thấp hơn mặc định.
+  function costAdjustments(D, from, to) {
+    const rowsBy = {};
+    (D.lineCostRows || []).forEach(r => (rowsBy[r.order_line_id] = rowsBy[r.order_line_id] || []).push(r));
+    Object.values(rowsBy).forEach(l => l.sort((a, b) => Number(a.id) - Number(b.id)));
+    const defaultAt = (sku, day) => {
+      const v = currentCosts((D.productCostRows || []).filter(r => r.sku === sku), day || D.today)[sku];
+      return v === undefined ? null : Number(v);
+    };
+    const groups = {};
+    D.customers.forEach(c => c.orders.forEach(o => {
+      if (o.status !== "delivered" || !o.deliveryOn || o.deliveryOn < from || o.deliveryOn > to) return;
+      o.lines.forEach(l => {
+        if (!l.cost) return;
+        const day = o.orderedOn || o.deliveryOn, def = defaultAt(l.sku, day);
+        if (def !== null && def === l.cost.cost) return;
+        const k = l.sku + "|" + c.id;
+        const g = (groups[k] = groups[k] || { sku: l.sku, customerId: c.id, lines: 0, qty: 0, unit: l.unit, defaultCost: def, usedCost: l.cost.cost,
+          diff: 0, diffMissing: 0, note: "", lastAt: "", remembered: !!(c.costMemory && c.costMemory[l.sku]), events: [] });
+        g.lines++; g.qty += l.qty;
+        if (def === null) g.diffMissing++; else g.diff += lineAmount(l.qty, def) - lineAmount(l.qty, l.cost.cost);
+        if ((l.cost.at || "") >= g.lastAt) { g.lastAt = l.cost.at || ""; g.defaultCost = def; g.usedCost = l.cost.cost; if (l.cost.note) g.note = l.cost.note; }
+        else if (!g.note && l.cost.note) g.note = l.cost.note;
+        // Từng lần ghi giá vốn của dòng (bỏ lần tự điền giá vốn sản phẩm): số cũ → số mới.
+        let prev = def;
+        (rowsBy[l.id] || []).filter(r => r.sku === l.sku).forEach(r => {
+          const cost = Number(r.unit_cost);
+          if (!(r.source === "product" && r.kind === "initial"))
+            g.events.push({ orderNo: o.no, orderId: o.id, at: r.created_at, by: r.created_by || null, auto: r.kind === "initial",
+              source: r.source, kind: r.kind, from: prev, to: cost, note: r.note || "" });
+          prev = cost;
+        });
+      });
+    }));
+    const list = Object.values(groups).map(g => Object.assign(g, { qty: Math.round(g.qty * 1000) / 1000,
+      events: g.events.sort((a, b) => (a.at || "").localeCompare(b.at || "")) }))
+      .sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff) || b.lines - a.lines);
+    return { groups: list, total: list.reduce((s, g) => s + g.diff, 0), lines: list.reduce((s, g) => s + g.lines, 0) };
   }
 
   // ---------- Phần 1 bù (05/12/2026): 3 con số đầu màn Hôm nay và Đơn cần giao ----------
@@ -576,7 +618,7 @@
     return contacts.filter(x => x.customer_id === cid).sort((a, b) => b.contacted_at.localeCompare(a.contacted_at));
   }
 
-  root.HH86Logic = { RETAIL_GROUP, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
+  root.HH86Logic = { RETAIL_GROUP, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
     todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, adjustmentGroups, RETURN_DAYS,

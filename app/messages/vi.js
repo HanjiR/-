@@ -770,4 +770,23 @@ window.HH86_MESSAGES = {
   "settings.minMarginSaved": "Đã lưu lãi tối thiểu mỗi kg.",
   "error.HH86_EXPENSE_LOCKED": "Chi phí đã ghi không sửa được. Ghi sai thì thêm dòng điều chỉnh.",
   "error.HH86_EXPENSE_NEGATIVE": "Dòng điều chỉnh làm tổng chi phí loại đó thành số âm.",
+
+  // Cảnh báo bán lỗ và mục "Giá vốn đã điều chỉnh" (chủ duyệt 06/12/2026). Chỉ chủ thấy. Chỉ cảnh báo, không chặn.
+  "cost.loss": "Bán lỗ: giá bán thấp hơn giá vốn {amount}/{unit}",
+  "cost.orderLoss": "Đơn này lỗ {amount}",
+  "approve.lossLines": "{n} dòng bán lỗ",
+  "cadj.title": "Giá vốn đã điều chỉnh (chỉ chủ thấy)",
+  "cadj.remembered": "Giá vốn riêng cho khách",
+  "cadj.orderOnly": "Chỉ chỉnh cho đơn",
+  "cadj.lines": "{n} dòng · {qty} {unit}",
+  "cadj.defVsUsed": "Mặc định {def} → đã dùng {used} mỗi {unit}",
+  "cadj.diffMissing": "{n} dòng chưa có giá vốn mặc định, không tính chênh lệch",
+  "cadj.note": "Ghi chú: {note}",
+  "cadj.event": "Đơn #{no} · {date} · {who}: {from} → {to}",
+  "cadj.auto": "tự điền giá riêng của khách",
+  "cadj.afterDelivery": "điều chỉnh sau khi giao",
+  "cadj.noEvents": "Không có lần chỉnh nào được ghi riêng.",
+  "cadj.total": "Tổng chênh lệch ({n} dòng)",
+  "cadj.none": "Trong kỳ này không có dòng nào dùng giá vốn khác mặc định.",
+  "cadj.basis": "Tính trên đơn đã giao trong kỳ. Mặc định = giá vốn sản phẩm tại ngày đặt đơn. Chênh lệch = số lượng × (mặc định − đã dùng); số dương là giá vốn đã dùng thấp hơn mặc định. Bấm vào từng dòng để xem từng lần chỉnh.",
 };

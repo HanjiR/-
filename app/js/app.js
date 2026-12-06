@@ -103,7 +103,7 @@
       must(sb.from("group_prices").select("id, group_code, sku, price, effective_from")),
       must(sb.from("customers").select("id, code, name, group_code, owner_id, status, phone, area, delivery_place, manual_cycle_days, pay_days, surcharge_bp")),
       must(sb.from("promises").select("customer_id, kind, sku, promised_price, promised_on, status").eq("kind", "price").eq("status", "open")),
-      must(sb.from("orders").select("id, order_no, customer_id, status, delivery_on, delivery_place, delivered_at, delivered_by, shipping_payer, shipping_cost, surcharge_bp, goods_total, surcharge_total, grand_total, discount_total, cancel_requested_at, cancel_requested_by, cancel_reason, proposed_surcharge_bp, profit_approved_at, profit_approved_by, created_by")),
+      must(sb.from("orders").select("id, order_no, customer_id, status, delivery_on, delivery_place, delivered_at, delivered_by, shipping_payer, shipping_cost, surcharge_bp, goods_total, surcharge_total, grand_total, discount_total, cancel_requested_at, cancel_requested_by, cancel_reason, proposed_surcharge_bp, profit_approved_at, profit_approved_by, created_by, ordered_on")),
       must(sb.from("order_lines").select("id, order_id, sku, unit, qty_ordered, unit_price, line_amount, removed_at, price_source")),
       must(sb.from("receivable_balances").select("id, order_id, customer_id, arisen_on, due_on, total_outstanding, goods_paid, surcharge_paid")),
       must(sb.from("profiles").select("id, full_name")),
@@ -123,7 +123,7 @@
     const owner = !!me && me.role === "owner";
     const [productCosts, lineCosts, expenses] = owner ? await Promise.all([
       must(sb.from("product_costs").select("id, sku, cost, effective_from")),
-      must(sb.from("order_line_costs").select("id, order_line_id, sku, unit_cost, source, kind, note, created_at")),
+      must(sb.from("order_line_costs").select("id, order_line_id, sku, unit_cost, source, kind, note, created_at, created_by")),
       must(sb.from("order_expenses").select("id, order_id, kind, amount, note, created_at")),
     ]) : [[], [], []];
     D = L.buildModel({ settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles, payments, allocations, credits, adjustments,
@@ -972,7 +972,10 @@
   // Lãi mỗi đơn vị của một dòng: đơn giá − giá vốn. Thấp hơn lãi tối thiểu (chỉ tính cho hàng theo kg) thì cảnh báo vàng.
   function marginHtml(price, cost, unit) {
     if (cost === null || cost === undefined) return `<div class="margin warn-text small" data-margin>${t("cost.missing")}</div>`;
-    const m = price - cost, low = unit === "kg" && D.minMargin !== null && m < D.minMargin;
+    const m = price - cost;
+    // Bán lỗ (đơn giá thấp hơn giá vốn): cảnh báo đỏ, cho cả hàng theo kg và theo cái. Còn lãi nhưng thấp: cảnh báo vàng. Không chặn.
+    if (m < 0) return `<div class="margin small loss-text" data-margin data-loss>${t("cost.loss", { amount: money(-m), unit: unitText(unit) })}</div>`;
+    const low = unit === "kg" && D.minMargin !== null && m < D.minMargin;
     return `<div class="margin small${low ? " warn-text" : ""}" data-margin>${t("cost.margin", { amount: money(m), unit: unitText(unit) })}${low ? " · " + t("cost.low", { min: money(D.minMargin) }) : ""}</div>`;
   }
   // Khối lãi của đơn (chỉ chủ): lãi gộp, chi phí phát sinh, lãi sau chi phí, lãi mỗi kg cả đơn.
@@ -985,7 +988,8 @@
       <div class="row"><span>${t("cost.cost")}</span><span class="money">${v(p.cost)}</span></div>
       <div class="row"><span>${t("cost.gross")}</span><span class="money">${v(p.gross)}</span></div>
       <div class="row"><span>${t("cost.expenses")}</span><span class="money">${money(p.expenses)}</span></div>
-      <div class="row grand"><span>${t("cost.profit")}</span><span class="money" data-profit-total>${v(p.profit)}</span></div>
+      <div class="row grand${p.profit !== null && p.profit < 0 ? " loss-text" : ""}"><span>${t("cost.profit")}</span><span class="money" data-profit-total>${v(p.profit)}</span></div>
+      ${p.profit !== null && p.profit < 0 ? `<p class="loss-text small" data-order-loss>${t("cost.orderLoss", { amount: money(-p.profit) })}</p>` : ""}
       ${p.perKg !== null ? `<div class="small${lowAll ? " warn-text" : " muted"}">${t("cost.perKg", { amount: money(p.perKg) })}${lowAll ? " · " + t("cost.low", { min: money(D.minMargin) }) : ""}</div>` : ""}
       ${p.missing ? `<p class="warning small">${t("cost.missingLines", { n: p.missing })}</p>` : ""}</div>`;
   }
@@ -1129,6 +1133,9 @@
           + " " + (p.profit === null ? t("approve.profitMissing", { n: p.missing })
             : t("approve.profitValue", { profit: money(p.profit), perKg: p.perKg === null ? t("common.na") : money(p.perKg) }));
         if (p.perKg !== null && D.minMargin !== null && p.perKg < D.minMargin) note = t("cost.low", { min: money(D.minMargin) });
+        const lossLines = x.o.lines.filter(l => l.cost && l.price < l.cost.cost).length;
+        if (lossLines || (p.profit !== null && p.profit < 0))
+          x.loss = [lossLines ? t("approve.lossLines", { n: lossLines }) : "", p.profit !== null && p.profit < 0 ? t("cost.orderLoss", { amount: money(-p.profit) }) : ""].filter(Boolean).join(" · ");
       }
       else if (x.type === "pay") {
         text = t(x.p.is_deposit ? "approve.deposit" : "approve.pay", { name: x.c.name, amount: money(Number(x.p.amount)),
@@ -1142,7 +1149,7 @@
         if (x.late) { note = t(me.role === "owner" ? "approve.lateOwner" : "approve.lateOnlyOwner", { n: L.RETURN_DAYS }); can = me.role === "owner"; }
       }
       const dis = approveState.busy ? " disabled" : "";
-      if (x.type === "profit") return `<li class="approve-item"><div>${esc(text)}</div>${note ? `<div class="small warn-text">${esc(note)}</div>` : ""}
+      if (x.type === "profit") return `<li class="approve-item"><div>${esc(text)}</div>${x.loss ? `<div class="small loss-text" data-aloss>${esc(x.loss)}</div>` : ""}${note ? `<div class="small warn-text">${esc(note)}</div>` : ""}
         <div class="task-actions"><button type="button" class="secondary" data-aprofit="${i}"${dis}>${t("approve.profitOpen")}</button>
         <button type="button" class="primary" data-approve="${i}"${dis}>${t("approve.profitYes")}</button></div></li>`;
       return `<li class="approve-item"><div>${esc(text)}</div>${note ? `<div class="small warn-text">${esc(note)}</div>` : ""}
@@ -1893,9 +1900,27 @@
             <dt>${t("pr.gross")}</dt><dd class="money">${v(r.gross)}</dd>
             <dt>${t("pr.expenses")}</dt><dd class="money">${money(r.expenses)}</dd>
             <dt>${t("pr.totalCost")}</dt><dd class="money">${v(r.totalCost)}</dd>
-            <dt><b>${t("pr.profit")}</b></dt><dd class="money"><b>${v(r.profit)}</b></dd>
+            <dt><b>${t("pr.profit")}</b></dt><dd class="money${r.profit !== null && r.profit < 0 ? " loss-text" : ""}"><b>${v(r.profit)}</b></dd>
           </dl>${r.missing ? `<p class="warning small">${t("cost.missingLines", { n: r.missing })}</p>` : ""}</div>`; }).join("")}
       <p class="muted small">${t("pr.basis")}</p></div>`;
+  }
+  // Giá vốn đã điều chỉnh (chỉ chủ): theo sản phẩm + khách; bấm vào một dòng để xem từng lần chỉnh.
+  function costAdjHtml(from, to) {
+    const na = t("common.na"), v = x => x === null ? na : money(x);
+    const a = L.costAdjustments(D, from, to);
+    const body = a.groups.length ? `<ul class="cadj-list">${a.groups.map(g => {
+      const c = findCustomer(g.customerId), key = g.sku + "|" + g.customerId, open = rep.openAdj === key, pr = productOf(g.sku);
+      return `<li class="cadj" data-cadj="${esc(key)}"><button type="button" class="cadj-head" data-cadj-toggle="${esc(key)}" aria-expanded="${open}">
+          <span><b>${esc(pr.name)}</b> · ${esc(c ? c.name : na)}</span><b class="money">${v(g.diff)}</b></button>
+        <div class="small muted">${t(g.remembered ? "cadj.remembered" : "cadj.orderOnly")} · ${t("cadj.lines", { n: g.lines, qty: nf.format(g.qty), unit: unitText(g.unit) })}</div>
+        <div class="small">${t("cadj.defVsUsed", { def: v(g.defaultCost), used: money(g.usedCost), unit: unitText(g.unit) })}${g.diffMissing ? " · " + t("cadj.diffMissing", { n: g.diffMissing }) : ""}</div>
+        ${g.note ? `<div class="small">${t("cadj.note", { note: esc(g.note) })}</div>` : ""}
+        ${open ? `<ol class="cadj-events">${g.events.map(e => `<li class="small">${t("cadj.event", { no: e.orderNo, date: fmtDate(L.dateOf(e.at)),
+            who: esc(e.auto ? t("cadj.auto") : whoName(e.by)), from: v(e.from), to: money(e.to) })}${e.kind === "adjustment" ? " · " + t("cadj.afterDelivery") : ""}${e.note ? " · " + esc(e.note) : ""}</li>`).join("")
+            || `<li class="small muted">${t("cadj.noEvents")}</li>`}</ol>` : ""}</li>`; }).join("")}</ul>
+      <div class="row cadj-total"><span>${t("cadj.total", { n: a.lines })}</span><b class="money">${money(a.total)}</b></div>`
+      : `<p class="muted small">${t("cadj.none")}</p>`;
+    return `<div class="block" id="report-costadj"><div class="block-title">${t("cadj.title")}</div>${body}<p class="muted small">${t("cadj.basis")}</p></div>`;
   }
   function renderReport() {
     if (!rep.anchor) rep.anchor = D.today;
@@ -1910,7 +1935,7 @@
     $("report-next").disabled = to >= D.today;
     const r = L.report(D, from, to);
     const kgFmt = v => nf.format(Math.round(v * 10) / 10) + " " + t("unit.kg");
-    const profitBlock = isOwner() ? monthlyProfitHtml(from, to) : "";
+    const profitBlock = isOwner() ? monthlyProfitHtml(from, to) + costAdjHtml(from, to) : "";
     if (!r.orders) { $("report-body").innerHTML = `${statsHtml(kgFmt(0), 0, 0)}<p class="muted">${t("report.empty")}</p>${profitBlock}`; return; }
     const max = r.byCustomer.length ? r.byCustomer[0].kg || 1 : 1;
     const share = v => r.kg ? Math.round(v / r.kg * 1000) / 10 : 0;
@@ -1930,6 +1955,13 @@
       <p class="muted small">${t("report.basis")}</p>`;
     // Đặt độ dài thanh bằng JS: trang chặn thuộc tính style viết thẳng trong HTML (chính sách bảo mật).
     $("report-body").querySelectorAll("[data-w]").forEach(el => { el.style.width = el.dataset.w + "%"; });
+    if (!$("report-body").dataset.cadjBound) {
+      $("report-body").dataset.cadjBound = "1";
+      $("report-body").addEventListener("click", e => {
+        const b = e.target.closest("[data-cadj-toggle]"); if (!b) return;
+        rep.openAdj = rep.openAdj === b.dataset.cadjToggle ? null : b.dataset.cadjToggle; renderReport();
+      });
+    }
   }
 
   // ---------- sự kiện ----------

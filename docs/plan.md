@@ -1205,6 +1205,11 @@ Việc cần làm:
   - Phiếu giao chỉ in **tên chung đúng với hàng giao** (ví dụ "Chả mực"), **không in giá vốn**.
   - **Tên nội bộ và lịch sử đơn luôn ghi đúng hàng thực giao.** Không có chức năng ghi tên loại khác với hàng thực giao.
 
+- 06/12/2026: **Chủ xác nhận phần 1 đạt; duyệt làm (c) "Giá vốn đã điều chỉnh" và (d) cảnh báo đỏ "Bán lỗ" thành một bước riêng, không đổi bảng. Đã làm trên bản chạy thử, chờ chủ kiểm tra.** Điểm lưu trước khi làm: commit `4c549c0`.
+  - (d) Bán lỗ (đơn giá thấp hơn giá vốn đang dùng): chữ đỏ ở từng dòng (cả hàng theo kg và theo cái); khối lãi của đơn hiện "Đơn này lỗ X đ" khi lãi sau chi phí âm; Chờ duyệt hiện chữ đỏ "n dòng bán lỗ"; báo cáo tháng có lãi sau chi phí âm thì số hiện đỏ. Còn lãi nhưng dưới lãi tối thiểu vẫn là chữ vàng. Chỉ cảnh báo, không chặn. Chỉ chủ thấy.
+  - (c) Báo cáo có mục "Giá vốn đã điều chỉnh" (chỉ chủ): đơn đã giao trong kỳ, gom theo sản phẩm + khách; số dòng, số lượng, giá vốn mặc định (giá vốn sản phẩm tại ngày đặt đơn) → giá vốn đã dùng, tổng chênh lệch tiền, ghi chú; bấm vào một dòng để xem từng lần chỉnh (đơn, ngày, ai chỉnh, số cũ → số mới, ghi chú). Không thêm bảng, không thêm cột.
+  - Bộ thử: máy chủ 8 bộ đều đạt (không đổi bảng); trình duyệt đều đạt, có bộ mới cho chủ, kế toán, bán hàng (kế toán và bán hàng không thấy các mục này, app không đọc bảng giá vốn).
+
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
 2. Chỗ chạy app chính thức: chủ đã tự kiểm giá, điều khoản (báo 05/12/2026). Còn chờ chủ nói chốt chính thức Cloudflare Workers (cách 2) cho dữ liệu thật.
