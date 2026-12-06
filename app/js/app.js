@@ -104,7 +104,7 @@
       must(sb.from("customers").select("id, code, name, group_code, owner_id, status, phone, area, delivery_place, manual_cycle_days, pay_days, surcharge_bp")),
       must(sb.from("promises").select("customer_id, kind, sku, promised_price, promised_on, status").eq("kind", "price").eq("status", "open")),
       must(sb.from("orders").select("id, order_no, customer_id, status, delivery_on, delivery_place, delivered_at, delivered_by, shipping_payer, shipping_cost, surcharge_bp, goods_total, surcharge_total, grand_total, discount_total, cancel_requested_at, cancel_requested_by, cancel_reason, proposed_surcharge_bp, profit_approved_at, profit_approved_by, created_by, created_at, ordered_on")),
-      must(sb.from("order_lines").select("id, order_id, sku, unit, qty_ordered, unit_price, line_amount, removed_at, price_source, internal_note, slip_note")),
+      must(sb.from("order_lines").select("id, order_id, sku, unit, qty_ordered, unit_price, line_amount, removed_at, price_source")),
       must(sb.from("receivable_balances").select("id, order_id, customer_id, arisen_on, due_on, total_outstanding, goods_paid, surcharge_paid")),
       must(sb.from("profiles").select("id, full_name")),
     ]);
@@ -300,11 +300,9 @@
       `<div class="small adj-line ${g.status}">${esc(adjText(g))} · ${t("adj.status." + g.status)}</div>`).join("");
     const removed = o.removedLines.length ? `<div class="small muted">${t("oedit.removedList", { names: esc(o.removedLines.map(l => productOf(l.sku).name).join(", ")) })}</div>` : "";
     const slip = o.status === "delivered" ? ` data-slip="${esc(o.id)}" tabindex="0"` : "";
-    const notes = o.lines.filter(l => l.internalNote || l.slipNote).map(l => `<div class="small line-notes" data-hnotes><b>${esc(productOf(l.sku).name)}:</b>
-      ${l.internalNote ? `<span data-hinote>${t("note.internalShort")}: ${esc(l.internalNote)}</span>` : ""}${l.internalNote && l.slipNote ? " · " : ""}${l.slipNote ? `<span data-hsnote>${t("note.slipShort")}: ${esc(l.slipNote)}</span>` : ""}</div>`).join("");
     return `<li class="hist ${cls}"${slip}>
       <div class="hist-top"><span><b>${t("history.order", { no: o.no })}</b> · ${fmtDate(o.deliveryOn)} · ${t("history.kg", { n: nf.format(kgOf(o)) })}</span><b class="money">${money(o.total)}</b></div>
-      <div class="hist-status">${status}</div>${notes}${removed}${adjs}
+      <div class="hist-status">${status}</div>${removed}${adjs}
       ${o.shippingCost ? `<div class="small muted">${t("history.shipping", { amount: money(o.shippingCost) })}</div>` : ""}
       ${actions ? `<div class="hist-actions">${actions}</div>` : ""}</li>`;
   }
@@ -788,9 +786,7 @@
     Object.assign(of, { mode, orderId: o.id, customerId: c.id, busy: false, error: "" });
     if (mode === "edit") {
       of.deliveryOn = o.deliveryOn || "";
-      of.lines = o.lines.map(l => ({ id: l.id, sku: l.sku, qty: l.qty, price: l.price, source: "keep", removed: false,
-        internalNote: l.internalNote || "", slipNote: l.slipNote || "",
-        orig: { qty: l.qty, price: l.price, internalNote: l.internalNote || "", slipNote: l.slipNote || "" } }));
+      of.lines = o.lines.map(l => ({ id: l.id, sku: l.sku, qty: l.qty, price: l.price, source: "keep", removed: false, orig: { qty: l.qty, price: l.price } }));
       of.addSku = "";
       of.discount = o.discount || 0; of.origDiscount = o.discount || 0;
     }
@@ -827,8 +823,7 @@
             <input type="number" inputmode="decimal" min="0" step="${stepOf(l.sku)}" value="${l.qty}" data-oqty="${i}"></label>
           <label><span class="small muted">${t("order.unitPrice")}</span>
             <input class="price" type="number" inputmode="numeric" min="0" step="1000" value="${l.price}" data-oprice="${i}"></label></div>
-          <div class="line-amount">${t("order.lineAmount")}: <b class="money" data-lamt="${i}">${money(L.lineAmount(l.qty, l.price))}</b></div>
-          ${notesHtml({ i, internalNote: l.internalNote, slipNote: l.slipNote }, "o")}</li>`;
+          <div class="line-amount">${t("order.lineAmount")}: <b class="money" data-lamt="${i}">${money(L.lineAmount(l.qty, l.price))}</b></div></li>`;
       }).join("")}</ul>
         <div class="field"><span>${t("oedit.add")}</span><div class="row-inline">
           <select id="oedit-add">${`<option value="">${t("oedit.pickProduct")}</option>` + D.products.filter(p => p.active !== false)
@@ -919,8 +914,6 @@
         const l = of.lines[+el.dataset.oprice], p = Math.max(0, Math.round(Number(el.value) || 0));
         if (p !== l.price) { l.price = p; l.source = "manual"; }
       });
-      document.querySelectorAll("[data-oinote]").forEach(el => { of.lines[+el.dataset.oinote].internalNote = el.value; });
-      document.querySelectorAll("[data-osnote]").forEach(el => { of.lines[+el.dataset.osnote].slipNote = el.value; });
       if (v("oedit-date") !== undefined) of.deliveryOn = v("oedit-date");
       if (v("oedit-discount") !== undefined) of.discount = v("oedit-discount") === "" ? 0 : Number(v("oedit-discount"));
       if (v("oedit-add") !== undefined) of.addSku = v("oedit-add");
@@ -1001,10 +994,6 @@
       ${p.missing ? `<p class="warning small">${t("cost.missingLines", { n: p.missing })}</p>` : ""}</div>`;
   }
   const expenseName = k => t("exp.kind." + k);
-  // Hai loại ghi chú trên dòng đơn (phần 2, 06/12/2026): nội bộ thì không bao giờ in; ghi chú in phiếu thì in lên phiếu gửi khách.
-  const notesHtml = (l, attr) => `<div class="note-row">
-      <label><span class="small muted">${t("note.internal")}</span><input type="text" maxlength="500" value="${esc(l.internalNote || "")}" data-${attr}inote="${l.i}" placeholder="${esc(t("note.internalPh"))}"></label>
-      <label><span class="small muted">${t("note.slip")}</span><input type="text" maxlength="500" value="${esc(l.slipNote || "")}" data-${attr}snote="${l.i}" placeholder="${esc(t("note.slipPh"))}"></label></div>`;
   const userErr = key => Object.assign(new Error(t(key)), { hh86: true });
   async function saveOrderEdit(o) {
     const keep = of.lines.filter(l => !l.removed);
@@ -1020,15 +1009,10 @@
     // Thứ tự: thêm dòng mới, sửa dòng cũ, rồi mới bỏ dòng — để đơn không lúc nào trống.
     for (const l of of.lines.filter(x => !x.id && !x.removed))
       await must(sb.from("order_lines").insert({ order_id: o.id, sku: l.sku, unit: productOf(l.sku).unit, qty_ordered: l.qty,
-        unit_price: l.price, price_source: L.sourceToSave(D, c, l.sku, l.price, l.source),
-        internal_note: l.internalNote.trim() || null, slip_note: l.slipNote.trim() || null }).select("id").single());
-    const noteOf = (l, k) => (l[k] || "").trim();
-    const notesChanged = l => noteOf(l, "internalNote") !== noteOf(l.orig, "internalNote") || noteOf(l, "slipNote") !== noteOf(l.orig, "slipNote");
-    for (const l of of.lines.filter(x => x.id && !x.removed && (x.qty !== x.orig.qty || x.price !== x.orig.price || notesChanged(x)))) {
-      const upd = {};
-      if (l.qty !== l.orig.qty || l.price !== l.orig.price) { upd.qty_ordered = l.qty; upd.unit_price = l.price; }
+        unit_price: l.price, price_source: L.sourceToSave(D, c, l.sku, l.price, l.source) }).select("id").single());
+    for (const l of of.lines.filter(x => x.id && !x.removed && (x.qty !== x.orig.qty || x.price !== x.orig.price))) {
+      const upd = { qty_ordered: l.qty, unit_price: l.price };
       if (l.price !== l.orig.price) upd.price_source = L.sourceToSave(D, c, l.sku, l.price, "manual");
-      if (notesChanged(l)) { upd.internal_note = noteOf(l, "internalNote") || null; upd.slip_note = noteOf(l, "slipNote") || null; }
       await must(sb.from("order_lines").update(upd).eq("id", l.id).select("id").single());
     }
     for (const l of of.lines.filter(x => x.id && x.removed))
@@ -1555,10 +1539,11 @@
   }
 
   // ---------- Phiếu giao hàng (không có giá vốn, ghi chú nội bộ hay chi phí cước) ----------
-  // Phần 2 (06/12/2026): phiếu có 2 bản.
-  //   Bản trong app: tên loại đầy đủ, ghi rõ "bản nội bộ, không gửi khách".
-  //   Bản gửi khách: khách sỉ thấy "Tên in trên phiếu" (trống thì tên đầy đủ); khách lẻ luôn thấy tên đầy đủ.
-  //   Mỗi dòng đơn in một dòng, giá riêng — không gộp. Ghi chú in phiếu in dưới dòng. Không bao giờ in ghi chú nội bộ, giá vốn.
+  // Phần 2 (06/12/2026, chủ chỉnh lại cùng ngày):
+  //   Khách sỉ: phiếu mở ra là "Bản gửi khách" (in "Tên in trên phiếu", trống thì tên đầy đủ);
+  //     bấm "Bản trong app" để xem tên loại đầy đủ, có dòng cảnh báo "không gửi khách".
+  //   Khách lẻ: chỉ một bản, tên đầy đủ.
+  //   Mỗi dòng đơn in một dòng, giá riêng — không gộp. Không in giá vốn. Không có ghi chú dòng đơn (chủ bỏ).
   let slipState = null;
   const rawProduct = sku => (D.raw.products || []).find(p => p.sku === sku) || { sku, name: sku, slip_name: null };
   const slipLineName = (c, sku, forCustomer) => {
@@ -1566,17 +1551,17 @@
     return forCustomer && c.group !== L.RETAIL_GROUP && p.slip_name ? p.slip_name : p.name;
   };
   function openSlip(c, o, mode) {
-    slipState = { c, o, mode: mode || "app" };
-    const forCustomer = slipState.mode === "customer";
     const wholesale = c.group !== L.RETAIL_GROUP;
+    slipState = { c, o, mode: wholesale ? (mode || "customer") : "customer" };
+    const forCustomer = slipState.mode === "customer";
     const na = t("common.na");
     const when = o.deliveredAt ? vnParts(o.deliveredAt) : null;
     const left = o.outstanding === null ? o.total : Math.max(0, o.outstanding);
     const status = left <= 0 ? t("slip.paidFull") : o.paid > 0 ? t("slip.paidPart", { paid: money(o.paid), left: money(left) }) : t("slip.unpaid");
     $("slip-body").innerHTML = `
-      <div class="seg slip-modes" role="group" aria-label="${esc(t("slip.modes"))}">
+      ${wholesale ? `<div class="seg slip-modes" role="group" aria-label="${esc(t("slip.modes"))}">
         <button type="button" class="${forCustomer ? "secondary" : "primary"}" data-slip-mode="app" aria-pressed="${!forCustomer}">${t("slip.modeApp")}</button>
-        <button type="button" class="${forCustomer ? "primary" : "secondary"}" data-slip-mode="customer" aria-pressed="${forCustomer}">${t("slip.modeCustomer")}</button></div>
+        <button type="button" class="${forCustomer ? "primary" : "secondary"}" data-slip-mode="customer" aria-pressed="${forCustomer}">${t("slip.modeCustomer")}</button></div>` : ""}
       ${forCustomer ? "" : `<p class="warning small" data-slip-internal>${t("slip.internalBanner")}</p>`}
       <div class="slip" id="slip-paper" data-slip-view="${forCustomer ? "customer" : "app"}">
         <div class="slip-title">${t("slip.title")}</div>
@@ -1589,7 +1574,7 @@
           <dt>${t("slip.deliveredBy")}</dt><dd>${esc(o.deliveredBy || na)}</dd>
         </dl>
         <table class="slip-table"><thead><tr><th>${t("slip.product")}</th><th>${t("slip.qty")}</th><th>${t("slip.price")}</th><th>${t("slip.amount")}</th></tr></thead>
-          <tbody>${o.lines.map(l => `<tr data-slip-line><td>${esc(slipLineName(c, l.sku, forCustomer))}${l.slipNote ? `<div class="slip-note" data-slip-note>${esc(l.slipNote)}</div>` : ""}</td><td>${nf.format(l.qty)} ${unitText(l.unit)}</td>
+          <tbody>${o.lines.map(l => `<tr data-slip-line><td>${esc(slipLineName(c, l.sku, forCustomer))}</td><td>${nf.format(l.qty)} ${unitText(l.unit)}</td>
             <td class="money">${nf.format(l.price)}</td><td class="money">${nf.format(l.amount)}</td></tr>`).join("")}</tbody></table>
         <div class="slip-sum">
           ${o.discount ? `<div class="row"><span>${t("order.goodsGross")}</span><span class="money">${money(o.goods + o.discount)}</span></div>
@@ -1660,7 +1645,6 @@
             <div class="price-source${l.source === "promised" || l.source === "remembered" ? " promised" : ""}">${src}</div></div>
         </div>
         <div class="line-amount">${t("order.lineAmount")}: <b class="money">${money(L.lineAmount(l.qty, l.price))}</b></div>
-        ${notesHtml({ i, internalNote: l.internalNote, slipNote: l.slipNote }, "")}
         ${isOwner() ? `<div class="cost-row">
           <label><span class="small muted">${t("cost.label", { unit: unitText(p.unit) })}</span>
             <input class="price" type="number" inputmode="numeric" step="1000" min="0" value="${l.cost === null || l.cost === undefined ? "" : l.cost}" data-cost="${i}" aria-label="${esc(t("cost.label", { unit: unitText(p.unit) }) + " · " + p.name)}"></label>
@@ -1849,8 +1833,7 @@
       created = await must(sb.from("orders").insert(head).select("order_no").single());
       const lineIds = lines.map(() => crypto.randomUUID());
       await must(sb.from("order_lines").insert(lines.map((l, i) => ({ id: lineIds[i], order_id: id, sku: l.sku, unit: productOf(l.sku).unit,
-        qty_ordered: l.qty, unit_price: l.price, price_source: L.sourceToSave(D, c, l.sku, l.price, l.source),
-        internal_note: (l.internalNote || "").trim() || null, slip_note: (l.slipNote || "").trim() || null }))));
+        qty_ordered: l.qty, unit_price: l.price, price_source: L.sourceToSave(D, c, l.sku, l.price, l.source) }))));
       // Chủ: máy chủ đã tự điền giá vốn (riêng của khách hoặc của sản phẩm). Dòng nào chủ chỉnh khác đi (hoặc ghi chú nguyên liệu) thì ghi thêm.
       if (isOwner()) {
         const costRows = lines.map((l, i) => {
@@ -2116,7 +2099,7 @@
       if (pick("[data-oadd]", () => {
         if (!of.addSku) return;
         const c = findCustomer(of.customerId), pr = L.priceFor(D, c, of.addSku);
-        of.lines.push({ id: null, sku: of.addSku, qty: 1, price: pr.price, source: pr.source, removed: false, internalNote: "", slipNote: "" });
+        of.lines.push({ id: null, sku: of.addSku, qty: 1, price: pr.price, source: pr.source, removed: false });
         of.addSku = "";
       })) return;
       if (pick("[data-okind]", b => { of.kind = b.dataset.okind; })) return;
@@ -2250,8 +2233,6 @@
         l.cost = v === "" ? null : Math.max(0, Math.round(Number(v) || 0)); l.costTouched = true;
       }
       if (e.target.dataset.cnote !== undefined) { o.lines[+e.target.dataset.cnote].costNote = e.target.value; return; }
-      if (e.target.dataset.inote !== undefined) { o.lines[+e.target.dataset.inote].internalNote = e.target.value; return; }
-      if (e.target.dataset.snote !== undefined) { o.lines[+e.target.dataset.snote].slipNote = e.target.value; return; }
       setTimeout(renderOrder, 0);
     });
     $("delivery-date").addEventListener("change", e => { state.order.deliveryDate = e.target.value; renderTotals(); });

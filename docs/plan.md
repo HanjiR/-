@@ -1218,9 +1218,13 @@ Việc cần làm:
   - `order_lines.internal_note` (ghi chú nội bộ, không bao giờ in ra phiếu) và `order_lines.slip_note` (ghi chú in lên phiếu), tối đa 500 ký tự. Ai được sửa dòng đơn (chủ, bán hàng với khách của mình) thì được sửa ghi chú, khi đơn chưa giao; đơn đã giao hoặc đã hủy thì khóa như các ô khác. Mọi lần sửa có trong nhật ký thay đổi.
   - Phiếu có 2 bản. "Bản trong app" (mở mặc định): tên loại đầy đủ, có dòng cảnh báo "Bản nội bộ … không chụp bản này gửi khách". "Bản gửi khách": khách sỉ thấy Tên in trên phiếu, khách lẻ thấy tên đầy đủ.
   - Mỗi dòng đơn in một dòng với giá riêng, không gộp (hai loại cùng tên in, khác giá thì vẫn là 2 dòng). Ghi chú in phiếu in dưới dòng. Không bản nào in ghi chú nội bộ, giá vốn hay lãi.
-  - Ghi chú nội bộ và ghi chú in phiếu hiện trong lịch sử đơn của khách, ghi rõ "Nội bộ" và "In phiếu".
+  - Ghi chú nội bộ và ghi chú in phiếu hiện trong lịch sử đơn của khách, ghi rõ "Nội bộ" và "In phiếu". (Chủ bỏ ghi chú cùng ngày, xem dòng dưới.)
   - Không có chức năng ghi loại hàng khác với hàng thực giao. Dòng đơn luôn giữ mã sản phẩm thật; tên in chỉ là tên chung của sản phẩm.
   - Sao lưu vẫn 23 bảng (các cột mới tự có trong bản sao lưu).
+- 06/12/2026: **Chủ chỉnh phần 2 sau khi thử (chọn a + b + c). Đã làm trên bản chạy thử, chờ chủ kiểm tra.** Điểm lưu trước khi sửa: commit `cc34eee`. Chỉ đổi giao diện và dữ liệu giả, không đổi bảng:
+  - (a) Bỏ cả 2 ô ghi chú dòng đơn (nội bộ và in phiếu) khỏi nhập đơn, sửa đơn, lịch sử và phiếu. Hai cột `order_lines.internal_note` và `slip_note` vẫn còn trong bảng nhưng app không dùng, không xóa dữ liệu đã ghi; muốn bật lại thì chỉ sửa giao diện.
+  - (b) Khách sỉ: phiếu mở ra là ngay "Bản gửi khách" (in Tên in trên phiếu). Bấm "Bản trong app" để xem tên loại đầy đủ, có cảnh báo không gửi khách. Khách lẻ: chỉ một bản, tên đầy đủ, không có nút chọn bản.
+  - (c) Bản chạy thử: điền sẵn "Chả mực" làm Tên in trên phiếu cho CM-1 đến CM-5 và Chả mực chợ (file `supabase/ban-chay-thu/ten_in_cha_muc_20261206.sql`).
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).

@@ -136,8 +136,7 @@
     (raw.lines || []).forEach(l => {
       const target = l.removed_at ? removedBy : linesBy;
       (target[l.order_id] = target[l.order_id] || []).push({ id: l.id, sku: l.sku, unit: l.unit, qty: Number(l.qty_ordered),
-        price: Number(l.unit_price), amount: Number(l.line_amount), removedAt: l.removed_at || null, cost: costOf[l.id] || null,
-        internalNote: l.internal_note || "", slipNote: l.slip_note || "" });
+        price: Number(l.unit_price), amount: Number(l.line_amount), removedAt: l.removed_at || null, cost: costOf[l.id] || null });
     });
     const expBy = {};
     (raw.expenses || []).forEach(e => (expBy[e.order_id] = expBy[e.order_id] || []).push({ id: e.id, kind: e.kind, amount: Number(e.amount),
