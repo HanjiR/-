@@ -36,6 +36,12 @@
     return out;
   }
 
+  // Giá vốn đang dùng của từng sản phẩm: cùng cách chọn như giá bán (ngày gần nhất không sau hôm nay, cùng ngày lấy dòng ghi sau).
+  function currentCosts(rows, today) {
+    const g = currentPrices(rows.map(r => ({ id: r.id, group_code: "_", sku: r.sku, price: Number(r.cost), effective_from: r.effective_from })), today);
+    return g._ || {};
+  }
+
   // Gom dữ liệu thô từ Supabase thành dữ liệu cho 2 màn hình.
   function buildModel(raw, today) {
     const groups = raw.groups.filter(g => g.is_active).map(g => ({
@@ -462,7 +468,7 @@
     return contacts.filter(x => x.customer_id === cid).sort((a, b) => b.contacted_at.localeCompare(a.contacted_at));
   }
 
-  root.HH86Logic = { RETAIL_GROUP, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
+  root.HH86Logic = { RETAIL_GROUP, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
     todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, adjustmentGroups, RETURN_DAYS,

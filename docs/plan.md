@@ -1162,6 +1162,11 @@ Việc cần làm:
   - Bộ thử: `chiet_khau_kiem_thu.sql` 22/22; các bộ thử cũ vẫn đạt (bước 0 80, phần 1 42, phần 2 73, phần 3 63 gồm nhóm nợ đầu kỳ, phần 4 55 gồm đối chiếu tiền mặt/chuyển khoản). Bộ thử phần 4 sửa 2 chỗ đếm để không tính 2 lần đối chiếu số dư chủ đã ghi khi kiểm tra.
 - 06/12/2026: **Chủ xác nhận đạt: phần giá (giá sỉ/lẻ, giá riêng theo khách), chiết khấu theo đơn, chọn hình thức thu.** Chủ yêu cầu ghi vào cổng trước nhân viên đầu tiên: chiết khấu của bán hàng phải chờ duyệt hoặc có mức tối đa (đã ghi ở mục 7). Không đổi bảng thêm.
   - Kiểm sao lưu: hàm xuất sao lưu đọc cả bảng nên tự có cột mới. Chạy thử hàm xuất trên bản chạy thử ngày 06/12/2026: 21 bảng, 63/63 đơn có cột `discount_total`. Code.gs chỉ kiểm tên bảng và số dòng, không cần dán bản mới. Sao lưu tự động đêm 05→06/12 đã chạy lúc 02:20 (nhật ký số 4). Sáng 07/12 xem nhật ký có dòng số 5.
+- 06/12/2026: **Chủ chọn A: sửa giá vốn trong Cài đặt.** Điểm lưu trước khi làm: commit `84b0788`. **Đã làm trên bản chạy thử, chờ chủ kiểm tra.**
+  - Không thêm bảng, không thêm cột. Chỉ đổi quy tắc bảng giá vốn có sẵn (`product_costs`) cho giống bảng giá bán: đổi giá vốn là thêm dòng mới, không sửa dòng cũ, dùng ngay từ lúc lưu, một ngày đổi nhiều lần được. Quyền giữ như cũ: chủ thêm; chủ và kế toán xem; bán hàng, marketing không thấy. App chỉ tải giá vốn khi người dùng là chủ.
+  - Cài đặt có mục "Giá vốn": mỗi sản phẩm hiện giá vốn đang dùng và ô nhập giá vốn mới. Giá vốn không in lên phiếu giao.
+  - Bộ thử: `gia_von_kiem_thu.sql` 17/17; các bộ thử máy chủ cũ vẫn đạt (bước 0 80, phần 1 42, phần 2 73, phần 3 63, phần 4 55, chiết khấu 22). Bộ thử trình duyệt đạt hết.
+  - Còn lại cho báo cáo lời lãi (Giai đoạn sau): chưa làm.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).

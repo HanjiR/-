@@ -134,7 +134,9 @@
     D.lastCheck = L.latestBalanceChecks(balanceChecks);
     D.cashChecks = cashChecks;
     D.todayLimit = settings.today_limit || 10;
-    D.raw = { settings, groups, products, groupPrices };
+    D.raw = { settings, groups, products, groupPrices, costs: [] };
+    // Giá vốn: chỉ tải khi là chủ (màn Cài đặt). Máy chủ cũng chặn: bán hàng, marketing không đọc được.
+    if (me && me.role === "owner") D.raw.costs = await must(sb.from("product_costs").select("id, sku, cost, effective_from"));
   }
 
   async function enterApp() {
@@ -1232,6 +1234,7 @@
     const hasRetail = groups.some(g => g.is_active && g.code === L.RETAIL_GROUP);
     const wholesaleNow = sku => [...new Set(wGroups.map(g => (cur[g] || {})[sku]).filter(v => v !== undefined))].sort((a, b) => a - b);
     const retailNow = sku => { const v = (cur[L.RETAIL_GROUP] || {})[sku]; return v === undefined ? [] : [v]; };
+    const costNow = L.currentCosts(D.raw.costs || [], D.today);
     const nowText = vs => !vs.length ? t("common.na") : vs.length === 1 ? money(vs[0]) : t("settings.mixed", { min: money(vs[0]), max: money(vs[vs.length - 1]) });
     const num = (id, v, attrs) => `<input id="${id}" type="number" inputmode="decimal" value="${v === null || v === undefined ? "" : esc(String(v))}" ${attrs || ""}>`;
     $("settings-body").innerHTML = `
@@ -1259,6 +1262,14 @@
         ${msgHtml("prices")}
         <button type="button" class="primary" data-sset="prices">${t("settings.savePrices")}</button>
       </section>
+      <section class="block" id="set-costs">
+        <div class="block-title">${t("settings.costs")}</div>
+        <p class="muted small">${t("settings.costsHint")}</p>
+        <ul class="set-rows">${products.map(p => `<li class="set-row${p.is_active ? "" : " off"}" data-crow="${esc(p.sku)}"><span>${esc(p.name)}<br><span class="small muted">${esc(p.sku)} · ${t("settings.costNow")}: <b>${costNow[p.sku] === undefined ? t("common.na") : money(costNow[p.sku])}</b>${p.is_active ? "" : " · " + t("settings.hiddenTag")}</span></span>
+          <input type="number" inputmode="numeric" min="0" step="1000" data-scost="${esc(p.sku)}" placeholder="${esc(t("settings.newCost"))}" aria-label="${esc(t("settings.newCost") + " · " + p.name)}"></li>`).join("")}</ul>
+        ${msgHtml("costs")}
+        <button type="button" class="primary" data-sset="costs">${t("settings.saveCosts")}</button>
+      </section>
       <section class="block" id="set-groups">
         <div class="block-title">${t("settings.groups")}</div>
         <p class="muted small">${t("settings.groupsHint")}</p>
@@ -1283,7 +1294,7 @@
         </div>
         ${msgHtml("products")}
       </section>
-      <p class="muted small">${t("settings.later")}</p>`;
+`;
   }
   async function saveSettings(sec) {
     st.notice = {}; st.error = {};
@@ -1313,6 +1324,14 @@
         await must(sb.from("group_prices").insert(rows).select("id"));
         await reloadAll();
         setMsg(sec2, true, t("settings.pricesSaved", { n: ws.length + rs.length }));
+      } else if (sec === "costs") {
+        // Giá vốn mới: mỗi lần đổi là một dòng mới, dùng ngay; giá vốn cũ giữ nguyên để tính lời lãi các đơn trước.
+        const cs = [...document.querySelectorAll("[data-scost]")].filter(i => i.value.trim() !== "");
+        if (!cs.length) return bad("settings.costsNone");
+        if (cs.some(i => !(Number(i.value) >= 0) || Math.round(Number(i.value)) !== Number(i.value))) return bad("settings.priceInvalid");
+        await must(sb.from("product_costs").insert(cs.map(i => ({ sku: i.dataset.scost, cost: Number(i.value), effective_from: D.today }))).select("id"));
+        await reloadAll();
+        setMsg(sec2, true, t("settings.costsSaved", { n: cs.length }));
       } else if (sec === "groups") {
         const changes = D.raw.groups.map(g => {
           const cy = document.querySelector(`[data-scycle="${g.code}"]`).value.trim(), pd = document.querySelector(`[data-spay="${g.code}"]`).value.trim();

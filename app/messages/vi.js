@@ -665,7 +665,6 @@ window.HH86_MESSAGES = {
   "settings.shown": "Đã hiện lại {name}.",
   "settings.nothing": "Chưa có gì thay đổi.",
   "settings.failed": "Chưa lưu được: {reason}",
-  "settings.later": "Sửa giá vốn: chưa làm (chờ chủ quyết).",
   "error.HH86_CHECK_LOCKED": "Đối chiếu đã lưu thì không sửa được. Ghi lần mới nếu cần.",
   "error.HH86_WEEK_IN_FUTURE": "Không đối chiếu được tuần chưa bắt đầu.",
   "error.HH86_NOTE_REQUIRED": "Có lệch thì cần ghi chú.",
@@ -689,4 +688,14 @@ window.HH86_MESSAGES = {
   "settings.mixed": "các nhóm đang khác nhau: {min} – {max}",
   "settings.noRetailGroup": "Chưa có nhóm Khách lẻ đang dùng, nên chưa đặt được giá lẻ.",
   "error.HH86_DISCOUNT_TOO_BIG": "Chiết khấu lớn hơn tiền hàng của đơn.",
+
+  // Giá vốn (chủ chọn A, 06/12/2026)
+  "settings.costs": "Giá vốn",
+  "settings.costsHint": "Chỉ chủ sửa; chủ và kế toán xem được, nhân viên bán hàng không thấy. Giá vốn mới dùng ngay từ lúc lưu; giá vốn cũ giữ nguyên để tính lời lãi các đơn trước. Không in lên phiếu giao.",
+  "settings.costNow": "giá vốn đang dùng",
+  "settings.newCost": "Giá vốn mới",
+  "settings.saveCosts": "Lưu giá vốn mới",
+  "settings.costsSaved": "Đã lưu {n} giá vốn mới.",
+  "settings.costsNone": "Chưa nhập giá vốn mới nào.",
+  "error.HH86_COST_LOCKED": "Giá vốn đã lưu không sửa được. Thêm giá vốn mới thay thế.",
 };
