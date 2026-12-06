@@ -1199,6 +1199,12 @@ Việc cần làm:
   - **Không tính hai lần:** nguyên liệu và hàng mua vào đã nằm trong giá vốn, không nhập vào chi phí chung.
   - Thứ tự: làm sau khi xong phần giá vốn theo dòng đơn và chi phí phát sinh, và **trước cuối tháng đầu tiên chạy thật**. Trước khi làm phải giải thích bảng mới và chờ chủ duyệt.
 
+- 06/12/2026: **Chủ chốt cách làm 3 phần, làm lần lượt, mỗi phần dừng chờ chủ xác nhận:** (1) ghi quy tắc giá vốn và phiếu giao, kiểm tra trên bản chạy thử; (2) phiếu giao: tên in trên phiếu (cách A), ghi chú nội bộ và ghi chú in phiếu; (3) màn Chi phí tháng (1a, nhắc từ ngày 1, 3a, 25 bảng).
+- 06/12/2026: **Quy tắc giá vốn và phiếu giao (chủ chốt):**
+  - Giá sỉ của một số khách có thể **thấp hơn giá vốn mặc định** của sản phẩm (chủ đổi nguyên liệu cho khách đó). Cách xử lý: **giá vốn riêng theo khách** (đã có); nếu làm khác thường xuyên thì **tạo sản phẩm riêng** với giá vốn, giá bán riêng.
+  - Phiếu giao chỉ in **tên chung đúng với hàng giao** (ví dụ "Chả mực"), **không in giá vốn**.
+  - **Tên nội bộ và lịch sử đơn luôn ghi đúng hàng thực giao.** Không có chức năng ghi tên loại khác với hàng thực giao.
+
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
 2. Chỗ chạy app chính thức: chủ đã tự kiểm giá, điều khoản (báo 05/12/2026). Còn chờ chủ nói chốt chính thức Cloudflare Workers (cách 2) cho dữ liệu thật.
