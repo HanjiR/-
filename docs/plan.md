@@ -1213,6 +1213,14 @@ Việc cần làm:
 - 06/12/2026: **Chủ xác nhận (c) và (d) đạt. Bước nhỏ chỉ đổi giao diện (không đổi bảng): Chờ duyệt ghi đủ người ghi và lúc ghi. Đã làm, chờ chủ kiểm tra.** Điểm lưu: commit `2591870`.
   - Mọi loại trong Chờ duyệt (duyệt lãi, khoản thu, tiền cọc, xin hủy, đề xuất tỉ lệ thu thêm, điều chỉnh, trừ cọc) có dòng "Người ghi: <tên> · lúc <giờ> <ngày>". Duyệt lãi và đề xuất tỉ lệ ghi "Người ghi đơn". Thiếu người ghi hoặc giờ ghi (dữ liệu cũ, dữ liệu giả) thì ghi "không rõ".
   - Duyệt lãi ghi theo thứ tự: trạng thái, ngày hẹn giao, số kg, tiền hàng, rồi lãi sau chi phí.
+- 06/12/2026: **Chủ xác nhận Chờ duyệt đạt. Phần 2 (phiếu giao hàng) đã làm trên bản chạy thử, chờ chủ kiểm tra.** Điểm lưu trước khi làm: commit `b9081ea`. Chỉ thêm 3 cột, không thêm bảng, không đổi quyền:
+  - `products.slip_name` ("Tên in trên phiếu", tối đa 120 ký tự, trống = in tên đầy đủ). Chỉ chủ sửa, trong Cài đặt → Sản phẩm.
+  - `order_lines.internal_note` (ghi chú nội bộ, không bao giờ in ra phiếu) và `order_lines.slip_note` (ghi chú in lên phiếu), tối đa 500 ký tự. Ai được sửa dòng đơn (chủ, bán hàng với khách của mình) thì được sửa ghi chú, khi đơn chưa giao; đơn đã giao hoặc đã hủy thì khóa như các ô khác. Mọi lần sửa có trong nhật ký thay đổi.
+  - Phiếu có 2 bản. "Bản trong app" (mở mặc định): tên loại đầy đủ, có dòng cảnh báo "Bản nội bộ … không chụp bản này gửi khách". "Bản gửi khách": khách sỉ thấy Tên in trên phiếu, khách lẻ thấy tên đầy đủ.
+  - Mỗi dòng đơn in một dòng với giá riêng, không gộp (hai loại cùng tên in, khác giá thì vẫn là 2 dòng). Ghi chú in phiếu in dưới dòng. Không bản nào in ghi chú nội bộ, giá vốn hay lãi.
+  - Ghi chú nội bộ và ghi chú in phiếu hiện trong lịch sử đơn của khách, ghi rõ "Nội bộ" và "In phiếu".
+  - Không có chức năng ghi loại hàng khác với hàng thực giao. Dòng đơn luôn giữ mã sản phẩm thật; tên in chỉ là tên chung của sản phẩm.
+  - Sao lưu vẫn 23 bảng (các cột mới tự có trong bản sao lưu).
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).

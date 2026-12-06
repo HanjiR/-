@@ -280,3 +280,13 @@ div.kpi { cursor: default; }
 .cadj-head { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; color: inherit; min-height: 32px; }
 .cadj-events { margin: 6px 0 0 18px; padding: 0; }
 .cadj-total { display: flex; justify-content: space-between; gap: 8px; padding-top: 6px; border-top: 1px solid var(--line); }
+/* Phần 2 (06/12/2026): phiếu 2 bản, ghi chú dòng đơn, Tên in trên phiếu */
+.slip-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.slip-note { font-size: 12px; color: var(--muted); font-style: italic; margin-top: 2px; }
+.note-row { display: grid; grid-template-columns: 1fr; gap: 6px; margin-top: 8px; }
+.note-row label { display: block; }
+.note-row input { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; margin-top: 2px; }
+.line-notes { color: var(--muted); margin-top: 2px; }
+.set-names { display: flex; flex-direction: column; gap: 4px; }
+.set-names label { display: block; }
+.set-names label input { margin-top: 2px; }

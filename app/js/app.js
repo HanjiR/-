@@ -99,12 +99,12 @@
     const [settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles] = await Promise.all([
       must(sb.from("settings").select("default_surcharge_bp, long_ago_factor_pct, hide_days, revenue_threshold, revenue_alert_bp, today_limit, min_margin_per_kg").eq("id", 1).single()),
       must(sb.from("customer_groups").select("code, name, default_cycle_days, default_pay_days, is_active").order("name")),
-      must(sb.from("products").select("sku, name, base_unit, is_active").order("sku")),
+      must(sb.from("products").select("sku, name, slip_name, base_unit, is_active").order("sku")),
       must(sb.from("group_prices").select("id, group_code, sku, price, effective_from")),
       must(sb.from("customers").select("id, code, name, group_code, owner_id, status, phone, area, delivery_place, manual_cycle_days, pay_days, surcharge_bp")),
       must(sb.from("promises").select("customer_id, kind, sku, promised_price, promised_on, status").eq("kind", "price").eq("status", "open")),
       must(sb.from("orders").select("id, order_no, customer_id, status, delivery_on, delivery_place, delivered_at, delivered_by, shipping_payer, shipping_cost, surcharge_bp, goods_total, surcharge_total, grand_total, discount_total, cancel_requested_at, cancel_requested_by, cancel_reason, proposed_surcharge_bp, profit_approved_at, profit_approved_by, created_by, created_at, ordered_on")),
-      must(sb.from("order_lines").select("id, order_id, sku, unit, qty_ordered, unit_price, line_amount, removed_at, price_source")),
+      must(sb.from("order_lines").select("id, order_id, sku, unit, qty_ordered, unit_price, line_amount, removed_at, price_source, internal_note, slip_note")),
       must(sb.from("receivable_balances").select("id, order_id, customer_id, arisen_on, due_on, total_outstanding, goods_paid, surcharge_paid")),
       must(sb.from("profiles").select("id, full_name")),
     ]);
@@ -300,9 +300,11 @@
       `<div class="small adj-line ${g.status}">${esc(adjText(g))} · ${t("adj.status." + g.status)}</div>`).join("");
     const removed = o.removedLines.length ? `<div class="small muted">${t("oedit.removedList", { names: esc(o.removedLines.map(l => productOf(l.sku).name).join(", ")) })}</div>` : "";
     const slip = o.status === "delivered" ? ` data-slip="${esc(o.id)}" tabindex="0"` : "";
+    const notes = o.lines.filter(l => l.internalNote || l.slipNote).map(l => `<div class="small line-notes" data-hnotes><b>${esc(productOf(l.sku).name)}:</b>
+      ${l.internalNote ? `<span data-hinote>${t("note.internalShort")}: ${esc(l.internalNote)}</span>` : ""}${l.internalNote && l.slipNote ? " · " : ""}${l.slipNote ? `<span data-hsnote>${t("note.slipShort")}: ${esc(l.slipNote)}</span>` : ""}</div>`).join("");
     return `<li class="hist ${cls}"${slip}>
       <div class="hist-top"><span><b>${t("history.order", { no: o.no })}</b> · ${fmtDate(o.deliveryOn)} · ${t("history.kg", { n: nf.format(kgOf(o)) })}</span><b class="money">${money(o.total)}</b></div>
-      <div class="hist-status">${status}</div>${removed}${adjs}
+      <div class="hist-status">${status}</div>${notes}${removed}${adjs}
       ${o.shippingCost ? `<div class="small muted">${t("history.shipping", { amount: money(o.shippingCost) })}</div>` : ""}
       ${actions ? `<div class="hist-actions">${actions}</div>` : ""}</li>`;
   }
@@ -786,7 +788,9 @@
     Object.assign(of, { mode, orderId: o.id, customerId: c.id, busy: false, error: "" });
     if (mode === "edit") {
       of.deliveryOn = o.deliveryOn || "";
-      of.lines = o.lines.map(l => ({ id: l.id, sku: l.sku, qty: l.qty, price: l.price, source: "keep", removed: false, orig: { qty: l.qty, price: l.price } }));
+      of.lines = o.lines.map(l => ({ id: l.id, sku: l.sku, qty: l.qty, price: l.price, source: "keep", removed: false,
+        internalNote: l.internalNote || "", slipNote: l.slipNote || "",
+        orig: { qty: l.qty, price: l.price, internalNote: l.internalNote || "", slipNote: l.slipNote || "" } }));
       of.addSku = "";
       of.discount = o.discount || 0; of.origDiscount = o.discount || 0;
     }
@@ -823,7 +827,8 @@
             <input type="number" inputmode="decimal" min="0" step="${stepOf(l.sku)}" value="${l.qty}" data-oqty="${i}"></label>
           <label><span class="small muted">${t("order.unitPrice")}</span>
             <input class="price" type="number" inputmode="numeric" min="0" step="1000" value="${l.price}" data-oprice="${i}"></label></div>
-          <div class="line-amount">${t("order.lineAmount")}: <b class="money" data-lamt="${i}">${money(L.lineAmount(l.qty, l.price))}</b></div></li>`;
+          <div class="line-amount">${t("order.lineAmount")}: <b class="money" data-lamt="${i}">${money(L.lineAmount(l.qty, l.price))}</b></div>
+          ${notesHtml({ i, internalNote: l.internalNote, slipNote: l.slipNote }, "o")}</li>`;
       }).join("")}</ul>
         <div class="field"><span>${t("oedit.add")}</span><div class="row-inline">
           <select id="oedit-add">${`<option value="">${t("oedit.pickProduct")}</option>` + D.products.filter(p => p.active !== false)
@@ -914,6 +919,8 @@
         const l = of.lines[+el.dataset.oprice], p = Math.max(0, Math.round(Number(el.value) || 0));
         if (p !== l.price) { l.price = p; l.source = "manual"; }
       });
+      document.querySelectorAll("[data-oinote]").forEach(el => { of.lines[+el.dataset.oinote].internalNote = el.value; });
+      document.querySelectorAll("[data-osnote]").forEach(el => { of.lines[+el.dataset.osnote].slipNote = el.value; });
       if (v("oedit-date") !== undefined) of.deliveryOn = v("oedit-date");
       if (v("oedit-discount") !== undefined) of.discount = v("oedit-discount") === "" ? 0 : Number(v("oedit-discount"));
       if (v("oedit-add") !== undefined) of.addSku = v("oedit-add");
@@ -994,6 +1001,10 @@
       ${p.missing ? `<p class="warning small">${t("cost.missingLines", { n: p.missing })}</p>` : ""}</div>`;
   }
   const expenseName = k => t("exp.kind." + k);
+  // Hai loại ghi chú trên dòng đơn (phần 2, 06/12/2026): nội bộ thì không bao giờ in; ghi chú in phiếu thì in lên phiếu gửi khách.
+  const notesHtml = (l, attr) => `<div class="note-row">
+      <label><span class="small muted">${t("note.internal")}</span><input type="text" maxlength="500" value="${esc(l.internalNote || "")}" data-${attr}inote="${l.i}" placeholder="${esc(t("note.internalPh"))}"></label>
+      <label><span class="small muted">${t("note.slip")}</span><input type="text" maxlength="500" value="${esc(l.slipNote || "")}" data-${attr}snote="${l.i}" placeholder="${esc(t("note.slipPh"))}"></label></div>`;
   const userErr = key => Object.assign(new Error(t(key)), { hh86: true });
   async function saveOrderEdit(o) {
     const keep = of.lines.filter(l => !l.removed);
@@ -1009,10 +1020,15 @@
     // Thứ tự: thêm dòng mới, sửa dòng cũ, rồi mới bỏ dòng — để đơn không lúc nào trống.
     for (const l of of.lines.filter(x => !x.id && !x.removed))
       await must(sb.from("order_lines").insert({ order_id: o.id, sku: l.sku, unit: productOf(l.sku).unit, qty_ordered: l.qty,
-        unit_price: l.price, price_source: L.sourceToSave(D, c, l.sku, l.price, l.source) }).select("id").single());
-    for (const l of of.lines.filter(x => x.id && !x.removed && (x.qty !== x.orig.qty || x.price !== x.orig.price))) {
-      const upd = { qty_ordered: l.qty, unit_price: l.price };
+        unit_price: l.price, price_source: L.sourceToSave(D, c, l.sku, l.price, l.source),
+        internal_note: l.internalNote.trim() || null, slip_note: l.slipNote.trim() || null }).select("id").single());
+    const noteOf = (l, k) => (l[k] || "").trim();
+    const notesChanged = l => noteOf(l, "internalNote") !== noteOf(l.orig, "internalNote") || noteOf(l, "slipNote") !== noteOf(l.orig, "slipNote");
+    for (const l of of.lines.filter(x => x.id && !x.removed && (x.qty !== x.orig.qty || x.price !== x.orig.price || notesChanged(x)))) {
+      const upd = {};
+      if (l.qty !== l.orig.qty || l.price !== l.orig.price) { upd.qty_ordered = l.qty; upd.unit_price = l.price; }
       if (l.price !== l.orig.price) upd.price_source = L.sourceToSave(D, c, l.sku, l.price, "manual");
+      if (notesChanged(l)) { upd.internal_note = noteOf(l, "internalNote") || null; upd.slip_note = noteOf(l, "slipNote") || null; }
       await must(sb.from("order_lines").update(upd).eq("id", l.id).select("id").single());
     }
     for (const l of of.lines.filter(x => x.id && x.removed))
@@ -1435,7 +1451,8 @@
       <section class="block" id="set-products">
         <div class="block-title">${t("settings.products")}</div>
         <p class="muted small">${t("settings.productsHint")}</p>
-        <ul class="set-rows">${products.map(p => `<li class="set-row${p.is_active ? "" : " off"}"><input type="text" maxlength="120" data-sname="${esc(p.sku)}" value="${esc(p.name)}" aria-label="${esc(t("settings.productName"))}">
+        <ul class="set-rows">${products.map(p => `<li class="set-row${p.is_active ? "" : " off"}"><div class="set-names"><input type="text" maxlength="120" data-sname="${esc(p.sku)}" value="${esc(p.name)}" aria-label="${esc(t("settings.productName"))}">
+          <label class="small muted">${t("settings.slipName")}<input type="text" maxlength="120" data-sslip="${esc(p.sku)}" value="${esc(p.slip_name || "")}" placeholder="${esc(t("settings.slipNamePh"))}"></label></div>
           <span class="small muted">${esc(p.sku)} · ${unitText(p.base_unit)}${p.is_active ? "" : " · " + t("settings.hiddenTag")}</span>
           <button type="button" class="link" data-stoggle="${esc(p.sku)}">${t(p.is_active ? "settings.hide" : "settings.show")}</button></li>`).join("")}</ul>
         <button type="button" class="secondary" data-sset="names">${t("settings.saveNames")}</button>
@@ -1500,10 +1517,18 @@
         await reloadAll();
         setMsg(sec2, true, t("settings.groupsSaved", { n: changes.length }));
       } else if (sec === "names") {
-        const changes = D.raw.products.map(p => ({ p, name: document.querySelector(`[data-sname="${p.sku}"]`).value.trim() })).filter(x => x.name !== x.p.name);
+        // Tên in trên phiếu (phần 2, 06/12/2026): tên chung đúng với hàng, chỉ in trên bản gửi khách sỉ. Trống = in tên đầy đủ.
+        const changes = D.raw.products.map(p => ({ p, name: document.querySelector(`[data-sname="${p.sku}"]`).value.trim(),
+          slip: document.querySelector(`[data-sslip="${p.sku}"]`).value.trim() || null }))
+          .filter(x => x.name !== x.p.name || x.slip !== (x.p.slip_name || null));
         if (!changes.length) return bad("settings.nothing");
         if (changes.some(x => !x.name)) return bad("settings.newRequired");
-        for (const x of changes) await must(sb.from("products").update({ name: x.name }).eq("sku", x.p.sku).select("sku").single());
+        for (const x of changes) {
+          const upd = {};
+          if (x.name !== x.p.name) upd.name = x.name;
+          if (x.slip !== (x.p.slip_name || null)) upd.slip_name = x.slip;
+          await must(sb.from("products").update(upd).eq("sku", x.p.sku).select("sku").single());
+        }
         await reloadAll();
         setMsg(sec2, true, t("settings.namesSaved", { n: changes.length }));
       } else if (sec === "add") {
@@ -1530,13 +1555,30 @@
   }
 
   // ---------- Phiếu giao hàng (không có giá vốn, ghi chú nội bộ hay chi phí cước) ----------
-  function openSlip(c, o) {
+  // Phần 2 (06/12/2026): phiếu có 2 bản.
+  //   Bản trong app: tên loại đầy đủ, ghi rõ "bản nội bộ, không gửi khách".
+  //   Bản gửi khách: khách sỉ thấy "Tên in trên phiếu" (trống thì tên đầy đủ); khách lẻ luôn thấy tên đầy đủ.
+  //   Mỗi dòng đơn in một dòng, giá riêng — không gộp. Ghi chú in phiếu in dưới dòng. Không bao giờ in ghi chú nội bộ, giá vốn.
+  let slipState = null;
+  const rawProduct = sku => (D.raw.products || []).find(p => p.sku === sku) || { sku, name: sku, slip_name: null };
+  const slipLineName = (c, sku, forCustomer) => {
+    const p = rawProduct(sku);
+    return forCustomer && c.group !== L.RETAIL_GROUP && p.slip_name ? p.slip_name : p.name;
+  };
+  function openSlip(c, o, mode) {
+    slipState = { c, o, mode: mode || "app" };
+    const forCustomer = slipState.mode === "customer";
+    const wholesale = c.group !== L.RETAIL_GROUP;
     const na = t("common.na");
     const when = o.deliveredAt ? vnParts(o.deliveredAt) : null;
     const left = o.outstanding === null ? o.total : Math.max(0, o.outstanding);
     const status = left <= 0 ? t("slip.paidFull") : o.paid > 0 ? t("slip.paidPart", { paid: money(o.paid), left: money(left) }) : t("slip.unpaid");
     $("slip-body").innerHTML = `
-      <div class="slip" id="slip-paper">
+      <div class="seg slip-modes" role="group" aria-label="${esc(t("slip.modes"))}">
+        <button type="button" class="${forCustomer ? "secondary" : "primary"}" data-slip-mode="app" aria-pressed="${!forCustomer}">${t("slip.modeApp")}</button>
+        <button type="button" class="${forCustomer ? "primary" : "secondary"}" data-slip-mode="customer" aria-pressed="${forCustomer}">${t("slip.modeCustomer")}</button></div>
+      ${forCustomer ? "" : `<p class="warning small" data-slip-internal>${t("slip.internalBanner")}</p>`}
+      <div class="slip" id="slip-paper" data-slip-view="${forCustomer ? "customer" : "app"}">
         <div class="slip-title">${t("slip.title")}</div>
         <div class="slip-shop">${t("slip.shop")}</div>
         <dl class="kv slip-kv">
@@ -1547,7 +1589,7 @@
           <dt>${t("slip.deliveredBy")}</dt><dd>${esc(o.deliveredBy || na)}</dd>
         </dl>
         <table class="slip-table"><thead><tr><th>${t("slip.product")}</th><th>${t("slip.qty")}</th><th>${t("slip.price")}</th><th>${t("slip.amount")}</th></tr></thead>
-          <tbody>${o.lines.map(l => `<tr><td>${esc(productOf(l.sku).name)}</td><td>${nf.format(l.qty)} ${unitText(l.unit)}</td>
+          <tbody>${o.lines.map(l => `<tr data-slip-line><td>${esc(slipLineName(c, l.sku, forCustomer))}${l.slipNote ? `<div class="slip-note" data-slip-note>${esc(l.slipNote)}</div>` : ""}</td><td>${nf.format(l.qty)} ${unitText(l.unit)}</td>
             <td class="money">${nf.format(l.price)}</td><td class="money">${nf.format(l.amount)}</td></tr>`).join("")}</tbody></table>
         <div class="slip-sum">
           ${o.discount ? `<div class="row"><span>${t("order.goodsGross")}</span><span class="money">${money(o.goods + o.discount)}</span></div>
@@ -1559,7 +1601,7 @@
           <div class="row"><span>${t("slip.paidStatus")}</span><span><b>${status}</b></span></div>
         </div>
       </div>
-      <p class="muted small center">${t("slip.hint")}</p>
+      <p class="muted small center">${forCustomer ? t(wholesale ? "slip.hintWholesale" : "slip.hintRetail") : t("slip.hintApp")}</p>
       <button type="button" class="secondary" data-close-slip>${t("slip.close")}</button>`;
     $("slip").hidden = false;
   }
@@ -1618,6 +1660,7 @@
             <div class="price-source${l.source === "promised" || l.source === "remembered" ? " promised" : ""}">${src}</div></div>
         </div>
         <div class="line-amount">${t("order.lineAmount")}: <b class="money">${money(L.lineAmount(l.qty, l.price))}</b></div>
+        ${notesHtml({ i, internalNote: l.internalNote, slipNote: l.slipNote }, "")}
         ${isOwner() ? `<div class="cost-row">
           <label><span class="small muted">${t("cost.label", { unit: unitText(p.unit) })}</span>
             <input class="price" type="number" inputmode="numeric" step="1000" min="0" value="${l.cost === null || l.cost === undefined ? "" : l.cost}" data-cost="${i}" aria-label="${esc(t("cost.label", { unit: unitText(p.unit) }) + " · " + p.name)}"></label>
@@ -1806,7 +1849,8 @@
       created = await must(sb.from("orders").insert(head).select("order_no").single());
       const lineIds = lines.map(() => crypto.randomUUID());
       await must(sb.from("order_lines").insert(lines.map((l, i) => ({ id: lineIds[i], order_id: id, sku: l.sku, unit: productOf(l.sku).unit,
-        qty_ordered: l.qty, unit_price: l.price, price_source: L.sourceToSave(D, c, l.sku, l.price, l.source) }))));
+        qty_ordered: l.qty, unit_price: l.price, price_source: L.sourceToSave(D, c, l.sku, l.price, l.source),
+        internal_note: (l.internalNote || "").trim() || null, slip_note: (l.slipNote || "").trim() || null }))));
       // Chủ: máy chủ đã tự điền giá vốn (riêng của khách hoặc của sản phẩm). Dòng nào chủ chỉnh khác đi (hoặc ghi chú nguyên liệu) thì ghi thêm.
       if (isOwner()) {
         const costRows = lines.map((l, i) => {
@@ -2072,7 +2116,7 @@
       if (pick("[data-oadd]", () => {
         if (!of.addSku) return;
         const c = findCustomer(of.customerId), pr = L.priceFor(D, c, of.addSku);
-        of.lines.push({ id: null, sku: of.addSku, qty: 1, price: pr.price, source: pr.source, removed: false });
+        of.lines.push({ id: null, sku: of.addSku, qty: 1, price: pr.price, source: pr.source, removed: false, internalNote: "", slipNote: "" });
         of.addSku = "";
       })) return;
       if (pick("[data-okind]", b => { of.kind = b.dataset.okind; })) return;
@@ -2127,7 +2171,11 @@
     $("cresp-outcomes").addEventListener("click", e => { const b = e.target.closest("[data-oc]"); if (!b) return; respState.outcome = respState.outcome === b.dataset.oc ? null : b.dataset.oc; renderRespChips(); });
     $("pay-form").addEventListener("submit", submitPay);
     $("pay-cancel").addEventListener("click", () => { $("pay").hidden = true; });
-    $("slip").addEventListener("click", e => { if (e.target === $("slip") || e.target.closest("[data-close-slip]")) $("slip").hidden = true; });
+    $("slip").addEventListener("click", e => {
+      const m = e.target.closest("[data-slip-mode]");
+      if (m && slipState) return void openSlip(slipState.c, slipState.o, m.dataset.slipMode);
+      if (e.target === $("slip") || e.target.closest("[data-close-slip]")) $("slip").hidden = true;
+    });
     $("report-periods").addEventListener("click", e => { const b = e.target.closest("[data-period]"); if (!b) return; rep.period = b.dataset.period; rep.anchor = D.today; renderReport(); });
     $("report-prev").addEventListener("click", () => { rep.anchor = L.shiftAnchor(rep.period, rep.anchor, -1); renderReport(); });
     $("report-next").addEventListener("click", () => { rep.anchor = L.shiftAnchor(rep.period, rep.anchor, 1); renderReport(); });
@@ -2202,6 +2250,8 @@
         l.cost = v === "" ? null : Math.max(0, Math.round(Number(v) || 0)); l.costTouched = true;
       }
       if (e.target.dataset.cnote !== undefined) { o.lines[+e.target.dataset.cnote].costNote = e.target.value; return; }
+      if (e.target.dataset.inote !== undefined) { o.lines[+e.target.dataset.inote].internalNote = e.target.value; return; }
+      if (e.target.dataset.snote !== undefined) { o.lines[+e.target.dataset.snote].slipNote = e.target.value; return; }
       setTimeout(renderOrder, 0);
     });
     $("delivery-date").addEventListener("change", e => { state.order.deliveryDate = e.target.value; renderTotals(); });

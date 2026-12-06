@@ -46,7 +46,7 @@
   function buildModel(raw, today) {
     const groups = raw.groups.filter(g => g.is_active).map(g => ({
       id: g.code, name: g.name, defaultCycleDays: g.default_cycle_days, payDays: g.default_pay_days }));
-    const products = raw.products.filter(p => p.is_active).map(p => ({ sku: p.sku, name: p.name, unit: p.base_unit }));
+    const products = raw.products.filter(p => p.is_active).map(p => ({ sku: p.sku, name: p.name, slipName: p.slip_name || "", unit: p.base_unit }));
     const groupPrices = currentPrices(raw.groupPrices, today);
     const names = Object.fromEntries(raw.profiles.map(p => [p.id, p.full_name]));
 
@@ -136,7 +136,8 @@
     (raw.lines || []).forEach(l => {
       const target = l.removed_at ? removedBy : linesBy;
       (target[l.order_id] = target[l.order_id] || []).push({ id: l.id, sku: l.sku, unit: l.unit, qty: Number(l.qty_ordered),
-        price: Number(l.unit_price), amount: Number(l.line_amount), removedAt: l.removed_at || null, cost: costOf[l.id] || null });
+        price: Number(l.unit_price), amount: Number(l.line_amount), removedAt: l.removed_at || null, cost: costOf[l.id] || null,
+        internalNote: l.internal_note || "", slipNote: l.slip_note || "" });
     });
     const expBy = {};
     (raw.expenses || []).forEach(e => (expBy[e.order_id] = expBy[e.order_id] || []).push({ id: e.id, kind: e.kind, amount: Number(e.amount),
