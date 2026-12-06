@@ -143,12 +143,17 @@
       note: e.note || "", at: e.created_at }));
     Object.values(expBy).forEach(list => list.sort((a, b) => (a.at || "").localeCompare(b.at || "")));
     const lineOrder = Object.fromEntries((raw.lines || []).map(l => [l.id, l.order_id]));
+    // Giá vốn máy chủ tự ghi cho dòng điều chỉnh khác sản phẩm (Sửa ghi sai, Giao nhầm; từ 06/12/2026). Chỉ chủ tải được.
+    const adjCost = {};
+    (raw.lineCosts || []).forEach(r => { if (r.adjustment_id && (!adjCost[r.adjustment_id] || Number(r.id) > adjCost[r.adjustment_id].id))
+      adjCost[r.adjustment_id] = { id: Number(r.id), cost: Number(r.unit_cost) }; });
     const adjBy = {};
     (raw.adjustments || []).forEach(a => {
       const oid = lineOrder[a.order_line_id]; if (!oid) return;
       (adjBy[oid] = adjBy[oid] || []).push({ id: a.id, lineId: a.order_line_id, kind: a.kind, sku: a.sku, price: Number(a.unit_price),
         qty: Number(a.qty_change), goods: Number(a.goods_change), surcharge: Number(a.surcharge_change), reason: a.reason,
-        status: a.status, at: a.created_at, by: a.created_by, approvedBy: a.approved_by || null });
+        status: a.status, at: a.created_at, by: a.created_by, approvedBy: a.approved_by || null,
+        cost: adjCost[a.id] ? adjCost[a.id].cost : null });
     });
     const recBy = {};
     (raw.balances || []).forEach(b => { if (b.order_id) recBy[b.order_id] = b; });
@@ -195,7 +200,7 @@
     const skuOf = Object.fromEntries((raw.lines || []).map(l => [l.id, l.sku]));
     const out = {};
     (raw.lineCosts || []).forEach(r => {
-      if (skuOf[r.order_line_id] !== r.sku) return;
+      if (r.adjustment_id || skuOf[r.order_line_id] !== r.sku) return;
       const cur = out[r.order_line_id];
       if (!cur || Number(r.id) > cur.id)
         out[r.order_line_id] = { id: Number(r.id), cost: Number(r.unit_cost), source: r.source, kind: r.kind, note: r.note || "", at: r.created_at };
@@ -210,7 +215,7 @@
     const line = Object.fromEntries((raw.lines || []).filter(l => !l.removed_at && ord[l.order_id]).map(l => [l.id, l]));
     const last = {}, lastOwner = {};
     (raw.lineCosts || []).slice().sort((a, b) => Number(a.id) - Number(b.id)).forEach(r => {
-      const l = line[r.order_line_id]; if (!l || l.sku !== r.sku) return;
+      const l = line[r.order_line_id]; if (!l || l.sku !== r.sku || r.adjustment_id) return;
       const k = ord[l.order_id].customer_id + "|" + r.sku;
       last[k] = r;
       if (r.source === "owner") lastOwner[k] = r;
@@ -256,7 +261,9 @@
       if (!a.qty) return;
       const l = lineById[a.lineId];
       const unit = l ? l.unit : "kg";
-      const cost = l && a.sku === l.sku ? costOfLine(l) : (D.costs && D.costs[a.sku] !== undefined ? Number(D.costs[a.sku]) : null);
+      const cost = l && a.sku === l.sku ? costOfLine(l)
+        : a.cost !== null && a.cost !== undefined ? a.cost
+        : (D.costs && D.costs[a.sku] !== undefined ? Number(D.costs[a.sku]) : null);
       items.push({ qty: a.qty, unit, amount: a.goods, cost });
     });
     const exp = (o.expenses || []).reduce((s, e) => s + e.amount, 0) + (o.shippingCost || 0) + (extra || 0);
@@ -420,6 +427,28 @@
       g[k].rows.push(a); g[k].goods += a.goods; g[k].surcharge += a.surcharge;
     });
     return Object.values(g).sort((a, b) => (a.at || "").localeCompare(b.at || ""));
+  }
+
+  // Số đã sửa của đơn đã giao (06/12/2026): dòng đơn + điều chỉnh đã duyệt (giao thiếu, trả hàng, giao nhầm, sửa ghi sai,
+  // đổi giá). Mỗi dòng đơn vẫn một dòng; điều chỉnh cùng sản phẩm, cùng đơn giá gộp vào dòng đó, khác thì thành dòng mới.
+  // Đổi giá (không có số lượng) cộng vào tiền của dòng. Dòng về 0 thì bỏ. unitOf(sku) cho đơn vị của sản phẩm mới.
+  // Trả về { rows: [{ key, lineId, sku, unit, qty, price, amount, adjusted }], goods, surcharge, total, adjusted }.
+  function effectiveLines(o, unitOf) {
+    const rows = o.lines.map(l => ({ key: l.id, lineId: l.id, sku: l.sku, unit: l.unit, qty: l.qty, price: l.price, amount: l.amount, adjusted: false }));
+    let goods = o.goods, surcharge = o.surcharge, any = false;
+    (o.adjustments || []).filter(a => a.status === "approved").forEach(a => {
+      any = true; goods += a.goods; surcharge += a.surcharge;
+      let r;
+      if (!a.qty) r = rows.find(x => x.lineId === a.lineId);
+      else r = rows.find(x => x.key === a.lineId && x.sku === a.sku && x.price === a.price)
+        || rows.find(x => x.sku === a.sku && x.price === a.price);
+      if (!r) {
+        r = { key: "x|" + a.sku + "|" + a.price, lineId: a.lineId, sku: a.sku, unit: unitOf ? unitOf(a.sku) : "kg", qty: 0, price: a.price, amount: 0, adjusted: true };
+        rows.push(r);
+      }
+      r.qty = Math.round((r.qty + (a.qty || 0)) * 1000) / 1000; r.amount += a.goods; r.adjusted = true;
+    });
+    return { rows: rows.filter(r => r.qty !== 0 || r.amount !== 0), goods, surcharge, total: goods + surcharge, adjusted: any };
   }
 
   // Trung bình kg mỗi tháng = tổng kg đã giao trong 90 ngày gần nhất ÷ 3. Chưa có đơn đã giao nào thì N/A (null).
@@ -652,6 +681,6 @@
   root.HH86Logic = { RETAIL_GROUP, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
-    todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, adjustmentGroups, RETURN_DAYS,
+    todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, adjustmentGroups, effectiveLines, RETURN_DAYS,
     todayCollect, debtSchedule, deliveriesDue, latestBalanceChecks };
 })(typeof window !== "undefined" ? window : globalThis);

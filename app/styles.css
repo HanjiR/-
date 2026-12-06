@@ -28,6 +28,8 @@ h1 { font-size: 22px; margin: 14px 0 10px; }
 .chip { flex: none; border: 1px solid var(--line); background: var(--card); border-radius: 999px;
   padding: 8px 14px; font-size: 14px; color: var(--ink); }
 .chip.active { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
+/* Trong tấm sửa/điều chỉnh đơn: nút loại xuống dòng, không ẩn nút nào (06/12/2026). */
+#oform .chips { flex-wrap: wrap; overflow-x: visible; }
 
 .cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);

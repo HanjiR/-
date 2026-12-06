@@ -28,6 +28,8 @@ TABLES = ["roles", "profiles", "settings", "customer_groups", "customers", "prod
 # 05/12/2026: thêm "balance_checks", "cash_checks" (đối chiếu, phần 4): 21 bảng.
 # 06/12/2026: thêm "order_line_costs" (giá vốn dòng đơn), "order_expenses" (chi phí phát sinh): 23 bảng.
 # 06/12/2026 (phần 3): thêm "expense_categories" (loại chi phí chung), "monthly_expenses" (chi phí chung theo tháng), "month_closes" (chốt tháng): 26 bảng.
+# 06/12/2026 (Sửa ghi sai): order_line_costs có thêm cột adjustment_id (trỏ tới order_adjustments). Vẫn 26 bảng. Khôi phục chạy ở
+# chế độ replica (tắt trigger và kiểm tra khóa ngoại) nên thứ tự nạp không gây lỗi, máy chủ cũng không tự ghi trùng giá vốn.
 IDENTITY_ID = ["product_costs", "order_line_costs", "expense_categories", "month_closes", "group_prices", "payment_allocations", "backup_log", "audit_log"]
 GENERATED = {"orders": ["grand_total"], "receivables": ["total_amount"]}
 

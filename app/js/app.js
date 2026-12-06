@@ -124,7 +124,7 @@
     // Phần 3 (06/12/2026): loại chi phí chung, chi phí chung theo tháng, chốt tháng — cũng chỉ chủ.
     const [productCosts, lineCosts, expenses, expCats, monthlyExp, closes] = owner ? await Promise.all([
       must(sb.from("product_costs").select("id, sku, cost, effective_from")),
-      must(sb.from("order_line_costs").select("id, order_line_id, sku, unit_cost, source, kind, note, created_at, created_by")),
+      must(sb.from("order_line_costs").select("id, order_line_id, sku, unit_cost, source, kind, note, created_at, created_by, adjustment_id")),
       must(sb.from("order_expenses").select("id, order_id, kind, amount, note, created_at")),
       must(sb.from("expense_categories").select("id, name, is_salary, note_required, sort_order, is_active").order("sort_order").order("id")),
       must(sb.from("monthly_expenses").select("id, month, category_id, amount, note, created_at, created_by")),
@@ -268,6 +268,13 @@
   function adjText(g) {
     const r0 = g.rows[0], p = productOf(r0.sku);
     if (g.kind === "price_change") return t("adj.row.price_change", { amount: money(g.goods) });
+    if (g.kind === "entry_fix") {
+      const desc = r => `${nf.format(Math.abs(r.qty))} ${unitText(productOf(r.sku).unit)} ${productOf(r.sku).name} × ${money(r.price)}`;
+      const minus = g.rows.filter(r => r.qty < 0), plus = g.rows.filter(r => r.qty > 0);
+      // Chỉ đổi số lượng (một dòng): hiện số cũ → số mới không được, nên ghi phần tăng/giảm.
+      if (!minus.length) return t("adj.row.entry_fixAdd", { to: plus.map(desc).join(", "), amount: money(g.goods) });
+      return t("adj.row.entry_fix", { from: minus.map(desc).join(", "), to: plus.length ? plus.map(desc).join(", ") : "0", amount: money(g.goods) });
+    }
     if (g.kind === "wrong_item") {
       const minus = g.rows.find(r => r.qty < 0) || r0, plus = g.rows.find(r => r.qty > 0);
       return t("adj.row.wrong_item", { qty: nf.format(Math.abs(minus.qty)), from: productOf(minus.sku).name,
@@ -801,7 +808,8 @@
       of.discount = o.discount || 0; of.origDiscount = o.discount || 0;
     }
     if (mode === "cancel") of.reason = "";
-    if (mode === "adj") Object.assign(of, { lineId: o.lines.length ? o.lines[0].id : "", kind: "short", qty: "", toSku: "", toPrice: "", dir: "down", amount: "", reason: "" });
+    if (mode === "adj") Object.assign(of, { lineId: o.lines.length ? o.lines[0].id : "", kind: "short", qty: "", toSku: "", toPrice: "", dir: "down", amount: "", reason: "",
+      fixKey: "", fixSku: "", fixQty: "", fixPrice: "" });
     if (mode === "cost") Object.assign(of, { from: from || "sheet",
       costs: Object.fromEntries(o.lines.map(l => [l.id, { cost: l.cost ? String(l.cost.cost) : "", note: "" }])),
       expKind: "foam", expAmount: "", expNote: "" });
@@ -885,11 +893,12 @@
     const late = L.isLateAdjustment(of.kind, deliveredDateOf(o), D.today);
     const pv = adjPreview(o, line);
     body = `<p class="muted small">${t("adj.deliveredOn", { date: fmtDate(deliveredDateOf(o)), n: Math.max(0, L.daysBetween(deliveredDateOf(o), D.today)) })}</p>
-      <label class="field"><span>${t("adj.line")}</span><select id="oadj-line">${o.lines.map(l => `<option value="${esc(l.id)}"${l.id === (line && line.id) ? " selected" : ""}>${esc(productOf(l.sku).name)} · ${nf.format(l.qty)} ${unitText(l.unit)} × ${money(l.price)}</option>`).join("")}</select></label>
-      <div class="field"><span>${t("adj.kind")}</span><div class="chips" role="group">${["short", "return", "wrong_item", "price_change"]
+      ${of.kind === "entry_fix" ? "" : `<label class="field"><span>${t("adj.line")}</span><select id="oadj-line">${o.lines.map(l => `<option value="${esc(l.id)}"${l.id === (line && line.id) ? " selected" : ""}>${esc(productOf(l.sku).name)} · ${nf.format(l.qty)} ${unitText(l.unit)} × ${money(l.price)}</option>`).join("")}</select></label>`}
+      <div class="field"><span>${t("adj.kind")}</span><div class="chips" role="group">${["short", "return", "wrong_item", "price_change", "entry_fix"]
         .map(k => `<button type="button" class="chip${of.kind === k ? " active" : ""}" data-okind="${k}">${t("adj.kind." + k)}</button>`).join("")}</div></div>
       <p class="muted small">${t("adj.kindHint." + of.kind)}</p>
-      ${of.kind !== "price_change" ? `<label class="field"><span>${t(of.kind === "wrong_item" ? "adj.qtyWrong" : "adj.qty")} (${unitText(line ? line.unit : "kg")})</span>
+      ${of.kind === "entry_fix" ? fixFormHtml(o) : ""}
+      ${of.kind !== "price_change" && of.kind !== "entry_fix" ? `<label class="field"><span>${t(of.kind === "wrong_item" ? "adj.qtyWrong" : "adj.qty")} (${unitText(line ? line.unit : "kg")})</span>
         <input id="oadj-qty" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(of.qty)}"></label>` : ""}
       ${of.kind === "wrong_item" ? `<label class="field"><span>${t("adj.toSku")}</span><select id="oadj-tosku"><option value="">${t("oedit.pickProduct")}</option>${D.products
           .filter(p => line && p.sku !== line.sku).map(p => `<option value="${esc(p.sku)}"${of.toSku === p.sku ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
@@ -904,7 +913,33 @@
     $("oform-body").innerHTML = head + body + oformFoot("adj.save");
   }
   // Tiền hàng thay đổi (chưa tính thu thêm), để người dùng xem trước. Máy chủ tính lại.
+  // Sửa ghi sai (06/12/2026): các dòng "số đang ghi" của đơn (đã gồm điều chỉnh đã duyệt) để chọn sửa.
+  const fixRows = o => L.effectiveLines(o, sku => productOf(sku).unit).rows.filter(r => r.qty > 0);
+  const fixRowOf = o => of.fixKey === "new" ? null : fixRows(o).find(r => r.key === of.fixKey) || null;
+  function fixSelect(o, key) {
+    const r = key === "new" ? null : fixRows(o).find(x => x.key === key) || fixRows(o)[0] || null;
+    of.fixKey = key === "new" ? "new" : r ? r.key : "new";
+    if (r) Object.assign(of, { fixSku: r.sku, fixQty: String(r.qty), fixPrice: String(r.price) });
+    else Object.assign(of, { fixSku: "", fixQty: "", fixPrice: "" });
+  }
+  function fixFormHtml(o) {
+    const rows = fixRows(o);
+    return `<label class="field"><span>${t("adj.fixLine")}</span><select id="oadj-fixline">${rows.map(r =>
+        `<option value="${esc(r.key)}"${of.fixKey === r.key ? " selected" : ""}>${esc(productOf(r.sku).name)} · ${nf.format(r.qty)} ${unitText(r.unit)} × ${money(r.price)}</option>`).join("")}
+        <option value="new"${of.fixKey === "new" ? " selected" : ""}>${t("adj.fixNew")}</option></select></label>
+      <label class="field"><span>${t("adj.fixSku")}</span><select id="oadj-fixsku"><option value="">${t("oedit.pickProduct")}</option>${D.products
+        .map(p => `<option value="${esc(p.sku)}"${of.fixSku === p.sku ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
+      <label class="field"><span>${t("adj.fixQty")} (${unitText(of.fixSku ? productOf(of.fixSku).unit : "kg")})</span>
+        <input id="oadj-fixqty" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(of.fixQty)}"></label>
+      ${of.fixKey === "new" ? "" : `<p class="muted small">${t("adj.fixQtyHint")}</p>`}
+      <label class="field"><span>${t("adj.fixPrice")}</span><input id="oadj-fixprice" type="number" inputmode="numeric" min="0" step="1000" value="${esc(of.fixPrice)}"></label>`;
+  }
   function adjPreview(o, line) {
+    if (of.kind === "entry_fix") {
+      const r = fixRowOf(o), q = Number(of.fixQty), p = Math.round(Number(of.fixPrice));
+      if (!of.fixSku || of.fixQty === "" || !(q >= 0) || of.fixPrice === "" || !(p >= 0)) return null;
+      return L.lineAmount(q, p) - (r ? L.lineAmount(r.qty, r.price) : 0);
+    }
     if (!line) return null;
     const q = Number(of.qty);
     if (of.kind === "price_change") { const a = Math.round(Number(of.amount)); return a > 0 ? (of.dir === "down" ? -a : a) : null; }
@@ -943,6 +978,10 @@
       if (v("oadj-toprice") !== undefined) of.toPrice = v("oadj-toprice");
       if (v("oadj-amount") !== undefined) of.amount = v("oadj-amount");
       if (v("oadj-reason") !== undefined) of.reason = v("oadj-reason");
+      if (v("oadj-fixline") !== undefined) of.fixKey = v("oadj-fixline");
+      if (v("oadj-fixsku") !== undefined) of.fixSku = v("oadj-fixsku");
+      if (v("oadj-fixqty") !== undefined) of.fixQty = v("oadj-fixqty");
+      if (v("oadj-fixprice") !== undefined) of.fixPrice = v("oadj-fixprice");
     }
   }
   async function submitOform(e) {
@@ -1080,6 +1119,7 @@
     return t(approve ? "cost.savedApproved" : "cost.saved", { no: o.no });
   }
   async function saveAdjustment(o) {
+    if (of.kind === "entry_fix") return saveEntryFix(o);
     const line = o.lines.find(l => l.id === of.lineId);
     const r = of.reason.trim(), q = Number(of.qty);
     if (!line) throw userErr("adj.needLine");
@@ -1099,6 +1139,28 @@
       rows = [{ order_line_id: line.id, kind: "wrong_item", qty_change: -q, reason: r, ...st },
         { order_line_id: line.id, kind: "wrong_item", sku: of.toSku, unit_price: Math.round(Number(of.toPrice)), qty_change: q, reason: r, ...st }];
     } else rows = [{ order_line_id: line.id, kind: of.kind, qty_change: -q, reason: r, ...st }];
+    of.busy = true; renderOform();
+    const saved = await must(sb.from("order_adjustments").insert(rows).select("status"));
+    return t(saved.every(x => x.status === "approved") ? "adj.savedApproved" : "adj.savedPending", { no: o.no });
+  }
+
+  // Sửa ghi sai: "bỏ số cũ" (số lượng âm, đúng sản phẩm và đơn giá đang ghi) và "thêm số đúng". Chỉ đổi số lượng thì một dòng.
+  async function saveEntryFix(o) {
+    const r = fixRowOf(o), reason = of.reason.trim();
+    const q = Math.round(Number(of.fixQty) * 1000) / 1000, p = Math.round(Number(of.fixPrice));
+    if (!of.fixSku) throw userErr("adj.fixNeedSku");
+    if (of.fixQty === "" || !(q >= 0) || (!r && !(q > 0))) throw userErr("adj.fixNeedQty");
+    if (productOf(of.fixSku).unit === "piece" && q !== Math.round(q)) throw userErr("adj.wholePieces");
+    if (of.fixPrice === "" || !(p >= 0)) throw userErr("adj.fixNeedPrice");
+    if (r && r.sku === of.fixSku && r.qty === q && r.price === p) throw userErr("adj.fixNoChange");
+    if (!reason) throw userErr("adj.needReason");
+    const st = me.role === "owner" || me.role === "accountant" ? { status: "approved" } : {};
+    const anchor = r ? r.lineId : o.lines[0].id;
+    const row = (sku, price, qty) => ({ order_line_id: anchor, kind: "entry_fix", sku, unit_price: price, qty_change: Math.round(qty * 1000) / 1000, reason, ...st });
+    let rows;
+    if (!r) rows = [row(of.fixSku, p, q)];
+    else if (r.sku === of.fixSku && r.price === p) rows = [row(r.sku, r.price, q - r.qty)];
+    else rows = [row(r.sku, r.price, -r.qty)].concat(q > 0 ? [row(of.fixSku, p, q)] : []);
     of.busy = true; renderOform();
     const saved = await must(sb.from("order_adjustments").insert(rows).select("status"));
     return t(saved.every(x => x.status === "approved") ? "adj.savedApproved" : "adj.savedPending", { no: o.no });
@@ -1780,7 +1842,8 @@
     const forCustomer = slipState.mode === "customer";
     const na = t("common.na");
     const when = o.deliveredAt ? vnParts(o.deliveredAt) : null;
-    const left = o.outstanding === null ? o.total : Math.max(0, o.outstanding);
+    const ef = L.effectiveLines(o, sku => productOf(sku).unit);
+    const left = o.outstanding === null ? ef.total : Math.max(0, o.outstanding);
     const status = left <= 0 ? t("slip.paidFull") : o.paid > 0 ? t("slip.paidPart", { paid: money(o.paid), left: money(left) }) : t("slip.unpaid");
     $("slip-body").innerHTML = `
       ${wholesale ? `<div class="seg slip-modes" role="group" aria-label="${esc(t("slip.modes"))}">
@@ -1798,17 +1861,18 @@
           <dt>${t("slip.deliveredBy")}</dt><dd>${esc(o.deliveredBy || na)}</dd>
         </dl>
         <table class="slip-table"><thead><tr><th>${t("slip.product")}</th><th>${t("slip.qty")}</th><th>${t("slip.price")}</th><th>${t("slip.amount")}</th></tr></thead>
-          <tbody>${o.lines.map(l => `<tr data-slip-line><td>${esc(slipLineName(c, l.sku, forCustomer))}</td><td>${nf.format(l.qty)} ${unitText(l.unit)}</td>
+          <tbody>${ef.rows.map(l => `<tr data-slip-line><td>${esc(slipLineName(c, l.sku, forCustomer))}</td><td>${nf.format(l.qty)} ${unitText(l.unit)}</td>
             <td class="money">${nf.format(l.price)}</td><td class="money">${nf.format(l.amount)}</td></tr>`).join("")}</tbody></table>
         <div class="slip-sum">
-          ${o.discount ? `<div class="row"><span>${t("order.goodsGross")}</span><span class="money">${money(o.goods + o.discount)}</span></div>
+          ${o.discount ? `<div class="row"><span>${t("order.goodsGross")}</span><span class="money">${money(ef.goods + o.discount)}</span></div>
           <div class="row"><span>${t("order.discountRow")}</span><span class="money">−${money(o.discount)}</span></div>` : ""}
-          <div class="row"><span>${t(o.discount ? "order.goodsNet" : "order.goodsTotal")}</span><span class="money">${money(o.goods)}</span></div>
-          <div class="row"><span>${t("order.surchargeAmount")} (${pct(o.bp)}%)</span><span class="money">${money(o.surcharge)}</span></div>
-          <div class="row grand"><span>${t("order.grandTotal")}</span><span class="money">${money(o.total)}</span></div>
+          <div class="row"><span>${t(o.discount ? "order.goodsNet" : "order.goodsTotal")}</span><span class="money">${money(ef.goods)}</span></div>
+          <div class="row"><span>${t("order.surchargeAmount")} (${pct(o.bp)}%)</span><span class="money">${money(ef.surcharge)}</span></div>
+          <div class="row grand"><span>${t("order.grandTotal")}</span><span class="money">${money(ef.total)}</span></div>
           <div class="row"><span>${t("slip.due")}</span><span>${fmtDate(o.due)}</span></div>
           <div class="row"><span>${t("slip.paidStatus")}</span><span><b>${status}</b></span></div>
         </div>
+        ${ef.adjusted ? `<p class="small muted" data-slip-adjusted>${t("slip.adjusted")}</p>` : ""}
       </div>
       <p class="muted small center">${forCustomer ? t(wholesale ? "slip.hintWholesale" : "slip.hintRetail") : t("slip.hintApp")}</p>
       <button type="button" class="secondary" data-close-slip>${t("slip.close")}</button>`;
@@ -2352,7 +2416,10 @@
         of.lines.push({ id: null, sku: of.addSku, qty: 1, price: pr.price, source: pr.source, removed: false });
         of.addSku = "";
       })) return;
-      if (pick("[data-okind]", b => { of.kind = b.dataset.okind; })) return;
+      if (pick("[data-okind]", b => {
+        of.kind = b.dataset.okind;
+        if (of.kind === "entry_fix" && !of.fixKey) { const o = oformOrder(); if (o) fixSelect(o, ""); }
+      })) return;
       pick("[data-odir]", b => { of.dir = b.dataset.odir; });
     });
     // Gõ số: chỉ cập nhật số tiền xem trước (không vẽ lại cả tấm, để cú bấm Lưu ngay sau đó không bị mất).
@@ -2379,6 +2446,12 @@
       if (of.busy || !e.target.matches("select")) return;
       readOformInputs();
       if (e.target.id === "oadj-tosku" && of.toSku && of.toPrice === "") of.toPrice = String(L.priceFor(D, findCustomer(of.customerId), of.toSku).price || "");
+      if (e.target.id === "oadj-fixline") { const o = oformOrder(); if (o) fixSelect(o, of.fixKey); }
+      if (e.target.id === "oadj-fixsku" && of.fixSku) {
+        const r = oformOrder() && fixRowOf(oformOrder());
+        if (!r || r.sku !== of.fixSku) of.fixPrice = String(L.priceFor(D, findCustomer(of.customerId), of.fixSku).price || "");
+        else of.fixPrice = String(r.price);
+      }
       renderOform();
     });
     $("today-hidden-line").addEventListener("click", () => { todayState.showHidden = !todayState.showHidden; renderToday(); });

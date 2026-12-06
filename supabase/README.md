@@ -11,6 +11,7 @@
 - `tests/phieu_giao_kiem_thu.sql`: bộ kiểm thử Tên in trên phiếu, ghi chú nội bộ và ghi chú in phiếu (31 mục).
 - `tests/chi_phi_thang_kiem_thu.sql`: bộ kiểm thử ngày tự điền theo giờ Việt Nam (mọi phút 00:00–06:59), loại chi phí chung, chi phí chung theo tháng, tháng theo giờ Việt Nam (23:30 cuối tháng, 00:30 đầu tháng), chốt tháng, mở lại, quyền, sao lưu 26 bảng (89 mục).
 - `tests/ngay_giao_kiem_thu.sql`: bộ kiểm thử ngày phát sinh công nợ theo giờ Việt Nam khi thiếu ngày giao, và ngày giao của đơn đã giao không ai sửa được (14 mục).
+- `tests/sua_ghi_sai_kiem_thu.sql`: bộ kiểm thử "Sửa ghi sai": tăng số lượng, sai đơn giá, sai sản phẩm và số lượng, thêm sản phẩm quên ghi, giá vốn theo ngày giao, tháng đã chốt, chặn bỏ quá số, quyền từng vai trò, nhật ký, sao lưu (35 mục).
 - `tests/phan1_kiem_thu.sql`: bộ kiểm thử bảng lần liên hệ và quyền của từng vai trò (chủ, kế toán, bán hàng A/B, marketing, chưa đăng nhập). Cả hai bộ thử chạy trong một giao dịch rồi `ROLLBACK` ở cuối, nên không để lại dữ liệu. Chỉ chạy trên cơ sở dữ liệu thử có dữ liệu giả.
 
 ## Bước 0
@@ -35,6 +36,7 @@
 | `20261206160000_phieu_giao_ten_in.sql` | Chủ duyệt 06/12/2026 (phần 2, phiếu giao): cột `products.slip_name` (Tên in trên phiếu gửi khách sỉ, chỉ chủ sửa), `order_lines.internal_note` (ghi chú nội bộ, không in) và `order_lines.slip_note` (ghi chú in phiếu). Không thêm bảng, không đổi quyền. |
 | `20261206180000_chi_phi_thang.sql` | Chủ duyệt 06/12/2026 (phần 3, Chi phí tháng): ngày tự điền của `orders.ordered_on`, `payments.paid_on`, `promises.promised_on` theo giờ Việt Nam (chỉ đổi mặc định, không sửa dữ liệu cũ); bảng `expense_categories` (loại chi phí chung, chủ tự thêm/sửa/ẩn, có sẵn 8 loại), `monthly_expenses` (chi phí chung theo tháng, không sửa không xóa, tháng đã chốt không ghi thêm), `month_closes` (chốt/mở lại tháng, máy chủ tự tính và lưu số liệu lúc chốt, mở lại phải có lý do), cả ba chỉ chủ; hàm `hh86_so_lieu_thang` (chỉ chủ); tháng của đơn theo ngày giao (giờ Việt Nam); sao lưu 26 bảng. |
 | `20261206200000_ngay_phat_sinh_gio_vn.sql` | Chủ duyệt 06/12/2026: khi đơn được giao mà thiếu ngày giao, ngày phát sinh công nợ lấy theo giờ Việt Nam (trước đây theo giờ quốc tế). Chỉ đổi một dòng trong quy tắc đơn hàng; không sửa dữ liệu cũ, không đổi quyền, không thêm bảng hay cột. |
+| `20261206220000_sua_ghi_sai.sql` | Chủ duyệt 06/12/2026: loại điều chỉnh "Sửa ghi sai" (`entry_fix`) cho đơn đã giao: sửa số lượng (tăng hoặc giảm), sản phẩm, đơn giá, thêm sản phẩm quên ghi; dòng đơn gốc giữ nguyên. Chủ và kế toán duyệt ngay, bán hàng chờ duyệt; tháng đã chốt vẫn sửa được. Cột `order_line_costs.adjustment_id`: máy chủ tự ghi giá vốn sản phẩm đúng theo ngày giao (cả Giao nhầm từ nay). `month_figures` dùng giá vốn đó. Không thêm bảng, không đổi quyền, không sửa dữ liệu cũ. |
 | `ban-chay-thu/chep_bu_gia_von_20261206.sql` | CHỈ bản chạy thử: chép bù giá vốn cho dòng đơn cũ theo giá vốn tại ngày đặt; đơn cũ đã giao coi như đã duyệt lãi. Không chạy trên dự án chính thức. |
 
 ## Dữ liệu giả (chỉ cho project chạy thử)

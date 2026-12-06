@@ -1258,6 +1258,13 @@ Việc cần làm:
 - 06/12/2026: **Chủ duyệt sửa ngày phát sinh công nợ theo giờ Việt Nam. Đã làm trên bản chạy thử, chờ chủ kiểm tra.** Điểm lưu trước khi sửa: commit `5eddc51`. Khi đơn được giao mà thiếu ngày giao, công nợ phát sinh hôm nay theo giờ Việt Nam (trước đây theo giờ quốc tế, nên đơn giao từ 00:00 đến 06:59 bị ghi lùi một ngày). Đơn có ngày giao thì không đổi gì. Không sửa dữ liệu cũ, không đổi quyền, không thêm bảng hay cột. Bộ thử `ngay_giao_kiem_thu.sql` (14 mục).
 
 - 06/12/2026: **Chủ duyệt loại điều chỉnh mới "Sửa ghi sai" cho đơn đã giao (ghi sai số lượng, sai sản phẩm, sai đơn giá, quên ghi sản phẩm), vì còn ảnh hưởng tới Kho.** Cách làm: chọn dòng sai, sửa thành sản phẩm, số lượng, đơn giá đúng (tăng hoặc giảm đều được), hoặc thêm sản phẩm quên ghi; bắt buộc lý do; máy chủ ghi dòng "bỏ số cũ" và "thêm số đúng", không sửa dòng đơn gốc; giá vốn của sản phẩm đúng do máy chủ tự điền theo ngày giao (giá vốn riêng của khách nếu có); phiếu giao in lại hiện số đã sửa. Quyền: **chủ và kế toán lưu là duyệt ngay**, bán hàng lưu thì chờ duyệt. **Tháng đã chốt vẫn cho sửa**, báo cáo hiện vàng "Đã thay đổi sau khi chốt". Nút "Hủy việc giao nhầm": chủ chưa trả lời, tạm chưa làm.
+- 06/12/2026: **"Sửa ghi sai" đã làm trên bản chạy thử, chờ chủ kiểm tra.** Điểm lưu trước khi làm: commit `719e563`. Migration `20261206220000_sua_ghi_sai.sql`:
+  - Thêm loại `entry_fix` vào bảng điều chỉnh, thêm cột `order_line_costs.adjustment_id` (giá vốn máy chủ tự ghi cho sản phẩm đúng, chỉ chủ xem). Không thêm bảng (vẫn 26 bảng), không đổi quyền, không sửa dữ liệu cũ.
+  - Chặn: bỏ nhiều hơn số đang có của sản phẩm trong đơn (`HH86_ADJUST_TOO_MUCH`, kiểm cả lúc lưu và lúc duyệt); số lượng bằng 0 (`HH86_ADJUST_QTY_ZERO`); người dùng không tự ghi được giá vốn gắn với dòng điều chỉnh.
+  - Giá vốn sản phẩm đúng lấy theo ngày giao (giá vốn riêng của khách nếu có). Từ nay "Giao nhầm" cũng được máy chủ tự ghi giá vốn như vậy; dòng điều chỉnh cũ không đổi.
+  - App: Điều chỉnh → "Sửa ghi sai": chọn dòng đang ghi (đã gồm điều chỉnh đã duyệt) hoặc "+ Thêm sản phẩm quên ghi", sửa sản phẩm, số lượng, đơn giá đúng; xem trước tiền hàng thay đổi. Phiếu giao in số đã sửa (chỉ tính điều chỉnh đã duyệt), có dòng "Số trên phiếu đã gồm điều chỉnh sau khi giao". Nút loại điều chỉnh xuống dòng để không bị che.
+  - Còn giữ như cũ (ngoài phạm vi): dòng đơn trên danh sách lịch sử và số kg trung bình vẫn tính theo dòng đơn gốc; tổng tiền trên dòng lịch sử là số gốc, còn nợ thì theo số đã sửa.
+
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
 2. Chỗ chạy app chính thức: chủ đã tự kiểm giá, điều khoản (báo 05/12/2026). Còn chờ chủ nói chốt chính thức Cloudflare Workers (cách 2) cho dữ liệu thật.
