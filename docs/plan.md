@@ -1234,6 +1234,16 @@ Việc cần làm:
   - Nhắc ở Hôm nay: từ ngày 1 hằng tháng, khi tháng trước chưa có chi phí chung và chưa chốt.
   - Báo cáo tháng: đã chốt thì hiện lãi/lỗ thực theo số đã chốt; chưa chốt thì hiện "tạm tính, chưa chốt".
   - Sao lưu: thêm 2 bảng, thành 25 bảng.
+- 06/12/2026: **Chủ duyệt 2 bảng `monthly_expenses` và `month_closes`, kèm yêu cầu:**
+  - Loại chi phí chung là danh sách chủ tự thêm, sửa, ẩn trong Cài đặt, không cố định trong bảng. Loại có sẵn: Thuê xưởng, Lương chủ, Lương kế toán, Lương sales, Lương thợ, Điện nước, Quảng cáo, Khác ("Khác" bắt buộc ghi chú). Loại thuộc nhóm "Lương" thì báo cáo có thêm dòng tổng nhóm Lương. Ô ghi chú dùng được để ghi tên người.
+  - Điểm 1: vẫn cho chốt khi còn dòng thiếu giá vốn hoặc đơn chưa duyệt lãi; trước khi chốt cảnh báo rõ số dòng và số đơn, bấm vào xem được danh sách; lưu các số đó cùng lần chốt.
+  - Điểm 2: chỉ chốt tháng đã qua.
+  - Tháng tính theo giờ Việt Nam; thử đơn giao 23:30 ngày cuối tháng và 00:30 ngày đầu tháng.
+  - Sao lưu 25 bảng (hoặc hơn nếu thêm bảng loại), xác nhận bản sao lưu đọc được các bảng chỉ chủ xem.
+- 06/12/2026: **AI giải thích thêm (CHƯA LÀM, chờ chủ duyệt):**
+  - Thêm bảng nhỏ thứ 3 `expense_categories` (loại chi phí chung): tên, "thuộc nhóm Lương" (có/không), "bắt buộc ghi chú" (có/không), thứ tự, đang dùng/ẩn. Chỉ chủ xem và ghi; không xóa, chỉ ẩn. `monthly_expenses` trỏ tới loại. Đổi tên loại thì mọi khoản cũ hiện tên mới (nhật ký vẫn giữ tên cũ). Sao lưu thành 26 bảng.
+  - Tháng của một đơn: lấy ngày giờ giao thật (`delivered_at`, máy chủ ghi) đổi sang giờ Việt Nam. Đơn cũ không có giờ giao thì lấy ngày giao. Báo cáo tháng và chốt tháng cùng dùng quy tắc này.
+  - Phát hiện khi kiểm tra: ngày đặt đơn (`orders.ordered_on`) mặc định đang lấy theo giờ quốc tế (UTC), nên đơn ghi lúc 00:00–06:59 sáng giờ Việt Nam bị lùi một ngày. Đề xuất đổi mặc định sang ngày giờ Việt Nam (chỉ đổi giá trị mặc định của cột, không đổi dữ liệu cũ). Ngày thu tiền và ngày hứa cũng có lỗi tương tự nếu app không gửi ngày; app hiện luôn gửi ngày, nhưng đề xuất sửa luôn mặc định cho chắc.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
