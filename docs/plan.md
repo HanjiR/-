@@ -1167,6 +1167,9 @@ Việc cần làm:
   - Cài đặt có mục "Giá vốn": mỗi sản phẩm hiện giá vốn đang dùng và ô nhập giá vốn mới. Giá vốn không in lên phiếu giao.
   - Bộ thử: `gia_von_kiem_thu.sql` 17/17; các bộ thử máy chủ cũ vẫn đạt (bước 0 80, phần 1 42, phần 2 73, phần 3 63, phần 4 55, chiết khấu 22). Bộ thử trình duyệt đạt hết.
   - Còn lại cho báo cáo lời lãi (Giai đoạn sau): chưa làm.
+- 06/12/2026: **Chủ hỏi 2 câu, AI đã giải thích, chờ chủ chọn (chưa làm):**
+  1. **Lãi theo từng đơn:** khách xin giảm giá thì chủ cần cân đối để giữ lãi khoảng 60.000–70.000đ/kg. AI đề xuất: app tự lấy giá vốn theo ngày của đơn (không đổi bảng, vì giá vốn cũ không bị sửa), màn Nhập đơn hiện lãi mỗi kg từng dòng và lãi cả đơn (chỉ chủ thấy), có tính cả chiết khấu; dưới mức lãi tối thiểu (đặt trong Cài đặt) thì cảnh báo, không chặn. Hỏi lại chủ: "giảm cả giá vốn" là đổi loại hàng hoặc tỉ lệ cho riêng khách đó, hay chỉ là tính lại để biết còn lãi bao nhiêu.
+  2. **Số lẻ khi cân:** đơn đã nhận số lẻ tới gram (lưu 3 chữ số sau dấu phẩy, ví dụ 5,5 kg hay 5,25 kg); nút +/− bước 0,5 kg, gõ tay được số khác; hàng tính theo cái thì chỉ số nguyên. Tiền = số lượng × đơn giá, làm tròn tới đồng. Kho thành phẩm (làm sau mốc 2 tuần) sẽ dùng cùng đơn vị và cùng cách lưu số lẻ.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
