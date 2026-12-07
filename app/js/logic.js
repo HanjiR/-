@@ -85,6 +85,8 @@
     const costMemory = rememberedCosts(raw);
     // Tiền trả trước của khách (khách trả dư khi không còn nợ), lấy từ máy chủ.
     const credits = Object.fromEntries((raw.credits || []).map(x => [x.customer_id, Number(x.credit)]));
+    // Phần tiền trả trước đang chờ chủ duyệt hoàn (07/12/2026): đã giữ lại, không còn tự trừ vào nợ.
+    const refundPending = Object.fromEntries((raw.credits || []).map(x => [x.customer_id, Number(x.refund_pending) || 0]));
 
     const customers = raw.customers.map(c => {
       const ds = [...new Set((delivered[c.id] || []).map(o => o.delivery_on))].sort();
@@ -101,7 +103,7 @@
         usual: top ? { sku: top[0], qty: Math.round(top[1].qty / top[1].n * 10) / 10 } : null,
         deliveryPlace: c.delivery_place, promised: promised[c.id] || {}, remembered: remembered[c.id] || {},
         costMemory: costMemory[c.id] || {},
-        credit: credits[c.id] || 0,
+        credit: Math.max(0, credits[c.id] || 0), refundPending: refundPending[c.id] || 0,
         orders: (hist.orders[c.id] || []), payments: (hist.payments[c.id] || []),
         kgPerMonth: kgPerMonth(hist.orders[c.id] || [], today), payAfter: payAfter(hist.orders[c.id] || []),
       };
@@ -218,6 +220,12 @@
     // Dòng tiền dư nằm chung lịch sử trả tiền, ghi rõ là chuyển từ đơn nào (không phải tiền mới thu).
     Object.entries(releases).forEach(([cid, list]) => list.forEach(r =>
       (payments[cid] = payments[cid] || []).push(Object.assign({ release: true, status: "approved" }, r))));
+    // Hoàn tiền cho khách (07/12/2026): tiền ra, nằm chung lịch sử trả tiền. Ngày là ngày có hiệu lực; chưa duyệt thì ngày gửi.
+    (raw.refunds || []).forEach(r =>
+      (payments[r.customer_id] = payments[r.customer_id] || []).push({ refund: true, id: r.id,
+        date: r.refunded_on || todayLocal(new Date(r.created_at)), at: r.created_at, amount: Number(r.amount), method: r.method,
+        kind: r.kind, paymentId: r.payment_id || null, status: r.status, reason: r.reason, note: r.note || "",
+        by: r.created_by || null, decidedBy: r.decided_by || null, decidedAt: r.decided_at || null, decisionNote: r.decision_note || "" }));
     Object.values(payments).forEach(list => list.sort((a, b) => b.date.localeCompare(a.date) || (b.at || "").localeCompare(a.at || "")));
     return { orders, payments };
   }

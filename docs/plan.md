@@ -1296,6 +1296,14 @@ Việc cần làm:
   - Thêm ô ghi chú tùy chọn (số tài khoản hoặc mã giao dịch).
   - Sao lưu lên 29 bảng. Làm Hoàn tiền trước, đưa Kiểm tra, chờ chủ. Sau đó mới làm phần còn lại của Bước 3 (phí ship khách chịu, hàng hoàn về, danh sách lý do, mục Đơn hủy và hoàn trong Báo cáo); đổi bảng phải nêu rõ và chờ duyệt.
   - Chủ hỏi thêm (chỉ trả lời, làm sau Bước 3): lịch sử giao dịch từng khách và dòng thời gian gộp; chỗ chừa cho "Nhật ký trao đổi" và "Hồ sơ chăm sóc" mỗi khách.
+- 07/12/2026: **Hoàn tiền cho khách đã làm trên bản chạy thử, chờ chủ kiểm tra.** Điểm lưu: commit `03cd949`.
+  - Màn khách có nút "Hoàn tiền cho khách" (chủ, kế toán) khi khách có tiền trả trước hoặc cọc còn trống. Chọn hoàn từ tiền trả trước hoặc một khoản cọc, số tiền (mặc định số tối đa), tiền mặt/chuyển khoản, lý do bắt buộc, ghi chú tùy chọn (số tài khoản hoặc mã giao dịch). Form báo trước có hiệu lực ngay hay cần chủ duyệt.
+  - Chủ: có hiệu lực ngay. Kế toán: từ tiền trả trước đến ngưỡng thì có hiệu lực ngay; trên ngưỡng, khi chưa đặt ngưỡng, hoặc hoàn cọc thì chờ chủ duyệt ở mục Chờ duyệt (kế toán thấy "Chỉ chủ duyệt"). Bán hàng không làm được. Ngưỡng đặt trong Cài đặt, để trống được.
+  - Không hoàn quá số đang có, tính cả lần đang chờ. Phần đang chờ hoàn được giữ lại, không tự trừ vào nợ; chủ từ chối thì tiền quay lại tiền trả trước (tự trừ vào nợ nếu khách đang nợ) hoặc cọc.
+  - Tiền trả trước tính chung cho cả khách, không gắn vào một khoản thu (khác chi tiết thiết kế "máy chủ tự chọn khoản đang giữ tiền": cách này cho kết quả tương đương mà đơn giản hơn khi tiền trả trước đến từ nhiều lần trả). Hoàn cọc gắn vào khoản cọc được chọn.
+  - Lịch sử trả tiền có dòng "Hoàn tiền cho khách (cách hoàn) · từ đâu", số tiền có dấu trừ, lý do, ghi chú, người làm, người duyệt.
+  - Đối chiếu tiền tuần: thêm 2 dòng tiền hoàn (chuyển khoản, tiền mặt), tính theo ngày có hiệu lực; số theo app = thu trừ hoàn; số thực có nhập vào được phép âm (tuần hoàn nhiều hơn thu). Không phải chi phí, không đổi doanh thu.
+  - Sao lưu 29 bảng. Bộ thử Hủy việc giao mục 72 sửa lại cho đúng ý (chủ đã tự làm 2 lần Hủy việc giao trên bản chạy thử; dữ liệu giữ nguyên).
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).

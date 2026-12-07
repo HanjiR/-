@@ -230,6 +230,11 @@ div.kpi { cursor: default; }
 .pay-list li.rejected { text-decoration: line-through; opacity: .6; }
 .pay-list li.release { background: #eef6ff; padding: 6px; border-radius: 6px; }
 .release-note { color: #1d4f91; }
+/* Hoàn tiền cho khách (07/12/2026): tiền ra */
+.pay-list li.refund { background: #fff4ec; padding: 6px; border-radius: 6px; }
+.pay-list li.refund.pending { border-left: 3px solid #c77700; }
+.pay-list li.refund.rejected { opacity: .65; }
+.pay-list li.refund.rejected .money { text-decoration: line-through; }
 
 /* Phần 4: đối chiếu và cài đặt */
 .recon-line { border: 2px solid #f1b8b0; background: #fff5f4; display: flex; justify-content: space-between; align-items: center; gap: 8px; }

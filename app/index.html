@@ -281,6 +281,29 @@
     </form>
   </div>
 
+  <!-- Hoàn tiền cho khách (07/12/2026) -->
+  <div id="refund" class="sheet" hidden role="dialog" aria-modal="true">
+    <form class="sheet-body" id="refund-form" novalidate>
+      <div class="sheet-head"><strong data-i18n="refund.title"></strong></div>
+      <p><span class="muted" data-i18n="refund.customer"></span>: <b id="refund-name"></b></p>
+      <p class="small rev-guide" data-i18n="refund.guide"></p>
+      <label class="field"><span data-i18n="refund.from"></span><select id="refund-from"></select></label>
+      <label class="field"><span data-i18n="refund.amount"></span><input id="refund-amount" type="number" inputmode="numeric" min="0" step="1000"></label>
+      <p class="muted small" id="refund-max"></p>
+      <label class="field"><span data-i18n="refund.method"></span><select id="refund-method">
+        <option value="transfer" data-i18n="pay.method.transfer"></option>
+        <option value="cash" data-i18n="pay.method.cash"></option></select></label>
+      <label class="field"><span data-i18n="refund.reason"></span><textarea id="refund-reason" rows="2" maxlength="500" data-i18n-placeholder="refund.reasonPh"></textarea></label>
+      <label class="field"><span data-i18n="refund.note"></span><input id="refund-note" type="text" maxlength="500" autocomplete="off" data-i18n-placeholder="refund.notePh"></label>
+      <p class="small muted" id="refund-hint"></p>
+      <p id="refund-error" class="error small" role="alert" hidden></p>
+      <div class="stack">
+        <button type="submit" class="primary big" id="refund-save"></button>
+        <button type="button" class="secondary" id="refund-cancel" data-i18n="pay.cancel"></button>
+      </div>
+    </form>
+  </div>
+
   <!-- Hẹn ngày gọi lại -->
   <div id="csched" class="sheet" hidden role="dialog" aria-modal="true">
     <form class="sheet-body" id="csched-form" novalidate>

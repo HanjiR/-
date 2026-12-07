@@ -398,12 +398,15 @@ select t.ok('70 Mỗi yêu cầu, việc bỏ khoản nợ và đổi trạng th
   and exists (select 1 from public.audit_log g where g.table_name = 'receivables' and g.new_data ->> 'voided_at' is not null and g.old_data ->> 'voided_at' is null)
   and exists (select 1 from public.audit_log g where g.table_name = 'orders' and g.row_key = '20000000-0000-0000-0000-000000000301'
                  and g.old_data ->> 'status' = 'delivered' and g.new_data ->> 'status' = 'confirmed' and g.actor = :O));
-select t.ok('71 Sao lưu 28 bảng, có bảng Hủy việc giao và cột "đã bỏ" của khoản nợ', (
-  select count(*) = 28 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
+select t.ok('71 Sao lưu 29 bảng (từ Hoàn tiền cho khách), có bảng Hủy việc giao và cột "đã bỏ" của khoản nợ', (
+  select count(*) = 29 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
   and (public.hh86_sao_luu_xuat() -> 'tables' ->> 'delivery_reversals') is not null
   and (select bool_and(x ? 'voided_at') from jsonb_array_elements(((public.hh86_sao_luu_xuat() -> 'tables' ->> 'receivables'))::jsonb) x));
-select t.ok('72 Dữ liệu cũ không đổi: không khoản nợ nào có từ trước bị bỏ', not exists (
-  select 1 from public.receivables where voided_at is not null and created_at < now() - interval '1 hour'));
+-- 07/12/2026: chủ đã tự làm Hủy việc giao trên bản chạy thử, nên kiểm điều đúng: khoản nợ nào đã bỏ cũng có yêu cầu đã duyệt đi kèm.
+select t.ok('72 Dữ liệu cũ không đổi: khoản nợ nào đã bỏ cũng do một yêu cầu Hủy việc giao đã duyệt', not exists (
+  select 1 from public.receivables r where r.voided_at is not null
+     and not exists (select 1 from public.delivery_reversals d
+                      where d.id = r.voided_reversal_id and d.status = 'approved' and d.order_id = r.order_id)));
 
 -- Kết quả -----------------------------------------------------------------------------------
 select t.as_admin();

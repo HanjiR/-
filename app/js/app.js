@@ -97,7 +97,7 @@
   async function loadData() {
     const today = L.todayLocal();
     const [settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles] = await Promise.all([
-      must(sb.from("settings").select("default_surcharge_bp, long_ago_factor_pct, hide_days, revenue_threshold, revenue_alert_bp, today_limit, min_margin_per_kg").eq("id", 1).single()),
+      must(sb.from("settings").select("default_surcharge_bp, long_ago_factor_pct, hide_days, revenue_threshold, revenue_alert_bp, today_limit, min_margin_per_kg, refund_approval_threshold").eq("id", 1).single()),
       must(sb.from("customer_groups").select("code, name, default_cycle_days, default_pay_days, is_active").order("name")),
       must(sb.from("products").select("sku, name, slip_name, base_unit, is_active").order("sku")),
       must(sb.from("group_prices").select("id, group_code, sku, price, effective_from")),
@@ -108,18 +108,19 @@
       must(sb.from("receivable_balances").select("id, order_id, customer_id, arisen_on, due_on, total_outstanding, goods_paid, surcharge_paid, voided_at")),
       must(sb.from("profiles").select("id, full_name")),
     ]);
-    const [payments, allocations, credits, contacts, adjustments, depositUses, depositsHeld, balanceChecks, cashChecks, releases, reversals] = await Promise.all([
+    const [payments, allocations, credits, contacts, adjustments, depositUses, depositsHeld, balanceChecks, cashChecks, releases, reversals, refunds] = await Promise.all([
       must(sb.from("payments").select("id, customer_id, order_id, paid_on, amount, method, status, is_deposit, created_at, created_by")),
       must(sb.from("payment_allocations").select("payment_id, receivable_id, goods_part, surcharge_part, release_id")),
-      must(sb.from("customer_credits").select("customer_id, credit")),
+      must(sb.from("customer_credits").select("customer_id, credit, refund_pending")),
       must(sb.from("contacts").select(CONTACT_COLS).order("contacted_at", { ascending: false })),
       must(sb.from("order_adjustments").select("id, order_line_id, kind, sku, unit_price, qty_change, goods_change, surcharge_change, reason, status, created_at, created_by, approved_by")),
       must(sb.from("deposit_uses").select("id, customer_id, payment_id, order_id, amount, status, created_at, created_by, decided_by")),
-      must(sb.from("deposits_held").select("payment_id, customer_id, order_id, paid_on, amount, used, pending, held")),
+      must(sb.from("deposits_held").select("payment_id, customer_id, order_id, paid_on, amount, used, pending, held, refunded, refund_pending")),
       must(sb.from("balance_checks").select("id, customer_id, balance_app, result, note, created_at, created_by").order("created_at", { ascending: false })),
-      must(sb.from("cash_checks").select("id, week_start, pay_transfer_app, pay_cash_app, deposit_transfer_app, deposit_cash_app, transfer_actual, cash_actual, note, created_at, created_by").order("created_at", { ascending: false })),
+      must(sb.from("cash_checks").select("id, week_start, pay_transfer_app, pay_cash_app, deposit_transfer_app, deposit_cash_app, refund_transfer_app, refund_cash_app, transfer_actual, cash_actual, note, created_at, created_by").order("created_at", { ascending: false })),
       must(sb.from("credit_releases").select("id, customer_id, receivable_id, order_id, payment_id, goods_part, surcharge_part, to_deposit, source, reason, created_at, created_by")),
       must(sb.from("delivery_reversals").select("id, order_id, customer_id, kind, reason, status, decision_note, month_closed, old_delivered_at, old_delivery_on, old_amount, created_at, created_by, decided_at, decided_by")),
+      must(sb.from("refunds").select("id, customer_id, kind, payment_id, amount, method, reason, note, status, decision_note, refunded_on, decided_at, decided_by, created_at, created_by")),
     ]);
     // Giá vốn, giá vốn dòng đơn, chi phí phát sinh: chỉ tải khi là chủ. Máy chủ cũng chặn: người khác không đọc được.
     const owner = !!me && me.role === "owner";
@@ -132,7 +133,7 @@
       must(sb.from("monthly_expenses").select("id, month, category_id, amount, note, created_at, created_by")),
       must(sb.from("month_closes").select("id, month, action, reason, orders_count, revenue, cost, gross, order_expenses, profit_after, general_expenses, salary_total, net, missing_cost_lines, unapproved_orders, created_at, created_by")),
     ]) : [[], [], [], [], [], []];
-    D = L.buildModel({ settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles, payments, allocations, credits, adjustments, releases, reversals,
+    D = L.buildModel({ settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles, payments, allocations, credits, adjustments, releases, reversals, refunds,
       productCosts, lineCosts, expenses }, today);
     D.longAgoPct = settings.long_ago_factor_pct;
     D.hideDays = settings.hide_days;
@@ -142,7 +143,11 @@
     D.payments = payments;
     D.depositUses = depositUses;
     D.depositsHeld = depositsHeld.map(x => ({ paymentId: x.payment_id, customerId: x.customer_id, orderId: x.order_id, paidOn: x.paid_on,
-      amount: Number(x.amount), used: Number(x.used), pending: Number(x.pending), held: Number(x.held) }));
+      amount: Number(x.amount), used: Number(x.used), pending: Number(x.pending), held: Math.max(0, Number(x.held)),
+      refunded: Number(x.refunded) || 0, refundPending: Number(x.refund_pending) || 0 }));
+    // Hoàn tiền cho khách (07/12/2026): danh sách lần hoàn, ngưỡng kế toán tự làm (trống = mọi lần chờ chủ duyệt).
+    D.refunds = refunds;
+    D.refundLimit = settings.refund_approval_threshold === null || settings.refund_approval_threshold === undefined ? null : Number(settings.refund_approval_threshold);
     D.names = Object.fromEntries(profiles.map(p => [p.id, p.full_name]));
     // Phần 4: đối chiếu, cài đặt.
     D.balanceChecks = balanceChecks;
@@ -365,11 +370,13 @@
           <div class="debt-big">${c.debt > 0 ? `<span class="money debt">${money(c.debt)}</span>` : t("customers.noDebt")}</div>
           ${c.debt > 0 ? `<div class="small muted">${t("profile.debtDue")}: <b>${fmtDate(c.debtDue)}</b></div>` : ""}
           ${c.credit > 0 ? `<div class="small">${t("profile.credit")}: <b class="money">${money(c.credit)}</b> · ${t("profile.creditHint")}</div>` : ""}
+          ${c.refundPending > 0 ? `<div class="small warn-text" data-refund-pending>${t("refund.pendingCredit", { amount: money(c.refundPending) })}</div>` : ""}
           ${depositSummary(c)}</div>
         <div class="debt-actions">
           ${c.debt > 0 && canPay() ? `<button type="button" class="primary" data-pay="${esc(c.id)}">${t("profile.pay")}</button>` : ""}
           ${c.debt > 0 && canPay() && depositFree(c.id) > 0 ? `<button type="button" class="secondary" data-duse="${esc(c.id)}">${t("duse.open")}</button>` : ""}
           ${canPay() ? `<button type="button" class="link" data-deposit="${esc(c.id)}">${t("dep.open")}</button>` : ""}
+          ${canRefund() && refundSources(c).length ? `<button type="button" class="link" data-refund="${esc(c.id)}">${t("refund.open")}</button>` : ""}
         </div>
       </div>
       ${depositList(c)}
@@ -393,7 +400,7 @@
       <div class="block-title section">${t("profile.contacts")}</div>
       <ul class="contact-list">${contactHistory(c)}</ul>
       <div class="block-title section">${t("profile.payments")}</div>
-      <ul class="pay-list">${c.payments.length ? c.payments.map(p => p.release ? releaseRow(c, p) : `<li class="${p.status === "rejected" ? "rejected" : ""}"><span>${t("profile.paymentRow", { date: fmtDate(p.date), method: t("pay.method." + p.method) })}${p.deposit ? " · " + t("dep.label") + orderNoText(c, p.orderId) : ""}${p.status === "pending" ? ` · <i>${t("profile.paymentPending")}</i>` : p.status === "rejected" ? ` · <i>${t("profile.paymentRejected")}</i>` : ""}</span><b class="money">${money(p.amount)}</b></li>`).join("")
+      <ul class="pay-list">${c.payments.length ? c.payments.map(p => p.release ? releaseRow(c, p) : p.refund ? refundRow(c, p) : `<li class="${p.status === "rejected" ? "rejected" : ""}"><span>${t("profile.paymentRow", { date: fmtDate(p.date), method: t("pay.method." + p.method) })}${p.deposit ? " · " + t("dep.label") + orderNoText(c, p.orderId) : ""}${p.status === "pending" ? ` · <i>${t("profile.paymentPending")}</i>` : p.status === "rejected" ? ` · <i>${t("profile.paymentRejected")}</i>` : ""}</span><b class="money">${money(p.amount)}</b></li>`).join("")
         : `<li class="muted small">${t("profile.paymentsEmpty")}</li>`}</ul>`;
   }
   async function reloadAll() {
@@ -749,13 +756,14 @@
     const list = depositsOf(c.id);
     if (!list.length) return "";
     const held = list.reduce((x, d) => x + d.held, 0), pending = list.reduce((x, d) => x + d.pending, 0);
-    return `<div class="small dep-sum">${t("dep.held")}: <b class="money">${money(held)}</b>${pending ? " · " + t("dep.pendingUse", { amount: money(pending) }) : ""}</div>`;
+    const rp = list.reduce((x, d) => x + d.refundPending, 0);
+    return `<div class="small dep-sum">${t("dep.held")}: <b class="money">${money(held)}</b>${pending ? " · " + t("dep.pendingUse", { amount: money(pending) }) : ""}${rp ? " · " + t("refund.pendingDeposit", { amount: money(rp) }) : ""}</div>`;
   }
   function depositList(c) {
     const list = depositsOf(c.id);
     if (!list.length) return "";
     return `<ul class="dep-list">${list.map(d => `<li class="small">${t("dep.row", { amount: money(d.amount), date: fmtDate(d.paidOn) })}${orderNoText(c, d.orderId)}
-      · ${t("dep.rowHeld", { amount: money(d.held) })}</li>`).join("")}</ul>`;
+      · ${t("dep.rowHeld", { amount: money(d.held) })}${d.refunded ? " · " + t("refund.depRefunded", { amount: money(d.refunded) }) : ""}</li>`).join("")}</ul>`;
   }
   function openDuse(cid) {
     const c = findCustomer(cid);
@@ -803,6 +811,82 @@
       $("duse-error").textContent = t("duse.failed", { reason: reason(er) });
       $("duse-error").hidden = false;
       $("duse-save").disabled = false;
+    }
+  }
+
+  // ---------- Hoàn tiền cho khách (chủ duyệt 07/12/2026) ----------
+  // Chủ: có hiệu lực ngay. Kế toán: từ tiền trả trước đến ngưỡng chủ đặt thì có hiệu lực ngay; trên ngưỡng, khi chưa đặt ngưỡng,
+  // hoặc hoàn tiền cọc thì chờ chủ duyệt. Bán hàng không làm được. Máy chủ quyết, app chỉ báo trước.
+  const canRefund = () => !!me && (me.role === "owner" || me.role === "accountant");
+  function refundSources(c) {
+    const out = [];
+    if (c.credit > 0) out.push({ key: "credit", kind: "credit", paymentId: null, max: c.credit,
+      label: t("refund.fromCreditOpt", { amount: money(c.credit) }) });
+    depositsOf(c.id).filter(d => d.held - d.pending > 0).forEach(d => out.push({ key: d.paymentId, kind: "deposit", paymentId: d.paymentId,
+      max: d.held - d.pending, label: t("refund.fromDepositOpt", { amount: money(d.amount), date: fmtDate(d.paidOn), free: money(d.held - d.pending) }) + orderNoText(c, d.orderId) }));
+    return out;
+  }
+  function refundMode(kind, amount) {
+    if (me.role === "owner") return "now";
+    if (kind === "deposit") return "askDeposit";
+    if (D.refundLimit === null) return "askNoLimit";
+    return amount <= D.refundLimit ? "now" : "askOver";
+  }
+  function refundRow(c, p) {
+    const dep = p.kind === "deposit" && (D.payments || []).find(x => x.id === p.paymentId);
+    const src = p.kind === "deposit" ? t("refund.fromDeposit", { date: dep ? fmtDate(dep.paid_on) : t("common.na") }) : t("refund.fromCredit");
+    const tag = p.status === "pending" ? ` · <i>${t("refund.statusPending")}</i>` : p.status === "rejected" ? ` · <i>${t("refund.statusRejected")}</i>` : "";
+    const who = t("refund.meta", { who: whoName(p.by), when: whenText(p.at) })
+      + (p.status === "approved" && p.decidedBy && p.decidedBy !== p.by ? " · " + t("refund.metaApproved", { who: whoName(p.decidedBy), when: whenText(p.decidedAt) }) : "")
+      + (p.status === "rejected" ? " · " + t("refund.metaRejected", { who: whoName(p.decidedBy), when: whenText(p.decidedAt) }) + (p.decisionNote ? " · " + p.decisionNote : "") : "");
+    return `<li class="refund ${p.status}" data-refund-row="${esc(p.id)}"><span>${t("refund.row", { date: fmtDate(p.date), method: t("pay.method." + p.method) })} · ${esc(src)}${tag}
+      <div class="small muted">${esc(p.reason)}${p.note ? " · " + esc(p.note) : ""}</div><div class="small muted">${esc(who)}</div></span><b class="money">−${money(p.amount)}</b></li>`;
+  }
+  function openRefund(cid) {
+    const c = findCustomer(cid), list = refundSources(c);
+    if (!list.length || !canRefund()) return;
+    $("refund").dataset.id = cid;
+    $("refund-name").textContent = c.name;
+    $("refund-from").innerHTML = list.map(x => `<option value="${esc(x.key)}">${esc(x.label)}</option>`).join("");
+    $("refund-method").value = "transfer";
+    $("refund-reason").value = ""; $("refund-note").value = "";
+    $("refund-error").hidden = true;
+    $("refund-save").disabled = false;
+    refundFrom();
+    $("refund").hidden = false;
+  }
+  const refundSrc = () => refundSources(findCustomer($("refund").dataset.id)).find(x => x.key === $("refund-from").value) || null;
+  function refundFrom() {
+    const x = refundSrc();
+    $("refund-amount").value = x ? x.max : 0;
+    $("refund-max").textContent = t("refund.max", { amount: money(x ? x.max : 0) });
+    refundHint();
+  }
+  function refundHint() {
+    const x = refundSrc(), amount = Math.round(Number($("refund-amount").value) || 0);
+    const mode = refundMode(x ? x.kind : "credit", amount);
+    $("refund-hint").textContent = t("refund.hint." + mode, { limit: D.refundLimit === null ? t("common.na") : money(D.refundLimit) });
+    $("refund-hint").className = "small " + (mode === "now" ? "muted" : "warn-text");
+    $("refund-save").textContent = t(mode === "now" ? "refund.save" : "refund.ask");
+  }
+  async function submitRefund(e) {
+    e.preventDefault();
+    const cid = $("refund").dataset.id, x = refundSrc(), amount = Math.round(Number($("refund-amount").value) || 0);
+    const why = $("refund-reason").value.trim(), note = $("refund-note").value.trim();
+    const err = !x ? t("refund.failed", { reason: t("common.na") }) : amount <= 0 ? t("pay.invalid")
+      : amount > x.max ? t("refund.tooMuch", { amount: money(x.max) }) : !why ? t("refund.needReason") : "";
+    if (err) { $("refund-error").textContent = err; $("refund-error").hidden = false; return; }
+    $("refund-save").disabled = true;
+    try {
+      const row = await must(sb.from("refunds").insert({ customer_id: cid, kind: x.kind, payment_id: x.paymentId, amount, method: $("refund-method").value,
+        reason: why, note: note || null, status: "approved" }).select("status").single());
+      $("refund").hidden = true;
+      await reloadAll();
+      openCustomer(cid, t(row.status === "approved" ? "refund.done" : "refund.asked", { amount: money(amount) }));
+    } catch (er) {
+      $("refund-error").textContent = t("refund.failed", { reason: reason(er) });
+      $("refund-error").hidden = false;
+      $("refund-save").disabled = false;
     }
   }
 
@@ -1274,6 +1358,10 @@
     (D.depositUses || []).filter(u => u.status === "pending").forEach(u => {
       const c = findCustomer(u.customer_id); if (c) items.push({ type: "duse", c, u, at: u.created_at || "" });
     });
+    // Hoàn tiền chờ chủ duyệt: kế toán xem được, không duyệt được.
+    (D.refunds || []).filter(f => f.status === "pending").forEach(f => {
+      const c = findCustomer(f.customer_id); if (c) items.push({ type: "refund", c, f, at: f.created_at || "" });
+    });
     return items.sort((a, b) => (a.at || "").localeCompare(b.at || ""));
   }
   const approveState = { busy: false, notice: "" };
@@ -1291,6 +1379,7 @@
         : x.type === "pay" ? meta("approve.meta", x.p.created_by, x.p.created_at)
         : x.type === "duse" ? meta("approve.meta", x.u.created_by, x.u.created_at)
         : x.type === "rev" ? meta("approve.meta", x.r.by, x.r.at)
+        : x.type === "refund" ? meta("approve.meta", x.f.created_by, x.f.created_at)
         : meta("approve.meta", x.g.by, x.g.at);
       if (x.type === "cancel") text = t("approve.cancel", { no: x.o.no, name: x.c.name, reason: x.o.cancelReason || "" });
       else if (x.type === "rate") text = t("approve.rate", { no: x.o.no, name: x.c.name, from: pct(x.o.bp), to: pct(x.o.proposedBp) });
@@ -1313,6 +1402,12 @@
         text = t("approve.rev", { no: x.o.no, name: x.c.name, kind: t("rev.kind." + x.r.kind), reason: x.r.reason, amount: money(L.effectiveLines(x.o).total) });
         if (x.r.monthClosed) x.closed = t("rev.closedApprove");
         if (me.role !== "owner") { note = t("approve.revOwnerOnly"); can = false; }
+      } else if (x.type === "refund") {
+        const dep = x.f.kind === "deposit" && (D.payments || []).find(p => p.id === x.f.payment_id);
+        text = t("approve.refund", { name: x.c.name, amount: money(Number(x.f.amount)), method: t("pay.method." + x.f.method),
+          src: x.f.kind === "deposit" ? t("refund.fromDeposit", { date: dep ? fmtDate(dep.paid_on) : t("common.na") }) : t("refund.fromCredit"),
+          reason: x.f.reason }) + (x.f.note ? " · " + x.f.note : "");
+        if (me.role !== "owner") { note = t("approve.revOwnerOnly"); can = false; }
       } else if (x.type === "duse") {
         text = t("approve.duse", { name: x.c.name, amount: money(Number(x.u.amount)) }) + orderNoText(x.c, x.u.order_id);
         if (Number(x.u.amount) > x.c.debt) { note = t("approve.duseOver", { amount: money(x.c.debt) }); can = false; }
@@ -1326,8 +1421,9 @@
         <div class="task-actions"><button type="button" class="secondary" data-aprofit="${i}"${dis}>${t("approve.profitOpen")}</button>
         <button type="button" class="primary" data-approve="${i}"${dis}>${t("approve.profitYes")}</button></div></li>`;
       const closedHtml = x.closed ? `<div class="small warning" data-aclosed>${esc(x.closed)}</div>` : "";
+      if (x.type === "refund" && !can) return `<li class="approve-item" data-arefund><div>${esc(text)}</div>${metaHtml}<div class="small warn-text">${esc(note)}</div></li>`;
       if (x.type === "rev" && !can) return `<li class="approve-item" data-arev><div>${esc(text)}</div>${metaHtml}${closedHtml}<div class="small warn-text">${esc(note)}</div></li>`;
-      return `<li class="approve-item"${x.type === "rev" ? " data-arev" : ""}><div>${esc(text)}</div>${metaHtml}${closedHtml}${note ? `<div class="small warn-text">${esc(note)}</div>` : ""}
+      return `<li class="approve-item"${x.type === "rev" ? " data-arev" : x.type === "refund" ? " data-arefund" : ""}><div>${esc(text)}</div>${metaHtml}${closedHtml}${note ? `<div class="small warn-text">${esc(note)}</div>` : ""}
         <div class="task-actions">${can ? `<button type="button" class="primary" data-approve="${i}"${dis}>${t(x.type === "pay" ? "approve.confirm" : "approve.yes")}</button>` : ""}
         <button type="button" class="secondary" data-reject="${i}"${dis}>${t("approve.no")}</button></div></li>`;
     };
@@ -1354,6 +1450,8 @@
         await must(sb.from("payments").update({ status: yes ? "confirmed" : "rejected" }).eq("id", x.p.id).select("id").single());
       else if (x.type === "rev")
         await must(sb.from("delivery_reversals").update({ status: yes ? "approved" : "rejected" }).eq("id", x.r.id).select("id").single());
+      else if (x.type === "refund")
+        await must(sb.from("refunds").update({ status: yes ? "approved" : "rejected" }).eq("id", x.f.id).select("id").single());
       else if (x.type === "duse")
         await must(sb.from("deposit_uses").update({ status: yes ? "approved" : "rejected" }).eq("id", x.u.id).select("id").single());
       else
@@ -1362,6 +1460,7 @@
         : x.type === "duse" ? t(yes ? "approve.doneDuseYes" : "approve.doneDuseNo", { amount: money(Number(x.u.amount)), name: x.c.name })
         : x.type === "profit" ? t("approve.doneProfit", { no: x.o.no })
         : x.type === "rev" ? t(yes ? "approve.doneRevYes" : "approve.doneRevNo", { no: x.o.no })
+        : x.type === "refund" ? t(yes ? "approve.doneRefundYes" : "approve.doneRefundNo", { amount: money(Number(x.f.amount)), name: x.c.name })
         : t(yes ? "approve.doneYes" : "approve.doneNo", { no: x.o.no });
     } catch (er) {
       approveState.notice = t("approve.failed", { reason: reason(er) });
@@ -1593,7 +1692,8 @@
     try {
       const rows = await must(sb.rpc("hh86_tien_tuan", { ws: weekOf(rc.anchor)[0] }));
       const r = (Array.isArray(rows) ? rows[0] : rows) || {};
-      rc.app = { payT: Number(r.pay_transfer) || 0, payC: Number(r.pay_cash) || 0, depT: Number(r.deposit_transfer) || 0, depC: Number(r.deposit_cash) || 0 };
+      rc.app = { payT: Number(r.pay_transfer) || 0, payC: Number(r.pay_cash) || 0, depT: Number(r.deposit_transfer) || 0, depC: Number(r.deposit_cash) || 0,
+        refT: Number(r.refund_transfer) || 0, refC: Number(r.refund_cash) || 0 };
     } catch (er) { rc.error = t("recon.loadFailed", { reason: reason(er) }); }
     rc.loading = false;
     renderRecon();
@@ -1606,7 +1706,7 @@
     const a = rc.app; if (!a || !$("rc-transfer")) return null;
     const tr = $("rc-transfer").value, ca = $("rc-cash").value;
     if (tr === "" || ca === "") return null;
-    return { t: Math.round(Number(tr)) - (a.payT + a.depT), c: Math.round(Number(ca)) - (a.payC + a.depC) };
+    return { t: Math.round(Number(tr)) - (a.payT + a.depT - a.refT), c: Math.round(Number(ca)) - (a.payC + a.depC - a.refC) };
   }
   function diffText(d) {
     if (!d) return "";
@@ -1623,13 +1723,15 @@
     if (rc.loading) cash = `<p class="muted">${t("recon.loading")}</p>`;
     else if (!a) cash = `<p class="error small">${esc(rc.error)}</p>`;
     else {
-      const sumT = a.payT + a.depT, sumC = a.payC + a.depC;
+      // Tiền hoàn cho khách (07/12/2026) là tiền ra: số theo app = tiền vào trừ tiền hoàn.
+      const sumT = a.payT + a.depT - a.refT, sumC = a.payC + a.depC - a.refC;
       let lastTxt = `<p class="muted small">${t("recon.notYet")}</p>`;
       if (last) {
-        const dT = Number(last.transfer_actual) - (Number(last.pay_transfer_app) + Number(last.deposit_transfer_app));
-        const dC = Number(last.cash_actual) - (Number(last.pay_cash_app) + Number(last.deposit_cash_app));
+        const dT = Number(last.transfer_actual) - (Number(last.pay_transfer_app) + Number(last.deposit_transfer_app) - Number(last.refund_transfer_app || 0));
+        const dC = Number(last.cash_actual) - (Number(last.pay_cash_app) + Number(last.deposit_cash_app) - Number(last.refund_cash_app || 0));
         const changed = Number(last.pay_transfer_app) !== a.payT || Number(last.pay_cash_app) !== a.payC
-          || Number(last.deposit_transfer_app) !== a.depT || Number(last.deposit_cash_app) !== a.depC;
+          || Number(last.deposit_transfer_app) !== a.depT || Number(last.deposit_cash_app) !== a.depC
+          || Number(last.refund_transfer_app || 0) !== a.refT || Number(last.refund_cash_app || 0) !== a.refC;
         const at = vnParts(last.created_at);
         lastTxt = `<div class="rc-last ${dT || dC ? "bad" : "ok"}"><div class="small"><b>${t("recon.lastTitle")}</b> · ${t("recon.savedAt", { at: at.hm + " " + fmtDate(at.date), by: whoName(last.created_by) })}</div>
           <div class="small">${t("recon.lastActual", { tr: money(Number(last.transfer_actual)), ca: money(Number(last.cash_actual)) })}</div>
@@ -1638,21 +1740,28 @@
           ${checks.length > 1 ? `<div class="small muted">${t("recon.earlier", { n: checks.length - 1 })}</div>` : ""}</div>`;
       }
       const list = weekPayments(from, to);
+      const refs = (D.refunds || []).filter(f => f.status === "approved" && f.refunded_on >= from && f.refunded_on <= to)
+        .sort((x, y) => x.refunded_on.localeCompare(y.refunded_on));
       cash = `<dl class="kv rc-kv">
           <dt>${t("recon.payTransfer")}</dt><dd class="money">${money(a.payT)}</dd>
           <dt>${t("recon.depTransfer")}</dt><dd class="money">${money(a.depT)}</dd>
+          <dt>${t("recon.refTransfer")}</dt><dd class="money" data-rc-reft>−${money(a.refT)}</dd>
           <dt><b>${t("recon.transferApp")}</b></dt><dd class="money" id="rc-sum-t"><b>${money(sumT)}</b></dd>
           <dt>${t("recon.payCash")}</dt><dd class="money">${money(a.payC)}</dd>
           <dt>${t("recon.depCash")}</dt><dd class="money">${money(a.depC)}</dd>
+          <dt>${t("recon.refCash")}</dt><dd class="money" data-rc-refc>−${money(a.refC)}</dd>
           <dt><b>${t("recon.cashApp")}</b></dt><dd class="money" id="rc-sum-c"><b>${money(sumC)}</b></dd>
         </dl>
         <details class="rc-list"><summary>${t("recon.listTitle", { n: list.length })}</summary>
           <ul class="pay-list">${list.length ? list.map(p => { const c = findCustomer(p.customer_id);
             return `<li><span>${fmtDate(p.paid_on)} · ${esc(c ? c.name : t("common.na"))} · ${t("pay.method." + p.method)}${p.is_deposit ? " · " + t("dep.label") : ""}</span><b class="money">${money(Number(p.amount))}</b></li>`; }).join("")
             : `<li class="muted small">${t("recon.listEmpty")}</li>`}</ul></details>
+        ${refs.length ? `<details class="rc-list" data-rc-refunds><summary>${t("recon.refundListTitle", { n: refs.length })}</summary>
+          <ul class="pay-list">${refs.map(f => { const c = findCustomer(f.customer_id);
+            return `<li class="refund"><span>${fmtDate(f.refunded_on)} · ${esc(c ? c.name : t("common.na"))} · ${t("pay.method." + f.method)} · ${esc(f.kind === "deposit" ? t("refund.fromDepositShort") : t("refund.fromCredit"))}</span><b class="money">−${money(Number(f.amount))}</b></li>`; }).join("")}</ul></details>` : ""}
         <form id="rc-form" novalidate>
-          <label class="field"><span>${t("recon.bank")}</span><input id="rc-transfer" type="number" inputmode="numeric" min="0" step="1000"></label>
-          <label class="field"><span>${t("recon.cashReal")}</span><input id="rc-cash" type="number" inputmode="numeric" min="0" step="1000"></label>
+          <label class="field"><span>${t("recon.bank")}</span><input id="rc-transfer" type="number" inputmode="numeric" step="1000"></label>
+          <label class="field"><span>${t("recon.cashReal")}</span><input id="rc-cash" type="number" inputmode="numeric" step="1000"></label>
           <p id="rc-diff" class="small"></p>
           <label class="field"><span>${t("recon.note")}</span><input id="rc-note" type="text" maxlength="1000" autocomplete="off"></label>
           <p class="muted small">${t("recon.hint")}</p>
@@ -1726,6 +1835,8 @@
         <label class="field"><span>${t("settings.todayLimit")}</span>${num("s-limit", S.today_limit, 'min="3" max="50" step="1"')}</label>
         <label class="field"><span>${t("settings.hideDays")}</span>${num("s-hide", S.hide_days, 'min="0" max="30" step="1"')}</label>
         <label class="field"><span>${t("settings.longAgo")}</span>${num("s-longago", S.long_ago_factor_pct / 100, 'min="1" step="0.1"')}</label>
+        <label class="field"><span>${t("settings.refundLimit")}</span>${num("s-refund", S.refund_approval_threshold, 'min="0" step="1000"')}</label>
+        <p class="muted small">${t("settings.refundLimitHint")}</p>
         <p class="muted small">${t("settings.moneyHint")}</p>
         ${msgHtml("money")}
         <button type="button" class="primary" data-sset="money">${t("settings.saveMoney")}</button>
@@ -1805,10 +1916,11 @@
         const v = id => $(id).value.trim() === "" ? NaN : Number($(id).value);
         const rate = L.percentToBp(v("s-rate")), th = Math.round(v("s-threshold")), al = L.percentToBp(v("s-alert")),
           lim = v("s-limit"), hide = v("s-hide"), la = Math.round(v("s-longago") * 100);
-        if (!(rate >= 0 && rate <= 10000) || !(th > 0) || !(al >= 1 && al <= 10000) || !Number.isInteger(lim) || lim < 3 || lim > 50
+        const rl = $("s-refund").value.trim() === "" ? null : Number($("s-refund").value);
+        if ((rl !== null && !(Number.isInteger(rl) && rl >= 0)) || !(rate >= 0 && rate <= 10000) || !(th > 0) || !(al >= 1 && al <= 10000) || !Number.isInteger(lim) || lim < 3 || lim > 50
           || !Number.isInteger(hide) || hide < 0 || hide > 30 || !(la >= 100)) return bad("settings.moneyInvalid");
         await must(sb.from("settings").update({ default_surcharge_bp: rate, revenue_threshold: th, revenue_alert_bp: al, today_limit: lim,
-          hide_days: hide, long_ago_factor_pct: la }).eq("id", 1).select("id").single());
+          hide_days: hide, long_ago_factor_pct: la, refund_approval_threshold: rl }).eq("id", 1).select("id").single());
         await reloadAll(); todayState.shown = todayLimit();
         setMsg(sec2, true, t("settings.moneySaved"));
       } else if (sec === "prices") {
@@ -2480,6 +2592,8 @@
       if (depo) { openPay(depo.dataset.deposit, "deposit"); return; }
       const du = e.target.closest("[data-duse]");
       if (du) { openDuse(du.dataset.duse); return; }
+      const rfb = e.target.closest("[data-refund]");
+      if (rfb) { openRefund(rfb.dataset.refund); return; }
       if (e.target.closest("[data-bok]")) { saveBalanceCheck(c.id, "ok", null, renderSheet).then(m => { if (m) openCustomer(c.id, m); }); return; }
       if (e.target.closest("[data-bbad]")) { balState.customerId = c.id; balState.bad = true; balState.error = ""; renderSheet(); const n = document.querySelector("#sheet-body .bcheck-note"); if (n) n.focus(); return; }
       if (e.target.closest("[data-bcancel]")) { balState.customerId = null; balState.bad = false; balState.error = ""; renderSheet(); return; }
@@ -2666,6 +2780,10 @@
     $("pay-target").addEventListener("change", payHint);
     $("duse-form").addEventListener("submit", submitDuse);
     $("duse-cancel").addEventListener("click", () => { $("duse").hidden = true; });
+    $("refund-form").addEventListener("submit", submitRefund);
+    $("refund-cancel").addEventListener("click", () => { $("refund").hidden = true; });
+    $("refund-from").addEventListener("change", refundFrom);
+    $("refund-amount").addEventListener("input", refundHint);
     $("duse-from").addEventListener("change", duseFrom);
     $("pay-amount").addEventListener("input", () => {
       const c = findCustomer($("pay").dataset.id), amount = Math.round(Number($("pay-amount").value) || 0);
