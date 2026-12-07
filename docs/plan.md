@@ -1314,6 +1314,14 @@ Việc cần làm:
   - Giao không thành mà lỗi khách: cước chiều đi mặc định không thu lại, chủ có thể cộng vào số phí thu thật.
   - Đổi tên bước: 3b = hàng hoàn về và Dòng thời gian; 3c = danh sách đơn, báo cáo Đơn hủy và hoàn, Lịch sử thao tác.
 - 07/12/2026: **Chủ chỉnh mục "Cước gửi/hoàn" của Bước 3a**: một ô chọn 3 trường hợp. (1) Khách tự trả nhà xe: không ghi tiền, công nợ và chi phí không đổi. (2) HH86 trả hộ, khách chịu: nhập số tiền, ghi một dòng chi phí "Cước gửi/hoàn" của đơn và đồng thời tạo khoản nợ phí đúng bằng số đó ("Phí ship thu của khách", cờ "chờ xác nhận thuế", không vào khoản thu thêm 4,5%); lãi tháng không đổi. (3) HH86 trả và HH86 chịu: nhập số tiền, chỉ ghi chi phí, công nợ không đổi, lãi giảm đúng số cước. App gợi ý theo mã lý do, chỉ chủ chọn và nhập tiền. Dòng cước hiện trong lịch sử đơn (trường hợp, số tiền, ngày ghi, người ghi), tính theo ngày ghi cước, là tiền ra trong đối chiếu tiền; báo cáo "Đơn hủy và hoàn" (3c) có cột trường hợp, số tiền cước và tổng. AI nêu thay đổi bảng, chờ duyệt.
+- 07/12/2026: **Chủ duyệt toàn bộ thay đổi bảng Bước 3a; đã làm xong Bước 3a trên bản chạy thử.** Thay thế phần "lỗi bên nào" và loại chi phí "Cước trả hàng (HH86 chịu)" ở trên (không thêm hai thứ này):
+  - Bảng mới "Cước gửi/hoàn" (`return_shippings`): 3 trường hợp, trả nhà xe bằng tiền mặt hay chuyển khoản, ngày ghi = hôm nay. Chỉ chủ ghi; không sửa, không xóa. "Bỏ dòng cước" bắt buộc lý do: khoản phí ship thôi tính, tiền khách đã trả cho khoản đó thành tiền trả trước.
+  - Kế toán xem được các dòng cước nhưng không ghi; bán hàng chỉ thấy dòng cước của khách mình phụ trách; marketing không thấy.
+  - Trường hợp 2 tạo khoản nợ phí riêng (loại `fee`) gắn với dòng cước; không tính khoản thu thêm 4,5%.
+  - Lý do chọn sẵn (6 mã) cho hủy đơn, trả hàng và Hủy việc giao; loại hủy (hủy trước giao, giao không thành) và ngày hủy. Đơn cũ ghi lý do bằng chữ hiện "Lý do cũ (ghi chữ)". Gợi ý trường hợp theo mã: đổi ý, không nghe máy, sai địa chỉ → HH86 trả hộ, khách chịu; hàng lỗi, giao trễ → HH86 chịu; Khác → chủ chọn.
+  - Đơn đã hủy vẫn ghi được chi phí phát sinh. Cước mất (chiều đi HH86 chịu) và chi phí của đơn hủy tính theo ngày hủy; cước gửi/hoàn tính theo ngày ghi. Đơn hủy cũ không có ngày hủy thì không vào tháng nào (N/A).
+  - Đối chiếu tiền tuần thêm 2 cột cước gửi/hoàn (chuyển khoản, tiền mặt), là tiền ra. Sao lưu 30 bảng.
+  - Kiểm tra với cước 40.000: trường hợp 1 không đổi gì; trường hợp 2 công nợ +40.000, chi phí +40.000, lãi không đổi, tiền ra +40.000; trường hợp 3 lãi −40.000, tiền ra +40.000.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).

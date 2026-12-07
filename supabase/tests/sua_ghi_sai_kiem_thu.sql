@@ -224,8 +224,8 @@ select t.ok('32 Bán hàng vẫn thấy các dòng điều chỉnh của đơn k
 select t.as_admin();
 select t.ok('33 Mỗi lần sửa có nhật ký thay đổi', (
   select bool_and(exists (select 1 from public.audit_log g where g.row_key = a.id::text)) from public.order_adjustments a where a.order_line_id = t.l1()));
-select t.ok('34 Sao lưu 29 bảng (từ Hoàn tiền cho khách), có cột giá vốn của dòng điều chỉnh', (
-  select count(*) = 29 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
+select t.ok('34 Sao lưu 30 bảng (từ Bước 3a), có cột giá vốn của dòng điều chỉnh', (
+  select count(*) = 30 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
   and (select bool_and(x ? 'adjustment_id') from jsonb_array_elements(((public.hh86_sao_luu_xuat() -> 'tables' ->> 'order_line_costs'))::jsonb) x));
 select t.ok('35 Dữ liệu cũ không đổi: không dòng giá vốn nào được ghi bù về sau cho điều chỉnh có từ trước (giá vốn ghi cùng lúc với điều chỉnh)', not exists (
   select 1 from public.order_line_costs c join public.order_adjustments a on a.id = c.adjustment_id where c.created_at > a.created_at + interval '1 minute'));

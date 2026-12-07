@@ -373,8 +373,8 @@ select t.ok('72 Mỗi lần hoàn và mỗi lần duyệt có nhật ký thay đ
   and (select count(*) >= 3 from public.audit_log g where g.table_name = 'refunds' and g.action = 'update'));
 select t.ok('73 Đổi ngưỡng có nhật ký', exists (select 1 from public.audit_log g where g.table_name = 'settings'
   and g.new_data ->> 'refund_approval_threshold' = '50000'));
-select t.ok('74 Sao lưu 29 bảng, có bảng hoàn tiền', (
-  select count(*) = 29 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
+select t.ok('74 Sao lưu 30 bảng (từ Bước 3a), có bảng hoàn tiền', (
+  select count(*) = 30 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
   and (public.hh86_sao_luu_xuat() -> 'tables' ->> 'refunds') is not null);
 select t.ok('75 Khách không có lần hoàn nào: tiền trả trước tính như cách cũ', (
   select coalesce(bool_and(v.credit = o.credit and v.refund_pending = 0), true)

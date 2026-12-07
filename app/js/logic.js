@@ -155,15 +155,30 @@
       const oid = lineOrder[a.order_line_id]; if (!oid) return;
       (adjBy[oid] = adjBy[oid] || []).push({ id: a.id, lineId: a.order_line_id, kind: a.kind, sku: a.sku, price: Number(a.unit_price),
         qty: Number(a.qty_change), goods: Number(a.goods_change), surcharge: Number(a.surcharge_change), reason: a.reason,
-        status: a.status, at: a.created_at, by: a.created_by, approvedBy: a.approved_by || null,
+        status: a.status, at: a.created_at, by: a.created_by, approvedBy: a.approved_by || null, reasonCode: a.reason_code || null,
         cost: adjCost[a.id] ? adjCost[a.id].cost : null, unit: unitOfSku[a.sku] || "kg" });
     });
     const recBy = {};
     // Khoản nợ đã bỏ (Hủy việc giao, từ 06/12/2026) không phải khoản nợ đang tính của đơn.
-    (raw.balances || []).forEach(b => { if (b.order_id && !b.voided_at) recBy[b.order_id] = b; });
+    // Khoản nợ phí ship (Bước 3a, 07/12/2026) gắn với đơn nhưng không phải khoản nợ tiền hàng của đơn.
+    (raw.balances || []).forEach(b => { if (b.order_id && !b.voided_at && b.source_kind !== "fee") recBy[b.order_id] = b; });
+    // Cước gửi/hoàn của từng đơn (cũ trước, mới sau), kèm khoản nợ phí (trường hợp HH86 trả hộ, khách chịu).
+    const feeOfShip = {}, balById = Object.fromEntries((raw.balances || []).map(b => [b.id, b]));
+    (raw.feeLinks || []).forEach(f => { if (f.shipping_id && balById[f.id]) feeOfShip[f.shipping_id] = balById[f.id]; });
+    const shipBy = {};
+    (raw.shippings || []).forEach(x => {
+      const fb = feeOfShip[x.id];
+      (shipBy[x.order_id] = shipBy[x.order_id] || []).push({ id: x.id, payerCase: x.payer_case,
+        amount: x.amount === null || x.amount === undefined ? null : Number(x.amount), method: x.method || null, date: x.recorded_on,
+        at: x.created_at, by: x.created_by || null, note: x.note || "", adjustmentId: x.adjustment_id || null, reversalId: x.reversal_id || null,
+        voidedAt: x.voided_at || null, voidedBy: x.voided_by || null, voidReason: x.void_reason || "",
+        fee: fb ? { id: fb.id, amount: Number(fb.goods_due), outstanding: Number(fb.total_outstanding), voided: !!fb.voided_at } : null });
+    });
+    Object.values(shipBy).forEach(list => list.sort((a, b) => (a.at || "").localeCompare(b.at || "")));
     // Yêu cầu Hủy việc giao của từng đơn (cũ trước, mới sau).
     const revBy = {};
     (raw.reversals || []).forEach(r => (revBy[r.order_id] = revBy[r.order_id] || []).push({ id: r.id, kind: r.kind, reason: r.reason,
+      reasonCode: r.reason_code || null, cancelKind: r.cancel_kind || null,
       status: r.status, at: r.created_at, by: r.created_by, decidedAt: r.decided_at || null, decidedBy: r.decided_by || null,
       note: r.decision_note || "", monthClosed: !!r.month_closed, oldDeliveredAt: r.old_delivered_at || null, oldDeliveryOn: r.old_delivery_on || null,
       oldAmount: r.old_amount === null || r.old_amount === undefined ? null : Number(r.old_amount) }));
@@ -199,6 +214,11 @@
         lines: linesBy[o.id] || [], removedLines: removedBy[o.id] || [], adjustments: adjBy[o.id] || [],
         cancelRequestedAt: o.cancel_requested_at || null, cancelRequestedBy: o.cancel_requested_by || null,
         cancelReason: o.cancel_reason || null, proposedBp: o.proposed_surcharge_bp ?? null, customerId: o.customer_id,
+        // Bước 3a: mã lý do hủy, loại hủy, giờ hủy. Đơn hủy qua "Hủy việc giao" trước khi có cột giờ hủy: lấy giờ duyệt yêu cầu.
+        cancelReasonCode: o.cancel_reason_code || null, cancelKind: o.cancel_kind || null,
+        cancelledAt: o.status !== "cancelled" ? null : (o.cancelled_at || ((revBy[o.id] || []).filter(r => r.kind === "cancel_order" && r.status === "approved")
+          .map(r => r.decidedAt).filter(Boolean).sort().pop()) || null),
+        shippings: shipBy[o.id] || [],
         due: r ? r.due_on : null, outstanding: out, paid: r ? Number(r.goods_paid) + Number(r.surcharge_paid) : 0,
         paidFullOn: r && out <= 0 ? (lastPay[r.id] || null) : null,
         released: releasedBy[o.id] || 0,
@@ -317,19 +337,33 @@
       const [y, mm] = m.split("-").map(Number);
       m = mm === 12 ? `${y + 1}-01` : `${y}-${pad2(mm + 1)}`;
     }
-    const rows = Object.fromEntries(months.map(m => [m, { month: m, orders: 0, revenue: 0, cost: 0, expenses: 0, missing: 0 }]));
+    const rows = Object.fromEntries(months.map(m => [m, { month: m, orders: 0, revenue: 0, cost: 0, expenses: 0, missing: 0,
+      cancelled: 0, cancelledExp: 0, returnShip: 0, fee: 0 }]));
+    const inRange = d => d && d >= from && d <= to ? rows[d.slice(0, 7)] : null;
     D.customers.forEach(c => c.orders.forEach(o => {
-      const day = o.status === "delivered" ? profitDay(o) : null;
-      if (!day || day < from || day > to) return;
-      const r = rows[day.slice(0, 7)]; if (!r) return;
+      // Đơn đã hủy (Bước 3a): cước mất (chiều đi HH86 trả) và chi phí phát sinh tính vào tháng của ngày hủy.
+      if (o.status === "cancelled") {
+        const r = inRange(o.cancelledAt ? todayLocal(new Date(o.cancelledAt)) : null); if (!r) return;
+        r.cancelled++; r.cancelledExp += (o.shippingCost || 0) + (o.expenses || []).reduce((x, e) => x + e.amount, 0);
+        return;
+      }
+      const r = o.status === "delivered" ? inRange(profitDay(o)) : null; if (!r) return;
       const p = orderProfit(D, o);
       r.orders++; r.revenue += p.revenue; r.expenses += p.expenses; r.missing += p.missing;
       if (!p.missing) r.cost += p.cost;
     }));
+    // Cước gửi/hoàn (Bước 3a): theo ngày ghi; trường hợp HH86 trả hộ, khách chịu thì có thêm "Phí ship thu của khách" cùng số.
+    (D.shippings || []).forEach(x => {
+      if (x.voided_at || x.amount === null || x.amount === undefined) return;
+      const r = inRange(x.recorded_on); if (!r) return;
+      r.returnShip += Number(x.amount);
+      if (x.payer_case === "shop_billed") r.fee += Number(x.amount);
+    });
     return months.map(m => {
-      const r = rows[m], ok = !r.missing;
-      return { month: m, orders: r.orders, revenue: r.revenue, cost: ok ? r.cost : null, gross: ok ? r.revenue - r.cost : null,
-        expenses: r.expenses, totalCost: ok ? r.cost + r.expenses : null, profit: ok ? r.revenue - r.cost - r.expenses : null, missing: r.missing };
+      const r = rows[m], ok = !r.missing, all = r.expenses + r.cancelledExp + r.returnShip;
+      return { month: m, orders: r.orders, revenue: r.revenue, fee: r.fee, cost: ok ? r.cost : null, gross: ok ? r.revenue - r.cost : null,
+        expenses: all, deliveredExpenses: r.expenses, cancelled: r.cancelled, cancelledExp: r.cancelledExp, returnShip: r.returnShip,
+        totalCost: ok ? r.cost + all : null, profit: ok ? r.revenue + r.fee - r.cost - all : null, missing: r.missing };
     });
   }
 

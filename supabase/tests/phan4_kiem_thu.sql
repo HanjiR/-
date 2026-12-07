@@ -81,8 +81,9 @@ grant execute on function t.ws() to authenticated, anon;
 -- Bản chạy thử đã có tiền giả trong tuần này: lấy làm mốc, rồi cộng phần bộ thử thêm.
 create table t.base as select * from private.week_cash(t.ws());
 grant select on t.base to authenticated;
-create function t.tr() returns bigint language sql stable as $$ select pay_transfer + deposit_transfer + 500000 from t.base $$;
-create function t.ca() returns bigint language sql stable as $$ select pay_cash + deposit_cash + 150000 from t.base $$;
+-- 07/12/2026: số khớp = tiền vào − tiền hoàn − cước gửi/hoàn của tuần (bản chạy thử có thể đã có lần hoàn tiền thật trong tuần).
+create function t.tr() returns bigint language sql stable as $$ select pay_transfer + deposit_transfer - refund_transfer - ship_transfer + 500000 from t.base $$;
+create function t.ca() returns bigint language sql stable as $$ select pay_cash + deposit_cash - refund_cash - ship_cash + 150000 from t.base $$;
 grant execute on function t.tr(), t.ca() to authenticated;
 
 -- Dữ liệu tiền trong tuần (giả): trả nợ CK 300.000, TM 100.000; cọc CK 200.000, TM 50.000.

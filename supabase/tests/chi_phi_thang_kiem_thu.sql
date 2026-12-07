@@ -322,8 +322,8 @@ select t.ok('79 Lần chốt tháng 02: 1 đơn, tiền hàng 300.000, lãi gộ
 select t.as_admin();
 select t.ok('80 Nhật ký thay đổi ghi lại loại chi phí, chi phí chung, chốt tháng',
   (select count(distinct table_name) = 3 from public.audit_log where table_name in ('expense_categories', 'monthly_expenses', 'month_closes')));
-select t.ok('81 Sao lưu đủ 29 bảng (từ Hoàn tiền cho khách), có 3 bảng chi phí tháng',
-  (select count(*) = 29 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
+select t.ok('81 Sao lưu đủ 30 bảng (từ Bước 3a), có 3 bảng chi phí tháng',
+  (select count(*) = 30 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
   and (select bool_and((public.hh86_sao_luu_xuat() -> 'tables') ->> x is not null) from unnest(array['expense_categories', 'monthly_expenses', 'month_closes']) x));
 select t.ok('82 Sao lưu đọc được mọi bảng chỉ chủ xem: số dòng trong bản sao lưu = số dòng thật', (
   select bool_and(json_array_length(((public.hh86_sao_luu_xuat() -> 'tables') ->> x)::json) = (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from public.%I', x), false, true, '')))[1]::text::int)

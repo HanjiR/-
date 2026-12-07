@@ -326,3 +326,8 @@ div.kpi { cursor: default; }
 .rev-line.rejected { color: var(--muted, #666); text-decoration: line-through; }
 .redeliver-note { color: #1d4f91; }
 .chip[disabled] { opacity: .45; cursor: not-allowed; }
+/* Bước 3a (07/12/2026): Cước gửi/hoàn, phí ship thu của khách */
+.badge.warn { background: var(--amber); font-size: 11px; vertical-align: middle; }
+.ship-line { margin-top: 4px; padding-left: 8px; border-left: 3px solid var(--amber); }
+.ship-line.voided { border-left-color: var(--grey); color: var(--grey); text-decoration: none; }
+.ship-block { margin-top: 8px; padding: 8px; border: 1px dashed var(--amber); border-radius: 8px; }

@@ -103,24 +103,27 @@
       must(sb.from("group_prices").select("id, group_code, sku, price, effective_from")),
       must(sb.from("customers").select("id, code, name, group_code, owner_id, status, phone, area, delivery_place, manual_cycle_days, pay_days, surcharge_bp")),
       must(sb.from("promises").select("customer_id, kind, sku, promised_price, promised_on, status").eq("kind", "price").eq("status", "open")),
-      must(sb.from("orders").select("id, order_no, customer_id, status, delivery_on, delivery_place, delivered_at, delivered_by, shipping_payer, shipping_cost, surcharge_bp, goods_total, surcharge_total, grand_total, discount_total, cancel_requested_at, cancel_requested_by, cancel_reason, proposed_surcharge_bp, profit_approved_at, profit_approved_by, created_by, created_at, ordered_on, delivery_date_reason")),
+      must(sb.from("orders").select("id, order_no, customer_id, status, delivery_on, delivery_place, delivered_at, delivered_by, shipping_payer, shipping_cost, surcharge_bp, goods_total, surcharge_total, grand_total, discount_total, cancel_requested_at, cancel_requested_by, cancel_reason, cancel_reason_code, cancel_kind, cancelled_at, proposed_surcharge_bp, profit_approved_at, profit_approved_by, created_by, created_at, ordered_on, delivery_date_reason")),
       must(sb.from("order_lines").select("id, order_id, sku, unit, qty_ordered, unit_price, line_amount, removed_at, price_source")),
-      must(sb.from("receivable_balances").select("id, order_id, customer_id, arisen_on, due_on, total_outstanding, goods_paid, surcharge_paid, voided_at")),
+      must(sb.from("receivable_balances").select("id, order_id, customer_id, source_kind, arisen_on, due_on, goods_due, total_outstanding, goods_paid, surcharge_paid, voided_at")),
       must(sb.from("profiles").select("id, full_name")),
     ]);
-    const [payments, allocations, credits, contacts, adjustments, depositUses, depositsHeld, balanceChecks, cashChecks, releases, reversals, refunds] = await Promise.all([
+    const [payments, allocations, credits, contacts, adjustments, depositUses, depositsHeld, balanceChecks, cashChecks, releases, reversals, refunds, shippings, feeLinks] = await Promise.all([
       must(sb.from("payments").select("id, customer_id, order_id, paid_on, amount, method, status, is_deposit, created_at, created_by")),
       must(sb.from("payment_allocations").select("payment_id, receivable_id, goods_part, surcharge_part, release_id")),
       must(sb.from("customer_credits").select("customer_id, credit, refund_pending")),
       must(sb.from("contacts").select(CONTACT_COLS).order("contacted_at", { ascending: false })),
-      must(sb.from("order_adjustments").select("id, order_line_id, kind, sku, unit_price, qty_change, goods_change, surcharge_change, reason, status, created_at, created_by, approved_by")),
+      must(sb.from("order_adjustments").select("id, order_line_id, kind, sku, unit_price, qty_change, goods_change, surcharge_change, reason, reason_code, status, created_at, created_by, approved_by")),
       must(sb.from("deposit_uses").select("id, customer_id, payment_id, order_id, amount, status, created_at, created_by, decided_by")),
       must(sb.from("deposits_held").select("payment_id, customer_id, order_id, paid_on, amount, used, pending, held, refunded, refund_pending")),
       must(sb.from("balance_checks").select("id, customer_id, balance_app, result, note, created_at, created_by").order("created_at", { ascending: false })),
-      must(sb.from("cash_checks").select("id, week_start, pay_transfer_app, pay_cash_app, deposit_transfer_app, deposit_cash_app, refund_transfer_app, refund_cash_app, transfer_actual, cash_actual, note, created_at, created_by").order("created_at", { ascending: false })),
+      must(sb.from("cash_checks").select("id, week_start, pay_transfer_app, pay_cash_app, deposit_transfer_app, deposit_cash_app, refund_transfer_app, refund_cash_app, ship_transfer_app, ship_cash_app, transfer_actual, cash_actual, note, created_at, created_by").order("created_at", { ascending: false })),
       must(sb.from("credit_releases").select("id, customer_id, receivable_id, order_id, payment_id, goods_part, surcharge_part, to_deposit, source, reason, created_at, created_by")),
-      must(sb.from("delivery_reversals").select("id, order_id, customer_id, kind, reason, status, decision_note, month_closed, old_delivered_at, old_delivery_on, old_amount, created_at, created_by, decided_at, decided_by")),
+      must(sb.from("delivery_reversals").select("id, order_id, customer_id, kind, reason, reason_code, cancel_kind, status, decision_note, month_closed, old_delivered_at, old_delivery_on, old_amount, created_at, created_by, decided_at, decided_by")),
       must(sb.from("refunds").select("id, customer_id, kind, payment_id, amount, method, reason, note, status, decision_note, refunded_on, decided_at, decided_by, created_at, created_by")),
+      // Bước 3a (07/12/2026): Cước gửi/hoàn (chủ, kế toán xem hết; bán hàng xem khách mình; marketing không xem) và khoản nợ phí gắn dòng cước.
+      must(sb.from("return_shippings").select("id, order_id, customer_id, adjustment_id, reversal_id, payer_case, amount, method, recorded_on, note, voided_at, voided_by, void_reason, created_at, created_by")),
+      must(sb.from("receivables").select("id, shipping_id").eq("source_kind", "fee")),
     ]);
     // Giá vốn, giá vốn dòng đơn, chi phí phát sinh: chỉ tải khi là chủ. Máy chủ cũng chặn: người khác không đọc được.
     const owner = !!me && me.role === "owner";
@@ -134,7 +137,8 @@
       must(sb.from("month_closes").select("id, month, action, reason, orders_count, revenue, cost, gross, order_expenses, profit_after, general_expenses, salary_total, net, missing_cost_lines, unapproved_orders, created_at, created_by")),
     ]) : [[], [], [], [], [], []];
     D = L.buildModel({ settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles, payments, allocations, credits, adjustments, releases, reversals, refunds,
-      productCosts, lineCosts, expenses }, today);
+      productCosts, lineCosts, expenses, shippings, feeLinks }, today);
+    D.shippings = shippings;
     D.longAgoPct = settings.long_ago_factor_pct;
     D.hideDays = settings.hide_days;
     D.contacts = contacts;
@@ -293,7 +297,7 @@
   // Một dòng lịch sử Hủy việc giao: loại việc, trạng thái, lý do, người gửi và giờ, người duyệt và giờ.
   const whenText = at => at ? `${vnParts(at).hm} ${fmtDate(vnParts(at).date)}` : t("approve.unknown");
   function revText(r) {
-    const base = { kind: t("rev.kind." + r.kind), reason: r.reason, who: whoName(r.by), when: whenText(r.at) };
+    const base = { kind: t("rev.kind." + r.kind) + (r.cancelKind ? " (" + t("ckind." + r.cancelKind) + ")" : ""), reason: reasonText(r.reasonCode, r.reason), who: whoName(r.by), when: whenText(r.at) };
     if (r.status === "pending") return t("rev.line.pending", base);
     if (r.status === "rejected") return t("rev.line.rejected", Object.assign(base, { by2: whoName(r.decidedBy), when2: whenText(r.decidedAt) })) + (r.note ? " · " + r.note : "");
     return t(r.by === r.decidedBy ? "rev.line.approvedDirect" : "rev.line.approved", Object.assign(base, { by2: whoName(r.decidedBy), when2: whenText(r.decidedAt) }))
@@ -311,14 +315,17 @@
       ? `<button type="button" class="link" data-oedit="${esc(o.id)}">${t("oedit.open")}</button>
          <button type="button" class="link danger" data-ocancel="${esc(o.id)}">${t("ocancel.open")}</button>` : "";
     if (o.status === "cancelled") {
-      status = t("history.cancelled") + (o.cancelReason ? " · " + esc(o.cancelReason) : ""); cls = "cancelled";
+      const rt = reasonText(o.cancelReasonCode, o.cancelReason);
+      status = t("history.cancelled") + (rt ? " · " + esc(rt) : "") + `<div class="small muted" data-cancel-kind>${t("ckind.line", {
+        kind: o.cancelKind ? t("ckind." + o.cancelKind) : t("common.na"), date: o.cancelledAt ? fmtDate(L.dateOf(o.cancelledAt)) : t("common.na") })}</div>`;
+      cls = "cancelled";
     } else if (o.status !== "delivered") {
       const confirm = sheetState.confirmDeliver === o.id;
       status = `${t("history.pending", { date: fmtDate(o.deliveryOn) })}
         <button type="button" class="${confirm ? "primary" : "secondary"} deliver-btn" data-deliver="${esc(o.id)}"${sheetState.busy ? " disabled" : ""}>${t(confirm ? "history.deliverConfirm" : "history.deliver")}</button>`;
       cls = "pending";
       if (depositOfOrder(o.id) > 0) status += `<div class="small">${t("dep.onOrder", { amount: money(depositOfOrder(o.id)) })}</div>`;
-      if (o.cancelRequestedAt) status += `<div class="small warn-text">${t("ocancel.requested", { who: esc(whoName(o.cancelRequestedBy)), reason: esc(o.cancelReason || "") })}</div>`;
+      if (o.cancelRequestedAt) status += `<div class="small warn-text">${t("ocancel.requested", { who: esc(whoName(o.cancelRequestedBy)), reason: esc(reasonText(o.cancelReasonCode, o.cancelReason)) })}${o.cancelKind ? " · " + t("ckind." + o.cancelKind) : ""}</div>`;
       actions = editBtns;
     } else if (o.outstanding !== null && o.outstanding <= 0) {
       status = o.paidFullOn ? t("history.paid", { n: Math.max(0, L.daysBetween(o.deliveryOn, o.paidFullOn)) }) : t("slip.paidFull");
@@ -344,13 +351,15 @@
       if (!o.profitApprovedAt) status += `<div class="small warn-text">${t("cost.notApproved")}</div>`;
     }
     const adjs = L.adjustmentGroups(o.adjustments).map(g =>
-      `<div class="small adj-line ${g.status}">${esc(adjText(g))} · ${t("adj.status." + g.status)}</div>`).join("");
+      `<div class="small adj-line ${g.status}">${esc(adjText(g))}${g.kind === "return" ? " · " + esc(reasonText(g.rows[0].reasonCode, g.reason)) : ""} · ${t("adj.status." + g.status)}</div>`).join("");
+    const ships = (o.shippings || []).map(x => shipLineHtml(x)).join("");
+    if (canShip(o) && !sheetState.busy) actions += `<button type="button" class="link" data-oship="${esc(o.id)}">${t("ship.open")}</button>`;
     const revs = (o.reversals || []).map(r => `<div class="small rev-line ${r.status}" data-rev="${esc(r.id)}">${esc(revText(r))}</div>`).join("");
     const removed = o.removedLines.length ? `<div class="small muted">${t("oedit.removedList", { names: esc(o.removedLines.map(l => productOf(l.sku).name).join(", ")) })}</div>` : "";
     const slip = o.status === "delivered" ? ` data-slip="${esc(o.id)}" tabindex="0"` : "";
     return `<li class="hist ${cls}"${slip}>
       <div class="hist-top"><span><b>${t("history.order", { no: o.no })}</b> · ${fmtDate(o.deliveryOn)} · ${t("history.kg", { n: nf.format(kgOf(o)) })}</span><b class="money"${o.status === "delivered" && L.effectiveLines(o).adjusted ? " data-hist-adjusted" : ""}>${money(o.status === "delivered" ? L.effectiveLines(o).total : o.total)}</b></div>
-      <div class="hist-status">${status}</div>${removed}${adjs}${revs}
+      <div class="hist-status">${status}</div>${removed}${adjs}${revs}${ships}
       ${o.shippingCost ? `<div class="small muted">${t("history.shipping", { amount: money(o.shippingCost) })}</div>` : ""}
       ${o.released ? `<div class="small release-note" data-hist-released>${t("release.onOrder", { amount: money(o.released) })}</div>` : ""}
       ${actions ? `<div class="hist-actions">${actions}</div>` : ""}</li>`;
@@ -919,18 +928,21 @@
       of.addSku = "";
       of.discount = o.discount || 0; of.origDiscount = o.discount || 0;
     }
-    if (mode === "cancel") of.reason = "";
+    if (mode === "cancel") { of.reason = ""; initReasonShip(""); }
+    if (mode === "ship") initReasonShip(orderReasonCode(o));
+    if (mode === "shipvoid") Object.assign(of, { shipId: from, voidReason: "", from: null });
     if (mode === "reverse") {
       const hasAdj = o.adjustments.some(a => a.status === "approved");
       Object.assign(of, { kind: hasAdj ? "cancel_order" : "undo_delivery", reason: "", monthClosed: null });
+      initReasonShip("");
       // Tháng của lần giao đã chốt chưa: hỏi máy chủ (mọi vai trò hỏi được, chỉ trả có/không).
       sb.rpc("hh86_thang_da_chot", { p_day: o.deliveryOn || deliveredDateOf(o) }).then(r => {
         if (of.mode === "reverse" && of.orderId === o.id && r && !r.error) { of.monthClosed = !!r.data; readOformInputs(); renderOform(); }
       });
     }
     if (mode === "redate") Object.assign(of, { date: o.deliveryOn || D.today, reason: o.deliveryDateReason || "" });
-    if (mode === "adj") Object.assign(of, { lineId: o.lines.length ? o.lines[0].id : "", kind: "short", qty: "", toSku: "", toPrice: "", dir: "down", amount: "", reason: "",
-      fixKey: "", fixSku: "", fixQty: "", fixPrice: "" });
+    if (mode === "adj") { Object.assign(of, { lineId: o.lines.length ? o.lines[0].id : "", kind: "short", qty: "", toSku: "", toPrice: "", dir: "down", amount: "", reason: "",
+      fixKey: "", fixSku: "", fixQty: "", fixPrice: "" }); initReasonShip(""); }
     if (mode === "cost") Object.assign(of, { from: from || "sheet",
       costs: Object.fromEntries(o.lines.map(l => [l.id, { cost: l.cost ? String(l.cost.cost) : "", note: "" }])),
       expKind: "foam", expAmount: "", expNote: "" });
@@ -1016,7 +1028,9 @@
         ${pendAdj ? `<p class="warning small" data-rev-pendadj>${t("rev.pendAdj")}</p>` : ""}
         ${o.paid > 0 ? `<p class="small" data-rev-paid>${t("rev.paid", { amount: money(o.paid) })}</p>` : ""}
         ${of.monthClosed ? `<p class="warning small" data-rev-closed>${t("rev.closedWarn", { month: fmtDate(o.deliveryOn || deliveredDateOf(o)).slice(3) })}</p>` : ""}
-        <label class="field"><span>${t("rev.reason")}</span><textarea id="orev-reason" rows="3" maxlength="500" placeholder="${esc(t("rev.reasonPh"))}">${esc(of.reason)}</textarea></label>
+        ${reasonFieldsHtml()}
+        ${of.kind === "cancel_order" ? cancelKindHtml() : ""}
+        ${direct ? shipFieldsHtml(true) : ""}
         <p class="muted small">${t(direct ? "rev.willApply" : "rev.willPend")}</p>`;
       return void ($("oform-body").innerHTML = head + body + oformFoot(direct ? "rev.saveDirect" : "rev.saveRequest"));
     }
@@ -1029,8 +1043,27 @@
     if (of.mode === "cancel") {
       const direct = me.role === "owner";
       body = `<p>${t(direct ? "ocancel.directHint" : "ocancel.requestHint")}</p>
-        <label class="field"><span>${t("ocancel.reason")}</span><textarea id="ocancel-reason" rows="3" maxlength="500" placeholder="${esc(t("ocancel.reasonPh"))}">${esc(of.reason)}</textarea></label>`;
+        ${reasonFieldsHtml()}
+        ${cancelKindHtml()}
+        ${direct ? shipFieldsHtml(true) : ""}
+        ${direct && o.shippingCost ? `<p class="muted small" data-lost-ship>${t("ship.lostOutbound", { amount: money(o.shippingCost) })}</p>` : ""}`;
       return void ($("oform-body").innerHTML = head + body + oformFoot(direct ? "ocancel.saveDirect" : "ocancel.saveRequest"));
+    }
+    if (of.mode === "ship") {
+      const why = o.status === "cancelled" ? reasonText(o.cancelReasonCode, o.cancelReason) : orderReasonCode(o) ? t("rcode." + orderReasonCode(o)) : "";
+      body = `${why ? `<p class="small" data-ship-why>${t("ship.why", { reason: esc(why) })}</p>` : ""}
+        ${(o.shippings || []).length ? `<div class="small muted">${t("ship.existing")}</div>${o.shippings.map(x => shipLineHtml(x, true)).join("")}` : ""}
+        ${shipFieldsHtml(false)}
+        <label class="field"><span>${t("ship.note")}</span><input id="of-shipnote" type="text" maxlength="500" value="${esc(of.shipNote)}" placeholder="${esc(t("ship.notePh"))}"></label>`;
+      return void ($("oform-body").innerHTML = head + body + oformFoot("ship.save"));
+    }
+    if (of.mode === "shipvoid") {
+      const x = (o.shippings || []).find(s => s.id === of.shipId);
+      if (!x) { closeOform(); return; }
+      body = `${shipLineHtml(Object.assign({}, x, { voidedAt: null }), true)}
+        <p class="small" data-void-hint>${t(x.fee && !x.fee.voided ? "ship.voidHintFee" : "ship.voidHint")}</p>
+        <label class="field"><span>${t("ship.voidReason")}</span><textarea id="of-voidreason" rows="2" maxlength="500" placeholder="${esc(t("ship.voidReasonPh"))}">${esc(of.voidReason)}</textarea></label>`;
+      return void ($("oform-body").innerHTML = head + body + oformFoot("ship.voidSave"));
     }
     // Điều chỉnh
     const line = o.lines.find(l => l.id === of.lineId) || o.lines[0];
@@ -1050,7 +1083,8 @@
       ${of.kind === "price_change" ? `<div class="field"><span>${t("adj.direction")}</span><div class="chips" role="group">${["down", "up"]
           .map(d => `<button type="button" class="chip${of.dir === d ? " active" : ""}" data-odir="${d}">${t("adj.dir." + d)}</button>`).join("")}</div></div>
         <label class="field"><span>${t("adj.amount")}</span><input id="oadj-amount" type="number" inputmode="numeric" min="0" step="1000" value="${esc(of.amount)}"></label>` : ""}
-      <label class="field"><span>${t("adj.reason")}</span><textarea id="oadj-reason" rows="2" maxlength="500" placeholder="${esc(t("adj.reasonPh"))}">${esc(of.reason)}</textarea></label>
+      ${of.kind === "return" ? reasonFieldsHtml() + shipFieldsHtml(true)
+        : `<label class="field"><span>${t("adj.reason")}</span><textarea id="oadj-reason" rows="2" maxlength="500" placeholder="${esc(t("adj.reasonPh"))}">${esc(of.reason)}</textarea></label>`}
       <p class="row"><span>${t("adj.preview")}</span> <b class="money" id="oadj-pv">${pv === null ? t("common.na") : money(pv)}</b></p>
       ${late ? `<p class="warning small">${t(me.role === "owner" ? "adj.lateOwner" : "adj.late", { n: L.RETURN_DAYS })}</p>` : ""}
       <p class="muted small">${t(me.role === "sales" || (late && me.role !== "owner") ? "adj.willPend" : "adj.willApprove")}</p>`;
@@ -1107,8 +1141,7 @@
       if (v("oedit-discount") !== undefined) of.discount = v("oedit-discount") === "" ? 0 : Number(v("oedit-discount"));
       if (v("oedit-add") !== undefined) of.addSku = v("oedit-add");
     }
-    if (of.mode === "cancel") of.reason = v("ocancel-reason") || "";
-    if (of.mode === "reverse" && v("orev-reason") !== undefined) of.reason = v("orev-reason");
+    readReasonShip(v);
     if (of.mode === "redate") { if (v("oredate-date") !== undefined) of.date = v("oredate-date"); if (v("oredate-reason") !== undefined) of.reason = v("oredate-reason"); }
     if (of.mode === "cost") {
       document.querySelectorAll("[data-ccost]").forEach(el => { of.costs[el.dataset.ccost].cost = el.value.trim(); });
@@ -1143,6 +1176,8 @@
       else if (of.mode === "reverse") notice = await saveReverse(o);
       else if (of.mode === "redate") notice = await saveRedate(o);
       else if (of.mode === "cost") notice = await saveCostForm(o);
+      else if (of.mode === "ship") notice = await saveShip(o);
+      else if (of.mode === "shipvoid") notice = await saveShipVoid(o);
       else notice = await saveAdjustment(o);
     } catch (er) {
       of.busy = false;
@@ -1223,14 +1258,121 @@
       await must(sb.from("orders").update({ delivery_on: of.deliveryOn || null }).eq("id", o.id).select("id").single());
     return t("oedit.saved", { no: o.no });
   }
+  // ---------- Bước 3a (07/12/2026): lý do chọn sẵn, loại hủy, Cước gửi/hoàn ----------
+  const REASON_CODES = ["changed_mind", "no_answer", "wrong_address", "defective", "late", "other"];
+  const SHIP_CASES = ["customer_paid", "shop_billed", "shop_absorbed"];
+  const CANCEL_KINDS = ["before_delivery", "failed_delivery"];
+  // Gợi ý trường hợp cước theo mã lý do: lỗi khách → HH86 trả hộ, khách chịu; lỗi HH86 (hàng lỗi, giao trễ) → HH86 chịu; Khác → chủ chọn.
+  const suggestCase = code => code === "defective" || code === "late" ? "shop_absorbed" : code && code !== "other" ? "shop_billed" : "";
+  // Lý do hiển thị: tên mã + ghi chú (bỏ ghi chú nếu trùng tên mã). Dòng cũ không có mã: "Lý do cũ (ghi chữ)".
+  function reasonText(code, note) {
+    if (!code) return note ? t("rcode.legacy", { note }) : "";
+    const label = t("rcode." + code);
+    return note && note !== label ? label + " · " + note : label;
+  }
+  function reasonFieldsHtml() {
+    return `<label class="field"><span>${t("rcode.pick")}</span><select id="of-code"><option value="">${t("rcode.pickPh")}</option>${REASON_CODES.map(k =>
+        `<option value="${k}"${of.code === k ? " selected" : ""}>${t("rcode." + k)}</option>`).join("")}</select></label>
+      <label class="field"><span>${t(of.code === "other" ? "rcode.noteRequired" : "rcode.note")}</span><textarea id="of-note" rows="2" maxlength="500" placeholder="${esc(t("rcode.notePh"))}">${esc(of.note)}</textarea></label>`;
+  }
+  function cancelKindHtml() {
+    return `<div class="field"><span>${t("ckind.title")}</span><div class="chips" role="group">${CANCEL_KINDS.map(k =>
+      `<button type="button" class="chip${of.cancelKind === k ? " active" : ""}" data-ockind="${k}">${t("ckind." + k)}</button>`).join("")}</div></div>`;
+  }
+  // Ô Cước gửi/hoàn (chỉ chủ). allowNone: form hủy, trả hàng cho chọn "chưa ghi cước lúc này" (ghi sau bằng nút trên dòng đơn).
+  function shipFieldsHtml(allowNone) {
+    if (!isOwner()) return "";
+    const sug = suggestCase(of.code), amt = of.shipCase === "shop_billed" || of.shipCase === "shop_absorbed";
+    return `<div class="block ship-block" data-ship-block><div class="block-title small">${t("ship.title")}</div>
+      <label class="field"><span>${t("ship.case")}</span><select id="of-shipcase"><option value="">${t(allowNone ? "ship.none" : "ship.pickPh")}</option>${SHIP_CASES.map(k =>
+        `<option value="${k}"${of.shipCase === k ? " selected" : ""}>${t("ship.case." + k)}${k === sug ? " · " + t("ship.suggested") : ""}</option>`).join("")}</select></label>
+      ${of.shipCase ? `<p class="muted small" data-ship-hint>${t("ship.hint." + of.shipCase)}</p>` : ""}
+      ${amt ? `<label class="field"><span>${t("ship.amount")}</span><input id="of-shipamount" type="number" inputmode="numeric" min="0" step="1000" value="${esc(of.shipAmount)}"></label>
+        <div class="field"><span>${t("ship.method")}</span><div class="chips" role="group">${["cash", "transfer"].map(m =>
+          `<button type="button" class="chip${of.shipMethod === m ? " active" : ""}" data-oshipm="${m}">${t("pay.method." + m)}</button>`).join("")}</div></div>` : ""}
+      <p class="muted small">${t("ship.dateNote")}</p></div>`;
+  }
+  function initReasonShip(code) {
+    Object.assign(of, { code: code || "", note: "", cancelKind: "", shipCase: suggestCase(code || ""), shipTouched: false, shipAmount: "", shipMethod: "", shipNote: "" });
+  }
+  function readReasonShip(v) {
+    // Đọc ô trường hợp trước ô lý do: chủ đã tự chọn trường hợp thì đổi lý do không ghi đè lựa chọn đó.
+    const sc = v("of-shipcase"); if (sc !== undefined && sc !== of.shipCase) { of.shipCase = sc; of.shipTouched = true; }
+    const code = v("of-code"); if (code !== undefined && code !== of.code) { of.code = code; if (!of.shipTouched) of.shipCase = suggestCase(code); }
+    if (v("of-note") !== undefined) of.note = v("of-note");
+    if (v("of-shipamount") !== undefined) of.shipAmount = v("of-shipamount");
+    if (v("of-shipnote") !== undefined) of.shipNote = v("of-shipnote");
+    if (v("of-voidreason") !== undefined) of.voidReason = v("of-voidreason");
+  }
+  // Lý do gửi lên: ghi chú nếu có, không thì tên mã lý do. Chọn "Khác" thì bắt buộc ghi chú.
+  function reasonToSave() {
+    const note = (of.note || "").trim();
+    if (!of.code) throw userErr("rcode.codeRequired");
+    if (of.code === "other" && !note) throw userErr("rcode.otherNeedsNote");
+    return note || t("rcode." + of.code);
+  }
+  // Dòng cước sẽ ghi (null = chưa ghi lúc này). Kiểm trước khi gửi bất cứ gì lên máy chủ.
+  function shipToSave(required) {
+    if (!isOwner()) return null;
+    if (!of.shipCase) { if (required) throw userErr("ship.caseRequired"); return null; }
+    if (of.shipCase === "customer_paid") return { payer_case: "customer_paid" };
+    const a = Number(of.shipAmount);
+    if (of.shipAmount === "" || !Number.isInteger(a) || a <= 0) throw userErr("ship.amountRequired");
+    if (!of.shipMethod) throw userErr("ship.methodRequired");
+    return { payer_case: of.shipCase, amount: a, method: of.shipMethod };
+  }
+  const shipSavedText = ship => ship ? " " + t("ship.savedWith." + ship.payer_case, { amount: ship.amount ? money(ship.amount) : "" }) : "";
+  async function insertShip(o, ship, link) {
+    await must(sb.from("return_shippings").insert(Object.assign({ order_id: o.id }, ship, link || {})).select("id").single());
+  }
+  // Mã lý do gần nhất của đơn (để gợi ý trường hợp cước khi chủ ghi cước sau).
+  function orderReasonCode(o) {
+    if (o.cancelReasonCode) return o.cancelReasonCode;
+    const rv = (o.reversals || []).filter(r => r.reasonCode && r.status !== "rejected").pop();
+    const ad = (o.adjustments || []).filter(a => a.kind === "return" && a.reasonCode && a.status !== "rejected").pop();
+    if (rv && ad) return (rv.at || "") > (ad.at || "") ? rv.reasonCode : ad.reasonCode;
+    return (rv && rv.reasonCode) || (ad && ad.reasonCode) || "";
+  }
+  // Một dòng cước trong lịch sử đơn: trường hợp, số tiền, cách trả, ngày ghi, người ghi; khoản phí; đã bỏ.
+  function shipLineHtml(x, noBtn) {
+    const base = t("ship.line", { kase: t("ship.case." + x.payerCase), date: fmtDate(x.date), who: whoName(x.by) })
+      + (x.amount !== null ? " · " + money(x.amount) + " · " + t("pay.method." + x.method) : "");
+    const fee = x.fee ? (x.fee.voided ? t("ship.feeVoided") : t("ship.feeLine", { amount: money(x.fee.amount), left: money(Math.max(0, x.fee.outstanding)) })) : "";
+    const voided = x.voidedAt ? t("ship.voidedLine", { reason: x.voidReason, who: whoName(x.voidedBy), when: whenText(x.voidedAt) }) : "";
+    const btn = !noBtn && isOwner() && !x.voidedAt && !sheetState.busy ? ` <button type="button" class="link danger" data-oshipvoid="${esc(x.id)}">${t("ship.voidOpen")}</button>` : "";
+    return `<div class="small ship-line${x.voidedAt ? " voided" : ""}" data-ship="${esc(x.id)}">${esc(base)}${x.note ? " · " + esc(x.note) : ""}${btn}
+      ${fee ? `<div class="small${x.fee && !x.fee.voided ? " warn-text" : " muted"}" data-ship-fee>${esc(fee)}</div>` : ""}
+      ${voided ? `<div class="small muted" data-ship-voided>${esc(voided)}</div>` : ""}</div>`;
+  }
+  // Đơn cần ghi cước: đã hủy, đang xin hủy, đang có yêu cầu Hủy việc giao, hoặc có dòng trả hàng.
+  const canShip = o => isOwner() && o.status !== "draft" && (o.status === "cancelled" || !!o.cancelRequestedAt || !!o.pendingReversal
+    || (o.adjustments || []).some(a => a.kind === "return" && a.status !== "rejected"));
+
   async function saveReverse(o) {
-    const r = (of.reason || "").trim();
-    if (!r) throw userErr("rev.reasonRequired");
-    of.busy = true; renderOform();
+    const r = reasonToSave();
+    if (of.kind === "cancel_order" && !of.cancelKind) throw userErr("ckind.required");
     const direct = me.role === "owner";
-    await must(sb.from("delivery_reversals").insert({ order_id: o.id, customer_id: of.customerId, kind: of.kind, reason: r,
+    const ship = direct ? shipToSave(false) : null;
+    of.busy = true; renderOform();
+    const rv = await must(sb.from("delivery_reversals").insert({ order_id: o.id, customer_id: of.customerId, kind: of.kind, reason: r,
+      reason_code: of.code, cancel_kind: of.kind === "cancel_order" ? of.cancelKind : null,
       status: direct ? "approved" : "pending" }).select("id").single());
-    return t(direct ? "rev.doneDirect." + of.kind : "rev.doneRequest", { no: o.no });
+    if (ship) await insertShip(o, ship, { reversal_id: rv.id });
+    return t(direct ? "rev.doneDirect." + of.kind : "rev.doneRequest", { no: o.no }) + shipSavedText(ship);
+  }
+  async function saveShip(o) {
+    const ship = shipToSave(true);
+    of.busy = true; renderOform();
+    await insertShip(o, Object.assign(ship, { note: (of.shipNote || "").trim() || null }));
+    return t("ship.saved", { no: o.no }) + shipSavedText(ship);
+  }
+  async function saveShipVoid(o) {
+    const r = (of.voidReason || "").trim();
+    if (!r) throw userErr("ship.voidReasonRequired");
+    const x = (o.shippings || []).find(s => s.id === of.shipId);
+    of.busy = true; renderOform();
+    await must(sb.from("return_shippings").update({ void_reason: r }).eq("id", of.shipId).select("id").single());
+    return t(x && x.fee && !x.fee.voided ? "ship.voidedFee" : "ship.voided", { no: o.no });
   }
   async function saveRedate(o) {
     const r = (of.reason || "").trim();
@@ -1241,14 +1383,17 @@
     return t("rev.redateDone", { no: o.no, date: fmtDate(of.date) });
   }
   async function saveCancel(o) {
-    const r = of.reason.trim();
-    if (!r) throw userErr("ocancel.reasonRequired");
+    const r = reasonToSave();
+    if (!of.cancelKind) throw userErr("ckind.required");
+    const ship = me.role === "owner" ? shipToSave(false) : null;
+    const codes = { cancel_reason: r, cancel_reason_code: of.code, cancel_kind: of.cancelKind };
     of.busy = true; renderOform();
     if (me.role === "owner") {
-      await must(sb.from("orders").update({ status: "cancelled", cancel_reason: r }).eq("id", o.id).select("id").single());
-      return t("ocancel.doneDirect", { no: o.no });
+      await must(sb.from("orders").update(Object.assign({ status: "cancelled" }, codes)).eq("id", o.id).select("id").single());
+      if (ship) await insertShip(o, ship);
+      return t("ocancel.doneDirect", { no: o.no }) + shipSavedText(ship);
     }
-    await must(sb.from("orders").update({ cancel_requested_at: new Date().toISOString(), cancel_reason: r }).eq("id", o.id).select("id").single());
+    await must(sb.from("orders").update(Object.assign({ cancel_requested_at: new Date().toISOString() }, codes)).eq("id", o.id).select("id").single());
     return t("ocancel.doneRequest", { no: o.no });
   }
   // ---------- Giá vốn & lãi của một đơn (chỉ chủ) ----------
@@ -1290,7 +1435,9 @@
   async function saveAdjustment(o) {
     if (of.kind === "entry_fix") return saveEntryFix(o);
     const line = o.lines.find(l => l.id === of.lineId);
-    const r = of.reason.trim(), q = Number(of.qty);
+    const ret = of.kind === "return";
+    const r = ret ? reasonToSave() : of.reason.trim(), q = Number(of.qty);
+    const ship = ret ? shipToSave(false) : null;
     if (!line) throw userErr("adj.needLine");
     if (of.kind !== "price_change" && !(q > 0)) throw userErr("adj.needQty");
     if ((of.kind === "short" || of.kind === "return" || of.kind === "wrong_item") && q > line.qty) throw userErr("adj.tooMuch");
@@ -1307,10 +1454,11 @@
     } else if (of.kind === "wrong_item") {
       rows = [{ order_line_id: line.id, kind: "wrong_item", qty_change: -q, reason: r, ...st },
         { order_line_id: line.id, kind: "wrong_item", sku: of.toSku, unit_price: Math.round(Number(of.toPrice)), qty_change: q, reason: r, ...st }];
-    } else rows = [{ order_line_id: line.id, kind: of.kind, qty_change: -q, reason: r, ...st }];
+    } else rows = [{ order_line_id: line.id, kind: of.kind, qty_change: -q, reason: r, ...(ret ? { reason_code: of.code } : {}), ...st }];
     of.busy = true; renderOform();
-    const saved = await must(sb.from("order_adjustments").insert(rows).select("status"));
-    return t(saved.every(x => x.status === "approved") ? "adj.savedApproved" : "adj.savedPending", { no: o.no });
+    const saved = await must(sb.from("order_adjustments").insert(rows).select("id, status"));
+    if (ship) await insertShip(o, ship, { adjustment_id: saved[0].id });
+    return t(saved.every(x => x.status === "approved") ? "adj.savedApproved" : "adj.savedPending", { no: o.no }) + shipSavedText(ship);
   }
 
   // Sửa ghi sai: "bỏ số cũ" (số lượng âm, đúng sản phẩm và đơn giá đang ghi) và "thêm số đúng". Chỉ đổi số lượng thì một dòng.
@@ -1381,7 +1529,7 @@
         : x.type === "rev" ? meta("approve.meta", x.r.by, x.r.at)
         : x.type === "refund" ? meta("approve.meta", x.f.created_by, x.f.created_at)
         : meta("approve.meta", x.g.by, x.g.at);
-      if (x.type === "cancel") text = t("approve.cancel", { no: x.o.no, name: x.c.name, reason: x.o.cancelReason || "" });
+      if (x.type === "cancel") text = t("approve.cancel", { no: x.o.no, name: x.c.name, reason: reasonText(x.o.cancelReasonCode, x.o.cancelReason) + (x.o.cancelKind ? " · " + t("ckind." + x.o.cancelKind) : "") });
       else if (x.type === "rate") text = t("approve.rate", { no: x.o.no, name: x.c.name, from: pct(x.o.bp), to: pct(x.o.proposedBp) });
       else if (x.type === "profit") {
         const p = L.orderProfit(D, x.o);
@@ -1557,9 +1705,12 @@
     const neg = x => x !== null && x !== undefined && Number(x) < 0 ? " loss-text" : "";
     return `<dl class="kv mx-fig">
         <dt>${t("pr.revenue")}</dt><dd class="money">${v(f.revenue)}</dd>
+        ${f.ship_fee_income !== undefined ? `<dt>${t("pr.shipFee")} <span class="badge warn">${t("pr.taxPending")}</span></dt><dd class="money" data-mx-fee>${v(f.ship_fee_income)}</dd>` : ""}
         <dt>${t("pr.cost")}</dt><dd class="money">${v(f.cost)}</dd>
         <dt>${t("pr.gross")}</dt><dd class="money">${v(f.gross)}</dd>
         <dt>${t("pr.expenses")}</dt><dd class="money">${v(f.order_expenses)}</dd>
+        ${Number(f.cancelled_lost_ship) + Number(f.cancelled_other_expenses) ? `<dt class="small muted">${t("pr.cancelledExp", { n: f.cancelled_orders })}</dt><dd class="money small muted">${v(Number(f.cancelled_lost_ship) + Number(f.cancelled_other_expenses))}</dd>` : ""}
+        ${Number(f.return_shipping) ? `<dt class="small muted">${t("pr.returnShip")}</dt><dd class="money small muted">${v(f.return_shipping)}</dd>` : ""}
         <dt>${t("pr.profit")}</dt><dd class="money${neg(f.profit_after)}">${v(f.profit_after)}</dd>
         <dt>${t("mx.general")}</dt><dd class="money">${v(f.general_expenses)}</dd>
         ${Number(f.salary_total) ? `<dt class="small muted">${t("mx.salaryOf")}</dt><dd class="money small muted">${v(f.salary_total)}</dd>` : ""}
@@ -1693,7 +1844,8 @@
       const rows = await must(sb.rpc("hh86_tien_tuan", { ws: weekOf(rc.anchor)[0] }));
       const r = (Array.isArray(rows) ? rows[0] : rows) || {};
       rc.app = { payT: Number(r.pay_transfer) || 0, payC: Number(r.pay_cash) || 0, depT: Number(r.deposit_transfer) || 0, depC: Number(r.deposit_cash) || 0,
-        refT: Number(r.refund_transfer) || 0, refC: Number(r.refund_cash) || 0 };
+        refT: Number(r.refund_transfer) || 0, refC: Number(r.refund_cash) || 0,
+        shipT: Number(r.ship_transfer) || 0, shipC: Number(r.ship_cash) || 0 };
     } catch (er) { rc.error = t("recon.loadFailed", { reason: reason(er) }); }
     rc.loading = false;
     renderRecon();
@@ -1706,7 +1858,7 @@
     const a = rc.app; if (!a || !$("rc-transfer")) return null;
     const tr = $("rc-transfer").value, ca = $("rc-cash").value;
     if (tr === "" || ca === "") return null;
-    return { t: Math.round(Number(tr)) - (a.payT + a.depT - a.refT), c: Math.round(Number(ca)) - (a.payC + a.depC - a.refC) };
+    return { t: Math.round(Number(tr)) - (a.payT + a.depT - a.refT - a.shipT), c: Math.round(Number(ca)) - (a.payC + a.depC - a.refC - a.shipC) };
   }
   function diffText(d) {
     if (!d) return "";
@@ -1723,15 +1875,16 @@
     if (rc.loading) cash = `<p class="muted">${t("recon.loading")}</p>`;
     else if (!a) cash = `<p class="error small">${esc(rc.error)}</p>`;
     else {
-      // Tiền hoàn cho khách (07/12/2026) là tiền ra: số theo app = tiền vào trừ tiền hoàn.
-      const sumT = a.payT + a.depT - a.refT, sumC = a.payC + a.depC - a.refC;
+      // Tiền hoàn cho khách và cước gửi/hoàn HH86 trả nhà xe (07/12/2026) là tiền ra: số theo app = tiền vào − tiền hoàn − cước.
+      const sumT = a.payT + a.depT - a.refT - a.shipT, sumC = a.payC + a.depC - a.refC - a.shipC;
       let lastTxt = `<p class="muted small">${t("recon.notYet")}</p>`;
       if (last) {
-        const dT = Number(last.transfer_actual) - (Number(last.pay_transfer_app) + Number(last.deposit_transfer_app) - Number(last.refund_transfer_app || 0));
-        const dC = Number(last.cash_actual) - (Number(last.pay_cash_app) + Number(last.deposit_cash_app) - Number(last.refund_cash_app || 0));
+        const dT = Number(last.transfer_actual) - (Number(last.pay_transfer_app) + Number(last.deposit_transfer_app) - Number(last.refund_transfer_app || 0) - Number(last.ship_transfer_app || 0));
+        const dC = Number(last.cash_actual) - (Number(last.pay_cash_app) + Number(last.deposit_cash_app) - Number(last.refund_cash_app || 0) - Number(last.ship_cash_app || 0));
         const changed = Number(last.pay_transfer_app) !== a.payT || Number(last.pay_cash_app) !== a.payC
           || Number(last.deposit_transfer_app) !== a.depT || Number(last.deposit_cash_app) !== a.depC
-          || Number(last.refund_transfer_app || 0) !== a.refT || Number(last.refund_cash_app || 0) !== a.refC;
+          || Number(last.refund_transfer_app || 0) !== a.refT || Number(last.refund_cash_app || 0) !== a.refC
+          || Number(last.ship_transfer_app || 0) !== a.shipT || Number(last.ship_cash_app || 0) !== a.shipC;
         const at = vnParts(last.created_at);
         lastTxt = `<div class="rc-last ${dT || dC ? "bad" : "ok"}"><div class="small"><b>${t("recon.lastTitle")}</b> · ${t("recon.savedAt", { at: at.hm + " " + fmtDate(at.date), by: whoName(last.created_by) })}</div>
           <div class="small">${t("recon.lastActual", { tr: money(Number(last.transfer_actual)), ca: money(Number(last.cash_actual)) })}</div>
@@ -1742,14 +1895,18 @@
       const list = weekPayments(from, to);
       const refs = (D.refunds || []).filter(f => f.status === "approved" && f.refunded_on >= from && f.refunded_on <= to)
         .sort((x, y) => x.refunded_on.localeCompare(y.refunded_on));
+      const ships = (D.shippings || []).filter(s => !s.voided_at && s.amount !== null && s.recorded_on >= from && s.recorded_on <= to)
+        .sort((x, y) => x.recorded_on.localeCompare(y.recorded_on));
       cash = `<dl class="kv rc-kv">
           <dt>${t("recon.payTransfer")}</dt><dd class="money">${money(a.payT)}</dd>
           <dt>${t("recon.depTransfer")}</dt><dd class="money">${money(a.depT)}</dd>
           <dt>${t("recon.refTransfer")}</dt><dd class="money" data-rc-reft>−${money(a.refT)}</dd>
+          <dt>${t("recon.shipTransfer")}</dt><dd class="money" data-rc-shipt>−${money(a.shipT)}</dd>
           <dt><b>${t("recon.transferApp")}</b></dt><dd class="money" id="rc-sum-t"><b>${money(sumT)}</b></dd>
           <dt>${t("recon.payCash")}</dt><dd class="money">${money(a.payC)}</dd>
           <dt>${t("recon.depCash")}</dt><dd class="money">${money(a.depC)}</dd>
           <dt>${t("recon.refCash")}</dt><dd class="money" data-rc-refc>−${money(a.refC)}</dd>
+          <dt>${t("recon.shipCash")}</dt><dd class="money" data-rc-shipc>−${money(a.shipC)}</dd>
           <dt><b>${t("recon.cashApp")}</b></dt><dd class="money" id="rc-sum-c"><b>${money(sumC)}</b></dd>
         </dl>
         <details class="rc-list"><summary>${t("recon.listTitle", { n: list.length })}</summary>
@@ -1759,6 +1916,9 @@
         ${refs.length ? `<details class="rc-list" data-rc-refunds><summary>${t("recon.refundListTitle", { n: refs.length })}</summary>
           <ul class="pay-list">${refs.map(f => { const c = findCustomer(f.customer_id);
             return `<li class="refund"><span>${fmtDate(f.refunded_on)} · ${esc(c ? c.name : t("common.na"))} · ${t("pay.method." + f.method)} · ${esc(f.kind === "deposit" ? t("refund.fromDepositShort") : t("refund.fromCredit"))}</span><b class="money">−${money(Number(f.amount))}</b></li>`; }).join("")}</ul></details>` : ""}
+        ${ships.length ? `<details class="rc-list" data-rc-ships><summary>${t("recon.shipListTitle", { n: ships.length })}</summary>
+          <ul class="pay-list">${ships.map(x => { const c = findCustomer(x.customer_id), no = orderNoOf(x.order_id);
+            return `<li class="refund"><span>${fmtDate(x.recorded_on)} · ${esc(c ? c.name : t("common.na"))} · ${t("history.order", { no: no === null ? t("common.na") : no })} · ${t("ship.case." + x.payer_case)} · ${t("pay.method." + x.method)}</span><b class="money">−${money(Number(x.amount))}</b></li>`; }).join("")}</ul></details>` : ""}
         <form id="rc-form" novalidate>
           <label class="field"><span>${t("recon.bank")}</span><input id="rc-transfer" type="number" inputmode="numeric" step="1000"></label>
           <label class="field"><span>${t("recon.cashReal")}</span><input id="rc-cash" type="number" inputmode="numeric" step="1000"></label>
@@ -2094,6 +2254,7 @@
     for (const c of D.customers) { const o = c.orders.find(x => x.id === id); if (o) return { c, o }; }
     return null;
   }
+  const orderNoOf = id => { const f = findOrder(id); return f ? f.o.no : null; };
 
   // ---------- Màn 2: nhập đơn ----------
   function newOrder(customerId) {
@@ -2457,14 +2618,20 @@
       ${rows.map(cur => { const [y, m] = cur.month.split("-").map(Number);
         // Tháng đã chốt: mọi dòng theo số đã chốt (cùng số với màn Chi phí tháng); số hiện tại ghi ở dòng vàng bên dưới.
         const lc = monthNet(cur).lc, n = k => lc[k] === null || lc[k] === undefined ? null : Number(lc[k]);
+        // Số đã chốt không lưu riêng phí ship thu của khách: suy ra từ lãi = tiền hàng + phí − giá vốn − chi phí (thiếu giá vốn thì N/A).
         const r = lc ? Object.assign({}, cur, { orders: n("orders_count"), revenue: n("revenue"), cost: n("cost"), gross: n("gross"), expenses: n("order_expenses"),
-          totalCost: n("cost") === null ? null : n("cost") + n("order_expenses"), profit: n("profit_after"), missing: n("missing_cost_lines") }) : cur;
+          totalCost: n("cost") === null ? null : n("cost") + n("order_expenses"), profit: n("profit_after"), missing: n("missing_cost_lines"),
+          fee: n("profit_after") === null || n("cost") === null ? null : n("profit_after") + n("cost") + n("order_expenses") - n("revenue"),
+          split: false }) : Object.assign({ split: true }, cur);
         return `<div class="profit-month" data-pmonth="${r.month}"${lc ? " data-pclosed" : ""}><div class="row"><b>${t("report.label.month", { m, y })}</b><span class="small muted">${t("report.orders", { n: r.orders })}</span></div>
           <dl class="kv">
             <dt>${t("pr.revenue")}</dt><dd class="money">${money(r.revenue)}</dd>
+            <dt>${t("pr.shipFee")} <span class="badge warn">${t("pr.taxPending")}</span></dt><dd class="money" data-pfee>${v(r.fee)}</dd>
             <dt>${t("pr.cost")}</dt><dd class="money">${v(r.cost)}</dd>
             <dt>${t("pr.gross")}</dt><dd class="money">${v(r.gross)}</dd>
-            <dt>${t("pr.expenses")}</dt><dd class="money">${money(r.expenses)}</dd>
+            <dt>${t("pr.expenses")}</dt><dd class="money" data-pexp>${money(r.expenses)}</dd>
+            ${r.split && r.cancelledExp ? `<dt class="small muted">${t("pr.cancelledExp", { n: r.cancelled })}</dt><dd class="money small muted" data-pcancel>${money(r.cancelledExp)}</dd>` : ""}
+            ${r.split && r.returnShip ? `<dt class="small muted">${t("pr.returnShip")}</dt><dd class="money small muted" data-preturn>${money(r.returnShip)}</dd>` : ""}
             <dt>${t("pr.totalCost")}</dt><dd class="money">${v(r.totalCost)}</dd>
             <dt><b>${t("pr.profit")}</b></dt><dd class="money${r.profit !== null && r.profit < 0 ? " loss-text" : ""}"><b>${v(r.profit)}</b></dd>
             ${monthNetHtml(cur)}
@@ -2611,6 +2778,9 @@
         markDelivered(c, o);
         return;
       }
+      const osh = e.target.closest("[data-oship]"), osv = e.target.closest("[data-oshipvoid]");
+      if (osh) { const o = c.orders.find(x => x.id === osh.dataset.oship); if (o) openOform("ship", c, o); return; }
+      if (osv) { const o = c.orders.find(x => (x.shippings || []).some(s => s.id === osv.dataset.oshipvoid)); if (o) openOform("shipvoid", c, o, osv.dataset.oshipvoid); return; }
       const ocost = e.target.closest("[data-ocost]");
       if (ocost) { const o = c.orders.find(x => x.id === ocost.dataset.ocost); if (o) openOform("cost", c, o); return; }
       const orv = e.target.closest("[data-orev]"), ord = e.target.closest("[data-oredate]");
@@ -2680,6 +2850,8 @@
         if (of.kind === "entry_fix" && !of.fixKey) { const o = oformOrder(); if (o) fixSelect(o, ""); }
       })) return;
       if (pick("[data-orkind]", b => { if (!b.disabled) of.kind = b.dataset.orkind; })) return;
+      if (pick("[data-ockind]", b => { of.cancelKind = b.dataset.ockind; })) return;
+      if (pick("[data-oshipm]", b => { of.shipMethod = b.dataset.oshipm; })) return;
       pick("[data-odir]", b => { of.dir = b.dataset.odir; });
     });
     // Gõ số: chỉ cập nhật số tiền xem trước (không vẽ lại cả tấm, để cú bấm Lưu ngay sau đó không bị mất).
