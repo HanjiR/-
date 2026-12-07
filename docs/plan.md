@@ -1322,6 +1322,11 @@ Việc cần làm:
   - Đơn đã hủy vẫn ghi được chi phí phát sinh. Cước mất (chiều đi HH86 chịu) và chi phí của đơn hủy tính theo ngày hủy; cước gửi/hoàn tính theo ngày ghi. Đơn hủy cũ không có ngày hủy thì không vào tháng nào (N/A).
   - Đối chiếu tiền tuần thêm 2 cột cước gửi/hoàn (chuyển khoản, tiền mặt), là tiền ra. Sao lưu 30 bảng.
   - Kiểm tra với cước 40.000: trường hợp 1 không đổi gì; trường hợp 2 công nợ +40.000, chi phí +40.000, lãi không đổi, tiền ra +40.000; trường hợp 3 lãi −40.000, tiền ra +40.000.
+- 07/12/2026: **Chủ duyệt bước nhỏ "Thông tin bên bán trên Phiếu giao hàng"** (làm trong lúc chủ kiểm tra 3a, không đụng phần cước):
+  - Thêm 7 cột vào bảng Cài đặt đang có (không tạo bảng mới, sao lưu vẫn 30 bảng): tên cửa hàng, địa chỉ, điện thoại hoặc Zalo, mã số thuế (tùy chọn), ngân hàng (chọn từ danh sách, lưu mã ngân hàng 6 số theo chuẩn VietQR), số tài khoản, tên chủ tài khoản. Chỉ chủ sửa; chủ, kế toán, bán hàng đọc; nhật ký thay đổi có sẵn. Không ghi cứng thông tin cửa hàng trong code hay tài liệu.
+  - Phiếu: đầu phiếu in tên, địa chỉ, ĐT/Zalo, MST; cuối phiếu in thông tin chuyển khoản, mã QR VietQR điền sẵn số còn phải thu, nội dung "PHIEU <số phiếu>" (không dấu, không ký hiệu #); ô ký tên người nhận và người giao. Đơn đã trả đủ thì không có mã QR. Ô nào trống thì phiếu bỏ phần đó, không báo lỗi. Thiếu ngân hàng hoặc số tài khoản thì không in phần chuyển khoản. Phiếu không có giá vốn, chi phí.
+  - Mã QR vẽ ngay trong app bằng thư viện qrcode-generator 2.0.4 (MIT), lưu trong `app/vendor`, không gọi dịch vụ ngoài.
+  - Bỏ dòng chữ cố định "HH86 Food · Đặc sản Hạ Long" ở đầu phiếu.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).

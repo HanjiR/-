@@ -19,6 +19,7 @@ Bước 0: màn đăng nhập, danh sách khách, nhập đơn. Giao diện theo
 | `js/app.js` | Đăng nhập, nạp dữ liệu, 2 màn hình, lưu đơn, thêm khách |
 | `messages/vi.js` | Chữ tiếng Việt |
 | `vendor/supabase-js-2.120.0.js` | Thư viện kết nối Supabase (bản 2.120.0, giấy phép MIT trong `supabase-js-LICENSE.txt`) |
+| `vendor/qrcode-generator-2.0.4.js` | Thư viện vẽ mã QR chuyển khoản trên Phiếu giao hàng, chạy ngay trong app, không gọi dịch vụ ngoài (bản 2.0.4, giấy phép MIT trong `qrcode-generator-LICENSE.txt`; chủ duyệt 07/12/2026) |
 | `manifest.webmanifest`, `sw.js`, `icons/` | Để cài app lên màn hình chính điện thoại |
 | `build.mjs` | Đóng gói vào `dist/app` và ghi `config.js` từ biến môi trường |
 

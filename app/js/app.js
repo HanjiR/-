@@ -97,7 +97,7 @@
   async function loadData() {
     const today = L.todayLocal();
     const [settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles] = await Promise.all([
-      must(sb.from("settings").select("default_surcharge_bp, long_ago_factor_pct, hide_days, revenue_threshold, revenue_alert_bp, today_limit, min_margin_per_kg, refund_approval_threshold").eq("id", 1).single()),
+      must(sb.from("settings").select("default_surcharge_bp, long_ago_factor_pct, hide_days, revenue_threshold, revenue_alert_bp, today_limit, min_margin_per_kg, refund_approval_threshold, shop_name, shop_address, shop_phone, shop_tax_code, bank_bin, bank_account_no, bank_account_name").eq("id", 1).single()),
       must(sb.from("customer_groups").select("code, name, default_cycle_days, default_pay_days, is_active").order("name")),
       must(sb.from("products").select("sku, name, slip_name, base_unit, is_active").order("sku")),
       must(sb.from("group_prices").select("id, group_code, sku, price, effective_from")),
@@ -205,7 +205,7 @@
     document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.screen === tab));
     if (screen === "today") renderToday();
     if (screen === "recon") { rc.notice = ""; rc.error = ""; openRecon(); }
-    if (screen === "settings") { st.notice = {}; st.error = {}; renderSettings(); }
+    if (screen === "settings") { st.notice = {}; st.error = {}; st.shopDraft = null; renderSettings(); }
     if (screen === "monthly") openMonthly();
     if (screen === "order") renderOrder();
     if (screen === "report") renderReport();
@@ -2001,6 +2001,14 @@
         ${msgHtml("money")}
         <button type="button" class="primary" data-sset="money">${t("settings.saveMoney")}</button>
       </section>
+      <section class="block" id="set-shop">
+        <div class="block-title">${t("settings.shop")}</div>
+        <p class="muted small">${t("settings.shopHint")}</p>
+        ${shopFieldsHtml(st.shopDraft || S)}
+        <p class="muted small">${t("settings.bankHint")}</p>
+        ${msgHtml("shop")}
+        <button type="button" class="primary" data-sset="shop">${t("settings.saveShop")}</button>
+      </section>
       <section class="block" id="set-prices">
         <div class="block-title">${t("settings.prices")}</div>
         <p class="muted small">${t("settings.pricesHint")}</p>
@@ -2067,9 +2075,29 @@
       </section>
 `;
   }
+  // Thông tin cửa hàng (07/12/2026): in trên Phiếu giao hàng; chỉ chủ sửa, nhật ký ghi ở máy chủ. Không ghi cứng trong code.
+  const SHOP_FIELDS = [["shop_name", "settings.shopName", 120], ["shop_address", "settings.shopAddress", 300], ["shop_phone", "settings.shopPhone", 60],
+    ["shop_tax_code", "settings.shopTax", 14], ["bank_bin", "settings.bank", 0], ["bank_account_no", "settings.bankAccount", 30], ["bank_account_name", "settings.bankName", 100]];
+  const bankName = bin => bin ? (t("bank." + bin) === "bank." + bin ? bin : t("bank." + bin)) : "";
+  function shopFieldsHtml(S) {
+    return SHOP_FIELDS.map(([k, key, max]) => {
+      const v = S[k] || "";
+      if (k === "bank_bin") {
+        const bins = L.BANK_BINS.slice().sort((a, b) => bankName(a).localeCompare(bankName(b), "vi"));
+        if (v && !bins.includes(v)) bins.unshift(v);
+        return `<label class="field"><span>${t(key)}</span><select data-shop="${k}"><option value="">${t("settings.bankNone")}</option>
+          ${bins.map(b => `<option value="${b}"${b === v ? " selected" : ""}>${esc(bankName(b))}</option>`).join("")}</select></label>`;
+      }
+      return `<label class="field"><span>${t(key)}</span><input type="text" data-shop="${k}" maxlength="${max}" value="${esc(v)}"${k === "shop_tax_code" || k === "bank_account_no" ? ' inputmode="numeric"' : ""}></label>`;
+    }).join("");
+  }
   async function saveSettings(sec) {
     st.notice = {}; st.error = {};
+    if (sec !== "shop") st.shopDraft = null;
     const sec2 = sec === "names" || sec === "add" ? "products" : sec === "ecadd" ? "ecats" : sec;
+    const shopVals = () => Object.fromEntries(SHOP_FIELDS.map(([k]) => {
+      const el = document.querySelector(`[data-shop="${k}"]`); return [k, el ? el.value : ""]; }));
+    if (sec === "shop") st.shopDraft = shopVals();
     const bad = key => { setMsg(sec2, false, t(key)); renderSettings(); };
     try {
       if (sec === "money") {
@@ -2083,6 +2111,18 @@
           hide_days: hide, long_ago_factor_pct: la, refund_approval_threshold: rl }).eq("id", 1).select("id").single());
         await reloadAll(); todayState.shown = todayLimit();
         setMsg(sec2, true, t("settings.moneySaved"));
+      } else if (sec === "shop") {
+        const raw = st.shopDraft, upd = {};
+        const clean = (k, v) => k === "shop_tax_code" ? v.replace(/\s/g, "") : k === "bank_account_no" ? v.replace(/[\s.]/g, "") : v.replace(/\s+/g, " ").trim();
+        SHOP_FIELDS.forEach(([k]) => { upd[k] = clean(k, raw[k] || "") || null; });
+        if (upd.shop_tax_code && !/^([0-9]{10}(-[0-9]{3})?|[0-9]{12})$/.test(upd.shop_tax_code)) return bad("settings.shopTaxInvalid");
+        if (upd.bank_account_no && !/^[0-9A-Za-z]{1,19}$/.test(upd.bank_account_no)) return bad("settings.bankAccountInvalid");
+        const S = D.raw.settings;
+        if (SHOP_FIELDS.every(([k]) => (S[k] || null) === upd[k])) return bad("settings.nothing");
+        await must(sb.from("settings").update(upd).eq("id", 1).select("id").single());
+        st.shopDraft = null;
+        await reloadAll();
+        setMsg(sec2, true, t("settings.shopSaved"));
       } else if (sec === "prices") {
         // Giá sỉ mới ghi cho mọi nhóm đang dùng trừ Khách lẻ; giá lẻ mới ghi cho nhóm Khách lẻ. Mỗi giá là một dòng mới, dùng ngay.
         const wGroups = D.raw.groups.filter(g => g.is_active && g.code !== L.RETAIL_GROUP).map(g => g.code);
@@ -2205,6 +2245,48 @@
     const p = rawProduct(sku);
     return forCustomer && c.group !== L.RETAIL_GROUP && p.slip_name ? p.slip_name : p.name;
   };
+  // Mã QR vẽ ngay trong app bằng thư viện qrcode-generator (app/vendor), ra hình SVG; không gọi dịch vụ ngoài (07/12/2026).
+  function qrSvg(text, label) {
+    if (typeof window.qrcode !== "function") return "";
+    const q = window.qrcode(0, "M"); q.addData(text); q.make();
+    const n = q.getModuleCount(), pad = 4, size = n + pad * 2;
+    let d = "";
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += `M${c + pad} ${r + pad}h1v1h-1z`;
+    return `<svg class="slip-qr" data-slip-qr viewBox="0 0 ${size} ${size}" role="img" aria-label="${esc(label)}" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">`
+      + `<rect width="${size}" height="${size}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+  }
+  // Đầu phiếu: tên, địa chỉ, điện thoại/Zalo, mã số thuế; ô nào trống thì bỏ. Cuối phiếu: chuyển khoản + QR (còn phải thu > 0) và ô ký tên.
+  // Phiếu không có giá vốn, chi phí.
+  function slipShopHtml(shop) {
+    const lines = [shop.address && `<div data-slip-shop="address">${esc(shop.address)}</div>`,
+      shop.phone && `<div data-slip-shop="phone">${esc(t("slip.phone", { v: shop.phone }))}</div>`,
+      shop.tax && `<div data-slip-shop="tax">${esc(t("slip.taxCode", { v: shop.tax }))}</div>`].filter(Boolean);
+    if (!shop.name && !lines.length) return "";
+    return `<div class="slip-shop" data-slip-shop-block>${shop.name ? `<div class="slip-shop-name" data-slip-shop="name">${esc(shop.name)}</div>` : ""}
+      ${lines.length ? `<div class="slip-shop-lines small">${lines.join("")}</div>` : ""}</div>`;
+  }
+  function slipPayHtml(shop, o, left) {
+    if (!shop.bank) return "";
+    const info = t("slip.payInfoValue", { no: o.no });
+    const payload = left > 0 ? L.vietQrPayload({ bin: shop.bank.bin, account: shop.bank.account, amount: left, info }) : null;
+    return `<div class="slip-pay" data-slip-pay>
+      <div class="slip-pay-title">${t("slip.payTitle")}</div>
+      <div class="slip-pay-body">
+        <dl class="kv slip-kv">
+          <dt>${t("slip.payBank")}</dt><dd>${esc(bankName(shop.bank.bin))}</dd>
+          <dt>${t("slip.payAccount")}</dt><dd><b data-slip-account>${esc(shop.bank.account)}</b></dd>
+          ${shop.bank.name ? `<dt>${t("slip.payName")}</dt><dd>${esc(shop.bank.name)}</dd>` : ""}
+          ${payload ? `<dt>${t("slip.payAmount")}</dt><dd><b class="money" data-slip-payamount>${money(left)}</b></dd>
+          <dt>${t("slip.payInfo")}</dt><dd><b data-slip-payinfo>${esc(L.transferInfo(info))}</b></dd>` : ""}
+        </dl>
+        ${payload ? `<div class="slip-qr-box">${qrSvg(payload, t("slip.qrAlt", { amount: money(left), info: L.transferInfo(info) }))}<p class="small muted">${t("slip.qrHint")}</p></div>` : ""}
+      </div></div>`;
+  }
+  function slipSignHtml() {
+    return `<div class="slip-sign" data-slip-sign>
+      <div><b>${t("slip.signReceiver")}</b><span class="small muted">${t("slip.signHint")}</span></div>
+      <div><b>${t("slip.signDeliverer")}</b><span class="small muted">${t("slip.signHint")}</span></div></div>`;
+  }
   function openSlip(c, o, mode, opts) {
     const wholesale = c.group !== L.RETAIL_GROUP;
     opts = opts || {};
@@ -2214,6 +2296,7 @@
     const when = o.deliveredAt ? vnParts(o.deliveredAt) : null;
     const ef = L.effectiveLines(o, sku => productOf(sku).unit);
     const left = o.outstanding === null ? ef.total : Math.max(0, o.outstanding);
+    const shop = L.shopInfo(D.raw.settings);
     const status = left <= 0 ? t("slip.paidFull") : o.paid > 0 ? t("slip.paidPart", { paid: money(o.paid), left: money(left) }) : t("slip.unpaid");
     $("slip-body").innerHTML = `
       ${wholesale ? `<div class="seg slip-modes" role="group" aria-label="${esc(t("slip.modes"))}">
@@ -2221,8 +2304,8 @@
         <button type="button" class="${forCustomer ? "primary" : "secondary"}" data-slip-mode="customer" aria-pressed="${forCustomer}">${t("slip.modeCustomer")}</button></div>` : ""}
       ${forCustomer ? "" : `<p class="warning small" data-slip-internal>${t("slip.internalBanner")}</p>`}
       <div class="slip" id="slip-paper" data-slip-view="${forCustomer ? "customer" : "app"}">
+        ${slipShopHtml(shop)}
         <div class="slip-title">${t("slip.title")}</div>
-        <div class="slip-shop">${t("slip.shop")}</div>
         <dl class="kv slip-kv">
           <dt>${t("slip.no")}</dt><dd><b>#${esc(o.no)}</b></dd>
           <dt>${t("slip.customer")}</dt><dd>${esc(c.name)}</dd>
@@ -2243,6 +2326,8 @@
           <div class="row"><span>${t("slip.paidStatus")}</span><span><b>${status}</b></span></div>
         </div>
         ${ef.adjusted ? `<p class="small muted" data-slip-adjusted>${t("slip.adjusted")}</p>` : ""}
+        ${slipPayHtml(shop, o, left)}
+        ${slipSignHtml()}
       </div>
       <p class="muted small center">${forCustomer ? t(wholesale ? "slip.hintWholesale" : "slip.hintRetail") : t("slip.hintApp")}</p>
       ${opts.notice ? `<p class="notice" data-slip-notice>${esc(opts.notice)}</p>` : ""}

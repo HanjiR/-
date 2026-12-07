@@ -762,7 +762,45 @@
     return contacts.filter(x => x.customer_id === cid).sort((a, b) => b.contacted_at.localeCompare(a.contacted_at));
   }
 
-  root.HH86Logic = { RETAIL_GROUP, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
+  // Mã QR chuyển khoản theo chuẩn chung VietQR (EMVCo, Napas 247), tạo ngay trong app, không gọi dịch vụ ngoài (07/12/2026).
+  // Mã ngân hàng 6 số (BIN) theo danh sách Napas; tên hiện trên màn hình nằm trong messages (bank.<mã>).
+  const BANK_BINS = ["970436", "970415", "970418", "970405", "970422", "970407", "970416", "970432", "970423", "970403",
+    "970437", "970441", "970443", "970431", "970426", "970448", "970440", "970454", "970429", "970425", "970428", "970449",
+    "970427", "970409", "970412", "970400", "970438", "970452", "970433", "970430", "970419", "970408"];
+  // CRC-16/CCITT-FALSE (đa thức 0x1021, bắt đầu 0xFFFF), 4 chữ hex in hoa.
+  function crc16(str) {
+    let c = 0xFFFF;
+    for (let i = 0; i < str.length; i++) {
+      c ^= str.charCodeAt(i) << 8;
+      for (let k = 0; k < 8; k++) c = c & 0x8000 ? ((c << 1) ^ 0x1021) & 0xFFFF : (c << 1) & 0xFFFF;
+    }
+    return c.toString(16).toUpperCase().padStart(4, "0");
+  }
+  const tlv = (id, v) => id + String(v.length).padStart(2, "0") + v;
+  // Nội dung chuyển khoản: bỏ dấu tiếng Việt, chỉ giữ chữ, số, dấu cách, in hoa, tối đa 25 ký tự.
+  function transferInfo(s) {
+    return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "D")
+      .replace(/[^A-Za-z0-9 ]/g, " ").replace(/\s+/g, " ").trim().toUpperCase().slice(0, 25);
+  }
+  // Trả null khi thiếu thông tin (phiếu bỏ phần chuyển khoản, không báo lỗi).
+  function vietQrPayload(o) {
+    const bin = String(o.bin || ""), acc = String(o.account || ""), amount = Number(o.amount);
+    if (!/^[0-9]{6}$/.test(bin) || !/^[0-9A-Za-z]{1,19}$/.test(acc) || !(Number.isInteger(amount) && amount > 0)) return null;
+    const info = transferInfo(o.info);
+    let s = tlv("00", "01") + tlv("01", "12")
+      + tlv("38", tlv("00", "A000000727") + tlv("01", tlv("00", bin) + tlv("01", acc)) + tlv("02", "QRIBFTTA"))
+      + tlv("53", "704") + tlv("54", String(amount)) + tlv("58", "VN")
+      + (info ? tlv("62", tlv("08", info)) : "") + "6304";
+    return s + crc16(s);
+  }
+  // Thông tin cửa hàng trên phiếu: chỉ lấy ô đã nhập; thiếu ngân hàng hoặc số tài khoản thì không có phần chuyển khoản.
+  function shopInfo(S) {
+    const v = k => (S && typeof S[k] === "string" && S[k].trim()) ? S[k].trim() : null;
+    const bank = v("bank_bin") && v("bank_account_no") ? { bin: v("bank_bin"), account: v("bank_account_no"), name: v("bank_account_name") } : null;
+    return { name: v("shop_name"), address: v("shop_address"), phone: v("shop_phone"), tax: v("shop_tax_code"), bank };
+  }
+
+  root.HH86Logic = { RETAIL_GROUP, BANK_BINS, crc16, transferInfo, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
     todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, adjustmentGroups, effectiveLines, effKg, RETURN_DAYS,
