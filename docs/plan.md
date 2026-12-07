@@ -1313,6 +1313,7 @@ Việc cần làm:
   - Chiều về: ai chịu theo lỗi bên nào. Lỗi HH86 hoặc nhà sản xuất (Hàng lỗi, Giao trễ): HH86 chịu, ghi chi phí "Cước trả hàng (HH86 chịu)". Lỗi khách (Khách đổi ý, Không nhận hoặc không nghe máy, Sai địa chỉ): khách chịu, ghi khoản nợ phí. Mặc định theo mã lý do, Khác thì chủ chọn; chủ xác nhận hoặc đổi. Chỉ chủ chọn bên chịu và nhập tiền.
   - Giao không thành mà lỗi khách: cước chiều đi mặc định không thu lại, chủ có thể cộng vào số phí thu thật.
   - Đổi tên bước: 3b = hàng hoàn về và Dòng thời gian; 3c = danh sách đơn, báo cáo Đơn hủy và hoàn, Lịch sử thao tác.
+- 07/12/2026: **Chủ chỉnh mục "Cước gửi/hoàn" của Bước 3a**: một ô chọn 3 trường hợp. (1) Khách tự trả nhà xe: không ghi tiền, công nợ và chi phí không đổi. (2) HH86 trả hộ, khách chịu: nhập số tiền, ghi một dòng chi phí "Cước gửi/hoàn" của đơn và đồng thời tạo khoản nợ phí đúng bằng số đó ("Phí ship thu của khách", cờ "chờ xác nhận thuế", không vào khoản thu thêm 4,5%); lãi tháng không đổi. (3) HH86 trả và HH86 chịu: nhập số tiền, chỉ ghi chi phí, công nợ không đổi, lãi giảm đúng số cước. App gợi ý theo mã lý do, chỉ chủ chọn và nhập tiền. Dòng cước hiện trong lịch sử đơn (trường hợp, số tiền, ngày ghi, người ghi), tính theo ngày ghi cước, là tiền ra trong đối chiếu tiền; báo cáo "Đơn hủy và hoàn" (3c) có cột trường hợp, số tiền cước và tổng. AI nêu thay đổi bảng, chờ duyệt.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
