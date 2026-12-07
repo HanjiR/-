@@ -138,27 +138,30 @@ button { font: inherit; cursor: pointer; }
 .hist.owing .hist-status { color: var(--amber); font-weight: 600; }
 .deliver-btn { display: block; width: 100%; margin-top: 8px; min-height: 44px; }
 .pay-list li { display: flex; justify-content: space-between; font-size: 14px; border-bottom: 1px solid var(--line); padding: 6px 0; }
-.slip { border: 1px solid var(--ink); border-radius: 6px; padding: 16px; background: #fff; margin-bottom: 10px; }
-.slip-title { text-align: center; font-weight: 800; font-size: 20px; letter-spacing: 1px; }
-.slip-shop { text-align: center; margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px dashed var(--line, #ccc); }
-.slip-shop-name { font-weight: 800; font-size: 16px; }
-.slip-shop-lines { color: var(--muted); }
-.slip-pay { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line, #ccc); }
-.slip-pay-title { font-weight: 700; margin-bottom: 6px; }
-.slip-pay-body { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
-.slip-pay-body .slip-kv { flex: 1 1 180px; margin: 0; }
-.slip-qr-box { flex: 0 0 160px; text-align: center; }
-.slip-qr-box p { margin: 4px 0 0; }
-.slip-qr { width: 160px; height: 160px; display: block; margin: 0 auto; }
-.slip-sign { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; text-align: center; }
-.slip-sign > div { display: flex; flex-direction: column; min-height: 96px; }
-.slip-sign b { font-size: 14px; }
-.slip-kv { margin: 8px 0; }
-.slip-table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 8px 0; }
-.slip-table th, .slip-table td { border-bottom: 1px solid var(--line); padding: 6px 4px; text-align: right; }
+.slip { border: 1px solid var(--ink); border-radius: 6px; padding: 8px 12px; background: #fff; margin-bottom: 8px; }
+/* Phiếu thu gọn (07/12/2026): phiếu thường vừa một màn hình điện thoại; mã QR 140px vẫn quét được. */
+.slip-title { text-align: center; font-weight: 800; font-size: 16px; letter-spacing: .5px; line-height: 1.3; }
+.slip-shop { text-align: center; margin-bottom: 4px; padding-bottom: 4px; border-bottom: 1px dashed var(--line, #ccc); line-height: 1.3; }
+.slip-shop-name { font-weight: 800; font-size: 15px; }
+.slip-shop-lines { color: var(--muted); font-size: 12px; }
+.slip-pay { margin-top: 6px; padding-top: 5px; border-top: 1px dashed var(--line, #ccc); }
+.slip-pay-title { font-weight: 700; font-size: 14px; margin-bottom: 4px; }
+.slip-pay-body { display: flex; gap: 10px; align-items: flex-start; }
+.slip-pay-lines { flex: 1 1 auto; min-width: 0; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.slip-qr-hint { margin: 4px 0 0; font-size: 11px; line-height: 1.3; }
+.slip-qr-box { flex: 0 0 140px; text-align: center; }
+.slip-qr { width: 140px; height: 140px; display: block; margin: 0 auto; }
+.slip-sign { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; text-align: center; }
+.slip-sign > div { display: flex; flex-direction: column; min-height: 56px; }
+.slip-sign b { font-size: 13px; }
+.slip-sign .small { font-size: 11px; }
+.slip-kv { margin: 4px 0; gap: 1px 10px; font-size: 13px; line-height: 1.35; }
+.slip-table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin: 4px 0; }
+.slip-table th, .slip-table td { border-bottom: 1px solid var(--line); padding: 3px 3px; text-align: right; }
 .slip-table th:first-child, .slip-table td:first-child { text-align: left; }
-.slip-sum .row { display: flex; justify-content: space-between; padding: 3px 0; font-size: 14px; }
-.slip-sum .row.grand { font-weight: 800; font-size: 17px; border-top: 1px solid var(--ink); margin-top: 4px; padding-top: 6px; }
+.slip-sum .row { display: flex; justify-content: space-between; padding: 1px 0; font-size: 13px; }
+.slip-sum .row.grand { font-weight: 800; font-size: 16px; border-top: 1px solid var(--ink); margin-top: 2px; padding-top: 3px; }
+[data-slip-save] { width: 100%; margin-bottom: 6px; }
 #pay { z-index: 11; }
 #slip { z-index: 12; }
 

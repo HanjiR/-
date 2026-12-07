@@ -2258,9 +2258,10 @@
   // Đầu phiếu: tên, địa chỉ, điện thoại/Zalo, mã số thuế; ô nào trống thì bỏ. Cuối phiếu: chuyển khoản + QR (còn phải thu > 0) và ô ký tên.
   // Phiếu không có giá vốn, chi phí.
   function slipShopHtml(shop) {
-    const lines = [shop.address && `<div data-slip-shop="address">${esc(shop.address)}</div>`,
-      shop.phone && `<div data-slip-shop="phone">${esc(t("slip.phone", { v: shop.phone }))}</div>`,
-      shop.tax && `<div data-slip-shop="tax">${esc(t("slip.taxCode", { v: shop.tax }))}</div>`].filter(Boolean);
+    // Điện thoại và mã số thuế chung một dòng cho gọn (07/12/2026).
+    const contact = [shop.phone && `<span data-slip-shop="phone">${esc(t("slip.phone", { v: shop.phone }))}</span>`,
+      shop.tax && `<span data-slip-shop="tax">${esc(t("slip.taxCode", { v: shop.tax }))}</span>`].filter(Boolean).join(" · ");
+    const lines = [shop.address && `<div data-slip-shop="address">${esc(shop.address)}</div>`, contact && `<div>${contact}</div>`].filter(Boolean);
     if (!shop.name && !lines.length) return "";
     return `<div class="slip-shop" data-slip-shop-block>${shop.name ? `<div class="slip-shop-name" data-slip-shop="name">${esc(shop.name)}</div>` : ""}
       ${lines.length ? `<div class="slip-shop-lines small">${lines.join("")}</div>` : ""}</div>`;
@@ -2272,20 +2273,165 @@
     return `<div class="slip-pay" data-slip-pay>
       <div class="slip-pay-title">${t("slip.payTitle")}</div>
       <div class="slip-pay-body">
-        <dl class="kv slip-kv">
-          <dt>${t("slip.payBank")}</dt><dd>${esc(bankName(shop.bank.bin))}</dd>
-          <dt>${t("slip.payAccount")}</dt><dd><b data-slip-account>${esc(shop.bank.account)}</b></dd>
-          ${shop.bank.name ? `<dt>${t("slip.payName")}</dt><dd>${esc(shop.bank.name)}</dd>` : ""}
-          ${payload ? `<dt>${t("slip.payAmount")}</dt><dd><b class="money" data-slip-payamount>${money(left)}</b></dd>
-          <dt>${t("slip.payInfo")}</dt><dd><b data-slip-payinfo>${esc(L.transferInfo(info))}</b></dd>` : ""}
-        </dl>
-        ${payload ? `<div class="slip-qr-box">${qrSvg(payload, t("slip.qrAlt", { amount: money(left), info: L.transferInfo(info) }))}<p class="small muted">${t("slip.qrHint")}</p></div>` : ""}
+        <div class="slip-pay-lines">
+          <div><span class="muted">${t("slip.payBank")}:</span> ${esc(bankName(shop.bank.bin))}</div>
+          <div><span class="muted">${t("slip.payAccount")}:</span> <b data-slip-account>${esc(shop.bank.account)}</b></div>
+          ${shop.bank.name ? `<div><span class="muted">${t("slip.payName")}:</span> ${esc(shop.bank.name)}</div>` : ""}
+          ${payload ? `<div><span class="muted">${t("slip.payAmount")}:</span> <b class="money" data-slip-payamount>${money(left)}</b></div>
+          <div><span class="muted">${t("slip.payInfo")}:</span> <b data-slip-payinfo>${esc(L.transferInfo(info))}</b></div>
+          <p class="small muted slip-qr-hint">${t("slip.qrHint")}</p>` : ""}
+        </div>
+        ${payload ? `<div class="slip-qr-box">${qrSvg(payload, t("slip.qrAlt", { amount: money(left), info: L.transferInfo(info) }))}</div>` : ""}
       </div></div>`;
   }
   function slipSignHtml() {
     return `<div class="slip-sign" data-slip-sign>
       <div><b>${t("slip.signReceiver")}</b><span class="small muted">${t("slip.signHint")}</span></div>
       <div><b>${t("slip.signDeliverer")}</b><span class="small muted">${t("slip.signHint")}</span></div></div>`;
+  }
+  // ---------- Lưu ảnh phiếu (07/12/2026) ----------
+  // Ảnh PNG chỉ gồm phiếu: app tự vẽ phiếu lên khung vẽ (canvas) của trình duyệt, kể cả mã QR; không thư viện mới, không gọi dịch vụ ngoài.
+  // Nội dung lấy từ cùng số liệu với phiếu trên màn hình (bản gửi khách). Điện thoại: mở khung chia sẻ; máy tính: tải ảnh về.
+  function slipModel(x) {
+    const { c, o, forCustomer, na, when, ef, left, shop, status } = x;
+    const info = t("slip.payInfoValue", { no: o.no });
+    const payload = shop.bank && left > 0 ? L.vietQrPayload({ bin: shop.bank.bin, account: shop.bank.account, amount: left, info }) : null;
+    return {
+      no: o.no,
+      shop: { name: shop.name, lines: [shop.address, [shop.phone && t("slip.phone", { v: shop.phone }), shop.tax && t("slip.taxCode", { v: shop.tax })].filter(Boolean).join(" · ")].filter(Boolean) },
+      title: t("slip.title"),
+      kv: [[t("slip.no"), "#" + o.no, true], [t("slip.customer"), c.name], [t("slip.place"), o.place || na],
+        [t("slip.deliveredAt"), when ? `${when.hm} · ${fmtDate(when.date)}` : fmtDate(o.deliveryOn), true], [t("slip.deliveredBy"), o.deliveredBy || na]],
+      head: [t("slip.product"), t("slip.qty"), t("slip.price"), t("slip.amount")],
+      rows: ef.rows.map(l => [slipLineName(c, l.sku, forCustomer), `${nf.format(l.qty)} ${unitText(l.unit)}`, nf.format(l.price), nf.format(l.amount)]),
+      sums: [].concat(o.discount ? [[t("order.goodsGross"), money(ef.goods + o.discount)], [t("order.discountRow"), "−" + money(o.discount)]] : [],
+        [[t(o.discount ? "order.goodsNet" : "order.goodsTotal"), money(ef.goods)], [`${t("order.surchargeAmount")} (${pct(o.bp)}%)`, money(ef.surcharge)],
+         [t("order.grandTotal"), money(ef.total), "grand"], [t("slip.due"), fmtDate(o.due)], [t("slip.paidStatus"), status, "bold"]]),
+      adjusted: ef.adjusted ? t("slip.adjusted") : null,
+      pay: shop.bank ? { title: t("slip.payTitle"), qr: payload, hint: t("slip.qrHint"),
+        kv: [[t("slip.payBank"), bankName(shop.bank.bin)], [t("slip.payAccount"), shop.bank.account, true]]
+          .concat(shop.bank.name ? [[t("slip.payName"), shop.bank.name]] : [])
+          .concat(payload ? [[t("slip.payAmount"), money(left), true], [t("slip.payInfo"), L.transferInfo(info), true]] : []) } : null,
+      sign: [[t("slip.signReceiver"), t("slip.signHint")], [t("slip.signDeliverer"), t("slip.signHint")]]
+    };
+  }
+  function drawSlip(m) {
+    const W = 360, PAD = 14, SCALE = 3, INK = "#1f2933", MUTED = "#6b7280", LINE = "#d5d9de";
+    const family = getComputedStyle(document.body).fontFamily || "sans-serif";
+    const F = (size, bold) => `${bold ? "700" : "400"} ${size}px ${family}`;
+    const qrMods = text => {
+      if (!text || typeof window.qrcode !== "function") return null;
+      const q = window.qrcode(0, "M"); q.addData(text); q.make(); return q;
+    };
+    const paint = (ctx, draw) => {
+      let y = PAD;
+      const wrap = (text, font, w) => {
+        ctx.font = font; const out = []; let cur = "";
+        for (const word of String(text).split(" ")) {
+          const tryS = cur ? cur + " " + word : word;
+          if (ctx.measureText(tryS).width <= w || !cur) cur = tryS; else { out.push(cur); cur = word; }
+          while (ctx.measureText(cur).width > w && cur.length > 1) {
+            let k = cur.length - 1; while (k > 1 && ctx.measureText(cur.slice(0, k)).width > w) k--;
+            out.push(cur.slice(0, k)); cur = cur.slice(k);
+          }
+        }
+        out.push(cur); return out;
+      };
+      const text = (s, x, yy, font, color, align) => { if (!draw) return; ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align || "left"; ctx.textBaseline = "top"; ctx.fillText(s, x, yy); };
+      const hline = (yy, color, dash) => { if (!draw) return; ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.setLineDash(dash ? [4, 3] : []);
+        ctx.beginPath(); ctx.moveTo(PAD, yy + 0.5); ctx.lineTo(W - PAD, yy + 0.5); ctx.stroke(); ctx.restore(); };
+      const centered = (s, font, color, lh) => { for (const ln of wrap(s, font, W - PAD * 2)) { text(ln, W / 2, y, font, color, "center"); y += lh; } };
+      const kv = (rows, x0, x1) => {
+        ctx.font = F(12.5); const lw = Math.min((x1 - x0) * 0.45, Math.max(...rows.map(r => ctx.measureText(r[0]).width)));
+        for (const [l, v, b] of rows) {
+          const vl = wrap(v, F(12.5, b), x1 - x0 - lw - 10), ll = wrap(l, F(12.5), lw);
+          ll.forEach((ln, i) => text(ln, x0, y + i * 17, F(12.5), MUTED));
+          vl.forEach((ln, i) => text(ln, x0 + lw + 10, y + i * 17, F(12.5, b), INK));
+          y += Math.max(vl.length, ll.length) * 17 + 2;
+        }
+      };
+      if (m.shop.name || m.shop.lines.length) {
+        if (m.shop.name) centered(m.shop.name, F(15, true), INK, 20);
+        m.shop.lines.forEach(s => centered(s, F(11.5), MUTED, 15));
+        y += 4; hline(y, LINE, true); y += 8;
+      }
+      centered(m.title, F(17, true), INK, 24); y += 4;
+      kv(m.kv, PAD, W - PAD); y += 2;
+      // Bảng hàng: cột số căn phải, cột tên tự xuống dòng.
+      ctx.font = F(12, true);
+      const colW = i => Math.max(ctx.measureText(m.head[i]).width, ...m.rows.map(r => { ctx.font = F(12); return ctx.measureText(r[i]).width; })) + 8;
+      const wA = colW(3), wP = colW(2), wQ = colW(1), xA = W - PAD, xP = xA - wA, xQ = xP - wP, wN = xQ - wQ - PAD - 6;
+      const row = (cells, font) => {
+        const nl = wrap(cells[0], font, wN);
+        nl.forEach((ln, i) => text(ln, PAD, y + 4 + i * 16, font, INK));
+        text(cells[1], xQ, y + 4, font, INK, "right"); text(cells[2], xP, y + 4, font, INK, "right"); text(cells[3], xA, y + 4, font, INK, "right");
+        y += nl.length * 16 + 8; hline(y - 1, LINE);
+      };
+      row(m.head, F(12, true)); m.rows.forEach(r => row(r, F(12)));
+      y += 6;
+      for (const [l, v, k] of m.sums) {
+        if (k === "grand") { hline(y, INK); y += 5; text(l, PAD, y, F(15.5, true), INK); text(v, W - PAD, y, F(15.5, true), INK, "right"); y += 24; continue; }
+        text(l, PAD, y, F(13), INK); text(v, W - PAD, y, F(13, k === "bold"), INK, "right"); y += 19;
+      }
+      if (m.adjusted) { y += 2; for (const ln of wrap(m.adjusted, F(11), W - PAD * 2)) { text(ln, PAD, y, F(11), MUTED); y += 14; } }
+      if (m.pay) {
+        y += 6; hline(y, LINE, true); y += 8;
+        text(m.pay.title, PAD, y, F(13.5, true), INK); y += 20;
+        const q = qrMods(m.pay.qr), QS = 140, top = y, x1 = q ? W - PAD - QS - 10 : W - PAD;
+        // Mỗi dòng "Nhãn: giá trị", tự xuống dòng trong cột trái; mã QR bên phải.
+        for (const [l, v, b] of m.pay.kv) {
+          ctx.font = F(12.5); const lab = l + ": ", lw = ctx.measureText(lab).width;
+          text(lab, PAD, y, F(12.5), MUTED);
+          const vl = wrap(v, F(12.5, b), x1 - PAD - lw);
+          if (vl.length === 1) { text(vl[0], PAD + lw, y, F(12.5, b), INK); y += 18; }
+          else { y += 17; for (const ln of wrap(v, F(12.5, b), x1 - PAD)) { text(ln, PAD, y, F(12.5, b), INK); y += 17; } y += 1; }
+        }
+        if (q) {
+          y += 2; for (const ln of wrap(m.pay.hint, F(10.5), x1 - PAD)) { text(ln, PAD, y, F(10.5), MUTED); y += 14; }
+          const n = q.getModuleCount(), cell = QS / (n + 8), x0 = W - PAD - QS;
+          if (draw) { ctx.fillStyle = "#fff"; ctx.fillRect(x0, top, QS, QS); ctx.fillStyle = "#000";
+            for (let r = 0; r < n; r++) for (let cc = 0; cc < n; cc++) if (q.isDark(r, cc)) ctx.fillRect(x0 + (cc + 4) * cell, top + (r + 4) * cell, cell + 0.05, cell + 0.05); }
+          y = Math.max(y, top + QS);
+        }
+      }
+      y += 10;
+      const half = (W - PAD * 2) / 2;
+      m.sign.forEach(([l, h], i) => { const cx = PAD + half * i + half / 2; text(l, cx, y, F(13, true), INK, "center"); text(h, cx, y + 18, F(10.5), MUTED, "center"); });
+      y += 18 + 14 + 58;
+      return y + PAD;
+    };
+    const probe = document.createElement("canvas").getContext("2d");
+    const H = Math.ceil(paint(probe, false));
+    const cv = document.createElement("canvas");
+    cv.width = W * SCALE; cv.height = H * SCALE;
+    const ctx = cv.getContext("2d"); ctx.scale(SCALE, SCALE);
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+    paint(ctx, true);
+    return cv;
+  }
+  async function saveSlipImage() {
+    const m = slipState && slipState.model; if (!m) return;
+    const err = document.querySelector("[data-slip-save-error]"), note = document.querySelector("[data-slip-save-notice]");
+    err.hidden = true; note.hidden = true;
+    const name = t("slip.fileName", { no: m.no });
+    let blob;
+    try {
+      // Tạo ảnh ngay trong lần bấm (không chờ) để điện thoại cho mở khung chia sẻ.
+      const url = drawSlip(m).toDataURL("image/png"), bin = atob(url.split(",")[1]), arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      blob = new Blob([arr], { type: "image/png" });
+    } catch (e) { err.textContent = t("slip.saveFailed"); err.hidden = false; return; }
+    const file = typeof File === "function" ? new File([blob], name, { type: "image/png" }) : null;
+    const phone = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+    if (phone && file && navigator.canShare && navigator.share && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: name }); note.textContent = t("slip.shared"); note.hidden = false; return; }
+      catch (e) { if (e && e.name === "AbortError") return; }
+    }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    note.textContent = t("slip.saved", { name }); note.hidden = false;
   }
   function openSlip(c, o, mode, opts) {
     const wholesale = c.group !== L.RETAIL_GROUP;
@@ -2298,6 +2444,7 @@
     const left = o.outstanding === null ? ef.total : Math.max(0, o.outstanding);
     const shop = L.shopInfo(D.raw.settings);
     const status = left <= 0 ? t("slip.paidFull") : o.paid > 0 ? t("slip.paidPart", { paid: money(o.paid), left: money(left) }) : t("slip.unpaid");
+    slipState.model = slipModel({ c, o, forCustomer, na, when, ef, left, shop, status });
     $("slip-body").innerHTML = `
       ${wholesale ? `<div class="seg slip-modes" role="group" aria-label="${esc(t("slip.modes"))}">
         <button type="button" class="${forCustomer ? "secondary" : "primary"}" data-slip-mode="app" aria-pressed="${!forCustomer}">${t("slip.modeApp")}</button>
@@ -2329,6 +2476,8 @@
         ${slipPayHtml(shop, o, left)}
         ${slipSignHtml()}
       </div>
+      ${forCustomer ? `<button type="button" class="primary" data-slip-save>${t("slip.saveImage")}</button>
+      <p class="error small" data-slip-save-error role="alert" hidden></p><p class="notice" data-slip-save-notice role="status" hidden></p>` : ""}
       <p class="muted small center">${forCustomer ? t(wholesale ? "slip.hintWholesale" : "slip.hintRetail") : t("slip.hintApp")}</p>
       ${opts.notice ? `<p class="notice" data-slip-notice>${esc(opts.notice)}</p>` : ""}
       ${slipState.from === "report" && o.status === "delivered" && canAdjust() ? `<button type="button" class="primary" data-slip-adj>${t("rdo.adjust")}</button>` : ""}
@@ -3008,6 +3157,7 @@
     $("slip").addEventListener("click", e => {
       const m = e.target.closest("[data-slip-mode]");
       if (m && slipState) return void openSlip(slipState.c, slipState.o, m.dataset.slipMode, { from: slipState.from });
+      if (e.target.closest("[data-slip-save]") && slipState) { saveSlipImage(); return; }
       if (e.target.closest("[data-slip-adj]") && slipState) {
         const { c, o } = slipState; $("slip").hidden = true;
         openOform("adj", c, o); of.from = "report"; return;

@@ -1327,6 +1327,7 @@ Việc cần làm:
   - Phiếu: đầu phiếu in tên, địa chỉ, ĐT/Zalo, MST; cuối phiếu in thông tin chuyển khoản, mã QR VietQR điền sẵn số còn phải thu, nội dung "PHIEU <số phiếu>" (không dấu, không ký hiệu #); ô ký tên người nhận và người giao. Đơn đã trả đủ thì không có mã QR. Ô nào trống thì phiếu bỏ phần đó, không báo lỗi. Thiếu ngân hàng hoặc số tài khoản thì không in phần chuyển khoản. Phiếu không có giá vốn, chi phí.
   - Mã QR vẽ ngay trong app bằng thư viện qrcode-generator 2.0.4 (MIT), lưu trong `app/vendor`, không gọi dịch vụ ngoài.
   - Bỏ dòng chữ cố định "HH86 Food · Đặc sản Hạ Long" ở đầu phiếu.
+- 07/12/2026: **Nút "Lưu ảnh phiếu"** trong màn Phiếu giao hàng (chỉ ở bản gửi khách; bản nội bộ không có nút để tránh gửi nhầm tên loại đầy đủ). Bấm một lần ra ảnh PNG chỉ gồm phiếu, tên "Phieu <số>.png". Điện thoại: mở khung chia sẻ của máy (gửi Zalo); máy tính hoặc máy không có khung chia sẻ: tải ảnh về. App tự vẽ phiếu và mã QR lên khung vẽ của trình duyệt; không thêm thư viện, không gọi dịch vụ ngoài, không đổi bảng. Thu gọn bố cục phiếu: điện thoại và mã số thuế chung một dòng, phần chuyển khoản dạng "Nhãn: giá trị" bên trái, mã QR 140px bên phải.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
