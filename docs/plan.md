@@ -1308,6 +1308,11 @@ Việc cần làm:
   - Thẻ "Dòng thời gian" trên màn khách (gộp mọi việc theo ngày, không đổi bảng), làm sau Bước 3b.
   - Hai bảng "Nhật ký trao đổi" và "Hồ sơ chăm sóc" như đề xuất (chỉ thêm, có phiên bản, nguồn tay hoặc AI đề xuất, chờ xác nhận, kế toán và marketing không xem nội dung), làm sau Bước 3, chưa làm tuần này. Ảnh chỉ lưu đường dẫn tới thư mục Drive riêng tư của chủ, không lưu ảnh trong app. Hồ sơ không ghi thông tin nhạy cảm của khách.
   - Bước 3a: (a) danh sách lý do chọn sẵn (Khách đổi ý, Không nhận hoặc không nghe máy, Sai địa chỉ, Hàng lỗi, Giao trễ, Khác có ghi chú) cho hủy đơn và trả hàng; (b) cột loại hủy (hủy trước giao, giao không thành) và cột ai chịu phí ship (khách hay HH86); (c) dòng "Phí vận chuyển trả hàng (khách chịu)" cộng vào công nợ trong cùng lần điều chỉnh, chủ nhập số thu thật, tạm thời không tính khoản thu thêm 4,5% (chờ cơ quan thuế xác nhận); (d) loại chi phí phát sinh "Cước trả hàng (HH86 chịu)"; (e) cước của đơn hủy tính vào chi phí tháng theo ngày hủy; (f) đơn giao không thành thì tạo khoản nợ phí riêng gắn với đơn. Đổi bảng phải nêu rõ và chờ duyệt. Bộ thử máy chủ chạy đủ, bộ trình duyệt chỉ chạy bộ liên quan.
+- 07/12/2026: **Chủ duyệt thiết kế Bước 3a** và chốt: (1) phí ship khách trả tính vào lãi tháng, dòng riêng "Phí ship thu của khách", không vào tiền hàng, không vào khoản thu thêm 4,5%, gắn cờ "chờ xác nhận thuế"; (2) cước trả hàng HH86 chịu của đơn đã giao tính theo ngày ghi cước, có ghi chú trên màn hình. **Quy tắc ship tách hai chặng:**
+  - Chiều đi: HH86 chịu thì đã mất, là chi phí giao hàng của đơn, không hoàn lại khi hủy hay trả, hiện là "cước mất" trong báo cáo.
+  - Chiều về: ai chịu theo lỗi bên nào. Lỗi HH86 hoặc nhà sản xuất (Hàng lỗi, Giao trễ): HH86 chịu, ghi chi phí "Cước trả hàng (HH86 chịu)". Lỗi khách (Khách đổi ý, Không nhận hoặc không nghe máy, Sai địa chỉ): khách chịu, ghi khoản nợ phí. Mặc định theo mã lý do, Khác thì chủ chọn; chủ xác nhận hoặc đổi. Chỉ chủ chọn bên chịu và nhập tiền.
+  - Giao không thành mà lỗi khách: cước chiều đi mặc định không thu lại, chủ có thể cộng vào số phí thu thật.
+  - Đổi tên bước: 3b = hàng hoàn về và Dòng thời gian; 3c = danh sách đơn, báo cáo Đơn hủy và hoàn, Lịch sử thao tác.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
