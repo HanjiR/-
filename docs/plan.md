@@ -1290,6 +1290,12 @@ Việc cần làm:
   - Tháng đã chốt: form và mục Chờ duyệt có dòng vàng; số đã chốt giữ nguyên.
   - Mỗi đơn chỉ có một khoản nợ đang tính (khoản đã bỏ vẫn giữ). Sao lưu 28 bảng.
   - Bộ thử Sửa ghi sai mục 35 sửa lại cho đúng ý (trên bản chạy thử chủ đã tự làm một lần Giao nhầm, máy chủ ghi giá vốn đúng; dữ liệu đó giữ nguyên).
+- 07/12/2026: **Chủ xác nhận Bước 2 đạt. Chủ duyệt thiết kế "Hoàn tiền cho khách"** (4 thay đổi bảng: bảng mới hoàn tiền, ô ngưỡng trong Cài đặt, tiền trả trước và tiền cọc đang giữ trừ các lần hoàn kể cả lần chờ duyệt, đối chiếu tiền tuần thêm tiền hoàn tiền mặt và chuyển khoản). Chỉnh:
+  - Khi chủ chưa đặt ngưỡng: mọi lần kế toán hoàn đều chờ chủ duyệt.
+  - Hoàn tiền cọc: luôn cần chủ duyệt khi kế toán làm, dù dưới ngưỡng.
+  - Thêm ô ghi chú tùy chọn (số tài khoản hoặc mã giao dịch).
+  - Sao lưu lên 29 bảng. Làm Hoàn tiền trước, đưa Kiểm tra, chờ chủ. Sau đó mới làm phần còn lại của Bước 3 (phí ship khách chịu, hàng hoàn về, danh sách lý do, mục Đơn hủy và hoàn trong Báo cáo); đổi bảng phải nêu rõ và chờ duyệt.
+  - Chủ hỏi thêm (chỉ trả lời, làm sau Bước 3): lịch sử giao dịch từng khách và dòng thời gian gộp; chỗ chừa cho "Nhật ký trao đổi" và "Hồ sơ chăm sóc" mỗi khách.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
