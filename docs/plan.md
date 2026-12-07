@@ -1304,6 +1304,10 @@ Việc cần làm:
   - Lịch sử trả tiền có dòng "Hoàn tiền cho khách (cách hoàn) · từ đâu", số tiền có dấu trừ, lý do, ghi chú, người làm, người duyệt.
   - Đối chiếu tiền tuần: thêm 2 dòng tiền hoàn (chuyển khoản, tiền mặt), tính theo ngày có hiệu lực; số theo app = thu trừ hoàn; số thực có nhập vào được phép âm (tuần hoàn nhiều hơn thu). Không phải chi phí, không đổi doanh thu.
   - Sao lưu 29 bảng. Bộ thử Hủy việc giao mục 72 sửa lại cho đúng ý (chủ đã tự làm 2 lần Hủy việc giao trên bản chạy thử; dữ liệu giữ nguyên).
+- 07/12/2026: **Chủ xác nhận Hoàn tiền đạt phần chủ** (kế toán và bán hàng chủ thử sau). Chủ duyệt:
+  - Thẻ "Dòng thời gian" trên màn khách (gộp mọi việc theo ngày, không đổi bảng), làm sau Bước 3b.
+  - Hai bảng "Nhật ký trao đổi" và "Hồ sơ chăm sóc" như đề xuất (chỉ thêm, có phiên bản, nguồn tay hoặc AI đề xuất, chờ xác nhận, kế toán và marketing không xem nội dung), làm sau Bước 3, chưa làm tuần này. Ảnh chỉ lưu đường dẫn tới thư mục Drive riêng tư của chủ, không lưu ảnh trong app. Hồ sơ không ghi thông tin nhạy cảm của khách.
+  - Bước 3a: (a) danh sách lý do chọn sẵn (Khách đổi ý, Không nhận hoặc không nghe máy, Sai địa chỉ, Hàng lỗi, Giao trễ, Khác có ghi chú) cho hủy đơn và trả hàng; (b) cột loại hủy (hủy trước giao, giao không thành) và cột ai chịu phí ship (khách hay HH86); (c) dòng "Phí vận chuyển trả hàng (khách chịu)" cộng vào công nợ trong cùng lần điều chỉnh, chủ nhập số thu thật, tạm thời không tính khoản thu thêm 4,5% (chờ cơ quan thuế xác nhận); (d) loại chi phí phát sinh "Cước trả hàng (HH86 chịu)"; (e) cước của đơn hủy tính vào chi phí tháng theo ngày hủy; (f) đơn giao không thành thì tạo khoản nợ phí riêng gắn với đơn. Đổi bảng phải nêu rõ và chờ duyệt. Bộ thử máy chủ chạy đủ, bộ trình duyệt chỉ chạy bộ liên quan.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
