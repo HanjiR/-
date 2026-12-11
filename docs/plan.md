@@ -1362,6 +1362,19 @@ Việc cần làm:
   - Khách chịu khi trả hàng: máy chủ ghi dòng điều chỉnh ngược loại mới `customer_bears` ("Khách chịu hàng hỏng"), cùng sản phẩm, số lượng, đơn giá, đã duyệt; công nợ tính lại phần đó (gồm thu thêm như đơn gốc), lãi tháng không giảm thêm. Cột `returned_goods.charge_adjustment_id`. Bỏ dòng thì máy chủ ghi dòng điều chỉnh trừ lại; tiền dư thành trả trước như Bước 1. Chỉ máy chủ tạo loại này.
   - Sao lưu vẫn 31 bảng. Bộ thử Phần 2 cũ (hạn 30 ngày) sửa theo hạn trong Cài đặt.
 
+- 11/12/2026: **Chủ chốt thêm cho Bước 3b** (thay phần gợi ý "theo hạn" ở trên): chủ thường tự xử lý để khách không trả hàng; khi bắt buộc nhận lại thì kiểm chất lượng, hàng hỏng thì khách chịu.
+  - Gợi ý "ai chịu" theo **lý do trả**: Hàng lỗi, Giao trễ → HH86 chịu; Khách đổi ý, Không nhận hoặc không nghe máy, Sai địa chỉ → khách chịu; Khác → chủ chọn. Chủ đổi được. Quá hạn vẫn hiện cảnh báo "Quá hạn trả hàng".
+  - Hạn trả hàng mặc định **14 ngày** (chủ sửa trong Cài đặt).
+  - **Duyệt "khách chịu khi đơn bị hủy"** (giao không thành, Hủy việc giao, Đưa về chưa giao): máy chủ tạo khoản nợ riêng loại `damage` ("Tiền hàng hỏng khách chịu") = số lượng × đơn giá dòng đơn + thu thêm theo tỉ lệ đơn, hạn trả theo số ngày trả nợ của khách; lãi tháng theo ngày ghi cộng tiền hàng và giá vốn phần đó; bỏ dòng thì khoản nợ thôi tính, tiền đã trả thành trả trước. `receivables.returned_goods_id`, nguồn `damage` của `credit_releases`. Sao lưu vẫn 31 bảng.
+
+- 11/12/2026: **Trạng thái Bước 3b Phần 1: đã viết xong phần máy chủ và app, đã chạy thử trên cơ sở dữ liệu tạm** (thay mục "đang làm dở" ở trên).
+  - Máy chủ: `20261211100000_hang_hoan_ve.sql` đã gồm hạn 14 ngày trong Cài đặt, ai chịu, khách chịu khi trả hàng (`customer_bears`) và khi hủy (khoản nợ `damage`). Liên kết khoản nợ hàng hỏng đi qua cột `receivables.returned_goods_id` (cùng cách khoản phí ship), **không thêm** cột `returned_goods.charge_receivable_id` như đề xuất ban đầu.
+  - App: nút "Ghi hàng hoàn về" (chủ), "Bỏ dòng" (chủ, bắt buộc lý do), nhãn "Chưa ghi hàng về" (chủ, kế toán; chỉ từ mốc áp dụng), cảnh báo "Quá hạn trả hàng", giá vốn hàng về chỉ chủ và kế toán thấy, dòng "Hàng hoàn hỏng" trong lãi tháng, ô "Hạn trả hàng" trong Cài đặt.
+  - Gợi ý ai chịu trong app: **quá hạn → khách chịu; trong hạn → theo lý do trả.** Vì vậy ca thử cũ "đổi ý trong hạn, hỏng, mặc định HH86 chịu" không còn đúng: Khách đổi ý giờ gợi ý khách chịu.
+  - Hạn 14 ngày: từ ngày thứ 15 sau lần giao sau cùng, kế toán và bán hàng ghi trả hàng sẽ chờ chủ duyệt (trước là từ ngày 31).
+  - Đã kiểm trên cơ sở dữ liệu tạm: bộ thử máy chủ `hang_hoan_ve` 86/86 và 11 bộ cũ liên quan đều đạt; số lãi tháng của app khớp máy chủ (4 tháng, 2 thời điểm, có cả khoản nợ hàng hỏng); thử logic `scripts/kiem_hang_hoan_ve.mjs` 34/34; thử trình duyệt `scripts/thu_trinh_duyet_hang_hoan_ve.cjs` 50/50 và quét màn 18/18.
+  - Còn lại của Phần 1: áp file lên bản chạy thử, chạy lại bộ thử trên đó, thử sao lưu ra 31 bảng.
+
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
 2. Chỗ chạy app chính thức: chủ đã tự kiểm giá, điều khoản (báo 05/12/2026). Còn chờ chủ nói chốt chính thức Cloudflare Workers (cách 2) cho dữ liệu thật.

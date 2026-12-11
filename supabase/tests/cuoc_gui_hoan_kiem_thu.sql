@@ -151,8 +151,8 @@ create function t.dpa_ok(a text, b text, want bigint) returns boolean language s
 select t.ok('01 Có bảng "Cước gửi/hoàn", bật phân quyền theo dòng; khoản nợ có loại "phí" và cột dòng cước', (
   select relrowsecurity from pg_class where oid = 'public.return_shippings'::regclass)
   and exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'receivables' and column_name = 'shipping_id'));
-select t.ok('02 Sao lưu 30 bảng, có bảng Cước gửi/hoàn', (
-  select count(*) = 30 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
+select t.ok('02 Sao lưu 31 bảng (từ Bước 3b), có bảng Cước gửi/hoàn', (
+  select count(*) = 31 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
   and (public.hh86_sao_luu_xuat() -> 'tables')::jsonb ? 'return_shippings');
 select t.ok('03 Không còn loại chi phí "Cước trả hàng" riêng: chi phí phát sinh vẫn chỉ 5 loại', (
   select pg_get_constraintdef(oid) like '%foam%ice%bag%label%other%' and pg_get_constraintdef(oid) not like '%return%'

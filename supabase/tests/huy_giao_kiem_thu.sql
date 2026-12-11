@@ -398,8 +398,8 @@ select t.ok('70 Mỗi yêu cầu, việc bỏ khoản nợ và đổi trạng th
   and exists (select 1 from public.audit_log g where g.table_name = 'receivables' and g.new_data ->> 'voided_at' is not null and g.old_data ->> 'voided_at' is null)
   and exists (select 1 from public.audit_log g where g.table_name = 'orders' and g.row_key = '20000000-0000-0000-0000-000000000301'
                  and g.old_data ->> 'status' = 'delivered' and g.new_data ->> 'status' = 'confirmed' and g.actor = :O));
-select t.ok('71 Sao lưu 30 bảng (từ Bước 3a), có bảng Hủy việc giao và cột "đã bỏ" của khoản nợ', (
-  select count(*) = 30 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
+select t.ok('71 Sao lưu 31 bảng (từ Bước 3b), có bảng Hủy việc giao và cột "đã bỏ" của khoản nợ', (
+  select count(*) = 31 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
   and (public.hh86_sao_luu_xuat() -> 'tables' ->> 'delivery_reversals') is not null
   and (select bool_and(x ? 'voided_at') from jsonb_array_elements(((public.hh86_sao_luu_xuat() -> 'tables' ->> 'receivables'))::jsonb) x));
 -- 07/12/2026: chủ đã tự làm Hủy việc giao trên bản chạy thử, nên kiểm điều đúng: khoản nợ nào đã bỏ cũng có yêu cầu đã duyệt đi kèm.

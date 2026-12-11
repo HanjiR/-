@@ -161,7 +161,8 @@
     const recBy = {};
     // Khoản nợ đã bỏ (Hủy việc giao, từ 06/12/2026) không phải khoản nợ đang tính của đơn.
     // Khoản nợ phí ship (Bước 3a, 07/12/2026) gắn với đơn nhưng không phải khoản nợ tiền hàng của đơn.
-    (raw.balances || []).forEach(b => { if (b.order_id && !b.voided_at && b.source_kind !== "fee") recBy[b.order_id] = b; });
+    // Khoản nợ tiền hàng hỏng khách chịu (Bước 3b, 11/12/2026) cũng gắn với đơn nhưng không phải khoản nợ tiền hàng của đơn.
+    (raw.balances || []).forEach(b => { if (b.order_id && !b.voided_at && b.source_kind !== "fee" && b.source_kind !== "damage") recBy[b.order_id] = b; });
     // Cước gửi/hoàn của từng đơn (cũ trước, mới sau), kèm khoản nợ phí (trường hợp HH86 trả hộ, khách chịu).
     const feeOfShip = {}, balById = Object.fromEntries((raw.balances || []).map(b => [b.id, b]));
     (raw.feeLinks || []).forEach(f => { if (f.shipping_id && balById[f.id]) feeOfShip[f.shipping_id] = balById[f.id]; });
@@ -175,6 +176,23 @@
         fee: fb ? { id: fb.id, amount: Number(fb.goods_due), outstanding: Number(fb.total_outstanding), voided: !!fb.voided_at } : null });
     });
     Object.values(shipBy).forEach(list => list.sort((a, b) => (a.at || "").localeCompare(b.at || "")));
+    // Hàng hoàn về của từng đơn (Bước 3b, 11/12/2026), cũ trước. Giá vốn chụp lại chỉ có khi là chủ hoặc kế toán.
+    // Khách chịu ở đơn hủy: khoản nợ damage gắn với dòng.
+    const dmgOfRg = {};
+    (raw.damageLinks || []).forEach(f => { if (f.returned_goods_id && balById[f.id]) dmgOfRg[f.returned_goods_id] = balById[f.id]; });
+    const rgCost = raw.rgCosts || {};
+    const rgBy = {};
+    (raw.returned || []).forEach(g => {
+      const db = dmgOfRg[g.id];
+      (rgBy[g.order_id] = rgBy[g.order_id] || []).push({ id: g.id, orderId: g.order_id, lineId: g.order_line_id, adjustmentId: g.adjustment_id || null,
+        reversalId: g.reversal_id || null, sku: g.sku, unit: g.unit, qty: Number(g.qty), condition: g.condition, payer: g.payer || null,
+        chargeAdjustmentId: g.charge_adjustment_id || null, cost: rgCost[g.id] === null || rgCost[g.id] === undefined ? null : Number(rgCost[g.id]),
+        date: g.recorded_on, at: g.created_at, by: g.created_by || null, note: g.note || "",
+        voidedAt: g.voided_at || null, voidedBy: g.voided_by || null, voidReason: g.void_reason || "",
+        damage: db ? { id: db.id, goods: Number(db.goods_due), amount: Number(db.goods_due) + Number(db.surcharge_due || 0),
+          outstanding: Number(db.total_outstanding), voided: !!db.voided_at } : null });
+    });
+    Object.values(rgBy).forEach(list => list.sort((a, b) => (a.at || "").localeCompare(b.at || "")));
     // Yêu cầu Hủy việc giao của từng đơn (cũ trước, mới sau).
     const revBy = {};
     (raw.reversals || []).forEach(r => (revBy[r.order_id] = revBy[r.order_id] || []).push({ id: r.id, kind: r.kind, reason: r.reason,
@@ -219,6 +237,7 @@
         cancelledAt: o.status !== "cancelled" ? null : (o.cancelled_at || ((revBy[o.id] || []).filter(r => r.kind === "cancel_order" && r.status === "approved")
           .map(r => r.decidedAt).filter(Boolean).sort().pop()) || null),
         shippings: shipBy[o.id] || [],
+        returned: rgBy[o.id] || [],
         due: r ? r.due_on : null, outstanding: out, paid: r ? Number(r.goods_paid) + Number(r.surcharge_paid) : 0,
         paidFullOn: r && out <= 0 ? (lastPay[r.id] || null) : null,
         released: releasedBy[o.id] || 0,
@@ -338,9 +357,17 @@
       m = mm === 12 ? `${y + 1}-01` : `${y}-${pad2(mm + 1)}`;
     }
     const rows = Object.fromEntries(months.map(m => [m, { month: m, orders: 0, revenue: 0, cost: 0, expenses: 0, missing: 0,
-      cancelled: 0, cancelledExp: 0, returnShip: 0, fee: 0 }]));
+      cancelled: 0, cancelledExp: 0, returnShip: 0, fee: 0, discard: 0, dmgRev: 0, dmgCost: 0 }]));
     const inRange = d => d && d >= from && d <= to ? rows[d.slice(0, 7)] : null;
     D.customers.forEach(c => c.orders.forEach(o => {
+      // Hàng hoàn về (Bước 3b): theo ngày ghi. HH86 chịu → "Hàng hoàn hỏng"; khách chịu ở đơn hủy (cả đơn đã hủy) → tiền hàng và giá vốn phần đó.
+      // Khách chịu khi trả hàng: điều chỉnh "Khách chịu hàng hỏng" đã nằm trong lãi của đơn.
+      (o.returned || []).forEach(g => {
+        if (g.voidedAt || g.condition !== "discard") return;
+        const rr = inRange(g.date); if (!rr) return;
+        if (g.payer === "shop") { if (g.cost === null) rr.missing++; else rr.discard += lineAmount(g.qty, g.cost); }
+        else if (g.damage && !g.damage.voided) { rr.dmgRev += g.damage.goods; if (g.cost === null) rr.missing++; else rr.dmgCost += lineAmount(g.qty, g.cost); }
+      });
       // Đơn đã hủy (Bước 3a): cước mất (chiều đi HH86 trả) và chi phí phát sinh tính vào tháng của ngày hủy.
       if (o.status === "cancelled") {
         const r = inRange(o.cancelledAt ? todayLocal(new Date(o.cancelledAt)) : null); if (!r) return;
@@ -361,9 +388,11 @@
     });
     return months.map(m => {
       const r = rows[m], ok = !r.missing, all = r.expenses + r.cancelledExp + r.returnShip;
-      return { month: m, orders: r.orders, revenue: r.revenue, fee: r.fee, cost: ok ? r.cost : null, gross: ok ? r.revenue - r.cost : null,
+      const revenue = r.revenue + r.dmgRev, cost = r.cost + r.dmgCost;
+      return { month: m, orders: r.orders, revenue, fee: r.fee, cost: ok ? cost : null, gross: ok ? revenue - cost : null,
         expenses: all, deliveredExpenses: r.expenses, cancelled: r.cancelled, cancelledExp: r.cancelledExp, returnShip: r.returnShip,
-        totalCost: ok ? r.cost + all : null, profit: ok ? r.revenue + r.fee - r.cost - all : null, missing: r.missing };
+        discard: r.discard, dmgRev: r.dmgRev, dmgCost: r.dmgCost,
+        totalCost: ok ? cost + all + r.discard : null, profit: ok ? revenue + r.fee - cost - all - r.discard : null, missing: r.missing };
     });
   }
 
@@ -481,11 +510,55 @@
 
   // Phần 2: trả hàng, giao nhầm quá 30 ngày kể từ ngày thực giao thì chỉ chủ duyệt (máy chủ cũng chặn).
   // Đúng 30 ngày vẫn trong hạn. deliveredDate: ngày giao theo giờ Việt Nam (yyyy-mm-dd).
-  const RETURN_DAYS = 30;
-  function isLateAdjustment(kind, deliveredDate, today) {
+  // Hạn trả hàng (ngày) kể từ lần giao sau cùng: lấy từ Cài đặt (settings.return_days, 11/12/2026); số này chỉ là mặc định.
+  const RETURN_DAYS = 14;
+  function isLateAdjustment(kind, deliveredDate, today, days) {
     if (kind !== "return" && kind !== "wrong_item") return false;
     if (!deliveredDate) return false;
-    return daysBetween(deliveredDate, today) > RETURN_DAYS;
+    return daysBetween(deliveredDate, today) > (days || RETURN_DAYS);
+  }
+  // Hàng hoàn về (Bước 3b, 11/12/2026). Gợi ý "ai chịu" hàng hỏng theo lý do trả: Hàng lỗi, Giao trễ → HH86;
+  // Khách đổi ý, Không nhận hoặc không nghe máy, Sai địa chỉ → khách; Khác hoặc không có mã → chủ chọn ("").
+  function suggestPayer(code) {
+    if (code === "defective" || code === "late") return "shop";
+    if (code === "changed_mind" || code === "no_answer" || code === "wrong_address") return "customer";
+    return "";
+  }
+  // Các nguồn ghi được hàng hoàn về của một đơn: lần trả hàng đã duyệt, lần Hủy việc giao đã duyệt,
+  // đơn hủy "giao không thành" thẳng. Mỗi nguồn kèm các dòng đơn ghi được và số lượng còn ghi được.
+  function returnSources(o) {
+    const live = (o.returned || []).filter(g => !g.voidedAt);
+    const usedOf = (lineId, adj, rev) => live.filter(g => g.lineId === lineId && (g.adjustmentId || null) === adj && (g.reversalId || null) === rev)
+      .reduce((x, g) => x + g.qty, 0);
+    const round3 = x => Math.round(x * 1000) / 1000;
+    const out = [];
+    (o.adjustments || []).filter(a => a.kind === "return" && a.status === "approved").forEach(a => {
+      const cap = Math.abs(a.qty);
+      out.push({ key: "a:" + a.id, type: "return", adjustmentId: a.id, reversalId: null, code: a.reasonCode || "", at: a.at,
+        lines: [{ lineId: a.lineId, sku: a.sku, unit: a.unit, cap, left: round3(cap - usedOf(a.lineId, a.id, null)) }] });
+    });
+    const lines = rev => (o.lines || []).map(l => ({ lineId: l.id, sku: l.sku, unit: l.unit, cap: l.qty, left: round3(l.qty - usedOf(l.id, null, rev)) }));
+    (o.reversals || []).filter(r => r.status === "approved").forEach(r => {
+      out.push({ key: "r:" + r.id, type: r.kind, adjustmentId: null, reversalId: r.id, code: r.reasonCode || "", at: r.decidedAt || r.at, lines: lines(r.id) });
+    });
+    if (o.status === "cancelled" && o.cancelKind === "failed_delivery"
+        && !(o.reversals || []).some(r => r.kind === "cancel_order" && r.status === "approved")) {
+      out.push({ key: "o:" + o.id, type: "failed", adjustmentId: null, reversalId: null, code: o.cancelReasonCode || "", at: o.cancelledAt, lines: lines(null) });
+    }
+    return out;
+  }
+  // Nhãn "Chưa ghi hàng về": lần trả hàng đã duyệt hoặc đơn hủy giao không thành từ mốc áp dụng (since) mà chưa ghi dòng nào.
+  // Lần "Đưa về chưa giao" và hủy trước giao không cần nhãn (thường hàng không đi đâu).
+  function missingReturned(o, since) {
+    if (!since) return false;
+    const live = (o.returned || []).filter(g => !g.voidedAt);
+    return returnSources(o).some(sc => {
+      if (sc.type !== "return" && sc.type !== "failed" && !(sc.type === "cancel_order" && o.cancelKind === "failed_delivery")) return false;
+      // Mốc từ máy chủ có thể dạng "2026-12-11 10:00:00+00" hoặc "2026-12-11T10:00:00.1+00:00": đưa về dạng đọc được.
+      const at = Date.parse(sc.at || ""), from = Date.parse(String(since).replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00"));
+      if (!(at >= from)) return false;
+      return !live.some(g => (g.adjustmentId || null) === sc.adjustmentId && (g.reversalId || null) === sc.reversalId);
+    });
   }
 
   // Gom các điều chỉnh ghi cùng lúc (giao nhầm = 2 dòng: trừ hàng sai, cộng hàng đúng) thành một việc.
@@ -826,6 +899,6 @@
   root.HH86Logic = { RETAIL_GROUP, BANK_BINS, crc16, transferInfo, transferNote, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
-    todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, adjustmentGroups, effectiveLines, effKg, RETURN_DAYS,
+    todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, suggestPayer, returnSources, missingReturned, adjustmentGroups, effectiveLines, effKg, RETURN_DAYS,
     todayCollect, debtSchedule, deliveriesDue, latestBalanceChecks };
 })(typeof window !== "undefined" ? window : globalThis);

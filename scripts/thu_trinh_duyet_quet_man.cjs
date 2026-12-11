@@ -28,7 +28,7 @@ const line = (id, oid) => ({ id, order_id: oid, sku: "SP01", unit: "kg", qty_ord
 const recv = (id, oid, cid, arisen, due) => ({ id, order_id: oid, customer_id: cid, source_kind: "order", arisen_on: arisen, due_on: due, goods_due: 1000000, total_outstanding: 1045000, goods_paid: 0, surcharge_paid: 0, voided_at: null });
 const d40 = addDays(today, -40), d10 = addDays(today, -10);
 const T = {
-  settings: { default_surcharge_bp: 450, long_ago_factor_pct: 150, hide_days: 90, revenue_threshold: null, revenue_alert_bp: null, today_limit: 10, min_margin_per_kg: null, refund_approval_threshold: null, shop_name: "Cửa hàng Mẫu", shop_address: "Địa chỉ giả", shop_phone: "0900000000", shop_tax_code: null, bank_bin: "970436", bank_account_no: "0123456789", bank_account_name: "NGUYEN VAN MAU" },
+  settings: { default_surcharge_bp: 450, long_ago_factor_pct: 150, hide_days: 90, revenue_threshold: null, revenue_alert_bp: null, today_limit: 10, min_margin_per_kg: null, refund_approval_threshold: null, return_days: 14, shop_name: "Cửa hàng Mẫu", shop_address: "Địa chỉ giả", shop_phone: "0900000000", shop_tax_code: null, bank_bin: "970436", bank_account_no: "0123456789", bank_account_name: "NGUYEN VAN MAU" },
   customer_groups: [{ code: "HST", name: "Hải sản tươi", default_cycle_days: 7, default_pay_days: 7, is_active: true }, { code: "LE", name: "Khách lẻ", default_cycle_days: 30, default_pay_days: 0, is_active: true }],
   products: [{ sku: "SP01", name: "Mực giả", slip_name: null, base_unit: "kg", is_active: true }],
   group_prices: [{ id: 1, group_code: "HST", sku: "SP01", price: 100000, effective_from: "2026-01-01" }],

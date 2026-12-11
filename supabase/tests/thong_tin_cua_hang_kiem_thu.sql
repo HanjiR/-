@@ -129,8 +129,8 @@ select t.ok('24 Nhật ký ghi lại các lần chủ sửa thông tin cửa hà
   select count(*) >= 4 and bool_and(actor = :O) from public.audit_log
    where table_name = 'settings' and new_data ? 'shop_name' and old_data is not null
      and (old_data -> 'shop_tax_code') is distinct from (new_data -> 'shop_tax_code')));
-select t.ok('25 Sao lưu vẫn 30 bảng, bảng Cài đặt có cột mới',
-  (select count(*) = 30 from jsonb_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::jsonb))
+select t.ok('25 Sao lưu 31 bảng (từ Bước 3b), bảng Cài đặt có cột mới',
+  (select count(*) = 31 from jsonb_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::jsonb))
   and (select (public.hh86_sao_luu_xuat() -> 'tables' -> 'settings')::text like '%bank_account_no%'));
 -- Kết quả -----------------------------------------------------------------------------------
 select t.as_admin();

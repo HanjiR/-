@@ -248,6 +248,8 @@ update public.orders set status = 'delivered'
 alter table public.orders disable trigger c_guard;
 update public.orders set delivered_at = now() - interval '40 days' where id = '20000000-0000-0000-0000-000000000006';
 update public.orders set delivered_at = now() - interval '30 days' where id = '20000000-0000-0000-0000-000000000007';
+-- Từ 11/12/2026 hạn trả hàng nằm trong Cài đặt (settings.return_days, mặc định 14). Bộ thử này giữ các ca 30 ngày nên đặt hạn = 30.
+update public.settings set return_days = 30 where id = 1;
 alter table public.orders enable trigger c_guard;
 
 select t.as_user(:K);

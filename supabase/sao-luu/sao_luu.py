@@ -21,8 +21,10 @@ import sys
 # Thứ tự nạp theo ràng buộc giữa các bảng.
 TABLES = ["roles", "profiles", "settings", "customer_groups", "customers", "products", "product_costs",
           "group_prices", "promises", "orders", "order_lines", "order_line_costs", "order_expenses", "order_adjustments",
-          "expense_categories", "monthly_expenses", "month_closes", "receivables", "delivery_reversals", "return_shippings", "payments",
+          "expense_categories", "monthly_expenses", "month_closes", "receivables", "delivery_reversals", "return_shippings", "returned_goods", "payments",
           "deposit_uses", "credit_releases", "refunds", "payment_allocations", "contacts", "balance_checks", "cash_checks", "backup_log", "audit_log"]
+# 11/12/2026 (Bước 3b): thêm "returned_goods" (Hàng hoàn về) sau "return_shippings": 31 bảng. receivables có cột returned_goods_id
+# trỏ tới bảng này (khoản nợ hàng hỏng khách chịu); khôi phục chạy ở chế độ replica nên thứ tự nạp không vướng.
 # 07/12/2026 (Bước 3a): thêm "return_shippings" (Cước gửi/hoàn) sau "delivery_reversals": 30 bảng. receivables có cột shipping_id trỏ tới bảng này;
 # khôi phục chạy ở chế độ replica nên thứ tự nạp không vướng.
 # 05/12/2026: thêm "contacts" (lần liên hệ, phần 1). File sao lưu cũ chưa có bảng này vẫn khôi phục được (bỏ qua bảng thiếu).
