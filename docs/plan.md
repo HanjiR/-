@@ -1345,6 +1345,17 @@ Việc cần làm:
   - Nhãn "Chưa ghi hàng về" chỉ cho các lần trả hoặc hủy từ nay về sau, không gắn vào dữ liệu cũ.
   - Sao lưu 31 bảng. Bộ thử máy chủ: bán lại được không đổi lãi; hỏng giảm lãi đúng giá vốn × số lượng; tách một sản phẩm thành hai dòng; Bỏ dòng có lý do; phân quyền 4 vai.
 
+- 11/12/2026: **Chủ bổ sung quy tắc Bước 3b** (chưa làm, chờ phiên sau):
+  - (1) Hạn trả hàng đổi từ 30 ngày thành **14 ngày** kể từ lần giao sau cùng, là một giá trị trong Cài đặt để chủ sửa được (có nhật ký). Đây là thêm cột vào bảng Cài đặt: AI nêu rõ thay đổi bảng và chờ chủ duyệt trước khi làm.
+  - (2) Dòng "Hỏng, bỏ đi" có thêm lựa chọn **ai chịu**: HH86 chịu hoặc khách chịu. Gợi ý: nhận hàng trong hạn thì HH86 chịu, quá hạn thì khách chịu; chủ đổi được. HH86 chịu: như thiết kế đã duyệt (lãi giảm giá vốn × số lượng, công nợ không đổi). Khách chịu: kết quả như thể phần hàng hỏng đó chưa từng được trả (công nợ vẫn tính tiền phần đó, lãi tháng không giảm thêm). **AI phải đề xuất cách ghi, nêu rõ nếu đổi bảng khác thiết kế đã duyệt, và chờ chủ duyệt.**
+  - (3) Quá hạn vẫn cho chủ ghi nhận trả hàng, không tự chặn; app chỉ hiện cảnh báo "Quá hạn trả hàng" và gợi ý khách chịu.
+  - (4) Thêm ca thử: trong hạn hỏng HH86 chịu; quá hạn hỏng khách chịu; đổi ý trong hạn hỏng mặc định HH86 chịu; đổi hạn trong Cài đặt có hiệu lực.
+- 11/12/2026: **Trạng thái Bước 3b Phần 1: đang làm dở, chưa chạy thử, chưa áp lên bản chạy thử.**
+  - **Vướng:** khóa Supabase của môi trường đám mây bị Supabase từ chối ("Invalid access token"), nên chưa áp được bảng, chưa chạy được bộ thử và thử sao lưu trên bản chạy thử. Chủ sẽ đổi khóa và mở phiên mới.
+  - **Đã viết:** `supabase/migrations/20261211100000_hang_hoan_ve.sql` (bảng `returned_goods`, quy tắc ghi và Bỏ dòng, quyền 4 vai, giá vốn chỉ chủ và kế toán đọc qua hàm `hh86_gia_von_hang_hoan`, mốc nhãn "Chưa ghi hàng về" qua hàm `hh86_hang_hoan_tu`, dòng `returned_discard` trong `month_figures`, sao lưu 31 bảng). File này **chưa chạy lần nào**, kể cả trên cơ sở dữ liệu tạm, và **chưa có** các quy tắc bổ sung ở mục trên (hạn 14 ngày, ai chịu).
+  - **Còn thiếu:** đề xuất cách ghi "khách chịu" (chờ chủ duyệt); cột hạn trả hàng trong Cài đặt (chờ duyệt); bộ thử máy chủ `supabase/tests/hang_hoan_ve_kiem_thu.sql`; `supabase/sao-luu/sao_luu.py` thêm `returned_goods` (31 bảng); `supabase/README.md`; app: nạp dữ liệu, nút "Ghi hàng hoàn về", "Bỏ dòng", nhãn "Chưa ghi hàng về", cảnh báo "Quá hạn trả hàng", dòng "Hàng hoàn hỏng" ở báo cáo tháng (app và máy chủ cùng số); chữ trong `messages/vi.js`; thử trình duyệt; áp lên bản chạy thử và thử sao lưu ra 31 bảng.
+  - **Cách chạy bộ thử máy chủ khi chưa có khóa:** dựng PostgreSQL 16 có sẵn trong máy làm việc, thêm phần giả lập Supabase tối thiểu (vai trò `anon`, `authenticated`, `service_role`; bảng `auth.users`; hàm `auth.uid()` đọc `request.jwt.claim.sub`), chạy lần lượt mọi file `migrations`, rồi chạy bộ thử bằng `psql`. Đã kiểm: bộ thử Bước 3a chạy theo cách này ra 86/86, giống trên Supabase. Đây chỉ là bước thử trước; vẫn phải chạy lại trên bản chạy thử khi có khóa.
+
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
 2. Chỗ chạy app chính thức: chủ đã tự kiểm giá, điều khoản (báo 05/12/2026). Còn chờ chủ nói chốt chính thức Cloudflare Workers (cách 2) cho dữ liệu thật.
