@@ -1375,6 +1375,7 @@ Việc cần làm:
   - Đã kiểm trên cơ sở dữ liệu tạm: bộ thử máy chủ `hang_hoan_ve` 86/86 và 11 bộ cũ liên quan đều đạt; số lãi tháng của app khớp máy chủ (4 tháng, 2 thời điểm, có cả khoản nợ hàng hỏng); thử logic `scripts/kiem_hang_hoan_ve.mjs` 34/34; thử trình duyệt `scripts/thu_trinh_duyet_hang_hoan_ve.cjs` 50/50 và quét màn 18/18.
   - 11/12/2026: **Đã áp lên bản chạy thử** (khóa Supabase mới có quyền ghi Database, chủ tự tạo và lưu qua ô nhập khóa). Bản chạy thử có 31 bảng, hạn trả hàng 14 ngày. Trên bản chạy thử: `hang_hoan_ve` 86/86 và 11 bộ cũ liên quan đều đạt (bộ thử chạy trong một giao dịch rồi hủy, không để lại dữ liệu); thử sao lưu thật (`sao_luu.py xuat`) ra 31 bảng. Sửa mục 24 của bộ `thong_tin_cua_hang`: chỉ xét nhật ký ghi trong lần chạy thử, vì bản chạy thử đã có một dòng nhật ký thật từ trước (lỗi của bộ thử, không phải của app).
   - 11/12/2026: chủ bảo đưa app lên: đã đưa bản eba5799 lên bản chạy thử trên Cloudflare (Version ID 8c6167b7…), 13/13 file trên mạng khớp bản vừa dựng, config.js có khóa publishable. Chờ chủ kiểm tra rồi nhắn "tiếp" để làm Phần 2 (thẻ Dòng thời gian).
+  - 11/12/2026: chủ thử trả hàng trên bản chạy thử và hỏi chỗ xem lịch sử trong Báo cáo. Đã giải thích: lịch sử nằm ở hồ sơ khách (lịch sử đơn); khách chịu thì lãi không đổi nên Báo cáo không có dòng. **Chủ chốt giữ mục "Đơn hủy và hoàn" trong Báo cáo ở Bước 3c**, không làm sớm.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
