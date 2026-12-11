@@ -1337,6 +1337,14 @@ Việc cần làm:
 
 - 11/12/2026: **Sửa lỗi màn Hôm nay hiện "rcode.[object Object]"** dưới tên khách (chủ báo trên bản chạy thử). Nguyên nhân: commit `cdf3876` (Bước 3a) thêm hàm hiện lý do hủy/trả trùng tên với hàm hiện lý do việc của màn Hôm nay, hàm mới đè hàm cũ. Đã đổi tên hàm của màn Hôm nay; không đổi bảng, không thêm thư viện. Thêm bộ thử trình duyệt `scripts/thu_trinh_duyet_quet_man.cjs` (máy chủ giả, dữ liệu giả, 3 vai trò chủ, kế toán, bán hàng): quét màn Hôm nay, Khách hàng và hồ sơ từng khách, Nhập đơn, Báo cáo, Phiếu giao hàng; báo lỗi nếu thấy "[object Object]", "undefined", "null", "NaN" hoặc mã chữ chưa dịch. Chạy trên bản cũ thì báo lỗi đúng chỗ chủ thấy; bản đã sửa đạt 18/18. Các màn khác không có chữ lỗi.
 
+- 11/12/2026: **Chủ duyệt thiết kế Bước 3b.** Làm Phần 1 (hàng hoàn về) trước, đưa Kiểm tra, chờ chủ nhắn "tiếp" rồi mới làm Phần 2 (thẻ Dòng thời gian trên màn khách, không đổi bảng). Phần 1:
+  - Bảng mới "Hàng hoàn về" (`returned_goods`). Ghi cho: lần trả hàng đã duyệt, đơn hủy loại "giao không thành", và cả lần "Đưa về chưa giao" khi hàng về bị hỏng. Mỗi dòng: một sản phẩm, số lượng nhận lại, tình trạng "Bán lại được" hoặc "Hỏng, bỏ đi", ghi chú (ghi nguyên nhân, ví dụ lỗi nhà sản xuất), ngày ghi = hôm nay. Một sản phẩm tách được nhiều dòng. Chưa làm tình trạng "Bán xả giảm giá".
+  - Bảng này thay cho cột "nhập lại kho" đã bàn trước. Dòng "Bán lại được" là nguồn để nhập lại kho khi làm kho sau này; thiết kế để nối được (mỗi dòng có sản phẩm, đơn vị, số lượng, ngày ghi, khóa riêng).
+  - Hàng hỏng: số lượng × giá vốn đã ghi của dòng đơn, chụp lại lúc ghi, thành dòng "Hàng hoàn hỏng" trong lãi tháng theo ngày ghi; công nợ không đổi. Báo cáo tháng trên app và máy chủ ra cùng số, kể cả tháng đã chốt (cảnh báo vàng như cũ).
+  - Chỉ chủ ghi; không sửa, không xóa; "Bỏ dòng" bắt buộc lý do. Giá vốn chỉ chủ và kế toán thấy; bán hàng thấy số lượng, tình trạng của khách mình phụ trách, không thấy giá vốn; marketing không thấy.
+  - Nhãn "Chưa ghi hàng về" chỉ cho các lần trả hoặc hủy từ nay về sau, không gắn vào dữ liệu cũ.
+  - Sao lưu 31 bảng. Bộ thử máy chủ: bán lại được không đổi lãi; hỏng giảm lãi đúng giá vốn × số lượng; tách một sản phẩm thành hai dòng; Bỏ dòng có lý do; phân quyền 4 vai.
+
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
 2. Chỗ chạy app chính thức: chủ đã tự kiểm giá, điều khoản (báo 05/12/2026). Còn chờ chủ nói chốt chính thức Cloudflare Workers (cách 2) cho dữ liệu thật.
