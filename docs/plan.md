@@ -1335,6 +1335,8 @@ Việc cần làm:
   - Việc so trùng dùng danh sách khách mà người đang mở phiếu được xem. Bán hàng chỉ thấy khách mình phụ trách, nên phiếu do bán hàng mở có thể không thêm số khi khách trùng tên thuộc người khác.
   - Bộ thử `scripts/kiem_phieu_noi_dung_ck.mjs` (20 thử, dữ liệu giả).
 
+- 11/12/2026: **Sửa lỗi màn Hôm nay hiện "rcode.[object Object]"** dưới tên khách (chủ báo trên bản chạy thử). Nguyên nhân: commit `cdf3876` (Bước 3a) thêm hàm hiện lý do hủy/trả trùng tên với hàm hiện lý do việc của màn Hôm nay, hàm mới đè hàm cũ. Đã đổi tên hàm của màn Hôm nay; không đổi bảng, không thêm thư viện. Thêm bộ thử trình duyệt `scripts/thu_trinh_duyet_quet_man.cjs` (máy chủ giả, dữ liệu giả, 3 vai trò chủ, kế toán, bán hàng): quét màn Hôm nay, Khách hàng và hồ sơ từng khách, Nhập đơn, Báo cáo, Phiếu giao hàng; báo lỗi nếu thấy "[object Object]", "undefined", "null", "NaN" hoặc mã chữ chưa dịch. Chạy trên bản cũ thì báo lỗi đúng chỗ chủ thấy; bản đã sửa đạt 18/18. Các màn khác không có chữ lỗi.
+
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
 2. Chỗ chạy app chính thức: chủ đã tự kiểm giá, điều khoản (báo 05/12/2026). Còn chờ chủ nói chốt chính thức Cloudflare Workers (cách 2) cho dữ liệu thật.

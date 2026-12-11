@@ -432,7 +432,8 @@
   const whoName = id => (D.names && D.names[id]) || t("common.na");
   // Kế toán chỉ ghi được liên hệ nhóm công nợ (máy chủ cũng chặn).
   const canWriteGroup = g => me && (me.role === "owner" || me.role === "sales" || (me.role === "accountant" && g === "debt"));
-  function reasonText(r) {
+  // Lý do việc trên màn Hôm nay. Tên riêng, không trùng reasonText(code, note) của lý do hủy/trả (lỗi "rcode.[object Object]", sửa 11/12/2026).
+  function taskReasonText(r) {
     if (r.why === "promised") return r.late > 0 ? t("reason.promisedLate", { date: fmtDate(r.date), n: r.late }) : t("reason.promised", { date: fmtDate(r.date) });
     if (r.why === "overdue") return t("reason.overdue", { n: r.days });
     if (r.why === "callback") return t("reason.callback", { date: fmtDate(r.date) });
@@ -449,7 +450,7 @@
     return `<li class="task${open ? " open" : ""}" data-task="${esc(c.id)}" data-g="${x.group}">
       <div class="task-main" data-toggle tabindex="0">
         <div class="task-top"><span class="card-name">${esc(c.name)}</span>${c.debt > 0 ? `<b class="money debt">${money(c.debt)}</b>` : ""}</div>
-        <div class="small">${x.reasons.map(reasonText).map(esc).join(" · ")}</div>${last}
+        <div class="small">${x.reasons.map(r => taskReasonText(r)).map(esc).join(" · ")}</div>${last}
       </div>
       ${hiddenRow ? "" : `<div class="task-actions">${tel}${can ? `<button type="button" class="secondary" data-remind>${t("today.reminded")}</button>` : ""}</div>`}
       ${open ? `<div class="task-more">
