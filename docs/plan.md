@@ -1383,6 +1383,13 @@ Việc cần làm:
   - Khoản thu xếp theo ngày trả tiền (giờ chỉ hiện khi ghi đúng ngày đó). Đơn hủy qua "Hủy việc giao" chỉ hiện một dòng Hủy việc giao, không thêm dòng "Hủy đơn".
   - Bộ thử: `scripts/kiem_dong_thoi_gian.mjs` 15/15; thử trình duyệt Hàng hoàn về (thêm phần thẻ) 68/68; quét màn 18/18.
 
+- 11/12/2026: **Chủ đổi quy tắc quyền xem giá vốn (đảo lại quy tắc "giá vốn chỉ chủ xem" ngày 06/12/2026), đang chờ chủ duyệt phạm vi chi tiết:**
+  - Kế toán được **xem** giá vốn sản phẩm, giá vốn dòng đơn, hàng hoàn hỏng, chi phí phát sinh, chi phí tháng để làm báo cáo; **không được sửa**. Bán hàng và marketing vẫn không thấy.
+  - Nhật ký thay đổi: chỉ chủ đọc thẳng; kế toán đọc qua hàm máy chủ, hàm chỉ che những gì vẫn chỉ chủ xem (không che giá vốn nữa).
+  - Phần B của Bước 3c (báo cáo Đơn hủy và hoàn) và các bộ thử sửa theo quy tắc mới.
+  - Chưa làm các phần A, B, C của Bước 3c cho đến khi chủ duyệt phạm vi này. AI đã liệt kê bảng, cột, hàm, màn sẽ đổi và phần vẫn chỉ chủ (nhóm Lương), chờ chủ trả lời "duyệt".
+  - Phát hiện khi rà (11/12/2026): từ 06/12/2026 kế toán vẫn đọc được giá vốn và chi phí qua nhật ký thay đổi (`audit_log` cho chủ và kế toán đọc). App không hiện nhật ký nên chỉ lộ khi gọi thẳng máy chủ. Theo quy tắc mới, phần còn cần che là nhóm Lương.
+
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
 2. Chỗ chạy app chính thức: chủ đã tự kiểm giá, điều khoản (báo 05/12/2026). Còn chờ chủ nói chốt chính thức Cloudflare Workers (cách 2) cho dữ liệu thật.
