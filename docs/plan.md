@@ -1373,7 +1373,8 @@ Việc cần làm:
   - Gợi ý ai chịu trong app: **quá hạn → khách chịu; trong hạn → theo lý do trả.** Vì vậy ca thử cũ "đổi ý trong hạn, hỏng, mặc định HH86 chịu" không còn đúng: Khách đổi ý giờ gợi ý khách chịu.
   - Hạn 14 ngày: từ ngày thứ 15 sau lần giao sau cùng, kế toán và bán hàng ghi trả hàng sẽ chờ chủ duyệt (trước là từ ngày 31).
   - Đã kiểm trên cơ sở dữ liệu tạm: bộ thử máy chủ `hang_hoan_ve` 86/86 và 11 bộ cũ liên quan đều đạt; số lãi tháng của app khớp máy chủ (4 tháng, 2 thời điểm, có cả khoản nợ hàng hỏng); thử logic `scripts/kiem_hang_hoan_ve.mjs` 34/34; thử trình duyệt `scripts/thu_trinh_duyet_hang_hoan_ve.cjs` 50/50 và quét màn 18/18.
-  - Còn lại của Phần 1: áp file lên bản chạy thử, chạy lại bộ thử trên đó, thử sao lưu ra 31 bảng.
+  - 11/12/2026: **Đã áp lên bản chạy thử** (khóa Supabase mới có quyền ghi Database, chủ tự tạo và lưu qua ô nhập khóa). Bản chạy thử có 31 bảng, hạn trả hàng 14 ngày. Trên bản chạy thử: `hang_hoan_ve` 86/86 và 11 bộ cũ liên quan đều đạt (bộ thử chạy trong một giao dịch rồi hủy, không để lại dữ liệu); thử sao lưu thật (`sao_luu.py xuat`) ra 31 bảng. Sửa mục 24 của bộ `thong_tin_cua_hang`: chỉ xét nhật ký ghi trong lần chạy thử, vì bản chạy thử đã có một dòng nhật ký thật từ trước (lỗi của bộ thử, không phải của app).
+  - Chưa đưa app mới lên Cloudflare: chờ chủ bảo.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).

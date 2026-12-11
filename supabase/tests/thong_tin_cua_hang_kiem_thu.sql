@@ -128,7 +128,10 @@ select t.as_admin();
 select t.ok('24 Nhật ký ghi lại các lần chủ sửa thông tin cửa hàng (người sửa, giá trị cũ và mới)', (
   select count(*) >= 4 and bool_and(actor = :O) from public.audit_log
    where table_name = 'settings' and new_data ? 'shop_name' and old_data is not null
-     and (old_data -> 'shop_tax_code') is distinct from (new_data -> 'shop_tax_code')));
+     and (old_data -> 'shop_tax_code') is distinct from (new_data -> 'shop_tax_code')
+     -- Chỉ xét các dòng ghi trong lần chạy thử này (cả bộ thử chạy trong một giao dịch nên now() không đổi);
+     -- bản chạy thử có thể đã có nhật ký thật từ trước (sửa 11/12/2026).
+     and at = now()));
 select t.ok('25 Sao lưu 31 bảng (từ Bước 3b), bảng Cài đặt có cột mới',
   (select count(*) = 31 from jsonb_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::jsonb))
   and (select (public.hh86_sao_luu_xuat() -> 'tables' -> 'settings')::text like '%bank_account_no%'));
