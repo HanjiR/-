@@ -782,6 +782,29 @@
     return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "D")
       .replace(/[^A-Za-z0-9 ]/g, " ").replace(/\s+/g, " ").trim().toUpperCase().slice(0, 25);
   }
+  // Nội dung chuyển khoản trên phiếu (11/12/2026): "HH86 " + tên khách không dấu, tối đa 25 ký tự tính cả "HH86 ".
+  // Tên dài thì cắt ở chỗ cách giữa hai chữ (một chữ quá dài thì cắt cứng).
+  // Có khách khác cùng tên (so sau khi bỏ dấu và cắt gọn) thì thêm 3 số cuối điện thoại; thiếu điện thoại hoặc
+  // vẫn trùng 3 số đó thì thêm phần số của mã khách (KH-0012 → 0012). Tên trống thì dùng mã khách.
+  const TRANSFER_MAX = 25;
+  function fitWords(s, max) {
+    if (s.length <= max) return s;
+    const cut = s.slice(0, max + 1), sp = cut.lastIndexOf(" ");
+    return (sp > 0 ? cut.slice(0, sp) : s.slice(0, max)).trim();
+  }
+  function transferNote(prefix, c, customers) {
+    const head = transferInfo(prefix), room = TRANSFER_MAX - head.length - 1;
+    const codeTail = cc => transferInfo(String(cc.code || "").replace(/\D/g, "") || cc.code);
+    const nameOf = cc => fitWords(transferInfo(cc.name), room);
+    const name = nameOf(c);
+    if (!name) return transferInfo(head + " " + codeTail(c));
+    const same = (customers || []).filter(x => x.id !== c.id && nameOf(x) === name);
+    if (!same.length) return head + " " + name;
+    const tail = cc => digits(cc.phone).slice(-3);
+    const mine = tail(c);
+    const suffix = mine.length === 3 && !same.some(x => tail(x) === mine) ? mine : codeTail(c);
+    return head + " " + fitWords(name, room - suffix.length - 1) + " " + suffix;
+  }
   // Trả null khi thiếu thông tin (phiếu bỏ phần chuyển khoản, không báo lỗi).
   function vietQrPayload(o) {
     const bin = String(o.bin || ""), acc = String(o.account || ""), amount = Number(o.amount);
@@ -800,7 +823,7 @@
     return { name: v("shop_name"), address: v("shop_address"), phone: v("shop_phone"), tax: v("shop_tax_code"), bank };
   }
 
-  root.HH86Logic = { RETAIL_GROUP, BANK_BINS, crc16, transferInfo, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
+  root.HH86Logic = { RETAIL_GROUP, BANK_BINS, crc16, transferInfo, transferNote, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
     todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, adjustmentGroups, effectiveLines, effKg, RETURN_DAYS,

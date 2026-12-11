@@ -1324,10 +1324,16 @@ Việc cần làm:
   - Kiểm tra với cước 40.000: trường hợp 1 không đổi gì; trường hợp 2 công nợ +40.000, chi phí +40.000, lãi không đổi, tiền ra +40.000; trường hợp 3 lãi −40.000, tiền ra +40.000.
 - 07/12/2026: **Chủ duyệt bước nhỏ "Thông tin bên bán trên Phiếu giao hàng"** (làm trong lúc chủ kiểm tra 3a, không đụng phần cước):
   - Thêm 7 cột vào bảng Cài đặt đang có (không tạo bảng mới, sao lưu vẫn 30 bảng): tên cửa hàng, địa chỉ, điện thoại hoặc Zalo, mã số thuế (tùy chọn), ngân hàng (chọn từ danh sách, lưu mã ngân hàng 6 số theo chuẩn VietQR), số tài khoản, tên chủ tài khoản. Chỉ chủ sửa; chủ, kế toán, bán hàng đọc; nhật ký thay đổi có sẵn. Không ghi cứng thông tin cửa hàng trong code hay tài liệu.
-  - Phiếu: đầu phiếu in tên, địa chỉ, ĐT/Zalo, MST; cuối phiếu in thông tin chuyển khoản, mã QR VietQR điền sẵn số còn phải thu, nội dung "PHIEU <số phiếu>" (không dấu, không ký hiệu #); ô ký tên người nhận và người giao. Đơn đã trả đủ thì không có mã QR. Ô nào trống thì phiếu bỏ phần đó, không báo lỗi. Thiếu ngân hàng hoặc số tài khoản thì không in phần chuyển khoản. Phiếu không có giá vốn, chi phí.
+  - Phiếu: đầu phiếu in tên, địa chỉ, ĐT/Zalo, MST; cuối phiếu in thông tin chuyển khoản, mã QR VietQR điền sẵn số còn phải thu, nội dung "PHIEU <số phiếu>" (không dấu, không ký hiệu #; **đổi ngày 11/12/2026**, xem mục dưới); ô ký tên người nhận và người giao. Đơn đã trả đủ thì không có mã QR. Ô nào trống thì phiếu bỏ phần đó, không báo lỗi. Thiếu ngân hàng hoặc số tài khoản thì không in phần chuyển khoản. Phiếu không có giá vốn, chi phí.
   - Mã QR vẽ ngay trong app bằng thư viện qrcode-generator 2.0.4 (MIT), lưu trong `app/vendor`, không gọi dịch vụ ngoài.
   - Bỏ dòng chữ cố định "HH86 Food · Đặc sản Hạ Long" ở đầu phiếu.
 - 07/12/2026: **Nút "Lưu ảnh phiếu"** trong màn Phiếu giao hàng (chỉ ở bản gửi khách; bản nội bộ không có nút để tránh gửi nhầm tên loại đầy đủ). Bấm một lần ra ảnh PNG chỉ gồm phiếu, tên "Phieu <số>.png". Điện thoại: mở khung chia sẻ của máy (gửi Zalo); máy tính hoặc máy không có khung chia sẻ: tải ảnh về. App tự vẽ phiếu và mã QR lên khung vẽ của trình duyệt; không thêm thư viện, không gọi dịch vụ ngoài, không đổi bảng. Thu gọn bố cục phiếu: điện thoại và mã số thuế chung một dòng, phần chuyển khoản dạng "Nhãn: giá trị" bên trái, mã QR 140px bên phải.
+
+- 11/12/2026: **Chủ đổi nội dung chuyển khoản trên Phiếu giao hàng** (mã QR, phần chuyển khoản trên phiếu và ảnh phiếu): từ "PHIEU <số phiếu>" thành "HH86 " + tên khách không dấu, không ký hiệu, in hoa, tối đa 25 ký tự tính cả "HH86 ". Số tiền điền sẵn giữ nguyên. Không đổi bảng, không thêm thư viện.
+  - Tên dài: cắt ở chỗ cách giữa hai chữ; một chữ quá dài thì cắt cứng. Tên trống thì dùng phần số của mã khách.
+  - Khách khác cùng tên (so sau khi bỏ dấu và cắt gọn): thêm 3 số cuối điện thoại. Thiếu điện thoại, hoặc trùng cả 3 số cuối, thì thêm phần số của mã khách (KH-0012 → 0012).
+  - Việc so trùng dùng danh sách khách mà người đang mở phiếu được xem. Bán hàng chỉ thấy khách mình phụ trách, nên phiếu do bán hàng mở có thể không thêm số khi khách trùng tên thuộc người khác.
+  - Bộ thử `scripts/kiem_phieu_noi_dung_ck.mjs` (20 thử, dữ liệu giả).
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).

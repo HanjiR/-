@@ -2266,9 +2266,11 @@
     return `<div class="slip-shop" data-slip-shop-block>${shop.name ? `<div class="slip-shop-name" data-slip-shop="name">${esc(shop.name)}</div>` : ""}
       ${lines.length ? `<div class="slip-shop-lines small">${lines.join("")}</div>` : ""}</div>`;
   }
-  function slipPayHtml(shop, o, left) {
+  // Nội dung chuyển khoản: "HH86 " + tên khách không dấu (11/12/2026, thay cho "PHIEU <số phiếu>").
+  const slipTransferNote = c => L.transferNote(t("slip.payInfoPrefix"), c, D.customers);
+  function slipPayHtml(shop, c, left) {
     if (!shop.bank) return "";
-    const info = t("slip.payInfoValue", { no: o.no });
+    const info = slipTransferNote(c);
     const payload = left > 0 ? L.vietQrPayload({ bin: shop.bank.bin, account: shop.bank.account, amount: left, info }) : null;
     return `<div class="slip-pay" data-slip-pay>
       <div class="slip-pay-title">${t("slip.payTitle")}</div>
@@ -2294,7 +2296,7 @@
   // Nội dung lấy từ cùng số liệu với phiếu trên màn hình (bản gửi khách). Điện thoại: mở khung chia sẻ; máy tính: tải ảnh về.
   function slipModel(x) {
     const { c, o, forCustomer, na, when, ef, left, shop, status } = x;
-    const info = t("slip.payInfoValue", { no: o.no });
+    const info = slipTransferNote(c);
     const payload = shop.bank && left > 0 ? L.vietQrPayload({ bin: shop.bank.bin, account: shop.bank.account, amount: left, info }) : null;
     return {
       no: o.no,
@@ -2473,7 +2475,7 @@
           <div class="row"><span>${t("slip.paidStatus")}</span><span><b>${status}</b></span></div>
         </div>
         ${ef.adjusted ? `<p class="small muted" data-slip-adjusted>${t("slip.adjusted")}</p>` : ""}
-        ${slipPayHtml(shop, o, left)}
+        ${slipPayHtml(shop, c, left)}
         ${slipSignHtml()}
       </div>
       ${forCustomer ? `<button type="button" class="primary" data-slip-save>${t("slip.saveImage")}</button>

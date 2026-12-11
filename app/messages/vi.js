@@ -276,7 +276,7 @@ window.HH86_MESSAGES = {
   "slip.payName": "Chủ tài khoản",
   "slip.payAmount": "Số tiền còn phải thu",
   "slip.payInfo": "Nội dung",
-  "slip.payInfoValue": "PHIEU {no}",
+  "slip.payInfoPrefix": "HH86",
   "slip.qrAlt": "Mã QR chuyển khoản {amount}, nội dung {info}",
   "slip.qrHint": "Quét mã bằng app ngân hàng: số tiền và nội dung đã điền sẵn.",
   "slip.signReceiver": "Người nhận",
