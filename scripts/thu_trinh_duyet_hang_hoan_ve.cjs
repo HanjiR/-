@@ -55,6 +55,9 @@ const T = {
     rg("g4", "o4", "c4", "l4", 2, "discard", "customer"),
   ],
 };
+// 12 lần liên hệ giả cho khách c3, để thẻ Dòng thời gian có hơn 15 việc (thử nút "Xem thêm").
+T.contacts = Array.from({ length: 12 }, (_, i) => ({ id: "k" + i, customer_id: "c3", contacted_at: iso(now - (i + 2) * 864e5), task_group: "debt", action: "reminded",
+  channel: "call", response_code: null, customer_said: "Hẹn tuần sau (giả)", next_step: null, call_back_on: null, promised_pay_on: null, outcome: null, lost_reason: null, created_by: U }));
 const VIEW = { receivables: u => (u.searchParams.get("source_kind") || "").endsWith("damage") ? [{ id: "rd4", returned_goods_id: "g4" }] : [] };
 const RPC = { hh86_so_lieu_thang: { revenue: 0, cost: 0, gross: 0, order_expenses: 0, profit_after: 0, general_expenses: 0, salary_total: 0, net: 0 }, hh86_tien_tuan: [{}], hh86_thang_da_chot: false,
   hh86_gia_von_hang_hoan: [{ id: "g1", unit_cost: 80000 }, { id: "g2", unit_cost: 80000 }, { id: "g9", unit_cost: 80000 }, { id: "g4", unit_cost: 80000 }],
@@ -128,6 +131,19 @@ async function run(browser, role) {
   const cost2 = await txt('[data-rg="g2"] [data-rg-cost]');
   ok(`[${role}] giá vốn hàng về ${seeCost ? "thấy" : "không thấy"}`, seeCost ? !!cost2 && cost2.includes("80.000") && cost2.includes("160.000") : cost2 === null, cost2);
   ok(`[${role}] nút Bỏ dòng ${role === "owner" ? "có" : "không có"}`, (await has('[data-orgvoid="g2"]')) === (role === "owner") && !(await has('[data-orgvoid="g9"]')));
+
+  // Thẻ Dòng thời gian (Bước 3b Phần 2): có đủ việc, mới nhất trước, không có nút thao tác, giá vốn theo quyền, "Xem thêm".
+  const tl = await pg.$$eval("[data-timeline] [data-tl]", els => els.map(e => e.dataset.tl));
+  const days = await pg.$$eval("[data-timeline] [data-tl-day]", els => els.map(e => e.dataset.tlDay));
+  ok(`[${role}] Dòng thời gian hiện 15 việc đầu`, tl.length === 15, tl);
+  ok(`[${role}] Dòng thời gian mới nhất trước`, days.every((d, i) => i === 0 || days[i - 1] > d) && days[0] === today, days);
+  ok(`[${role}] Dòng thời gian có hàng về và điều chỉnh hôm nay`, tl.slice(0, 4).filter(x => x === "returned").length === 3 && tl.includes("adjustment"), tl);
+  ok(`[${role}] Dòng thời gian không có nút thao tác`, !(await has("[data-timeline] button")));
+  ok(`[${role}] Dòng thời gian: giá vốn ${seeCost ? "thấy" : "không thấy"}`, (await has("[data-timeline] [data-rg-cost]")) === seeCost);
+  await pg.click("[data-tlmore]"); await pg.waitForTimeout(150);
+  const tl2 = await pg.$$eval("[data-timeline] [data-tl]", els => els.map(e => e.dataset.tl));
+  ok(`[${role}] Xem thêm hiện hết`, tl2.length === 18 && tl2.includes("order") && tl2.includes("delivered") && !(await has("[data-tlmore]")), tl2);
+  await look("Dòng thời gian (đã mở hết)");
 
   // Khách quá hạn: nhãn "Chưa ghi hàng về" (chủ, kế toán), nút ghi (chủ).
   await profile("c1"); await look("Hồ sơ khách chưa ghi hàng về");

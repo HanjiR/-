@@ -572,6 +572,46 @@
     return Object.values(g).sort((a, b) => (a.at || "").localeCompare(b.at || ""));
   }
 
+  // Thẻ "Dòng thời gian" của một khách (Bước 3b Phần 2, 11/12/2026): gom mọi việc đã có trong dữ liệu đang tải, không thêm bảng.
+  // Mỗi việc: { type, date (ngày theo giờ Việt Nam, hoặc ngày trả tiền), at (giờ ghi, để xếp trong ngày), ... }.
+  // Dữ liệu đã lọc theo quyền người xem ở máy chủ, nên ai thấy gì theo đúng quyền hiện tại.
+  function customerEvents(D, c) {
+    const out = [], day = at => at ? dateOf(at) : null;
+    const add = (type, at, extra, date) => { const d = date || day(at); if (d) out.push(Object.assign({ type, date: d, at: at || "" }, extra)); };
+    (c.orders || []).forEach(o => {
+      add("order", o.createdAt, { o }, o.createdAt ? null : o.orderedOn);
+      if (o.deliveredAt) add("delivered", o.deliveredAt, { o });
+      if (o.cancelRequestedAt && o.status !== "cancelled") add("cancelRequest", o.cancelRequestedAt, { o });
+      const viaRev = (o.reversals || []).some(r => r.kind === "cancel_order" && r.status === "approved");
+      if (o.status === "cancelled" && !viaRev) add("cancelled", o.cancelledAt, { o });
+      adjustmentGroups(o.adjustments).forEach(g => add("adjustment", g.at, { o, g }));
+      (o.reversals || []).forEach(r => add("reversal", r.at, { o, r }));
+      (o.shippings || []).forEach(x => add("shipping", x.at, { o, x }));
+      (o.returned || []).forEach(g => add("returned", g.at, { o, g }));
+    });
+    const noOf = Object.fromEntries((c.orders || []).map(o => [o.id, o.no]));
+    (D.payments || []).filter(p => p.customer_id === c.id).forEach(p =>
+      add("payment", p.created_at, { p, orderNo: p.order_id ? (noOf[p.order_id] ?? null) : null }, p.paid_on));
+    (c.payments || []).forEach(p => {
+      if (p.release) add("release", p.at, { p }, p.date);
+      else if (p.refund) add("refund", p.at, { p }, p.date);
+    });
+    (D.depositUses || []).filter(u => u.customer_id === c.id).forEach(u =>
+      add("depositUse", u.created_at, { u, orderNo: u.order_id ? (noOf[u.order_id] ?? null) : null }));
+    (D.contacts || []).filter(x => x.customer_id === c.id).forEach(x => add("contact", x.contacted_at, { x }));
+    (D.balanceChecks || []).filter(x => x.customer_id === c.id).forEach(x => add("balanceCheck", x.created_at, { x }));
+    return out.sort((a, b) => b.date.localeCompare(a.date) || b.at.localeCompare(a.at));
+  }
+  // Gom việc theo ngày (mới nhất trước), chỉ lấy n việc đầu. Trả về { days: [{ date, items }], total }.
+  function timelineDays(events, n) {
+    const days = [];
+    events.slice(0, n).forEach(e => {
+      const last = days[days.length - 1];
+      if (last && last.date === e.date) last.items.push(e); else days.push({ date: e.date, items: [e] });
+    });
+    return { days, total: events.length };
+  }
+
   // Số đã sửa của đơn đã giao (06/12/2026): dòng đơn + điều chỉnh đã duyệt (giao thiếu, trả hàng, giao nhầm, sửa ghi sai,
   // đổi giá). Mỗi dòng đơn vẫn một dòng; điều chỉnh cùng sản phẩm, cùng đơn giá gộp vào dòng đó, khác thì thành dòng mới.
   // Đổi giá (không có số lượng) cộng vào tiền của dòng. Dòng về 0 thì bỏ. unitOf(sku) cho đơn vị của sản phẩm mới.
@@ -899,6 +939,6 @@
   root.HH86Logic = { RETAIL_GROUP, BANK_BINS, crc16, transferInfo, transferNote, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
-    todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, suggestPayer, returnSources, missingReturned, adjustmentGroups, effectiveLines, effKg, RETURN_DAYS,
+    todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, suggestPayer, returnSources, missingReturned, customerEvents, timelineDays, adjustmentGroups, effectiveLines, effKg, RETURN_DAYS,
     todayCollect, debtSchedule, deliveriesDue, latestBalanceChecks };
 })(typeof window !== "undefined" ? window : globalThis);

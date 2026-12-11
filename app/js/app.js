@@ -276,6 +276,7 @@
   // ---------- Hồ sơ khách ----------
   const sheetState = { customerId: null, confirmDeliver: null, notice: "", busy: false };
   function openCustomer(id, notice) {
+    if (sheetState.customerId !== id) sheetState.tlShown = 0;
     sheetState.customerId = id; sheetState.confirmDeliver = null; sheetState.notice = notice || "";
     renderSheet();
     $("sheet").hidden = false;
@@ -381,6 +382,61 @@
       ${o.released ? `<div class="small release-note" data-hist-released>${t("release.onOrder", { amount: money(o.released) })}</div>` : ""}
       ${actions ? `<div class="hist-actions">${actions}</div>` : ""}</li>`;
   }
+  // ---------- Bước 3b Phần 2 (11/12/2026): thẻ "Dòng thời gian" trên màn khách ----------
+  // Gom mọi việc của khách theo ngày, mới nhất trước. Chỉ đọc dữ liệu đang có; ai thấy gì theo đúng quyền hiện tại
+  // (giá vốn hàng hoàn về vẫn chỉ chủ và kế toán thấy). Không có nút thao tác trong thẻ: thao tác ở Lịch sử đơn.
+  const TL_STEP = 15;
+  function tlItem(e) {
+    const o = e.o, no = o ? o.no : null, na = t("common.na");
+    let label = "", body = "";
+    switch (e.type) {
+      case "order": label = t("tl.order", { no, amount: money(o.total), date: fmtDate(o.deliveryOn) }); body = t("tl.by", { who: whoName(o.createdBy) }); break;
+      case "delivered": label = t("tl.delivered", { no, amount: money(o.total) }); body = o.deliveredBy ? t("tl.by", { who: o.deliveredBy }) : ""; break;
+      case "cancelRequest": label = t("tl.cancelRequest", { no }); body = [reasonText(o.cancelReasonCode, o.cancelReason), t("tl.by", { who: whoName(o.cancelRequestedBy) })].filter(Boolean).join(" · "); break;
+      case "cancelled": label = t("tl.cancelled", { no, kind: o.cancelKind ? t("ckind." + o.cancelKind) : na }); body = reasonText(o.cancelReasonCode, o.cancelReason); break;
+      case "adjustment": label = t("tl.adjustment", { no }); body = adjText(e.g) + " · " + t("adj.status." + e.g.status) + " · " + t("tl.by", { who: whoName(e.g.by) }); break;
+      case "reversal": label = t("tl.reversal", { no }); body = revText(e.r); break;
+      case "shipping": return { label: t("tl.shipping", { no }), html: shipLineHtml(e.x, true) };
+      case "returned": return { label: t("tl.returned", { no }), html: rgLineHtml(e.g, true) };
+      case "payment": {
+        const p = e.p;
+        label = t(p.is_deposit ? "tl.deposit" : "tl.payment", { amount: money(Number(p.amount)), method: t("pay.method." + p.method) });
+        body = [e.orderNo !== null && e.orderNo !== undefined ? t("tl.forOrder", { no: e.orderNo }) : "",
+          p.status === "pending" ? t("profile.paymentPending") : p.status === "rejected" ? t("profile.paymentRejected") : "",
+          t("tl.by", { who: whoName(p.created_by) })].filter(Boolean).join(" · ");
+        break;
+      }
+      case "release": label = t(e.p.toDeposit ? "tl.releaseDeposit" : "tl.release", { amount: money(e.p.amount), no: e.p.orderNo === null ? na : e.p.orderNo }); body = e.p.reason || ""; break;
+      case "refund": label = t("tl.refund", { amount: money(e.p.amount), method: t("pay.method." + e.p.method) });
+        body = [e.p.reason, t("tl.status." + e.p.status), t("tl.by", { who: whoName(e.p.by) })].filter(Boolean).join(" · "); break;
+      case "depositUse": label = t("tl.depositUse", { amount: money(Number(e.u.amount)), no: e.orderNo === null ? na : e.orderNo });
+        body = t("tl.status." + e.u.status) + " · " + t("tl.by", { who: whoName(e.u.created_by) }); break;
+      case "contact": {
+        const x = e.x;
+        label = t("tl.contact", { action: t("action." + x.action), channel: t("channel." + x.channel), group: t("group." + x.task_group) });
+        body = [x.response_code ? "“" + t("resp." + x.response_code) + "”" : "", x.customer_said || "",
+          x.promised_pay_on ? t("profile.contactPromise", { date: fmtDate(x.promised_pay_on) }) : "", t("tl.by", { who: whoName(x.created_by) })].filter(Boolean).join(" · ");
+        break;
+      }
+      case "balanceCheck": label = t("tl.balanceCheck"); body = checkText(e.x); break;
+      default: return null;
+    }
+    return { label, html: body ? `<div class="small">${esc(body)}</div>` : "" };
+  }
+  function timelineHtml(c) {
+    const shown = sheetState.tlShown || TL_STEP;
+    const { days, total } = L.timelineDays(L.customerEvents(D, c), shown);
+    if (!total) return `<div class="block-title section">${t("tl.title")}</div><p class="muted small" data-tl-empty>${t("tl.empty")}</p>`;
+    return `<div class="block-title section">${t("tl.title")}</div>
+      <ol class="tl" data-timeline>${days.map(d => `<li class="tl-day" data-tl-day="${esc(d.date)}"><div class="tl-date"><b>${fmtDate(d.date)}</b></div>
+        <ul class="tl-items">${d.items.map(e => {
+          const it = tlItem(e); if (!it) return "";
+          // Giờ chỉ hiện khi việc ghi đúng ngày đó (khoản thu có thể ghi muộn hơn ngày trả tiền).
+          const hm = e.at && L.dateOf(e.at) === d.date ? vnParts(e.at).hm + " · " : "";
+          return `<li class="tl-item" data-tl="${e.type}"><div class="small"><span class="muted">${hm}</span><b>${esc(it.label)}</b></div>${it.html}</li>`;
+        }).join("")}</ul></li>`).join("")}</ol>
+      ${total > shown ? `<button type="button" class="link" data-tlmore>${t("tl.more", { n: Math.min(TL_STEP, total - shown), left: total - shown })}</button>` : ""}`;
+  }
   function renderSheet() {
     const c = findCustomer(sheetState.customerId);
     const st = statusOf(c);
@@ -420,6 +476,7 @@
         <dt>${t("customers.owner")}</dt><dd>${esc(c.owner || na)}</dd>
       </dl>
       <button type="button" class="primary big" data-order="${esc(c.id)}">${t("customers.createOrder")}</button>
+      ${timelineHtml(c)}
       <div class="block-title section">${t("profile.history")}</div>
       ${c.orders.some(o => o.status === "delivered") ? `<p class="muted small">${t("history.tapForSlip")}</p>` : ""}
       <ul class="hist-list">${c.orders.length ? c.orders.map(historyRow).join("") : `<li class="muted small">${t("profile.historyEmpty")}</li>`}</ul>
@@ -3129,6 +3186,7 @@
       if (b) { $("sheet").hidden = true; newOrder(b.dataset.order); show("order"); return; }
       const c = findCustomer(sheetState.customerId);
       if (!c) return;
+      if (e.target.closest("[data-tlmore]")) { sheetState.tlShown = (sheetState.tlShown || TL_STEP) + TL_STEP; renderSheet(); return; }
       const pay = e.target.closest("[data-pay]");
       if (pay) { openPay(pay.dataset.pay, "pay"); return; }
       const depo = e.target.closest("[data-deposit]");
