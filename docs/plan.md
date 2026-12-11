@@ -1356,6 +1356,12 @@ Việc cần làm:
   - **Còn thiếu:** đề xuất cách ghi "khách chịu" (chờ chủ duyệt); cột hạn trả hàng trong Cài đặt (chờ duyệt); bộ thử máy chủ `supabase/tests/hang_hoan_ve_kiem_thu.sql`; `supabase/sao-luu/sao_luu.py` thêm `returned_goods` (31 bảng); `supabase/README.md`; app: nạp dữ liệu, nút "Ghi hàng hoàn về", "Bỏ dòng", nhãn "Chưa ghi hàng về", cảnh báo "Quá hạn trả hàng", dòng "Hàng hoàn hỏng" ở báo cáo tháng (app và máy chủ cùng số); chữ trong `messages/vi.js`; thử trình duyệt; áp lên bản chạy thử và thử sao lưu ra 31 bảng.
   - **Cách chạy bộ thử máy chủ khi chưa có khóa:** dựng PostgreSQL 16 có sẵn trong máy làm việc, thêm phần giả lập Supabase tối thiểu (vai trò `anon`, `authenticated`, `service_role`; bảng `auth.users`; hàm `auth.uid()` đọc `request.jwt.claim.sub`), chạy lần lượt mọi file `migrations`, rồi chạy bộ thử bằng `psql`. Đã kiểm: bộ thử Bước 3a chạy theo cách này ra 86/86, giống trên Supabase. Đây chỉ là bước thử trước; vẫn phải chạy lại trên bản chạy thử khi có khóa.
 
+- 11/12/2026: **Chủ duyệt đề xuất bổ sung Bước 3b** (hạn trả hàng và "ai chịu"), kèm một chỉnh: khách chịu áp dụng cả khi hủy (chờ đề xuất chi tiết):
+  - Bảng Cài đặt thêm `return_days` (hạn trả hàng, mặc định 14, từ 1 đến 365, chỉ chủ sửa, có nhật ký). Máy chủ và app đọc ô này thay số 30. Quá hạn không chặn: chủ vẫn ghi, app hiện cảnh báo "Quá hạn trả hàng" và gợi ý khách chịu; kế toán, bán hàng ghi quá hạn thì chờ chủ duyệt như trước.
+  - Hàng hoàn về: cột `payer` (ai chịu: HH86 hoặc khách, bắt buộc khi hỏng), gợi ý theo hạn (trong hạn HH86 chịu, quá hạn khách chịu, không phụ thuộc lý do), chủ đổi được.
+  - Khách chịu khi trả hàng: máy chủ ghi dòng điều chỉnh ngược loại mới `customer_bears` ("Khách chịu hàng hỏng"), cùng sản phẩm, số lượng, đơn giá, đã duyệt; công nợ tính lại phần đó (gồm thu thêm như đơn gốc), lãi tháng không giảm thêm. Cột `returned_goods.charge_adjustment_id`. Bỏ dòng thì máy chủ ghi dòng điều chỉnh trừ lại; tiền dư thành trả trước như Bước 1. Chỉ máy chủ tạo loại này.
+  - Sao lưu vẫn 31 bảng. Bộ thử Phần 2 cũ (hạn 30 ngày) sửa theo hạn trong Cài đặt.
+
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
 2. Chỗ chạy app chính thức: chủ đã tự kiểm giá, điều khoản (báo 05/12/2026). Còn chờ chủ nói chốt chính thức Cloudflare Workers (cách 2) cho dữ liệu thật.
