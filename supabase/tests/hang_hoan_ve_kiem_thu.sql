@@ -141,7 +141,7 @@ select t.as_admin();
 select t.ok('01 Hạn trả hàng mặc định 14 ngày', (select return_days = 14 from public.settings where id = 1));
 select t.ok('02 Sao lưu 31 bảng, có bảng Hàng hoàn về', (
   select count(*) = 31 and bool_or(k = 'returned_goods') from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json) k));
-select t.ok('03 Có mốc áp dụng nhãn "Chưa ghi hàng về" (hôm nay)', public.hh86_hang_hoan_tu() > now() - interval '1 day');
+select t.ok('03 Có mốc áp dụng nhãn "Chưa ghi hàng về" (lúc áp bản sửa, không sau bây giờ)', public.hh86_hang_hoan_tu() <= now());
 
 -- B. Trong hạn, hỏng, HH86 chịu (lý do Hàng lỗi) --------------------------------------------------------------------------
 select t.as_user(:O);
@@ -410,7 +410,7 @@ select t.blocked('83 Chủ gõ tay giá vốn khi ghi: bị chặn (máy chủ t
 select t.as_admin();
 select t.ok('84 Nhật ký có đủ 8 lần ghi và 3 lần bỏ dòng hàng hoàn về', (
   select count(*) filter (where action = 'insert') = 8 and count(*) filter (where action = 'update') = 3
-    from public.audit_log where table_name = 'returned_goods'));
+    from public.audit_log where table_name = 'returned_goods' and at = now()));
 
 -- Kết quả -----------------------------------------------------------------------------------
 select t.as_admin();

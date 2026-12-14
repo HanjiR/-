@@ -111,8 +111,8 @@ create function t.ke_toan_thay() returns text language sql as $f$
     (select coalesce(json_agg(e order by e.id)::text, '') from public.monthly_expenses e where e.month between '2025-01-01' and '2025-12-01'),
     (select coalesce(json_agg(c order by c.id)::text, '') from public.expense_categories c),
     (select coalesce(json_agg(n order by n.id)::text, '') from public.hh86_nhat_ky(p_from => now()) n),
-    t.err($$insert into public.monthly_expenses (month, category_id, amount, note) values ('2025-05-01', t.cat('Lương thợ'), -1, 'Dò (giả)')$$),
-    t.err($$insert into public.monthly_expenses (month, category_id, amount, note) values ('2025-05-01', t.cat('Lương thợ'), -7777000, 'Dò (giả)')$$),
+    t.err($$insert into public.monthly_expenses (month, category_id, amount, note) values ('2025-05-01', t.cat('T Lương thợ (giả)'), -1, 'Dò (giả)')$$),
+    t.err($$insert into public.monthly_expenses (month, category_id, amount, note) values ('2025-05-01', t.cat('T Lương thợ (giả)'), -7777000, 'Dò (giả)')$$),
     t.err($$insert into public.month_closes (month, action) values ('2025-05-01', 'close')$$))
 $f$;
 create table t.snap (k text primary key, v text);
@@ -140,13 +140,18 @@ select t.runs('00b Y1 giao ngày 15/04/2025, Y2 giao ngày 10/05/2025', $q$
   select t.deliver_at('20000000-0000-0000-0000-000000000e02', '2025-05-10 10:00:00+07', '2025-05-10');
 $q$);
 select t.as_user(:O);
+select t.runs('00b2 Chủ thêm 7 loại chi phí giả của bộ thử (3 loại Lương)', $q$
+  insert into public.expense_categories (name, is_salary, sort_order) values
+    ('T Thuê xưởng (giả)', false, 901), ('T Điện nước (giả)', false, 902), ('T Quảng cáo (giả)', false, 903), ('T Khác (giả)', false, 904),
+    ('T Lương thợ (giả)', true, 905), ('T Lương chủ (giả)', true, 906), ('T Lương sales (giả)', true, 907);
+$q$);
 select t.runs('00c Chủ ghi chi phí phát sinh 13.000 cho Y1 và chi phí chung tháng 04, 05', $q$
   insert into public.order_expenses (order_id, kind, amount) values ('20000000-0000-0000-0000-000000000e01', 'ice', 13000);
-  insert into public.monthly_expenses (month, category_id, amount) values ('2025-04-01', t.cat('Thuê xưởng'), 4321000);
-  insert into public.monthly_expenses (month, category_id, amount) values ('2025-04-01', t.cat('Điện nước'), 456000);
-  insert into public.monthly_expenses (month, category_id, amount) values ('2025-04-01', t.cat('Lương thợ'), 7777000);
-  insert into public.monthly_expenses (month, category_id, amount) values ('2025-04-01', t.cat('Lương chủ'), 1111000);
-  insert into public.monthly_expenses (month, category_id, amount) values ('2025-05-01', t.cat('Quảng cáo'), 222000);
+  insert into public.monthly_expenses (month, category_id, amount) values ('2025-04-01', t.cat('T Thuê xưởng (giả)'), 4321000);
+  insert into public.monthly_expenses (month, category_id, amount) values ('2025-04-01', t.cat('T Điện nước (giả)'), 456000);
+  insert into public.monthly_expenses (month, category_id, amount) values ('2025-04-01', t.cat('T Lương thợ (giả)'), 7777000);
+  insert into public.monthly_expenses (month, category_id, amount) values ('2025-04-01', t.cat('T Lương chủ (giả)'), 1111000);
+  insert into public.monthly_expenses (month, category_id, amount) values ('2025-05-01', t.cat('T Quảng cáo (giả)'), 222000);
 $q$);
 select t.ok('00d Số liệu tháng 04 của chủ đúng như tính tay (để các mục sau có ý nghĩa)', (
   select (f->>'profit_after')::bigint = 257000 and (f->>'general_expenses')::bigint = 13665000 and (f->>'salary_total')::bigint = 8888000
@@ -178,7 +183,7 @@ select t.blocked('11 Kế toán không thêm được chi phí phát sinh', $$in
 select t.blocked('12 Kế toán không sửa được chi phí phát sinh', $$update public.order_expenses set amount = 1$$);
 select t.blocked('13 Kế toán không thêm được loại chi phí', $$insert into public.expense_categories (name) values ('Thử (giả)')$$);
 select t.blocked('14 Kế toán không đổi được loại Lương thành loại thường (để lộ số Lương)', $$update public.expense_categories set is_salary = false$$);
-select t.blocked('15 Kế toán không ghi được chi phí chung', $$insert into public.monthly_expenses (month, category_id, amount) values ('2025-05-01', t.cat('Quảng cáo'), 1)$$);
+select t.blocked('15 Kế toán không ghi được chi phí chung', $$insert into public.monthly_expenses (month, category_id, amount) values ('2025-05-01', t.cat('T Quảng cáo (giả)'), 1)$$);
 select t.blocked('16 Kế toán không chốt được tháng', $$insert into public.month_closes (month, action) values ('2025-04-01', 'close')$$);
 select t.blocked('17 Kế toán không xuất được bản sao lưu (có số Lương)', $$select public.hh86_sao_luu_xuat()$$);
 
@@ -224,8 +229,8 @@ select t.ok('27 Mọi con số kế toán thấy (số liệu 2 tháng, lần ch
 select t.runs('28 Chụp lại mọi thứ kế toán thấy, trước khi chủ thêm Lương tháng 05', $$insert into t.snap values ('truoc', t.ke_toan_thay())$$);
 select t.as_user(:O);
 select t.runs('29 Chủ thêm Lương thợ 7.777.000 và Lương sales 3.333.000 cho tháng 05 (đang mở)', $q$
-  insert into public.monthly_expenses (month, category_id, amount) values ('2025-05-01', t.cat('Lương thợ'), 7777000);
-  insert into public.monthly_expenses (month, category_id, amount) values ('2025-05-01', t.cat('Lương sales'), 3333000);
+  insert into public.monthly_expenses (month, category_id, amount) values ('2025-05-01', t.cat('T Lương thợ (giả)'), 7777000);
+  insert into public.monthly_expenses (month, category_id, amount) values ('2025-05-01', t.cat('T Lương sales (giả)'), 3333000);
 $q$);
 select t.ok('30 Phép thử có ý nghĩa: số của chủ tháng 05 đổi (Lương 11.110.000, chi phí chung 11.332.000)', (
   select (f->>'salary_total')::bigint = 11110000 and (f->>'general_expenses')::bigint = 11332000
@@ -235,8 +240,8 @@ select t.runs('31 Chụp lại mọi thứ kế toán thấy, sau khi chủ thê
 select t.ok('32 Mọi thứ kế toán thấy GIỐNG HỆT trước và sau khi thêm Lương (kể cả lỗi khi thử ghi số âm vào nhóm Lương) → không suy ra được Lương', (
   select a.v = b.v and length(a.v) > 1000 from t.snap a, t.snap b where a.k = 'truoc' and b.k = 'sau'));
 select t.ok('33 Thử ghi số âm vào nhóm Lương không dò được tổng Lương: −1 và −7.777.000 cùng một lỗi', (
-  select t.err($$insert into public.monthly_expenses (month, category_id, amount, note) values ('2025-05-01', t.cat('Lương thợ'), -1, 'Dò (giả)')$$)
-       = t.err($$insert into public.monthly_expenses (month, category_id, amount, note) values ('2025-05-01', t.cat('Lương thợ'), -7777000, 'Dò (giả)')$$)));
+  select t.err($$insert into public.monthly_expenses (month, category_id, amount, note) values ('2025-05-01', t.cat('T Lương thợ (giả)'), -1, 'Dò (giả)')$$)
+       = t.err($$insert into public.monthly_expenses (month, category_id, amount, note) values ('2025-05-01', t.cat('T Lương thợ (giả)'), -7777000, 'Dò (giả)')$$)));
 
 -- F. Nhật ký: chỉ chủ đọc thẳng; kế toán đọc qua hàm, đã bỏ phần chỉ chủ xem ----------------------------------------------------
 select t.as_admin();
@@ -244,8 +249,8 @@ select t.runs('34 (Máy chủ) thêm 2 dòng nhật ký giả: một lần sao l
   set local session_replication_role = replica;
   insert into public.audit_log (table_name, row_key, action, old_data, new_data, actor) values
     ('backup_log', '999001', 'insert', null, '{"note": "sao lưu (giả)"}', '00000000-0000-0000-0000-00000000000a'),
-    ('monthly_expenses', '999002', 'update', jsonb_build_object('category_id', t.cat('Lương thợ'), 'amount', 6543000),
-       jsonb_build_object('category_id', t.cat('Khác'), 'amount', 6543000), '00000000-0000-0000-0000-00000000000a');
+    ('monthly_expenses', '999002', 'update', jsonb_build_object('category_id', t.cat('T Lương thợ (giả)'), 'amount', 6543000),
+       jsonb_build_object('category_id', t.cat('T Khác (giả)'), 'amount', 6543000), '00000000-0000-0000-0000-00000000000a');
   set local session_replication_role = origin;
 $q$);
 select t.as_user(:K);
