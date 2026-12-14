@@ -1431,6 +1431,21 @@ Việc cần làm:
   - **Đang ở đâu (14/12/2026):** phần A đã lên Cloudflare (Version `5a8aec41`). Bổ sung A, phần B, phần C mới nằm trên nhánh, **chưa đưa lên Cloudflare**; chờ chủ bảo đưa lên. Cột người hủy đã làm. **Đã đưa lên Cloudflare ngày 14/12/2026** (commit `132aa8e`, Version `ed63a848`, 13/13 file khớp): bổ sung A, phần B, phần C, người hủy; chờ chủ làm "Kiểm tra".
   - Phát hiện khi rà (11/12/2026): từ 06/12/2026 kế toán vẫn đọc được giá vốn và chi phí qua nhật ký thay đổi (`audit_log` cho chủ và kế toán đọc). App không hiện nhật ký nên chỉ lộ khi gọi thẳng máy chủ. Theo quy tắc mới, phần còn cần che là nhóm Lương.
 
+- 14/12/2026: **Soát chéo (Duet và Codex), PR nháp "Bản soát chéo - KHÔNG GỘP".** Điểm lưu trước khi sửa: commit `59ea995`. Mỗi mục có ca thử tái hiện trước; chỉ sửa mục tái hiện được.
+  - Nhóm 1 (commit `cdbd7c8`), migration `20261214300000_soat_cheo_nhom1.sql`:
+    - (1) Trả hàng, giao thiếu, giao nhầm, giảm giá không vượt số đã giao (tính cả các điều chỉnh đang chờ); khóa dòng đơn khi kiểm.
+    - (2) Ghi thu và trừ tiền trả trước khóa khách trước, hai người thu cùng lúc không làm nợ âm.
+    - (3) **Quyết định:** ngày giao và ngày thu do máy chủ đặt theo giờ Việt Nam khi bấm từ app; app không gửi ngày. Ngoại lệ: quyền hệ thống (nhập dữ liệu cũ) vẫn ghi ngày cũ được. Ngày thu không được ở tương lai.
+    - (4) Đơn có chiết khấu, trả hàng thì phần chiết khấu được trả lại theo tỉ lệ cộng dồn; trả hết thì nợ hàng về 0, không âm.
+  - Nhóm 2 (commit `5005f9f`), migration `20261214400000_soat_cheo_nhom2.sql`:
+    - (5) Điều chỉnh làm tăng nợ: tự trừ tiền trả trước. (6) Hạn 14 ngày tính theo ngày giao. (7) Hạn tính theo lúc ghi, không theo lúc duyệt.
+    - (8) Hủy đơn sau khi khách chịu hàng hỏng: giữ khoản khách chịu; trả hàng và hủy đơn cùng lúc: phiên sau chờ phiên trước; tổng hàng hoàn mọi nguồn không vượt số giao.
+    - (9) App tính tiền dòng bằng số nguyên như máy chủ (hết lệch 1đ). (10) **Hàm mới `hh86_ghi_tra_hang`:** ghi trả hàng và cước trong một lần, gửi lại không ghi lặp. Còn lại: đường "hủy giao kèm cước" vẫn hai lần gọi. (11) Tổng phải trả 0đ thì không tạo khoản thu.
+  - Test bổ sung (chỗ người soát chưa kiểm): cọc, hoàn cọc, tháng đã chốt (ở `soat_cheo_kiem_thu.sql`), thao tác đồng thời (`supabase/tests/dong_thoi/chay.sh`, 14 ca). **Tìm thêm một lỗi thật:** hai người trừ cùng một khoản cọc cùng lúc thì cả hai lọt, tổng trừ vượt cọc. Đã sửa bằng migration `20261214500000_khoa_khach_tru_coc.sql` (chỉ đổi hàm kiểm tra: khóa khách trước khi tính cọc còn lại).
+  - Tháng đã chốt: giữ thiết kế hiện tại (chỉ khóa chi phí tháng; điều chỉnh, cước, hủy giao vẫn ghi được và được đánh dấu). Đã có ca thử.
+  - **Chưa áp lên bản chạy thử** các migration `20261214300000`, `20261214400000`, `20261214500000`; chờ chủ cho phép. Chưa đưa app lên Cloudflare.
+  - **Chờ chủ "duyệt" (chưa sửa):** (12) đổi cờ Lương của loại đã có khoản chi làm lộ hoặc che lương cũ; (13) kế toán sửa được cước đơn; (14) hàm `private` không mở qua API (đã kiểm), chỉ là lớp phòng thêm; (15) đưa về chưa giao rồi giao lại thì cước chiều đi lần đầu bị ghi đè; (16) bán hàng đọc được "lãi tối thiểu mỗi kg" và các ngưỡng trong Cài đặt; trên bản chạy thử 13 bảng mới còn cho anon và người đăng nhập quyền thừa (TRUNCATE…). Ca tái hiện ở `supabase/tests/soat_cheo_cho_duyet.sql` (hiện 6 ca không đạt, đúng như chờ).
+
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
 2. Chỗ chạy app chính thức: chủ đã tự kiểm giá, điều khoản (báo 05/12/2026). Còn chờ chủ nói chốt chính thức Cloudflare Workers (cách 2) cho dữ liệu thật.

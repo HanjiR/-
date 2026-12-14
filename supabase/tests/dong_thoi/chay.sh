@@ -61,6 +61,36 @@ song_song $O "insert into public.order_adjustments (order_line_id, kind, qty_cha
           $K "insert into public.order_adjustments (order_line_id, kind, qty_change, reason, reason_code, status) values ('$L3', 'return', -6, 'Lý do giả', 'changed_mind', 'approved');" 2
 ok "1.30 Hai người cùng ghi trả 6 kg (dòng 10 kg): đơn không âm" "$(q "select private.order_sku_qty('20000000-0000-0000-0000-0000000000d3', 'T-CM-1') >= 0")" "còn $(q "select private.order_sku_qty('20000000-0000-0000-0000-0000000000d3', 'T-CM-1')") kg"
 
+# ---- Bổ sung (người soát chưa kiểm): cọc và hoàn tiền cùng lúc --------------------------------------------------
+# Khách A1 nợ 200.000 (đơn d1 100.000 + đơn d4 100.000), có khoản cọc 150.000 (không gắn đơn).
+coc() {
+  dung
+  q "select set_config('request.jwt.claim.sub', '$O', false); set role authenticated; select public.t_giao_don('20000000-0000-0000-0000-0000000000d4')" >/dev/null
+  q "select set_config('request.jwt.claim.sub', '$O', false); set role authenticated; insert into public.payments (id, customer_id, amount, method, status, is_deposit) values ('30000000-0000-0000-0000-0000000000c1', '$C1', 150000, 'cash', 'confirmed', true)" >/dev/null
+}
+DU="insert into public.deposit_uses (payment_id, amount, status) values ('30000000-0000-0000-0000-0000000000c1', 100000, 'approved');"
+coc
+song_song $O "$DU" $K "$DU" 2
+ok "C.01 Hai người cùng trừ cọc 100.000 (cọc 150.000): tổng trừ không vượt cọc" "$(q "select coalesce(sum(amount), 0) <= 150000 from public.deposit_uses where status in ('approved', 'pending')")" "đã trừ $(q "select sum(amount) from public.deposit_uses")"
+ok "C.02 Nợ khách không âm" "$(q "select coalesce(min(total_outstanding), 0) >= 0 from public.receivable_balances where customer_id = '$C1'")" ""
+coc
+song_song $O "$DU" $K "insert into public.refunds (kind, payment_id, customer_id, amount, reason, status) values ('deposit', '30000000-0000-0000-0000-0000000000c1', '$C1', 100000, 'Hoàn cọc (giả)', 'pending');" 2
+ok "C.03 Trừ cọc 100.000 cùng lúc hoàn cọc 100.000 (cọc 150.000): trừ + hoàn không vượt cọc" "$(q "select (select coalesce(sum(amount), 0) from public.deposit_uses where status in ('approved', 'pending')) + (select coalesce(sum(amount), 0) from public.refunds where status in ('approved', 'pending')) <= 150000")" "trừ $(q "select coalesce(sum(amount),0) from public.deposit_uses"), hoàn $(q "select coalesce(sum(amount),0) from public.refunds")"
+
+# Khách A1 có tiền trả trước 150.000 (trả 250.000, nợ 100.000).
+du() {
+  dung
+  q "select set_config('request.jwt.claim.sub', '$O', false); set role authenticated; insert into public.payments (customer_id, amount, method, status) values ('$C1', 250000, 'cash', 'confirmed')" >/dev/null
+}
+HT="insert into public.refunds (kind, customer_id, amount, reason, status) values ('credit', '$C1', 100000, 'Hoàn tiền dư (giả)', 'pending');"
+du
+song_song $O "$HT" $K "$HT" 2
+ok "H.01 Hai người cùng hoàn 100.000 tiền dư (đang có 150.000): tổng hoàn không vượt" "$(q "select coalesce(sum(amount), 0) <= 150000 from public.refunds where status in ('approved', 'pending')")" "hoàn $(q "select sum(amount) from public.refunds")"
+du
+song_song $O "$HT" $K "select t_giao_don('20000000-0000-0000-0000-0000000000d5');" 2
+ok "H.02 Hoàn 100.000 tiền dư cùng lúc giao đơn mới 100.000 (tự trừ tiền dư): tiền dư không âm" "$(q "select private.credit_free('$C1') >= 0")" "tiền dư còn $(q "select private.credit_free('$C1')"), hoàn $(q "select coalesce(sum(amount),0) from public.refunds")"
+ok "H.03 Đơn mới: phần đã trừ tiền dư + phần hoàn không vượt 150.000" "$(q "select (select coalesce(sum(goods_part + surcharge_part), 0) from public.payment_allocations pa join public.receivables r on r.id = pa.receivable_id where r.order_id = '20000000-0000-0000-0000-0000000000d5') + (select coalesce(sum(amount), 0) from public.refunds) <= 150000")" ""
+
 echo "Thao tác đồng thời: $pass đạt, $fail không đạt"
 sudo -u postgres dropdb --if-exists $DB 2>/dev/null
 [ $fail -eq 0 ]

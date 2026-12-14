@@ -411,6 +411,71 @@ select t.blocked('11.01 Máy chủ không nhận khoản thu 0đ (app phải b�
 
 -- @HET
 
+-- ===== Bổ sung (người soát chưa kiểm được): tháng đã chốt ===========================================================
+-- Thiết kế giữ nguyên: tháng đã chốt chỉ khóa chi phí tháng; điều chỉnh, cước gửi/hoàn, hủy giao vẫn ghi được (và được đánh dấu).
+select t.as_admin();
+create function t.deliver_ship_cu(oid uuid, cid uuid, d date) returns void language plpgsql as $$
+begin
+  insert into public.orders (id, customer_id, status, delivery_on, shipping_payer, shipping_cost) values (oid, cid, 'draft', d, 'shop', 20000);
+  insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values (oid, 'T-CM-1', 5, 100000, 'manual');
+  update public.orders set status = 'confirmed' where id = oid;
+  perform t.giao_ngay_cu(oid);
+end $$;
+grant execute on function t.deliver_ship_cu(uuid, uuid, date) to authenticated;
+select t.as_user(:O);
+select t.deliver_ship_cu('20000000-0000-0000-0000-00000000f101'::uuid, '10000000-0000-0000-0000-0000000000a1', '2025-03-10');
+select t.deliver_ship_cu('20000000-0000-0000-0000-00000000f102'::uuid, '10000000-0000-0000-0000-0000000000a1', '2025-03-12');
+select t.runs('M.01 Chủ chốt tháng 03/2025', $q$ insert into public.month_closes (month, action) values ('2025-03-01', 'close') $q$);
+select t.blocked_with('M.02 Ghi chi phí tháng đã chốt: bị chặn', 'HH86_MONTH_CLOSED', $q$
+  insert into public.monthly_expenses (month, category_id, amount) values ('2025-03-01', (select id from public.expense_categories where is_active limit 1), 100000) $q$);
+select t.runs('M.03 Chủ vẫn ghi được điều chỉnh (trả 1 kg) cho đơn tháng đã chốt', $q$
+  insert into public.order_adjustments (order_line_id, kind, qty_change, reason, reason_code, status)
+  values (t.line1('20000000-0000-0000-0000-00000000f101'), 'return', -1, 'Lý do giả', 'changed_mind', 'approved') $q$);
+select t.ok('M.04 Điều chỉnh có hiệu lực: đơn còn 4 kg', t.qty('20000000-0000-0000-0000-00000000f101', 'T-CM-1') = 4);
+select t.runs('M.05 Chủ vẫn sửa được cước đơn tháng đã chốt', $q$
+  update public.orders set shipping_cost = 25000 where id = '20000000-0000-0000-0000-00000000f101' $q$);
+select t.runs('M.06 Chủ vẫn ghi được cước gửi/hoàn (khách tự trả nhà xe)', $q$
+  insert into public.return_shippings (order_id, payer_case) values ('20000000-0000-0000-0000-00000000f101', 'customer_paid') $q$);
+select t.runs('M.07 Chủ vẫn hủy giao được đơn tháng đã chốt', $q$
+  insert into public.delivery_reversals (order_id, customer_id, kind, reason, status)
+  values ('20000000-0000-0000-0000-00000000f102', '10000000-0000-0000-0000-0000000000a1', 'cancel_order', 'Hủy (giả)', 'approved') $q$);
+select t.as_admin();
+select t.ok('M.08 Lần hủy giao được đánh dấu "thuộc tháng đã chốt"', (t.rv('20000000-0000-0000-0000-00000000f102')).month_closed);
+select t.ok('M.09 Lần chốt cũ không bị sửa (vẫn 1 dòng chốt)', (select count(*) = 1 from public.month_closes where month = '2025-03-01'));
+select t.as_user(:O);
+select t.runs('M.10 Chủ mở lại tháng 03/2025 có lý do', $q$ insert into public.month_closes (month, action, reason) values ('2025-03-01', 'reopen', 'Thiếu tiền điện (giả)') $q$);
+select t.runs('M.11 Mở lại rồi thì ghi được chi phí tháng đó', $q$
+  insert into public.monthly_expenses (month, category_id, amount) values ('2025-03-01', (select id from public.expense_categories where is_active and not is_salary limit 1), 100000) $q$);
+
+-- ===== Bổ sung: cọc và hoàn cọc dùng chung một khoản =================================================================
+-- Khách B1: đơn mới 300.000, đặt cọc 200.000 (cọc trừ vào nợ cũ nhất trước, nên kiểm theo tổng nợ của khách).
+select t.as_user(:O);
+select t.deliver1('20000000-0000-0000-0000-00000000f201'::uuid, '10000000-0000-0000-0000-0000000000b1', 3, 100000);
+select t.as_admin();
+create function t.no_b1() returns bigint language sql as $$ select 0::bigint $$;
+grant execute on function t.no_b1() to authenticated;
+do $d$ begin execute format('create or replace function t.no_b1() returns bigint language sql as %L', 'select ' || private.customer_debt('10000000-0000-0000-0000-0000000000b1') || '::bigint'); end $d$;
+select t.as_user(:O);
+insert into public.payments (id, customer_id, amount, method, status, is_deposit) values ('30000000-0000-0000-0000-0000000000f1', '10000000-0000-0000-0000-0000000000b1', 200000, 'cash', 'confirmed', true);
+select t.runs('D.01 Trừ cọc 120.000 vào nợ', $q$ insert into public.deposit_uses (payment_id, amount, status) values ('30000000-0000-0000-0000-0000000000f1', 120000, 'approved') $q$);
+select t.blocked_with('D.02 Hoàn cọc 100.000 (cọc chỉ còn 80.000): bị chặn', 'HH86_REFUND_EXCEEDS', $q$
+  insert into public.refunds (kind, payment_id, customer_id, amount, method, reason, status) values ('deposit', '30000000-0000-0000-0000-0000000000f1', '10000000-0000-0000-0000-0000000000b1', 100000, 'cash', 'Hoàn cọc (giả)', 'pending') $q$);
+select t.runs('D.03 Hoàn cọc 80.000 (đang chờ duyệt)', $q$
+  insert into public.refunds (kind, payment_id, customer_id, amount, method, reason, status) values ('deposit', '30000000-0000-0000-0000-0000000000f1', '10000000-0000-0000-0000-0000000000b1', 80000, 'cash', 'Hoàn cọc (giả)', 'pending') $q$);
+select t.blocked_with('D.04 Lần hoàn đang chờ vẫn giữ chỗ: trừ thêm 10.000 cọc bị chặn', 'HH86_DEPOSIT_EXCEEDS', $q$
+  insert into public.deposit_uses (payment_id, amount, status) values ('30000000-0000-0000-0000-0000000000f1', 10000, 'approved') $q$);
+select t.as_admin();
+select t.ok('D.05 Nợ khách B1 giảm đúng 120.000', private.customer_debt('10000000-0000-0000-0000-0000000000b1') = t.no_b1() - 120000, private.customer_debt('10000000-0000-0000-0000-0000000000b1')::text);
+select t.as_user(:O);
+select t.runs('D.06 Chủ từ chối lần hoàn', $q$ update public.refunds set status = 'rejected' where payment_id = '30000000-0000-0000-0000-0000000000f1' $q$);
+select t.runs('D.07 Từ chối rồi thì trừ tiếp được hết phần nợ còn lại', $q$
+  insert into public.deposit_uses (payment_id, amount, status) values ('30000000-0000-0000-0000-0000000000f1', t.no_b1() - 120000, 'approved') $q$);
+select t.as_admin();
+select t.ok('D.08 Hết nợ; cọc còn lại = 200.000 − số đã trừ', private.customer_debt('10000000-0000-0000-0000-0000000000b1') = 0
+  and private.deposit_free('30000000-0000-0000-0000-0000000000f1', null) = 200000 - t.no_b1());
+select t.blocked_with('D.09 Hết nợ thì không trừ cọc thêm được', 'HH86_DEPOSIT_OVER_DEBT', $q$
+  insert into public.deposit_uses (payment_id, amount, status) values ('30000000-0000-0000-0000-0000000000f1', 1000, 'approved') $q$);
+
 -- Kết quả -----------------------------------------------------------------------------------
 select t.as_admin();
 \pset pager off
