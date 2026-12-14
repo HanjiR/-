@@ -37,7 +37,7 @@ const LOG = [
   { id: 5, table_name: "monthly_expenses", row_key: "5", action: "insert", old_data: null, new_data: { id: 5, category_id: 9, amount: 7000000, month: today.slice(0, 7) + "-01" }, actor: U, at: at(10) },
   { id: 4, table_name: "payments", row_key: "p1", action: "insert", old_data: null, new_data: { id: "p1", customer_id: "c1", amount: 500000, method: "cash", is_deposit: false, note: null }, actor: U2, at: at(9) },
   { id: 3, table_name: "order_lines", row_key: "l9", action: "update", old_data: { id: "l9", order_id: "o9", qty_ordered: 10 }, new_data: { id: "l9", order_id: "o9", qty_ordered: 12 }, actor: U, at: at(8.5) },
-  { id: 2, table_name: "orders", row_key: "o9", action: "update", old_data: ordNew, new_data: Object.assign({}, ordNew, { status: "delivered" }), actor: U, at: at(8) },
+  { id: 2, table_name: "orders", row_key: "o9", action: "update", old_data: ordNew, new_data: Object.assign({}, ordNew, { status: "delivered", delivered_by: U2 }), actor: U, at: at(8) },
   { id: 1, table_name: "orders", row_key: "o9", action: "insert", old_data: null, new_data: ordNew, actor: U, at: at(-20) },
 ];
 const BAD = /\[object [A-Za-z]+\]|\bundefined\b|\bnull\b|\bNaN\b|\b(?:hist|report|common|mx)\.[A-Za-z_.]+/;
@@ -135,7 +135,7 @@ async function run(browser, role) {
   // Bấm một dòng: hiện trước và sau.
   ok(`${R} chưa bấm: không có chi tiết`, !(await pg.$("[data-hist-detail]")));
   await pg.click('[data-hist-open="2"]'); await pg.waitForTimeout(120); await look("chi tiết đổi trạng thái");
-  ok(`${R} bấm dòng sửa: chỉ ô đổi, có nhãn tiếng Việt, trước → sau`, (await txt('[data-hist-row="2"] [data-hist-detail]')) === "Trạng thái: confirmed → delivered", await txt('[data-hist-row="2"] [data-hist-detail]'));
+  ok(`${R} bấm dòng sửa: chỉ ô đổi, có nhãn tiếng Việt, trước → sau, ô người hiện tên`, (await txt('[data-hist-row="2"] [data-hist-detail]')) === "Trạng thái: confirmed → deliveredNgười giao: trống → Người Thứ Hai", await txt('[data-hist-row="2"] [data-hist-detail]'));
   await pg.click('[data-hist-open="4"]'); await pg.waitForTimeout(120);
   const d4 = (await txt('[data-hist-row="4"] [data-hist-detail]')) || "";
   ok(`${R} bấm dòng khác: dòng trước đóng; dòng thêm hiện các ô có giá trị`, !(await pg.$('[data-hist-row="2"] [data-hist-detail]')) && d4.includes("Số tiền: 500000") && d4.includes("Tiền cọc: không") && !d4.includes("Ghi chú"), d4);

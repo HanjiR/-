@@ -402,6 +402,7 @@ window.HH86_MESSAGES = {
   "hist.field.cancelled_at": "Lúc hủy",
   "hist.field.cancel_requested_at": "Lúc xin hủy",
   "hist.field.cancel_requested_by": "Người xin hủy",
+  "hist.field.cancelled_by": "Người hủy",
   "hist.field.delivered_at": "Lúc giao",
   "hist.field.delivered_by": "Người giao",
   "hist.field.sku": "Mã hàng",

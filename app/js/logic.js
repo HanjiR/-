@@ -231,6 +231,8 @@
         discount: Number(o.discount_total || 0),
         lines: linesBy[o.id] || [], removedLines: removedBy[o.id] || [], adjustments: adjBy[o.id] || [],
         cancelRequestedAt: o.cancel_requested_at || null, cancelRequestedBy: o.cancel_requested_by || null,
+        // Người hủy (14/12/2026): máy chủ ghi lúc đơn chuyển sang Đã hủy; trống = máy chủ tự hủy hoặc đơn cũ không tìm được.
+        cancelledBy: o.status === "cancelled" ? o.cancelled_by || null : null,
         cancelReason: o.cancel_reason || null, proposedBp: o.proposed_surcharge_bp ?? null, customerId: o.customer_id,
         // Bước 3a: mã lý do hủy, loại hủy, giờ hủy. Đơn hủy qua "Hủy việc giao" trước khi có cột giờ hủy: lấy giờ duyệt yêu cầu.
         cancelReasonCode: o.cancel_reason_code || null, cancelKind: o.cancel_kind || null,

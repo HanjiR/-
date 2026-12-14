@@ -103,7 +103,7 @@
       must(sb.from("group_prices").select("id, group_code, sku, price, effective_from")),
       must(sb.from("customers").select("id, code, name, group_code, owner_id, status, phone, area, delivery_place, manual_cycle_days, pay_days, surcharge_bp")),
       must(sb.from("promises").select("customer_id, kind, sku, promised_price, promised_on, status").eq("kind", "price").eq("status", "open")),
-      must(sb.from("orders").select("id, order_no, customer_id, status, delivery_on, delivery_place, delivered_at, delivered_by, shipping_payer, shipping_cost, surcharge_bp, goods_total, surcharge_total, grand_total, discount_total, cancel_requested_at, cancel_requested_by, cancel_reason, cancel_reason_code, cancel_kind, cancelled_at, proposed_surcharge_bp, profit_approved_at, profit_approved_by, created_by, created_at, ordered_on, delivery_date_reason")),
+      must(sb.from("orders").select("id, order_no, customer_id, status, delivery_on, delivery_place, delivered_at, delivered_by, shipping_payer, shipping_cost, surcharge_bp, goods_total, surcharge_total, grand_total, discount_total, cancel_requested_at, cancel_requested_by, cancel_reason, cancel_reason_code, cancel_kind, cancelled_at, cancelled_by, proposed_surcharge_bp, profit_approved_at, profit_approved_by, created_by, created_at, ordered_on, delivery_date_reason")),
       must(sb.from("order_lines").select("id, order_id, sku, unit, qty_ordered, unit_price, line_amount, removed_at, price_source")),
       must(sb.from("receivable_balances").select("id, order_id, customer_id, source_kind, arisen_on, due_on, goods_due, surcharge_due, total_outstanding, goods_paid, surcharge_paid, voided_at")),
       must(sb.from("profiles").select("id, full_name")),
@@ -3143,6 +3143,9 @@
     if (why) out.push(t("rdo.cancelReason", { reason: esc(why) }));
     const rv = (o.reversals || []).filter(x => x.kind === "cancel_order" && x.status === "approved").pop();
     if (rv) out.push(rv.by === rv.decidedBy ? t("rdo.cancelByRevDirect", { who: esc(whoName(rv.by)) }) : t("rdo.cancelByRev", { who: esc(whoName(rv.by)), by2: esc(whoName(rv.decidedBy)) }));
+    else if (o.cancelledBy && o.cancelRequestedBy && o.cancelRequestedBy !== o.cancelledBy)
+      out.push(t("rdo.cancelByRev", { who: esc(whoName(o.cancelRequestedBy)), by2: esc(whoName(o.cancelledBy)) }));
+    else if (o.cancelledBy) out.push(t("rdo.cancelByRevDirect", { who: esc(whoName(o.cancelledBy)) }));
     else if (o.cancelRequestedBy) out.push(t("rdo.cancelRequested", { who: esc(whoName(o.cancelRequestedBy)) }));
     const rel = ((c && c.payments) || []).filter(p => p.release && p.orderId === o.id);
     const toCredit = rel.filter(p => !p.toDeposit).reduce((x, p) => x + p.amount, 0), toDep = rel.filter(p => p.toDeposit).reduce((x, p) => x + p.amount, 0);
@@ -3288,7 +3291,9 @@
     hs.loading = false;
     if (state.screen === "history") renderHistory();
   }
-  function histValue(v) {
+  function histValue(v, key) {
+    // Ô người (…_by, người phụ trách): hiện tên thay cho mã.
+    if (key && (/_by$/.test(key) || key === "owner_id") && typeof v === "string" && D.names && D.names[v]) return D.names[v];
     if (v === null || v === undefined || v === "") return t("hist.empty");
     if (v === true) return t("hist.yes");
     if (v === false) return t("hist.no");
@@ -3320,7 +3325,7 @@
       const open = hs.open === String(row.id);
       const ch = open ? L.auditChanges(row) : [];
       const detail = open ? `<ul class="hist-detail" data-hist-detail>${ch.length ? ch.map(x => `<li class="small"><b>${esc(has("hist.field." + x.key) ? t("hist.field." + x.key) : x.key)}</b>: ${row.action === "update"
-          ? `${esc(histValue(x.old))} → ${esc(histValue(x.new))}` : esc(histValue(x.new))}</li>`).join("") : `<li class="small muted">${t("hist.noChange")}</li>`}</ul>` : "";
+          ? `${esc(histValue(x.old, x.key))} → ${esc(histValue(x.new, x.key))}` : esc(histValue(x.new, x.key))}</li>`).join("") : `<li class="small muted">${t("hist.noChange")}</li>`}</ul>` : "";
       return head + `<li class="hist-row" data-hist-row="${esc(String(row.id))}"><button type="button" class="link hist-line" data-hist-open="${esc(String(row.id))}" aria-expanded="${open}">
           <span class="small muted">${p.hm}</span> · <b>${esc(row.actor ? whoName(row.actor) : t("hist.system"))}</b> · ${esc(histText(row))}</button>${detail}</li>`;
     }).join("");

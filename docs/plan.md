@@ -1411,7 +1411,13 @@ Việc cần làm:
     - Ô tìm nhận thêm ngày ("14/12", "14/12/2026", "2026-12-14", "14-12-26", "14.12.2026"). Tìm số đơn hoặc ngày thì tìm trong mọi kỳ, mọi trạng thái (màn ghi rõ); tìm tên, mã khách thì theo kỳ và nút lọc đang chọn.
     - Lối tắt "Tìm đơn" cạnh tiêu đề tab Nhập đơn: mở Danh sách đơn ở nút "Tất cả", con trỏ đặt sẵn trong ô tìm.
     - Đơn đã hủy hiện lý do, người hủy, và tiền đã trả của đơn: đã chuyển sang trả trước, đang giữ làm cọc, hoặc chưa trả gì. Nút "Hoàn tiền" chỉ hiện khi có tiền đã chuyển và người xem là chủ hoặc kế toán (quy tắc hoàn tiền cũ). Không có giá vốn.
-    - **Giới hạn:** bảng đơn chưa có cột "người hủy". App chỉ biết người xin hủy và người duyệt (đơn qua bước xin hủy), hoặc người hủy đơn giao không thành. Chủ hoặc kế toán hủy thẳng thì chưa hiện tên. AI đề xuất thêm cột `orders.cancelled_by` (máy chủ tự ghi khi hủy, điền lại đơn cũ từ nhật ký). **Chờ chủ "duyệt"**, chưa làm.
+    - **Giới hạn:** bảng đơn chưa có cột "người hủy". App chỉ biết người xin hủy và người duyệt (đơn qua bước xin hủy), hoặc người hủy đơn giao không thành. Chủ hoặc kế toán hủy thẳng thì chưa hiện tên. AI đề xuất thêm cột `orders.cancelled_by` (máy chủ tự ghi khi hủy, điền lại đơn cũ từ nhật ký).
+    - 14/12/2026: **Chủ duyệt cột người hủy.** Điểm lưu trước khi làm: commit `1aac026`. Migration `20261214200000_nguoi_huy_don.sql`, đã áp lên bản chạy thử:
+      - Máy chủ ghi người đang đăng nhập đúng lúc đơn chuyển sang Đã hủy (chủ hủy thẳng, chủ duyệt yêu cầu hủy, bán hàng hủy đơn nháp, duyệt "Hủy cả đơn"). Máy chủ tự hủy thì để trống. Không ai gõ tay được; tạo đơn luôn trống.
+      - Đơn đã hủy từ trước: điền lại từ nhật ký (người làm lần đổi sang Đã hủy). Vì đơn đã hủy bị khóa mọi ô, lúc điền lại tắt riêng lớp khóa rồi bật lại ngay, cùng một giao dịch; lần điền lại có trong nhật ký. Bản chạy thử: 4 đơn đã hủy, điền được 3, 1 đơn không có người làm trong nhật ký nên để trống.
+      - Không đổi quyền: ai đọc được đơn thì đọc được cột này.
+      - App: dòng đơn hủy ghi "{người xin} xin hủy, {người hủy} duyệt" hoặc "{người hủy} hủy". Lịch sử thao tác hiện tên thay mã ở các ô người.
+      - Bộ thử `supabase/tests/nguoi_huy_don_kiem_thu.sql` 33/33 (máy và bản chạy thử); phan2, huy_giao, buoc0, cuoc_gui_hoan vẫn đạt.
   - **Phần B, báo cáo "Đơn hủy và hoàn"** (14/12/2026, commit `82ad00e`): khối mới trong Báo cáo theo kỳ đang xem.
     - Các lần: hủy đơn (theo ngày hủy), trả hàng (theo ngày ghi), đưa về chưa giao (theo ngày duyệt). Mỗi lần có loại, số đơn, khách, lý do, tiền hàng giảm. Đếm theo lý do.
     - Cước gửi/hoàn theo trường hợp (khách tự trả, HH86 trả khách chịu, HH86 chịu) và hàng hoàn về (bán lại, hỏng, ai chịu). Tổng cước HH86 chịu, chi phí đơn hủy, giá vốn hàng hỏng ra cùng số với "Lãi theo tháng".
@@ -1422,7 +1428,7 @@ Việc cần làm:
     - Lọc theo khoảng ngày (mặc định 7 ngày gần nhất), người làm, loại việc (30 bảng có nhật ký, tên tiếng Việt). Mỗi dòng: giờ, người làm (máy chủ tự làm thì ghi "Hệ thống"), việc gì, đơn số mấy, khách nào. Tạo đơn và đổi trạng thái đơn có câu riêng.
     - Bấm một dòng xem trước và sau của các ô đã đổi. Mỗi lần tải tối đa 500 thao tác; đủ 500 thì nhắc chọn khoảng ngắn hơn.
     - Không đổi bảng, không thêm thư viện. Bộ thử `scripts/kiem_lich_su.mjs`, trình duyệt `scripts/thu_trinh_duyet_lich_su.cjs`.
-  - **Đang ở đâu (14/12/2026):** phần A đã lên Cloudflare (Version `5a8aec41`). Bổ sung A, phần B, phần C mới nằm trên nhánh, **chưa đưa lên Cloudflare**; chờ chủ bảo đưa lên. Chờ chủ duyệt cột `orders.cancelled_by`.
+  - **Đang ở đâu (14/12/2026):** phần A đã lên Cloudflare (Version `5a8aec41`). Bổ sung A, phần B, phần C mới nằm trên nhánh, **chưa đưa lên Cloudflare**; chờ chủ bảo đưa lên. Cột người hủy đã làm (chưa đưa app lên Cloudflare).
   - Phát hiện khi rà (11/12/2026): từ 06/12/2026 kế toán vẫn đọc được giá vốn và chi phí qua nhật ký thay đổi (`audit_log` cho chủ và kế toán đọc). App không hiện nhật ký nên chỉ lộ khi gọi thẳng máy chủ. Theo quy tắc mới, phần còn cần che là nhóm Lương.
 
 **Còn chờ chủ quyết:**

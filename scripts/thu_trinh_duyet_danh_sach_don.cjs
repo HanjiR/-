@@ -37,10 +37,10 @@ const T = {
   group_prices: [{ id: 1, group_code: "HST", sku: "SP01", price: 100000, effective_from: "2026-01-01" }],
   customers: [cust("c1", "KH-0001", "Khách Mẫu Một", U), cust("c2", "KH-0002", "Khách Người Khác", U2)],
   orders: [order("o1", 201, "c1", today), order("o2", 202, "c1", today, pend),
-    order("o3", 203, "c1", today, { status: "cancelled", delivered_at: null, cancel_reason: "Không nghe máy", cancel_reason_code: "no_answer", cancel_kind: "failed_delivery", cancelled_at: today + "T05:00:00Z", cancel_requested_at: today + "T04:30:00Z", cancel_requested_by: U }),
+    order("o3", 203, "c1", today, { status: "cancelled", delivered_at: null, cancel_reason: "Không nghe máy", cancel_reason_code: "no_answer", cancel_kind: "failed_delivery", cancelled_at: today + "T05:00:00Z", cancel_requested_at: today + "T04:30:00Z", cancel_requested_by: U, cancelled_by: U2 }),
     order("o7", 64, "c1", prev2 + "-03"),
     order("o4", 204, "c1", today), order("o5", 205, "c2", today),
-    order("o6", 206, "c1", prev + "-15", { status: "cancelled", delivered_at: null, cancel_reason: "Khách đổi ý", cancel_reason_code: "changed_mind", cancel_kind: "before_delivery", cancelled_at: prev + "-15T05:00:00Z" })],
+    order("o6", 206, "c1", prev + "-15", { status: "cancelled", delivered_at: null, cancel_reason: "Khách đổi ý", cancel_reason_code: "changed_mind", cancel_kind: "before_delivery", cancelled_at: prev + "-15T05:00:00Z", cancelled_by: U })],
   order_lines: ["o1", "o2", "o3", "o4", "o5", "o6", "o7"].map((o, i) => line("l" + (i + 1), o)),
   // #203 đã trả 300.000 trước khi hủy: máy chủ chuyển sang trả trước; khách có 300.000 trả trước (hoàn được).
   credit_releases: [{ id: "cr1", customer_id: "c1", receivable_id: null, order_id: "o3", payment_id: null, goods_part: 300000, surcharge_part: 0, to_deposit: false, source: "cancel", reason: "Đơn hủy", created_at: today + "T05:00:01Z", created_by: U }],
@@ -100,7 +100,7 @@ async function run(browser, role) {
     const single = /pgrst\.object/.test(req.headers()["accept"] || "");
     if (req.method() !== "GET") { writes.push({ method: req.method(), tbl }); return rt.fulfill({ json: single ? { id: "new" } : [{ id: "new" }] }); }
     const prof = { id: U, full_name: "Người thử", role, is_active: true };
-    if (tbl === "profiles") return rt.fulfill({ json: single ? prof : [prof] });
+    if (tbl === "profiles") return rt.fulfill({ json: single ? prof : u.searchParams.get("id") ? [prof] : [prof, { id: U2, full_name: "Chủ Thử Hai" }] });
     // Như máy chủ thật: chi phí phát sinh, giá vốn chỉ chủ và kế toán đọc được.
     if (["order_expenses", "product_costs", "order_line_costs"].includes(tbl) && role !== "owner" && role !== "accountant") return rt.fulfill({ json: [] });
     return rt.fulfill({ json: mine(tbl, T[tbl] !== undefined ? T[tbl] : [], role) });
@@ -160,7 +160,7 @@ async function run(browser, role) {
   await pick("cancelled"); await look("Lọc Đã hủy");
   const x3 = (await txt('[data-rorder="o3"]')) || "";
   ok(`${R} Đã hủy: chỉ #203, ghi "đã hủy" và loại hủy "Giao không thành"`, (await listed()) === "203" && x3.includes("đã hủy") && x3.includes("Giao không thành"), x3);
-  ok(`${R} #203: lý do, người xin hủy, tiền đã chuyển sang trả trước`, x3.includes("Lý do: Không nhận hoặc không nghe máy") && x3.includes("Người thử xin hủy")
+  ok(`${R} #203: lý do, người xin hủy, tiền đã chuyển sang trả trước`, x3.includes("Lý do: Không nhận hoặc không nghe máy") && x3.includes("Người thử xin hủy, Chủ Thử Hai duyệt")
     && x3.includes("Đã chuyển 300.000") && x3.includes("sang trả trước"), x3);
   const canRef = role === "owner" || role === "accountant";
   ok(`${R} nút Hoàn tiền ${canRef ? "có" : "không có"}`, !!(await pg.$('[data-rorder="o3"] [data-rrefund]')) === canRef);
@@ -170,6 +170,11 @@ async function run(browser, role) {
       && ((await txt("#refund-name")) || "") === "Khách Mẫu Một" && (await pg.$eval("#refund-amount", e => e.value)) === "300000" && (await pg.$eval("#slip", e => e.hidden)));
     await pg.evaluate(() => { document.getElementById("refund").hidden = true; });
   }
+  // Người hủy (cột cancelled_by): #206 do Người thử hủy thẳng, tìm theo số đơn (mọi kỳ).
+  await pg.fill("#rep-dfilter", "#206"); await pg.waitForTimeout(250);
+  const x6 = (await txt('[data-rorder="o6"]')) || "";
+  ok(`${R} #206 hủy thẳng: ghi "Người thử hủy"`, x6.includes("Người thử hủy") && !x6.includes("xin hủy"), x6);
+  await pg.fill("#rep-dfilter", ""); await pg.waitForTimeout(150);
   await pick("changed");
   ok(`${R} Có điều chỉnh, trả hàng: #203 (có hàng hoàn về) và #204 (trả hàng)`, (await listed()) === "203,204", await listed());
   await pick("all"); await look("Lọc Tất cả");
