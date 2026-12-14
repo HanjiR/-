@@ -3117,6 +3117,7 @@
             <dt>${t("pr.expenses")}</dt><dd class="money" data-pexp>${money(r.expenses)}</dd>
             ${r.split && r.cancelledExp ? `<dt class="small muted">${t("pr.cancelledExp", { n: r.cancelled })}</dt><dd class="money small muted" data-pcancel>${money(r.cancelledExp)}</dd>` : ""}
             ${r.split && r.returnShip ? `<dt class="small muted">${t("pr.returnShip")}</dt><dd class="money small muted" data-preturn>${money(r.returnShip)}</dd>` : ""}
+            ${r.split && r.undoneShip ? `<dt class="small muted">${t("pr.undoneShip")}</dt><dd class="money small muted" data-pundone>${money(r.undoneShip)}</dd>` : ""}
             ${r.discard ? `<dt>${t("pr.discard")}</dt><dd class="money" data-pdiscard>${money(r.discard)}</dd>` : ""}
             ${r.split && r.dmgRev ? `<dt class="small muted">${t("pr.damageRev")}</dt><dd class="money small muted" data-pdmg>${money(r.dmgRev)}</dd>` : ""}
             <dt>${t("pr.totalCost")}</dt><dd class="money">${v(r.totalCost)}</dd>

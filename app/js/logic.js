@@ -364,7 +364,7 @@
       m = mm === 12 ? `${y + 1}-01` : `${y}-${pad2(mm + 1)}`;
     }
     const rows = Object.fromEntries(months.map(m => [m, { month: m, orders: 0, revenue: 0, cost: 0, expenses: 0, missing: 0,
-      cancelled: 0, cancelledExp: 0, returnShip: 0, fee: 0, discard: 0, dmgRev: 0, dmgCost: 0 }]));
+      cancelled: 0, cancelledExp: 0, returnShip: 0, undoneShip: 0, fee: 0, discard: 0, dmgRev: 0, dmgCost: 0 }]));
     const inRange = d => d && d >= from && d <= to ? rows[d.slice(0, 7)] : null;
     D.customers.forEach(c => c.orders.forEach(o => {
       // Hàng hoàn về (Bước 3b): theo ngày ghi. HH86 chịu → "Hàng hoàn hỏng"; khách chịu ở đơn hủy (cả đơn đã hủy) → tiền hàng và giá vốn phần đó.
@@ -374,6 +374,11 @@
         const rr = inRange(g.date); if (!rr) return;
         if (g.payer === "shop") { if (g.cost === null) rr.missing++; else rr.discard += lineAmount(g.qty, g.cost); }
         else if (g.damage && !g.damage.voided) { rr.dmgRev += g.damage.goods; if (g.cost === null) rr.missing++; else rr.dmgCost += lineAmount(g.qty, g.cost); }
+      });
+      // Cước chiều đi của lần giao bị "Đưa về chưa giao" (soát chéo mục 15): theo ngày duyệt, như máy chủ.
+      (o.reversals || []).forEach(rv => {
+        if (rv.kind !== "undo_delivery" || rv.status !== "approved" || !rv.oldShip) return;
+        const rr = inRange(rv.decidedAt ? todayLocal(new Date(rv.decidedAt)) : null); if (rr) rr.undoneShip += rv.oldShip;
       });
       // Đơn đã hủy (Bước 3a): cước mất (chiều đi HH86 trả) và chi phí phát sinh tính vào tháng của ngày hủy.
       if (o.status === "cancelled") {
@@ -394,10 +399,10 @@
       if (x.payer_case === "shop_billed") r.fee += Number(x.amount);
     });
     return months.map(m => {
-      const r = rows[m], ok = !r.missing, all = r.expenses + r.cancelledExp + r.returnShip;
+      const r = rows[m], ok = !r.missing, all = r.expenses + r.cancelledExp + r.returnShip + r.undoneShip;
       const revenue = r.revenue + r.dmgRev, cost = r.cost + r.dmgCost;
       return { month: m, orders: r.orders, revenue, fee: r.fee, cost: ok ? cost : null, gross: ok ? revenue - cost : null,
-        expenses: all, deliveredExpenses: r.expenses, cancelled: r.cancelled, cancelledExp: r.cancelledExp, returnShip: r.returnShip,
+        expenses: all, deliveredExpenses: r.expenses, cancelled: r.cancelled, cancelledExp: r.cancelledExp, returnShip: r.returnShip, undoneShip: r.undoneShip,
         discard: r.discard, dmgRev: r.dmgRev, dmgCost: r.dmgCost,
         totalCost: ok ? cost + all + r.discard : null, profit: ok ? revenue + r.fee - cost - all - r.discard : null, missing: r.missing };
     });

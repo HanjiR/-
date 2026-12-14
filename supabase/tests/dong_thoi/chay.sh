@@ -91,6 +91,14 @@ song_song $O "$HT" $K "select t_giao_don('20000000-0000-0000-0000-0000000000d5')
 ok "H.02 Hoàn 100.000 tiền dư cùng lúc giao đơn mới 100.000 (tự trừ tiền dư): tiền dư không âm" "$(q "select private.credit_free('$C1') >= 0")" "tiền dư còn $(q "select private.credit_free('$C1')"), hoàn $(q "select coalesce(sum(amount),0) from public.refunds")"
 ok "H.03 Đơn mới: phần đã trừ tiền dư + phần hoàn không vượt 150.000" "$(q "select (select coalesce(sum(goods_part + surcharge_part), 0) from public.payment_allocations pa join public.receivables r on r.id = pa.receivable_id where r.order_id = '20000000-0000-0000-0000-0000000000d5') + (select coalesce(sum(amount), 0) from public.refunds) <= 150000")" ""
 
+# ---- Codex mục 4: chủ hủy đơn trước, bán hàng ghi trả hàng ngay sau (trong lúc lệnh hủy chưa xong) -------------------
+dung
+L1=$(q "select id from public.order_lines where order_id = '20000000-0000-0000-0000-0000000000d1'")
+song_song $O "insert into public.delivery_reversals (order_id, customer_id, kind, reason, cancel_kind, status) values ('20000000-0000-0000-0000-0000000000d1', '$C1', 'cancel_order', 'Hủy (giả)', 'failed_delivery', 'approved');" \
+          $A "insert into public.order_adjustments (order_line_id, kind, qty_change, reason, reason_code) values ('$L1', 'return', -1, 'Lý do giả', 'changed_mind');" 2
+ok "C4.01 Hủy đơn rồi trả hàng sát sau: không có điều chỉnh nào trên đơn đã hủy" "$(q "select not exists (select 1 from public.order_adjustments where order_line_id = '$L1')")" "điều chỉnh: $(q "select count(*) from public.order_adjustments where order_line_id = '$L1'"), trạng thái đơn $(q "select status from public.orders where id = '20000000-0000-0000-0000-0000000000d1'")"
+ok "C4.02 Phiên sau bị chặn: đơn không còn ở trạng thái đã giao" "$(grep -q HH86_ADJUST_ONLY_DELIVERED /tmp/dt2.out && echo t || echo f)" "$(grep -m1 ERROR /tmp/dt2.out)"
+
 echo "Thao tác đồng thời: $pass đạt, $fail không đạt"
 sudo -u postgres dropdb --if-exists $DB 2>/dev/null
 [ $fail -eq 0 ]
