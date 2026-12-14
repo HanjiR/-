@@ -33,4 +33,17 @@ update public.orders set status = 'confirmed' where id = '20000000-0000-0000-000
 update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-0000000000e4';
 insert into public.delivery_reversals (order_id, customer_id, kind, reason, cancel_kind, status)
   values ('20000000-0000-0000-0000-0000000000e4', '10000000-0000-0000-0000-0000000000a1', 'cancel_order', 'Khách không nhận (giả)', 'failed_delivery', 'approved');
+-- Ca biên (14/12/2026): đơn chiết khấu 100% (2 kg × 200.000, chiết khấu 400.000), trả hết, hàng hỏng khách chịu, rồi hủy đơn.
+-- Phần khách chịu = 0 nên không có khoản nợ riêng; giá vốn hàng hỏng 2 × 50.000 vẫn phải vào lãi tháng ở cả app và máy chủ.
+insert into public.orders (id, customer_id, status, discount_total) values ('20000000-0000-0000-0000-0000000000e5', '10000000-0000-0000-0000-0000000000a1', 'draft', 0);
+insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values ('20000000-0000-0000-0000-0000000000e5', 'T-CM-1', 2, 200000, 'manual');
+update public.orders set discount_total = 400000 where id = '20000000-0000-0000-0000-0000000000e5';
+update public.orders set status = 'confirmed' where id = '20000000-0000-0000-0000-0000000000e5';
+update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-0000000000e5';
+insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason, reason_code, status)
+  select '50000000-0000-0000-0000-0000000000e5', id, 'return', -2, 'Lý do giả', 'defective', 'approved' from public.order_lines where order_id = '20000000-0000-0000-0000-0000000000e5';
+insert into public.returned_goods (order_id, adjustment_id, qty, condition, payer, note)
+  values ('20000000-0000-0000-0000-0000000000e5', '50000000-0000-0000-0000-0000000000e5', 2, 'discard', 'customer', 'Rã đông (giả)');
+insert into public.delivery_reversals (order_id, customer_id, kind, reason, cancel_kind, status)
+  values ('20000000-0000-0000-0000-0000000000e5', '10000000-0000-0000-0000-0000000000a1', 'cancel_order', 'Hủy (giả)', 'failed_delivery', 'approved');
 reset role;

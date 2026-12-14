@@ -363,6 +363,86 @@ select t.runs('C10.05 Kế toán hoàn 10.000 tiền trả trước (trigger đ�
 select t.ok('C10.06 Lần hoàn dưới ngưỡng được duyệt ngay', (select status from public.refunds where customer_id = :B1 order by created_at desc limit 1) = 'approved',
   (select status from public.refunds where customer_id = :B1 order by created_at desc limit 1));
 
+-- ===== Việc để làm sau 1 (Codex 835e392): đơn chiết khấu 100% có hàng hỏng khách chịu, hủy đơn: giá vốn hàng hỏng vẫn vào lãi tháng ===
+select t.as_admin();
+insert into public.products (sku, name, base_unit) values ('T-CM-3', 'Chả mực loại 3 (giả)', 'kg');
+insert into public.product_costs (sku, cost, effective_from) values ('T-CM-3', 120000, '2026-01-01');
+create table t.mf (k text primary key, v bigint);
+grant select, insert, update on t.mf to authenticated;
+create function t.dmg_cost() returns bigint language sql as $$ select (private.month_figures(t.vn_today()) ->> 'damage_cost')::bigint $$;
+grant execute on function t.dmg_cost() to authenticated;
+select t.as_user(:O);
+insert into public.orders (id, customer_id, status, discount_total) values ('20000000-0000-0000-0000-00000000c111', :A1, 'draft', 0);
+insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values ('20000000-0000-0000-0000-00000000c111', 'T-CM-3', 2, 200000, 'manual');
+update public.orders set discount_total = 400000 where id = '20000000-0000-0000-0000-00000000c111';
+update public.orders set status = 'confirmed' where id = '20000000-0000-0000-0000-00000000c111';
+update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-00000000c111';
+select t.adj('20000000-0000-0000-0000-00000000c111', 'return', -2);
+select t.rg_kh('20000000-0000-0000-0000-00000000c111', 2);
+select t.as_admin();
+insert into t.mf values ('truoc_huy', t.dmg_cost());
+select t.as_user(:O);
+select t.runs('L1.01 Hủy đơn chiết khấu 100% có hàng hỏng khách chịu: hủy được', $q$
+  insert into public.delivery_reversals (order_id, customer_id, kind, reason, reason_code, cancel_kind, status)
+  values ('20000000-0000-0000-0000-00000000c111', '10000000-0000-0000-0000-0000000000a1', 'cancel_order', 'Hủy (giả)', 'changed_mind', 'failed_delivery', 'approved') $q$);
+select t.as_admin();
+select t.ok('L1.02 Sau khi hủy: giá vốn hàng hỏng 240.000 vào lãi tháng', t.dmg_cost() - (select v from t.mf where k = 'truoc_huy') = 240000,
+  (t.dmg_cost() - (select v from t.mf where k = 'truoc_huy'))::text);
+select t.ok('L1.03 Không tạo khoản nợ hàng hỏng 0 đồng', not exists (select 1 from public.receivables r where r.order_id = '20000000-0000-0000-0000-00000000c111' and r.source_kind = 'damage'));
+select t.as_user(:O);
+select t.runs('L1.04 Bỏ dòng hàng hỏng này sau khi hủy: làm được', $q$
+  update public.returned_goods set void_reason = 'Ghi nhầm (giả)' where order_id = '20000000-0000-0000-0000-00000000c111' $q$);
+select t.as_admin();
+select t.ok('L1.05 Bỏ dòng rồi: giá vốn 240.000 ra khỏi lãi tháng', t.dmg_cost() = (select v from t.mf where k = 'truoc_huy'), t.dmg_cost()::text);
+
+-- ===== Việc để làm sau 3: bỏ một dòng khách chịu rồi hủy đơn không lệch 1 đồng ====================================================
+-- 3 kg × 100.000, chiết khấu 10.000, thu thêm 0%: trả hết, khách chịu 3 dòng × 1 kg, bỏ dòng giữa, hủy đơn.
+select t.as_user(:O);
+insert into public.orders (id, customer_id, status, discount_total) values ('20000000-0000-0000-0000-00000000c131', :A1, 'draft', 0);
+insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values ('20000000-0000-0000-0000-00000000c131', 'T-CM-1', 3, 100000, 'manual');
+update public.orders set discount_total = 10000 where id = '20000000-0000-0000-0000-00000000c131';
+update public.orders set status = 'confirmed' where id = '20000000-0000-0000-0000-00000000c131';
+update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-00000000c131';
+select t.adj('20000000-0000-0000-0000-00000000c131', 'return', -3);
+select t.as_admin();
+insert into t.g (k, id) values ('h1', t.rg_kh('20000000-0000-0000-0000-00000000c131', 1));
+insert into t.g (k, id) values ('h2', t.rg_kh('20000000-0000-0000-0000-00000000c131', 1));
+insert into t.g (k, id) values ('h3', t.rg_kh('20000000-0000-0000-0000-00000000c131', 1));
+update public.returned_goods set void_reason = 'Ghi nhầm (giả)' where id = (select id from t.g where k = 'h2');
+insert into t.mf values ('no_truoc_huy', t.out('20000000-0000-0000-0000-00000000c131'));
+select t.as_user(:O);
+insert into public.delivery_reversals (order_id, customer_id, kind, reason, reason_code, cancel_kind, status)
+values ('20000000-0000-0000-0000-00000000c131', :A1, 'cancel_order', 'Hủy (giả)', 'changed_mind', 'failed_delivery', 'approved');
+select t.as_admin();
+select t.ok('L3.01 Trước khi hủy khách nợ 193.333 (2 kg khách chịu)', (select v from t.mf where k = 'no_truoc_huy') = 193333, (select v from t.mf where k = 'no_truoc_huy')::text);
+select t.ok('L3.02 Sau khi hủy: tổng khoản nợ hàng hỏng đúng 193.333, không lệch 1 đồng',
+  (select sum(r.goods_amount + r.surcharge_amount) from public.receivables r where r.order_id = '20000000-0000-0000-0000-00000000c131' and r.source_kind = 'damage' and r.voided_at is null) = 193333,
+  (select sum(r.goods_amount + r.surcharge_amount) from public.receivables r where r.order_id = '20000000-0000-0000-0000-00000000c131' and r.source_kind = 'damage' and r.voided_at is null)::text);
+select t.ok('L3.03 Mỗi dòng còn hiệu lực một khoản nợ riêng (2 khoản)', (select count(*) from public.receivables r where r.order_id = '20000000-0000-0000-0000-00000000c131' and r.source_kind = 'damage' and r.voided_at is null) = 2);
+
+-- ===== Việc để làm sau 2: "Sửa ghi sai" một dòng gộp từ nhiều dòng gốc (cùng sản phẩm, cùng giá) =================================
+-- Dòng A 2 kg, dòng B 3 kg (T-CM-1 × 100.000). Mỗi dòng giao nhầm 1 kg sang T-CM-2 giá 80.000: màn hình gộp thành một dòng 2 kg T-CM-2.
+select t.as_user(:O);
+insert into public.orders (id, customer_id, status) values ('20000000-0000-0000-0000-00000000c121', :A1, 'draft');
+insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values
+  ('50000000-0000-0000-0000-00000000c121', '20000000-0000-0000-0000-00000000c121', 'T-CM-1', 2, 100000, 'manual'),
+  ('50000000-0000-0000-0000-00000000c122', '20000000-0000-0000-0000-00000000c121', 'T-CM-1', 3, 100000, 'manual');
+update public.orders set status = 'confirmed' where id = '20000000-0000-0000-0000-00000000c121';
+update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-00000000c121';
+insert into public.order_adjustments (order_line_id, kind, qty_change, reason, status) values ('50000000-0000-0000-0000-00000000c121', 'wrong_item', -1, 'Giao nhầm (giả)', 'approved');
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values ('50000000-0000-0000-0000-00000000c121', 'wrong_item', 'T-CM-2', 80000, 1, 'Giao nhầm (giả)', 'approved');
+insert into public.order_adjustments (order_line_id, kind, qty_change, reason, status) values ('50000000-0000-0000-0000-00000000c122', 'wrong_item', -1, 'Giao nhầm (giả)', 'approved');
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values ('50000000-0000-0000-0000-00000000c122', 'wrong_item', 'T-CM-2', 80000, 1, 'Giao nhầm (giả)', 'approved');
+select t.blocked_with('L2.01 Cách cũ của app: bỏ cả 2 kg T-CM-2 ghi hết vào dòng A thì bị chặn (dòng A chỉ có 1 kg)', 'HH86_ADJUST_TOO_MUCH', $q$
+  insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status)
+  values ('50000000-0000-0000-0000-00000000c121', 'entry_fix', 'T-CM-2', 80000, -2, 'Sửa ghi sai (giả)', 'approved') $q$);
+select t.runs('L2.02 Cách mới: chia theo nguồn, dòng A −1 kg và dòng B −1 kg: ghi được', $q$
+  insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+    ('50000000-0000-0000-0000-00000000c121', 'entry_fix', 'T-CM-2', 80000, -1, 'Sửa ghi sai (giả)', 'approved'),
+    ('50000000-0000-0000-0000-00000000c122', 'entry_fix', 'T-CM-2', 80000, -1, 'Sửa ghi sai (giả)', 'approved') $q$);
+select t.ok('L2.03 Đơn còn đúng 3 kg T-CM-1 (1 + 2), không còn T-CM-2', t.qty('20000000-0000-0000-0000-00000000c121', 'T-CM-1') = 3 and t.qty('20000000-0000-0000-0000-00000000c121', 'T-CM-2') = 0,
+  t.qty('20000000-0000-0000-0000-00000000c121', 'T-CM-1')::text || ' / ' || t.qty('20000000-0000-0000-0000-00000000c121', 'T-CM-2')::text);
+
 -- Kết quả -----------------------------------------------------------------------------------
 select t.as_admin();
 \pset pager off

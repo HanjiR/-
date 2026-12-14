@@ -36,15 +36,20 @@ const T = {
   settings: { default_surcharge_bp: 450, long_ago_factor_pct: 150, hide_days: 7, revenue_alert_bp: 1000, today_limit: 10, return_days: 14,
     shop_name: "Cửa hàng Mẫu", shop_address: "Địa chỉ giả", shop_phone: "0900000000", shop_tax_code: null, bank_bin: "970436", bank_account_no: "0123456789", bank_account_name: "NGUYEN VAN MAU" },
   customer_groups: [{ code: "HST", name: "Hải sản tươi", default_cycle_days: 7, default_pay_days: 7, is_active: true }],
-  products: [{ sku: "SP01", name: "Mực giả", slip_name: null, base_unit: "kg", is_active: true }],
+  products: [{ sku: "SP01", name: "Mực giả", slip_name: null, base_unit: "kg", is_active: true }, { sku: "SP02", name: "Chả giả", slip_name: null, base_unit: "kg", is_active: true }],
   group_prices: [{ id: 1, group_code: "HST", sku: "SP01", price: 100000, effective_from: "2026-01-01" }],
   customers: [cust("c5", "KH-0005", "Khách Mẫu Năm", "0905555555")],
   orders: [
     order("o5", 105, "c5", d5),                                    // để ghi trả hàng
     order("o6", 106, "c5", d3),                                    // để Hủy việc giao (chưa có điều chỉnh)
     order("o7", 107, "c5", d5, { status: "confirmed", delivered_at: null, delivered_by: null, shipping_payer: "shop" }),   // đã đưa về chưa giao
+    order("o8", 108, "c5", d3, { goods_total: 500000, grand_total: 500000 }),   // hai dòng cùng giao nhầm sang SP02 (dòng gộp khi Sửa ghi sai)
   ],
-  order_lines: [line("l5", "o5"), line("l6", "o6"), line("l7", "o7")],
+  order_lines: [line("l5", "o5"), line("l6", "o6"), line("l7", "o7"),
+    Object.assign(line("l8a", "o8"), { qty_ordered: 2, line_amount: 200000 }), Object.assign(line("l8b", "o8"), { qty_ordered: 3, line_amount: 300000 })],
+  order_adjustments: [["a8a", "l8a"], ["a8b", "l8b"]].flatMap(([id, l]) => [
+    { id: id + "1", order_line_id: l, kind: "wrong_item", sku: "SP01", unit_price: 100000, qty_change: -1, goods_change: -100000, surcharge_change: 0, reason: "Giao nhầm (giả)", reason_code: null, status: "approved", created_at: d3 + "T05:00:00Z", created_by: U, approved_by: U },
+    { id: id + "2", order_line_id: l, kind: "wrong_item", sku: "SP02", unit_price: 80000, qty_change: 1, goods_change: 80000, surcharge_change: 0, reason: "Giao nhầm (giả)", reason_code: null, status: "approved", created_at: d3 + "T05:00:00Z", created_by: U, approved_by: U }]),
   order_line_costs: ["l5", "l6", "l7"].map((l, i) => ({ id: i + 1, order_line_id: l, sku: "SP01", unit_cost: 80000, source: "product", kind: "initial", note: null, created_at: d5 + "T01:00:00Z", created_by: U, adjustment_id: null })),
   receivable_balances: [recv("r5", "o5", "c5", d5), recv("r6", "o6", "c5", d3)],
   delivery_reversals: [{ id: "v7", order_id: "o7", customer_id: "c5", kind: "undo_delivery", reason: "Hàng quay về (giả)", reason_code: "changed_mind", cancel_kind: null,
@@ -125,7 +130,9 @@ async function run(browser, role) {
   const txt = sel => pg.$eval(sel, e => e.textContent.replace(/\s+/g, " ").trim()).catch(() => null);
   const has = async sel => !!(await pg.$(sel));
   const owner = role === "owner", costRole = role === "owner" || role === "accountant";
-  const direct = writes => writes.filter(w => ["order_adjustments", "return_shippings", "delivery_reversals"].includes(w.tbl));
+  // "Sửa ghi sai" vẫn ghi thẳng vào bảng điều chỉnh (đúng thiết kế); chỉ trả hàng và hủy việc giao phải đi qua hàm máy chủ.
+  const direct = writes => writes.filter(w => ["order_adjustments", "return_shippings", "delivery_reversals"].includes(w.tbl)
+    && !(w.tbl === "order_adjustments" && [].concat(w.body).every(r => r.kind === "entry_fix")));
 
   // Mục 16: không đọc thẳng ba số nhạy cảm; chủ, kế toán gọi hàm riêng.
   await profile("c5"); await look("Hồ sơ khách");
@@ -191,6 +198,28 @@ async function run(browser, role) {
   await look("Báo trùng mã");
   await pg.click("#oform-cancel").catch(() => {}); await pg.waitForTimeout(150);
   if (await has("#oform:not([hidden])")) await pg.evaluate(() => { document.getElementById("oform").hidden = true; });
+
+  // Việc để làm sau 2 (14/12/2026): "Sửa ghi sai" dòng SP02 gộp từ hai dòng gốc (mỗi dòng 1 kg): phần giảm chia đúng theo từng dòng nguồn.
+  const fixSave = async (qty, label) => {
+    await pg.click('[data-oadj="o8"]'); await pg.waitForSelector("#oform:not([hidden])");
+    await pg.click('[data-okind="entry_fix"]'); await pg.waitForTimeout(100);
+    await pg.selectOption("#oadj-fixline", "x|SP02|80000"); await pg.waitForTimeout(100);
+    ok(`[${role}] ${label}: dòng gộp hiện đủ 2 kg`, (await pg.inputValue("#oadj-fixqty")) === "2", await pg.inputValue("#oadj-fixqty"));
+    await pg.fill("#oadj-fixqty", qty); await pg.fill("#oadj-reason", "Ghi nhầm (giả)"); await pg.waitForTimeout(100);
+    await look("Form sửa ghi sai");
+    const w0 = writes.length;
+    await pg.click("#oform-save"); await pg.waitForTimeout(700);
+    return writes.slice(w0).filter(w => w.tbl === "order_adjustments").flatMap(w => [].concat(w.body));
+  };
+  const src = { l8a: 1, l8b: 1 };
+  const fits = rows => rows.every(r => r.kind === "entry_fix" && r.sku === "SP02" && r.unit_price === 80000 && r.qty_change < 0 && -r.qty_change <= (src[r.order_line_id] || 0));
+  const st = role === "sales" ? undefined : "approved";
+  let fx = await fixSave("0", "bỏ hết");
+  ok(`[${role}] bỏ hết 2 kg: chia thành dòng A −1 kg và dòng B −1 kg`, fx.length === 2 && fits(fx) && fx.map(r => r.order_line_id).sort().join() === "l8a,l8b"
+    && fx.every(r => r.status === st), fx);
+  fx = await fixSave("0.5", "giảm còn 0,5 kg");
+  ok(`[${role}] giảm 1,5 kg: mỗi phần không quá số của dòng nguồn, tổng đúng 1,5 kg`, fx.length >= 1 && fits(fx)
+    && Math.round(fx.reduce((x, r) => x - r.qty_change, 0) * 1000) / 1000 === 1.5, fx);
 
   // Hủy việc giao (chủ: kèm cước, có hiệu lực ngay; bán hàng: gửi xin duyệt). Kế toán không có nút.
   ok(`[${role}] nút Hủy việc giao ${role === "accountant" ? "không có" : "có"}`, (await has('[data-orev="o6"]')) === (role !== "accountant"));

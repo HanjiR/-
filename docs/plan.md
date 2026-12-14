@@ -1470,13 +1470,14 @@ Việc cần làm:
       (10) `private.refund_limit()` gọi thẳng chỉ chủ, kế toán, hệ thống; trong trigger hoàn tiền thì luôn được (kế toán hoàn dưới ngưỡng vẫn duyệt ngay).
     - 14/12/2026: chủ cho áp cả bốn migration (`20261214800000`, `20261214900000`, `20261214950000`, `20261214960000`) lên bản chạy thử và đưa app lên Cloudflare liền nhau. Trước khi áp: 23/23 bộ thử máy chủ đạt trên bản chạy thử (trong giao dịch rồi hủy).
       **Đã áp và đưa lên** (14/12/2026): bản chạy thử có đủ đến `20261214960000`. App lên Cloudflare: Version `cf62de0b`, 13/13 file khớp. Sao lưu thủ công sau khi đưa lên: 31/31 bảng, dòng Cài đặt đủ 19 cột. Chờ chủ tự thử trên điện thoại.
+  - 14/12/2026: **sửa 3 ca biên hiếm** (Codex báo ở `835e392`). Điểm lưu: `7fecd01`. Migration `20261214970000_ca_bien_hiem.sql` (chỉ sửa hàm) và app:
+    - Đơn chiết khấu 100% có hàng hỏng khách chịu, hủy đơn: phần khách chịu bằng 0 nên không tạo khoản nợ riêng, nhưng **giá vốn hàng hỏng vẫn vào lãi tháng** (máy chủ và app). "Bỏ dòng" sau khi hủy làm được (không ghi điều chỉnh vào đơn đã hủy). Báo cáo "Đơn hủy và hoàn" vẫn liệt kê dòng đó với giá vốn.
+    - "Sửa ghi sai" ở dòng gộp từ nhiều dòng gốc: app nhớ phần của từng dòng gốc, phần giảm chia theo từng dòng, mỗi phần không quá số của dòng đó.
+    - Hủy đơn sau khi bỏ một dòng khách chịu: khoản nợ riêng tính lại theo cùng công thức cộng dồn, phần làm tròn dư rơi vào dòng sau. **Quyết định:** thu thêm của khoản nợ riêng tính theo cộng dồn trên tiền hàng của chính các khoản đó.
+    - Chưa áp lên bản chạy thử, chưa đưa app lên. Chờ chủ đồng ý.
 
 **Việc để làm sau:**
-- (ghi 14/12/2026, Codex soát lần cuối bản `835e392`, ca biên hiếm, chưa sửa):
-  1. Hủy đơn có chiết khấu 100% mà có hàng hỏng khách chịu: giá vốn hàng hỏng có thể mất khỏi lãi tháng. Nguyên nhân: điều kiện `goods_change > 0` khi chuyển sang khoản nợ riêng. Ví dụ: 2 kg, giá 200.000, giá vốn 120.000, chiết khấu 400.000; khách trả hết, ghi hàng hỏng khách chịu, rồi hủy đơn.
-  2. `adjust_line_cap()` có thể chặn nhầm "Sửa ghi sai" (báo `HH86_ADJUST_TOO_MUCH`). Xảy ra khi giao diện gộp các điều chỉnh cùng sản phẩm từ nhiều dòng gốc thành một dòng.
-  3. Ba hàm mới trong `private` (`lock_order_lines`, `bears_goods`, `discount_share_approved`) cấp quyền thực thi cho `authenticated` mà không kiểm vai trò. Hiện không lộ vì `private` không mở qua API. Ở dự án chính thức phải kiểm lại: cài đặt Data API chỉ mở `public`.
-  4. Bỏ một dòng hàng hỏng khách chịu rồi hủy đơn có thể lệch 1 đồng, do các chỗ làm tròn cộng dồn khác nhau.
+- (ghi 14/12/2026, Codex soát lần cuối bản `835e392`; mục 1, 2, 4 cũ đã sửa, xem phần quyết định ở trên) **Chờ chủ duyệt (đụng quyền):** ba hàm mới trong `private` (`lock_order_lines`, `bears_goods`, `discount_share_approved`) cấp quyền thực thi cho `authenticated` mà không kiểm vai trò. Đề xuất: gỡ quyền của `bears_goods`, `discount_share_approved` (đã thử: không hỏng gì). Riêng `lock_order_lines` thì GIỮ quyền, vì quy tắc ghi điều chỉnh chạy theo quyền người gọi cần nó (gỡ thì hỏng 20 ca). Thay vào đó cho hàm này chỉ chạy được bên trong quy tắc tự động của bảng. Ở dự án chính thức vẫn phải kiểm Data API chỉ mở `public`.
 - (ghi 14/12/2026) Chủ hủy đơn **chưa giao** kèm cước vẫn là hai lần gọi máy chủ (đổi đơn sang đã hủy, rồi ghi cước). Làm thành một lần gọi, chống ghi lặp, như `hh86_ghi_huy_giao`.
 
 **Còn chờ chủ quyết:**

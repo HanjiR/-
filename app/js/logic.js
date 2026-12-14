@@ -374,6 +374,8 @@
         const rr = inRange(g.date); if (!rr) return;
         if (g.payer === "shop") { if (g.cost === null) rr.missing++; else rr.discard += lineAmount(g.qty, g.cost); }
         else if (g.damage && !g.damage.voided) { rr.dmgRev += g.damage.goods; if (g.cost === null) rr.missing++; else rr.dmgCost += lineAmount(g.qty, g.cost); }
+        // Ca biên (14/12/2026): đơn đã hủy, phần khách chịu bằng 0 (chiết khấu 100%) nên không có khoản nợ riêng; giá vốn vẫn tính, như máy chủ.
+        else if (!g.damage && o.status === "cancelled" && g.payer === "customer" && g.chargeAdjustmentId) { if (g.cost === null) rr.missing++; else rr.dmgCost += lineAmount(g.qty, g.cost); }
       });
       // Cước chiều đi của lần giao bị "Đưa về chưa giao" (soát chéo mục 15): theo ngày duyệt, như máy chủ.
       (o.reversals || []).forEach(rv => {
@@ -636,7 +638,8 @@
   // Đổi giá (không có số lượng) cộng vào tiền của dòng. Dòng về 0 thì bỏ. unitOf(sku) cho đơn vị của sản phẩm mới.
   // Trả về { rows: [{ key, lineId, sku, unit, qty, price, amount, adjusted }], goods, surcharge, total, adjusted }.
   function effectiveLines(o, unitOf) {
-    const rows = o.lines.map(l => ({ key: l.id, lineId: l.id, sku: l.sku, unit: l.unit, qty: l.qty, price: l.price, amount: l.amount, adjusted: false }));
+    // sources: số lượng của dòng hiển thị theo từng dòng đơn gốc (dòng gộp từ nhiều dòng gốc vẫn biết phần của mỗi dòng).
+    const rows = o.lines.map(l => ({ key: l.id, lineId: l.id, sku: l.sku, unit: l.unit, qty: l.qty, price: l.price, amount: l.amount, adjusted: false, sources: { [l.id]: l.qty } }));
     // Soát chéo mục 4: dòng tính theo số lượng × giá; phần chiết khấu máy chủ chia vào tiền giảm thì trừ vào chiết khấu còn lại.
     let goods = o.goods, surcharge = o.surcharge, any = false, discount = Number(o.discount || 0);
     (o.adjustments || []).filter(a => a.status === "approved").forEach(a => {
@@ -648,10 +651,11 @@
       else r = rows.find(x => x.key === a.lineId && x.sku === a.sku && x.price === a.price)
         || rows.find(x => x.sku === a.sku && x.price === a.price);
       if (!r) {
-        r = { key: "x|" + a.sku + "|" + a.price, lineId: a.lineId, sku: a.sku, unit: unitOf ? unitOf(a.sku) : (a.unit || "kg"), qty: 0, price: a.price, amount: 0, adjusted: true };
+        r = { key: "x|" + a.sku + "|" + a.price, lineId: a.lineId, sku: a.sku, unit: unitOf ? unitOf(a.sku) : (a.unit || "kg"), qty: 0, price: a.price, amount: 0, adjusted: true, sources: {} };
         rows.push(r);
       }
       r.qty = Math.round((r.qty + (a.qty || 0)) * 1000) / 1000; r.amount += byQty; r.adjusted = true;
+      if (a.qty) r.sources[a.lineId] = Math.round(((r.sources[a.lineId] || 0) + a.qty) * 1000) / 1000;
     });
     const pending = (o.adjustments || []).some(a => a.status === "pending");
     return { rows: rows.filter(r => r.qty !== 0 || r.amount !== 0), goods, surcharge, discount, total: goods + surcharge, adjusted: any, pending };

@@ -1731,10 +1731,23 @@
     const st = me.role === "owner" || me.role === "accountant" ? { status: "approved" } : {};
     const anchor = r ? r.lineId : o.lines[0].id;
     const row = (sku, price, qty) => ({ order_line_id: anchor, kind: "entry_fix", sku, unit_price: price, qty_change: Math.round(qty * 1000) / 1000, reason, ...st });
+    // Việc để làm sau 2 (14/12/2026): dòng hiển thị có thể gộp từ nhiều dòng gốc (cùng sản phẩm, cùng giá). Phần giảm chia theo
+    // từng dòng nguồn, mỗi phần không quá số của dòng đó (máy chủ kiểm trần theo từng dòng); phần thêm ghi vào dòng nguồn đầu.
+    const minus = (sku, price, total) => {
+      const src = Object.entries(r.sources || { [anchor]: r.qty }).filter(([, x]) => x > 0);
+      const out = []; let left = Math.round(total * 1000) / 1000;
+      for (let i = src.length - 1; i >= 0 && left > 0; i--) {
+        const take = Math.min(left, src[i][1]);
+        out.unshift(Object.assign(row(sku, price, -take), { order_line_id: src[i][0] }));
+        left = Math.round((left - take) * 1000) / 1000;
+      }
+      if (left > 0) out.push(row(sku, price, -left));   // không có nguồn đủ: để máy chủ báo trần như trước
+      return out;
+    };
     let rows;
     if (!r) rows = [row(of.fixSku, p, q)];
-    else if (r.sku === of.fixSku && r.price === p) rows = [row(r.sku, r.price, q - r.qty)];
-    else rows = [row(r.sku, r.price, -r.qty)].concat(q > 0 ? [row(of.fixSku, p, q)] : []);
+    else if (r.sku === of.fixSku && r.price === p) rows = q < r.qty ? minus(r.sku, r.price, r.qty - q) : [row(r.sku, r.price, q - r.qty)];
+    else rows = minus(r.sku, r.price, r.qty).concat(q > 0 ? [row(of.fixSku, p, q)] : []);
     of.busy = true; renderOform();
     const saved = await must(sb.from("order_adjustments").insert(rows).select("status"));
     return t(saved.every(x => x.status === "approved") ? "adj.savedApproved" : "adj.savedPending", { no: o.no });
