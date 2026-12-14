@@ -1428,7 +1428,7 @@ Việc cần làm:
     - Lọc theo khoảng ngày (mặc định 7 ngày gần nhất), người làm, loại việc (30 bảng có nhật ký, tên tiếng Việt). Mỗi dòng: giờ, người làm (máy chủ tự làm thì ghi "Hệ thống"), việc gì, đơn số mấy, khách nào. Tạo đơn và đổi trạng thái đơn có câu riêng.
     - Bấm một dòng xem trước và sau của các ô đã đổi. Mỗi lần tải tối đa 500 thao tác; đủ 500 thì nhắc chọn khoảng ngắn hơn.
     - Không đổi bảng, không thêm thư viện. Bộ thử `scripts/kiem_lich_su.mjs`, trình duyệt `scripts/thu_trinh_duyet_lich_su.cjs`.
-  - **Đang ở đâu (14/12/2026):** phần A đã lên Cloudflare (Version `5a8aec41`). Bổ sung A, phần B, phần C mới nằm trên nhánh, **chưa đưa lên Cloudflare**; chờ chủ bảo đưa lên. Cột người hủy đã làm (chưa đưa app lên Cloudflare).
+  - **Đang ở đâu (14/12/2026):** phần A đã lên Cloudflare (Version `5a8aec41`). Bổ sung A, phần B, phần C mới nằm trên nhánh, **chưa đưa lên Cloudflare**; chờ chủ bảo đưa lên. Cột người hủy đã làm. **Đã đưa lên Cloudflare ngày 14/12/2026** (commit `132aa8e`, Version `ed63a848`, 13/13 file khớp): bổ sung A, phần B, phần C, người hủy; chờ chủ làm "Kiểm tra".
   - Phát hiện khi rà (11/12/2026): từ 06/12/2026 kế toán vẫn đọc được giá vốn và chi phí qua nhật ký thay đổi (`audit_log` cho chủ và kế toán đọc). App không hiện nhật ký nên chỉ lộ khi gọi thẳng máy chủ. Theo quy tắc mới, phần còn cần che là nhóm Lương.
 
 **Còn chờ chủ quyết:**
