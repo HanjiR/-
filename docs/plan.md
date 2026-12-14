@@ -1469,6 +1469,7 @@ Việc cần làm:
       (1) **Quyết định:** chỉ coi là "hệ thống" khi không có ai đăng nhập. Có người đăng nhập mà hồ sơ bị khóa hoặc không có hồ sơ thì vai trò là `none`, mọi kiểm tra đều chặn (kể cả trong hàm quyền cao). Chủ bị khóa không đọc được lãi tối thiểu, ngưỡng hoàn tiền, mốc doanh thu.
       (10) `private.refund_limit()` gọi thẳng chỉ chủ, kế toán, hệ thống; trong trigger hoàn tiền thì luôn được (kế toán hoàn dưới ngưỡng vẫn duyệt ngay).
     - 14/12/2026: chủ cho áp cả bốn migration (`20261214800000`, `20261214900000`, `20261214950000`, `20261214960000`) lên bản chạy thử và đưa app lên Cloudflare liền nhau. Trước khi áp: 23/23 bộ thử máy chủ đạt trên bản chạy thử (trong giao dịch rồi hủy).
+      **Đã áp và đưa lên** (14/12/2026): bản chạy thử có đủ đến `20261214960000`. App lên Cloudflare: Version `cf62de0b`, 13/13 file khớp. Sao lưu thủ công sau khi đưa lên: 31/31 bảng, dòng Cài đặt đủ 19 cột. Chờ chủ tự thử trên điện thoại.
 
 **Việc để làm sau:**
 - (ghi 14/12/2026) Chủ hủy đơn **chưa giao** kèm cước vẫn là hai lần gọi máy chủ (đổi đơn sang đã hủy, rồi ghi cước). Làm thành một lần gọi, chống ghi lặp, như `hh86_ghi_huy_giao`.
