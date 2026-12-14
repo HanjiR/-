@@ -101,6 +101,8 @@ select t.blocked_with('10 Số tài khoản quá 19 ký tự bị chặn', 'HH86
 select t.blocked_with('11 Tên cửa hàng quá 120 ký tự bị chặn', 'HH86_SHOP_TOO_LONG', $$update public.settings set shop_name = repeat('x', 121)$$);
 select t.runs('12 Chủ xóa trắng mã số thuế (tùy chọn)', $$update public.settings set shop_tax_code = '   '$$);
 select t.ok('13 Ô trắng lưu thành trống', (select shop_tax_code is null from public.settings));
+-- Soát chéo mục 16 (14/12/2026): mốc doanh thu, ngưỡng hoàn tiền không đọc thẳng được nữa; so bằng quyền quản trị.
+select t.as_admin();
 select t.ok('14 Sửa thông tin cửa hàng không đổi các cài đặt khác',
   (select s.default_surcharge_bp = s0.default_surcharge_bp and s.today_limit = s0.today_limit and s.revenue_threshold = s0.revenue_threshold
      and s.refund_approval_threshold is not distinct from s0.refund_approval_threshold from public.settings s, t.s0 s0));

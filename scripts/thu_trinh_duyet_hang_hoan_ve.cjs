@@ -61,7 +61,9 @@ T.contacts = Array.from({ length: 12 }, (_, i) => ({ id: "k" + i, customer_id: "
 const VIEW = { receivables: u => (u.searchParams.get("source_kind") || "").endsWith("damage") ? [{ id: "rd4", returned_goods_id: "g4" }] : [] };
 const RPC = { hh86_so_lieu_thang: { revenue: 0, cost: 0, gross: 0, order_expenses: 0, profit_after: 0, general_expenses: 0, salary_total: 0, net: 0 }, hh86_tien_tuan: [{}], hh86_thang_da_chot: false,
   hh86_gia_von_hang_hoan: [{ id: "g1", unit_cost: 80000 }, { id: "g2", unit_cost: 80000 }, { id: "g9", unit_cost: 80000 }, { id: "g4", unit_cost: 80000 }],
-  hh86_hang_hoan_tu: iso(now - 30 * 864e5) };
+  hh86_hang_hoan_tu: iso(now - 30 * 864e5),
+  // Soát chéo mục 16: ba số nhạy cảm của Cài đặt chủ, kế toán đọc qua hàm riêng.
+  hh86_cai_dat_rieng: { min_margin_per_kg: null, refund_approval_threshold: null, revenue_threshold: 100000000 } };
 
 const BAD = /\[object [A-Za-z]+\]|\bundefined\b|\bnull\b|\bNaN\b|\b(?:rg|rcode|ckind|reason|rev\.kind|slip|order|today|role|error|common|adj|pr|settings)\.[A-Za-z_.]+/;
 async function scan(pg, label) {

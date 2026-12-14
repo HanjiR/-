@@ -48,5 +48,15 @@ ok("6.11 Giao 01/12, ghi 16/12: quá hạn", L.isLateAdjustment("return", "2026-
 ok("7.10 Ngày dùng để xét hạn lúc duyệt = ngày ghi (theo giờ Việt Nam), không phải hôm duyệt", typeof L.lateCheckDate === "function"
   && L.lateCheckDate("2026-12-12T16:30:00Z", "2026-12-20") === "2026-12-12" && L.lateCheckDate(null, "2026-12-20") === "2026-12-20");
 
+// Mục 15: báo cáo "Đơn hủy và hoàn" tính cước chiều đi của lần giao bị "Đưa về chưa giao" (theo ngày duyệt), như số liệu tháng.
+const D15 = { shippings: [], customers: [{ id: "c1", orders: [Object.assign({ id: "o5", no: 5, status: "delivered", deliveryOn: "2026-11-20", deliveredAt: "2026-11-20T03:00:00Z",
+  goods: 1000000, surcharge: 0, total: 1000000, discount: 0, shippingCost: 40000, lines: [], adjustments: [], returned: [], shippings: [], expenses: [],
+  reversals: [{ id: "r5", kind: "undo_delivery", status: "approved", reasonCode: "changed_mind", reason: "", oldAmount: 1000000, oldShip: 30000,
+    at: "2026-11-16T03:00:00Z", decidedAt: "2026-11-16T03:10:00Z" }] })] }] };
+const r15 = L.cancelReturnReport(D15, "2026-11-01", "2026-11-30");
+const e15 = r15.events.find(e => e.type === "undo_delivery");
+ok("15.20 Lần đưa về chưa giao: cước mất 30.000 (cước lần giao lại 40.000 nằm ở đơn)", e15 && e15.lostShip === 30000 && e15.cost === 30000, e15 && { lostShip: e15.lostShip, cost: e15.cost });
+ok("15.21 Tổng chi phí đơn hủy và lần giao bị đưa về = 30.000", r15.totals.cancelledCost === 30000, r15.totals.cancelledCost);
+
 console.log(`Soát chéo (logic): ${pass} đạt, ${fail} không đạt`);
 process.exit(fail ? 1 : 0);

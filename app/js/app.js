@@ -97,7 +97,7 @@
   async function loadData() {
     const today = L.todayLocal();
     const [settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles] = await Promise.all([
-      must(sb.from("settings").select("default_surcharge_bp, long_ago_factor_pct, hide_days, revenue_threshold, revenue_alert_bp, today_limit, min_margin_per_kg, refund_approval_threshold, return_days, shop_name, shop_address, shop_phone, shop_tax_code, bank_bin, bank_account_no, bank_account_name").eq("id", 1).single()),
+      must(sb.from("settings").select("default_surcharge_bp, long_ago_factor_pct, hide_days, revenue_alert_bp, today_limit, return_days, shop_name, shop_address, shop_phone, shop_tax_code, bank_bin, bank_account_no, bank_account_name").eq("id", 1).single()),
       must(sb.from("customer_groups").select("code, name, default_cycle_days, default_pay_days, is_active").order("name")),
       must(sb.from("products").select("sku, name, slip_name, base_unit, is_active").order("sku")),
       must(sb.from("group_prices").select("id, group_code, sku, price, effective_from")),
@@ -119,7 +119,7 @@
       must(sb.from("balance_checks").select("id, customer_id, balance_app, result, note, created_at, created_by").order("created_at", { ascending: false })),
       must(sb.from("cash_checks").select("id, week_start, pay_transfer_app, pay_cash_app, deposit_transfer_app, deposit_cash_app, refund_transfer_app, refund_cash_app, ship_transfer_app, ship_cash_app, transfer_actual, cash_actual, note, created_at, created_by").order("created_at", { ascending: false })),
       must(sb.from("credit_releases").select("id, customer_id, receivable_id, order_id, payment_id, goods_part, surcharge_part, to_deposit, source, reason, created_at, created_by")),
-      must(sb.from("delivery_reversals").select("id, order_id, customer_id, kind, reason, reason_code, cancel_kind, status, decision_note, month_closed, old_delivered_at, old_delivery_on, old_amount, created_at, created_by, decided_at, decided_by")),
+      must(sb.from("delivery_reversals").select("id, order_id, customer_id, kind, reason, reason_code, cancel_kind, status, decision_note, month_closed, old_delivered_at, old_delivery_on, old_amount, old_shipping_cost, old_shipping_payer, created_at, created_by, decided_at, decided_by")),
       must(sb.from("refunds").select("id, customer_id, kind, payment_id, amount, method, reason, note, status, decision_note, refunded_on, decided_at, decided_by, created_at, created_by")),
       // Bước 3a (07/12/2026): Cước gửi/hoàn (chủ, kế toán xem hết; bán hàng xem khách mình; marketing không xem) và khoản nợ phí gắn dòng cước.
       must(sb.from("return_shippings").select("id, order_id, customer_id, adjustment_id, reversal_id, payer_case, amount, method, recorded_on, note, voided_at, voided_by, void_reason, created_at, created_by")),
@@ -143,6 +143,10 @@
     // Giá vốn hàng hoàn về (chụp lúc ghi) và mốc nhãn "Chưa ghi hàng về": chỉ chủ và kế toán.
     const [rgCostRows, rgSince] = costRole ? await Promise.all([must(sb.rpc("hh86_gia_von_hang_hoan")), must(sb.rpc("hh86_hang_hoan_tu"))]) : [[], null];
     const rgCosts = Object.fromEntries((rgCostRows || []).map(r => [r.id, r.unit_cost]));
+    // Soát chéo mục 16: lãi tối thiểu mỗi kg, ngưỡng hoàn tiền, mốc doanh thu năm chỉ chủ và kế toán đọc (qua hàm riêng).
+    // Bán hàng không có ba số này; cảnh báo lãi thấp chỉ hiện cạnh giá vốn, mà bán hàng không thấy giá vốn.
+    const secret = costRole ? await must(sb.rpc("hh86_cai_dat_rieng")) : null;
+    Object.assign(settings, { min_margin_per_kg: null, refund_approval_threshold: null, revenue_threshold: null }, secret || {});
     D = L.buildModel({ settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles, payments, allocations, credits, adjustments, releases, reversals, refunds,
       productCosts, lineCosts, expenses, shippings, feeLinks, returned, damageLinks, rgCosts }, today);
     D.shippings = shippings;
@@ -317,6 +321,7 @@
     if (r.status === "pending") return t("rev.line.pending", base);
     if (r.status === "rejected") return t("rev.line.rejected", Object.assign(base, { by2: whoName(r.decidedBy), when2: whenText(r.decidedAt) })) + (r.note ? " · " + r.note : "");
     return t(r.by === r.decidedBy ? "rev.line.approvedDirect" : "rev.line.approved", Object.assign(base, { by2: whoName(r.decidedBy), when2: whenText(r.decidedAt) }))
+      + (r.kind === "undo_delivery" && r.oldShip ? " · " + t("rev.oldShip", { amount: money(r.oldShip) }) : "")
       + (r.monthClosed ? " · " + t("rev.closedTag") : "");
   }
   const canReverse = () => !!me && (me.role === "owner" || me.role === "sales");
@@ -1034,7 +1039,7 @@
     if (mode === "rgvoid") Object.assign(of, { rgId: from, voidReason: "", from: null });
     if (mode === "reverse") {
       const hasAdj = o.adjustments.some(a => a.status === "approved");
-      Object.assign(of, { kind: hasAdj ? "cancel_order" : "undo_delivery", reason: "", monthClosed: null });
+      Object.assign(of, { kind: hasAdj ? "cancel_order" : "undo_delivery", reason: "", monthClosed: null, reqId: crypto.randomUUID() });
       initReasonShip("");
       // Tháng của lần giao đã chốt chưa: hỏi máy chủ (mọi vai trò hỏi được, chỉ trả có/không).
       sb.rpc("hh86_thang_da_chot", { p_day: o.deliveryOn || deliveredDateOf(o) }).then(r => {
@@ -1575,10 +1580,10 @@
     const direct = me.role === "owner";
     const ship = direct ? shipToSave(false) : null;
     of.busy = true; renderOform();
-    const rv = await must(sb.from("delivery_reversals").insert({ order_id: o.id, customer_id: of.customerId, kind: of.kind, reason: r,
-      reason_code: of.code, cancel_kind: of.kind === "cancel_order" ? of.cancelKind : null,
-      status: direct ? "approved" : "pending" }).select("id").single());
-    if (ship) await insertShip(o, ship, { reversal_id: rv.id });
+    // Yêu cầu và cước ghi trong một lần gọi máy chủ, cùng một giao dịch. Mã lần ghi tạo một lần khi mở ô;
+    // bấm lại sau khi mất mạng thì máy chủ trả kết quả cũ, không ghi lặp.
+    await must(sb.rpc("hh86_ghi_huy_giao", { p_id: of.reqId, p_order: o.id, p_kind: of.kind, p_reason: r, p_code: of.code || null,
+      p_cancel_kind: of.kind === "cancel_order" ? of.cancelKind : null, p_status: direct ? "approved" : "pending", p_ship: ship }));
     return t(direct ? "rev.doneDirect." + of.kind : "rev.doneRequest", { no: o.no }) + shipSavedText(ship);
   }
   async function saveShip(o) {
@@ -1938,6 +1943,7 @@
         <dt>${t("pr.expenses")}</dt><dd class="money">${v(f.order_expenses)}</dd>
         ${Number(f.cancelled_lost_ship) + Number(f.cancelled_other_expenses) ? `<dt class="small muted">${t("pr.cancelledExp", { n: f.cancelled_orders })}</dt><dd class="money small muted">${v(Number(f.cancelled_lost_ship) + Number(f.cancelled_other_expenses))}</dd>` : ""}
         ${Number(f.return_shipping) ? `<dt class="small muted">${t("pr.returnShip")}</dt><dd class="money small muted">${v(f.return_shipping)}</dd>` : ""}
+        ${Number(f.undone_lost_ship) ? `<dt class="small muted">${t("pr.undoneShip")}</dt><dd class="money small muted" data-mx-undone>${v(f.undone_lost_ship)}</dd>` : ""}
         ${Number(f.returned_discard) ? `<dt>${t("pr.discard")}</dt><dd class="money" data-mx-discard>${v(f.returned_discard)}</dd>` : ""}
         ${Number(f.damage_revenue) ? `<dt class="small muted">${t("pr.damageRev")}</dt><dd class="money small muted" data-mx-dmg>${v(f.damage_revenue)}</dd>` : ""}
         <dt>${t("pr.profit")}</dt><dd class="money${neg(f.profit_after)}">${v(f.profit_after)}</dd>
@@ -2211,6 +2217,8 @@
   function renderSettings() {
     if (!me || me.role !== "owner") { show("report"); return; }
     const S = D.raw.settings, groups = D.raw.groups, products = D.raw.products.slice().sort((a, b) => a.sku.localeCompare(b.sku));
+    // Soát chéo mục 12A: loại đã có khoản chi thì không đổi được dấu "Nhóm Lương" (máy chủ cũng chặn).
+    const usedCat = new Set((D.monthlyExp || []).map(e => String(e.category_id)));
     // Giá sỉ: dùng chung cho mọi nhóm đang dùng, trừ Khách lẻ. Giá lẻ: nhóm Khách lẻ (chủ chốt 06/12/2026).
     const cur = L.currentPrices(D.raw.groupPrices, D.today);
     const wGroups = groups.filter(g => g.is_active && g.code !== L.RETAIL_GROUP).map(g => g.code);
@@ -2295,9 +2303,10 @@
       <section class="block" id="set-ecats">
         <div class="block-title">${t("ecat.title")}</div>
         <p class="muted small">${t("ecat.hint")}</p>
+        ${usedCat.size ? `<p class="muted small" data-ecat-locked>${t("ecat.salaryLocked")}</p>` : ""}
         <ul class="set-rows">${(D.expCats || []).map(c => `<li class="set-row ecat-row${c.is_active ? "" : " off"}" data-ecat="${c.id}">
           <input type="text" maxlength="60" data-ecname="${c.id}" value="${esc(c.name)}" aria-label="${esc(t("ecat.name"))}">
-          <label class="small"><input type="checkbox" data-ecsal="${c.id}"${c.is_salary ? " checked" : ""}> ${t("ecat.salary")}</label>
+          <label class="small"${usedCat.has(String(c.id)) ? ` title="${esc(t("ecat.salaryLocked"))}"` : ""}><input type="checkbox" data-ecsal="${c.id}"${c.is_salary ? " checked" : ""}${usedCat.has(String(c.id)) ? " disabled" : ""}> ${t("ecat.salary")}</label>
           <label class="small"><input type="checkbox" data-ecnote="${c.id}"${c.note_required ? " checked" : ""}> ${t("ecat.noteRequired")}</label>
           <button type="button" class="link" data-ectoggle="${c.id}">${t(c.is_active ? "settings.hide" : "settings.show")}</button></li>`).join("")}</ul>
         <button type="button" class="secondary" data-sset="ecats">${t("ecat.save")}</button>

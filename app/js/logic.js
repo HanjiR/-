@@ -203,7 +203,8 @@
       reasonCode: r.reason_code || null, cancelKind: r.cancel_kind || null,
       status: r.status, at: r.created_at, by: r.created_by, decidedAt: r.decided_at || null, decidedBy: r.decided_by || null,
       note: r.decision_note || "", monthClosed: !!r.month_closed, oldDeliveredAt: r.old_delivered_at || null, oldDeliveryOn: r.old_delivery_on || null,
-      oldAmount: r.old_amount === null || r.old_amount === undefined ? null : Number(r.old_amount) }));
+      oldAmount: r.old_amount === null || r.old_amount === undefined ? null : Number(r.old_amount),
+      oldShip: Number(r.old_shipping_cost) || 0, oldShipPayer: r.old_shipping_payer || null }));
     Object.values(revBy).forEach(list => list.sort((a, b) => (a.at || "").localeCompare(b.at || "")));
     const payById = Object.fromEntries((raw.payments || []).map(p => [p.id, p]));
     const lastPay = {};
@@ -773,7 +774,7 @@
       (o.reversals || []).filter(r => r.kind === "undo_delivery" && r.status === "approved").forEach(r => {
         const at = r.decidedAt || r.at, d = at ? todayLocal(new Date(at)) : null; if (!inR(d)) return;
         events.push({ type: "undo_delivery", date: d, at, customerId: c.id, order: o, reasonCode: r.reasonCode || "", reason: r.reason || "",
-          goods: r.oldAmount || 0, lostShip: 0, otherExp: 0, cost: 0 });
+          goods: r.oldAmount || 0, lostShip: r.oldShip || 0, otherExp: 0, cost: r.oldShip || 0 });
       });
       (o.shippings || []).forEach(x => { if (!x.voidedAt && inR(x.date)) shippings.push({ customerId: c.id, order: o, x }); });
       (o.returned || []).forEach(g => {

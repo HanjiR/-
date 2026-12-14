@@ -1,0 +1,201 @@
+// Bộ thử trình duyệt "Ghi một lần" (soát chéo, 14/12/2026), chạy cho chủ, kế toán, bán hàng:
+//  - Trả hàng (kèm cước) đi qua hàm máy chủ hh86_ghi_tra_hang; "Hủy việc giao" (kèm cước) đi qua hh86_ghi_huy_giao.
+//    Mất mạng lần đầu, bấm lại: gửi lại đúng mã lần ghi cũ (máy chủ không ghi lặp). Không ghi thẳng vào bảng.
+//  - Mục 16: app không đọc thẳng lãi tối thiểu, ngưỡng hoàn tiền, mốc doanh thu; chỉ chủ, kế toán gọi hàm cài đặt riêng.
+//  - Mục 12A: loại chi phí đã có khoản chi thì ô "Nhóm Lương" bị khóa.  - Mục 15: lần "Đưa về chưa giao" hiện cước chiều đi cũ.
+// Máy chủ Supabase là máy chủ giả trong bộ thử; không gọi máy chủ thật. Mọi tên, số điện thoại, số tiền là dữ liệu giả.
+// Chạy: node scripts/thu_trinh_duyet_ghi_mot_lan.cjs   (dùng Playwright và Chromium có sẵn trong máy làm việc)
+const { chromium } = require("playwright");
+const http = require("http"), fs = require("fs"), path = require("path");
+
+const APP = path.join(__dirname, "..", "app");
+const PORT = 8771;
+const srv = http.createServer((q, r) => {
+  let p = decodeURIComponent(q.url.split("?")[0]); if (p === "/") p = "/index.html";
+  if (p === "/config.js") { r.setHeader("content-type", "text/javascript"); r.end('window.HH86_CONFIG={supabaseUrl:"https://mock.supabase.co",supabaseKey:"dummy"};'); return; }
+  const f = path.join(APP, p);
+  if (!f.startsWith(APP) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { r.statusCode = 404; r.end(); return; }
+  const ext = path.extname(f);
+  r.setHeader("content-type", ext === ".js" ? "text/javascript" : ext === ".css" ? "text/css" : ext === ".png" ? "image/png" : ext === ".webmanifest" ? "application/manifest+json" : "text/html");
+  r.end(fs.readFileSync(f));
+});
+
+// ---------- dữ liệu giả ----------
+const U = "11111111-1111-1111-1111-111111111111";
+const now = Date.now(), today = new Date(now + 7 * 3600e3).toISOString().slice(0, 10);
+const addDays = (d, n) => new Date(Date.parse(d + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+const iso = ms => new Date(ms).toISOString();
+const cust = (id, code, name, phone) => ({ id, code, name, group_code: "HST", owner_id: U, status: "active", phone, area: null, delivery_place: null, manual_cycle_days: null, pay_days: null, surcharge_bp: null });
+const order = (id, no, cid, day, extra) => Object.assign({ id, order_no: no, customer_id: cid, status: "delivered", delivery_on: day, delivery_place: null, delivered_at: day + "T03:00:00Z", delivered_by: U, shipping_payer: null, shipping_cost: null, surcharge_bp: 0, goods_total: 1000000, surcharge_total: 0, grand_total: 1000000, discount_total: 0, cancel_requested_at: null, cancel_requested_by: null, cancel_reason: null, cancel_reason_code: null, cancel_kind: null, cancelled_at: null, proposed_surcharge_bp: null, profit_approved_at: day + "T04:00:00Z", profit_approved_by: U, created_by: U, created_at: day + "T01:00:00Z", ordered_on: day, delivery_date_reason: null }, extra || {});
+const line = (id, oid) => ({ id, order_id: oid, sku: "SP01", unit: "kg", qty_ordered: 10, unit_price: 100000, line_amount: 1000000, removed_at: null, price_source: "manual" });
+const recv = (id, oid, cid, arisen, extra) => Object.assign({ id, order_id: oid, customer_id: cid, source_kind: "order", arisen_on: arisen, due_on: addDays(arisen, 30), goods_due: 1000000, surcharge_due: 0, total_outstanding: 1000000, goods_paid: 0, surcharge_paid: 0, voided_at: null }, extra || {});
+const adj = (id, lid, code, at) => ({ id, order_line_id: lid, kind: "return", sku: "SP01", unit_price: 100000, qty_change: -5, goods_change: -500000, surcharge_change: 0, reason: "Lý do giả", reason_code: code, status: "approved", created_at: at, created_by: U, approved_by: U });
+const rg = (id, oid, cid, lid, qty, cond, payer, extra) => Object.assign({ id, order_id: oid, customer_id: cid, order_line_id: lid, adjustment_id: null, reversal_id: null, sku: "SP01", unit: "kg", qty, condition: cond, payer, charge_adjustment_id: null, recorded_on: today, note: null, voided_at: null, voided_by: null, void_reason: null, created_at: iso(now - 3600e3), created_by: U }, extra || {});
+const d5 = addDays(today, -5), d3 = addDays(today, -3);
+const T = {
+  settings: { default_surcharge_bp: 450, long_ago_factor_pct: 150, hide_days: 7, revenue_alert_bp: 1000, today_limit: 10, return_days: 14,
+    shop_name: "Cửa hàng Mẫu", shop_address: "Địa chỉ giả", shop_phone: "0900000000", shop_tax_code: null, bank_bin: "970436", bank_account_no: "0123456789", bank_account_name: "NGUYEN VAN MAU" },
+  customer_groups: [{ code: "HST", name: "Hải sản tươi", default_cycle_days: 7, default_pay_days: 7, is_active: true }],
+  products: [{ sku: "SP01", name: "Mực giả", slip_name: null, base_unit: "kg", is_active: true }],
+  group_prices: [{ id: 1, group_code: "HST", sku: "SP01", price: 100000, effective_from: "2026-01-01" }],
+  customers: [cust("c5", "KH-0005", "Khách Mẫu Năm", "0905555555")],
+  orders: [
+    order("o5", 105, "c5", d5),                                    // để ghi trả hàng
+    order("o6", 106, "c5", d3),                                    // để Hủy việc giao (chưa có điều chỉnh)
+    order("o7", 107, "c5", d5, { status: "confirmed", delivered_at: null, delivered_by: null, shipping_payer: "shop" }),   // đã đưa về chưa giao
+  ],
+  order_lines: [line("l5", "o5"), line("l6", "o6"), line("l7", "o7")],
+  order_line_costs: ["l5", "l6", "l7"].map((l, i) => ({ id: i + 1, order_line_id: l, sku: "SP01", unit_cost: 80000, source: "product", kind: "initial", note: null, created_at: d5 + "T01:00:00Z", created_by: U, adjustment_id: null })),
+  receivable_balances: [recv("r5", "o5", "c5", d5), recv("r6", "o6", "c5", d3)],
+  delivery_reversals: [{ id: "v7", order_id: "o7", customer_id: "c5", kind: "undo_delivery", reason: "Hàng quay về (giả)", reason_code: "changed_mind", cancel_kind: null,
+    status: "approved", decision_note: null, month_closed: false, old_delivered_at: d5 + "T03:00:00Z", old_delivery_on: d5, old_amount: 1000000,
+    old_shipping_cost: 30000, old_shipping_payer: "shop", created_at: iso(now - 3600e3), created_by: U, decided_at: iso(now - 3600e3), decided_by: U }],
+  expense_categories: [{ id: 1, name: "Lương thợ (giả)", is_salary: true, note_required: false, sort_order: 1, is_active: true },
+    { id: 2, name: "Thuê kho (giả)", is_salary: false, note_required: false, sort_order: 2, is_active: true },
+    { id: 3, name: "Loại trống (giả)", is_salary: false, note_required: false, sort_order: 3, is_active: true }],
+  monthly_expenses: [{ id: 1, month: today.slice(0, 7) + "-01", category_id: 1, amount: 5000000, note: null, created_at: iso(now), created_by: U },
+    { id: 2, month: today.slice(0, 7) + "-01", category_id: 2, amount: 3000000, note: null, created_at: iso(now), created_by: U }],
+};
+const SECRET = { min_margin_per_kg: 65000, refund_approval_threshold: 200000, revenue_threshold: 1500000000 };
+const RPC = { hh86_so_lieu_thang: { revenue: 0, cost: 0, gross: 0, order_expenses: 0, profit_after: 0, general_expenses: 0, salary_total: 0, net: 0 }, hh86_tien_tuan: [{}], hh86_thang_da_chot: false,
+  hh86_gia_von_hang_hoan: [], hh86_hang_hoan_tu: iso(now - 30 * 864e5), hh86_cai_dat_rieng: SECRET,
+  hh86_ghi_tra_hang: { status: "approved", repeat: false }, hh86_ghi_huy_giao: { status: "approved", repeat: false } };
+const SENSITIVE = /min_margin_per_kg|refund_approval_threshold|revenue_threshold/;
+
+const BAD = /\[object [A-Za-z]+\]|\bundefined\b|\bnull\b|\bNaN\b|\b(?:rg|rcode|ckind|reason|rev\.kind|slip|order|today|role|error|common|adj|pr|settings)\.[A-Za-z_.]+/;
+async function scan(pg, label) {
+  return pg.evaluate(([src, label]) => {
+    const re = new RegExp(src), out = [];
+    const visible = el => { for (let e = el; e; e = e.parentElement) { if (e.hidden || getComputedStyle(e).display === "none") return false; } return true; };
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n; (n = walker.nextNode());) {
+      if (n.parentElement && /^(SCRIPT|STYLE)$/.test(n.parentElement.tagName)) continue;
+      const m = n.textContent.match(re);
+      if (m && visible(n.parentElement)) out.push(`${label}: chữ "${m[0]}" trong "${n.textContent.trim().slice(0, 80)}"`);
+    }
+    return out;
+  }, [BAD.source, label]);
+}
+
+let pass = 0, fail = 0;
+const ok = (name, cond, detail) => { if (cond) pass++; else { fail++; console.log("KHÔNG ĐẠT:", name, detail !== undefined ? JSON.stringify(detail) : ""); } };
+
+async function run(browser, role) {
+  const pg = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const errs = [], writes = [], rpcs = [], settingsQs = [];
+  let dropNext = null;   // tên hàm máy chủ sẽ "mất mạng" ở lần gọi kế tiếp
+  pg.on("pageerror", e => errs.push(e.message));
+  pg.on("console", m => { if (m.type() === "error" && !/Failed to fetch|net::ERR_FAILED|TypeError: Failed/.test(m.text())) errs.push(m.text()); });
+  await pg.route("https://mock.supabase.co/**", async rt => {
+    const req = rt.request(), u = new URL(req.url());
+    if (u.pathname.startsWith("/auth/v1/user")) return rt.fulfill({ json: { id: U, aud: "authenticated", role: "authenticated", email: "chu@vidu.test" } });
+    if (u.pathname.startsWith("/auth/")) return rt.fulfill({ json: {} });
+    if (u.pathname.startsWith("/rest/v1/rpc/")) {
+      const fn = u.pathname.split("/").pop();
+      const body = req.method() === "POST" ? req.postDataJSON() : null;
+      rpcs.push({ fn, body });
+      if (dropNext === fn) { dropNext = null; return rt.abort("failed"); }
+      return rt.fulfill({ json: fn in RPC ? RPC[fn] : null });
+    }
+    const tbl = u.pathname.split("/").pop();
+    const single = /pgrst\.object/.test(req.headers()["accept"] || "");
+    if (tbl === "settings" && req.method() === "GET") settingsQs.push(u.searchParams.get("select") || "");
+    if (req.method() !== "GET") { writes.push({ method: req.method(), tbl, body: req.postDataJSON(), q: u.search }); return rt.fulfill({ json: single ? { id: "new" } : [{ id: "new" }] }); }
+    const prof = { id: U, full_name: "Người thử", role, is_active: true };
+    if (tbl === "profiles") return rt.fulfill({ json: single ? prof : [prof] });
+    if (tbl === "settings") return rt.fulfill({ json: single ? T.settings : [T.settings] });
+    return rt.fulfill({ json: T[tbl] !== undefined ? T[tbl] : [] });
+  });
+  await pg.addInitScript(() => {
+    const n = Math.floor(Date.now() / 1000);
+    localStorage.setItem("sb-mock-auth-token", JSON.stringify({ access_token: "x.eyJzdWIiOiIxIn0.x", token_type: "bearer", expires_in: 3600, expires_at: n + 3600, refresh_token: "r", user: { id: "u" } }));
+  });
+  const found = [];
+  const look = async label => { await pg.waitForTimeout(150); found.push(...await scan(pg, `[${role}] ${label}`)); };
+  const home = async () => {
+    await pg.goto(`http://localhost:${PORT}/`);
+    await pg.waitForSelector("#app-shell:not([hidden]), #load-error:not([hidden]), #screen-login:not([hidden])", { timeout: 15000 });
+    const le = await pg.$("#load-error:not([hidden])");
+    if (le) throw new Error("app báo lỗi khi mở: " + await le.textContent() + " " + errs.join(" | "));
+  };
+  const profile = async cid => { await home(); await pg.click('[data-screen="customers"]'); await pg.click(`li.card[data-id="${cid}"]`); await pg.waitForSelector("#sheet-body .hist-list"); };
+  const txt = sel => pg.$eval(sel, e => e.textContent.replace(/\s+/g, " ").trim()).catch(() => null);
+  const has = async sel => !!(await pg.$(sel));
+  const owner = role === "owner", costRole = role === "owner" || role === "accountant";
+  const direct = writes => writes.filter(w => ["order_adjustments", "return_shippings", "delivery_reversals"].includes(w.tbl));
+
+  // Mục 16: không đọc thẳng ba số nhạy cảm; chủ, kế toán gọi hàm riêng.
+  await profile("c5"); await look("Hồ sơ khách");
+  ok(`[${role}] app không đọc thẳng lãi tối thiểu, ngưỡng hoàn tiền, mốc doanh thu`, settingsQs.length > 0 && settingsQs.every(q => !SENSITIVE.test(q)), settingsQs);
+  ok(`[${role}] hàm cài đặt riêng ${costRole ? "có" : "không"} gọi`, rpcs.some(r => r.fn === "hh86_cai_dat_rieng") === costRole);
+
+  // Mục 15: lần "Đưa về chưa giao" hiện cước chiều đi cũ.
+  const v7 = await txt('[data-rev="v7"]');
+  ok(`[${role}] lần đưa về chưa giao hiện cước chiều đi cũ 30.000`, v7 && v7.includes("cước chiều đi lần trước 30.000"), v7);
+
+  // Trả hàng (kèm cước với chủ): một lần gọi máy chủ; mất mạng thì bấm lại, gửi lại đúng mã.
+  await pg.click('[data-oadj="o5"]'); await pg.waitForSelector("#oform:not([hidden])");
+  await pg.click('[data-okind="return"]'); await pg.waitForTimeout(100);
+  await pg.fill("#oadj-qty", "2"); await pg.selectOption("#of-code", "defective"); await pg.waitForTimeout(100);
+  if (owner) {
+    await pg.selectOption("#of-shipcase", "shop_absorbed"); await pg.waitForTimeout(100);
+    await pg.fill("#of-shipamount", "30000"); await pg.click('[data-oshipm="cash"]'); await pg.waitForTimeout(100);
+  }
+  await look("Form trả hàng");
+  dropNext = "hh86_ghi_tra_hang";
+  await pg.click("#oform-save"); await pg.waitForTimeout(700);
+  ok(`[${role}] mất mạng: báo lỗi, form còn mở`, !!(await txt("#oform-body .error")) && await has("#oform:not([hidden])"), await txt("#oform-body .error"));
+  if (await has("#oform:not([hidden]) #oform-save:not([disabled])")) { await pg.click("#oform-save"); await pg.waitForTimeout(700); }
+  dropNext = null;
+  const tr = rpcs.filter(r => r.fn === "hh86_ghi_tra_hang");
+  ok(`[${role}] trả hàng gọi hàm máy chủ hai lần (lần đầu mất mạng)`, tr.length === 2, tr.length);
+  const b = tr[1] && tr[1].body;
+  ok(`[${role}] bấm lại gửi đúng mã lần ghi cũ`, tr.length === 2 && tr[0].body.p_id === tr[1].body.p_id && /^[0-9a-f-]{36}$/.test(tr[1].body.p_id), tr.map(x => x.body.p_id));
+  ok(`[${role}] trả hàng gửi đúng dòng, số lượng, lý do, trạng thái`, b && b.p_line === "l5" && b.p_qty === 2 && b.p_code === "defective"
+    && b.p_status === (costRole ? "approved" : "pending"), b);
+  ok(`[${role}] cước ${owner ? "gửi kèm trong cùng lần gọi" : "không gửi (chỉ chủ ghi cước)"}`, owner
+    ? !!b && JSON.stringify(b.p_ship) === JSON.stringify({ payer_case: "shop_absorbed", amount: 30000, method: "cash" }) : !!b && b.p_ship === null, b && b.p_ship);
+  ok(`[${role}] trả hàng xong: form đóng, báo đã ghi`, !(await has("#oform:not([hidden])")) && !!(await txt("#sheet-body .notice")), await txt("#sheet-body .notice"));
+
+  // Hủy việc giao (chủ: kèm cước, có hiệu lực ngay; bán hàng: gửi xin duyệt). Kế toán không có nút.
+  ok(`[${role}] nút Hủy việc giao ${role === "accountant" ? "không có" : "có"}`, (await has('[data-orev="o6"]')) === (role !== "accountant"));
+  if (role !== "accountant") {
+    await pg.click('[data-orev="o6"]'); await pg.waitForSelector("#oform:not([hidden])");
+    await pg.selectOption("#of-code", "changed_mind"); await pg.waitForTimeout(100);
+    if (owner) { await pg.selectOption("#of-shipcase", "customer_paid"); await pg.waitForTimeout(100); }
+    await look("Form hủy việc giao");
+    dropNext = "hh86_ghi_huy_giao";
+    await pg.click("#oform-save"); await pg.waitForTimeout(700);
+    if (await has("#oform:not([hidden]) #oform-save:not([disabled])")) { await pg.click("#oform-save"); await pg.waitForTimeout(700); }
+    dropNext = null;
+    const hg = rpcs.filter(r => r.fn === "hh86_ghi_huy_giao"), h = hg[1] && hg[1].body;
+    ok(`[${role}] hủy việc giao: một hàm máy chủ, bấm lại gửi đúng mã cũ`, hg.length === 2 && hg[0].body.p_id === hg[1].body.p_id, hg.map(x => x.body.p_id));
+    ok(`[${role}] hủy việc giao gửi đúng đơn, loại, lý do, trạng thái`, h && h.p_order === "o6" && h.p_kind === "undo_delivery" && h.p_code === "changed_mind"
+      && h.p_cancel_kind === null && h.p_status === (owner ? "approved" : "pending"), h);
+    ok(`[${role}] cước ${owner ? "gửi kèm (khách tự trả nhà xe)" : "không gửi"}`, owner ? !!h && JSON.stringify(h.p_ship) === JSON.stringify({ payer_case: "customer_paid" }) : !!h && h.p_ship === null, h && h.p_ship);
+  }
+  ok(`[${role}] không ghi thẳng vào bảng điều chỉnh, cước, hủy việc giao`, direct(writes).length === 0, direct(writes));
+
+  if (owner) {
+    // Mục 12A và 16 trên màn Cài đặt.
+    await home(); await pg.click('[data-screen="report"]'); await pg.click('[data-go="settings"]'); await pg.waitForSelector("#s-minmargin");
+    await look("Cài đặt");
+    ok("[owner] Cài đặt hiện lãi tối thiểu lấy từ hàm riêng (65.000)", (await pg.inputValue("#s-minmargin")) === "65000");
+    ok("[owner] Cài đặt hiện ngưỡng hoàn tiền, mốc doanh thu từ hàm riêng", (await pg.inputValue("#s-refund")) === "200000" && (await pg.inputValue("#s-threshold")) === "1500000000");
+    const dis = await pg.$$eval("[data-ecsal]", els => Object.fromEntries(els.map(e => [e.dataset.ecsal, e.disabled])));
+    ok("[owner] Nhóm Lương khóa với loại đã có khoản chi, mở với loại trống", dis["1"] === true && dis["2"] === true && dis["3"] === false, dis);
+    ok("[owner] có dòng giải thích vì sao khóa", ((await txt("[data-ecat-locked]")) || "").includes("đã có khoản chi"));
+  }
+  ok(`[${role}] không thấy chữ lỗi`, found.length === 0, found);
+  ok(`[${role}] không có lỗi JavaScript`, errs.length === 0, errs);
+  await pg.close();
+}
+
+(async () => {
+  await new Promise(r => srv.listen(PORT, r));
+  const browser = await chromium.launch();
+  try { for (const role of ["owner", "accountant", "sales"]) await run(browser, role); }
+  finally { await browser.close(); srv.closeAllConnections(); srv.close(); }
+  console.log(`Bộ thử trình duyệt Ghi một lần: ${pass}/${pass + fail} đạt`);
+  process.exit(fail ? 1 : 0);
+})().catch(e => { console.error(e); srv.close(); process.exit(1); });
