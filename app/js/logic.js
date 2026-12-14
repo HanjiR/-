@@ -729,15 +729,34 @@
     return { filter: f, days, count: days.reduce((x, d) => x + d.orders.length, 0) };
   }
 
-  // Ô tìm của Danh sách đơn: chỉ số (có thể có # ở đầu) → đúng số đơn; còn lại → tên khách hoặc mã khách (bỏ dấu, bỏ gạch, khoảng trắng).
-  function orderMatches(o, c, query) {
+  // Ô tìm của Danh sách đơn (chủ bổ sung 14/12/2026): số đơn ("64", "#64"), ngày ("14/12", "14/12/2026", "2026-12-14"),
+  // còn lại là tên khách hoặc mã khách (bỏ dấu, bỏ gạch, khoảng trắng). Số đơn và ngày tìm trong mọi kỳ, mọi trạng thái.
+  function parseQuery(query) {
     const q = normalize(query).trim();
-    if (!q) return true;
-    const m = q.match(/^#?\s*(\d+)$/);
-    if (m) return Number(m[1]) === Number(o.no);
-    const bare = v => normalize(v).replace(/[^a-z0-9]/g, "");
-    return !!c && (normalize(c.name).includes(q) || (bare(q) !== "" && bare(c.code).includes(bare(q))));
+    if (!q) return { kind: "" };
+    let m = q.match(/^#?\s*(\d+)$/);
+    if (m) return { kind: "number", no: Number(m[1]) };
+    m = q.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    const ok = (d, mo) => d >= 1 && d <= 31 && mo >= 1 && mo <= 12;
+    if (m && ok(+m[3], +m[2])) return { kind: "date", y: +m[1], m: +m[2], d: +m[3] };
+    m = q.match(/^(\d{1,2})[\/.-](\d{1,2})(?:[\/.-](\d{2}|\d{4}))?$/);
+    if (m && ok(+m[1], +m[2])) return { kind: "date", d: +m[1], m: +m[2], y: m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : null };
+    return { kind: "text", q };
   }
+  // Ngày gắn với đơn để tìm theo ngày: ngày đặt, ngày giao (hẹn giao), ngày hủy.
+  function orderDates(o) {
+    return [o.orderedOn, o.deliveryOn, o.cancelledAt ? todayLocal(new Date(o.cancelledAt)) : null].filter(Boolean);
+  }
+  function orderMatches(o, c, query) {
+    const p = typeof query === "object" && query ? query : parseQuery(query);
+    if (!p.kind) return true;
+    if (p.kind === "number") return p.no === Number(o.no);
+    if (p.kind === "date") return orderDates(o).some(x => { const [y, m, d] = x.split("-").map(Number); return d === p.d && m === p.m && (p.y === null || y === p.y); });
+    const bare = v => normalize(v).replace(/[^a-z0-9]/g, "");
+    return !!c && (normalize(c.name).includes(p.q) || (bare(p.q) !== "" && bare(c.code).includes(bare(p.q))));
+  }
+  // Số đơn, ngày: tìm trong mọi kỳ và mọi trạng thái. Tên, mã khách: trong kỳ và bộ lọc đang chọn.
+  const wideQuery = query => { const k = parseQuery(query).kind; return k === "number" || k === "date"; };
 
   function groupOf(D, c) { return D.groups.find(g => g.id === c.group) || { id: c.group, name: c.group, defaultCycleDays: null, payDays: 0 }; }
 
@@ -975,7 +994,7 @@
     return { name: v("shop_name"), address: v("shop_address"), phone: v("shop_phone"), tax: v("shop_tax_code"), bank };
   }
 
-  root.HH86Logic = { orderMatches, ORDER_FILTERS, orderList, orderListDay, orderKind, orderChanged, RETAIL_GROUP, BANK_BINS, crc16, transferInfo, transferNote, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
+  root.HH86Logic = { orderMatches, parseQuery, wideQuery, orderDates, ORDER_FILTERS, orderList, orderListDay, orderKind, orderChanged, RETAIL_GROUP, BANK_BINS, crc16, transferInfo, transferNote, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
     todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, suggestPayer, returnSources, missingReturned, customerEvents, timelineDays, adjustmentGroups, effectiveLines, effKg, RETURN_DAYS,

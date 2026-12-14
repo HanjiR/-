@@ -3130,11 +3130,35 @@
   // A (06/12/2026): khối "Đơn đã giao" của kỳ đang xem, để rà và sửa. Ngày, Tuần: hiện từng đơn theo ngày.
   // Tháng, Quý, Năm: chỉ dòng tổng theo ngày, bấm vào ngày mới mở danh sách đơn. Số đã sửa; không có giá vốn.
   // Bước 3c phần A (14/12/2026): "Danh sách đơn" có nút lọc; mặc định "Đã giao" như trước.
+  // Tìm số đơn hoặc ngày: trong mọi kỳ, mọi trạng thái. Tìm tên, mã khách: trong kỳ và bộ lọc đang chọn.
+  function repList() {
+    return L.wideQuery(rep.dfilter || "") ? L.orderList(D, "0000-01-01", "9999-12-31", "all") : L.orderList(D, rep.from, rep.to, rep.ofilter);
+  }
+  const repScopeText = () => L.wideQuery(rep.dfilter || "") ? t("rdo.scopeWide") : "";
+  // Đơn đã hủy: lý do, người hủy (khi biết), tiền đã trả của đơn đi đâu.
+  function cancelInfoHtml(c, o) {
+    const out = [], why = reasonText(o.cancelReasonCode, o.cancelReason);
+    if (why) out.push(t("rdo.cancelReason", { reason: esc(why) }));
+    const rv = (o.reversals || []).filter(x => x.kind === "cancel_order" && x.status === "approved").pop();
+    if (rv) out.push(rv.by === rv.decidedBy ? t("rdo.cancelByRevDirect", { who: esc(whoName(rv.by)) }) : t("rdo.cancelByRev", { who: esc(whoName(rv.by)), by2: esc(whoName(rv.decidedBy)) }));
+    else if (o.cancelRequestedBy) out.push(t("rdo.cancelRequested", { who: esc(whoName(o.cancelRequestedBy)) }));
+    const rel = ((c && c.payments) || []).filter(p => p.release && p.orderId === o.id);
+    const toCredit = rel.filter(p => !p.toDeposit).reduce((x, p) => x + p.amount, 0), toDep = rel.filter(p => p.toDeposit).reduce((x, p) => x + p.amount, 0);
+    const dep = depositOfOrder(o.id);
+    if (toCredit) out.push(`<span data-rdo-moved>${t("rdo.movedCredit", { amount: money(toCredit) })}</span>`);
+    if (toDep) out.push(`<span data-rdo-moved>${t("rdo.movedDeposit", { amount: money(toDep) })}</span>`);
+    if (dep) out.push(t("rdo.depositHeld", { amount: money(dep) }));
+    if (!toCredit && !toDep && !dep) out.push(`<span data-rdo-moved>${t("rdo.nothingPaid")}</span>`);
+    // Nút Hoàn tiền: chỉ trên đơn hủy có tiền đã chuyển, và khách còn tiền hoàn được (quy tắc hoàn tiền giữ nguyên).
+    const btn = c && (toCredit || toDep || dep) && canRefund() && refundSources(c).length ? ` <button type="button" class="link" data-rrefund="${esc(c.id)}">${t("rdo.refund")}</button>` : "";
+    return `<div class="small rdo-cancel" data-rdo-cancel>${out.join(" · ")}${btn}</div>`;
+  }
   function repOrdersHtml(r) {
     const q = rep.dfilter || "";
     const listAll = rep.period === "day" || rep.period === "week";
     const days = r.days.map(d => {
-      const orders = q.trim() ? d.orders.filter(x => L.orderMatches(x.order, findCustomer(x.customerId), q)) : d.orders;
+      const pq = L.parseQuery(q);
+      const orders = pq.kind ? d.orders.filter(x => L.orderMatches(x.order, findCustomer(x.customerId), pq)) : d.orders;
       return { day: d.day, orders, kg: Math.round(orders.reduce((s, x) => s + x.kg, 0) * 1000) / 1000, goods: orders.reduce((s, x) => s + x.goods, 0) };
     }).filter(d => d.orders.length);
     if (!days.length) return `<p class="muted small">${t("rdo.none")}</p>`;
@@ -3148,7 +3172,7 @@
         return `<li class="rdo-order" data-rorder="${esc(x.order.id)}" tabindex="0"><div class="rdo-top"><span><b>#${esc(x.order.no)}</b> · ${esc(c ? c.name : t("common.na"))}${c ? ` <span class="small muted" data-rdo-code>${esc(c.code)}</span>` : ""}</span>
           <b class="money" data-rdo-goods>${money(x.goods)}</b></div>
           <div class="small muted">${esc(items)} · <span data-rdo-kg>${kgText(x.kg)}</span>
-          ${x.kind !== "delivered" ? ` <span class="badge ${x.kind === "cancelled" ? "overdue" : "warn"}" data-rdo-kind="${x.kind}">${t("rdo.kind." + x.kind)}</span>` : ""}${x.kind === "cancelled" && x.order.cancelKind ? ` <span class="small">${t("ckind." + x.order.cancelKind)}</span>` : ""}${x.order.undone && x.kind === "pending" ? ` <span class="badge adj" data-rdo-undone>${t("rdo.undone")}</span>` : ""}${x.adjusted ? ` <span class="badge adj" data-rdo-adjusted>${t("rdo.adjusted")}</span>` : ""}${x.pending ? ` <span class="badge warn" data-rdo-pending>${t("rdo.pending")}</span>` : ""}${(x.order.returned || []).some(g => !g.voidedAt) ? ` <span class="badge adj" data-rdo-returned>${t("rdo.returned")}</span>` : ""}</div></li>`;
+          ${x.kind !== "delivered" ? ` <span class="badge ${x.kind === "cancelled" ? "overdue" : "warn"}" data-rdo-kind="${x.kind}">${t("rdo.kind." + x.kind)}</span>` : ""}${x.kind === "cancelled" && x.order.cancelKind ? ` <span class="small">${t("ckind." + x.order.cancelKind)}</span>` : ""}${x.order.undone && x.kind === "pending" ? ` <span class="badge adj" data-rdo-undone>${t("rdo.undone")}</span>` : ""}${x.adjusted ? ` <span class="badge adj" data-rdo-adjusted>${t("rdo.adjusted")}</span>` : ""}${x.pending ? ` <span class="badge warn" data-rdo-pending>${t("rdo.pending")}</span>` : ""}${(x.order.returned || []).some(g => !g.voidedAt) ? ` <span class="badge adj" data-rdo-returned>${t("rdo.returned")}</span>` : ""}</div>${x.kind === "cancelled" ? cancelInfoHtml(c, x.order) : ""}</li>`;
       }).join("")}</ul>` : "";
       return `<div class="rdo-day" data-rdo-day="${d.day}">${listAll ? `<div class="rdo-head">${head}</div>`
         : `<button type="button" class="rdo-head link" data-rday="${d.day}" aria-expanded="${open}">${open ? "▾" : "▸"} ${head}</button>`}${list}</div>`;
@@ -3168,13 +3192,15 @@
     $("report-next").disabled = to >= D.today;
     const r = L.report(D, from, to);
     const kgFmt = v => nf.format(Math.round(v * 10) / 10) + " " + t("unit.kg");
-    const ol = L.orderList(D, from, to, rep.ofilter);
+    rep.from = from; rep.to = to;
+    const ol = repList();
     rep.lastList = ol;
     const ordersBlock = `<div class="block" id="rep-orders"><div class="block-title">${t("rdo.title")}</div>
         <div class="chips" role="group" aria-label="${esc(t("rdo.filterLabel"))}">${L.ORDER_FILTERS.map(f =>
           `<button type="button" class="chip${rep.ofilter === f ? " active" : ""}" data-ofilter="${f}" aria-pressed="${rep.ofilter === f}">${t("rdo.filter." + f)}</button>`).join("")}</div>
         <input id="rep-dfilter" type="search" value="${esc(rep.dfilter || "")}" placeholder="${esc(t("rdo.filterPh"))}" aria-label="${esc(t("rdo.filterPh"))}">
-        <p class="muted small">${t(rep.period === "day" || rep.period === "week" ? "rdo.hintList" : "rdo.hintDays")} ${t("rdo.dayBasis." + ol.filter)}</p>
+        <p class="muted small">${t(rep.period === "day" || rep.period === "week" ? "rdo.hintList" : "rdo.hintDays")} ${t("rdo.dayBasis." + rep.ofilter)}</p>
+        <p class="small warn-text" id="rep-scope" data-rep-scope${repScopeText() ? "" : " hidden"}>${repScopeText()}</p>
         <div id="rep-orders-list">${repOrdersHtml(ol)}</div></div>`;
     const profitBlock = canSeeCost() ? monthlyProfitHtml(from, to) + costAdjHtml(from, to) + (isOwner() ? "" : costNowHtml()) : "";
     if (!r.orders) { $("report-body").innerHTML = `${statsHtml(kgFmt(0), 0, 0, 0)}<p class="muted">${t("report.empty")}</p>${ordersBlock}${profitBlock}`; bindReportBody(); return; }
@@ -3200,16 +3226,26 @@
     $("report-body").querySelectorAll("[data-w]").forEach(el => { el.style.width = el.dataset.w + "%"; });
     bindReportBody();
   }
+  // Lối tắt "Tìm đơn" ở tab Nhập đơn: mở Danh sách đơn trong Báo cáo, nút lọc "Tất cả", con trỏ ở ô tìm.
+  function openOrderSearch() {
+    rep.ofilter = "all"; rep.openDay = null;
+    show("report");
+    const inp = $("rep-dfilter");
+    if (inp) { inp.scrollIntoView({ block: "center" }); inp.focus(); inp.select(); }
+  }
   function bindReportBody() {
     if (!$("report-body").dataset.cadjBound) {
       $("report-body").dataset.cadjBound = "1";
       $("report-body").addEventListener("input", e => {
         if (e.target.id !== "rep-dfilter") return;
-        rep.dfilter = e.target.value; if (rep.lastList) $("rep-orders-list").innerHTML = repOrdersHtml(rep.lastList);
+        rep.dfilter = e.target.value; rep.lastList = repList(); $("rep-orders-list").innerHTML = repOrdersHtml(rep.lastList);
+        const sc = repScopeText(); $("rep-scope").textContent = sc; $("rep-scope").hidden = !sc;
       });
       $("report-body").addEventListener("click", e => {
         const d = e.target.closest("[data-rday]");
         if (d) { rep.openDay = rep.openDay === d.dataset.rday ? null : d.dataset.rday; $("rep-orders-list").innerHTML = repOrdersHtml(rep.lastList); return; }
+        const rf = e.target.closest("[data-rrefund]");
+        if (rf) { openRefund(rf.dataset.rrefund); return; }
         const of2 = e.target.closest("[data-ofilter]");
         if (of2) { rep.ofilter = of2.dataset.ofilter; rep.openDay = null; renderReport(); return; }
         const ro = e.target.closest("[data-rorder]");
@@ -3224,6 +3260,7 @@
   // ---------- sự kiện ----------
   function bind() {
     $("login-form").addEventListener("submit", submitLogin);
+    $("order-find").addEventListener("click", openOrderSearch);
     $("logout").addEventListener("click", logout);
     document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => show(b.dataset.screen)));
     $("search").addEventListener("input", e => { state.search = e.target.value; renderCustomers(); });

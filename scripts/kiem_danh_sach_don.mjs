@@ -66,5 +66,14 @@ ok("Tìm tên không dấu vẫn ra (cả hai khách trùng tên)", L.orderMatch
 ok("Ô trống thì lấy hết", L.orderMatches(o203, k1, "") && L.orderMatches(o203, k1, "   "));
 ok("Không khớp gì thì không lấy", !L.orderMatches(o203, k1, "lẩu dê") && !L.orderMatches(o203, k1, "-"));
 
+// Bổ sung 14/12/2026: tìm theo ngày; số đơn và ngày tìm trong mọi kỳ.
+const od = { no: 64, orderedOn: "2026-12-12", deliveryOn: "2026-12-14", cancelledAt: "2026-12-14T17:30:00Z" }; // hủy 00:30 ngày 15/12 giờ VN
+ok("\"64\" và \"#64\" là số đơn", L.parseQuery("64").kind === "number" && L.parseQuery("#64").no === 64);
+ok("Ngày \"14/12\", \"14/12/2026\", \"14-12-26\", \"2026-12-14\" đều là ngày 14/12", ["14/12", "14/12/2026", "14-12-26", "2026-12-14", "14.12.2026"].every(q => { const p = L.parseQuery(q); return p.kind === "date" && p.d === 14 && p.m === 12; }));
+ok("Ngày sai (32/12, 14/13) không hiểu là ngày", L.parseQuery("32/12").kind === "text" && L.parseQuery("14/13").kind === "text");
+ok("Tìm ngày khớp ngày đặt, ngày giao, ngày hủy (giờ VN)", ["12/12", "14/12", "15/12/2026"].every(q => L.orderMatches(od, k1, q)) && !L.orderMatches(od, k1, "13/12"));
+ok("Ngày có năm khác thì không khớp", !L.orderMatches(od, k1, "14/12/2025") && L.orderMatches(od, k1, "14/12/2026"));
+ok("Số đơn và ngày tìm trong mọi kỳ; tên khách thì không", L.wideQuery("#64") && L.wideQuery("14/12") && !L.wideQuery("bien xanh") && !L.wideQuery(""));
+
 console.log(`Bộ thử Danh sách đơn: ${pass}/${pass + fail} đạt`);
 process.exit(fail ? 1 : 0);

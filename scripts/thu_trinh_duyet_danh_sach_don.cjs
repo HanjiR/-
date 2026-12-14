@@ -22,6 +22,7 @@ const U = "11111111-1111-1111-1111-111111111111", U2 = "22222222-2222-2222-2222-
 const now = Date.now(), today = new Date(now + 7 * 3600e3).toISOString().slice(0, 10);
 const cur = today.slice(0, 7);
 const prev = (() => { const [y, m] = cur.split("-").map(Number); return new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7); })();
+const prev2 = (() => { const [y, m] = cur.split("-").map(Number); return new Date(Date.UTC(y, m - 3, 1)).toISOString().slice(0, 7); })();
 const cust = (id, code, name, owner) => ({ id, code, name, group_code: "HST", owner_id: owner, status: "active", phone: "0900000000", area: null, delivery_place: null, manual_cycle_days: null, pay_days: null, surcharge_bp: null });
 const order = (id, no, cid, day, extra) => Object.assign({ id, order_no: no, customer_id: cid, status: "delivered", delivery_on: day, delivery_place: null, delivered_at: day + "T03:00:00Z", delivered_by: U, shipping_payer: null, shipping_cost: null, surcharge_bp: 0, goods_total: 1000000, surcharge_total: 0, grand_total: 1000000, discount_total: 0, cancel_requested_at: null, cancel_requested_by: null, cancel_reason: null, cancel_reason_code: null, cancel_kind: null, cancelled_at: null, proposed_surcharge_bp: null, profit_approved_at: day + "T04:00:00Z", profit_approved_by: U, created_by: U, created_at: day + "T01:00:00Z", ordered_on: day, delivery_date_reason: null }, extra || {});
 const line = (id, oid) => ({ id, order_id: oid, sku: "SP01", unit: "kg", qty_ordered: 10, unit_price: 100000, line_amount: 1000000, removed_at: null, price_source: "manual" });
@@ -35,10 +36,14 @@ const T = {
   group_prices: [{ id: 1, group_code: "HST", sku: "SP01", price: 100000, effective_from: "2026-01-01" }],
   customers: [cust("c1", "KH-0001", "Khách Mẫu Một", U), cust("c2", "KH-0002", "Khách Người Khác", U2)],
   orders: [order("o1", 201, "c1", today), order("o2", 202, "c1", today, pend),
-    order("o3", 203, "c1", today, { status: "cancelled", delivered_at: null, cancel_reason: "Không nghe máy", cancel_reason_code: "no_answer", cancel_kind: "failed_delivery", cancelled_at: today + "T05:00:00Z" }),
+    order("o3", 203, "c1", today, { status: "cancelled", delivered_at: null, cancel_reason: "Không nghe máy", cancel_reason_code: "no_answer", cancel_kind: "failed_delivery", cancelled_at: today + "T05:00:00Z", cancel_requested_at: today + "T04:30:00Z", cancel_requested_by: U }),
+    order("o7", 64, "c1", prev2 + "-03"),
     order("o4", 204, "c1", today), order("o5", 205, "c2", today),
     order("o6", 206, "c1", prev + "-15", { status: "cancelled", delivered_at: null, cancel_reason: "Khách đổi ý", cancel_reason_code: "changed_mind", cancel_kind: "before_delivery", cancelled_at: prev + "-15T05:00:00Z" })],
-  order_lines: ["o1", "o2", "o3", "o4", "o5", "o6"].map((o, i) => line("l" + (i + 1), o)),
+  order_lines: ["o1", "o2", "o3", "o4", "o5", "o6", "o7"].map((o, i) => line("l" + (i + 1), o)),
+  // #203 đã trả 300.000 trước khi hủy: máy chủ chuyển sang trả trước; khách có 300.000 trả trước (hoàn được).
+  credit_releases: [{ id: "cr1", customer_id: "c1", receivable_id: null, order_id: "o3", payment_id: null, goods_part: 300000, surcharge_part: 0, to_deposit: false, source: "cancel", reason: "Đơn hủy", created_at: today + "T05:00:01Z", created_by: U }],
+  customer_credits: [{ customer_id: "c1", credit: 300000, refund_pending: 0 }],
   order_adjustments: [{ id: "a4", order_line_id: "l4", kind: "return", sku: "SP01", unit_price: 100000, qty_change: -2, goods_change: -200000, surcharge_change: 0, reason: "Lý do giả", reason_code: "changed_mind", status: "approved", created_at: today + "T06:00:00Z", created_by: U, approved_by: U }],
 };
 const mine = (tbl, rows, role) => {
@@ -124,6 +129,16 @@ async function run(browser, role) {
   await pick("cancelled"); await look("Lọc Đã hủy");
   const x3 = (await txt('[data-rorder="o3"]')) || "";
   ok(`${R} Đã hủy: chỉ #203, ghi "đã hủy" và loại hủy "Giao không thành"`, (await listed()) === "203" && x3.includes("đã hủy") && x3.includes("Giao không thành"), x3);
+  ok(`${R} #203: lý do, người xin hủy, tiền đã chuyển sang trả trước`, x3.includes("Lý do: Không nhận hoặc không nghe máy") && x3.includes("Người thử xin hủy")
+    && x3.includes("Đã chuyển 300.000") && x3.includes("sang trả trước"), x3);
+  const canRef = role === "owner" || role === "accountant";
+  ok(`${R} nút Hoàn tiền ${canRef ? "có" : "không có"}`, !!(await pg.$('[data-rorder="o3"] [data-rrefund]')) === canRef);
+  if (canRef) {
+    await pg.click('[data-rorder="o3"] [data-rrefund]'); await pg.waitForTimeout(150);
+    ok(`${R} bấm Hoàn tiền: mở ô hoàn tiền đúng khách, tối đa 300.000, không mở phiếu giao`, (await pg.$eval("#refund", e => !e.hidden))
+      && ((await txt("#refund-name")) || "") === "Khách Mẫu Một" && (await pg.$eval("#refund-amount", e => e.value)) === "300000" && (await pg.$eval("#slip", e => e.hidden)));
+    await pg.evaluate(() => { document.getElementById("refund").hidden = true; });
+  }
   await pick("changed");
   ok(`${R} Có điều chỉnh, trả hàng: chỉ #204`, (await listed()) === "204", await listed());
   await pick("all"); await look("Lọc Tất cả");
@@ -132,6 +147,12 @@ async function run(browser, role) {
   ok(`${R} ô lọc tên khách vẫn dùng được cùng nút lọc`, (await listed()) === (role === "sales" ? "" : "205"), await listed());
   for (const q of ["#204", "204"]) { await pg.fill("#rep-dfilter", q); await pg.waitForTimeout(120);
     ok(`${R} tìm "${q}": chỉ đơn #204`, (await listed()) === "204", await listed()); }
+  // Số đơn và ngày: tìm trong mọi kỳ, mọi trạng thái (đơn #64 giao tháng trước, đang xem kỳ ngày hôm nay).
+  for (const q of ["64", "#64", "03/" + prev2.slice(5) + "/" + prev2.slice(0, 4)]) { await pg.fill("#rep-dfilter", q); await pg.waitForTimeout(120);
+    ok(`${R} tìm "${q}" khi đang xem hôm nay: ra đơn #64 của hai tháng trước, báo đang tìm mọi kỳ`, (await listed()) === "64"
+      && !(await pg.$eval("#rep-scope", e => e.hidden)) && ((await txt("#rep-scope")) || "").includes("mọi kỳ"), await listed()); }
+  await pg.fill("#rep-dfilter", "khach mau"); await pg.waitForTimeout(120);
+  ok(`${R} tìm tên thì vẫn trong kỳ đang xem, không báo mọi kỳ`, !(await listed()).split(",").includes("64") && (await pg.$eval("#rep-scope", e => e.hidden)), await listed());
   await pg.fill("#rep-dfilter", "kh-0001"); await pg.waitForTimeout(120);
   ok(`${R} tìm mã khách "kh-0001": chỉ đơn của KH-0001`, (await listed()) === "201,202,203,204", await listed());
   ok(`${R} mỗi đơn hiện mã khách cạnh tên`, ((await txt('[data-rorder="o1"] [data-rdo-code]')) || "") === "KH-0001");
@@ -152,6 +173,15 @@ async function run(browser, role) {
   await pg.fill("#rep-dfilter", ""); await pg.waitForTimeout(80);
   await pg.click(`[data-rday="${prev}-15"]`); await pg.waitForTimeout(100);
   ok(`${R} mở ngày thấy #206 "Hủy trước giao"`, (await listed()) === "206" && ((await txt('[data-rorder="o6"]')) || "").includes("Hủy trước giao"));
+  ok(`${R} tháng trước: #206 chưa trả tiền nên không có tiền chuyển, không có nút Hoàn tiền trên dòng này`,
+    ((await txt('[data-rorder="o6"]')) || "").includes("Chưa trả tiền, không có tiền chuyển") && !(await pg.$('[data-rorder="o6"] [data-rrefund]')));
+  ok(`${R} danh sách đơn không có giá vốn`, !((await txt("#rep-orders")) || "").includes("Giá vốn"));
+  // Lối tắt "Tìm đơn" ở tab Nhập đơn.
+  await pg.click('[data-screen="order"]'); await pg.waitForTimeout(120);
+  await pg.click("#order-find"); await pg.waitForTimeout(200);
+  ok(`${R} lối tắt Tìm đơn: mở Báo cáo, nút lọc Tất cả, con trỏ ở ô tìm`, (await pg.$eval("#screen-report", e => !e.hidden))
+    && (await pg.$eval('[data-ofilter="all"]', e => e.classList.contains("active"))) && (await pg.evaluate(() => document.activeElement && document.activeElement.id)) === "rep-dfilter");
+  await look("Sau lối tắt Tìm đơn");
   ok(`${R} không ghi gì lên máy chủ`, !writes.length, writes);
   ok(`${R} không lỗi trên trang`, !errs.length, errs);
   ok(`${R} không có chữ lạ (undefined, null, NaN, tên khóa)`, !found.length, found);
