@@ -366,7 +366,11 @@
       status += `<div class="small redeliver-note" data-redeliver>${o.deliveryDateReason
         ? t("rev.redateSet", { date: fmtDate(o.deliveryOn), reason: esc(o.deliveryDateReason) }) : t("rev.redeliverToday")}</div>`;
       if (isOwner() && !sheetState.busy) actions += `<button type="button" class="link" data-oredate="${esc(o.id)}">${t("rev.redateOpen")}</button>`;
+      if (isOwner() && o.shippingPayer === "shop" && o.shippingCost === null) status += `<div class="small warn-text" data-shipcost-missing>${t("shipcost.missing")}</div>`;
     }
+    // Soát chéo Codex mục 5 (14/12/2026): chủ nhập/sửa cước giao sau khi tạo đơn (nhất là lần giao lại sau "Đưa về chưa giao").
+    if (isOwner() && o.status !== "cancelled" && o.shippingPayer === "shop" && !sheetState.busy)
+      actions += `<button type="button" class="link" data-oshipcost="${esc(o.id)}">${t("shipcost.open")}</button>`;
     if (isOwner() && o.status !== "cancelled" && !sheetState.busy) {
       actions += `<button type="button" class="link" data-ocost="${esc(o.id)}">${t("cost.open")}</button>`;
       if (!o.profitApprovedAt) status += `<div class="small warn-text">${t("cost.notApproved")}</div>`;
@@ -1046,6 +1050,7 @@
         if (of.mode === "reverse" && of.orderId === o.id && r && !r.error) { of.monthClosed = !!r.data; readOformInputs(); renderOform(); }
       });
     }
+    if (mode === "shipcost") Object.assign(of, { shipCost: o.shippingCost === null ? "" : String(o.shippingCost) });
     if (mode === "redate") Object.assign(of, { date: o.deliveryOn || D.today, reason: o.deliveryDateReason || "" });
     if (mode === "adj") { Object.assign(of, { lineId: o.lines.length ? o.lines[0].id : "", kind: "short", qty: "", toSku: "", toPrice: "", dir: "down", amount: "", reason: "",
       fixKey: "", fixSku: "", fixQty: "", fixPrice: "", reqId: crypto.randomUUID() }); initReasonShip(""); }
@@ -1139,6 +1144,14 @@
         ${direct ? shipFieldsHtml(true) : ""}
         <p class="muted small">${t(direct ? "rev.willApply" : "rev.willPend")}</p>`;
       return void ($("oform-body").innerHTML = head + body + oformFoot(direct ? "rev.saveDirect" : "rev.saveRequest"));
+    }
+    if (of.mode === "shipcost") {
+      const prev = (o.reversals || []).filter(r => r.kind === "undo_delivery" && r.status === "approved" && r.oldShip)
+        .sort((a, b) => String(b.decidedAt).localeCompare(String(a.decidedAt)))[0];
+      body = `<p class="muted small">${t("shipcost.hint")}</p>
+        ${prev ? `<p class="muted small" data-shipcost-prev>${t("shipcost.prev", { amount: money(prev.oldShip) })}</p>` : ""}
+        <label class="field"><span>${t("shipcost.amount")}</span><input id="of-shipcost" type="number" inputmode="numeric" min="0" step="1000" value="${esc(of.shipCost)}"></label>`;
+      return void ($("oform-body").innerHTML = head + body + oformFoot("shipcost.save"));
     }
     if (of.mode === "redate") {
       body = `<p class="muted small">${t("rev.redateHint")}</p>
@@ -1261,6 +1274,7 @@
       if (v("of-rgqty") !== undefined) of.qty = v("of-rgqty");
       if (v("of-rgnote") !== undefined) of.rgNote = v("of-rgnote");
     }
+    if (of.mode === "shipcost" && v("of-shipcost") !== undefined) of.shipCost = v("of-shipcost");
     if (of.mode === "redate") { if (v("oredate-date") !== undefined) of.date = v("oredate-date"); if (v("oredate-reason") !== undefined) of.reason = v("oredate-reason"); }
     if (of.mode === "cost") {
       document.querySelectorAll("[data-ccost]").forEach(el => { of.costs[el.dataset.ccost].cost = el.value.trim(); });
@@ -1294,6 +1308,7 @@
       else if (of.mode === "cancel") notice = await saveCancel(o);
       else if (of.mode === "reverse") notice = await saveReverse(o);
       else if (of.mode === "redate") notice = await saveRedate(o);
+      else if (of.mode === "shipcost") notice = await saveShipCost(o);
       else if (of.mode === "cost") notice = await saveCostForm(o);
       else if (of.mode === "ship") notice = await saveShip(o);
       else if (of.mode === "shipvoid") notice = await saveShipVoid(o);
@@ -1599,6 +1614,14 @@
     of.busy = true; renderOform();
     await must(sb.from("return_shippings").update({ void_reason: r }).eq("id", of.shipId).select("id").single());
     return t(x && x.fee && !x.fee.voided ? "ship.voidedFee" : "ship.voided", { no: o.no });
+  }
+  async function saveShipCost(o) {
+    const raw = String(of.shipCost || "").trim();
+    const amt = raw === "" ? null : Number(raw);
+    if (amt !== null && (!Number.isInteger(amt) || amt < 0)) throw userErr("shipcost.invalid");
+    of.busy = true; renderOform();
+    await must(sb.from("orders").update({ shipping_cost: amt }).eq("id", o.id).select("id").single());
+    return amt === null ? t("shipcost.cleared", { no: o.no }) : t("shipcost.done", { no: o.no, amount: money(amt) });
   }
   async function saveRedate(o) {
     const r = (of.reason || "").trim();
@@ -3468,6 +3491,8 @@
       if (opf) { sheetState.profitOpen = sheetState.profitOpen === opf.dataset.oprofit ? null : opf.dataset.oprofit; renderSheet(); return; }
       const ocost = e.target.closest("[data-ocost]");
       if (ocost) { const o = c.orders.find(x => x.id === ocost.dataset.ocost); if (o) openOform("cost", c, o); return; }
+      const osc = e.target.closest("[data-oshipcost]");
+      if (osc) { const o = c.orders.find(x => x.id === osc.dataset.oshipcost); if (o) openOform("shipcost", c, o); return; }
       const orv = e.target.closest("[data-orev]"), ord = e.target.closest("[data-oredate]");
       if (orv || ord) { const o = c.orders.find(x => x.id === (orv ? orv.dataset.orev : ord.dataset.oredate)); if (o) openOform(orv ? "reverse" : "redate", c, o); return; }
       const oe = e.target.closest("[data-oedit]"), oc = e.target.closest("[data-ocancel]"), oa = e.target.closest("[data-oadj]");

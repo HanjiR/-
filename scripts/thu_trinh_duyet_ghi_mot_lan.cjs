@@ -83,9 +83,9 @@ const ok = (name, cond, detail) => { if (cond) pass++; else { fail++; console.lo
 async function run(browser, role) {
   const pg = await browser.newPage({ viewport: { width: 420, height: 900 } });
   const errs = [], writes = [], rpcs = [], settingsQs = [];
-  let dropNext = null;   // tên hàm máy chủ sẽ "mất mạng" ở lần gọi kế tiếp
+  let dropNext = null, conflictNext = null;   // tên hàm máy chủ sẽ "mất mạng" ở lần gọi kế tiếp
   pg.on("pageerror", e => errs.push(e.message));
-  pg.on("console", m => { if (m.type() === "error" && !/Failed to fetch|net::ERR_FAILED|TypeError: Failed/.test(m.text())) errs.push(m.text()); });
+  pg.on("console", m => { if (m.type() === "error" && !/Failed to fetch|net::ERR_FAILED|TypeError: Failed|status of 400/.test(m.text())) errs.push(m.text()); });
   await pg.route("https://mock.supabase.co/**", async rt => {
     const req = rt.request(), u = new URL(req.url());
     if (u.pathname.startsWith("/auth/v1/user")) return rt.fulfill({ json: { id: U, aud: "authenticated", role: "authenticated", email: "chu@vidu.test" } });
@@ -95,6 +95,7 @@ async function run(browser, role) {
       const body = req.method() === "POST" ? req.postDataJSON() : null;
       rpcs.push({ fn, body });
       if (dropNext === fn) { dropNext = null; return rt.abort("failed"); }
+      if (conflictNext === fn) { conflictNext = null; return rt.fulfill({ status: 400, json: { code: "P0001", message: "HH86_REQUEST_CONFLICT", details: null, hint: null } }); }
       return rt.fulfill({ json: fn in RPC ? RPC[fn] : null });
     }
     const tbl = u.pathname.split("/").pop();
@@ -133,6 +134,25 @@ async function run(browser, role) {
   const v7 = await txt('[data-rev="v7"]');
   ok(`[${role}] lần đưa về chưa giao hiện cước chiều đi cũ 30.000`, v7 && v7.includes("cước chiều đi lần trước 30.000"), v7);
 
+  // Codex mục 5: chủ nhập cước cho lần giao lại (máy chủ đã bỏ cước cũ khi "Đưa về chưa giao"); kế toán, bán hàng không có nút.
+  ok(`[${role}] nút "Sửa cước giao" ${owner ? "có" : "không có"} ở đơn giao lại`, (await has('[data-oshipcost="o7"]')) === owner);
+  ok(`[${role}] nhắc "chưa nhập cước cho lần giao lại" ${owner ? "có" : "không có"}`, (await has("[data-shipcost-missing]")) === owner);
+  ok(`[${role}] đơn không do shop trả cước thì không có nút`, !(await has('[data-oshipcost="o5"]')));
+  if (owner) {
+    await pg.click('[data-oshipcost="o7"]'); await pg.waitForSelector("#oform:not([hidden]) #of-shipcost");
+    await look("Form cước giao");
+    ok("[owner] form cước giao hiện cước lần giao trước 30.000", ((await txt("[data-shipcost-prev]")) || "").includes("30.000"), await txt("[data-shipcost-prev]"));
+    ok("[owner] ô cước để trống (máy chủ đã bỏ cước cũ)", (await pg.inputValue("#of-shipcost")) === "");
+    const w0 = writes.length;
+    await pg.fill("#of-shipcost", "-5"); await pg.click("#oform-save"); await pg.waitForTimeout(300);
+    ok("[owner] cước âm: báo lỗi, không ghi", writes.length === w0 && !!(await txt("#oform-body .error")), await txt("#oform-body .error"));
+    await pg.fill("#of-shipcost", "40000"); await pg.click("#oform-save"); await pg.waitForTimeout(700);
+    const w = writes.slice(w0).filter(x => x.tbl === "orders");
+    ok("[owner] lưu cước: sửa đúng đơn o7, chỉ cột cước = 40000", w.length === 1 && w[0].method === "PATCH" && /id=eq\.o7/.test(w[0].q)
+      && JSON.stringify(w[0].body) === JSON.stringify({ shipping_cost: 40000 }), w);
+    ok("[owner] lưu cước xong: form đóng, báo đã lưu", !(await has("#oform:not([hidden])")) && ((await txt("#sheet-body .notice")) || "").includes("40.000"), await txt("#sheet-body .notice"));
+  }
+
   // Trả hàng (kèm cước với chủ): một lần gọi máy chủ; mất mạng thì bấm lại, gửi lại đúng mã.
   await pg.click('[data-oadj="o5"]'); await pg.waitForSelector("#oform:not([hidden])");
   await pg.click('[data-okind="return"]'); await pg.waitForTimeout(100);
@@ -156,6 +176,19 @@ async function run(browser, role) {
   ok(`[${role}] cước ${owner ? "gửi kèm trong cùng lần gọi" : "không gửi (chỉ chủ ghi cước)"}`, owner
     ? !!b && JSON.stringify(b.p_ship) === JSON.stringify({ payer_case: "shop_absorbed", amount: 30000, method: "cash" }) : !!b && b.p_ship === null, b && b.p_ship);
   ok(`[${role}] trả hàng xong: form đóng, báo đã ghi`, !(await has("#oform:not([hidden])")) && !!(await txt("#sheet-body .notice")), await txt("#sheet-body .notice"));
+
+  // Codex mục 6: máy chủ báo cùng mã nhưng khác nội dung -> báo rõ bằng lời, form còn mở, không ghi thẳng bảng.
+  await pg.click('[data-oadj="o5"]'); await pg.waitForSelector("#oform:not([hidden])");
+  await pg.click('[data-okind="return"]'); await pg.waitForTimeout(100);
+  await pg.fill("#oadj-qty", "1"); await pg.selectOption("#of-code", "defective"); await pg.waitForTimeout(100);
+  if (owner) { await pg.selectOption("#of-shipcase", "customer_paid"); await pg.waitForTimeout(100); }
+  conflictNext = "hh86_ghi_tra_hang";
+  await pg.click("#oform-save"); await pg.waitForTimeout(700);
+  const ce = await txt("#oform-body .error");
+  ok(`[${role}] trùng mã khác nội dung: báo bằng lời, form còn mở`, !!ce && ce.includes("nội dung khác") && !ce.includes("HH86_") && await has("#oform:not([hidden])"), ce);
+  await look("Báo trùng mã");
+  await pg.click("#oform-cancel").catch(() => {}); await pg.waitForTimeout(150);
+  if (await has("#oform:not([hidden])")) await pg.evaluate(() => { document.getElementById("oform").hidden = true; });
 
   // Hủy việc giao (chủ: kèm cước, có hiệu lực ngay; bán hàng: gửi xin duyệt). Kế toán không có nút.
   ok(`[${role}] nút Hủy việc giao ${role === "accountant" ? "không có" : "có"}`, (await has('[data-orev="o6"]')) === (role !== "accountant"));

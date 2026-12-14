@@ -194,6 +194,130 @@ select t.adj('20000000-0000-0000-0000-00000000c033', 'return', -5);
 select t.rg_kh('20000000-0000-0000-0000-00000000c033', 2);
 select t.ok('C3.10 Không chiết khấu: khách chịu 2 kg = 400.000 + 18.000', t.out('20000000-0000-0000-0000-00000000c033') = 418000, t.out('20000000-0000-0000-0000-00000000c033')::text);
 
+-- ===== Codex mục 6: gửi lại cùng mã nhưng nội dung khác thì báo trùng mã, không im lặng coi là đã ghi ======================
+select t.as_user(:O);
+select t.deliver1('20000000-0000-0000-0000-00000000c061', :A1, 10, 100000);
+select t.deliver1('20000000-0000-0000-0000-00000000c062', :A1, 10, 100000);
+select t.deliver1('20000000-0000-0000-0000-00000000c063', :A1, 10, 100000);
+\set X '''30000000-0000-0000-0000-00000000c061'''
+\set Y '''30000000-0000-0000-0000-00000000c062'''
+select t.ok('C6.01 Trả 2 kg lần đầu: ghi được', (public.hh86_ghi_tra_hang(:X, t.line1('20000000-0000-0000-0000-00000000c061'), 2, 'Lý do giả', 'changed_mind', 'approved', null) ->> 'repeat') = 'false');
+select t.ok('C6.02 Gửi lại y hệt: trả kết quả cũ, không ghi lặp', (public.hh86_ghi_tra_hang(:X, t.line1('20000000-0000-0000-0000-00000000c061'), 2, 'Lý do giả', 'changed_mind', 'approved', null) ->> 'repeat') = 'true');
+select t.blocked_with('C6.03 Cùng mã, đổi 2 kg thành 3 kg: báo trùng mã', 'HH86_REQUEST_CONFLICT',
+  $q$ select public.hh86_ghi_tra_hang('30000000-0000-0000-0000-00000000c061', t.line1('20000000-0000-0000-0000-00000000c061'), 3, 'Lý do giả', 'changed_mind', 'approved', null) $q$);
+select t.blocked_with('C6.04 Cùng mã, thêm cước: báo trùng mã', 'HH86_REQUEST_CONFLICT',
+  $q$ select public.hh86_ghi_tra_hang('30000000-0000-0000-0000-00000000c061', t.line1('20000000-0000-0000-0000-00000000c061'), 2, 'Lý do giả', 'changed_mind', 'approved', '{"payer_case":"shop_absorbed","amount":30000,"method":"cash"}') $q$);
+select t.blocked_with('C6.05 Cùng mã, đơn khác: báo trùng mã', 'HH86_REQUEST_CONFLICT',
+  $q$ select public.hh86_ghi_tra_hang('30000000-0000-0000-0000-00000000c061', t.line1('20000000-0000-0000-0000-00000000c063'), 2, 'Lý do giả', 'changed_mind', 'approved', null) $q$);
+select t.ok('C6.06 Đơn vẫn chỉ trả 2 kg, không có cước', t.qty('20000000-0000-0000-0000-00000000c061', 'T-CM-1') = 8
+  and not exists (select 1 from public.return_shippings where adjustment_id = :X), t.qty('20000000-0000-0000-0000-00000000c061', 'T-CM-1')::text);
+select t.ok('C6.07 Hủy việc giao lần đầu: ghi được', (public.hh86_ghi_huy_giao(:Y, '20000000-0000-0000-0000-00000000c062', 'undo_delivery', 'Lý do giả', 'changed_mind', null, 'approved', null) ->> 'repeat') = 'false');
+select t.ok('C6.08 Hủy việc giao gửi lại y hệt: không ghi lặp', (public.hh86_ghi_huy_giao(:Y, '20000000-0000-0000-0000-00000000c062', 'undo_delivery', 'Lý do giả', 'changed_mind', null, 'approved', null) ->> 'repeat') = 'true');
+select t.blocked_with('C6.09 Cùng mã, đổi thành hủy cả đơn: báo trùng mã', 'HH86_REQUEST_CONFLICT',
+  $q$ select public.hh86_ghi_huy_giao('30000000-0000-0000-0000-00000000c062', '20000000-0000-0000-0000-00000000c062', 'cancel_order', 'Lý do giả', 'changed_mind', 'failed_delivery', 'approved', null) $q$);
+select t.blocked_with('C6.10 Cùng mã, thêm cước: báo trùng mã', 'HH86_REQUEST_CONFLICT',
+  $q$ select public.hh86_ghi_huy_giao('30000000-0000-0000-0000-00000000c062', '20000000-0000-0000-0000-00000000c062', 'undo_delivery', 'Lý do giả', 'changed_mind', null, 'approved', '{"payer_case":"customer_paid"}') $q$);
+select t.blocked_with('C6.11 Cùng mã, đơn khác: báo trùng mã', 'HH86_REQUEST_CONFLICT',
+  $q$ select public.hh86_ghi_huy_giao('30000000-0000-0000-0000-00000000c062', '20000000-0000-0000-0000-00000000c063', 'undo_delivery', 'Lý do giả', 'changed_mind', null, 'approved', null) $q$);
+select t.ok('C6.12 Chỉ có một lần hủy việc giao, đơn c063 vẫn đã giao', (select count(*) from public.delivery_reversals where id = :Y) = 1
+  and t.st('20000000-0000-0000-0000-00000000c063') = 'delivered');
+
+-- ===== Codex mục 7: giới hạn hàng hoàn về tính theo từng lần giao, không cộng dồn qua "Đưa về chưa giao" ===================
+select t.as_user(:O);
+select t.deliver1('20000000-0000-0000-0000-00000000c071', :A1, 5, 100000);
+insert into public.delivery_reversals (id, order_id, customer_id, kind, reason, reason_code, status)
+values ('40000000-0000-0000-0000-00000000c071', '20000000-0000-0000-0000-00000000c071', :A1, 'undo_delivery', 'Hàng quay về (giả)', 'changed_mind', 'approved');
+select t.runs('C7.01 Lần giao 1 đưa về: ghi 5 kg hàng về (bán lại được)', $q$
+  insert into public.returned_goods (order_id, reversal_id, order_line_id, qty, condition)
+  values ('20000000-0000-0000-0000-00000000c071', '40000000-0000-0000-0000-00000000c071', t.line1('20000000-0000-0000-0000-00000000c071'), 5, 'resell') $q$);
+-- Cả bộ thử chạy trong một giao dịch nên mọi lần ghi cùng một giờ; đẩy lần "Đưa về chưa giao" về trước một giờ như thật.
+select t.as_admin();
+set local session_replication_role = replica;
+update public.delivery_reversals set decided_at = now() - interval '1 hour', created_at = now() - interval '1 hour' where id = '40000000-0000-0000-0000-00000000c071';
+set local session_replication_role = origin;
+select t.as_user(:O);
+update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-00000000c071';
+select t.adj('20000000-0000-0000-0000-00000000c071', 'return', -2);
+select t.runs('C7.02 Giao lại, khách trả 2 kg: ghi được 2 kg hàng về', $q$
+  insert into public.returned_goods (order_id, adjustment_id, qty, condition)
+  values ('20000000-0000-0000-0000-00000000c071', (select a.id from public.order_adjustments a where a.order_line_id = t.line1('20000000-0000-0000-0000-00000000c071') and a.kind = 'return'), 2, 'resell') $q$);
+select t.blocked_with('C7.03 Lần trả 2 kg không ghi thêm quá 2 kg', 'HH86_RG_QTY_TOO_MUCH', $q$
+  insert into public.returned_goods (order_id, adjustment_id, qty, condition)
+  values ('20000000-0000-0000-0000-00000000c071', (select a.id from public.order_adjustments a where a.order_line_id = t.line1('20000000-0000-0000-0000-00000000c071') and a.kind = 'return'), 1, 'resell') $q$);
+-- Cùng một lần giao vẫn chặn cộng dồn: trả 2 kg rồi hủy cả đơn, tổng hàng về không quá 5 kg.
+select t.deliver1('20000000-0000-0000-0000-00000000c072', :A1, 5, 100000);
+select t.adj('20000000-0000-0000-0000-00000000c072', 'return', -2);
+insert into public.returned_goods (order_id, adjustment_id, qty, condition)
+values ('20000000-0000-0000-0000-00000000c072', (select a.id from public.order_adjustments a where a.order_line_id = t.line1('20000000-0000-0000-0000-00000000c072') and a.kind = 'return'), 2, 'resell');
+insert into public.delivery_reversals (id, order_id, customer_id, kind, reason, reason_code, cancel_kind, status)
+values ('40000000-0000-0000-0000-00000000c072', '20000000-0000-0000-0000-00000000c072', :A1, 'cancel_order', 'Hủy (giả)', 'changed_mind', 'failed_delivery', 'approved');
+select t.blocked_with('C7.04 Cùng lần giao: trả 2 kg + hủy đơn 4 kg (quá 5 kg) bị chặn', 'HH86_RG_QTY_TOO_MUCH', $q$
+  insert into public.returned_goods (order_id, reversal_id, order_line_id, qty, condition)
+  values ('20000000-0000-0000-0000-00000000c072', '40000000-0000-0000-0000-00000000c072', t.line1('20000000-0000-0000-0000-00000000c072'), 4, 'resell') $q$);
+select t.runs('C7.05 Cùng lần giao: hủy đơn ghi 3 kg (đủ 5 kg) được', $q$
+  insert into public.returned_goods (order_id, reversal_id, order_line_id, qty, condition)
+  values ('20000000-0000-0000-0000-00000000c072', '40000000-0000-0000-0000-00000000c072', t.line1('20000000-0000-0000-0000-00000000c072'), 3, 'resell') $q$);
+
+-- ===== Codex mục 8: trần trả hàng tính theo từng dòng đơn (hai dòng cùng sản phẩm, khác giá) =============================
+select t.as_user(:O);
+insert into public.orders (id, customer_id, status) values ('20000000-0000-0000-0000-00000000c081', :A1, 'draft');
+insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values
+  ('50000000-0000-0000-0000-00000000c081', '20000000-0000-0000-0000-00000000c081', 'T-CM-1', 2, 100000, 'manual'),
+  ('50000000-0000-0000-0000-00000000c082', '20000000-0000-0000-0000-00000000c081', 'T-CM-1', 5, 50000, 'manual');
+update public.orders set status = 'confirmed' where id = '20000000-0000-0000-0000-00000000c081';
+update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-00000000c081';
+select t.blocked_with('C8.01 Dòng 2 kg giá 100.000: trả 4 kg bị chặn (dù cả đơn có 7 kg)', 'HH86_ADJUST_TOO_MUCH', $q$
+  insert into public.order_adjustments (order_line_id, kind, qty_change, reason, reason_code, status)
+  values ('50000000-0000-0000-0000-00000000c081', 'return', -4, 'Lý do giả', 'changed_mind', 'approved') $q$);
+select t.runs('C8.02 Dòng 2 kg: trả 2 kg được', $q$
+  insert into public.order_adjustments (order_line_id, kind, qty_change, reason, reason_code, status)
+  values ('50000000-0000-0000-0000-00000000c081', 'return', -2, 'Lý do giả', 'changed_mind', 'approved') $q$);
+select t.blocked_with('C8.03 Dòng 2 kg đã trả hết: trả thêm 1 kg bị chặn', 'HH86_ADJUST_TOO_MUCH', $q$
+  insert into public.order_adjustments (order_line_id, kind, qty_change, reason, reason_code, status)
+  values ('50000000-0000-0000-0000-00000000c081', 'return', -1, 'Lý do giả', 'changed_mind', 'approved') $q$);
+select t.runs('C8.04 Dòng 5 kg: trả 5 kg được', $q$
+  insert into public.order_adjustments (order_line_id, kind, qty_change, reason, reason_code, status)
+  values ('50000000-0000-0000-0000-00000000c082', 'return', -5, 'Lý do giả', 'changed_mind', 'approved') $q$);
+select t.ok('C8.05 Nợ của đơn = 0 (không âm)', t.out('20000000-0000-0000-0000-00000000c081') = 0, t.out('20000000-0000-0000-0000-00000000c081')::text);
+-- Đang chờ duyệt cũng tính: bán hàng xin trả 1 kg dòng 2 kg của đơn mới, rồi xin trả thêm 2 kg thì bị chặn.
+select t.as_user(:A);
+select t.deliver1('20000000-0000-0000-0000-00000000c083', :A1, 2, 100000);
+insert into public.order_adjustments (order_line_id, kind, qty_change, reason, reason_code, status)
+values (t.line1('20000000-0000-0000-0000-00000000c083'), 'return', -1, 'Lý do giả', 'changed_mind', 'pending');
+select t.blocked_with('C8.06 Đang chờ trả 1 kg: xin trả thêm 2 kg (quá 2 kg) bị chặn', 'HH86_ADJUST_TOO_MUCH', $q$
+  insert into public.order_adjustments (order_line_id, kind, qty_change, reason, reason_code, status)
+  values (t.line1('20000000-0000-0000-0000-00000000c083'), 'return', -2, 'Lý do giả', 'changed_mind', 'pending') $q$);
+
+-- ===== Codex mục 9: chiết khấu chia theo lần trả không lệch 1 đồng khi có lần chờ duyệt bị từ chối ==========================
+-- Đơn 3 kg × 100.000, chiết khấu 10.000 (khách không thu thêm). Trả lần lượt từng 1 kg, có một lần bị từ chối ở giữa.
+select t.as_user(:O);
+insert into public.orders (id, customer_id, status, discount_total) values ('20000000-0000-0000-0000-00000000c091', :A1, 'draft', 0);
+insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values ('20000000-0000-0000-0000-00000000c091', 'T-CM-1', 3, 100000, 'manual');
+update public.orders set discount_total = 10000 where id = '20000000-0000-0000-0000-00000000c091';
+update public.orders set status = 'confirmed' where id = '20000000-0000-0000-0000-00000000c091';
+update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-00000000c091';
+select t.as_user(:A);
+insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason, reason_code, status) values
+  ('60000000-0000-0000-0000-00000000c091', t.line1('20000000-0000-0000-0000-00000000c091'), 'return', -1, 'Lý do giả', 'changed_mind', 'pending');
+insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason, reason_code, status) values
+  ('60000000-0000-0000-0000-00000000c092', t.line1('20000000-0000-0000-0000-00000000c091'), 'return', -1, 'Lý do giả', 'changed_mind', 'pending');
+select t.as_user(:O);
+update public.order_adjustments set status = 'rejected' where id = '60000000-0000-0000-0000-00000000c091';
+select t.as_user(:A);
+insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason, reason_code, status) values
+  ('60000000-0000-0000-0000-00000000c093', t.line1('20000000-0000-0000-0000-00000000c091'), 'return', -1, 'Lý do giả', 'changed_mind', 'pending');
+select t.as_user(:O);
+update public.order_adjustments set status = 'approved' where id in ('60000000-0000-0000-0000-00000000c092', '60000000-0000-0000-0000-00000000c093');
+select t.as_user(:A);
+insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason, reason_code, status) values
+  ('60000000-0000-0000-0000-00000000c094', t.line1('20000000-0000-0000-0000-00000000c091'), 'return', -1, 'Lý do giả', 'changed_mind', 'pending');
+select t.as_user(:O);
+update public.order_adjustments set status = 'approved' where id = '60000000-0000-0000-0000-00000000c094';
+select t.ok('C9.01 Trả hết 3 kg: tổng chiết khấu trả lại đúng 10.000 (tiền hàng bớt đúng 290.000)',
+  (select -sum(a.goods_change) from public.order_adjustments a where a.order_line_id = t.line1('20000000-0000-0000-0000-00000000c091') and a.status = 'approved') = 290000,
+  (select -sum(a.goods_change) from public.order_adjustments a where a.order_line_id = t.line1('20000000-0000-0000-0000-00000000c091') and a.status = 'approved')::text);
+select t.ok('C9.02 Nợ của đơn = 0 (không âm 1 đồng)', t.out('20000000-0000-0000-0000-00000000c091') = 0, t.out('20000000-0000-0000-0000-00000000c091')::text);
+
 -- Kết quả -----------------------------------------------------------------------------------
 select t.as_admin();
 \pset pager off

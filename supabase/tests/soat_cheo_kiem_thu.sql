@@ -182,8 +182,10 @@ select t.runs('1.18 Bán hàng ghi trả 6 kg (chờ duyệt)', $q$ select t.adj
 select t.as_admin();
 -- Giả lập dữ liệu cũ (trước khi có trần): một dòng giao thiếu 5 kg đã duyệt ghi thẳng.
 alter table public.order_adjustments disable trigger c_guard;
+alter table public.order_adjustments disable trigger c_line_cap;   -- trần theo dòng (đợt Codex mục 8) cũng chưa có ở dữ liệu cũ
 insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, goods_change, surcharge_change, reason, status)
   values (t.line1('20000000-0000-0000-0000-00000000a103'), 'short', 'T-CM-1', 100000, -5, -500000, 0, 'Dữ liệu cũ giả', 'approved');
+alter table public.order_adjustments enable trigger c_line_cap;
 alter table public.order_adjustments enable trigger c_guard;
 select t.as_user(:O);
 select t.blocked_with('1.19 Duyệt trả 6 kg khi chỉ còn 5 kg: bị chặn', 'HH86_ADJUST_TOO_MUCH', $q$
