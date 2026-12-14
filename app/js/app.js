@@ -3202,8 +3202,9 @@
         <p class="muted small">${t(rep.period === "day" || rep.period === "week" ? "rdo.hintList" : "rdo.hintDays")} ${t("rdo.dayBasis." + rep.ofilter)}</p>
         <p class="small warn-text" id="rep-scope" data-rep-scope${repScopeText() ? "" : " hidden"}>${repScopeText()}</p>
         <div id="rep-orders-list">${repOrdersHtml(ol)}</div></div>`;
+    const crBlock = canSeeCR() ? cancelReturnHtml(from, to) : "";
     const profitBlock = canSeeCost() ? monthlyProfitHtml(from, to) + costAdjHtml(from, to) + (isOwner() ? "" : costNowHtml()) : "";
-    if (!r.orders) { $("report-body").innerHTML = `${statsHtml(kgFmt(0), 0, 0, 0)}<p class="muted">${t("report.empty")}</p>${ordersBlock}${profitBlock}`; bindReportBody(); return; }
+    if (!r.orders) { $("report-body").innerHTML = `${statsHtml(kgFmt(0), 0, 0, 0)}<p class="muted">${t("report.empty")}</p>${ordersBlock}${crBlock}${profitBlock}`; bindReportBody(); return; }
     const max = r.byCustomer.length ? r.byCustomer[0].kg || 1 : 1;
     const share = v => r.kg ? Math.round(v / r.kg * 1000) / 10 : 0;
     const qtyText = p => p.kg || !p.pieces ? kgFmt(p.kg) : nf.format(p.pieces) + " " + unitText("piece");
@@ -3220,11 +3221,44 @@
       <div class="block"><div class="block-title">${t("report.shipping")}</div>
         <div>${r.shippingOrders ? t("report.shippingValue", { amount: money(r.shipping), n: r.shippingOrders }) : `<span class="muted">${t("report.shippingNone")}</span>`}</div></div>
       ${ordersBlock}
+      ${crBlock}
       ${profitBlock}
       <p class="muted small">${t("report.basis")}</p>`;
     // Đặt độ dài thanh bằng JS: trang chặn thuộc tính style viết thẳng trong HTML (chính sách bảo mật).
     $("report-body").querySelectorAll("[data-w]").forEach(el => { el.style.width = el.dataset.w + "%"; });
     bindReportBody();
+  }
+  // Bước 3c phần B (14/12/2026): báo cáo "Đơn hủy và hoàn" của kỳ đang xem. Chủ, kế toán thấy cả chi phí đơn hủy và giá vốn hàng hỏng;
+  // bán hàng thấy khách mình (máy chủ đã lọc), không có số tiền cước, chi phí, giá vốn. Marketing không thấy.
+  const canSeeCR = () => !!me && me.role !== "marketing";
+  function cancelReturnHtml(from, to) {
+    const x = L.cancelReturnReport(D, from, to), T = x.totals, cost = canSeeCost(), sales = !cost;
+    const who = id => { const c = findCustomer(id); return c ? `${esc(c.name)} <span class="small muted">${esc(c.code)}</span>` : t("common.na"); };
+    const oref = (o, id) => `<button type="button" class="link" data-crorder="${esc(o.id)}">#${esc(o.no)}</button> · ${who(id)}`;
+    const ev = x.events.map(e => `<li class="small" data-cr-event="${e.type}"><b>${fmtDate(e.date)}</b> · ${t("cr.type." + e.type)} · ${oref(e.order, e.customerId)}
+        ${reasonText(e.reasonCode, e.reason) ? " · " + esc(reasonText(e.reasonCode, e.reason)) : ""} · <span class="money">${t("cr.goodsDown", { amount: money(e.goods) })}</span>
+        ${cost && e.cost ? ` · <span data-cr-ecost>${t("cr.eventCost", { amount: money(e.cost) })}</span>` : ""}</li>`).join("");
+    const sh = x.shippings.map(r => `<li class="small" data-cr-ship><b>${fmtDate(r.x.date)}</b> · ${oref(r.order, r.customerId)} · ${t("ship.case." + r.x.payerCase)}
+        ${!sales && r.x.amount ? ` · <span class="money">${money(r.x.amount)}</span>` : ""}</li>`).join("");
+    const rg = x.returned.map(r => `<li class="small" data-cr-rg="${r.g.condition}"><b>${fmtDate(r.g.date)}</b> · ${oref(r.order, r.customerId)} · ${esc(productOf(r.g.sku).name)} ${nf.format(r.g.qty)} ${unitText(r.g.unit)}
+        · ${t("rg.cond." + r.g.condition)}${r.g.condition === "discard" && r.g.payer ? " · " + t("rg.payer." + r.g.payer) : ""}
+        ${cost && r.g.condition === "discard" ? ` · <span data-cr-rgcost>${r.value === null ? t("cost.src.none") : t("cr.rgCost", { amount: money(r.value) })}</span>` : ""}</li>`).join("");
+    const reasons = T.byReason.map(b => `${esc(b.code ? t("rcode." + b.code) : t("cr.noReason"))} ${b.n}`).join(" · ");
+    return `<div class="block" id="rep-cr"><div class="block-title">${t("cr.title")}</div>
+      <dl class="kv">
+        <dt>${t("cr.count")}</dt><dd data-cr-count>${T.count}</dd>
+        <dt>${t("cr.goods")}</dt><dd class="money" data-cr-goods>${money(T.goods)}</dd>
+        ${sales ? "" : `<dt>${t("cr.ship")}</dt><dd class="money" data-cr-shiptotal>${money(T.ship)}</dd>
+          ${T.shipBilled ? `<dt class="small muted">${t("cr.shipBilled")}</dt><dd class="money small muted" data-cr-billed>${money(T.shipBilled)}</dd>` : ""}`}
+        ${cost ? `<dt>${t("cr.cancelledCost")}</dt><dd class="money" data-cr-cexp>${money(T.cancelledCost)}</dd>
+          <dt>${t("cr.discard")}</dt><dd class="money" data-cr-discard>${money(T.discard)}</dd>` : ""}
+      </dl>
+      ${cost && T.discardMissing ? `<p class="warning small">${t("cost.missingLines", { n: T.discardMissing })}</p>` : ""}
+      ${reasons ? `<p class="small" data-cr-reasons>${t("cr.byReason", { list: reasons })}</p>` : ""}
+      <div class="block-title small">${t("cr.events")}</div>${ev ? `<ul class="cr-list">${ev}</ul>` : `<p class="muted small">${t("cr.none")}</p>`}
+      <div class="block-title small">${t("cr.shippings")}</div>${sh ? `<ul class="cr-list">${sh}</ul>` : `<p class="muted small">${t("cr.none")}</p>`}
+      <div class="block-title small">${t("cr.returned")}</div>${rg ? `<ul class="cr-list">${rg}</ul>` : `<p class="muted small">${t("cr.none")}</p>`}
+      <p class="muted small">${t(cost ? "cr.basis" : "cr.basisSales")}</p></div>`;
   }
   // Lối tắt "Tìm đơn" ở tab Nhập đơn: mở Danh sách đơn trong Báo cáo, nút lọc "Tất cả", con trỏ ở ô tìm.
   function openOrderSearch() {
@@ -3244,6 +3278,8 @@
       $("report-body").addEventListener("click", e => {
         const d = e.target.closest("[data-rday]");
         if (d) { rep.openDay = rep.openDay === d.dataset.rday ? null : d.dataset.rday; $("rep-orders-list").innerHTML = repOrdersHtml(rep.lastList); return; }
+        const cro = e.target.closest("[data-crorder]");
+        if (cro) { const f = findOrder(cro.dataset.crorder); if (f) { if (f.o.status === "delivered") openSlip(f.c, f.o, null, { from: "report" }); else openCustomer(f.c.id); } return; }
         const rf = e.target.closest("[data-rrefund]");
         if (rf) { openRefund(rf.dataset.rrefund); return; }
         const of2 = e.target.closest("[data-ofilter]");

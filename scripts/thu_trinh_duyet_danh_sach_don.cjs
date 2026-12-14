@@ -1,5 +1,6 @@
 // Bộ thử trình duyệt "Danh sách đơn" (Bước 3c phần A, 14/12/2026): khối trong Báo cáo có 5 nút lọc (Đã giao mặc định, Chờ giao, Đã hủy,
-// Có điều chỉnh/trả hàng, Tất cả), ô lọc tên khách, bấm đơn đã giao mở phiếu giao, đơn khác mở hồ sơ khách; bán hàng chỉ thấy khách mình.
+// Có điều chỉnh/trả hàng, Tất cả), ô tìm (số đơn, ngày, tên, mã khách), lối tắt Tìm đơn, chi tiết đơn hủy, nút Hoàn tiền;
+// báo cáo "Đơn hủy và hoàn" (phần B) theo quyền; ô lọc tên khách, bấm đơn đã giao mở phiếu giao, đơn khác mở hồ sơ khách; bán hàng chỉ thấy khách mình.
 // Máy chủ Supabase là máy chủ giả trong bộ thử. Mọi tên, số tiền là dữ liệu giả.
 // Chạy: node scripts/thu_trinh_duyet_danh_sach_don.cjs   (dùng Playwright và Chromium có sẵn trong máy làm việc)
 const { chromium } = require("playwright");
@@ -44,6 +45,10 @@ const T = {
   // #203 đã trả 300.000 trước khi hủy: máy chủ chuyển sang trả trước; khách có 300.000 trả trước (hoàn được).
   credit_releases: [{ id: "cr1", customer_id: "c1", receivable_id: null, order_id: "o3", payment_id: null, goods_part: 300000, surcharge_part: 0, to_deposit: false, source: "cancel", reason: "Đơn hủy", created_at: today + "T05:00:01Z", created_by: U }],
   customer_credits: [{ customer_id: "c1", credit: 300000, refund_pending: 0 }],
+  // Phần B: #203 có cước 25.000 HH86 trả và chịu, chi phí đá 13.000, hàng về 1 kg hỏng HH86 chịu (giá vốn 80.000).
+  return_shippings: [{ id: "s3", order_id: "o3", customer_id: "c1", adjustment_id: null, reversal_id: null, payer_case: "shop_absorbed", amount: 25000, method: "cash", recorded_on: today, note: null, voided_at: null, voided_by: null, void_reason: null, created_at: today + "T05:10:00Z", created_by: U }],
+  returned_goods: [{ id: "g3", order_id: "o3", customer_id: "c1", order_line_id: "l3", adjustment_id: null, reversal_id: null, sku: "SP01", unit: "kg", qty: 1, condition: "discard", payer: "shop", charge_adjustment_id: null, recorded_on: today, note: null, voided_at: null, voided_by: null, void_reason: null, created_at: today + "T05:20:00Z", created_by: U }],
+  order_expenses: [{ id: 1, order_id: "o3", kind: "ice", amount: 13000, note: null, created_at: today + "T02:00:00Z" }],
   order_adjustments: [{ id: "a4", order_line_id: "l4", kind: "return", sku: "SP01", unit_price: 100000, qty_change: -2, goods_change: -200000, surcharge_change: 0, reason: "Lý do giả", reason_code: "changed_mind", status: "approved", created_at: today + "T06:00:00Z", created_by: U, approved_by: U }],
 };
 const mine = (tbl, rows, role) => {
@@ -85,7 +90,8 @@ async function run(browser, role) {
     if (u.pathname.startsWith("/rest/v1/rpc/")) {
       const fn = u.pathname.split("/").pop();
       if (fn === "hh86_so_lieu_thang") return rt.fulfill({ json: {} });
-      if (fn === "hh86_lan_chot_thang" || fn === "hh86_gia_von_hang_hoan") return rt.fulfill({ json: [] });
+      if (fn === "hh86_lan_chot_thang") return rt.fulfill({ json: [] });
+      if (fn === "hh86_gia_von_hang_hoan") return rt.fulfill({ json: role === "owner" || role === "accountant" ? [{ id: "g3", unit_cost: 80000 }] : [] });
       if (fn === "hh86_hang_hoan_tu") return rt.fulfill({ json: new Date(now - 30 * 864e5).toISOString() });
       if (fn === "hh86_tien_tuan") return rt.fulfill({ json: [{}] });
       return rt.fulfill({ json: null });
@@ -95,6 +101,8 @@ async function run(browser, role) {
     if (req.method() !== "GET") { writes.push({ method: req.method(), tbl }); return rt.fulfill({ json: single ? { id: "new" } : [{ id: "new" }] }); }
     const prof = { id: U, full_name: "Người thử", role, is_active: true };
     if (tbl === "profiles") return rt.fulfill({ json: single ? prof : [prof] });
+    // Như máy chủ thật: chi phí phát sinh, giá vốn chỉ chủ và kế toán đọc được.
+    if (["order_expenses", "product_costs", "order_line_costs"].includes(tbl) && role !== "owner" && role !== "accountant") return rt.fulfill({ json: [] });
     return rt.fulfill({ json: mine(tbl, T[tbl] !== undefined ? T[tbl] : [], role) });
   });
   await pg.addInitScript(() => {
@@ -114,11 +122,34 @@ async function run(browser, role) {
   const other = role === "sales" ? "" : ",205";
 
   await pg.click('[data-screen="report"]'); await pg.waitForSelector("#report-body");
+  if (role === "marketing") {
+    await pg.click('[data-period="day"]').catch(() => {}); await pg.waitForTimeout(150);
+    ok(`${R} không thấy báo cáo Đơn hủy và hoàn`, !(await pg.$("#rep-cr")));
+    ok(`${R} không lỗi trên trang`, !errs.length, errs);
+    return pg.close();
+  }
   await pg.click('[data-period="day"]'); await pg.waitForTimeout(150); await look("Báo cáo ngày, mặc định");
   ok(`${R} tiêu đề "Danh sách đơn", 5 nút lọc, mặc định Đã giao`, (await txt("#rep-orders .block-title")) === "Danh sách đơn"
     && (await pg.$$("[data-ofilter]")).length === 5 && (await pg.$eval('[data-ofilter="delivered"]', e => e.classList.contains("active"))));
   ok(`${R} Đã giao: như khối cũ (đơn đã giao hôm nay${role === "sales" ? ", chỉ khách mình" : ""})`, (await listed()) === "201,204" + other, await listed());
   ok(`${R} Đã giao: đơn trả hàng có nhãn "đã sửa", số đã gồm trả hàng (800.000)`, ((await txt('[data-rorder="o4"]')) || "").includes("đã sửa") && ((await txt('[data-rorder="o4"] [data-rdo-goods]')) || "").includes("800.000"));
+  // Phần B: báo cáo Đơn hủy và hoàn của hôm nay (#203 hủy, #204 trả 2 kg).
+  const costRole = role === "owner" || role === "accountant";
+  ok(`${R} Đơn hủy và hoàn: 2 lần (hủy #203, trả hàng #204), tiền hàng giảm 1.200.000`, ((await txt("[data-cr-count]")) || "") === "2"
+    && ((await txt("[data-cr-goods]")) || "").includes("1.200.000"));
+  ok(`${R} các lần: Giao không thành #203 (lý do), Trả hàng #204`, ((await txt('[data-cr-event="failed_delivery"]')) || "").includes("#203")
+    && ((await txt('[data-cr-event="failed_delivery"]')) || "").includes("Không nhận hoặc không nghe máy") && ((await txt('[data-cr-event="return"]')) || "").includes("#204"));
+  ok(`${R} hàng hoàn về: 1 kg hỏng, HH86 chịu`, ((await txt('[data-cr-rg="discard"]')) || "").includes("HH86 chịu"));
+  if (costRole) {
+    ok(`${R} thấy cước HH86 trả 25.000, chi phí đơn hủy 13.000, hàng hỏng 80.000`, ((await txt("[data-cr-shiptotal]")) || "").includes("25.000")
+      && ((await txt("[data-cr-cexp]")) || "").includes("13.000") && ((await txt("[data-cr-discard]")) || "").includes("80.000"));
+  } else {
+    ok(`${R} bán hàng không thấy số tiền cước, chi phí, giá vốn`, !(await pg.$("[data-cr-shiptotal]")) && !(await pg.$("[data-cr-cexp]")) && !(await pg.$("[data-cr-discard]"))
+      && !(await pg.$("[data-cr-rgcost]")) && !(await pg.$("[data-cr-ecost]")) && !((await txt("[data-cr-ship]")) || "").includes("25.000") && !((await txt("#rep-cr")) || "").includes("Giá vốn"));
+  }
+  await pg.click('#rep-cr [data-crorder="o3"]'); await pg.waitForTimeout(200);
+  ok(`${R} bấm số đơn hủy trong báo cáo: mở hồ sơ khách`, await pg.$eval("#sheet", e => !e.hidden));
+  await pg.click("#sheet [data-close]"); await pg.waitForTimeout(100);
   await pick("pending"); await look("Lọc Chờ giao");
   ok(`${R} Chờ giao: chỉ #202, có nhãn "chờ giao"`, (await listed()) === "202" && ((await txt('[data-rorder="o2"] [data-rdo-kind]')) || "") === "chờ giao", await listed());
   ok(`${R} ghi rõ cách xếp ngày`, ((await txt("#rep-orders")) || "").includes("Xếp theo ngày hẹn giao."));
@@ -140,7 +171,7 @@ async function run(browser, role) {
     await pg.evaluate(() => { document.getElementById("refund").hidden = true; });
   }
   await pick("changed");
-  ok(`${R} Có điều chỉnh, trả hàng: chỉ #204`, (await listed()) === "204", await listed());
+  ok(`${R} Có điều chỉnh, trả hàng: #203 (có hàng hoàn về) và #204 (trả hàng)`, (await listed()) === "203,204", await listed());
   await pick("all"); await look("Lọc Tất cả");
   ok(`${R} Tất cả: đủ đơn hôm nay`, (await listed()) === "201,202,203,204" + other, await listed());
   await pg.fill("#rep-dfilter", "khach nguoi"); await pg.waitForTimeout(120);
@@ -191,7 +222,7 @@ async function run(browser, role) {
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
-  try { for (const role of ["owner", "accountant", "sales"]) await run(browser, role); }
+  try { for (const role of ["owner", "accountant", "sales", "marketing"]) await run(browser, role); }
   catch (e) { fail++; console.log("LỖI:", e.message); }
   await browser.close(); srv.close();
   console.log(`Bộ thử trình duyệt Danh sách đơn: ${pass}/${pass + fail} đạt`);

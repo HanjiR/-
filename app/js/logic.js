@@ -729,6 +729,61 @@
     return { filter: f, days, count: days.reduce((x, d) => x + d.orders.length, 0) };
   }
 
+  // Báo cáo "Đơn hủy và hoàn" (Bước 3c phần B, 14/12/2026) cho kỳ [from, to]. Ba danh sách, mỗi thứ theo đúng ngày mà "Lãi theo tháng" dùng:
+  //  - events: lần hủy đơn (theo ngày hủy), lần trả hàng đã duyệt (theo ngày ghi), lần "Đưa về chưa giao" đã duyệt (theo ngày duyệt).
+  //  - shippings: cước gửi/hoàn chưa bỏ (theo ngày ghi cước).  - returned: hàng hoàn về chưa bỏ (theo ngày ghi hàng về).
+  // Tổng: cước HH86 trả = "cước gửi/hoàn" của lãi tháng; chi phí đơn hủy = "cước mất và chi phí của đơn hủy"; hàng hỏng HH86 chịu = "Hàng hoàn hỏng".
+  function cancelReturnReport(D, from, to) {
+    const inR = d => !!d && d >= from && d <= to, events = [], shippings = [], returned = [];
+    D.customers.forEach(c => c.orders.forEach(o => {
+      const rv = (o.reversals || []).filter(r => r.kind === "cancel_order" && r.status === "approved").pop();
+      if (o.status === "cancelled") {
+        const d = o.cancelledAt ? todayLocal(new Date(o.cancelledAt)) : null;
+        if (inR(d)) {
+          const exp = (o.expenses || []).reduce((x, e) => x + e.amount, 0);
+          events.push({ type: rv ? "cancel_delivered" : (o.cancelKind || "cancelled"), date: d, at: o.cancelledAt, customerId: c.id, order: o,
+            reasonCode: (rv ? rv.reasonCode : o.cancelReasonCode) || "", reason: (rv ? rv.reason : o.cancelReason) || "",
+            goods: rv && rv.oldAmount !== null && rv.oldAmount !== undefined ? rv.oldAmount : o.goods,
+            lostShip: o.shippingCost || 0, otherExp: exp, cost: (o.shippingCost || 0) + exp });
+        }
+      }
+      const byAt = {};
+      (o.adjustments || []).filter(a => a.kind === "return" && a.status === "approved").forEach(a => { (byAt[a.at] = byAt[a.at] || []).push(a); });
+      Object.entries(byAt).forEach(([at, rows]) => {
+        const d = at ? todayLocal(new Date(at)) : null; if (!inR(d)) return;
+        events.push({ type: "return", date: d, at, customerId: c.id, order: o, reasonCode: rows[0].reasonCode || "", reason: rows[0].reason || "",
+          goods: -rows.reduce((x, a) => x + a.goods, 0), lostShip: 0, otherExp: 0, cost: 0 });
+      });
+      (o.reversals || []).filter(r => r.kind === "undo_delivery" && r.status === "approved").forEach(r => {
+        const at = r.decidedAt || r.at, d = at ? todayLocal(new Date(at)) : null; if (!inR(d)) return;
+        events.push({ type: "undo_delivery", date: d, at, customerId: c.id, order: o, reasonCode: r.reasonCode || "", reason: r.reason || "",
+          goods: r.oldAmount || 0, lostShip: 0, otherExp: 0, cost: 0 });
+      });
+      (o.shippings || []).forEach(x => { if (!x.voidedAt && inR(x.date)) shippings.push({ customerId: c.id, order: o, x }); });
+      (o.returned || []).forEach(g => {
+        if (g.voidedAt || !inR(g.date)) return;
+        returned.push({ customerId: c.id, order: o, g, value: g.cost === null ? null : lineAmount(g.qty, g.cost) });
+      });
+    }));
+    const byTime = (a, b) => b.date.localeCompare(a.date) || String(b.at || "").localeCompare(String(a.at || ""));
+    events.sort(byTime);
+    shippings.sort((a, b) => b.x.date.localeCompare(a.x.date) || String(b.x.at || "").localeCompare(String(a.x.at || "")));
+    returned.sort((a, b) => b.g.date.localeCompare(a.g.date) || String(b.g.at || "").localeCompare(String(a.g.at || "")));
+    const byReason = {};
+    events.forEach(e => { byReason[e.reasonCode] = (byReason[e.reasonCode] || 0) + 1; });
+    const discardRows = returned.filter(r => r.g.condition === "discard" && r.g.payer === "shop");
+    return { events, shippings, returned,
+      totals: {
+        count: events.length, byReason: Object.entries(byReason).map(([code, n]) => ({ code, n })).sort((a, b) => b.n - a.n || a.code.localeCompare(b.code)),
+        goods: events.reduce((x, e) => x + e.goods, 0),
+        ship: shippings.reduce((x, r) => x + (r.x.amount || 0), 0),
+        shipBilled: shippings.filter(r => r.x.payerCase === "shop_billed").reduce((x, r) => x + (r.x.amount || 0), 0),
+        cancelledCost: events.reduce((x, e) => x + e.cost, 0),
+        discard: discardRows.reduce((x, r) => x + (r.value || 0), 0), discardMissing: discardRows.filter(r => r.value === null).length,
+        resellQty: returned.filter(r => r.g.condition === "resell").length,
+        customerBears: returned.filter(r => r.g.condition === "discard" && r.g.payer === "customer").length } };
+  }
+
   // Ô tìm của Danh sách đơn (chủ bổ sung 14/12/2026): số đơn ("64", "#64"), ngày ("14/12", "14/12/2026", "2026-12-14"),
   // còn lại là tên khách hoặc mã khách (bỏ dấu, bỏ gạch, khoảng trắng). Số đơn và ngày tìm trong mọi kỳ, mọi trạng thái.
   function parseQuery(query) {
@@ -994,7 +1049,7 @@
     return { name: v("shop_name"), address: v("shop_address"), phone: v("shop_phone"), tax: v("shop_tax_code"), bank };
   }
 
-  root.HH86Logic = { orderMatches, parseQuery, wideQuery, orderDates, ORDER_FILTERS, orderList, orderListDay, orderKind, orderChanged, RETAIL_GROUP, BANK_BINS, crc16, transferInfo, transferNote, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
+  root.HH86Logic = { cancelReturnReport, orderMatches, parseQuery, wideQuery, orderDates, ORDER_FILTERS, orderList, orderListDay, orderKind, orderChanged, RETAIL_GROUP, BANK_BINS, crc16, transferInfo, transferNote, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
     todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, suggestPayer, returnSources, missingReturned, customerEvents, timelineDays, adjustmentGroups, effectiveLines, effKg, RETURN_DAYS,

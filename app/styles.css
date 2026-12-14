@@ -363,3 +363,6 @@ div.kpi { cursor: default; }
 .title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .title-row .secondary { flex: none; }
 .rdo-cancel { margin-top: 4px; }
+/* Bước 3c phần B: danh sách trong báo cáo Đơn hủy và hoàn. */
+.cr-list { list-style: none; padding: 0; margin: 4px 0 10px; }
+.cr-list li { padding: 4px 0; border-top: 1px solid var(--line); }
