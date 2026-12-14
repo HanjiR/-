@@ -443,6 +443,19 @@ select t.runs('L2.02 Cách mới: chia theo nguồn, dòng A −1 kg và dòng B
 select t.ok('L2.03 Đơn còn đúng 3 kg T-CM-1 (1 + 2), không còn T-CM-2', t.qty('20000000-0000-0000-0000-00000000c121', 'T-CM-1') = 3 and t.qty('20000000-0000-0000-0000-00000000c121', 'T-CM-2') = 0,
   t.qty('20000000-0000-0000-0000-00000000c121', 'T-CM-1')::text || ' / ' || t.qty('20000000-0000-0000-0000-00000000c121', 'T-CM-2')::text);
 
+-- ===== Việc để làm sau 4 (chủ duyệt 14/12/2026): quyền ba hàm private mới ======================================================
+select t.as_admin();
+select t.ok('L4.01 Người đã đăng nhập không còn quyền chạy bears_goods', not has_function_privilege('authenticated', 'private.bears_goods(uuid, numeric)', 'execute'));
+select t.ok('L4.02 Người đã đăng nhập không còn quyền chạy discount_share_approved', not has_function_privilege('authenticated', 'private.discount_share_approved(uuid, uuid, bigint)', 'execute'));
+select t.ok('L4.03 lock_order_lines vẫn giữ quyền (quy tắc ghi điều chỉnh cần)', has_function_privilege('authenticated', 'private.lock_order_lines(uuid)', 'execute'));
+select t.as_user(:A);
+select t.blocked_with('L4.04 Gọi thẳng lock_order_lines (ngoài quy tắc tự động): bị chặn', 'HH86_NOT_ALLOWED', $q$ select private.lock_order_lines('20000000-0000-0000-0000-00000000c061') $q$);
+select t.as_user(:O);
+select t.deliver1('20000000-0000-0000-0000-00000000c141', :A1, 4, 100000);
+select t.runs('L4.05 Chủ ghi trả hàng (quy tắc tự động khóa dòng): vẫn ghi được', $q$ select t.adj('20000000-0000-0000-0000-00000000c141', 'return', -1) $q$);
+select t.as_user(:A);
+select t.runs('L4.06 Bán hàng xin trả hàng: vẫn ghi được', $q$ select t.adj('20000000-0000-0000-0000-00000000c141', 'return', -1, 'pending') $q$);
+
 -- Kết quả -----------------------------------------------------------------------------------
 select t.as_admin();
 \pset pager off

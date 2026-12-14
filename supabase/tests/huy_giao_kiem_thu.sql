@@ -153,7 +153,7 @@ select t.ok('06 Khoản nợ không bị xóa: vẫn 1 dòng, đánh dấu đã 
   and (select total_outstanding = 0 and goods_due = 0 from public.receivable_balances where order_id = :U1));
 select t.ok('07 Yêu cầu lưu: loại undo_delivery, đã duyệt, người gửi = người duyệt = chủ, giờ; ảnh chụp lần giao cũ (giờ, người, ngày, 560.000)', (
   select kind = 'undo_delivery' and status = 'approved' and created_by = :O and decided_by = :O and decided_at is not null
-     and old_delivered_at is not null and old_delivered_by = :O and old_delivery_on = current_date and old_amount = 560000
+     and old_delivered_at is not null and old_delivered_by = :O and old_delivery_on = (now() at time zone 'Asia/Ho_Chi_Minh')::date and old_amount = 560000
      and receivable_id is not null and not month_closed
     from t.rv(:U1)));
 select t.as_user(:O);

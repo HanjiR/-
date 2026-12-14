@@ -56,7 +56,10 @@ const T = {
   ],
 };
 // 12 lần liên hệ giả cho khách c3, để thẻ Dòng thời gian có hơn 15 việc (thử nút "Xem thêm").
-T.contacts = Array.from({ length: 12 }, (_, i) => ({ id: "k" + i, customer_id: "c3", contacted_at: iso(now - (i + 2) * 864e5), task_group: "debt", action: "reminded",
+// Lần liên hệ k0 lúc 00:00:30 giờ Việt Nam hôm nay (= 17:00:30 UTC hôm trước): việc mới nhất luôn rơi vào "hôm nay" theo giờ Việt Nam,
+// ở mọi giờ chạy bộ thử (kể cả 00:00–07:00 giờ Việt Nam); app quy theo giờ UTC thì sẽ xếp nhầm sang hôm trước.
+const vnMidnight30 = Date.parse(today + "T00:00:30+07:00");
+T.contacts = Array.from({ length: 12 }, (_, i) => ({ id: "k" + i, customer_id: "c3", contacted_at: iso(i === 0 ? vnMidnight30 : now - (i + 2) * 864e5), task_group: "debt", action: "reminded",
   channel: "call", response_code: null, customer_said: "Hẹn tuần sau (giả)", next_step: null, call_back_on: null, promised_pay_on: null, outcome: null, lost_reason: null, created_by: U }));
 const VIEW = { receivables: u => (u.searchParams.get("source_kind") || "").endsWith("damage") ? [{ id: "rd4", returned_goods_id: "g4" }] : [] };
 const RPC = { hh86_so_lieu_thang: { revenue: 0, cost: 0, gross: 0, order_expenses: 0, profit_after: 0, general_expenses: 0, salary_total: 0, net: 0 }, hh86_tien_tuan: [{}], hh86_thang_da_chot: false,
@@ -139,6 +142,8 @@ async function run(browser, role) {
   const days = await pg.$$eval("[data-timeline] [data-tl-day]", els => els.map(e => e.dataset.tlDay));
   ok(`[${role}] Dòng thời gian hiện 15 việc đầu`, tl.length === 15, tl);
   ok(`[${role}] Dòng thời gian mới nhất trước`, days.every((d, i) => i === 0 || days[i - 1] > d) && days[0] === today, days);
+  const k0 = await txt(`[data-tl-day="${today}"] [data-tl="contact"]`);
+  ok(`[${role}] Việc lúc 00:00 giờ Việt Nam xếp đúng vào hôm nay (giờ Việt Nam), hiện 00:00`, !!k0 && k0.includes("00:00"), k0);
   ok(`[${role}] Dòng thời gian có hàng về và điều chỉnh hôm nay`, tl.slice(0, 4).filter(x => x === "returned").length === 3 && tl.includes("adjustment"), tl);
   ok(`[${role}] Dòng thời gian không có nút thao tác`, !(await has("[data-timeline] button")));
   ok(`[${role}] Dòng thời gian: giá vốn ${seeCost ? "thấy" : "không thấy"}`, (await has("[data-timeline] [data-rg-cost]")) === seeCost);

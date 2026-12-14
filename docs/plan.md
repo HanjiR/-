@@ -1474,10 +1474,13 @@ Việc cần làm:
     - Đơn chiết khấu 100% có hàng hỏng khách chịu, hủy đơn: phần khách chịu bằng 0 nên không tạo khoản nợ riêng, nhưng **giá vốn hàng hỏng vẫn vào lãi tháng** (máy chủ và app). "Bỏ dòng" sau khi hủy làm được (không ghi điều chỉnh vào đơn đã hủy). Báo cáo "Đơn hủy và hoàn" vẫn liệt kê dòng đó với giá vốn.
     - "Sửa ghi sai" ở dòng gộp từ nhiều dòng gốc: app nhớ phần của từng dòng gốc, phần giảm chia theo từng dòng, mỗi phần không quá số của dòng đó.
     - Hủy đơn sau khi bỏ một dòng khách chịu: khoản nợ riêng tính lại theo cùng công thức cộng dồn, phần làm tròn dư rơi vào dòng sau. **Quyết định:** thu thêm của khoản nợ riêng tính theo cộng dồn trên tiền hàng của chính các khoản đó.
-    - Chưa áp lên bản chạy thử, chưa đưa app lên. Chờ chủ đồng ý.
+  - 14/12/2026 **chủ duyệt mục quyền** (migration `20261214980000_quyen_ham_private.sql`): gỡ quyền chạy `bears_goods`, `discount_share_approved` của người đã đăng nhập. `lock_order_lines` giữ quyền nhưng chỉ chạy được bên trong quy tắc tự động của bảng; gọi thẳng thì báo `HH86_NOT_ALLOWED`. Ở dự án chính thức vẫn phải kiểm Data API chỉ mở `public`.
+  - 14/12/2026: hai bộ thử hỏng trong khung 00:00–07:00 giờ Việt Nam là **lỗi của test, không phải app hay máy chủ**. Máy chủ đặt ngày giao theo giờ Việt Nam (đúng thiết kế), app đổi giờ theo giờ Việt Nam.
+    - `huy_giao_kiem_thu.sql` so với `current_date` (giờ UTC). Đã sửa test dùng ngày Việt Nam.
+    - Bộ trình duyệt "Hàng hoàn về" giả định việc mới nhất (1–3 giờ trước) là "hôm nay". Đã sửa: thêm một lần liên hệ lúc 00:00:30 giờ Việt Nam và kiểm nó nằm đúng ngày Việt Nam.
+    - Chạy lại trong khung giờ đó: cả hai đạt.
 
 **Việc để làm sau:**
-- (ghi 14/12/2026, Codex soát lần cuối bản `835e392`; mục 1, 2, 4 cũ đã sửa, xem phần quyết định ở trên) **Chờ chủ duyệt (đụng quyền):** ba hàm mới trong `private` (`lock_order_lines`, `bears_goods`, `discount_share_approved`) cấp quyền thực thi cho `authenticated` mà không kiểm vai trò. Đề xuất: gỡ quyền của `bears_goods`, `discount_share_approved` (đã thử: không hỏng gì). Riêng `lock_order_lines` thì GIỮ quyền, vì quy tắc ghi điều chỉnh chạy theo quyền người gọi cần nó (gỡ thì hỏng 20 ca). Thay vào đó cho hàm này chỉ chạy được bên trong quy tắc tự động của bảng. Ở dự án chính thức vẫn phải kiểm Data API chỉ mở `public`.
 - (ghi 14/12/2026) Chủ hủy đơn **chưa giao** kèm cước vẫn là hai lần gọi máy chủ (đổi đơn sang đã hủy, rồi ghi cước). Làm thành một lần gọi, chống ghi lặp, như `hh86_ghi_huy_giao`.
 
 **Còn chờ chủ quyết:**
