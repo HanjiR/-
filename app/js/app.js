@@ -128,19 +128,19 @@
       must(sb.from("returned_goods").select("id, order_id, customer_id, order_line_id, adjustment_id, reversal_id, sku, unit, qty, condition, payer, charge_adjustment_id, recorded_on, note, voided_at, voided_by, void_reason, created_at, created_by")),
       must(sb.from("receivables").select("id, returned_goods_id").eq("source_kind", "damage")),
     ]);
-    // Giá vốn, giá vốn dòng đơn, chi phí phát sinh: chỉ tải khi là chủ. Máy chủ cũng chặn: người khác không đọc được.
+    // Giá vốn, giá vốn dòng đơn, chi phí phát sinh, chi phí tháng: chủ và kế toán (kế toán chỉ xem, từ 14/12/2026). Máy chủ cũng chặn người khác.
     const owner = !!me && me.role === "owner";
-    // Phần 3 (06/12/2026): loại chi phí chung, chi phí chung theo tháng, chốt tháng — cũng chỉ chủ.
-    const [productCosts, lineCosts, expenses, expCats, monthlyExp, closes] = owner ? await Promise.all([
+    const costRole = !!me && (me.role === "owner" || me.role === "accountant");
+    // Kế toán: máy chủ bỏ sẵn các dòng chi phí nhóm Lương; lần chốt tháng đọc qua hàm đã che Lương (không có tổng Lương, lãi ròng thật).
+    const [productCosts, lineCosts, expenses, expCats, monthlyExp, closes] = costRole ? await Promise.all([
       must(sb.from("product_costs").select("id, sku, cost, effective_from")),
       must(sb.from("order_line_costs").select("id, order_line_id, sku, unit_cost, source, kind, note, created_at, created_by, adjustment_id")),
       must(sb.from("order_expenses").select("id, order_id, kind, amount, note, created_at")),
       must(sb.from("expense_categories").select("id, name, is_salary, note_required, sort_order, is_active").order("sort_order").order("id")),
       must(sb.from("monthly_expenses").select("id, month, category_id, amount, note, created_at, created_by")),
-      must(sb.from("month_closes").select("id, month, action, reason, orders_count, revenue, cost, gross, order_expenses, profit_after, general_expenses, salary_total, net, missing_cost_lines, unapproved_orders, created_at, created_by")),
+      owner ? must(sb.from("month_closes").select("id, month, action, reason, orders_count, revenue, cost, gross, order_expenses, profit_after, general_expenses, salary_total, net, missing_cost_lines, unapproved_orders, created_at, created_by")) : must(sb.rpc("hh86_lan_chot_thang")),
     ]) : [[], [], [], [], [], []];
     // Giá vốn hàng hoàn về (chụp lúc ghi) và mốc nhãn "Chưa ghi hàng về": chỉ chủ và kế toán.
-    const costRole = !!me && (me.role === "owner" || me.role === "accountant");
     const [rgCostRows, rgSince] = costRole ? await Promise.all([must(sb.rpc("hh86_gia_von_hang_hoan")), must(sb.rpc("hh86_hang_hoan_tu"))]) : [[], null];
     const rgCosts = Object.fromEntries((rgCostRows || []).map(r => [r.id, r.unit_cost]));
     D = L.buildModel({ settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles, payments, allocations, credits, adjustments, releases, reversals, refunds,
@@ -276,7 +276,7 @@
   // ---------- Hồ sơ khách ----------
   const sheetState = { customerId: null, confirmDeliver: null, notice: "", busy: false };
   function openCustomer(id, notice) {
-    if (sheetState.customerId !== id) sheetState.tlShown = 0;
+    if (sheetState.customerId !== id) { sheetState.tlShown = 0; sheetState.profitOpen = null; }
     sheetState.customerId = id; sheetState.confirmDeliver = null; sheetState.notice = notice || "";
     renderSheet();
     $("sheet").hidden = false;
@@ -363,6 +363,10 @@
       actions += `<button type="button" class="link" data-ocost="${esc(o.id)}">${t("cost.open")}</button>`;
       if (!o.profitApprovedAt) status += `<div class="small warn-text">${t("cost.notApproved")}</div>`;
     }
+    // Kế toán (14/12/2026): xem giá vốn và lãi của đơn, không sửa.
+    const profitOpen = !isOwner() && canSeeCost() && o.status !== "cancelled" && sheetState.profitOpen === o.id;
+    if (!isOwner() && canSeeCost() && o.status !== "cancelled")
+      actions += `<button type="button" class="link" data-oprofit="${esc(o.id)}" aria-expanded="${profitOpen}">${t(profitOpen ? "cost.viewHide" : "cost.view")}</button>`;
     const adjs = L.adjustmentGroups(o.adjustments).map(g =>
       `<div class="small adj-line ${g.status}">${esc(adjText(g))}${g.kind === "return" ? " · " + esc(reasonText(g.rows[0].reasonCode, g.reason)) : ""} · ${t("adj.status." + g.status)}</div>`).join("");
     const ships = (o.shippings || []).map(x => shipLineHtml(x)).join("");
@@ -380,7 +384,22 @@
       <div class="hist-status">${status}</div>${removed}${adjs}${revs}${ships}${rgs}
       ${o.shippingCost ? `<div class="small muted">${t("history.shipping", { amount: money(o.shippingCost) })}</div>` : ""}
       ${o.released ? `<div class="small release-note" data-hist-released>${t("release.onOrder", { amount: money(o.released) })}</div>` : ""}
-      ${actions ? `<div class="hist-actions">${actions}</div>` : ""}</li>`;
+      ${actions ? `<div class="hist-actions">${actions}</div>` : ""}${profitOpen ? orderCostViewHtml(o) : ""}</li>`;
+  }
+  // Giá vốn từng dòng, chi phí phát sinh và lãi của một đơn, chỉ xem (kế toán).
+  function orderCostViewHtml(o) {
+    const lines = o.lines.map(l => {
+      const pr = productOf(l.sku), cost = l.cost ? l.cost.cost : null;
+      return `<li class="small"><div>${esc(pr.name)} · ${nf.format(l.qty)} ${unitText(l.unit)} × ${money(l.price)}</div>
+        <div class="muted">${cost === null ? t("cost.src.none") : t("cost.viewLine", { amount: money(cost), unit: unitText(l.unit) }) + " · "
+          + esc(costSourceText(l.cost.source, l.cost.source === "customer" ? customerCostDate(o, l) : null)) + (l.cost.note ? " · " + esc(l.cost.note) : "")}</div>
+        ${marginHtml(l.price, cost, l.unit)}</li>`;
+    }).join("");
+    const exps = (o.expenses || []).map(e => `<li class="row small"><span>${esc(expenseName(e.kind))}${e.note ? " · " + esc(e.note) : ""} · ${fmtDate(L.dateOf(e.at))}</span><b class="money">${money(e.amount)}</b></li>`).join("")
+      + (o.shippingCost ? `<li class="row small"><span>${t("exp.shipping")}</span><b class="money">${money(o.shippingCost)}</b></li>` : "");
+    return `<div class="cost-view" data-cost-view="${esc(o.id)}"><ul class="lines">${lines}</ul>
+      <div class="block-title small">${t("exp.title")}</div><ul class="exp-list">${exps || `<li class="muted small">${t("exp.none")}</li>`}</ul>
+      ${profitHtml(L.orderProfit(D, o))}<p class="muted small">${t("cost.viewOnly")}</p></div>`;
   }
   // ---------- Bước 3b Phần 2 (11/12/2026): thẻ "Dòng thời gian" trên màn khách ----------
   // Gom mọi việc của khách theo ngày, mới nhất trước. Chỉ đọc dữ liệu đang có; ai thấy gì theo đúng quyền hiện tại
@@ -1292,6 +1311,13 @@
   const canDiscount = () => !!me && me.role !== "accountant";
   // Giá vốn, lãi, chi phí phát sinh: chỉ chủ thấy (máy chủ cũng chặn người khác).
   const isOwner = () => !!me && me.role === "owner";
+  // Chủ và kế toán xem giá vốn, lãi, chi phí tháng (kế toán chỉ xem, 14/12/2026). Kế toán không thấy Lương:
+  // chi phí chung không gồm Lương, "Lãi ròng trước Lương" thay cho lãi/lỗ thực.
+  const canSeeCost = () => !!me && (me.role === "owner" || me.role === "accountant");
+  const salaryHidden = () => !isOwner();
+  const netOf = row => { if (!row) return null; const v = salaryHidden() ? row.net_before_salary : row.net; return v === null || v === undefined ? null : Number(v); };
+  const netLabel = () => t(salaryHidden() ? "mx.netBeforeSalary" : "mx.net");
+  const generalLabel = () => t(salaryHidden() ? "mx.generalNoSalary" : "mx.general");
   const EXPENSE_KINDS = ["foam", "ice", "bag", "label", "other"];
   function costSourceText(src, date) {
     if (src === "customer") return t("cost.src.customer", { date: date ? fmtDate(date) : t("common.na") });
@@ -1874,7 +1900,7 @@
     el.innerHTML = show ? `<span>${t("mx.todayLine", { month: monthLabel(prev) })}</span> <button type="button" class="link" data-mx-open="${prev}">${t("mx.open")}</button>` : "";
   }
   function openMonthly(month) {
-    if (!isOwner()) return show("today");
+    if (!canSeeCost()) return show("today");
     mx.month = month || mx.month || L.monthShift(curMonth(), -1);
     mx.error = ""; mx.notice = ""; mx.confirm = ""; mx.reason = ""; mx.showMissing = false; mx.showUnapproved = false;
     renderMonthly();
@@ -1904,9 +1930,9 @@
         ${Number(f.returned_discard) ? `<dt>${t("pr.discard")}</dt><dd class="money" data-mx-discard>${v(f.returned_discard)}</dd>` : ""}
         ${Number(f.damage_revenue) ? `<dt class="small muted">${t("pr.damageRev")}</dt><dd class="money small muted" data-mx-dmg>${v(f.damage_revenue)}</dd>` : ""}
         <dt>${t("pr.profit")}</dt><dd class="money${neg(f.profit_after)}">${v(f.profit_after)}</dd>
-        <dt>${t("mx.general")}</dt><dd class="money">${v(f.general_expenses)}</dd>
-        ${Number(f.salary_total) ? `<dt class="small muted">${t("mx.salaryOf")}</dt><dd class="money small muted">${v(f.salary_total)}</dd>` : ""}
-        <dt><b>${t("mx.net")}</b></dt><dd class="money${neg(f.net)}" data-mx-net><b>${v(f.net)}</b></dd>
+        <dt>${generalLabel()}</dt><dd class="money">${v(f.general_expenses)}</dd>
+        ${!salaryHidden() && Number(f.salary_total) ? `<dt class="small muted">${t("mx.salaryOf")}</dt><dd class="money small muted">${v(f.salary_total)}</dd>` : ""}
+        <dt><b>${netLabel()}</b></dt><dd class="money${neg(netOf(f))}" data-mx-net><b>${v(netOf(f))}</b></dd>
       </dl>
       <p class="small muted">${closedRow ? t("mx.figClosed", { at: tsText(closedRow.created_at) }) : t("mx.figDraft")}${Number(f.orders_count) >= 0 ? " · " + t("report.orders", { n: f.orders_count }) : ""}</p>
       ${Number(f.missing_cost_lines) ? `<p class="warning small">${t("cost.missingLines", { n: f.missing_cost_lines })}</p>` : ""}`;
@@ -1914,14 +1940,14 @@
   // 3a: số hiện tại khác số đã chốt thì hiện vàng "đã thay đổi X đ sau khi chốt".
   function changedSinceClose(cur, row) {
     if (!cur || !row) return "";
-    const a = row.net === null ? null : Number(row.net), b = cur.net === null ? null : Number(cur.net);
-    if (a !== null && b !== null) return a === b ? "" : t("mx.changed", { amount: (b - a > 0 ? "+" : "−") + money(Math.abs(b - a)), now: money(b) });
+    const a = netOf(row), b = netOf(cur), ck = salaryHidden() ? "mx.changedNs" : "mx.changed";
+    if (a !== null && b !== null) return a === b ? "" : t(ck, { amount: (b - a > 0 ? "+" : "−") + money(Math.abs(b - a)), now: money(b) });
     if (a === null && b === null && Number(row.missing_cost_lines) === Number(cur.missing_cost_lines) && Number(row.revenue) === Number(cur.revenue)) return "";
-    return a === b ? "" : t("mx.changedNa", { now: b === null ? t("common.na") : money(b) });
+    return a === b ? "" : t(ck + "Na", { now: b === null ? t("common.na") : money(b) });
   }
   function renderMonthly() {
     const m = mx.month, cur = curMonth(), g = L.monthGeneral(D, m), cs = L.closeState(D, m);
-    const past = m < cur, canAdd = m <= cur && !cs.closed;
+    const past = m < cur, canAdd = isOwner() && m <= cur && !cs.closed;
     const f = mx.figMonth === m ? mx.fig : null;
     const cats = (D.expCats || []).filter(c => c.is_active);
     const selCat = cats.find(c => String(c.id) === String(mx.form.cat)) || null;
@@ -1933,7 +1959,12 @@
     const missingList = f && mx.showMissing ? `<ul class="mx-list" data-mx-missing-list>${f.missing_list.map(x => `<li class="small">${t("mx.missingItem", { no: x.order_no, customer: esc(x.customer), product: esc(x.product) })}${x.adjustment ? " · " + t("mx.fromAdj") : ""}${x.returned ? " · " + t("mx.fromReturned") : ""}</li>`).join("")}</ul>` : "";
     const unapprovedList = f && mx.showUnapproved ? `<ul class="mx-list" data-mx-unapproved-list>${f.unapproved_list.map(x => `<li class="small">${t("mx.unapprovedItem", { no: x.order_no, customer: esc(x.customer) })}</li>`).join("")}</ul>` : "";
     let closeBlock = "";
-    if (cs.closed) {
+    if (!isOwner()) {
+      // Kế toán chỉ xem: thấy cảnh báo thiếu giá vốn, chưa duyệt lãi; không chốt, không mở lại.
+      const nm = f ? Number(f.missing_cost_lines) : 0, nu = f ? Number(f.unapproved_orders) : 0;
+      closeBlock = `<p class="muted small" data-mx-viewonly>${t("mx.viewOnly")}</p>${!cs.closed && nm ? `<p class="warning small" data-mx-warn-missing>${t("mx.warnMissing", { n: nm })} <button type="button" class="link" data-mx-toggle="missing">${t(mx.showMissing ? "mx.hideList" : "mx.showList")}</button></p>${missingList}` : ""}
+        ${!cs.closed && nu ? `<p class="warning small" data-mx-warn-unapproved>${t("mx.warnUnapproved", { n: nu })} <button type="button" class="link" data-mx-toggle="unapproved">${t(mx.showUnapproved ? "mx.hideList" : "mx.showList")}</button></p>${unapprovedList}` : ""}`;
+    } else if (cs.closed) {
       closeBlock = `<label class="field"><span>${t("mx.reopenReason")}</span><input id="mx-reason" type="text" maxlength="500" value="${esc(mx.reason)}" placeholder="${esc(t("mx.reopenPh"))}"></label>
         <button type="button" class="${mx.confirm === "reopen" ? "primary" : "secondary"}" data-mx-reopen${mx.busy ? " disabled" : ""}>${t(mx.confirm === "reopen" ? "mx.reopenConfirm" : "mx.reopen", { month: monthLower(m) })}</button>`;
     } else if (!past) {
@@ -1958,10 +1989,10 @@
       ${mx.error ? `<p class="error small" role="alert">${esc(mx.error)}</p>` : ""}
       <section class="block" id="mx-general">
         <div class="block-title">${t("mx.generalTitle")}</div>
-        <p class="muted small">${t("mx.generalHint")}</p>
+        <p class="muted small">${t(salaryHidden() ? "mx.generalHintNs" : "mx.generalHint")}</p>
         ${g.count ? `<ul class="mx-cats">${items}</ul>
           ${g.hasSalary ? `<div class="row mx-salary" data-mx-salary><span>${t("mx.salaryTotal")}</span><b class="money">${money(g.salary)}</b></div>` : ""}
-          <div class="row grand" data-mx-total><span>${t("mx.generalTotal")}</span><b class="money">${money(g.total)}</b></div>`
+          <div class="row grand" data-mx-total><span>${t(salaryHidden() ? "mx.generalTotalNs" : "mx.generalTotal")}</span><b class="money">${money(g.total)}</b></div>`
           : `<p class="muted small">${t("mx.noGeneral")}</p>`}
         ${canAdd ? `<div class="mx-add">
           <select id="mx-cat" aria-label="${esc(t("mx.cat"))}"><option value="">${t("mx.pickCat")}</option>${cats.map(c => `<option value="${c.id}"${String(c.id) === String(mx.form.cat) ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select>
@@ -1969,7 +2000,7 @@
           <input id="mx-note" type="text" maxlength="500" value="${esc(mx.form.note)}" placeholder="${esc(t(selCat && selCat.note_required ? "mx.notePhRequired" : "mx.notePh"))}" aria-label="${esc(t("mx.note"))}">
           <button type="button" class="primary" data-mx-add${mx.busy ? " disabled" : ""}>${t("mx.add")}</button></div>
           <p class="muted small">${t("mx.addHint")}</p>`
-          : cs.closed ? `<p class="muted small">${t("mx.closedNoAdd")}</p>` : ""}
+          : cs.closed && isOwner() ? `<p class="muted small">${t("mx.closedNoAdd")}</p>` : ""}
       </section>
       <section class="block" id="mx-figures">
         <div class="block-title">${t("mx.figTitle")}</div>
@@ -1979,8 +2010,8 @@
       <section class="block" id="mx-close">
         <div class="block-title">${t("mx.closeTitle")}</div>
         ${closeBlock}
-        ${cs.hist.length ? `<ol class="mx-hist" data-mx-hist>${cs.hist.map(h => `<li class="small">${t(h.action === "close" ? "mx.histClose" : "mx.histReopen",
-          { at: tsText(h.created_at), who: esc(mxWho(h.created_by)), net: h.net === null ? t("common.na") : money(Number(h.net)), reason: esc(h.reason || "") })}
+        ${cs.hist.length ? `<ol class="mx-hist" data-mx-hist>${cs.hist.map(h => `<li class="small">${t(h.action === "close" ? (salaryHidden() ? "mx.histCloseNs" : "mx.histClose") : "mx.histReopen",
+          { at: tsText(h.created_at), who: esc(mxWho(h.created_by)), net: netOf(h) === null ? t("common.na") : money(netOf(h)), reason: esc(h.reason || "") })}
           ${h.action === "close" && (h.missing_cost_lines || h.unapproved_orders) ? " · " + t("mx.histWarn", { m: h.missing_cost_lines || 0, u: h.unapproved_orders || 0 }) : ""}</li>`).join("")}</ol>` : ""}
       </section>`;
   }
@@ -3021,23 +3052,23 @@
   function monthNet(r) {
     const g = L.monthGeneral(D, r.month), cs = L.closeState(D, r.month), lc = cs.closed ? cs.lastClose : null;
     const curNet = r.profit === null ? null : r.profit - g.total;
-    return { g, lc, curNet, net: lc ? (lc.net === null ? null : Number(lc.net)) : curNet,
-      general: lc ? Number(lc.general_expenses) : g.total, salary: lc ? Number(lc.salary_total) : g.salary };
+    return { g, lc, curNet, net: lc ? netOf(lc) : curNet,
+      general: lc ? Number(lc.general_expenses) : g.total, salary: salaryHidden() ? 0 : lc ? Number(lc.salary_total) : g.salary };
   }
   function monthNetHtml(r) {
     const x = monthNet(r), na = t("common.na"), v = n => n === null ? na : money(n);
-    return `<dt>${t("mx.general")}</dt><dd class="money" data-pgeneral>${money(x.general)}</dd>
+    return `<dt>${generalLabel()}</dt><dd class="money" data-pgeneral>${money(x.general)}</dd>
       ${x.salary ? `<dt class="small muted">${t("mx.salaryOf")}</dt><dd class="money small muted" data-psalary>${money(x.salary)}</dd>` : ""}
-      <dt><b>${t("mx.net")}</b></dt><dd class="money${x.net !== null && x.net < 0 ? " loss-text" : ""}" data-pnet><b>${v(x.net)}</b></dd>`;
+      <dt><b>${netLabel()}</b></dt><dd class="money${x.net !== null && x.net < 0 ? " loss-text" : ""}" data-pnet><b>${v(x.net)}</b></dd>`;
   }
   function monthNetNote(r) {
     const x = monthNet(r);
     const tag = `<p class="small ${x.lc ? "" : "muted"}" data-pnet-tag>${x.lc ? t("mx.figClosed", { at: tsText(x.lc.created_at) }) : t("mx.figDraft")}</p>`;
     let changed = "";
     if (x.lc) {
-      const a = x.lc.net === null ? null : Number(x.lc.net), b = x.curNet;
-      if (a !== null && b !== null && a !== b) changed = t("mx.changed", { amount: (b - a > 0 ? "+" : "−") + money(Math.abs(b - a)), now: money(b) });
-      else if ((a === null) !== (b === null)) changed = t("mx.changedNa", { now: b === null ? t("common.na") : money(b) });
+      const a = netOf(x.lc), b = x.curNet, ck = salaryHidden() ? "mx.changedNs" : "mx.changed";
+      if (a !== null && b !== null && a !== b) changed = t(ck, { amount: (b - a > 0 ? "+" : "−") + money(Math.abs(b - a)), now: money(b) });
+      else if ((a === null) !== (b === null)) changed = t(ck + "Na", { now: b === null ? t("common.na") : money(b) });
     }
     return tag + (changed ? `<p class="warning small" data-pchanged>${changed}</p>` : "");
   }
@@ -3089,6 +3120,13 @@
       : `<p class="muted small">${t("cadj.none")}</p>`;
     return `<div class="block" id="report-costadj"><div class="block-title">${t("cadj.title")}</div>${body}<p class="muted small">${t("cadj.basis")}</p></div>`;
   }
+  // Giá vốn sản phẩm hiện tại (kế toán, chỉ xem; chủ xem và sửa ở Cài đặt).
+  function costNowHtml() {
+    const now = L.currentCosts(D.raw.costs || [], D.today);
+    const rows = D.products.map(p => `<li class="row small" data-costnow="${esc(p.sku)}"><span>${esc(p.name)}</span><b class="money">${now[p.sku] === undefined ? t("common.na")
+      : t("costnow.value", { amount: money(now[p.sku]), unit: unitText(p.unit) })}</b></li>`).join("");
+    return `<div class="block" id="report-costnow"><div class="block-title">${t("costnow.title")}</div><ul class="costnow-list">${rows}</ul><p class="muted small">${t("costnow.basis")}</p></div>`;
+  }
   // A (06/12/2026): khối "Đơn đã giao" của kỳ đang xem, để rà và sửa. Ngày, Tuần: hiện từng đơn theo ngày.
   // Tháng, Quý, Năm: chỉ dòng tổng theo ngày, bấm vào ngày mới mở danh sách đơn. Số đã sửa; không có giá vốn.
   function repOrdersHtml(r) {
@@ -3118,7 +3156,8 @@
     if (!rep.anchor) rep.anchor = D.today;
     const nBad = mismatchList().length;
     $("report-tools").innerHTML = (canRecon() ? `<button type="button" class="secondary" data-go="recon">${t("recon.open")}${nBad ? ` <span class="count bad">${nBad}</span>` : ""}</button>` : "")
-      + (me && me.role === "owner" ? `<button type="button" class="secondary" data-go="monthly">${t("mx.open")}</button><button type="button" class="secondary" data-go="settings">${t("settings.open")}</button>` : "");
+      + (canSeeCost() ? `<button type="button" class="secondary" data-go="monthly">${t("mx.open")}</button>` : "")
+      + (isOwner() ? `<button type="button" class="secondary" data-go="settings">${t("settings.open")}</button>` : "");
     $("report-tools").hidden = !$("report-tools").innerHTML;
     $("report-periods").innerHTML = ["day", "week", "month", "quarter", "year"].map(p =>
       `<button type="button" class="chip${rep.period === p ? " active" : ""}" data-period="${p}">${t("report.period." + p)}</button>`).join("");
@@ -3127,7 +3166,7 @@
     $("report-next").disabled = to >= D.today;
     const r = L.report(D, from, to);
     const kgFmt = v => nf.format(Math.round(v * 10) / 10) + " " + t("unit.kg");
-    const profitBlock = isOwner() ? monthlyProfitHtml(from, to) + costAdjHtml(from, to) : "";
+    const profitBlock = canSeeCost() ? monthlyProfitHtml(from, to) + costAdjHtml(from, to) + (isOwner() ? "" : costNowHtml()) : "";
     if (!r.orders) { $("report-body").innerHTML = `${statsHtml(kgFmt(0), 0, 0, 0)}<p class="muted">${t("report.empty")}</p>${profitBlock}`; return; }
     const max = r.byCustomer.length ? r.byCustomer[0].kg || 1 : 1;
     const share = v => r.kg ? Math.round(v / r.kg * 1000) / 10 : 0;
@@ -3218,6 +3257,8 @@
       const org = e.target.closest("[data-org]"), orv2 = e.target.closest("[data-orgvoid]");
       if (org) { const o = c.orders.find(x => x.id === org.dataset.org); if (o) openOform("rg", c, o); return; }
       if (orv2) { const o = c.orders.find(x => (x.returned || []).some(g => g.id === orv2.dataset.orgvoid)); if (o) openOform("rgvoid", c, o, orv2.dataset.orgvoid); return; }
+      const opf = e.target.closest("[data-oprofit]");
+      if (opf) { sheetState.profitOpen = sheetState.profitOpen === opf.dataset.oprofit ? null : opf.dataset.oprofit; renderSheet(); return; }
       const ocost = e.target.closest("[data-ocost]");
       if (ocost) { const o = c.orders.find(x => x.id === ocost.dataset.ocost); if (o) openOform("cost", c, o); return; }
       const orv = e.target.closest("[data-orev]"), ord = e.target.closest("[data-oredate]");
@@ -3229,7 +3270,7 @@
         return;
       }
       const sl = e.target.closest("[data-slip]");
-      if (sl) openSlip(c, c.orders.find(x => x.id === sl.dataset.slip));
+      if (sl && !e.target.closest("[data-cost-view]")) openSlip(c, c.orders.find(x => x.id === sl.dataset.slip));
     });
     const pickGroup = g => { todayState.group = todayState.group === g && g !== "all" ? "all" : g; todayState.notice = ""; todayState.shown = todayLimit(); renderToday(); };
     $("today-groups").addEventListener("click", e => { const b = e.target.closest("[data-tg]"); if (b) pickGroup(b.dataset.tg); });

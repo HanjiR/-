@@ -354,3 +354,8 @@ div.kpi { cursor: default; }
 .tl-date { font-size: 13px; color: var(--muted, #666); border-bottom: 1px solid #e5e5e5; padding-bottom: 2px; }
 .tl-items { list-style: none; margin: 4px 0 0; padding: 0 0 0 10px; border-left: 2px solid #e5e5e5; }
 .tl-item { padding: 4px 0; }
+/* Kế toán xem giá vốn, lãi (14/12/2026): khối chỉ xem trong lịch sử đơn, giá vốn sản phẩm hiện tại ở Báo cáo. */
+.cost-view { margin-top: 8px; padding: 8px; border-radius: 8px; background: #f6f7fb; border: 1px dashed var(--line); cursor: default; }
+.cost-view .lines { list-style: none; padding: 0; margin: 0 0 6px; display: grid; gap: 6px; }
+.costnow-list { list-style: none; padding: 0; margin: 6px 0; }
+.costnow-list .row { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-top: 1px solid var(--line); }

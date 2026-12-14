@@ -1390,6 +1390,13 @@ Việc cần làm:
   - Chưa làm các phần A, B, C của Bước 3c cho đến khi chủ duyệt phạm vi này. AI đã liệt kê bảng, cột, hàm, màn sẽ đổi và phần vẫn chỉ chủ (nhóm Lương), chờ chủ trả lời "duyệt".
 - 14/12/2026: **Chủ duyệt phạm vi đổi quyền xem giá vốn cho kế toán** (như bảng AI liệt kê) và **chọn cách (a) cho Lãi ròng**: kế toán thấy chi phí chung không gồm Lương và dòng **"Lãi ròng trước Lương (chưa trừ Lương)"**; lãi ròng thật và tổng Lương chỉ chủ thấy. Kế toán không được suy ra Lương từ bất kỳ con số nào hiển thị (bộ thử phải có ca kiểm này). Thứ tự: (1) sửa quyền và các hàm `hh86_nhat_ky`, `hh86_lan_chot_thang`, `hh86_so_lieu_thang` kèm bộ thử, áp lên bản chạy thử; (2) báo cáo, chờ "tiếp" rồi mới làm A, B, C của Bước 3c.
   - Xong phần (1) (14/12/2026): migration `20261214100000_ke_toan_xem_gia_von.sql` đã áp lên bản chạy thử. Bộ thử mới `ke_toan_gia_von_kiem_thu.sql` (58 mục) đạt trên máy tạm và bản chạy thử; ca "không suy ra Lương": mọi thứ kế toán thấy (số liệu tháng, lần chốt, chi phí chung, loại chi phí, nhật ký, cả lỗi khi thử ghi số âm vào nhóm Lương) giống hệt trước và sau khi chủ thêm Lương, và không chứa số Lương, tổng chi phí chung có Lương hay lãi ròng thật. Đã thử cố ý làm lộ Lương thì bộ thử báo không đạt. Lưu ý: dòng chi phí được che theo cờ "nhóm Lương" hiện tại của loại; chỉ chủ đổi được cờ này. Giao diện app chưa đổi (kế toán vẫn chưa thấy các màn giá vốn); các màn đã duyệt cho kế toán làm sau khi chủ đồng ý.
+  - Màn hình cho kế toán (14/12/2026, chủ chọn làm trước Bước 3c), chỉ xem:
+    - Báo cáo: "Lãi theo tháng", "Giá vốn đã điều chỉnh" và khối mới "Giá vốn sản phẩm hiện tại". Chủ vẫn xem, sửa giá vốn ở Cài đặt.
+    - Chi phí tháng: không có dòng nhóm Lương. Ghi rõ "Chi phí chung (không gồm Lương)" và "Lãi ròng trước Lương (chưa trừ Lương)". Không có ô nhập, không chốt, không mở lại. Vẫn thấy cảnh báo thiếu giá vốn và đơn chưa duyệt lãi.
+    - Hồ sơ khách: nút "Xem giá vốn & lãi" trên từng đơn, gồm giá vốn từng dòng, chi phí phát sinh và lãi của đơn, chỉ xem.
+    - Lần chốt tháng: app của kế toán đọc qua `hh86_lan_chot_thang`, không đọc thẳng bảng.
+    - Giữ chỉ chủ: "Chờ duyệt lãi", nhắc chi phí tháng ở Hôm nay, ô giá vốn và chi phí phát sinh khi ghi đơn, Cài đặt.
+    - Kiểm tra: bộ thử trình duyệt `scripts/thu_trinh_duyet_ke_toan_gia_von.cjs` (68 mục, 3 vai), có mục kiểm không màn nào của kế toán hiện số Lương, tổng chi phí chung có Lương hay lãi ròng thật.
   - Phát hiện khi rà (11/12/2026): từ 06/12/2026 kế toán vẫn đọc được giá vốn và chi phí qua nhật ký thay đổi (`audit_log` cho chủ và kế toán đọc). App không hiện nhật ký nên chỉ lộ khi gọi thẳng máy chủ. Theo quy tắc mới, phần còn cần che là nhóm Lương.
 
 **Còn chờ chủ quyết:**
