@@ -49,6 +49,16 @@ exception when others then
   perform t.ok(name, false, sqlerrm);
 end $$;
 grant execute on all functions in schema t to authenticated, anon;
+-- Soát chéo 14/12/2026: người dùng bấm giao thì ngày giao luôn là hôm nay. Ca cần đơn giao ngày cũ thì giả lập
+-- máy chủ ghi thay (như chuyển dữ liệu cũ): vẫn biết người giao, nhưng không đi qua app.
+create function t.giao_ngay_cu(oid uuid) returns void language plpgsql as $$
+declare r text := current_user;
+begin
+  execute 'reset role';
+  update public.orders set status = 'delivered' where id = oid;
+  if r <> current_user then execute format('set local role %I', r); end if;
+end $$;
+grant execute on function t.giao_ngay_cu(uuid) to authenticated;
 
 -- Người dùng, khách, sản phẩm giả ------------------------------------------------------------
 insert into auth.users (id, email) values
@@ -102,7 +112,7 @@ begin
   insert into public.orders (id, customer_id, status, delivery_on) values (oid, cid, 'draft', d);
   insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values (oid, 'T-CM-1', qty, price, 'manual');
   update public.orders set status = 'confirmed' where id = oid;
-  update public.orders set status = 'delivered' where id = oid;
+  if d = current_date then update public.orders set status = 'delivered' where id = oid; else perform t.giao_ngay_cu(oid); end if;
 end $$;
 grant execute on function t.deliver1(uuid, uuid, numeric, bigint, date) to authenticated;
 create function t.line1(oid uuid) returns uuid language sql as $$ select id from public.order_lines where order_id = oid limit 1 $$;

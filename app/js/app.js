@@ -589,7 +589,7 @@
     if (todayState.confirmDeliver !== oid) { todayState.confirmDeliver = oid; renderDeliveries(); return; }
     todayState.confirmDeliver = null;
     try {
-      await must(sb.from("orders").update({ status: "delivered", delivery_on: D.today }).eq("id", oid).select("id").single());
+      await must(sb.from("orders").update({ status: "delivered" }).eq("id", oid).select("id").single());
       await reloadAll();
       const o2 = (findCustomer(cid).orders || []).find(x => x.id === oid) || o;
       todayState.notice = t("history.delivered", { no: o2.no, time: o2.deliveredAt ? vnParts(o2.deliveredAt).hm : t("common.na"), total: money(o2.total), due: fmtDate(o2.due) })
@@ -798,6 +798,7 @@
     setMethod("pay-method", "");
     $("pay-date").value = D.today;
     $("pay-date").max = D.today;
+    $("pay-date").dataset.def = D.today;
     $("pay-error").hidden = true;
     $("pay-extra").hidden = true;
     $("pay-save").disabled = false;
@@ -826,7 +827,8 @@
     $("pay-save").textContent = t("pay.saving");
     try {
       const row = await must(sb.from("payments").insert({ customer_id: c.id, amount, method: methodOf("pay-method"),
-        paid_on: $("pay-date").value || D.today, status: "confirmed", is_deposit: dep, order_id: $("pay-target").value || null }).select("status").single());
+        // Soát chéo mục 3: để nguyên ngày mặc định thì không gửi, máy chủ đặt hôm nay theo giờ Việt Nam.
+        ...($("pay-date").value && $("pay-date").value !== $("pay-date").dataset.def ? { paid_on: $("pay-date").value } : {}), status: "confirmed", is_deposit: dep, order_id: $("pay-target").value || null }).select("status").single());
       $("pay").hidden = true;
       await reloadAll();
       const c2 = findCustomer(c.id);
@@ -999,7 +1001,7 @@
   async function markDelivered(c, o) {
     sheetState.busy = true; renderSheet();
     try {
-      await must(sb.from("orders").update({ status: "delivered", delivery_on: D.today }).eq("id", o.id).select("id").single());
+      await must(sb.from("orders").update({ status: "delivered" }).eq("id", o.id).select("id").single());
       await reloadAll();
       const o2 = (findCustomer(c.id).orders || []).find(x => x.id === o.id) || o;
       sheetState.busy = false;
@@ -2533,8 +2535,8 @@
         [t("slip.deliveredAt"), when ? `${when.hm} · ${fmtDate(when.date)}` : fmtDate(o.deliveryOn), true], [t("slip.deliveredBy"), o.deliveredBy || na]],
       head: [t("slip.product"), t("slip.qty"), t("slip.price"), t("slip.amount")],
       rows: ef.rows.map(l => [slipLineName(c, l.sku, forCustomer), `${nf.format(l.qty)} ${unitText(l.unit)}`, nf.format(l.price), nf.format(l.amount)]),
-      sums: [].concat(o.discount ? [[t("order.goodsGross"), money(ef.goods + o.discount)], [t("order.discountRow"), "−" + money(o.discount)]] : [],
-        [[t(o.discount ? "order.goodsNet" : "order.goodsTotal"), money(ef.goods)], [`${t("order.surchargeAmount")} (${pct(o.bp)}%)`, money(ef.surcharge)],
+      sums: [].concat(ef.discount ? [[t("order.goodsGross"), money(ef.goods + ef.discount)], [t("order.discountRow"), "−" + money(ef.discount)]] : [],
+        [[t(ef.discount ? "order.goodsNet" : "order.goodsTotal"), money(ef.goods)], [`${t("order.surchargeAmount")} (${pct(o.bp)}%)`, money(ef.surcharge)],
          [t("order.grandTotal"), money(ef.total), "grand"], [t("slip.due"), fmtDate(o.due)], [t("slip.paidStatus"), status, "bold"]]),
       adjusted: ef.adjusted ? t("slip.adjusted") : null,
       pay: shop.bank ? { title: t("slip.payTitle"), qr: payload, hint: t("slip.qrHint"),
@@ -2693,9 +2695,9 @@
           <tbody>${ef.rows.map(l => `<tr data-slip-line><td>${esc(slipLineName(c, l.sku, forCustomer))}</td><td>${nf.format(l.qty)} ${unitText(l.unit)}</td>
             <td class="money">${nf.format(l.price)}</td><td class="money">${nf.format(l.amount)}</td></tr>`).join("")}</tbody></table>
         <div class="slip-sum">
-          ${o.discount ? `<div class="row"><span>${t("order.goodsGross")}</span><span class="money">${money(ef.goods + o.discount)}</span></div>
-          <div class="row"><span>${t("order.discountRow")}</span><span class="money">−${money(o.discount)}</span></div>` : ""}
-          <div class="row"><span>${t(o.discount ? "order.goodsNet" : "order.goodsTotal")}</span><span class="money">${money(ef.goods)}</span></div>
+          ${ef.discount ? `<div class="row"><span>${t("order.goodsGross")}</span><span class="money">${money(ef.goods + ef.discount)}</span></div>
+          <div class="row"><span>${t("order.discountRow")}</span><span class="money">−${money(ef.discount)}</span></div>` : ""}
+          <div class="row"><span>${t(ef.discount ? "order.goodsNet" : "order.goodsTotal")}</span><span class="money">${money(ef.goods)}</span></div>
           <div class="row"><span>${t("order.surchargeAmount")} (${pct(o.bp)}%)</span><span class="money">${money(ef.surcharge)}</span></div>
           <div class="row grand"><span>${t("order.grandTotal")}</span><span class="money">${money(ef.total)}</span></div>
           <div class="row"><span>${t("slip.due")}</span><span>${fmtDate(o.due)}</span></div>
@@ -2971,14 +2973,14 @@
       // Chi phí phát sinh (chỉ chủ) ghi trước khi xác nhận đơn: lỗi thì đơn chưa xác nhận, không mất dấu.
       if (isOwner() && o.expenses.length)
         await must(sb.from("order_expenses").insert(o.expenses.map(x => ({ order_id: id, kind: x.kind, amount: x.amount, note: x.note || null }))).select("id"));
-      saved = await must(sb.from("orders").update(delivered ? { status: "delivered", delivery_on: D.today } : { status: "confirmed" })
+      saved = await must(sb.from("orders").update(delivered ? { status: "delivered" } : { status: "confirmed" })
         .eq("id", id).select("order_no, grand_total").single());
       if (paidNow) {
         try {
           // Tiền trả ngay gắn với đơn này: máy chủ trừ vào đơn này trước, dư thì trừ nợ cũ, còn dư là tiền trả trước.
           paidAmount = o.paidAmount === null ? Number(saved.grand_total) : o.paidAmount;
           const p = await must(sb.from("payments").insert({ customer_id: c.id, order_id: id, amount: paidAmount, method: o.paidMethod,
-            paid_on: D.today, status: "confirmed" }).select("status").single());
+            status: "confirmed" }).select("status").single());
           payPending = p.status === "pending";
         } catch (er) { payErr = er; }
       }

@@ -17,7 +17,11 @@
   // Giống hàm private.surcharge_of trên máy chủ: làm tròn đến 1 đồng (số dương).
   function surchargeOf(goods, bp) { return Math.round(goods * bp / 10000); }
   // Giống order_lines: thành tiền = số lượng × đơn giá, làm tròn đến 1 đồng.
-  function lineAmount(qty, price) { return Math.round(qty * price); }
+  // Soát chéo mục 9 (14/12/2026): tính bằng số nguyên (số lượng theo phần nghìn), làm tròn nửa lên xa số 0 như máy chủ.
+  function lineAmount(qty, price) {
+    const m = Math.round(Number(qty) * 1000) * Math.round(Number(price));
+    return (m < 0 ? -1 : 1) * Math.floor((Math.abs(m) + 500) / 1000);
+  }
   function percentToBp(p) { return Math.round(Number(p) * 100); }
 
   function median(xs) {
@@ -620,9 +624,12 @@
   // Trả về { rows: [{ key, lineId, sku, unit, qty, price, amount, adjusted }], goods, surcharge, total, adjusted }.
   function effectiveLines(o, unitOf) {
     const rows = o.lines.map(l => ({ key: l.id, lineId: l.id, sku: l.sku, unit: l.unit, qty: l.qty, price: l.price, amount: l.amount, adjusted: false }));
-    let goods = o.goods, surcharge = o.surcharge, any = false;
+    // Soát chéo mục 4: dòng tính theo số lượng × giá; phần chiết khấu máy chủ chia vào tiền giảm thì trừ vào chiết khấu còn lại.
+    let goods = o.goods, surcharge = o.surcharge, any = false, discount = Number(o.discount || 0);
     (o.adjustments || []).filter(a => a.status === "approved").forEach(a => {
       any = true; goods += a.goods; surcharge += a.surcharge;
+      const byQty = a.qty ? lineAmount(a.qty, a.price) : a.goods;
+      discount -= a.goods - byQty;
       let r;
       if (!a.qty) r = rows.find(x => x.lineId === a.lineId);
       else r = rows.find(x => x.key === a.lineId && x.sku === a.sku && x.price === a.price)
@@ -631,10 +638,10 @@
         r = { key: "x|" + a.sku + "|" + a.price, lineId: a.lineId, sku: a.sku, unit: unitOf ? unitOf(a.sku) : (a.unit || "kg"), qty: 0, price: a.price, amount: 0, adjusted: true };
         rows.push(r);
       }
-      r.qty = Math.round((r.qty + (a.qty || 0)) * 1000) / 1000; r.amount += a.goods; r.adjusted = true;
+      r.qty = Math.round((r.qty + (a.qty || 0)) * 1000) / 1000; r.amount += byQty; r.adjusted = true;
     });
     const pending = (o.adjustments || []).some(a => a.status === "pending");
-    return { rows: rows.filter(r => r.qty !== 0 || r.amount !== 0), goods, surcharge, total: goods + surcharge, adjusted: any, pending };
+    return { rows: rows.filter(r => r.qty !== 0 || r.amount !== 0), goods, surcharge, discount, total: goods + surcharge, adjusted: any, pending };
   }
   // Số kg đã giao của một đơn, theo số đã sửa (B, 06/12/2026): dùng chung cho báo cáo, hồ sơ khách, Chờ duyệt.
   function effKg(o) {
