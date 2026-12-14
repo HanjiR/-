@@ -3029,7 +3029,7 @@
   }
 
   // ---------- Màn 3: báo cáo tổng hợp (phần Giao; phần Nhập làm cùng kho thành phẩm) ----------
-  const rep = { period: "month", anchor: null };
+  const rep = { period: "month", anchor: null, ofilter: "delivered" };
   function periodLabel(period, a) {
     const [from, to] = L.rangeOf(period, a), [y, m] = a.split("-").map(Number);
     if (period === "day") return t("report.label.day", { d: fmtDate(a) });
@@ -3129,6 +3129,7 @@
   }
   // A (06/12/2026): khối "Đơn đã giao" của kỳ đang xem, để rà và sửa. Ngày, Tuần: hiện từng đơn theo ngày.
   // Tháng, Quý, Năm: chỉ dòng tổng theo ngày, bấm vào ngày mới mở danh sách đơn. Số đã sửa; không có giá vốn.
+  // Bước 3c phần A (14/12/2026): "Danh sách đơn" có nút lọc; mặc định "Đã giao" như trước.
   function repOrdersHtml(r) {
     const q = L.normalize(rep.dfilter || "");
     const listAll = rep.period === "day" || rep.period === "week";
@@ -3146,7 +3147,7 @@
         return `<li class="rdo-order" data-rorder="${esc(x.order.id)}" tabindex="0"><div class="rdo-top"><span><b>#${esc(x.order.no)}</b> · ${esc(c ? c.name : t("common.na"))}</span>
           <b class="money" data-rdo-goods>${money(x.goods)}</b></div>
           <div class="small muted">${esc(items)} · <span data-rdo-kg>${kgText(x.kg)}</span>
-          ${x.adjusted ? ` <span class="badge adj" data-rdo-adjusted>${t("rdo.adjusted")}</span>` : ""}${x.pending ? ` <span class="badge warn" data-rdo-pending>${t("rdo.pending")}</span>` : ""}</div></li>`;
+          ${x.kind !== "delivered" ? ` <span class="badge ${x.kind === "cancelled" ? "overdue" : "warn"}" data-rdo-kind="${x.kind}">${t("rdo.kind." + x.kind)}</span>` : ""}${x.kind === "cancelled" && x.order.cancelKind ? ` <span class="small">${t("ckind." + x.order.cancelKind)}</span>` : ""}${x.order.undone && x.kind === "pending" ? ` <span class="badge adj" data-rdo-undone>${t("rdo.undone")}</span>` : ""}${x.adjusted ? ` <span class="badge adj" data-rdo-adjusted>${t("rdo.adjusted")}</span>` : ""}${x.pending ? ` <span class="badge warn" data-rdo-pending>${t("rdo.pending")}</span>` : ""}${(x.order.returned || []).some(g => !g.voidedAt) ? ` <span class="badge adj" data-rdo-returned>${t("rdo.returned")}</span>` : ""}</div></li>`;
       }).join("")}</ul>` : "";
       return `<div class="rdo-day" data-rdo-day="${d.day}">${listAll ? `<div class="rdo-head">${head}</div>`
         : `<button type="button" class="rdo-head link" data-rday="${d.day}" aria-expanded="${open}">${open ? "▾" : "▸"} ${head}</button>`}${list}</div>`;
@@ -3166,8 +3167,16 @@
     $("report-next").disabled = to >= D.today;
     const r = L.report(D, from, to);
     const kgFmt = v => nf.format(Math.round(v * 10) / 10) + " " + t("unit.kg");
+    const ol = L.orderList(D, from, to, rep.ofilter);
+    rep.lastList = ol;
+    const ordersBlock = `<div class="block" id="rep-orders"><div class="block-title">${t("rdo.title")}</div>
+        <div class="chips" role="group" aria-label="${esc(t("rdo.filterLabel"))}">${L.ORDER_FILTERS.map(f =>
+          `<button type="button" class="chip${rep.ofilter === f ? " active" : ""}" data-ofilter="${f}" aria-pressed="${rep.ofilter === f}">${t("rdo.filter." + f)}</button>`).join("")}</div>
+        <input id="rep-dfilter" type="search" value="${esc(rep.dfilter || "")}" placeholder="${esc(t("rdo.filterPh"))}" aria-label="${esc(t("rdo.filterPh"))}">
+        <p class="muted small">${t(rep.period === "day" || rep.period === "week" ? "rdo.hintList" : "rdo.hintDays")} ${t("rdo.dayBasis." + ol.filter)}</p>
+        <div id="rep-orders-list">${repOrdersHtml(ol)}</div></div>`;
     const profitBlock = canSeeCost() ? monthlyProfitHtml(from, to) + costAdjHtml(from, to) + (isOwner() ? "" : costNowHtml()) : "";
-    if (!r.orders) { $("report-body").innerHTML = `${statsHtml(kgFmt(0), 0, 0, 0)}<p class="muted">${t("report.empty")}</p>${profitBlock}`; return; }
+    if (!r.orders) { $("report-body").innerHTML = `${statsHtml(kgFmt(0), 0, 0, 0)}<p class="muted">${t("report.empty")}</p>${ordersBlock}${profitBlock}`; bindReportBody(); return; }
     const max = r.byCustomer.length ? r.byCustomer[0].kg || 1 : 1;
     const share = v => r.kg ? Math.round(v / r.kg * 1000) / 10 : 0;
     const qtyText = p => p.kg || !p.pieces ? kgFmt(p.kg) : nf.format(p.pieces) + " " + unitText("piece");
@@ -3183,25 +3192,28 @@
           ${p.kg > 0 ? `<div class="small muted">${t("report.share", { p: nf.format(share(p.kg)) })}</div>` : ""}</td><td><b>${qtyText(p)}</b></td><td class="muted">${t("common.na")}</td></tr>`).join("")}</tbody></table></div>
       <div class="block"><div class="block-title">${t("report.shipping")}</div>
         <div>${r.shippingOrders ? t("report.shippingValue", { amount: money(r.shipping), n: r.shippingOrders }) : `<span class="muted">${t("report.shippingNone")}</span>`}</div></div>
-      <div class="block" id="rep-orders"><div class="block-title">${t("rdo.title")}</div>
-        <input id="rep-dfilter" type="search" value="${esc(rep.dfilter || "")}" placeholder="${esc(t("rdo.filterPh"))}" aria-label="${esc(t("rdo.filterPh"))}">
-        <p class="muted small">${t(rep.period === "day" || rep.period === "week" ? "rdo.hintList" : "rdo.hintDays")}</p>
-        <div id="rep-orders-list">${repOrdersHtml(r)}</div></div>
+      ${ordersBlock}
       ${profitBlock}
       <p class="muted small">${t("report.basis")}</p>`;
     // Đặt độ dài thanh bằng JS: trang chặn thuộc tính style viết thẳng trong HTML (chính sách bảo mật).
     $("report-body").querySelectorAll("[data-w]").forEach(el => { el.style.width = el.dataset.w + "%"; });
+    bindReportBody();
+  }
+  function bindReportBody() {
     if (!$("report-body").dataset.cadjBound) {
       $("report-body").dataset.cadjBound = "1";
       $("report-body").addEventListener("input", e => {
         if (e.target.id !== "rep-dfilter") return;
-        rep.dfilter = e.target.value; if (rep.last) $("rep-orders-list").innerHTML = repOrdersHtml(rep.last);
+        rep.dfilter = e.target.value; if (rep.lastList) $("rep-orders-list").innerHTML = repOrdersHtml(rep.lastList);
       });
       $("report-body").addEventListener("click", e => {
         const d = e.target.closest("[data-rday]");
-        if (d) { rep.openDay = rep.openDay === d.dataset.rday ? null : d.dataset.rday; $("rep-orders-list").innerHTML = repOrdersHtml(rep.last); return; }
+        if (d) { rep.openDay = rep.openDay === d.dataset.rday ? null : d.dataset.rday; $("rep-orders-list").innerHTML = repOrdersHtml(rep.lastList); return; }
+        const of2 = e.target.closest("[data-ofilter]");
+        if (of2) { rep.ofilter = of2.dataset.ofilter; rep.openDay = null; renderReport(); return; }
         const ro = e.target.closest("[data-rorder]");
-        if (ro) { const f = findOrder(ro.dataset.rorder); if (f) openSlip(f.c, f.o, null, { from: "report" }); return; }
+        // Đơn đã giao: mở phiếu giao như trước. Đơn chờ giao, đã hủy: mở hồ sơ khách (lịch sử đơn).
+        if (ro) { const f = findOrder(ro.dataset.rorder); if (f) { if (f.o.status === "delivered") openSlip(f.c, f.o, null, { from: "report" }); else openCustomer(f.c.id); } return; }
         const b = e.target.closest("[data-cadj-toggle]"); if (!b) return;
         rep.openAdj = rep.openAdj === b.dataset.cadjToggle ? null : b.dataset.cadjToggle; renderReport();
       });

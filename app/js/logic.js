@@ -700,6 +700,35 @@
     };
   }
 
+  // Danh sách đơn (Bước 3c phần A, 14/12/2026): đơn trong [from, to] theo bộ lọc.
+  // Ngày của đơn: đã giao → ngày giao; đã hủy → ngày hủy theo giờ Việt Nam (thiếu thì ngày giao hẹn); chờ giao → ngày hẹn giao
+  // (thiếu thì ngày đặt đơn). Bộ lọc: delivered, pending, cancelled, changed (có điều chỉnh, trả hàng, Hủy việc giao hoặc hàng hoàn về), all.
+  const ORDER_FILTERS = ["delivered", "pending", "cancelled", "changed", "all"];
+  function orderKind(o) { return o.status === "delivered" ? "delivered" : o.status === "cancelled" ? "cancelled" : "pending"; }
+  function orderChanged(o) { return (o.adjustments || []).length > 0 || (o.reversals || []).length > 0 || (o.returned || []).length > 0; }
+  function orderListDay(o) {
+    if (o.status === "cancelled") return o.cancelledAt ? todayLocal(new Date(o.cancelledAt)) : o.deliveryOn;
+    if (o.status === "delivered") return o.deliveryOn;
+    return o.deliveryOn || o.orderedOn || (o.createdAt ? todayLocal(new Date(o.createdAt)) : null);
+  }
+  function orderList(D, from, to, filter) {
+    const f = ORDER_FILTERS.includes(filter) ? filter : "delivered", byDay = {};
+    D.customers.forEach(c => c.orders.forEach(o => {
+      const kind = orderKind(o);
+      if (f === "changed" ? !orderChanged(o) : f !== "all" && f !== kind) return;
+      const day = orderListDay(o);
+      if (!day || day < from || day > to) return;
+      const ef = effectiveLines(o), okg = effKg(o);
+      const d = (byDay[day] = byDay[day] || { day, orders: [], kg: 0, goods: 0 });
+      d.orders.push({ customerId: c.id, order: o, kind, changed: orderChanged(o), kg: okg, goods: ef.goods, total: ef.total, rows: ef.rows, adjusted: ef.adjusted, pending: ef.pending });
+      d.kg += okg; d.goods += ef.goods;
+    }));
+    const r3 = v => Math.round(v * 1000) / 1000;
+    const days = Object.values(byDay).map(d => Object.assign(d, { kg: r3(d.kg), orders: d.orders.sort((a, b) => b.order.no - a.order.no) }))
+      .sort((a, b) => b.day.localeCompare(a.day));
+    return { filter: f, days, count: days.reduce((x, d) => x + d.orders.length, 0) };
+  }
+
   function groupOf(D, c) { return D.groups.find(g => g.id === c.group) || { id: c.group, name: c.group, defaultCycleDays: null, payDays: 0 }; }
 
   // Chu kỳ: ≥3 đơn dùng trung vị → số chủ nhập → mặc định nhóm → N/A. Cỗ/tiệc: theo ngày hẹn.
@@ -936,7 +965,7 @@
     return { name: v("shop_name"), address: v("shop_address"), phone: v("shop_phone"), tax: v("shop_tax_code"), bank };
   }
 
-  root.HH86Logic = { RETAIL_GROUP, BANK_BINS, crc16, transferInfo, transferNote, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
+  root.HH86Logic = { ORDER_FILTERS, orderList, orderListDay, orderKind, orderChanged, RETAIL_GROUP, BANK_BINS, crc16, transferInfo, transferNote, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
     todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, suggestPayer, returnSources, missingReturned, customerEvents, timelineDays, adjustmentGroups, effectiveLines, effKg, RETURN_DAYS,

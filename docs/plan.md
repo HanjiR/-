@@ -1398,6 +1398,13 @@ Việc cần làm:
     - Giữ chỉ chủ: "Chờ duyệt lãi", nhắc chi phí tháng ở Hôm nay, ô giá vốn và chi phí phát sinh khi ghi đơn, Cài đặt.
     - Kiểm tra: bộ thử trình duyệt `scripts/thu_trinh_duyet_ke_toan_gia_von.cjs` (68 mục, 3 vai), có mục kiểm không màn nào của kế toán hiện số Lương, tổng chi phí chung có Lương hay lãi ròng thật.
   - **Đang ở đâu (14/12/2026):** đã xong màn hình cho kế toán (commit `3898eb7`, đã đẩy lên nhánh). Quyền máy chủ (migration `20261214100000`) đã áp lên bản chạy thử. **Chờ đưa lên Cloudflare:** lần đưa lên ngày 14/12/2026 không được vì khóa Cloudflare đã hết hạn; AI không gia hạn, không đổi cài đặt. Chủ đổi khóa xong thì đưa bản này lên, rồi chủ làm danh sách "Kiểm tra" màn kế toán. **Đã đưa lên Cloudflare ngày 14/12/2026** (Version `9283fa4f`, 13/13 file khớp) sau khi chủ sửa hạn khóa; chờ chủ làm danh sách "Kiểm tra". Sau đó chờ chủ nhắn "tiếp" mới làm phần A, B, C của Bước 3c.
+- 14/12/2026: **Chủ nhắn "tiếp": bắt đầu Bước 3c.** Theo thiết kế AI đề xuất hôm trước (chủ chưa chọn chỗ đặt Danh sách đơn nên AI làm theo đề xuất: trong Báo cáo, thay khối "Đơn đã giao"). Làm từng phần, mỗi phần chờ "tiếp".
+  - **Phần A, Danh sách đơn (xong trên máy, chưa đưa lên Cloudflare):** khối "Đơn đã giao" trong Báo cáo đổi tên thành "Danh sách đơn", thêm 5 nút lọc: Đã giao (mặc định, giống hệt khối cũ), Chờ giao, Đã hủy, Có điều chỉnh/trả hàng, Tất cả. Dùng chung kỳ đang xem và ô lọc tên khách.
+    - Ngày xếp: đơn đã giao theo ngày giao; đơn đã hủy theo ngày hủy (giờ Việt Nam); đơn chờ giao theo ngày hẹn giao (chưa hẹn thì ngày đặt). Màn ghi rõ cách xếp.
+    - Nhãn trên từng đơn: chờ giao, đã hủy kèm loại hủy, đã đưa về chưa giao, đã sửa, có sửa chờ duyệt, có hàng hoàn về.
+    - Bấm đơn đã giao mở phiếu giao như cũ; đơn chờ giao, đã hủy mở hồ sơ khách. Tháng không có đơn đã giao vẫn có khối này.
+    - Không đổi bảng, không thêm thư viện. Ai thấy đơn nào giữ như cũ (bán hàng chỉ thấy khách mình phụ trách). Không có giá vốn.
+    - Bộ thử: `scripts/kiem_danh_sach_don.mjs` 18/18; trình duyệt `scripts/thu_trinh_duyet_danh_sach_don.cjs` 51/51 (chủ, kế toán, bán hàng); các bộ trình duyệt cũ vẫn đạt.
   - Phát hiện khi rà (11/12/2026): từ 06/12/2026 kế toán vẫn đọc được giá vốn và chi phí qua nhật ký thay đổi (`audit_log` cho chủ và kế toán đọc). App không hiện nhật ký nên chỉ lộ khi gọi thẳng máy chủ. Theo quy tắc mới, phần còn cần che là nhóm Lương.
 
 **Còn chờ chủ quyết:**
