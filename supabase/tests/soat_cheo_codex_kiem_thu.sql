@@ -318,6 +318,51 @@ select t.ok('C9.01 Trả hết 3 kg: tổng chiết khấu trả lại đúng 10
   (select -sum(a.goods_change) from public.order_adjustments a where a.order_line_id = t.line1('20000000-0000-0000-0000-00000000c091') and a.status = 'approved')::text);
 select t.ok('C9.02 Nợ của đơn = 0 (không âm 1 đồng)', t.out('20000000-0000-0000-0000-00000000c091') = 0, t.out('20000000-0000-0000-0000-00000000c091')::text);
 
+-- ===== Codex mục 1 (chủ duyệt 14/12/2026): tài khoản bị khóa hoặc không có hồ sơ không được coi là "hệ thống" =================
+select t.as_admin();
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-00000000001f', 'chu.bi.khoa@vidu.test'), ('00000000-0000-0000-0000-000000000020', 'khong.ho.so@vidu.test');
+insert into public.profiles (id, full_name, role) values ('00000000-0000-0000-0000-00000000001f', 'Chủ bị khóa (giả)', 'owner');
+update public.profiles set is_active = false where id = '00000000-0000-0000-0000-00000000001f';
+update public.settings set refund_approval_threshold = 200000 where id = 1;   -- ngưỡng hoàn tiền giả
+select t.as_user('00000000-0000-0000-0000-00000000001f');
+select t.ok('C1.01 Chủ bị khóa: không đọc được lãi tối thiểu, ngưỡng hoàn tiền, mốc doanh thu', public.hh86_cai_dat_rieng()::text = '{}', public.hh86_cai_dat_rieng()::text);
+select t.as_user('00000000-0000-0000-0000-000000000020');
+select t.ok('C1.02 Đăng nhập nhưng không có hồ sơ: không đọc được cài đặt nhạy cảm', public.hh86_cai_dat_rieng()::text = '{}', public.hh86_cai_dat_rieng()::text);
+select t.as_user(:A);
+select t.ok('C1.03 Bán hàng: không đọc được', public.hh86_cai_dat_rieng()::text = '{}');
+select t.as_user(:O);
+select t.ok('C1.04 Chủ đang hoạt động: đọc được', (public.hh86_cai_dat_rieng() ->> 'min_margin_per_kg') is not null, public.hh86_cai_dat_rieng()::text);
+select t.as_user(:K);
+select t.ok('C1.05 Kế toán: đọc được', (public.hh86_cai_dat_rieng() ->> 'refund_approval_threshold') is not null);
+select t.as_admin();
+select t.ok('C1.06 Việc hệ thống (không ai đăng nhập): vẫn là hệ thống', private.effective_role() = 'system', private.effective_role());
+select t.ok('C1.07 Việc hệ thống: đọc được cài đặt nhạy cảm', (public.hh86_cai_dat_rieng() ->> 'min_margin_per_kg') is not null);
+-- Chạy trong hàm quyền cao (như trigger trừ nợ) khi người gọi bị khóa: không thành "hệ thống".
+create function t.role_trong_ham_cao() returns text language sql security definer set search_path = '' as $$ select private.effective_role() $$;
+grant execute on function t.role_trong_ham_cao() to authenticated;
+select t.as_user('00000000-0000-0000-0000-00000000001f');
+select t.ok('C1.08 Trong hàm quyền cao, chủ bị khóa không thành hệ thống', t.role_trong_ham_cao() is distinct from 'system', t.role_trong_ham_cao());
+select t.as_user(:O);
+select t.ok('C1.09 Trong hàm quyền cao, chủ đang hoạt động vẫn là chủ', t.role_trong_ham_cao() = 'owner', t.role_trong_ham_cao());
+
+-- ===== Codex mục 10 (chủ duyệt 14/12/2026): ngưỡng hoàn tiền chỉ chủ, kế toán, hệ thống đọc; trigger hoàn tiền vẫn chạy =========
+select t.as_user(:A);
+select t.blocked_with('C10.01 Bán hàng gọi thẳng private.refund_limit(): bị chặn', 'HH86_NOT_ALLOWED', $q$ select private.refund_limit() $q$);
+select t.as_user('00000000-0000-0000-0000-00000000001f');
+select t.blocked_with('C10.02 Chủ bị khóa gọi thẳng: bị chặn', 'HH86_NOT_ALLOWED', $q$ select private.refund_limit() $q$);
+select t.as_user(:K);
+select t.ok('C10.03 Kế toán gọi thẳng: đọc được', private.refund_limit() is not null);
+select t.as_admin();
+select t.ok('C10.04 Hệ thống: đọc được', private.refund_limit() is not null);
+-- Trigger hoàn tiền vẫn dùng được ngưỡng: kế toán hoàn trả trước dưới ngưỡng thì được duyệt ngay.
+select t.as_user(:O);
+insert into public.payments (customer_id, amount, method, status) values (:B1, 50000, 'cash', 'confirmed');
+select t.as_user(:K);
+select t.runs('C10.05 Kế toán hoàn 10.000 tiền trả trước (trigger đọc ngưỡng): ghi được', $q$
+  insert into public.refunds (kind, customer_id, amount, reason, status, method) values ('credit', '10000000-0000-0000-0000-0000000000b1', 10000, 'Hoàn (giả)', 'approved', 'cash') $q$);
+select t.ok('C10.06 Lần hoàn dưới ngưỡng được duyệt ngay', (select status from public.refunds where customer_id = :B1 order by created_at desc limit 1) = 'approved',
+  (select status from public.refunds where customer_id = :B1 order by created_at desc limit 1));
+
 -- Kết quả -----------------------------------------------------------------------------------
 select t.as_admin();
 \pset pager off

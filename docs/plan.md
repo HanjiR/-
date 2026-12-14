@@ -1465,8 +1465,10 @@ Việc cần làm:
     - (9) Phần chiết khấu của mỗi lần bớt hàng được **tính lại lúc duyệt**, chỉ dựa trên các lần đã duyệt trước nó. Có lần đang chờ bị từ chối ở giữa thì cũng không lệch 1đ.
     - (11) Ghi khoản chi đầu tiên và đổi dấu "Lương" cùng lúc: ghi khoản chi khóa dòng loại chi phí; lần đổi dấu chờ rồi kiểm lại nên bị chặn. Migration `20261214950000_soat_cheo_codex_nhom3.sql`.
     - (12) Hai người cùng thu tiền (hoặc cùng giao hai đơn) của một khách có thể bị máy chủ hủy một phiên vì khóa chéo (đã tái hiện). Sửa: khóa khách ngay trước khi ghi khoản thu hoặc khoản nợ, nên phiên sau chờ. Nếu vẫn gặp, app báo "Có người khác đang ghi cùng lúc nên lần này máy chủ chưa lưu gì. Bấm lưu lại.", giữ nguyên form để bấm lại.
-    - **Chờ chủ duyệt (đụng quyền):** (1) người bị khóa hoặc không có hồ sơ bị coi là "hệ thống" trong hàm `hh86_cai_dat_rieng`. Đề xuất: chỉ coi là hệ thống khi không có ai đăng nhập. (10) `private.refund_limit()` chưa kiểm vai trò. Đề xuất: kiểm như bốn hàm ở mục 14, riêng lúc chạy trong quy tắc tự động thì vẫn được.
-    - Ba migration mới **chưa áp** lên bản chạy thử. Đã chạy thử trên bản chạy thử trong giao dịch rồi hủy, đều đạt. Chờ chủ đồng ý rồi mới áp, cùng lúc đưa app lên Cloudflare.
+    - 14/12/2026 **chủ duyệt 1 và 10**, migration `20261214960000_vai_tro_he_thong.sql`:
+      (1) **Quyết định:** chỉ coi là "hệ thống" khi không có ai đăng nhập. Có người đăng nhập mà hồ sơ bị khóa hoặc không có hồ sơ thì vai trò là `none`, mọi kiểm tra đều chặn (kể cả trong hàm quyền cao). Chủ bị khóa không đọc được lãi tối thiểu, ngưỡng hoàn tiền, mốc doanh thu.
+      (10) `private.refund_limit()` gọi thẳng chỉ chủ, kế toán, hệ thống; trong trigger hoàn tiền thì luôn được (kế toán hoàn dưới ngưỡng vẫn duyệt ngay).
+    - 14/12/2026: chủ cho áp cả bốn migration (`20261214800000`, `20261214900000`, `20261214950000`, `20261214960000`) lên bản chạy thử và đưa app lên Cloudflare liền nhau. Trước khi áp: 23/23 bộ thử máy chủ đạt trên bản chạy thử (trong giao dịch rồi hủy).
 
 **Việc để làm sau:**
 - (ghi 14/12/2026) Chủ hủy đơn **chưa giao** kèm cước vẫn là hai lần gọi máy chủ (đổi đơn sang đã hủy, rồi ghi cước). Làm thành một lần gọi, chống ghi lặp, như `hh86_ghi_huy_giao`.
