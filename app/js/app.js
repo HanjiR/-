@@ -41,6 +41,8 @@
     const code = (msg.match(/HH86_[A-Z_]+/) || [])[0];
     if (code && M["error." + code]) return t("error." + code);
     if (err.code === "42501" || /permission denied|row-level security/i.test(msg)) return t("error.permission");
+    // Codex mục 12: hai người ghi cùng lúc, máy chủ hủy một lần (không ghi gì) -> nói rõ và cho bấm lại.
+    if (err.code === "40P01" || err.code === "40001" || /deadlock detected|could not serialize/i.test(msg)) return t("error.busyRetry");
     if (err.code === "23505") return t("error.duplicateCode");
     if (err.code === "PGRST301" || /JWT/i.test(msg)) return t("error.session");
     if (/Failed to fetch|NetworkError|network/i.test(msg)) return t("error.network");

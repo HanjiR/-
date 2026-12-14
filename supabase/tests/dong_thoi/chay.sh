@@ -99,6 +99,52 @@ song_song $O "insert into public.delivery_reversals (order_id, customer_id, kind
 ok "C4.01 Hủy đơn rồi trả hàng sát sau: không có điều chỉnh nào trên đơn đã hủy" "$(q "select not exists (select 1 from public.order_adjustments where order_line_id = '$L1')")" "điều chỉnh: $(q "select count(*) from public.order_adjustments where order_line_id = '$L1'"), trạng thái đơn $(q "select status from public.orders where id = '20000000-0000-0000-0000-0000000000d1'")"
 ok "C4.02 Phiên sau bị chặn: đơn không còn ở trạng thái đã giao" "$(grep -q HH86_ADJUST_ONLY_DELIVERED /tmp/dt2.out && echo t || echo f)" "$(grep -m1 ERROR /tmp/dt2.out)"
 
+# ---- Codex mục 11: hai máy của chủ cùng lúc ghi khoản chi đầu tiên và đổi dấu "Lương" của cùng một loại chi phí -----------
+loai() { q "select set_config('request.jwt.claim.sub', '$O', false); set role authenticated; insert into public.expense_categories (name) values ('Loại trống (giả)') returning id" | tail -1; }
+THANG="date_trunc('month', (now() at time zone 'Asia/Ho_Chi_Minh'))::date"
+dung
+CAT=$(loai)
+song_song $O "insert into public.monthly_expenses (month, category_id, amount) values ($THANG, $CAT, 1000000);" \
+          $O "update public.expense_categories set is_salary = true where id = $CAT;" 2
+ok "E.01 Ghi khoản chi đầu tiên trước, đổi dấu Lương sát sau: không có loại vừa có khoản chi vừa bị đổi dấu" "$(q "select not (exists (select 1 from public.monthly_expenses where category_id = $CAT) and (select is_salary from public.expense_categories where id = $CAT))")" "is_salary $(q "select is_salary from public.expense_categories where id = $CAT"), khoản chi $(q "select count(*) from public.monthly_expenses where category_id = $CAT")"
+ok "E.02 Phiên đổi dấu bị chặn: loại đã có khoản chi" "$(grep -q HH86_SALARY_FLAG_LOCKED /tmp/dt2.out && echo t || echo f)" "$(grep -m1 ERROR /tmp/dt2.out)"
+dung
+CAT=$(loai)
+song_song $O "update public.expense_categories set is_salary = true where id = $CAT;" \
+          $O "insert into public.monthly_expenses (month, category_id, amount) values ($THANG, $CAT, 1000000);" 2
+ok "E.03 Đổi dấu Lương trước (loại còn trống), ghi khoản chi sau: cả hai đều được" "$(q "select (select is_salary from public.expense_categories where id = $CAT) and exists (select 1 from public.monthly_expenses where category_id = $CAT)")" "$(grep -m1 ERROR /tmp/dt1.out /tmp/dt2.out)"
+
+# ---- Codex mục 12: hai người cùng ghi tiền thu của một khách, có thể khóa chéo -----------------------------------------
+# Khe hở rất ngắn (giữa lúc kiểm khóa ngoại và lúc khóa khách để trừ nợ). Bộ thử chèn một quãng chờ 1 giây vào đúng khe đó
+# (chỉ trên cơ sở dữ liệu tạm này) để hai phiên chắc chắn chen nhau như khi máy chủ bận.
+dung
+$P >/dev/null <<'SQL'
+create function public.t_cham() returns trigger language plpgsql as $f$ begin perform pg_sleep(1); return null; end $f$;
+create trigger x_cham after insert on public.payments for each row execute function public.t_cham();
+SQL
+song_song $O "insert into public.payments (customer_id, amount, method, status) values ('$C1', 60000, 'cash', 'confirmed');" \
+          $K "insert into public.payments (customer_id, amount, method, status) values ('$C1', 60000, 'transfer', 'confirmed');" 0
+ok "P.01 Hai người cùng thu tiền một khách: không khóa chéo (cả hai lần thu đều ghi được)" "$(grep -q -i deadlock /tmp/dt1.out /tmp/dt2.out && echo f || echo t)" "$(grep -h -m1 -i deadlock /tmp/dt1.out /tmp/dt2.out)"
+ok "P.02 Đủ hai lần thu, nợ không âm, đã trừ 100.000 và trả trước 20.000" "$(q "select (select count(*) from public.payments where amount = 60000) = 2 and (select coalesce(min(total_outstanding), 0) >= 0 from public.receivable_balances where customer_id = '$C1') and (select sum(goods_part + surcharge_part) from public.payment_allocations) = 100000 and private.credit_free('$C1') = 20000")" "thu $(q "select count(*) from public.payments where amount = 60000") lần, trừ $(q "select sum(goods_part + surcharge_part) from public.payment_allocations"), trả trước $(q "select private.credit_free('$C1')")"
+
+# Hai người cùng bấm "Đã giao" hai đơn của cùng một khách (mỗi lần giao tạo khoản nợ rồi tự trừ trả trước): cùng khe hở.
+dung
+$P >/dev/null <<'SQL'
+create function public.t_cham() returns trigger language plpgsql as $f$ begin perform pg_sleep(1); return null; end $f$;
+create function public.t_xac_nhan(oid uuid) returns void language plpgsql as $f$
+begin
+  insert into public.orders (id, customer_id, status, delivery_on) values (oid, '10000000-0000-0000-0000-0000000000a1', 'draft', private.vn_today());
+  insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values (oid, 'T-CM-1', 1, 100000, 'manual');
+  update public.orders set status = 'confirmed' where id = oid;
+end $f$;
+grant execute on function public.t_xac_nhan(uuid) to authenticated;
+SQL
+q "select set_config('request.jwt.claim.sub', '$O', false); set role authenticated; select public.t_xac_nhan('20000000-0000-0000-0000-0000000000e1'); select public.t_xac_nhan('20000000-0000-0000-0000-0000000000e2')" >/dev/null
+q "create trigger x_cham after insert on public.receivables for each row execute function public.t_cham()" >/dev/null
+song_song $O "update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-0000000000e1';" \
+          $A "update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-0000000000e2';" 0
+ok "P.03 Hai người cùng giao hai đơn của một khách: không khóa chéo, cả hai đơn đã giao" "$(q "select (select count(*) from public.orders where id in ('20000000-0000-0000-0000-0000000000e1', '20000000-0000-0000-0000-0000000000e2') and status = 'delivered') = 2")" "$(grep -h -m1 ERROR /tmp/dt1.out /tmp/dt2.out)"
+
 echo "Thao tác đồng thời: $pass đạt, $fail không đạt"
 sudo -u postgres dropdb --if-exists $DB 2>/dev/null
 [ $fail -eq 0 ]

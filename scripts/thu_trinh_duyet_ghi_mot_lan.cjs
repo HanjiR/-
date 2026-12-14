@@ -83,9 +83,9 @@ const ok = (name, cond, detail) => { if (cond) pass++; else { fail++; console.lo
 async function run(browser, role) {
   const pg = await browser.newPage({ viewport: { width: 420, height: 900 } });
   const errs = [], writes = [], rpcs = [], settingsQs = [];
-  let dropNext = null, conflictNext = null;   // tên hàm máy chủ sẽ "mất mạng" ở lần gọi kế tiếp
+  let dropNext = null, conflictNext = null, busyNext = false;   // tên hàm máy chủ sẽ "mất mạng" ở lần gọi kế tiếp
   pg.on("pageerror", e => errs.push(e.message));
-  pg.on("console", m => { if (m.type() === "error" && !/Failed to fetch|net::ERR_FAILED|TypeError: Failed|status of 400/.test(m.text())) errs.push(m.text()); });
+  pg.on("console", m => { if (m.type() === "error" && !/Failed to fetch|net::ERR_FAILED|TypeError: Failed|status of 40[09]/.test(m.text())) errs.push(m.text()); });
   await pg.route("https://mock.supabase.co/**", async rt => {
     const req = rt.request(), u = new URL(req.url());
     if (u.pathname.startsWith("/auth/v1/user")) return rt.fulfill({ json: { id: U, aud: "authenticated", role: "authenticated", email: "chu@vidu.test" } });
@@ -101,6 +101,8 @@ async function run(browser, role) {
     const tbl = u.pathname.split("/").pop();
     const single = /pgrst\.object/.test(req.headers()["accept"] || "");
     if (tbl === "settings" && req.method() === "GET") settingsQs.push(u.searchParams.get("select") || "");
+    if (tbl === "payments" && req.method() === "POST" && busyNext) { busyNext = false; writes.push({ method: "POST", tbl, body: req.postDataJSON(), q: u.search, failed: true });
+      return rt.fulfill({ status: 409, json: { code: "40P01", message: "deadlock detected", details: null, hint: null } }); }
     if (req.method() !== "GET") { writes.push({ method: req.method(), tbl, body: req.postDataJSON(), q: u.search }); return rt.fulfill({ json: single ? { id: "new" } : [{ id: "new" }] }); }
     const prof = { id: U, full_name: "Người thử", role, is_active: true };
     if (tbl === "profiles") return rt.fulfill({ json: single ? prof : [prof] });
@@ -219,6 +221,19 @@ async function run(browser, role) {
     ok("[owner] Nhóm Lương khóa với loại đã có khoản chi, mở với loại trống", dis["1"] === true && dis["2"] === true && dis["3"] === false, dis);
     ok("[owner] có dòng giải thích vì sao khóa", ((await txt("[data-ecat-locked]")) || "").includes("đã có khoản chi"));
   }
+  // Codex mục 12: máy chủ báo khóa chéo khi ghi tiền thu -> báo bằng lời, form còn nguyên, bấm lưu lại thì ghi được.
+  await profile("c5");
+  await pg.click('[data-pay="c5"]'); await pg.waitForSelector("#pay:not([hidden])");
+  await pg.fill("#pay-amount", "100000"); await pg.click('#pay-method [data-pm="cash"]');
+  busyNext = true;
+  await pg.click("#pay-save"); await pg.waitForTimeout(600);
+  const pe = await txt("#pay-error");
+  ok(`[${role}] ghi tiền thu gặp khóa chéo: báo bằng lời, không lộ mã lỗi`, !!pe && pe.includes("chưa lưu gì") && !/deadlock|40P01/i.test(pe), pe);
+  ok(`[${role}] form thu tiền còn mở, giữ số tiền, nút Lưu bấm được`, await has("#pay:not([hidden])") && (await pg.inputValue("#pay-amount")) === "100000" && await has("#pay-save:not([disabled])"));
+  await look("Báo khóa chéo");
+  await pg.click("#pay-save"); await pg.waitForTimeout(700);
+  const pw = writes.filter(w => w.tbl === "payments");
+  ok(`[${role}] bấm lưu lại: gửi lần thu thứ hai, cùng số tiền, form đóng`, pw.length === 2 && pw[1].body.amount === 100000 && !pw[1].failed && !(await has("#pay:not([hidden])")), pw.map(w => w.body && w.body.amount));
   ok(`[${role}] không thấy chữ lỗi`, found.length === 0, found);
   ok(`[${role}] không có lỗi JavaScript`, errs.length === 0, errs);
   await pg.close();

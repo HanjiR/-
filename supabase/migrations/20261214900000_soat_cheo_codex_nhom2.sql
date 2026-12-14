@@ -252,7 +252,6 @@ begin
   return new;
 end $$;
 revoke all on function private.adjust_line_cap() from public, anon;
-drop trigger if exists c_line_cap on public.order_adjustments;
 create trigger c_line_cap before insert or update on public.order_adjustments
   for each row execute function private.adjust_line_cap();
 
@@ -308,6 +307,5 @@ begin
   return new;
 end $$;
 revoke all on function private.adjust_reprice() from public, anon;
-drop trigger if exists c_reprice on public.order_adjustments;
 create trigger c_reprice before insert or update on public.order_adjustments
   for each row execute function private.adjust_reprice();
