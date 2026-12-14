@@ -1472,6 +1472,11 @@ Việc cần làm:
       **Đã áp và đưa lên** (14/12/2026): bản chạy thử có đủ đến `20261214960000`. App lên Cloudflare: Version `cf62de0b`, 13/13 file khớp. Sao lưu thủ công sau khi đưa lên: 31/31 bảng, dòng Cài đặt đủ 19 cột. Chờ chủ tự thử trên điện thoại.
 
 **Việc để làm sau:**
+- (ghi 14/12/2026, Codex soát lần cuối bản `835e392`, ca biên hiếm, chưa sửa):
+  1. Hủy đơn có chiết khấu 100% mà có hàng hỏng khách chịu: giá vốn hàng hỏng có thể mất khỏi lãi tháng. Nguyên nhân: điều kiện `goods_change > 0` khi chuyển sang khoản nợ riêng. Ví dụ: 2 kg, giá 200.000, giá vốn 120.000, chiết khấu 400.000; khách trả hết, ghi hàng hỏng khách chịu, rồi hủy đơn.
+  2. `adjust_line_cap()` có thể chặn nhầm "Sửa ghi sai" (báo `HH86_ADJUST_TOO_MUCH`). Xảy ra khi giao diện gộp các điều chỉnh cùng sản phẩm từ nhiều dòng gốc thành một dòng.
+  3. Ba hàm mới trong `private` (`lock_order_lines`, `bears_goods`, `discount_share_approved`) cấp quyền thực thi cho `authenticated` mà không kiểm vai trò. Hiện không lộ vì `private` không mở qua API. Ở dự án chính thức phải kiểm lại: cài đặt Data API chỉ mở `public`.
+  4. Bỏ một dòng hàng hỏng khách chịu rồi hủy đơn có thể lệch 1 đồng, do các chỗ làm tròn cộng dồn khác nhau.
 - (ghi 14/12/2026) Chủ hủy đơn **chưa giao** kèm cước vẫn là hai lần gọi máy chủ (đổi đơn sang đã hủy, rồi ghi cước). Làm thành một lần gọi, chống ghi lặp, như `hh86_ghi_huy_giao`.
 
 **Còn chờ chủ quyết:**
