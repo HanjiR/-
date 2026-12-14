@@ -1452,8 +1452,11 @@ Việc cần làm:
     - (15) "Đưa về chưa giao": máy chủ chụp cước chiều đi (số tiền, người chịu) vào yêu cầu lúc gửi và lúc duyệt, có nhật ký, rồi để trống cước trên đơn. Giao lại thì ghi cước mới. Ví dụ 30.000 + 40.000: sổ thấy đủ cả hai. Số liệu tháng có dòng "cước chiều đi của lần giao bị Đưa về chưa giao" (theo ngày duyệt); báo cáo "Đơn hủy và hoàn" cộng khoản này vào chi phí.
     - (16) Bán hàng không đọc được lãi tối thiểu mỗi kg, ngưỡng hoàn tiền, mốc doanh thu năm. Chủ, kế toán đọc qua hàm `hh86_cai_dat_rieng`. Đã kiểm: app bán hàng không dùng lãi tối thiểu (cảnh báo lãi thấp chỉ hiện cạnh giá vốn, mà bán hàng không thấy giá vốn), nên không mất cảnh báo nào. Gỡ TRUNCATE, REFERENCES, TRIGGER của 13 bảng mới; bảng tạo sau này không tự có các quyền đó, người chưa đăng nhập không tự có quyền gì.
   - Làm nốt (14/12/2026): (a) hàm `hh86_ghi_huy_giao` (migration `20261214700000_ghi_huy_giao_mot_lan.sql`): "Hủy việc giao" kèm cước ghi trong một lần gọi, gửi lại không ghi lặp; app đã dùng. (b) Bộ thử trình duyệt mới `scripts/thu_trinh_duyet_ghi_mot_lan.cjs` (3 vai): trả hàng và hủy việc giao đi qua hàm máy chủ, mất mạng bấm lại gửi đúng mã cũ; kèm kiểm mục 12A, 15, 16 trên màn hình.
-    - Còn lại: hủy đơn **chưa giao** kèm cước (chủ) vẫn hai lần gọi (sửa đơn rồi ghi cước). Chưa làm vì ngoài phạm vi chủ giao.
-  - **Chưa áp lên bản chạy thử:** `20261214600000`, `20261214700000`. Phải áp **cùng lúc** đưa app mới lên Cloudflare: app đang chạy còn đọc thẳng "lãi tối thiểu" trong Cài đặt, áp trước thì app cũ không mở được. Đã chạy đủ 22 bộ thử trên bản chạy thử với hai thay đổi này trong giao dịch rồi hủy (không để lại gì): đều đạt. Chờ chủ cho đưa lên.
+  - 14/12/2026: **Chủ duyệt, đã áp `20261214600000`, `20261214700000` lên bản chạy thử và đưa app lên Cloudflare liền nhau** (Version `577648d7`, 13/13 file khớp). Trước đó đã chạy đủ 22 bộ thử trên bản chạy thử với hai thay đổi này (trong giao dịch rồi hủy): đều đạt. Sao lưu thủ công sau khi đưa lên: 31/31 bảng, dòng Cài đặt đủ 19 cột (kể cả lãi tối thiểu, ngưỡng hoàn tiền, mốc doanh thu). Chờ chủ tự thử trên điện thoại.
+  - Ghi chú mục 14: phần kiểm vai trò trong bốn hàm là **mới thêm** ngày 14/12/2026; trước đó chỉ dựa vào việc phần `private` không mở ra ngoài.
+
+**Việc để làm sau:**
+- (ghi 14/12/2026) Chủ hủy đơn **chưa giao** kèm cước vẫn là hai lần gọi máy chủ (đổi đơn sang đã hủy, rồi ghi cước). Làm thành một lần gọi, chống ghi lặp, như `hh86_ghi_huy_giao`.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
