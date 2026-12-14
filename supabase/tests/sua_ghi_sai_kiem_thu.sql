@@ -214,7 +214,7 @@ select t.as_user(:M);
 select t.blocked('29 Marketing không sửa được', $q$
   insert into public.order_adjustments (order_line_id, kind, qty_change, reason) values (t.l1(), 'entry_fix', 1, 'x')$q$);
 select t.as_user(:K);
-select t.ok('30 Kế toán không thấy giá vốn (kể cả giá vốn máy chủ tự ghi cho dòng sửa)', (select count(*) = 0 from public.order_line_costs));
+select t.ok('30 Kế toán xem được giá vốn, kể cả giá vốn máy chủ tự ghi cho dòng sửa (từ 14/12/2026)', (select count(*) > 0 from public.order_line_costs where adjustment_id is not null));
 select t.as_user(:A);
 select t.ok('31 Bán hàng không thấy giá vốn', (select count(*) = 0 from public.order_line_costs));
 select t.ok('32 Bán hàng vẫn thấy các dòng điều chỉnh của đơn khách mình (để xem số đã sửa)', (

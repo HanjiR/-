@@ -221,9 +221,10 @@ select t.blocked('36 Kế toán không sửa được số tiền nợ',
   $$update public.receivables set goods_amount = 1 where order_id = '20000000-0000-0000-0000-000000000002'$$);
 select t.blocked('37 Kế toán không tạo được đơn',
   $$insert into public.orders (customer_id) values ('10000000-0000-0000-0000-0000000000b1')$$);
-select t.ok('38 Kế toán không thấy giá vốn (chủ đổi 06/12/2026: chỉ chủ xem giá vốn)', (select count(*) = 0 from public.product_costs));
-select t.ok('39 Kế toán xem được nhật ký thay đổi, có ghi lần sửa hạn trả',
-  (select count(*) > 0 from public.audit_log where table_name = 'receivables' and action = 'update'));
+select t.ok('38 Kế toán xem được giá vốn (chủ đổi 14/12/2026: kế toán xem, không sửa)', (select count(*) > 0 from public.product_costs));
+select t.ok('39 Kế toán xem nhật ký qua hàm hh86_nhat_ky, có ghi lần sửa hạn trả; đọc thẳng bảng nhật ký không thấy dòng nào (từ 14/12/2026)',
+  (select count(*) > 0 from public.hh86_nhat_ky(p_table => 'receivables') where action = 'update')
+  and (select count(*) = 0 from public.audit_log));
 
 -- 9. Tỉ lệ thu thêm và hủy đơn: bán hàng cần chủ duyệt ------------------------------------
 select t.as_user(:A);

@@ -104,7 +104,7 @@ select t.blocked('08 Không xóa được giá vốn', $$delete from public.prod
 
 -- 2. Các vai trò khác --------------------------------------------------------------------------------
 select t.as_user(:K);
-select t.ok('09 Kế toán không thấy giá vốn (chủ đổi 06/12/2026: chỉ chủ xem giá vốn)', (select count(*) = 0 from public.product_costs));
+select t.ok('09 Kế toán xem được giá vốn (chủ đổi 14/12/2026: kế toán xem, không sửa)', (select count(*) > 0 from public.product_costs));
 select t.blocked('10 Kế toán không thêm được giá vốn',
   $$insert into public.product_costs (sku, cost, effective_from) values ('T-CM-1', 1, current_date)$$);
 select t.as_user(:A);

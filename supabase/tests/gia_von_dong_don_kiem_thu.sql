@@ -122,8 +122,8 @@ select t.as_admin();
 select t.ok('09 Đơn của bán hàng vẫn tự có giá vốn 200.000',
   (select unit_cost = 200000 and source = 'product' from t.lc('20000000-0000-0000-0000-0000000000e2')));
 select t.as_user(:K);
-select t.ok('10 Kế toán không thấy giá vốn dòng đơn', (select count(*) = 0 from public.order_line_costs));
-select t.ok('11 Kế toán không còn thấy giá vốn sản phẩm', (select count(*) = 0 from public.product_costs));
+select t.ok('10 Kế toán xem được giá vốn dòng đơn (từ 14/12/2026)', (select count(*) > 0 from public.order_line_costs));
+select t.ok('11 Kế toán xem được giá vốn sản phẩm (từ 14/12/2026)', (select count(*) > 0 from public.product_costs));
 select t.blocked('12 Kế toán không ghi được giá vốn dòng đơn',
   $$insert into public.order_line_costs (order_line_id, sku, unit_cost, source) values (t.line('20000000-0000-0000-0000-0000000000e2'), 'T-CM-1', 1, 'owner')$$);
 select t.blocked('13 Kế toán không duyệt lãi được',
@@ -264,7 +264,7 @@ select t.ok('64 Bán hàng không thấy chi phí phát sinh', (select count(*) 
 select t.blocked('65 Bán hàng không ghi được chi phí phát sinh',
   $$insert into public.order_expenses (order_id, kind, amount) values ('20000000-0000-0000-0000-0000000000e2', 'foam', 1000)$$);
 select t.as_user(:K);
-select t.ok('66 Kế toán không thấy chi phí phát sinh', (select count(*) = 0 from public.order_expenses));
+select t.ok('66 Kế toán xem được chi phí phát sinh (từ 14/12/2026)', (select count(*) > 0 from public.order_expenses));
 select t.blocked('67 Kế toán không ghi được chi phí phát sinh',
   $$insert into public.order_expenses (order_id, kind, amount) values ('20000000-0000-0000-0000-0000000000e2', 'foam', 1000)$$);
 select t.as_user(:M);

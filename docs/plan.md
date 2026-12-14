@@ -1388,6 +1388,7 @@ Việc cần làm:
   - Nhật ký thay đổi: chỉ chủ đọc thẳng; kế toán đọc qua hàm máy chủ, hàm chỉ che những gì vẫn chỉ chủ xem (không che giá vốn nữa).
   - Phần B của Bước 3c (báo cáo Đơn hủy và hoàn) và các bộ thử sửa theo quy tắc mới.
   - Chưa làm các phần A, B, C của Bước 3c cho đến khi chủ duyệt phạm vi này. AI đã liệt kê bảng, cột, hàm, màn sẽ đổi và phần vẫn chỉ chủ (nhóm Lương), chờ chủ trả lời "duyệt".
+- 14/12/2026: **Chủ duyệt phạm vi đổi quyền xem giá vốn cho kế toán** (như bảng AI liệt kê) và **chọn cách (a) cho Lãi ròng**: kế toán thấy chi phí chung không gồm Lương và dòng **"Lãi ròng trước Lương (chưa trừ Lương)"**; lãi ròng thật và tổng Lương chỉ chủ thấy. Kế toán không được suy ra Lương từ bất kỳ con số nào hiển thị (bộ thử phải có ca kiểm này). Thứ tự: (1) sửa quyền và các hàm `hh86_nhat_ky`, `hh86_lan_chot_thang`, `hh86_so_lieu_thang` kèm bộ thử, áp lên bản chạy thử; (2) báo cáo, chờ "tiếp" rồi mới làm A, B, C của Bước 3c.
   - Phát hiện khi rà (11/12/2026): từ 06/12/2026 kế toán vẫn đọc được giá vốn và chi phí qua nhật ký thay đổi (`audit_log` cho chủ và kế toán đọc). App không hiện nhật ký nên chỉ lộ khi gọi thẳng máy chủ. Theo quy tắc mới, phần còn cần che là nhóm Lương.
 
 **Còn chờ chủ quyết:**
