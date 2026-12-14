@@ -3131,20 +3131,21 @@
   // Tháng, Quý, Năm: chỉ dòng tổng theo ngày, bấm vào ngày mới mở danh sách đơn. Số đã sửa; không có giá vốn.
   // Bước 3c phần A (14/12/2026): "Danh sách đơn" có nút lọc; mặc định "Đã giao" như trước.
   function repOrdersHtml(r) {
-    const q = L.normalize(rep.dfilter || "");
+    const q = rep.dfilter || "";
     const listAll = rep.period === "day" || rep.period === "week";
     const days = r.days.map(d => {
-      const orders = q ? d.orders.filter(x => { const c = findCustomer(x.customerId); return c && L.normalize(c.name).includes(q); }) : d.orders;
+      const orders = q.trim() ? d.orders.filter(x => L.orderMatches(x.order, findCustomer(x.customerId), q)) : d.orders;
       return { day: d.day, orders, kg: Math.round(orders.reduce((s, x) => s + x.kg, 0) * 1000) / 1000, goods: orders.reduce((s, x) => s + x.goods, 0) };
     }).filter(d => d.orders.length);
     if (!days.length) return `<p class="muted small">${t("rdo.none")}</p>`;
     const kgText = v => nf.format(Math.round(v * 1000) / 1000) + " " + t("unit.kg");
     return days.map(d => {
-      const open = listAll || rep.openDay === d.day;
+      // Đang tìm thì mở sẵn các ngày có kết quả, khỏi bấm từng ngày.
+      const open = listAll || !!q.trim() || rep.openDay === d.day;
       const head = t("rdo.dayRow", { date: fmtDate(d.day), n: d.orders.length, kg: kgText(d.kg), amount: money(d.goods) });
       const list = open ? `<ul class="rdo-list">${d.orders.map(x => {
         const c = findCustomer(x.customerId), items = x.rows.filter(l => l.qty).map(l => `${productOf(l.sku).name} ${nf.format(l.qty)} ${unitText(l.unit)}`).join(", ");
-        return `<li class="rdo-order" data-rorder="${esc(x.order.id)}" tabindex="0"><div class="rdo-top"><span><b>#${esc(x.order.no)}</b> · ${esc(c ? c.name : t("common.na"))}</span>
+        return `<li class="rdo-order" data-rorder="${esc(x.order.id)}" tabindex="0"><div class="rdo-top"><span><b>#${esc(x.order.no)}</b> · ${esc(c ? c.name : t("common.na"))}${c ? ` <span class="small muted" data-rdo-code>${esc(c.code)}</span>` : ""}</span>
           <b class="money" data-rdo-goods>${money(x.goods)}</b></div>
           <div class="small muted">${esc(items)} · <span data-rdo-kg>${kgText(x.kg)}</span>
           ${x.kind !== "delivered" ? ` <span class="badge ${x.kind === "cancelled" ? "overdue" : "warn"}" data-rdo-kind="${x.kind}">${t("rdo.kind." + x.kind)}</span>` : ""}${x.kind === "cancelled" && x.order.cancelKind ? ` <span class="small">${t("ckind." + x.order.cancelKind)}</span>` : ""}${x.order.undone && x.kind === "pending" ? ` <span class="badge adj" data-rdo-undone>${t("rdo.undone")}</span>` : ""}${x.adjusted ? ` <span class="badge adj" data-rdo-adjusted>${t("rdo.adjusted")}</span>` : ""}${x.pending ? ` <span class="badge warn" data-rdo-pending>${t("rdo.pending")}</span>` : ""}${(x.order.returned || []).some(g => !g.voidedAt) ? ` <span class="badge adj" data-rdo-returned>${t("rdo.returned")}</span>` : ""}</div></li>`;

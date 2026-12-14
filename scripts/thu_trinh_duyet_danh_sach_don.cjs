@@ -130,6 +130,11 @@ async function run(browser, role) {
   ok(`${R} Tất cả: đủ đơn hôm nay`, (await listed()) === "201,202,203,204" + other, await listed());
   await pg.fill("#rep-dfilter", "khach nguoi"); await pg.waitForTimeout(120);
   ok(`${R} ô lọc tên khách vẫn dùng được cùng nút lọc`, (await listed()) === (role === "sales" ? "" : "205"), await listed());
+  for (const q of ["#204", "204"]) { await pg.fill("#rep-dfilter", q); await pg.waitForTimeout(120);
+    ok(`${R} tìm "${q}": chỉ đơn #204`, (await listed()) === "204", await listed()); }
+  await pg.fill("#rep-dfilter", "kh-0001"); await pg.waitForTimeout(120);
+  ok(`${R} tìm mã khách "kh-0001": chỉ đơn của KH-0001`, (await listed()) === "201,202,203,204", await listed());
+  ok(`${R} mỗi đơn hiện mã khách cạnh tên`, ((await txt('[data-rorder="o1"] [data-rdo-code]')) || "") === "KH-0001");
   await pg.fill("#rep-dfilter", ""); await pg.waitForTimeout(80);
   await pg.click('[data-rorder="o1"]'); await pg.waitForTimeout(200);
   ok(`${R} bấm đơn đã giao: mở phiếu giao như trước`, await pg.$eval("#slip", e => !e.hidden));
@@ -142,6 +147,9 @@ async function run(browser, role) {
   await pick("cancelled");
   const pd = await pg.$$eval("[data-rday]", els => els.map(e => e.dataset.rday));
   ok(`${R} tháng trước, Đã hủy: một ngày (ngày hủy 15)`, pd.length === 1 && pd[0] === prev + "-15", pd);
+  await pg.fill("#rep-dfilter", "#206"); await pg.waitForTimeout(120);
+  ok(`${R} kỳ tháng: đang tìm thì tự mở ngày có kết quả`, (await listed()) === "206", await listed());
+  await pg.fill("#rep-dfilter", ""); await pg.waitForTimeout(80);
   await pg.click(`[data-rday="${prev}-15"]`); await pg.waitForTimeout(100);
   ok(`${R} mở ngày thấy #206 "Hủy trước giao"`, (await listed()) === "206" && ((await txt('[data-rorder="o6"]')) || "").includes("Hủy trước giao"));
   ok(`${R} không ghi gì lên máy chủ`, !writes.length, writes);

@@ -1403,8 +1403,9 @@ Việc cần làm:
     - Ngày xếp: đơn đã giao theo ngày giao; đơn đã hủy theo ngày hủy (giờ Việt Nam); đơn chờ giao theo ngày hẹn giao (chưa hẹn thì ngày đặt). Màn ghi rõ cách xếp.
     - Nhãn trên từng đơn: chờ giao, đã hủy kèm loại hủy, đã đưa về chưa giao, đã sửa, có sửa chờ duyệt, có hàng hoàn về.
     - Bấm đơn đã giao mở phiếu giao như cũ; đơn chờ giao, đã hủy mở hồ sơ khách. Tháng không có đơn đã giao vẫn có khối này.
+    - Chủ hỏi (14/12/2026): ô tìm có tìm đơn không, khách trùng tên phân biệt sao. Đã thêm: ô tìm nhận số đơn ("203" hoặc "#203" ra đúng đơn đó), mã khách ("KH-0001", "kh0001") và tên khách như cũ. Gõ chỉ số thì hiểu là số đơn. Mỗi đơn hiện mã khách cạnh tên để phân biệt khách trùng tên. Đang tìm thì tự mở các ngày có kết quả.
     - Không đổi bảng, không thêm thư viện. Ai thấy đơn nào giữ như cũ (bán hàng chỉ thấy khách mình phụ trách). Không có giá vốn.
-    - Bộ thử: `scripts/kiem_danh_sach_don.mjs` 18/18; trình duyệt `scripts/thu_trinh_duyet_danh_sach_don.cjs` 51/51 (chủ, kế toán, bán hàng); các bộ trình duyệt cũ vẫn đạt.
+    - Bộ thử: `scripts/kiem_danh_sach_don.mjs` 25/25; trình duyệt `scripts/thu_trinh_duyet_danh_sach_don.cjs` 66/66 (chủ, kế toán, bán hàng); các bộ trình duyệt cũ vẫn đạt.
   - Phát hiện khi rà (11/12/2026): từ 06/12/2026 kế toán vẫn đọc được giá vốn và chi phí qua nhật ký thay đổi (`audit_log` cho chủ và kế toán đọc). App không hiện nhật ký nên chỉ lộ khi gọi thẳng máy chủ. Theo quy tắc mới, phần còn cần che là nhóm Lương.
 
 **Còn chờ chủ quyết:**

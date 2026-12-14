@@ -56,5 +56,15 @@ ok("Tất cả: mỗi đơn đúng một lần", all.days.flatMap(d => d.orders)
 ok("Kỳ ngày: chỉ đúng ngày đó", nos(L.orderList(D, "2026-12-09", "2026-12-09", "all")).join() === "5");
 ok("Có đủ 5 bộ lọc theo đúng thứ tự", L.ORDER_FILTERS.join() === "delivered,pending,cancelled,changed,all");
 
+// Ô tìm: số đơn, mã khách, tên khách. Hai khách trùng tên phân biệt bằng mã khách.
+const o203 = { no: 203 }, o2030 = { no: 2030 }, k1 = { name: "Nhà hàng Biển Xanh", code: "KH-0001" }, k2 = { name: "Nhà hàng Biển Xanh", code: "KH-0002" };
+ok("Tìm \"203\": đúng đơn #203", L.orderMatches(o203, k1, "203") && !L.orderMatches(o2030, k1, "203"));
+ok("Tìm \"#203\" và \"# 203\": đúng đơn #203", L.orderMatches(o203, k1, "#203") && L.orderMatches(o203, k1, "# 203") && !L.orderMatches(o2030, k1, "#203"));
+ok("Tìm số không khớp số đơn thì không lấy theo mã khách (\"0001\" là đơn số 1)", !L.orderMatches(o203, k1, "0001") && L.orderMatches({ no: 1 }, k2, "0001"));
+ok("Tìm mã khách: \"KH-0001\", \"kh0001\", \"kh 0001\" chỉ ra khách KH-0001", ["KH-0001", "kh0001", "kh 0001"].every(q => L.orderMatches(o203, k1, q) && !L.orderMatches(o203, k2, q)));
+ok("Tìm tên không dấu vẫn ra (cả hai khách trùng tên)", L.orderMatches(o203, k1, "bien xanh") && L.orderMatches(o203, k2, "biển xanh"));
+ok("Ô trống thì lấy hết", L.orderMatches(o203, k1, "") && L.orderMatches(o203, k1, "   "));
+ok("Không khớp gì thì không lấy", !L.orderMatches(o203, k1, "lẩu dê") && !L.orderMatches(o203, k1, "-"));
+
 console.log(`Bộ thử Danh sách đơn: ${pass}/${pass + fail} đạt`);
 process.exit(fail ? 1 : 0);

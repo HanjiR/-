@@ -278,7 +278,7 @@ window.HH86_MESSAGES = {
   "report.shippingNone": "Không có đơn nào HH86 chịu cước.",
   "report.goods": "Tiền hàng: {amount}",
   "rdo.title": "Danh sách đơn",
-  "rdo.filterPh": "Lọc theo tên khách",
+  "rdo.filterPh": "Tìm tên khách, mã khách hoặc số đơn (#203)",
   "rdo.hintList": "Bấm vào đơn đã giao để xem phiếu giao và điều chỉnh; đơn khác mở hồ sơ khách. Số đã gồm điều chỉnh đã duyệt.",
   "rdo.hintDays": "Bấm vào ngày để xem các đơn. Số đã gồm điều chỉnh đã duyệt.",
   "rdo.dayRow": "{date} · {n} đơn · {kg} · {amount}",
