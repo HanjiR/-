@@ -366,3 +366,11 @@ div.kpi { cursor: default; }
 /* Bước 3c phần B: danh sách trong báo cáo Đơn hủy và hoàn. */
 .cr-list { list-style: none; padding: 0; margin: 4px 0 10px; }
 .cr-list li { padding: 4px 0; border-top: 1px solid var(--line); }
+
+/* Bước 3c phần C: Lịch sử thao tác */
+.hist-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+.hist-log { list-style: none; padding: 0; margin: 8px 0; }
+.hist-day { margin: 12px 0 4px; }
+.hist-row { border-bottom: 1px solid #eee; padding: 6px 0; }
+.hist-line { text-align: left; width: 100%; color: inherit; text-decoration: none; }
+.hist-detail { margin: 4px 0 0 12px; padding-left: 8px; border-left: 3px solid #ddd; list-style: none; overflow-wrap: anywhere; }

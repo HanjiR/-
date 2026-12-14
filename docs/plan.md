@@ -1407,6 +1407,22 @@ Việc cần làm:
     - Đã đưa phần A lên Cloudflare ngày 14/12/2026 (commit `737eac0`, Version `5a8aec41`), chờ chủ làm "Kiểm tra".
     - Không đổi bảng, không thêm thư viện. Ai thấy đơn nào giữ như cũ (bán hàng chỉ thấy khách mình phụ trách). Không có giá vốn.
     - Bộ thử: `scripts/kiem_danh_sach_don.mjs` 25/25; trình duyệt `scripts/thu_trinh_duyet_danh_sach_don.cjs` 66/66 (chủ, kế toán, bán hàng); các bộ trình duyệt cũ vẫn đạt.
+  - 14/12/2026: **Chủ duyệt phần A, cho làm tiếp B và C một mạch**, kèm 3 bổ sung cho phần A (commit `f245831`):
+    - Ô tìm nhận thêm ngày ("14/12", "14/12/2026", "2026-12-14", "14-12-26", "14.12.2026"). Tìm số đơn hoặc ngày thì tìm trong mọi kỳ, mọi trạng thái (màn ghi rõ); tìm tên, mã khách thì theo kỳ và nút lọc đang chọn.
+    - Lối tắt "Tìm đơn" cạnh tiêu đề tab Nhập đơn: mở Danh sách đơn ở nút "Tất cả", con trỏ đặt sẵn trong ô tìm.
+    - Đơn đã hủy hiện lý do, người hủy, và tiền đã trả của đơn: đã chuyển sang trả trước, đang giữ làm cọc, hoặc chưa trả gì. Nút "Hoàn tiền" chỉ hiện khi có tiền đã chuyển và người xem là chủ hoặc kế toán (quy tắc hoàn tiền cũ). Không có giá vốn.
+    - **Giới hạn:** bảng đơn chưa có cột "người hủy". App chỉ biết người xin hủy và người duyệt (đơn qua bước xin hủy), hoặc người hủy đơn giao không thành. Chủ hoặc kế toán hủy thẳng thì chưa hiện tên. AI đề xuất thêm cột `orders.cancelled_by` (máy chủ tự ghi khi hủy, điền lại đơn cũ từ nhật ký). **Chờ chủ "duyệt"**, chưa làm.
+  - **Phần B, báo cáo "Đơn hủy và hoàn"** (14/12/2026, commit `82ad00e`): khối mới trong Báo cáo theo kỳ đang xem.
+    - Các lần: hủy đơn (theo ngày hủy), trả hàng (theo ngày ghi), đưa về chưa giao (theo ngày duyệt). Mỗi lần có loại, số đơn, khách, lý do, tiền hàng giảm. Đếm theo lý do.
+    - Cước gửi/hoàn theo trường hợp (khách tự trả, HH86 trả khách chịu, HH86 chịu) và hàng hoàn về (bán lại, hỏng, ai chịu). Tổng cước HH86 chịu, chi phí đơn hủy, giá vốn hàng hỏng ra cùng số với "Lãi theo tháng".
+    - Chủ, kế toán thấy đủ. Bán hàng chỉ thấy khách mình, không có tiền cước, chi phí, giá vốn. Marketing không thấy khối này.
+    - Không đổi bảng, không thêm thư viện. Bộ thử `scripts/kiem_don_huy_hoan.mjs`, thêm ca trong bộ trình duyệt Danh sách đơn.
+  - **Phần C, "Lịch sử thao tác"** (14/12/2026): nút trong Báo cáo, chỉ chủ và kế toán; chỉ xem.
+    - Đọc qua hàm máy chủ `hh86_nhat_ky` đã có. Kế toán không thấy chi phí nhóm Lương, sao lưu, ô Lương của lần chốt (máy chủ lọc, đã làm và thử ở bước quyền kế toán).
+    - Lọc theo khoảng ngày (mặc định 7 ngày gần nhất), người làm, loại việc (30 bảng có nhật ký, tên tiếng Việt). Mỗi dòng: giờ, người làm (máy chủ tự làm thì ghi "Hệ thống"), việc gì, đơn số mấy, khách nào. Tạo đơn và đổi trạng thái đơn có câu riêng.
+    - Bấm một dòng xem trước và sau của các ô đã đổi. Mỗi lần tải tối đa 500 thao tác; đủ 500 thì nhắc chọn khoảng ngắn hơn.
+    - Không đổi bảng, không thêm thư viện. Bộ thử `scripts/kiem_lich_su.mjs`, trình duyệt `scripts/thu_trinh_duyet_lich_su.cjs`.
+  - **Đang ở đâu (14/12/2026):** phần A đã lên Cloudflare (Version `5a8aec41`). Bổ sung A, phần B, phần C mới nằm trên nhánh, **chưa đưa lên Cloudflare**; chờ chủ bảo đưa lên. Chờ chủ duyệt cột `orders.cancelled_by`.
   - Phát hiện khi rà (11/12/2026): từ 06/12/2026 kế toán vẫn đọc được giá vốn và chi phí qua nhật ký thay đổi (`audit_log` cho chủ và kế toán đọc). App không hiện nhật ký nên chỉ lộ khi gọi thẳng máy chủ. Theo quy tắc mới, phần còn cần che là nhóm Lương.
 
 **Còn chờ chủ quyết:**

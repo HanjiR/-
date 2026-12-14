@@ -784,6 +784,22 @@
         customerBears: returned.filter(r => r.g.condition === "discard" && r.g.payer === "customer").length } };
   }
 
+  // Lịch sử thao tác (Bước 3c phần C, 14/12/2026): các ô đã đổi của một dòng nhật ký.
+  // Sửa: chỉ ô có giá trị khác trước. Thêm: các ô có giá trị. Bỏ ô kỹ thuật (mã dòng, giờ ghi, người ghi).
+  const AUDIT_SKIP = ["id", "created_at", "created_by", "updated_at", "updated_by"];
+  function auditChanges(row) {
+    const o = row.old_data || {}, n = row.new_data || {}, out = [];
+    const same = (x, y) => JSON.stringify(x === undefined ? null : x) === JSON.stringify(y === undefined ? null : y);
+    Object.keys(Object.assign({}, o, n)).forEach(k => {
+      if (AUDIT_SKIP.includes(k)) return;
+      if (row.action === "update") { if (!same(o[k], n[k])) out.push({ key: k, old: o[k] === undefined ? null : o[k], new: n[k] === undefined ? null : n[k] }); }
+      else if (n[k] !== null && n[k] !== undefined && n[k] !== "") out.push({ key: k, old: null, new: n[k] });
+    });
+    return out;
+  }
+  // Ngày theo giờ Việt Nam của một dòng nhật ký, và khoảng giờ gửi lên máy chủ cho [from, to] (gồm cả ngày to).
+  function auditRange(from, to) { return { p_from: from + "T00:00:00+07:00", p_to: addDays(to, 1) + "T00:00:00+07:00" }; }
+
   // Ô tìm của Danh sách đơn (chủ bổ sung 14/12/2026): số đơn ("64", "#64"), ngày ("14/12", "14/12/2026", "2026-12-14"),
   // còn lại là tên khách hoặc mã khách (bỏ dấu, bỏ gạch, khoảng trắng). Số đơn và ngày tìm trong mọi kỳ, mọi trạng thái.
   function parseQuery(query) {
@@ -1049,7 +1065,7 @@
     return { name: v("shop_name"), address: v("shop_address"), phone: v("shop_phone"), tax: v("shop_tax_code"), bank };
   }
 
-  root.HH86Logic = { cancelReturnReport, orderMatches, parseQuery, wideQuery, orderDates, ORDER_FILTERS, orderList, orderListDay, orderKind, orderChanged, RETAIL_GROUP, BANK_BINS, crc16, transferInfo, transferNote, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
+  root.HH86Logic = { auditChanges, auditRange, cancelReturnReport, orderMatches, parseQuery, wideQuery, orderDates, ORDER_FILTERS, orderList, orderListDay, orderKind, orderChanged, RETAIL_GROUP, BANK_BINS, crc16, transferInfo, transferNote, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
     todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, suggestPayer, returnSources, missingReturned, customerEvents, timelineDays, adjustmentGroups, effectiveLines, effKg, RETURN_DAYS,

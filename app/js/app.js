@@ -210,12 +210,14 @@
     $("screen-recon").hidden = screen !== "recon";
     $("screen-settings").hidden = screen !== "settings";
     $("screen-monthly").hidden = screen !== "monthly";
-    const tab = screen === "recon" || screen === "settings" || screen === "monthly" ? "report" : screen;
+    $("screen-history").hidden = screen !== "history";
+    const tab = screen === "recon" || screen === "settings" || screen === "monthly" || screen === "history" ? "report" : screen;
     document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.screen === tab));
     if (screen === "today") renderToday();
     if (screen === "recon") { rc.notice = ""; rc.error = ""; openRecon(); }
     if (screen === "settings") { st.notice = {}; st.error = {}; st.shopDraft = null; renderSettings(); }
     if (screen === "monthly") openMonthly();
+    if (screen === "history") openHistory();
     if (screen === "order") renderOrder();
     if (screen === "report") renderReport();
     window.scrollTo(0, 0);
@@ -3182,7 +3184,7 @@
     if (!rep.anchor) rep.anchor = D.today;
     const nBad = mismatchList().length;
     $("report-tools").innerHTML = (canRecon() ? `<button type="button" class="secondary" data-go="recon">${t("recon.open")}${nBad ? ` <span class="count bad">${nBad}</span>` : ""}</button>` : "")
-      + (canSeeCost() ? `<button type="button" class="secondary" data-go="monthly">${t("mx.open")}</button>` : "")
+      + (canSeeCost() ? `<button type="button" class="secondary" data-go="monthly">${t("mx.open")}</button><button type="button" class="secondary" data-go="history">${t("hist.open")}</button>` : "")
       + (isOwner() ? `<button type="button" class="secondary" data-go="settings">${t("settings.open")}</button>` : "");
     $("report-tools").hidden = !$("report-tools").innerHTML;
     $("report-periods").innerHTML = ["day", "week", "month", "quarter", "year"].map(p =>
@@ -3259,6 +3261,98 @@
       <div class="block-title small">${t("cr.shippings")}</div>${sh ? `<ul class="cr-list">${sh}</ul>` : `<p class="muted small">${t("cr.none")}</p>`}
       <div class="block-title small">${t("cr.returned")}</div>${rg ? `<ul class="cr-list">${rg}</ul>` : `<p class="muted small">${t("cr.none")}</p>`}
       <p class="muted small">${t(cost ? "cr.basis" : "cr.basisSales")}</p></div>`;
+  }
+  // ---------- Bước 3c phần C (14/12/2026): Lịch sử thao tác (chủ, kế toán; chỉ xem) ----------
+  // Đọc qua hàm máy chủ hh86_nhat_ky: chủ thấy hết; kế toán đã bỏ phần chỉ chủ xem (chi phí nhóm Lương, sao lưu, ô Lương của lần chốt).
+  const HIST_LIMIT = 500;
+  const HIST_TABLES = ["orders", "order_lines", "order_adjustments", "delivery_reversals", "payments", "payment_allocations", "receivables", "credit_releases",
+    "deposit_uses", "refunds", "return_shippings", "returned_goods", "customers", "contacts", "promises", "balance_checks", "cash_checks", "products",
+    "group_prices", "customer_groups", "product_costs", "order_line_costs", "order_expenses", "expense_categories", "monthly_expenses", "month_closes",
+    "settings", "profiles", "roles", "backup_log"];
+  const hs = { from: null, to: null, table: "", actor: "", rows: null, loading: false, error: "", open: null };
+  const has = key => M[key] !== undefined;
+  const histTable = n => has("hist.table." + n) ? t("hist.table." + n) : n;
+  function openHistory() {
+    if (!canSeeCost()) return show("report");
+    if (!hs.from) { hs.to = D.today; hs.from = L.addDays(D.today, -6); }
+    loadHistory();
+  }
+  async function loadHistory() {
+    hs.loading = true; hs.error = ""; hs.open = null; renderHistory();
+    try {
+      const args = Object.assign(L.auditRange(hs.from, hs.to), { p_limit: HIST_LIMIT });
+      if (hs.table) args.p_table = hs.table;
+      if (hs.actor) args.p_actor = hs.actor;
+      hs.rows = await must(sb.rpc("hh86_nhat_ky", args));
+    } catch (er) { hs.rows = null; hs.error = t("hist.failed", { reason: reason(er) }); }
+    hs.loading = false;
+    if (state.screen === "history") renderHistory();
+  }
+  function histValue(v) {
+    if (v === null || v === undefined || v === "") return t("hist.empty");
+    if (v === true) return t("hist.yes");
+    if (v === false) return t("hist.no");
+    const s = typeof v === "object" ? JSON.stringify(v) : String(v);
+    return s.length > 120 ? s.slice(0, 117) + "…" : s;
+  }
+  // Một câu dễ hiểu cho một dòng nhật ký: việc gì, đơn nào, khách nào.
+  function histText(row) {
+    const n = row.new_data || row.old_data || {}, o = row.old_data || {};
+    // Đơn đã có trong dữ liệu đang mở; không có thì tìm trong các dòng nhật ký đơn hàng vừa tải.
+    const logOrder = id => { const r = (hs.rows || []).find(x => x.table_name === "orders" && x.row_key === id); const d = r && (r.new_data || r.old_data);
+      return d ? { no: d.order_no, customerId: d.customer_id } : null; };
+    const ord = n.order_no ? { no: n.order_no } : n.order_id ? ((findOrder(n.order_id) || {}).o || logOrder(n.order_id)) : null;
+    const cid = row.table_name === "customers" ? n.id : n.customer_id || (ord && ord.customerId);
+    const c = cid ? findCustomer(cid) : null;
+    let main;
+    if (row.table_name === "orders" && row.action === "insert") main = t("hist.orderNew", { no: n.order_no });
+    else if (row.table_name === "orders" && row.action === "update" && o.status && o.status !== n.status)
+      main = t("hist.orderStatus", { no: n.order_no, from: t("hist.status." + o.status), to: t("hist.status." + n.status) });
+    else main = t("hist.action." + row.action) + " " + histTable(row.table_name) + (ord && ord.no ? " · " + t("hist.ofOrder", { no: ord.no }) : "");
+    return main + (c ? " · " + c.name : row.table_name === "customers" && n.name ? " · " + n.name : "");
+  }
+  function renderHistory() {
+    const rows = hs.rows || [], people = Object.entries(D.names || {}).sort((a, b) => String(a[1]).localeCompare(String(b[1])));
+    let lastDay = "";
+    const items = rows.map(row => {
+      const p = vnParts(row.at), head = p.date !== lastDay ? `<li class="hist-day" data-hist-day="${p.date}"><b>${fmtDate(p.date)}</b></li>` : "";
+      lastDay = p.date;
+      const open = hs.open === String(row.id);
+      const ch = open ? L.auditChanges(row) : [];
+      const detail = open ? `<ul class="hist-detail" data-hist-detail>${ch.length ? ch.map(x => `<li class="small"><b>${esc(has("hist.field." + x.key) ? t("hist.field." + x.key) : x.key)}</b>: ${row.action === "update"
+          ? `${esc(histValue(x.old))} → ${esc(histValue(x.new))}` : esc(histValue(x.new))}</li>`).join("") : `<li class="small muted">${t("hist.noChange")}</li>`}</ul>` : "";
+      return head + `<li class="hist-row" data-hist-row="${esc(String(row.id))}"><button type="button" class="link hist-line" data-hist-open="${esc(String(row.id))}" aria-expanded="${open}">
+          <span class="small muted">${p.hm}</span> · <b>${esc(row.actor ? whoName(row.actor) : t("hist.system"))}</b> · ${esc(histText(row))}</button>${detail}</li>`;
+    }).join("");
+    $("history-body").innerHTML = `
+      <div class="hist-filters">
+        <label class="field"><span>${t("hist.from")}</span><input type="date" id="hist-from" value="${esc(hs.from)}" max="${esc(D.today)}"></label>
+        <label class="field"><span>${t("hist.to")}</span><input type="date" id="hist-to" value="${esc(hs.to)}" max="${esc(D.today)}"></label>
+        <label class="field"><span>${t("hist.who")}</span><select id="hist-actor"><option value="">${t("hist.whoAll")}</option>${people.map(([id, name]) =>
+          `<option value="${esc(id)}"${hs.actor === id ? " selected" : ""}>${esc(name)}</option>`).join("")}</select></label>
+        <label class="field"><span>${t("hist.kind")}</span><select id="hist-table"><option value="">${t("hist.kindAll")}</option>${HIST_TABLES.map(x =>
+          `<option value="${x}"${hs.table === x ? " selected" : ""}>${esc(histTable(x))}</option>`).join("")}</select></label>
+      </div>
+      <p class="muted small">${t(isOwner() ? "hist.hintOwner" : "hist.hintAccountant")}</p>
+      ${hs.error ? `<p class="error small" role="alert">${esc(hs.error)}</p>` : ""}
+      ${hs.loading ? `<p class="muted small">${t("hist.loading")}</p>` : !hs.rows ? "" : rows.length
+        ? `<p class="small" data-hist-count>${t("hist.count", { n: rows.length })}</p>${rows.length >= HIST_LIMIT ? `<p class="warning small" data-hist-limit>${t("hist.limit", { n: HIST_LIMIT })}</p>` : ""}<ul class="hist-log">${items}</ul>`
+        : `<p class="muted small" data-hist-empty>${t("hist.none")}</p>`}`;
+  }
+  function onHistoryClick(e) {
+    const b = e.target.closest("[data-hist-open]"); if (!b) return;
+    hs.open = hs.open === b.dataset.histOpen ? null : b.dataset.histOpen; renderHistory();
+  }
+  function onHistoryChange(e) {
+    const id = e.target.id, v = e.target.value;
+    if (id === "hist-from" || id === "hist-to") {
+      if (!v) return;
+      if (id === "hist-from") hs.from = v; else hs.to = v;
+      if (hs.from > hs.to) { if (id === "hist-from") hs.to = hs.from; else hs.from = hs.to; }
+    } else if (id === "hist-actor") hs.actor = v;
+    else if (id === "hist-table") hs.table = v;
+    else return;
+    loadHistory();
   }
   // Lối tắt "Tìm đơn" ở tab Nhập đơn: mở Danh sách đơn trong Báo cáo, nút lọc "Tất cả", con trỏ ở ô tìm.
   function openOrderSearch() {
@@ -3462,6 +3556,9 @@
     $("rc-back").addEventListener("click", () => show("report"));
     $("settings-back").addEventListener("click", () => show("report"));
     $("monthly-back").addEventListener("click", () => show("report"));
+    $("history-back").addEventListener("click", () => show("report"));
+    $("history-body").addEventListener("click", onHistoryClick);
+    $("history-body").addEventListener("change", onHistoryChange);
     $("monthly-body").addEventListener("click", onMonthlyClick);
     $("monthly-body").addEventListener("input", e => {
       if (e.target.id === "mx-cat") mx.form.cat = e.target.value;
