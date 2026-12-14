@@ -19,6 +19,14 @@ begin
   update public.orders set status = 'delivered' where id = oid;
 end $$;
 grant execute on function public.t_giao_don(uuid) to authenticated;
+create function public.t_giao_don_kg(oid uuid, kg numeric) returns void language plpgsql as $$
+begin
+  insert into public.orders (id, customer_id, status, delivery_on) values (oid, '10000000-0000-0000-0000-0000000000a1', 'draft', private.vn_today());
+  insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values (oid, 'T-CM-1', kg, 100000, 'manual');
+  update public.orders set status = 'confirmed' where id = oid;
+  update public.orders set status = 'delivered' where id = oid;
+end $$;
+grant execute on function public.t_giao_don_kg(uuid, numeric) to authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
 set role authenticated;
 select public.t_giao_don('20000000-0000-0000-0000-0000000000d1');

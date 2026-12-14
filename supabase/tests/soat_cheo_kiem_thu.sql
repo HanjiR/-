@@ -48,6 +48,15 @@ exception when others then
   perform t.ok(name, false, sqlerrm);
 end $$;
 grant execute on all functions in schema t to authenticated, anon;
+-- Ca cần đơn giao ngày cũ: giả lập máy chủ ghi thay (như chuyển dữ liệu cũ), vẫn biết người giao.
+create function t.giao_ngay_cu(oid uuid) returns void language plpgsql as $$
+declare r text := current_user;
+begin
+  execute 'reset role';
+  update public.orders set status = 'delivered' where id = oid;
+  if r <> current_user then execute format('set local role %I', r); end if;
+end $$;
+grant execute on function t.giao_ngay_cu(uuid) to authenticated;
 
 -- Người dùng, khách, sản phẩm giả ------------------------------------------------------------
 insert into auth.users (id, email) values
@@ -262,7 +271,145 @@ select t.as_admin();
 select t.ok('4.09 Không chiết khấu: giữ như cũ, giảm 100.000 và 4.500', (select goods_change = -100000 and surcharge_change = -4500 from public.order_adjustments
   where order_line_id = t.line1('20000000-0000-0000-0000-00000000a403')));
 
--- @NHOM2
+-- ===== Mục 5: điều chỉnh làm tăng nợ phải trừ tiền trả trước =======================================================
+select t.as_user(:O);
+select t.runs('5.01 Giao đơn T5 1 kg × 100.000 cho khách B1; khách trả 300.000 (dư 200.000 trả trước)', $q$
+  select t.deliver1('20000000-0000-0000-0000-00000000a501'::uuid, '10000000-0000-0000-0000-0000000000b1', 1, 100000);
+  insert into public.payments (customer_id, amount, method, status) values ('10000000-0000-0000-0000-0000000000b1', 300000, 'cash', 'confirmed') $q$);
+select t.as_admin();
+select t.ok('5.02 Trước: nợ 0, trả trước 200.000', t.out('20000000-0000-0000-0000-00000000a501') = 0 and t.credit('10000000-0000-0000-0000-0000000000b1') = 200000);
+select t.as_user(:O);
+select t.runs('5.03 Chủ ghi tăng giá 50.000 (đã duyệt)', $q$
+  insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status)
+  values (t.line1('20000000-0000-0000-0000-00000000a501'), 'price_change', 50000, 'Lý do giả', 'approved') $q$);
+select t.as_admin();
+select t.ok('5.04 Sau: máy chủ trừ trả trước vào phần tăng: nợ 0, trả trước còn 150.000',
+  t.out('20000000-0000-0000-0000-00000000a501') = 0 and t.credit('10000000-0000-0000-0000-0000000000b1') = 150000,
+  t.out('20000000-0000-0000-0000-00000000a501') || ' / ' || t.credit('10000000-0000-0000-0000-0000000000b1'));
+-- Tăng nợ do bán hàng ghi, chờ duyệt: trừ lúc duyệt.
+select t.as_user(:O);
+insert into public.order_adjustments (id, order_line_id, kind, goods_change, reason, status)
+  values ('30000000-0000-0000-0000-00000000a505', t.line1('20000000-0000-0000-0000-00000000a501'), 'price_change', 30000, 'Lý do giả', 'pending');
+select t.as_admin();
+select t.ok('5.05 Đang chờ duyệt: chưa trừ', t.credit('10000000-0000-0000-0000-0000000000b1') = 150000);
+select t.as_user(:K);
+update public.order_adjustments set status = 'approved' where id = '30000000-0000-0000-0000-00000000a505';
+select t.as_admin();
+select t.ok('5.06 Kế toán duyệt: trừ ngay, nợ 0, trả trước 120.000', t.out('20000000-0000-0000-0000-00000000a501') = 0
+  and t.credit('10000000-0000-0000-0000-0000000000b1') = 120000, t.out('20000000-0000-0000-0000-00000000a501') || ' / ' || t.credit('10000000-0000-0000-0000-0000000000b1'));
+
+-- ===== Mục 6: hạn trả tính theo ngày giao (delivery_on của lần giao cuối), không theo giờ máy ghi =================
+-- Đơn ghi lại từ dữ liệu cũ: giao ngày (hôm nay − 30), nhưng giờ máy ghi là hôm nay.
+select t.as_user(:O);
+insert into public.orders (id, customer_id, status, delivery_on) values ('20000000-0000-0000-0000-00000000a601', '10000000-0000-0000-0000-0000000000a1', 'draft', t.vn_today() - 30);
+insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values ('20000000-0000-0000-0000-00000000a601', 'T-CM-1', 2, 100000, 'manual');
+update public.orders set status = 'confirmed' where id = '20000000-0000-0000-0000-00000000a601';
+select t.giao_ngay_cu('20000000-0000-0000-0000-00000000a601');
+select t.as_user(:K);
+select t.runs('6.01 Kế toán ghi trả 1 kg đơn giao cách đây 30 ngày (hạn 14 ngày)', $q$ select t.adj('20000000-0000-0000-0000-00000000a601', 'return', -1) $q$);
+select t.as_admin();
+select t.ok('6.02 Quá hạn theo ngày giao: phải chờ chủ duyệt', (select status = 'pending' from public.order_adjustments
+  where order_line_id = t.line1('20000000-0000-0000-0000-00000000a601')));
+
+-- ===== Mục 7: duyệt chậm không làm thành quá hạn ====================================================================
+-- Đơn giao cách đây 17 ngày; bán hàng ghi trả từ 4 ngày trước (lúc đó mới 13 ngày, còn hạn); kế toán duyệt hôm nay.
+select t.as_user(:O);
+insert into public.orders (id, customer_id, status, delivery_on) values ('20000000-0000-0000-0000-00000000a701', '10000000-0000-0000-0000-0000000000a1', 'draft', t.vn_today() - 17);
+insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values ('20000000-0000-0000-0000-00000000a701', 'T-CM-1', 2, 100000, 'manual');
+update public.orders set status = 'confirmed' where id = '20000000-0000-0000-0000-00000000a701';
+select t.giao_ngay_cu('20000000-0000-0000-0000-00000000a701');
+select t.as_user(:A);
+insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason, reason_code)
+  values ('30000000-0000-0000-0000-00000000a701', t.line1('20000000-0000-0000-0000-00000000a701'), 'return', -1, 'Lý do giả', 'changed_mind');
+select t.as_admin();
+alter table public.order_adjustments disable trigger b_stamp_created;
+alter table public.order_adjustments disable trigger c_guard;
+update public.order_adjustments set created_at = now() - interval '4 days' where id = '30000000-0000-0000-0000-00000000a701';
+alter table public.order_adjustments enable trigger c_guard;
+alter table public.order_adjustments enable trigger b_stamp_created;
+select t.as_user(:K);
+select t.runs('7.01 Kế toán duyệt trả hàng ghi lúc còn hạn (ghi ngày 13, duyệt ngày 17): được', $q$
+  update public.order_adjustments set status = 'approved' where id = '30000000-0000-0000-0000-00000000a701' $q$);
+-- Ghi lúc đã quá hạn thì kế toán vẫn không tự duyệt được.
+select t.as_user(:A);
+insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason, reason_code)
+  values ('30000000-0000-0000-0000-00000000a702', t.line1('20000000-0000-0000-0000-00000000a701'), 'return', -1, 'Lý do giả', 'changed_mind');
+select t.as_user(:K);
+select t.blocked_with('7.02 Ghi lúc đã quá hạn (ngày 17): kế toán duyệt bị chặn, chỉ chủ', 'HH86_LATE_RETURN_OWNER_ONLY', $q$
+  update public.order_adjustments set status = 'approved' where id = '30000000-0000-0000-0000-00000000a702' $q$);
+
+-- ===== Mục 8: hủy đơn và trả hàng chồng nhau ========================================================================
+-- (a) Bán 5 kg, trả 2 kg, 2 kg về hỏng khách chịu (máy chủ ghi "khách chịu hàng hỏng"), rồi hủy cả đơn.
+select t.as_user(:O);
+select t.runs('8.01 Giao T8 5 kg × 100.000, trả 2 kg (đã duyệt)', $q$
+  select t.deliver1('20000000-0000-0000-0000-00000000a801'::uuid, '10000000-0000-0000-0000-0000000000a1', 5, 100000);
+  insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason, status, reason_code)
+  values ('30000000-0000-0000-0000-00000000a801', t.line1('20000000-0000-0000-0000-00000000a801'), 'return', -2, 'Lý do giả', 'approved', 'changed_mind') $q$);
+select t.runs('8.02 Ghi 2 kg hàng về hỏng, khách chịu', $q$
+  insert into public.returned_goods (id, order_id, adjustment_id, qty, condition, payer)
+  values ('60000000-0000-0000-0000-00000000a801', '20000000-0000-0000-0000-00000000a801', '30000000-0000-0000-0000-00000000a801', 2, 'discard', 'customer') $q$);
+select t.as_admin();
+select t.ok('8.03 Trước khi hủy: khách nợ 500.000 (3 kg + 2 kg hỏng khách chịu)', t.out('20000000-0000-0000-0000-00000000a801') = 500000, t.out('20000000-0000-0000-0000-00000000a801')::text);
+select t.as_user(:O);
+select t.runs('8.04 Chủ hủy cả đơn (Hủy việc giao)', $q$
+  insert into public.delivery_reversals (order_id, customer_id, kind, reason, status)
+  values ('20000000-0000-0000-0000-00000000a801', '10000000-0000-0000-0000-0000000000a1', 'cancel_order', 'Khách trả hết (giả)', 'approved') $q$);
+select t.as_admin();
+select t.ok('8.05 Sau khi hủy: vẫn còn khoản khách chịu 2 kg hỏng = 200.000', t.out('20000000-0000-0000-0000-00000000a801') = 200000, t.out('20000000-0000-0000-0000-00000000a801')::text);
+-- (c) Hàng về của mọi nguồn trên một dòng không vượt số đã giao: 2 kg (lần trả) + tối đa 3 kg (lần hủy).
+select t.as_user(:O);
+select t.blocked_with('8.06 Ghi thêm 5 kg hỏng theo lần hủy (đã có 2 kg từ lần trả, giao 5 kg): bị chặn', 'HH86_RG_QTY_TOO_MUCH', $q$
+  insert into public.returned_goods (order_id, order_line_id, reversal_id, qty, condition, payer)
+  select '20000000-0000-0000-0000-00000000a801', t.line1('20000000-0000-0000-0000-00000000a801'), id, 5, 'discard', 'shop'
+    from public.delivery_reversals where order_id = '20000000-0000-0000-0000-00000000a801' $q$);
+select t.runs('8.07 Ghi 3 kg hỏng theo lần hủy: được (tổng 5 kg)', $q$
+  insert into public.returned_goods (order_id, order_line_id, reversal_id, qty, condition, payer)
+  select '20000000-0000-0000-0000-00000000a801', t.line1('20000000-0000-0000-0000-00000000a801'), id, 3, 'discard', 'shop'
+    from public.delivery_reversals where order_id = '20000000-0000-0000-0000-00000000a801' $q$);
+select t.as_admin();
+select t.ok('8.08 Tổng hàng về của dòng = 5 kg', (select sum(qty) = 5 from public.returned_goods where order_id = '20000000-0000-0000-0000-00000000a801' and voided_at is null));
+-- Bỏ dòng 2 kg khách chịu: khoản nợ hàng hỏng cũng bỏ theo.
+select t.as_user(:O);
+select t.runs('8.09 Bỏ dòng 2 kg khách chịu (ghi nhầm)', $q$
+  update public.returned_goods set void_reason = 'Ghi nhầm (giả)' where id = '60000000-0000-0000-0000-00000000a801' $q$);
+select t.as_admin();
+select t.ok('8.10 Bỏ dòng: khách không còn nợ phần hàng hỏng', t.out('20000000-0000-0000-0000-00000000a801') = 0, t.out('20000000-0000-0000-0000-00000000a801')::text);
+select t.ok('8.11 Hủy việc giao khóa đơn khi kiểm (FOR UPDATE)', (select prosrc ~* 'for update' from pg_proc where proname = 'reversal_check'));
+
+-- ===== Mục 10: ghi trả hàng và cước trong một lần gọi máy chủ, gửi lại không ghi lặp ================================
+select t.as_user(:O);
+select t.runs('10.01 Giao T10 3 kg', $q$ select t.deliver1('20000000-0000-0000-0000-00000000aa01'::uuid, '10000000-0000-0000-0000-0000000000a1', 3, 100000) $q$);
+select t.runs('10.02 Ghi trả 1 kg kèm cước 30.000 trong một lần gọi', $q$
+  select public.hh86_ghi_tra_hang('30000000-0000-0000-0000-00000000aa01', t.line1('20000000-0000-0000-0000-00000000aa01'), 1, 'Lý do giả', 'changed_mind', 'approved',
+    '{"payer_case": "shop_absorbed", "amount": 30000, "method": "cash"}'::jsonb) $q$);
+select t.runs('10.03 Gửi lại đúng lần đó (mất mạng, bấm lại)', $q$
+  select public.hh86_ghi_tra_hang('30000000-0000-0000-0000-00000000aa01', t.line1('20000000-0000-0000-0000-00000000aa01'), 1, 'Lý do giả', 'changed_mind', 'approved',
+    '{"payer_case": "shop_absorbed", "amount": 30000, "method": "cash"}'::jsonb) $q$);
+select t.as_admin();
+select t.ok('10.04 Chỉ có 1 lần trả 1 kg và 1 dòng cước 30.000 gắn với lần trả', (select count(*) = 1 from public.order_adjustments where order_line_id = t.line1('20000000-0000-0000-0000-00000000aa01'))
+  and (select count(*) = 1 and min(amount) = 30000 and min(adjustment_id::text) = '30000000-0000-0000-0000-00000000aa01' from public.return_shippings where order_id = '20000000-0000-0000-0000-00000000aa01'));
+-- Cước lỗi thì lần trả cũng không được ghi (cùng một giao dịch).
+select t.as_user(:O);
+select t.blocked('10.05 Cước số tiền âm: cả lần gọi bị chặn', $q$
+  select public.hh86_ghi_tra_hang('30000000-0000-0000-0000-00000000aa02', t.line1('20000000-0000-0000-0000-00000000aa01'), 1, 'Lý do giả', 'changed_mind', 'approved',
+    '{"payer_case": "shop_absorbed", "amount": -5, "method": "cash"}'::jsonb) $q$);
+select t.as_admin();
+select t.ok('10.06 Không có lần trả thứ hai (không còn hàng trừ mà thiếu cước)', not exists (select 1 from public.order_adjustments where id = '30000000-0000-0000-0000-00000000aa02'));
+select t.as_user(:A);
+select t.runs('10.07 Bán hàng gọi được, không kèm cước (chờ duyệt)', $q$
+  select public.hh86_ghi_tra_hang('30000000-0000-0000-0000-00000000aa03', t.line1('20000000-0000-0000-0000-00000000aa01'), 1, 'Lý do giả', 'changed_mind', 'approved', null) $q$);
+select t.as_admin();
+select t.ok('10.08 Bán hàng ghi thì chờ duyệt (hàm không cho thêm quyền)', (select status = 'pending' from public.order_adjustments where id = '30000000-0000-0000-0000-00000000aa03'));
+select t.as_user(:BB);
+select t.blocked('10.09 Bán hàng B không ghi được cho khách của A', $q$
+  select public.hh86_ghi_tra_hang('30000000-0000-0000-0000-00000000aa04', t.line1('20000000-0000-0000-0000-00000000aa01'), 1, 'Lý do giả', 'changed_mind', 'approved', null) $q$);
+
+-- ===== Mục 11: tổng phải trả bằng 0 thì không tạo khoản thu 0đ =====================================================
+select t.as_user(:O);
+select t.blocked('11.01 Máy chủ không nhận khoản thu 0đ (app phải bỏ qua, không gửi)', $q$
+  insert into public.payments (customer_id, amount, method, status) values ('10000000-0000-0000-0000-0000000000a1', 0, 'cash', 'confirmed') $q$);
+
+-- @HET
 
 -- Kết quả -----------------------------------------------------------------------------------
 select t.as_admin();

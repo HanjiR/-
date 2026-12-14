@@ -288,7 +288,8 @@
   // Ai được làm gì với đơn (máy chủ cũng chặn): sửa và hủy: chủ, bán hàng; điều chỉnh: chủ, kế toán, bán hàng.
   const canEditOrder = () => me && (me.role === "owner" || me.role === "sales");
   const canAdjust = () => me && (me.role === "owner" || me.role === "accountant" || me.role === "sales");
-  const deliveredDateOf = o => o.deliveredAt ? vnParts(o.deliveredAt).date : o.deliveryOn;
+  // Soát chéo mục 6: ngày giao = ngày giao của lần giao cuối (delivery_on), như máy chủ; không có thì theo giờ máy ghi.
+  const deliveredDateOf = o => o.deliveryOn || (o.deliveredAt ? vnParts(o.deliveredAt).date : null);
   function adjText(g) {
     const r0 = g.rows[0], p = productOf(r0.sku);
     if (g.kind === "price_change") return t("adj.row.price_change", { amount: money(g.goods) });
@@ -1042,7 +1043,7 @@
     }
     if (mode === "redate") Object.assign(of, { date: o.deliveryOn || D.today, reason: o.deliveryDateReason || "" });
     if (mode === "adj") { Object.assign(of, { lineId: o.lines.length ? o.lines[0].id : "", kind: "short", qty: "", toSku: "", toPrice: "", dir: "down", amount: "", reason: "",
-      fixKey: "", fixSku: "", fixQty: "", fixPrice: "" }); initReasonShip(""); }
+      fixKey: "", fixSku: "", fixQty: "", fixPrice: "", reqId: crypto.randomUUID() }); initReasonShip(""); }
     if (mode === "cost") Object.assign(of, { from: from || "sheet",
       costs: Object.fromEntries(o.lines.map(l => [l.id, { cost: l.cost ? String(l.cost.cost) : "", note: "" }])),
       expKind: "foam", expAmount: "", expNote: "" });
@@ -1676,8 +1677,14 @@
         { order_line_id: line.id, kind: "wrong_item", sku: of.toSku, unit_price: Math.round(Number(of.toPrice)), qty_change: q, reason: r, ...st }];
     } else rows = [{ order_line_id: line.id, kind: of.kind, qty_change: -q, reason: r, ...(ret ? { reason_code: of.code } : {}), ...st }];
     of.busy = true; renderOform();
+    // Soát chéo mục 10: trả hàng (kèm cước nếu có) ghi trong một lần gọi máy chủ, cùng một giao dịch.
+    // Mã lần ghi tạo một lần khi mở ô; bấm lại sau khi mất mạng thì máy chủ trả kết quả cũ, không ghi lặp.
+    if (ret) {
+      const res = await must(sb.rpc("hh86_ghi_tra_hang", { p_id: of.reqId, p_line: line.id, p_qty: q, p_reason: r, p_code: of.code || null,
+        p_status: st.status || "pending", p_ship: ship }));
+      return t(res && res.status === "approved" ? "adj.savedApproved" : "adj.savedPending", { no: o.no }) + shipSavedText(ship);
+    }
     const saved = await must(sb.from("order_adjustments").insert(rows).select("id, status"));
-    if (ship) await insertShip(o, ship, { adjustment_id: saved[0].id });
     return t(saved.every(x => x.status === "approved") ? "adj.savedApproved" : "adj.savedPending", { no: o.no }) + shipSavedText(ship);
   }
 
@@ -1714,7 +1721,7 @@
       // Duyệt lãi (chủ): đơn người khác ghi, kể cả đơn đã giao, đến khi chủ duyệt. Không chặn giao hàng.
       if (owner && (o.status === "confirmed" || o.status === "delivered") && !o.profitApprovedAt) items.push({ type: "profit", c, o, at: "" });
       L.adjustmentGroups(o.adjustments).filter(g => g.status === "pending").forEach(g => {
-        const late = L.isLateAdjustment(g.kind, deliveredDateOf(o), D.today, D.returnDays);
+        const late = L.isLateAdjustment(g.kind, deliveredDateOf(o), L.lateCheckDate(g.at, D.today), D.returnDays);
         items.push({ type: "adj", c, o, g, late, at: g.at });
       });
     }));
@@ -2978,10 +2985,13 @@
       if (paidNow) {
         try {
           // Tiền trả ngay gắn với đơn này: máy chủ trừ vào đơn này trước, dư thì trừ nợ cũ, còn dư là tiền trả trước.
-          paidAmount = o.paidAmount === null ? Number(saved.grand_total) : o.paidAmount;
-          const p = await must(sb.from("payments").insert({ customer_id: c.id, order_id: id, amount: paidAmount, method: o.paidMethod,
-            status: "confirmed" }).select("status").single());
-          payPending = p.status === "pending";
+          paidAmount = L.paidNowAmount(o.paidAmount, Number(saved.grand_total));
+          // Soát chéo mục 11: tổng phải trả bằng 0 thì không tạo khoản thu 0 đ.
+          if (paidAmount > 0) {
+            const p = await must(sb.from("payments").insert({ customer_id: c.id, order_id: id, amount: paidAmount, method: o.paidMethod,
+              status: "confirmed" }).select("status").single());
+            payPending = p.status === "pending";
+          }
         } catch (er) { payErr = er; }
       }
     } catch (er) {

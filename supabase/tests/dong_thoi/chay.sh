@@ -45,6 +45,22 @@ song_song $O "select t_giao_don('20000000-0000-0000-0000-0000000000d2');" \
 ok "2.04 Giao đơn (trừ trả trước) cùng lúc thu tiền: nợ không âm" "$(q "select coalesce(min(total_outstanding), 0) >= 0 from public.receivable_balances where customer_id = '$C1'")" "$(q "select string_agg(total_outstanding::text, ',') from public.receivable_balances where customer_id = '$C1'")"
 ok "2.05 Tiền khách: đã trả 300.000 = nợ 200.000 + trả trước 100.000" "$(q "select (select coalesce(sum(total_outstanding),0) from public.receivable_balances where customer_id = '$C1') = 0 and private.credit_free('$C1') = 100000")" "trả trước $(q "select private.credit_free('$C1')")"
 
+# ---- Mục 8b: bán hàng ghi trả hàng cùng lúc chủ hủy cả đơn ------------------------------------------------------
+dung
+L1=$(q "select id from public.order_lines where order_id = '20000000-0000-0000-0000-0000000000d1'")
+song_song $A "insert into public.order_adjustments (order_line_id, kind, qty_change, reason, reason_code) values ('$L1', 'return', -1, 'Lý do giả', 'changed_mind');" \
+          $O "insert into public.delivery_reversals (order_id, customer_id, kind, reason, status) values ('20000000-0000-0000-0000-0000000000d1', '$C1', 'cancel_order', 'Hủy (giả)', 'approved');" 2
+ok "8.20 Trả hàng và hủy đơn cùng lúc: không có cả đơn đã hủy lẫn trả hàng đang chờ" "$(q "select not (exists (select 1 from public.orders where id = '20000000-0000-0000-0000-0000000000d1' and status = 'cancelled') and exists (select 1 from public.order_adjustments where order_line_id = '$L1' and status = 'pending'))")" "trạng thái $(q "select status from public.orders where id = '20000000-0000-0000-0000-0000000000d1'"), chờ $(q "select count(*) from public.order_adjustments where order_line_id = '$L1' and status = 'pending'")"
+ok "8.21 Phiên sau bị chặn với lý do có trả hàng đang chờ" "$(grep -q HH86_REVERSAL_ADJ_PENDING /tmp/dt2.out && echo t || echo f)" "$(grep -m1 ERROR /tmp/dt2.out)"
+
+# ---- Mục 1: hai người cùng ghi trả 6 kg trên dòng 10 kg ----------------------------------------------------------
+dung
+q "select set_config('request.jwt.claim.sub', '$O', false); set role authenticated; select public.t_giao_don_kg('20000000-0000-0000-0000-0000000000d3', 10)" >/dev/null
+L3=$(q "select id from public.order_lines where order_id = '20000000-0000-0000-0000-0000000000d3'")
+song_song $O "insert into public.order_adjustments (order_line_id, kind, qty_change, reason, reason_code, status) values ('$L3', 'return', -6, 'Lý do giả', 'changed_mind', 'approved');" \
+          $K "insert into public.order_adjustments (order_line_id, kind, qty_change, reason, reason_code, status) values ('$L3', 'return', -6, 'Lý do giả', 'changed_mind', 'approved');" 2
+ok "1.30 Hai người cùng ghi trả 6 kg (dòng 10 kg): đơn không âm" "$(q "select private.order_sku_qty('20000000-0000-0000-0000-0000000000d3', 'T-CM-1') >= 0")" "còn $(q "select private.order_sku_qty('20000000-0000-0000-0000-0000000000d3', 'T-CM-1')") kg"
+
 echo "Thao tác đồng thời: $pass đạt, $fail không đạt"
 sudo -u postgres dropdb --if-exists $DB 2>/dev/null
 [ $fail -eq 0 ]

@@ -34,5 +34,19 @@ ef = L.effectiveLines(o);
 ok("4.13 Trả hết: không còn dòng, chiết khấu 0, tổng 0", ef.rows.length === 0 && ef.discount === 0 && ef.total === 0, ef);
 ok("4.14 Đơn không chiết khấu: chiết khấu 0", L.effectiveLines({ goods: 100, surcharge: 0, lines: [], adjustments: [] }).discount === 0);
 
+// Mục 11: "đã trả ngay" với tổng phải trả 0: không gửi khoản thu (máy chủ không nhận khoản thu 0 đ).
+const pn = typeof L.paidNowAmount === "function" ? L.paidNowAmount : (pa, g) => (pa === null ? g : pa);
+ok("11.01 Tổng 0, để mặc định (bằng tổng đơn): số gửi = 0 → bỏ qua", pn(null, 0) === 0, pn(null, 0));
+ok("11.02 App có hàm quyết định có gửi khoản thu không", typeof L.paidNowAmount === "function");
+ok("11.03 Tổng 500.000, để mặc định: gửi 500.000", pn(null, 500000) === 500000);
+ok("11.04 Khách đưa 300.000: gửi 300.000", pn(300000, 500000) === 300000);
+ok("11.05 Tổng âm hay số lạ: không gửi", pn(null, -5) === 0 && pn(null, NaN) === 0);
+
+// Mục 6, 7: quá hạn trả tính theo ngày giao và ngày người bán ghi.
+ok("6.10 Giao 01/12, ghi 15/12 (14 ngày): chưa quá hạn", !L.isLateAdjustment("return", "2026-12-01", "2026-12-15", 14));
+ok("6.11 Giao 01/12, ghi 16/12: quá hạn", L.isLateAdjustment("return", "2026-12-01", "2026-12-16", 14));
+ok("7.10 Ngày dùng để xét hạn lúc duyệt = ngày ghi (theo giờ Việt Nam), không phải hôm duyệt", typeof L.lateCheckDate === "function"
+  && L.lateCheckDate("2026-12-12T16:30:00Z", "2026-12-20") === "2026-12-12" && L.lateCheckDate(null, "2026-12-20") === "2026-12-20");
+
 console.log(`Soát chéo (logic): ${pass} đạt, ${fail} không đạt`);
 process.exit(fail ? 1 : 0);
