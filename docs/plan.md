@@ -1486,6 +1486,7 @@ Việc cần làm:
     - Máy chủ (migration `20261215100000_duyet_ca_nhom.sql`, chỉ thêm một quy tắc kiểm sau mỗi lệnh sửa trạng thái): duyệt hoặc từ chối thiếu bản ghi của cùng lần gửi, hoặc lẫn duyệt và từ chối trong cùng nhóm, thì báo `HH86_ADJUST_GROUP_SPLIT` và không lưu gì.
     - Đã kiểm các thao tác khác: trả hàng (`hh86_ghi_tra_hang`) và hủy việc giao (`hh86_ghi_huy_giao`) mỗi lần chỉ tạo một bản ghi chờ duyệt; giao nhầm hàng tạo hai bản ghi cùng dòng (đã cùng nhóm); hàng hoàn về không có bước chờ duyệt (bản ghi "khách chịu" do máy chủ tạo, đã duyệt sẵn). Không cùng vấn đề.
     - Bộ thử: SQL G1.01–G1.11 (cách cũ tái hiện đúng 280.000); trình duyệt (3 vai, cách gộp cũ thì 6 ca không đạt): bán hàng gửi một lần, chủ và kế toán thấy một mục, duyệt cả nhóm, từ chối cả nhóm, máy chủ chặn thì báo bằng lời.
+    - 15/12/2026 **đã áp và đưa lên** (chủ duyệt): bản chạy thử có đủ đến `20261215100000` (trước khi áp: 23/23 bộ thử đạt trên bản chạy thử, trong giao dịch rồi hủy). App lên Cloudflare: Version `74adeb04`, 13/13 file khớp. Sao lưu thủ công: 31/31 bảng, dòng Cài đặt đủ 19 cột. Chờ chủ tự thử trên điện thoại.
 
 **Việc để làm sau:**
 - (ghi 14/12/2026) Chủ hủy đơn **chưa giao** kèm cước vẫn là hai lần gọi máy chủ (đổi đơn sang đã hủy, rồi ghi cước). Làm thành một lần gọi, chống ghi lặp, như `hh86_ghi_huy_giao`.
