@@ -24,6 +24,13 @@ song_song() {
   ( printf '%s\nbegin;\n%s\ncommit;\n' "$(as "$3")" "$4" | $P >/tmp/dt2.out 2>&1 ) &
   wait
 }
+# Như trên, nhưng đoạn 1 hủy bỏ (rollback) thay vì chốt.
+song_song_bo() {
+  ( printf '%s\nbegin;\n%s\nselect pg_sleep(%s);\nrollback;\n' "$(as "$1")" "$2" "$5" | $P >/tmp/dt1.out 2>&1 ) &
+  sleep 0.5
+  ( printf '%s\nbegin;\n%s\ncommit;\n' "$(as "$3")" "$4" | $P >/tmp/dt2.out 2>&1 ) &
+  wait
+}
 O=00000000-0000-0000-0000-00000000000a; K=00000000-0000-0000-0000-00000000000b; A=00000000-0000-0000-0000-00000000000c
 C1=10000000-0000-0000-0000-0000000000a1
 
@@ -144,6 +151,51 @@ q "create trigger x_cham after insert on public.receivables for each row execute
 song_song $O "update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-0000000000e1';" \
           $A "update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-0000000000e2';" 0
 ok "P.03 Hai người cùng giao hai đơn của một khách: không khóa chéo, cả hai đơn đã giao" "$(q "select (select count(*) from public.orders where id in ('20000000-0000-0000-0000-0000000000e1', '20000000-0000-0000-0000-0000000000e2') and status = 'delivered') = 2")" "$(grep -h -m1 ERROR /tmp/dt1.out /tmp/dt2.out)"
+
+# ---- 15/12/2026 mục 4: hai phiên cùng ghi hàng hoàn về cho một lần trả 2 kg (dòng 5 kg) -------------------------------
+hh_dung() {
+  dung
+  q "select set_config('request.jwt.claim.sub', '$O', false); set role authenticated; select public.t_giao_don_kg('20000000-0000-0000-0000-0000000000f1', 5)" >/dev/null
+  LF=$(q "select id from public.order_lines where order_id = '20000000-0000-0000-0000-0000000000f1'")
+  q "select set_config('request.jwt.claim.sub', '$O', false); set role authenticated; insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason, reason_code, status) values ('40000000-0000-0000-0000-0000000000f1', '$LF', 'return', -2, 'Lý do giả', 'changed_mind', 'approved')" >/dev/null
+}
+RG="insert into public.returned_goods (order_id, adjustment_id, qty, condition) values ('20000000-0000-0000-0000-0000000000f1', '40000000-0000-0000-0000-0000000000f1'"
+hh_dung
+song_song $O "$RG, 2, 'resell');" $O "$RG, 2, 'resell');" 2
+ok "H4.01 Hai phiên cùng ghi 2 kg cho lần trả 2 kg: chỉ một phiên được" "$(q "select (select coalesce(sum(qty), 0) from public.returned_goods where voided_at is null) = 2")" "đã ghi $(q "select coalesce(sum(qty), 0) from public.returned_goods where voided_at is null") kg"
+ok "H4.02 Phiên sau bị chặn vì vượt số của lần trả" "$(grep -q HH86_RG_QTY_TOO_MUCH /tmp/dt2.out && echo t || echo f)" "$(grep -m1 ERROR /tmp/dt2.out)"
+hh_dung
+song_song $O "$RG, 1, 'resell');" $O "$RG, 1, 'resell');" 2
+ok "H4.03 Hai phiên cùng ghi 1 kg: cả hai được (đủ 2 kg)" "$(q "select (select coalesce(sum(qty), 0) from public.returned_goods where voided_at is null) = 2")" "$(grep -h -m1 ERROR /tmp/dt1.out /tmp/dt2.out)"
+hh_dung
+song_song_bo $O "$RG, 2, 'resell');" $O "$RG, 2, 'resell');" 2
+ok "H4.04 Phiên trước hủy bỏ: phiên sau ghi 2 kg được" "$(q "select (select coalesce(sum(qty), 0) from public.returned_goods where voided_at is null) = 2")" "$(grep -m1 ERROR /tmp/dt2.out)"
+
+# ---- 15/12/2026 mục 5: thu tiền cùng lúc với bỏ dòng cước (khách chỉ còn nợ cước 70.000) ----------------------------------
+cuoc_dung() {
+  dung
+  q "insert into public.payments (customer_id, amount, method, status) values ('$C1', 100000, 'cash', 'confirmed')" >/dev/null   # trả hết đơn 100.000
+  q "select set_config('request.jwt.claim.sub', '$O', false); set role authenticated; insert into public.return_shippings (id, order_id, payer_case, amount, method) values ('40000000-0000-0000-0000-0000000000c1', '20000000-0000-0000-0000-0000000000d1', 'shop_billed', 70000, 'cash')" >/dev/null
+}
+THU="insert into public.payments (customer_id, amount, method, status) values ('$C1', 70000, 'transfer', 'confirmed');"
+BO="update public.return_shippings set void_reason = 'Ghi nhầm (giả)' where id = '40000000-0000-0000-0000-0000000000c1';"
+# Số kiểm: tổng nợ, trả trước, tiền còn kẹt ở khoản nợ đã bỏ (phân bổ ròng; lúc giải phóng máy chủ ghi một phân bổ âm).
+KET="(select coalesce(sum(pa.goods_part + pa.surcharge_part), 0) from public.payment_allocations pa join public.receivables r on r.id = pa.receivable_id where r.voided_at is not null)"
+kq() { echo "nợ $(q "select coalesce(sum(total_outstanding), 0) from public.receivable_balances where customer_id = '$C1'"), trả trước $(q "select private.credit_free('$C1')"), kẹt $(q "select $KET"); $(grep -h -m1 -i 'ERROR\|deadlock' /tmp/dt1.out /tmp/dt2.out)"; }
+# Đạt khi đúng số và không phiên nào báo lỗi (kể cả khóa chéo).
+dat() { grep -q -i 'ERROR\|deadlock' /tmp/dt1.out /tmp/dt2.out && { echo f; return; }; q "select (select coalesce(sum(total_outstanding), 0) from public.receivable_balances where customer_id = '$C1') = $1 and private.credit_free('$C1') = $2 and ($KET) = 0"; }
+cuoc_dung
+song_song $K "$THU" $O "$BO" 2
+ok "C5.01 Thu 70.000 trước, bỏ cước sát sau: nợ 0, trả trước 70.000, không tiền kẹt" "$(dat 0 70000)" "$(kq)"
+cuoc_dung
+song_song $O "$BO" $K "$THU" 2
+ok "C5.02 Bỏ cước trước, thu 70.000 sát sau: nợ 0, trả trước 70.000" "$(dat 0 70000)" "$(kq)"
+cuoc_dung
+song_song_bo $K "$THU" $O "$BO" 2
+ok "C5.03 Lần thu bị hủy bỏ, bỏ cước vẫn xong: nợ 0, trả trước 0" "$(dat 0 0)" "$(kq)"
+cuoc_dung
+song_song_bo $O "$BO" $K "$THU" 2
+ok "C5.04 Lệnh bỏ cước bị hủy bỏ, lần thu trừ vào cước: nợ 0, trả trước 0" "$(dat 0 0)" "$(kq)"
 
 echo "Thao tác đồng thời: $pass đạt, $fail không đạt"
 sudo -u postgres dropdb --if-exists $DB 2>/dev/null
