@@ -91,9 +91,11 @@ v as (
     join (select adjustment_id, sum(qty) q from public.returned_goods where customer_id = cid and voided_at is null and adjustment_id is not null group by adjustment_id) s on s.adjustment_id = a.id
    where s.q > -a.qty_change or a.status <> 'approved'
   union all
-  select 'R5_vuot_giao', format('cọc %s: trừ cọc đã duyệt + chờ %s > số cọc %s', p.id, u.s, p.amount) from pay p
+  -- Trừ cọc không quá số cọc cộng phần cọc máy chủ trả lại (giải phóng về cọc sau khi trả hàng, hủy đơn...). Sửa 15/12/2026.
+  select 'R5_vuot_giao', format('cọc %s: trừ cọc đã duyệt + chờ %s > số cọc %s + cọc được trả lại %s', p.id, u.s, p.amount, coalesce(cr.s, 0)) from pay p
     join (select payment_id, sum(amount) s from public.deposit_uses where customer_id = cid and status in ('approved', 'pending') group by payment_id) u on u.payment_id = p.id
-   where u.s > p.amount
+    left join (select payment_id, sum(goods_part + surcharge_part) s from public.credit_releases where customer_id = cid and to_deposit group by payment_id) cr on cr.payment_id = p.id
+   where u.s > p.amount + coalesce(cr.s, 0)
   union all
   -- R6 mỗi đơn đã giao có đúng một khoản nợ đơn còn hiệu lực; đơn chưa giao, đã hủy thì không có.
   select 'R6_no_cua_don', format('đơn %s (%s) có %s khoản nợ đơn còn hiệu lực', o.id, o.status, n) from public.orders o

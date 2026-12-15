@@ -1508,6 +1508,7 @@ Việc cần làm:
 - (ghi 14/12/2026) Chủ hủy đơn **chưa giao** kèm cước vẫn là hai lần gọi máy chủ (đổi đơn sang đã hủy, rồi ghi cước). Làm thành một lần gọi, chống ghi lặp, như `hh86_ghi_huy_giao`.
 - (ghi 15/12/2026, Codex soát `835e392`–`907338c`, chủ bảo **không sửa**) Hủy đơn có **nhiều lần trả hàng** mà khách chịu cả hai lần: khoản thu thêm có thể lệch 1 đồng khi làm tròn đúng nửa đồng. Ví dụ: 2 kg, giá 101.000, chiết khấu 1.000, thu thêm 4,5%, trả hai lần mỗi lần 1 kg, khách chịu cả hai, hủy đơn thì thu thêm 9.045 thành 9.046.
 - (ghi 15/12/2026, chủ bảo **chỉ ghi, không sửa**) Sửa số lượng đơn sau "Đưa về chưa giao" làm sai giới hạn hàng hoàn về của **lần giao cũ** (giới hạn đang tính theo số lượng hiện tại của dòng). Sửa đúng cần lưu số lượng theo từng lần giao, tức là **đổi bảng**. Trong lúc chạy thật dùng quy tắc: **ghi hàng hoàn về của lần giao cũ xong rồi mới sửa số lượng đơn.**
+- (ghi 15/12/2026, chủ bảo **giữ như hiện nay**) Trừ cọc vào một đơn đã hết nợ: máy chủ vẫn nhận và trừ sang đơn khác của cùng khách. Tiền khớp (cọc giảm đúng bằng số nợ đơn kia giảm). Cân nhắc chặn (báo "đơn này không còn nợ") nếu khi dùng thật gây nhầm.
 - (ghi 15/12/2026, chủ bảo **chỉ ghi, không sửa**) Lệch 0,5 đồng ở giá vốn âm (làm tròn nửa đồng khi giá vốn của phần bớt là số âm).
 
 **Còn chờ chủ quyết:**
