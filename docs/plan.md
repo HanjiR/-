@@ -1488,9 +1488,27 @@ Việc cần làm:
     - Bộ thử: SQL G1.01–G1.11 (cách cũ tái hiện đúng 280.000); trình duyệt (3 vai, cách gộp cũ thì 6 ca không đạt): bán hàng gửi một lần, chủ và kế toán thấy một mục, duyệt cả nhóm, từ chối cả nhóm, máy chủ chặn thì báo bằng lời.
     - 15/12/2026 **đã áp và đưa lên** (chủ duyệt): bản chạy thử có đủ đến `20261215100000` (trước khi áp: 23/23 bộ thử đạt trên bản chạy thử, trong giao dịch rồi hủy). App lên Cloudflare: Version `74adeb04`, 13/13 file khớp. Sao lưu thủ công: 31/31 bảng, dòng Cài đặt đủ 19 cột. Chờ chủ tự thử trên điện thoại.
 
+  - 15/12/2026: **bộ thử ngẫu nhiên** (`supabase/tests/ngau_nhien/`, dữ liệu giả, CSDL tạm cục bộ): chuỗi thao tác ngẫu nhiên của chủ, kế toán, bán hàng; sau mỗi bước kiểm công nợ, số âm, tiền thu = phân bổ + trả trước + cọc, lãi tháng máy chủ = app, không vượt số giao. Vỡ quy tắc thì thu gọn thành chuỗi tối thiểu.
+  - 15/12/2026: **sửa 6 lỗi** (bộ thử ngẫu nhiên và Codex soát `cdb5910`). Điểm lưu: `9f2c852`. Mỗi lỗi có test tái hiện (chạy trên mã cũ thì hỏng) trong bộ thử thường. Không thêm cột, không đổi quyền.
+    - **Mục 1–3** (migration `20261215200000_gia_hieu_luc.sql`, commit `fae9a9e`, `ec00c55`):
+      - **Quyết định:** trả hàng, giao thiếu, giao nhầm, "Sửa ghi sai" bớt hàng tính theo **giá hiệu lực hiện tại của dòng** (đã gồm đổi giá và phần chiết khấu chia cho dòng). Dòng chia thành "nhóm giá" (cùng sản phẩm, cùng giá); bớt q trong Q thì nhóm còn giá trị × (Q − q) / Q, bớt hết thì về đúng 0. Ví dụ A (2 kg 80.000, sửa giá 45.000, trả hết) nợ 0; ví dụ B (5 kg × 200.000, 4,5%, giảm 100.000, trả hết) nợ 0. Đổi giá chia đều cho số còn giữ: đơn 5 kg × 300.000 giao thiếu 1 kg, giảm 50.000, trả 2 kg thì mỗi kg trả bớt 287.500 (test `phan2` mục 62 sửa từ 550.000 thành 575.000).
+      - Dòng có nhiều mức giá mà ghi trả không kèm giá: lấy mức giá gốc nếu đủ số, không thì mức khác đủ số; không mức nào đủ thì báo `HH86_ADJUST_MIXED_PRICE` (ghi từng phần).
+      - Máy chủ chặn giao nhầm sang cùng sản phẩm (`HH86_WRONG_ITEM_SAME_SKU`).
+      - "Sửa ghi sai" bớt số lượng trên đơn có chiết khấu giảm chiết khấu theo tỉ lệ như trả hàng (5 kg × 200.000, chiết khấu 300.000, sửa còn 1 kg: tiền hàng 140.000, thu thêm 6.300). Phần thêm của Sửa ghi sai trên dòng có chiết khấu giảm theo cùng tỉ lệ.
+      - Lớp kiểm cuối: sau mỗi lệnh ghi hoặc duyệt điều chỉnh, tiền hàng ròng của đơn đã giao không âm (`HH86_ORDER_NET_NEGATIVE`).
+      - Hàng khách chịu (hỏng) không cộng lại vào số còn trả được: trả lại lần nữa bị chặn.
+      - Thu thêm khi giảm tiền hàng không xuống dưới 0; tiền hàng về 0 thì thu thêm về đúng 0 (bộ thử ngẫu nhiên lượt 2 tìm ra: 1,5 kg, 3,33%, đổi giá rồi bớt hết thì thu thêm −1 đồng).
+      - App: đơn không chiết khấu thì phần chênh giá nằm ở dòng hàng (không hiện chiết khấu âm).
+    - **Mục 4–5** (migration `20261215300000_khoa_hang_hoan_va_bo_cuoc.sql`, commit `a0f3d4e`):
+      - Ghi hàng hoàn về khóa các dòng của đơn trước mọi phép cộng, rồi đọc lại và kiểm. Hai phiên cùng ghi 2 kg cho lần trả 2 kg: chỉ một phiên được; cùng ghi 1 kg: cả hai được.
+      - Bỏ dòng cước, hủy việc giao, bỏ dòng khách chịu: khóa khách trước (như lúc thu tiền), rồi mới đọc phân bổ và giải phóng tiền dư trong cùng giao dịch. Thu 70.000 cùng lúc bỏ cước 70.000: nợ 0, trả trước 70.000, cả hai thứ tự; có ca hủy bỏ giao dịch; không khóa chéo.
+    - **Mục 6** (app, commit `ec00c55`): đăng xuất, hết phiên, hoặc tab khác đăng nhập tài khoản khác thì **tải lại hẳn trang**; phản hồi về muộn của phiên cũ bị bỏ. Bộ thử trình duyệt mới `thu_trinh_duyet_doi_tai_khoan.cjs`: chủ xem Chi phí tháng, đăng xuất, kế toán đăng nhập cùng trang không thấy số Lương (mạng thường, mạng chậm, tải lỗi; mã cũ hỏng 3 ca).
+
 **Việc để làm sau:**
 - (ghi 14/12/2026) Chủ hủy đơn **chưa giao** kèm cước vẫn là hai lần gọi máy chủ (đổi đơn sang đã hủy, rồi ghi cước). Làm thành một lần gọi, chống ghi lặp, như `hh86_ghi_huy_giao`.
 - (ghi 15/12/2026, Codex soát `835e392`–`907338c`, chủ bảo **không sửa**) Hủy đơn có **nhiều lần trả hàng** mà khách chịu cả hai lần: khoản thu thêm có thể lệch 1 đồng khi làm tròn đúng nửa đồng. Ví dụ: 2 kg, giá 101.000, chiết khấu 1.000, thu thêm 4,5%, trả hai lần mỗi lần 1 kg, khách chịu cả hai, hủy đơn thì thu thêm 9.045 thành 9.046.
+- (ghi 15/12/2026, chủ bảo **chỉ ghi, không sửa**) Sửa số lượng đơn sau "Đưa về chưa giao" làm sai giới hạn hàng hoàn về của **lần giao cũ** (giới hạn đang tính theo số lượng hiện tại của dòng). Sửa đúng cần lưu số lượng theo từng lần giao, tức là **đổi bảng**. Trong lúc chạy thật dùng quy tắc: **ghi hàng hoàn về của lần giao cũ xong rồi mới sửa số lượng đơn.**
+- (ghi 15/12/2026, chủ bảo **chỉ ghi, không sửa**) Lệch 0,5 đồng ở giá vốn âm (làm tròn nửa đồng khi giá vốn của phần bớt là số âm).
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
