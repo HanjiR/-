@@ -292,8 +292,9 @@ select t.runs('61 Chủ ghi trả hàng quá hạn và duyệt luôn',
   $$insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason, status)
     values ('40000000-0000-0000-0000-000000000066', '30000000-0000-0000-0000-000000000061', 'return', -1, 'Chủ duyệt muộn (giả)', 'approved')$$);
 select t.ok('61b Trả hàng quá hạn do chủ ghi: đã duyệt', (select status = 'approved' from public.order_adjustments where id = '40000000-0000-0000-0000-000000000066'));
-select t.ok('62 Công nợ đơn quá hạn = 1.500.000 - 300.000 (giao thiếu) - 50.000 (đổi giá) - 600.000 (2 lần trả đã duyệt) = 550.000',
-  (select total_outstanding = 550000 from public.receivable_balances where order_id = '20000000-0000-0000-0000-000000000006'),
+-- Từ 15/12/2026 trả hàng tính theo giá hiệu lực: giảm giá 50.000 chia đều cho 4 kg còn lại, mỗi kg trả bớt 287.500.
+select t.ok('62 Công nợ đơn quá hạn = 1.500.000 - 300.000 (giao thiếu) - 50.000 (đổi giá) - 575.000 (2 lần trả đã duyệt, theo giá hiệu lực) = 575.000',
+  (select total_outstanding = 575000 from public.receivable_balances where order_id = '20000000-0000-0000-0000-000000000006'),
   (select total_outstanding::text from public.receivable_balances where order_id = '20000000-0000-0000-0000-000000000006'));
 
 -- 8. Không xóa, có nhật ký ---------------------------------------------------------------------------

@@ -646,7 +646,8 @@
     let goods = o.goods, surcharge = o.surcharge, any = false, discount = Number(o.discount || 0);
     (o.adjustments || []).filter(a => a.status === "approved").forEach(a => {
       any = true; goods += a.goods; surcharge += a.surcharge;
-      const byQty = a.qty ? lineAmount(a.qty, a.price) : a.goods;
+      // 15/12/2026: bớt hàng tính theo giá hiệu lực (đã gồm đổi giá). Đơn không chiết khấu: phần chênh nằm luôn ở dòng hàng.
+      const byQty = !a.qty ? a.goods : (Number(o.discount || 0) > 0 ? lineAmount(a.qty, a.price) : a.goods);
       discount -= a.goods - byQty;
       let r;
       if (!a.qty) r = rows.find(x => x.lineId === a.lineId);
