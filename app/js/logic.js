@@ -586,7 +586,9 @@
   function adjustmentGroups(list) {
     const g = {};
     (list || []).forEach(a => {
-      const k = a.lineId + "|" + a.kind + "|" + a.at;
+      // Codex 15/12/2026: một nhóm = một lần gửi (cùng loại, cùng người gửi, cùng giờ ghi), không tách theo dòng.
+      // "Sửa ghi sai" dòng gộp ghi vào nhiều dòng nguồn trong một lần: phải duyệt hoặc từ chối cùng nhau (máy chủ cũng chặn duyệt lẻ).
+      const k = a.kind + "|" + a.at + "|" + (a.by || "");
       (g[k] = g[k] || { key: k, lineId: a.lineId, kind: a.kind, at: a.at, by: a.by, reason: a.reason, status: a.status, rows: [], goods: 0, surcharge: 0 });
       g[k].rows.push(a); g[k].goods += a.goods; g[k].surcharge += a.surcharge;
     });

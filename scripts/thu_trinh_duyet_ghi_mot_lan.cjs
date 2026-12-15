@@ -21,7 +21,7 @@ const srv = http.createServer((q, r) => {
 });
 
 // ---------- dữ liệu giả ----------
-const U = "11111111-1111-1111-1111-111111111111";
+const U = "11111111-1111-1111-1111-111111111111", S = "22222222-2222-2222-2222-222222222222";   // S: người bán hàng đã gửi nhóm chờ duyệt
 const now = Date.now(), today = new Date(now + 7 * 3600e3).toISOString().slice(0, 10);
 const addDays = (d, n) => new Date(Date.parse(d + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
 const iso = ms => new Date(ms).toISOString();
@@ -36,7 +36,8 @@ const T = {
   settings: { default_surcharge_bp: 450, long_ago_factor_pct: 150, hide_days: 7, revenue_alert_bp: 1000, today_limit: 10, return_days: 14,
     shop_name: "Cửa hàng Mẫu", shop_address: "Địa chỉ giả", shop_phone: "0900000000", shop_tax_code: null, bank_bin: "970436", bank_account_no: "0123456789", bank_account_name: "NGUYEN VAN MAU" },
   customer_groups: [{ code: "HST", name: "Hải sản tươi", default_cycle_days: 7, default_pay_days: 7, is_active: true }],
-  products: [{ sku: "SP01", name: "Mực giả", slip_name: null, base_unit: "kg", is_active: true }, { sku: "SP02", name: "Chả giả", slip_name: null, base_unit: "kg", is_active: true }],
+  products: [{ sku: "SP01", name: "Mực giả", slip_name: null, base_unit: "kg", is_active: true }, { sku: "SP02", name: "Chả giả", slip_name: null, base_unit: "kg", is_active: true },
+    { sku: "SP03", name: "Cá viên giả", slip_name: null, base_unit: "kg", is_active: true }],
   group_prices: [{ id: 1, group_code: "HST", sku: "SP01", price: 100000, effective_from: "2026-01-01" }],
   customers: [cust("c5", "KH-0005", "Khách Mẫu Năm", "0905555555")],
   orders: [
@@ -44,12 +45,18 @@ const T = {
     order("o6", 106, "c5", d3),                                    // để Hủy việc giao (chưa có điều chỉnh)
     order("o7", 107, "c5", d5, { status: "confirmed", delivered_at: null, delivered_by: null, shipping_payer: "shop" }),   // đã đưa về chưa giao
     order("o8", 108, "c5", d3, { goods_total: 500000, grand_total: 500000 }),   // hai dòng cùng giao nhầm sang SP02 (dòng gộp khi Sửa ghi sai)
+    order("o9", 109, "c5", d3, { goods_total: 200000, grand_total: 200000 }),   // Codex 15/12: bán hàng đã gửi "Sửa ghi sai" dòng gộp, chờ duyệt
   ],
   order_lines: [line("l5", "o5"), line("l6", "o6"), line("l7", "o7"),
-    Object.assign(line("l8a", "o8"), { qty_ordered: 2, line_amount: 200000 }), Object.assign(line("l8b", "o8"), { qty_ordered: 3, line_amount: 300000 })],
-  order_adjustments: [["a8a", "l8a"], ["a8b", "l8b"]].flatMap(([id, l]) => [
+    Object.assign(line("l8a", "o8"), { qty_ordered: 2, line_amount: 200000 }), Object.assign(line("l8b", "o8"), { qty_ordered: 3, line_amount: 300000 }),
+    Object.assign(line("l9a", "o9"), { qty_ordered: 1, line_amount: 100000 }), Object.assign(line("l9b", "o9"), { qty_ordered: 1, line_amount: 100000 })],
+  order_adjustments: [["a8a", "l8a"], ["a8b", "l8b"], ["a9a", "l9a"], ["a9b", "l9b"]].flatMap(([id, l]) => [
     { id: id + "1", order_line_id: l, kind: "wrong_item", sku: "SP01", unit_price: 100000, qty_change: -1, goods_change: -100000, surcharge_change: 0, reason: "Giao nhầm (giả)", reason_code: null, status: "approved", created_at: d3 + "T05:00:00Z", created_by: U, approved_by: U },
-    { id: id + "2", order_line_id: l, kind: "wrong_item", sku: "SP02", unit_price: 80000, qty_change: 1, goods_change: 80000, surcharge_change: 0, reason: "Giao nhầm (giả)", reason_code: null, status: "approved", created_at: d3 + "T05:00:00Z", created_by: U, approved_by: U }]),
+    { id: id + "2", order_line_id: l, kind: "wrong_item", sku: "SP02", unit_price: 80000, qty_change: 1, goods_change: 80000, surcharge_change: 0, reason: "Giao nhầm (giả)", reason_code: null, status: "approved", created_at: d3 + "T05:00:00Z", created_by: U, approved_by: U }])
+    // Một lần gửi của bán hàng: C −1 (dòng l9a), C −1 (dòng l9b), D +2 (dòng l9a), cùng giờ ghi → một nhóm chờ duyệt.
+    .concat([["e9a", "l9a", "SP02", 80000, -1], ["e9b", "l9b", "SP02", 80000, -1], ["e9c", "l9a", "SP03", 100000, 2]].map(([id, l, sku, p, q]) => (
+      { id, order_line_id: l, kind: "entry_fix", sku, unit_price: p, qty_change: q, goods_change: p * q, surcharge_change: 0, reason: "Sửa ghi sai (giả)", reason_code: null,
+        status: "pending", created_at: d3 + "T06:00:00.123456+00:00", created_by: S, approved_by: null }))),
   order_line_costs: ["l5", "l6", "l7"].map((l, i) => ({ id: i + 1, order_line_id: l, sku: "SP01", unit_cost: 80000, source: "product", kind: "initial", note: null, created_at: d5 + "T01:00:00Z", created_by: U, adjustment_id: null })),
   receivable_balances: [recv("r5", "o5", "c5", d5), recv("r6", "o6", "c5", d3)],
   delivery_reversals: [{ id: "v7", order_id: "o7", customer_id: "c5", kind: "undo_delivery", reason: "Hàng quay về (giả)", reason_code: "changed_mind", cancel_kind: null,
@@ -88,7 +95,7 @@ const ok = (name, cond, detail) => { if (cond) pass++; else { fail++; console.lo
 async function run(browser, role) {
   const pg = await browser.newPage({ viewport: { width: 420, height: 900 } });
   const errs = [], writes = [], rpcs = [], settingsQs = [];
-  let dropNext = null, conflictNext = null, busyNext = false;   // tên hàm máy chủ sẽ "mất mạng" ở lần gọi kế tiếp
+  let dropNext = null, conflictNext = null, busyNext = false, splitNext = false;   // tên hàm máy chủ sẽ "mất mạng" ở lần gọi kế tiếp
   pg.on("pageerror", e => errs.push(e.message));
   pg.on("console", m => { if (m.type() === "error" && !/Failed to fetch|net::ERR_FAILED|TypeError: Failed|status of 40[09]/.test(m.text())) errs.push(m.text()); });
   await pg.route("https://mock.supabase.co/**", async rt => {
@@ -108,6 +115,8 @@ async function run(browser, role) {
     if (tbl === "settings" && req.method() === "GET") settingsQs.push(u.searchParams.get("select") || "");
     if (tbl === "payments" && req.method() === "POST" && busyNext) { busyNext = false; writes.push({ method: "POST", tbl, body: req.postDataJSON(), q: u.search, failed: true });
       return rt.fulfill({ status: 409, json: { code: "40P01", message: "deadlock detected", details: null, hint: null } }); }
+    if (tbl === "order_adjustments" && req.method() === "PATCH" && splitNext) { splitNext = false; writes.push({ method: "PATCH", tbl, body: req.postDataJSON(), q: u.search, failed: true });
+      return rt.fulfill({ status: 400, json: { code: "P0001", message: "HH86_ADJUST_GROUP_SPLIT", details: null, hint: null } }); }
     if (req.method() !== "GET") { writes.push({ method: req.method(), tbl, body: req.postDataJSON(), q: u.search }); return rt.fulfill({ json: single ? { id: "new" } : [{ id: "new" }] }); }
     const prof = { id: U, full_name: "Người thử", role, is_active: true };
     if (tbl === "profiles") return rt.fulfill({ json: single ? prof : [prof] });
@@ -214,7 +223,10 @@ async function run(browser, role) {
   const src = { l8a: 1, l8b: 1 };
   const fits = rows => rows.every(r => r.kind === "entry_fix" && r.sku === "SP02" && r.unit_price === 80000 && r.qty_change < 0 && -r.qty_change <= (src[r.order_line_id] || 0));
   const st = role === "sales" ? undefined : "approved";
+  const wf = writes.length;
   let fx = await fixSave("0", "bỏ hết");
+  ok(`[${role}] gửi "Sửa ghi sai" dòng gộp: mọi bản ghi trong MỘT lần gọi máy chủ`, writes.slice(wf).filter(w => w.tbl === "order_adjustments").length === 1,
+    writes.slice(wf).filter(w => w.tbl === "order_adjustments").length);
   ok(`[${role}] bỏ hết 2 kg: chia thành dòng A −1 kg và dòng B −1 kg`, fx.length === 2 && fits(fx) && fx.map(r => r.order_line_id).sort().join() === "l8a,l8b"
     && fx.every(r => r.status === st), fx);
   fx = await fixSave("0.5", "giảm còn 0,5 kg");
@@ -263,6 +275,34 @@ async function run(browser, role) {
   await pg.click("#pay-save"); await pg.waitForTimeout(700);
   const pw = writes.filter(w => w.tbl === "payments");
   ok(`[${role}] bấm lưu lại: gửi lần thu thứ hai, cùng số tiền, form đóng`, pw.length === 2 && pw[1].body.amount === 100000 && !pw[1].failed && !(await has("#pay:not([hidden])")), pw.map(w => w.body && w.body.amount));
+  // Codex 15/12/2026 mục 1: ba bản ghi của một lần gửi (hai dòng nguồn) là MỘT mục chờ duyệt; duyệt/từ chối cả nhóm trong một lần gọi.
+  const E9 = ["e9a", "e9b", "e9c"];
+  const items9 = async () => { await home(); await pg.waitForTimeout(200);
+    return pg.$$eval("#today-approve li.approve-item", (ls) => ls.map((l, i) => ({ i, t: l.textContent.replace(/\s+/g, " ").trim(),
+      yes: !!l.querySelector("[data-approve]"), idx: (l.querySelector("[data-approve],[data-reject]") || {}).dataset })).filter(x => x.t.includes("Cá viên giả")).map(x => Object.assign(x, { idx: x.idx ? (x.idx.approve || x.idx.reject) : null }))); };
+  const patches = from => writes.slice(from).filter(w => w.tbl === "order_adjustments" && w.method === "PATCH");
+  const idsOf = w => decodeURIComponent(w.q).replace(/.*id=in\.\(([^)]*)\).*/, "$1").split(",").map(x => x.replace(/"/g, "")).sort().join();
+  if (role === "sales") {
+    ok(`[${role}] bán hàng không có mục "Chờ duyệt"`, (await items9()).length === 0 && !(await has("#today-approve:not([hidden]) [data-approve]")));
+  } else {
+    let it = await items9();
+    ok(`[${role}] ba bản ghi của một lần gửi hiện thành MỘT mục chờ duyệt`, it.length === 1, it.map(x => x.t));
+    ok(`[${role}] mục chờ duyệt nêu đủ hai phần bớt và phần thêm`, it.length === 1 && /2 kg Cá viên giả/.test(it[0].t) && (it[0].t.match(/Chả giả/g) || []).length === 2, it[0] && it[0].t);
+    let w0 = writes.length;
+    if (it.length) { await pg.click(`[data-approve="${it[0].idx}"]`); await pg.waitForTimeout(600); }
+    let pw = patches(w0);
+    ok(`[${role}] duyệt cả nhóm: một lần gọi, đủ 3 bản ghi, cùng "duyệt"`, pw.length === 1 && idsOf(pw[0]) === E9.join() && pw[0].body.status === "approved", pw);
+    it = await items9(); w0 = writes.length;
+    if (it.length) { await pg.click(`[data-reject="${it[0].idx}"]`); await pg.waitForTimeout(600); }
+    pw = patches(w0);
+    ok(`[${role}] từ chối cả nhóm: một lần gọi, đủ 3 bản ghi, cùng "từ chối"`, pw.length === 1 && idsOf(pw[0]) === E9.join() && pw[0].body.status === "rejected", pw);
+    it = await items9(); w0 = writes.length; splitNext = true;
+    if (it.length) { await pg.click(`[data-approve="${it[0].idx}"]`); await pg.waitForTimeout(600); }
+    const sn = await txt("#today-approve .notice");
+    ok(`[${role}] máy chủ chặn duyệt lẻ: báo bằng lời, không lộ mã lỗi`, !!sn && sn.includes("cùng nhau") && !sn.includes("HH86_"), sn);
+    splitNext = false;
+    await look("Chờ duyệt nhóm Sửa ghi sai");
+  }
   ok(`[${role}] không thấy chữ lỗi`, found.length === 0, found);
   ok(`[${role}] không có lỗi JavaScript`, errs.length === 0, errs);
   await pg.close();

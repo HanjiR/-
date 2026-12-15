@@ -299,8 +299,18 @@ update public.orders set status = 'delivered' where id = '20000000-0000-0000-000
 select t.as_user(:A);
 insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason, reason_code, status) values
   ('60000000-0000-0000-0000-00000000c091', t.line1('20000000-0000-0000-0000-00000000c091'), 'return', -1, 'Lý do giả', 'changed_mind', 'pending');
+-- Ba lần gửi riêng: dùng thật mỗi lần có giờ ghi riêng; bộ thử chạy trong một giao dịch nên lùi giờ để tách (quy tắc duyệt cả nhóm, 15/12/2026).
+select t.as_admin();
+set local session_replication_role = replica;
+update public.order_adjustments set created_at = created_at - interval '2 hours' where id = '60000000-0000-0000-0000-00000000c091';
+set local session_replication_role = origin;
+select t.as_user(:A);
 insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason, reason_code, status) values
   ('60000000-0000-0000-0000-00000000c092', t.line1('20000000-0000-0000-0000-00000000c091'), 'return', -1, 'Lý do giả', 'changed_mind', 'pending');
+select t.as_admin();
+set local session_replication_role = replica;
+update public.order_adjustments set created_at = created_at - interval '1 hour' where id = '60000000-0000-0000-0000-00000000c092';
+set local session_replication_role = origin;
 select t.as_user(:O);
 update public.order_adjustments set status = 'rejected' where id = '60000000-0000-0000-0000-00000000c091';
 select t.as_user(:A);
@@ -455,6 +465,73 @@ select t.deliver1('20000000-0000-0000-0000-00000000c141', :A1, 4, 100000);
 select t.runs('L4.05 Chủ ghi trả hàng (quy tắc tự động khóa dòng): vẫn ghi được', $q$ select t.adj('20000000-0000-0000-0000-00000000c141', 'return', -1) $q$);
 select t.as_user(:A);
 select t.runs('L4.06 Bán hàng xin trả hàng: vẫn ghi được', $q$ select t.adj('20000000-0000-0000-0000-00000000c141', 'return', -1, 'pending') $q$);
+
+-- ===== Codex 15/12/2026 mục 1: mọi bản ghi của một lần "Sửa ghi sai" được duyệt hoặc từ chối cùng nhau ========================
+-- Hai dòng nguồn T-CM-1 × 100.000, mỗi dòng giao nhầm 1 kg sang C (T-CM-2 giá 80.000) → gộp 2 kg C = 160.000.
+-- Bán hàng sửa thành 2 kg D (T-CM-3 giá 100.000): app tạo C −1 (dòng 1), C −1 (dòng 2), D +2 (dòng 1) trong một lần gửi.
+select t.as_admin();
+create function t.mk_g(oid uuid, l1 uuid, l2 uuid) returns void language plpgsql as $f$ begin
+  insert into public.orders (id, customer_id, status) values (oid, '10000000-0000-0000-0000-0000000000a1', 'draft');
+  insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values
+    (l1, oid, 'T-CM-1', 1, 100000, 'manual'), (l2, oid, 'T-CM-1', 1, 100000, 'manual');
+  update public.orders set status = 'confirmed' where id = oid;
+  update public.orders set status = 'delivered' where id = oid;
+  insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+    (l1, 'wrong_item', 'T-CM-1', 100000, -1, 'Giao nhầm (giả)', 'approved'), (l1, 'wrong_item', 'T-CM-2', 80000, 1, 'Giao nhầm (giả)', 'approved'),
+    (l2, 'wrong_item', 'T-CM-1', 100000, -1, 'Giao nhầm (giả)', 'approved'), (l2, 'wrong_item', 'T-CM-2', 80000, 1, 'Giao nhầm (giả)', 'approved');
+end $f$;
+grant execute on function t.mk_g(uuid, uuid, uuid) to authenticated;
+-- Tiền hàng đã duyệt của đơn: tiền hàng gốc + các điều chỉnh đã duyệt.
+create function t.gd(oid uuid) returns bigint language sql as $f$
+  select o.goods_total + coalesce((select sum(a.goods_change) from public.order_adjustments a join public.order_lines l on l.id = a.order_line_id
+    where l.order_id = oid and a.status = 'approved'), 0) from public.orders o where o.id = oid $f$;
+grant execute on function t.gd(uuid) to authenticated;
+select t.as_user(:O);
+select t.mk_g('20000000-0000-0000-0000-00000000c151', '50000000-0000-0000-0000-00000000c151', '50000000-0000-0000-0000-00000000c152');
+select t.mk_g('20000000-0000-0000-0000-00000000c161', '50000000-0000-0000-0000-00000000c161', '50000000-0000-0000-0000-00000000c162');
+select t.as_user(:A);
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason) values
+  ('50000000-0000-0000-0000-00000000c151', 'entry_fix', 'T-CM-2', 80000, -1, 'Sửa ghi sai (giả)'),
+  ('50000000-0000-0000-0000-00000000c152', 'entry_fix', 'T-CM-2', 80000, -1, 'Sửa ghi sai (giả)'),
+  ('50000000-0000-0000-0000-00000000c151', 'entry_fix', 'T-CM-3', 100000, 2, 'Sửa ghi sai (giả)');
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason) values
+  ('50000000-0000-0000-0000-00000000c161', 'entry_fix', 'T-CM-2', 80000, -1, 'Sửa ghi sai (giả)'),
+  ('50000000-0000-0000-0000-00000000c162', 'entry_fix', 'T-CM-2', 80000, -1, 'Sửa ghi sai (giả)'),
+  ('50000000-0000-0000-0000-00000000c161', 'entry_fix', 'T-CM-3', 100000, 2, 'Sửa ghi sai (giả)');
+select t.as_user(:K);
+select t.ok('G1.01 Trước khi duyệt: tiền hàng 160.000', t.gd('20000000-0000-0000-0000-00000000c151') = 160000, t.gd('20000000-0000-0000-0000-00000000c151')::text);
+select t.blocked_with('G1.02 Kế toán duyệt lẻ (chỉ các bản ghi của dòng 1): bị chặn', 'HH86_ADJUST_GROUP_SPLIT', $q$
+  update public.order_adjustments set status = 'approved' where order_line_id = '50000000-0000-0000-0000-00000000c151' and status = 'pending' $q$);
+select t.ok('G1.03 Duyệt lẻ bị chặn: tiền hàng vẫn 160.000 (không thành 280.000)', t.gd('20000000-0000-0000-0000-00000000c151') = 160000, t.gd('20000000-0000-0000-0000-00000000c151')::text);
+select t.blocked_with('G1.04 Một lần gọi mà duyệt một phần, từ chối phần còn lại: bị chặn', 'HH86_ADJUST_GROUP_SPLIT', $q$
+  update public.order_adjustments set status = case when order_line_id = '50000000-0000-0000-0000-00000000c151' then 'approved' else 'rejected' end
+  where order_line_id in ('50000000-0000-0000-0000-00000000c151', '50000000-0000-0000-0000-00000000c152') and status = 'pending' $q$);
+select t.runs('G1.05 Duyệt cả nhóm trong một lần gọi: được', $q$
+  update public.order_adjustments set status = 'approved' where order_line_id in ('50000000-0000-0000-0000-00000000c151', '50000000-0000-0000-0000-00000000c152') and status = 'pending' $q$);
+select t.ok('G1.06 Duyệt cả nhóm: tiền hàng 200.000, còn 0 kg C và 2 kg D', t.gd('20000000-0000-0000-0000-00000000c151') = 200000
+  and t.qty('20000000-0000-0000-0000-00000000c151', 'T-CM-2') = 0 and t.qty('20000000-0000-0000-0000-00000000c151', 'T-CM-3') = 2,
+  t.gd('20000000-0000-0000-0000-00000000c151')::text);
+select t.blocked_with('G1.07 Từ chối lẻ (chỉ bản ghi của dòng 2): bị chặn', 'HH86_ADJUST_GROUP_SPLIT', $q$
+  update public.order_adjustments set status = 'rejected' where order_line_id = '50000000-0000-0000-0000-00000000c162' and status = 'pending' $q$);
+select t.runs('G1.08 Từ chối cả nhóm trong một lần gọi: được', $q$
+  update public.order_adjustments set status = 'rejected' where order_line_id in ('50000000-0000-0000-0000-00000000c161', '50000000-0000-0000-0000-00000000c162') and status = 'pending' $q$);
+select t.ok('G1.09 Từ chối cả nhóm: tiền hàng giữ 160.000, cả 3 bản ghi đều "từ chối"', t.gd('20000000-0000-0000-0000-00000000c161') = 160000
+  and (select count(*) from public.order_adjustments where order_line_id in ('50000000-0000-0000-0000-00000000c161', '50000000-0000-0000-0000-00000000c162') and kind = 'entry_fix' and status = 'rejected') = 3,
+  t.gd('20000000-0000-0000-0000-00000000c161')::text);
+-- Hai lần gửi riêng (giờ ghi khác nhau) vẫn duyệt riêng được.
+select t.as_user(:O);
+select t.deliver1('20000000-0000-0000-0000-00000000c171', :A1, 4, 100000);
+select t.as_user(:A);
+insert into public.order_adjustments (order_line_id, kind, qty_change, reason) values (t.line1('20000000-0000-0000-0000-00000000c171'), 'short', -1, 'Thiếu (giả) lần 1');
+select t.as_admin();
+set local session_replication_role = replica;
+update public.order_adjustments set created_at = created_at - interval '1 hour' where reason = 'Thiếu (giả) lần 1';
+set local session_replication_role = origin;
+select t.as_user(:A);
+insert into public.order_adjustments (order_line_id, kind, qty_change, reason) values (t.line1('20000000-0000-0000-0000-00000000c171'), 'short', -1, 'Thiếu (giả) lần 2');
+select t.as_user(:K);
+select t.runs('G1.10 Hai lần gửi riêng: duyệt riêng lần 1 được', $q$ update public.order_adjustments set status = 'approved' where reason = 'Thiếu (giả) lần 1' $q$);
+select t.runs('G1.11 Hai lần gửi riêng: từ chối riêng lần 2 được', $q$ update public.order_adjustments set status = 'rejected' where reason = 'Thiếu (giả) lần 2' $q$);
 
 -- Kết quả -----------------------------------------------------------------------------------
 select t.as_admin();

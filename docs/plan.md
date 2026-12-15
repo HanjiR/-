@@ -1480,9 +1480,16 @@ Việc cần làm:
     - Bộ trình duyệt "Hàng hoàn về" giả định việc mới nhất (1–3 giờ trước) là "hôm nay". Đã sửa: thêm một lần liên hệ lúc 00:00:30 giờ Việt Nam và kiểm nó nằm đúng ngày Việt Nam.
     - Chạy lại trong khung giờ đó: cả hai đạt.
   - 14/12/2026 **đã áp và đưa lên** (chủ cho phép): bản chạy thử có đủ đến `20261214980000` (trước khi áp: 23/23 bộ thử đạt trên bản chạy thử, trong giao dịch rồi hủy). App lên Cloudflare: Version `7aede957`, 13/13 file khớp. Sao lưu thủ công: 31/31 bảng, dòng Cài đặt đủ 19 cột. Chờ chủ tự thử trên điện thoại.
+  - 15/12/2026: **duyệt hoặc từ chối cả nhóm** (Codex soát `835e392`–`907338c` mục 1). Lỗi đã tái hiện: "Sửa ghi sai" ở dòng gộp tạo nhiều bản ghi thuộc các dòng nguồn khác nhau; màn "Chờ duyệt" tách theo dòng nên duyệt lẻ được, tiền hàng thành 280.000 thay vì 200.000.
+    - **Quyết định:** một nhóm = một lần gửi: cùng đơn, cùng loại, cùng người gửi, cùng giờ ghi. Không thêm cột, không đổi bảng.
+    - App: màn "Chờ duyệt" gộp theo lần gửi (không tách theo dòng). Nút duyệt/từ chối gửi đủ mọi bản ghi của nhóm trong một lần gọi máy chủ (vốn đã vậy).
+    - Máy chủ (migration `20261215100000_duyet_ca_nhom.sql`, chỉ thêm một quy tắc kiểm sau mỗi lệnh sửa trạng thái): duyệt hoặc từ chối thiếu bản ghi của cùng lần gửi, hoặc lẫn duyệt và từ chối trong cùng nhóm, thì báo `HH86_ADJUST_GROUP_SPLIT` và không lưu gì.
+    - Đã kiểm các thao tác khác: trả hàng (`hh86_ghi_tra_hang`) và hủy việc giao (`hh86_ghi_huy_giao`) mỗi lần chỉ tạo một bản ghi chờ duyệt; giao nhầm hàng tạo hai bản ghi cùng dòng (đã cùng nhóm); hàng hoàn về không có bước chờ duyệt (bản ghi "khách chịu" do máy chủ tạo, đã duyệt sẵn). Không cùng vấn đề.
+    - Bộ thử: SQL G1.01–G1.11 (cách cũ tái hiện đúng 280.000); trình duyệt (3 vai, cách gộp cũ thì 6 ca không đạt): bán hàng gửi một lần, chủ và kế toán thấy một mục, duyệt cả nhóm, từ chối cả nhóm, máy chủ chặn thì báo bằng lời.
 
 **Việc để làm sau:**
 - (ghi 14/12/2026) Chủ hủy đơn **chưa giao** kèm cước vẫn là hai lần gọi máy chủ (đổi đơn sang đã hủy, rồi ghi cước). Làm thành một lần gọi, chống ghi lặp, như `hh86_ghi_huy_giao`.
+- (ghi 15/12/2026, Codex soát `835e392`–`907338c`, chủ bảo **không sửa**) Hủy đơn có **nhiều lần trả hàng** mà khách chịu cả hai lần: khoản thu thêm có thể lệch 1 đồng khi làm tròn đúng nửa đồng. Ví dụ: 2 kg, giá 101.000, chiết khấu 1.000, thu thêm 4,5%, trả hai lần mỗi lần 1 kg, khách chịu cả hai, hủy đơn thì thu thêm 9.045 thành 9.046.
 
 **Còn chờ chủ quyết:**
 1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).

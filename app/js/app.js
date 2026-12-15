@@ -308,7 +308,8 @@
     }
     if (g.kind === "wrong_item") {
       const minus = g.rows.find(r => r.qty < 0) || r0, plus = g.rows.find(r => r.qty > 0);
-      return t("adj.row.wrong_item", { qty: nf.format(Math.abs(minus.qty)), from: productOf(minus.sku).name,
+      const mq = g.rows.filter(r => r.qty < 0).reduce((x, r) => x - r.qty, 0) || Math.abs(minus.qty);
+      return t("adj.row.wrong_item", { qty: nf.format(Math.round(mq * 1000) / 1000), from: productOf(minus.sku).name,
         to: plus ? productOf(plus.sku).name : t("common.na"), amount: money(g.goods) });
     }
     // Khách chịu hàng hỏng (Bước 3b): máy chủ ghi; bỏ dòng hàng về thì có dòng trừ lại.

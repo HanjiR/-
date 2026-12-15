@@ -706,6 +706,7 @@ window.HH86_MESSAGES = {
   "error.HH86_ADJUST_ONLY_DELIVERED": "Chỉ điều chỉnh được đơn đã giao.",
   "error.busyRetry": "Có người khác đang ghi cùng lúc nên lần này máy chủ chưa lưu gì. Bấm lưu lại.",
   "error.HH86_REQUEST_CONFLICT": "Lần bấm trước đã được lưu, nhưng với nội dung khác nội dung đang nhập. Xem lại đơn (đã tải lại) rồi đóng form; nếu vẫn cần ghi thêm thì mở form mới.",
+  "error.HH86_ADJUST_GROUP_SPLIT": "Các bản ghi của cùng một lần gửi phải được duyệt hoặc từ chối cùng nhau. Chưa lưu gì. Tải lại rồi duyệt lại cả nhóm.",
   "error.HH86_PRICE_REQUIRED": "Cần nhập đơn giá.",
   "error.HH86_ADJUST_TOO_MUCH": "Số bỏ đi nhiều hơn số đang có của sản phẩm này trong đơn. Tải lại rồi thử lại.",
   "error.HH86_ADJUST_QTY_ZERO": "Số lượng thay đổi phải khác 0.",
