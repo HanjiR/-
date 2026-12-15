@@ -1,0 +1,135 @@
+-- Bộ thử ngẫu nhiên (15/12/2026): dữ liệu giả và các hàm kiểm quy tắc. Chỉ chạy trên CSDL TẠM cục bộ, không bao giờ trên bản chạy thử hay bản thật.
+-- Mọi tên, số điện thoại, số tiền là giả.
+insert into auth.users (id, email) values
+  ('00000000-0000-0000-0000-00000000000a', 'chu@vidu.test'), ('00000000-0000-0000-0000-00000000000b', 'ketoan@vidu.test'),
+  ('00000000-0000-0000-0000-00000000000c', 'banhang.a@vidu.test');
+insert into public.profiles (id, full_name, role) values
+  ('00000000-0000-0000-0000-00000000000a', 'Chủ (giả)', 'owner'), ('00000000-0000-0000-0000-00000000000b', 'Kế toán (giả)', 'accountant'),
+  ('00000000-0000-0000-0000-00000000000c', 'Bán hàng A (giả)', 'sales');
+insert into public.customer_groups (code, name, default_cycle_days, default_pay_days) values ('t_rest', 'Nhà hàng', 7, 7);
+insert into public.products (sku, name, base_unit) values
+  ('T-1', 'Chả mực giả', 'kg'), ('T-2', 'Mực khô giả', 'kg'), ('T-3', 'Hộp cá viên giả', 'piece');
+insert into public.product_costs (sku, cost, effective_from) values ('T-1', 50000, '2026-01-01'), ('T-2', 70000, '2026-01-01'), ('T-3', 20000, '2026-01-01');
+update public.settings set refund_approval_threshold = 200000 where id = 1;
+
+create schema if not exists nn;
+grant usage on schema nn to authenticated;
+
+-- Khách giả mới cho mỗi chuỗi (bán hàng A phụ trách).
+create function nn.khach(cid uuid, bp int) returns void language sql as $$
+  insert into public.customers (id, code, name, group_code, owner_id, phone, status, surcharge_bp)
+  values (cid, 'KH-' || substr(cid::text, 1, 8), 'Khách giả ' || substr(cid::text, 1, 8), 't_rest', '00000000-0000-0000-0000-00000000000c', '0900 000 000', 'active', bp) $$;
+
+-- Trạng thái của một khách để chọn thao tác kế tiếp.
+create function nn.trang_thai(cid uuid) returns json language sql stable as $$
+select json_build_object(
+ 'orders', (select coalesce(json_agg(json_build_object('id', o.id, 'st', o.status, 'cr', o.cancel_requested_at is not null, 'ship', o.shipping_payer) order by o.created_at), '[]')
+            from public.orders o where o.customer_id = cid),
+ 'lines', (select coalesce(json_agg(json_build_object('id', l.id, 'o', l.order_id, 'sku', l.sku, 'q', l.qty_ordered, 'p', l.unit_price, 'u', l.unit) order by l.created_at), '[]')
+           from public.order_lines l join public.orders o on o.id = l.order_id where o.customer_id = cid and l.removed_at is null),
+ 'rets', (select coalesce(json_agg(json_build_object('id', a.id, 'o', l.order_id, 'line', a.order_line_id, 'q', -a.qty_change)), '[]')
+          from public.order_adjustments a join public.order_lines l on l.id = a.order_line_id join public.orders o on o.id = l.order_id
+          where o.customer_id = cid and a.kind = 'return' and a.status = 'approved'),
+ 'revs', (select coalesce(json_agg(json_build_object('id', r.id, 'o', r.order_id, 'k', r.kind)), '[]')
+          from public.delivery_reversals r where r.customer_id = cid and r.status = 'approved'),
+ 'rgs', (select coalesce(json_agg(json_build_object('id', g.id)), '[]') from public.returned_goods g where g.customer_id = cid and g.voided_at is null),
+ 'ships', (select coalesce(json_agg(json_build_object('id', s.id)), '[]') from public.return_shippings s where s.customer_id = cid and s.voided_at is null),
+ 'deps', (select coalesce(json_agg(json_build_object('id', p.id, 'amt', p.amount)), '[]') from public.payments p where p.customer_id = cid and p.is_deposit and p.status = 'confirmed'),
+ 'credit', (select coalesce(sum(credit), 0) from public.customer_credits where customer_id = cid),
+ 'pAdj', (select coalesce(json_agg(g.ids), '[]') from (select json_agg(a.id) ids from public.order_adjustments a join public.order_lines l on l.id = a.order_line_id
+            join public.orders o on o.id = l.order_id where o.customer_id = cid and a.status = 'pending' group by l.order_id, a.kind, a.created_at, a.created_by) g),
+ 'pPay', (select coalesce(json_agg(id), '[]') from public.payments where customer_id = cid and status = 'pending'),
+ 'pUse', (select coalesce(json_agg(id), '[]') from public.deposit_uses where customer_id = cid and status = 'pending'),
+ 'pRev', (select coalesce(json_agg(id), '[]') from public.delivery_reversals where customer_id = cid and status = 'pending'),
+ 'pRef', (select coalesce(json_agg(id), '[]') from public.refunds where customer_id = cid and status = 'pending'),
+ 'pCan', (select coalesce(json_agg(id), '[]') from public.orders where customer_id = cid and status = 'confirmed' and cancel_requested_at is not null)
+) $$;
+
+-- Các quy tắc phía máy chủ cho một khách. Trả danh sách vi phạm: [{r: mã quy tắc, d: chi tiết}].
+create function nn.kiem(cid uuid) returns json language sql stable as $$
+with rb as (select * from public.receivable_balances where customer_id = cid),
+pay as (select p.*, coalesce((select sum(goods_part + surcharge_part) from public.payment_allocations a where a.payment_id = p.id), 0) used,
+               coalesce((select sum(amount) from public.refunds f where f.payment_id = p.id and f.status in ('approved', 'pending')), 0) reserved,
+               coalesce((select sum(amount) from public.deposit_uses u where u.payment_id = p.id and u.status = 'pending'), 0) upend
+          from public.payments p where p.customer_id = cid),
+v as (
+  -- R1 không số âm vô lý: phần phải thu, đã trả, còn nợ của mỗi khoản nợ.
+  select 'R1_so_am' r, format('khoản nợ %s (%s): phải thu hàng %s, thu thêm %s; đã trả %s/%s; còn nợ %s/%s', id, source_kind, goods_due, surcharge_due, goods_paid, surcharge_paid, goods_outstanding, surcharge_outstanding) d
+    from rb where voided_at is null and (goods_due < 0 or surcharge_due < 0 or goods_paid < 0 or surcharge_paid < 0 or goods_outstanding < 0 or surcharge_outstanding < 0)
+  union all
+  select 'R1_so_am', format('khoản nợ đã bỏ %s còn tiền đã trừ %s', id, goods_paid + surcharge_paid) from rb where voided_at is not null and goods_paid + surcharge_paid <> 0
+  union all
+  -- R2 mỗi khoản thu: đã trừ vào nợ không âm, không quá số tiền; khoản chưa xác nhận không trừ gì.
+  select 'R2_khoan_thu', format('khoản thu %s (%s, %s): số tiền %s, đã trừ nợ %s', id, status, case when is_deposit then 'cọc' else 'thường' end, amount, used)
+    from pay where used < 0 or used > amount or (status <> 'confirmed' and used <> 0)
+  union all
+  -- R3 tiền trả trước và tiền cọc còn lại không âm (kể cả phần đang chờ hoàn, chờ trừ cọc).
+  select 'R3_tra_truoc_coc', format('tiền trả trước còn %s', x) from (select sum(amount - used) - coalesce((select sum(amount) from public.refunds where customer_id = cid and kind = 'credit' and status in ('approved', 'pending')), 0) x
+     from pay where status = 'confirmed' and not is_deposit) t where x < 0
+  union all
+  select 'R3_tra_truoc_coc', format('cọc %s: %s, đã trừ %s, hoàn/giữ hoàn %s, chờ trừ %s', id, amount, used, reserved, upend) from pay
+    where is_deposit and status = 'confirmed' and amount - used - reserved - upend < 0
+  union all
+  -- R4 tiền thu = phần trừ nợ + tiền trả trước + tiền cọc (theo đúng các bảng tính app đọc).
+  select 'R4_tien_thu', format('đã thu %s − đã hoàn %s ≠ trừ nợ %s + trả trước %s + cọc %s', a, h, b, c, d) from (
+    select (select coalesce(sum(amount), 0) from pay where status = 'confirmed') a,
+           (select coalesce(sum(amount), 0) from public.refunds where customer_id = cid and status = 'approved') h,
+           (select coalesce(sum(used), 0) from pay where status = 'confirmed') b,
+           (select coalesce(sum(credit + refund_pending), 0) from public.customer_credits where customer_id = cid) c,
+           (select coalesce(sum(held + refund_pending), 0) from public.deposits_held where customer_id = cid) d) t
+   where a - h <> b + c + d
+  union all
+  -- R5 không vượt số giao: mỗi sản phẩm của mỗi đơn không âm (kể cả phần đang chờ duyệt); hàng hoàn về không quá số trả.
+  select 'R5_vuot_giao', format('đơn %s sản phẩm %s còn %s (tính cả chờ duyệt: %s)', order_id, sku, ap, al) from (
+    select order_id, sku, sum(q) filter (where st <> 'pending') ap, sum(q) al from (
+      select l.order_id, l.sku, l.qty_ordered q, 'line' st from public.order_lines l join public.orders o on o.id = l.order_id where o.customer_id = cid and l.removed_at is null
+      union all
+      select l.order_id, a.sku, a.qty_change, a.status from public.order_adjustments a join public.order_lines l on l.id = a.order_line_id join public.orders o on o.id = l.order_id
+       where o.customer_id = cid and a.status in ('approved', 'pending') and a.kind <> 'customer_bears') s group by order_id, sku) t where ap < 0 or al < 0
+  union all
+  select 'R5_vuot_giao', format('hàng hoàn về theo lần trả %s: %s > số trả %s', a.id, s.q, -a.qty_change) from public.order_adjustments a
+    join (select adjustment_id, sum(qty) q from public.returned_goods where customer_id = cid and voided_at is null and adjustment_id is not null group by adjustment_id) s on s.adjustment_id = a.id
+   where s.q > -a.qty_change or a.status <> 'approved'
+  union all
+  select 'R5_vuot_giao', format('cọc %s: trừ cọc đã duyệt + chờ %s > số cọc %s', p.id, u.s, p.amount) from pay p
+    join (select payment_id, sum(amount) s from public.deposit_uses where customer_id = cid and status in ('approved', 'pending') group by payment_id) u on u.payment_id = p.id
+   where u.s > p.amount
+  union all
+  -- R6 mỗi đơn đã giao có đúng một khoản nợ đơn còn hiệu lực; đơn chưa giao, đã hủy thì không có.
+  select 'R6_no_cua_don', format('đơn %s (%s) có %s khoản nợ đơn còn hiệu lực', o.id, o.status, n) from public.orders o
+    cross join lateral (select count(*) n from public.receivables r where r.order_id = o.id and r.source_kind = 'order' and r.voided_at is null) k
+   where o.customer_id = cid and n <> case when o.status = 'delivered' then 1 else 0 end
+)
+select coalesce(json_agg(json_build_object('r', r, 'd', d)), '[]') from v $$;
+
+-- Dữ liệu như app tải về (vai chủ) và số liệu tháng hiện tại của máy chủ (như khop_lai_thang/xuat.sql).
+create function nn.xuat() returns json language sql stable as $$
+select json_build_object(
+ 'settings',(select row_to_json(s) from public.settings s where id=1),
+ 'groups',(select coalesce(json_agg(x),'[]') from public.customer_groups x),
+ 'products',(select coalesce(json_agg(x),'[]') from public.products x),
+ 'groupPrices',(select coalesce(json_agg(x),'[]') from public.group_prices x),
+ 'customers',(select coalesce(json_agg(x),'[]') from public.customers x),
+ 'promises','[]'::json,
+ 'orders',(select coalesce(json_agg(x),'[]') from public.orders x),
+ 'lines',(select coalesce(json_agg(x),'[]') from public.order_lines x),
+ 'balances',(select coalesce(json_agg(x),'[]') from public.receivable_balances x),
+ 'profiles',(select coalesce(json_agg(x),'[]') from public.profiles x),
+ 'payments',(select coalesce(json_agg(x),'[]') from public.payments x),
+ 'allocations',(select coalesce(json_agg(x),'[]') from public.payment_allocations x),
+ 'credits','[]'::json,
+ 'adjustments',(select coalesce(json_agg(x),'[]') from public.order_adjustments x),
+ 'releases',(select coalesce(json_agg(x),'[]') from public.credit_releases x),
+ 'reversals',(select coalesce(json_agg(x),'[]') from public.delivery_reversals x),
+ 'refunds',(select coalesce(json_agg(x),'[]') from public.refunds x),
+ 'productCosts',(select coalesce(json_agg(x),'[]') from public.product_costs x),
+ 'lineCosts',(select coalesce(json_agg(x),'[]') from public.order_line_costs x),
+ 'expenses',(select coalesce(json_agg(x),'[]') from public.order_expenses x),
+ 'shippings',(select coalesce(json_agg(x),'[]') from public.return_shippings x),
+ 'feeLinks',(select coalesce(json_agg(json_build_object('id',id,'shipping_id',shipping_id)),'[]') from public.receivables where source_kind='fee'),
+ 'returned',(select coalesce(json_agg(x),'[]') from public.returned_goods x),
+ 'damageLinks',(select coalesce(json_agg(json_build_object('id',id,'returned_goods_id',returned_goods_id)),'[]') from public.receivables where source_kind='damage'),
+ 'rgCosts',(select coalesce(json_object_agg(id, unit_cost),'{}') from public.returned_goods),
+ 'today', private.vn_today(),
+ 'month', private.month_figures(date_trunc('month', private.vn_today())::date)
+) $$;
