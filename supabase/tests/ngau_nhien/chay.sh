@@ -6,16 +6,18 @@ set -u
 DIR=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$DIR/../../.." && pwd)
 N=${1:-100}; W=${2:-4}; SEED=${3:-1}
 P() { sudo -u postgres psql -X -q -v ON_ERROR_STOP=1 -d "$1"; }
-MAU=hh86_nn_mau
+# Tên CSDL tạm (đổi bằng HH86_NN_TEN để chạy hai lượt cùng lúc).
+PFX=${HH86_NN_TEN:-hh86_nn}
+MAU=${PFX}_mau
 sudo -u postgres dropdb --if-exists $MAU 2>/dev/null; sudo -u postgres createdb $MAU
 P $MAU < "$ROOT/supabase/tests/dong_thoi/stub_supabase.sql" >/dev/null 2>&1
 for f in "$ROOT"/supabase/migrations/*.sql; do P $MAU < "$f" >/dev/null || { echo "LỖI dựng: $(basename $f)"; exit 2; }; done
 P $MAU < "$DIR/chuan_bi.sql" >/dev/null || { echo "LỖI chuẩn bị"; exit 2; }
 DBS=""
-for i in $(seq 1 $W); do sudo -u postgres dropdb --if-exists hh86_nn_$i 2>/dev/null; sudo -u postgres createdb -T $MAU hh86_nn_$i; DBS="$DBS${DBS:+,}hh86_nn_$i"; done
+for i in $(seq 1 $W); do sudo -u postgres dropdb --if-exists ${PFX}_$i 2>/dev/null; sudo -u postgres createdb -T $MAU ${PFX}_$i; DBS="$DBS${DBS:+,}${PFX}_$i"; done
 OUT=$(mktemp -d)
 node "$DIR/chay.cjs" "$N" "$DBS" "$SEED" "$OUT"; rc=$?
-for i in $(seq 1 $W); do sudo -u postgres dropdb --if-exists hh86_nn_$i 2>/dev/null; done
+for i in $(seq 1 $W); do sudo -u postgres dropdb --if-exists ${PFX}_$i 2>/dev/null; done
 sudo -u postgres dropdb --if-exists $MAU 2>/dev/null
 echo "Kết quả: $OUT/ket_qua.json"
 exit $rc

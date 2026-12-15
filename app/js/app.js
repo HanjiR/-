@@ -48,10 +48,22 @@
     if (/Failed to fetch|NetworkError|network/i.test(msg)) return t("error.network");
     return t("error.unknown");
   }
+  // Mục 6 (15/12/2026): mỗi phiên đăng nhập một "lượt". Phản hồi về sau khi đã rời phiên (đăng xuất, đổi tài khoản) bị bỏ,
+  // không ghi vào trạng thái của phiên mới. Rời phiên thì tải lại hẳn trang để không còn sót dữ liệu của người trước.
+  let epoch = 0, entered = false;
+  class StaleSession extends Error {}
   async function must(promise) {
+    const e = epoch;
     const { data, error } = await promise;
+    if (e !== epoch) throw new StaleSession("stale");
     if (error) throw error;
     return data;
+  }
+  function restart(msgKey) {
+    epoch++; entered = false; D = null; me = null;
+    $("app-shell").hidden = true;
+    try { if (msgKey) sessionStorage.setItem("hh86.loginMsg", msgKey); else sessionStorage.removeItem("hh86.loginMsg"); } catch (_) {}
+    location.reload();
   }
 
   function applyStaticText() {
@@ -90,9 +102,15 @@
   }
 
   async function logout() {
-    D = null; me = null; state.order = null;
-    await sb.auth.signOut();
-    showLogin(null);
+    epoch++; entered = false; D = null; me = null; state.order = null;
+    $("app-shell").hidden = true;
+    try {
+      const { error } = await sb.auth.signOut();
+      if (error) await sb.auth.signOut({ scope: "local" });
+    } catch (_) {
+      try { await sb.auth.signOut({ scope: "local" }); } catch (_) {}
+    }
+    restart(null);
   }
 
   // ---------- nạp dữ liệu ----------
@@ -188,6 +206,7 @@
       const prof = await must(sb.from("profiles").select("id, full_name, role, is_active").eq("id", user.id).maybeSingle());
       if (!prof || !prof.is_active) { await sb.auth.signOut(); showLogin("login.noAccess"); return; }
       me = prof;
+      entered = true;
       await loadData();
     } catch (err) {
       $("boot").hidden = true;
@@ -1967,7 +1986,10 @@
     try {
       const f = await must(sb.rpc("hh86_so_lieu_thang", { p_month: m + "-01" }));
       if (mx.month === m) { mx.fig = f; mx.figMonth = m; }
-    } catch (er) { mx.error = t("mx.figFailed", { reason: reason(er) }); }
+    } catch (er) {
+      if (er instanceof StaleSession) return;
+      mx.error = t("mx.figFailed", { reason: reason(er) });
+    }
     mx.loading = false;
     if (state.screen === "monthly") renderMonthly();
   }
@@ -3806,9 +3828,16 @@
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
     });
     bind();
-    sb.auth.onAuthStateChange((event) => { if (event === "SIGNED_OUT" && me) { me = null; showLogin("error.session"); } });
+    // Hết phiên hoặc tab khác đăng nhập tài khoản khác: tải lại trang, không để dữ liệu của phiên cũ trên màn hình.
+    sb.auth.onAuthStateChange((event, session) => {
+      if (!entered) return;
+      if (event === "SIGNED_OUT") setTimeout(() => restart("error.session"), 0);
+      else if (session && session.user && me && session.user.id !== me.id) setTimeout(() => restart(null), 0);
+    });
+    let msg = null;
+    try { msg = sessionStorage.getItem("hh86.loginMsg"); sessionStorage.removeItem("hh86.loginMsg"); } catch (_) {}
     const { data: { session } } = await sb.auth.getSession();
-    if (session) await enterApp(); else showLogin(null);
+    if (session) await enterApp(); else showLogin(msg);
   }
 
   if ("serviceWorker" in navigator && location.protocol === "https:") {

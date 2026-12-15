@@ -1,0 +1,148 @@
+// Bộ thử trình duyệt "Đăng xuất rồi đổi tài khoản" (15/12/2026, mục 6): chủ xem Chi phí tháng, đăng xuất, kế toán đăng nhập
+// ngay trên cùng trang. Kế toán không được thấy số Lương hay tổng chi phí chung có Lương của chủ, kể cả khi mạng chậm
+// (phản hồi của chủ về sau khi đã đăng xuất) hoặc khi số liệu của kế toán tải lỗi.
+// Máy chủ Supabase là máy chủ giả trong bộ thử. Mọi tên, số tiền là dữ liệu giả.
+// Chạy: node scripts/thu_trinh_duyet_doi_tai_khoan.cjs   (dùng Playwright và Chromium có sẵn trong máy làm việc)
+const { chromium } = require("playwright");
+const http = require("http"), fs = require("fs"), path = require("path");
+
+const APP = path.join(__dirname, "..", "app");
+const PORT = 8771;
+const srv = http.createServer((q, r) => {
+  let p = decodeURIComponent(q.url.split("?")[0]); if (p === "/") p = "/index.html";
+  if (p === "/config.js") { r.setHeader("content-type", "text/javascript"); r.end('window.HH86_CONFIG={supabaseUrl:"https://mock.supabase.co",supabaseKey:"dummy"};'); return; }
+  const f = path.join(APP, p);
+  if (!f.startsWith(APP) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { r.statusCode = 404; r.end(); return; }
+  const ext = path.extname(f);
+  r.setHeader("content-type", ext === ".js" ? "text/javascript" : ext === ".css" ? "text/css" : ext === ".png" ? "image/png" : ext === ".webmanifest" ? "application/manifest+json" : "text/html");
+  r.end(fs.readFileSync(f));
+});
+
+// ---------- dữ liệu giả ----------
+const UO = "11111111-1111-1111-1111-111111111111", UK = "22222222-2222-2222-2222-222222222222";
+const now = Date.now(), today = new Date(now + 7 * 3600e3).toISOString().slice(0, 10);
+const cur = today.slice(0, 7);
+const prev = (() => { const [y, m] = cur.split("-").map(Number); return new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7); })();
+const T = {
+  settings: { default_surcharge_bp: 450, long_ago_factor_pct: 150, hide_days: 7, revenue_alert_bp: 1000, today_limit: 10, return_days: 14, shop_name: "Cửa hàng Mẫu", shop_address: "Địa chỉ giả", shop_phone: "0900000000", shop_tax_code: null, bank_bin: "970436", bank_account_no: "0123456789", bank_account_name: "NGUYEN VAN MAU" },
+  customer_groups: [{ code: "HST", name: "Hải sản tươi", default_cycle_days: 7, default_pay_days: 7, is_active: true }],
+  products: [{ sku: "SP01", name: "Mực giả", slip_name: null, base_unit: "kg", is_active: true }],
+  customers: [{ id: "c1", code: "KH-0001", name: "Khách Mẫu Một", group_code: "HST", owner_id: UO, status: "active", phone: "0901111111", area: null, delivery_place: null, manual_cycle_days: null, pay_days: null, surcharge_bp: null }],
+};
+const COST = {
+  expense_categories: [{ id: 1, name: "Thuê xưởng", is_salary: false, note_required: false, sort_order: 10, is_active: true }, { id: 2, name: "Lương thợ", is_salary: true, note_required: false, sort_order: 20, is_active: true }],
+};
+const ME = [
+  { id: 1, month: prev + "-01", category_id: 1, amount: 3100000, note: null, created_at: prev + "-20T01:00:00Z", created_by: UO },
+  { id: 2, month: prev + "-01", category_id: 2, amount: 7777000, note: "Thợ giả", created_at: prev + "-20T01:00:00Z", created_by: UO },
+];
+const fig = () => ({ month: prev + "-01", orders_count: 0, revenue: 0, ship_fee_income: 0, cost: 0, gross: 0, order_expenses: 0, delivered_expenses: 0, cancelled_orders: 0,
+  cancelled_lost_ship: 0, cancelled_other_expenses: 0, return_shipping: 0, returned_discard: 0, damage_revenue: 0, damage_cost: 0, profit_after: 0,
+  general_expenses: 10877000, salary_total: 7777000, net: -10877000, net_before_salary: -3100000, salary_hidden: false, missing_cost_lines: 0, unapproved_orders: 0, missing_list: [], unapproved_list: [] });
+const figK = () => { const f = fig(); delete f.salary_total; delete f.net; return Object.assign(f, { general_expenses: 3100000, net_before_salary: -3100000, salary_hidden: true }); };
+// Số chỉ chủ được thấy: Lương, tổng chi phí chung có Lương, lãi/lỗ thực.
+const SECRET = ["7.777.000", "10.877.000"];
+
+let pass = 0, fail = 0;
+const ok = (name, cond, detail) => { if (cond) pass++; else { fail++; console.log("KHÔNG ĐẠT:", name, detail !== undefined ? JSON.stringify(detail) : ""); } };
+
+// mode: "thuong" (mạng bình thường), "cham" (số liệu tháng của chủ về chậm 2,5 giây, sau khi đã đăng xuất),
+//       "loi" (số liệu tháng của kế toán tải lỗi).
+async function run(browser, mode) {
+  const ctx = await browser.newContext({ viewport: { width: 420, height: 900 } });
+  const pg = await ctx.newPage();
+  const errs = [];
+  pg.on("pageerror", e => errs.push(e.message));
+  let who = "owner";               // tài khoản máy chủ giả đang đăng nhập
+  const role = () => who;
+  const uid = () => (who === "owner" ? UO : UK);
+  await pg.route("https://mock.supabase.co/**", async rt => {
+    const req = rt.request(), u = new URL(req.url());
+    const r = role();                // vai lúc yêu cầu được gửi
+    if (u.pathname === "/auth/v1/token") {
+      who = "accountant";
+      const n = Math.floor(Date.now() / 1000);
+      return rt.fulfill({ json: { access_token: "x.eyJzdWIiOiIyIn0.x", token_type: "bearer", expires_in: 3600, expires_at: n + 3600, refresh_token: "r2",
+        user: { id: UK, aud: "authenticated", role: "authenticated", email: "ketoan@vidu.test" } } });
+    }
+    if (u.pathname === "/auth/v1/logout") return rt.fulfill({ status: 204, body: "" });
+    if (u.pathname.startsWith("/auth/v1/user")) return rt.fulfill({ json: { id: uid(), aud: "authenticated", role: "authenticated", email: "nguoithu@vidu.test" } });
+    if (u.pathname.startsWith("/auth/")) return rt.fulfill({ json: {} });
+    if (u.pathname.startsWith("/rest/v1/rpc/")) {
+      const fn = u.pathname.split("/").pop();
+      if (fn === "hh86_so_lieu_thang") {
+        if (r === "owner") {
+          if (mode === "cham") await new Promise(res => setTimeout(res, 2500));
+          return rt.fulfill({ json: fig() }).catch(() => {});
+        }
+        if (mode === "loi") return rt.fulfill({ status: 500, json: { message: "Lỗi giả" } });
+        return rt.fulfill({ json: figK() });
+      }
+      if (fn === "hh86_lan_chot_thang") return rt.fulfill({ json: [] });
+      if (fn === "hh86_tien_tuan") return rt.fulfill({ json: [{}] });
+      if (fn === "hh86_hang_hoan_tu") return rt.fulfill({ json: new Date(now - 30 * 864e5).toISOString() });
+      return rt.fulfill({ json: r === "owner" || fn !== "hh86_gia_von_hang_hoan" ? null : [] });
+    }
+    const tbl = u.pathname.split("/").pop();
+    const single = /pgrst\.object/.test(req.headers()["accept"] || "");
+    if (req.method() !== "GET") return rt.fulfill({ json: single ? { id: "new" } : [{ id: "new" }] });
+    const prof = { id: uid(), full_name: r === "owner" ? "Chủ thử" : "Kế toán thử", role: r, is_active: true };
+    if (tbl === "profiles") return rt.fulfill({ json: single ? prof : [prof] });
+    if (COST[tbl]) return rt.fulfill({ json: COST[tbl] });
+    if (tbl === "monthly_expenses") return rt.fulfill({ json: r === "owner" ? ME : ME.filter(e => e.category_id !== 2) });
+    if (tbl === "month_closes") return rt.fulfill({ json: [] });
+    return rt.fulfill({ json: T[tbl] !== undefined ? T[tbl] : [] });
+  });
+  // Phiên chủ có sẵn lúc mở trang lần đầu (chỉ lần đầu; tải lại trang thì không đặt lại).
+  await pg.addInitScript(() => {
+    if (sessionStorage.getItem("seeded")) return;
+    sessionStorage.setItem("seeded", "1");
+    const n = Math.floor(Date.now() / 1000);
+    localStorage.setItem("sb-mock-auth-token", JSON.stringify({ access_token: "x.eyJzdWIiOiIxIn0.x", token_type: "bearer", expires_in: 3600, expires_at: n + 3600, refresh_token: "r", user: { id: "u" } }));
+  });
+  const M = `[${mode}]`;
+  const body = () => pg.evaluate(() => document.body.innerText);
+  const leaks = async () => { const b = await body(); return SECRET.filter(s => b.includes(s)); };
+
+  await pg.goto(`http://localhost:${PORT}/`);
+  await pg.waitForSelector("#app-shell:not([hidden])", { timeout: 15000 });
+  // Chủ mở Chi phí tháng (tháng trước).
+  await pg.click('[data-screen="report"]'); await pg.waitForSelector('#report-tools [data-go="monthly"]');
+  await pg.click('#report-tools [data-go="monthly"]'); await pg.waitForSelector("#monthly-body");
+  if (mode !== "cham") {
+    await pg.waitForFunction(() => !!document.querySelector("#mx-figures [data-mx-net]"));
+    const b = await body();
+    ok(`${M} chủ thấy tổng có Lương 10.877.000`, b.includes("10.877.000"));
+  }
+  // Đăng xuất (mạng chậm: lúc số liệu của chủ chưa về).
+  await pg.click("#logout");
+  await pg.waitForSelector("#screen-login:not([hidden])", { timeout: 15000 });
+  await pg.waitForTimeout(300);
+  ok(`${M} màn đăng nhập không còn số của chủ`, (await leaks()).length === 0, await leaks());
+  // Kế toán đăng nhập trên cùng trang.
+  await pg.fill("#login-email", "ketoan@vidu.test"); await pg.fill("#login-password", "matkhau-gia");
+  await pg.click("#login-submit");
+  await pg.waitForSelector("#app-shell:not([hidden])", { timeout: 15000 });
+  ok(`${M} đã vào bằng tài khoản kế toán`, ((await pg.textContent("#who")) || "").includes("Kế toán"), await pg.textContent("#who"));
+  // Kế toán mở Chi phí tháng: ngay lúc mở và sau khi phản hồi chậm (nếu có) đã về.
+  await pg.click('[data-screen="report"]'); await pg.waitForSelector('#report-tools [data-go="monthly"]');
+  await pg.click('#report-tools [data-go="monthly"]'); await pg.waitForSelector("#monthly-body");
+  ok(`${M} kế toán, vừa mở Chi phí tháng: không thấy số của chủ`, (await leaks()).length === 0, await leaks());
+  await pg.waitForTimeout(3000);
+  ok(`${M} kế toán, sau 3 giây: không thấy số của chủ`, (await leaks()).length === 0, await leaks());
+  const b = await body();
+  if (mode === "loi") ok(`${M} số liệu tháng lỗi thì báo lỗi, không hiện số cũ`, b.includes("Lỗi giả") || /không tải được|lỗi/i.test(b), b.slice(0, 300));
+  else ok(`${M} kế toán thấy tổng không gồm Lương 3.100.000`, b.includes("3.100.000"), b.slice(0, 300));
+  ok(`${M} không có lỗi trang`, errs.length === 0, errs);
+  await ctx.close();
+}
+
+(async () => {
+  await new Promise(res => srv.listen(PORT, res));
+  const browser = await chromium.launch();
+  try {
+    for (const m of ["thuong", "cham", "loi"]) await run(browser, m);
+  } finally { await browser.close(); srv.close(); }
+  console.log(`Đổi tài khoản: ${pass} đạt, ${fail} không đạt`);
+  process.exit(fail ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(2); });

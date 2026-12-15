@@ -71,7 +71,8 @@ insert into public.customer_groups (code, name, default_cycle_days, default_pay_
 insert into public.customers (id, code, name, group_code, owner_id, phone, status, surcharge_bp) values
   ('10000000-0000-0000-0000-0000000000a0', 'KH-T00', 'Nhà hàng Mẫu 0%', 't_rest', :A, '0900 000 100', 'active', 0),
   ('10000000-0000-0000-0000-0000000000a4', 'KH-T04', 'Nhà hàng Mẫu 4,5%', 't_rest', :A, '0900 000 104', 'active', 450),
-  ('10000000-0000-0000-0000-0000000000aa', 'KH-T10', 'Nhà hàng Mẫu 10%', 't_rest', :A, '0900 000 110', 'active', 1000);
+  ('10000000-0000-0000-0000-0000000000aa', 'KH-T10', 'Nhà hàng Mẫu 10%', 't_rest', :A, '0900 000 110', 'active', 1000),
+  ('10000000-0000-0000-0000-0000000000a3', 'KH-T03', 'Nhà hàng Mẫu 3,33%', 't_rest', :A, '0900 000 103', 'active', 333);
 insert into public.products (sku, name, base_unit) values ('T-CM-1', 'Chả mực loại 1 (giả)', 'kg'), ('T-CM-2', 'Chả mực loại 2 (giả)', 'kg'), ('T-HOP', 'Hộp cá viên (giả)', 'piece');
 insert into public.product_costs (sku, cost, effective_from) values ('T-CM-1', 50000, '2026-01-01'), ('T-CM-2', 30000, '2026-01-01'), ('T-HOP', 20000, '2026-01-01');
 
@@ -97,6 +98,7 @@ grant execute on all functions in schema t to authenticated;
 \set C0 '''10000000-0000-0000-0000-0000000000a0'''
 \set C4 '''10000000-0000-0000-0000-0000000000a4'''
 \set CA '''10000000-0000-0000-0000-0000000000aa'''
+\set C3 '''10000000-0000-0000-0000-0000000000a3'''
 
 -- ===== Mục 1: đổi giá rồi trả hàng, giao thiếu, giao nhầm tính theo giá hiệu lực của dòng =====================================
 -- Ví dụ A: 2 kg × 80.000, "Sửa ghi sai" giá 45.000 (−2 kg @80.000, +2 kg @45.000), trả hết: nợ 0 (trước khi sửa: −70.000).
@@ -223,6 +225,16 @@ insert into public.returned_goods (order_id, order_line_id, adjustment_id, qty, 
 select t.runs('3.09 Còn 1 kg chưa trả: trả được', $q$ select t.tra('60000000-0000-0000-0000-0000000003b2', '50000000-0000-0000-0000-0000000003b1', 1) $q$);
 select t.blocked_with('3.10 Trả thêm 1 kg nữa: bị chặn', 'HH86_ADJUST_TOO_MUCH', $q$ select t.tra('60000000-0000-0000-0000-0000000003b3', '50000000-0000-0000-0000-0000000003b1', 1) $q$);
 select t.ok('3.11 Nợ còn đúng phần khách chịu 100.000', t.no('20000000-0000-0000-0000-0000000003b1') = 100000, t.no('20000000-0000-0000-0000-0000000003b1')::text);
+
+-- ===== Bộ thử ngẫu nhiên lượt 2 (sau khi sửa): đổi giá rồi bớt hết, thu thêm lệch 1 đồng thành −1 ===============================
+-- 1,5 kg × 100.000, thu thêm 3,33%, đổi giá −75.000, trả 0,5 kg, giao thiếu 1 kg: tiền hàng 0 thì thu thêm cũng đúng 0.
+select t.as_user(:O);
+select t.don('20000000-0000-0000-0000-0000000001e1', '50000000-0000-0000-0000-0000000001e1', :C3, 'T-CM-1', 1.5, 100000);
+insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status) values ('50000000-0000-0000-0000-0000000001e1', 'price_change', -75000, 'Giảm giá (giả)', 'approved');
+select t.runs('ghi trả hàng 01e1', $q$ select t.tra('60000000-0000-0000-0000-0000000001e1', '50000000-0000-0000-0000-0000000001e1', 0.5) $q$);
+insert into public.order_adjustments (order_line_id, kind, qty_change, reason, status) values ('50000000-0000-0000-0000-0000000001e1', 'short', -1, 'Thiếu (giả)', 'approved');
+select t.ok('1E.01 Bớt hết: tiền hàng 0, thu thêm 0, nợ 0 (không −1)', t.hang('20000000-0000-0000-0000-0000000001e1') = 0 and t.them('20000000-0000-0000-0000-0000000001e1') = 0
+  and t.no('20000000-0000-0000-0000-0000000001e1') = 0, t.hang('20000000-0000-0000-0000-0000000001e1') || '/' || t.them('20000000-0000-0000-0000-0000000001e1'));
 
 -- Kết quả -----------------------------------------------------------------------------------
 select t.as_admin();

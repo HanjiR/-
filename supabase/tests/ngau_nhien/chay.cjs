@@ -105,10 +105,24 @@ function gen(R, st, env, seqNo, k) {
       return { t: "giao_thieu", role, desc: `${ROLE_VI[role]}: giao thiếu ${q} ở dòng ${T(l.id)}`,
         sql: wrap(role, `insert into public.order_adjustments (order_line_id, kind, qty_change, reason${role !== "sales" ? ", status" : ""}) values ('{{${T(l.id)}}}', 'short', ${-q}, 'Thiếu (giả)'${role !== "sales" ? ", 'approved'" : ""});`) }; });
     add(1, () => { const l = pick(R, dl), role = role3(), q = l.u === "piece" ? 1 : pick(R, [0.5, 1]);
-      const [sku] = pick(R, SKUS.filter(s => s[0] !== l.sku && s[1] === l.u).concat(SKUS.filter(s => s[1] === l.u))), p = pick(R, PRICES);
+      // Như app (15/12/2026): sang sản phẩm khác (ưu tiên cùng đơn vị); 1/10 lần thử cùng sản phẩm để kiểm máy chủ chặn.
+      const other = SKUS.filter(s => s[0] !== l.sku && s[1] === l.u), any = SKUS.filter(s => s[0] !== l.sku);
+      const [sku] = R() < 0.1 ? [l.sku] : pick(R, other.length ? other : any), p = pick(R, PRICES);
       const st2 = role !== "sales" ? ", 'approved'" : ", 'pending'";
       return { t: "giao_nham", role, desc: `${ROLE_VI[role]}: giao nhầm ${q} ở dòng ${T(l.id)} sang ${sku} × ${money(p)}`,
-        sql: wrap(role, `insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values ('{{${T(l.id)}}}', 'wrong_item', '${l.sku}', ${l.p}, ${-q}, 'Giao nhầm (giả)'${st2}), ('{{${T(l.id)}}}', 'wrong_item', '${sku}', ${p}, ${q}, 'Giao nhầm (giả)'${st2});`) }; });
+        sql: wrap(role, `insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values ('{{${T(l.id)}}}', 'wrong_item', null, null, ${-q}, 'Giao nhầm (giả)'${st2}), ('{{${T(l.id)}}}', 'wrong_item', '${sku}', ${p}, ${q}, 'Giao nhầm (giả)'${st2});`) }; });
+    // 15/12/2026: đổi giá và Sửa ghi sai (như app), để kiểm trả hàng sau khi đổi giá.
+    add(1, () => { const l = pick(R, dl), role = role3(), g = Math.round(Number(l.q) * l.p);
+      const a = pick(R, [-10000, -50000, -Math.round(g / 2), 20000]), st = role !== "sales" ? ", 'approved'" : ", 'pending'";
+      return { t: "doi_gia", role, desc: `${ROLE_VI[role]}: đổi giá dòng ${T(l.id)} ${a > 0 ? "+" : ""}${money(a)}`,
+        sql: wrap(role, `insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status) values ('{{${T(l.id)}}}', 'price_change', ${a}, 'Đổi giá (giả)'${st});`) }; });
+    add(1, () => { const l = pick(R, dl), role = role3(), st = role !== "sales" ? ", 'approved'" : ", 'pending'";
+      const row = (sku, p, q) => `('{{${T(l.id)}}}', 'entry_fix', '${sku}', ${p}, ${q}, 'Sửa ghi sai (giả)'${st})`;
+      let rows, desc;
+      if (R() < 0.5) { const d = l.u === "piece" ? 1 : pick(R, [0.5, 1]); rows = [row(l.sku, l.p, -d)]; desc = `bớt ${d}`; }
+      else { const np = pick(R, PRICES.filter(x => x !== l.p)); rows = [row(l.sku, l.p, -Number(l.q)), row(l.sku, np, Number(l.q))]; desc = `giá ${money(l.p)} → ${money(np)}`; }
+      return { t: "sua_ghi_sai", role, desc: `${ROLE_VI[role]}: Sửa ghi sai dòng ${T(l.id)} (${desc})`,
+        sql: wrap(role, `insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values ${rows.join(", ")};`) }; });
   }
   if (deliv.length) add(1, () => { const o = pick(R, deliv), role = pick(R, ["owner", "sales"]), kind = R() < 0.5 ? "undo_delivery" : "cancel_order", code = pick(R, CODES);
     const ship = role === "owner" && R() < 0.5 ? shipJson(R) : null;

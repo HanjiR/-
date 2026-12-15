@@ -156,8 +156,9 @@ declare
   ln    record;
   ld    bigint;
   net   bigint;
+  cum   bigint;
 begin
-  select o.id, o.discount_total, o.surcharge_bp, o.goods_total into od
+  select o.id, o.discount_total, o.surcharge_bp, o.goods_total, o.surcharge_total into od
     from public.order_lines l join public.orders o on o.id = l.order_id where l.id = p_new.order_line_id;
   select * into ln from public.order_lines where id = p_new.order_line_id;
   goods := p_new.goods_change;
@@ -176,12 +177,20 @@ begin
       end if;
     end if;
   end if;
+  net := od.goods_total + coalesce((select sum(a.goods_change) from public.order_adjustments a join public.order_lines l on l.id = a.order_line_id
+                                     where l.order_id = od.id and a.status = 'approved' and a.id is distinct from p_new.id), 0);
   if coalesce(od.discount_total, 0) > 0 then
-    net := od.goods_total + coalesce((select sum(a.goods_change) from public.order_adjustments a join public.order_lines l on l.id = a.order_line_id
-                                       where l.order_id = od.id and a.status = 'approved' and a.id is distinct from p_new.id), 0);
     surcharge := private.surcharge_of(net + goods, od.surcharge_bp) - private.surcharge_of(net, od.surcharge_bp);
   else
     surcharge := private.surcharge_of(goods, od.surcharge_bp);
+  end if;
+  -- Giảm tiền hàng: thu thêm đã tính của đơn không xuống dưới 0; tiền hàng về 0 thì thu thêm về đúng 0 (không lệch 1 đồng do làm tròn).
+  if goods < 0 then
+    cum := od.surcharge_total + coalesce((select sum(a.surcharge_change) from public.order_adjustments a join public.order_lines l on l.id = a.order_line_id
+                                           where l.order_id = od.id and a.status = 'approved' and a.id is distinct from p_new.id), 0);
+    if net + goods <= 0 or cum + surcharge < 0 then
+      surcharge := -greatest(cum, 0);
+    end if;
   end if;
 end $$;
 
@@ -272,7 +281,7 @@ begin
     end if;
     perform private.adjust_cap_check(ord_id, new.id, new.kind, new.sku, new.qty_change, new.goods_change);
     -- Mục 1–2: tiền theo giá hiệu lực của nhóm giá (đã gồm chiết khấu chia cho dòng); thu thêm tính lại.
-    if new.kind in ('short', 'return', 'wrong_item', 'entry_fix') then
+    if new.kind in ('short', 'return', 'wrong_item', 'entry_fix', 'price_change') then
       select * into am from private.adjust_amounts(new);
       new.goods_change := am.goods;
       new.surcharge_change := am.surcharge;
@@ -327,7 +336,9 @@ as $$
 declare
   am record;
 begin
-  if new.status <> 'approved' or coalesce(new.qty_change, 0) >= 0 or new.kind not in ('short', 'return', 'wrong_item', 'entry_fix') then
+  if new.status <> 'approved'
+     or not ((new.kind in ('short', 'return', 'wrong_item', 'entry_fix') and coalesce(new.qty_change, 0) < 0)
+             or (new.kind = 'price_change' and new.goods_change < 0)) then
     return new;
   end if;
   if tg_op = 'UPDATE' and old.status <> 'pending' then
