@@ -1503,6 +1503,7 @@ Việc cần làm:
       - Ghi hàng hoàn về khóa các dòng của đơn trước mọi phép cộng, rồi đọc lại và kiểm. Hai phiên cùng ghi 2 kg cho lần trả 2 kg: chỉ một phiên được; cùng ghi 1 kg: cả hai được.
       - Bỏ dòng cước, hủy việc giao, bỏ dòng khách chịu: khóa khách trước (như lúc thu tiền), rồi mới đọc phân bổ và giải phóng tiền dư trong cùng giao dịch. Thu 70.000 cùng lúc bỏ cước 70.000: nợ 0, trả trước 70.000, cả hai thứ tự; có ca hủy bỏ giao dịch; không khóa chéo.
     - **Mục 6** (app, commit `ec00c55`): đăng xuất, hết phiên, hoặc tab khác đăng nhập tài khoản khác thì **tải lại hẳn trang**; phản hồi về muộn của phiên cũ bị bỏ. Bộ thử trình duyệt mới `thu_trinh_duyet_doi_tai_khoan.cjs`: chủ xem Chi phí tháng, đăng xuất, kế toán đăng nhập cùng trang không thấy số Lương (mạng thường, mạng chậm, tải lỗi; mã cũ hỏng 3 ca).
+    - 15/12/2026 **đã áp và đưa lên** (chủ duyệt): bản chạy thử có đủ đến `20261215300000` (trước khi áp: 24/24 bộ thử đạt trên bản chạy thử, trong giao dịch rồi hủy). App lên Cloudflare: Version `44b9fa97`, 13/13 file khớp (lần kiểm đầu ngay sau khi đưa lên còn bản cũ của `logic.js` trong bộ nhớ đệm, kiểm lại thì khớp). Sao lưu thủ công: 31/31 bảng. Bộ thử ngẫu nhiên: quy tắc cọc sửa để tính cả cọc được trả lại (chỉ sửa test). Chờ chủ tự thử trên điện thoại.
 
 **Việc để làm sau:**
 - (ghi 14/12/2026) Chủ hủy đơn **chưa giao** kèm cước vẫn là hai lần gọi máy chủ (đổi đơn sang đã hủy, rồi ghi cước). Làm thành một lần gọi, chống ghi lặp, như `hh86_ghi_huy_giao`.
