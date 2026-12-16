@@ -153,9 +153,10 @@ insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_
   ('50000000-0000-0000-0000-0000000001c1', 'entry_fix', 'T-CM-1', 45000, 1, 'Sửa giá (giả)', 'approved');
 select t.blocked_with('1C.01 Trả 2 kg một lần trên dòng hai mức giá: báo trả từng phần', 'HH86_ADJUST_MIXED_PRICE', $q$ select t.tra('60000000-0000-0000-0000-0000000001c1', '50000000-0000-0000-0000-0000000001c1', 2) $q$);
 select t.runs('ghi trả hàng 01c2', $q$ select t.tra('60000000-0000-0000-0000-0000000001c2', '50000000-0000-0000-0000-0000000001c1', 1) $q$);
-select t.ok('1C.02 Trả 1 kg đầu: lấy giá gốc 80.000, nợ 45.000', t.no('20000000-0000-0000-0000-0000000001c1') = 45000, t.no('20000000-0000-0000-0000-0000000001c1')::text);
+-- Từ 16/12/2026: giá trị bớt = giá trị còn lại của dòng × số trả / số còn lại (125.000 × 1/2), không theo từng đơn giá.
+select t.ok('1C.02 Trả 1 kg đầu: bớt nửa giá trị còn lại 125.000, nợ 62.500', t.no('20000000-0000-0000-0000-0000000001c1') = 62500, t.no('20000000-0000-0000-0000-0000000001c1')::text);
 select t.runs('ghi trả hàng 01c3', $q$ select t.tra('60000000-0000-0000-0000-0000000001c3', '50000000-0000-0000-0000-0000000001c1', 1) $q$);
-select t.ok('1C.03 Trả 1 kg sau: lấy giá 45.000, nợ 0', t.no('20000000-0000-0000-0000-0000000001c1') = 0, t.no('20000000-0000-0000-0000-0000000001c1')::text);
+select t.ok('1C.03 Trả 1 kg sau: hết giá trị còn lại, nợ 0', t.no('20000000-0000-0000-0000-0000000001c1') = 0, t.no('20000000-0000-0000-0000-0000000001c1')::text);
 -- Giao nhầm sang CÙNG sản phẩm: máy chủ chặn (app đã chặn).
 select t.don('20000000-0000-0000-0000-0000000001d1', '50000000-0000-0000-0000-0000000001d1', :C0, 'T-CM-1', 2, 80000);
 select t.blocked_with('1D.01 Giao nhầm sang cùng sản phẩm (giá khác): bị chặn', 'HH86_WRONG_ITEM_SAME_SKU', $q$
@@ -188,8 +189,16 @@ select t.ok('2.05 Bán hàng gửi, kế toán duyệt: tiền hàng 140.000, th
 -- Lớp kiểm cuối: điều chỉnh làm tiền hàng ròng của đơn âm thì bị chặn (ở đây: bớt theo một giá không có trên dòng).
 select t.as_user(:O);
 select t.don('20000000-0000-0000-0000-0000000002b1', '50000000-0000-0000-0000-0000000002b1', :C0, 'T-CM-1', 1, 100000);
-select t.blocked_with('2.06 Điều chỉnh làm tiền hàng ròng âm: bị chặn', 'HH86_ORDER_NET_NEGATIVE', $q$
-  insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values ('50000000-0000-0000-0000-0000000002b1', 'entry_fix', 'T-CM-1', 500000, -1, 'Ghi nhầm (giả)', 'approved') $q$);
+-- Từ 16/12/2026 mọi phần bớt đều tính trong giá trị còn lại, nên lớp kiểm cuối chỉ còn bắt được bản ghi sai số ghi thẳng (bỏ qua quy tắc ghi).
+select t.as_admin();
+alter table public.order_adjustments disable trigger c_guard;
+alter table public.order_adjustments disable trigger c_reprice;
+select t.blocked_with('2.06 Điều chỉnh làm tiền hàng ròng âm (ghi thẳng): bị chặn', 'HH86_ORDER_NET_NEGATIVE', $q$
+  insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, goods_change, surcharge_change, reason, status, approved_at)
+  values ('50000000-0000-0000-0000-0000000002b1', 'entry_fix', 'T-CM-1', 500000, -1, -500000, 0, 'Ghi nhầm (giả)', 'approved', now()) $q$);
+alter table public.order_adjustments enable trigger c_guard;
+alter table public.order_adjustments enable trigger c_reprice;
+select t.as_user(:O);
 select t.ok('2.07 Bị chặn: tiền hàng vẫn 100.000', t.hang('20000000-0000-0000-0000-0000000002b1') = 100000, t.hang('20000000-0000-0000-0000-0000000002b1')::text);
 
 -- ===== Mục 3: hàng đã trả rồi ghi "hỏng, khách chịu" không trả lại được lần nữa =================================================
@@ -235,6 +244,61 @@ select t.runs('ghi trả hàng 01e1', $q$ select t.tra('60000000-0000-0000-0000-
 insert into public.order_adjustments (order_line_id, kind, qty_change, reason, status) values ('50000000-0000-0000-0000-0000000001e1', 'short', -1, 'Thiếu (giả)', 'approved');
 select t.ok('1E.01 Bớt hết: tiền hàng 0, thu thêm 0, nợ 0 (không −1)', t.hang('20000000-0000-0000-0000-0000000001e1') = 0 and t.them('20000000-0000-0000-0000-0000000001e1') = 0
   and t.no('20000000-0000-0000-0000-0000000001e1') = 0, t.hang('20000000-0000-0000-0000-0000000001e1') || '/' || t.them('20000000-0000-0000-0000-0000000001e1'));
+
+-- ===== Codex soát cdb5910–291cabc (16/12/2026) ====================================================================================
+-- Mục 1: 2 kg × 80.000, Sửa ghi sai thành 2 kg × 100.000, đổi giá giảm 40.000, trả hết 2 kg: trả được, nợ 0.
+select t.as_user(:O);
+select t.don('20000000-0000-0000-0000-0000000004a1', '50000000-0000-0000-0000-0000000004a1', :C0, 'T-CM-1', 2, 80000);
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+  ('50000000-0000-0000-0000-0000000004a1', 'entry_fix', 'T-CM-1', 80000, -2, 'Sửa giá (giả)', 'approved'),
+  ('50000000-0000-0000-0000-0000000004a1', 'entry_fix', 'T-CM-1', 100000, 2, 'Sửa giá (giả)', 'approved');
+insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status) values ('50000000-0000-0000-0000-0000000004a1', 'price_change', -40000, 'Giảm giá (giả)', 'approved');
+select t.ok('4A.01 Sau Sửa ghi sai 100.000 và giảm 40.000: nợ 160.000', t.no('20000000-0000-0000-0000-0000000004a1') = 160000, t.no('20000000-0000-0000-0000-0000000004a1')::text);
+select t.runs('4A.02 Trả hết 2 kg: ghi được (không bị chặn HH86_ORDER_NET_NEGATIVE)', $q$ select t.tra('60000000-0000-0000-0000-0000000004a1', '50000000-0000-0000-0000-0000000004a1', 2) $q$);
+select t.ok('4A.03 Trả hết: nợ 0', t.no('20000000-0000-0000-0000-0000000004a1') = 0, t.no('20000000-0000-0000-0000-0000000004a1')::text);
+-- Cùng đơn đó, trả từng phần: 1 kg rồi 1 kg (80.000 rồi 80.000).
+select t.don('20000000-0000-0000-0000-0000000004a2', '50000000-0000-0000-0000-0000000004a2', :C0, 'T-CM-1', 2, 80000);
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+  ('50000000-0000-0000-0000-0000000004a2', 'entry_fix', 'T-CM-1', 80000, -2, 'Sửa giá (giả)', 'approved'),
+  ('50000000-0000-0000-0000-0000000004a2', 'entry_fix', 'T-CM-1', 100000, 2, 'Sửa giá (giả)', 'approved');
+insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status) values ('50000000-0000-0000-0000-0000000004a2', 'price_change', -40000, 'Giảm giá (giả)', 'approved');
+select t.runs('ghi trả hàng 04a2', $q$ select t.tra('60000000-0000-0000-0000-0000000004a2', '50000000-0000-0000-0000-0000000004a2', 1) $q$);
+select t.ok('4A.04 Trả 1 kg: nợ 80.000', t.no('20000000-0000-0000-0000-0000000004a2') = 80000, t.no('20000000-0000-0000-0000-0000000004a2')::text);
+select t.runs('ghi trả hàng 04a3', $q$ select t.tra('60000000-0000-0000-0000-0000000004a3', '50000000-0000-0000-0000-0000000004a2', 1) $q$);
+select t.ok('4A.05 Trả nốt 1 kg: nợ 0', t.no('20000000-0000-0000-0000-0000000004a2') = 0, t.no('20000000-0000-0000-0000-0000000004a2')::text);
+
+-- Mục 2: đơn hai dòng A 1 kg × 100.000, B 1 kg × 500.000.
+insert into public.orders (id, customer_id, delivery_on, shipping_payer) values ('20000000-0000-0000-0000-0000000004b1', :C0, private.vn_today(), 'customer');
+insert into public.order_lines (id, order_id, sku, unit, qty_ordered, unit_price, price_source) values
+  ('50000000-0000-0000-0000-0000000004b1', '20000000-0000-0000-0000-0000000004b1', 'T-CM-1', 'kg', 1, 100000, 'manual'),
+  ('50000000-0000-0000-0000-0000000004b2', '20000000-0000-0000-0000-0000000004b1', 'T-CM-2', 'kg', 1, 500000, 'manual');
+update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-0000000004b1';
+select t.blocked_with('4B.01 Đổi giá dòng A giảm 150.000 (quá giá trị dòng A): bị chặn', 'HH86_ADJUST_TOO_MUCH', $q$
+  insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status) values ('50000000-0000-0000-0000-0000000004b1', 'price_change', -150000, 'Giảm giá (giả)', 'approved') $q$);
+select t.ok('4B.02 Nợ vẫn 600.000', t.no('20000000-0000-0000-0000-0000000004b1') = 600000, t.no('20000000-0000-0000-0000-0000000004b1')::text);
+select t.runs('4B.03 Đổi giá dòng A giảm 100.000 (đúng bằng giá trị dòng): được', $q$
+  insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status) values ('50000000-0000-0000-0000-0000000004b1', 'price_change', -100000, 'Giảm giá (giả)', 'approved') $q$);
+select t.blocked_with('4B.04 Đổi giá dòng A giảm thêm 1 đồng: bị chặn', 'HH86_ADJUST_TOO_MUCH', $q$
+  insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status) values ('50000000-0000-0000-0000-0000000004b1', 'price_change', -1, 'Giảm giá (giả)', 'approved') $q$);
+select t.runs('ghi trả hàng 04b1', $q$ select t.tra('60000000-0000-0000-0000-0000000004b1', '50000000-0000-0000-0000-0000000004b1', 1) $q$);
+select t.ok('4B.05 Trả hết A (giá trị 0): nợ vẫn 500.000, không tăng', t.no('20000000-0000-0000-0000-0000000004b1') = 500000, t.no('20000000-0000-0000-0000-0000000004b1')::text);
+-- (b) Dữ liệu cũ đã lỡ có dòng giá trị âm (ghi thẳng, bỏ qua quy tắc): trả hết dòng đó không làm tăng tiền hàng.
+insert into public.orders (id, customer_id, delivery_on, shipping_payer) values ('20000000-0000-0000-0000-0000000004b2', :C0, private.vn_today(), 'customer');
+insert into public.order_lines (id, order_id, sku, unit, qty_ordered, unit_price, price_source) values
+  ('50000000-0000-0000-0000-0000000004b3', '20000000-0000-0000-0000-0000000004b2', 'T-CM-1', 'kg', 1, 100000, 'manual'),
+  ('50000000-0000-0000-0000-0000000004b4', '20000000-0000-0000-0000-0000000004b2', 'T-CM-2', 'kg', 1, 500000, 'manual');
+update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-0000000004b2';
+select t.as_admin();
+alter table public.order_adjustments disable trigger c_guard;
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, goods_change, surcharge_change, reason, status, approved_at)
+  values ('50000000-0000-0000-0000-0000000004b3', 'price_change', 'T-CM-1', 100000, 0, -150000, 0, 'Dữ liệu cũ (giả)', 'approved', now());
+alter table public.order_adjustments enable trigger c_guard;
+select t.as_user(:O);
+select t.ok('4B.06 Dữ liệu cũ: nợ 450.000', t.no('20000000-0000-0000-0000-0000000004b2') = 450000, t.no('20000000-0000-0000-0000-0000000004b2')::text);
+select t.runs('ghi trả hàng 04b2', $q$ select t.tra('60000000-0000-0000-0000-0000000004b2', '50000000-0000-0000-0000-0000000004b3', 1) $q$);
+select t.ok('4B.07 Trả hết dòng giá trị âm: nợ không tăng (≤ 450.000)', t.no('20000000-0000-0000-0000-0000000004b2') <= 450000, t.no('20000000-0000-0000-0000-0000000004b2')::text);
+select t.ok('4B.08 Không có lần trả, giao thiếu, giao nhầm (bớt) nào làm tăng tiền hàng', not exists (select 1 from public.order_adjustments
+  where kind in ('short', 'return', 'wrong_item') and qty_change < 0 and goods_change > 0));
 
 -- Kết quả -----------------------------------------------------------------------------------
 select t.as_admin();
