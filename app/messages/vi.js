@@ -711,6 +711,7 @@ window.HH86_MESSAGES = {
   "error.HH86_PRICE_REQUIRED": "Cần nhập đơn giá.",
   "error.HH86_WRONG_ITEM_SAME_SKU": "Giao nhầm phải là sản phẩm khác với sản phẩm trên đơn. Chưa lưu gì.",
   "error.HH86_ADJUST_MIXED_PRICE": "Sản phẩm này trong đơn có nhiều mức giá. Ghi từng phần, mỗi lần không quá số lượng của một mức giá. Chưa lưu gì.",
+  "error.HH86_PRICE_CHANGE_MIXED": "Sản phẩm này trong đơn đang có nhiều mức giá (do Sửa ghi sai), nên không đổi giá cả dòng được. Hãy dùng \"Sửa ghi sai\" để sửa giá từng mức. Chưa lưu gì.",
   "error.HH86_ORDER_NET_NEGATIVE": "Điều chỉnh này làm tiền hàng của đơn bị âm. Chưa lưu gì. Kiểm tra lại số lượng hoặc giá.",
   "error.HH86_ADJUST_TOO_MUCH": "Số bỏ đi nhiều hơn số đang có của sản phẩm này trong đơn. Tải lại rồi thử lại.",
   "error.HH86_ADJUST_QTY_ZERO": "Số lượng thay đổi phải khác 0.",

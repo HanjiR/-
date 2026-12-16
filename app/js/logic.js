@@ -142,8 +142,11 @@
     (raw.lines || []).forEach(l => {
       const target = l.removed_at ? removedBy : linesBy;
       (target[l.order_id] = target[l.order_id] || []).push({ id: l.id, sku: l.sku, unit: l.unit, qty: Number(l.qty_ordered),
-        price: Number(l.unit_price), amount: Number(l.line_amount), removedAt: l.removed_at || null, cost: costOf[l.id] || null });
+        price: Number(l.unit_price), amount: Number(l.line_amount), removedAt: l.removed_at || null, cost: costOf[l.id] || null, createdAt: l.created_at || "" });
     });
+    // Codex 609e71c mục 3 (16/12/2026): thứ tự ổn định, giống máy chủ (tạo lúc, rồi id), không phụ thuộc thứ tự bản ghi trả về.
+    const byTimeId = (ka, kb) => (a, b) => (ka(a) || "").localeCompare(ka(b) || "") || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    [linesBy, removedBy].forEach(m => Object.values(m).forEach(list => list.sort(byTimeId(x => x.createdAt))));
     const expBy = {};
     (raw.expenses || []).forEach(e => (expBy[e.order_id] = expBy[e.order_id] || []).push({ id: e.id, kind: e.kind, amount: Number(e.amount),
       note: e.note || "", at: e.created_at }));
@@ -160,8 +163,10 @@
       (adjBy[oid] = adjBy[oid] || []).push({ id: a.id, lineId: a.order_line_id, kind: a.kind, sku: a.sku, price: Number(a.unit_price),
         qty: Number(a.qty_change), goods: Number(a.goods_change), surcharge: Number(a.surcharge_change), reason: a.reason,
         status: a.status, at: a.created_at, by: a.created_by, approvedBy: a.approved_by || null, reasonCode: a.reason_code || null,
-        cost: adjCost[a.id] ? adjCost[a.id].cost : null, unit: unitOfSku[a.sku] || "kg" });
+        approvedAt: a.approved_at || null, cost: adjCost[a.id] ? adjCost[a.id].cost : null, unit: unitOfSku[a.sku] || "kg" });
     });
+    // Codex 609e71c mục 3: điều chỉnh xếp theo thời điểm có hiệu lực (lúc duyệt; chưa duyệt thì lúc ghi), rồi theo id.
+    Object.values(adjBy).forEach(list => list.sort(byTimeId(a => a.approvedAt || a.at)));
     const recBy = {};
     // Khoản nợ đã bỏ (Hủy việc giao, từ 06/12/2026) không phải khoản nợ đang tính của đơn.
     // Khoản nợ phí ship (Bước 3a, 07/12/2026) gắn với đơn nhưng không phải khoản nợ tiền hàng của đơn.
@@ -642,35 +647,40 @@
   function effectiveLines(o, unitOf) {
     // sources: số lượng của dòng hiển thị theo từng dòng đơn gốc (dòng gộp từ nhiều dòng gốc vẫn biết phần của mỗi dòng).
     const rows = o.lines.map(l => ({ key: l.id, lineId: l.id, sku: l.sku, unit: l.unit, qty: l.qty, price: l.price, amount: l.amount, adjusted: false, sources: { [l.id]: l.qty } }));
-    // Codex 16/12/2026 mục 3: như máy chủ, mỗi dòng đơn và mỗi sản phẩm giữ số lượng và giá trị còn lại (ở đây là giá trị TRƯỚC chiết khấu,
-    // gồm đổi giá). Phần bớt: phần giá trị hàng trừ vào dòng hàng, phần còn lại của số máy chủ tính là phần chiết khấu được bớt.
-    // Đơn không chiết khấu: cả số máy chủ tính trừ vào dòng hàng.
+    // Như máy chủ (Codex 609e71c mục 1, 16/12/2026): mỗi dòng đơn, mỗi sản phẩm, mỗi đơn giá giữ số lượng và giá trị còn lại
+    // (ở đây là giá trị TRƯỚC chiết khấu, gồm đổi giá ghi ở mức giá đó). Phần bớt: phần giá trị hàng trừ vào dòng hàng, phần còn lại
+    // của số máy chủ tính là phần chiết khấu được bớt. Đơn không chiết khấu: cả số máy chủ tính trừ vào dòng hàng.
     const hasDisc = Number(o.discount || 0) > 0;
     const lineSku = {}; o.lines.forEach(l => { lineSku[l.id] = l.sku; });
-    const bk = {}, bucket = (lid, sku) => bk[lid + "|" + sku] || (bk[lid + "|" + sku] = { q: 0, g: 0 });
-    o.lines.forEach(l => { if (!l.removedAt) { const b = bucket(l.id, l.sku); b.q = l.qty; b.g = l.amount; } });
+    const bk = {}, bucket = (lid, sku, price) => { const k = lid + "|" + sku + "|" + price; return bk[k] || (bk[k] = { q: 0, g: 0 }); };
+    o.lines.forEach(l => { if (!l.removedAt) { const b = bucket(l.id, l.sku, l.price); b.q = l.qty; b.g = l.amount; } });
+    // Codex 609e71c mục 2: phần đã bớt của mỗi sản phẩm trên dòng (trước và sau chiết khấu), để "khách chịu" hoàn nguyên đúng tỉ lệ đó.
+    const rm = {}, removed = (lid, sku) => rm[lid + "|" + sku] || (rm[lid + "|" + sku] = { g: 0, n: 0 });
     const pgRound = x => Math.sign(x) * Math.round(Math.abs(x));
     const q3 = x => Math.round(x * 1000) / 1000;
     let goods = o.goods, surcharge = o.surcharge, any = false, discount = Number(o.discount || 0);
     (o.adjustments || []).filter(a => a.status === "approved").forEach(a => {
       any = true; goods += a.goods; surcharge += a.surcharge;
       let gross;
-      if (!a.qty) {                                         // đổi giá: vào giá trị của dòng
-        gross = a.goods; bucket(a.lineId, lineSku[a.lineId]).g += gross;
+      if (!a.qty) {                                         // đổi giá: vào giá trị của mức giá ghi trên bản ghi
+        gross = a.goods; bucket(a.lineId, lineSku[a.lineId], a.price).g += gross;
       } else if (a.kind === "customer_bears") {             // khách chịu: không vào giá trị còn lại (máy chủ cũng vậy)
-        gross = hasDisc ? lineAmount(a.qty, a.price) : a.goods;
+        const x = removed(a.lineId, a.sku);
+        gross = !hasDisc ? a.goods : x.n < 0 ? mulDivRound(a.goods, x.g, x.n) : lineAmount(a.qty, a.price);
       } else if (a.qty < 0) {                               // bớt hàng
-        const b = bucket(a.lineId, a.sku), take = -a.qty;
-        gross = !hasDisc ? a.goods : b.q <= 0 ? lineAmount(a.qty, a.price) : take >= b.q ? -b.g : pgRound(b.g * (b.q - take) / b.q) - b.g;
+        const b = bucket(a.lineId, a.sku, a.price), take = -a.qty;
+        gross = !hasDisc ? a.goods : b.q <= 0 ? lineAmount(a.qty, a.price) : take >= b.q ? -b.g : mulDivRound(b.g, Math.round((b.q - take) * 1000), Math.round(b.q * 1000)) - b.g;
         b.q = q3(b.q - take); b.g += gross;
+        const x = removed(a.lineId, a.sku); x.g += gross; x.n += a.goods;
       } else {                                              // thêm hàng (Sửa ghi sai, giao nhầm): theo số lượng × đơn giá
-        const b = bucket(a.lineId, a.sku);
+        const b = bucket(a.lineId, a.sku, a.price);
         gross = hasDisc ? lineAmount(a.qty, a.price) : a.goods;
         b.q = q3(b.q + a.qty); b.g += gross;
       }
       discount -= a.goods - gross;
       let r;
-      if (!a.qty) r = rows.find(x => x.lineId === a.lineId && x.sku === lineSku[a.lineId] && x.qty > 0) || rows.find(x => x.lineId === a.lineId);
+      if (!a.qty) r = rows.find(x => x.lineId === a.lineId && x.sku === lineSku[a.lineId] && x.price === a.price && x.qty > 0)
+        || rows.find(x => x.lineId === a.lineId && x.sku === lineSku[a.lineId] && x.qty > 0) || rows.find(x => x.lineId === a.lineId);
       else r = rows.find(x => x.key === a.lineId && x.sku === a.sku && x.price === a.price)
         || rows.find(x => x.sku === a.sku && x.price === a.price);
       if (!r) {
@@ -700,6 +710,72 @@
     });
     const pending = (o.adjustments || []).some(a => a.status === "pending");
     return { rows: rows.filter(r => r.qty !== 0 || r.amount !== 0), goods, surcharge, discount, total: goods + surcharge, adjusted: any, pending };
+  }
+  // Codex 609e71c mục 1 (16/12/2026): tiền hàng máy chủ sẽ ghi cho một điều chỉnh (cùng công thức với private.bucket_state,
+  // bucket_take, adjust_amounts), để app xem trước đúng số máy chủ lưu. Chưa tính thu thêm.
+  // Phần chiết khấu của một dòng: chia chiết khấu đơn theo tiền dòng, cộng dồn theo thứ tự dòng (như private.line_discount).
+  // round(a × b / c) như numeric của Postgres (làm tròn nửa xa số 0), tính bằng số nguyên lớn để không lệch do số thực. a, b, c là số nguyên.
+  function mulDivRound(a, b, c) {
+    const n = BigInt(Math.round(a)) * BigInt(Math.round(b)), d = BigInt(Math.round(c));
+    const neg = (n < 0n) !== (d < 0n), an = n < 0n ? -n : n, ad = d < 0n ? -d : d;
+    const r = (2n * an + ad) / (2n * ad);
+    return Number(neg ? -r : r);
+  }
+  function lineDiscount(o, lineId) {
+    const d = Number(o.discount || 0), live = o.lines.filter(l => !l.removedAt), tot = live.reduce((x, l) => x + l.amount, 0);
+    if (d <= 0 || tot <= 0) return 0;
+    let cum = 0;
+    for (const l of live) { const before = cum; cum += l.amount; if (l.id === lineId) return mulDivRound(d, cum, tot) - mulDivRound(d, before, tot); }
+    return 0;
+  }
+  // Số lượng và giá trị còn lại (sau chiết khấu) của một mức giá trên một dòng. withPending: tính cả phần bớt đang chờ duyệt (chỉ số lượng).
+  function priceBucket(o, lineId, sku, price, withPending) {
+    const l = o.lines.find(x => x.id === lineId && !x.removedAt);
+    let q = 0, v = 0;
+    if (l && l.sku === sku && l.price === price) { q = l.qty; v = l.amount - lineDiscount(o, lineId); }
+    (o.adjustments || []).forEach(a => {
+      if (a.lineId !== lineId || a.sku !== sku || a.price !== price || a.kind === "customer_bears") return;
+      if (a.status === "approved") { q += a.qty || 0; v += a.goods; } else if (withPending && a.status === "pending" && a.qty < 0) q += a.qty;
+    });
+    return { q: Math.round(q * 1000) / 1000, v };
+  }
+  // Các mức giá còn hàng của sản phẩm của dòng (đổi giá chỉ được khi còn đúng một mức).
+  function activePrices(o, lineId) {
+    const l = o.lines.find(x => x.id === lineId); if (!l) return [];
+    const ps = new Set(l.removedAt ? [] : [l.price]);
+    (o.adjustments || []).forEach(a => { if (a.lineId === lineId && a.sku === l.sku && a.qty && a.kind !== "customer_bears" && a.status !== "rejected") ps.add(a.price); });
+    return [...ps].filter(p => priceBucket(o, lineId, l.sku, p, true).q > 0).sort((x, y) => x - y);
+  }
+  // row: { lineId, kind, sku, price, qty }. Phần bớt không ghi đơn giá: mức giá gốc của dòng nếu đủ, không thì mức giá khác đủ số.
+  function adjustGoods(o, row) {
+    const l = o.lines.find(x => x.id === row.lineId); if (!l) return null;
+    const sku = row.sku || l.sku, qty = Number(row.qty);
+    if (row.kind === "price_change") return Math.round(Number(row.goods));
+    let price = row.price;
+    if (price === undefined || price === null) {
+      price = l.price;
+      if (qty < 0 && priceBucket(o, l.id, sku, l.price, true).q < -qty) {
+        // Như máy chủ: các mức giá khác xếp theo lần thêm (đã duyệt) sớm nhất, rồi theo giá; lấy mức đầu tiên đủ số.
+        const first = {};
+        (o.adjustments || []).forEach(a => {
+          if (a.lineId !== l.id || a.sku !== sku || a.price === l.price || !(a.qty > 0) || a.status !== "approved" || a.kind === "customer_bears") return;
+          if (first[a.price] === undefined || (a.at || "") < first[a.price]) first[a.price] = a.at || "";
+        });
+        const other = Object.keys(first).map(Number).sort((x, y) => first[x].localeCompare(first[y]) || x - y)
+          .find(p => priceBucket(o, l.id, sku, p, true).q >= -qty);
+        if (other !== undefined) price = other;
+      }
+    }
+    if (qty < 0) {
+      const b = priceBucket(o, l.id, sku, price, false), take = -qty;
+      if (b.q <= 0 || b.q < take) return Math.min(lineAmount(qty, price), 0);
+      if (b.v <= 0) return 0;
+      if (take >= b.q) return -b.v;
+      return Math.min(mulDivRound(b.v, Math.round((b.q - take) * 1000), Math.round(b.q * 1000)) - b.v, 0);
+    }
+    let g = lineAmount(qty, price);
+    if (row.kind === "entry_fix" && l.amount > 0) { const ld = lineDiscount(o, l.id); if (ld > 0) g -= mulDivRound(g, ld, l.amount); }
+    return g;
   }
   // Số kg đã giao của một đơn, theo số đã sửa (B, 06/12/2026): dùng chung cho báo cáo, hồ sơ khách, Chờ duyệt.
   function effKg(o) {
@@ -1135,6 +1211,6 @@
   root.HH86Logic = { lateCheckDate, paidNowAmount, auditChanges, auditRange, cancelReturnReport, orderMatches, parseQuery, wideQuery, orderDates, ORDER_FILTERS, orderList, orderListDay, orderKind, orderChanged, RETAIL_GROUP, BANK_BINS, crc16, transferInfo, transferNote, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
-    todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, suggestPayer, returnSources, missingReturned, customerEvents, timelineDays, adjustmentGroups, effectiveLines, effKg, RETURN_DAYS,
+    todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, suggestPayer, returnSources, missingReturned, customerEvents, timelineDays, adjustmentGroups, effectiveLines, effKg, adjustGoods, activePrices, RETURN_DAYS,
     todayCollect, debtSchedule, deliveriesDue, latestBalanceChecks };
 })(typeof window !== "undefined" ? window : globalThis);

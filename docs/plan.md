@@ -1505,6 +1505,35 @@ Việc cần làm:
     - **Mục 6** (app, commit `ec00c55`): đăng xuất, hết phiên, hoặc tab khác đăng nhập tài khoản khác thì **tải lại hẳn trang**; phản hồi về muộn của phiên cũ bị bỏ. Bộ thử trình duyệt mới `thu_trinh_duyet_doi_tai_khoan.cjs`: chủ xem Chi phí tháng, đăng xuất, kế toán đăng nhập cùng trang không thấy số Lương (mạng thường, mạng chậm, tải lỗi; mã cũ hỏng 3 ca).
     - 15/12/2026 **đã áp và đưa lên** (chủ duyệt): bản chạy thử có đủ đến `20261215300000` (trước khi áp: 24/24 bộ thử đạt trên bản chạy thử, trong giao dịch rồi hủy). App lên Cloudflare: Version `44b9fa97`, 13/13 file khớp (lần kiểm đầu ngay sau khi đưa lên còn bản cũ của `logic.js` trong bộ nhớ đệm, kiểm lại thì khớp). Sao lưu thủ công: 31/31 bảng. Bộ thử ngẫu nhiên: quy tắc cọc sửa để tính cả cọc được trả lại (chỉ sửa test). Chờ chủ tự thử trên điện thoại.
 
+  - **16/12/2026: hai lượt sửa theo Codex. CHƯA áp lên bản chạy thử, CHƯA đưa lên Cloudflare.** Theo lời chủ: chờ Codex soát lại rồi mới triển khai bản thử.
+    - **Lượt 1** (Codex soát `cdb5910`–`291cabc`; commit `d2287d7`, `531f509`, `6c910dd`, `609e71c`; migration `20261216100000_gia_tri_con_lai_dong.sql`):
+      - Trả hết sau khi Sửa ghi sai rồi đổi giá: nợ về 0, không còn bị chặn.
+      - Đổi giá giảm không làm âm giá trị của dòng.
+      - Không lần bớt hàng nào làm tăng tiền hàng.
+      - Phiếu không hiện chiết khấu âm.
+      - Đăng xuất lúc mất mạng thì xóa phiên trong trình duyệt; không xóa được thì giữ màn khóa.
+      - Không đổi giá dòng đã hết hàng.
+      - Bớt có ghi đơn giá thì không quá số đang ghi ở đơn giá đó.
+    - **Lượt 2** (Codex soát `609e71c`, 5 mục):
+      - **Mục 1, sai tiền. Cách đã chọn: giữ giá trị riêng theo từng mức giá, và chặn đổi giá cả dòng khi dòng đang có nhiều mức giá.**
+        - Mỗi dòng đơn, mỗi sản phẩm, mỗi đơn giá giữ "số lượng còn" và "giá trị còn" riêng (không gộp thành giá bình quân nữa).
+        - Bớt hàng ở mức giá nào thì lấy giá trị của đúng mức đó.
+        - Đổi giá cả dòng chỉ được khi sản phẩm của dòng còn **đúng một** mức giá có hàng; phần đổi giá ghi vào mức đó.
+        - Dòng đang có nhiều mức giá (do Sửa ghi sai thêm cùng sản phẩm khác giá) thì máy chủ chặn đổi giá (mã `HH86_PRICE_CHANGE_MIXED`). App báo: "đang có nhiều mức giá… hãy dùng Sửa ghi sai để sửa giá từng mức".
+        - Vì sao chọn cách này:
+          - Cách "tách riêng hoàn toàn" phải chia một lần đổi giá cho nhiều mức theo một tỉ lệ nào đó. Mọi cách chia đều có làm tròn và dễ sai.
+          - Cách "chỉ chặn" vẫn để giá bình quân làm sai Sửa ghi sai (chính ví dụ của Codex không có đổi giá).
+          - Kết hợp hai cách thì mỗi đồng luôn thuộc đúng một mức giá, không có đường nào làm lệch tiền, và người dùng vẫn sửa được giá từng mức bằng Sửa ghi sai.
+        - Ví dụ Codex: 1 kg × 100.000, thêm 1 kg × 200.000, sửa 200.000 thành 180.000 thì ra 280.000 (trước: 330.000).
+        - App xem trước tính bằng **cùng công thức** với máy chủ (hàm `adjustGoods` trong `logic.js`, làm tròn như máy chủ). Bộ thử ngẫu nhiên có quy tắc mới R10: số xem trước = số máy chủ lưu, với mọi lần bớt, thêm, Sửa ghi sai.
+          - Lượt 1.000 chuỗi đầu tiên với R10 tìm ra 2 ca app xem trước khác máy chủ (máy chủ tính đúng, chỉ phần xem trước lệch). Lý do: bớt không ghi giá mà mức gốc không đủ số thì máy chủ lấy mức giá được thêm **sớm nhất**, app lại lấy giá thấp nhất. Đã sửa app cho giống máy chủ và thêm bài thử.
+          - Bộ thử trình duyệt: sửa mức 200.000 thành 180.000 thì màn hình xem trước hiện giảm 20.000; đổi giá dòng có hai mức giá thì báo bằng lời, không gửi gì.
+        - Hệ quả: dòng 2 kg × 80.000, sửa 1 kg thành 45.000, trả 1 kg thì trả ở mức gốc 80.000 và còn 45.000 (bản 16/12 lượt 1 ra 62.500 theo giá bình quân).
+      - **Mục 2:** phiếu có "khách chịu hàng hỏng" sau khi đổi giá trên đơn có chiết khấu: phần khách chịu hiện theo đúng tỉ lệ đã bớt (trước/sau chiết khấu), nên chiết khấu không âm. Ví dụ: 1 kg, chiết khấu 10.000, tăng giá 60.000, trả hết, khách chịu 150.000 thì phiếu ra 160.000 − 10.000 = 150.000.
+      - **Mục 3:** app tải dòng đơn theo (lúc tạo, mã) và điều chỉnh theo (lúc có hiệu lực, lúc ghi, mã), rồi xếp lại trong `logic.js`. Đảo hoặc xáo thứ tự bản ghi vẫn ra cùng một phiếu (trước: chiết khấu trên phiếu đổi theo thứ tự).
+      - **Mục 4:** ví dụ Codex (1 kg × 100.000 + Sửa ghi sai 1 kg × 101.000, thu thêm 4,5%) nay trả 1 kg một lần hay hai lần 0,5 kg đều ra cùng số; hết lệch nhờ mục 1. Còn lại trường hợp làm tròn từng lần đã ghi ở "Việc để làm sau" (9.045 → 9.046).
+      - **Mục 5:** dấu "đang đăng xuất dở" chuyển từ vùng lưu của một tab sang vùng lưu chung (`localStorage`). Đăng xuất lúc mạng treo rồi đóng tab ngay, mở tab mới thì không vào lại tài khoản cũ.
+
 **Việc để làm sau:**
 - (ghi 14/12/2026) Chủ hủy đơn **chưa giao** kèm cước vẫn là hai lần gọi máy chủ (đổi đơn sang đã hủy, rồi ghi cước). Làm thành một lần gọi, chống ghi lặp, như `hh86_ghi_huy_giao`.
 - (ghi 15/12/2026, Codex soát `835e392`–`907338c`, chủ bảo **không sửa**) Hủy đơn có **nhiều lần trả hàng** mà khách chịu cả hai lần: khoản thu thêm có thể lệch 1 đồng khi làm tròn đúng nửa đồng. Ví dụ: 2 kg, giá 101.000, chiết khấu 1.000, thu thêm 4,5%, trả hai lần mỗi lần 1 kg, khách chịu cả hai, hủy đơn thì thu thêm 9.045 thành 9.046.

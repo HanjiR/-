@@ -99,18 +99,19 @@ function gen(R, st, env, seqNo, k) {
   if (dl.length) {
     add(2, () => { const l = pick(R, dl), role = role3(), q = l.u === "piece" ? 1 : pick(R, [0.5, 1, Number(l.q)]), code = pick(R, CODES);
       const ship = role === "owner" && R() < 0.5 ? shipJson(R) : null;
-      return { t: "tra_hang", role, desc: `${ROLE_VI[role]}: trả hàng r${k} ${q} của dòng ${T(l.id)} (lý do ${code})${shipVi(ship)}`,
+      return { t: "tra_hang", role, desc: `${ROLE_VI[role]}: trả hàng r${k} ${q} của dòng ${T(l.id)} (lý do ${code})${shipVi(ship)}`, pv: [{ id: `r${k}`, line: T(l.id), kind: "return", qty: -q }],
         sql: wrap(role, `select public.hh86_ghi_tra_hang('{{r${k}}}', '{{${T(l.id)}}}', ${q}, 'Lý do giả', '${code}', '${role === "sales" ? "pending" : "approved"}', ${ship ? `'${JSON.stringify(ship)}'::jsonb` : "null"});`) }; });
     add(1, () => { const l = pick(R, dl), role = role3(), q = l.u === "piece" ? 1 : pick(R, [0.5, 1]);
-      return { t: "giao_thieu", role, desc: `${ROLE_VI[role]}: giao thiếu ${q} ở dòng ${T(l.id)}`,
-        sql: wrap(role, `insert into public.order_adjustments (order_line_id, kind, qty_change, reason${role !== "sales" ? ", status" : ""}) values ('{{${T(l.id)}}}', 'short', ${-q}, 'Thiếu (giả)'${role !== "sales" ? ", 'approved'" : ""});`) }; });
+      return { t: "giao_thieu", role, desc: `${ROLE_VI[role]}: giao thiếu ${q} ở dòng ${T(l.id)}`, pv: [{ id: `a${k}x0`, line: T(l.id), kind: "short", qty: -q }],
+        sql: wrap(role, `insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason${role !== "sales" ? ", status" : ""}) values ('{{a${k}x0}}', '{{${T(l.id)}}}', 'short', ${-q}, 'Thiếu (giả)'${role !== "sales" ? ", 'approved'" : ""});`) }; });
     add(1, () => { const l = pick(R, dl), role = role3(), q = l.u === "piece" ? 1 : pick(R, [0.5, 1]);
       // Như app (15/12/2026): sang sản phẩm khác (ưu tiên cùng đơn vị); 1/10 lần thử cùng sản phẩm để kiểm máy chủ chặn.
       const other = SKUS.filter(s => s[0] !== l.sku && s[1] === l.u), any = SKUS.filter(s => s[0] !== l.sku);
       const [sku] = R() < 0.1 ? [l.sku] : pick(R, other.length ? other : any), p = pick(R, PRICES);
       const st2 = role !== "sales" ? ", 'approved'" : ", 'pending'";
       return { t: "giao_nham", role, desc: `${ROLE_VI[role]}: giao nhầm ${q} ở dòng ${T(l.id)} sang ${sku} × ${money(p)}`,
-        sql: wrap(role, `insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values ('{{${T(l.id)}}}', 'wrong_item', null, null, ${-q}, 'Giao nhầm (giả)'${st2}), ('{{${T(l.id)}}}', 'wrong_item', '${sku}', ${p}, ${q}, 'Giao nhầm (giả)'${st2});`) }; });
+        pv: [{ id: `a${k}x0`, line: T(l.id), kind: "wrong_item", qty: -q }, { id: `a${k}x1`, line: T(l.id), kind: "wrong_item", sku, price: p, qty: q }],
+        sql: wrap(role, `insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values ('{{a${k}x0}}', '{{${T(l.id)}}}', 'wrong_item', null, null, ${-q}, 'Giao nhầm (giả)'${st2}), ('{{a${k}x1}}', '{{${T(l.id)}}}', 'wrong_item', '${sku}', ${p}, ${q}, 'Giao nhầm (giả)'${st2});`) }; });
     // 15/12/2026: đổi giá và Sửa ghi sai (như app), để kiểm trả hàng sau khi đổi giá.
     // 16/12/2026: đổi giá nhiều lần liên tiếp, kể cả giảm vượt giá trị dòng (máy chủ phải chặn).
     add(2, () => { const l = pick(R, dl), role = role3(), g = Math.round(Number(l.q) * l.p);
@@ -119,16 +120,30 @@ function gen(R, st, env, seqNo, k) {
         sql: wrap(role, `insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status) values ('{{${T(l.id)}}}', 'price_change', ${a}, 'Đổi giá (giả)'${st});`) }; });
     // Sửa ghi sai liên tiếp: phần bớt ghi như app (đúng đơn giá đang ghi) hoặc để máy chủ tự chọn (không ghi đơn giá).
     add(2, () => { const l = pick(R, dl), role = role3(), st = role !== "sales" ? ", 'approved'" : ", 'pending'";
-      const row = (sku, p, q) => `('{{${T(l.id)}}}', 'entry_fix', ${sku ? `'${sku}'` : "null"}, ${p === null ? "null" : p}, ${q}, 'Sửa ghi sai (giả)'${st})`;
+      const pv = [];
+      const row = (sku, p, q) => { const id = `a${k}x${pv.length}`; pv.push({ id, line: T(l.id), kind: "entry_fix", sku: sku || undefined, price: p === null ? undefined : p, qty: q });
+        return `('{{${id}}}', '{{${T(l.id)}}}', 'entry_fix', ${sku ? `'${sku}'` : "null"}, ${p === null ? "null" : p}, ${q}, 'Sửa ghi sai (giả)'${st})`; };
       const free = R() < 0.5;
       let rows, desc;
       const r = R();
-      if (r < 0.35) { const d = l.u === "piece" ? 1 : pick(R, [0.5, 1]); rows = [free ? row(null, null, -d) : row(l.sku, l.p, -d)]; desc = `bớt ${d}`; }
-      else if (r < 0.5) { const d = l.u === "piece" ? 1 : pick(R, [0.5, 1]), np = pick(R, PRICES); rows = [row(l.sku, np, d)]; desc = `thêm ${d} × ${money(np)}`; }
+      if (r < 0.3) { const d = l.u === "piece" ? 1 : pick(R, [0.5, 1]); rows = [free ? row(null, null, -d) : row(l.sku, l.p, -d)]; desc = `bớt ${d}`; }
+      else if (r < 0.6) { const d = l.u === "piece" ? 1 : pick(R, [0.5, 1]), np = pick(R, PRICES); rows = [row(l.sku, np, d)]; desc = `thêm ${d} × ${money(np)}`; }
       else { const np = pick(R, PRICES.filter(x => x !== l.p)), q = l.u === "piece" ? 1 : pick(R, [0.5, 1, Number(l.q)]);
         rows = [free ? row(null, null, -q) : row(l.sku, l.p, -q), row(l.sku, np, q)]; desc = `${q} giá ${money(l.p)} → ${money(np)}`; }
-      return { t: "sua_ghi_sai", role, desc: `${ROLE_VI[role]}: Sửa ghi sai dòng ${T(l.id)} (${desc}${free ? ", phần bớt không ghi giá" : ""})`,
-        sql: wrap(role, `insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values ${rows.join(", ")};`) }; });
+      return { t: "sua_ghi_sai", role, desc: `${ROLE_VI[role]}: Sửa ghi sai dòng ${T(l.id)} (${desc}${free ? ", phần bớt không ghi giá" : ""})`, pv,
+        sql: wrap(role, `insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values ${rows.join(", ")};`) }; });
+    // Codex 609e71c (16/12/2026): dòng đã có thêm mức giá khác (Sửa ghi sai thêm cùng sản phẩm khác giá): sửa giá đúng mức đó
+    // (như app sửa một dòng hiển thị), hoặc đổi giá cả dòng (máy chủ chặn khi còn nhiều mức giá). Trả hàng một phần, trả hết đi qua "trả hàng".
+    const bks = (st.bk || []).filter(b => T(b.l) && dl.some(l => l.id === b.l));
+    if (bks.length) add(3, () => { const b = pick(R, bks), l = dl.find(x => x.id === b.l), role = role3(), stt = role !== "sales" ? ", 'approved'" : ", 'pending'";
+      if (R() < 0.35) { const a = pick(R, [-10000, -20000, 30000, -Math.round(Number(b.q) * b.p)]);
+        return { t: "doi_gia_nhieu_muc", role, desc: `${ROLE_VI[role]}: đổi giá dòng ${T(l.id)} (đang có mức ${money(b.p)}) ${a > 0 ? "+" : ""}${money(a)}`,
+          sql: wrap(role, `insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status) values ('{{${T(l.id)}}}', 'price_change', ${a}, 'Đổi giá (giả)'${stt});`) }; }
+      const q = l.u === "piece" ? 1 : R() < 0.5 ? Number(b.q) : Math.min(0.5, Number(b.q)), np = pick(R, PRICES.filter(x => x !== b.p));
+      const pv = [{ id: `a${k}x0`, line: T(l.id), kind: "entry_fix", sku: l.sku, price: b.p, qty: -q }, { id: `a${k}x1`, line: T(l.id), kind: "entry_fix", sku: l.sku, price: np, qty: q }];
+      return { t: "sua_muc_gia", role, desc: `${ROLE_VI[role]}: Sửa ghi sai dòng ${T(l.id)}: ${q} × ${money(b.p)} → ${money(np)}`, pv,
+        sql: wrap(role, `insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values ${pv.map(x =>
+          `('{{${x.id}}}', '{{${x.line}}}', 'entry_fix', '${x.sku}', ${x.price}, ${x.qty}, 'Sửa ghi sai (giả)'${stt})`).join(", ")};`) }; });
   }
   if (deliv.length) add(1, () => { const o = pick(R, deliv), role = pick(R, ["owner", "sales"]), kind = R() < 0.5 ? "undo_delivery" : "cancel_order", code = pick(R, CODES);
     const ship = role === "owner" && R() < 0.5 ? shipJson(R) : null;
@@ -203,7 +218,7 @@ async function check(pg, env, base) {
   const cid = env.id("C");
   const v = await pg.json(`select nn.kiem('${cid}')`);
   const raw = await pg.json(`select nn.xuat()`);
-  const D = L.buildModel(raw, raw.today); D.shippings = raw.shippings;
+  const D = L.buildModel(raw, raw.today); D.shippings = raw.shippings; base.D = D;
   const c = D.customers.find(x => x.id === cid);
   // R7: tiền phải thu của mỗi đơn đã giao (máy chủ) = tiền đơn app tính (sau điều chỉnh đã duyệt).
   (c ? c.orders : []).filter(o => o.status === "delivered").forEach(o => {
@@ -235,16 +250,35 @@ async function check(pg, env, base) {
 const sig = x => x.r + " · " + x.d.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, "#").replace(/\b[a-z]\d+(l\d+)?\b/g, "#").replace(/-?\d[\d.,]*/g, "#");
 
 // ---------- chạy một chuỗi ----------
+// R10 (Codex 609e71c, 16/12/2026): app xem trước (L.adjustGoods, tính TRƯỚC khi lưu, trên số app đang có) = tiền hàng máy chủ ghi.
+async function execOp(pg, env, base, op) {
+  const pre = [];
+  if (op.pv && base.D) {
+    const c = base.D.customers.find(x => x.id === env.id("C"));
+    op.pv.forEach(x => {
+      const lid = env.id(x.line), o = c && c.orders.find(oo => oo.lines.some(l => l.id === lid));
+      if (o) pre.push({ x, want: L.adjustGoods(o, { lineId: lid, kind: x.kind, sku: x.sku, price: x.price, qty: x.qty }) });
+    });
+  }
+  const r = await pg.run(env.fill(op.sql));
+  const v = [];
+  if (pre.length) {
+    const got = await pg.json(`select coalesce(json_object_agg(id, goods_change), '{}') from public.order_adjustments where id in (${pre.map(p => `'${env.id(p.x.id)}'`).join(", ")})`);
+    pre.forEach(p => { const g = got[env.id(p.x.id)];
+      if (g !== undefined && Number(g) !== p.want) v.push({ r: "R10_xem_truoc", d: `${p.x.kind} ${p.x.qty} dòng ${p.x.line}${p.x.price !== undefined ? " giá " + p.x.price : ""}: app xem trước ${p.want}, máy chủ ghi ${g}` }); });
+  }
+  return { r, v };
+}
 async function runOps(pg, ops, opts) {
   const env = new Env(), base = {};
   await pg.run(`select nn.khach('${env.id("C")}', ${opts.bp});`);
   await check(pg, env, base);
   const found = [], errs = [];
   for (let i = 0; i < ops.length; i++) {
-    const r = await pg.run(env.fill(ops[i].sql));
+    const { r, v: pv } = await execOp(pg, env, base, ops[i]);
     const em = [...r.err.matchAll(/ERROR:\s+(.*)/g)].map(m => m[1].trim());
     em.filter(m => !/^HH86_/.test(m)).forEach(m => errs.push({ i, op: ops[i], m }));
-    const v = await check(pg, env, base);
+    const v = pv.concat(await check(pg, env, base));
     v.forEach(x => found.push(Object.assign({ i, s: sig(x) }, x)));
     if (opts.stopAt && found.some(x => x.s === opts.stopAt)) break;
   }
@@ -259,7 +293,8 @@ async function genSeq(pg, seed) {
     const st = await pg.json(`select nn.trang_thai('${env.id("C")}')`);
     const op = gen(R, st, env, seed, k); if (!op) continue;
     ops.push(op);
-    const r = await pg.run(env.fill(op.sql));
+    const { r, v: pv } = await execOp(pg, env, base, op);
+    pv.forEach(x => found.push(Object.assign({ i: ops.length - 1, s: sig(x) }, x)));
     const em = [...r.err.matchAll(/ERROR:\s+(.*)/g)].map(m => m[1].trim());
     op.rejected = em.filter(m => /^HH86_/.test(m));
     em.filter(m => !/^HH86_/.test(m)).forEach(m => errs.push({ i: ops.length - 1, m }));

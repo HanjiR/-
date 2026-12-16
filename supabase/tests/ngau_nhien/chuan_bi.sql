@@ -27,6 +27,13 @@ select json_build_object(
             from public.orders o where o.customer_id = cid),
  'lines', (select coalesce(json_agg(json_build_object('id', l.id, 'o', l.order_id, 'sku', l.sku, 'q', l.qty_ordered, 'p', l.unit_price, 'u', l.unit) order by l.created_at), '[]')
            from public.order_lines l join public.orders o on o.id = l.order_id where o.customer_id = cid and l.removed_at is null),
+ -- 16/12/2026 (Codex 609e71c): các mức giá khác giá gốc còn hàng trên dòng (do Sửa ghi sai), để sửa giá đúng mức đó.
+ 'bk', (select coalesce(json_agg(json_build_object('l', x.l, 'p', x.p, 'q', x.q)), '[]') from (
+          select a.order_line_id l, a.unit_price p, sum(a.qty_change) q
+            from public.order_adjustments a join public.order_lines l on l.id = a.order_line_id join public.orders o on o.id = l.order_id
+           where o.customer_id = cid and o.status = 'delivered' and l.removed_at is null and a.sku = l.sku and a.unit_price <> l.unit_price
+             and a.kind not in ('customer_bears', 'price_change') and a.status = 'approved'
+           group by a.order_line_id, a.unit_price) x where x.q > 0),
  'rets', (select coalesce(json_agg(json_build_object('id', a.id, 'o', l.order_id, 'line', a.order_line_id, 'q', -a.qty_change)), '[]')
           from public.order_adjustments a join public.order_lines l on l.id = a.order_line_id join public.orders o on o.id = l.order_id
           where o.customer_id = cid and a.kind = 'return' and a.status = 'approved'),

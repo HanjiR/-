@@ -76,19 +76,21 @@ chk("C3.A", { goods: 90000, surcharge: 0, discount: 10000, lines: [{ id: "l1", s
 chk("C3.B", { goods: 180000, surcharge: 0, discount: 20000, lines: [{ id: "l1", sku: "SP01", unit: "kg", qty: 2, price: 100000, amount: 200000 }],
   adjustments: [adj("price_change", 0, 100000, -40000), adj("return", -1, 100000, -70000)] },
   { name: "còn 1 kg 80.000, chiết khấu 10.000, tiền hàng 70.000", f: e => e.rows.length === 1 && e.rows[0].qty === 1 && e.rows[0].amount === 80000 && e.discount === 10000 && e.goods === 70000 });
-// Không chiết khấu (mục 1): 2 kg × 80.000, Sửa ghi sai thành 100.000, giảm 40.000, trả hết (máy chủ: −160.000).
+// Không chiết khấu (mục 1): 2 kg × 80.000, Sửa ghi sai thành 100.000, giảm 40.000 (máy chủ ghi ở mức giá còn hàng 100.000), trả hết (−160.000).
 chk("C3.C", { goods: 160000, surcharge: 0, discount: 0, lines: [{ id: "l1", sku: "SP01", unit: "kg", qty: 2, price: 80000, amount: 160000 }],
-  adjustments: [adj("entry_fix", -2, 80000, -160000), adj("entry_fix", 2, 100000, 200000), adj("price_change", 0, 80000, -40000), adj("return", -2, 100000, -160000)] },
+  adjustments: [adj("entry_fix", -2, 80000, -160000), adj("entry_fix", 2, 100000, 200000), adj("price_change", 0, 100000, -40000), adj("return", -2, 100000, -160000)] },
   { name: "tiền hàng 0, không còn dòng", f: e => e.goods === 0 && e.rows.length === 0 });
-// Không chiết khấu, dòng hai mức giá: 2 kg × 80.000, Sửa ghi sai 1 kg thành 45.000, trả 1 kg ghi giá 80.000 (máy chủ: −62.500).
+// Không chiết khấu, dòng hai mức giá: 2 kg × 80.000, Sửa ghi sai 1 kg thành 45.000, trả 1 kg ghi giá 80.000.
+// Từ Codex 609e71c mục 1: mỗi mức giá giữ giá trị riêng, máy chủ ghi −80.000; còn 1 kg × 45.000.
 chk("C3.D", { goods: 160000, surcharge: 0, discount: 0, lines: [{ id: "l1", sku: "SP01", unit: "kg", qty: 2, price: 80000, amount: 160000 }],
-  adjustments: [adj("entry_fix", -1, 80000, -80000), adj("entry_fix", 1, 45000, 45000), adj("return", -1, 80000, -62500)] },
-  { name: "còn 1 kg, 62.500, chiết khấu 0", f: e => e.rows.length === 1 && e.rows[0].qty === 1 && e.rows[0].amount === 62500 && e.discount === 0 });
+  adjustments: [adj("entry_fix", -1, 80000, -80000), adj("entry_fix", 1, 45000, 45000), adj("return", -1, 80000, -80000)] },
+  { name: "còn 1 kg, 45.000, chiết khấu 0", f: e => e.rows.length === 1 && e.rows[0].qty === 1 && e.rows[0].amount === 45000 && e.discount === 0 });
 
-// Bộ thử ngẫu nhiên 16/12: 3 cái × 33.333 giảm giá 99.999 (giá trị 0), Sửa ghi sai thêm 1 cái 80.000, trả 1 cái (máy chủ −20.000).
+// Bộ thử ngẫu nhiên 16/12: 3 cái × 33.333 giảm giá 99.999 (giá trị 0), Sửa ghi sai thêm 1 cái 80.000, trả 1 cái ở mức 33.333
+// (từ Codex 609e71c mục 1: mức giá đó còn giá trị 0, máy chủ ghi 0).
 chk("C3.E", { goods: 99999, surcharge: 0, discount: 0, lines: [{ id: "l1", sku: "SP01", unit: "piece", qty: 3, price: 33333, amount: 99999 }],
-  adjustments: [adj("price_change", 0, 33333, -99999), adj("entry_fix", 1, 80000, 80000), adj("return", -1, 33333, -20000)] },
-  { name: "không dòng âm: 2 cái 40.000 và 1 cái 20.000", f: e => e.rows.every(r => r.amount >= 0) && e.goods === 60000 && e.rows.reduce((x, r) => x + r.amount, 0) === 60000 });
+  adjustments: [adj("price_change", 0, 33333, -99999), adj("entry_fix", 1, 80000, 80000), adj("return", -1, 33333, 0)] },
+  { name: "không dòng âm: 2 cái × 33.333 còn 0 và 1 cái 80.000", f: e => e.rows.every(r => r.amount >= 0) && e.goods === 80000 && e.rows.reduce((x, r) => x + r.amount, 0) === 80000 });
 
 console.log(`Soát chéo (logic): ${pass} đạt, ${fail} không đạt`);
 process.exit(fail ? 1 : 0);

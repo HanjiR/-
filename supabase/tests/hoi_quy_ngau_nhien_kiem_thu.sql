@@ -153,8 +153,8 @@ insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_
   ('50000000-0000-0000-0000-0000000001c1', 'entry_fix', 'T-CM-1', 45000, 1, 'Sửa giá (giả)', 'approved');
 select t.blocked_with('1C.01 Trả 2 kg một lần trên dòng hai mức giá: báo trả từng phần', 'HH86_ADJUST_MIXED_PRICE', $q$ select t.tra('60000000-0000-0000-0000-0000000001c1', '50000000-0000-0000-0000-0000000001c1', 2) $q$);
 select t.runs('ghi trả hàng 01c2', $q$ select t.tra('60000000-0000-0000-0000-0000000001c2', '50000000-0000-0000-0000-0000000001c1', 1) $q$);
--- Từ 16/12/2026: giá trị bớt = giá trị còn lại của dòng × số trả / số còn lại (125.000 × 1/2), không theo từng đơn giá.
-select t.ok('1C.02 Trả 1 kg đầu: bớt nửa giá trị còn lại 125.000, nợ 62.500', t.no('20000000-0000-0000-0000-0000000001c1') = 62500, t.no('20000000-0000-0000-0000-0000000001c1')::text);
+-- Codex 609e71c mục 1 (16/12/2026): mỗi mức giá giữ giá trị riêng. Trả 1 kg đầu lấy ở mức giá gốc 80.000, còn 1 kg × 45.000.
+select t.ok('1C.02 Trả 1 kg đầu (mức 80.000): nợ 45.000', t.no('20000000-0000-0000-0000-0000000001c1') = 45000, t.no('20000000-0000-0000-0000-0000000001c1')::text);
 select t.runs('ghi trả hàng 01c3', $q$ select t.tra('60000000-0000-0000-0000-0000000001c3', '50000000-0000-0000-0000-0000000001c1', 1) $q$);
 select t.ok('1C.03 Trả 1 kg sau: hết giá trị còn lại, nợ 0', t.no('20000000-0000-0000-0000-0000000001c1') = 0, t.no('20000000-0000-0000-0000-0000000001c1')::text);
 -- Giao nhầm sang CÙNG sản phẩm: máy chủ chặn (app đã chặn).
@@ -326,6 +326,52 @@ select t.blocked_with('4D.01 Bớt 1 kg ở giá 100.000 (đã sửa hết sang 
 select t.runs('4D.02 Bớt 1 kg ở giá 120.000: được', $q$
   insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values ('50000000-0000-0000-0000-0000000004d1', 'entry_fix', 'T-CM-1', 120000, -1, 'Bớt (giả)', 'approved') $q$);
 select t.ok('4D.03 Còn 0,5 kg × 120.000: nợ 60.000', t.no('20000000-0000-0000-0000-0000000004d1') = 60000, t.no('20000000-0000-0000-0000-0000000004d1')::text);
+-- ===== Codex soát 609e71c (16/12/2026) ============================================================================================
+-- Mục 1: 1 kg A × 100.000, Sửa ghi sai thêm 1 kg A × 200.000 (tiền hàng 300.000), rồi sửa dòng 200.000 xuống 180.000: đúng 280.000
+-- (trước khi sửa: 330.000, vì giá trị còn lại gộp hai mức giá thành bình quân 150.000/kg).
+select t.don('20000000-0000-0000-0000-0000000004e1', '50000000-0000-0000-0000-0000000004e1', :C0, 'T-CM-1', 1, 100000);
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+  ('50000000-0000-0000-0000-0000000004e1', 'entry_fix', 'T-CM-1', 200000, 1, 'Ghi thêm (giả)', 'approved');
+select t.ok('4E.01 Sau khi ghi thêm 1 kg × 200.000: nợ 300.000', t.no('20000000-0000-0000-0000-0000000004e1') = 300000, t.no('20000000-0000-0000-0000-0000000004e1')::text);
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+  ('50000000-0000-0000-0000-0000000004e1', 'entry_fix', 'T-CM-1', 200000, -1, 'Sửa giá (giả)', 'approved'),
+  ('50000000-0000-0000-0000-0000000004e1', 'entry_fix', 'T-CM-1', 180000, 1, 'Sửa giá (giả)', 'approved');
+select t.ok('4E.02 Sửa dòng 200.000 xuống 180.000: nợ 280.000 (giảm đúng 20.000 như app xem trước)', t.no('20000000-0000-0000-0000-0000000004e1') = 280000, t.no('20000000-0000-0000-0000-0000000004e1')::text);
+-- Cùng ví dụ, khách thu thêm 4,5%: 280.000 + 12.600.
+select t.don('20000000-0000-0000-0000-0000000004e2', '50000000-0000-0000-0000-0000000004e2', :C4, 'T-CM-1', 1, 100000);
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+  ('50000000-0000-0000-0000-0000000004e2', 'entry_fix', 'T-CM-1', 200000, 1, 'Ghi thêm (giả)', 'approved');
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+  ('50000000-0000-0000-0000-0000000004e2', 'entry_fix', 'T-CM-1', 200000, -1, 'Sửa giá (giả)', 'approved'),
+  ('50000000-0000-0000-0000-0000000004e2', 'entry_fix', 'T-CM-1', 180000, 1, 'Sửa giá (giả)', 'approved');
+select t.ok('4E.03 Thu thêm 4,5%: nợ 292.600', t.no('20000000-0000-0000-0000-0000000004e2') = 292600, t.no('20000000-0000-0000-0000-0000000004e2')::text);
+-- Dòng đang có hai mức giá (1 kg × 100.000, 1 kg × 180.000): không đổi giá cả dòng (không biết đổi cho mức nào).
+select t.blocked_with('4E.04 Đổi giá dòng đang có hai mức giá: bị chặn', 'HH86_PRICE_CHANGE_MIXED', $q$
+  insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status) values ('50000000-0000-0000-0000-0000000004e1', 'price_change', -20000, 'Giảm giá (giả)', 'approved') $q$);
+-- Trả từng mức: trả 1 kg (mức giá gốc 100.000) còn 180.000, trả 1 kg nữa còn 0.
+select t.runs('ghi trả hàng 04e1 lần 1', $q$ select t.tra('60000000-0000-0000-0000-0000000004e1', '50000000-0000-0000-0000-0000000004e1', 1) $q$);
+select t.ok('4E.05 Trả 1 kg: nợ 180.000', t.no('20000000-0000-0000-0000-0000000004e1') = 180000, t.no('20000000-0000-0000-0000-0000000004e1')::text);
+-- Còn một mức giá: đổi giá được, và tính vào đúng mức giá đó.
+select t.runs('4E.06 Còn một mức giá: đổi giá giảm 30.000 được', $q$
+  insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status) values ('50000000-0000-0000-0000-0000000004e1', 'price_change', -30000, 'Giảm giá (giả)', 'approved') $q$);
+select t.ok('4E.07 Phần đổi giá ghi ở mức giá còn hàng (180.000)', coalesce((select bool_and(unit_price = 180000) from public.order_adjustments
+  where order_line_id = '50000000-0000-0000-0000-0000000004e1' and kind = 'price_change'), false), '');
+select t.ok('4E.08 Nợ 150.000', t.no('20000000-0000-0000-0000-0000000004e1') = 150000, t.no('20000000-0000-0000-0000-0000000004e1')::text);
+select t.runs('ghi trả hàng 04e1 lần 2', $q$ select t.tra('60000000-0000-0000-0000-0000000004e3', '50000000-0000-0000-0000-0000000004e1', 1) $q$);
+select t.ok('4E.09 Trả hết: nợ 0', t.no('20000000-0000-0000-0000-0000000004e1') = 0, t.no('20000000-0000-0000-0000-0000000004e1')::text);
+-- Mục 4: 1 kg × 100.000 + Sửa ghi sai thêm 1 kg × 101.000, thu thêm 4,5%: trả 1 kg một lần và trả hai lần 0,5 kg ra cùng số nợ.
+select t.don('20000000-0000-0000-0000-0000000004f1', '50000000-0000-0000-0000-0000000004f1', :C4, 'T-CM-1', 1, 100000);
+select t.don('20000000-0000-0000-0000-0000000004f2', '50000000-0000-0000-0000-0000000004f2', :C4, 'T-CM-1', 1, 100000);
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+  ('50000000-0000-0000-0000-0000000004f1', 'entry_fix', 'T-CM-1', 101000, 1, 'Ghi thêm (giả)', 'approved'),
+  ('50000000-0000-0000-0000-0000000004f2', 'entry_fix', 'T-CM-1', 101000, 1, 'Ghi thêm (giả)', 'approved');
+select t.runs('ghi trả 04f1 1 kg', $q$ select t.tra('60000000-0000-0000-0000-0000000004f1', '50000000-0000-0000-0000-0000000004f1', 1) $q$);
+select t.runs('ghi trả 04f2 0,5 kg', $q$ select t.tra('60000000-0000-0000-0000-0000000004f2', '50000000-0000-0000-0000-0000000004f2', 0.5) $q$);
+select t.runs('ghi trả 04f2 0,5 kg nữa', $q$ select t.tra('60000000-0000-0000-0000-0000000004f3', '50000000-0000-0000-0000-0000000004f2', 0.5) $q$);
+select t.ok('4F.01 Trả 1 kg một lần = trả hai lần 0,5 kg (cùng nợ, cùng thu thêm)',
+  t.no('20000000-0000-0000-0000-0000000004f1') = t.no('20000000-0000-0000-0000-0000000004f2')
+  and t.them('20000000-0000-0000-0000-0000000004f1') = t.them('20000000-0000-0000-0000-0000000004f2'),
+  t.no('20000000-0000-0000-0000-0000000004f1')::text || ' / ' || t.no('20000000-0000-0000-0000-0000000004f2')::text);
 -- Kết quả -----------------------------------------------------------------------------------
 select t.as_admin();
 \pset pager off

@@ -1,14 +1,15 @@
--- Codex soát cdb5910–291cabc (16/12/2026), mục 1–2. Chỉ sửa hàm và quy tắc kiểm; không thêm cột, không đổi quyền.
--- Cách tính: mỗi dòng đơn và mỗi sản phẩm trên dòng giữ một "giá trị còn lại" (đã gồm Sửa ghi sai đổi giá, đổi giá, phần chiết khấu của dòng).
---   Bớt q trong số còn lại Q thì giá trị bớt = giá trị còn lại × q / Q (làm tròn), lần bớt cuối lấy hết phần còn lại.
---   Khác bản 15/12: không tách theo đơn giá nữa. Đổi giá và Sửa ghi sai đổi giá cộng chung vào giá trị của dòng, nên không còn
---   "nhóm giá" số lượng 0 mà giá trị âm (gốc của mục 1 và mục 2).
--- Mục 1: 2 kg × 80.000, Sửa ghi sai thành 100.000, giảm giá 40.000, trả hết: nợ về 0 (trước bị chặn HH86_ORDER_NET_NEGATIVE).
--- Mục 2a: đổi giá giảm không được làm giá trị còn lại của dòng âm (trước chỉ kiểm theo cả đơn).
+-- Codex soát cdb5910–291cabc (16/12/2026), mục 1–2; Codex soát 609e71c (16/12/2026), mục 1. Chỉ sửa hàm và quy tắc kiểm; không thêm cột, không đổi quyền.
+-- Cách tính: mỗi dòng đơn, mỗi sản phẩm, mỗi đơn giá giữ một "giá trị còn lại" (đã gồm đổi giá, phần chiết khấu của dòng).
+--   Bớt q trong số còn lại Q của mức giá đó thì giá trị bớt = giá trị còn lại × q / Q (làm tròn), lần bớt cuối lấy hết phần còn lại.
+--   Đổi giá chỉ được khi sản phẩm của dòng chỉ còn MỘT mức giá có hàng; phần đổi giá ghi vào đúng mức giá đó (đơn giá của bản ghi).
+--   Dòng đang có nhiều mức giá (do Sửa ghi sai) thì chặn đổi giá cả dòng (HH86_PRICE_CHANGE_MIXED): dùng Sửa ghi sai cho từng mức giá.
+--   Vì vậy không còn "nhóm giá" số lượng 0 mà giá trị âm (lỗi của bản 15/12), và không còn gộp hai mức giá thành giá bình quân (lỗi 609e71c:
+--   1 kg × 100.000 + 1 kg × 200.000, sửa 200.000 thành 180.000 ra 330.000 thay vì 280.000).
+-- Mục 1 (cdb5910): 2 kg × 80.000, Sửa ghi sai thành 100.000, giảm giá 40.000, trả hết: nợ về 0.
+-- Mục 2a: đổi giá giảm không được làm giá trị còn lại của mức giá âm.
 -- Mục 2b: trả hàng, giao thiếu, giao nhầm, Sửa ghi sai bớt không bao giờ làm tăng tiền hàng.
 -- Thêm (bộ thử ngẫu nhiên 16/12): không đổi giá dòng không còn hàng; Sửa ghi sai bớt không ghi đơn giá thì chọn mức giá còn hàng như trả hàng;
 --   bớt có ghi đơn giá thì không quá số đang ghi ở đơn giá đó.
--- Đơn giá ghi trên phần bớt vẫn chọn như cũ (mức giá đủ số lượng) để phiếu hiện đúng dòng.
 
 -- Số lượng còn của một mức giá trên dòng (tính cả phần bớt đang chờ duyệt). Chỉ dùng để chọn đơn giá ghi trên phần bớt.
 create or replace function private.price_qty(p_line uuid, p_sku text, p_price bigint, p_self uuid)
@@ -26,7 +27,8 @@ as $$
                       and (a.status = 'approved' or (a.status = 'pending' and a.qty_change < 0))), 0)
 $$;
 
--- Số lượng và giá trị còn lại (đã trừ chiết khấu) của một sản phẩm trên một dòng, mọi đơn giá gộp chung. p_price không còn dùng (giữ để gọi như cũ).
+-- Số lượng và giá trị còn lại (đã trừ chiết khấu) của một mức giá của một sản phẩm trên một dòng. Giá trị gồm đổi giá ghi ở mức giá đó.
+-- p_pending: số lượng tính cả phần bớt đang chờ duyệt.
 create or replace function private.bucket_state(p_line uuid, p_sku text, p_price bigint, p_self uuid, p_pending boolean,
                                                 out q numeric, out v bigint)
 language plpgsql
@@ -39,19 +41,34 @@ declare
 begin
   select * into l from public.order_lines where id = p_line;
   q := 0; v := 0;
-  if l.id is not null and l.removed_at is null and l.sku = p_sku then
+  if l.id is not null and l.removed_at is null and l.sku = p_sku and l.unit_price = p_price then
     q := l.qty_ordered;
-    v := l.line_amount - private.line_discount(p_line)
-       + coalesce((select sum(a.goods_change) from public.order_adjustments a
-                    where a.order_line_id = p_line and a.kind = 'price_change' and a.status = 'approved' and a.id is distinct from p_self), 0);
+    v := l.line_amount - private.line_discount(p_line);
   end if;
-  select q + coalesce(sum(a.qty_change), 0), v + coalesce(sum(a.goods_change) filter (where a.status = 'approved'), 0)
+  select q + coalesce(sum(a.qty_change) filter (where a.kind <> 'price_change'), 0),
+         v + coalesce(sum(a.goods_change) filter (where a.status = 'approved'), 0)
     into q, v
     from public.order_adjustments a
-   where a.order_line_id = p_line and a.sku = p_sku
-     and a.kind not in ('customer_bears', 'price_change') and a.id is distinct from p_self
+   where a.order_line_id = p_line and a.sku = p_sku and a.unit_price = p_price
+     and a.kind <> 'customer_bears' and a.id is distinct from p_self
      and (a.status = 'approved' or (p_pending and a.status = 'pending' and a.qty_change < 0));
 end $$;
+
+-- Các mức giá còn hàng (tính cả phần bớt đang chờ duyệt) của sản phẩm của dòng.
+create or replace function private.line_active_prices(p_line uuid, p_self uuid)
+returns setof bigint
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with l as (select id, sku, unit_price, removed_at from public.order_lines where id = p_line),
+  p as (select l.unit_price x from l where l.removed_at is null
+        union
+        select a.unit_price from public.order_adjustments a join l on a.order_line_id = l.id and a.sku = l.sku
+         where a.kind not in ('customer_bears', 'price_change') and a.status in ('approved', 'pending'))
+  select p.x from p, l where private.price_qty(l.id, l.sku, p.x, p_self) > 0 order by p.x
+$$;
 
 -- Tiền hàng khi bớt p_take: giá trị còn lại × p_take / số còn lại; bớt hết lấy hết phần còn lại. Không bao giờ dương.
 create or replace function private.bucket_take(p_line uuid, p_sku text, p_price bigint, p_self uuid, p_take numeric)
@@ -77,7 +94,8 @@ begin
   return (round(s.v::numeric * (s.q - p_take) / s.q) - s.v)::bigint;
 end $$;
 
--- Mục 2a: đổi giá giảm không quá giá trị còn lại của dòng (tính cả các lần giảm giá khác của dòng đang chờ duyệt).
+-- Đổi giá: dòng phải còn hàng, và chỉ còn một mức giá có hàng (Codex 609e71c mục 1); bản ghi phải ghi đúng mức giá đó.
+-- Đổi giá giảm không quá giá trị còn lại của mức giá đó (tính cả các lần giảm giá khác đang chờ duyệt).
 create or replace function private.price_change_line_check(p_new public.order_adjustments)
 returns void
 language plpgsql
@@ -88,14 +106,19 @@ as $$
 declare
   l record;
   s record;
+  n integer;
 begin
   if p_new.kind <> 'price_change' then
     return;
   end if;
   select * into l from public.order_lines where id = p_new.order_line_id;
-  select * into s from private.bucket_state(l.id, l.sku, l.unit_price, p_new.id, false);
-  -- Dòng không còn hàng (trả hết, giao thiếu hết): không đổi giá (tăng giá sẽ thành nợ không có hàng).
-  if s.q <= 0 then
+  select count(*) into n from private.line_active_prices(l.id, p_new.id);
+  if n > 1 then
+    raise exception 'HH86_PRICE_CHANGE_MIXED' using hint = 'Dòng này đang có nhiều mức giá: dùng Sửa ghi sai cho từng mức giá.';
+  end if;
+  select * into s from private.bucket_state(l.id, l.sku, p_new.unit_price, p_new.id, false);
+  -- Dòng không còn hàng (trả hết, giao thiếu hết), hoặc mức giá của bản ghi không còn hàng: không đổi giá.
+  if n = 0 or s.q <= 0 or p_new.unit_price is distinct from (select x from private.line_active_prices(l.id, p_new.id) x) then
     raise exception 'HH86_ADJUST_TOO_MUCH' using hint = 'Dòng này không còn hàng để đổi giá.';
   end if;
   if coalesce(p_new.goods_change, 0) >= 0 then
@@ -103,7 +126,7 @@ begin
   end if;
   if s.v + coalesce((select sum(a.goods_change) from public.order_adjustments a
                       where a.order_line_id = l.id and a.kind = 'price_change' and a.status = 'pending' and a.goods_change < 0
-                        and a.id is distinct from p_new.id), 0)
+                        and a.unit_price = p_new.unit_price and a.id is distinct from p_new.id), 0)
      + p_new.goods_change < 0 then
     raise exception 'HH86_ADJUST_TOO_MUCH' using hint = 'Giảm giá lớn hơn giá trị còn lại của dòng này.';
   end if;
@@ -230,6 +253,11 @@ begin
         raise exception 'HH86_AMOUNT_REQUIRED';
       end if;
       new.qty_change := 0;
+      -- Đổi giá luôn cho sản phẩm của dòng, ghi ở mức giá còn hàng duy nhất (nhiều mức thì price_change_line_check chặn).
+      new.sku := line_sku;
+      if (select count(*) from private.line_active_prices(new.order_line_id, new.id)) = 1 then
+        new.unit_price := (select x from private.line_active_prices(new.order_line_id, new.id) x);
+      end if;
     else
       if new.kind = 'entry_fix' then
         if coalesce(new.qty_change, 0) = 0 then
@@ -303,7 +331,7 @@ end $$;
 do $$
 declare f text;
 begin
-  foreach f in array array['private.price_qty(uuid, text, bigint, uuid)', 'private.price_change_line_check(public.order_adjustments)'] loop
+  foreach f in array array['private.price_qty(uuid, text, bigint, uuid)', 'private.price_change_line_check(public.order_adjustments)', 'private.line_active_prices(uuid, uuid)'] loop
     execute format('revoke all on function %s from public, anon', f);
     execute format('grant execute on function %s to authenticated, service_role', f);
   end loop;

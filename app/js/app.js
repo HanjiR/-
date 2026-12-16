@@ -122,7 +122,7 @@
   async function logout() {
     epoch++; entered = false; D = null; me = null; state.order = null;
     $("app-shell").hidden = true;
-    try { sessionStorage.setItem("hh86.logoutPending", "1"); } catch (_) {}
+    try { localStorage.setItem("hh86.logoutPending", "1"); } catch (_) {}
     try { sb.auth.stopAutoRefresh(); } catch (_) {}
     try {
       const { error } = await withTimeout(sb.auth.signOut(), 5000);
@@ -131,7 +131,7 @@
       try { await withTimeout(sb.auth.signOut({ scope: "local" }), 3000); } catch (_) {}
     }
     if (!purgeSession()) return showLocked();
-    try { sessionStorage.removeItem("hh86.logoutPending"); } catch (_) {}
+    try { localStorage.removeItem("hh86.logoutPending"); } catch (_) {}
     restart(null);
   }
 
@@ -146,7 +146,7 @@
       must(sb.from("customers").select("id, code, name, group_code, owner_id, status, phone, area, delivery_place, manual_cycle_days, pay_days, surcharge_bp")),
       must(sb.from("promises").select("customer_id, kind, sku, promised_price, promised_on, status").eq("kind", "price").eq("status", "open")),
       must(sb.from("orders").select("id, order_no, customer_id, status, delivery_on, delivery_place, delivered_at, delivered_by, shipping_payer, shipping_cost, surcharge_bp, goods_total, surcharge_total, grand_total, discount_total, cancel_requested_at, cancel_requested_by, cancel_reason, cancel_reason_code, cancel_kind, cancelled_at, cancelled_by, proposed_surcharge_bp, profit_approved_at, profit_approved_by, created_by, created_at, ordered_on, delivery_date_reason")),
-      must(sb.from("order_lines").select("id, order_id, sku, unit, qty_ordered, unit_price, line_amount, removed_at, price_source")),
+      must(sb.from("order_lines").select("id, order_id, sku, unit, qty_ordered, unit_price, line_amount, removed_at, price_source, created_at").order("created_at").order("id")),
       must(sb.from("receivable_balances").select("id, order_id, customer_id, source_kind, arisen_on, due_on, goods_due, surcharge_due, total_outstanding, goods_paid, surcharge_paid, voided_at")),
       must(sb.from("profiles").select("id, full_name")),
     ]);
@@ -155,7 +155,8 @@
       must(sb.from("payment_allocations").select("payment_id, receivable_id, goods_part, surcharge_part, release_id")),
       must(sb.from("customer_credits").select("customer_id, credit, refund_pending")),
       must(sb.from("contacts").select(CONTACT_COLS).order("contacted_at", { ascending: false })),
-      must(sb.from("order_adjustments").select("id, order_line_id, kind, sku, unit_price, qty_change, goods_change, surcharge_change, reason, reason_code, status, created_at, created_by, approved_by")),
+      must(sb.from("order_adjustments").select("id, order_line_id, kind, sku, unit_price, qty_change, goods_change, surcharge_change, reason, reason_code, status, created_at, created_by, approved_by, approved_at")
+        .order("approved_at", { nullsFirst: false }).order("created_at").order("id")),
       must(sb.from("deposit_uses").select("id, customer_id, payment_id, order_id, amount, status, created_at, created_by, decided_by")),
       must(sb.from("deposits_held").select("payment_id, customer_id, order_id, paid_on, amount, used, pending, held, refunded, refund_pending")),
       must(sb.from("balance_checks").select("id, customer_id, balance_app, result, note, created_at, created_by").order("created_at", { ascending: false })),
@@ -1285,17 +1286,24 @@
       <label class="field"><span>${t("adj.fixPrice")}</span><input id="oadj-fixprice" type="number" inputmode="numeric" min="0" step="1000" value="${esc(of.fixPrice)}"></label>`;
   }
   function adjPreview(o, line) {
+    // Codex 609e71c mục 1 (16/12/2026): cùng công thức với máy chủ (L.adjustGoods), trên đúng các bản ghi sẽ gửi.
+    const sum = rows => rows.reduce((x, r) => x + L.adjustGoods(o, { lineId: r.order_line_id, kind: r.kind, sku: r.sku, price: r.unit_price, qty: r.qty_change }), 0);
     if (of.kind === "entry_fix") {
-      const r = fixRowOf(o), q = Number(of.fixQty), p = Math.round(Number(of.fixPrice));
+      const q = Number(of.fixQty), p = Math.round(Number(of.fixPrice));
       if (!of.fixSku || of.fixQty === "" || !(q >= 0) || of.fixPrice === "" || !(p >= 0)) return null;
-      return L.lineAmount(q, p) - (r ? L.lineAmount(r.qty, r.price) : 0);
+      const rows = entryFixRows(o, {});
+      return rows ? sum(rows) : null;
     }
     if (!line) return null;
     const q = Number(of.qty);
     if (of.kind === "price_change") { const a = Math.round(Number(of.amount)); return a > 0 ? (of.dir === "down" ? -a : a) : null; }
     if (!(q > 0)) return null;
-    if (of.kind === "wrong_item") { const p2 = Math.round(Number(of.toPrice)); return of.toSku && of.toPrice !== "" ? L.lineAmount(q, p2) - L.lineAmount(q, line.price) : null; }
-    return -L.lineAmount(q, line.price);
+    if (of.kind === "wrong_item") {
+      const p2 = Math.round(Number(of.toPrice));
+      return of.toSku && of.toPrice !== "" ? sum([{ order_line_id: line.id, kind: "wrong_item", qty_change: -q },
+        { order_line_id: line.id, kind: "wrong_item", sku: of.toSku, unit_price: p2, qty_change: q }]) : null;
+    }
+    return sum([{ order_line_id: line.id, kind: of.kind, qty_change: -q }]);
   }
   function readOformInputs() {
     const v = id => $(id) ? $(id).value : undefined;
@@ -1737,6 +1745,7 @@
     if (line.unit === "piece" && of.kind !== "price_change" && q !== Math.round(q)) throw userErr("adj.wholePieces");
     if (of.kind === "wrong_item" && (!of.toSku || of.toPrice === "" || !(Number(of.toPrice) >= 0))) throw userErr("adj.needTo");
     if (of.kind === "price_change" && !(Math.round(Number(of.amount)) > 0)) throw userErr("adj.needAmount");
+    if (of.kind === "price_change" && L.activePrices(o, line.id).length > 1) throw userErr("error.HH86_PRICE_CHANGE_MIXED");
     if (!r) throw userErr("adj.needReason");
     // Chủ và kế toán gửi "đã duyệt"; máy chủ tự để chờ duyệt khi không đủ quyền (bán hàng, hoặc trả hàng quá hạn).
     const st = me.role === "owner" || me.role === "accountant" ? { status: "approved" } : {};
@@ -1771,8 +1780,18 @@
     if (r && r.sku === of.fixSku && r.qty === q && r.price === p) throw userErr("adj.fixNoChange");
     if (!reason) throw userErr("adj.needReason");
     const st = me.role === "owner" || me.role === "accountant" ? { status: "approved" } : {};
+    const rows = entryFixRows(o, { reason, ...st });
+    of.busy = true; renderOform();
+    const saved = await must(sb.from("order_adjustments").insert(rows).select("status"));
+    return t(saved.every(x => x.status === "approved") ? "adj.savedApproved" : "adj.savedPending", { no: o.no });
+  }
+  // Các bản ghi Sửa ghi sai sẽ gửi (dùng chung cho lưu và xem trước). extra: lý do, trạng thái. Không có thay đổi thì null.
+  function entryFixRows(o, extra) {
+    const r = fixRowOf(o);
+    const q = Math.round(Number(of.fixQty) * 1000) / 1000, p = Math.round(Number(of.fixPrice));
+    if (r && r.sku === of.fixSku && r.qty === q && r.price === p) return null;
     const anchor = r ? r.lineId : o.lines[0].id;
-    const row = (sku, price, qty) => ({ order_line_id: anchor, kind: "entry_fix", sku, unit_price: price, qty_change: Math.round(qty * 1000) / 1000, reason, ...st });
+    const row = (sku, price, qty) => ({ order_line_id: anchor, kind: "entry_fix", sku, unit_price: price, qty_change: Math.round(qty * 1000) / 1000, ...extra });
     // Việc để làm sau 2 (14/12/2026): dòng hiển thị có thể gộp từ nhiều dòng gốc (cùng sản phẩm, cùng giá). Phần giảm chia theo
     // từng dòng nguồn, mỗi phần không quá số của dòng đó (máy chủ kiểm trần theo từng dòng); phần thêm ghi vào dòng nguồn đầu.
     const minus = (sku, price, total) => {
@@ -1790,9 +1809,7 @@
     if (!r) rows = [row(of.fixSku, p, q)];
     else if (r.sku === of.fixSku && r.price === p) rows = q < r.qty ? minus(r.sku, r.price, r.qty - q) : [row(r.sku, r.price, q - r.qty)];
     else rows = minus(r.sku, r.price, r.qty).concat(q > 0 ? [row(of.fixSku, p, q)] : []);
-    of.busy = true; renderOform();
-    const saved = await must(sb.from("order_adjustments").insert(rows).select("status"));
-    return t(saved.every(x => x.status === "approved") ? "adj.savedApproved" : "adj.savedPending", { no: o.no });
+    return rows;
   }
 
   // ---------- Chờ duyệt (phần 2, thêm ở phần 3) ----------
@@ -3847,11 +3864,12 @@
       return;
     }
     // Lần đăng xuất trước chưa xong (mất mạng, đóng trang giữa chừng): xóa phiên trước khi thư viện đăng nhập kịp đọc lại.
+    // Codex 609e71c mục 5 (16/12/2026): dấu chờ đăng xuất nằm ở vùng lưu chung các tab (localStorage), đóng tab không mất dấu.
     let pendingLogout = false;
-    try { pendingLogout = sessionStorage.getItem("hh86.logoutPending") === "1"; } catch (_) {}
+    try { pendingLogout = localStorage.getItem("hh86.logoutPending") === "1"; } catch (_) {}
     if (pendingLogout) {
       if (!purgeSession()) { bind(); showLocked(); return; }
-      try { sessionStorage.removeItem("hh86.logoutPending"); } catch (_) {}
+      try { localStorage.removeItem("hh86.logoutPending"); } catch (_) {}
     }
     sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },

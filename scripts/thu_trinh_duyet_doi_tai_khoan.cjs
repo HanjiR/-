@@ -140,14 +140,18 @@ async function run(browser, mode) {
 // Codex 16/12/2026 mục 4: đăng xuất lúc mất mạng (máy chủ đăng nhập không trả lời, phiên đã hết hạn nên thư viện phải gọi mạng).
 // "matmang": phiên trong trình duyệt phải bị xóa; tải lại trang và cả khi có mạng lại vẫn ở màn đăng nhập, không mở lại tài khoản chủ.
 // "khongxoa": trình duyệt không cho xóa phiên: app giữ màn khóa kèm thông báo, không hiện dữ liệu, tải lại trang vẫn khóa.
+// "dongtab" (Codex 609e71c mục 5): mạng treo, bấm Đăng xuất rồi đóng tab ngay (chưa kịp xóa phiên); mở tab mới khi có mạng lại:
+// không được vào lại tài khoản cũ.
 async function offline(browser, mode) {
   const ctx = await browser.newContext({ viewport: { width: 420, height: 900 } });
-  const pg = await ctx.newPage();
+  let pg = await ctx.newPage();
   const errs = [];
   pg.on("pageerror", e => errs.push(e.message));
   let net = true;
-  await pg.route("https://mock.supabase.co/**", async rt => {
+  const hung = [];
+  await ctx.route("https://mock.supabase.co/**", async rt => {
     const req = rt.request(), u = new URL(req.url());
+    if (!net && u.pathname.startsWith("/auth/") && mode === "dongtab") return new Promise(res => hung.push(() => { rt.abort("internetdisconnected").catch(() => {}); res(); }));
     if (!net && u.pathname.startsWith("/auth/")) return rt.abort("internetdisconnected");
     if (u.pathname === "/auth/v1/token") {     // làm mới phiên (khi có mạng): vẫn là chủ
       const n = Math.floor(Date.now() / 1000);
@@ -165,15 +169,17 @@ async function offline(browser, mode) {
     if (tbl === "monthly_expenses") return rt.fulfill({ json: ME });
     return rt.fulfill({ json: T[tbl] !== undefined ? T[tbl] : [] });
   });
-  await pg.addInitScript(m => {
+  await ctx.addInitScript(m => {
     if (m === "khongxoa") {                  // trình duyệt không cho xóa phiên
       const rm = Storage.prototype.removeItem;
       Storage.prototype.removeItem = function (k) { if (/auth-token/.test(k)) return; return rm.call(this, k); };
       const st = Storage.prototype.setItem;
       Storage.prototype.setItem = function (k, v) { if (/auth-token/.test(k) && localStorage.getItem(k) && sessionStorage.getItem("seeded")) return; return st.call(this, k, v); };
     }
-    if (sessionStorage.getItem("seeded")) return;
-    sessionStorage.setItem("seeded", "1");
+    // Đánh dấu đã đặt phiên mẫu: tab mới (dongtab) dùng vùng lưu chung, để không đặt lại phiên mới cho tab sau.
+    const mark = m === "dongtab" ? localStorage : sessionStorage;
+    if (mark.getItem("seeded")) return;
+    mark.setItem("seeded", "1");
     const n = Math.floor(Date.now() / 1000);
     localStorage.setItem("sb-mock-auth-token", JSON.stringify({ access_token: "x.eyJzdWIiOiIxIn0.x", token_type: "bearer", expires_in: 3600, expires_at: n + 3600, refresh_token: "r", user: { id: "u" } }));
   }, mode);
@@ -189,6 +195,26 @@ async function offline(browser, mode) {
   net = false;
   await pg.evaluate(() => { const k = Object.keys(localStorage).find(x => /^sb-.*-auth-token$/.test(x)); const v = JSON.parse(localStorage.getItem(k)); v.expires_at = 1; localStorage.setItem(k, JSON.stringify(v)); });
   await pg.click("#logout");
+  if (mode === "dongtab") {
+    await pg.waitForTimeout(300);
+    ok(`${M} lúc đóng tab: phiên chưa xóa (đăng xuất đang chờ mạng)`, await hasToken());
+    await pg.close();
+    net = true; hung.splice(0).forEach(f => f());
+    pg = await ctx.newPage();
+    pg.on("pageerror", e => errs.push(e.message));
+    await pg.goto(`http://localhost:${PORT}/`);
+    await pg.waitForSelector("#app-shell:not([hidden]), #screen-login:not([hidden])", { timeout: 15000 });
+    await pg.waitForTimeout(2500);
+    ok(`${M} mở tab mới: không vào lại tài khoản cũ, không còn số của chủ`, !(await appOpen()) && (await leaks()).length === 0, await leaks());
+    ok(`${M} mở tab mới: phiên cũ đã xóa`, !(await hasToken()));
+    await pg.reload();
+    await pg.waitForSelector("#app-shell:not([hidden]), #screen-login:not([hidden])", { timeout: 15000 });
+    await pg.waitForTimeout(1500);
+    ok(`${M} tải lại tab mới: vẫn ở màn đăng nhập`, !(await appOpen()));
+    ok(`${M} không có lỗi trang`, errs.length === 0, errs);
+    await ctx.close();
+    return;
+  }
   const seen = await pg.waitForSelector("#screen-login:not([hidden])", { timeout: 15000 }).then(() => true, () => false);
   ok(`${M} sau khi đăng xuất: hiện màn đăng nhập (hoặc màn khóa)`, seen);
   await pg.waitForTimeout(1500);
@@ -215,7 +241,7 @@ async function offline(browser, mode) {
   const browser = await chromium.launch();
   try {
     for (const m of ["thuong", "cham", "loi"]) await run(browser, m);
-    for (const m of ["matmang", "khongxoa"]) await offline(browser, m);
+    for (const m of ["matmang", "khongxoa", "dongtab"]) await offline(browser, m);
   } finally { await browser.close(); srv.close(); }
   console.log(`Đổi tài khoản: ${pass} đạt, ${fail} không đạt`);
   process.exit(fail ? 1 : 0);
