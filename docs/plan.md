@@ -1630,3 +1630,4 @@ Việc cần làm:
 2. Chỗ chạy app chính thức: chủ đã tự kiểm giá, điều khoản (báo 05/12/2026). Còn chờ chủ nói chốt chính thức Cloudflare Workers (cách 2) cho dữ liệu thật.
 3. Khoản thu thêm: chờ cơ quan thuế xác nhận tên gọi chính thức và cách kê khai; chờ xác nhận có tính vào doanh thu không (hiện N/A).
 4. File mẫu S1a-HKD chính thức, cần có trước Bước 5.
+5. (ghi 16/12/2026) **Đề xuất "máy chủ tính, app chỉ hiển thị"**: bỏ phần tính tiền theo mức giá bị viết hai lần (máy chủ SQL và app JS), để máy chủ tính sẵn phiếu, số xem trước và lãi tháng; app chỉ hiện. Có thêm hàm đọc và cấp quyền gọi hàm cho người dùng đã đăng nhập (đổi quyền), không thêm cột. Chờ chủ "duyệt".
