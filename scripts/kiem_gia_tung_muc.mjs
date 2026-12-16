@@ -217,5 +217,34 @@ const o9c = { ...o9, returned: [{ ...o9.returned[0], voidedAt: null }] };
 const e9c = tryv(() => L.effectiveLines(o9c));
 ok("9.04 Đơn đã hủy, dòng hàng hỏng còn: 2 cái", e9c.rows && e9c.rows.reduce((x, r) => x + r.qty, 0) === 2, e9c.rows);
 
+// Codex soát dcef83a mục 1: một lần ghi có bản ghi bớt chờ duyệt và bản ghi thêm đã duyệt: đã duyệt thực tế có hai mức → chặn.
+const oA = { goods: 100000, surcharge: 0, discount: 0, lines: [line1(1, 100000)], adjustments: [] };
+ok("9A.01 Bớt 100.000 (chờ) + thêm 200.000 (đã duyệt): chặn",
+  one(oA, [Object.assign(r8("SP01", 100000, -1), { status: "pending" }), Object.assign(r8("SP01", 200000, 1), { status: "approved" })]) === true);
+ok("9A.03 Bớt 100.000 (đã duyệt) + thêm 200.000 (chờ): được",
+  one(oA, [Object.assign(r8("SP01", 100000, -1), { status: "approved" }), Object.assign(r8("SP01", 200000, 1), { status: "pending" })]) === false);
+// Mục 3: bản ghi trùng giờ, mã cố định (bản ghi bớt có mã nhỏ hơn): thêm trước, bớt sau, như máy chủ. Còn 3 kg × 250.000.
+const Z = "2026-12-02T05:00:00Z";
+const oB = { goods: 560000, surcharge: 0, discount: 0, lines: [line1(2, 280000)], adjustments: [
+  adj("entry_fix", 1, 280000, 280000, { id: "a9", at: Z, approvedAt: Z }), adj("entry_fix", -3, 280000, -840000, { id: "a1", at: Z, approvedAt: Z }),
+  adj("entry_fix", 3, 250000, 750000, { id: "a2", at: Z, approvedAt: Z })] };
+ok("9B.01 Trùng giờ: còn một mức 250.000", tryv(() => L.activePrices(oB, "l1").join()) === "250000", tryv(() => L.activePrices(oB, "l1")));
+const eB = tryv(() => L.effectiveLines(oB));
+ok("9B.02 Trùng giờ: phiếu 3 kg × 250.000 = 750.000", eB.rows && eB.rows.filter(r => r.qty > 0).length === 1 && eB.rows.find(r => r.qty > 0).qty === 3
+  && eB.rows.find(r => r.qty > 0).price === 250000 && eB.goods === 750000, eB.rows);
+
+// 9C (bộ ngẫu nhiên lượt 6, hạt giống 1061281): hai dòng cùng sản phẩm; dòng 2 cùng giá 33.333 nên phiếu gộp mức đó vào dòng hiển thị của dòng 2.
+// Dòng 1: 1 cái × 101.000, Sửa ghi sai thêm 1 × 101.000, trả 2, Sửa ghi sai thêm 1 × 33.333, khách chịu 1 (101.000), đổi giá −10.000.
+// Máy chủ ghi đổi giá vào mức 33.333 của dòng 1 (dòng hiển thị gộp); app trước đây dồn nhầm vào mức 101.000.
+const a9c = (kind, qty, price, goods, at) => adj(kind, qty, price, goods, { sku: "T-3", at, approvedAt: at });
+const oC = { goods: 3 * 33333 + 33333 + 101000 - 10000, surcharge: 0, discount: 0,
+  lines: [{ id: "l1", sku: "T-3", unit: "piece", qty: 1, price: 101000, amount: 101000 }, { id: "l2", sku: "T-3", unit: "piece", qty: 3, price: 33333, amount: 99999 }],
+  adjustments: [a9c("entry_fix", 1, 101000, 101000, "2026-12-10T01:00:00Z"), a9c("return", -2, 101000, -202000, "2026-12-10T02:00:00Z"),
+    a9c("entry_fix", 1, 33333, 33333, "2026-12-10T03:00:00Z"), a9c("customer_bears", 1, 101000, 101000, "2026-12-10T04:00:00Z"),
+    a9c("price_change", 0, 33333, -10000, "2026-12-10T05:00:00Z")] };
+const eC = tryv(() => L.effectiveLines(oC)), rC = p => (eC.rows || []).find(r => r.price === p) || {};
+ok("9C.01 Đổi giá vào đúng mức 33.333 của dòng gộp", rC(33333).qty === 4 && rC(33333).amount === 4 * 33333 - 10000, eC.rows);
+ok("9C.02 Mức 101.000 (khách chịu) giữ nguyên 101.000", rC(101000).qty === 1 && rC(101000).amount === 101000, eC.rows);
+
 console.log(`Giá từng mức, phiếu, thứ tự (logic): ${pass} đạt, ${fail} không đạt`);
 process.exit(fail ? 1 : 0);

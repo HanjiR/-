@@ -283,13 +283,19 @@ async function twoTabs(browser, mode) {
   const setOld = pg => pg.evaluate(x => { const at = x.at, n = Math.floor(Date.now() / 1000);
     localStorage.setItem("sb-mock-auth-token", JSON.stringify({ access_token: at, token_type: "bearer", expires_in: 3600, expires_at: n + 3600, refresh_token: "r-chu", user: { id: x.uo } })); }, { at: tok("1", "s-cu"), uo: UO });
   let pB, pC3;
+  const ngung = mode === "ngung" || mode === "ngung2", three = mode === "batab" || ngung;
+  if (ngung) await ctx.addInitScript(() => {
+    const orig = window.addEventListener.bind(window); window.__q = []; window.__pause = false;
+    window.addEventListener = (t, f, o) => orig(t, t === "storage" ? (e => (window.__pause ? window.__q.push(() => f(e)) : f(e))) : f, o);
+    window.__resume = () => { window.__pause = false; window.__q.splice(0).forEach(g => g()); };
+  });
   const leaks = async pg => { const b = await pg.evaluate(() => document.body.textContent + " " + document.body.innerText); return SECRET.filter(x => b.includes(x)); };
   if (mode === "lammoi") {
     // Chủ có phiên (đặt sẵn). Từ Codex cb1b061 mục 3, tab app đang mở sẽ khóa ngay khi tab khác đăng xuất, nên "tab B tự làm mới phiên
     // cũ" ở đây là một trang cùng địa chỉ không chạy app (giả lập lần làm mới về muộn ghi lại phiên cũ sau khi tab A đã đóng).
     const p0 = await open(); await setOld(p0); await p0.close();
     pB = await ctx.newPage(); await pB.goto(`http://localhost:${PORT}/manifest.webmanifest`);
-  } else if (mode === "batab") {
+  } else if (three) {
     // Codex cb1b061 mục 3: ba tab cùng phiên chủ. B mở sẵn Chi phí tháng có Lương; C ở trang chính. A đăng xuất lúc mạng treo.
     const p0 = await open(); await setOld(p0); await p0.close();
     pB = await open();
@@ -318,7 +324,29 @@ async function twoTabs(browser, mode) {
     await pB.click('#report-tools [data-go="monthly"]').catch(() => {});
     await pB.waitForTimeout(200);
   }
+  // Codex dcef83a mục 2 ("ngung"): tab B bị trình duyệt tạm ngừng (đóng băng) trước khi A đăng xuất.
+  // Trình duyệt thử không thật sự đóng băng sự kiện, nên giả lập: các sự kiện "storage" của tab B được giữ lại, B tỉnh dậy mới xử lý.
+  if (ngung) await pB.evaluate(() => { window.__pause = true; });
   await pA.click("#logout"); await pA.waitForTimeout(300);
+  if (ngung) {
+    // C nhận thông báo, tải lại, xóa phiên và gỡ dấu đăng xuất.
+    await pC3.waitForSelector("#screen-login:not([hidden])", { timeout: 15000 }).catch(() => {});
+    ok(`${M} tab C bị khóa`, !(await inApp(pC3)));
+    await pC3.waitForTimeout(500);
+    ok(`${M} dấu đăng xuất đã được tab C gỡ, phiên cũ đã xóa`, await pC3.evaluate(() => !localStorage.getItem("hh86.logoutPending")
+      && !Object.keys(localStorage).some(k => /^sb-.*-auth-token$/.test(k))));
+    // B tỉnh dậy, người dùng quay lại tab B.
+    // "ngung": B xử lý muộn các sự kiện đã giữ (không có sự kiện tab hiện lại). "ngung2": B mất hẳn các sự kiện; người dùng bấm vào tab (focus).
+    if (mode === "ngung") await pB.evaluate(() => window.__resume());
+    else await pB.evaluate(() => { window.__q.length = 0; window.__pause = false; window.dispatchEvent(new Event("focus")); });
+    // "Khóa ngay": kiểm sau 1 giây (không chờ thư viện đăng nhập tự phát hiện phiên mất vào lúc nào đó).
+    await pB.waitForTimeout(1000);
+    const leakNow = await leaks(pB);
+    ok(`${M} tab B tỉnh dậy: sau 1 giây không còn số Lương`, leakNow.length === 0, leakNow);
+    ok(`${M} tab B tỉnh dậy: bị khóa, báo đăng xuất ở tab khác`, !(await inApp(pB)) && await pB.evaluate(() => document.getElementById("login-error").textContent.includes("tab khác")),
+      await pB.evaluate(() => document.getElementById("login-error").textContent));
+    ok(`${M} tab B tỉnh dậy: không còn số Lương trên trang`, (await leaks(pB)).length === 0, await leaks(pB));
+  }
   if (mode === "batab") {
     for (const [nm, pg] of [["B", pB], ["C", pC3]]) {
       await pg.waitForSelector("#screen-login:not([hidden])", { timeout: 15000 }).catch(() => {});
@@ -333,11 +361,11 @@ async function twoTabs(browser, mode) {
     slow = false;
   }
   // Ba tab: tab B, C tải lại ngay, xóa phiên cũ rồi gỡ dấu, nên ở đây kiểm phiên cũ đã bị xóa.
-  if (mode !== "batab") ok(`${M} dấu đăng xuất dở đã ghi (gắn với phiên cũ, không chứa mã phiên)`, await pA.evaluate(() => { const v = localStorage.getItem("hh86.logoutPending") || "";
+  if (!three) ok(`${M} dấu đăng xuất dở đã ghi (gắn với phiên cũ, không chứa mã phiên)`, await pA.evaluate(() => { const v = localStorage.getItem("hh86.logoutPending") || "";
     return v !== "" && v !== "1" && !v.includes("r-chu"); }));
   await pA.close();
   net = true; hung.splice(0).forEach(f => f());
-  if (mode === "batab") {
+  if (three) {
     const pD = await open();
     ok(`${M} mở tab mới khi có mạng lại: không vào app`, !(await inApp(pD)));
     ok(`${M} không có lỗi trang`, errs.length === 0, errs);
@@ -377,7 +405,7 @@ async function twoTabs(browser, mode) {
   try {
     for (const m of ["thuong", "cham", "loi"]) await run(browser, m);
     for (const m of ["matmang", "khongxoa", "dongtab"]) await offline(browser, m);
-    for (const m of ["ketoan", "lai", "lammoi", "batab"]) await twoTabs(browser, m);
+    for (const m of ["ketoan", "lai", "lammoi", "batab", "ngung", "ngung2"]) await twoTabs(browser, m);
   } finally { await browser.close(); srv.close(); }
   console.log(`Đổi tài khoản: ${pass} đạt, ${fail} không đạt`);
   process.exit(fail ? 1 : 0);

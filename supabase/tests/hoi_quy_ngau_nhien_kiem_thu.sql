@@ -648,6 +648,35 @@ select t.blocked_with('8P.01 Người đăng nhập gọi thẳng private.sku_re
 select t.blocked_with('8P.02 Người đăng nhập gọi thẳng private.removal_value: không có quyền', 'permission denied', $q$
   select private.removal_value('60000000-0000-0000-0000-0000000008b1', 1) $q$);
 select t.runs('8P.03 Trả hàng (quy tắc dùng sku_replay) vẫn chạy với tài khoản đăng nhập', $q$ select t.tra('60000000-0000-0000-0000-0000000008b2', '50000000-0000-0000-0000-0000000008b1', 1) $q$);
+-- ===== Codex soát dcef83a (16/12/2026) ============================================================================================
+-- Mục 1: một lần ghi trực tiếp có hai bản ghi cùng dòng: bớt 1 kg × 100.000 (chờ duyệt) và thêm 1 kg × 200.000 (đã duyệt).
+-- Đã duyệt thực tế có hai mức (1 kg × 100.000 + 1 kg × 200.000): phải chặn.
+select t.as_user(:O);
+select t.don('20000000-0000-0000-0000-0000000009a1', '50000000-0000-0000-0000-0000000009a1', :C0, 'T-CM-1', 1, 100000);
+select t.blocked_with('9A.01 Bớt 100.000 (chờ) + thêm 200.000 (đã duyệt) trong một lần ghi: chặn', 'HH86_LINE_ONE_PRICE', $q$
+  insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+    ('50000000-0000-0000-0000-0000000009a1', 'entry_fix', 'T-CM-1', 100000, -1, 'Sửa giá (giả)', 'pending'),
+    ('50000000-0000-0000-0000-0000000009a1', 'entry_fix', 'T-CM-1', 200000, 1, 'Sửa giá (giả)', 'approved') $q$);
+select t.ok('9A.02 Dòng vẫn một mức: nợ 100.000', t.no('20000000-0000-0000-0000-0000000009a1') = 100000, t.no('20000000-0000-0000-0000-0000000009a1')::text);
+-- Ngược lại: thêm 200.000 (chờ) + bớt 100.000 (đã duyệt): duyệt phần chờ thì còn một mức; nhưng nếu từ chối thì dòng còn 0 kg, vẫn một mức: được.
+select t.runs('9A.03 Bớt 100.000 (đã duyệt) + thêm 200.000 (chờ): được (hai trạng thái đều một mức)', $q$
+  insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+    ('60000000-0000-0000-0000-0000000009a2', '50000000-0000-0000-0000-0000000009a1', 'entry_fix', 'T-CM-1', 100000, -1, 'Sửa giá (giả)', 'approved'),
+    ('60000000-0000-0000-0000-0000000009a3', '50000000-0000-0000-0000-0000000009a1', 'entry_fix', 'T-CM-1', 200000, 1, 'Sửa giá (giả)', 'pending') $q$);
+-- Mục 3: bản ghi trùng giờ (cùng một giao dịch, như máy chủ ghi thật), mã cố định: bớt 3 kg có mã NHỎ hơn bản ghi thêm 1 kg.
+-- 2 kg × 280.000, thêm 1 kg × 280.000, sửa cả 3 kg sang 250.000: được, nợ 750.000 (trước: tùy mã, có lúc chặn nhầm).
+select t.as_admin(); alter table public.order_adjustments disable trigger zz_gio_that; select t.as_user(:O);
+select t.don('20000000-0000-0000-0000-0000000009b1', '50000000-0000-0000-0000-0000000009b1', :C0, 'T-CM-1', 2, 280000);
+insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+  ('60000000-0000-0000-0000-0000000009b9', '50000000-0000-0000-0000-0000000009b1', 'entry_fix', 'T-CM-1', 280000, 1, 'Ghi thiếu (giả)', 'approved');
+select t.runs('9B.01 Trùng giờ, mã bản ghi bớt nhỏ hơn: sửa cả 3 kg sang 250.000 được', $q$
+  insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+    ('60000000-0000-0000-0000-0000000009b1', '50000000-0000-0000-0000-0000000009b1', 'entry_fix', 'T-CM-1', 280000, -3, 'Sửa giá (giả)', 'approved'),
+    ('60000000-0000-0000-0000-0000000009b2', '50000000-0000-0000-0000-0000000009b1', 'entry_fix', 'T-CM-1', 250000, 3, 'Sửa giá (giả)', 'approved') $q$);
+select t.ok('9B.02 Nợ 750.000, còn một mức 3 kg × 250.000', t.no('20000000-0000-0000-0000-0000000009b1') = 750000
+  and (select string_agg(r.price || '×' || trim_scale(r.q), ',') from private.sku_replay('50000000-0000-0000-0000-0000000009b1', 'T-CM-1', null) r where r.q > 0) = '250000×3',
+  t.no('20000000-0000-0000-0000-0000000009b1')::text);
+select t.as_admin(); alter table public.order_adjustments enable trigger zz_gio_that; select t.as_user(:O);
 -- Kết quả -----------------------------------------------------------------------------------
 select t.as_admin();
 \pset pager off

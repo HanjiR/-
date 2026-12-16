@@ -696,7 +696,9 @@
       let gross;
       if (!a.qty) {                                         // đổi giá: vào mức giá ghi trên bản ghi
         gross = a.goods;
-        const r = rows.find(x => x.lineId === a.lineId && x.sku === lineSku[a.lineId] && x.price === a.price && x.qty > 0)
+        // Bộ ngẫu nhiên lượt 6: mức giá của dòng có thể nằm trong dòng hiển thị gộp của dòng khác (cùng sản phẩm, cùng giá):
+        // tìm theo phần của dòng trong dòng hiển thị (sources), như máy chủ ghi đổi giá vào đúng mức giá đó.
+        const r = rows.find(x => x.sku === lineSku[a.lineId] && x.price === a.price && x.qty > 0 && (x.lineId === a.lineId || (x.sources[a.lineId] || 0) > 0))
           || rows.find(x => x.lineId === a.lineId && x.sku === lineSku[a.lineId] && x.qty > 0) || rows.find(x => x.lineId === a.lineId);
         if (r) { r.amount += gross; r.adjusted = true; } else discount -= gross;
       } else if (a.kind === "customer_bears") {
@@ -769,7 +771,12 @@
   // Thứ tự có hiệu lực như máy chủ: lúc duyệt (chưa duyệt thì lúc ghi), lúc ghi, rồi mã.
   function adjOrder(a, b) {
     const ka = a.approvedAt || a.at || "", kb = b.approvedAt || b.at || "";
-    return ka.localeCompare(kb) || (a.at || "").localeCompare(b.at || "") || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    // Codex dcef83a mục 3: cùng giờ (cùng một lần ghi) thì theo thứ tự nghiệp vụ cố định như máy chủ: thêm hàng, đổi giá, bớt hàng;
+    // rồi đơn giá, số lượng; mã chỉ là tiêu chí cuối.
+    // Khách chịu (máy chủ không dùng khi dựng lại mức giá) luôn sau lần trả nguồn: xếp cuối.
+    const rk = x => (x.kind === "customer_bears" ? 3 : x.qty > 0 ? 0 : !x.qty ? 1 : 2);
+    return ka.localeCompare(kb) || (a.at || "").localeCompare(b.at || "") || rk(a) - rk(b) || (a.price || 0) - (b.price || 0)
+      || (a.qty || 0) - (b.qty || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   }
   // Dựng lại các mức giá của một sản phẩm trên một dòng, cùng cách với private.sku_replay của máy chủ (Codex b324109, 16/12/2026).
   // Mỗi mức: số còn q, giá trị còn sau chiết khấu v (gốc bq, bv), giá trị còn trước chiết khấu g (gốc gbq, gbv), thứ tự tràn t.
@@ -862,9 +869,16 @@
   // Codex cb1b061 (16/12/2026, chủ duyệt "mỗi dòng một giá"), như private.line_one_price_check của máy chủ: sau khi ghi các bản ghi rows
   // ({ order_line_id, kind, sku, unit_price, qty_change }), mỗi sản phẩm trên một dòng có thêm hàng chỉ còn MỘT mức giá còn hàng.
   // Sửa giá cả dòng (bớt hết giá cũ, thêm giá mới) vẫn được. Có vi phạm thì trả true.
+  // Codex dcef83a mục 1: kiểm hai trạng thái như máy chủ: đã duyệt thực tế (khi có phần thêm đã duyệt) và giả định duyệt hết phần chờ.
+  // Bản ghi không ghi trạng thái là yêu cầu chờ duyệt (máy chủ tự để chờ khi người gửi không đủ quyền).
   function onePriceViolation(o, rows) {
+    const appr = rows.filter(r => r.status === "approved");
+    if (appr.some(r => r.kind !== "price_change" && r.kind !== "customer_bears" && Number(r.qty_change) > 0) && onePriceCheck(o, appr, appr)) return true;
+    return onePriceCheck(o, rows, rows);
+  }
+  function onePriceCheck(o, rows, keyRows) {
     const keys = new Set();
-    rows.forEach(r => { if (r.kind !== "price_change" && r.kind !== "customer_bears" && Number(r.qty_change) > 0) keys.add(r.order_line_id + "\u0000" + r.sku); });
+    keyRows.forEach(r => { if (r.kind !== "price_change" && r.kind !== "customer_bears" && Number(r.qty_change) > 0) keys.add(r.order_line_id + "\u0000" + r.sku); });
     for (const k of keys) {
       const [lid, sku] = k.split("\u0000"), lv = skuReplay(o, lid, sku).levels.map(x => ({ price: x.price, q: x.q }));
       rows.filter(r => r.order_line_id === lid && (r.sku || (o.lines.find(l => l.id === lid) || {}).sku) === sku && r.kind !== "price_change" && r.kind !== "customer_bears")

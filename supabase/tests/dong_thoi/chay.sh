@@ -197,6 +197,36 @@ cuoc_dung
 song_song_bo $O "$BO" $K "$THU" 2
 ok "C5.04 Lệnh bỏ cước bị hủy bỏ, lần thu trừ vào cước: nợ 0, trả trước 0" "$(dat 0 0)" "$(kq)"
 
+# ---- Codex dcef83a mục 5 (16/12/2026): hai phiên CHỦ cùng lúc bỏ hai dòng hàng hỏng khách chịu của cùng một lần trả ----------
+# Đơn 1 kg × 100.000, giảm giá 1 đồng (99.999), trả 1 kg; hai dòng hỏng khách chịu 0,5 kg (+50.000 và +49.999). Bỏ cả hai cùng lúc:
+# phần khách chịu phải về đúng 0 (trước khi sửa: mỗi phiên đều trừ 49.999 vì chưa thấy phiên kia, còn dư 1 đồng).
+hong_dung() {
+  dung
+  q "select set_config('request.jwt.claim.sub', '$O', false); set role authenticated;
+     select public.t_giao_don('20000000-0000-0000-0000-0000000000e1');
+     insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status)
+       select id, 'price_change', -1, 'Giảm giá (giả)', 'approved' from public.order_lines where order_id = '20000000-0000-0000-0000-0000000000e1';
+     insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason, reason_code, status)
+       select '40000000-0000-0000-0000-0000000000e1', id, 'return', -1, 'Trả (giả)', 'changed_mind', 'approved' from public.order_lines where order_id = '20000000-0000-0000-0000-0000000000e1';
+     insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition, payer)
+       select x.id::uuid, '20000000-0000-0000-0000-0000000000e1', l.id, '40000000-0000-0000-0000-0000000000e1', 0.5, 'discard', 'customer'
+         from public.order_lines l, (values ('40000000-0000-0000-0000-0000000000f1'), ('40000000-0000-0000-0000-0000000000f2')) x(id)
+        where l.order_id = '20000000-0000-0000-0000-0000000000e1' order by x.id;" >/dev/null
+}
+BEARS="(select coalesce(sum(a.goods_change), 0) from public.order_adjustments a join public.order_lines l on l.id = a.order_line_id where l.order_id = '20000000-0000-0000-0000-0000000000e1' and a.kind = 'customer_bears')"
+hk() { echo "khách chịu còn $(q "select $BEARS"), nợ đơn $(q "select goods_due from public.receivable_balances where order_id = '20000000-0000-0000-0000-0000000000e1' and source_kind = 'order'"), dòng chưa bỏ $(q "select count(*) from public.returned_goods where order_id = '20000000-0000-0000-0000-0000000000e1' and voided_at is null"); $(grep -h -m1 'ERROR' /tmp/dt1.out /tmp/dt2.out)"; }
+hong_dung
+ok "RG.00 Dựng: khách chịu 99.999 (50.000 + 49.999)" "$(q "select $BEARS = 99999")" "$(hk)"
+song_song $O "update public.returned_goods set void_reason = 'Ghi nhầm (giả)' where id = '40000000-0000-0000-0000-0000000000f1';" \
+          $O "update public.returned_goods set void_reason = 'Ghi nhầm (giả)' where id = '40000000-0000-0000-0000-0000000000f2';" 2
+ok "RG.01 Hai phiên chủ cùng lúc bỏ hai dòng: cả hai dòng đã bỏ, không lỗi" "$(grep -q ERROR /tmp/dt1.out /tmp/dt2.out && echo f || q "select count(*) = 0 from public.returned_goods where order_id = '20000000-0000-0000-0000-0000000000e1' and voided_at is null")" "$(hk)"
+ok "RG.02 Phần khách chịu về đúng 0, nợ đơn 0" "$(q "select $BEARS = 0 and (select goods_due from public.receivable_balances where order_id = '20000000-0000-0000-0000-0000000000e1' and source_kind = 'order') = 0")" "$(hk)"
+hong_dung
+song_song $O "update public.returned_goods set void_reason = 'Ghi nhầm (giả)' where id = '40000000-0000-0000-0000-0000000000f1';" \
+          $O "update public.returned_goods set void_reason = 'Ghi nhầm (giả)' where id = '40000000-0000-0000-0000-0000000000f1';" 2
+ok "RG.03 Hai phiên chủ cùng bỏ MỘT dòng: phiên sau bị chặn HH86_RG_LOCKED" "$(grep -q HH86_RG_LOCKED /tmp/dt2.out && ! grep -q ERROR /tmp/dt1.out && echo t || echo f)" "$(hk)"
+ok "RG.04 Chỉ trừ một lần: khách chịu còn 50.000 (dòng còn lại)" "$(q "select $BEARS = 50000")" "$(hk)"
+
 echo "Thao tác đồng thời: $pass đạt, $fail không đạt"
 sudo -u postgres dropdb --if-exists $DB 2>/dev/null
 [ $fail -eq 0 ]

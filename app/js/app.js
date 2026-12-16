@@ -159,16 +159,32 @@
   // Codex cb1b061 mục 3 (16/12/2026): tab khác đăng xuất (ghi dấu chờ đăng xuất của CHÍNH phiên này) thì tab này khóa ngay:
   // bỏ mọi phản hồi đang chờ (đổi lượt), xóa số liệu trên màn hình, ngừng tự làm mới phiên, rồi tải lại trang về màn đăng nhập.
   let mySid = null;
-  function onPendingChange(e) {
-    if (e.key !== PENDING_KEY && e.key !== null) return;
-    const p = readPending(); if (!p) return;
-    if (!entered && $("app-shell").hidden && !$("screen-login").hidden) return;     // đang ở màn đăng nhập: không có gì để khóa
-    const cur = storedSessionId();
-    if (!p.legacy && p.sid && p.sid !== cur && p.sid !== mySid) return;            // dấu của phiên khác: không đụng
+  function lockElsewhere() {
     epoch++; entered = false; D = null; me = null; state.order = null;
     try { sb && sb.auth.stopAutoRefresh(); } catch (_) {}
     document.querySelectorAll("#app-shell, .sheet").forEach(el => { el.hidden = true; el.replaceChildren(); });
     restart("error.loggedOutElsewhere");
+  }
+  const inSession = () => entered || $("app-shell").hidden === false || $("screen-login").hidden;   // đang (hoặc sắp) ở trong app
+  // Codex dcef83a mục 2: đọc giá trị của CHÍNH sự kiện (e.newValue), không đọc lại vùng lưu: tab bị tạm ngừng xử lý sự kiện muộn,
+  // lúc đó tab khác có thể đã gỡ dấu rồi.
+  function onPendingChange(e) {
+    if (e.key !== PENDING_KEY || !e.newValue || !inSession()) return;
+    let p = null;
+    if (e.newValue === "1") p = { sid: null, legacy: true };
+    else { try { const x = JSON.parse(e.newValue); p = x && typeof x === "object" ? { sid: x.sid || null, legacy: false } : null; } catch (_) {} }
+    if (!p) return;
+    if (!p.legacy && p.sid && p.sid !== mySid && p.sid !== storedSessionId()) return;   // dấu của phiên khác: không đụng
+    lockElsewhere();
+  }
+  // Codex dcef83a mục 2: tab trở lại hoạt động (hiện lại, được bấm vào) thì kiểm lại phiên: phiên đã bị xóa, đã đổi,
+  // hoặc đang có dấu đăng xuất của chính phiên này thì khóa ngay. Mã phiên không có session_id (đổi khi tự làm mới) thì chỉ xét phiên mất.
+  function recheckSession() {
+    if (!entered || !mySid) return;
+    const cur = storedSessionId(), p = readPending();
+    const gone = !cur, changed = cur && cur !== mySid && cur[0] === "s" && mySid[0] === "s";
+    const flagged = p && (p.legacy || p.sid === mySid);
+    if (gone || changed || flagged) lockElsewhere();
   }
   async function logout() {
     epoch++; entered = false; D = null; me = null; state.order = null;
@@ -3949,6 +3965,9 @@
     });
     bind();
     window.addEventListener("storage", onPendingChange);
+    window.addEventListener("focus", recheckSession);
+    window.addEventListener("pageshow", recheckSession);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") recheckSession(); });
     // Hết phiên hoặc tab khác đăng nhập tài khoản khác: tải lại trang, không để dữ liệu của phiên cũ trên màn hình.
     sb.auth.onAuthStateChange((event, session) => {
       if (!entered) return;

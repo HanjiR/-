@@ -191,8 +191,9 @@ function gen(R, st, env, seqNo, k, queue) {
     add(1, () => { const l = pick(R, dl), rid = `r${k}`, q = l.u === "piece" ? Math.min(2, Number(l.q)) : Math.min(Number(l.q), pick(R, [1, 2])), h = l.u === "piece" ? 1 : q / 2, gs = [];
       [0, 1].forEach(() => queue.push(k2 => { gs.push(`g${k2}`); return { t: "hang_hoan_ve", role: "owner", desc: `Chủ: hàng hoàn về g${k2} ${h} của dòng ${T(l.id)} (theo lần trả ${rid}), hỏng, khách chịu`,
         sql: wrap("owner", `insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition, payer) values ('{{g${k2}}}', '{{${T(l.o)}}}', '{{${T(l.id)}}}', '{{${rid}}}', ${h}, 'discard', 'customer');`) }; }));
-      queue.push(() => { const one = g => `update public.returned_goods set void_reason = 'Ghi nhầm (giả)' where id = '{{${g}}}';`, same = R() < 0.2;
-        return { t: "bo_dong_thoi", role: "owner", desc: `Chủ và kế toán cùng lúc bỏ dòng hàng hoàn về ${gs[0]} và ${same ? gs[0] : gs[1]}`, conc: ["owner", one(gs[0]), "accountant", one(same ? gs[0] : gs[1])] }; });
+      queue.push(() => { const one = g => `update public.returned_goods set void_reason = 'Ghi nhầm (giả)' where id = '{{${g}}}' returning id;`, same = R() < 0.3;
+        return { t: "bo_dong_thoi", role: "owner", desc: `Hai phiên chủ cùng lúc bỏ dòng hàng hoàn về ${gs[0]} và ${same ? gs[0] : gs[1]}`,
+          conc: ["owner", one(gs[0]), "owner", one(same ? gs[0] : gs[1])], rg: [gs[0], same ? gs[0] : gs[1]] }; });
       return { t: "tra_hang", role: "owner", desc: `Chủ: trả hàng ${rid} ${q} của dòng ${T(l.id)}`, pv: [{ id: rid, line: T(l.id), kind: "return", qty: -q }],
         sql: wrap("owner", `select public.hh86_ghi_tra_hang('{{${rid}}}', '{{${T(l.id)}}}', ${q}, 'Lý do giả', 'other', 'approved', null);`) }; });
     // (e) Codex ab63667 mục 2: dòng nhiều mức: bán hàng xin bớt ở một mức (chờ); chủ trả hàng (tràn từ mức đầu) hoặc bớt cùng mức; rồi duyệt.
@@ -255,12 +256,13 @@ function gen(R, st, env, seqNo, k, queue) {
         sql: wrap(role, `insert into public.returned_goods (id, order_id, order_line_id, ${useRet ? "adjustment_id" : "reversal_id"}, qty, condition, payer) values ('{{g${k}}}', '{{${T(src.o)}}}', '{{${T(line)}}}', '{{${T(src.id)}}}', ${q}, '${cond}', ${payer ? `'${payer}'` : "null"});`) }; });
   }
   const rgs = st.rgs.filter(g => T(g.id));
-  if (rgs.length) add(0.5, () => { const g = pick(R, rgs), role = pick(R, ["owner", "accountant"]);
+  if (rgs.length) add(0.5, () => { const g = pick(R, rgs), role = "owner";   // chỉ chủ được bỏ dòng (kế toán: máy chủ không cho)
     return { t: "bo_hang_hoan_ve", role, desc: `${ROLE_VI[role]}: bỏ dòng hàng hoàn về ${T(g.id)}`, sql: wrap(role, `update public.returned_goods set void_reason = 'Ghi nhầm (giả)' where id = '{{${T(g.id)}}}';`) }; });
   // Codex cb1b061: hai giao dịch CÙNG LÚC bỏ hai dòng hàng hoàn về (thường cùng một lần trả nguồn; đôi khi cùng một dòng).
   if (rgs.length) add(rgs.length > 1 ? 2 : 0.4, () => { const g1 = pick(R, rgs), g2 = rgs.length > 1 && R() < 0.8 ? pick(R, rgs.filter(x => x !== g1)) : g1;
-    const one = g => `update public.returned_goods set void_reason = 'Ghi nhầm (giả)' where id = '{{${T(g.id)}}}';`;
-    return { t: "bo_dong_thoi", role: "owner", desc: `Chủ và kế toán cùng lúc bỏ dòng hàng hoàn về ${T(g1.id)} và ${T(g2.id)}`, conc: ["owner", one(g1), "accountant", one(g2)] }; });
+    const one = g => `update public.returned_goods set void_reason = 'Ghi nhầm (giả)' where id = '{{${T(g.id)}}}' returning id;`;
+    return { t: "bo_dong_thoi", role: "owner", desc: `Hai phiên chủ cùng lúc bỏ dòng hàng hoàn về ${T(g1.id)} và ${T(g2.id)}`,
+      conc: ["owner", one(g1), "owner", one(g2)], rg: [T(g1.id), T(g2.id)] }; });
   const deps = st.deps.filter(d => T(d.id));
   if (deps.length) add(1, () => { const d = pick(R, deps), role = pick(R, ["owner", "accountant"]), amt = pick(R, [10000, 50000, Number(d.amt)]);
     const o = deliv.length && R() < 0.7 ? T(pick(R, deliv).id) : null;
@@ -369,15 +371,28 @@ async function execOp(pg, env, base, op) {
   let r;
   if (op.conc) {
     // Hai phiên psql: phiên 1 mở giao dịch và bỏ dòng (chưa chốt), phiên 2 bỏ dòng (có thể phải chờ khóa); chốt phiên 1 rồi phiên 2.
-    const [r1, s1, r2, s2] = op.conc, p2 = pg.pg2;
+    const [r1, s1, r2, s2] = op.conc, p2 = pg.pg2, ids = [...new Set(op.rg.map(g => env.id(g)))];
+    // Dòng hàng hoàn về của kịch bản có thể chưa ghi được (máy chủ từ chối lúc ghi): khi đó không kiểm số dòng.
+    const live = Number(await pg.json(`select count(*) from public.returned_goods where id in (${ids.map(i => `'${i}'`).join(", ")}) and voided_at is null`)) === ids.length;
     const a = await pg.run(`begin;\n${as(r1)}\n${env.fill(s1)}`);
     const bP = p2.run(`begin;\n${as(r2)}\n${env.fill(s2)}`);
     await new Promise(res => setTimeout(res, 150));
     const c1 = await pg.run("commit; reset role;");
     const b = await bP, c2 = await p2.run("commit; reset role;");
     r = { out: a.out + c1.out + b.out + c2.out, err: a.err + c1.err + b.err + c2.err };
+    // Codex dcef83a mục 5: kiểm số dòng mỗi phiên thật sự bỏ (khác dòng: mỗi phiên đúng 1; cùng dòng: đúng một phiên, phiên kia bị chặn
+    // HH86_RG_LOCKED), và sau đó các dòng đều đã bỏ.
+    const n = x => x.out.split("\n").filter(ln => ids.includes(ln.trim())).length;
+    const n1 = n(a), n2 = n(b), same = op.rg[0] === op.rg[1];
+    op.concV = [];
+    if (live) {
+    if (!same && (n1 !== 1 || n2 !== 1)) op.concV.push(`hai dòng khác nhau: phiên 1 bỏ ${n1} dòng, phiên 2 bỏ ${n2} dòng (${(a.err + b.err).match(/ERROR:.*/g) || ""})`);
+    if (same && (n1 + n2 !== 1 || (n2 === 0 && !/HH86_RG_LOCKED/.test(b.err)))) op.concV.push(`cùng một dòng: phiên 1 bỏ ${n1}, phiên 2 bỏ ${n2} (${(b.err.match(/ERROR:.*/) || [""])[0]})`);
+    const left = await pg.json(`select count(*) from public.returned_goods where id in (${op.rg.map(g => `'${env.id(g)}'`).join(", ")}) and voided_at is null`);
+    if (Number(left) !== 0) op.concV.push(`sau khi chốt còn ${left} dòng chưa bỏ`);
+    }
   } else r = await pg.run(env.fill(op.sql));
-  const v = [];
+  const v = (op.concV || []).map(d => ({ r: "R15_bo_dong_thoi", d }));
   if (pcN !== null) {
     const mixed = /HH86_PRICE_CHANGE_MIXED/.test(r.err), rej = /ERROR:\s+HH86_/.test(r.err);
     if (pcN <= 1 && mixed) v.push({ r: "R12_doi_gia_nhieu_muc", d: `dòng ${op.pc} có ${pcN} mức giá đã duyệt mà máy chủ chặn vì nhiều mức giá` });

@@ -21,16 +21,8 @@ begin
   execute 'reset role';
   perform set_config('request.jwt.claim.sub', '', true);
 end $$;
--- Bộ thử chạy trong MỘT giao dịch nên mọi bản ghi có cùng now(); dùng thật thì mỗi thao tác là một lần gọi riêng, có giờ riêng.
--- Từ 16/12/2026 máy chủ dựng lại các mức giá theo thứ tự có hiệu lực và chặn dòng có hai mức giá, nên ở đây đóng dấu giờ thật
--- (chỉ giờ, không đụng tiền), như bộ hồi quy ngẫu nhiên. Trước đó thứ tự trùng giờ tùy mã ngẫu nhiên, bước 05 lúc đạt lúc trượt.
-create function t.gio_that() returns trigger language plpgsql as $$
-begin
-  if tg_op = 'INSERT' then new.created_at := clock_timestamp(); end if;
-  if new.approved_at is not null and (tg_op = 'INSERT' or old.approved_at is distinct from new.approved_at) then new.approved_at := clock_timestamp(); end if;
-  return new;
-end $$;
-create trigger zz_gio_that before insert or update on public.order_adjustments for each row execute function t.gio_that();
+-- Mọi bản ghi trong bộ thử cùng một giao dịch nên cùng giờ (như các bản ghi của một lần gọi máy chủ thật). Từ Codex dcef83a
+-- máy chủ dựng lại các bản ghi cùng giờ theo thứ tự nghiệp vụ cố định (thêm, đổi giá, bớt), nên bước 05 không còn tùy mã ngẫu nhiên.
 create function t.ok(name text, cond boolean, detail text default null) returns void language sql as $$
   insert into t.results (name, ok, detail) values (name, coalesce(cond, false), detail)
 $$;
