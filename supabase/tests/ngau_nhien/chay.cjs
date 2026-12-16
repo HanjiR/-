@@ -323,8 +323,12 @@ async function check(pg, env, base) {
     // Codex b324109 mục 3: số lượng từng sản phẩm trên phiếu = số máy chủ (dòng gốc + mọi điều chỉnh đã duyệt, kể cả khách chịu).
     const want = {}, got = {}, q3 = x => Math.round(x * 1000) / 1000;
     raw.lines.filter(l => l.order_id === o.id && !l.removed_at).forEach(l => { want[l.sku] = q3((want[l.sku] || 0) + Number(l.qty_ordered));
-      raw.adjustments.filter(a => a.order_line_id === l.id && a.status === "approved" && a.qty_change !== null && Number(a.qty_change) !== 0)
-        .forEach(a => { const s = a.sku || l.sku; want[s] = q3((want[s] || 0) + Number(a.qty_change)); }); });
+      raw.adjustments.filter(a => a.order_line_id === l.id && a.status === "approved" && a.kind !== "customer_bears" && a.qty_change !== null && Number(a.qty_change) !== 0)
+        .forEach(a => { const s = a.sku || l.sku; want[s] = q3((want[s] || 0) + Number(a.qty_change)); });
+      // Khách chịu: theo dòng hàng hoàn về còn hiệu lực (như nn.phieu). Đơn đã giao: bằng tổng điều chỉnh khách chịu (ghi và bỏ dòng);
+      // đơn đã hủy (lượt 5): máy chủ không ghi điều chỉnh khi bỏ dòng, nên chỉ dòng hàng hoàn về cho biết phần còn tính.
+      (raw.returned || []).filter(g => g.order_line_id === l.id && g.charge_adjustment_id && !g.voided_at).forEach(g => {
+        const src = raw.adjustments.find(a => a.id === g.adjustment_id), s = (src && src.sku) || l.sku; want[s] = q3((want[s] || 0) + Number(g.qty)); }); });
     e.rows.forEach(r => { got[r.sku] = q3((got[r.sku] || 0) + r.qty); });
     Object.keys(Object.assign({}, want, got)).forEach(s => { if ((want[s] || 0) !== (got[s] || 0)) v.push({ r: "R9_phieu", d: `${tag}: số lượng ${s} trên phiếu ${got[s] || 0}, máy chủ ${want[s] || 0}` }); });
     // Codex ab63667: từng đơn giá trên phiếu = máy chủ dựng lại (số lượng; đơn không chiết khấu thì cả thành tiền).

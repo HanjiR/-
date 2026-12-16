@@ -197,5 +197,25 @@ const o8c = { ...o8, adjustments: [adj("entry_fix", 1, 200000, 200000)] };
 ok("8A.15 Dòng cũ hai mức: gộp về một giá, được", one(o8c, [r8("SP01", 200000, -1), r8("SP01", 100000, 1)]) === false);
 ok("8A.16 Dòng cũ hai mức: sửa một mức sang giá thứ ba, chặn", one(o8c, [r8("SP01", 200000, -1), r8("SP01", 150000, 1)]) === true);
 
+// Bộ thử ngẫu nhiên lượt 5 (16/12/2026): đơn 2 cái × 80.000, chiết khấu 1.000 (dòng này chịu 174), trả 1 cái, hỏng khách chịu 1 cái, hủy đơn,
+// rồi bỏ dòng hàng hỏng. Máy chủ không ghi điều chỉnh vào đơn đã hủy (quy tắc 14/12), chỉ bỏ khoản nợ hàng hỏng riêng.
+// Số liệu của đơn phải coi phần khách chịu đó là đã bỏ: còn 1 cái × 80.000 (máy chủ: 1 cái, giá trị 79.826), không phải 2 cái.
+const l9 = { id: "l1", sku: "SP03", unit: "piece", qty: 2, price: 80000, amount: 160000 };
+const a9 = (kind, qty, goods, extra) => Object.assign({ lineId: "l1", sku: "SP03", kind, qty, price: 80000, goods, surcharge: 0, status: "approved" }, extra);
+const o9 = { status: "cancelled", goods: 159652, surcharge: 0, discount: 348, lines: [l9], adjustments: [
+  a9("return", -1, -79826, { id: "r1", at: T(1) }), a9("customer_bears", 1, 79826, { id: "b1", at: T(2) })],
+  returned: [{ id: "g1", lineId: "l1", adjustmentId: "r1", chargeAdjustmentId: "b1", qty: 1, voidedAt: T(3), payer: "customer", condition: "discard" }] };
+const e9 = tryv(() => L.effectiveLines(o9)), s9 = e9.rows ? e9.rows.reduce((x, r) => x + r.amount, 0) : null;
+ok("9.01 Đơn đã hủy, đã bỏ dòng hàng hỏng: phiếu còn 1 cái × 80.000", e9.rows && e9.rows.length === 1 && e9.rows[0].qty === 1 && e9.rows[0].amount === 80000, e9.rows);
+ok("9.02 Tổng dòng − chiết khấu = tiền hàng, chiết khấu không âm", e9.rows && s9 - e9.discount === e9.goods && e9.discount >= 0 && e9.goods === 79826, { s9, d: e9.discount, g: e9.goods });
+// Đơn đã giao: bỏ dòng hàng hỏng có điều chỉnh ngược lại (−1): kết quả như trước (còn 1 cái).
+const o9b = { ...o9, status: "delivered", adjustments: [...o9.adjustments, a9("customer_bears", -1, -79826, { id: "b2", at: T(3) })] };
+const e9b = tryv(() => L.effectiveLines(o9b));
+ok("9.03 Đơn đã giao, bỏ dòng có điều chỉnh ngược: còn 1 cái, tiền hàng 79.826", e9b.rows && e9b.rows.length === 1 && e9b.rows[0].qty === 1 && e9b.goods === 79826, e9b);
+// Đơn đã hủy, dòng hàng hỏng CHƯA bỏ: vẫn tính 2 cái.
+const o9c = { ...o9, returned: [{ ...o9.returned[0], voidedAt: null }] };
+const e9c = tryv(() => L.effectiveLines(o9c));
+ok("9.04 Đơn đã hủy, dòng hàng hỏng còn: 2 cái", e9c.rows && e9c.rows.reduce((x, r) => x + r.qty, 0) === 2, e9c.rows);
+
 console.log(`Giá từng mức, phiếu, thứ tự (logic): ${pass} đạt, ${fail} không đạt`);
 process.exit(fail ? 1 : 0);

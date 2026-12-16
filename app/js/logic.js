@@ -653,7 +653,15 @@
     const hasDisc = Number(o.discount || 0) > 0;
     const pgRound = x => Math.sign(x) * Math.round(Math.abs(x));
     const lineSku = {}; o.lines.forEach(l => { lineSku[l.id] = l.sku; });
-    const appr = (o.adjustments || []).filter(a => a.status === "approved").slice().sort(adjOrder);
+    // Bộ thử ngẫu nhiên lượt 5 (16/12/2026): đơn đã hủy thì máy chủ không ghi điều chỉnh khi bỏ dòng hàng hỏng khách chịu (quy tắc 14/12),
+    // chỉ bỏ khoản nợ hàng hỏng riêng. Phần khách chịu có dòng hàng hoàn về đã bỏ mà không có điều chỉnh ngược lại: coi như đã bỏ.
+    const all = (o.adjustments || []).filter(a => a.status === "approved");
+    const orphan = a => {
+      if (o.status !== "cancelled" || a.kind !== "customer_bears" || !(a.qty > 0)) return false;
+      const g = (o.returned || []).find(x => x.chargeAdjustmentId === a.id);
+      return !!(g && g.voidedAt) && !all.some(x => x.kind === "customer_bears" && x.qty < 0 && x.lineId === g.lineId && x.at === g.voidedAt && Math.abs(g.qty + x.qty) < 1e-9);
+    };
+    const appr = all.filter(a => !orphan(a)).sort(adjOrder);
     const parts = new Map();
     const groups = new Set(appr.filter(a => a.kind !== "customer_bears" && a.qty < 0).map(a => a.lineId + "\u0000" + a.sku));
     groups.forEach(gk => { const [lid, sku] = gk.split("\u0000"); skuReplay(o, lid, sku).parts.forEach((v, k) => parts.set(k, v)); });

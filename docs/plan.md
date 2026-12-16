@@ -1594,9 +1594,9 @@ Việc cần làm:
         - **R14:** mỗi sản phẩm trên mỗi dòng chỉ còn một mức giá còn hàng.
         - Thao tác mới: hai giao dịch **cùng lúc** bỏ hai dòng hàng hoàn về (thường cùng một lần trả; có lúc cùng một dòng).
         - Trên mã cũ `cb1b061`: R14 bắt được dòng hai mức giá.
+      - **Ca bộ ngẫu nhiên lượt 5 tìm ra (chủ bảo sửa ngay, 16/12/2026):** đơn đã giao bị hủy, sau đó bỏ dòng hàng hỏng khách chịu. Máy chủ bỏ đúng khoản nợ hàng hỏng riêng (tiền đúng) nhưng không ghi điều chỉnh vào đơn đã hủy (quy tắc 14/12), nên số liệu của đơn hủy trong app vẫn tính phần khách chịu đó (2 cái thay vì 1). Sửa ở app, không đổi bảng, không đổi quyền: đơn đã hủy, phần khách chịu có dòng hàng hoàn về đã bỏ mà không có điều chỉnh ngược thì coi như đã bỏ. Bộ ngẫu nhiên R9 lấy số khách chịu phía máy chủ theo dòng hàng hoàn về còn hiệu lực.
 
 **Việc để làm sau:**
-- (ghi 16/12/2026, bộ thử ngẫu nhiên lượt 5 tìm ra, **chưa sửa, chờ chủ**) Đơn **đã hủy** (hủy đơn đã giao), sau đó bỏ dòng hàng hỏng khách chịu: máy chủ bỏ đúng khoản nợ hàng hỏng riêng (tiền đúng), nhưng theo quy tắc 14/12 không ghi điều chỉnh vào đơn đã hủy, nên số liệu nội bộ của đơn hủy vẫn tính phần khách chịu đó. Không màn hình nào hiện (phiếu chỉ mở cho đơn đã giao), không lệch tiền. Gặp 1/1.000 chuỗi.
 - (ghi 14/12/2026) Chủ hủy đơn **chưa giao** kèm cước vẫn là hai lần gọi máy chủ (đổi đơn sang đã hủy, rồi ghi cước). Làm thành một lần gọi, chống ghi lặp, như `hh86_ghi_huy_giao`.
 - (ghi 15/12/2026, Codex soát `835e392`–`907338c`, chủ bảo **không sửa**) Hủy đơn có **nhiều lần trả hàng** mà khách chịu cả hai lần: khoản thu thêm có thể lệch 1 đồng khi làm tròn đúng nửa đồng. Ví dụ: 2 kg, giá 101.000, chiết khấu 1.000, thu thêm 4,5%, trả hai lần mỗi lần 1 kg, khách chịu cả hai, hủy đơn thì thu thêm 9.045 thành 9.046.
 - (ghi 15/12/2026, chủ bảo **chỉ ghi, không sửa**) Sửa số lượng đơn sau "Đưa về chưa giao" làm sai giới hạn hàng hoàn về của **lần giao cũ** (giới hạn đang tính theo số lượng hiện tại của dòng). Sửa đúng cần lưu số lượng theo từng lần giao, tức là **đổi bảng**. Trong lúc chạy thật dùng quy tắc: **ghi hàng hoàn về của lần giao cũ xong rồi mới sửa số lượng đơn.**
