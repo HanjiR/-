@@ -104,6 +104,14 @@ v as (
     left join (select payment_id, sum(goods_part + surcharge_part) s from public.credit_releases where customer_id = cid and to_deposit group by payment_id) cr on cr.payment_id = p.id
    where u.s > p.amount + coalesce(cr.s, 0)
   union all
+  -- R13 (Codex ab63667, 16/12/2026): các mức giá máy chủ dựng lại (đã duyệt) của mỗi sản phẩm trên mỗi dòng: số và giá trị không âm,
+  -- mức hết hàng thì giá trị bằng 0 (duyệt muộn không được làm lệch các lần bớt đã ghi).
+  select 'R13_muc_gia', format('dòng %s sản phẩm %s mức %s: còn %s, giá trị %s', l.id, k.sku, r.price, trim_scale(r.q), r.v)
+    from public.order_lines l join public.orders o on o.id = l.order_id
+    cross join lateral (select l.sku union select a.sku from public.order_adjustments a where a.order_line_id = l.id and a.status = 'approved' and a.kind <> 'customer_bears') k
+    cross join lateral private.sku_replay(l.id, k.sku, null) r
+   where o.customer_id = cid and o.status = 'delivered' and l.removed_at is null and (r.q < 0 or r.v < 0 or (r.q = 0 and r.v <> 0))
+  union all
   -- R6 mỗi đơn đã giao có đúng một khoản nợ đơn còn hiệu lực; đơn chưa giao, đã hủy thì không có.
   select 'R6_no_cua_don', format('đơn %s (%s) có %s khoản nợ đơn còn hiệu lực', o.id, o.status, n) from public.orders o
     cross join lateral (select count(*) n from public.receivables r where r.order_id = o.id and r.source_kind = 'order' and r.voided_at is null) k

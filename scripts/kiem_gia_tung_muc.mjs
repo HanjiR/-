@@ -134,5 +134,22 @@ const e5g = L.effectiveLines(o5g), s5g = e5g.rows.reduce((x, r) => x + r.amount,
 ok("5E.02 Trước khi bỏ: khách chịu hoàn đúng phần của lần trả nguồn (chiết khấu không âm, khớp tiền hàng)",
   e5g.discount >= 0 && s5g - e5g.discount === e5g.goods && e5g.goods === 95000, { rows: e5g.rows, d: e5g.discount, g: e5g.goods });
 
+// ===== Codex soát ab63667 (16/12/2026) =====
+// Mục 1: duyệt muộn không đổi thứ tự mức. 1 kg × 150.000; xin thêm 1 kg × 100.000 (ghi lúc 1, duyệt lúc 6); thêm 1 kg × 300.000 (lúc 2);
+// thêm 1 kg × 100.000 (lúc 3); trả 2 kg (lúc 4, máy chủ ghi −450.000). Còn 2 kg × 100.000: trả hết 2 kg xem trước −200.000.
+const o6 = { goods: 150000, surcharge: 0, discount: 0, lines: [line1(1, 150000)], adjustments: [
+  adj("entry_fix", 1, 100000, 100000, { id: "e0", at: T(1), approvedAt: T(6) }), adj("entry_fix", 1, 300000, 300000, { id: "e1", at: T(2) }),
+  adj("entry_fix", 1, 100000, 100000, { id: "e2", at: T(3) }), adj("return", -2, 150000, -450000, { id: "r1", at: T(4) })] };
+ok("6A.01 Duyệt muộn: trả hết 2 kg xem trước −200.000", tryv(() => L.adjustGoods(o6, { lineId: "l1", kind: "return", qty: -2 })) === -200000,
+  tryv(() => L.adjustGoods(o6, { lineId: "l1", kind: "return", qty: -2 })));
+const e6 = tryv(() => L.effectiveLines(o6));
+ok("6A.02 Phiếu: 2 kg × 100.000 = 200.000", e6 && e6.rows && e6.rows.length === 1 && e6.rows[0].qty === 2 && e6.rows[0].price === 100000 && e6.rows[0].amount === 200000, e6);
+// Hàm chia lại dòng âm vẫn chạy (không lỗi pgRound): dữ liệu cũ có lần trả ghi tiền lớn hơn giá trị mức.
+const o6b = { goods: 100000, surcharge: 0, discount: 0, lines: [line1(1, 100000)], adjustments: [
+  adj("entry_fix", 1, 200000, 200000, { id: "e1", at: T(1) }), adj("return", -0.5, 100000, -200000, { id: "r1", at: T(2) })] };
+const e6b = tryv(() => L.effectiveLines(o6b));
+ok("6A.03 Phiếu có mức âm: chia lại không lỗi, tổng dòng − chiết khấu = tiền hàng", e6b && e6b.rows && !e6b.rows.some(r => r.amount < 0)
+  && e6b.rows.reduce((x, r) => x + r.amount, 0) - e6b.discount === e6b.goods, e6b);
+
 console.log(`Giá từng mức, phiếu, thứ tự (logic): ${pass} đạt, ${fail} không đạt`);
 process.exit(fail ? 1 : 0);

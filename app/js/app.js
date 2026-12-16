@@ -123,8 +123,15 @@
   function storedSessionId() {
     try {
       const k = storedSessionKeys().find(x => /-auth-token$/.test(x)); if (!k) return null;
-      const v = JSON.parse(localStorage.getItem(k) || "null");
-      return v && v.refresh_token ? hashText(String(v.refresh_token)) : null;
+      const v = JSON.parse(localStorage.getItem(k) || "null"); if (!v) return null;
+      // Codex ab63667 mục 5: nhận diện phiên bằng session_id trong mã truy cập (không đổi khi phiên tự làm mới);
+      // mã truy cập không có session_id thì dùng refresh token như trước.
+      try {
+        const b64 = String(v.access_token || "").split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+        const sid = JSON.parse(atob(b64 + "===".slice((b64.length + 3) % 4))).session_id;
+        if (sid) return "s" + hashText(String(sid));
+      } catch (_) {}
+      return v.refresh_token ? hashText(String(v.refresh_token)) : null;
     } catch (_) { return null; }
   }
   // Xóa phiên trong trình duyệt nếu đó đúng là phiên sid (sid null: xóa mọi phiên). Trả về true khi phiên đó không còn.

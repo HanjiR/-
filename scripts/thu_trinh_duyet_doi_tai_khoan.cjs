@@ -239,18 +239,23 @@ async function offline(browser, mode) {
 // Codex b324109 mục 4 (16/12/2026): dấu "đăng xuất dở" chỉ được xóa đúng phiên cũ.
 // Tab B mở sẵn màn đăng nhập; tab A (chủ) đăng xuất lúc mạng treo rồi đóng; tab B đăng nhập ("ketoan": kế toán; "lai": chủ đăng nhập lại),
 // tải lại trang: vẫn ở trong app với phiên mới, không bị xóa.
+// Codex ab63667 mục 5: "lammoi": chủ mở hai tab; tab A đăng xuất lúc mạng treo rồi đóng; tab B tự làm mới phiên CŨ (refresh token đổi,
+// session_id giữ nguyên); mở tab mới: phiên cũ phải bị xóa (không vào app). Mã thử có session_id như Supabase thật.
+const tok = (sub, sid) => "x." + Buffer.from(JSON.stringify({ sub, session_id: sid })).toString("base64url") + ".x";
+const subOf = h => { try { return JSON.parse(Buffer.from(String(h).replace(/^Bearer /, "").split(".")[1], "base64url").toString()).sub; } catch (_) { return null; } };
 async function twoTabs(browser, mode) {
   const ctx = await browser.newContext({ viewport: { width: 420, height: 900 } });
   const errs = [], hung = [];
   let net = true;
-  const isK = req => /eyJzdWIiOiIyIn0/.test(req.headers()["authorization"] || "");
+  const isK = req => /eyJzdWIiOiIyIn0/.test(req.headers()["authorization"] || "") || subOf(req.headers()["authorization"] || "") === "2";
   await ctx.route("https://mock.supabase.co/**", async rt => {
     const req = rt.request(), u = new URL(req.url());
     if (!net && u.pathname.startsWith("/auth/")) return new Promise(res => hung.push(() => { rt.abort("internetdisconnected").catch(() => {}); res(); }));
     const n = Math.floor(Date.now() / 1000);
     if (u.pathname === "/auth/v1/token") {
       const k = mode === "ketoan" && u.searchParams.get("grant_type") === "password";
-      return rt.fulfill({ json: { access_token: k ? "x.eyJzdWIiOiIyIn0.x" : "x.eyJzdWIiOiIxIn0.x", token_type: "bearer", expires_in: 3600, expires_at: n + 3600,
+      const pw = u.searchParams.get("grant_type") === "password";
+      return rt.fulfill({ json: { access_token: tok(k ? "2" : "1", pw ? "s-moi" : "s-cu"), token_type: "bearer", expires_in: 3600, expires_at: n + 3600,
         refresh_token: u.searchParams.get("grant_type") === "password" ? "r-moi" : "r3",
         user: { id: k ? UK : UO, aud: "authenticated", role: "authenticated", email: k ? "ketoan@vidu.test" : "chu@vidu.test" } } });
     }
@@ -269,12 +274,21 @@ async function twoTabs(browser, mode) {
   const open = async () => { const pg = await ctx.newPage(); pg.on("pageerror", e => errs.push(e.message)); await pg.goto(`http://localhost:${PORT}/`);
     await pg.waitForSelector("#app-shell:not([hidden]), #screen-login:not([hidden])", { timeout: 15000 }); await pg.waitForTimeout(800); return pg; };
   const inApp = pg => pg.evaluate(() => !document.getElementById("app-shell").hidden);
-  // Tab B mở trước, chưa có phiên: màn đăng nhập.
-  const pB = await open();
-  ok(`${M} tab B mở sẵn màn đăng nhập`, !(await inApp(pB)));
-  // Chủ có phiên (đặt sẵn), mở tab A: vào app.
-  await pB.evaluate(() => { const n = Math.floor(Date.now() / 1000);
-    localStorage.setItem("sb-mock-auth-token", JSON.stringify({ access_token: "x.eyJzdWIiOiIxIn0.x", token_type: "bearer", expires_in: 3600, expires_at: n + 3600, refresh_token: "r-chu", user: { id: "u" } })); });
+  const setOld = pg => pg.evaluate(x => { const at = x.at, n = Math.floor(Date.now() / 1000);
+    localStorage.setItem("sb-mock-auth-token", JSON.stringify({ access_token: at, token_type: "bearer", expires_in: 3600, expires_at: n + 3600, refresh_token: "r-chu", user: { id: x.uo } })); }, { at: tok("1", "s-cu"), uo: UO });
+  let pB;
+  if (mode === "lammoi") {
+    // Chủ có phiên (đặt sẵn) trên cả hai tab.
+    const p0 = await open(); await setOld(p0); await p0.close();
+    pB = await open();
+    ok(`${M} tab B: chủ trong app`, await inApp(pB));
+  } else {
+    // Tab B mở trước, chưa có phiên: màn đăng nhập.
+    pB = await open();
+    ok(`${M} tab B mở sẵn màn đăng nhập`, !(await inApp(pB)));
+    // Chủ có phiên (đặt sẵn), mở tab A: vào app.
+    await setOld(pB);
+  }
   const pA = await open();
   ok(`${M} tab A: chủ trong app`, await inApp(pA));
   // Mạng treo, phiên hết hạn, chủ bấm Đăng xuất ở tab A rồi đóng tab ngay.
@@ -285,6 +299,17 @@ async function twoTabs(browser, mode) {
     return v !== "" && v !== "1" && !v.includes("r-chu"); }));
   await pA.close();
   net = true; hung.splice(0).forEach(f => f());
+  if (mode === "lammoi") {
+    // Tab B làm mới phiên cũ khi có mạng lại: Supabase ghi refresh token mới, cùng session_id.
+    await pB.evaluate(x => { const at = x.at, n = Math.floor(Date.now() / 1000);
+      localStorage.setItem("sb-mock-auth-token", JSON.stringify({ access_token: at, token_type: "bearer", expires_in: 3600, expires_at: n + 3600, refresh_token: "r-lammoi", user: { id: x.uo } })); }, { at: tok("1", "s-cu"), uo: UO });
+    const pC = await open();
+    ok(`${M} mở tab mới sau khi phiên cũ được làm mới: phiên cũ bị xóa, không vào app`, !(await inApp(pC))
+      && !(await pC.evaluate(() => Object.keys(localStorage).some(k => /^sb-.*-auth-token$/.test(k)))));
+    ok(`${M} không có lỗi trang`, errs.length === 0, errs);
+    await ctx.close();
+    return;
+  }
   // Tab B đăng nhập.
   await pB.fill("#login-email", mode === "ketoan" ? "ketoan@vidu.test" : "chu@vidu.test"); await pB.fill("#login-password", "matkhau-gia");
   await pB.click("#login-submit");
@@ -307,7 +332,7 @@ async function twoTabs(browser, mode) {
   try {
     for (const m of ["thuong", "cham", "loi"]) await run(browser, m);
     for (const m of ["matmang", "khongxoa", "dongtab"]) await offline(browser, m);
-    for (const m of ["ketoan", "lai"]) await twoTabs(browser, m);
+    for (const m of ["ketoan", "lai", "lammoi"]) await twoTabs(browser, m);
   } finally { await browser.close(); srv.close(); }
   console.log(`Đổi tài khoản: ${pass} đạt, ${fail} không đạt`);
   process.exit(fail ? 1 : 0);

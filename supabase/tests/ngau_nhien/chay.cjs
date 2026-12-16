@@ -169,6 +169,28 @@ function gen(R, st, env, seqNo, k, queue) {
         sql: wrap("owner", `update public.order_adjustments set status = '${yes ? "approved" : "rejected"}' where id = '{{${rid}}}';`) }));
       return { t: "tra_cho_doi_gia", role: "sales", desc: `Bán hàng: gửi yêu cầu trả ${rid} ${q} của dòng ${T(l.id)} (lý do ${code})`,
         sql: wrap("sales", `select public.hh86_ghi_tra_hang('{{${rid}}}', '{{${T(l.id)}}}', ${q}, 'Lý do giả', '${code}', 'pending', null);`) }; });
+    // (d) Codex ab63667 mục 1: bán hàng xin thêm hàng ở giá mới (chờ); chủ thêm ở giá khác rồi ở đúng giá đó; chủ trả (tràn); duyệt muộn yêu cầu.
+    add(1.5, () => { const l = pick(R, dl), st2 = l.u === "piece" ? 1 : pick(R, [0.5, 1]), [p1, p2] = [pick(R, PRICES), pick(R, PRICES)], id0 = `a${k}x0`;
+      const fix = (role, id, p, stt) => wrap(role, `insert into public.order_adjustments (${id ? "id, " : ""}order_line_id, kind, sku, unit_price, qty_change, reason, status) values (${id ? `'{{${id}}}', ` : ""}'{{${T(l.id)}}}', 'entry_fix', '${l.sku}', ${p}, ${st2}, 'Ghi thêm (giả)', '${stt}');`);
+      const q2 = l.u === "piece" ? 1 + Math.floor(R() * 2) : pick(R, [1, 1.5, 2, Number(l.q)]), yes = R() < 0.8;
+      queue.push(() => ({ t: "sua_ghi_sai", role: "owner", desc: `Chủ: Sửa ghi sai dòng ${T(l.id)} (thêm ${st2} × ${money(p2)})`, sql: fix("owner", null, p2, "approved") }));
+      queue.push(() => ({ t: "sua_ghi_sai", role: "owner", desc: `Chủ: Sửa ghi sai dòng ${T(l.id)} (thêm ${st2} × ${money(p1)})`, sql: fix("owner", null, p1, "approved") }));
+      queue.push(k2 => ({ t: "tra_hang", role: "owner", desc: `Chủ: trả hàng r${k2} ${q2} của dòng ${T(l.id)}`, pv: [{ id: `r${k2}`, line: T(l.id), kind: "return", qty: -q2 }],
+        sql: wrap("owner", `select public.hh86_ghi_tra_hang('{{r${k2}}}', '{{${T(l.id)}}}', ${q2}, 'Lý do giả', 'other', 'approved', null);`) }));
+      queue.push(() => ({ t: "duyet_muon", role: "accountant", desc: `Kế toán: ${yes ? "duyệt" : "từ chối"} muộn yêu cầu thêm ${id0}`,
+        sql: wrap("accountant", `update public.order_adjustments set status = '${yes ? "approved" : "rejected"}' where id = '{{${id0}}}';`) }));
+      return { t: "xin_them", role: "sales", desc: `Bán hàng: xin Sửa ghi sai dòng ${T(l.id)} (thêm ${st2} × ${money(p1)}, chờ duyệt) ${id0}`, sql: fix("sales", id0, p1, "pending") }; });
+    // (e) Codex ab63667 mục 2: dòng nhiều mức: bán hàng xin bớt ở một mức (chờ); chủ trả hàng (tràn từ mức đầu) hoặc bớt cùng mức; rồi duyệt.
+    if (bks.length) add(2, () => { const b = pick(R, bks), l = dl.find(x => x.id === b.l), role = "sales", id0 = `a${k}x0`;
+      const p = R() < 0.5 ? l.p : b.p, q = l.u === "piece" ? 1 : pick(R, [0.5, 1]);
+      if (R() < 0.5) queue.push(k2 => ({ t: "tra_hang", role: "owner", desc: `Chủ: trả hàng r${k2} ${q} của dòng ${T(l.id)}`, pv: [{ id: `r${k2}`, line: T(l.id), kind: "return", qty: -q }],
+        sql: wrap("owner", `select public.hh86_ghi_tra_hang('{{r${k2}}}', '{{${T(l.id)}}}', ${q}, 'Lý do giả', 'other', 'approved', null);`) }));
+      else queue.push(k2 => ({ t: "sua_ghi_sai", role: "owner", desc: `Chủ: Sửa ghi sai dòng ${T(l.id)} (bớt ${q} × ${money(p)})`, pv: [{ id: `a${k2}x0`, line: T(l.id), kind: "entry_fix", sku: l.sku, price: p, qty: -q }],
+        sql: wrap("owner", `insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values ('{{a${k2}x0}}', '{{${T(l.id)}}}', 'entry_fix', '${l.sku}', ${p}, ${-q}, 'Ghi bớt (giả)', 'approved');`) }));
+      queue.push(() => ({ t: "duyet_muon", role: "owner", desc: `Chủ: duyệt yêu cầu bớt ${id0}`,
+        sql: wrap("owner", `update public.order_adjustments set status = 'approved' where id = '{{${id0}}}';`) }));
+      return { t: "xin_bot", role, desc: `Bán hàng: xin Sửa ghi sai dòng ${T(l.id)} (bớt ${q} × ${money(p)}, chờ duyệt) ${id0}`,
+        sql: wrap(role, `insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values ('{{${id0}}}', '{{${T(l.id)}}}', 'entry_fix', '${l.sku}', ${p}, ${-q}, 'Ghi bớt (giả)', 'pending');`) }; });
   }
   // (c) Codex b324109 mục 3: hàng hỏng khách chịu theo một lần trả, đổi giá dòng, trả tiếp (R10 xem trước), rồi bỏ dòng khách chịu (R9 kiểm phiếu).
   const retsD = st.rets.filter(r => T(r.id) && deliv.some(o => o.id === r.o) && st.lines.some(l => l.id === r.line && T(l.id)));
@@ -257,18 +279,21 @@ async function check(pg, env, base) {
   const cid = env.id("C");
   const v = await pg.json(`select nn.kiem('${cid}')`);
   const raw = await pg.json(`select nn.xuat()`);
-  const D = L.buildModel(raw, raw.today); D.shippings = raw.shippings; base.D = D;
+  let D; try { D = L.buildModel(raw, raw.today); } catch (err) { v.push({ r: "R9_phieu", d: `lỗi khi dựng dữ liệu app: ${err.message}` }); return v; }
+  D.shippings = raw.shippings; base.D = D;
   const c = D.customers.find(x => x.id === cid);
   // R7: tiền phải thu của mỗi đơn đã giao (máy chủ) = tiền đơn app tính (sau điều chỉnh đã duyệt).
   (c ? c.orders : []).filter(o => o.status === "delivered").forEach(o => {
     const b = raw.balances.find(x => x.order_id === o.id && x.source_kind === "order" && !x.voided_at);
-    const server = b ? Number(b.goods_due) + Number(b.surcharge_due) : null, e = L.effectiveLines(o), app = e.total;   // tiền hàng của đơn đã trừ chiết khấu
+    let e; try { e = L.effectiveLines(o); } catch (err) { v.push({ r: "R9_phieu", d: `đơn ${env.tok(o.id) || o.id}: lỗi khi dựng phiếu: ${err.message}` }); return; }
+    const server = b ? Number(b.goods_due) + Number(b.surcharge_due) : null, app = e.total;   // tiền hàng của đơn đã trừ chiết khấu
     if (server !== null && server !== app) v.push({ r: "R7_don_khop_no", d: `đơn ${env.tok(o.id) || o.id}: máy chủ phải thu ${server}, app tính ${app} (hàng ${e.goods}, thu thêm ${e.surcharge}, chiết khấu còn ${e.discount})` });
   });
   // R9 (16/12/2026): phiếu của đơn: tổng các dòng − chiết khấu = tiền hàng; chiết khấu không âm; dòng số lượng 0 không hiện tiền;
   // tiền hàng đã duyệt không âm.
   (c ? c.orders : []).filter(o => o.status === "delivered").forEach(o => {
-    const e = L.effectiveLines(o), sum = e.rows.reduce((x, r) => x + r.amount, 0), tag = `đơn ${env.tok(o.id) || o.id}`;
+    let e; try { e = L.effectiveLines(o); } catch (err) { return; }   // đã ghi ở R7
+    const sum = e.rows.reduce((x, r) => x + r.amount, 0), tag = `đơn ${env.tok(o.id) || o.id}`;
     if (sum - e.discount !== e.goods) v.push({ r: "R9_phieu", d: `${tag}: tổng dòng ${sum} − chiết khấu ${e.discount} ≠ tiền hàng ${e.goods}` });
     if (e.discount < 0) v.push({ r: "R9_phieu", d: `${tag}: chiết khấu âm ${e.discount}` });
     const z = e.rows.find(r => r.qty === 0 && r.amount !== 0);
@@ -286,7 +311,8 @@ async function check(pg, env, base) {
   });
   // R8: lãi tháng app = máy chủ (so phần lệch với lúc bắt đầu chuỗi, vì CSDL dùng chung nhiều chuỗi).
   const [y, mm] = raw.today.split("-").map(Number), from = raw.today.slice(0, 8) + "01", to = new Date(Date.UTC(y, mm, 0)).toISOString().slice(0, 10);
-  const a = L.monthlyProfit(D, from, to)[0], f = raw.month, diff = {};
+  let a; try { a = L.monthlyProfit(D, from, to)[0]; } catch (err) { v.push({ r: "R8_lai_thang", d: `lỗi khi tính lãi tháng: ${err.message}` }); return v; }
+  const f = raw.month, diff = {};
   MF.forEach(([n, ak, fk]) => { diff[n] = (a[ak] === null ? null : Number(a[ak])) === (f[fk] === null ? null : Number(f[fk])) ? 0 : `${a[ak]}|${f[fk]}`; });
   if (base.diff) MF.forEach(([n]) => { if (diff[n] !== base.diff[n] && diff[n] !== 0) {
     const [x, z] = String(diff[n]).split("|"); v.push({ r: "R8_lai_thang", d: `${n}: app ${x}, máy chủ ${z}` }); } });
@@ -352,7 +378,7 @@ async function genSeq(pg, seed) {
   await pg.run(`select nn.khach('${env.id("C")}', ${bp});`);
   await check(pg, env, base);
   const n = 6 + Math.floor(R() * 15), ops = [], found = [], errs = [], queue = [];
-  for (let k = 1; k <= n || (queue.length && k <= n + 4); k++) {
+  for (let k = 1; k <= n || (queue.length && k <= n + 6); k++) {
     const st = await pg.json(`select nn.trang_thai('${env.id("C")}')`);
     const op = gen(R, st, env, seed, k, queue); if (!op) continue;
     ops.push(op);

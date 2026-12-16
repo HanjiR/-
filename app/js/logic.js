@@ -651,6 +651,7 @@
     // tràn sang mức kế tiếp; mỗi phần có tiền sau chiết khấu (số máy chủ) và tiền trước chiết khấu (hiện trên phiếu).
     // Phần chênh giữa hai số là phần chiết khấu được bớt. Đơn không chiết khấu: hai số bằng nhau.
     const hasDisc = Number(o.discount || 0) > 0;
+    const pgRound = x => Math.sign(x) * Math.round(Math.abs(x));
     const lineSku = {}; o.lines.forEach(l => { lineSku[l.id] = l.sku; });
     const appr = (o.adjustments || []).filter(a => a.status === "approved").slice().sort(adjOrder);
     const parts = new Map();
@@ -762,10 +763,8 @@
       lv.push({ price: l.price, q: l.qty, v, bq: l.qty, bv: v, g: l.amount, gbq: l.qty, gbv: l.amount, t: "" });
     }
     const appr = (o.adjustments || []).filter(a => a.status === "approved" && a.lineId === lineId && a.sku === sku && a.kind !== "customer_bears").sort(adjOrder);
-    const first = {};
-    appr.forEach(a => { if (a.qty > 0 && (first[a.price] === undefined || (a.at || "") < first[a.price])) first[a.price] = a.at || ""; });
+    // Codex ab63667 mục 1: mức xuất hiện đúng lúc có hiệu lực lần đầu (lúc duyệt) trong lần dựng lại; duyệt muộn không đổi các lần bớt trước.
     const add = (p, t) => { const x = { price: p, q: 0, v: 0, bq: 0, bv: 0, g: 0, gbq: 0, gbv: 0, t }; lv.push(x); return x; };
-    Object.keys(first).forEach(p => { if (!lv.some(x => x.price === Number(p))) add(Number(p), first[p]); });
     const ord = () => lv.slice().sort((x, y) => (x.t < y.t ? -1 : x.t > y.t ? 1 : 0) || x.price - y.price);
     const m = x => Math.round(x * 1000);
     const part = (x, pt, net) => {
@@ -793,7 +792,7 @@
     };
     appr.forEach(a => {
       let x = lv.find(y => y.price === a.price);
-      if (!x && (!a.qty || a.qty > 0)) x = add(a.price, "\uffff");
+      if (!x && (!a.qty || a.qty > 0)) x = add(a.price, a.approvedAt || a.at || "");
       if (!a.qty) { x.v += a.goods; x.g += a.goods; if (x.q > 0) { x.bq = x.q; x.bv = x.v; x.gbq = x.q; x.gbv = x.g; } }
       else if (a.qty > 0) {
         x.q = Math.round((x.q + a.qty) * 1000) / 1000; x.v += a.goods; x.g += hasDisc ? lineAmount(a.qty, a.price) : a.goods;

@@ -1505,7 +1505,7 @@ Việc cần làm:
     - **Mục 6** (app, commit `ec00c55`): đăng xuất, hết phiên, hoặc tab khác đăng nhập tài khoản khác thì **tải lại hẳn trang**; phản hồi về muộn của phiên cũ bị bỏ. Bộ thử trình duyệt mới `thu_trinh_duyet_doi_tai_khoan.cjs`: chủ xem Chi phí tháng, đăng xuất, kế toán đăng nhập cùng trang không thấy số Lương (mạng thường, mạng chậm, tải lỗi; mã cũ hỏng 3 ca).
     - 15/12/2026 **đã áp và đưa lên** (chủ duyệt): bản chạy thử có đủ đến `20261215300000` (trước khi áp: 24/24 bộ thử đạt trên bản chạy thử, trong giao dịch rồi hủy). App lên Cloudflare: Version `44b9fa97`, 13/13 file khớp (lần kiểm đầu ngay sau khi đưa lên còn bản cũ của `logic.js` trong bộ nhớ đệm, kiểm lại thì khớp). Sao lưu thủ công: 31/31 bảng. Bộ thử ngẫu nhiên: quy tắc cọc sửa để tính cả cọc được trả lại (chỉ sửa test). Chờ chủ tự thử trên điện thoại.
 
-  - **16/12/2026: ba lượt sửa theo Codex. CHƯA áp lên bản chạy thử, CHƯA đưa lên Cloudflare.** Theo lời chủ: chờ Codex soát lại rồi mới triển khai bản thử.
+  - **16/12/2026: bốn lượt sửa theo Codex. CHƯA áp lên bản chạy thử, CHƯA đưa lên Cloudflare.** Theo lời chủ: chờ Codex soát lại rồi mới triển khai bản thử.
     - **Lượt 1** (Codex soát `cdb5910`–`291cabc`; commit `d2287d7`, `531f509`, `6c910dd`, `609e71c`; migration `20261216100000_gia_tri_con_lai_dong.sql`):
       - Trả hết sau khi Sửa ghi sai rồi đổi giá: nợ về 0, không còn bị chặn.
       - Đổi giá giảm không làm âm giá trị của dòng.
@@ -1552,6 +1552,25 @@ Việc cần làm:
         - Hai kịch bản nhiều bước: (b) bán hàng gửi yêu cầu trả, chủ đổi giá cả dòng, rồi duyệt hoặc từ chối; (c) hàng hỏng khách chịu, đổi giá, trả tiếp (R10 xem trước), rồi bỏ dòng khách chịu (R9 kiểm phiếu).
       - Bộ thử SQL `hoi_quy_ngau_nhien` thêm một trigger **chỉ trong bài thử** để mỗi bản ghi có giờ thật. Lý do: cả bài chạy trong một giao dịch nên mọi bản ghi cùng giờ, thứ tự mức giá thành ngẫu nhiên.
       - Còn lại: các bản ghi thêm **trong cùng một lần gọi** (cùng giờ) được xếp theo mã; app và máy chủ xếp giống nhau.
+
+    - **Lượt 4** (Codex soát `ab63667`, 5 mục; migration `20261216300000_thu_tu_hieu_luc.sql`, chỉ sửa hàm, không thêm cột, không đổi quyền):
+      - **Mục 1, duyệt muộn làm đổi lần trả đã chốt:** "mức thêm sớm nhất" nay tính theo **lúc mức có hiệu lực** (lúc được duyệt), không theo lúc gửi yêu cầu. Một yêu cầu thêm hàng duyệt muộn không đổi thứ tự, và không đổi tiền của các lần trả đã ghi trước đó.
+        - Ví dụ Codex: 1 kg × 150.000, xin thêm 1 kg × 100.000 (chờ), thêm 1 kg × 300.000, thêm 1 kg × 100.000, trả 2 kg (−450.000), duyệt yêu cầu thì còn 2 kg × 100.000 = 200.000. Trả hết được, nợ về 0 (trước: bị chặn, có mức giá trị âm).
+        - Sửa thêm lỗi app gọi hàm `pgRound` đã bị xóa (phiếu có thể báo lỗi).
+      - **Mục 2, Sửa ghi sai bớt không tràn sang mức khác:**
+        - Lúc ghi: không quá số còn ở đúng đơn giá đó, trừ phần các yêu cầu bớt đang chờ ở cùng đơn giá.
+        - Lúc duyệt: mức đó phải còn đủ, không thì chặn (`HH86_ADJUST_TOO_MUCH`).
+        - Sửa ghi sai bớt không ghi đơn giá lấy mức đầu còn hàng và cũng không tràn.
+        - Trả hàng, giao thiếu, giao nhầm vẫn tràn như quy tắc đã duyệt.
+      - **Mục 4:** thu thêm của hàng hỏng khách chịu (ghi và bỏ dòng) tính trên tiền hàng **đã duyệt**, như mọi nhánh khác. Ví dụ Codex: thu thêm về 11.363 (trước 11.362).
+      - **Mục 5:** dấu "đăng xuất dở" nay nhận phiên bằng `session_id` trong mã truy cập (không đổi khi phiên tự làm mới). Mã không có `session_id` thì dùng cách cũ. Bộ thử trình duyệt mới: tab khác làm mới phiên cũ rồi mở tab mới thì phiên cũ vẫn bị xóa (mã cũ hỏng).
+      - **Mục 3 (hàng hỏng sau lần trả tràn nhiều mức giá): chờ chủ chọn quy tắc.** Hiện tại tính theo giá bình quân của lần trả.
+      - Bộ thử ngẫu nhiên thêm:
+        - **R13**, chỉ dựa vào máy chủ: các mức giá dựng lại không âm, mức hết hàng thì giá trị bằng 0.
+        - Kịch bản (d): duyệt muộn yêu cầu thêm hàng sau khi đã trả tràn.
+        - Kịch bản (e): Sửa ghi sai bớt đang chờ xen với trả hàng hoặc bớt cùng mức, rồi duyệt.
+        - Lỗi khi app dựng phiếu được ghi thành vi phạm, không làm dừng bộ thử.
+        - Trên mã cũ `ab63667`: R13 và lỗi dựng phiếu đều bắt được.
 
 **Việc để làm sau:**
 - (ghi 14/12/2026) Chủ hủy đơn **chưa giao** kèm cước vẫn là hai lần gọi máy chủ (đổi đơn sang đã hủy, rồi ghi cước). Làm thành một lần gọi, chống ghi lặp, như `hh86_ghi_huy_giao`.

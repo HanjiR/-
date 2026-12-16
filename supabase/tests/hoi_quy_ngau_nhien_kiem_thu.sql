@@ -440,6 +440,79 @@ insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_
   ('50000000-0000-0000-0000-0000000005d2', 'entry_fix', 'T-CM-1', 150000, 1, 'Ghi thêm (giả)', 'approved');
 select t.blocked_with('5D.03 Duyệt đổi giá khi dòng đã có hai mức: chặn', 'HH86_PRICE_CHANGE_MIXED', $q$
   update public.order_adjustments set status = 'approved' where id = '60000000-0000-0000-0000-0000000005d2' $q$);
+-- ===== Codex soát ab63667 (16/12/2026) ============================================================================================
+-- Mục 1: duyệt muộn không được đổi thứ tự mức giá của các lần trả đã chốt. Mức giá xếp theo lúc CÓ HIỆU LỰC (lúc duyệt) đầu tiên.
+-- 1 kg × 150.000; bán hàng xin thêm 1 kg × 100.000 (chờ); chủ thêm 1 kg × 300.000 rồi 1 kg × 100.000; trả 2 kg (150.000 + 300.000);
+-- duyệt yêu cầu: còn 2 kg × 100.000 = 200.000; trả hết 2 kg: nợ 0.
+select t.as_user(:O);
+select t.don('20000000-0000-0000-0000-0000000006a1', '50000000-0000-0000-0000-0000000006a1', :C0, 'T-CM-1', 1, 150000);
+select t.as_user(:A);
+insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+  ('60000000-0000-0000-0000-0000000006a0', '50000000-0000-0000-0000-0000000006a1', 'entry_fix', 'T-CM-1', 100000, 1, 'Ghi thêm (giả)', 'pending');
+select t.as_user(:O);
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+  ('50000000-0000-0000-0000-0000000006a1', 'entry_fix', 'T-CM-1', 300000, 1, 'Ghi thêm (giả)', 'approved');
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+  ('50000000-0000-0000-0000-0000000006a1', 'entry_fix', 'T-CM-1', 100000, 1, 'Ghi thêm (giả)', 'approved');
+select t.runs('6A trả 2 kg', $q$ select t.tra('60000000-0000-0000-0000-0000000006a1', '50000000-0000-0000-0000-0000000006a1', 2) $q$);
+select t.ok('6A.01 Trả 2 kg: giảm 450.000, nợ 100.000', t.no('20000000-0000-0000-0000-0000000006a1') = 100000, t.no('20000000-0000-0000-0000-0000000006a1')::text);
+select t.as_user(:K);
+update public.order_adjustments set status = 'approved' where id = '60000000-0000-0000-0000-0000000006a0';
+select t.as_user(:O);
+select t.ok('6A.02 Duyệt yêu cầu thêm: nợ 200.000', t.no('20000000-0000-0000-0000-0000000006a1') = 200000, t.no('20000000-0000-0000-0000-0000000006a1')::text);
+select t.ok('6A.03 Các mức còn: chỉ 2 kg × 100.000, giá trị 200.000 (không mức âm)',
+  (select string_agg(r.price || ':' || trim_scale(r.q) || ':' || r.v, ',' order by r.price) from private.sku_replay('50000000-0000-0000-0000-0000000006a1', 'T-CM-1', null) r where r.q <> 0 or r.v <> 0) = '100000:2:200000',
+  (select string_agg(r.price || ':' || r.q || ':' || r.v, ',' order by r.price) from private.sku_replay('50000000-0000-0000-0000-0000000006a1', 'T-CM-1', null) r));
+select t.runs('6A.04 Trả hết 2 kg: ghi được', $q$ select t.tra('60000000-0000-0000-0000-0000000006a2', '50000000-0000-0000-0000-0000000006a1', 2) $q$);
+select t.ok('6A.05 Trả hết: nợ 0', t.no('20000000-0000-0000-0000-0000000006a1') = 0, t.no('20000000-0000-0000-0000-0000000006a1')::text);
+-- Mục 2: Sửa ghi sai bớt ở một đơn giá không tràn sang mức khác. 1 kg × 100.000 + 1 kg × 200.000.
+-- (a) Bán hàng xin bớt 1 kg × 100.000 (chờ); chủ cũng bớt 1 kg × 100.000: bị chặn (mức 100.000 đã có yêu cầu giữ chỗ).
+select t.don('20000000-0000-0000-0000-0000000006b1', '50000000-0000-0000-0000-0000000006b1', :C0, 'T-CM-1', 1, 100000);
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+  ('50000000-0000-0000-0000-0000000006b1', 'entry_fix', 'T-CM-1', 200000, 1, 'Ghi thêm (giả)', 'approved');
+select t.as_user(:A);
+insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+  ('60000000-0000-0000-0000-0000000006b0', '50000000-0000-0000-0000-0000000006b1', 'entry_fix', 'T-CM-1', 100000, -1, 'Ghi bớt (giả)', 'pending');
+select t.as_user(:O);
+select t.blocked_with('6B.01 Chủ bớt 1 kg × 100.000 khi mức này đã có yêu cầu bớt chờ duyệt: chặn', 'HH86_ADJUST_TOO_MUCH', $q$
+  insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+    ('50000000-0000-0000-0000-0000000006b1', 'entry_fix', 'T-CM-1', 100000, -1, 'Ghi bớt (giả)', 'approved') $q$);
+-- (b) Mức 100.000 hết vì lần trả hàng (tràn từ mức đầu); duyệt yêu cầu bớt 1 kg × 100.000: chặn, không trừ mức 200.000.
+select t.don('20000000-0000-0000-0000-0000000006b2', '50000000-0000-0000-0000-0000000006b2', :C0, 'T-CM-1', 1, 100000);
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+  ('50000000-0000-0000-0000-0000000006b2', 'entry_fix', 'T-CM-1', 200000, 1, 'Ghi thêm (giả)', 'approved');
+select t.as_user(:A);
+insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+  ('60000000-0000-0000-0000-0000000006b3', '50000000-0000-0000-0000-0000000006b2', 'entry_fix', 'T-CM-1', 100000, -1, 'Ghi bớt (giả)', 'pending');
+select t.as_user(:O);
+select t.runs('6B trả 1 kg (lấy mức 100.000)', $q$ select t.tra('60000000-0000-0000-0000-0000000006b4', '50000000-0000-0000-0000-0000000006b2', 1) $q$);
+select t.ok('6B.02 Sau trả 1 kg: nợ 200.000', t.no('20000000-0000-0000-0000-0000000006b2') = 200000, t.no('20000000-0000-0000-0000-0000000006b2')::text);
+select t.as_user(:K);
+select t.blocked_with('6B.03 Duyệt yêu cầu bớt 1 kg × 100.000 khi mức đó đã hết: chặn', 'HH86_ADJUST_TOO_MUCH', $q$
+  update public.order_adjustments set status = 'approved' where id = '60000000-0000-0000-0000-0000000006b3' $q$);
+select t.ok('6B.04 Nợ vẫn 200.000 (không về 0)', t.no('20000000-0000-0000-0000-0000000006b2') = 200000, t.no('20000000-0000-0000-0000-0000000006b2')::text);
+select t.as_user(:O);
+-- (c) Sửa ghi sai bớt không ghi đơn giá: lấy mức đầu còn hàng, không tràn (bớt 2 kg khi mức đầu chỉ còn 1 kg: chặn).
+select t.don('20000000-0000-0000-0000-0000000006b5', '50000000-0000-0000-0000-0000000006b5', :C0, 'T-CM-1', 1, 100000);
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+  ('50000000-0000-0000-0000-0000000006b5', 'entry_fix', 'T-CM-1', 200000, 1, 'Ghi thêm (giả)', 'approved');
+select t.blocked_with('6B.05 Sửa ghi sai bớt 2 kg không ghi giá (mức đầu còn 1 kg): chặn', 'HH86_ADJUST_TOO_MUCH', $q$
+  insert into public.order_adjustments (order_line_id, kind, qty_change, reason, status) values
+    ('50000000-0000-0000-0000-0000000006b5', 'entry_fix', -2, 'Ghi bớt (giả)', 'approved') $q$);
+-- Mục 4: thu thêm của dòng khách chịu tính trên tiền hàng ĐÃ DUYỆT (không gồm yêu cầu đang chờ).
+-- 2,5 kg × 101.000, 4,5%: trả 0,5 kg; bán hàng xin trả 0,5 kg (chờ); 0,5 kg lần trả đầu hỏng, khách chịu; từ chối yêu cầu: thu thêm 11.363.
+select t.as_user(:O);
+select t.don('20000000-0000-0000-0000-0000000006d1', '50000000-0000-0000-0000-0000000006d1', :C4, 'T-CM-1', 2.5, 101000);
+select t.runs('6D trả 0,5 kg', $q$ select t.tra('60000000-0000-0000-0000-0000000006d1', '50000000-0000-0000-0000-0000000006d1', 0.5) $q$);
+select t.as_user(:A);
+select t.runs('6D xin trả 0,5 kg (chờ)', $q$ select t.tra('60000000-0000-0000-0000-0000000006d2', '50000000-0000-0000-0000-0000000006d1', 0.5, 'pending') $q$);
+select t.as_user(:O);
+insert into public.returned_goods (order_id, order_line_id, adjustment_id, qty, condition, payer) values
+  ('20000000-0000-0000-0000-0000000006d1', '50000000-0000-0000-0000-0000000006d1', '60000000-0000-0000-0000-0000000006d1', 0.5, 'discard', 'customer');
+update public.order_adjustments set status = 'rejected' where id = '60000000-0000-0000-0000-0000000006d2';
+select t.ok('6D.01 Khách chịu khi có yêu cầu chờ, rồi từ chối: thu thêm 11.363 (bằng lúc giao)', t.them('20000000-0000-0000-0000-0000000006d1') = 11363,
+  t.them('20000000-0000-0000-0000-0000000006d1')::text);
+select t.ok('6D.02 Nợ 263.863', t.no('20000000-0000-0000-0000-0000000006d1') = 263863, t.no('20000000-0000-0000-0000-0000000006d1')::text);
 -- Kết quả -----------------------------------------------------------------------------------
 select t.as_admin();
 \pset pager off
