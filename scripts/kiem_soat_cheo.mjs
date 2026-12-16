@@ -58,5 +58,32 @@ const e15 = r15.events.find(e => e.type === "undo_delivery");
 ok("15.20 Lần đưa về chưa giao: cước mất 30.000 (cước lần giao lại 40.000 nằm ở đơn)", e15 && e15.lostShip === 30000 && e15.cost === 30000, e15 && { lostShip: e15.lostShip, cost: e15.cost });
 ok("15.21 Tổng chi phí đơn hủy và lần giao bị đưa về = 30.000", r15.totals.cancelledCost === 30000, r15.totals.cancelledCost);
 
+// Codex soát cdb5910–291cabc mục 3 (16/12/2026): phiếu có chiết khấu, đổi giá rồi trả hết không được hiện chiết khấu âm;
+// dòng số lượng 0 không hiện tiền. Số tiền của điều chỉnh là số máy chủ tính (giá trị còn lại của dòng).
+const chk = (tag, o, want) => {
+  const e = L.effectiveLines(o), sum = e.rows.reduce((x, r) => x + r.amount, 0);
+  ok(`${tag} tổng dòng − chiết khấu = tiền hàng`, sum - e.discount === e.goods, { sum, discount: e.discount, goods: e.goods });
+  ok(`${tag} chiết khấu không âm`, e.discount >= 0, e.discount);
+  ok(`${tag} không có dòng số lượng 0 mà còn tiền`, !e.rows.some(r => r.qty === 0 && r.amount !== 0), e.rows);
+  if (want) ok(`${tag} ${want.name}`, want.f(e), e);
+};
+const adj = (kind, qty, price, goods, extra) => Object.assign({ lineId: "l1", sku: "SP01", kind, qty, price, goods, surcharge: 0, status: "approved" }, extra || {});
+// 1 kg × 100.000, chiết khấu 10.000, giảm giá 30.000, trả hết (máy chủ: −60.000).
+chk("C3.A", { goods: 90000, surcharge: 0, discount: 10000, lines: [{ id: "l1", sku: "SP01", unit: "kg", qty: 1, price: 100000, amount: 100000 }],
+  adjustments: [adj("price_change", 0, 100000, -30000), adj("return", -1, 100000, -60000)] },
+  { name: "chiết khấu 0, tiền hàng 0, không còn dòng", f: e => e.discount === 0 && e.goods === 0 && e.rows.length === 0 });
+// 2 kg × 100.000, chiết khấu 20.000, giảm giá 40.000, trả 1 kg (máy chủ: −70.000): còn 1 kg 80.000, chiết khấu 10.000.
+chk("C3.B", { goods: 180000, surcharge: 0, discount: 20000, lines: [{ id: "l1", sku: "SP01", unit: "kg", qty: 2, price: 100000, amount: 200000 }],
+  adjustments: [adj("price_change", 0, 100000, -40000), adj("return", -1, 100000, -70000)] },
+  { name: "còn 1 kg 80.000, chiết khấu 10.000, tiền hàng 70.000", f: e => e.rows.length === 1 && e.rows[0].qty === 1 && e.rows[0].amount === 80000 && e.discount === 10000 && e.goods === 70000 });
+// Không chiết khấu (mục 1): 2 kg × 80.000, Sửa ghi sai thành 100.000, giảm 40.000, trả hết (máy chủ: −160.000).
+chk("C3.C", { goods: 160000, surcharge: 0, discount: 0, lines: [{ id: "l1", sku: "SP01", unit: "kg", qty: 2, price: 80000, amount: 160000 }],
+  adjustments: [adj("entry_fix", -2, 80000, -160000), adj("entry_fix", 2, 100000, 200000), adj("price_change", 0, 80000, -40000), adj("return", -2, 100000, -160000)] },
+  { name: "tiền hàng 0, không còn dòng", f: e => e.goods === 0 && e.rows.length === 0 });
+// Không chiết khấu, dòng hai mức giá: 2 kg × 80.000, Sửa ghi sai 1 kg thành 45.000, trả 1 kg ghi giá 80.000 (máy chủ: −62.500).
+chk("C3.D", { goods: 160000, surcharge: 0, discount: 0, lines: [{ id: "l1", sku: "SP01", unit: "kg", qty: 2, price: 80000, amount: 160000 }],
+  adjustments: [adj("entry_fix", -1, 80000, -80000), adj("entry_fix", 1, 45000, 45000), adj("return", -1, 80000, -62500)] },
+  { name: "còn 1 kg, 62.500, chiết khấu 0", f: e => e.rows.length === 1 && e.rows[0].qty === 1 && e.rows[0].amount === 62500 && e.discount === 0 });
+
 console.log(`Soát chéo (logic): ${pass} đạt, ${fail} không đạt`);
 process.exit(fail ? 1 : 0);

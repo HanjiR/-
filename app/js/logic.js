@@ -642,23 +642,51 @@
   function effectiveLines(o, unitOf) {
     // sources: số lượng của dòng hiển thị theo từng dòng đơn gốc (dòng gộp từ nhiều dòng gốc vẫn biết phần của mỗi dòng).
     const rows = o.lines.map(l => ({ key: l.id, lineId: l.id, sku: l.sku, unit: l.unit, qty: l.qty, price: l.price, amount: l.amount, adjusted: false, sources: { [l.id]: l.qty } }));
-    // Soát chéo mục 4: dòng tính theo số lượng × giá; phần chiết khấu máy chủ chia vào tiền giảm thì trừ vào chiết khấu còn lại.
+    // Codex 16/12/2026 mục 3: như máy chủ, mỗi dòng đơn và mỗi sản phẩm giữ số lượng và giá trị còn lại (ở đây là giá trị TRƯỚC chiết khấu,
+    // gồm đổi giá). Phần bớt: phần giá trị hàng trừ vào dòng hàng, phần còn lại của số máy chủ tính là phần chiết khấu được bớt.
+    // Đơn không chiết khấu: cả số máy chủ tính trừ vào dòng hàng.
+    const hasDisc = Number(o.discount || 0) > 0;
+    const lineSku = {}; o.lines.forEach(l => { lineSku[l.id] = l.sku; });
+    const bk = {}, bucket = (lid, sku) => bk[lid + "|" + sku] || (bk[lid + "|" + sku] = { q: 0, g: 0 });
+    o.lines.forEach(l => { if (!l.removedAt) { const b = bucket(l.id, l.sku); b.q = l.qty; b.g = l.amount; } });
+    const pgRound = x => Math.sign(x) * Math.round(Math.abs(x));
+    const q3 = x => Math.round(x * 1000) / 1000;
     let goods = o.goods, surcharge = o.surcharge, any = false, discount = Number(o.discount || 0);
     (o.adjustments || []).filter(a => a.status === "approved").forEach(a => {
       any = true; goods += a.goods; surcharge += a.surcharge;
-      // 15/12/2026: bớt hàng tính theo giá hiệu lực (đã gồm đổi giá). Đơn không chiết khấu: phần chênh nằm luôn ở dòng hàng.
-      const byQty = !a.qty ? a.goods : (Number(o.discount || 0) > 0 ? lineAmount(a.qty, a.price) : a.goods);
-      discount -= a.goods - byQty;
+      let gross;
+      if (!a.qty) {                                         // đổi giá: vào giá trị của dòng
+        gross = a.goods; bucket(a.lineId, lineSku[a.lineId]).g += gross;
+      } else if (a.kind === "customer_bears") {             // khách chịu: không vào giá trị còn lại (máy chủ cũng vậy)
+        gross = hasDisc ? lineAmount(a.qty, a.price) : a.goods;
+      } else if (a.qty < 0) {                               // bớt hàng
+        const b = bucket(a.lineId, a.sku), take = -a.qty;
+        gross = !hasDisc ? a.goods : b.q <= 0 ? lineAmount(a.qty, a.price) : take >= b.q ? -b.g : pgRound(b.g * (b.q - take) / b.q) - b.g;
+        b.q = q3(b.q - take); b.g += gross;
+      } else {                                              // thêm hàng (Sửa ghi sai, giao nhầm): theo số lượng × đơn giá
+        const b = bucket(a.lineId, a.sku);
+        gross = hasDisc ? lineAmount(a.qty, a.price) : a.goods;
+        b.q = q3(b.q + a.qty); b.g += gross;
+      }
+      discount -= a.goods - gross;
       let r;
-      if (!a.qty) r = rows.find(x => x.lineId === a.lineId);
+      if (!a.qty) r = rows.find(x => x.lineId === a.lineId && x.sku === lineSku[a.lineId] && x.qty > 0) || rows.find(x => x.lineId === a.lineId);
       else r = rows.find(x => x.key === a.lineId && x.sku === a.sku && x.price === a.price)
         || rows.find(x => x.sku === a.sku && x.price === a.price);
       if (!r) {
         r = { key: "x|" + a.sku + "|" + a.price, lineId: a.lineId, sku: a.sku, unit: unitOf ? unitOf(a.sku) : (a.unit || "kg"), qty: 0, price: a.price, amount: 0, adjusted: true, sources: {} };
         rows.push(r);
       }
-      r.qty = Math.round((r.qty + (a.qty || 0)) * 1000) / 1000; r.amount += byQty; r.adjusted = true;
-      if (a.qty) r.sources[a.lineId] = Math.round(((r.sources[a.lineId] || 0) + a.qty) * 1000) / 1000;
+      r.qty = q3(r.qty + (a.qty || 0)); r.amount += gross; r.adjusted = true;
+      if (a.qty) r.sources[a.lineId] = q3((r.sources[a.lineId] || 0) + a.qty);
+    });
+    // Dòng số lượng 0 không hiện tiền: phần tiền còn lại (do đổi giá, làm tròn) chuyển sang dòng cùng sản phẩm còn hàng;
+    // không còn dòng nào thì thuộc phần chiết khấu (tổng dòng − chiết khấu vẫn bằng tiền hàng).
+    rows.forEach(r => {
+      if (r.qty !== 0 || r.amount === 0) return;
+      const to = rows.find(x => x !== r && x.qty > 0 && x.sku === r.sku && x.lineId === r.lineId) || rows.find(x => x !== r && x.qty > 0 && x.sku === r.sku);
+      if (to) to.amount += r.amount; else discount -= r.amount;
+      r.amount = 0;
     });
     const pending = (o.adjustments || []).some(a => a.status === "pending");
     return { rows: rows.filter(r => r.qty !== 0 || r.amount !== 0), goods, surcharge, discount, total: goods + surcharge, adjusted: any, pending };
