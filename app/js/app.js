@@ -129,9 +129,10 @@
       try {
         const b64 = String(v.access_token || "").split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
         const sid = JSON.parse(atob(b64 + "===".slice((b64.length + 3) % 4))).session_id;
-        if (sid) return "s" + hashText(String(sid));
+        if (sid) return "sid:" + hashText(String(sid));
       } catch (_) {}
-      return v.refresh_token ? hashText(String(v.refresh_token)) : null;
+      // Codex b9c7341 mục 6: tiền tố rõ ràng cho hai loại (mã băm refresh token có thể bắt đầu bằng chữ "s").
+      return v.refresh_token ? "refresh:" + hashText(String(v.refresh_token)) : null;
     } catch (_) { return null; }
   }
   // Xóa phiên trong trình duyệt nếu đó đúng là phiên sid (sid null: xóa mọi phiên). Trả về true khi phiên đó không còn.
@@ -182,7 +183,8 @@
   function recheckSession() {
     if (!entered || !mySid) return;
     const cur = storedSessionId(), p = readPending();
-    const gone = !cur, changed = cur && cur !== mySid && cur[0] === "s" && mySid[0] === "s";
+    const isSid = x => typeof x === "string" && x.startsWith("sid:");
+    const gone = !cur, changed = cur && cur !== mySid && isSid(cur) && isSid(mySid);
     const flagged = p && (p.legacy || p.sid === mySid);
     if (gone || changed || flagged) lockElsewhere();
   }
@@ -1883,7 +1885,8 @@
     // Việc để làm sau 2 (14/12/2026): dòng hiển thị có thể gộp từ nhiều dòng gốc (cùng sản phẩm, cùng giá). Phần giảm chia theo
     // từng dòng nguồn, mỗi phần không quá số của dòng đó (máy chủ kiểm trần theo từng dòng); phần thêm ghi vào dòng nguồn đầu.
     const minus = (sku, price, total) => {
-      const src = Object.entries(r.sources || { [anchor]: r.qty }).filter(([, x]) => x > 0);
+      // Codex b9c7341 mục 5: chỉ bớt ở phần bớt được của từng dòng nguồn (không gồm phần khách chịu, máy chủ không cho bớt phần đó).
+      const src = Object.entries(r.fix || r.sources || { [anchor]: r.qty }).filter(([, x]) => x > 0);
       const out = []; let left = Math.round(total * 1000) / 1000;
       for (let i = src.length - 1; i >= 0 && left > 0; i--) {
         const take = Math.min(left, src[i][1]);

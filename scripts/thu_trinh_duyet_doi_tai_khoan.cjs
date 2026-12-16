@@ -290,6 +290,29 @@ async function twoTabs(browser, mode) {
     window.__resume = () => { window.__pause = false; window.__q.splice(0).forEach(g => g()); };
   });
   const leaks = async pg => { const b = await pg.evaluate(() => document.body.textContent + " " + document.body.innerText); return SECRET.filter(x => b.includes(x)); };
+  if (mode === "khongsid") {
+    // Codex b9c7341 mục 6: phiên giả KHÔNG có session_id (nhận diện bằng refresh token). Hai refresh token được chọn để mã băm của chúng
+    // bắt đầu bằng chữ "s" (như mã của session_id trước đây). Phiên tự làm mới (refresh token đổi) rồi tab được bấm vào lại:
+    // không được khóa nhầm. Phiên bị xóa hẳn thì vẫn khóa.
+    const setTok = (pg, rt) => pg.evaluate(x => { const n = Math.floor(Date.now() / 1000);
+      localStorage.setItem("sb-mock-auth-token", JSON.stringify({ access_token: "x.eyJzdWIiOiIxIn0.x", token_type: "bearer", expires_in: 3600, expires_at: n + 3600,
+        refresh_token: x.rt, user: { id: x.uo } })); }, { rt, uo: UO });
+    const p0 = await open(); await setTok(p0, "r-gia-56"); await p0.close();
+    const pK = await open();
+    const st0 = await pK.evaluate(() => localStorage.getItem("sb-mock-auth-token") || "");
+    ok(`${M} phiên không có session_id: vào app (phiên còn đúng refresh token đã đặt)`, await inApp(pK) && st0.includes("r-gia-56"), st0.slice(0, 200));
+    await setTok(pK, "r-gia-151");
+    // Khóa nhầm thì app xóa màn hình rồi tải lại trang (và vào lại app bằng phiên còn đó): dấu đặt trên trang phải còn nguyên.
+    await pK.evaluate(() => { window.__con = 1; window.dispatchEvent(new Event("focus")); }); await pK.waitForTimeout(1000);
+    ok(`${M} phiên tự làm mới (refresh token đổi), tab được bấm vào lại: vẫn trong app, không khóa nhầm (không tải lại trang)`,
+      await inApp(pK) && await pK.evaluate(() => window.__con === 1));
+    await pK.evaluate(() => localStorage.removeItem("sb-mock-auth-token"));
+    await pK.evaluate(() => window.dispatchEvent(new Event("focus"))); await pK.waitForTimeout(1000);
+    ok(`${M} phiên bị xóa hẳn: khóa`, !(await inApp(pK)));
+    ok(`${M} không có lỗi trang`, errs.length === 0, errs);
+    await ctx.close();
+    return;
+  }
   if (mode === "lammoi") {
     // Chủ có phiên (đặt sẵn). Từ Codex cb1b061 mục 3, tab app đang mở sẽ khóa ngay khi tab khác đăng xuất, nên "tab B tự làm mới phiên
     // cũ" ở đây là một trang cùng địa chỉ không chạy app (giả lập lần làm mới về muộn ghi lại phiên cũ sau khi tab A đã đóng).
@@ -405,7 +428,7 @@ async function twoTabs(browser, mode) {
   try {
     for (const m of ["thuong", "cham", "loi"]) await run(browser, m);
     for (const m of ["matmang", "khongxoa", "dongtab"]) await offline(browser, m);
-    for (const m of ["ketoan", "lai", "lammoi", "batab", "ngung", "ngung2"]) await twoTabs(browser, m);
+    for (const m of ["ketoan", "lai", "lammoi", "batab", "ngung", "ngung2", "khongsid"]) await twoTabs(browser, m);
   } finally { await browser.close(); srv.close(); }
   console.log(`Đổi tài khoản: ${pass} đạt, ${fail} không đạt`);
   process.exit(fail ? 1 : 0);

@@ -646,7 +646,9 @@
   // Trả về { rows: [{ key, lineId, sku, unit, qty, price, amount, adjusted }], goods, surcharge, total, adjusted }.
   function effectiveLines(o, unitOf) {
     // sources: số lượng của dòng hiển thị theo từng dòng đơn gốc (dòng gộp từ nhiều dòng gốc vẫn biết phần của mỗi dòng).
-    const rows = o.lines.map(l => ({ key: l.id, lineId: l.id, sku: l.sku, unit: l.unit, qty: l.qty, price: l.price, amount: l.amount, adjusted: false, sources: { [l.id]: l.qty } }));
+    // fix (Codex b9c7341 mục 5): phần của mỗi dòng gốc được phép bớt bằng Sửa ghi sai (không gồm phần khách chịu). sources: phần hiển thị.
+    const rows = o.lines.map(l => ({ key: l.id, lineId: l.id, sku: l.sku, unit: l.unit, qty: l.qty, price: l.price, amount: l.amount, adjusted: false,
+      sources: { [l.id]: l.qty }, fix: { [l.id]: l.qty } }));
     // Như máy chủ (Codex b324109, 16/12/2026): mỗi sản phẩm trên một dòng dựng lại các mức giá (skuReplay). Phần bớt lấy từ mức bắt đầu,
     // tràn sang mức kế tiếp; mỗi phần có tiền sau chiết khấu (số máy chủ) và tiền trước chiết khấu (hiện trên phiếu).
     // Phần chênh giữa hai số là phần chiết khấu được bớt. Đơn không chiết khấu: hai số bằng nhau.
@@ -682,14 +684,15 @@
     const rowOf = (lineId, sku, price) => {
       let r = rows.find(x => x.key === lineId && x.sku === sku && x.price === price) || rows.find(x => x.sku === sku && x.price === price);
       if (!r) {
-        r = { key: "x|" + sku + "|" + price, lineId, sku, unit: unitOf ? unitOf(sku) : "kg", qty: 0, price, amount: 0, adjusted: true, sources: {} };
+        r = { key: "x|" + sku + "|" + price, lineId, sku, unit: unitOf ? unitOf(sku) : "kg", qty: 0, price, amount: 0, adjusted: true, sources: {}, fix: {} };
         rows.push(r);
       }
       return r;
     };
-    const put = (r, lineId, qty, amount) => {
+    const put = (r, lineId, qty, amount, bears) => {
       r.qty = q3(r.qty + qty); r.amount += amount; r.adjusted = true;
       if (qty) r.sources[lineId] = q3((r.sources[lineId] || 0) + qty);
+      if (qty && !bears) r.fix[lineId] = q3((r.fix[lineId] || 0) + qty);
     };
     appr.forEach((a, idx) => {
       any = true; goods += a.goods; surcharge += a.surcharge;
@@ -715,11 +718,11 @@
             net += pc.net;
             if (!hasDisc && i === pcs.length - 1) g += a.goods - pcs.reduce((x, y) => x + y.net, 0);
             gross += g;
-            put(rowOf(a.lineId, a.sku, pc.price), a.lineId, pc.qty, g);
+            put(rowOf(a.lineId, a.sku, pc.price), a.lineId, pc.qty, g, true);
           });
         } else {
           gross = hasDisc ? lineAmount(a.qty, a.price) : a.goods;
-          put(rowOf(a.lineId, a.sku, a.price), a.lineId, a.qty, gross);
+          put(rowOf(a.lineId, a.sku, a.price), a.lineId, a.qty, gross, true);
         }
       } else if (a.qty < 0 && parts.get(a) && parts.get(a).length) {   // bớt hàng: theo từng mức (có thể tràn)
         gross = 0;
@@ -771,12 +774,9 @@
   // Thứ tự có hiệu lực như máy chủ: lúc duyệt (chưa duyệt thì lúc ghi), lúc ghi, rồi mã.
   function adjOrder(a, b) {
     const ka = a.approvedAt || a.at || "", kb = b.approvedAt || b.at || "";
-    // Codex dcef83a mục 3: cùng giờ (cùng một lần ghi) thì theo thứ tự nghiệp vụ cố định như máy chủ: thêm hàng, đổi giá, bớt hàng;
-    // rồi đơn giá, số lượng; mã chỉ là tiêu chí cuối.
-    // Khách chịu (máy chủ không dùng khi dựng lại mức giá) luôn sau lần trả nguồn: xếp cuối.
-    const rk = x => (x.kind === "customer_bears" ? 3 : x.qty > 0 ? 0 : !x.qty ? 1 : 2);
-    return ka.localeCompare(kb) || (a.at || "").localeCompare(b.at || "") || rk(a) - rk(b) || (a.price || 0) - (b.price || 0)
-      || (a.qty || 0) - (b.qty || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    // Lượt 7 (Codex b9c7341): bỏ thứ tự theo loại của lượt 6 (làm sai tiền). Máy chủ cấp cho mỗi điều chỉnh giờ riêng tăng dần
+    // và từ chối dữ liệu trùng giờ mà thứ tự làm đổi số tiền, nên mã chỉ là tiêu chí cuối cho trường hợp không ảnh hưởng tiền.
+    return ka.localeCompare(kb) || (a.at || "").localeCompare(b.at || "") || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   }
   // Dựng lại các mức giá của một sản phẩm trên một dòng, cùng cách với private.sku_replay của máy chủ (Codex b324109, 16/12/2026).
   // Mỗi mức: số còn q, giá trị còn sau chiết khấu v (gốc bq, bv), giá trị còn trước chiết khấu g (gốc gbq, gbv), thứ tự tràn t.

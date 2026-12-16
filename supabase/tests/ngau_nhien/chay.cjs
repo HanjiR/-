@@ -191,11 +191,33 @@ function gen(R, st, env, seqNo, k, queue) {
     add(1, () => { const l = pick(R, dl), rid = `r${k}`, q = l.u === "piece" ? Math.min(2, Number(l.q)) : Math.min(Number(l.q), pick(R, [1, 2])), h = l.u === "piece" ? 1 : q / 2, gs = [];
       [0, 1].forEach(() => queue.push(k2 => { gs.push(`g${k2}`); return { t: "hang_hoan_ve", role: "owner", desc: `Chủ: hàng hoàn về g${k2} ${h} của dòng ${T(l.id)} (theo lần trả ${rid}), hỏng, khách chịu`,
         sql: wrap("owner", `insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition, payer) values ('{{g${k2}}}', '{{${T(l.o)}}}', '{{${T(l.id)}}}', '{{${rid}}}', ${h}, 'discard', 'customer');`) }; }));
+      // Codex b9c7341 mục 2: 1/3 số lần thay bằng: phiên 1 bỏ dòng đầu, phiên 2 ghi thêm một dòng hàng hỏng của cùng lần trả (thứ tự khóa).
+      if (R() < 1 / 3) { queue.push(k3 => ({ t: "ghi_bo_dong_thoi", role: "owner", desc: `Hai phiên chủ cùng lúc: bỏ dòng ${gs[0]}, ghi thêm dòng hàng hỏng g${k3} của lần trả ${rid}`,
+        conc: ["owner", `update public.returned_goods set void_reason = 'Ghi nhầm (giả)' where id = '{{${gs[0]}}}' returning id;`,
+               "owner", `insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition, payer) values ('{{g${k3}}}', '{{${T(l.o)}}}', '{{${T(l.id)}}}', '{{${rid}}}', ${h}, 'discard', 'customer') returning id;`],
+        rg: [gs[0]], ghiBo: `g${k3}` }));
+        return { t: "tra_hang", role: "owner", desc: `Chủ: trả hàng ${rid} ${q} của dòng ${T(l.id)}`, pv: [{ id: rid, line: T(l.id), kind: "return", qty: -q }],
+          sql: wrap("owner", `select public.hh86_ghi_tra_hang('{{${rid}}}', '{{${T(l.id)}}}', ${q}, 'Lý do giả', 'other', 'approved', null);`) }; }
       queue.push(() => { const one = g => `update public.returned_goods set void_reason = 'Ghi nhầm (giả)' where id = '{{${g}}}' returning id;`, same = R() < 0.3;
         return { t: "bo_dong_thoi", role: "owner", desc: `Hai phiên chủ cùng lúc bỏ dòng hàng hoàn về ${gs[0]} và ${same ? gs[0] : gs[1]}`,
           conc: ["owner", one(gs[0]), "owner", one(same ? gs[0] : gs[1])], rg: [gs[0], same ? gs[0] : gs[1]] }; });
       return { t: "tra_hang", role: "owner", desc: `Chủ: trả hàng ${rid} ${q} của dòng ${T(l.id)}`, pv: [{ id: rid, line: T(l.id), kind: "return", qty: -q }],
         sql: wrap("owner", `select public.hh86_ghi_tra_hang('{{${rid}}}', '{{${T(l.id)}}}', ${q}, 'Lý do giả', 'other', 'approved', null);`) }; });
+    // (g) Codex b9c7341 mục 1: nhiều điều chỉnh trong MỘT giao dịch (cùng now()): trả, đổi giá, trả; hoặc trả, hai dòng hàng hỏng khách chịu,
+    // bỏ dòng đầu. Máy chủ phải tính đúng theo thứ tự ghi (app dựng lại khớp, R7/R9) hoặc từ chối rõ (HH86_), không bao giờ ra số khác.
+    add(1, () => { const l = pick(R, dl), q = l.u === "piece" ? 1 : pick(R, [0.5, 1]), a = pick(R, [-10000, -20000, 15000]);
+      const ins = (id, body) => `insert into public.order_adjustments (id, order_line_id, kind, ${body.cols}, reason, status) values ('{{${id}}}', '{{${T(l.id)}}}', ${body.vals}, 'Giả', 'approved');`;
+      if (R() < 0.5) {
+        const sql = `begin;\n${ins(`a${k}x0`, { cols: "qty_change, reason_code", vals: `'return', ${-q}, 'other'` })}\n`
+          + `insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status) values ('{{${T(l.id)}}}', 'price_change', ${a}, 'Đổi giá (giả)', 'approved');\n`
+          + `${ins(`a${k}x1`, { cols: "qty_change, reason_code", vals: `'return', ${-q}, 'other'` })}\ncommit;`;
+        return { t: "trung_gio", role: "owner", desc: `Chủ: một giao dịch: trả ${q}, đổi giá ${money(a)}, trả ${q} ở dòng ${T(l.id)}`, sql: wrap("owner", sql) };
+      }
+      const h = l.u === "piece" ? 1 : q / 2, qq = l.u === "piece" ? 2 : q;
+      const rg = g => `insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition, payer) values ('{{${g}}}', '{{${T(l.o)}}}', '{{${T(l.id)}}}', '{{a${k}x0}}', ${h}, 'discard', 'customer');`;
+      const sql = `begin;\n${ins(`a${k}x0`, { cols: "qty_change, reason_code", vals: `'return', ${-qq}, 'other'` })}\n${rg(`h${k}x0`)}\n${rg(`h${k}x1`)}\n`
+        + `update public.returned_goods set void_reason = 'Ghi nhầm (giả)' where id = '{{h${k}x0}}';\ncommit;`;
+      return { t: "trung_gio_khach_chiu", role: "owner", desc: `Chủ: một giao dịch: trả ${qq} ở dòng ${T(l.id)}, hai dòng hàng hỏng khách chịu ${h}, bỏ dòng đầu`, sql: wrap("owner", sql) }; });
     // (e) Codex ab63667 mục 2: dòng nhiều mức: bán hàng xin bớt ở một mức (chờ); chủ trả hàng (tràn từ mức đầu) hoặc bớt cùng mức; rồi duyệt.
     if (bks.length) add(2, () => { const b = pick(R, bks), l = dl.find(x => x.id === b.l), role = "sales", id0 = `a${k}x0`;
       const p = R() < 0.5 ? l.p : b.p, q = l.u === "piece" ? 1 : pick(R, [0.5, 1]);
@@ -385,7 +407,12 @@ async function execOp(pg, env, base, op) {
     const n = x => x.out.split("\n").filter(ln => ids.includes(ln.trim())).length;
     const n1 = n(a), n2 = n(b), same = op.rg[0] === op.rg[1];
     op.concV = [];
-    if (live) {
+    if (live && op.ghiBo) {
+      // Ghi thêm và bỏ dòng cùng lúc: phiên bỏ dòng phải bỏ đúng 1 dòng; phiên ghi thêm được hoặc bị từ chối rõ (HH86_); không lỗi khác (khóa chết).
+      if (n1 !== 1) op.concV.push(`ghi thêm / bỏ dòng: phiên bỏ dòng bỏ ${n1} dòng (${(a.err.match(/ERROR:.*/) || [""])[0]})`);
+      const bad = [...(a.err + b.err).matchAll(/ERROR:\s+(.*)/g)].map(m => m[1]).filter(m => !/^HH86_/.test(m) && !/^current transaction is aborted/.test(m));
+      if (bad.length) op.concV.push(`ghi thêm / bỏ dòng: lỗi ${bad[0]}`);
+    } else if (live) {
     if (!same && (n1 !== 1 || n2 !== 1)) op.concV.push(`hai dòng khác nhau: phiên 1 bỏ ${n1} dòng, phiên 2 bỏ ${n2} dòng (${(a.err + b.err).match(/ERROR:.*/g) || ""})`);
     if (same && (n1 + n2 !== 1 || (n2 === 0 && !/HH86_RG_LOCKED/.test(b.err)))) op.concV.push(`cùng một dòng: phiên 1 bỏ ${n1}, phiên 2 bỏ ${n2} (${(b.err.match(/ERROR:.*/) || [""])[0]})`);
     const left = await pg.json(`select count(*) from public.returned_goods where id in (${op.rg.map(g => `'${env.id(g)}'`).join(", ")}) and voided_at is null`);
@@ -441,7 +468,8 @@ async function genSeq(pg, seed) {
     pv.forEach(x => found.push(Object.assign({ i: ops.length - 1, s: sig(x) }, x)));
     const em = [...r.err.matchAll(/ERROR:\s+(.*)/g)].map(m => m[1].trim());
     op.rejected = em.filter(m => /^HH86_/.test(m));
-    em.filter(m => !/^HH86_/.test(m)).forEach(m => errs.push({ i: ops.length - 1, m }));
+    // Giao dịch nhiều lệnh: lệnh đầu bị từ chối (HH86_) thì các lệnh sau báo "giao dịch đã hủy": không phải lỗi lạ.
+    em.filter(m => !/^HH86_/.test(m) && !/^current transaction is aborted/.test(m)).forEach(m => errs.push({ i: ops.length - 1, m }));
     (await check(pg, env, base)).forEach(x => found.push(Object.assign({ i: ops.length - 1, s: sig(x) }, x)));
   }
   return { ops, found, errs, bp };

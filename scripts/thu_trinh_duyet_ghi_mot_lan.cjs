@@ -47,11 +47,13 @@ const T = {
     order("o8", 108, "c5", d3, { goods_total: 500000, grand_total: 500000 }),   // hai dòng cùng giao nhầm sang SP02 (dòng gộp khi Sửa ghi sai)
     order("o9", 109, "c5", d3, { goods_total: 200000, grand_total: 200000 }),   // Codex 15/12: bán hàng đã gửi "Sửa ghi sai" dòng gộp, chờ duyệt
     order("o10", 110, "c5", d3, { goods_total: 100000, grand_total: 100000 }),  // Codex 609e71c: 1 kg × 100.000 + Sửa ghi sai thêm 1 kg × 200.000
+    order("o11", 111, "c5", d3, { goods_total: 280000, grand_total: 300000 }),  // Codex b9c7341 mục 5: dòng gộp có phần khách chịu
   ],
   order_lines: [line("l5", "o5"), line("l6", "o6"), line("l7", "o7"),
     Object.assign(line("l8a", "o8"), { qty_ordered: 2, line_amount: 200000 }), Object.assign(line("l8b", "o8"), { qty_ordered: 3, line_amount: 300000 }),
     Object.assign(line("l9a", "o9"), { qty_ordered: 1, line_amount: 100000 }), Object.assign(line("l9b", "o9"), { qty_ordered: 1, line_amount: 100000 }),
-    Object.assign(line("l10", "o10"), { qty_ordered: 1, line_amount: 100000 })],
+    Object.assign(line("l10", "o10"), { qty_ordered: 1, line_amount: 100000 }),
+    Object.assign(line("l11a", "o11"), { qty_ordered: 2, line_amount: 200000 }), Object.assign(line("l11b", "o11"), { sku: "SP02", qty_ordered: 1, unit_price: 80000, line_amount: 80000 })],
   order_adjustments: [["a8a", "l8a"], ["a8b", "l8b"], ["a9a", "l9a"], ["a9b", "l9b"]].flatMap(([id, l]) => [
     { id: id + "1", order_line_id: l, kind: "wrong_item", sku: "SP01", unit_price: 100000, qty_change: -1, goods_change: -100000, surcharge_change: 0, reason: "Giao nhầm (giả)", reason_code: null, status: "approved", created_at: d3 + "T05:00:00Z", created_by: U, approved_by: U },
     { id: id + "2", order_line_id: l, kind: "wrong_item", sku: "SP02", unit_price: 80000, qty_change: 1, goods_change: 80000, surcharge_change: 0, reason: "Giao nhầm (giả)", reason_code: null, status: "approved", created_at: d3 + "T05:00:00Z", created_by: U, approved_by: U }])
@@ -60,7 +62,13 @@ const T = {
       { id, order_line_id: l, kind: "entry_fix", sku, unit_price: p, qty_change: q, goods_change: p * q, surcharge_change: 0, reason: "Sửa ghi sai (giả)", reason_code: null,
         status: "pending", created_at: d3 + "T06:00:00.123456+00:00", created_by: S, approved_by: null })))
     .concat([{ id: "e10", order_line_id: "l10", kind: "entry_fix", sku: "SP01", unit_price: 200000, qty_change: 1, goods_change: 200000, surcharge_change: 0,
-      reason: "Ghi thêm (giả)", reason_code: null, status: "approved", created_at: d3 + "T07:00:00Z", created_by: U, approved_by: U, approved_at: d3 + "T07:00:00Z" }]),
+      reason: "Ghi thêm (giả)", reason_code: null, status: "approved", created_at: d3 + "T07:00:00Z", created_by: U, approved_by: U, approved_at: d3 + "T07:00:00Z" }])
+    // Codex b9c7341 mục 5: dòng 2 (SP02) giao nhầm 1 kg SP01 × 100.000 (gộp vào dòng hiển thị của dòng 1), khách trả 1 kg đó, hàng hỏng khách chịu 1 kg.
+    // Dòng hiển thị SP01 × 100.000 có 3 kg: 2 kg của dòng 1 (bớt được) và 1 kg khách chịu của dòng 2 (không bớt được bằng Sửa ghi sai).
+    .concat([["w11a", "wrong_item", "SP02", 80000, -1, "T05"], ["w11b", "wrong_item", "SP01", 100000, 1, "T05"], ["r11", "return", "SP01", 100000, -1, "T06"],
+      ["b11", "customer_bears", "SP01", 100000, 1, "T07"]].map(([id, kind, sku, p, q, h]) => (
+      { id, order_line_id: "l11b", kind, sku, unit_price: p, qty_change: q, goods_change: p * q, surcharge_change: 0, reason: "Giả", reason_code: kind === "return" ? "defective" : null,
+        status: "approved", created_at: d3 + h + ":00:00Z", created_by: U, approved_by: U, approved_at: d3 + h + ":00:00Z" }))),
   order_line_costs: ["l5", "l6", "l7"].map((l, i) => ({ id: i + 1, order_line_id: l, sku: "SP01", unit_cost: 80000, source: "product", kind: "initial", note: null, created_at: d5 + "T01:00:00Z", created_by: U, adjustment_id: null })),
   receivable_balances: [recv("r5", "o5", "c5", d5), recv("r6", "o6", "c5", d3)],
   delivery_reversals: [{ id: "v7", order_id: "o7", customer_id: "c5", kind: "undo_delivery", reason: "Hàng quay về (giả)", reason_code: "changed_mind", cancel_kind: null,
@@ -276,6 +284,22 @@ async function run(browser, role) {
     && writes.slice(w10).filter(w => w.tbl === "order_adjustments").length === 0, e10);
   await look("Báo nhiều mức giá");
   await pg.click("#oform-cancel").catch(() => {}); await pg.waitForTimeout(150);
+  if (await has("#oform:not([hidden])")) await pg.evaluate(() => { document.getElementById("oform").hidden = true; });
+
+  // Codex b9c7341 mục 5: dòng gộp 3 kg (2 kg dòng 1 + 1 kg khách chịu của dòng 2). Sửa ghi sai còn 2 kg: phải bớt ở dòng 1,
+  // không bớt ở dòng 2 (phần đó là khách chịu, máy chủ sẽ từ chối).
+  await pg.click('[data-oadj="o11"]'); await pg.waitForSelector("#oform:not([hidden])");
+  await pg.click('[data-okind="entry_fix"]'); await pg.waitForTimeout(100);
+  await pg.selectOption("#oadj-fixline", "l11a"); await pg.waitForTimeout(100);
+  const q11 = await pg.inputValue("#oadj-fixqty");
+  ok(`[${role}] dòng gộp có khách chịu: hiện đủ 3 kg`, q11 === "3", q11);
+  await pg.fill("#oadj-fixqty", "2"); await pg.fill("#oadj-reason", "Ghi nhầm (giả)"); await pg.waitForTimeout(100);
+  let w11 = writes.length;
+  await pg.click("#oform-save"); await pg.waitForTimeout(700);
+  const f11 = writes.slice(w11).filter(w => w.tbl === "order_adjustments").flatMap(w => [].concat(w.body));
+  ok(`[${role}] bớt 1 kg ở dòng 1 (phần bớt được), không đụng phần khách chịu của dòng 2`, f11.length === 1 && f11[0].order_line_id === "l11a"
+    && f11[0].qty_change === -1 && f11[0].sku === "SP01" && f11[0].unit_price === 100000, f11);
+  if (await has("#oform:not([hidden])")) { await pg.click("#oform-cancel").catch(() => {}); await pg.waitForTimeout(150); }
   if (await has("#oform:not([hidden])")) await pg.evaluate(() => { document.getElementById("oform").hidden = true; });
 
   // Hủy việc giao (chủ: kèm cước, có hiệu lực ngay; bán hàng: gửi xin duyệt). Kế toán không có nút.

@@ -227,6 +227,32 @@ song_song $O "update public.returned_goods set void_reason = 'Ghi nhầm (giả)
 ok "RG.03 Hai phiên chủ cùng bỏ MỘT dòng: phiên sau bị chặn HH86_RG_LOCKED" "$(grep -q HH86_RG_LOCKED /tmp/dt2.out && ! grep -q ERROR /tmp/dt1.out && echo t || echo f)" "$(hk)"
 ok "RG.04 Chỉ trừ một lần: khách chịu còn 50.000 (dòng còn lại)" "$(q "select $BEARS = 50000")" "$(hk)"
 
+# Codex b9c7341 mục 2 (thứ tự khóa): phiên B bỏ dòng hàng hỏng khách chịu cũ, phiên A ghi thêm 0,5 kg hàng hỏng của CÙNG lần trả.
+# Để luôn ra đúng thứ tự xen kẽ, bài thử cài một quy tắc chỉ để thử: phiên B (đặt t.ngu = 1) ngủ 1,5 giây ngay trước khi ghi điều chỉnh
+# khách chịu, tức là sau khi đã khóa lần trả nguồn. Mã cũ: B giữ lần trả rồi chờ dòng đơn, A giữ dòng đơn rồi chờ lần trả: khóa chết.
+hong_mot() {
+  dung
+  q "select set_config('request.jwt.claim.sub', '$O', false); set role authenticated;
+     select public.t_giao_don('20000000-0000-0000-0000-0000000000e1');
+     insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason, reason_code, status)
+       select '40000000-0000-0000-0000-0000000000e1', id, 'return', -1, 'Trả (giả)', 'changed_mind', 'approved' from public.order_lines where order_id = '20000000-0000-0000-0000-0000000000e1';
+     insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition, payer)
+       select '40000000-0000-0000-0000-0000000000f1', '20000000-0000-0000-0000-0000000000e1', l.id, '40000000-0000-0000-0000-0000000000e1', 0.5, 'discard', 'customer'
+         from public.order_lines l where l.order_id = '20000000-0000-0000-0000-0000000000e1';" >/dev/null
+  q "create function public.t_ngu() returns trigger language plpgsql as \$\$ begin
+       if new.kind = 'customer_bears' and current_setting('t.ngu', true) = '1' then perform pg_sleep(1.5); end if; return new; end \$\$;
+     create trigger a_t_ngu before insert on public.order_adjustments for each row execute function public.t_ngu();" >/dev/null
+}
+hong_mot
+song_song $O "select set_config('t.ngu', '1', false); update public.returned_goods set void_reason = 'Ghi nhầm (giả)' where id = '40000000-0000-0000-0000-0000000000f1';" \
+          $O "insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition, payer)
+                select '40000000-0000-0000-0000-0000000000f3', '20000000-0000-0000-0000-0000000000e1', l.id, '40000000-0000-0000-0000-0000000000e1', 0.5, 'discard', 'customer'
+                  from public.order_lines l where l.order_id = '20000000-0000-0000-0000-0000000000e1';" 0
+ok "RG.05 Ghi thêm và bỏ dòng cùng lần trả cùng lúc: không khóa chết, cả hai chạy được" "$(grep -q ERROR /tmp/dt1.out /tmp/dt2.out && echo f || echo t)" "$(hk)"
+ok "RG.06 Dòng cũ đã bỏ, dòng mới còn; khách chịu = phần của dòng còn lại, nợ đơn khớp" "$(q "select (select count(*) from public.returned_goods where id = '40000000-0000-0000-0000-0000000000f1' and voided_at is not null) = 1
+   and (select count(*) from public.returned_goods where id = '40000000-0000-0000-0000-0000000000f3' and voided_at is null) = 1
+   and $BEARS = 50000 and (select goods_due from public.receivable_balances where order_id = '20000000-0000-0000-0000-0000000000e1' and source_kind = 'order') = 50000")" "$(hk)"
+
 echo "Thao tác đồng thời: $pass đạt, $fail không đạt"
 sudo -u postgres dropdb --if-exists $DB 2>/dev/null
 [ $fail -eq 0 ]

@@ -19,15 +19,8 @@ begin
   execute 'reset role';
   perform set_config('request.jwt.claim.sub', '', true);
 end $$;
--- Bộ thử chạy trong MỘT giao dịch nên mọi bản ghi có cùng now(); dùng thật thì mỗi thao tác là một lần gọi riêng, có giờ riêng.
--- Từ 16/12/2026 (Codex b324109) máy chủ dựng lại các mức giá theo thứ tự có hiệu lực, nên ở đây đóng dấu giờ thật (chỉ giờ, không đụng tiền).
-create function t.gio_that() returns trigger language plpgsql as $$
-begin
-  if tg_op = 'INSERT' then new.created_at := clock_timestamp(); end if;
-  if new.approved_at is not null and (tg_op = 'INSERT' or old.approved_at is distinct from new.approved_at) then new.approved_at := clock_timestamp(); end if;
-  return new;
-end $$;
-create trigger zz_gio_that before insert or update on public.order_adjustments for each row execute function t.gio_that();
+-- Bộ thử chạy trong MỘT giao dịch. Từ lượt 7 (16/12/2026) máy chủ tự cấp cho mỗi điều chỉnh giờ riêng tăng dần theo thứ tự ghi
+-- (trước đây bộ thử tự đóng dấu giờ thật), nên không cần quy tắc riêng của bài thử nữa.
 -- Từ 16/12/2026 (Codex cb1b061) máy chủ chặn dòng có hai mức giá. Các mục trước mục 8 thử dòng nhiều mức có từ trước
 -- (dữ liệu cũ), nên tắt chốt chặn đó tới mục 8; mục 8 bật lại và thử chốt chặn. Trên mã cũ chưa có chốt chặn thì không làm gì.
 create function t.chot(on_ boolean) returns void language plpgsql as $$
@@ -663,20 +656,18 @@ select t.runs('9A.03 Bớt 100.000 (đã duyệt) + thêm 200.000 (chờ): đư�
   insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values
     ('60000000-0000-0000-0000-0000000009a2', '50000000-0000-0000-0000-0000000009a1', 'entry_fix', 'T-CM-1', 100000, -1, 'Sửa giá (giả)', 'approved'),
     ('60000000-0000-0000-0000-0000000009a3', '50000000-0000-0000-0000-0000000009a1', 'entry_fix', 'T-CM-1', 200000, 1, 'Sửa giá (giả)', 'pending') $q$);
--- Mục 3: bản ghi trùng giờ (cùng một giao dịch, như máy chủ ghi thật), mã cố định: bớt 3 kg có mã NHỎ hơn bản ghi thêm 1 kg.
--- 2 kg × 280.000, thêm 1 kg × 280.000, sửa cả 3 kg sang 250.000: được, nợ 750.000 (trước: tùy mã, có lúc chặn nhầm).
-select t.as_admin(); alter table public.order_adjustments disable trigger zz_gio_that; select t.as_user(:O);
+-- Mục 3 / lượt 7: nhiều bản ghi trong một lệnh, mã cố định ngược thứ tự ghi (bản ghi bớt có mã NHỎ hơn bản ghi thêm 1 kg).
+-- 2 kg × 280.000, thêm 1 kg × 280.000, sửa cả 3 kg sang 250.000: được, nợ 750.000 (máy chủ cấp giờ riêng theo thứ tự ghi).
 select t.don('20000000-0000-0000-0000-0000000009b1', '50000000-0000-0000-0000-0000000009b1', :C0, 'T-CM-1', 2, 280000);
 insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values
   ('60000000-0000-0000-0000-0000000009b9', '50000000-0000-0000-0000-0000000009b1', 'entry_fix', 'T-CM-1', 280000, 1, 'Ghi thiếu (giả)', 'approved');
-select t.runs('9B.01 Trùng giờ, mã bản ghi bớt nhỏ hơn: sửa cả 3 kg sang 250.000 được', $q$
+select t.runs('9B.01 Một lệnh nhiều bản ghi, mã bản ghi bớt nhỏ hơn: sửa cả 3 kg sang 250.000 được', $q$
   insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values
     ('60000000-0000-0000-0000-0000000009b1', '50000000-0000-0000-0000-0000000009b1', 'entry_fix', 'T-CM-1', 280000, -3, 'Sửa giá (giả)', 'approved'),
     ('60000000-0000-0000-0000-0000000009b2', '50000000-0000-0000-0000-0000000009b1', 'entry_fix', 'T-CM-1', 250000, 3, 'Sửa giá (giả)', 'approved') $q$);
 select t.ok('9B.02 Nợ 750.000, còn một mức 3 kg × 250.000', t.no('20000000-0000-0000-0000-0000000009b1') = 750000
   and (select string_agg(r.price || '×' || trim_scale(r.q), ',') from private.sku_replay('50000000-0000-0000-0000-0000000009b1', 'T-CM-1', null) r where r.q > 0) = '250000×3',
   t.no('20000000-0000-0000-0000-0000000009b1')::text);
-select t.as_admin(); alter table public.order_adjustments enable trigger zz_gio_that; select t.as_user(:O);
 -- Kết quả -----------------------------------------------------------------------------------
 select t.as_admin();
 \pset pager off
