@@ -101,15 +101,37 @@
     await enterApp();
   }
 
+  // Codex 16/12/2026 mục 4: phiên đăng nhập lưu trong trình duyệt (khóa "sb-…-auth-token"). Đăng xuất khi mất mạng thì thư viện
+  // có thể không xóa được; app tự xóa trước khi tải lại trang. Không xóa được thì giữ màn khóa (không vào app).
+  const AUTH_KEY = /^sb-.+-auth-token(-code-verifier)?$/;
+  function storedSessionKeys() {
+    const out = [];
+    try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (AUTH_KEY.test(k)) out.push(k); } } catch (_) {}
+    return out;
+  }
+  function purgeSession() {
+    storedSessionKeys().forEach(k => { try { localStorage.removeItem(k); } catch (_) {} });
+    return storedSessionKeys().length === 0;
+  }
+  const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
+  function showLocked() {
+    epoch++; entered = false; D = null; me = null;
+    showLogin("error.logoutStuck");
+    $("login-submit").disabled = true;
+  }
   async function logout() {
     epoch++; entered = false; D = null; me = null; state.order = null;
     $("app-shell").hidden = true;
+    try { sessionStorage.setItem("hh86.logoutPending", "1"); } catch (_) {}
+    try { sb.auth.stopAutoRefresh(); } catch (_) {}
     try {
-      const { error } = await sb.auth.signOut();
-      if (error) await sb.auth.signOut({ scope: "local" });
+      const { error } = await withTimeout(sb.auth.signOut(), 5000);
+      if (error) await withTimeout(sb.auth.signOut({ scope: "local" }), 3000);
     } catch (_) {
-      try { await sb.auth.signOut({ scope: "local" }); } catch (_) {}
+      try { await withTimeout(sb.auth.signOut({ scope: "local" }), 3000); } catch (_) {}
     }
+    if (!purgeSession()) return showLocked();
+    try { sessionStorage.removeItem("hh86.logoutPending"); } catch (_) {}
     restart(null);
   }
 
@@ -3823,6 +3845,13 @@
       $("load-error").textContent = t("app.configMissing");
       $("load-error").hidden = false;
       return;
+    }
+    // Lần đăng xuất trước chưa xong (mất mạng, đóng trang giữa chừng): xóa phiên trước khi thư viện đăng nhập kịp đọc lại.
+    let pendingLogout = false;
+    try { pendingLogout = sessionStorage.getItem("hh86.logoutPending") === "1"; } catch (_) {}
+    if (pendingLogout) {
+      if (!purgeSession()) { bind(); showLocked(); return; }
+      try { sessionStorage.removeItem("hh86.logoutPending"); } catch (_) {}
     }
     sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },

@@ -137,11 +137,85 @@ async function run(browser, mode) {
   await ctx.close();
 }
 
+// Codex 16/12/2026 mục 4: đăng xuất lúc mất mạng (máy chủ đăng nhập không trả lời, phiên đã hết hạn nên thư viện phải gọi mạng).
+// "matmang": phiên trong trình duyệt phải bị xóa; tải lại trang và cả khi có mạng lại vẫn ở màn đăng nhập, không mở lại tài khoản chủ.
+// "khongxoa": trình duyệt không cho xóa phiên: app giữ màn khóa kèm thông báo, không hiện dữ liệu, tải lại trang vẫn khóa.
+async function offline(browser, mode) {
+  const ctx = await browser.newContext({ viewport: { width: 420, height: 900 } });
+  const pg = await ctx.newPage();
+  const errs = [];
+  pg.on("pageerror", e => errs.push(e.message));
+  let net = true;
+  await pg.route("https://mock.supabase.co/**", async rt => {
+    const req = rt.request(), u = new URL(req.url());
+    if (!net && u.pathname.startsWith("/auth/")) return rt.abort("internetdisconnected");
+    if (u.pathname === "/auth/v1/token") {     // làm mới phiên (khi có mạng): vẫn là chủ
+      const n = Math.floor(Date.now() / 1000);
+      return rt.fulfill({ json: { access_token: "x.eyJzdWIiOiIxIn0.x", token_type: "bearer", expires_in: 3600, expires_at: n + 3600, refresh_token: "r3",
+        user: { id: UO, aud: "authenticated", role: "authenticated", email: "chu@vidu.test" } } });
+    }
+    if (u.pathname === "/auth/v1/logout") return rt.fulfill({ status: 204, body: "" });
+    if (u.pathname.startsWith("/auth/v1/user")) return rt.fulfill({ json: { id: UO, aud: "authenticated", role: "authenticated", email: "chu@vidu.test" } });
+    if (u.pathname.startsWith("/auth/")) return rt.fulfill({ json: {} });
+    if (u.pathname.startsWith("/rest/v1/rpc/")) return rt.fulfill({ json: u.pathname.endsWith("hh86_so_lieu_thang") ? fig() : u.pathname.endsWith("hh86_tien_tuan") ? [{}] : null });
+    const tbl = u.pathname.split("/").pop(), single = /pgrst\.object/.test(req.headers()["accept"] || "");
+    const prof = { id: UO, full_name: "Chủ thử", role: "owner", is_active: true };
+    if (tbl === "profiles") return rt.fulfill({ json: single ? prof : [prof] });
+    if (COST[tbl]) return rt.fulfill({ json: COST[tbl] });
+    if (tbl === "monthly_expenses") return rt.fulfill({ json: ME });
+    return rt.fulfill({ json: T[tbl] !== undefined ? T[tbl] : [] });
+  });
+  await pg.addInitScript(m => {
+    if (m === "khongxoa") {                  // trình duyệt không cho xóa phiên
+      const rm = Storage.prototype.removeItem;
+      Storage.prototype.removeItem = function (k) { if (/auth-token/.test(k)) return; return rm.call(this, k); };
+      const st = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k, v) { if (/auth-token/.test(k) && localStorage.getItem(k) && sessionStorage.getItem("seeded")) return; return st.call(this, k, v); };
+    }
+    if (sessionStorage.getItem("seeded")) return;
+    sessionStorage.setItem("seeded", "1");
+    const n = Math.floor(Date.now() / 1000);
+    localStorage.setItem("sb-mock-auth-token", JSON.stringify({ access_token: "x.eyJzdWIiOiIxIn0.x", token_type: "bearer", expires_in: 3600, expires_at: n + 3600, refresh_token: "r", user: { id: "u" } }));
+  }, mode);
+  const M = `[${mode}]`;
+  const hasToken = () => pg.evaluate(() => Object.keys(localStorage).some(k => /^sb-.*-auth-token/.test(k)));
+  const appOpen = () => pg.evaluate(() => !document.getElementById("app-shell").hidden);
+  const leaks = async () => { const b = await pg.evaluate(() => document.body.innerText); return SECRET.filter(x => b.includes(x)); };
+  await pg.goto(`http://localhost:${PORT}/`);
+  await pg.waitForSelector("#app-shell:not([hidden])", { timeout: 15000 });
+  await pg.click('[data-screen="report"]'); await pg.waitForSelector('#report-tools [data-go="monthly"]');
+  await pg.click('#report-tools [data-go="monthly"]'); await pg.waitForFunction(() => !!document.querySelector("#mx-figures [data-mx-net]"));
+  // Mất mạng, và phiên đã hết hạn (thư viện đăng nhập phải gọi mạng để làm mới) rồi bấm Đăng xuất.
+  net = false;
+  await pg.evaluate(() => { const k = Object.keys(localStorage).find(x => /^sb-.*-auth-token$/.test(x)); const v = JSON.parse(localStorage.getItem(k)); v.expires_at = 1; localStorage.setItem(k, JSON.stringify(v)); });
+  await pg.click("#logout");
+  const seen = await pg.waitForSelector("#screen-login:not([hidden])", { timeout: 15000 }).then(() => true, () => false);
+  ok(`${M} sau khi đăng xuất: hiện màn đăng nhập (hoặc màn khóa)`, seen);
+  await pg.waitForTimeout(1500);
+  ok(`${M} sau khi đăng xuất: không ở trong app, không còn số của chủ`, !(await appOpen()) && (await leaks()).length === 0, await leaks());
+  if (mode === "matmang") {
+    ok(`${M} phiên trong trình duyệt đã xóa`, !(await hasToken()));
+  } else {
+    const msg = (await pg.textContent("#login-error").catch(() => "")) || "";
+    ok(`${M} màn khóa có thông báo chưa đăng xuất hẳn`, /đăng xuất/i.test(msg) && !(await pg.$("#login-error[hidden]")), msg);
+    ok(`${M} màn khóa không cho đăng nhập tiếp`, await pg.$eval("#login-submit", b => b.disabled));
+  }
+  // Có mạng lại, tải lại trang: vẫn không mở lại tài khoản chủ.
+  net = true;
+  await pg.reload();
+  await pg.waitForSelector("#app-shell:not([hidden]), #screen-login:not([hidden])", { timeout: 15000 });
+  await pg.waitForTimeout(2000);
+  ok(`${M} có mạng lại, tải lại trang: không tự mở lại tài khoản chủ`, !(await appOpen()) && (await leaks()).length === 0, await leaks());
+  ok(`${M} không có lỗi trang`, errs.length === 0, errs);
+  await ctx.close();
+}
+
 (async () => {
   await new Promise(res => srv.listen(PORT, res));
   const browser = await chromium.launch();
   try {
     for (const m of ["thuong", "cham", "loi"]) await run(browser, m);
+    for (const m of ["matmang", "khongxoa"]) await offline(browser, m);
   } finally { await browser.close(); srv.close(); }
   console.log(`Đổi tài khoản: ${pass} đạt, ${fail} không đạt`);
   process.exit(fail ? 1 : 0);

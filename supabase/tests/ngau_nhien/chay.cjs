@@ -73,7 +73,7 @@ function gen(R, st, env, seqNo, k) {
   const opts = [];
   const add = (w, f) => opts.push([w, f]);
   add(orders.length < 5 ? 3 : 0.5, () => {   // tạo đơn (chủ, bán hàng; kế toán không tạo đơn)
-    const role = pick(R, ["owner", "sales"]), o = `o${k}`, n = R() < 0.6 ? 1 : 2, ls = [];
+    const role = pick(R, ["owner", "sales"]), o = `o${k}`, n = R() < 0.4 ? 1 : R() < 0.65 ? 2 : 3, ls = [];   // 16/12: tới 3 dòng
     for (let i = 0; i < n; i++) {
       const [sku, unit] = pick(R, SKUS), q = unit === "piece" ? 1 + Math.floor(R() * 3) : pick(R, [0.5, 1, 1.5, 2, 3]), p = pick(R, PRICES);
       ls.push({ tok: `${o}l${i + 1}`, sku, unit, q, p });
@@ -112,16 +112,22 @@ function gen(R, st, env, seqNo, k) {
       return { t: "giao_nham", role, desc: `${ROLE_VI[role]}: giao nhầm ${q} ở dòng ${T(l.id)} sang ${sku} × ${money(p)}`,
         sql: wrap(role, `insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values ('{{${T(l.id)}}}', 'wrong_item', null, null, ${-q}, 'Giao nhầm (giả)'${st2}), ('{{${T(l.id)}}}', 'wrong_item', '${sku}', ${p}, ${q}, 'Giao nhầm (giả)'${st2});`) }; });
     // 15/12/2026: đổi giá và Sửa ghi sai (như app), để kiểm trả hàng sau khi đổi giá.
-    add(1, () => { const l = pick(R, dl), role = role3(), g = Math.round(Number(l.q) * l.p);
-      const a = pick(R, [-10000, -50000, -Math.round(g / 2), 20000]), st = role !== "sales" ? ", 'approved'" : ", 'pending'";
+    // 16/12/2026: đổi giá nhiều lần liên tiếp, kể cả giảm vượt giá trị dòng (máy chủ phải chặn).
+    add(2, () => { const l = pick(R, dl), role = role3(), g = Math.round(Number(l.q) * l.p);
+      const a = pick(R, [-10000, -50000, -Math.round(g / 2), -Math.round(g / 3), 20000, -g, -(g + 1), -(g + 50000)]), st = role !== "sales" ? ", 'approved'" : ", 'pending'";
       return { t: "doi_gia", role, desc: `${ROLE_VI[role]}: đổi giá dòng ${T(l.id)} ${a > 0 ? "+" : ""}${money(a)}`,
         sql: wrap(role, `insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status) values ('{{${T(l.id)}}}', 'price_change', ${a}, 'Đổi giá (giả)'${st});`) }; });
-    add(1, () => { const l = pick(R, dl), role = role3(), st = role !== "sales" ? ", 'approved'" : ", 'pending'";
-      const row = (sku, p, q) => `('{{${T(l.id)}}}', 'entry_fix', '${sku}', ${p}, ${q}, 'Sửa ghi sai (giả)'${st})`;
+    // Sửa ghi sai liên tiếp: phần bớt ghi như app (đúng đơn giá đang ghi) hoặc để máy chủ tự chọn (không ghi đơn giá).
+    add(2, () => { const l = pick(R, dl), role = role3(), st = role !== "sales" ? ", 'approved'" : ", 'pending'";
+      const row = (sku, p, q) => `('{{${T(l.id)}}}', 'entry_fix', ${sku ? `'${sku}'` : "null"}, ${p === null ? "null" : p}, ${q}, 'Sửa ghi sai (giả)'${st})`;
+      const free = R() < 0.5;
       let rows, desc;
-      if (R() < 0.5) { const d = l.u === "piece" ? 1 : pick(R, [0.5, 1]); rows = [row(l.sku, l.p, -d)]; desc = `bớt ${d}`; }
-      else { const np = pick(R, PRICES.filter(x => x !== l.p)); rows = [row(l.sku, l.p, -Number(l.q)), row(l.sku, np, Number(l.q))]; desc = `giá ${money(l.p)} → ${money(np)}`; }
-      return { t: "sua_ghi_sai", role, desc: `${ROLE_VI[role]}: Sửa ghi sai dòng ${T(l.id)} (${desc})`,
+      const r = R();
+      if (r < 0.35) { const d = l.u === "piece" ? 1 : pick(R, [0.5, 1]); rows = [free ? row(null, null, -d) : row(l.sku, l.p, -d)]; desc = `bớt ${d}`; }
+      else if (r < 0.5) { const d = l.u === "piece" ? 1 : pick(R, [0.5, 1]), np = pick(R, PRICES); rows = [row(l.sku, np, d)]; desc = `thêm ${d} × ${money(np)}`; }
+      else { const np = pick(R, PRICES.filter(x => x !== l.p)), q = l.u === "piece" ? 1 : pick(R, [0.5, 1, Number(l.q)]);
+        rows = [free ? row(null, null, -q) : row(l.sku, l.p, -q), row(l.sku, np, q)]; desc = `${q} giá ${money(l.p)} → ${money(np)}`; }
+      return { t: "sua_ghi_sai", role, desc: `${ROLE_VI[role]}: Sửa ghi sai dòng ${T(l.id)} (${desc}${free ? ", phần bớt không ghi giá" : ""})`,
         sql: wrap(role, `insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values ${rows.join(", ")};`) }; });
   }
   if (deliv.length) add(1, () => { const o = pick(R, deliv), role = pick(R, ["owner", "sales"]), kind = R() < 0.5 ? "undo_delivery" : "cancel_order", code = pick(R, CODES);
@@ -204,6 +210,18 @@ async function check(pg, env, base) {
     const b = raw.balances.find(x => x.order_id === o.id && x.source_kind === "order" && !x.voided_at);
     const server = b ? Number(b.goods_due) + Number(b.surcharge_due) : null, e = L.effectiveLines(o), app = e.total;   // tiền hàng của đơn đã trừ chiết khấu
     if (server !== null && server !== app) v.push({ r: "R7_don_khop_no", d: `đơn ${env.tok(o.id) || o.id}: máy chủ phải thu ${server}, app tính ${app} (hàng ${e.goods}, thu thêm ${e.surcharge}, chiết khấu còn ${e.discount})` });
+  });
+  // R9 (16/12/2026): phiếu của đơn: tổng các dòng − chiết khấu = tiền hàng; chiết khấu không âm; dòng số lượng 0 không hiện tiền;
+  // tiền hàng đã duyệt không âm.
+  (c ? c.orders : []).filter(o => o.status === "delivered").forEach(o => {
+    const e = L.effectiveLines(o), sum = e.rows.reduce((x, r) => x + r.amount, 0), tag = `đơn ${env.tok(o.id) || o.id}`;
+    if (sum - e.discount !== e.goods) v.push({ r: "R9_phieu", d: `${tag}: tổng dòng ${sum} − chiết khấu ${e.discount} ≠ tiền hàng ${e.goods}` });
+    if (e.discount < 0) v.push({ r: "R9_phieu", d: `${tag}: chiết khấu âm ${e.discount}` });
+    const z = e.rows.find(r => r.qty === 0 && r.amount !== 0);
+    if (z) v.push({ r: "R9_phieu", d: `${tag}: dòng số lượng 0 hiện tiền ${z.amount}` });
+    const neg = e.rows.find(r => r.amount < 0 || r.qty < 0);
+    if (neg) v.push({ r: "R9_phieu", d: `${tag}: dòng âm ${neg.qty} / ${neg.amount}` });
+    if (e.goods < 0) v.push({ r: "R9_phieu", d: `${tag}: tiền hàng âm ${e.goods}` });
   });
   // R8: lãi tháng app = máy chủ (so phần lệch với lúc bắt đầu chuỗi, vì CSDL dùng chung nhiều chuỗi).
   const [y, mm] = raw.today.split("-").map(Number), from = raw.today.slice(0, 8) + "01", to = new Date(Date.UTC(y, mm, 0)).toISOString().slice(0, 10);

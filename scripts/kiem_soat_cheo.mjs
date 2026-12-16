@@ -85,5 +85,10 @@ chk("C3.D", { goods: 160000, surcharge: 0, discount: 0, lines: [{ id: "l1", sku:
   adjustments: [adj("entry_fix", -1, 80000, -80000), adj("entry_fix", 1, 45000, 45000), adj("return", -1, 80000, -62500)] },
   { name: "còn 1 kg, 62.500, chiết khấu 0", f: e => e.rows.length === 1 && e.rows[0].qty === 1 && e.rows[0].amount === 62500 && e.discount === 0 });
 
+// Bộ thử ngẫu nhiên 16/12: 3 cái × 33.333 giảm giá 99.999 (giá trị 0), Sửa ghi sai thêm 1 cái 80.000, trả 1 cái (máy chủ −20.000).
+chk("C3.E", { goods: 99999, surcharge: 0, discount: 0, lines: [{ id: "l1", sku: "SP01", unit: "piece", qty: 3, price: 33333, amount: 99999 }],
+  adjustments: [adj("price_change", 0, 33333, -99999), adj("entry_fix", 1, 80000, 80000), adj("return", -1, 33333, -20000)] },
+  { name: "không dòng âm: 2 cái 40.000 và 1 cái 20.000", f: e => e.rows.every(r => r.amount >= 0) && e.goods === 60000 && e.rows.reduce((x, r) => x + r.amount, 0) === 60000 });
+
 console.log(`Soát chéo (logic): ${pass} đạt, ${fail} không đạt`);
 process.exit(fail ? 1 : 0);

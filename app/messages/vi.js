@@ -142,6 +142,7 @@ window.HH86_MESSAGES = {
   "error.HH86_OWNER_APPROVAL_REQUIRED": "Việc này cần chủ duyệt.",
   "error.permission": "Bạn không có quyền làm việc này.",
   "error.duplicateCode": "Mã khách bị trùng, hãy thử lại.",
+  "error.logoutStuck": "Chưa đăng xuất hẳn được trên máy này (trình duyệt chưa xóa phiên đăng nhập). App đã khóa để không lộ dữ liệu. Kiểm tra mạng rồi tải lại trang; nếu vẫn hiện thông báo này, xóa dữ liệu trang web trong cài đặt trình duyệt.",
   "error.session": "Phiên đăng nhập đã hết. Hãy đăng nhập lại.",
   "error.network": "Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.",
   "error.unknown": "Có lỗi chưa rõ nguyên nhân. Thử lại, nếu vẫn lỗi thì báo chủ.",

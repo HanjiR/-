@@ -688,6 +688,16 @@
       if (to) to.amount += r.amount; else discount -= r.amount;
       r.amount = 0;
     });
+    // Một sản phẩm trên một dòng có nhiều mức giá mà một dòng hiển thị bị âm (đổi giá dồn vào dòng gốc rồi trả bớt):
+    // chia lại tổng tiền của sản phẩm đó cho các dòng theo số lượng, như máy chủ tính (giá trị còn lại chia đều theo số lượng).
+    const grp = {};
+    rows.forEach(r => { if (r.qty > 0) (grp[r.lineId + "|" + r.sku] = grp[r.lineId + "|" + r.sku] || []).push(r); });
+    Object.values(grp).forEach(g => {
+      if (g.length < 2 || !g.some(r => r.amount < 0)) return;
+      const total = g.reduce((x, r) => x + r.amount, 0), qty = g.reduce((x, r) => x + r.qty, 0);
+      let left = total;
+      g.forEach((r, i) => { r.amount = i === g.length - 1 ? left : pgRound(total * r.qty / qty); left -= r.amount; });
+    });
     const pending = (o.adjustments || []).some(a => a.status === "pending");
     return { rows: rows.filter(r => r.qty !== 0 || r.amount !== 0), goods, surcharge, discount, total: goods + surcharge, adjusted: any, pending };
   }

@@ -6,6 +6,7 @@
 -- Mục 1: 2 kg × 80.000, Sửa ghi sai thành 100.000, giảm giá 40.000, trả hết: nợ về 0 (trước bị chặn HH86_ORDER_NET_NEGATIVE).
 -- Mục 2a: đổi giá giảm không được làm giá trị còn lại của dòng âm (trước chỉ kiểm theo cả đơn).
 -- Mục 2b: trả hàng, giao thiếu, giao nhầm, Sửa ghi sai bớt không bao giờ làm tăng tiền hàng.
+-- Thêm (bộ thử ngẫu nhiên 16/12): không đổi giá dòng không còn hàng; Sửa ghi sai bớt không ghi đơn giá thì chọn mức giá còn hàng như trả hàng.
 -- Đơn giá ghi trên phần bớt vẫn chọn như cũ (mức giá đủ số lượng) để phiếu hiện đúng dòng.
 
 -- Số lượng còn của một mức giá trên dòng (tính cả phần bớt đang chờ duyệt). Chỉ dùng để chọn đơn giá ghi trên phần bớt.
@@ -87,11 +88,18 @@ declare
   l record;
   s record;
 begin
-  if p_new.kind <> 'price_change' or coalesce(p_new.goods_change, 0) >= 0 then
+  if p_new.kind <> 'price_change' then
     return;
   end if;
   select * into l from public.order_lines where id = p_new.order_line_id;
   select * into s from private.bucket_state(l.id, l.sku, l.unit_price, p_new.id, false);
+  -- Dòng không còn hàng (trả hết, giao thiếu hết): không đổi giá (tăng giá sẽ thành nợ không có hàng).
+  if s.q <= 0 then
+    raise exception 'HH86_ADJUST_TOO_MUCH' using hint = 'Dòng này không còn hàng để đổi giá.';
+  end if;
+  if coalesce(p_new.goods_change, 0) >= 0 then
+    return;
+  end if;
   if s.v + coalesce((select sum(a.goods_change) from public.order_adjustments a
                       where a.order_line_id = l.id and a.kind = 'price_change' and a.status = 'pending' and a.goods_change < 0
                         and a.id is distinct from p_new.id), 0)
@@ -192,7 +200,7 @@ begin
       end if;
       new.unit_price := line_price;
       -- Mục 1: bớt hàng không ghi giá lấy nhóm giá gốc của dòng nếu đủ số, không thì nhóm giá khác của dòng đủ số.
-      if coalesce(new.qty_change, 0) < 0 and new.kind in ('short', 'return', 'wrong_item') then
+      if coalesce(new.qty_change, 0) < 0 and new.kind in ('short', 'return', 'wrong_item', 'entry_fix') then
         take := -new.qty_change;
         if private.price_qty(new.order_line_id, new.sku, line_price, new.id) < take then
           select x.p into pick from (

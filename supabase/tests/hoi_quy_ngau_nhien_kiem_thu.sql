@@ -300,6 +300,22 @@ select t.ok('4B.07 Trả hết dòng giá trị âm: nợ không tăng (≤ 450.
 select t.ok('4B.08 Không có lần trả, giao thiếu, giao nhầm (bớt) nào làm tăng tiền hàng', not exists (select 1 from public.order_adjustments
   where kind in ('short', 'return', 'wrong_item') and qty_change < 0 and goods_change > 0));
 
+-- Bộ thử ngẫu nhiên 16/12: không đổi giá dòng đã trả hết (tăng giá thành nợ không có hàng).
+select t.don('20000000-0000-0000-0000-0000000004c1', '50000000-0000-0000-0000-0000000004c1', :C0, 'T-CM-1', 1, 100000);
+select t.runs('ghi trả hàng 04c1', $q$ select t.tra('60000000-0000-0000-0000-0000000004c1', '50000000-0000-0000-0000-0000000004c1', 1) $q$);
+select t.blocked_with('4C.01 Tăng giá dòng đã trả hết: bị chặn', 'HH86_ADJUST_TOO_MUCH', $q$
+  insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status) values ('50000000-0000-0000-0000-0000000004c1', 'price_change', 20000, 'Tăng giá (giả)', 'approved') $q$);
+select t.ok('4C.02 Nợ vẫn 0', t.no('20000000-0000-0000-0000-0000000004c1') = 0, t.no('20000000-0000-0000-0000-0000000004c1')::text);
+-- Sửa ghi sai bớt không ghi đơn giá: lấy mức giá còn hàng (3 cái × 100.000: sửa 1 cái thành 33.333, giao thiếu 2, rồi bớt 1 không ghi giá).
+select t.don('20000000-0000-0000-0000-0000000004c2', '50000000-0000-0000-0000-0000000004c2', :C0, 'T-HOP', 3, 100000);
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+  ('50000000-0000-0000-0000-0000000004c2', 'entry_fix', 'T-HOP', 100000, -1, 'Sửa giá (giả)', 'approved'),
+  ('50000000-0000-0000-0000-0000000004c2', 'entry_fix', 'T-HOP', 33333, 1, 'Sửa giá (giả)', 'approved');
+insert into public.order_adjustments (order_line_id, kind, qty_change, reason, status) values ('50000000-0000-0000-0000-0000000004c2', 'short', -2, 'Thiếu (giả)', 'approved');
+insert into public.order_adjustments (order_line_id, kind, qty_change, reason, status) values ('50000000-0000-0000-0000-0000000004c2', 'entry_fix', -1, 'Bớt (giả)', 'approved');
+select t.ok('4C.03 Phần bớt ghi đơn giá 33.333 (mức còn hàng), không để mức 100.000 thành số âm',
+  (select unit_price = 33333 from public.order_adjustments where order_line_id = '50000000-0000-0000-0000-0000000004c2' and reason = 'Bớt (giả)')
+  and t.no('20000000-0000-0000-0000-0000000004c2') = 0, t.no('20000000-0000-0000-0000-0000000004c2')::text);
 -- Kết quả -----------------------------------------------------------------------------------
 select t.as_admin();
 \pset pager off
