@@ -92,5 +92,47 @@ for (let k = 0; k < 20; k++) {
   if (k === 19) ok("3.02 Xáo thứ tự ngẫu nhiên 20 lần: cùng một phiếu", true);
 }
 
+// ===== Codex soát b324109 (16/12/2026) =====
+const T = n => "2026-12-02T0" + n + ":00:00Z";
+// Mục 1 (tràn): 2 kg × 100.000 + Sửa ghi sai 2 kg × 200.000, đã trả 1 kg ở mức 100.000. Trả tiếp 2 kg: lấy 1 kg mức 100.000 rồi tràn 1 kg
+// sang mức 200.000: −300.000 (máy chủ, bộ thử SQL 5A).
+const o5 = { goods: 200000, surcharge: 0, discount: 0, lines: [line1(2, 100000)], adjustments: [
+  adj("entry_fix", 2, 200000, 400000, { id: "e1", at: T(1) }), adj("return", -1, 100000, -100000, { id: "r1", at: T(2) })] };
+ok("5A.01 Xem trước trả 2 kg: tràn sang mức sau, −300.000", tryv(() => L.adjustGoods(o5, { lineId: "l1", kind: "return", qty: -2 })) === -300000,
+  tryv(() => L.adjustGoods(o5, { lineId: "l1", kind: "return", qty: -2 })));
+// Phiếu sau khi máy chủ ghi lần trả tràn (một bản ghi, đơn giá ghi là mức bắt đầu 100.000): còn 1 kg × 200.000, không có dòng âm.
+const o5b = { ...o5, adjustments: [...o5.adjustments, adj("return", -2, 100000, -300000, { id: "r2", at: T(3) })] };
+const e5 = L.effectiveLines(o5b);
+ok("5A.02 Phiếu sau lần trả tràn: còn 1 kg × 200.000 = 200.000, không dòng âm", e5.rows.length === 1 && e5.rows[0].qty === 1 && e5.rows[0].price === 200000
+  && e5.rows[0].amount === 200000 && e5.goods === 200000, e5.rows);
+// Mục 5: 3,5 kg × 100.000, giảm giá 2.000, thêm 3,5 kg × 101.000. Trả 1 kg: −99.429. Đã trả 0,5 kg (−49.714) thì 0,5 kg tiếp: −49.715
+// (cộng dồn từ giá trị gốc của mức: tổng vẫn −99.429).
+const o5c = { goods: 350000, surcharge: 0, discount: 0, lines: [line1(3.5, 100000)], adjustments: [
+  adj("price_change", 0, 100000, -2000, { id: "p1", at: T(1) }), adj("entry_fix", 3.5, 101000, 353500, { id: "e1", at: T(2) })] };
+ok("5B.01 Xem trước trả 1 kg: −99.429", tryv(() => L.adjustGoods(o5c, { lineId: "l1", kind: "return", qty: -1 })) === -99429);
+const o5d = { ...o5c, adjustments: [...o5c.adjustments, adj("return", -0.5, 100000, -49714, { id: "r1", at: T(3) })] };
+ok("5B.02 Lần đầu 0,5 kg −49.714; lần sau 0,5 kg −49.715: cộng lại bằng trả một lần", tryv(() => L.adjustGoods(o5c, { lineId: "l1", kind: "return", qty: -0.5 })) === -49714
+  && tryv(() => L.adjustGoods(o5d, { lineId: "l1", kind: "return", qty: -0.5 })) === -49715, tryv(() => L.adjustGoods(o5d, { lineId: "l1", kind: "return", qty: -0.5 })));
+// Mục 2: yêu cầu trả 1 kg ở mức 100.000 đang chờ: vẫn còn hai mức ĐÃ DUYỆT, app vẫn chặn đổi giá cả dòng.
+const o5e = { goods: 100000, surcharge: 0, discount: 0, lines: [line1(1, 100000)], adjustments: [
+  adj("entry_fix", 1, 200000, 200000, { id: "e1", at: T(1) }), adj("return", -1, 100000, -100000, { id: "r1", at: T(2), status: "pending" })] };
+ok("5D.01 Yêu cầu trả đang chờ: vẫn tính hai mức giá (chặn đổi giá)", tryv(() => L.activePrices(o5e, "l1").length) === 2, tryv(() => L.activePrices(o5e, "l1")));
+// Mục 3: 3 kg × 100.000, chiết khấu 30.000; trả 1 kg (−90.000); hàng hỏng khách chịu 1 kg (+90.000); giảm giá 160.000; trả tiếp 1,5 kg (−15.000);
+// bỏ dòng khách chịu (−90.000). Phiếu đúng: 0,5 kg, tiền trước chiết khấu 10.000, chiết khấu 5.000, ròng 5.000.
+const o5f = { goods: 270000, surcharge: 0, discount: 30000, lines: [line1(3, 100000)], adjustments: [
+  adj("return", -1, 100000, -90000, { id: "r1", at: T(1) }), adj("customer_bears", 1, 100000, 90000, { id: "b1", at: T(2) }),
+  adj("price_change", 0, 100000, -160000, { id: "p1", at: T(3) }), adj("return", -1.5, 100000, -15000, { id: "r2", at: T(4) }),
+  adj("customer_bears", -1, 100000, -90000, { id: "b2", at: T(5) })],
+  returned: [{ id: "g1", lineId: "l1", adjustmentId: "r1", chargeAdjustmentId: "b1", qty: 1, voidedAt: T(5), payer: "customer", condition: "discard" }] };
+const e5f = L.effectiveLines(o5f), s5f = e5f.rows.reduce((x, r) => x + r.amount, 0);
+ok("5E.01 Bỏ dòng khách chịu: 0,5 kg, 10.000 trước chiết khấu, chiết khấu 5.000, ròng 5.000",
+  e5f.rows.length === 1 && e5f.rows[0].qty === 0.5 && e5f.rows[0].amount === 10000 && e5f.discount === 5000 && e5f.goods === 5000 && s5f - e5f.discount === e5f.goods,
+  { rows: e5f.rows, d: e5f.discount, g: e5f.goods });
+// Trước khi bỏ dòng khách chịu (cùng chuỗi, chưa có b2): 1,5 kg; tiền hàng ròng 95.000; chiết khấu không âm, khớp.
+const o5g = { ...o5f, adjustments: o5f.adjustments.slice(0, 4), returned: [{ ...o5f.returned[0], voidedAt: null }] };
+const e5g = L.effectiveLines(o5g), s5g = e5g.rows.reduce((x, r) => x + r.amount, 0);
+ok("5E.02 Trước khi bỏ: khách chịu hoàn đúng phần của lần trả nguồn (chiết khấu không âm, khớp tiền hàng)",
+  e5g.discount >= 0 && s5g - e5g.discount === e5g.goods && e5g.goods === 95000, { rows: e5g.rows, d: e5g.discount, g: e5g.goods });
+
 console.log(`Giá từng mức, phiếu, thứ tự (logic): ${pass} đạt, ${fail} không đạt`);
 process.exit(fail ? 1 : 0);

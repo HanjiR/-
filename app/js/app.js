@@ -92,6 +92,7 @@
     $("login-error").hidden = true;
     const { error } = await sb.auth.signInWithPassword({ email, password });
     $("login-password").value = "";
+    if (!error) clearPending();       // đăng nhập mới thành công: gỡ dấu đăng xuất dở của phiên cũ
     if (error) {
       const k = error.status === 400 || /invalid/i.test(error.message) ? "login.invalid"
         : error.status === 429 ? "login.tooMany" : "login.failed";
@@ -109,9 +110,38 @@
     try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (AUTH_KEY.test(k)) out.push(k); } } catch (_) {}
     return out;
   }
-  function purgeSession() {
+  // Codex b324109 mục 4 (16/12/2026): dấu "đang đăng xuất dở" gắn với dấu vân tay của phiên cũ (băm mã làm mới phiên, không lưu mã),
+  // để không xóa nhầm phiên đăng nhập mới (tab khác, hoặc đăng nhập lại cùng tài khoản). Dấu cũ chỉ là "1": xóa mọi phiên như trước.
+  const PENDING_KEY = "hh86.logoutPending";
+  function hashText(str) {          // băm 53 bit (không dùng cho bảo mật, chỉ để nhận ra đúng phiên)
+    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+  }
+  function storedSessionId() {
+    try {
+      const k = storedSessionKeys().find(x => /-auth-token$/.test(x)); if (!k) return null;
+      const v = JSON.parse(localStorage.getItem(k) || "null");
+      return v && v.refresh_token ? hashText(String(v.refresh_token)) : null;
+    } catch (_) { return null; }
+  }
+  // Xóa phiên trong trình duyệt nếu đó đúng là phiên sid (sid null: xóa mọi phiên). Trả về true khi phiên đó không còn.
+  function purgeSession(sid) {
+    if (sid && storedSessionId() !== sid) return true;
     storedSessionKeys().forEach(k => { try { localStorage.removeItem(k); } catch (_) {} });
     return storedSessionKeys().length === 0;
+  }
+  function readPending() {
+    try {
+      const v = localStorage.getItem(PENDING_KEY); if (!v) return null;
+      if (v === "1") return { sid: null, legacy: true };
+      const x = JSON.parse(v); return x && typeof x === "object" ? { sid: x.sid || null, legacy: false } : null;
+    } catch (_) { return null; }
+  }
+  function clearPending(sid) {
+    try { const p = readPending(); if (!p || sid === undefined || p.sid === sid) localStorage.removeItem(PENDING_KEY); } catch (_) {}
   }
   const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
   function showLocked() {
@@ -122,7 +152,8 @@
   async function logout() {
     epoch++; entered = false; D = null; me = null; state.order = null;
     $("app-shell").hidden = true;
-    try { localStorage.setItem("hh86.logoutPending", "1"); } catch (_) {}
+    const sid = storedSessionId();
+    try { localStorage.setItem(PENDING_KEY, JSON.stringify({ sid })); } catch (_) {}
     try { sb.auth.stopAutoRefresh(); } catch (_) {}
     try {
       const { error } = await withTimeout(sb.auth.signOut(), 5000);
@@ -130,8 +161,8 @@
     } catch (_) {
       try { await withTimeout(sb.auth.signOut({ scope: "local" }), 3000); } catch (_) {}
     }
-    if (!purgeSession()) return showLocked();
-    try { localStorage.removeItem("hh86.logoutPending"); } catch (_) {}
+    if (sid && !purgeSession(sid)) return showLocked();
+    clearPending(sid);
     restart(null);
   }
 
@@ -1741,7 +1772,7 @@
     const ship = ret ? shipToSave(false) : null;
     if (!line) throw userErr("adj.needLine");
     if (of.kind !== "price_change" && !(q > 0)) throw userErr("adj.needQty");
-    if ((of.kind === "short" || of.kind === "return" || of.kind === "wrong_item") && q > line.qty) throw userErr("adj.tooMuch");
+    if ((of.kind === "short" || of.kind === "return" || of.kind === "wrong_item") && q > L.lineLeft(o, line.id)) throw userErr("adj.tooMuch");
     if (line.unit === "piece" && of.kind !== "price_change" && q !== Math.round(q)) throw userErr("adj.wholePieces");
     if (of.kind === "wrong_item" && (!of.toSku || of.toPrice === "" || !(Number(of.toPrice) >= 0))) throw userErr("adj.needTo");
     if (of.kind === "price_change" && !(Math.round(Number(of.amount)) > 0)) throw userErr("adj.needAmount");
@@ -3865,11 +3896,11 @@
     }
     // Lần đăng xuất trước chưa xong (mất mạng, đóng trang giữa chừng): xóa phiên trước khi thư viện đăng nhập kịp đọc lại.
     // Codex 609e71c mục 5 (16/12/2026): dấu chờ đăng xuất nằm ở vùng lưu chung các tab (localStorage), đóng tab không mất dấu.
-    let pendingLogout = false;
-    try { pendingLogout = localStorage.getItem("hh86.logoutPending") === "1"; } catch (_) {}
+    // Chỉ xóa đúng phiên của lần đăng xuất dở; phiên khác (đăng nhập mới) giữ nguyên.
+    const pendingLogout = readPending();
     if (pendingLogout) {
-      if (!purgeSession()) { bind(); showLocked(); return; }
-      try { localStorage.removeItem("hh86.logoutPending"); } catch (_) {}
+      if ((pendingLogout.legacy || pendingLogout.sid) && !purgeSession(pendingLogout.sid)) { bind(); showLocked(); return; }
+      clearPending();
     }
     sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },

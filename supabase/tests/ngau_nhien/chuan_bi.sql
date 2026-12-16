@@ -142,3 +142,41 @@ select json_build_object(
  'today', private.vn_today(),
  'month', private.month_figures(date_trunc('month', private.vn_today())::date)
 ) $$;
+
+-- R11 (Codex b324109, 16/12/2026): trả cùng tổng số lượng một lần hay chia nhiều lần phải ra cùng tổng tiền giảm và cùng nợ đơn.
+-- Thử cả hai cách (chủ ghi, đã duyệt, không ghi cước) trong khối có bắt lỗi rồi hoàn tác, không để lại gì.
+-- Trả về {one: {g, d} hoặc {err}, two: {g, d} hoặc {err}}: g = tổng tiền hàng + thu thêm của các bản ghi vừa thêm, d = nợ đơn sau khi ghi.
+create function nn.thu_tra(p_line uuid, p_parts numeric[]) returns json language plpgsql as $$
+declare
+  oid uuid; one json; two json; ids uuid[]; q numeric; tot numeric := 0; i uuid;
+begin
+  select order_id into oid from public.order_lines where id = p_line;
+  foreach q in array p_parts loop tot := tot + q; end loop;
+  for k in 1..2 loop
+    begin
+      ids := '{}';
+      if k = 1 then
+        i := gen_random_uuid(); ids := ids || i;
+        perform public.hh86_ghi_tra_hang(i, p_line, tot, 'Thử R11 (giả)', 'other', 'approved', null);
+      else
+        foreach q in array p_parts loop
+          i := gen_random_uuid(); ids := ids || i;
+          perform public.hh86_ghi_tra_hang(i, p_line, q, 'Thử R11 (giả)', 'other', 'approved', null);
+        end loop;
+      end if;
+      if k = 1 then
+        one := json_build_object('g', (select sum(goods_change + surcharge_change) from public.order_adjustments where id = any(ids)),
+          'd', (select goods_due + surcharge_due from public.receivable_balances where order_id = oid and source_kind = 'order' and voided_at is null));
+      else
+        two := json_build_object('g', (select sum(goods_change + surcharge_change) from public.order_adjustments where id = any(ids)),
+          'd', (select goods_due + surcharge_due from public.receivable_balances where order_id = oid and source_kind = 'order' and voided_at is null));
+      end if;
+      raise exception 'NN_HOAN_TAC';
+    exception when others then
+      if sqlerrm <> 'NN_HOAN_TAC' then
+        if k = 1 then one := json_build_object('err', sqlerrm); else two := json_build_object('err', sqlerrm); end if;
+      end if;
+    end;
+  end loop;
+  return json_build_object('one', one, 'two', two);
+end $$;

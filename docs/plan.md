@@ -1505,7 +1505,7 @@ Việc cần làm:
     - **Mục 6** (app, commit `ec00c55`): đăng xuất, hết phiên, hoặc tab khác đăng nhập tài khoản khác thì **tải lại hẳn trang**; phản hồi về muộn của phiên cũ bị bỏ. Bộ thử trình duyệt mới `thu_trinh_duyet_doi_tai_khoan.cjs`: chủ xem Chi phí tháng, đăng xuất, kế toán đăng nhập cùng trang không thấy số Lương (mạng thường, mạng chậm, tải lỗi; mã cũ hỏng 3 ca).
     - 15/12/2026 **đã áp và đưa lên** (chủ duyệt): bản chạy thử có đủ đến `20261215300000` (trước khi áp: 24/24 bộ thử đạt trên bản chạy thử, trong giao dịch rồi hủy). App lên Cloudflare: Version `44b9fa97`, 13/13 file khớp (lần kiểm đầu ngay sau khi đưa lên còn bản cũ của `logic.js` trong bộ nhớ đệm, kiểm lại thì khớp). Sao lưu thủ công: 31/31 bảng. Bộ thử ngẫu nhiên: quy tắc cọc sửa để tính cả cọc được trả lại (chỉ sửa test). Chờ chủ tự thử trên điện thoại.
 
-  - **16/12/2026: hai lượt sửa theo Codex. CHƯA áp lên bản chạy thử, CHƯA đưa lên Cloudflare.** Theo lời chủ: chờ Codex soát lại rồi mới triển khai bản thử.
+  - **16/12/2026: ba lượt sửa theo Codex. CHƯA áp lên bản chạy thử, CHƯA đưa lên Cloudflare.** Theo lời chủ: chờ Codex soát lại rồi mới triển khai bản thử.
     - **Lượt 1** (Codex soát `cdb5910`–`291cabc`; commit `d2287d7`, `531f509`, `6c910dd`, `609e71c`; migration `20261216100000_gia_tri_con_lai_dong.sql`):
       - Trả hết sau khi Sửa ghi sai rồi đổi giá: nợ về 0, không còn bị chặn.
       - Đổi giá giảm không làm âm giá trị của dòng.
@@ -1533,6 +1533,25 @@ Việc cần làm:
       - **Mục 3:** app tải dòng đơn theo (lúc tạo, mã) và điều chỉnh theo (lúc có hiệu lực, lúc ghi, mã), rồi xếp lại trong `logic.js`. Đảo hoặc xáo thứ tự bản ghi vẫn ra cùng một phiếu (trước: chiết khấu trên phiếu đổi theo thứ tự).
       - **Mục 4:** ví dụ Codex (1 kg × 100.000 + Sửa ghi sai 1 kg × 101.000, thu thêm 4,5%) nay trả 1 kg một lần hay hai lần 0,5 kg đều ra cùng số; hết lệch nhờ mục 1. Còn lại trường hợp làm tròn từng lần đã ghi ở "Việc để làm sau" (9.045 → 9.046).
       - **Mục 5:** dấu "đang đăng xuất dở" chuyển từ vùng lưu của một tab sang vùng lưu chung (`localStorage`). Đăng xuất lúc mạng treo rồi đóng tab ngay, mở tab mới thì không vào lại tài khoản cũ.
+
+    - **Lượt 3** (Codex soát `b324109`, 4 mục; migration `20261216200000_tra_tran_muc_gia.sql`, chỉ sửa hàm, không thêm cột, không đổi quyền):
+      - **Mục 1, sai tiền. Quy tắc mới (chủ duyệt phương án tràn, 16/12/2026):** trả hàng lấy mức giá được thêm **sớm nhất** trước (mức của dòng gốc luôn đứng đầu), hết mức đó thì **tràn** sang mức kế tiếp **trong cùng một lần ghi**. Trả một lần hay chia nhiều lần ra cùng số tiền.
+        - Không còn lỗi "dòng có nhiều mức giá, hãy ghi rõ đơn giá" khi trả hàng: máy chủ tự chia phần bớt cho các mức.
+        - Ví dụ Codex: 2 kg × 100.000, Sửa ghi sai thêm 2 kg × 200.000, đã trả 1 kg. Trả tiếp 2 kg một lần hay hai lần 1 kg đều giảm 300.000 (1 kg ở 100.000 + 1 kg ở 200.000).
+        - Cách tính giá trị mỗi phần: lấy giá trị gốc của mức (số lượng và tiền lúc thêm hoặc đổi giá gần nhất), tính giá trị **cộng dồn** của phần còn lại rồi lấy chênh lệch. Nhờ vậy chia nhỏ không cộng dồn sai số làm tròn.
+        - **Mục 5 của Codex đã giải được bằng cách này:** 3,5 kg × 100.000, đổi giá giảm 2.000, thêm 3,5 kg × 101.000, trả 1 kg một lần hay 0,5 + 0,5 kg nay ra cùng số (trước lệch 248.571 / 248.572).
+        - Khoản thu thêm khi bớt hàng nay **luôn tính cộng dồn**: thu thêm của (tiền hàng sau lần này) trừ thu thêm của (tiền hàng trước lần này). Trước đây đơn không chiết khấu tính riêng từng lần, nên chia lần có thể lệch 1 đồng.
+        - App xem trước (`logic.js`: `skuReplay`, `adjustGoods`) và phiếu dùng **cùng công thức** với máy chủ (`private.sku_replay`).
+      - **Mục 2:** chốt chặn đổi giá cả dòng chỉ đếm mức giá còn hàng **đã duyệt**, không đếm phần giữ chỗ của yêu cầu trả đang chờ duyệt. Kiểm cả lúc gửi lẫn lúc duyệt. Ví dụ: dòng có hai mức, bán hàng gửi yêu cầu trả hết mức gốc, thì vẫn chặn đổi giá; từ chối yêu cầu trả xong nợ vẫn đúng.
+      - **Mục 3:** bỏ dòng "hàng hỏng khách chịu" thì phiếu đảo đúng phần đã ghi theo **lần trả nguồn** (trước và sau chiết khấu, cộng dồn), không lấy theo giá hiện tại của dòng. Ví dụ Codex nay ra: số lượng 0,5 kg, tiền trước chiết khấu 10.000, chiết khấu 5.000, còn 5.000 (trước: −1.429 và −6.429).
+      - **Mục 4:** dấu "đang đăng xuất dở" nay gắn với **mã phiên cũ** (mã băm, không chứa khóa phiên). Đăng nhập thành công thì gỡ dấu. Lúc tải lại chỉ xóa phiên khi phiên đang lưu đúng là phiên cũ. Bộ thử trình duyệt mới: hai tab mở sẵn (tab A đăng xuất lúc mạng treo, tab B đăng nhập lại kế toán hoặc chính chủ), tải lại tab B và mở tab mới vẫn vào app (mã cũ hỏng 6 ca).
+      - Bộ thử ngẫu nhiên thêm:
+        - **R11:** thử trả cùng tổng số lượng một lần và chia 2–3 lần (rồi hoàn tác), tổng tiền giảm và nợ đơn phải bằng nhau; một cách được thì cách kia cũng phải được.
+        - **R12:** đổi giá cả dòng bị chặn vì nhiều mức giá khi và chỉ khi số mức giá đã duyệt (app tính) lớn hơn 1.
+        - R9 kiểm thêm số lượng từng sản phẩm trên phiếu bằng số máy chủ.
+        - Hai kịch bản nhiều bước: (b) bán hàng gửi yêu cầu trả, chủ đổi giá cả dòng, rồi duyệt hoặc từ chối; (c) hàng hỏng khách chịu, đổi giá, trả tiếp (R10 xem trước), rồi bỏ dòng khách chịu (R9 kiểm phiếu).
+      - Bộ thử SQL `hoi_quy_ngau_nhien` thêm một trigger **chỉ trong bài thử** để mỗi bản ghi có giờ thật. Lý do: cả bài chạy trong một giao dịch nên mọi bản ghi cùng giờ, thứ tự mức giá thành ngẫu nhiên.
+      - Còn lại: các bản ghi thêm **trong cùng một lần gọi** (cùng giờ) được xếp theo mã; app và máy chủ xếp giống nhau.
 
 **Việc để làm sau:**
 - (ghi 14/12/2026) Chủ hủy đơn **chưa giao** kèm cước vẫn là hai lần gọi máy chủ (đổi đơn sang đã hủy, rồi ghi cước). Làm thành một lần gọi, chống ghi lặp, như `hh86_ghi_huy_giao`.

@@ -236,12 +236,78 @@ async function offline(browser, mode) {
   await ctx.close();
 }
 
+// Codex b324109 mục 4 (16/12/2026): dấu "đăng xuất dở" chỉ được xóa đúng phiên cũ.
+// Tab B mở sẵn màn đăng nhập; tab A (chủ) đăng xuất lúc mạng treo rồi đóng; tab B đăng nhập ("ketoan": kế toán; "lai": chủ đăng nhập lại),
+// tải lại trang: vẫn ở trong app với phiên mới, không bị xóa.
+async function twoTabs(browser, mode) {
+  const ctx = await browser.newContext({ viewport: { width: 420, height: 900 } });
+  const errs = [], hung = [];
+  let net = true;
+  const isK = req => /eyJzdWIiOiIyIn0/.test(req.headers()["authorization"] || "");
+  await ctx.route("https://mock.supabase.co/**", async rt => {
+    const req = rt.request(), u = new URL(req.url());
+    if (!net && u.pathname.startsWith("/auth/")) return new Promise(res => hung.push(() => { rt.abort("internetdisconnected").catch(() => {}); res(); }));
+    const n = Math.floor(Date.now() / 1000);
+    if (u.pathname === "/auth/v1/token") {
+      const k = mode === "ketoan" && u.searchParams.get("grant_type") === "password";
+      return rt.fulfill({ json: { access_token: k ? "x.eyJzdWIiOiIyIn0.x" : "x.eyJzdWIiOiIxIn0.x", token_type: "bearer", expires_in: 3600, expires_at: n + 3600,
+        refresh_token: u.searchParams.get("grant_type") === "password" ? "r-moi" : "r3",
+        user: { id: k ? UK : UO, aud: "authenticated", role: "authenticated", email: k ? "ketoan@vidu.test" : "chu@vidu.test" } } });
+    }
+    if (u.pathname === "/auth/v1/logout") return rt.fulfill({ status: 204, body: "" });
+    if (u.pathname.startsWith("/auth/v1/user")) return rt.fulfill({ json: { id: isK(req) ? UK : UO, aud: "authenticated", role: "authenticated", email: "nguoithu@vidu.test" } });
+    if (u.pathname.startsWith("/auth/")) return rt.fulfill({ json: {} });
+    if (u.pathname.startsWith("/rest/v1/rpc/")) return rt.fulfill({ json: u.pathname.endsWith("hh86_so_lieu_thang") ? (isK(req) ? figK() : fig()) : u.pathname.endsWith("hh86_tien_tuan") ? [{}] : null });
+    const tbl = u.pathname.split("/").pop(), single = /pgrst\.object/.test(req.headers()["accept"] || "");
+    const prof = isK(req) ? { id: UK, full_name: "Kế toán thử", role: "accountant", is_active: true } : { id: UO, full_name: "Chủ thử", role: "owner", is_active: true };
+    if (tbl === "profiles") return rt.fulfill({ json: single ? prof : [prof] });
+    if (COST[tbl]) return rt.fulfill({ json: COST[tbl] });
+    if (tbl === "monthly_expenses") return rt.fulfill({ json: isK(req) ? ME.filter(e => e.category_id !== 2) : ME });
+    return rt.fulfill({ json: T[tbl] !== undefined ? T[tbl] : [] });
+  });
+  const M = `[haitab-${mode}]`;
+  const open = async () => { const pg = await ctx.newPage(); pg.on("pageerror", e => errs.push(e.message)); await pg.goto(`http://localhost:${PORT}/`);
+    await pg.waitForSelector("#app-shell:not([hidden]), #screen-login:not([hidden])", { timeout: 15000 }); await pg.waitForTimeout(800); return pg; };
+  const inApp = pg => pg.evaluate(() => !document.getElementById("app-shell").hidden);
+  // Tab B mở trước, chưa có phiên: màn đăng nhập.
+  const pB = await open();
+  ok(`${M} tab B mở sẵn màn đăng nhập`, !(await inApp(pB)));
+  // Chủ có phiên (đặt sẵn), mở tab A: vào app.
+  await pB.evaluate(() => { const n = Math.floor(Date.now() / 1000);
+    localStorage.setItem("sb-mock-auth-token", JSON.stringify({ access_token: "x.eyJzdWIiOiIxIn0.x", token_type: "bearer", expires_in: 3600, expires_at: n + 3600, refresh_token: "r-chu", user: { id: "u" } })); });
+  const pA = await open();
+  ok(`${M} tab A: chủ trong app`, await inApp(pA));
+  // Mạng treo, phiên hết hạn, chủ bấm Đăng xuất ở tab A rồi đóng tab ngay.
+  net = false;
+  await pA.evaluate(() => { const k = Object.keys(localStorage).find(x => /^sb-.*-auth-token$/.test(x)); const v = JSON.parse(localStorage.getItem(k)); v.expires_at = 1; localStorage.setItem(k, JSON.stringify(v)); });
+  await pA.click("#logout"); await pA.waitForTimeout(300);
+  ok(`${M} dấu đăng xuất dở đã ghi (gắn với phiên cũ, không chứa mã phiên)`, await pA.evaluate(() => { const v = localStorage.getItem("hh86.logoutPending") || "";
+    return v !== "" && v !== "1" && !v.includes("r-chu"); }));
+  await pA.close();
+  net = true; hung.splice(0).forEach(f => f());
+  // Tab B đăng nhập.
+  await pB.fill("#login-email", mode === "ketoan" ? "ketoan@vidu.test" : "chu@vidu.test"); await pB.fill("#login-password", "matkhau-gia");
+  await pB.click("#login-submit");
+  await pB.waitForSelector("#app-shell:not([hidden])", { timeout: 15000 }).catch(() => {});
+  ok(`${M} tab B đăng nhập vào app`, await inApp(pB));
+  await pB.reload();
+  await pB.waitForSelector("#app-shell:not([hidden]), #screen-login:not([hidden])", { timeout: 15000 });
+  await pB.waitForTimeout(1500);
+  ok(`${M} tải lại tab B: vẫn trong app, phiên mới không bị xóa`, await inApp(pB) && await pB.evaluate(() => Object.keys(localStorage).some(k => /^sb-.*-auth-token$/.test(k))));
+  // Mở thêm một tab: cũng vào app với phiên mới.
+  const pC = await open();
+  ok(`${M} mở tab mới: vào app với phiên mới`, await inApp(pC));
+  ok(`${M} không có lỗi trang`, errs.length === 0, errs);
+  await ctx.close();
+}
+
 (async () => {
   await new Promise(res => srv.listen(PORT, res));
   const browser = await chromium.launch();
   try {
     for (const m of ["thuong", "cham", "loi"]) await run(browser, m);
     for (const m of ["matmang", "khongxoa", "dongtab"]) await offline(browser, m);
+    for (const m of ["ketoan", "lai"]) await twoTabs(browser, m);
   } finally { await browser.close(); srv.close(); }
   console.log(`Đổi tài khoản: ${pass} đạt, ${fail} không đạt`);
   process.exit(fail ? 1 : 0);

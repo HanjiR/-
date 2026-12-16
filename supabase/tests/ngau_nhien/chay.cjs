@@ -64,7 +64,9 @@ function shipJson(R) {
 const shipVi = s => !s ? "" : s.payer_case === "customer_paid" ? ", cước: khách tự trả nhà xe" : `, cước: ${s.payer_case === "shop_billed" ? "HH86 trả hộ, khách chịu" : "HH86 chịu"} ${money(s.amount)}`;
 const pick = (R, a) => a[Math.floor(R() * a.length)];
 
-function gen(R, st, env, seqNo, k) {
+function gen(R, st, env, seqNo, k, queue) {
+  // Kịch bản nhiều bước (Codex b324109): các bước sau nằm trong hàng đợi, lấy ra trước mọi thao tác ngẫu nhiên.
+  while (queue && queue.length) { const op = queue.shift()(k); if (op) return op; }
   const T = x => env.tok(x);
   const orders = st.orders.filter(o => T(o.id));
   const deliv = orders.filter(o => o.st === "delivered"), conf = orders.filter(o => o.st === "confirmed");
@@ -116,7 +118,7 @@ function gen(R, st, env, seqNo, k) {
     // 16/12/2026: đổi giá nhiều lần liên tiếp, kể cả giảm vượt giá trị dòng (máy chủ phải chặn).
     add(2, () => { const l = pick(R, dl), role = role3(), g = Math.round(Number(l.q) * l.p);
       const a = pick(R, [-10000, -50000, -Math.round(g / 2), -Math.round(g / 3), 20000, -g, -(g + 1), -(g + 50000)]), st = role !== "sales" ? ", 'approved'" : ", 'pending'";
-      return { t: "doi_gia", role, desc: `${ROLE_VI[role]}: đổi giá dòng ${T(l.id)} ${a > 0 ? "+" : ""}${money(a)}`,
+      return { t: "doi_gia", role, pc: T(l.id), desc: `${ROLE_VI[role]}: đổi giá dòng ${T(l.id)} ${a > 0 ? "+" : ""}${money(a)}`,
         sql: wrap(role, `insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status) values ('{{${T(l.id)}}}', 'price_change', ${a}, 'Đổi giá (giả)'${st});`) }; });
     // Sửa ghi sai liên tiếp: phần bớt ghi như app (đúng đơn giá đang ghi) hoặc để máy chủ tự chọn (không ghi đơn giá).
     add(2, () => { const l = pick(R, dl), role = role3(), st = role !== "sales" ? ", 'approved'" : ", 'pending'";
@@ -137,14 +139,51 @@ function gen(R, st, env, seqNo, k) {
     const bks = (st.bk || []).filter(b => T(b.l) && dl.some(l => l.id === b.l));
     if (bks.length) add(3, () => { const b = pick(R, bks), l = dl.find(x => x.id === b.l), role = role3(), stt = role !== "sales" ? ", 'approved'" : ", 'pending'";
       if (R() < 0.35) { const a = pick(R, [-10000, -20000, 30000, -Math.round(Number(b.q) * b.p)]);
-        return { t: "doi_gia_nhieu_muc", role, desc: `${ROLE_VI[role]}: đổi giá dòng ${T(l.id)} (đang có mức ${money(b.p)}) ${a > 0 ? "+" : ""}${money(a)}`,
+        return { t: "doi_gia_nhieu_muc", role, pc: T(l.id), desc: `${ROLE_VI[role]}: đổi giá dòng ${T(l.id)} (đang có mức ${money(b.p)}) ${a > 0 ? "+" : ""}${money(a)}`,
           sql: wrap(role, `insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status) values ('{{${T(l.id)}}}', 'price_change', ${a}, 'Đổi giá (giả)'${stt});`) }; }
       const q = l.u === "piece" ? 1 : R() < 0.5 ? Number(b.q) : Math.min(0.5, Number(b.q)), np = pick(R, PRICES.filter(x => x !== b.p));
       const pv = [{ id: `a${k}x0`, line: T(l.id), kind: "entry_fix", sku: l.sku, price: b.p, qty: -q }, { id: `a${k}x1`, line: T(l.id), kind: "entry_fix", sku: l.sku, price: np, qty: q }];
       return { t: "sua_muc_gia", role, desc: `${ROLE_VI[role]}: Sửa ghi sai dòng ${T(l.id)}: ${q} × ${money(b.p)} → ${money(np)}`, pv,
         sql: wrap(role, `insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values ${pv.map(x =>
           `('{{${x.id}}}', '{{${x.line}}}', 'entry_fix', '${x.sku}', ${x.price}, ${x.qty}, 'Sửa ghi sai (giả)'${stt})`).join(", ")};`) }; });
+    // R11 (Codex b324109): thử trả cùng tổng số lượng một lần và chia 2–3 lần (chủ, đã duyệt), hoàn tác ngay, so tiền giảm và nợ đơn.
+    add(2, () => { const l = pick(R, dl);
+      let tot = l.u === "piece" ? pick(R, [2, 3]) : pick(R, [1, 1.5, 2, 3, Number(l.q)]);
+      const step = l.u === "piece" ? 1 : 0.5;
+      let units = Math.round(tot / step); if (units < 2) { units = 2; tot = 2 * step; }
+      const np = Math.min(units, R() < 0.6 ? 2 : 3), cuts = [];
+      while (cuts.length < np - 1) { const c = 1 + Math.floor(R() * (units - 1)); if (!cuts.includes(c)) cuts.push(c); }
+      cuts.sort((x, y) => x - y);
+      const parts = [...cuts, units].map((c, i, a) => (c - (i ? a[i - 1] : 0)) * step);
+      return { t: "thu_r11", role: "owner", r11: true, desc: `Chủ: thử trả ${tot} của dòng ${T(l.id)} một lần so với ${parts.join(" + ")} (hoàn tác)`,
+        sql: wrap("owner", `select nn.thu_tra('{{${T(l.id)}}}', array[${parts.join(", ")}]::numeric[]);`) }; });
+    // (b) Codex b324109 mục 2: bán hàng gửi yêu cầu trả (chờ duyệt), chủ đổi giá cả dòng, rồi duyệt hoặc từ chối yêu cầu trả.
+    // Ưu tiên dòng đang có nhiều mức giá; yêu cầu trả hay lấy đúng số của dòng gốc (giữ chỗ hết một mức).
+    const multi = dl.filter(l => (st.bk || []).some(x => x.l === l.id));
+    add(multi.length ? 3 : 1.5, () => { const l = multi.length && R() < 0.7 ? pick(R, multi) : pick(R, dl), code = pick(R, CODES), rid = `r${k}`;
+      const q = l.u === "piece" ? 1 : multi.includes(l) && R() < 0.6 ? Number(l.q) : pick(R, [0.5, 1]);
+      const g = Math.round(Number(l.q) * l.p), a = pick(R, [-10000, -Math.round(g / 3), 20000, -Math.round(g / 2)]), yes = R() < 0.6;
+      queue.push(k2 => ({ t: "doi_gia", role: "owner", pc: T(l.id), desc: `Chủ: đổi giá dòng ${T(l.id)} ${a > 0 ? "+" : ""}${money(a)} (đang chờ duyệt trả ${rid})`,
+        sql: wrap("owner", `insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status) values ('{{${T(l.id)}}}', 'price_change', ${a}, 'Đổi giá (giả)', 'approved');`) }));
+      queue.push(k2 => ({ t: "duyet_tra_cho", role: "owner", desc: `Chủ: ${yes ? "duyệt" : "từ chối"} yêu cầu trả ${rid}`,
+        sql: wrap("owner", `update public.order_adjustments set status = '${yes ? "approved" : "rejected"}' where id = '{{${rid}}}';`) }));
+      return { t: "tra_cho_doi_gia", role: "sales", desc: `Bán hàng: gửi yêu cầu trả ${rid} ${q} của dòng ${T(l.id)} (lý do ${code})`,
+        sql: wrap("sales", `select public.hh86_ghi_tra_hang('{{${rid}}}', '{{${T(l.id)}}}', ${q}, 'Lý do giả', '${code}', 'pending', null);`) }; });
   }
+  // (c) Codex b324109 mục 3: hàng hỏng khách chịu theo một lần trả, đổi giá dòng, trả tiếp (R10 xem trước), rồi bỏ dòng khách chịu (R9 kiểm phiếu).
+  const retsD = st.rets.filter(r => T(r.id) && deliv.some(o => o.id === r.o) && st.lines.some(l => l.id === r.line && T(l.id)));
+  if (retsD.length) add(1.5, () => { const src = pick(R, retsD), l = st.lines.find(x => x.id === src.line), gid = `g${k}`;
+    const q = l.u === "piece" ? 1 : Math.min(pick(R, [0.5, 1]), Number(src.q)), g = Math.round(Number(l.q) * l.p);
+    const a = pick(R, [-10000, -Math.round(g / 3), -Math.round(g / 2), 20000]), q2 = l.u === "piece" ? 1 : pick(R, [0.5, 1, 1.5]);
+    queue.push(k2 => ({ t: "doi_gia", role: "owner", pc: T(l.id), desc: `Chủ: đổi giá dòng ${T(l.id)} ${a > 0 ? "+" : ""}${money(a)} (sau khách chịu ${gid})`,
+      sql: wrap("owner", `insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status) values ('{{${T(l.id)}}}', 'price_change', ${a}, 'Đổi giá (giả)', 'approved');`) }));
+    queue.push(k2 => ({ t: "tra_hang", role: "owner", desc: `Chủ: trả tiếp r${k2} ${q2} của dòng ${T(l.id)}`, pv: [{ id: `r${k2}`, line: T(l.id), kind: "return", qty: -q2 }],
+      sql: wrap("owner", `select public.hh86_ghi_tra_hang('{{r${k2}}}', '{{${T(l.id)}}}', ${q2}, 'Lý do giả', 'other', 'approved', null);`) }));
+    const vr = pick(R, ["owner", "accountant"]);
+    queue.push(k2 => ({ t: "bo_hang_hoan_ve", role: vr, desc: `${ROLE_VI[vr]}: bỏ dòng hàng hoàn về ${gid} (khách chịu)`,
+      sql: wrap(vr, `update public.returned_goods set void_reason = 'Ghi nhầm (giả)' where id = '{{${gid}}}';`) }));
+    return { t: "hang_hoan_ve", role: "owner", desc: `Chủ: hàng hoàn về ${gid} ${q} của dòng ${T(l.id)} (theo lần trả ${T(src.id)}), hỏng, khách chịu`,
+      sql: wrap("owner", `insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition, payer) values ('{{${gid}}}', '{{${T(src.o)}}}', '{{${T(l.id)}}}', '{{${T(src.id)}}}', ${q}, 'discard', 'customer');`) }; });
   if (deliv.length) add(1, () => { const o = pick(R, deliv), role = pick(R, ["owner", "sales"]), kind = R() < 0.5 ? "undo_delivery" : "cancel_order", code = pick(R, CODES);
     const ship = role === "owner" && R() < 0.5 ? shipJson(R) : null;
     return { t: "huy_giao", role, desc: `${ROLE_VI[role]}: ${kind === "undo_delivery" ? "đưa về chưa giao" : "hủy đơn đã giao"} v${k} đơn ${T(o.id)}${shipVi(ship)}`,
@@ -237,6 +276,13 @@ async function check(pg, env, base) {
     const neg = e.rows.find(r => r.amount < 0 || r.qty < 0);
     if (neg) v.push({ r: "R9_phieu", d: `${tag}: dòng âm ${neg.qty} / ${neg.amount}` });
     if (e.goods < 0) v.push({ r: "R9_phieu", d: `${tag}: tiền hàng âm ${e.goods}` });
+    // Codex b324109 mục 3: số lượng từng sản phẩm trên phiếu = số máy chủ (dòng gốc + mọi điều chỉnh đã duyệt, kể cả khách chịu).
+    const want = {}, got = {}, q3 = x => Math.round(x * 1000) / 1000;
+    raw.lines.filter(l => l.order_id === o.id && !l.removed_at).forEach(l => { want[l.sku] = q3((want[l.sku] || 0) + Number(l.qty_ordered));
+      raw.adjustments.filter(a => a.order_line_id === l.id && a.status === "approved" && a.qty_change !== null && Number(a.qty_change) !== 0)
+        .forEach(a => { const s = a.sku || l.sku; want[s] = q3((want[s] || 0) + Number(a.qty_change)); }); });
+    e.rows.forEach(r => { got[r.sku] = q3((got[r.sku] || 0) + r.qty); });
+    Object.keys(Object.assign({}, want, got)).forEach(s => { if ((want[s] || 0) !== (got[s] || 0)) v.push({ r: "R9_phieu", d: `${tag}: số lượng ${s} trên phiếu ${got[s] || 0}, máy chủ ${want[s] || 0}` }); });
   });
   // R8: lãi tháng app = máy chủ (so phần lệch với lúc bắt đầu chuỗi, vì CSDL dùng chung nhiều chuỗi).
   const [y, mm] = raw.today.split("-").map(Number), from = raw.today.slice(0, 8) + "01", to = new Date(Date.UTC(y, mm, 0)).toISOString().slice(0, 10);
@@ -260,8 +306,25 @@ async function execOp(pg, env, base, op) {
       if (o) pre.push({ x, want: L.adjustGoods(o, { lineId: lid, kind: x.kind, sku: x.sku, price: x.price, qty: x.qty }) });
     });
   }
+  // R12 (Codex b324109 mục 2): đổi giá cả dòng bị chặn vì nhiều mức giá khi và chỉ khi số mức giá còn hàng ĐÃ DUYỆT (app tính) > 1.
+  let pcN = null;
+  if (op.pc && base.D) { const c = base.D.customers.find(x => x.id === env.id("C")), lid = env.id(op.pc), o = c && c.orders.find(oo => oo.lines.some(l => l.id === lid));
+    if (o) pcN = L.activePrices(o, lid).length; }
   const r = await pg.run(env.fill(op.sql));
   const v = [];
+  if (pcN !== null) {
+    const mixed = /HH86_PRICE_CHANGE_MIXED/.test(r.err), rej = /ERROR:\s+HH86_/.test(r.err);
+    if (pcN <= 1 && mixed) v.push({ r: "R12_doi_gia_nhieu_muc", d: `dòng ${op.pc} có ${pcN} mức giá đã duyệt mà máy chủ chặn vì nhiều mức giá` });
+    if (pcN > 1 && !rej) v.push({ r: "R12_doi_gia_nhieu_muc", d: `dòng ${op.pc} có ${pcN} mức giá đã duyệt mà máy chủ vẫn cho đổi giá cả dòng` });
+  }
+  if (op.r11) {
+    const ln = r.out.split("\n").find(x => x.startsWith('{"one"'));
+    if (!ln) v.push({ r: "R11_tra_chia_lan", d: `không đọc được kết quả thử: ${r.err.slice(0, 200)}` });
+    else { const x = JSON.parse(ln), a = x.one || {}, b = x.two || {};
+      if (!!a.err !== !!b.err) v.push({ r: "R11_tra_chia_lan", d: `trả một lần ${a.err ? "bị chặn " + a.err : "được"}, chia lần ${b.err ? "bị chặn " + b.err : "được"}` });
+      else if (!a.err && (Number(a.g) !== Number(b.g) || Number(a.d) !== Number(b.d)))
+        v.push({ r: "R11_tra_chia_lan", d: `một lần giảm ${a.g}, nợ đơn ${a.d}; chia lần giảm ${b.g}, nợ đơn ${b.d}` }); }
+  }
   if (pre.length) {
     const got = await pg.json(`select coalesce(json_object_agg(id, goods_change), '{}') from public.order_adjustments where id in (${pre.map(p => `'${env.id(p.x.id)}'`).join(", ")})`);
     pre.forEach(p => { const g = got[env.id(p.x.id)];
@@ -288,10 +351,10 @@ async function genSeq(pg, seed) {
   const R = rng(seed), env = new Env(), base = {}, bp = pick(R, [0, 450, 1000, 333]);
   await pg.run(`select nn.khach('${env.id("C")}', ${bp});`);
   await check(pg, env, base);
-  const n = 6 + Math.floor(R() * 15), ops = [], found = [], errs = [];
-  for (let k = 1; k <= n; k++) {
+  const n = 6 + Math.floor(R() * 15), ops = [], found = [], errs = [], queue = [];
+  for (let k = 1; k <= n || (queue.length && k <= n + 4); k++) {
     const st = await pg.json(`select nn.trang_thai('${env.id("C")}')`);
-    const op = gen(R, st, env, seed, k); if (!op) continue;
+    const op = gen(R, st, env, seed, k, queue); if (!op) continue;
     ops.push(op);
     const { r, v: pv } = await execOp(pg, env, base, op);
     pv.forEach(x => found.push(Object.assign({ i: ops.length - 1, s: sig(x) }, x)));
