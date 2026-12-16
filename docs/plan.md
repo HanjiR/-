@@ -1505,7 +1505,7 @@ Việc cần làm:
     - **Mục 6** (app, commit `ec00c55`): đăng xuất, hết phiên, hoặc tab khác đăng nhập tài khoản khác thì **tải lại hẳn trang**; phản hồi về muộn của phiên cũ bị bỏ. Bộ thử trình duyệt mới `thu_trinh_duyet_doi_tai_khoan.cjs`: chủ xem Chi phí tháng, đăng xuất, kế toán đăng nhập cùng trang không thấy số Lương (mạng thường, mạng chậm, tải lỗi; mã cũ hỏng 3 ca).
     - 15/12/2026 **đã áp và đưa lên** (chủ duyệt): bản chạy thử có đủ đến `20261215300000` (trước khi áp: 24/24 bộ thử đạt trên bản chạy thử, trong giao dịch rồi hủy). App lên Cloudflare: Version `44b9fa97`, 13/13 file khớp (lần kiểm đầu ngay sau khi đưa lên còn bản cũ của `logic.js` trong bộ nhớ đệm, kiểm lại thì khớp). Sao lưu thủ công: 31/31 bảng. Bộ thử ngẫu nhiên: quy tắc cọc sửa để tính cả cọc được trả lại (chỉ sửa test). Chờ chủ tự thử trên điện thoại.
 
-  - **16/12/2026: bốn lượt sửa theo Codex. CHƯA áp lên bản chạy thử, CHƯA đưa lên Cloudflare.** Theo lời chủ: chờ Codex soát lại rồi mới triển khai bản thử.
+  - **16/12/2026: năm lượt sửa theo Codex. CHƯA áp lên bản chạy thử, CHƯA đưa lên Cloudflare.** Theo lời chủ: chờ Codex soát lại rồi mới triển khai bản thử.
     - **Lượt 1** (Codex soát `cdb5910`–`291cabc`; commit `d2287d7`, `531f509`, `6c910dd`, `609e71c`; migration `20261216100000_gia_tri_con_lai_dong.sql`):
       - Trả hết sau khi Sửa ghi sai rồi đổi giá: nợ về 0, không còn bị chặn.
       - Đổi giá giảm không làm âm giá trị của dòng.
@@ -1579,8 +1579,24 @@ Việc cần làm:
         - Kịch bản (e): Sửa ghi sai bớt đang chờ xen với trả hàng hoặc bớt cùng mức, rồi duyệt.
         - Lỗi khi app dựng phiếu được ghi thành vi phạm, không làm dừng bộ thử.
         - Trên mã cũ `ab63667`: R13 và lỗi dựng phiếu đều bắt được.
+    - **Lượt 5** (Codex soát `cb1b061`, 5 việc; migration `20261216500000_mot_dong_mot_gia.sql`, thêm một chốt kiểm và thu hẹp quyền hai hàm nội bộ, không thêm cột):
+      - **Chủ duyệt 16/12/2026: mỗi dòng đơn một giá.** Bốn việc 1, 2, 4, 5 đều cần một dòng có hai mức giá, nên cắt từ gốc: không cho tạo dòng có hai mức giá nữa.
+        - Máy chủ chặn (`HH86_LINE_ONE_PRICE`) khi **gửi** (kể cả bán hàng gửi chờ duyệt) và khi **duyệt** (kể cả yêu cầu đã tạo trước khi có quy tắc). Chặn: Sửa ghi sai thêm cùng sản phẩm khác giá; sửa giá một phần của dòng; giao nhầm sang sản phẩm đã có trên dòng ở giá khác.
+        - Vẫn được: sửa giá **cả dòng** (bỏ hết giá cũ, thêm đủ ở giá mới, gửi và duyệt cùng lúc); thêm ở đúng giá đang có; đổi giá cả dòng; trả hàng, giao thiếu, giao nhầm.
+        - App báo ngay trong ô Sửa ghi sai / Giao nhầm và không gửi. Lời báo: phần hàng giá khác ghi thành dòng riêng. Đơn chưa giao thì thêm dòng ở "Sửa đơn". **Đơn đã giao không thêm dòng được** (máy chủ khóa dòng của đơn đã giao), nên phần giá khác phải tạo đơn mới, hoặc sửa giá cả dòng.
+        - Dữ liệu cũ đã lỡ có hai mức: vẫn trả hàng, giao thiếu, giao nhầm được, và Sửa ghi sai gộp về một giá được; sửa sang giá thứ ba thì chặn.
+        - **Chưa gỡ công thức "tràn"** (trả hàng lấy qua nhiều mức giá, hàng hỏng theo thứ tự tràn, Sửa ghi sai bớt không tràn) trong lượt này. Khi không còn dòng nhiều mức giá nào trong dữ liệu thật, **sau này có thể gỡ cho gọn** (chỉ còn một mức mỗi dòng).
+        - Còn lại: (1) dữ liệu cũ có sẵn hai mức; (2) hai dòng khác nhau của cùng sản phẩm có thể khác giá (đó là hai dòng riêng, đúng ý chủ); (3) Sửa ghi sai "thêm sản phẩm mới" ghi vào dòng đầu của đơn, cũng phải một giá.
+      - **Mục 3, khóa mọi tab khi đăng xuất:** mọi tab đang mở theo dõi dấu đăng xuất dùng chung. Dấu trùng phiên của tab thì tab khóa ngay: xóa số liệu trên màn hình, bỏ phản hồi đang chờ, ngừng tự làm mới phiên, về màn đăng nhập với lời "Phiên này vừa đăng xuất ở một tab khác". Bộ thử trình duyệt ba tab: A đăng xuất lúc mạng treo, B đang xem Lương, C ở trang chính. B và C đều khóa, không còn số Lương, kể cả khi phản hồi chậm về sau (mã cũ hỏng 6 ca).
+      - **Quyền:** `private.sku_replay_x` và `private.removal_value` chỉ dùng nội bộ, nay tài khoản đăng nhập không gọi thẳng được (như các hàm nội bộ khác). Các quy tắc vẫn dùng được qua hàm của máy chủ.
+      - Bộ thử ngẫu nhiên thêm:
+        - R9 và R13 kiểm cả **đơn đã hủy** (trước chỉ đơn đã giao).
+        - **R14:** mỗi sản phẩm trên mỗi dòng chỉ còn một mức giá còn hàng.
+        - Thao tác mới: hai giao dịch **cùng lúc** bỏ hai dòng hàng hoàn về (thường cùng một lần trả; có lúc cùng một dòng).
+        - Trên mã cũ `cb1b061`: R14 bắt được dòng hai mức giá.
 
 **Việc để làm sau:**
+- (ghi 16/12/2026, bộ thử ngẫu nhiên lượt 5 tìm ra, **chưa sửa, chờ chủ**) Đơn **đã hủy** (hủy đơn đã giao), sau đó bỏ dòng hàng hỏng khách chịu: máy chủ bỏ đúng khoản nợ hàng hỏng riêng (tiền đúng), nhưng theo quy tắc 14/12 không ghi điều chỉnh vào đơn đã hủy, nên số liệu nội bộ của đơn hủy vẫn tính phần khách chịu đó. Không màn hình nào hiện (phiếu chỉ mở cho đơn đã giao), không lệch tiền. Gặp 1/1.000 chuỗi.
 - (ghi 14/12/2026) Chủ hủy đơn **chưa giao** kèm cước vẫn là hai lần gọi máy chủ (đổi đơn sang đã hủy, rồi ghi cước). Làm thành một lần gọi, chống ghi lặp, như `hh86_ghi_huy_giao`.
 - (ghi 15/12/2026, Codex soát `835e392`–`907338c`, chủ bảo **không sửa**) Hủy đơn có **nhiều lần trả hàng** mà khách chịu cả hai lần: khoản thu thêm có thể lệch 1 đồng khi làm tròn đúng nửa đồng. Ví dụ: 2 kg, giá 101.000, chiết khấu 1.000, thu thêm 4,5%, trả hai lần mỗi lần 1 kg, khách chịu cả hai, hủy đơn thì thu thêm 9.045 thành 9.046.
 - (ghi 15/12/2026, chủ bảo **chỉ ghi, không sửa**) Sửa số lượng đơn sau "Đưa về chưa giao" làm sai giới hạn hàng hoàn về của **lần giao cũ** (giới hạn đang tính theo số lượng hiện tại của dòng). Sửa đúng cần lưu số lượng theo từng lần giao, tức là **đổi bảng**. Trong lúc chạy thật dùng quy tắc: **ghi hàng hoàn về của lần giao cũ xong rồi mới sửa số lượng đơn.**

@@ -246,7 +246,8 @@ const subOf = h => { try { return JSON.parse(Buffer.from(String(h).replace(/^Bea
 async function twoTabs(browser, mode) {
   const ctx = await browser.newContext({ viewport: { width: 420, height: 900 } });
   const errs = [], hung = [];
-  let net = true;
+  let net = true, slow = false;
+  const tblOf = u => u.pathname.split("/").pop();
   const isK = req => /eyJzdWIiOiIyIn0/.test(req.headers()["authorization"] || "") || subOf(req.headers()["authorization"] || "") === "2";
   await ctx.route("https://mock.supabase.co/**", async rt => {
     const req = rt.request(), u = new URL(req.url());
@@ -262,7 +263,12 @@ async function twoTabs(browser, mode) {
     if (u.pathname === "/auth/v1/logout") return rt.fulfill({ status: 204, body: "" });
     if (u.pathname.startsWith("/auth/v1/user")) return rt.fulfill({ json: { id: isK(req) ? UK : UO, aud: "authenticated", role: "authenticated", email: "nguoithu@vidu.test" } });
     if (u.pathname.startsWith("/auth/")) return rt.fulfill({ json: {} });
-    if (u.pathname.startsWith("/rest/v1/rpc/")) return rt.fulfill({ json: u.pathname.endsWith("hh86_so_lieu_thang") ? (isK(req) ? figK() : fig()) : u.pathname.endsWith("hh86_tien_tuan") ? [{}] : null });
+    if (u.pathname.startsWith("/rest/v1/rpc/")) {
+      if (u.pathname.endsWith("hh86_so_lieu_thang") && slow) await new Promise(res => setTimeout(res, 2500));
+      if (u.pathname.endsWith("hh86_lan_chot_thang")) return rt.fulfill({ json: [] }).catch(() => {});
+      return rt.fulfill({ json: u.pathname.endsWith("hh86_so_lieu_thang") ? (isK(req) ? figK() : fig()) : u.pathname.endsWith("hh86_tien_tuan") ? [{}] : null }).catch(() => {});
+    }
+    if (tblOf(u) === "month_closes") return rt.fulfill({ json: [] });
     const tbl = u.pathname.split("/").pop(), single = /pgrst\.object/.test(req.headers()["accept"] || "");
     const prof = isK(req) ? { id: UK, full_name: "Kế toán thử", role: "accountant", is_active: true } : { id: UO, full_name: "Chủ thử", role: "owner", is_active: true };
     if (tbl === "profiles") return rt.fulfill({ json: single ? prof : [prof] });
@@ -276,12 +282,24 @@ async function twoTabs(browser, mode) {
   const inApp = pg => pg.evaluate(() => !document.getElementById("app-shell").hidden);
   const setOld = pg => pg.evaluate(x => { const at = x.at, n = Math.floor(Date.now() / 1000);
     localStorage.setItem("sb-mock-auth-token", JSON.stringify({ access_token: at, token_type: "bearer", expires_in: 3600, expires_at: n + 3600, refresh_token: "r-chu", user: { id: x.uo } })); }, { at: tok("1", "s-cu"), uo: UO });
-  let pB;
+  let pB, pC3;
+  const leaks = async pg => { const b = await pg.evaluate(() => document.body.textContent + " " + document.body.innerText); return SECRET.filter(x => b.includes(x)); };
   if (mode === "lammoi") {
-    // Chủ có phiên (đặt sẵn) trên cả hai tab.
+    // Chủ có phiên (đặt sẵn). Từ Codex cb1b061 mục 3, tab app đang mở sẽ khóa ngay khi tab khác đăng xuất, nên "tab B tự làm mới phiên
+    // cũ" ở đây là một trang cùng địa chỉ không chạy app (giả lập lần làm mới về muộn ghi lại phiên cũ sau khi tab A đã đóng).
+    const p0 = await open(); await setOld(p0); await p0.close();
+    pB = await ctx.newPage(); await pB.goto(`http://localhost:${PORT}/manifest.webmanifest`);
+  } else if (mode === "batab") {
+    // Codex cb1b061 mục 3: ba tab cùng phiên chủ. B mở sẵn Chi phí tháng có Lương; C ở trang chính. A đăng xuất lúc mạng treo.
     const p0 = await open(); await setOld(p0); await p0.close();
     pB = await open();
     ok(`${M} tab B: chủ trong app`, await inApp(pB));
+    await pB.click('[data-screen="report"]'); await pB.waitForSelector('#report-tools [data-go="monthly"]');
+    await pB.click('#report-tools [data-go="monthly"]'); await pB.waitForSelector("#monthly-body");
+    await pB.waitForFunction(() => !!document.querySelector("#mx-figures [data-mx-net]"), null, { timeout: 15000 }).catch(() => {});
+    ok(`${M} tab B: chủ đang xem Lương (10.877.000)`, (await leaks(pB)).length > 0);
+    pC3 = await open();
+    ok(`${M} tab C: chủ trong app`, await inApp(pC3));
   } else {
     // Tab B mở trước, chưa có phiên: màn đăng nhập.
     pB = await open();
@@ -294,11 +312,38 @@ async function twoTabs(browser, mode) {
   // Mạng treo, phiên hết hạn, chủ bấm Đăng xuất ở tab A rồi đóng tab ngay.
   net = false;
   await pA.evaluate(() => { const k = Object.keys(localStorage).find(x => /^sb-.*-auth-token$/.test(x)); const v = JSON.parse(localStorage.getItem(k)); v.expires_at = 1; localStorage.setItem(k, JSON.stringify(v)); });
+  if (mode === "batab") {
+    // Tab B đang chờ số liệu tháng (phản hồi về chậm, sau lúc đăng xuất): phản hồi đó phải bị bỏ.
+    slow = true;
+    await pB.click('#report-tools [data-go="monthly"]').catch(() => {});
+    await pB.waitForTimeout(200);
+  }
   await pA.click("#logout"); await pA.waitForTimeout(300);
-  ok(`${M} dấu đăng xuất dở đã ghi (gắn với phiên cũ, không chứa mã phiên)`, await pA.evaluate(() => { const v = localStorage.getItem("hh86.logoutPending") || "";
+  if (mode === "batab") {
+    for (const [nm, pg] of [["B", pB], ["C", pC3]]) {
+      await pg.waitForSelector("#screen-login:not([hidden])", { timeout: 15000 }).catch(() => {});
+      ok(`${M} tab ${nm} bị khóa ngay (màn đăng nhập, không trong app)`, !(await inApp(pg)) && await pg.evaluate(() => !document.getElementById("screen-login").hidden));
+      ok(`${M} tab ${nm} báo đã đăng xuất ở tab khác`, await pg.evaluate(() => document.getElementById("login-error").textContent.includes("tab khác")),
+        await pg.evaluate(() => document.getElementById("login-error").textContent));
+      ok(`${M} tab ${nm}: không còn số Lương trên trang`, (await leaks(pg)).length === 0, await leaks(pg));
+    }
+    ok(`${M} phiên cũ đã bị xóa khỏi trình duyệt`, !(await pB.evaluate(() => Object.keys(localStorage).some(k => /^sb-.*-auth-token$/.test(k)))));
+    await pB.waitForTimeout(3000);
+    ok(`${M} tab B sau 3 giây (phản hồi chậm đã về): vẫn khóa, không có số Lương`, !(await inApp(pB)) && (await leaks(pB)).length === 0, await leaks(pB));
+    slow = false;
+  }
+  // Ba tab: tab B, C tải lại ngay, xóa phiên cũ rồi gỡ dấu, nên ở đây kiểm phiên cũ đã bị xóa.
+  if (mode !== "batab") ok(`${M} dấu đăng xuất dở đã ghi (gắn với phiên cũ, không chứa mã phiên)`, await pA.evaluate(() => { const v = localStorage.getItem("hh86.logoutPending") || "";
     return v !== "" && v !== "1" && !v.includes("r-chu"); }));
   await pA.close();
   net = true; hung.splice(0).forEach(f => f());
+  if (mode === "batab") {
+    const pD = await open();
+    ok(`${M} mở tab mới khi có mạng lại: không vào app`, !(await inApp(pD)));
+    ok(`${M} không có lỗi trang`, errs.length === 0, errs);
+    await ctx.close();
+    return;
+  }
   if (mode === "lammoi") {
     // Tab B làm mới phiên cũ khi có mạng lại: Supabase ghi refresh token mới, cùng session_id.
     await pB.evaluate(x => { const at = x.at, n = Math.floor(Date.now() / 1000);
@@ -332,7 +377,7 @@ async function twoTabs(browser, mode) {
   try {
     for (const m of ["thuong", "cham", "loi"]) await run(browser, m);
     for (const m of ["matmang", "khongxoa", "dongtab"]) await offline(browser, m);
-    for (const m of ["ketoan", "lai", "lammoi"]) await twoTabs(browser, m);
+    for (const m of ["ketoan", "lai", "lammoi", "batab"]) await twoTabs(browser, m);
   } finally { await browser.close(); srv.close(); }
   console.log(`Đổi tài khoản: ${pass} đạt, ${fail} không đạt`);
   process.exit(fail ? 1 : 0);

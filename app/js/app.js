@@ -156,6 +156,20 @@
     showLogin("error.logoutStuck");
     $("login-submit").disabled = true;
   }
+  // Codex cb1b061 mục 3 (16/12/2026): tab khác đăng xuất (ghi dấu chờ đăng xuất của CHÍNH phiên này) thì tab này khóa ngay:
+  // bỏ mọi phản hồi đang chờ (đổi lượt), xóa số liệu trên màn hình, ngừng tự làm mới phiên, rồi tải lại trang về màn đăng nhập.
+  let mySid = null;
+  function onPendingChange(e) {
+    if (e.key !== PENDING_KEY && e.key !== null) return;
+    const p = readPending(); if (!p) return;
+    if (!entered && $("app-shell").hidden && !$("screen-login").hidden) return;     // đang ở màn đăng nhập: không có gì để khóa
+    const cur = storedSessionId();
+    if (!p.legacy && p.sid && p.sid !== cur && p.sid !== mySid) return;            // dấu của phiên khác: không đụng
+    epoch++; entered = false; D = null; me = null; state.order = null;
+    try { sb && sb.auth.stopAutoRefresh(); } catch (_) {}
+    document.querySelectorAll("#app-shell, .sheet").forEach(el => { el.hidden = true; el.replaceChildren(); });
+    restart("error.loggedOutElsewhere");
+  }
   async function logout() {
     epoch++; entered = false; D = null; me = null; state.order = null;
     $("app-shell").hidden = true;
@@ -259,6 +273,7 @@
   }
 
   async function enterApp() {
+    mySid = storedSessionId();
     $("boot").hidden = false;
     $("screen-login").hidden = true;
     try {
@@ -1297,6 +1312,7 @@
       ${of.kind === "return" ? reasonFieldsHtml() + shipFieldsHtml(true)
         : `<label class="field"><span>${t("adj.reason")}</span><textarea id="oadj-reason" rows="2" maxlength="500" placeholder="${esc(t("adj.reasonPh"))}">${esc(of.reason)}</textarea></label>`}
       <p class="row"><span>${t("adj.preview")}</span> <b class="money" id="oadj-pv">${pv === null ? t("common.na") : money(pv)}</b></p>
+      <p class="warning small" id="oadj-one"${adjOnePriceBad(o, line) ? "" : " hidden"}>${t("adj.onePrice")}</p>
       ${late ? `<p class="warning small">${t(me.role === "owner" ? "adj.lateOwner" : "adj.late", { n: D.returnDays })}</p>` : ""}
       <p class="muted small">${t(me.role === "sales" || (late && me.role !== "owner") ? "adj.willPend" : "adj.willApprove")}</p>`;
     $("oform-body").innerHTML = head + body + oformFoot("adj.save");
@@ -1322,6 +1338,21 @@
         <input id="oadj-fixqty" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(of.fixQty)}"></label>
       ${of.fixKey === "new" ? "" : `<p class="muted small">${t("adj.fixQtyHint")}</p>`}
       <label class="field"><span>${t("adj.fixPrice")}</span><input id="oadj-fixprice" type="number" inputmode="numeric" min="0" step="1000" value="${esc(of.fixPrice)}"></label>`;
+  }
+  // Codex cb1b061 (16/12/2026): các bản ghi sẽ gửi tạo ra dòng có hai mức giá thì báo ngay (máy chủ cũng chặn khi gửi và khi duyệt).
+  function adjOnePriceBad(o, line) {
+    if (of.kind === "entry_fix") {
+      const q = Number(of.fixQty), p = Math.round(Number(of.fixPrice));
+      if (!of.fixSku || of.fixQty === "" || !(q >= 0) || of.fixPrice === "" || !(p >= 0)) return false;
+      const rows = entryFixRows(o, {});
+      return !!rows && L.onePriceViolation(o, rows);
+    }
+    if (of.kind !== "wrong_item" || !line || !(Number(of.qty) > 0) || !of.toSku || of.toPrice === "") return false;
+    return L.onePriceViolation(o, wrongRows(line, Number(of.qty), {}));
+  }
+  function wrongRows(line, q, extra) {
+    return [{ order_line_id: line.id, kind: "wrong_item", qty_change: -q, ...extra },
+      { order_line_id: line.id, kind: "wrong_item", sku: of.toSku, unit_price: Math.round(Number(of.toPrice)), qty_change: q, ...extra }];
   }
   function adjPreview(o, line) {
     // Codex 609e71c mục 1 (16/12/2026): cùng công thức với máy chủ (L.adjustGoods), trên đúng các bản ghi sẽ gửi.
@@ -1794,8 +1825,8 @@
       const a = Math.round(Number(of.amount));
       rows = [{ order_line_id: line.id, kind: "price_change", goods_change: of.dir === "down" ? -a : a, reason: r, ...st }];
     } else if (of.kind === "wrong_item") {
-      rows = [{ order_line_id: line.id, kind: "wrong_item", qty_change: -q, reason: r, ...st },
-        { order_line_id: line.id, kind: "wrong_item", sku: of.toSku, unit_price: Math.round(Number(of.toPrice)), qty_change: q, reason: r, ...st }];
+      rows = wrongRows(line, q, { reason: r, ...st });
+      if (L.onePriceViolation(o, rows)) throw userErr("adj.onePrice");
     } else rows = [{ order_line_id: line.id, kind: of.kind, qty_change: -q, reason: r, ...(ret ? { reason_code: of.code } : {}), ...st }];
     of.busy = true; renderOform();
     // Soát chéo mục 10: trả hàng (kèm cước nếu có) ghi trong một lần gọi máy chủ, cùng một giao dịch.
@@ -1821,6 +1852,7 @@
     if (!reason) throw userErr("adj.needReason");
     const st = me.role === "owner" || me.role === "accountant" ? { status: "approved" } : {};
     const rows = entryFixRows(o, { reason, ...st });
+    if (rows && L.onePriceViolation(o, rows)) throw userErr("adj.onePrice");
     of.busy = true; renderOform();
     const saved = await must(sb.from("order_adjustments").insert(rows).select("status"));
     return t(saved.every(x => x.status === "approved") ? "adj.savedApproved" : "adj.savedPending", { no: o.no });
@@ -3693,7 +3725,8 @@
         $("oedit-goods").textContent = money(of.lines.filter(l => !l.removed).reduce((x, l) => x + L.lineAmount(l.qty, l.price), 0));
       }
       if (of.mode === "rg" && $("rg-pv")) $("rg-pv").textContent = rgPreview(o);
-      if (of.mode === "adj" && $("oadj-pv")) { const pv = adjPreview(o, o.lines.find(l => l.id === of.lineId)); $("oadj-pv").textContent = pv === null ? t("common.na") : money(pv); }
+      if (of.mode === "adj" && $("oadj-pv")) { const pv = adjPreview(o, o.lines.find(l => l.id === of.lineId)); $("oadj-pv").textContent = pv === null ? t("common.na") : money(pv);
+        if ($("oadj-one")) $("oadj-one").hidden = !adjOnePriceBad(o, o.lines.find(l => l.id === of.lineId)); }
       if (of.mode === "cost") {
         const over = costOverrides(o);
         document.querySelectorAll("#oform-body [data-ccost]").forEach(el => {
@@ -3915,6 +3948,7 @@
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
     });
     bind();
+    window.addEventListener("storage", onPendingChange);
     // Hết phiên hoặc tab khác đăng nhập tài khoản khác: tải lại trang, không để dữ liệu của phiên cũ trên màn hình.
     sb.auth.onAuthStateChange((event, session) => {
       if (!entered) return;

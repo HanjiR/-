@@ -851,6 +851,26 @@
     const l = o.lines.find(x => x.id === lineId); if (!l) return 0;
     return Math.round(skuReplay(o, lineId, l.sku).levels.reduce((s, x) => s + Math.max(x.q, 0), 0) * 1000) / 1000;
   }
+  // Codex cb1b061 (16/12/2026, chủ duyệt "mỗi dòng một giá"), như private.line_one_price_check của máy chủ: sau khi ghi các bản ghi rows
+  // ({ order_line_id, kind, sku, unit_price, qty_change }), mỗi sản phẩm trên một dòng có thêm hàng chỉ còn MỘT mức giá còn hàng.
+  // Sửa giá cả dòng (bớt hết giá cũ, thêm giá mới) vẫn được. Có vi phạm thì trả true.
+  function onePriceViolation(o, rows) {
+    const keys = new Set();
+    rows.forEach(r => { if (r.kind !== "price_change" && r.kind !== "customer_bears" && Number(r.qty_change) > 0) keys.add(r.order_line_id + "\u0000" + r.sku); });
+    for (const k of keys) {
+      const [lid, sku] = k.split("\u0000"), lv = skuReplay(o, lid, sku).levels.map(x => ({ price: x.price, q: x.q }));
+      rows.filter(r => r.order_line_id === lid && (r.sku || (o.lines.find(l => l.id === lid) || {}).sku) === sku && r.kind !== "price_change" && r.kind !== "customer_bears")
+        .forEach(r => {
+          let q = Number(r.qty_change);
+          if (q > 0) { const x = lv.find(y => y.price === r.unit_price); if (x) x.q += q; else lv.push({ price: r.unit_price, q }); return; }
+          q = -q;
+          const s0 = lv.find(y => y.price === r.unit_price && y.q > 1e-9), it = s0 ? [s0].concat(lv.filter(y => y !== s0)) : lv;
+          for (const x of it) { if (q <= 1e-9) break; const tk = Math.min(q, Math.max(x.q, 0)); x.q -= tk; q -= tk; }
+        });
+      if (lv.filter(x => x.q > 1e-9).length > 1) return true;
+    }
+    return false;
+  }
   // row: { lineId, kind, sku, price, qty }. Phần bớt không ghi đơn giá: bắt đầu từ mức thêm sớm nhất còn hàng, tràn sang mức kế tiếp.
   function adjustGoods(o, row) {
     const l = o.lines.find(x => x.id === row.lineId); if (!l) return null;
@@ -1302,6 +1322,6 @@
   root.HH86Logic = { lateCheckDate, paidNowAmount, auditChanges, auditRange, cancelReturnReport, orderMatches, parseQuery, wideQuery, orderDates, ORDER_FILTERS, orderList, orderListDay, orderKind, orderChanged, RETAIL_GROUP, BANK_BINS, crc16, transferInfo, transferNote, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
-    todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, suggestPayer, returnSources, missingReturned, customerEvents, timelineDays, adjustmentGroups, effectiveLines, effKg, adjustGoods, activePrices, lineLeft, bearsGoods, RETURN_DAYS,
+    todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, suggestPayer, returnSources, missingReturned, customerEvents, timelineDays, adjustmentGroups, effectiveLines, effKg, adjustGoods, activePrices, lineLeft, onePriceViolation, bearsGoods, RETURN_DAYS,
     todayCollect, debtSchedule, deliveriesDue, latestBalanceChecks };
 })(typeof window !== "undefined" ? window : globalThis);

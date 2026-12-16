@@ -178,5 +178,24 @@ const e7f = tryv(() => L.effectiveLines(o7f)), s7f = e7f.rows ? e7f.rows.reduce(
 ok("7D.02 Có chiết khấu, hỏng 2 kg: phiếu 100.000 + 200.000, chiết khấu 90.000, tiền hàng 210.000", e7f.rows && e7f.rows.length === 2 && s7f === 300000
   && e7f.discount === 90000 && e7f.goods === 210000, e7f);
 
+// Codex cb1b061 (chủ duyệt "mỗi dòng một giá"): app chặn trước khi gửi, cùng quy tắc với máy chủ (bộ thử SQL 8A).
+const one = (o, rows) => tryv(() => L.onePriceViolation(o, rows));
+const r8 = (sku, price, qty, kind) => ({ order_line_id: "l1", kind: kind || "entry_fix", sku, unit_price: price, qty_change: qty });
+const o8 = { goods: 200000, surcharge: 0, discount: 0, lines: [line1(2, 100000)], adjustments: [] };
+ok("8A.01 Thêm 1 kg × 200.000 vào dòng 100.000: chặn", one(o8, [r8("SP01", 200000, 1)]) === true, one(o8, [r8("SP01", 200000, 1)]));
+ok("8A.05 Sửa giá 1 kg trong 2 kg: chặn", one(o8, [r8("SP01", 100000, -1), r8("SP01", 120000, 1)]) === true);
+ok("8A.07 Sửa giá cả dòng 2 kg: được", one(o8, [r8("SP01", 100000, -2), r8("SP01", 120000, 2)]) === false);
+ok("8A.10 Thêm cùng giá đang có: được", one(o8, [r8("SP01", 100000, 1)]) === false);
+ok("8A.11 Giao nhầm 1 kg sang sản phẩm khác: được", one(o8, [{ order_line_id: "l1", kind: "wrong_item", qty_change: -1 }, r8("SP02", 90000, 1, "wrong_item")]) === false);
+const o8b = { ...o8, adjustments: [adj("wrong_item", -1, 100000, -100000), adj("wrong_item", 1, 90000, 90000, { sku: "SP02" })] };
+ok("8A.12 Giao nhầm tiếp sang SP02 giá khác trên cùng dòng: chặn",
+  one(o8b, [{ order_line_id: "l1", kind: "wrong_item", qty_change: -1 }, r8("SP02", 95000, 1, "wrong_item")]) === true);
+ok("8A.12b Giao nhầm tiếp sang SP02 cùng giá 90.000: được",
+  one(o8b, [{ order_line_id: "l1", kind: "wrong_item", qty_change: -1 }, r8("SP02", 90000, 1, "wrong_item")]) === false);
+// Dòng cũ đã có hai mức (dữ liệu tạo trước quy tắc): sửa mức 200.000 về 100.000 thì còn một mức, được; đổi sang giá thứ ba thì chặn.
+const o8c = { ...o8, adjustments: [adj("entry_fix", 1, 200000, 200000)] };
+ok("8A.15 Dòng cũ hai mức: gộp về một giá, được", one(o8c, [r8("SP01", 200000, -1), r8("SP01", 100000, 1)]) === false);
+ok("8A.16 Dòng cũ hai mức: sửa một mức sang giá thứ ba, chặn", one(o8c, [r8("SP01", 200000, -1), r8("SP01", 150000, 1)]) === true);
+
 console.log(`Giá từng mức, phiếu, thứ tự (logic): ${pass} đạt, ${fail} không đạt`);
 process.exit(fail ? 1 : 0);

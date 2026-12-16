@@ -28,6 +28,16 @@ begin
   return new;
 end $$;
 create trigger zz_gio_that before insert or update on public.order_adjustments for each row execute function t.gio_that();
+-- Từ 16/12/2026 (Codex cb1b061) máy chủ chặn dòng có hai mức giá. Các mục trước mục 8 thử dòng nhiều mức có từ trước
+-- (dữ liệu cũ), nên tắt chốt chặn đó tới mục 8; mục 8 bật lại và thử chốt chặn. Trên mã cũ chưa có chốt chặn thì không làm gì.
+create function t.chot(on_ boolean) returns void language plpgsql as $$
+begin
+  if exists (select 1 from pg_trigger where tgname = 'z_one_price_ins') then
+    execute format('alter table public.order_adjustments %s trigger z_one_price_ins', case when on_ then 'enable' else 'disable' end);
+    execute format('alter table public.order_adjustments %s trigger z_one_price_upd', case when on_ then 'enable' else 'disable' end);
+  end if;
+end $$;
+select t.chot(false);
 create function t.ok(name text, cond boolean, detail text default null) returns void language sql as $$
   insert into t.results (name, ok, detail) values (name, coalesce(cond, false), detail)
 $$;
@@ -550,6 +560,94 @@ select t.runs('7D trả 2 kg', $q$ select t.tra('60000000-0000-0000-0000-0000000
 insert into public.returned_goods (order_id, order_line_id, adjustment_id, qty, condition, payer) values
   ('20000000-0000-0000-0000-0000000007d1', '50000000-0000-0000-0000-0000000007d1', '60000000-0000-0000-0000-0000000007d1', 1, 'discard', 'customer');
 select t.ok('7D.01 Có chiết khấu, hỏng 1 kg: khách chịu 70.000', t.no('20000000-0000-0000-0000-0000000007d1') = 70000, t.no('20000000-0000-0000-0000-0000000007d1')::text);
+-- ===== Codex soát cb1b061 (16/12/2026): chủ duyệt "mỗi dòng một giá" ==========================================================
+-- Một dòng đơn, mỗi sản phẩm, chỉ có MỘT mức giá còn hàng. Chặn khi ghi (kể cả yêu cầu chờ duyệt) và khi duyệt (kể cả yêu cầu cũ).
+-- Từ đây bật lại chốt chặn "mỗi dòng một giá" (các mục trên là dữ liệu cũ, tạo trước quy tắc).
+select t.as_admin(); select t.chot(true);
+select t.as_user(:O);
+select t.don('20000000-0000-0000-0000-0000000008a1', '50000000-0000-0000-0000-0000000008a1', :C0, 'T-CM-1', 2, 100000);
+-- Đường 1: Sửa ghi sai thêm cùng sản phẩm khác giá (ví dụ Codex b324109/ab63667: 1 kg × 100.000 + 1 kg × 200.000).
+select t.blocked_with('8A.01 Chủ Sửa ghi sai thêm 1 kg × 200.000 vào dòng 100.000: chặn', 'HH86_LINE_ONE_PRICE', $q$
+  insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+    ('50000000-0000-0000-0000-0000000008a1', 'entry_fix', 'T-CM-1', 200000, 1, 'Ghi thêm (giả)', 'approved') $q$);
+select t.as_user(:A);
+select t.blocked_with('8A.02 Bán hàng xin thêm 1 kg × 200.000 (chờ duyệt): chặn ngay khi gửi', 'HH86_LINE_ONE_PRICE', $q$
+  insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+    ('50000000-0000-0000-0000-0000000008a1', 'entry_fix', 'T-CM-1', 200000, 1, 'Ghi thêm (giả)', 'pending') $q$);
+-- Đường 2: yêu cầu chờ duyệt tạo TRƯỚC khi có quy tắc (ví dụ Codex ab63667 mục 1: 1 kg × 150.000, xin thêm 1 kg × 100.000): chặn lúc duyệt.
+select t.as_admin(); select t.chot(false); select t.as_user(:A);
+insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+  ('60000000-0000-0000-0000-0000000008a2', '50000000-0000-0000-0000-0000000008a1', 'entry_fix', 'T-CM-1', 150000, 1, 'Ghi thêm (giả)', 'pending');
+select t.as_admin(); select t.chot(true); select t.as_user(:K);
+select t.blocked_with('8A.03 Duyệt yêu cầu thêm giá khác tạo từ trước: chặn', 'HH86_LINE_ONE_PRICE', $q$
+  update public.order_adjustments set status = 'approved' where id = '60000000-0000-0000-0000-0000000008a2' $q$);
+select t.runs('8A.04 Từ chối yêu cầu đó: được', $q$ update public.order_adjustments set status = 'rejected' where id = '60000000-0000-0000-0000-0000000008a2' $q$);
+-- Đường 3: sửa giá MỘT PHẦN của dòng (bớt 1 kg giá cũ, thêm 1 kg giá mới): còn hai mức: chặn. Sửa giá CẢ dòng: được.
+select t.as_user(:O);
+select t.blocked_with('8A.05 Sửa giá 1 kg trong 2 kg (100.000 → 120.000): chặn', 'HH86_LINE_ONE_PRICE', $q$
+  insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+    ('50000000-0000-0000-0000-0000000008a1', 'entry_fix', 'T-CM-1', 100000, -1, 'Sửa giá (giả)', 'approved'),
+    ('50000000-0000-0000-0000-0000000008a1', 'entry_fix', 'T-CM-1', 120000, 1, 'Sửa giá (giả)', 'approved') $q$);
+select t.as_user(:A);
+select t.blocked_with('8A.06 Bán hàng xin sửa giá 1 kg trong 2 kg (chờ duyệt): chặn khi gửi', 'HH86_LINE_ONE_PRICE', $q$
+  insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+    ('50000000-0000-0000-0000-0000000008a1', 'entry_fix', 'T-CM-1', 100000, -1, 'Sửa giá (giả)', 'pending'),
+    ('50000000-0000-0000-0000-0000000008a1', 'entry_fix', 'T-CM-1', 120000, 1, 'Sửa giá (giả)', 'pending') $q$);
+select t.runs('8A.07 Bán hàng xin sửa giá cả dòng 2 kg (chờ duyệt): được', $q$
+  insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+    ('60000000-0000-0000-0000-0000000008a3', '50000000-0000-0000-0000-0000000008a1', 'entry_fix', 'T-CM-1', 100000, -2, 'Sửa giá (giả)', 'pending'),
+    ('60000000-0000-0000-0000-0000000008a4', '50000000-0000-0000-0000-0000000008a1', 'entry_fix', 'T-CM-1', 120000, 2, 'Sửa giá (giả)', 'pending') $q$);
+select t.as_user(:K);
+select t.runs('8A.08 Duyệt cả cặp cùng lúc: được', $q$ update public.order_adjustments set status = 'approved'
+  where id in ('60000000-0000-0000-0000-0000000008a3', '60000000-0000-0000-0000-0000000008a4') $q$);
+select t.as_user(:O);
+select t.ok('8A.09 Dòng còn một mức: 2 kg × 120.000, nợ 240.000', t.no('20000000-0000-0000-0000-0000000008a1') = 240000
+  and (select count(*) from private.sku_replay('50000000-0000-0000-0000-0000000008a1', 'T-CM-1', null) r where r.q > 0) = 1, t.no('20000000-0000-0000-0000-0000000008a1')::text);
+select t.runs('8A.10 Thêm cùng giá đang có (1 kg × 120.000): được', $q$
+  insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+    ('50000000-0000-0000-0000-0000000008a1', 'entry_fix', 'T-CM-1', 120000, 1, 'Ghi thêm (giả)', 'approved') $q$);
+-- Đường 4: giao nhầm sang cùng một sản phẩm khác hai lần với hai giá: lần sau chặn.
+select t.runs('8A.11 Giao nhầm 1 kg sang T-CM-2 × 90.000: được', $q$
+  insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+    ('50000000-0000-0000-0000-0000000008a1', 'wrong_item', null, null, -1, 'Giao nhầm (giả)', 'approved'),
+    ('50000000-0000-0000-0000-0000000008a1', 'wrong_item', 'T-CM-2', 90000, 1, 'Giao nhầm (giả)', 'approved') $q$);
+select t.blocked_with('8A.12 Giao nhầm tiếp 1 kg sang T-CM-2 × 95.000 (giá khác) trên cùng dòng: chặn', 'HH86_LINE_ONE_PRICE', $q$
+  insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+    ('50000000-0000-0000-0000-0000000008a1', 'wrong_item', null, null, -1, 'Giao nhầm (giả)', 'approved'),
+    ('50000000-0000-0000-0000-0000000008a1', 'wrong_item', 'T-CM-2', 95000, 1, 'Giao nhầm (giả)', 'approved') $q$);
+-- Dữ liệu cũ đã có hai mức (tạo trước quy tắc): trả hàng, giao thiếu vẫn làm được (không tạo thêm mức).
+select t.don('20000000-0000-0000-0000-0000000008b1', '50000000-0000-0000-0000-0000000008b1', :C0, 'T-CM-1', 1, 100000);
+select t.as_admin(); select t.chot(false); select t.as_user(:O);
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+  ('50000000-0000-0000-0000-0000000008b1', 'entry_fix', 'T-CM-1', 200000, 1, 'Ghi thêm (giả)', 'approved');
+select t.as_admin(); select t.chot(true); select t.as_user(:O);
+select t.runs('8A.13 Dòng cũ có hai mức: trả 1 kg vẫn được', $q$ select t.tra('60000000-0000-0000-0000-0000000008b1', '50000000-0000-0000-0000-0000000008b1', 1) $q$);
+select t.ok('8A.14 Dòng cũ: nợ còn 200.000', t.no('20000000-0000-0000-0000-0000000008b1') = 200000, t.no('20000000-0000-0000-0000-0000000008b1')::text);
+-- Dòng cũ hai mức (1 kg × 100.000 + 1 kg × 200.000): bán hàng xin gộp về một giá thì được (cả khi gửi và khi duyệt); sang giá thứ ba thì chặn.
+select t.don('20000000-0000-0000-0000-0000000008c1', '50000000-0000-0000-0000-0000000008c1', :C0, 'T-CM-1', 1, 100000);
+select t.as_admin(); select t.chot(false); select t.as_user(:O);
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+  ('50000000-0000-0000-0000-0000000008c1', 'entry_fix', 'T-CM-1', 200000, 1, 'Ghi thêm (giả)', 'approved');
+select t.as_admin(); select t.chot(true); select t.as_user(:A);
+select t.blocked_with('8A.16 Dòng cũ hai mức: sửa mức 200.000 sang giá thứ ba 150.000, chặn', 'HH86_LINE_ONE_PRICE', $q$
+  insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason) values
+    ('50000000-0000-0000-0000-0000000008c1', 'entry_fix', 'T-CM-1', 200000, -1, 'Sửa giá (giả)'),
+    ('50000000-0000-0000-0000-0000000008c1', 'entry_fix', 'T-CM-1', 150000, 1, 'Sửa giá (giả)') $q$);
+select t.runs('8A.15 Dòng cũ hai mức: xin gộp mức 200.000 về 100.000, được', $q$
+  insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason) values
+    ('60000000-0000-0000-0000-0000000008c3', '50000000-0000-0000-0000-0000000008c1', 'entry_fix', 'T-CM-1', 200000, -1, 'Sửa giá (giả)'),
+    ('60000000-0000-0000-0000-0000000008c4', '50000000-0000-0000-0000-0000000008c1', 'entry_fix', 'T-CM-1', 100000, 1, 'Sửa giá (giả)') $q$);
+select t.as_user(:K);
+select t.runs('8A.17 Duyệt yêu cầu gộp: được, còn 2 kg × 100.000', $q$ update public.order_adjustments set status = 'approved'
+  where id in ('60000000-0000-0000-0000-0000000008c3', '60000000-0000-0000-0000-0000000008c4') $q$);
+select t.ok('8A.18 Dòng gộp: nợ 200.000', t.no('20000000-0000-0000-0000-0000000008c1') = 200000, t.no('20000000-0000-0000-0000-0000000008c1')::text);
+select t.as_user(:O);
+-- (b) Quyền: hàm dựng lại nội bộ không gọi thẳng được từ tài khoản đăng nhập; các quy tắc vẫn chạy (7A ở trên ghi khách chịu qua chúng).
+select t.blocked_with('8P.01 Người đăng nhập gọi thẳng private.sku_replay_x: không có quyền', 'permission denied', $q$
+  select count(*) from private.sku_replay_x('50000000-0000-0000-0000-0000000008a1', 'T-CM-1', null, null, null, null) $q$);
+select t.blocked_with('8P.02 Người đăng nhập gọi thẳng private.removal_value: không có quyền', 'permission denied', $q$
+  select private.removal_value('60000000-0000-0000-0000-0000000008b1', 1) $q$);
+select t.runs('8P.03 Trả hàng (quy tắc dùng sku_replay) vẫn chạy với tài khoản đăng nhập', $q$ select t.tra('60000000-0000-0000-0000-0000000008b2', '50000000-0000-0000-0000-0000000008b1', 1) $q$);
 -- Kết quả -----------------------------------------------------------------------------------
 select t.as_admin();
 \pset pager off

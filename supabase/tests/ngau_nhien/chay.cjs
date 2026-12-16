@@ -187,6 +187,14 @@ function gen(R, st, env, seqNo, k, queue) {
       queue.push(() => ({ t: "duyet_muon", role: "accountant", desc: `Kế toán: ${yes ? "duyệt" : "từ chối"} muộn yêu cầu thêm ${id0}`,
         sql: wrap("accountant", `update public.order_adjustments set status = '${yes ? "approved" : "rejected"}' where id = '{{${id0}}}';`) }));
       return { t: "xin_them", role: "sales", desc: `Bán hàng: xin Sửa ghi sai dòng ${T(l.id)} (thêm ${st2} × ${money(p1)}, chờ duyệt) ${id0}`, sql: fix("sales", id0, p1, "pending") }; });
+    // (f) Codex cb1b061: trả hàng, ghi hai dòng hàng hoàn về hỏng khách chịu theo cùng lần trả, rồi hai giao dịch cùng lúc bỏ cả hai.
+    add(1, () => { const l = pick(R, dl), rid = `r${k}`, q = l.u === "piece" ? Math.min(2, Number(l.q)) : Math.min(Number(l.q), pick(R, [1, 2])), h = l.u === "piece" ? 1 : q / 2, gs = [];
+      [0, 1].forEach(() => queue.push(k2 => { gs.push(`g${k2}`); return { t: "hang_hoan_ve", role: "owner", desc: `Chủ: hàng hoàn về g${k2} ${h} của dòng ${T(l.id)} (theo lần trả ${rid}), hỏng, khách chịu`,
+        sql: wrap("owner", `insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition, payer) values ('{{g${k2}}}', '{{${T(l.o)}}}', '{{${T(l.id)}}}', '{{${rid}}}', ${h}, 'discard', 'customer');`) }; }));
+      queue.push(() => { const one = g => `update public.returned_goods set void_reason = 'Ghi nhầm (giả)' where id = '{{${g}}}';`, same = R() < 0.2;
+        return { t: "bo_dong_thoi", role: "owner", desc: `Chủ và kế toán cùng lúc bỏ dòng hàng hoàn về ${gs[0]} và ${same ? gs[0] : gs[1]}`, conc: ["owner", one(gs[0]), "accountant", one(same ? gs[0] : gs[1])] }; });
+      return { t: "tra_hang", role: "owner", desc: `Chủ: trả hàng ${rid} ${q} của dòng ${T(l.id)}`, pv: [{ id: rid, line: T(l.id), kind: "return", qty: -q }],
+        sql: wrap("owner", `select public.hh86_ghi_tra_hang('{{${rid}}}', '{{${T(l.id)}}}', ${q}, 'Lý do giả', 'other', 'approved', null);`) }; });
     // (e) Codex ab63667 mục 2: dòng nhiều mức: bán hàng xin bớt ở một mức (chờ); chủ trả hàng (tràn từ mức đầu) hoặc bớt cùng mức; rồi duyệt.
     if (bks.length) add(2, () => { const b = pick(R, bks), l = dl.find(x => x.id === b.l), role = "sales", id0 = `a${k}x0`;
       const p = R() < 0.5 ? l.p : b.p, q = l.u === "piece" ? 1 : pick(R, [0.5, 1]);
@@ -249,6 +257,10 @@ function gen(R, st, env, seqNo, k, queue) {
   const rgs = st.rgs.filter(g => T(g.id));
   if (rgs.length) add(0.5, () => { const g = pick(R, rgs), role = pick(R, ["owner", "accountant"]);
     return { t: "bo_hang_hoan_ve", role, desc: `${ROLE_VI[role]}: bỏ dòng hàng hoàn về ${T(g.id)}`, sql: wrap(role, `update public.returned_goods set void_reason = 'Ghi nhầm (giả)' where id = '{{${T(g.id)}}}';`) }; });
+  // Codex cb1b061: hai giao dịch CÙNG LÚC bỏ hai dòng hàng hoàn về (thường cùng một lần trả nguồn; đôi khi cùng một dòng).
+  if (rgs.length) add(rgs.length > 1 ? 2 : 0.4, () => { const g1 = pick(R, rgs), g2 = rgs.length > 1 && R() < 0.8 ? pick(R, rgs.filter(x => x !== g1)) : g1;
+    const one = g => `update public.returned_goods set void_reason = 'Ghi nhầm (giả)' where id = '{{${T(g.id)}}}';`;
+    return { t: "bo_dong_thoi", role: "owner", desc: `Chủ và kế toán cùng lúc bỏ dòng hàng hoàn về ${T(g1.id)} và ${T(g2.id)}`, conc: ["owner", one(g1), "accountant", one(g2)] }; });
   const deps = st.deps.filter(d => T(d.id));
   if (deps.length) add(1, () => { const d = pick(R, deps), role = pick(R, ["owner", "accountant"]), amt = pick(R, [10000, 50000, Number(d.amt)]);
     const o = deliv.length && R() < 0.7 ? T(pick(R, deliv).id) : null;
@@ -297,8 +309,8 @@ async function check(pg, env, base) {
     if (server !== null && server !== app) v.push({ r: "R7_don_khop_no", d: `đơn ${env.tok(o.id) || o.id}: máy chủ phải thu ${server}, app tính ${app} (hàng ${e.goods}, thu thêm ${e.surcharge}, chiết khấu còn ${e.discount})` });
   });
   // R9 (16/12/2026): phiếu của đơn: tổng các dòng − chiết khấu = tiền hàng; chiết khấu không âm; dòng số lượng 0 không hiện tiền;
-  // tiền hàng đã duyệt không âm.
-  (c ? c.orders : []).filter(o => o.status === "delivered").forEach(o => {
+  // tiền hàng đã duyệt không âm. Codex cb1b061: kiểm cả đơn đã hủy (trước chỉ kiểm đơn đã giao).
+  (c ? c.orders : []).filter(o => o.status === "delivered" || o.status === "cancelled").forEach(o => {
     let e; try { e = L.effectiveLines(o); } catch (err) { return; }   // đã ghi ở R7
     const sum = e.rows.reduce((x, r) => x + r.amount, 0), tag = `đơn ${env.tok(o.id) || o.id}`;
     if (sum - e.discount !== e.goods) v.push({ r: "R9_phieu", d: `${tag}: tổng dòng ${sum} − chiết khấu ${e.discount} ≠ tiền hàng ${e.goods}` });
@@ -350,7 +362,17 @@ async function execOp(pg, env, base, op) {
   let pcN = null;
   if (op.pc && base.D) { const c = base.D.customers.find(x => x.id === env.id("C")), lid = env.id(op.pc), o = c && c.orders.find(oo => oo.lines.some(l => l.id === lid));
     if (o) pcN = L.activePrices(o, lid).length; }
-  const r = await pg.run(env.fill(op.sql));
+  let r;
+  if (op.conc) {
+    // Hai phiên psql: phiên 1 mở giao dịch và bỏ dòng (chưa chốt), phiên 2 bỏ dòng (có thể phải chờ khóa); chốt phiên 1 rồi phiên 2.
+    const [r1, s1, r2, s2] = op.conc, p2 = pg.pg2;
+    const a = await pg.run(`begin;\n${as(r1)}\n${env.fill(s1)}`);
+    const bP = p2.run(`begin;\n${as(r2)}\n${env.fill(s2)}`);
+    await new Promise(res => setTimeout(res, 150));
+    const c1 = await pg.run("commit; reset role;");
+    const b = await bP, c2 = await p2.run("commit; reset role;");
+    r = { out: a.out + c1.out + b.out + c2.out, err: a.err + c1.err + b.err + c2.err };
+  } else r = await pg.run(env.fill(op.sql));
   const v = [];
   if (pcN !== null) {
     const mixed = /HH86_PRICE_CHANGE_MIXED/.test(r.err), rej = /ERROR:\s+HH86_/.test(r.err);
@@ -424,6 +446,7 @@ async function shrink(pg, ops, s, bp) {
 // ---------- tiến trình con ----------
 async function worker(db, n, seed0, outFile) {
   const pg = new PG(db), res = { seqs: 0, steps: 0, rejected: 0, sigs: {}, errs: {}, ops: {} };
+  pg.pg2 = new PG(db);          // phiên thứ hai cho thao tác đồng thời
   for (let i = 0; i < n; i++) {
     const seed = seed0 + i, g = await genSeq(pg, seed);
     g.ops.forEach(o => { const k = o.t + "/" + o.role, x = (res.ops[k] = res.ops[k] || [0, 0, {}]); x[0]++;
@@ -438,13 +461,13 @@ async function worker(db, n, seed0, outFile) {
       if (!S.min && (S.tries || 0) < 2) {
         S.tries = (S.tries || 0) + 1;
         const m = await shrink(pg, g.ops.slice(0, x.i + 1), x.s, g.bp);
-        if (m.ok) S.min = { bp: g.bp, ops: m.ops.map(o => o.desc), sql: m.ops.map(o => o.sql), d: m.hit.d, at: m.hit.i + 1 };
+        if (m.ok) S.min = { bp: g.bp, ops: m.ops.map(o => o.desc), sql: m.ops.map(o => o.sql || JSON.stringify(o.conc)), d: m.hit.d, at: m.hit.i + 1 };
       }
     }
     if ((i + 1) % 25 === 0) fs.writeFileSync(outFile, JSON.stringify(res));
   }
   fs.writeFileSync(outFile, JSON.stringify(res));
-  pg.end();
+  pg.pg2.end(); pg.end();
 }
 
 if (process.argv[2] === "worker") {

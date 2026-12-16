@@ -237,20 +237,35 @@ async function run(browser, role) {
   ok(`[${role}] giảm 1,5 kg: mỗi phần không quá số của dòng nguồn, tổng đúng 1,5 kg`, fx.length >= 1 && fits(fx)
     && Math.round(fx.reduce((x, r) => x - r.qty_change, 0) * 1000) / 1000 === 1.5, fx);
 
-  // Codex 609e71c mục 1: dòng có hai mức giá (1 kg × 100.000, 1 kg × 200.000). Sửa dòng 200.000 thành 180.000: xem trước giảm đúng 20.000
-  // (như máy chủ lưu), gửi −1 kg × 200.000 và +1 kg × 180.000. Đổi giá cả dòng: báo nhiều mức giá, không gửi gì.
-  await pg.click('[data-oadj="o10"]'); await pg.waitForSelector("#oform:not([hidden])");
-  await pg.click('[data-okind="entry_fix"]'); await pg.waitForTimeout(100);
-  await pg.selectOption("#oadj-fixline", "x|SP01|200000"); await pg.waitForTimeout(100);
-  await pg.fill("#oadj-fixprice", "180000"); await pg.fill("#oadj-reason", "Sửa giá (giả)"); await pg.waitForTimeout(150);
-  const pv10 = (await txt("#oadj-pv")) || "";
-  ok(`[${role}] xem trước Sửa ghi sai 200.000 → 180.000: giảm 20.000`, /^[−-]\s*20\.000/.test(pv10.trim()), pv10);
-  await look("Form sửa giá một mức");
+  // Codex 609e71c mục 1: dòng có hai mức giá (dữ liệu cũ: 1 kg × 100.000, 1 kg × 200.000).
+  // Codex cb1b061 (chủ duyệt "mỗi dòng một giá", 16/12/2026): sửa dòng 200.000 thành 180.000 vẫn để dòng có hai giá → app báo ngay
+  // khi nhập và không gửi. Gộp về giá 100.000 thì được: xem trước giảm đúng 100.000 (như máy chủ lưu), gửi −1 kg × 200.000, +1 kg × 100.000.
+  const fix10 = async price => {
+    await pg.click('[data-oadj="o10"]'); await pg.waitForSelector("#oform:not([hidden])");
+    await pg.click('[data-okind="entry_fix"]'); await pg.waitForTimeout(100);
+    await pg.selectOption("#oadj-fixline", "x|SP01|200000"); await pg.waitForTimeout(100);
+    await pg.fill("#oadj-fixprice", price); await pg.fill("#oadj-reason", "Sửa giá (giả)"); await pg.waitForTimeout(150);
+  };
+  await fix10("180000");
+  const one10 = await pg.evaluate(() => { const e = document.getElementById("oadj-one"); return e && !e.hidden ? e.textContent : ""; });
+  ok(`[${role}] Sửa ghi sai 200.000 → 180.000 (dòng còn hai giá): báo ngay "mỗi dòng một giá"`, one10.includes("Mỗi dòng đơn chỉ có một giá"), one10);
+  await look("Báo mỗi dòng một giá");
   let w10 = writes.length;
+  await pg.click("#oform-save"); await pg.waitForTimeout(500);
+  const eo = (await txt("#oform-body .error")) || "";
+  ok(`[${role}] bấm lưu: báo bằng lời, không gửi gì`, eo.includes("Mỗi dòng đơn chỉ có một giá") && !eo.includes("HH86_")
+    && writes.slice(w10).filter(w => w.tbl === "order_adjustments").length === 0, eo);
+  await pg.click("#oform-cancel").catch(() => {}); await pg.waitForTimeout(150);
+  if (await has("#oform:not([hidden])")) await pg.evaluate(() => { document.getElementById("oform").hidden = true; });
+  await fix10("100000");
+  const pv10 = (await txt("#oadj-pv")) || "";
+  ok(`[${role}] gộp mức 200.000 về 100.000: không báo, xem trước giảm 100.000`, /^[−-]\s*100\.000/.test(pv10.trim())
+    && await pg.evaluate(() => document.getElementById("oadj-one").hidden), pv10);
+  w10 = writes.length;
   await pg.click("#oform-save"); await pg.waitForTimeout(700);
   const f10 = writes.slice(w10).filter(w => w.tbl === "order_adjustments").flatMap(w => [].concat(w.body));
-  ok(`[${role}] gửi −1 kg × 200.000 và +1 kg × 180.000`, f10.length === 2 && f10.some(r => r.qty_change === -1 && r.unit_price === 200000)
-    && f10.some(r => r.qty_change === 1 && r.unit_price === 180000), f10);
+  ok(`[${role}] gửi −1 kg × 200.000 và +1 kg × 100.000`, f10.length === 2 && f10.some(r => r.qty_change === -1 && r.unit_price === 200000)
+    && f10.some(r => r.qty_change === 1 && r.unit_price === 100000), f10);
   await pg.click('[data-oadj="o10"]'); await pg.waitForSelector("#oform:not([hidden])");
   await pg.click('[data-okind="price_change"]'); await pg.waitForTimeout(100);
   await pg.fill("#oadj-amount", "10000"); await pg.fill("#oadj-reason", "Giảm giá (giả)"); await pg.waitForTimeout(100);

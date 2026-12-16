@@ -144,6 +144,7 @@ window.HH86_MESSAGES = {
   "error.duplicateCode": "Mã khách bị trùng, hãy thử lại.",
   "error.logoutStuck": "Chưa đăng xuất hẳn được trên máy này (trình duyệt chưa xóa phiên đăng nhập). App đã khóa để không lộ dữ liệu. Kiểm tra mạng rồi tải lại trang; nếu vẫn hiện thông báo này, xóa dữ liệu trang web trong cài đặt trình duyệt.",
   "error.session": "Phiên đăng nhập đã hết. Hãy đăng nhập lại.",
+  "error.loggedOutElsewhere": "Phiên này vừa đăng xuất ở một tab khác. Hãy đăng nhập lại.",
   "error.network": "Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.",
   "error.unknown": "Có lỗi chưa rõ nguyên nhân. Thử lại, nếu vẫn lỗi thì báo chủ.",
 
@@ -682,6 +683,7 @@ window.HH86_MESSAGES = {
   "adj.fixPrice": "Đơn giá đúng",
   "adj.fixQtyHint": "Ghi dư cả dòng thì nhập 0.",
   "adj.fixNoChange": "Chưa có gì thay đổi so với số đang ghi.",
+  "adj.onePrice": "Mỗi dòng đơn chỉ có một giá. Phần hàng giá khác phải ghi thành dòng riêng: đơn chưa giao thì thêm dòng ở \"Sửa đơn\"; đơn đã giao thì tạo đơn mới cho phần đó (hoặc sửa giá cả dòng). Chưa lưu gì.",
   "adj.fixNeedSku": "Chọn sản phẩm đúng.",
   "adj.fixNeedPrice": "Nhập đơn giá đúng.",
   "adj.fixNeedQty": "Nhập số lượng đúng (0 trở lên).",
@@ -711,6 +713,7 @@ window.HH86_MESSAGES = {
   "error.HH86_PRICE_REQUIRED": "Cần nhập đơn giá.",
   "error.HH86_WRONG_ITEM_SAME_SKU": "Giao nhầm phải là sản phẩm khác với sản phẩm trên đơn. Chưa lưu gì.",
   "error.HH86_ADJUST_MIXED_PRICE": "Sản phẩm này trong đơn có nhiều mức giá. Ghi từng phần, mỗi lần không quá số lượng của một mức giá. Chưa lưu gì.",
+  "error.HH86_LINE_ONE_PRICE": "Mỗi dòng đơn chỉ có một giá. Phần hàng giá khác phải ghi thành dòng riêng: đơn chưa giao thì thêm dòng ở \"Sửa đơn\"; đơn đã giao thì tạo đơn mới cho phần đó (hoặc sửa giá cả dòng). Chưa lưu gì.",
   "error.HH86_PRICE_CHANGE_MIXED": "Sản phẩm này trong đơn đang có nhiều mức giá (do Sửa ghi sai), nên không đổi giá cả dòng được. Hãy dùng \"Sửa ghi sai\" để sửa giá từng mức. Chưa lưu gì.",
   "error.HH86_ORDER_NET_NEGATIVE": "Điều chỉnh này làm tiền hàng của đơn bị âm. Chưa lưu gì. Kiểm tra lại số lượng hoặc giá.",
   "error.HH86_ADJUST_TOO_MUCH": "Số bỏ đi nhiều hơn số đang có của sản phẩm này trong đơn. Tải lại rồi thử lại.",

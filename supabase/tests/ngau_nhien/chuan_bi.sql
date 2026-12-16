@@ -105,12 +105,20 @@ v as (
    where u.s > p.amount + coalesce(cr.s, 0)
   union all
   -- R13 (Codex ab63667, 16/12/2026): các mức giá máy chủ dựng lại (đã duyệt) của mỗi sản phẩm trên mỗi dòng: số và giá trị không âm,
-  -- mức hết hàng thì giá trị bằng 0 (duyệt muộn không được làm lệch các lần bớt đã ghi).
+  -- mức hết hàng thì giá trị bằng 0 (duyệt muộn không được làm lệch các lần bớt đã ghi). Từ Codex cb1b061: đơn đã giao và đơn đã hủy.
   select 'R13_muc_gia', format('dòng %s sản phẩm %s mức %s: còn %s, giá trị %s', l.id, k.sku, r.price, trim_scale(r.q), r.v)
     from public.order_lines l join public.orders o on o.id = l.order_id
     cross join lateral (select l.sku union select a.sku from public.order_adjustments a where a.order_line_id = l.id and a.status = 'approved' and a.kind <> 'customer_bears') k
     cross join lateral private.sku_replay(l.id, k.sku, null) r
-   where o.customer_id = cid and o.status = 'delivered' and l.removed_at is null and (r.q < 0 or r.v < 0 or (r.q = 0 and r.v <> 0))
+   where o.customer_id = cid and o.status in ('delivered', 'cancelled') and l.removed_at is null and (r.q < 0 or r.v < 0 or (r.q = 0 and r.v <> 0))
+  union all
+  -- R14 (Codex cb1b061, 16/12/2026, chủ duyệt "mỗi dòng một giá"): mỗi sản phẩm trên mỗi dòng chỉ còn MỘT mức giá còn hàng (đã duyệt).
+  select 'R14_mot_gia', format('dòng %s sản phẩm %s có %s mức giá còn hàng: %s', l.id, k.sku, count(*), string_agg(r.price::text || ' × ' || trim_scale(r.q)::text, ', '))
+    from public.order_lines l join public.orders o on o.id = l.order_id
+    cross join lateral (select l.sku union select a.sku from public.order_adjustments a where a.order_line_id = l.id and a.status = 'approved' and a.kind <> 'customer_bears') k
+    cross join lateral private.sku_replay(l.id, k.sku, null) r
+   where o.customer_id = cid and l.removed_at is null and r.q > 0
+   group by l.id, k.sku having count(*) > 1
   union all
   -- R6 mỗi đơn đã giao có đúng một khoản nợ đơn còn hiệu lực; đơn chưa giao, đã hủy thì không có.
   select 'R6_no_cua_don', format('đơn %s (%s) có %s khoản nợ đơn còn hiệu lực', o.id, o.status, n) from public.orders o
@@ -189,12 +197,13 @@ begin
   return json_build_object('one', one, 'two', two);
 end $$;
 
--- R9 theo mức giá (Codex ab63667, 16/12/2026): số lượng và giá trị (sau chiết khấu) từng đơn giá của mỗi sản phẩm trên mỗi đơn đã giao, như máy chủ
+-- R9 theo mức giá (Codex ab63667, 16/12/2026): số lượng và giá trị (sau chiết khấu) từng đơn giá của mỗi sản phẩm trên mỗi đơn đã giao
+-- (từ Codex cb1b061: cả đơn đã hủy), như máy chủ
 -- dựng lại: các mức giá (đã duyệt) cộng phần hàng hỏng khách chịu đang tính, chia theo thứ tự các phần của lần trả nguồn.
 create function nn.phieu(cid uuid) returns json language sql stable as $$
 with ln as (
   select l.id, l.order_id, l.sku from public.order_lines l join public.orders o on o.id = l.order_id
-   where o.customer_id = cid and o.status = 'delivered' and l.removed_at is null),
+   where o.customer_id = cid and o.status in ('delivered', 'cancelled') and l.removed_at is null),
 lv as (
   select ln.order_id o, k.sku, r.price p, r.q, r.v from ln
    cross join lateral (select ln.sku union select a.sku from public.order_adjustments a where a.order_line_id = ln.id and a.status = 'approved' and a.kind <> 'customer_bears') k
