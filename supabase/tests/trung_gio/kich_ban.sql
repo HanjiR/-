@@ -123,4 +123,39 @@ insert into public.order_adjustments (id, order_line_id, kind, goods_change, rea
 insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason, reason_code, status)
   values ('50000000-0000-0000-0000-0000000000d3', '30000000-0000-0000-0000-0000000000f7', 'return', -0.5, 'Lý do giả', 'changed_mind', 'approved');
 reset role;
+\echo @@VD7
+-- VD7 (Codex 2a2d04a mục 1): bán hàng gửi trong CÙNG một giao dịch hai yêu cầu Sửa ghi sai cùng dòng, cùng đơn giá: bớt 1 kg và thêm 1 kg
+-- (cùng loại, cùng người, cùng giờ ghi: máy chủ coi là một nhóm). Đơn 2 kg × 100.000, đã giảm giá 40.000 (còn 160.000).
+-- Duyệt cả nhóm trong một lệnh: thứ tự xử lý không xác định (180.000 hoặc 173.333) nên phải bị từ chối rõ.
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+insert into public.orders (id, customer_id, status) values ('20000000-0000-0000-0000-0000000000f8', '10000000-0000-0000-0000-0000000000a1', 'draft');
+insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values ('30000000-0000-0000-0000-0000000000f8', '20000000-0000-0000-0000-0000000000f8', 'T-CM-1', 2, 100000, 'manual');
+update public.orders set status = 'confirmed' where id = '20000000-0000-0000-0000-0000000000f8';
+update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-0000000000f8';
+insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status)
+  values ('30000000-0000-0000-0000-0000000000f8', 'price_change', -40000, 'Giảm giá (giả)', 'approved');
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+begin;
+insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status)
+  values ('50000000-0000-0000-0000-0000000000e1', '30000000-0000-0000-0000-0000000000f8', 'entry_fix', 'T-CM-1', 100000, -1, 'Sửa ghi sai (giả)', 'pending');
+insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status)
+  values ('50000000-0000-0000-0000-0000000000e2', '30000000-0000-0000-0000-0000000000f8', 'entry_fix', 'T-CM-1', 100000, 1, 'Sửa ghi sai (giả)', 'pending');
+commit;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+\echo @@VD7a
+update public.order_adjustments set status = 'approved' where id in ('50000000-0000-0000-0000-0000000000e1', '50000000-0000-0000-0000-0000000000e2');
+\echo @@VD7b
+-- Như app gửi khi đổi giá cả dòng (Sửa ghi sai): bớt 2 kg × 100.000 và thêm 2 kg × 90.000 (khác đơn giá), chờ duyệt rồi duyệt cả nhóm: được.
+insert into public.orders (id, customer_id, status) values ('20000000-0000-0000-0000-0000000000f9', '10000000-0000-0000-0000-0000000000a1', 'draft');
+insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values ('30000000-0000-0000-0000-0000000000f9', '20000000-0000-0000-0000-0000000000f9', 'T-CM-1', 2, 100000, 'manual');
+update public.orders set status = 'confirmed' where id = '20000000-0000-0000-0000-0000000000f9';
+update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-0000000000f9';
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+  ('50000000-0000-0000-0000-0000000000e3', '30000000-0000-0000-0000-0000000000f9', 'entry_fix', 'T-CM-1', 100000, -2, 'Sửa giá (giả)', 'pending'),
+  ('50000000-0000-0000-0000-0000000000e4', '30000000-0000-0000-0000-0000000000f9', 'entry_fix', 'T-CM-1', 90000, 2, 'Sửa giá (giả)', 'pending');
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+update public.order_adjustments set status = 'approved' where id in ('50000000-0000-0000-0000-0000000000e3', '50000000-0000-0000-0000-0000000000e4');
+reset role;
 \echo @@HET

@@ -253,6 +253,21 @@ ok "RG.06 Dòng cũ đã bỏ, dòng mới còn; khách chịu = phần của d�
    and (select count(*) from public.returned_goods where id = '40000000-0000-0000-0000-0000000000f3' and voided_at is null) = 1
    and $BEARS = 50000 and (select goods_due from public.receivable_balances where order_id = '20000000-0000-0000-0000-0000000000e1' and source_kind = 'order') = 50000")" "$(hk)"
 
+# Codex 2a2d04a mục 2: phiên chủ duyệt yêu cầu trả A và còn giữ giao dịch; cùng lúc phiên kế toán TỪ CHỐI yêu cầu trả B của cùng đơn.
+# Từ chối không đổi số tiền nên không được chờ khóa dòng đơn (dễ khóa chéo). Phiên kế toán đặt chờ khóa tối đa 1 giây: mã cũ lỗi hết giờ chờ.
+dung
+q "select set_config('request.jwt.claim.sub', '$O', false); set role authenticated; select public.t_giao_don_kg('20000000-0000-0000-0000-0000000000e2', 10)" >/dev/null
+for x in a b; do
+  q "select set_config('request.jwt.claim.sub', '$A', false); set role authenticated;
+     insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason, reason_code, status)
+       select '40000000-0000-0000-0000-0000000000${x}2', id, 'return', -1, 'Trả (giả)', 'changed_mind', 'pending' from public.order_lines where order_id = '20000000-0000-0000-0000-0000000000e2';" >/dev/null
+done
+song_song $O "update public.order_adjustments set status = 'approved' where id = '40000000-0000-0000-0000-0000000000a2';" \
+          $K "set local lock_timeout = '1s'; update public.order_adjustments set status = 'rejected' where id = '40000000-0000-0000-0000-0000000000b2';" 3
+ok "TC.01 Chủ đang duyệt A (giữ giao dịch), kế toán từ chối B cùng đơn: không phải chờ khóa, không lỗi" "$(grep -q ERROR /tmp/dt2.out && echo f || echo t)" "$(grep -h -m1 ERROR /tmp/dt2.out)"
+ok "TC.02 A đã duyệt, B đã từ chối" "$(q "select (select status from public.order_adjustments where id = '40000000-0000-0000-0000-0000000000a2') = 'approved'
+   and (select status from public.order_adjustments where id = '40000000-0000-0000-0000-0000000000b2') = 'rejected'")" "$(q "select string_agg(status::text, ',' order by id) from public.order_adjustments where id in ('40000000-0000-0000-0000-0000000000a2','40000000-0000-0000-0000-0000000000b2')")"
+
 echo "Thao tác đồng thời: $pass đạt, $fail không đạt"
 sudo -u postgres dropdb --if-exists $DB 2>/dev/null
 [ $fail -eq 0 ]

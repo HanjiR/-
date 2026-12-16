@@ -15,7 +15,7 @@ const adjG = id => { const a = raw.adjustments.find(x => x.id === "50000000-0000
 const slip = k => { try { return L.effectiveLines(order(k)); } catch (e) { return { err: e.message, rows: [] }; } };
 const live = e => e.rows.filter(r => r.qty !== 0 || r.amount !== 0).map(r => r.qty + "×" + r.price + "=" + r.amount).join(", ");
 // Mọi đơn của kịch bản: app = máy chủ, tổng dòng − chiết khấu = tiền hàng, không dòng âm.
-["f1", "f2", "f3", "f4", "f6", "f7"].forEach(k => {
+["f1", "f2", "f3", "f4", "f6", "f7", "f8", "f9"].forEach(k => {
   const e = slip(k), sum = e.rows.reduce((x, r) => x + r.amount, 0);
   ok(`${k}: app tính ${e.total} = máy chủ ${due(k)}`, e.total === due(k), e.err);
   ok(`${k}: tổng dòng ${sum} − chiết khấu ${e.discount} = tiền hàng ${e.goods}`, sum - e.discount === e.goods);
@@ -43,5 +43,9 @@ ok("VD6 đồng hồ lùi: giờ duyệt vẫn tăng dần theo thứ tự ghi",
 ok("VD6 đồng hồ lùi: trả 0,5 kg sau đổi giá giảm 40.000, nợ 40.000", adjG("d3") === -40000 && due("f7") === 40000, [adjG("d3"), due("f7")]);
 ok("VD5 trùng giờ làm đổi số tiền: máy chủ từ chối rõ", /HH86_SAME_TIME_ORDER/.test(sec("VD5")), n(sec("VD5")));
 ok("VD5 không ghi gì", !raw.adjustments.some(a => a.id === "50000000-0000-0000-0000-0000000000fa" || a.id === "50000000-0000-0000-0000-0000000000fb"));
+ok("VD7a cùng một nhóm có bớt và thêm cùng dòng, cùng đơn giá: duyệt một lệnh bị từ chối rõ", /HH86_ADJUST_GROUP_ORDER/.test(sec("VD7a")), n(sec("VD7a")));
+ok("VD7a không duyệt gì: còn 160.000, hai yêu cầu vẫn chờ", due("f8") === 160000 && st("e1") === "pending" && st("e2") === "pending", [due("f8"), st("e1"), st("e2")]);
+ok("VD7b Sửa ghi sai đổi giá (bớt giá cũ, thêm giá mới) duyệt cả nhóm: được, nợ 180.000", n(sec("VD7b")).length === 0 && due("f9") === 180000
+  && st("e3") === "approved" && st("e4") === "approved", [n(sec("VD7b")), due("f9")]);
 console.log(`Bản ghi trùng giờ: ${pass} đạt, ${fail} không đạt`);
 process.exit(fail ? 1 : 0);
