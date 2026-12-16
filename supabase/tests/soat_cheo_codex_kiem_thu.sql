@@ -317,7 +317,9 @@ select t.as_user(:A);
 insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason, reason_code, status) values
   ('60000000-0000-0000-0000-00000000c093', t.line1('20000000-0000-0000-0000-00000000c091'), 'return', -1, 'Lý do giả', 'changed_mind', 'pending');
 select t.as_user(:O);
-update public.order_adjustments set status = 'approved' where id in ('60000000-0000-0000-0000-00000000c092', '60000000-0000-0000-0000-00000000c093');
+-- Lượt 8 (Codex 19f9b16 mục 5): như app, mỗi lệnh duyệt một lần gửi (máy chủ từ chối một lệnh gồm nhiều lần gửi).
+update public.order_adjustments set status = 'approved' where id = '60000000-0000-0000-0000-00000000c092';
+update public.order_adjustments set status = 'approved' where id = '60000000-0000-0000-0000-00000000c093';
 select t.as_user(:A);
 insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason, reason_code, status) values
   ('60000000-0000-0000-0000-00000000c094', t.line1('20000000-0000-0000-0000-00000000c091'), 'return', -1, 'Lý do giả', 'changed_mind', 'pending');

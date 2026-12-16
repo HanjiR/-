@@ -290,6 +290,33 @@ async function twoTabs(browser, mode) {
     window.__resume = () => { window.__pause = false; window.__q.splice(0).forEach(g => g()); };
   });
   const leaks = async pg => { const b = await pg.evaluate(() => document.body.textContent + " " + document.body.innerText); return SECRET.filter(x => b.includes(x)); };
+  if (mode === "dangcu") {
+    // Codex 19f9b16 mục 1: dấu đăng xuất do bản app trước ghi (mã phiên dạng cũ: "s" + băm session_id, hoặc băm refresh token trần),
+    // phiên trong trình duyệt đọc theo dạng mới (sid:/refresh:). Mở app: phải nhận là CÙNG phiên, xóa phiên, không vào app.
+    const H = str => { let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+      for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }
+      h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+      h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+      return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36); };
+    const cases = [["dấu cũ s+session_id, phiên có session_id", tok("1", "s-cu"), "r-chu", "s" + H("s-cu")],
+      ["dấu cũ băm refresh token, phiên không có session_id", "x.eyJzdWIiOiIxIn0.x", "r-gia-56", H("r-gia-56")],
+      ["dấu mới sid:, phiên có session_id", tok("1", "s-cu"), "r-chu", "sid:" + H("s-cu")],
+      ["dấu mới refresh:, phiên không có session_id", "x.eyJzdWIiOiIxIn0.x", "r-gia-56", "refresh:" + H("r-gia-56")]];
+    for (const [label, at, rt, sid] of cases) {
+      const p0 = await open();
+      await p0.evaluate(x => { const n = Math.floor(Date.now() / 1000);
+        localStorage.setItem("sb-mock-auth-token", JSON.stringify({ access_token: x.at, token_type: "bearer", expires_in: 3600, expires_at: n + 3600, refresh_token: x.rt, user: { id: x.uo } }));
+        localStorage.setItem("hh86.logoutPending", JSON.stringify({ sid: x.sid })); }, { at, rt, sid, uo: UO });
+      await p0.close();
+      const pX = await open();
+      const left = await pX.evaluate(() => Object.keys(localStorage).some(k => /^sb-.*-auth-token$/.test(k)));
+      ok(`${M} ${label}: xóa phiên, không vào app`, !(await inApp(pX)) && !left, { inApp: await inApp(pX), left });
+      await pX.evaluate(() => localStorage.clear()); await pX.close();
+    }
+    ok(`${M} không có lỗi trang`, errs.length === 0, errs);
+    await ctx.close();
+    return;
+  }
   if (mode === "khongsid") {
     // Codex b9c7341 mục 6: phiên giả KHÔNG có session_id (nhận diện bằng refresh token). Hai refresh token được chọn để mã băm của chúng
     // bắt đầu bằng chữ "s" (như mã của session_id trước đây). Phiên tự làm mới (refresh token đổi) rồi tab được bấm vào lại:
@@ -428,7 +455,7 @@ async function twoTabs(browser, mode) {
   try {
     for (const m of ["thuong", "cham", "loi"]) await run(browser, m);
     for (const m of ["matmang", "khongxoa", "dongtab"]) await offline(browser, m);
-    for (const m of ["ketoan", "lai", "lammoi", "batab", "ngung", "ngung2", "khongsid"]) await twoTabs(browser, m);
+    for (const m of ["ketoan", "lai", "lammoi", "batab", "ngung", "ngung2", "khongsid", "dangcu"]) await twoTabs(browser, m);
   } finally { await browser.close(); srv.close(); }
   console.log(`Đổi tài khoản: ${pass} đạt, ${fail} không đạt`);
   process.exit(fail ? 1 : 0);

@@ -234,6 +234,24 @@ const eB = tryv(() => L.effectiveLines(oB));
 ok("9B.02 Một lệnh nhiều bản ghi: phiếu 3 kg × 250.000 = 750.000", eB.rows && eB.rows.filter(r => r.qty > 0).length === 1 && eB.rows.find(r => r.qty > 0).qty === 3
   && eB.rows.find(r => r.qty > 0).price === 250000 && eB.goods === 750000, eB.rows);
 
+// 9D (Codex 19f9b16 mục 2): giờ tròn giây ("…07:00:00+00:00") và giờ có phần lẻ ("…07:00:00.000123+00:00") phải so theo thời gian thật.
+// 2 kg × 100.000; trả 1 kg (tròn giây), giảm giá 20.000 (sau 123 micro giây); xem trước trả 0,5 kg: giảm 40.000 như máy chủ.
+const oD = { goods: 200000, surcharge: 0, discount: 0, lines: [line1(2, 100000)], adjustments: [
+  adj("return", -1, 100000, -100000, { id: "d1", at: "2026-12-16T07:00:00+00:00", approvedAt: "2026-12-16T07:00:00+00:00" }),
+  adj("price_change", 0, 100000, -20000, { id: "d2", at: "2026-12-16T07:00:00.000123+00:00", approvedAt: "2026-12-16T07:00:00.000123+00:00" })] };
+const gD = tryv(() => L.adjustGoods(oD, { lineId: "l1", kind: "return", sku: "SP01", price: 100000, qty: -0.5 }));
+ok("9D.01 Giờ tròn giây trước giờ có phần lẻ: xem trước trả 0,5 kg giảm 40.000", gD === -40000, gD);
+ok("9D.02 Cùng một thời điểm viết hai cách (Z và +00:00, có/không phần lẻ 0) là bằng nhau", tryv(() => L.tsKey("2026-12-16T07:00:00Z") === L.tsKey("2026-12-16T07:00:00.000000+00:00")
+  && L.tsKey("2026-12-16T14:00:00+07:00") === L.tsKey("2026-12-16T07:00:00+00") && L.tsKey("2026-12-16 07:00:00.5+00") < L.tsKey("2026-12-16T07:00:00.500001Z")) === true,
+  tryv(() => [L.tsKey("2026-12-16T07:00:00Z"), L.tsKey("2026-12-16T07:00:00.000000+00:00")]));
+// 9B với giờ duyệt đầu tròn giây: thêm 1 kg (tròn giây), bớt 3 kg (+1 µs), thêm 3 kg × 250.000 (+2 µs): còn 3 kg, không phải 4 kg.
+const T0 = "2026-12-02T05:00:00+00:00", T1 = "2026-12-02T05:00:00.000001+00:00", T2 = "2026-12-02T05:00:00.000002+00:00";
+const oB2 = { goods: 560000, surcharge: 0, discount: 0, lines: [line1(2, 280000)], adjustments: [
+  adj("entry_fix", 1, 280000, 280000, { id: "a9", at: T0, approvedAt: T0 }), adj("entry_fix", -3, 280000, -840000, { id: "a1", at: T1, approvedAt: T1 }),
+  adj("entry_fix", 3, 250000, 750000, { id: "a2", at: T2, approvedAt: T2 })] };
+const eB2 = tryv(() => L.effectiveLines(oB2));
+ok("9B.03 Giờ đầu tròn giây: còn một mức 3 kg × 250.000", tryv(() => L.activePrices(oB2, "l1").join()) === "250000"
+  && eB2.rows && eB2.rows.filter(r => r.qty > 0).map(r => r.qty + "×" + r.price).join() === "3×250000", eB2.rows);
 // 9C (bộ ngẫu nhiên lượt 6, hạt giống 1061281): hai dòng cùng sản phẩm; dòng 2 cùng giá 33.333 nên phiếu gộp mức đó vào dòng hiển thị của dòng 2.
 // Dòng 1: 1 cái × 101.000, Sửa ghi sai thêm 1 × 101.000, trả 2, Sửa ghi sai thêm 1 × 33.333, khách chịu 1 (101.000), đổi giá −10.000.
 // Máy chủ ghi đổi giá vào mức 33.333 của dòng 1 (dòng hiển thị gộp); app trước đây dồn nhầm vào mức 101.000.

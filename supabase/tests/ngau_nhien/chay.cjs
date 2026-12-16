@@ -205,13 +205,21 @@ function gen(R, st, env, seqNo, k, queue) {
         sql: wrap("owner", `select public.hh86_ghi_tra_hang('{{${rid}}}', '{{${T(l.id)}}}', ${q}, 'Lý do giả', 'other', 'approved', null);`) }; });
     // (g) Codex b9c7341 mục 1: nhiều điều chỉnh trong MỘT giao dịch (cùng now()): trả, đổi giá, trả; hoặc trả, hai dòng hàng hỏng khách chịu,
     // bỏ dòng đầu. Máy chủ phải tính đúng theo thứ tự ghi (app dựng lại khớp, R7/R9) hoặc từ chối rõ (HH86_), không bao giờ ra số khác.
-    add(1, () => { const l = pick(R, dl), q = l.u === "piece" ? 1 : pick(R, [0.5, 1]), a = pick(R, [-10000, -20000, 15000]);
+    add(1, () => { const l = pick(R, dl), a = pick(R, [-10000, -20000, 15000]); let q = l.u === "piece" ? 1 : pick(R, [0.5, 1]);
       const ins = (id, body) => `insert into public.order_adjustments (id, order_line_id, kind, ${body.cols}, reason, status) values ('{{${id}}}', '{{${T(l.id)}}}', ${body.vals}, 'Giả', 'approved');`;
-      if (R() < 0.5) {
-        const sql = `begin;\n${ins(`a${k}x0`, { cols: "qty_change, reason_code", vals: `'return', ${-q}, 'other'` })}\n`
+      // Codex 19f9b16 mục 2: 1/3 số lần, giờ duyệt của lệnh đầu rơi đúng vào một giây tròn (máy chủ in không có phần lẻ),
+      // các lệnh sau có phần lẻ (+1, +2 micro giây): app phải so theo thời gian thật.
+      const tron = R() < 1 / 3 ? `select set_config('hh86.tick', (date_trunc('second', greatest(clock_timestamp(), (select max(approved_at) from public.order_adjustments where order_line_id = '{{${T(l.id)}}}'))) + interval '1 second' - interval '1 microsecond')::text, true);\n` : "";
+      if (tron || R() < 0.5) {
+        // Giờ tròn giây: trả 3 lần, mỗi lần một phần tư dòng (vừa đủ, ít bị từ chối vì quá số).
+        if (tron) q = l.u === "piece" ? 1 : Math.max(0.001, Math.floor(Number(l.q) / 4 * 1000) / 1000);
+        const sql = `begin;\n${tron}${ins(`a${k}x0`, { cols: "qty_change, reason_code", vals: `'return', ${-q}, 'other'` })}\n`
           + `insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status) values ('{{${T(l.id)}}}', 'price_change', ${a}, 'Đổi giá (giả)', 'approved');\n`
           + `${ins(`a${k}x1`, { cols: "qty_change, reason_code", vals: `'return', ${-q}, 'other'` })}\ncommit;`;
-        return { t: "trung_gio", role: "owner", desc: `Chủ: một giao dịch: trả ${q}, đổi giá ${money(a)}, trả ${q} ở dòng ${T(l.id)}`, sql: wrap("owner", sql) };
+        // Sau đó trả thêm một ít: số app xem trước (theo thứ tự app dựng lại) phải bằng số máy chủ ghi (R10).
+        if (tron) queue.push(k2 => ({ t: "tra_hang", role: "owner", desc: `Chủ: trả hàng r${k2} ${q} của dòng ${T(l.id)}`, pv: [{ id: `r${k2}`, line: T(l.id), kind: "return", qty: -q }],
+          sql: wrap("owner", `select public.hh86_ghi_tra_hang('{{r${k2}}}', '{{${T(l.id)}}}', ${q}, 'Lý do giả', 'other', 'approved', null);`) }));
+        return { t: tron ? "trung_gio_giay_tron" : "trung_gio", role: "owner", desc: `Chủ: một giao dịch${tron ? " (giờ đầu tròn giây)" : ""}: trả ${q}, đổi giá ${money(a)}, trả ${q} ở dòng ${T(l.id)}`, sql: wrap("owner", sql) };
       }
       const h = l.u === "piece" ? 1 : q / 2, qq = l.u === "piece" ? 2 : q;
       const rg = g => `insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition, payer) values ('{{${g}}}', '{{${T(l.o)}}}', '{{${T(l.id)}}}', '{{a${k}x0}}', ${h}, 'discard', 'customer');`;

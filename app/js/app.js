@@ -135,9 +135,13 @@
       return v.refresh_token ? "refresh:" + hashText(String(v.refresh_token)) : null;
     } catch (_) { return null; }
   }
+  // Codex 19f9b16 mục 1: bản app trước ghi mã phiên dạng cũ ("s" + băm session_id; băm refresh token trần). Hai mã là CÙNG một phiên
+  // nếu bằng nhau hoặc một mã dạng mới tương ứng với mã dạng cũ kia.
+  const oldForms = x => (typeof x !== "string" ? [] : x.startsWith("sid:") ? ["s" + x.slice(4)] : x.startsWith("refresh:") ? [x.slice(8)] : []);
+  const sameSid = (a, b) => !!a && !!b && (a === b || oldForms(a).includes(b) || oldForms(b).includes(a));
   // Xóa phiên trong trình duyệt nếu đó đúng là phiên sid (sid null: xóa mọi phiên). Trả về true khi phiên đó không còn.
   function purgeSession(sid) {
-    if (sid && storedSessionId() !== sid) return true;
+    if (sid && !sameSid(storedSessionId(), sid)) return true;
     storedSessionKeys().forEach(k => { try { localStorage.removeItem(k); } catch (_) {} });
     return storedSessionKeys().length === 0;
   }
@@ -149,7 +153,7 @@
     } catch (_) { return null; }
   }
   function clearPending(sid) {
-    try { const p = readPending(); if (!p || sid === undefined || p.sid === sid) localStorage.removeItem(PENDING_KEY); } catch (_) {}
+    try { const p = readPending(); if (!p || sid === undefined || p.sid === sid || sameSid(p.sid, sid)) localStorage.removeItem(PENDING_KEY); } catch (_) {}
   }
   const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
   function showLocked() {
@@ -175,7 +179,7 @@
     if (e.newValue === "1") p = { sid: null, legacy: true };
     else { try { const x = JSON.parse(e.newValue); p = x && typeof x === "object" ? { sid: x.sid || null, legacy: false } : null; } catch (_) {} }
     if (!p) return;
-    if (!p.legacy && p.sid && p.sid !== mySid && p.sid !== storedSessionId()) return;   // dấu của phiên khác: không đụng
+    if (!p.legacy && p.sid && !sameSid(p.sid, mySid) && !sameSid(p.sid, storedSessionId())) return;   // dấu của phiên khác: không đụng
     lockElsewhere();
   }
   // Codex dcef83a mục 2: tab trở lại hoạt động (hiện lại, được bấm vào) thì kiểm lại phiên: phiên đã bị xóa, đã đổi,
@@ -185,7 +189,7 @@
     const cur = storedSessionId(), p = readPending();
     const isSid = x => typeof x === "string" && x.startsWith("sid:");
     const gone = !cur, changed = cur && cur !== mySid && isSid(cur) && isSid(mySid);
-    const flagged = p && (p.legacy || p.sid === mySid);
+    const flagged = p && (p.legacy || sameSid(p.sid, mySid));
     if (gone || changed || flagged) lockElsewhere();
   }
   async function logout() {

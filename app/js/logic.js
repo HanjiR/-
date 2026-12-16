@@ -145,7 +145,8 @@
         price: Number(l.unit_price), amount: Number(l.line_amount), removedAt: l.removed_at || null, cost: costOf[l.id] || null, createdAt: l.created_at || "" });
     });
     // Codex 609e71c mục 3 (16/12/2026): thứ tự ổn định, giống máy chủ (tạo lúc, rồi id), không phụ thuộc thứ tự bản ghi trả về.
-    const byTimeId = (ka, kb) => (a, b) => (ka(a) || "").localeCompare(ka(b) || "") || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    // Codex 19f9b16 mục 2: so giờ theo thời gian thật (tsKey), không so chuỗi theo ngôn ngữ.
+    const byTimeId = ka => (a, b) => { const x = tsKey(ka(a)), y = tsKey(ka(b)); return (x < y ? -1 : x > y ? 1 : 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0); };
     [linesBy, removedBy].forEach(m => Object.values(m).forEach(list => list.sort(byTimeId(x => x.createdAt))));
     const expBy = {};
     (raw.expenses || []).forEach(e => (expBy[e.order_id] = expBy[e.order_id] || []).push({ id: e.id, kind: e.kind, amount: Number(e.amount),
@@ -772,11 +773,23 @@
     return 0;
   }
   // Thứ tự có hiệu lực như máy chủ: lúc duyệt (chưa duyệt thì lúc ghi), lúc ghi, rồi mã.
+  // Codex 19f9b16 mục 2: khóa so thời gian. Máy chủ trả giờ có hoặc không có phần lẻ giây ("…07:00:00+00:00", "…07:00:00.000123+00:00"),
+  // so chuỗi trực tiếp có thể đảo thứ tự. Đổi về giờ UTC, đủ sáu chữ số phần lẻ (giữ micro giây), cùng độ dài, so chuỗi được.
+  // Không đọc được thì giữ nguyên chuỗi (dữ liệu thử cũ).
+  function tsKey(s) {
+    const m = /^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d):(\d\d)(?:\.(\d{1,6}))?(Z|[+-]\d\d(?::?\d\d)?)?$/.exec(String(s || ""));
+    if (!m) return String(s || "");
+    let off = 0;
+    if (m[8] && m[8] !== "Z") { const sg = m[8][0] === "-" ? -1 : 1, d = m[8].slice(1).replace(":", ""); off = sg * (Number(d.slice(0, 2)) * 60 + Number(d.slice(2, 4) || 0)); }
+    const ms = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) - off * 60000;
+    return new Date(ms).toISOString().slice(0, 19) + "." + (m[7] || "").padEnd(6, "0") + "Z";
+  }
   function adjOrder(a, b) {
-    const ka = a.approvedAt || a.at || "", kb = b.approvedAt || b.at || "";
+    const ka = tsKey(a.approvedAt || a.at), kb = tsKey(b.approvedAt || b.at);
     // Lượt 7 (Codex b9c7341): bỏ thứ tự theo loại của lượt 6 (làm sai tiền). Máy chủ cấp cho mỗi điều chỉnh giờ riêng tăng dần
     // và từ chối dữ liệu trùng giờ mà thứ tự làm đổi số tiền, nên mã chỉ là tiêu chí cuối cho trường hợp không ảnh hưởng tiền.
-    return ka.localeCompare(kb) || (a.at || "").localeCompare(b.at || "") || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    const cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
+    return cmp(ka, kb) || cmp(tsKey(a.at), tsKey(b.at)) || cmp(a.id, b.id);
   }
   // Dựng lại các mức giá của một sản phẩm trên một dòng, cùng cách với private.sku_replay của máy chủ (Codex b324109, 16/12/2026).
   // Mỗi mức: số còn q, giá trị còn sau chiết khấu v (gốc bq, bv), giá trị còn trước chiết khấu g (gốc gbq, gbv), thứ tự tràn t.
@@ -819,7 +832,7 @@
     };
     appr.forEach(a => {
       let x = lv.find(y => y.price === a.price);
-      if (!x && (!a.qty || a.qty > 0)) x = add(a.price, a.approvedAt || a.at || "");
+      if (!x && (!a.qty || a.qty > 0)) x = add(a.price, tsKey(a.approvedAt || a.at));
       if (!a.qty) { x.v += a.goods; x.g += a.goods; if (x.q > 0) { x.bq = x.q; x.bv = x.v; x.gbq = x.q; x.gbv = x.g; } }
       else if (a.qty > 0) {
         x.q = Math.round((x.q + a.qty) * 1000) / 1000; x.v += a.goods; x.g += hasDisc ? lineAmount(a.qty, a.price) : a.goods;
@@ -1344,6 +1357,6 @@
   root.HH86Logic = { lateCheckDate, paidNowAmount, auditChanges, auditRange, cancelReturnReport, orderMatches, parseQuery, wideQuery, orderDates, ORDER_FILTERS, orderList, orderListDay, orderKind, orderChanged, RETAIL_GROUP, BANK_BINS, crc16, transferInfo, transferNote, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
-    todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, suggestPayer, returnSources, missingReturned, customerEvents, timelineDays, adjustmentGroups, effectiveLines, effKg, adjustGoods, activePrices, lineLeft, onePriceViolation, bearsGoods, RETURN_DAYS,
+    todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, suggestPayer, returnSources, missingReturned, customerEvents, timelineDays, adjustmentGroups, effectiveLines, effKg, adjustGoods, activePrices, lineLeft, onePriceViolation, bearsGoods, tsKey, RETURN_DAYS,
     todayCollect, debtSchedule, deliveriesDue, latestBalanceChecks };
 })(typeof window !== "undefined" ? window : globalThis);
