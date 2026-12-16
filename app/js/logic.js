@@ -669,7 +669,7 @@
       for (let k = idx - 1; k >= 0; k--) { const x = appr[k]; if (x.kind === "return" && x.qty < 0 && x.lineId === a.lineId && x.sku === a.sku) return x; }
       return null;
     };
-    const bearsCum = new Map();
+    const bearsQ = new Map();
     let goods = o.goods, surcharge = o.surcharge, any = false, discount = Number(o.discount || 0);
     const rowOf = (lineId, sku, price) => {
       let r = rows.find(x => x.key === lineId && x.sku === sku && x.price === price) || rows.find(x => x.sku === sku && x.price === price);
@@ -692,13 +692,25 @@
           || rows.find(x => x.lineId === a.lineId && x.sku === lineSku[a.lineId] && x.qty > 0) || rows.find(x => x.lineId === a.lineId);
         if (r) { r.amount += gross; r.adjusted = true; } else discount -= gross;
       } else if (a.kind === "customer_bears") {
-        const src = srcOf(a, idx), sp = src && parts.get(src), sn = sp ? sp.reduce((x, p) => x + p.net, 0) : 0, sgr = sp ? sp.reduce((x, p) => x + p.gross, 0) : 0;
-        if (!hasDisc) gross = a.goods;
-        else if (sp && sn !== 0) {
-          const before = bearsCum.get(src) || 0, after = before + a.goods;
-          gross = mulDivRound(sgr, after, sn) - mulDivRound(sgr, before, sn); bearsCum.set(src, after);
-        } else gross = lineAmount(a.qty, a.price);
-        put(rowOf(a.lineId, a.sku, a.price), a.lineId, a.qty, gross);
+        // Codex ab63667 mục 3 (chủ chọn: theo thứ tự tràn): số kg khách chịu cộng dồn trên lần trả nguồn chia theo đúng các phần lần trả đã lấy
+        // (mức sớm nhất trước); mỗi phần vào dòng đúng đơn giá của nó.
+        const src = srcOf(a, idx), sp = src && parts.get(src);
+        if (sp && sp.length) {
+          const before = bearsQ.get(src) || 0, after = q3(before + a.qty);
+          bearsQ.set(src, after);
+          const pcs = bearsPieces(sp, before, after);
+          gross = 0; let net = 0;
+          pcs.forEach((pc, i) => {
+            let g = hasDisc ? pc.gross : pc.net;
+            net += pc.net;
+            if (!hasDisc && i === pcs.length - 1) g += a.goods - pcs.reduce((x, y) => x + y.net, 0);
+            gross += g;
+            put(rowOf(a.lineId, a.sku, pc.price), a.lineId, pc.qty, g);
+          });
+        } else {
+          gross = hasDisc ? lineAmount(a.qty, a.price) : a.goods;
+          put(rowOf(a.lineId, a.sku, a.price), a.lineId, a.qty, gross);
+        }
       } else if (a.qty < 0 && parts.get(a) && parts.get(a).length) {   // bớt hàng: theo từng mức (có thể tràn)
         gross = 0;
         parts.get(a).forEach(p => { const g = hasDisc ? p.gross : p.net; gross += g; put(rowOf(a.lineId, a.sku, p.price), a.lineId, -p.qty, g); });
@@ -805,6 +817,29 @@
       trial = avail + 1e-9 < take ? null : Math.min(walk(price, take, false).out.reduce((s, p) => s + p.net, 0), 0);
     }
     return { levels: ord().map(x => ({ price: x.price, q: x.q, v: x.v, t: x.t })), parts, trial };
+  }
+  // Codex ab63667 mục 3 (chủ chọn: theo thứ tự tràn), như private.removal_value của máy chủ: x đơn vị đầu tiên của một lần bớt
+  // có giá trị F(x) = tổng các phần đầu theo thứ tự đã lấy (phần lấy dở theo tỉ lệ, làm tròn). Trả về các mảnh của đoạn [trước, sau].
+  function bearsPieces(parts, before, after) {
+    const m = x => Math.round(x * 1000), out = [];
+    let s = 0;
+    parts.forEach(p => {
+      const cl = x => Math.min(Math.max(x - s, 0), p.qty);
+      const f = (x, val) => { const c = cl(x); return c >= p.qty - 1e-9 ? -val : c <= 1e-9 ? 0 : -mulDivRound(val, m(c), m(p.qty)); };
+      const dq = Math.round((cl(after) - cl(before)) * 1000) / 1000;
+      if (dq !== 0) out.push({ price: p.price, qty: dq, net: f(after, p.net) - f(before, p.net), gross: f(after, p.gross) - f(before, p.gross) });
+      s = Math.round((s + p.qty) * 1000) / 1000;
+    });
+    return out;
+  }
+  // Tiền hàng (sau chiết khấu, như máy chủ ghi) khi khách chịu thêm qty của lần trả srcId (đã tính các dòng khách chịu đang có).
+  function bearsGoods(o, srcId, qty) {
+    const src = (o.adjustments || []).find(a => a.id === srcId && a.status === "approved" && a.qty < 0); if (!src) return null;
+    const sp = skuReplay(o, src.lineId, src.sku).parts.get(src);
+    const active = (o.returned || []).filter(g => g.adjustmentId === srcId && g.chargeAdjustmentId && !g.voidedAt).reduce((x, g) => x + Number(g.qty), 0);
+    const after = Math.round((active + Number(qty)) * 1000) / 1000, m = x => Math.round(x * 1000);
+    if (!sp || !sp.length) return mulDivRound(src.goods, m(after), m(src.qty)) - mulDivRound(src.goods, m(active), m(src.qty));
+    return bearsPieces(sp, active, after).reduce((x, p) => x + p.net, 0);
   }
   // Các mức giá còn hàng ĐÃ DUYỆT của sản phẩm của dòng (Codex b324109 mục 2: không tính yêu cầu bớt đang chờ). Đổi giá chỉ khi còn một mức.
   function activePrices(o, lineId) {
@@ -1267,6 +1302,6 @@
   root.HH86Logic = { lateCheckDate, paidNowAmount, auditChanges, auditRange, cancelReturnReport, orderMatches, parseQuery, wideQuery, orderDates, ORDER_FILTERS, orderList, orderListDay, orderKind, orderChanged, RETAIL_GROUP, BANK_BINS, crc16, transferInfo, transferNote, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
-    todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, suggestPayer, returnSources, missingReturned, customerEvents, timelineDays, adjustmentGroups, effectiveLines, effKg, adjustGoods, activePrices, lineLeft, RETURN_DAYS,
+    todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, suggestPayer, returnSources, missingReturned, customerEvents, timelineDays, adjustmentGroups, effectiveLines, effKg, adjustGoods, activePrices, lineLeft, bearsGoods, RETURN_DAYS,
     todayCollect, debtSchedule, deliveriesDue, latestBalanceChecks };
 })(typeof window !== "undefined" ? window : globalThis);

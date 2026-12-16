@@ -188,3 +188,31 @@ begin
   end loop;
   return json_build_object('one', one, 'two', two);
 end $$;
+
+-- R9 theo mức giá (Codex ab63667, 16/12/2026): số lượng và giá trị (sau chiết khấu) từng đơn giá của mỗi sản phẩm trên mỗi đơn đã giao, như máy chủ
+-- dựng lại: các mức giá (đã duyệt) cộng phần hàng hỏng khách chịu đang tính, chia theo thứ tự các phần của lần trả nguồn.
+create function nn.phieu(cid uuid) returns json language sql stable as $$
+with ln as (
+  select l.id, l.order_id, l.sku from public.order_lines l join public.orders o on o.id = l.order_id
+   where o.customer_id = cid and o.status = 'delivered' and l.removed_at is null),
+lv as (
+  select ln.order_id o, k.sku, r.price p, r.q, r.v from ln
+   cross join lateral (select ln.sku union select a.sku from public.order_adjustments a where a.order_line_id = ln.id and a.status = 'approved' and a.kind <> 'customer_bears') k
+   cross join lateral private.sku_replay(ln.id, k.sku, null) r),
+src as (
+  select a.id, a.order_line_id, a.sku, ln.order_id o, sum(g.qty) act from public.returned_goods g join public.order_adjustments a on a.id = g.adjustment_id
+    join ln on ln.id = a.order_line_id
+   where g.charge_adjustment_id is not null and g.voided_at is null and a.status = 'approved' group by a.id, a.order_line_id, a.sku, ln.order_id),
+pt as (
+  select s.o, s.sku, x.price p, x.part_q pq, x.part_g pg, s.act,
+         coalesce(sum(x.part_q) over (partition by s.id order by x.seq rows between unbounded preceding and 1 preceding), 0) st
+    from src s cross join lateral private.sku_replay_x(s.order_line_id, s.sku, null, null, null, s.id) x where x.kind = 'part'),
+bp as (
+  select o, sku, p, greatest(least(act - st, pq), 0) c, pq, pg from pt),
+al as (
+  select o, sku, p, q, v from lv
+  union all
+  select o, sku, p, c, case when c >= pq then -pg else -round(pg::numeric * c / pq)::bigint end from bp where c > 0)
+select coalesce(json_agg(json_build_object('o', o, 'sku', sku, 'p', p, 'q', q, 'v', v)), '[]')
+  from (select o, sku, p, trim_scale(sum(q)) q, sum(v) v from al group by o, sku, p having sum(q) <> 0 or sum(v) <> 0) z
+$$;

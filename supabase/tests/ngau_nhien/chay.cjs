@@ -175,8 +175,15 @@ function gen(R, st, env, seqNo, k, queue) {
       const q2 = l.u === "piece" ? 1 + Math.floor(R() * 2) : pick(R, [1, 1.5, 2, Number(l.q)]), yes = R() < 0.8;
       queue.push(() => ({ t: "sua_ghi_sai", role: "owner", desc: `Chủ: Sửa ghi sai dòng ${T(l.id)} (thêm ${st2} × ${money(p2)})`, sql: fix("owner", null, p2, "approved") }));
       queue.push(() => ({ t: "sua_ghi_sai", role: "owner", desc: `Chủ: Sửa ghi sai dòng ${T(l.id)} (thêm ${st2} × ${money(p1)})`, sql: fix("owner", null, p1, "approved") }));
-      queue.push(k2 => ({ t: "tra_hang", role: "owner", desc: `Chủ: trả hàng r${k2} ${q2} của dòng ${T(l.id)}`, pv: [{ id: `r${k2}`, line: T(l.id), kind: "return", qty: -q2 }],
-        sql: wrap("owner", `select public.hh86_ghi_tra_hang('{{r${k2}}}', '{{${T(l.id)}}}', ${q2}, 'Lý do giả', 'other', 'approved', null);`) }));
+      let rid = null;
+      queue.push(k2 => { rid = `r${k2}`; return { t: "tra_hang", role: "owner", desc: `Chủ: trả hàng r${k2} ${q2} của dòng ${T(l.id)}`, pv: [{ id: `r${k2}`, line: T(l.id), kind: "return", qty: -q2 }],
+        sql: wrap("owner", `select public.hh86_ghi_tra_hang('{{r${k2}}}', '{{${T(l.id)}}}', ${q2}, 'Lý do giả', 'other', 'approved', null);`) }; });
+      // Codex ab63667 mục 3: hàng hỏng khách chịu của lần trả tràn (theo thứ tự tràn), đôi khi bỏ dòng.
+      if (R() < 0.6) { const qg = l.u === "piece" ? 1 : pick(R, [0.5, 1, q2]), vd = R() < 0.35;
+        queue.push(k2 => ({ t: "hang_hoan_ve", role: "owner", desc: `Chủ: hàng hoàn về g${k2} ${qg} của dòng ${T(l.id)} (theo lần trả ${rid}), hỏng, khách chịu`,
+          sql: wrap("owner", `insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition, payer) values ('{{g${k2}}}', '{{${T(l.o)}}}', '{{${T(l.id)}}}', '{{${rid}}}', ${qg}, 'discard', 'customer');`), gk: `g${k2}` }));
+        if (vd) queue.push(k2 => ({ t: "bo_hang_hoan_ve", role: "owner", desc: `Chủ: bỏ dòng hàng hoàn về g${k2 - 1}`,
+          sql: wrap("owner", `update public.returned_goods set void_reason = 'Ghi nhầm (giả)' where id = '{{g${k2 - 1}}}';`) })); }
       queue.push(() => ({ t: "duyet_muon", role: "accountant", desc: `Kế toán: ${yes ? "duyệt" : "từ chối"} muộn yêu cầu thêm ${id0}`,
         sql: wrap("accountant", `update public.order_adjustments set status = '${yes ? "approved" : "rejected"}' where id = '{{${id0}}}';`) }));
       return { t: "xin_them", role: "sales", desc: `Bán hàng: xin Sửa ghi sai dòng ${T(l.id)} (thêm ${st2} × ${money(p1)}, chờ duyệt) ${id0}`, sql: fix("sales", id0, p1, "pending") }; });
@@ -277,7 +284,7 @@ const MF = [["doanh thu", "revenue", "revenue"], ["giá vốn", "cost", "cost"],
   ["phí ship thu", "fee", "ship_fee_income"], ["lãi sau chi phí đơn", "profit", "profit_after"], ["thiếu giá vốn", "missing", "missing_cost_lines"], ["số đơn", "orders", "orders_count"]];
 async function check(pg, env, base) {
   const cid = env.id("C");
-  const v = await pg.json(`select nn.kiem('${cid}')`);
+  const v = await pg.json(`select nn.kiem('${cid}')`), muc = await pg.json(`select nn.phieu('${cid}')`);
   const raw = await pg.json(`select nn.xuat()`);
   let D; try { D = L.buildModel(raw, raw.today); } catch (err) { v.push({ r: "R9_phieu", d: `lỗi khi dựng dữ liệu app: ${err.message}` }); return v; }
   D.shippings = raw.shippings; base.D = D;
@@ -308,6 +315,13 @@ async function check(pg, env, base) {
         .forEach(a => { const s = a.sku || l.sku; want[s] = q3((want[s] || 0) + Number(a.qty_change)); }); });
     e.rows.forEach(r => { got[r.sku] = q3((got[r.sku] || 0) + r.qty); });
     Object.keys(Object.assign({}, want, got)).forEach(s => { if ((want[s] || 0) !== (got[s] || 0)) v.push({ r: "R9_phieu", d: `${tag}: số lượng ${s} trên phiếu ${got[s] || 0}, máy chủ ${want[s] || 0}` }); });
+    // Codex ab63667: từng đơn giá trên phiếu = máy chủ dựng lại (số lượng; đơn không chiết khấu thì cả thành tiền).
+    const sv = {}, ap = {}, key = (s, p) => s + " × " + p;
+    muc.filter(x => x.o === o.id).forEach(x => { const k = key(x.sku, x.p); sv[k] = sv[k] || { q: 0, v: 0 }; sv[k].q = q3(sv[k].q + Number(x.q)); sv[k].v += Number(x.v); });
+    e.rows.forEach(r => { const k = key(r.sku, r.price); ap[k] = ap[k] || { q: 0, v: 0 }; ap[k].q = q3(ap[k].q + r.qty); ap[k].v += r.amount; });
+    const nodisc = !(Number(o.discount || 0) > 0);
+    Object.keys(Object.assign({}, sv, ap)).forEach(k => { const x = sv[k] || { q: 0, v: 0 }, y = ap[k] || { q: 0, v: 0 };
+      if (x.q !== y.q || (nodisc && x.v !== y.v)) v.push({ r: "R9_phieu", d: `${tag}: mức ${k} trên phiếu ${y.q} / ${y.v}, máy chủ ${x.q} / ${x.v}` }); });
   });
   // R8: lãi tháng app = máy chủ (so phần lệch với lúc bắt đầu chuỗi, vì CSDL dùng chung nhiều chuỗi).
   const [y, mm] = raw.today.split("-").map(Number), from = raw.today.slice(0, 8) + "01", to = new Date(Date.UTC(y, mm, 0)).toISOString().slice(0, 10);

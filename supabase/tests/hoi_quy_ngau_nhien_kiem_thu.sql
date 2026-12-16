@@ -513,6 +513,43 @@ update public.order_adjustments set status = 'rejected' where id = '60000000-000
 select t.ok('6D.01 Khách chịu khi có yêu cầu chờ, rồi từ chối: thu thêm 11.363 (bằng lúc giao)', t.them('20000000-0000-0000-0000-0000000006d1') = 11363,
   t.them('20000000-0000-0000-0000-0000000006d1')::text);
 select t.ok('6D.02 Nợ 263.863', t.no('20000000-0000-0000-0000-0000000006d1') = 263863, t.no('20000000-0000-0000-0000-0000000006d1')::text);
+-- ===== Codex soát ab63667 mục 3 (chủ chọn 16/12/2026: theo thứ tự tràn) =========================================================
+-- Hàng hỏng khách chịu của một lần trả tràn nhiều mức: kg hỏng tính theo đúng thứ tự lần trả đã lấy (mức sớm nhất trước).
+-- 1 kg × 100.000 + Sửa ghi sai 1 kg × 200.000; trả 2 kg một lần (−300.000).
+select t.as_user(:O);
+select t.don('20000000-0000-0000-0000-0000000007a1', '50000000-0000-0000-0000-0000000007a1', :C0, 'T-CM-1', 1, 100000);
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+  ('50000000-0000-0000-0000-0000000007a1', 'entry_fix', 'T-CM-1', 200000, 1, 'Ghi thêm (giả)', 'approved');
+select t.runs('7A trả 2 kg', $q$ select t.tra('60000000-0000-0000-0000-0000000007a1', '50000000-0000-0000-0000-0000000007a1', 2) $q$);
+insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition, payer) values
+  ('70000000-0000-0000-0000-0000000007a1', '20000000-0000-0000-0000-0000000007a1', '50000000-0000-0000-0000-0000000007a1', '60000000-0000-0000-0000-0000000007a1', 1, 'discard', 'customer');
+select t.ok('7A.01 Hỏng 1 kg khách chịu: 100.000 (mức đầu của lần trả), không phải 150.000', t.no('20000000-0000-0000-0000-0000000007a1') = 100000, t.no('20000000-0000-0000-0000-0000000007a1')::text);
+insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition, payer) values
+  ('70000000-0000-0000-0000-0000000007a2', '20000000-0000-0000-0000-0000000007a1', '50000000-0000-0000-0000-0000000007a1', '60000000-0000-0000-0000-0000000007a1', 1, 'discard', 'customer');
+select t.ok('7A.02 Hỏng thêm 1 kg: tổng khách chịu 300.000', t.no('20000000-0000-0000-0000-0000000007a1') = 300000, t.no('20000000-0000-0000-0000-0000000007a1')::text);
+update public.returned_goods set void_reason = 'Ghi nhầm (giả)' where id = '70000000-0000-0000-0000-0000000007a2';
+select t.ok('7A.03 Bỏ dòng hỏng thứ hai: còn 100.000', t.no('20000000-0000-0000-0000-0000000007a1') = 100000, t.no('20000000-0000-0000-0000-0000000007a1')::text);
+-- Cùng đơn nhưng trả hai lần 1 kg (mức 100.000 rồi mức 200.000), hỏng 1 kg của lần trả đầu: cũng 100.000.
+select t.don('20000000-0000-0000-0000-0000000007b1', '50000000-0000-0000-0000-0000000007b1', :C0, 'T-CM-1', 1, 100000);
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+  ('50000000-0000-0000-0000-0000000007b1', 'entry_fix', 'T-CM-1', 200000, 1, 'Ghi thêm (giả)', 'approved');
+select t.runs('7B trả 1 kg', $q$ select t.tra('60000000-0000-0000-0000-0000000007b1', '50000000-0000-0000-0000-0000000007b1', 1) $q$);
+select t.runs('7B trả 1 kg nữa', $q$ select t.tra('60000000-0000-0000-0000-0000000007b2', '50000000-0000-0000-0000-0000000007b1', 1) $q$);
+insert into public.returned_goods (order_id, order_line_id, adjustment_id, qty, condition, payer) values
+  ('20000000-0000-0000-0000-0000000007b1', '50000000-0000-0000-0000-0000000007b1', '60000000-0000-0000-0000-0000000007b1', 1, 'discard', 'customer');
+select t.ok('7B.01 Trả hai lần, hỏng 1 kg lần đầu: 100.000 (bằng trả một lần)', t.no('20000000-0000-0000-0000-0000000007b1') = 100000, t.no('20000000-0000-0000-0000-0000000007b1')::text);
+-- Hủy đơn sau 7A: khoản nợ hàng hỏng riêng giữ đúng 100.000.
+select t.runs('7C hủy đơn 7a1', $q$ select public.hh86_ghi_huy_giao('80000000-0000-0000-0000-0000000007c1', '20000000-0000-0000-0000-0000000007a1', 'cancel_order', 'Lý do giả', 'other', 'failed_delivery', 'approved', null) $q$);
+select t.ok('7C.01 Hủy đơn: khoản nợ hàng hỏng 100.000', (select sum(goods_amount) from public.receivables where order_id = '20000000-0000-0000-0000-0000000007a1' and source_kind = 'damage' and voided_at is null) = 100000,
+  (select sum(goods_amount) from public.receivables where order_id = '20000000-0000-0000-0000-0000000007a1' and source_kind = 'damage' and voided_at is null)::text);
+-- Có chiết khấu 30.000: mức 100.000 còn 70.000, mức 200.000 còn 140.000; trả 2 kg (−210.000), hỏng 1 kg: khách chịu 70.000.
+select t.don('20000000-0000-0000-0000-0000000007d1', '50000000-0000-0000-0000-0000000007d1', :C0, 'T-CM-1', 1, 100000, 30000);
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+  ('50000000-0000-0000-0000-0000000007d1', 'entry_fix', 'T-CM-1', 200000, 1, 'Ghi thêm (giả)', 'approved');
+select t.runs('7D trả 2 kg', $q$ select t.tra('60000000-0000-0000-0000-0000000007d1', '50000000-0000-0000-0000-0000000007d1', 2) $q$);
+insert into public.returned_goods (order_id, order_line_id, adjustment_id, qty, condition, payer) values
+  ('20000000-0000-0000-0000-0000000007d1', '50000000-0000-0000-0000-0000000007d1', '60000000-0000-0000-0000-0000000007d1', 1, 'discard', 'customer');
+select t.ok('7D.01 Có chiết khấu, hỏng 1 kg: khách chịu 70.000', t.no('20000000-0000-0000-0000-0000000007d1') = 70000, t.no('20000000-0000-0000-0000-0000000007d1')::text);
 -- Kết quả -----------------------------------------------------------------------------------
 select t.as_admin();
 \pset pager off

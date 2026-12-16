@@ -1564,7 +1564,15 @@ Việc cần làm:
         - Trả hàng, giao thiếu, giao nhầm vẫn tràn như quy tắc đã duyệt.
       - **Mục 4:** thu thêm của hàng hỏng khách chịu (ghi và bỏ dòng) tính trên tiền hàng **đã duyệt**, như mọi nhánh khác. Ví dụ Codex: thu thêm về 11.363 (trước 11.362).
       - **Mục 5:** dấu "đăng xuất dở" nay nhận phiên bằng `session_id` trong mã truy cập (không đổi khi phiên tự làm mới). Mã không có `session_id` thì dùng cách cũ. Bộ thử trình duyệt mới: tab khác làm mới phiên cũ rồi mở tab mới thì phiên cũ vẫn bị xóa (mã cũ hỏng).
-      - **Mục 3 (hàng hỏng sau lần trả tràn nhiều mức giá): chờ chủ chọn quy tắc.** Hiện tại tính theo giá bình quân của lần trả.
+      - **Mục 3 (hàng hỏng sau lần trả tràn nhiều mức giá). Chủ chọn 16/12/2026: theo thứ tự tràn** (migration `20261216400000_hong_theo_thu_tu_tran.sql`, chỉ sửa hàm, không đổi bảng):
+        - Các kg hỏng khách chịu tính theo đúng thứ tự lần trả đã lấy, mức sớm nhất trước, cộng dồn trên lần trả nguồn.
+        - Ví dụ: 1 kg × 100.000 + Sửa ghi sai 1 kg × 200.000, trả 2 kg một lần. Hỏng 1 kg: khách chịu 100.000 (trước: 150.000 theo giá bình quân). Hỏng cả 2 kg: 300.000. Bỏ dòng hỏng thứ hai: còn 100.000.
+        - Trả hai lần 1 kg rồi ghi hỏng 1 kg của lần đầu cũng ra 100.000.
+        - Có chiết khấu thì tính trên giá trị sau chiết khấu của từng mức (ví dụ trên với chiết khấu 30.000: hỏng 1 kg = 70.000).
+        - Khoản nợ hàng hỏng riêng khi hủy đơn dùng cùng công thức.
+        - Phiếu chia dòng khách chịu theo từng đơn giá (1 kg × 100.000 và 1 kg × 200.000, không còn "2 kg × 100.000 = 300.000").
+        - Ô xem trước "khách chịu" trên màn Hàng hoàn về dùng cùng công thức (trước: số lượng × giá gốc của dòng).
+        - Bộ thử ngẫu nhiên: R9 so thêm từng đơn giá trên phiếu với máy chủ (số lượng; đơn không chiết khấu thì cả thành tiền). Kịch bản (d) thêm hàng hỏng khách chịu của lần trả tràn, có lúc bỏ dòng.
       - Bộ thử ngẫu nhiên thêm:
         - **R13**, chỉ dựa vào máy chủ: các mức giá dựng lại không âm, mức hết hàng thì giá trị bằng 0.
         - Kịch bản (d): duyệt muộn yêu cầu thêm hàng sau khi đã trả tràn.

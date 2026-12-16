@@ -151,5 +151,32 @@ const e6b = tryv(() => L.effectiveLines(o6b));
 ok("6A.03 Phiếu có mức âm: chia lại không lỗi, tổng dòng − chiết khấu = tiền hàng", e6b && e6b.rows && !e6b.rows.some(r => r.amount < 0)
   && e6b.rows.reduce((x, r) => x + r.amount, 0) - e6b.discount === e6b.goods, e6b);
 
+// Mục 3 (chủ chọn: theo thứ tự tràn): 1 kg × 100.000 + Sửa ghi sai 1 kg × 200.000; trả 2 kg một lần (−300.000); hàng hỏng khách chịu.
+const o7 = { goods: 100000, surcharge: 0, discount: 0, lines: [line1(1, 100000)], adjustments: [
+  adj("entry_fix", 1, 200000, 200000, { id: "e1", at: T(1) }), adj("return", -2, 100000, -300000, { id: "r1", at: T(2) })], returned: [] };
+ok("7A.01 Xem trước hỏng 1 kg khách chịu: 100.000 (mức đầu của lần trả)", tryv(() => L.bearsGoods(o7, "r1", 1)) === 100000, tryv(() => L.bearsGoods(o7, "r1", 1)));
+const o7b = { ...o7, adjustments: [...o7.adjustments, adj("customer_bears", 1, 100000, 100000, { id: "b1", at: T(3) })],
+  returned: [{ id: "g1", lineId: "l1", adjustmentId: "r1", chargeAdjustmentId: "b1", qty: 1, voidedAt: null, payer: "customer", condition: "discard" }] };
+ok("7A.02 Đã chịu 1 kg, xem trước kg tiếp: 200.000", tryv(() => L.bearsGoods(o7b, "r1", 1)) === 200000, tryv(() => L.bearsGoods(o7b, "r1", 1)));
+const o7c = { ...o7b, adjustments: [...o7b.adjustments, adj("customer_bears", 1, 100000, 200000, { id: "b2", at: T(4) })],
+  returned: [...o7b.returned, { id: "g2", lineId: "l1", adjustmentId: "r1", chargeAdjustmentId: "b2", qty: 1, voidedAt: null, payer: "customer", condition: "discard" }] };
+const e7c = tryv(() => L.effectiveLines(o7c)), r7 = p => e7c.rows && e7c.rows.find(r => r.price === p);
+ok("7A.03 Phiếu hỏng cả 2 kg: 1 kg × 100.000 = 100.000 và 1 kg × 200.000 = 200.000", e7c.rows && e7c.rows.length === 2 && r7(100000) && r7(100000).qty === 1
+  && r7(100000).amount === 100000 && r7(200000) && r7(200000).qty === 1 && r7(200000).amount === 200000 && e7c.goods === 300000, e7c.rows);
+// Bỏ dòng hỏng thứ hai (máy chủ ghi −200.000): còn 1 kg × 100.000.
+const o7d = { ...o7c, adjustments: [...o7c.adjustments, adj("customer_bears", -1, 100000, -200000, { id: "b3", at: T(5) })],
+  returned: [o7c.returned[0], { ...o7c.returned[1], voidedAt: T(5) }] };
+const e7d = tryv(() => L.effectiveLines(o7d));
+ok("7A.04 Bỏ dòng hỏng thứ hai: còn 1 kg × 100.000", e7d.rows && e7d.rows.length === 1 && e7d.rows[0].qty === 1 && e7d.rows[0].price === 100000 && e7d.rows[0].amount === 100000, e7d.rows);
+// Chiết khấu 30.000: mức 100.000 còn 70.000, mức 200.000 còn 140.000; trả 2 kg (−210.000); hỏng 1 kg: khách chịu 70.000; phiếu 100.000 − 30.000.
+const o7e = { goods: 70000, surcharge: 0, discount: 30000, lines: [line1(1, 100000)], adjustments: [
+  adj("entry_fix", 1, 200000, 140000, { id: "e1", at: T(1) }), adj("return", -2, 100000, -210000, { id: "r1", at: T(2) })], returned: [] };
+ok("7D.01 Có chiết khấu, xem trước hỏng 1 kg: 70.000", tryv(() => L.bearsGoods(o7e, "r1", 1)) === 70000, tryv(() => L.bearsGoods(o7e, "r1", 1)));
+const o7f = { ...o7e, adjustments: [...o7e.adjustments, adj("customer_bears", 1, 100000, 70000, { id: "b1", at: T(3) }), adj("customer_bears", 1, 100000, 140000, { id: "b2", at: T(4) })],
+  returned: [{ id: "g1", lineId: "l1", adjustmentId: "r1", chargeAdjustmentId: "b1", qty: 1, voidedAt: null }, { id: "g2", lineId: "l1", adjustmentId: "r1", chargeAdjustmentId: "b2", qty: 1, voidedAt: null }] };
+const e7f = tryv(() => L.effectiveLines(o7f)), s7f = e7f.rows ? e7f.rows.reduce((x, r) => x + r.amount, 0) : null;
+ok("7D.02 Có chiết khấu, hỏng 2 kg: phiếu 100.000 + 200.000, chiết khấu 90.000, tiền hàng 210.000", e7f.rows && e7f.rows.length === 2 && s7f === 300000
+  && e7f.discount === 90000 && e7f.goods === 210000, e7f);
+
 console.log(`Giá từng mức, phiếu, thứ tự (logic): ${pass} đạt, ${fail} không đạt`);
 process.exit(fail ? 1 : 0);

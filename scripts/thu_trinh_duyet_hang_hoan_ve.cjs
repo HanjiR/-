@@ -35,18 +35,24 @@ const T = {
   products: [{ sku: "SP01", name: "Mực giả", slip_name: null, base_unit: "kg", is_active: true }],
   group_prices: [{ id: 1, group_code: "HST", sku: "SP01", price: 100000, effective_from: "2026-01-01" }],
   customers: [cust("c1", "KH-0001", "Khách Quá Hạn", "0901111111"), cust("c3", "KH-0003", "Khách Đã Ghi", "0903333333"),
-    cust("c4", "KH-0004", "Khách Hủy Chịu", "0904444444"), cust("c5", "KH-0005", "Khách Hàng Lỗi", "0905555555")],
+    cust("c4", "KH-0004", "Khách Hủy Chịu", "0904444444"), cust("c5", "KH-0005", "Khách Hàng Lỗi", "0905555555"),
+    cust("c6", "KH-0006", "Khách Trả Tràn", "0906666666")],
   orders: [
     order("o1", 101, "c1", d20),                                   // giao 20 ngày trước, trả hôm nay: quá hạn 14 ngày
     order("o3", 103, "c3", d5),
     order("o4", 104, "c4", d5, { status: "cancelled", delivered_at: null, cancel_reason: "Không nghe máy", cancel_reason_code: "no_answer", cancel_kind: "failed_delivery", cancelled_at: d5 + "T05:00:00Z" }),
     order("o5", 105, "c5", d5),                                    // trả trong hạn, hàng lỗi
+    order("o6", 106, "c6", d5),                                    // Codex ab63667 mục 3: lần trả tràn hai mức giá
   ],
-  order_lines: [line("l1", "o1"), line("l3", "o3"), line("l4", "o4"), line("l5", "o5")],
+  order_lines: [line("l1", "o1"), line("l3", "o3"), line("l4", "o4"), line("l5", "o5"), line("l6", "o6")],
   order_line_costs: ["l1", "l3", "l4", "l5"].map((l, i) => ({ id: i + 1, order_line_id: l, sku: "SP01", unit_cost: 80000, source: "product", kind: "initial", note: null, created_at: d20 + "T01:00:00Z", created_by: U, adjustment_id: null })),
-  order_adjustments: [adj("a1", "l1", "changed_mind", iso(now - 2 * 3600e3)), adj("a3", "l3", "changed_mind", iso(now - 3 * 3600e3)), adj("a5", "l5", "defective", iso(now - 2 * 3600e3))],
+  order_adjustments: [adj("a1", "l1", "changed_mind", iso(now - 2 * 3600e3)), adj("a3", "l3", "changed_mind", iso(now - 3 * 3600e3)), adj("a5", "l5", "defective", iso(now - 2 * 3600e3)),
+    // o6: 10 kg × 100.000 + Sửa ghi sai 2 kg × 200.000; trả 11 kg một lần (10 kg mức 100.000 rồi tràn 1 kg mức 200.000): −1.200.000.
+    Object.assign(adj("a6e", "l6", null, iso(now - 4 * 3600e3)), { kind: "entry_fix", unit_price: 200000, qty_change: 2, goods_change: 400000, reason_code: null }),
+    Object.assign(adj("a6", "l6", "changed_mind", iso(now - 2 * 3600e3)), { qty_change: -11, goods_change: -1200000 })],
   receivable_balances: [recv("r1", "o1", "c1", d20, { goods_due: 500000, total_outstanding: 500000 }), recv("r3", "o3", "c3", d5, { goods_due: 500000, total_outstanding: 500000 }),
     recv("r5", "o5", "c5", d5, { goods_due: 500000, total_outstanding: 500000 }),
+    recv("r6", "o6", "c6", d5, { goods_due: 200000, total_outstanding: 200000 }),
     recv("rd4", "o4", "c4", today, { source_kind: "damage", goods_due: 200000, surcharge_due: 9000, total_outstanding: 209000 })],
   returned_goods: [
     rg("g1", "o3", "c3", "l3", 3, "resell", null, { adjustment_id: "a3", note: "Còn lạnh tốt" }),
@@ -194,6 +200,14 @@ async function run(browser, role) {
     await pg.click('[data-orgcond="resell"]'); await pg.click("#oform-save"); await pg.waitForTimeout(500);
     const ins2 = writes.filter(w => w.tbl === "returned_goods" && w.method === "POST").pop();
     ok("[owner] bán lại được: payer trống", ins2 && ins2.body.order_id === "o5" && ins2.body.condition === "resell" && ins2.body.payer === null && ins2.body.qty === 1, ins2);
+
+    // Codex ab63667 mục 3: lần trả tràn hai mức: khách chịu 11 kg = 10 kg × 100.000 + 1 kg × 200.000 (theo thứ tự tràn).
+    await profile("c6"); await pg.click('[data-org="o6"]'); await pg.waitForSelector("#of-rgsrc");
+    await pg.click('[data-orgcond="discard"]'); await pg.click('[data-orgpayer="customer"]');
+    const pv3 = (await pg.fill("#of-rgqty", "11"), await txt("#rg-pv"));
+    ok("[owner] trả tràn: xem trước khách chịu 1.200.000 (theo thứ tự tràn)", pv3 && pv3.includes("1.200.000"), pv3);
+    const pv4 = (await pg.fill("#of-rgqty", "1"), await txt("#rg-pv"));
+    ok("[owner] trả tràn: hỏng 1 kg xem trước 100.000 (mức đầu)", pv4 && pv4.includes("100.000") && !pv4.includes("200.000"), pv4);
 
     // Bỏ dòng: phải có lý do.
     await profile("c3"); await pg.click('[data-orgvoid="g2"]'); await pg.waitForSelector("#of-voidreason");

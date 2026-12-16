@@ -1629,7 +1629,9 @@
     const q = Number(of.qty);
     if (!line || of.cond !== "discard" || !of.payer || !(q > 0)) return "";
     if (of.payer === "shop") return line.cost ? t("rg.pvShop", { amount: money(L.lineAmount(q, line.cost.cost)) }) : t("rg.pvShopMissing");
-    return t(sc.adjustmentId ? "rg.pvCustomerReturn" : "rg.pvCustomerCancel", { amount: money(L.lineAmount(q, line.price)) });
+    // Codex ab63667 mục 3: theo lần trả nguồn, thứ tự tràn (như máy chủ ghi); hủy việc giao: theo giá dòng như trước.
+    const amt = sc.adjustmentId ? L.bearsGoods(o, sc.adjustmentId, q) : null;
+    return t(sc.adjustmentId ? "rg.pvCustomerReturn" : "rg.pvCustomerCancel", { amount: money(amt !== null && amt !== undefined ? amt : L.lineAmount(q, line.price)) });
   }
   function rgFormHtml(o) {
     const list = rgSources(o), sc = rgSource(o);
