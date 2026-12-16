@@ -316,6 +316,16 @@ insert into public.order_adjustments (order_line_id, kind, qty_change, reason, s
 select t.ok('4C.03 Phần bớt ghi đơn giá 33.333 (mức còn hàng), không để mức 100.000 thành số âm',
   (select unit_price = 33333 from public.order_adjustments where order_line_id = '50000000-0000-0000-0000-0000000004c2' and reason = 'Bớt (giả)')
   and t.no('20000000-0000-0000-0000-0000000004c2') = 0, t.no('20000000-0000-0000-0000-0000000004c2')::text);
+-- Bộ thử ngẫu nhiên 16/12 (lượt 1.000 chuỗi): bớt có ghi đơn giá thì không quá số đang ghi ở đơn giá đó.
+select t.don('20000000-0000-0000-0000-0000000004d1', '50000000-0000-0000-0000-0000000004d1', :C0, 'T-CM-1', 1.5, 100000);
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+  ('50000000-0000-0000-0000-0000000004d1', 'entry_fix', 'T-CM-1', 100000, -1.5, 'Sửa giá (giả)', 'approved'),
+  ('50000000-0000-0000-0000-0000000004d1', 'entry_fix', 'T-CM-1', 120000, 1.5, 'Sửa giá (giả)', 'approved');
+select t.blocked_with('4D.01 Bớt 1 kg ở giá 100.000 (đã sửa hết sang 120.000): bị chặn', 'HH86_ADJUST_TOO_MUCH', $q$
+  insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values ('50000000-0000-0000-0000-0000000004d1', 'entry_fix', 'T-CM-1', 100000, -1, 'Bớt (giả)', 'approved') $q$);
+select t.runs('4D.02 Bớt 1 kg ở giá 120.000: được', $q$
+  insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values ('50000000-0000-0000-0000-0000000004d1', 'entry_fix', 'T-CM-1', 120000, -1, 'Bớt (giả)', 'approved') $q$);
+select t.ok('4D.03 Còn 0,5 kg × 120.000: nợ 60.000', t.no('20000000-0000-0000-0000-0000000004d1') = 60000, t.no('20000000-0000-0000-0000-0000000004d1')::text);
 -- Kết quả -----------------------------------------------------------------------------------
 select t.as_admin();
 \pset pager off

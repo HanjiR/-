@@ -6,7 +6,8 @@
 -- Mục 1: 2 kg × 80.000, Sửa ghi sai thành 100.000, giảm giá 40.000, trả hết: nợ về 0 (trước bị chặn HH86_ORDER_NET_NEGATIVE).
 -- Mục 2a: đổi giá giảm không được làm giá trị còn lại của dòng âm (trước chỉ kiểm theo cả đơn).
 -- Mục 2b: trả hàng, giao thiếu, giao nhầm, Sửa ghi sai bớt không bao giờ làm tăng tiền hàng.
--- Thêm (bộ thử ngẫu nhiên 16/12): không đổi giá dòng không còn hàng; Sửa ghi sai bớt không ghi đơn giá thì chọn mức giá còn hàng như trả hàng.
+-- Thêm (bộ thử ngẫu nhiên 16/12): không đổi giá dòng không còn hàng; Sửa ghi sai bớt không ghi đơn giá thì chọn mức giá còn hàng như trả hàng;
+--   bớt có ghi đơn giá thì không quá số đang ghi ở đơn giá đó.
 -- Đơn giá ghi trên phần bớt vẫn chọn như cũ (mức giá đủ số lượng) để phiếu hiện đúng dòng.
 
 -- Số lượng còn của một mức giá trên dòng (tính cả phần bớt đang chờ duyệt). Chỉ dùng để chọn đơn giá ghi trên phần bớt.
@@ -176,6 +177,7 @@ declare
   take       numeric;
   pick       bigint;
   am         record;
+  given_price boolean := new.unit_price is not null;
 begin
   if tg_op = 'INSERT' then
     -- Soát chéo Codex mục 4: khóa các dòng của đơn trước (hủy đơn cũng khóa các dòng này), rồi mới đọc trạng thái đơn.
@@ -246,6 +248,11 @@ begin
     end if;
     perform private.adjust_cap_check(ord_id, new.id, new.kind, new.sku, new.qty_change, new.goods_change);
     perform private.price_change_line_check(new);
+    -- Bớt có ghi đơn giá: không quá số đang ghi ở đơn giá đó (để phiếu không có dòng số lượng âm). App luôn ghi đúng đơn giá của dòng hiển thị.
+    if given_price and coalesce(new.qty_change, 0) < 0 and new.kind in ('short', 'return', 'wrong_item', 'entry_fix')
+       and private.price_qty(new.order_line_id, new.sku, new.unit_price, new.id) < -new.qty_change then
+      raise exception 'HH86_ADJUST_TOO_MUCH' using hint = 'Số bớt lớn hơn số đang ghi ở đơn giá này.';
+    end if;
     -- Mục 1–2: tiền theo giá hiệu lực của nhóm giá (đã gồm chiết khấu chia cho dòng); thu thêm tính lại.
     if new.kind in ('short', 'return', 'wrong_item', 'entry_fix', 'price_change') then
       select * into am from private.adjust_amounts(new);
