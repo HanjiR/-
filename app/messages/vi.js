@@ -4,10 +4,12 @@ window.HH86_MESSAGES = {
   "app.banner": "BẢN CHẠY THỬ · dữ liệu giả",
   "app.loadError": "Không tải được app. Hãy tải lại trang.",
   "app.mixedVersion": "App đang cập nhật lên bản mới nhưng các tệp tải về chưa cùng một bản. App không chạy để tránh tính sai. Hãy đóng app rồi mở lại; nếu vẫn báo thì báo lỗi theo mẫu.",
+  "app.reloadFailed": "Đã ghi, nhưng chưa tải lại được số nợ, hãy tải lại trang.",
+  "app.reloadPage": "Tải lại trang",
+  "app.offline": "Mất mạng, kết nối lại để dùng. App sẽ tự mở lại khi có mạng.",
   "app.configMissing": "App chưa được cài khóa kết nối. Báo người quản trị.",
   "app.loading": "Đang tải…",
   "app.retry": "Thử lại",
-  "app.offline": "Không có mạng. Kiểm tra kết nối rồi thử lại.",
 
   "login.title": "Đăng nhập",
   "login.subtitle": "Chỉ tài khoản được chủ cấp mới vào được.",

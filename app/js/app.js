@@ -217,39 +217,103 @@
   // ngay lần đầu. Tải được ít hơn số đếm, trùng dòng, hoặc máy chủ không trả số đếm: dừng, báo "dữ liệu chưa đủ",
   // không tính lãi, không hiện số nào từ dữ liệu thiếu (thà chặn nhầm còn hơn tính sai tiền).
   const PAGE = 1000;
+  // Codex a4e581a mục 1 (17/12/2026): tải theo vị trí (offset) bị lệch khi phiên khác ghi thêm dòng giữa lúc tải (dòng mới chen vào
+  // giữa, dòng cuối bị đẩy ra khỏi trang cuối mà số dòng vẫn khớp). Nay tải theo KHÓA: mỗi trang lấy các dòng có khóa lớn hơn khóa cuối
+  // của trang trước, xếp theo khóa. Tải xong thì hỏi lại số đếm; khác số dòng đã tải thì tải lại từ đầu (tối đa 3 lần), vẫn khác thì
+  // báo "dữ liệu chưa đủ", không hiện số nào. Thứ tự hiển thị (nếu có) xếp lại ở máy, theo đúng thứ tự máy chủ vẫn dùng.
+  const RETRIES = 3;
   class Incomplete extends Error { constructor(what) { super("HH86_DATA_INCOMPLETE " + what); } }
-  async function all(make, order, key) {
+  const TS = /^\d{4}-\d\d-\d\d[T ]\d\d:\d\d/;
+  function cmpVal(a, b) {
+    if (typeof a === "number" && typeof b === "number") return a < b ? -1 : a > b ? 1 : 0;
+    if (typeof a === "string" && typeof b === "string" && TS.test(a) && TS.test(b)) { const x = L.tsKey(a), y = L.tsKey(b); return x < y ? -1 : x > y ? 1 : 0; }
+    const x = String(a), y = String(b);
+    return x < y ? -1 : x > y ? 1 : 0;
+  }
+  // Xếp như ORDER BY của máy chủ: tăng dần thì giá trị rỗng ở cuối, giảm dần thì ở đầu (trừ khi ghi rõ); cuối cùng theo khóa.
+  function sortRows(rows, order, keyCol) {
+    const keys = order.map(o => Array.isArray(o) ? { col: o[0], asc: o[1].ascending !== false, nf: o[1].nullsFirst } : { col: o, asc: true })
+      .map(k => Object.assign(k, { nf: k.nf === undefined ? !k.asc : k.nf }));
+    return rows.sort((a, b) => {
+      for (const k of keys) {
+        const x = a[k.col], y = b[k.col], xn = x === null || x === undefined, yn = y === null || y === undefined;
+        if (xn || yn) { if (xn && yn) continue; return (xn ? -1 : 1) * (k.nf ? 1 : -1); }
+        const c = cmpVal(x, y); if (c) return k.asc ? c : -c;
+      }
+      return cmpVal(a[keyCol], b[keyCol]);
+    });
+  }
+  // Một lượt tải cả bảng theo khóa. make(first): câu hỏi (first = có hỏi số đếm). Trả { rows, total }.
+  async function keysetOnce(make, keyCol, label) {
     const rows = [], seen = new Set();
-    let total = null;
+    let total = null, last;
     for (let guard = 0; guard < 10000; guard++) {
       let q = make(total === null);
-      order.forEach(o => { q = Array.isArray(o) ? q.order(o[0], o[1]) : q.order(o); });
+      if (last !== undefined) q = q.gt(keyCol, last);
       const e = epoch;
-      const { data, error, count } = await q.range(rows.length, rows.length + PAGE - 1);
+      const { data, error, count } = await q.order(keyCol, { ascending: true }).limit(PAGE);
       if (e !== epoch) throw new StaleSession("stale");
       if (error) throw error;
       if (total === null) {
-        if (typeof count !== "number") throw new Incomplete(key.table + " (không có số đếm)");
+        if (typeof count !== "number") throw new Incomplete(label + " (không có số đếm)");
         total = count;
       }
-      (data || []).forEach(r => {
-        const k = key.cols.map(c => r[c]).join("|");
-        if (seen.has(k)) throw new Incomplete(key.table + " (trùng dòng)");
+      for (const r of data || []) {
+        const k = String(r[keyCol]);
+        if (seen.has(k)) throw new Incomplete(label + " (trùng dòng)");
         seen.add(k); rows.push(r);
-      });
-      if (rows.length >= total || !(data || []).length) break;
+      }
+      if (!(data || []).length || rows.length >= total) break;
+      last = data[data.length - 1][keyCol];
     }
-    if (rows.length !== total) throw new Incomplete(`${key.table} (${rows.length}/${total})`);
     return rows;
   }
-  // Bảng: tbl, cột, thứ tự hiển thị (nếu cần), khóa riêng (luôn thêm vào cuối thứ tự), lọc thêm.
-  const tbl = (name, cols, opt) => {
+  // Hàm trả danh sách json không có cột (SETOF json, ví dụ hh86_lan_chot_thang): PostgREST không cho sắp xếp hay lọc theo cột
+  // (Codex a4e581a mục 3). Tải theo trang theo thứ tự sẵn có của hàm; chống trùng bằng khóa lấy từ nội dung dòng.
+  async function offsetOnce(make, keyCol, label) {
+    const rows = [], seen = new Set();
+    let total = null;
+    for (let guard = 0; guard < 10000; guard++) {
+      const e = epoch;
+      const { data, error, count } = await make(total === null).range(rows.length, rows.length + PAGE - 1);
+      if (e !== epoch) throw new StaleSession("stale");
+      if (error) throw error;
+      if (total === null) {
+        if (typeof count !== "number") throw new Incomplete(label + " (không có số đếm)");
+        total = count;
+      }
+      for (const r of data || []) {
+        const k = String(r && r[keyCol]);
+        if (seen.has(k)) throw new Incomplete(label + " (trùng dòng)");
+        seen.add(k); rows.push(r);
+      }
+      if (!(data || []).length || rows.length >= total) break;
+    }
+    return rows;
+  }
+  // Tải, rồi hỏi lại số đếm; khác thì tải lại từ đầu (tối đa RETRIES lần).
+  async function all(make, keyCol, label, once) {
+    for (let attempt = 0; attempt <= RETRIES; attempt++) {
+      const rows = await once(make, keyCol, label);
+      const e = epoch;
+      const { error, count } = await (once === keysetOnce ? make(true).order(keyCol, { ascending: true }).limit(1) : make(true).range(0, 0));
+      if (e !== epoch) throw new StaleSession("stale");
+      if (error) throw error;
+      if (typeof count !== "number") throw new Incomplete(label + " (không có số đếm)");
+      if (count === rows.length) return rows;
+    }
+    throw new Incomplete(label + " (số dòng thay đổi trong lúc tải)");
+  }
+  // Bảng: tên, cột, thứ tự hiển thị (nếu cần, xếp ở máy), khóa riêng (một cột, mặc định id), lọc thêm.
+  const tbl = async (name, cols, opt) => {
     opt = opt || {};
-    const key = opt.key || ["id"];
-    return all(first => { const q = sb.from(name).select(cols, first ? { count: "exact" } : undefined); return opt.where ? opt.where(q) : q; },
-      (opt.order || []).concat(key), { table: name, cols: key });
+    const keyCol = (opt.key || ["id"])[0];
+    const rows = await all(first => { const q = sb.from(name).select(cols, first ? { count: "exact" } : undefined); return opt.where ? opt.where(q) : q; },
+      keyCol, name, keysetOnce);
+    return opt.order ? sortRows(rows, opt.order, keyCol) : rows;
   };
-  const rpcAll = (fn, key) => all(first => sb.rpc(fn, {}, first ? { count: "exact" } : undefined), key, { table: fn, cols: key });
+  // Hàm trả danh sách. json: true nếu hàm trả json không có cột (không sắp xếp, không lọc theo cột).
+  const rpcAll = (fn, keyCol, json) => all(first => sb.rpc(fn, {}, first ? { count: "exact" } : undefined), keyCol, fn, json ? offsetOnce : keysetOnce);
   async function loadData() {
     const today = L.todayLocal();
     const [settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles] = await Promise.all([
@@ -295,10 +359,10 @@
       tbl("order_expenses", "id, order_id, kind, amount, note, created_at"),
       tbl("expense_categories", "id, name, is_salary, note_required, sort_order, is_active", { order: ["sort_order"] }),
       tbl("monthly_expenses", "id, month, category_id, amount, note, created_at, created_by"),
-      owner ? tbl("month_closes", "id, month, action, reason, orders_count, revenue, cost, gross, order_expenses, profit_after, general_expenses, salary_total, net, missing_cost_lines, unapproved_orders, created_at, created_by") : rpcAll("hh86_lan_chot_thang", ["id"]),
+      owner ? tbl("month_closes", "id, month, action, reason, orders_count, revenue, cost, gross, order_expenses, profit_after, general_expenses, salary_total, net, missing_cost_lines, unapproved_orders, created_at, created_by") : rpcAll("hh86_lan_chot_thang", "id", true),
     ]) : [[], [], [], [], [], []];
     // Giá vốn hàng hoàn về (chụp lúc ghi) và mốc nhãn "Chưa ghi hàng về": chỉ chủ và kế toán.
-    const [rgCostRows, rgSince] = costRole ? await Promise.all([rpcAll("hh86_gia_von_hang_hoan", ["id"]), must(sb.rpc("hh86_hang_hoan_tu"))]) : [[], null];
+    const [rgCostRows, rgSince] = costRole ? await Promise.all([rpcAll("hh86_gia_von_hang_hoan", "id"), must(sb.rpc("hh86_hang_hoan_tu"))]) : [[], null];
     const rgCosts = Object.fromEntries((rgCostRows || []).map(r => [r.id, r.unit_cost]));
     // Soát chéo mục 16: lãi tối thiểu mỗi kg, ngưỡng hoàn tiền, mốc doanh thu năm chỉ chủ và kế toán đọc (qua hàm riêng).
     // Bán hàng không có ba số này; cảnh báo lãi thấp chỉ hiện cạnh giá vốn, mà bán hàng không thấy giá vốn.
@@ -677,13 +741,27 @@
       <ul class="pay-list">${c.payments.length ? c.payments.map(p => p.release ? releaseRow(c, p) : p.refund ? refundRow(c, p) : `<li class="${p.status === "rejected" ? "rejected" : ""}"><span>${t("profile.paymentRow", { date: fmtDate(p.date), method: t("pay.method." + p.method) })}${p.deposit ? " · " + t("dep.label") + orderNoText(c, p.orderId) : ""}${p.status === "pending" ? ` · <i>${t("profile.paymentPending")}</i>` : p.status === "rejected" ? ` · <i>${t("profile.paymentRejected")}</i>` : ""}</span><b class="money">${money(p.amount)}</b></li>`).join("")
         : `<li class="muted small">${t("profile.paymentsEmpty")}</li>`}</ul>`;
   }
+  // Codex a4e581a mục 2 (17/12/2026): tải lại sau khi ghi mà thất bại (ví dụ dữ liệu chưa đủ) thì số trên màn hình là số CŨ,
+  // trước lần ghi. Trả false; ẩn mọi số cũ (màn chính và các bảng mở lên, trừ thông báo "đã lưu"), báo "Đã ghi, nhưng chưa tải lại được
+  // số nợ, hãy tải lại trang" kèm nút tải lại. Chỗ gọi không được đưa ra thông báo nào dựa trên số mới.
+  let staleData = false;
   async function reloadAll() {
-    try { await loadData(); $("data-error").hidden = true; }
-    catch (er) { $("data-error").textContent = reason(er); $("data-error").hidden = false; }
+    try { await loadData(); }
+    catch (er) {
+      if (er instanceof StaleSession) return false;   // đã rời phiên: trang sắp tải lại, không đánh dấu gì
+      staleData = true;
+      document.body.classList.add("stale-data");
+      $("data-error").innerHTML = `${esc(t("app.reloadFailed"))} <span class="small">(${esc(reason(er))})</span> <button type="button" class="secondary" data-reload-page>${esc(t("app.reloadPage"))}</button>`;
+      $("data-error").hidden = false;
+      return false;
+    }
+    if (staleData) { staleData = false; document.body.classList.remove("stale-data"); }
+    $("data-error").hidden = true;
     renderFilters(); renderCustomers();
     if (state.screen === "today") renderToday();
     if (state.screen === "report") renderReport();
     if (state.screen === "recon") renderReconBalance();
+    return true;
   }
 
   // ---------- Màn Hôm nay (phần 1): Gọi, Đã nhắc, Hẹn ngày, Ghi phản hồi ----------
@@ -3249,10 +3327,21 @@
       renderTotals();
     }
     if (!saved) return;
-    await reloadAll();
-    showSaved(saved, tt, { id, delivered, paidNow, payErr, payPending, paidAmount, creditBefore, customerId: c.id });
+    const fresh = await reloadAll();
+    showSaved(saved, tt, { id, delivered, paidNow, payErr, payPending, paidAmount, creditBefore, customerId: c.id, fresh });
   }
   function showSaved(saved, tt, x) {
+    // Tải lại thất bại: chỉ báo đã ghi; không suy ra "đã trả đủ", còn nợ, hạn trả hay phiếu từ số cũ.
+    if (!x.fresh) {
+      let msg = t("app.reloadFailed");
+      if (x.payErr) msg += " " + t("order.saved.paidFailed", { no: saved.order_no, reason: reason(x.payErr) });
+      $("saved-body").innerHTML = `
+        <h2>${t("order.saved.titleNo", { no: saved.order_no })}</h2>
+        <p>${esc(msg)}</p>
+        <div class="stack"><button type="button" class="primary big" data-reload-page>${t("app.reloadPage")}</button></div>`;
+      $("saved").hidden = false;
+      return;
+    }
     const mismatch = Number(saved.grand_total) !== tt.total
       ? `<p class="warning">${t("order.saved.mismatch", { server: money(saved.grand_total), client: money(tt.total) })}</p>` : "";
     const f = findOrder(x.id);
@@ -3845,6 +3934,7 @@
     $("today-hidden-line").addEventListener("click", () => { todayState.showHidden = !todayState.showHidden; renderToday(); });
     $("open-settings").addEventListener("click", () => show("settings"));
     document.addEventListener("click", e => { const g = e.target.closest("[data-go]"); if (g) show(g.dataset.go); });
+    document.addEventListener("click", e => { if (e.target.closest("[data-reload-page]")) location.reload(); });
     document.addEventListener("click", e => { const g = e.target.closest("[data-mx-open]"); if (g) { mx.month = g.dataset.mxOpen; show("monthly"); } });
     $("rc-back").addEventListener("click", () => show("report"));
     $("settings-back").addEventListener("click", () => show("report"));
@@ -4042,8 +4132,14 @@
     applyStaticText();
     if (!cfg || !cfg.supabaseUrl || !cfg.supabaseKey) {
       $("boot").hidden = true;
-      $("load-error").textContent = t("app.configMissing");
+      // Codex a4e581a mục 6 (17/12/2026): config.js không nằm trong bộ nhớ đệm (đổi theo nơi chạy), nên mở app lúc mất mạng thì
+      // không có cấu hình. Phân biệt: không tải được config.js (mất mạng) thì báo mất mạng và tự mở lại khi có mạng;
+      // tải được mà vẫn thiếu thì mới báo thiếu khóa kết nối.
+      let offline = navigator.onLine === false;
+      if (!offline) { try { await fetch("config.js", { cache: "no-store" }); } catch (_) { offline = true; } }
+      $("load-error").textContent = t(offline ? "app.offline" : "app.configMissing");
       $("load-error").hidden = false;
+      if (offline) window.addEventListener("online", () => location.reload(), { once: true });
       return;
     }
     // Lần đăng xuất trước chưa xong (mất mạng, đóng trang giữa chừng): xóa phiên trước khi thư viện đăng nhập kịp đọc lại.

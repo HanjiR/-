@@ -24,7 +24,7 @@ const BODY = JSON.stringify({
 });
 
 // resp(url): trả {code, text} giả cho từng lần gọi Supabase; mặc định thành công.
-function run(folder, resp) {
+function run(folder, resp, fn) {
   const logs = [], created = [], calls = [];
   const props = { SUPABASE_URL: "https://vidugia.supabase.co", SUPABASE_SECRET_KEY: ["sb", "secret", "gia"].join("_")  /* khóa giả, ghép lúc chạy để bộ kiểm khóa không báo nhầm */, THU_MUC_ID: "f1", SO_BANG_LAN_TRUOC: "2" };
   const Access = { PRIVATE: "PRIVATE", ANYONE: "ANYONE", ANYONE_WITH_LINK: "ANYONE_WITH_LINK", DOMAIN: "DOMAIN", DOMAIN_WITH_LINK: "DOMAIN_WITH_LINK" };
@@ -46,7 +46,7 @@ function run(folder, resp) {
   });
   vm.runInContext(CODE, ctx);
   let err = null;
-  try { ctx.saoLuuHangNgay(); } catch (e) { err = String(e && e.message || e); }
+  try { ctx[fn || "saoLuuHangNgay"](); } catch (e) { err = String(e && e.message || e); }
   return { err, created, logs, calls };
 }
 const priv = A => ({ getSharingAccess: () => A.PRIVATE, getEditors: () => [], getViewers: () => [], getOwner: () => user(CHU) });
@@ -93,6 +93,12 @@ ok("Mã lỗi lạ (không đúng dạng) bị bỏ, không lọt email", !!e3.e
 // Ghi nhật ký sao lưu trả về nội dung lạ (không phải số dòng): nhật ký chạy không in nội dung đó.
 const e4 = run(priv, url => /ghi_nhat_ky$/.test(url) ? { code: 200, text: JSON.stringify({ total: 12500000, email: "test@example.com" }) } : null);
 ok("Phản hồi ghi nhật ký lạ: vẫn sao lưu xong, nhật ký chạy không in nội dung phản hồi", !e4.err && e4.created.length === 1 && !LEAK.test(e4.logs.join(" ")), e4.logs);
+
+// Hàm kiểm tay kiemThuMucRiengTu: chỉ kiểm thư mục, không gọi Supabase, không ghi file.
+const k1 = run(A => Object.assign(priv(A), { getSharingAccess: () => A.ANYONE_WITH_LINK }), null, "kiemThuMucRiengTu");
+ok("kiemThuMucRiengTu: thư mục bật chia sẻ theo đường link thì báo lỗi, không gọi Supabase, không ghi file", !!k1.err && !k1.calls.length && !k1.created.length, k1);
+const k2 = run(priv, null, "kiemThuMucRiengTu");
+ok("kiemThuMucRiengTu: thư mục riêng tư thì báo ổn, không gọi Supabase, không ghi file", !k2.err && !k2.calls.length && !k2.created.length && /riêng tư/.test(k2.logs.join(" ")), k2);
 
 // ---------- Codex a4e581a mục 4: quyền đọc email tài khoản (Session.getEffectiveUser().getEmail()) ----------
 const manifest = JSON.parse(readFileSync(join(ROOT, "sao-luu-tu-dong", "appsscript.json"), "utf8"));

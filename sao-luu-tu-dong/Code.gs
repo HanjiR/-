@@ -46,9 +46,26 @@ function goiHam_(cfg, ten, thamSo) {
     muteHttpExceptions: true,
   });
   var code = r.getResponseCode();
-  // Chỉ báo mã lỗi và một đoạn ngắn; không in khóa.
-  if (code !== 200) throw new Error('Supabase trả lỗi ' + code + ' khi gọi ' + ten + ': ' + r.getContentText().slice(0, 200));
+  // Phiên bản 3.1 (17/12/2026, Codex soát a4e581a mục 8): báo lỗi chỉ có mã HTTP, tên hàm và mã lỗi đã lọc.
+  // KHÔNG đưa nội dung phản hồi thô vào báo lỗi (có thể chứa số tiền, email); Google gửi báo lỗi qua email.
+  if (code !== 200) {
+    var ma = maLoi_(r.getContentText());
+    throw new Error('Supabase trả lỗi ' + code + ' khi gọi ' + ten + (ma ? ' (mã ' + ma + ')' : '') + '.');
+  }
   return r.getContentText();
+}
+
+/** Lấy mã lỗi từ phản hồi lỗi của Supabase, chỉ giữ những mã đúng dạng (ví dụ P0001, 42501, PGRST301, HH86_NOT_ALLOWED). */
+function maLoi_(text) {
+  var out = [];
+  try {
+    var j = JSON.parse(text);
+    var c = j && typeof j.code === 'string' ? j.code : '';
+    if (/^(?:[0-9A-Z]{5}|PGRST[0-9]{3})$/.test(c)) out.push(c);
+    var m = j && typeof j.message === 'string' ? j.message.match(/HH86_[A-Z_]{1,40}/) : null;
+    if (m) out.push(m[0]);
+  } catch (e) { /* không phải JSON: không lấy gì */ }
+  return out.join(', ');
 }
 
 function thuMuc_() {
@@ -84,6 +101,16 @@ function kiemRiengTu_(f) {
   }
 }
 
+/**
+ * Chỉ kiểm thư mục sao lưu còn riêng tư, không gọi Supabase, không ghi file, không cần khóa.
+ * Dùng để kiểm tay chốt chia sẻ trong MỘT DỰ ÁN THỬ RIÊNG với MỘT THƯ MỤC TRỐNG (xem README.md).
+ */
+function kiemThuMucRiengTu() {
+  var f = thuMuc_();
+  kiemRiengTu_(f);
+  Logger.log('Thư mục sao lưu đang riêng tư.');
+}
+
 /** Hàm chạy hằng ngày. Cũng có thể bấm chạy tay để thử. */
 function saoLuuHangNgay() {
   var cfg = caiDat_();
@@ -113,7 +140,9 @@ function saoLuuHangNgay() {
   props.setProperty('SO_BANG_LAN_TRUOC', String(bang.length));
   // Chỉ ghi số bảng và số dòng; không ghi số tiền vào nhật ký chạy (17/12/2026).
   var soDong = vanTay.reduce(function (t, f) { return t + Number(f.so_dong); }, 0);
-  Logger.log('Đã sao lưu: ' + ten + ' · ' + bang.length + ' bảng · ' + soDong + ' dòng · nhật ký dòng ' + dong);
+  // Chỉ in số dòng nhật ký nếu đúng là một con số (không in phản hồi thô).
+  var soNhatKy = /^\s*\d+\s*$/.test(String(dong)) ? String(dong).trim() : '?';
+  Logger.log('Đã sao lưu: ' + ten + ' · ' + bang.length + ' bảng · ' + soDong + ' dòng · nhật ký dòng ' + soNhatKy);
 }
 
 /** Chạy một lần để đặt lịch: mỗi ngày khoảng 2–3 giờ sáng (giờ Việt Nam). Chạy lại không tạo lịch trùng. */

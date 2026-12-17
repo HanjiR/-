@@ -49,18 +49,29 @@ Chỉ thay nội dung file `Code.gs`. Không đụng vào khóa, không đặt l
 
 Không cần chạy lại `caiLichHangNgay`: lịch 2 giờ sáng vẫn giữ nguyên.
 
-## Cập nhật Code.gs lên phiên bản 3 (17/12/2026)
+## Cập nhật Code.gs lên phiên bản 3.1 (17/12/2026)
 
-Phiên bản 3: kiểm thư mục còn riêng tư trước khi ghi file, và bỏ số tiền khỏi nhật ký chạy. Không đổi khóa, không đổi lịch, không cần cấp thêm quyền (quyền Drive đã có).
+Phiên bản 3 (Codex soát `4764d5f`): kiểm thư mục còn riêng tư trước khi ghi file, bỏ số tiền khỏi nhật ký chạy.
+Phiên bản 3.1 (Codex soát `a4e581a`): báo lỗi chỉ có mã HTTP, tên hàm và mã lỗi đã lọc (không đưa nội dung phản hồi thô của Supabase vào báo lỗi hay email); xin thêm quyền đọc email tài khoản (`userinfo.email`), vì phần kiểm riêng tư cần biết tài khoản đang chạy là ai.
+Không đổi khóa, không đổi lịch.
 
 1. Dán lại `Code.gs` như các bước 1–5 ở phần phiên bản 2.
-2. Chạy thử hàm **saoLuuHangNgay** một lần. Nhật ký thực thi phải có dòng dạng `Đã sao lưu: HH86-sao-luu-… · 31 bảng · … dòng · nhật ký dòng …`, **không** có số tiền.
+2. Dán lại `appsscript.json`: bên trái bấm **Cài đặt dự án** (bánh răng) → tích **Hiện tệp kê khai "appsscript.json" trong trình chỉnh sửa**. Về trình chỉnh sửa, bấm **appsscript.json**, chọn hết (**Ctrl + A**), xóa, dán toàn bộ nội dung file `sao-luu-tu-dong/appsscript.json` trong repo này, bấm **Lưu**.
+3. **Cấp lại quyền:** chọn hàm **saoLuuHangNgay**, bấm **Chạy**. Google hiện hộp "Cần cấp quyền" vì có quyền mới (xem địa chỉ email của bạn): bấm **Xem lại quyền**, chọn đúng tài khoản Google đang chạy sao lưu, bấm **Cho phép**. Không cấp lại thì lần chạy theo lịch đêm đó sẽ báo lỗi (không mất dữ liệu, chỉ thiếu bản sao lưu đêm đó).
+4. Nhật ký thực thi phải có dòng dạng `Đã sao lưu: HH86-sao-luu-… · 31 bảng · … dòng · nhật ký dòng …`, **không** có số tiền.
+5. **Kiểm một lần chạy theo lịch:** sáng hôm sau mở Apps Script → **Lần thực thi** (biểu tượng danh sách bên trái): lần chạy lúc 2–3 giờ sáng của hàm `saoLuuHangNgay` phải ở trạng thái **Đã hoàn tất**, và thư mục sao lưu có thêm một file mới đúng giờ đó. Nếu báo lỗi quyền thì làm lại bước 3.
 
 ### Bài thử
 
-- Tự động (trong repo, không cần Google): `node scripts/kiem_sao_luu_rieng_tu.mjs`. Chạy `Code.gs` với Drive và Supabase giả, thử 8 kiểu thư mục bị chia sẻ (người xem, người sửa, công khai, ai có đường link, trong tổ chức, thư mục của người khác, Drive dùng chung, kết hợp) và một thư mục riêng tư. Mỗi kiểu bị chia sẻ phải dừng, không ghi file, không ghi `backup_log`, báo lỗi không lộ email người được chia sẻ; nhật ký chạy không có số tiền.
-- Kiểm tay trên Google (làm một lần sau khi dán phiên bản 3; chỉ cần dữ liệu giả):
-  1. Mở thư mục **HH86 – Sao lưu (riêng tư)** trên Drive → **Chia sẻ** → mục "Quyền truy cập chung" chọn **Bất kỳ ai có đường liên kết**.
-  2. Về Apps Script, chạy **saoLuuHangNgay**. Mong đợi: báo lỗi đỏ "Thư mục sao lưu đang bật chia sẻ chung …", và trong thư mục **không** có file mới.
-  3. Đổi lại "Quyền truy cập chung" thành **Bị hạn chế**. Chạy lại: thành công, có một file mới.
-  4. (Tùy chọn) Thêm một tài khoản Google khác của chủ làm **Người xem**, chạy lại: phải báo lỗi "đang chia sẻ cho 1 người khác ngoài chủ", không có file mới. Xóa người đó, chạy lại: thành công.
+- Tự động (trong repo, không cần Google): `node scripts/kiem_sao_luu_rieng_tu.mjs`. Chạy `Code.gs` với Drive và Supabase giả: 8 kiểu thư mục bị chia sẻ (người xem, người sửa, công khai, ai có đường link, trong tổ chức, thư mục của người khác, Drive dùng chung, kết hợp) và một thư mục riêng tư; mỗi kiểu bị chia sẻ phải dừng, không ghi file, không ghi `backup_log`, báo lỗi không lộ email người được chia sẻ; nhật ký chạy không có số tiền; Supabase trả lỗi kèm số tiền hay email thì báo lỗi không chứa chúng; `appsscript.json` có quyền `userinfo.email`.
+- Kiểm tay chốt chia sẻ trên Google.
+
+  > ⚠️ **Tuyệt đối không đổi quyền chia sẻ của thư mục "HH86 – Sao lưu (riêng tư)" đang chứa bản sao lưu thật**, kể cả "thử một chút rồi tắt": trong lúc bật, file sao lưu có thể bị mở hoặc bị lập chỉ mục. Chỉ thử trên **một dự án Apps Script thử riêng** và **một thư mục trống** như dưới đây. Dự án thử **không cần và không được dán khóa Supabase**.
+
+  1. Trên Google Drive, tạo một thư mục **trống** mới, đặt tên ví dụ "HH86 thử chốt chia sẻ (trống)". Mở thư mục, copy mã thư mục ở cuối địa chỉ trang (phần sau `folders/`).
+  2. Vào script.google.com → **Dự án mới**, đặt tên "HH86 thử chốt chia sẻ". Dán toàn bộ `Code.gs` (như bước dán ở trên). **Không** dán khóa, **không** chạy `caiLichHangNgay`, **không** chạy `saoLuuHangNgay`.
+  3. Trong dự án thử: **Cài đặt dự án** → **Thuộc tính tập lệnh** → thêm thuộc tính `THU_MUC_ID` = mã thư mục trống vừa copy. Lưu.
+  4. Chọn hàm **kiemThuMucRiengTu**, bấm **Chạy** (cấp quyền nếu được hỏi). Mong đợi: nhật ký "Thư mục sao lưu đang riêng tư."
+  5. Mở thư mục **trống** → **Chia sẻ** → "Quyền truy cập chung" chọn **Bất kỳ ai có đường liên kết**. Chạy lại **kiemThuMucRiengTu**: phải báo lỗi đỏ "Thư mục sao lưu đang bật chia sẻ chung …".
+  6. Đổi lại thành **Bị hạn chế**. (Tùy chọn) thêm một tài khoản Google khác của chủ làm **Người xem** của thư mục trống, chạy lại: phải báo lỗi "đang chia sẻ cho 1 người khác ngoài chủ". Xóa người đó, chạy lại: báo "đang riêng tư".
+  7. Xong thì xóa dự án thử và thư mục trống (không đụng dự án sao lưu thật).

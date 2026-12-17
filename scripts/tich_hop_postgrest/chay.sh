@@ -17,6 +17,7 @@ $P < "$DT/stub_supabase.sql" >/dev/null 2>&1
 for f in "$ROOT"/supabase/migrations/*.sql; do $P < "$f" >/dev/null || { echo "LỖI dựng: $(basename $f)"; exit 2; }; done
 $P < "$DT/du_lieu_gia.sql" >/dev/null || { echo "LỖI dữ liệu giả"; exit 2; }
 $P >/dev/null <<SQL || { echo "LỖI chuẩn bị PostgREST"; exit 2; }
+set client_min_messages = warning;
 -- PostgREST 12 đặt người gọi vào request.jwt.claims (json); stub cũ chỉ đọc request.jwt.claim.sub.
 create or replace function auth.uid() returns uuid language sql stable as \$\$
   select coalesce(nullif(current_setting('request.jwt.claim.sub', true), ''), nullif(current_setting('request.jwt.claims', true), '')::json->>'sub')::uuid \$\$;
