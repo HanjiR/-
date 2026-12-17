@@ -115,6 +115,7 @@ window.HH86_MESSAGES = {
   "order.saveFailed": "Chưa lưu được đơn: {reason}",
   "order.partialNo": "Đơn #{no}:",
   "order.partialDraft": "Đơn chưa xác nhận xong thì vẫn ở trạng thái Nháp; báo chủ kiểm tra.",
+  "order.partialLocked": "Không bấm Lưu đơn lần nữa (sẽ tạo thêm một đơn trùng): mở hồ sơ khách để kiểm tra đơn này.",
 
   "picker.title": "Chọn khách",
   "picker.close": "Đóng",
@@ -155,6 +156,9 @@ window.HH86_MESSAGES = {
   "error.loggedOutElsewhere": "Phiên này vừa đăng xuất ở một tab khác. Hãy đăng nhập lại.",
   "error.network": "Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.",
   "error.unknown": "Có lỗi chưa rõ nguyên nhân. Thử lại, nếu vẫn lỗi thì báo chủ.",
+  "error.unknownPartial": "Có lỗi chưa rõ nguyên nhân.",
+  "error.networkPartial": "Không kết nối được máy chủ.",
+  "error.busyPartial": "Có người khác đang ghi cùng lúc nên bước này máy chủ chưa lưu.",
 
   "common.na": "N/A",
   "common.currency": "đ",
@@ -642,6 +646,8 @@ window.HH86_MESSAGES = {
   "write.stepFailed": "Chưa ghi được bước \"{step}\": {reason}",
   "write.failed": "Chưa ghi được: {reason}",
   "write.restNotDone": "Các bước sau đó chưa làm.",
+  "write.earlier": "các bước ở lần lưu trước",
+  "write.resumeOnly": "Phần đã ghi sẽ không ghi lại: bấm Lưu chỉ ghi tiếp phần chưa ghi.",
   "write.stepUnknown": "Chưa rõ bước \"{step}\" đã ghi hay chưa (mất kết nối hoặc máy chủ không trả lời kịp). Chưa rõ, kiểm tra lại trước khi ghi lại.",
   "write.unknown": "Chưa rõ đã ghi hay chưa (mất kết nối hoặc máy chủ không trả lời kịp). Chưa rõ, kiểm tra lại trước khi ghi lại.",
   "step.discount": "chiết khấu",
