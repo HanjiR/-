@@ -728,12 +728,28 @@
   // Codex 3f471f7..d210c5c lỗi 3 (17/12/2026): ghi tiền (khoản trả, cọc, trừ cọc, hoàn tiền) mà mất phản hồi thì CHƯA RÕ máy chủ
   // đã nhận hay chưa. Không được bảo ghi lại (dễ ghi trùng): báo "chưa rõ, kiểm tra hồ sơ khách trước khi ghi lại", khóa nút ghi,
   // và tải lại để hồ sơ khách có số mới. Máy chủ từ chối rõ ràng thì báo lỗi của máy chủ và mở lại nút.
+  // Codex d210c5c..0514ca9 lỗi 5, 6: chưa rõ thì mọi nút ghi tiền (khoản trả, cọc, trừ cọc, hoàn tiền) giữ khóa đến khi đối chiếu xong
+  // (tải lại được số mới), kể cả đóng rồi mở lại ô ghi; tải lại xong thì vẽ lại hồ sơ khách đang mở theo số mới.
+  // Tải lại thất bại: vẫn khóa (trang báo cần tải lại).
+  let reconciling = false;
+  const lockIfReconciling = (saveId, errId) => {
+    if (!reconciling) return;
+    $(saveId).disabled = true;
+    if (errId) { $(errId).textContent = t("write.reconciling"); $(errId).hidden = false; }
+  };
   function moneyWriteError(er, errId, saveId, failedText, unknownText) {
     const unknown = writeStatusOf(er) === "unknown";
     $(errId).textContent = unknown ? unknownText : failedText;
     $(errId).hidden = false;
     $(saveId).disabled = unknown;
-    if (unknown) reloadAll({ status: "unknown", error: er });
+    if (unknown) {
+      reconciling = true;
+      reloadAll({ status: "unknown", error: er }).then(fresh => {
+        if (!fresh) return;
+        reconciling = false;
+        if (!$("sheet").hidden && sheetState.customerId && findCustomer(sheetState.customerId)) renderSheet();
+      });
+    }
     return unknown;
   }
   function reloadFailedText(write, er) {
@@ -1058,6 +1074,7 @@
     $("pay-extra").hidden = true;
     $("pay-save").disabled = false;
     $("pay-save").textContent = t(dep ? "dep.save" : "pay.save");
+    lockIfReconciling("pay-save", "pay-error");
     $("pay").hidden = false;
   }
   // Chủ chọn 1A (06/12/2026): mọi khoản thu phải bấm chọn Tiền mặt hoặc Chuyển khoản, không chọn sẵn.
@@ -1143,6 +1160,7 @@
     $("duse-save").disabled = false;
     $("duse-error").hidden = true;
     duseFrom();
+    lockIfReconciling("duse-save", "duse-error");
     $("duse").hidden = false;
   }
   function duseMax() {
@@ -1212,6 +1230,7 @@
     $("refund-reason").value = ""; $("refund-note").value = "";
     $("refund-error").hidden = true;
     $("refund-save").disabled = false;
+    lockIfReconciling("refund-save", "refund-error");
     refundFrom();
     $("refund").hidden = false;
   }
@@ -3418,6 +3437,8 @@
     const total = money(saved.grand_total);
     let msg;
     if (!x.delivered) msg = t("order.saved.pending", { date: fmtDate(state.order.deliveryDate) });
+    // Codex d210c5c..0514ca9 lỗi 6: khoản trả còn chưa rõ thì không nói "khách có thêm khoản nợ" (có thể khách đã trả).
+    else if (x.payErr && writeStatusOf(x.payErr) === "unknown") msg = "";
     else if (!x.paidNow || x.payErr || x.payPending) msg = t("order.saved.debt", { total, due: fmtDate(due) });
     else {
       const left = f && f.o.outstanding !== null ? Math.max(0, f.o.outstanding) : 0;
@@ -3430,7 +3451,7 @@
         if (toCredit > 0) msg += " " + t("order.saved.extraCredit", { amount: money(toCredit) });
       }
     }
-    if (x.payErr) msg += " " + payErrText(saved, x);
+    if (x.payErr) msg = (msg ? msg + " " : "") + payErrText(saved, x);
     if (x.payPending) msg += " " + t("pay.pending");
     $("saved-body").innerHTML = `
       <h2>${t("order.saved.titleNo", { no: saved.order_no })}</h2>

@@ -646,6 +646,7 @@ window.HH86_MESSAGES = {
   "write.stepFailed": "Chưa ghi được bước \"{step}\": {reason}",
   "write.failed": "Chưa ghi được: {reason}",
   "write.restNotDone": "Các bước sau đó chưa làm.",
+  "write.reconciling": "Đang tải lại để đối chiếu khoản vừa ghi chưa rõ. Đợi tải xong, kiểm tra hồ sơ khách rồi mới ghi.",
   "write.earlier": "các bước ở lần lưu trước",
   "write.resumeOnly": "Phần đã ghi sẽ không ghi lại: bấm Lưu chỉ ghi tiếp phần chưa ghi.",
   "write.stepUnknown": "Chưa rõ bước \"{step}\" đã ghi hay chưa (mất kết nối hoặc máy chủ không trả lời kịp). Chưa rõ, kiểm tra lại trước khi ghi lại.",
