@@ -46,6 +46,7 @@
     return g._ || {};
   }
 
+  const cmpStr = (a, b) => { a = a == null ? "" : String(a); b = b == null ? "" : String(b); return a < b ? -1 : a > b ? 1 : 0; };
   // Gom dữ liệu thô từ Supabase thành dữ liệu cho 2 màn hình.
   function buildModel(raw, today) {
     const groups = raw.groups.filter(g => g.is_active).map(g => ({
@@ -56,7 +57,9 @@
 
     const promised = {};
     raw.promises.filter(p => p.kind === "price" && p.status === "open" && p.promised_on <= today)
-      .sort((a, b) => a.promised_on < b.promised_on ? -1 : 1)
+      // Thứ tự cố định (Codex d210c5c lỗi 2, 17/12/2026): ngày hứa, rồi lúc ghi, rồi mã; lời hứa sau cùng thắng.
+      // Không phụ thuộc thứ tự máy chủ trả về.
+      .sort((a, b) => cmpStr(a.promised_on, b.promised_on) || cmpStr(a.created_at, b.created_at) || cmpStr(a.id, b.id))
       .forEach(p => { (promised[p.customer_id] = promised[p.customer_id] || {})[p.sku] = { price: p.promised_price, date: p.promised_on }; });
 
     // Giá đã bán cho từng khách (chủ chọn 2aA, 06/12/2026): lấy dòng gần nhất của mỗi sản phẩm trên các đơn không hủy.

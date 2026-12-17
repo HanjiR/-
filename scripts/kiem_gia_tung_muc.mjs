@@ -269,5 +269,27 @@ const sumC = (eC.rows || []).reduce((x, r) => x + r.amount, 0), wantC = 200999 +
 ok("9C.03 Tổng các dòng − chiết khấu = tiền hàng = tổng dự kiến 224.332", sumC - eC.discount === eC.goods && eC.goods === wantC && eC.total === wantC,
   { sum: sumC, discount: eC.discount, goods: eC.goods, total: eC.total, want: wantC });
 
+// ===== Codex soát 3f471f7..d210c5c lỗi 2 (17/12/2026): hai lời hứa giá cùng ngày =====
+// Hai lời hứa còn mở cho cùng khách, cùng sản phẩm, cùng ngày hứa. App phải chọn theo thứ tự cố định:
+// ngày hứa, rồi lúc ghi (created_at), rồi mã (id); lấy lời hứa sau cùng. Đảo thứ tự đầu vào phải ra cùng một giá.
+{
+  const pr = (id, price, on, at) => ({ id, customer_id: "c1", kind: "price", sku: "SP01", promised_price: price, promised_on: on, status: "open", created_at: at });
+  const promisedOf = list => { const r = raw(); r.promises = list; const D = L.buildModel(r, "2026-12-10"); const p = D.customers[0].promised.SP01; return p ? p.price : null; };
+  const sets = {
+    "cùng ngày, khác lúc ghi": [pr("p-b", 95000, "2026-12-05", "2026-12-05T02:00:00Z"), pr("p-a", 90000, "2026-12-05", "2026-12-05T08:00:00Z")],
+    "cùng ngày, cùng lúc ghi, khác mã": [pr("p-2", 88000, "2026-12-05", "2026-12-05T02:00:00Z"), pr("p-1", 87000, "2026-12-05", "2026-12-05T02:00:00Z")],
+    "ba lời hứa, hai cùng ngày": [pr("p-x", 99000, "2026-12-04", "2026-12-09T02:00:00Z"), pr("p-y", 91000, "2026-12-06", "2026-12-06T01:00:00Z"), pr("p-z", 92000, "2026-12-06", "2026-12-06T01:00:01Z")],
+  };
+  const want = { "cùng ngày, khác lúc ghi": 90000, "cùng ngày, cùng lúc ghi, khác mã": 88000, "ba lời hứa, hai cùng ngày": 92000 };
+  for (const [name, list] of Object.entries(sets)) {
+    const a = promisedOf(list.slice()), b = promisedOf(list.slice().reverse());
+    let same = true;
+    for (let k = 0; k < 10; k++) { let seed = k + 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      if (promisedOf(list.slice().sort(() => rnd() - 0.5)) !== a) same = false; }
+    ok(`2.01 Giá hứa (${name}): đảo thứ tự đầu vào ra cùng một giá`, a === b && same, [a, b]);
+    ok(`2.02 Giá hứa (${name}): lấy lời hứa sau cùng theo ngày hứa, lúc ghi, mã = ${want[name]}`, a === want[name] && b === want[name], [a, b]);
+  }
+}
+
 console.log(`Giá từng mức, phiếu, thứ tự (logic): ${pass} đạt, ${fail} không đạt`);
 process.exit(fail ? 1 : 0);
