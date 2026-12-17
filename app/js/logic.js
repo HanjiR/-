@@ -47,6 +47,21 @@
   }
 
   const cmpStr = (a, b) => { a = a == null ? "" : String(a); b = b == null ? "" : String(b); return a < b ? -1 : a > b ? 1 : 0; };
+  // Kết quả một lần ghi bị lỗi (Codex 3f471f7..d210c5c lỗi 4, 17/12/2026):
+  //   "unknown": máy chủ CÓ THỂ đã nhận (lỗi mạng, phản hồi bị cắt "terminated", hết giờ, cổng trung gian 502/503/504, mã 0/408);
+  //   "failed": máy chủ trả lời rõ là không ghi (từ chối, sai dữ liệu, thiếu quyền…).
+  // Chưa rõ thì không được bảo người dùng ghi lại (dễ ghi trùng).
+  const UNKNOWN_HTTP = [0, 408, 502, 503, 504];
+  const UNKNOWN_MSG = /Failed to fetch|NetworkError|network|Load failed|fetch failed|\bterminated\b|AbortError|aborted|timed? ?out|ECONNRESET|socket hang up|other side closed|Bad Gateway|Gateway Time-?out|Service Unavailable/i;
+  function writeStatus(er) {
+    if (!er) return "failed";
+    const st = typeof er === "object" ? (er.httpStatus !== undefined ? er.httpStatus : er.status) : undefined;
+    if (st !== undefined && st !== null && UNKNOWN_HTTP.includes(Number(st))) return "unknown";
+    // Có mã lỗi của PostgreSQL/PostgREST: máy chủ đã trả lời (giao dịch đã hủy, không ghi gì).
+    if (er && typeof er === "object" && /^([0-9A-Z]{5}|PGRST\d+)$/.test(String(er.code || ""))) return "failed";
+    return UNKNOWN_MSG.test(String((er && er.message) || er || "")) ? "unknown" : "failed";
+  }
+
   // Gom dữ liệu thô từ Supabase thành dữ liệu cho 2 màn hình.
   function buildModel(raw, today) {
     const groups = raw.groups.filter(g => g.is_active).map(g => ({
@@ -1381,7 +1396,7 @@
     return { name: v("shop_name"), address: v("shop_address"), phone: v("shop_phone"), tax: v("shop_tax_code"), bank };
   }
 
-  root.HH86Logic = { BUILD: /* hh86-build */ "__HH86_BUILD__", lateCheckDate, paidNowAmount, auditChanges, auditRange, cancelReturnReport, orderMatches, parseQuery, wideQuery, orderDates, ORDER_FILTERS, orderList, orderListDay, periodOrderProfit, orderKind, orderChanged, RETAIL_GROUP, BANK_BINS, crc16, transferInfo, transferNote, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
+  root.HH86Logic = { BUILD: /* hh86-build */ "__HH86_BUILD__", writeStatus, lateCheckDate, paidNowAmount, auditChanges, auditRange, cancelReturnReport, orderMatches, parseQuery, wideQuery, orderDates, ORDER_FILTERS, orderList, orderListDay, periodOrderProfit, orderKind, orderChanged, RETAIL_GROUP, BANK_BINS, crc16, transferInfo, transferNote, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
     todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, suggestPayer, returnSources, missingReturned, customerEvents, timelineDays, adjustmentGroups, effectiveLines, effKg, adjustGoods, activePrices, lineLeft, onePriceViolation, bearsGoods, tsKey, RETURN_DAYS,

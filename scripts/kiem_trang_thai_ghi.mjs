@@ -1,0 +1,35 @@
+// Bộ thử logic phân loại lỗi ghi (Codex 3f471f7..d210c5c lỗi 4, 17/12/2026): lỗi mạng, phản hồi bị cắt ("terminated"),
+// 502, 503, 504, hết giờ là "chưa rõ" (máy chủ có thể đã nhận); máy chủ trả lời rõ là từ chối thì "thất bại".
+// Chỉ dữ liệu giả. Chạy: node scripts/kiem_trang_thai_ghi.mjs
+import { createRequire } from "module";
+const require = createRequire(import.meta.url);
+require("../app/js/logic.js");
+const L = globalThis.HH86Logic;
+let pass = 0, fail = 0;
+const ok = (name, cond, extra) => { if (cond) pass++; else { fail++; console.log("KHÔNG ĐẠT:", name, extra === undefined ? "" : JSON.stringify(extra)); } };
+const ws = er => { try { return L.writeStatus(er); } catch (e) { return "lỗi: " + e.message; } };
+const unknown = {
+  "mất kết nối (trình duyệt Chrome)": { message: "TypeError: Failed to fetch", httpStatus: 0 },
+  "mất kết nối (Safari)": { message: "TypeError: Load failed" },
+  "mất kết nối (Firefox)": { message: "NetworkError when attempting to fetch resource." },
+  "phản hồi bị cắt giữa chừng (terminated)": { message: "TypeError: terminated" },
+  "fetch failed (Node)": { message: "TypeError: fetch failed" },
+  "hết giờ": { message: "AbortError: The operation was aborted due to timeout" },
+  "502 Bad Gateway": { message: "<html>502 Bad Gateway</html>", httpStatus: 502 },
+  "503 Service Unavailable": { message: "", httpStatus: 503 },
+  "504 Gateway Timeout": { message: "<html><body>504 Gateway Time-out</body></html>", httpStatus: 504 },
+  "504 không có mã, chỉ có chữ": { message: "504 Gateway Time-out" },
+  "408 hết giờ yêu cầu": { message: "", httpStatus: 408 },
+};
+for (const [n, er] of Object.entries(unknown)) ok(`chưa rõ: ${n}`, ws(er) === "unknown", ws(er));
+const failed = {
+  "máy chủ từ chối (HH86_MONTH_CLOSED, 400)": { code: "P0001", message: "HH86_MONTH_CLOSED", httpStatus: 400 },
+  "thiếu quyền (403)": { code: "42501", message: "permission denied for table payments", httpStatus: 403 },
+  "trùng mã (409)": { code: "23505", message: "duplicate key value violates unique constraint", httpStatus: 409 },
+  "vi phạm ràng buộc (400)": { code: "23514", message: "new row violates check constraint", httpStatus: 400 },
+  "phiên hết hạn (401)": { code: "PGRST301", message: "JWT expired", httpStatus: 401 },
+  "máy chủ hủy câu lệnh vì quá giờ (57014): đã hủy, không ghi": { code: "57014", message: "canceling statement due to statement timeout", httpStatus: 500 },
+};
+for (const [n, er] of Object.entries(failed)) ok(`thất bại: ${n}`, ws(er) === "failed", ws(er));
+console.log(`Phân loại lỗi ghi (logic): ${pass} đạt, ${fail} không đạt`);
+process.exit(fail ? 1 : 0);
