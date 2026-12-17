@@ -700,13 +700,13 @@
   // bước hỏng, và bước đó thất bại hay chưa rõ (chưa rõ thì không bảo ghi lại).
   // Lưu lại sau khi đã ghi một phần (Codex d210c5c..0514ca9 lỗi 3): biểu mẫu giữ danh sách bước đã ghi (written: khóa → kết quả);
   // lần lưu lại bỏ qua các bước đó (không gửi lại), chỉ ghi tiếp phần chưa ghi. key: khóa của bước (mặc định là tên bước).
-  let writeLog = null, writeSkip = null;
-  const beginWrite = written => { writeSkip = written || null; return (writeLog = []); };
-  const endWrite = () => { const d = writeLog || []; writeLog = null; writeSkip = null; return d; };
-  async function step(label, q, key) {
+  // Codex d210c5c..0514ca9 lỗi 7: mỗi lần ghi có danh sách bước RIÊNG (w = beginWrite()), truyền tay qua các hàm ghi;
+  // hai lần ghi chạy chồng nhau (lưu đơn mới đang chờ, sửa đơn khác) không lẫn bước của nhau.
+  const beginWrite = written => ({ done: [], skip: written || null });
+  async function step(w, label, q, key) {
     const k = key === undefined ? label : key;
-    if (writeSkip && writeSkip.has(k)) return writeSkip.get(k);
-    try { const r = await mustW(q); if (writeLog) writeLog.push(label); if (writeSkip) writeSkip.set(k, r); return r; }
+    if (w.skip && w.skip.has(k)) return w.skip.get(k);
+    try { const r = await mustW(q); w.done.push(label); if (w.skip) w.skip.set(k, r); return r; }
     catch (er) { if (er && typeof er === "object" && !er.hh86Step) { try { er.hh86Step = label; } catch (_) { /* bỏ qua */ } } throw er; }
   }
   // tail: câu hướng dẫn khi đã ghi một phần và bước hỏng chắc chắn chưa ghi (biểu mẫu: lưu chỉ ghi tiếp phần chưa ghi;
@@ -1586,22 +1586,22 @@
     const o = oformOrder(), c = findCustomer(of.customerId);
     of.error = "";
     let notice;
-    beginWrite(of.written || (of.written = new Map()));
+    const w = beginWrite(of.written || (of.written = new Map()));
     try {
-      if (of.mode === "edit") notice = await saveOrderEdit(o);
-      else if (of.mode === "cancel") notice = await saveCancel(o);
+      if (of.mode === "edit") notice = await saveOrderEdit(o, w);
+      else if (of.mode === "cancel") notice = await saveCancel(o, w);
       else if (of.mode === "reverse") notice = await saveReverse(o);
       else if (of.mode === "redate") notice = await saveRedate(o);
       else if (of.mode === "shipcost") notice = await saveShipCost(o);
-      else if (of.mode === "cost") notice = await saveCostForm(o);
-      else if (of.mode === "ship") notice = await saveShip(o);
+      else if (of.mode === "cost") notice = await saveCostForm(o, w);
+      else if (of.mode === "ship") notice = await saveShip(o, w);
       else if (of.mode === "shipvoid") notice = await saveShipVoid(o);
       else if (of.mode === "rg") notice = await saveReturned(o);
       else if (of.mode === "rgvoid") notice = await saveReturnedVoid(o);
       else notice = await saveAdjustment(o);
     } catch (er) {
       of.busy = false;
-      const done = endWrite();
+      const done = w.done;
       // Lỗi nhập liệu: nhắc ngay. Lỗi từ máy chủ: tải lại dữ liệu (có thể đã lưu một phần) rồi nhắc.
       if (er.hh86) { of.error = er.message; renderOform(); return; }
       // Codex d210c5c lỗi 4: ghi được một phần hoặc chưa rõ thì báo đúng phần đã ghi và bước hỏng.
@@ -1611,7 +1611,6 @@
         : stepsErrorText(done.length ? done : [t("write.earlier")], er, t("write.resumeOnly"));
       await reloadAll({ status: st, error: er, text: done.length ? of.error : null }); renderOform(); return;
     }
-    endWrite();
     // Tải lại dữ liệu rồi mới đóng tấm, để hồ sơ khách hiện đúng số mới.
     const fromApprove = of.mode === "cost" && of.from === "approve";
     await reloadAll();
@@ -1664,7 +1663,7 @@
   }
   const expenseName = k => t("exp.kind." + k);
   const userErr = key => Object.assign(new Error(t(key)), { hh86: true });
-  async function saveOrderEdit(o) {
+  async function saveOrderEdit(o, w) {
     const keep = of.lines.filter(l => !l.removed);
     if (!keep.length) throw userErr("oedit.needOne");
     if (keep.some(l => !(l.qty > 0))) throw userErr("oedit.qtyPositive");
@@ -1674,22 +1673,22 @@
     of.busy = true; renderOform();
     // Chiết khấu giảm thì ghi trước khi sửa dòng, tăng thì ghi sau, để không lúc nào chiết khấu lớn hơn tiền hàng.
     const pname = sku => productOf(sku).name;
-    const setDiscount = () => step(t("step.discount"), sb.from("orders").update({ discount_total: of.discount }).eq("id", o.id).select("id").single(), "disc:" + of.discount);
+    const setDiscount = () => step(w, t("step.discount"), sb.from("orders").update({ discount_total: of.discount }).eq("id", o.id).select("id").single(), "disc:" + of.discount);
     if (of.discount < of.origDiscount) await setDiscount();
     // Thứ tự: thêm dòng mới, sửa dòng cũ, rồi mới bỏ dòng — để đơn không lúc nào trống.
     for (const l of of.lines.filter(x => !x.id && !x.removed))
-      await step(t("step.addLine", { name: pname(l.sku) }), sb.from("order_lines").insert({ order_id: o.id, sku: l.sku, unit: productOf(l.sku).unit, qty_ordered: l.qty,
+      await step(w, t("step.addLine", { name: pname(l.sku) }), sb.from("order_lines").insert({ order_id: o.id, sku: l.sku, unit: productOf(l.sku).unit, qty_ordered: l.qty,
         unit_price: l.price, price_source: L.sourceToSave(D, c, l.sku, l.price, l.source) }).select("id").single(), l);
     for (const l of of.lines.filter(x => x.id && !x.removed && (x.qty !== x.orig.qty || x.price !== x.orig.price))) {
       const upd = { qty_ordered: l.qty, unit_price: l.price };
       if (l.price !== l.orig.price) upd.price_source = L.sourceToSave(D, c, l.sku, l.price, "manual");
-      await step(t("step.editLine", { name: pname(l.sku) }), sb.from("order_lines").update(upd).eq("id", l.id).select("id").single(), `edit:${l.id}:${l.qty}:${l.price}`);
+      await step(w, t("step.editLine", { name: pname(l.sku) }), sb.from("order_lines").update(upd).eq("id", l.id).select("id").single(), `edit:${l.id}:${l.qty}:${l.price}`);
     }
     for (const l of of.lines.filter(x => x.id && x.removed))
-      await step(t("step.removeLine", { name: pname(l.sku) }), sb.from("order_lines").update({ removed_at: new Date().toISOString() }).eq("id", l.id).select("id").single(), "rm:" + l.id);
+      await step(w, t("step.removeLine", { name: pname(l.sku) }), sb.from("order_lines").update({ removed_at: new Date().toISOString() }).eq("id", l.id).select("id").single(), "rm:" + l.id);
     if (of.discount > of.origDiscount) await setDiscount();
     if ((of.deliveryOn || null) !== (o.deliveryOn || null))
-      await step(t("step.deliveryDate"), sb.from("orders").update({ delivery_on: of.deliveryOn || null }).eq("id", o.id).select("id").single(), "date:" + (of.deliveryOn || ""));
+      await step(w, t("step.deliveryDate"), sb.from("orders").update({ delivery_on: of.deliveryOn || null }).eq("id", o.id).select("id").single(), "date:" + (of.deliveryOn || ""));
     return t("oedit.saved", { no: o.no });
   }
   // ---------- Bước 3a (07/12/2026): lý do chọn sẵn, loại hủy, Cước gửi/hoàn ----------
@@ -1756,8 +1755,8 @@
     return { payer_case: of.shipCase, amount: a, method: of.shipMethod };
   }
   const shipSavedText = ship => ship ? " " + t("ship.savedWith." + ship.payer_case, { amount: ship.amount ? money(ship.amount) : "" }) : "";
-  async function insertShip(o, ship, link) {
-    await step(t("step.ship"), sb.from("return_shippings").insert(Object.assign({ order_id: o.id }, ship, link || {})).select("id").single());
+  async function insertShip(o, ship, link, w) {
+    await step(w, t("step.ship"), sb.from("return_shippings").insert(Object.assign({ order_id: o.id }, ship, link || {})).select("id").single());
   }
   // Mã lý do gần nhất của đơn (để gợi ý trường hợp cước khi chủ ghi cước sau).
   function orderReasonCode(o) {
@@ -1894,10 +1893,10 @@
       p_cancel_kind: of.kind === "cancel_order" ? of.cancelKind : null, p_status: direct ? "approved" : "pending", p_ship: ship }));
     return t(direct ? "rev.doneDirect." + of.kind : "rev.doneRequest", { no: o.no }) + shipSavedText(ship);
   }
-  async function saveShip(o) {
+  async function saveShip(o, w) {
     const ship = shipToSave(true);
     of.busy = true; renderOform();
-    await insertShip(o, Object.assign(ship, { note: (of.shipNote || "").trim() || null }));
+    await insertShip(o, Object.assign(ship, { note: (of.shipNote || "").trim() || null }), null, w);
     return t("ship.saved", { no: o.no }) + shipSavedText(ship);
   }
   async function saveShipVoid(o) {
@@ -1924,15 +1923,15 @@
     await mustW(sb.from("orders").update({ delivery_on: of.date, delivery_date_reason: r }).eq("id", o.id).select("id").single());
     return t("rev.redateDone", { no: o.no, date: fmtDate(of.date) });
   }
-  async function saveCancel(o) {
+  async function saveCancel(o, w) {
     const r = reasonToSave();
     if (!of.cancelKind) throw userErr("ckind.required");
     const ship = me.role === "owner" ? shipToSave(false) : null;
     const codes = { cancel_reason: r, cancel_reason_code: of.code, cancel_kind: of.cancelKind };
     of.busy = true; renderOform();
     if (me.role === "owner") {
-      await step(t("step.cancel", { no: o.no }), sb.from("orders").update(Object.assign({ status: "cancelled" }, codes)).eq("id", o.id).select("id").single());
-      if (ship) await insertShip(o, ship);
+      await step(w, t("step.cancel", { no: o.no }), sb.from("orders").update(Object.assign({ status: "cancelled" }, codes)).eq("id", o.id).select("id").single());
+      if (ship) await insertShip(o, ship, null, w);
       return t("ocancel.doneDirect", { no: o.no }) + shipSavedText(ship);
     }
     await mustW(sb.from("orders").update(Object.assign({ cancel_requested_at: new Date().toISOString() }, codes)).eq("id", o.id).select("id").single());
@@ -1954,7 +1953,7 @@
     const c = findCustomer(o.customerId), m = c && c.costMemory ? c.costMemory[l.sku] : null;
     return m ? m.date : (l.cost && l.cost.at ? L.dateOf(l.cost.at) : null);
   }
-  async function saveCostForm(o) {
+  async function saveCostForm(o, w) {
     const delivered = o.status === "delivered";
     const rows = [];
     for (const l of o.lines) {
@@ -1968,10 +1967,10 @@
     }
     const exp = readExpense(of.expKind, of.expAmount, of.expNote, true);
     of.busy = true; renderOform();
-    if (rows.length) await step(t("step.costs"), sb.from("order_line_costs").insert(rows).select("id"));
-    if (exp) await step(t("step.expense"), sb.from("order_expenses").insert({ order_id: o.id, kind: exp.kind, amount: exp.amount, note: exp.note || null }).select("id").single());
+    if (rows.length) await step(w, t("step.costs"), sb.from("order_line_costs").insert(rows).select("id"));
+    if (exp) await step(w, t("step.expense"), sb.from("order_expenses").insert({ order_id: o.id, kind: exp.kind, amount: exp.amount, note: exp.note || null }).select("id").single());
     const approve = !o.profitApprovedAt;
-    if (approve) await step(t("step.approveProfit"), sb.from("orders").update({ profit_approved_at: new Date().toISOString() }).eq("id", o.id).select("id").single());
+    if (approve) await step(w, t("step.approveProfit"), sb.from("orders").update({ profit_approved_at: new Date().toISOString() }).eq("id", o.id).select("id").single());
     return t(approve ? "cost.savedApproved" : "cost.saved", { no: o.no });
   }
   async function saveAdjustment(o) {
@@ -3355,16 +3354,16 @@
     const id = crypto.randomUUID();
     const delivered = o.delivered, paidNow = o.delivered && o.paidNow;
     let created = null, saved = null, payErr = null, payPending = false, paidAmount = 0;
-    beginWrite();
+    const w = beginWrite();
     try {
       const head = { id, customer_id: c.id, delivery_on: (delivered ? D.today : o.deliveryDate) || null,
         delivery_place: o.deliveryPlace || null, shipping_payer: o.shippingPayer };
       if (o.shippingPayer === "shop" && o.shippingCost !== null) head.shipping_cost = o.shippingCost;
       if (tt.source === "order") head.surcharge_bp = tt.bp;
       if (tt.discount) head.discount_total = tt.discount;
-      created = await step(t("step.createOrder"), sb.from("orders").insert(head).select("order_no").single());
+      created = await step(w, t("step.createOrder"), sb.from("orders").insert(head).select("order_no").single());
       const lineIds = lines.map(() => crypto.randomUUID());
-      await step(t("step.orderLines"), sb.from("order_lines").insert(lines.map((l, i) => ({ id: lineIds[i], order_id: id, sku: l.sku, unit: productOf(l.sku).unit,
+      await step(w, t("step.orderLines"), sb.from("order_lines").insert(lines.map((l, i) => ({ id: lineIds[i], order_id: id, sku: l.sku, unit: productOf(l.sku).unit,
         qty_ordered: l.qty, unit_price: l.price, price_source: L.sourceToSave(D, c, l.sku, l.price, l.source) }))).select("id"));
       // Chủ: máy chủ đã tự điền giá vốn (riêng của khách hoặc của sản phẩm). Dòng nào chủ chỉnh khác đi (hoặc ghi chú nguyên liệu) thì ghi thêm.
       if (isOwner()) {
@@ -3374,12 +3373,12 @@
           if (l.cost === auto.cost && note === (auto.costNote || "")) return null;
           return { order_line_id: lineIds[i], unit_cost: l.cost, note: note || null };
         }).filter(Boolean);
-        if (costRows.length) await step(t("step.costs"), sb.from("order_line_costs").insert(costRows).select("id"));
+        if (costRows.length) await step(w, t("step.costs"), sb.from("order_line_costs").insert(costRows).select("id"));
       }
       // Chi phí phát sinh (chỉ chủ) ghi trước khi xác nhận đơn: lỗi thì đơn chưa xác nhận, không mất dấu.
       if (isOwner() && o.expenses.length)
-        await step(t("step.expense"), sb.from("order_expenses").insert(o.expenses.map(x => ({ order_id: id, kind: x.kind, amount: x.amount, note: x.note || null }))).select("id"));
-      saved = await step(t(delivered ? "step.deliverOrder" : "step.confirmOrder"), sb.from("orders").update(delivered ? { status: "delivered" } : { status: "confirmed" })
+        await step(w, t("step.expense"), sb.from("order_expenses").insert(o.expenses.map(x => ({ order_id: id, kind: x.kind, amount: x.amount, note: x.note || null }))).select("id"));
+      saved = await step(w, t(delivered ? "step.deliverOrder" : "step.confirmOrder"), sb.from("orders").update(delivered ? { status: "delivered" } : { status: "confirmed" })
         .eq("id", id).select("order_no, grand_total").single());
       if (paidNow) {
         try {
@@ -3395,7 +3394,7 @@
       }
     } catch (er) {
       // Codex d210c5c lỗi 4: báo đúng phần đã ghi, bước hỏng; chưa rõ (mạng, 502, 504…) thì không bảo lưu lại.
-      const done = endWrite(), st = writeStatusOf(er);
+      const done = w.done, st = writeStatusOf(er);
       // Codex d210c5c..0514ca9 lỗi 3: đã tạo đơn (hoặc chưa rõ đã tạo chưa) thì bấm "Lưu đơn" lần nữa sẽ tạo thêm một đơn trùng:
       // khóa nút đến khi bắt đầu đơn mới, và không hướng dẫn lưu lại.
       if (done.length || st === "unknown") state.orderLocked = true;
@@ -3404,7 +3403,6 @@
           + (state.orderLocked ? " " + t("order.partialLocked") : "");
       $("save-error").hidden = false;
     } finally {
-      endWrite();
       // Codex 3f471f7 mục 2: ghi được thì giữ khóa nút "Lưu đơn" đến khi tải lại xong (tránh bấm lưu lần nữa trên số cũ).
       if (!saved) { state.busy = false; $("save-order").textContent = t("order.save"); renderTotals(); }
     }
