@@ -4082,18 +4082,43 @@
     }
     try { sessionStorage.removeItem("hh86.mixReload"); } catch (_) {}
     applyStaticText();
-    if (!cfg || !cfg.supabaseUrl || !cfg.supabaseKey) {
-      $("boot").hidden = true;
-      // Codex a4e581a mục 6 (17/12/2026): config.js không nằm trong bộ nhớ đệm (đổi theo nơi chạy), nên mở app lúc mất mạng thì
-      // không có cấu hình. Phân biệt: không tải được config.js (mất mạng) thì báo mất mạng và tự mở lại khi có mạng;
-      // tải được mà vẫn thiếu thì mới báo thiếu khóa kết nối.
-      let offline = navigator.onLine === false;
-      if (!offline) { try { await fetch("config.js", { cache: "no-store" }); } catch (_) { offline = true; } }
-      $("load-error").textContent = t(offline ? "app.offline" : "app.configMissing");
-      $("load-error").hidden = false;
-      if (offline) window.addEventListener("online", () => location.reload(), { once: true });
-      return;
-    }
+    if (!cfgOk(cfg)) { retryConfig(); return; }
+    start(cfg);
+  }
+  // Codex a4e581a mục 6, Codex 3f471f7 mục 6 (17/12/2026): config.js không nằm trong bộ nhớ đệm (đổi theo nơi chạy), nên lần tải đầu
+  // có thể hỏng vì mạng chập chờn. Khi đó app tự tải lại riêng config.js (chèn lại thẻ script cùng địa chỉ, đúng chính sách bảo mật
+  // của trang, không tải lại cả trang): tải được và có cấu hình thì khởi động tiếp; không tải được thì báo mất mạng, tự thử lại khi có mạng;
+  // tải được mà thiếu cấu hình thì báo thiếu khóa kết nối. Mọi trường hợp đều có nút "Thử lại".
+  const cfgOk = c => !!(c && c.supabaseUrl && c.supabaseKey);
+  let started = false, cfgTrying = false;
+  function loadConfigScript() {
+    return new Promise(res => {
+      const el = document.createElement("script");
+      el.src = "config.js?t=" + Date.now();
+      el.onload = () => { el.remove(); res(true); };
+      el.onerror = () => { el.remove(); res(false); };
+      document.head.appendChild(el);
+    });
+  }
+  async function retryConfig() {
+    if (started || cfgTrying) return;
+    cfgTrying = true;
+    $("boot").hidden = false;
+    $("load-error").hidden = true;
+    const loaded = await loadConfigScript();
+    cfgTrying = false;
+    const cfg = window.HH86_CONFIG;
+    if (loaded && cfgOk(cfg)) { $("boot").hidden = true; start(cfg); return; }
+    $("boot").hidden = true;
+    const offline = !loaded || navigator.onLine === false;
+    $("load-error").innerHTML = `${esc(t(offline ? "app.offline" : "app.configMissing"))} <button type="button" class="secondary" data-retry-config>${esc(t("app.retry"))}</button>`;
+    $("load-error").hidden = false;
+    $("load-error").querySelector("[data-retry-config]").addEventListener("click", retryConfig);
+    if (offline) window.addEventListener("online", retryConfig, { once: true });
+  }
+  async function start(cfg) {
+    if (started) return;
+    started = true;
     // Lần đăng xuất trước chưa xong (mất mạng, đóng trang giữa chừng): xóa phiên trước khi thư viện đăng nhập kịp đọc lại.
     // Codex 609e71c mục 5 (16/12/2026): dấu chờ đăng xuất nằm ở vùng lưu chung các tab (localStorage), đóng tab không mất dấu.
     // Chỉ xóa đúng phiên của lần đăng xuất dở; phiên khác (đăng nhập mới) giữ nguyên.

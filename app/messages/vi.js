@@ -9,6 +9,7 @@ window.HH86_MESSAGES = {
   "app.reloadFailedWriteUnknown": "Chưa rõ đã ghi được hay chưa (mất kết nối giữa chừng: {reason}). Chưa tải lại được số liệu: hãy tải lại trang và kiểm tra trước khi ghi lại.",
   "app.reloadPage": "Tải lại trang",
   "app.offline": "Mất mạng, kết nối lại để dùng. App sẽ tự mở lại khi có mạng.",
+  "app.retry": "Thử lại",
   "app.configMissing": "App chưa được cài khóa kết nối. Báo người quản trị.",
   "app.loading": "Đang tải…",
   "app.retry": "Thử lại",
