@@ -9,7 +9,7 @@ const dem = require("./mock_dem.cjs");
 const http = require("http"), fs = require("fs"), path = require("path");
 
 const APP = path.join(__dirname, "..", "app");
-const PORT = 8787;
+const PORT = 8788;
 const srv = http.createServer((q, r) => {
   let p = decodeURIComponent(q.url.split("?")[0]); if (p === "/") p = "/index.html";
   if (p === "/config.js") { r.setHeader("content-type", "text/javascript"); r.end('window.HH86_CONFIG={supabaseUrl:"https://mock.supabase.co",supabaseKey:"dummy"};'); return; }

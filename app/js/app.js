@@ -677,6 +677,17 @@
   // Codex 3f471f7 mục 4: chỗ gọi cho biết kết quả lần ghi vừa rồi, để báo đúng khi tải lại thất bại:
   //   { status: "ok" } (mặc định) · { status: "failed", error } máy chủ từ chối · { status: "unknown", error } mất kết nối giữa chừng.
   const writeStatusOf = er => /Failed to fetch|NetworkError|network|Load failed|fetch failed/i.test(String((er && er.message) || er || "")) ? "unknown" : "failed";
+  // Codex 3f471f7..d210c5c lỗi 3 (17/12/2026): ghi tiền (khoản trả, cọc, trừ cọc, hoàn tiền) mà mất phản hồi thì CHƯA RÕ máy chủ
+  // đã nhận hay chưa. Không được bảo ghi lại (dễ ghi trùng): báo "chưa rõ, kiểm tra hồ sơ khách trước khi ghi lại", khóa nút ghi,
+  // và tải lại để hồ sơ khách có số mới. Máy chủ từ chối rõ ràng thì báo lỗi của máy chủ và mở lại nút.
+  function moneyWriteError(er, errId, saveId, failedText, unknownText) {
+    const unknown = writeStatusOf(er) === "unknown";
+    $(errId).textContent = unknown ? unknownText : failedText;
+    $(errId).hidden = false;
+    $(saveId).disabled = unknown;
+    if (unknown) reloadAll({ status: "unknown", error: er });
+    return unknown;
+  }
   function reloadFailedText(write, er) {
     const st = (write && write.status) || "ok";
     if (st === "failed") return t("app.reloadFailedWriteFailed", { reason: reason(write.error) });
@@ -1033,10 +1044,9 @@
         : c2 && c2.debt <= 0 && c2.credit > 0 ? t("pay.doneCredit", { amount: money(amount), credit: money(c2.credit) })
         : t("pay.done", { amount: money(amount), left: money(c2 ? c2.debt : 0) }));
     } catch (er) {
-      $("pay-error").textContent = t(dep ? "dep.failed" : "pay.failed", { reason: reason(er) });
-      $("pay-error").hidden = false;
-      $("pay-save").disabled = false;
       $("pay-save").textContent = t(dep ? "dep.save" : "pay.save");
+      moneyWriteError(er, "pay-error", "pay-save", t(dep ? "dep.failed" : "pay.failed", { reason: reason(er) }),
+        t(dep ? "dep.unknown" : "pay.unknown", { amount: money(amount) }));
     }
   }
 
@@ -1111,9 +1121,7 @@
         ? t("duse.done", { amount: money(amount), left: money(c2.debt), held: money(depositsOf(cid).reduce((x, d) => x + d.held, 0)) })
         : t("duse.asked", { amount: money(amount) }));
     } catch (er) {
-      $("duse-error").textContent = t("duse.failed", { reason: reason(er) });
-      $("duse-error").hidden = false;
-      $("duse-save").disabled = false;
+      moneyWriteError(er, "duse-error", "duse-save", t("duse.failed", { reason: reason(er) }), t("duse.unknown", { amount: money(amount) }));
     }
   }
 
@@ -1187,9 +1195,7 @@
       await reloadAll();
       openCustomer(cid, t(row.status === "approved" ? "refund.done" : "refund.asked", { amount: money(amount) }));
     } catch (er) {
-      $("refund-error").textContent = t("refund.failed", { reason: reason(er) });
-      $("refund-error").hidden = false;
-      $("refund-save").disabled = false;
+      moneyWriteError(er, "refund-error", "refund-save", t("refund.failed", { reason: reason(er) }), t("refund.unknown", { amount: money(amount) }));
     }
   }
 
