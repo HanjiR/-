@@ -2944,7 +2944,30 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     note.textContent = t("slip.saved", { name }); note.hidden = false;
   }
-  function openSlip(c, o, mode, opts) {
+  // Kiểm chéo trước khi hiện phiếu và QR (Codex 3f471f7..d210c5c lỗi 1, 17/12/2026, chủ chọn vá ở app):
+  // dòng đơn + điều chỉnh và công nợ được đọc ở các thời điểm khác nhau, nên có thể lệch (phiếu 600.000, QR 1.000.000).
+  // Tiền phải thu sau điều chỉnh tính từ dòng đơn phải bằng tiền phải thu của công nợ. Lệch thì tải lại một lần;
+  // vẫn lệch thì không hiện phiếu và QR, báo cần tải lại.
+  function slipMismatch(o) {
+    if (o.outstanding === null || o.dueTotal === null || o.dueTotal === undefined) return false;
+    return L.effectiveLines(o, sku => productOf(sku).unit).total !== o.dueTotal;
+  }
+  async function openSlip(c, o, mode, opts) {
+    opts = opts || {};
+    if (!slipMismatch(o)) return renderSlip(c, o, mode, opts);
+    if (!opts.rechecked) {
+      const id = o.id;
+      if (!(await reloadAll())) return;
+      const f = findOrder(id); if (!f) return;
+      return openSlip(f.c, f.o, mode, Object.assign({}, opts, { rechecked: true }));
+    }
+    slipState = null;
+    $("slip-body").innerHTML = `<p class="error" data-slip-mismatch role="alert">${esc(t("slip.mismatch", { no: o.no }))}</p>
+      <button type="button" class="primary" data-reload-page>${t("app.reloadPage")}</button>
+      <button type="button" class="secondary" data-close-slip>${t("slip.close")}</button>`;
+    $("slip").hidden = false;
+  }
+  function renderSlip(c, o, mode, opts) {
     const wholesale = c.group !== L.RETAIL_GROUP;
     opts = opts || {};
     slipState = { c, o, mode: wholesale ? (mode || "customer") : "customer", from: opts.from || null };

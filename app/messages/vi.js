@@ -245,6 +245,7 @@ window.HH86_MESSAGES = {
   "slip.paidPart": "Đã trả {paid} · còn lại {left}",
   "slip.unpaid": "Chưa thanh toán",
   "slip.close": "Đóng",
+  "slip.mismatch": "Chưa hiện phiếu #{no} và mã QR: số tiền trên phiếu chưa khớp với công nợ (số liệu vừa thay đổi trong lúc tải). Hãy tải lại trang rồi mở lại phiếu.",
   "slip.modes": "Chọn bản phiếu",
   "slip.modeApp": "Bản trong app",
   "slip.modeCustomer": "Bản gửi khách",
