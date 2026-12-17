@@ -38,6 +38,7 @@ Chi tiết từng quyết định nằm ở `docs/plan.md`. File này chỉ gi�
 Nguyên tắc chủ đặt: **thà chặn nhầm còn hơn tính sai tiền.** Khi không chắc thứ tự hay số liệu, máy chủ từ chối với mã lỗi rõ ràng, không đoán.
 
 ---
+10. **Phiếu và QR do máy chủ tính** (17/12/2026, chủ duyệt sau Codex soát `0514ca9`). Mọi con số trên phiếu giao hàng và mã QR (các dòng hàng sau chiết khấu, thu thêm, tổng, đã trả, còn phải thu) lấy từ **một lần gọi** hàm máy chủ `hh86_phieu`, tính trong **một câu lệnh** (cùng một thời điểm dữ liệu). App không tự ghép số phiếu từ dữ liệu đã tải. Luôn đúng: tổng = tiền hàng + thu thêm; còn phải thu = tổng − đã phân bổ (đúng bằng công nợ của đơn); tổng các dòng hàng (kể cả phần hàng hỏng khách chịu) = tiền hàng của khoản phải thu. **Chỉ được hiện QR khi** đơn đã giao, còn khoản phải thu chưa bị bỏ, còn phải thu > 0 và các dòng khớp tiền hàng; QR đòi đúng số còn phải thu. Đơn đã hủy, chưa giao, hoặc không còn khoản phải thu: không có QR. Gọi hàm lỗi: không hiện phiếu và QR.
 
 ## B. Quy tắc Kho
 

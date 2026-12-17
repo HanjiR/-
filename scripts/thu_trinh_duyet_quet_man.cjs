@@ -5,6 +5,7 @@
 // Chạy: node scripts/thu_trinh_duyet_quet_man.cjs   (dùng Playwright và Chromium có sẵn trong máy làm việc)
 const { chromium } = require("playwright");
 const dem = require("./mock_dem.cjs");
+const phieuGia = require("./phieu_gia.cjs");
 const http = require("http"), fs = require("fs"), path = require("path");
 
 const APP = path.join(__dirname, "..", "app");
@@ -83,7 +84,9 @@ async function run(browser, role) {
     const u = new URL(rt.request().url());
     if (u.pathname.startsWith("/auth/v1/user")) return rt.fulfill({ json: { id: U, aud: "authenticated", role: "authenticated", email: "chu@vidu.test" } });
     if (u.pathname.startsWith("/auth/")) return rt.fulfill({ json: {} });
-    if (u.pathname.startsWith("/rest/v1/rpc/")) { const fn = u.pathname.split("/").pop(); return rt.fulfill({ json: fn in RPC ? RPC[fn] : null }); }
+    if (u.pathname.startsWith("/rest/v1/rpc/")) { const fn = u.pathname.split("/").pop();
+      if (fn === "hh86_phieu") return rt.fulfill({ json: phieuGia(T, JSON.parse(rt.request().postData() || "{}")) });
+      return rt.fulfill({ json: fn in RPC ? RPC[fn] : null }); }
     const tbl = u.pathname.split("/").pop();
     const single = /pgrst\.object/.test(rt.request().headers()["accept"] || "");
     const prof = { id: U, full_name: "Người thử", role, is_active: true };

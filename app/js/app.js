@@ -2785,8 +2785,8 @@
   //   Mỗi dòng đơn in một dòng, giá riêng — không gộp. Không in giá vốn. Không có ghi chú dòng đơn (chủ bỏ).
   let slipState = null;
   const rawProduct = sku => (D.raw.products || []).find(p => p.sku === sku) || { sku, name: sku, slip_name: null };
-  const slipLineName = (c, sku, forCustomer) => {
-    const p = rawProduct(sku);
+  const slipLineName = (c, sku, forCustomer, row) => {
+    const p = row && typeof row.name === "string" ? row : rawProduct(sku);
     return forCustomer && c.group !== L.RETAIL_GROUP && p.slip_name ? p.slip_name : p.name;
   };
   // Mã QR vẽ ngay trong app bằng thư viện qrcode-generator (app/vendor), ra hình SVG; không gọi dịch vụ ngoài (07/12/2026).
@@ -2849,8 +2849,8 @@
       kv: [[t("slip.no"), "#" + o.no, true], [t("slip.customer"), c.name], [t("slip.place"), o.place || na],
         [t("slip.deliveredAt"), when ? `${when.hm} · ${fmtDate(when.date)}` : fmtDate(o.deliveryOn), true], [t("slip.deliveredBy"), o.deliveredBy || na]],
       head: [t("slip.product"), t("slip.qty"), t("slip.price"), t("slip.amount")],
-      rows: ef.rows.map(l => [slipLineName(c, l.sku, forCustomer), `${nf.format(l.qty)} ${unitText(l.unit)}`, nf.format(l.price), nf.format(l.amount)]),
-      sums: [].concat(ef.discount ? [[t("order.goodsGross"), money(ef.goods + ef.discount)], [t("order.discountRow"), "−" + money(ef.discount)]] : [],
+      rows: ef.rows.map(l => [slipLineName(c, l.sku, forCustomer, l), `${nf.format(l.qty)} ${unitText(l.unit)}`, nf.format(l.price), nf.format(l.amount)]),
+      sums: [].concat(ef.bears ? [[t("slip.bears"), money(ef.bears)]] : [], ef.discount ? [[t("order.goodsGross"), money(ef.goods + ef.discount)], [t("order.discountRow"), "−" + money(ef.discount)]] : [],
         [[t(ef.discount ? "order.goodsNet" : "order.goodsTotal"), money(ef.goods)], [`${t("order.surchargeAmount")} (${pct(o.bp)}%)`, money(ef.surcharge)],
          [t("order.grandTotal"), money(ef.total), "grand"], [t("slip.due"), fmtDate(o.due)], [t("slip.paidStatus"), status, "bold"]]),
       adjusted: ef.adjusted ? t("slip.adjusted") : null,
@@ -2979,41 +2979,59 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     note.textContent = t("slip.saved", { name }); note.hidden = false;
   }
-  // Kiểm chéo trước khi hiện phiếu và QR (Codex 3f471f7..d210c5c lỗi 1, 17/12/2026, chủ chọn vá ở app):
-  // dòng đơn + điều chỉnh và công nợ được đọc ở các thời điểm khác nhau, nên có thể lệch (phiếu 600.000, QR 1.000.000).
-  // Tiền phải thu sau điều chỉnh tính từ dòng đơn phải bằng tiền phải thu của công nợ. Lệch thì tải lại một lần;
-  // vẫn lệch thì không hiện phiếu và QR, báo cần tải lại.
-  function slipMismatch(o) {
-    if (o.outstanding === null || o.dueTotal === null || o.dueTotal === undefined) return false;
-    return L.effectiveLines(o, sku => productOf(sku).unit).total !== o.dueTotal;
+  // Phiếu và QR do máy chủ tính (17/12/2026; Codex soát d210c5c..0514ca9 lỗi 1, 4; chủ duyệt; bất biến A10).
+  // Mỗi lần mở phiếu gọi hàm hh86_phieu: máy chủ trả trong MỘT câu lệnh các dòng hàng sau điều chỉnh, tổng, tiền đã trả,
+  // số còn phải thu và cờ được hiện QR. App không tự ghép số từ dữ liệu đã tải. Gọi lỗi hoặc trả thiếu số: không hiện phiếu và QR.
+  const isInt = v => typeof v === "number" && Number.isInteger(v);
+  const isNum = v => typeof v === "number" && Number.isFinite(v);
+  function slipServerOk(s) {
+    if (!s || typeof s !== "object" || Array.isArray(s) || !Array.isArray(s.lines)) return false;
+    if (!["goods", "surcharge", "total", "paid", "outstanding", "bears_goods", "discount"].every(k => isInt(s[k]))) return false;
+    if (s.total !== s.goods + s.surcharge) return false;
+    return s.lines.every(l => l && typeof l.sku === "string" && isNum(l.qty) && isInt(l.price) && isInt(l.amount) && isInt(l.gross));
   }
   async function openSlip(c, o, mode, opts) {
     opts = opts || {};
-    if (!slipMismatch(o)) return renderSlip(c, o, mode, opts);
-    if (!opts.rechecked) {
-      const id = o.id;
-      if (!(await reloadAll())) return;
-      const f = findOrder(id); if (!f) return;
-      return openSlip(f.c, f.o, mode, Object.assign({}, opts, { rechecked: true }));
+    let s = opts.server;
+    if (!s) {
+      slipState = null;
+      $("slip-body").innerHTML = `<p class="muted" data-slip-loading role="status">${t("app.loading")}</p>
+        <button type="button" class="secondary" data-close-slip>${t("slip.close")}</button>`;
+      $("slip").hidden = false;
+      const token = {}; slipLoad = token;
+      try { s = await must(sb.rpc("hh86_phieu", { p_order: o.id })); } catch (e) { s = null; }
+      if (slipLoad !== token || $("slip").hidden) return;
+      if (!slipServerOk(s) || s.order_id !== o.id) {
+        slipState = null; slipRetry = { c, o, mode, opts };
+        $("slip-body").innerHTML = `<p class="error" data-slip-load-error role="alert">${esc(t("slip.loadFailed"))}</p>
+          <button type="button" class="primary" data-slip-retry>${t("slip.retry")}</button>
+          <button type="button" class="secondary" data-close-slip>${t("slip.close")}</button>`;
+        return;
+      }
     }
-    slipState = null;
-    $("slip-body").innerHTML = `<p class="error" data-slip-mismatch role="alert">${esc(t("slip.mismatch", { no: o.no }))}</p>
-      <button type="button" class="primary" data-reload-page>${t("app.reloadPage")}</button>
-      <button type="button" class="secondary" data-close-slip>${t("slip.close")}</button>`;
-    $("slip").hidden = false;
+    renderSlip(c, o, mode, opts, s);
   }
-  function renderSlip(c, o, mode, opts) {
+  let slipLoad = null, slipRetry = null;
+  function renderSlip(c, o, mode, opts, s) {
     const wholesale = c.group !== L.RETAIL_GROUP;
     opts = opts || {};
-    slipState = { c, o, mode: wholesale ? (mode || "customer") : "customer", from: opts.from || null };
+    slipState = { c, o, mode: wholesale ? (mode || "customer") : "customer", from: opts.from || null, server: s };
     const forCustomer = slipState.mode === "customer";
     const na = t("common.na");
-    const when = o.deliveredAt ? vnParts(o.deliveredAt) : null;
-    const ef = L.effectiveLines(o, sku => productOf(sku).unit);
-    const left = o.outstanding === null ? ef.total : Math.max(0, o.outstanding);
+    const when = s.delivered_at ? vnParts(s.delivered_at) : null;
+    // Số trên phiếu: đúng số máy chủ trả. Có chiết khấu thì dòng hàng in tiền trước chiết khấu, rồi dòng chiết khấu
+    // = (tổng trước chiết khấu + hàng hỏng khách chịu) − tiền hàng; không có thì in tiền sau chiết khấu.
+    const sumGross = s.lines.reduce((x, l) => x + l.gross, 0), sumNet = s.lines.reduce((x, l) => x + l.amount, 0);
+    const disc = s.discount > 0 || sumGross !== sumNet ? sumGross + s.bears_goods - s.goods : 0;
+    const ef = { rows: s.lines.map(l => ({ sku: l.sku, name: l.name, slip_name: l.slip_name || null, unit: l.unit, qty: l.qty, price: l.price, amount: disc ? l.gross : l.amount })),
+      discount: disc, bears: s.bears_goods, goods: s.goods, surcharge: s.surcharge, total: s.total, adjusted: !!s.adjusted };
+    const qrAmount = s.qr === true && isInt(s.qr_amount) && s.qr_amount > 0 && s.qr_amount === s.outstanding ? s.qr_amount : 0;
+    const left = Math.max(0, s.outstanding);
     const shop = L.shopInfo(D.raw.settings);
-    const status = left <= 0 ? t("slip.paidFull") : o.paid > 0 ? t("slip.paidPart", { paid: money(o.paid), left: money(left) }) : t("slip.unpaid");
-    slipState.model = slipModel({ c, o, forCustomer, na, when, ef, left, shop, status });
+    const status = s.status === "cancelled" ? t("slip.cancelled") : left <= 0 ? t("slip.paidFull")
+      : s.paid > 0 ? t("slip.paidPart", { paid: money(s.paid), left: money(left) }) : t("slip.unpaid");
+    o = Object.assign({}, o, { no: s.order_no != null ? s.order_no : o.no, bp: s.surcharge_bp, due: s.due_on, deliveryOn: s.delivery_on || o.deliveryOn });
+    slipState.model = slipModel({ c, o, forCustomer, na, when, ef, left: qrAmount, shop, status });
     $("slip-body").innerHTML = `
       ${wholesale ? `<div class="seg slip-modes" role="group" aria-label="${esc(t("slip.modes"))}">
         <button type="button" class="${forCustomer ? "secondary" : "primary"}" data-slip-mode="app" aria-pressed="${!forCustomer}">${t("slip.modeApp")}</button>
@@ -3030,9 +3048,10 @@
           <dt>${t("slip.deliveredBy")}</dt><dd>${esc(o.deliveredBy || na)}</dd>
         </dl>
         <table class="slip-table"><thead><tr><th>${t("slip.product")}</th><th>${t("slip.qty")}</th><th>${t("slip.price")}</th><th>${t("slip.amount")}</th></tr></thead>
-          <tbody>${ef.rows.map(l => `<tr data-slip-line><td>${esc(slipLineName(c, l.sku, forCustomer))}</td><td>${nf.format(l.qty)} ${unitText(l.unit)}</td>
+          <tbody>${ef.rows.map(l => `<tr data-slip-line><td>${esc(slipLineName(c, l.sku, forCustomer, l))}</td><td>${nf.format(l.qty)} ${unitText(l.unit)}</td>
             <td class="money">${nf.format(l.price)}</td><td class="money">${nf.format(l.amount)}</td></tr>`).join("")}</tbody></table>
         <div class="slip-sum">
+          ${ef.bears ? `<div class="row" data-slip-bears><span>${t("slip.bears")}</span><span class="money">${money(ef.bears)}</span></div>` : ""}
           ${ef.discount ? `<div class="row"><span>${t("order.goodsGross")}</span><span class="money">${money(ef.goods + ef.discount)}</span></div>
           <div class="row"><span>${t("order.discountRow")}</span><span class="money">−${money(ef.discount)}</span></div>` : ""}
           <div class="row"><span>${t(ef.discount ? "order.goodsNet" : "order.goodsTotal")}</span><span class="money">${money(ef.goods)}</span></div>
@@ -3042,7 +3061,7 @@
           <div class="row"><span>${t("slip.paidStatus")}</span><span><b>${status}</b></span></div>
         </div>
         ${ef.adjusted ? `<p class="small muted" data-slip-adjusted>${t("slip.adjusted")}</p>` : ""}
-        ${slipPayHtml(shop, c, left)}
+        ${slipPayHtml(shop, c, qrAmount)}
         ${slipSignHtml()}
       </div>
       ${forCustomer ? `<button type="button" class="primary" data-slip-save>${t("slip.saveImage")}</button>
@@ -3988,7 +4007,8 @@
     $("pay-cancel").addEventListener("click", () => { $("pay").hidden = true; });
     $("slip").addEventListener("click", e => {
       const m = e.target.closest("[data-slip-mode]");
-      if (m && slipState) return void openSlip(slipState.c, slipState.o, m.dataset.slipMode, { from: slipState.from });
+      if (m && slipState) return void openSlip(slipState.c, slipState.o, m.dataset.slipMode, { from: slipState.from, server: slipState.server });
+      if (e.target.closest("[data-slip-retry]") && slipRetry) { const r = slipRetry; slipRetry = null; openSlip(r.c, r.o, r.mode, r.opts); return; }
       if (e.target.closest("[data-slip-save]") && slipState) { saveSlipImage(); return; }
       if (e.target.closest("[data-slip-adj]") && slipState) {
         const { c, o } = slipState; $("slip").hidden = true;

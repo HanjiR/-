@@ -1,0 +1,162 @@
+-- Kịch bản bài thử "phiếu và QR do máy chủ tính" (hàm public.hh86_phieu). Chỉ dữ liệu giả, chỉ chạy trên cụm tạm của bài thử.
+-- Ca: đơn đã hủy (trước và sau khi giao); người khác thu tiền giữa hai lần đọc; sửa dòng hàng rồi giao; khách có cọc, trả dư,
+-- trả hàng, chiết khấu, thu thêm, hàng hỏng khách chịu; đơn chưa giao; "Đưa về chưa giao"; quyền đọc.
+create schema t;
+create table t.results (n serial, name text, ok boolean, detail text);
+grant usage, create on schema t to authenticated, anon;
+grant all on t.results to authenticated, anon;
+grant usage on sequence t.results_n_seq to authenticated, anon;
+create function t.ok(name text, cond boolean, detail text default null) returns void language sql as $$
+  insert into t.results (name, ok, detail) values (name, coalesce(cond, false), detail) $$;
+-- Gọi hàm phiếu với vai đang đặt; lỗi (kể cả hàm chưa có) trả {"error": …} để bài thử ghi KHÔNG ĐẠT thay vì dừng.
+create function t.ph(oid uuid) returns jsonb language plpgsql as $$
+begin
+  return to_jsonb(public.hh86_phieu(oid));
+exception when others then
+  return jsonb_build_object('error', sqlerrm);
+end $$;
+create function t.as_user(uid uuid) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claim.sub', coalesce(uid::text, ''), false);
+  if uid is null then execute 'set role anon'; else execute 'set role authenticated'; end if;
+end $$;
+grant execute on all functions in schema t to authenticated, anon;
+-- Tính lại từ bảng (chỉ để đối chiếu trong bài thử): công nợ của đơn theo receivable_balances.
+create function t.rb(oid uuid) returns jsonb language sql as $$
+  select to_jsonb(b) from public.receivable_balances b where b.order_id = oid and b.source_kind = 'order' and b.voided_at is null limit 1 $$;
+-- Bất biến chung của một phiếu: tổng = hàng + thu thêm; còn phải thu = tổng − đã trả; QR (nếu có) đòi đúng số còn phải thu;
+-- tổng các dòng (kể cả hàng hỏng khách chịu) = tiền hàng.
+create function t.inv(name text, j jsonb) returns void language plpgsql as $$
+declare sl bigint;
+begin
+  select coalesce(sum((x->>'amount')::bigint), 0) into sl from jsonb_array_elements(coalesce(j->'lines', '[]'::jsonb)) x;
+  perform t.ok(name || ': gọi được hàm', j ? 'total' and not j ? 'error', j::text);
+  perform t.ok(name || ': tổng = hàng + thu thêm', (j->>'total')::bigint = (j->>'goods')::bigint + (j->>'surcharge')::bigint, j::text);
+  perform t.ok(name || ': còn phải thu = tổng − đã trả (có khoản phải thu)',
+    not (j->>'has_receivable')::boolean or (j->>'outstanding')::bigint = (j->>'total')::bigint - (j->>'paid')::bigint, j::text);
+  perform t.ok(name || ': tổng các dòng + hàng hỏng khách chịu = tiền hàng', sl + (j->>'bears_goods')::bigint = (j->>'goods')::bigint, j::text);
+  perform t.ok(name || ': QR đòi đúng số còn phải thu', not coalesce((j->>'qr')::boolean, false) or (j->>'qr_amount')::bigint = (j->>'outstanding')::bigint, j::text);
+end $$;
+
+\set OWNER '''00000000-0000-0000-0000-00000000000a'''
+\set ACC '''00000000-0000-0000-0000-00000000000b'''
+\set SALES '''00000000-0000-0000-0000-00000000000c'''
+\set A1 '''10000000-0000-0000-0000-0000000000a1'''
+-- Khách A2 thu thêm 4,5%, của bán hàng; khách A3 của chủ (bán hàng không xem được).
+insert into public.customers (id, code, name, group_code, owner_id, phone, status, surcharge_bp) values
+  ('10000000-0000-0000-0000-0000000000a2', 'KH-T02', 'Nhà hàng Mẫu A2', 't_rest', :SALES, '0900 000 102', 'active', 450),
+  ('10000000-0000-0000-0000-0000000000a3', 'KH-T03', 'Nhà hàng Mẫu A3', 't_rest', :OWNER, '0900 000 103', 'active', 0);
+insert into public.products (sku, name, base_unit) values ('T-TOM-1', 'Tôm (giả)', 'kg');
+insert into public.product_costs (sku, cost, effective_from) values ('T-TOM-1', 30000, '2026-01-01');
+
+-- ===== Ca 1: đơn chưa giao, rồi hủy (trước khi giao) =====
+select t.as_user(:OWNER);
+insert into public.orders (id, customer_id, status) values ('20000000-0000-0000-0000-000000000101', :A1, 'draft');
+insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values ('20000000-0000-0000-0000-000000000101', 'T-CM-1', 2, 100000, 'manual');
+update public.orders set status = 'confirmed' where id = '20000000-0000-0000-0000-000000000101';
+select t.inv('1a chưa giao', t.ph('20000000-0000-0000-0000-000000000101'));
+select t.ok('1a chưa giao: không có QR', (t.ph('20000000-0000-0000-0000-000000000101')->>'qr')::boolean = false);
+update public.orders set status = 'cancelled', cancel_reason = 'Khách đổi ý (giả)', cancel_reason_code = 'changed_mind', cancel_kind = 'before_delivery'
+ where id = '20000000-0000-0000-0000-000000000101';
+select t.ok('1b hủy trước khi giao: trạng thái đã hủy, không có QR, không còn phải thu',
+  (select j->>'status' = 'cancelled' and (j->>'qr')::boolean = false and (j->>'outstanding')::bigint = 0 from (select t.ph('20000000-0000-0000-0000-000000000101') j) z),
+  t.ph('20000000-0000-0000-0000-000000000101')::text);
+
+-- ===== Ca 2: đơn đã giao rồi "Hủy cả đơn" =====
+select public.t_giao_don('20000000-0000-0000-0000-000000000102');
+select t.ok('2a đã giao: có QR 100.000', (select (j->>'qr')::boolean and (j->>'qr_amount')::bigint = 100000 from (select t.ph('20000000-0000-0000-0000-000000000102') j) z),
+  t.ph('20000000-0000-0000-0000-000000000102')::text);
+insert into public.delivery_reversals (order_id, kind, reason, reason_code, cancel_kind, status)
+  values ('20000000-0000-0000-0000-000000000102', 'cancel_order', 'Giao nhầm (giả)', 'changed_mind', 'failed_delivery', 'approved');
+select t.inv('2b đã hủy sau giao', t.ph('20000000-0000-0000-0000-000000000102'));
+select t.ok('2b đã hủy sau giao: không có QR, không có khoản phải thu',
+  (select j->>'status' = 'cancelled' and (j->>'qr')::boolean = false and (j->>'has_receivable')::boolean = false from (select t.ph('20000000-0000-0000-0000-000000000102') j) z),
+  t.ph('20000000-0000-0000-0000-000000000102')::text);
+
+-- ===== Ca 3: người khác thu tiền giữa hai lần đọc =====
+select public.t_giao_don_kg('20000000-0000-0000-0000-000000000103', 3);
+create table t.doc1 as select t.ph('20000000-0000-0000-0000-000000000103') j;
+select t.ok('3a lần đọc 1: còn phải thu 300.000', (select (j->>'outstanding')::bigint = 300000 from t.doc1), (select j::text from t.doc1));
+select t.as_user(:ACC);
+insert into public.payments (customer_id, order_id, amount, method, status) values (:A1, '20000000-0000-0000-0000-000000000103', 120000, 'cash', 'confirmed');
+select t.as_user(:OWNER);
+select t.inv('3b lần đọc 2', t.ph('20000000-0000-0000-0000-000000000103'));
+select t.ok('3b lần đọc 2 (sau khi kế toán thu 120.000): đã trả 120.000, còn 180.000, QR đòi 180.000',
+  (select (j->>'paid')::bigint = 120000 and (j->>'outstanding')::bigint = 180000 and (j->>'qr_amount')::bigint = 180000 from (select t.ph('20000000-0000-0000-0000-000000000103') j) z),
+  t.ph('20000000-0000-0000-0000-000000000103')::text);
+select t.ok('3b còn phải thu đúng bằng công nợ của đơn',
+  (t.ph('20000000-0000-0000-0000-000000000103')->>'outstanding')::bigint = (t.rb('20000000-0000-0000-0000-000000000103')->>'total_outstanding')::bigint);
+
+-- ===== Ca 4: sửa dòng hàng rồi giao =====
+insert into public.orders (id, customer_id, status) values ('20000000-0000-0000-0000-000000000104', :A1, 'draft');
+insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values
+  ('30000000-0000-0000-0000-000000000141', '20000000-0000-0000-0000-000000000104', 'T-CM-1', 2, 100000, 'manual'),
+  ('30000000-0000-0000-0000-000000000142', '20000000-0000-0000-0000-000000000104', 'T-TOM-1', 1, 50000, 'manual');
+update public.orders set status = 'confirmed' where id = '20000000-0000-0000-0000-000000000104';
+update public.order_lines set qty_ordered = 3, unit_price = 90000 where id = '30000000-0000-0000-0000-000000000141';
+update public.order_lines set removed_at = now() where id = '30000000-0000-0000-0000-000000000142';
+insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values ('20000000-0000-0000-0000-000000000104', 'T-TOM-1', 2, 40000, 'manual');
+update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-000000000104';
+select t.inv('4 sửa dòng rồi giao', t.ph('20000000-0000-0000-0000-000000000104'));
+select t.ok('4 sửa dòng rồi giao: hai dòng 3 kg × 90.000 và 2 kg × 40.000 (không có dòng đã bỏ), tổng 350.000',
+  (select jsonb_array_length(j->'lines') = 2 and (j->'lines'->0->>'qty')::numeric = 3 and (j->'lines'->0->>'price')::bigint = 90000
+          and (j->'lines'->1->>'sku') = 'T-TOM-1' and (j->'lines'->1->>'qty')::numeric = 2 and (j->>'total')::bigint = 350000
+     from (select t.ph('20000000-0000-0000-0000-000000000104') j) z), t.ph('20000000-0000-0000-0000-000000000104')::text);
+
+-- ===== Ca 5: thu thêm 4,5%, chiết khấu, cọc, trả hàng, hàng hỏng khách chịu, trả dư =====
+insert into public.orders (id, customer_id, status, discount_total) values ('20000000-0000-0000-0000-000000000105', '10000000-0000-0000-0000-0000000000a2', 'draft', 10000);
+insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values
+  ('30000000-0000-0000-0000-000000000151', '20000000-0000-0000-0000-000000000105', 'T-CM-1', 2, 100000, 'manual'),
+  ('30000000-0000-0000-0000-000000000152', '20000000-0000-0000-0000-000000000105', 'T-TOM-1', 1, 50000, 'manual');
+-- Khách đặt cọc 30.000 trước khi giao.
+insert into public.payments (id, customer_id, order_id, amount, method, status, is_deposit)
+  values ('40000000-0000-0000-0000-000000000151', '10000000-0000-0000-0000-0000000000a2', '20000000-0000-0000-0000-000000000105', 30000, 'cash', 'confirmed', true);
+update public.orders set status = 'confirmed' where id = '20000000-0000-0000-0000-000000000105';
+update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-000000000105';
+select t.inv('5a giao (chiết khấu, thu thêm)', t.ph('20000000-0000-0000-0000-000000000105'));
+select t.ok('5a giao: hàng 240.000 (250.000 − chiết khấu 10.000), thu thêm 10.800, tổng 250.800',
+  (select (j->>'goods')::bigint = 240000 and (j->>'surcharge')::bigint = 10800 and (j->>'total')::bigint = 250800 from (select t.ph('20000000-0000-0000-0000-000000000105') j) z),
+  t.ph('20000000-0000-0000-0000-000000000105')::text);
+insert into public.deposit_uses (payment_id, amount, order_id, status) values ('40000000-0000-0000-0000-000000000151', 30000, '20000000-0000-0000-0000-000000000105', 'approved');
+select t.inv('5b trừ cọc 30.000', t.ph('20000000-0000-0000-0000-000000000105'));
+select t.ok('5b trừ cọc: đã trả 30.000, còn 220.800',
+  (select (j->>'paid')::bigint = 30000 and (j->>'outstanding')::bigint = 220800 and (j->>'qr_amount')::bigint = 220800 from (select t.ph('20000000-0000-0000-0000-000000000105') j) z),
+  t.ph('20000000-0000-0000-0000-000000000105')::text);
+-- Trả 1 kg mực, hàng hỏng, khách chịu 0,5 kg.
+insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason, reason_code, status)
+  values ('50000000-0000-0000-0000-000000000151', '30000000-0000-0000-0000-000000000151', 'return', -1, 'Hàng lỗi (giả)', 'defective', 'approved');
+insert into public.returned_goods (order_id, order_line_id, adjustment_id, qty, condition, payer)
+  values ('20000000-0000-0000-0000-000000000105', '30000000-0000-0000-0000-000000000151', '50000000-0000-0000-0000-000000000151', 0.5, 'discard', 'customer');
+select t.inv('5c trả hàng, hàng hỏng khách chịu', t.ph('20000000-0000-0000-0000-000000000105'));
+select t.ok('5c trả hàng: dòng mực còn 1 kg; có phần hàng hỏng khách chịu > 0; còn phải thu = công nợ',
+  (select exists (select 1 from jsonb_array_elements(j->'lines') x where x->>'sku' = 'T-CM-1' and (x->>'qty')::numeric = 1)
+          and (j->>'bears_goods')::bigint > 0
+          and (j->>'outstanding')::bigint = (t.rb('20000000-0000-0000-0000-000000000105')->>'total_outstanding')::bigint
+     from (select t.ph('20000000-0000-0000-0000-000000000105') j) z), t.ph('20000000-0000-0000-0000-000000000105')::text);
+-- Khách trả dư 500.000: đơn hết nợ, phần dư thành tiền trả trước.
+insert into public.payments (customer_id, order_id, amount, method, status) values ('10000000-0000-0000-0000-0000000000a2', '20000000-0000-0000-0000-000000000105', 500000, 'transfer', 'confirmed');
+select t.inv('5d trả dư', t.ph('20000000-0000-0000-0000-000000000105'));
+select t.ok('5d trả dư: còn phải thu 0, không có QR',
+  (select (j->>'outstanding')::bigint = 0 and (j->>'qr')::boolean = false and j->'qr_amount' = 'null'::jsonb from (select t.ph('20000000-0000-0000-0000-000000000105') j) z),
+  t.ph('20000000-0000-0000-0000-000000000105')::text);
+
+-- ===== Ca 6: "Đưa về chưa giao" =====
+select public.t_giao_don('20000000-0000-0000-0000-000000000106');
+insert into public.delivery_reversals (order_id, kind, reason, reason_code, status)
+  values ('20000000-0000-0000-0000-000000000106', 'undo_delivery', 'Giao nhầm ngày (giả)', 'other', 'approved');
+select t.ok('6 đưa về chưa giao: không có QR, không có khoản phải thu',
+  (select j->>'status' = 'confirmed' and (j->>'qr')::boolean = false and (j->>'has_receivable')::boolean = false from (select t.ph('20000000-0000-0000-0000-000000000106') j) z),
+  t.ph('20000000-0000-0000-0000-000000000106')::text);
+
+-- ===== Ca 7: quyền đọc =====
+select public.t_giao_don('20000000-0000-0000-0000-000000000107');
+reset role;
+insert into public.orders (id, customer_id, status) values ('20000000-0000-0000-0000-000000000108', '10000000-0000-0000-0000-0000000000a3', 'draft');
+select t.as_user(:SALES);
+select t.ok('7a bán hàng xem phiếu khách của mình', not (t.ph('20000000-0000-0000-0000-000000000107') ? 'error'), t.ph('20000000-0000-0000-0000-000000000107')::text);
+select t.ok('7b bán hàng không xem được phiếu khách của người khác', t.ph('20000000-0000-0000-0000-000000000108')->>'error' like '%HH86_NOT_ALLOWED%', t.ph('20000000-0000-0000-0000-000000000108')::text);
+select t.ok('7c đơn không có: cùng lỗi không có quyền', t.ph('20000000-0000-0000-0000-0000000009ff')->>'error' like '%HH86_NOT_ALLOWED%');
+select t.as_user(null);
+select t.ok('7d chưa đăng nhập không gọi được', t.ph('20000000-0000-0000-0000-000000000107') ? 'error');
+reset role;
+select t.ok('8 hàm chỉ đọc: khai báo STABLE, không ghi', (select provolatile = 's' from pg_proc where proname = 'hh86_phieu'));

@@ -271,7 +271,6 @@
         returned: rgBy[o.id] || [],
         due: r ? r.due_on : null, outstanding: out, paid: r ? Number(r.goods_paid) + Number(r.surcharge_paid) : 0,
         // Tiền phải thu sau điều chỉnh theo công nợ (dùng để kiểm chéo với phiếu, Codex d210c5c lỗi 1, 17/12/2026).
-        dueTotal: r ? Number(r.goods_due) + Number(r.surcharge_due) : null,
         paidFullOn: r && out <= 0 ? (lastPay[r.id] || null) : null,
         released: releasedBy[o.id] || 0,
         reversals: revBy[o.id] || [], pendingReversal: (revBy[o.id] || []).find(r => r.status === "pending") || null,
