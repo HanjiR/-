@@ -674,7 +674,16 @@
   // Codex 3f471f7 mục 2: mỗi lần tải lại có số thứ tự. Chỉ lần MỚI NHẤT được thay dữ liệu và gỡ cảnh báo; lần cũ về muộn
   // (thành công hay thất bại) bị bỏ, và trả về kết quả của lần mới nhất.
   let reloadSeq = 0, reloadLatest = Promise.resolve(true);
-  function reloadAll() {
+  // Codex 3f471f7 mục 4: chỗ gọi cho biết kết quả lần ghi vừa rồi, để báo đúng khi tải lại thất bại:
+  //   { status: "ok" } (mặc định) · { status: "failed", error } máy chủ từ chối · { status: "unknown", error } mất kết nối giữa chừng.
+  const writeStatusOf = er => /Failed to fetch|NetworkError|network|Load failed|fetch failed/i.test(String((er && er.message) || er || "")) ? "unknown" : "failed";
+  function reloadFailedText(write, er) {
+    const st = (write && write.status) || "ok";
+    if (st === "failed") return t("app.reloadFailedWriteFailed", { reason: reason(write.error) });
+    if (st === "unknown") return t("app.reloadFailedWriteUnknown", { reason: reason(write.error) });
+    return t("app.reloadFailed");
+  }
+  function reloadAll(write) {
     const my = ++reloadSeq;
     const run = (async () => {
       let N;
@@ -684,7 +693,7 @@
         if (er instanceof StaleSession) return false;   // đã rời phiên: trang sắp tải lại, không đánh dấu gì
         staleData = true;
         document.body.classList.add("stale-data");
-        $("data-error").innerHTML = `${esc(t("app.reloadFailed"))} <span class="small">(${esc(reason(er))})</span> <button type="button" class="secondary" data-reload-page>${esc(t("app.reloadPage"))}</button>`;
+        $("data-error").innerHTML = `${esc(reloadFailedText(write))} <span class="small">(${esc(reason(er))})</span> <button type="button" class="secondary" data-reload-page>${esc(t("app.reloadPage"))}</button>`;
         $("data-error").hidden = false;
         return false;
       }
@@ -1520,7 +1529,7 @@
       // Lỗi nhập liệu: nhắc ngay. Lỗi từ máy chủ: tải lại dữ liệu (có thể đã lưu một phần) rồi nhắc.
       if (er.hh86) { of.error = er.message; renderOform(); return; }
       of.error = t("oform.failed", { reason: reason(er) });
-      await reloadAll(); renderOform(); return;
+      await reloadAll({ status: writeStatusOf(er), error: er }); renderOform(); return;
     }
     // Tải lại dữ liệu rồi mới đóng tấm, để hồ sơ khách hiện đúng số mới.
     const fromApprove = of.mode === "cost" && of.from === "approve";
@@ -2066,6 +2075,7 @@
     const x = (approveState.items || [])[i];
     if (!x || approveState.busy) return;
     approveState.busy = true; approveState.notice = ""; renderApprovals();
+    let writeResult;
     try {
       if (x.type === "cancel")
         await must(sb.from("orders").update(yes ? { status: "cancelled" } : { cancel_requested_at: null }).eq("id", x.o.id).select("id").single());
@@ -2091,11 +2101,13 @@
         : x.type === "rev" ? t(yes ? "approve.doneRevYes" : "approve.doneRevNo", { no: x.o.no })
         : x.type === "refund" ? t(yes ? "approve.doneRefundYes" : "approve.doneRefundNo", { amount: money(Number(x.f.amount)), name: x.c.name })
         : t(yes ? "approve.doneYes" : "approve.doneNo", { no: x.o.no });
+      writeResult = { status: "ok" };
     } catch (er) {
       approveState.notice = t("approve.failed", { reason: reason(er) });
+      writeResult = { status: writeStatusOf(er), error: er };
     }
     approveState.busy = false;
-    await reloadAll();
+    await reloadAll(writeResult);
     renderApprovals();
   }
 
