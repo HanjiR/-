@@ -1505,7 +1505,8 @@ Việc cần làm:
     - **Mục 6** (app, commit `ec00c55`): đăng xuất, hết phiên, hoặc tab khác đăng nhập tài khoản khác thì **tải lại hẳn trang**; phản hồi về muộn của phiên cũ bị bỏ. Bộ thử trình duyệt mới `thu_trinh_duyet_doi_tai_khoan.cjs`: chủ xem Chi phí tháng, đăng xuất, kế toán đăng nhập cùng trang không thấy số Lương (mạng thường, mạng chậm, tải lỗi; mã cũ hỏng 3 ca).
     - 15/12/2026 **đã áp và đưa lên** (chủ duyệt): bản chạy thử có đủ đến `20261215300000` (trước khi áp: 24/24 bộ thử đạt trên bản chạy thử, trong giao dịch rồi hủy). App lên Cloudflare: Version `44b9fa97`, 13/13 file khớp (lần kiểm đầu ngay sau khi đưa lên còn bản cũ của `logic.js` trong bộ nhớ đệm, kiểm lại thì khớp). Sao lưu thủ công: 31/31 bảng. Bộ thử ngẫu nhiên: quy tắc cọc sửa để tính cả cọc được trả lại (chỉ sửa test). Chờ chủ tự thử trên điện thoại.
 
-  - **16/12/2026: chín lượt sửa theo Codex. CHƯA áp lên bản chạy thử, CHƯA đưa lên Cloudflare.** Theo lời chủ: chờ Codex soát lại rồi mới triển khai bản thử.
+  - **16/12/2026: chín lượt sửa theo Codex. ** Theo lời chủ: chờ Codex soát lại rồi mới triển khai bản thử.
+    - **17/12/2026 đã áp và đưa lên** (chủ bảo, cổng Codex đã qua cho `807af88`): bản chạy thử có đủ đến `20261216900000` (9 migration `20261216100000`–`20261216900000`; trước khi áp: 24/24 bộ thử, 1.462 mục, đạt trên bản chạy thử, trong giao dịch rồi hủy). App lên Cloudflare từ commit `0aa76d7` (mã app giống `807af88`, chỉ khác tài liệu): Version `7b49b95f`, 13/13 file khớp. Sao lưu thủ công trước và sau khi áp: 31/31 bảng, dòng Cài đặt đủ 19 cột. Không đụng dữ liệu thật hay project chính thức. Chờ chủ tự thử trên điện thoại.
     - **Lượt 1** (Codex soát `cdb5910`–`291cabc`; commit `d2287d7`, `531f509`, `6c910dd`, `609e71c`; migration `20261216100000_gia_tri_con_lai_dong.sql`):
       - Trả hết sau khi Sửa ghi sai rồi đổi giá: nợ về 0, không còn bị chặn.
       - Đổi giá giảm không làm âm giá trị của dòng.
