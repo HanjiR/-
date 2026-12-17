@@ -1643,3 +1643,14 @@ Việc cần làm:
 3. Khoản thu thêm: chờ cơ quan thuế xác nhận tên gọi chính thức và cách kê khai; chờ xác nhận có tính vào doanh thu không (hiện N/A).
 4. File mẫu S1a-HKD chính thức, cần có trước Bước 5.
 5. (ghi 16/12/2026) **Đề xuất "máy chủ tính, app chỉ hiển thị"**: bỏ phần tính tiền theo mức giá bị viết hai lần (máy chủ SQL và app JS), để máy chủ tính sẵn phiếu, số xem trước và lãi tháng; app chỉ hiện. Có thêm hàm đọc và cấp quyền gọi hàm cho người dùng đã đăng nhập (đổi quyền), không thêm cột. Chờ chủ "duyệt".
+6. (ghi 17/12/2026, chủ hỏi khi thử đơn #2592 trên bản thử) **Đề xuất "lãi lỗ từng đơn trong Báo cáo"**. Chờ chủ "duyệt".
+   - **Vì sao:** Báo cáo (Ngày, Tuần, Tháng, Quý, Năm) hiện chỉ có "Lãi theo tháng" của cả tháng. Lãi hay lỗ của một đơn chỉ thấy khi mở đơn, bấm "Giá vốn & lãi". Chủ xem báo cáo tuần không biết đơn nào lỗ, lỗ bao nhiêu.
+   - **Làm gì (chỉ giao diện, chỉ chủ thấy):**
+     1. Khối "Danh sách đơn" trong Báo cáo: mỗi đơn đã giao thêm một chữ nhỏ "Lãi 120.000" hoặc chữ đỏ "Lỗ 295.000". Ở chế độ Tháng, Quý, Năm, dòng ngày thêm số lãi cộng của các đơn trong ngày (âm thì đỏ).
+     2. Thêm bộ lọc "Bán lỗ" bên cạnh "Đã giao", "Chờ giao"…: chỉ các đơn đã giao có lãi âm trong kỳ.
+     3. Thêm khối nhỏ "Lãi lỗ các đơn giao trong kỳ" ở mọi kỳ (kể cả Tuần): tổng lãi các đơn, số đơn lỗ và tổng lỗ. Bấm vào số đơn lỗ thì mở bộ lọc "Bán lỗ".
+   - **Số lấy từ đâu:** đúng số đang hiện ở "Giá vốn & lãi" của đơn: tiền hàng sau chiết khấu và điều chỉnh đã duyệt, trừ giá vốn, trừ chi phí phát sinh và cước HH86 chịu của đơn. Không tính khoản thu thêm. Đơn thiếu giá vốn ghi "N/A", không coi là lỗ, và có dòng đếm "n đơn thiếu giá vốn".
+   - **Khác "Lãi theo tháng" ở đâu (ghi rõ trên màn):** khối mới cộng theo ngày giao của từng đơn. "Lãi theo tháng" còn tính hàng hoàn hỏng, cước gửi/hoàn và chi phí đơn hủy theo ngày ghi. Vì vậy hai số có thể khác nhau. Khối mới ghi dòng "Theo từng đơn giao trong kỳ, không thay cho Lãi theo tháng".
+   - **Ai thấy:** chỉ chủ (như cảnh báo bán lỗ hiện nay). Kế toán và bán hàng không thấy gì mới. Nếu chủ muốn kế toán cũng thấy thì nói thêm, vì kế toán đã được xem giá vốn từ 14/12/2026 và số này không chứa Lương.
+   - **Ảnh hưởng:** chỉ sửa app (`app/js/app.js`, `app/js/logic.js`, `app/messages/vi.js`). **Không đổi bảng, không đổi quyền, không thêm thư viện, máy chủ không đổi.** App dùng số giá vốn chủ vốn đã tải về. Có bài thử logic (ví dụ đơn #2592 giả: tiền hàng 0 sau chiết khấu 100%, giá vốn 295.000, ra lỗ 295.000; đơn thiếu giá vốn ra N/A) và bài thử trình duyệt ba vai (chủ thấy, kế toán và bán hàng không thấy). Commit điểm lưu trước khi đổi giao diện.
+   - **Chưa làm** cho đến khi chủ trả lời "duyệt". Chủ có thể bỏ bớt mục 1, 2 hoặc 3.
