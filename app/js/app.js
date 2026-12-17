@@ -3351,7 +3351,33 @@
   // Bước 3c phần A (14/12/2026): "Danh sách đơn" có nút lọc; mặc định "Đã giao" như trước.
   // Tìm số đơn hoặc ngày: trong mọi kỳ, mọi trạng thái. Tìm tên, mã khách: trong kỳ và bộ lọc đang chọn.
   function repList() {
+    if (rep.ofilter === "loss" && !isOwner()) rep.ofilter = "delivered";
     return L.wideQuery(rep.dfilter || "") ? L.orderList(D, "0000-01-01", "9999-12-31", "all") : L.orderList(D, rep.from, rep.to, rep.ofilter);
+  }
+  // Lãi lỗ từng đơn trong Báo cáo (17/12/2026, chủ duyệt). Chỉ chủ thấy. Số giống "Giá vốn & lãi" của đơn; thiếu giá vốn ghi N/A.
+  function profitTag(profit) {
+    if (profit === null || profit === undefined) return `<span class="small muted" data-rdo-profit="na">${t("rdo.profitNa")}</span>`;
+    return profit < 0 ? `<span class="small loss-text" data-rdo-profit="loss">${t("rdo.loss", { amount: money(-profit) })}</span>`
+      : `<span class="small" data-rdo-profit="gain">${t("rdo.profit", { amount: money(profit) })}</span>`;
+  }
+  function dayProfitTag(orders) {
+    const del = orders.filter(x => x.kind === "delivered");
+    if (!del.length) return "";
+    const ok = del.filter(x => x.profit !== null && x.profit !== undefined), miss = del.length - ok.length;
+    const sum = ok.reduce((a, x) => a + x.profit, 0);
+    const main = !ok.length ? "" : sum < 0 ? `<span class="loss-text">${t("rdo.dayLoss", { amount: money(-sum) })}</span>` : t("rdo.dayProfit", { amount: money(sum) });
+    return ` <span class="small" data-rdo-dayprofit>${[main, miss ? t("rdo.dayMissing", { n: miss }) : ""].filter(Boolean).join(" · ")}</span>`;
+  }
+  // Khối "Lãi lỗ các đơn giao trong kỳ": mọi kỳ (kể cả Tuần), chỉ chủ.
+  function periodProfitHtml(from, to) {
+    const p = L.periodOrderProfit(D, from, to);
+    const totalTxt = p.orders === p.missing ? t("common.na") : money(p.total);
+    return `<div class="block" id="report-pprofit" data-pprofit><div class="block-title">${t("ppr.title")}</div>
+      <div class="row"><span>${t("ppr.total", { n: p.orders - p.missing })}</span><b class="money${p.total < 0 ? " loss-text" : ""}" data-pprofit-total>${totalTxt}</b></div>
+      <div class="row"><span>${t("ppr.loss")}</span>${p.lossN ? `<button type="button" class="link loss-text" data-ploss>${t("ppr.lossValue", { n: p.lossN, amount: money(p.loss) })}</button>`
+        : `<span class="muted" data-ploss-none>${t("ppr.lossNone")}</span>`}</div>
+      ${p.missing ? `<p class="warning small" data-pprofit-missing>${t("ppr.missing", { n: p.missing })}</p>` : ""}
+      <p class="muted small">${t("ppr.basis")}</p></div>`;
   }
   const repScopeText = () => L.wideQuery(rep.dfilter || "") ? t("rdo.scopeWide") : "";
   // Đơn đã hủy: lý do, người hủy (khi biết), tiền đã trả của đơn đi đâu.
@@ -3388,11 +3414,11 @@
     return days.map(d => {
       // Đang tìm thì mở sẵn các ngày có kết quả, khỏi bấm từng ngày.
       const open = listAll || !!q.trim() || rep.openDay === d.day;
-      const head = t("rdo.dayRow", { date: fmtDate(d.day), n: d.orders.length, kg: kgText(d.kg), amount: money(d.goods) });
+      const head = t("rdo.dayRow", { date: fmtDate(d.day), n: d.orders.length, kg: kgText(d.kg), amount: money(d.goods) }) + (isOwner() ? dayProfitTag(d.orders) : "");
       const list = open ? `<ul class="rdo-list">${d.orders.map(x => {
         const c = findCustomer(x.customerId), items = x.rows.filter(l => l.qty).map(l => `${productOf(l.sku).name} ${nf.format(l.qty)} ${unitText(l.unit)}`).join(", ");
         return `<li class="rdo-order" data-rorder="${esc(x.order.id)}" tabindex="0"><div class="rdo-top"><span><b>#${esc(x.order.no)}</b> · ${esc(c ? c.name : t("common.na"))}${c ? ` <span class="small muted" data-rdo-code>${esc(c.code)}</span>` : ""}</span>
-          <b class="money" data-rdo-goods>${money(x.goods)}</b></div>
+          <b class="money" data-rdo-goods>${money(x.goods)}</b></div>${isOwner() && x.kind === "delivered" ? `<div>${profitTag(x.profit)}</div>` : ""}
           <div class="small muted">${esc(items)} · <span data-rdo-kg>${kgText(x.kg)}</span>
           ${x.kind !== "delivered" ? ` <span class="badge ${x.kind === "cancelled" ? "overdue" : "warn"}" data-rdo-kind="${x.kind}">${t("rdo.kind." + x.kind)}</span>` : ""}${x.kind === "cancelled" && x.order.cancelKind ? ` <span class="small">${t("ckind." + x.order.cancelKind)}</span>` : ""}${x.order.undone && x.kind === "pending" ? ` <span class="badge adj" data-rdo-undone>${t("rdo.undone")}</span>` : ""}${x.adjusted ? ` <span class="badge adj" data-rdo-adjusted>${t("rdo.adjusted")}</span>` : ""}${x.pending ? ` <span class="badge warn" data-rdo-pending>${t("rdo.pending")}</span>` : ""}${(x.order.returned || []).some(g => !g.voidedAt) ? ` <span class="badge adj" data-rdo-returned>${t("rdo.returned")}</span>` : ""}</div>${x.kind === "cancelled" ? cancelInfoHtml(c, x.order) : ""}</li>`;
       }).join("")}</ul>` : "";
@@ -3418,15 +3444,16 @@
     const ol = repList();
     rep.lastList = ol;
     const ordersBlock = `<div class="block" id="rep-orders"><div class="block-title">${t("rdo.title")}</div>
-        <div class="chips" role="group" aria-label="${esc(t("rdo.filterLabel"))}">${L.ORDER_FILTERS.map(f =>
+        <div class="chips" role="group" aria-label="${esc(t("rdo.filterLabel"))}">${L.ORDER_FILTERS.filter(f => f !== "loss" || isOwner()).map(f =>
           `<button type="button" class="chip${rep.ofilter === f ? " active" : ""}" data-ofilter="${f}" aria-pressed="${rep.ofilter === f}">${t("rdo.filter." + f)}</button>`).join("")}</div>
         <input id="rep-dfilter" type="search" value="${esc(rep.dfilter || "")}" placeholder="${esc(t("rdo.filterPh"))}" aria-label="${esc(t("rdo.filterPh"))}">
         <p class="muted small">${t(rep.period === "day" || rep.period === "week" ? "rdo.hintList" : "rdo.hintDays")} ${t("rdo.dayBasis." + rep.ofilter)}</p>
         <p class="small warn-text" id="rep-scope" data-rep-scope${repScopeText() ? "" : " hidden"}>${repScopeText()}</p>
         <div id="rep-orders-list">${repOrdersHtml(ol)}</div></div>`;
     const crBlock = canSeeCR() ? cancelReturnHtml(from, to) : "";
+    const pprofitBlock = isOwner() ? periodProfitHtml(from, to) : "";
     const profitBlock = canSeeCost() ? monthlyProfitHtml(from, to) + costAdjHtml(from, to) + (isOwner() ? "" : costNowHtml()) : "";
-    if (!r.orders) { $("report-body").innerHTML = `${statsHtml(kgFmt(0), 0, 0, 0)}<p class="muted">${t("report.empty")}</p>${ordersBlock}${crBlock}${profitBlock}`; bindReportBody(); return; }
+    if (!r.orders) { $("report-body").innerHTML = `${statsHtml(kgFmt(0), 0, 0, 0)}<p class="muted">${t("report.empty")}</p>${pprofitBlock}${ordersBlock}${crBlock}${profitBlock}`; bindReportBody(); return; }
     const max = r.byCustomer.length ? r.byCustomer[0].kg || 1 : 1;
     const share = v => r.kg ? Math.round(v / r.kg * 1000) / 10 : 0;
     const qtyText = p => p.kg || !p.pieces ? kgFmt(p.kg) : nf.format(p.pieces) + " " + unitText("piece");
@@ -3442,7 +3469,7 @@
           ${p.kg > 0 ? `<div class="small muted">${t("report.share", { p: nf.format(share(p.kg)) })}</div>` : ""}</td><td><b>${qtyText(p)}</b></td><td class="muted">${t("common.na")}</td></tr>`).join("")}</tbody></table></div>
       <div class="block"><div class="block-title">${t("report.shipping")}</div>
         <div>${r.shippingOrders ? t("report.shippingValue", { amount: money(r.shipping), n: r.shippingOrders }) : `<span class="muted">${t("report.shippingNone")}</span>`}</div></div>
-      ${ordersBlock}
+      ${pprofitBlock}${ordersBlock}
       ${crBlock}
       ${profitBlock}
       <p class="muted small">${t("report.basis")}</p>`;
@@ -3598,6 +3625,7 @@
         if (cro) { const f = findOrder(cro.dataset.crorder); if (f) { if (f.o.status === "delivered") openSlip(f.c, f.o, null, { from: "report" }); else openCustomer(f.c.id); } return; }
         const rf = e.target.closest("[data-rrefund]");
         if (rf) { openRefund(rf.dataset.rrefund); return; }
+        if (e.target.closest("[data-ploss]")) { rep.ofilter = "loss"; rep.dfilter = ""; rep.openDay = null; renderReport(); const el = $("rep-orders"); if (el && el.scrollIntoView) el.scrollIntoView(); return; }
         const of2 = e.target.closest("[data-ofilter]");
         if (of2) { rep.ofilter = of2.dataset.ofilter; rep.openDay = null; renderReport(); return; }
         const ro = e.target.closest("[data-rorder]");

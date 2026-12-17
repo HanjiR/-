@@ -54,7 +54,7 @@ const all = L.orderList(D, F, T, "all");
 ok("Tất cả: đủ 7 đơn trong kỳ", nos(all).join() === "1,2,3,4,5,6,7" && all.count === 7, nos(all));
 ok("Tất cả: mỗi đơn đúng một lần", all.days.flatMap(d => d.orders).length === 7);
 ok("Kỳ ngày: chỉ đúng ngày đó", nos(L.orderList(D, "2026-12-09", "2026-12-09", "all")).join() === "5");
-ok("Có đủ 5 bộ lọc theo đúng thứ tự", L.ORDER_FILTERS.join() === "delivered,pending,cancelled,changed,all");
+ok("Có đủ 6 bộ lọc theo đúng thứ tự (thêm \"loss\" ở cuối, 17/12/2026)", L.ORDER_FILTERS.join() === "delivered,pending,cancelled,changed,all,loss");
 
 // Ô tìm: số đơn, mã khách, tên khách. Hai khách trùng tên phân biệt bằng mã khách.
 const o203 = { no: 203 }, o2030 = { no: 2030 }, k1 = { name: "Nhà hàng Biển Xanh", code: "KH-0001" }, k2 = { name: "Nhà hàng Biển Xanh", code: "KH-0002" };

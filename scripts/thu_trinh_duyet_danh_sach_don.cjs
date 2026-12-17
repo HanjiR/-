@@ -129,8 +129,9 @@ async function run(browser, role) {
     return pg.close();
   }
   await pg.click('[data-period="day"]'); await pg.waitForTimeout(150); await look("Báo cáo ngày, mặc định");
-  ok(`${R} tiêu đề "Danh sách đơn", 5 nút lọc, mặc định Đã giao`, (await txt("#rep-orders .block-title")) === "Danh sách đơn"
-    && (await pg.$$("[data-ofilter]")).length === 5 && (await pg.$eval('[data-ofilter="delivered"]', e => e.classList.contains("active"))));
+  // Chủ có thêm nút "Bán lỗ" (17/12/2026); các vai khác giữ 5 nút.
+  ok(`${R} tiêu đề "Danh sách đơn", ${role === "owner" ? 6 : 5} nút lọc, mặc định Đã giao`, (await txt("#rep-orders .block-title")) === "Danh sách đơn"
+    && (await pg.$$("[data-ofilter]")).length === (role === "owner" ? 6 : 5) && (await pg.$eval('[data-ofilter="delivered"]', e => e.classList.contains("active"))));
   ok(`${R} Đã giao: như khối cũ (đơn đã giao hôm nay${role === "sales" ? ", chỉ khách mình" : ""})`, (await listed()) === "201,204" + other, await listed());
   ok(`${R} Đã giao: đơn trả hàng có nhãn "đã sửa", số đã gồm trả hàng (800.000)`, ((await txt('[data-rorder="o4"]')) || "").includes("đã sửa") && ((await txt('[data-rorder="o4"] [data-rdo-goods]')) || "").includes("800.000"));
   // Phần B: báo cáo Đơn hủy và hoàn của hôm nay (#203 hủy, #204 trả 2 kg).
