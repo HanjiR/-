@@ -32,7 +32,7 @@ Chi tiết từng quyết định nằm ở `docs/plan.md`. File này chỉ gi�
    - hủy đơn có nhiều lần trả hàng mà khách chịu cả hai lần: khoản thu thêm có thể lệch 1 đồng khi làm tròn đúng nửa đồng (ví dụ 9.045 thành 9.046);
    - đơn đã hủy có thể hiện −1 đồng sau khi bỏ dòng hàng hỏng khách chịu theo một thứ tự đặc biệt (tiền ở máy chủ đúng).
    Ngoài các trường hợp này, lệch 1 đồng là lỗi.
-9. **App không được tính từ dữ liệu có thể bị cắt ở 1.000 dòng.** Mọi lần tải cả bảng đi theo trang, có số đếm thật từ máy chủ; tải thiếu, trùng dòng hay không có số đếm thì app dừng, báo "Dữ liệu tải về chưa đủ", không hiện số nào (lỗi `HH86_DATA_INCOMPLETE`).
+9. **App không được tính từ dữ liệu bị cắt.** (sửa 17/12/2026, chủ duyệt) Supabase cắt mỗi lần trả dữ liệu ở **Max rows** (mặc định 1.000). Max rows phải đặt **50.000** (Project Settings → Data API) cho cả bản thử và bản chính. App không phân trang: mỗi bảng tải một lần kèm số đếm thật; số dòng nhận về khác số đếm, hoặc không có số đếm, thì app dừng, báo "Dữ liệu tải về chưa đủ", không hiện số nào (lỗi `HH86_DATA_INCOMPLETE`). Đơn có tiền hàng mà không có dòng nào thì lãi N/A. **Bảng nào vượt 70% giới hạn (35.000 dòng) thì chuyển sang cách máy chủ tính tổng hợp** trước khi chạm giới hạn.
 
 Nguyên tắc chủ đặt: **thà chặn nhầm còn hơn tính sai tiền.** Khi không chắc thứ tự hay số liệu, máy chủ từ chối với mã lỗi rõ ràng, không đoán.
 

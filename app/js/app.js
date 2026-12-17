@@ -212,114 +212,38 @@
   }
 
   // ---------- nạp dữ liệu ----------
-  // Codex 5ebca6e mục 1 (17/12/2026): Supabase trả tối đa 1.000 dòng mỗi lần hỏi (project thử: không đọc được cài đặt, coi là 1.000)
-  // và cắt âm thầm. Mọi bảng tải cả bảng đều tải theo trang, theo thứ tự ổn định (khóa riêng của dòng ở cuối), và đếm số dòng thật
-  // ngay lần đầu. Tải được ít hơn số đếm, trùng dòng, hoặc máy chủ không trả số đếm: dừng, báo "dữ liệu chưa đủ",
-  // không tính lãi, không hiện số nào từ dữ liệu thiếu (thà chặn nhầm còn hơn tính sai tiền).
-  const PAGE = 1000;
-  // Codex a4e581a mục 1 (17/12/2026): tải theo vị trí (offset) bị lệch khi phiên khác ghi thêm dòng giữa lúc tải (dòng mới chen vào
-  // giữa, dòng cuối bị đẩy ra khỏi trang cuối mà số dòng vẫn khớp). Nay tải theo KHÓA: mỗi trang lấy các dòng có khóa lớn hơn khóa cuối
-  // của trang trước, xếp theo khóa. Tải xong thì hỏi lại số đếm; khác số dòng đã tải thì tải lại từ đầu (tối đa 3 lần), vẫn khác thì
-  // báo "dữ liệu chưa đủ", không hiện số nào. Thứ tự hiển thị (nếu có) xếp lại ở máy, theo đúng thứ tự máy chủ vẫn dùng.
-  const RETRIES = 3;
+  // Phương án chủ duyệt (17/12/2026, sau Codex soát 3f471f7): app KHÔNG phân trang. Mỗi bảng (và mỗi hàm trả danh sách) tải đúng
+  // một lần, kèm số đếm thật từ máy chủ. Max rows của Supabase đặt 50.000 (Project Settings → Data API), cả bản thử và bản chính.
+  // Chốt an toàn giữ nguyên: máy chủ cắt bớt (số dòng nhận về khác số đếm) hoặc không trả số đếm thì dừng, báo
+  // "Dữ liệu tải về chưa đủ", không tính lãi, không hiện số nào (thà chặn nhầm còn hơn tính sai tiền).
+  // Bảng nào vượt 70% giới hạn thì chuyển sang cách máy chủ tính tổng hợp (docs/plan.md).
   class Incomplete extends Error { constructor(what) { super("HH86_DATA_INCOMPLETE " + what); } }
-  const TS = /^\d{4}-\d\d-\d\d[T ]\d\d:\d\d/;
-  function cmpVal(a, b) {
-    if (typeof a === "number" && typeof b === "number") return a < b ? -1 : a > b ? 1 : 0;
-    if (typeof a === "string" && typeof b === "string" && TS.test(a) && TS.test(b)) { const x = L.tsKey(a), y = L.tsKey(b); return x < y ? -1 : x > y ? 1 : 0; }
-    const x = String(a), y = String(b);
-    return x < y ? -1 : x > y ? 1 : 0;
-  }
-  // Xếp như ORDER BY của máy chủ: tăng dần thì giá trị rỗng ở cuối, giảm dần thì ở đầu (trừ khi ghi rõ); cuối cùng theo khóa.
-  function sortRows(rows, order, keyCol) {
-    const keys = order.map(o => Array.isArray(o) ? { col: o[0], asc: o[1].ascending !== false, nf: o[1].nullsFirst } : { col: o, asc: true })
-      .map(k => Object.assign(k, { nf: k.nf === undefined ? !k.asc : k.nf }));
-    return rows.sort((a, b) => {
-      for (const k of keys) {
-        const x = a[k.col], y = b[k.col], xn = x === null || x === undefined, yn = y === null || y === undefined;
-        if (xn || yn) { if (xn && yn) continue; return (xn ? -1 : 1) * (k.nf ? 1 : -1); }
-        const c = cmpVal(x, y); if (c) return k.asc ? c : -c;
-      }
-      return cmpVal(a[keyCol], b[keyCol]);
-    });
-  }
-  // Một lượt tải cả bảng theo khóa. make(first): câu hỏi (first = có hỏi số đếm). Trả { rows, total }.
-  async function keysetOnce(make, keyCol, label) {
-    const rows = [], seen = new Set();
-    let total = null, last;
-    for (let guard = 0; guard < 10000; guard++) {
-      let q = make(total === null);
-      if (last !== undefined) q = q.gt(keyCol, last);
-      const e = epoch;
-      const { data, error, count } = await q.order(keyCol, { ascending: true }).limit(PAGE);
-      if (e !== epoch) throw new StaleSession("stale");
-      if (error) throw error;
-      if (total === null) {
-        if (typeof count !== "number") throw new Incomplete(label + " (không có số đếm)");
-        total = count;
-      }
-      for (const r of data || []) {
-        const k = String(r[keyCol]);
-        if (seen.has(k)) throw new Incomplete(label + " (trùng dòng)");
-        seen.add(k); rows.push(r);
-      }
-      if (!(data || []).length || rows.length >= total) break;
-      last = data[data.length - 1][keyCol];
-    }
+  async function all(q, label) {
+    const e = epoch;
+    const { data, error, count } = await q;
+    if (e !== epoch) throw new StaleSession("stale");
+    if (error) throw error;
+    if (typeof count !== "number") throw new Incomplete(label + " (không có số đếm)");
+    const rows = data || [];
+    if (rows.length !== count) throw new Incomplete(`${label} (${rows.length}/${count})`);
     return rows;
   }
-  // Hàm trả danh sách json không có cột (SETOF json, ví dụ hh86_lan_chot_thang): PostgREST không cho sắp xếp hay lọc theo cột
-  // (Codex a4e581a mục 3). Tải theo trang theo thứ tự sẵn có của hàm; chống trùng bằng khóa lấy từ nội dung dòng.
-  async function offsetOnce(make, keyCol, label) {
-    const rows = [], seen = new Set();
-    let total = null;
-    for (let guard = 0; guard < 10000; guard++) {
-      const e = epoch;
-      const { data, error, count } = await make(total === null).range(rows.length, rows.length + PAGE - 1);
-      if (e !== epoch) throw new StaleSession("stale");
-      if (error) throw error;
-      if (total === null) {
-        if (typeof count !== "number") throw new Incomplete(label + " (không có số đếm)");
-        total = count;
-      }
-      for (const r of data || []) {
-        const k = String(r && r[keyCol]);
-        if (seen.has(k)) throw new Incomplete(label + " (trùng dòng)");
-        seen.add(k); rows.push(r);
-      }
-      if (!(data || []).length || rows.length >= total) break;
-    }
-    return rows;
-  }
-  // Tải, rồi hỏi lại số đếm; khác thì tải lại từ đầu (tối đa RETRIES lần).
-  async function all(make, keyCol, label, once) {
-    for (let attempt = 0; attempt <= RETRIES; attempt++) {
-      const rows = await once(make, keyCol, label);
-      const e = epoch;
-      const { error, count } = await (once === keysetOnce ? make(true).order(keyCol, { ascending: true }).limit(1) : make(true).range(0, 0));
-      if (e !== epoch) throw new StaleSession("stale");
-      if (error) throw error;
-      if (typeof count !== "number") throw new Incomplete(label + " (không có số đếm)");
-      if (count === rows.length) return rows;
-    }
-    throw new Incomplete(label + " (số dòng thay đổi trong lúc tải)");
-  }
-  // Bảng: tên, cột, thứ tự hiển thị (nếu cần, xếp ở máy), khóa riêng (một cột, mặc định id), lọc thêm.
-  const tbl = async (name, cols, opt) => {
+  // Bảng: tên, cột, thứ tự (máy chủ xếp), lọc thêm.
+  const tbl = (name, cols, opt) => {
     opt = opt || {};
-    const keyCol = (opt.key || ["id"])[0];
-    const rows = await all(first => { const q = sb.from(name).select(cols, first ? { count: "exact" } : undefined); return opt.where ? opt.where(q) : q; },
-      keyCol, name, keysetOnce);
-    return opt.order ? sortRows(rows, opt.order, keyCol) : rows;
+    let q = sb.from(name).select(cols, { count: "exact" });
+    if (opt.where) q = opt.where(q);
+    (opt.order || []).forEach(o => { q = Array.isArray(o) ? q.order(o[0], o[1]) : q.order(o); });
+    return all(q, name);
   };
-  // Hàm trả danh sách. json: true nếu hàm trả json không có cột (không sắp xếp, không lọc theo cột).
-  const rpcAll = (fn, keyCol, json) => all(first => sb.rpc(fn, {}, first ? { count: "exact" } : undefined), keyCol, fn, json ? offsetOnce : keysetOnce);
+  // Hàm trả danh sách: không sắp xếp, không lọc, không phân trang (có hàm trả json không có cột, ví dụ hh86_lan_chot_thang).
+  const rpcAll = fn => all(sb.rpc(fn, {}, { count: "exact" }), fn);
   async function loadData() {
     const today = L.todayLocal();
     const [settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles] = await Promise.all([
       must(sb.from("settings").select("default_surcharge_bp, long_ago_factor_pct, hide_days, revenue_alert_bp, today_limit, return_days, shop_name, shop_address, shop_phone, shop_tax_code, bank_bin, bank_account_no, bank_account_name").eq("id", 1).single()),
-      tbl("customer_groups", "code, name, default_cycle_days, default_pay_days, is_active", { order: ["name"], key: ["code"] }),
-      tbl("products", "sku, name, slip_name, base_unit, is_active", { key: ["sku"] }),
+      tbl("customer_groups", "code, name, default_cycle_days, default_pay_days, is_active", { order: ["name"] }),
+      tbl("products", "sku, name, slip_name, base_unit, is_active"),
       tbl("group_prices", "id, group_code, sku, price, effective_from"),
       tbl("customers", "id, code, name, group_code, owner_id, status, phone, area, delivery_place, manual_cycle_days, pay_days, surcharge_bp"),
       tbl("promises", "id, customer_id, kind, sku, promised_price, promised_on, status", { where: q => q.eq("kind", "price").eq("status", "open") }),
@@ -331,12 +255,12 @@
     const [payments, allocations, credits, contacts, adjustments, depositUses, depositsHeld, balanceChecks, cashChecks, releases, reversals, refunds, shippings, feeLinks, returned, damageLinks] = await Promise.all([
       tbl("payments", "id, customer_id, order_id, paid_on, amount, method, status, is_deposit, created_at, created_by"),
       tbl("payment_allocations", "id, payment_id, receivable_id, goods_part, surcharge_part, release_id"),
-      tbl("customer_credits", "customer_id, credit, refund_pending", { key: ["customer_id"] }),
+      tbl("customer_credits", "customer_id, credit, refund_pending"),
       tbl("contacts", CONTACT_COLS, { order: [["contacted_at", { ascending: false }]] }),
       tbl("order_adjustments", "id, order_line_id, kind, sku, unit_price, qty_change, goods_change, surcharge_change, reason, reason_code, status, created_at, created_by, approved_by, approved_at",
         { order: [["approved_at", { nullsFirst: false }], "created_at"] }),
       tbl("deposit_uses", "id, customer_id, payment_id, order_id, amount, status, created_at, created_by, decided_by"),
-      tbl("deposits_held", "payment_id, customer_id, order_id, paid_on, amount, used, pending, held, refunded, refund_pending", { key: ["payment_id"] }),
+      tbl("deposits_held", "payment_id, customer_id, order_id, paid_on, amount, used, pending, held, refunded, refund_pending"),
       tbl("balance_checks", "id, customer_id, balance_app, result, note, created_at, created_by", { order: [["created_at", { ascending: false }]] }),
       tbl("cash_checks", "id, week_start, pay_transfer_app, pay_cash_app, deposit_transfer_app, deposit_cash_app, refund_transfer_app, refund_cash_app, ship_transfer_app, ship_cash_app, transfer_actual, cash_actual, note, created_at, created_by", { order: [["created_at", { ascending: false }]] }),
       tbl("credit_releases", "id, customer_id, receivable_id, order_id, payment_id, goods_part, surcharge_part, to_deposit, source, reason, created_at, created_by"),
@@ -359,10 +283,10 @@
       tbl("order_expenses", "id, order_id, kind, amount, note, created_at"),
       tbl("expense_categories", "id, name, is_salary, note_required, sort_order, is_active", { order: ["sort_order"] }),
       tbl("monthly_expenses", "id, month, category_id, amount, note, created_at, created_by"),
-      owner ? tbl("month_closes", "id, month, action, reason, orders_count, revenue, cost, gross, order_expenses, profit_after, general_expenses, salary_total, net, missing_cost_lines, unapproved_orders, created_at, created_by") : rpcAll("hh86_lan_chot_thang", "id", true),
+      owner ? tbl("month_closes", "id, month, action, reason, orders_count, revenue, cost, gross, order_expenses, profit_after, general_expenses, salary_total, net, missing_cost_lines, unapproved_orders, created_at, created_by") : rpcAll("hh86_lan_chot_thang"),
     ]) : [[], [], [], [], [], []];
     // Giá vốn hàng hoàn về (chụp lúc ghi) và mốc nhãn "Chưa ghi hàng về": chỉ chủ và kế toán.
-    const [rgCostRows, rgSince] = costRole ? await Promise.all([rpcAll("hh86_gia_von_hang_hoan", "id"), must(sb.rpc("hh86_hang_hoan_tu"))]) : [[], null];
+    const [rgCostRows, rgSince] = costRole ? await Promise.all([rpcAll("hh86_gia_von_hang_hoan"), must(sb.rpc("hh86_hang_hoan_tu"))]) : [[], null];
     const rgCosts = Object.fromEntries((rgCostRows || []).map(r => [r.id, r.unit_cost]));
     // Soát chéo mục 16: lãi tối thiểu mỗi kg, ngưỡng hoàn tiền, mốc doanh thu năm chỉ chủ và kế toán đọc (qua hàm riêng).
     // Bán hàng không có ba số này; cảnh báo lãi thấp chỉ hiện cạnh giá vốn, mà bán hàng không thấy giá vốn.

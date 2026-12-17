@@ -5,6 +5,8 @@
 // Codex a4e581a (17/12/2026):
 //  - mục 1: hiểu lọc "lớn hơn khóa" (cột=gt.giá trị) và sắp xếp (order=cột.asc|desc[.nullsfirst|.nullslast]) như PostgREST,
 //    vì app nay tải theo khóa (các dòng sau khóa cuối của trang trước) thay vì theo vị trí;
+//  - Max rows (phương án chủ duyệt sau Codex soát 3f471f7): dem(rt, { maxRows }) cắt mỗi câu trả lời ở maxRows dòng
+//    (mặc định 1.000, như Supabase mặc định), Content-Range vẫn ghi số đếm thật, như PostgREST với db-max-rows.
 //  - mục 3: hàm trả danh sách json không có cột (SETOF json) thì PostgREST từ chối sắp xếp hay lọc theo cột: báo lỗi 400 như thật.
 const JSON_FNS = new Set(["hh86_lan_chot_thang"]);
 const RESERVED = new Set(["select", "order", "limit", "offset", "columns", "on_conflict"]);
@@ -59,8 +61,9 @@ function badJsonFn(url) {
   return { status: 400, json: { code: "42703", details: null, hint: null, message: `column ${fn}.${col} does not exist` } };
 }
 
-function dem(rt) {
+function dem(rt, opts) {
   const req = rt.request();
+  const maxRows = (opts && opts.maxRows) || 1000;
   return {
     request: () => req,
     abort: (...a) => rt.abort(...a),
@@ -74,7 +77,7 @@ function dem(rt) {
       // Hỏi số đếm mà máy chủ giả trả null (hàm trả danh sách chưa có dữ liệu giả): như PostgREST thật, coi là danh sách rỗng.
       if (o.json === null && /count=exact/.test(req.headers()["prefer"] || "")) o.json = [];
       if (Array.isArray(o.json) && !h["content-range"]) {
-        const p = page(o.json, req.url());
+        const p = page(o.json, req.url(), maxRows);
         h["content-range"] = p.range + "/" + p.total;
         o.json = p.rows;
       }

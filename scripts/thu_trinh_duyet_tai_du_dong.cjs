@@ -1,10 +1,10 @@
 // Bộ thử trình duyệt "Tải đủ dòng" (Codex 5ebca6e mục 1, 17/12/2026): máy chủ Supabase trả tối đa 1.000 dòng mỗi lần.
 // App phải tải theo trang cho đủ (đơn #501 lỗ 40.000), hoặc nếu máy chủ trả thiếu thì báo rõ và không hiện số nào,
 // tuyệt đối không ra "Lãi 200.000" từ dữ liệu thiếu. Máy chủ giả, dữ liệu giả. Chạy: node scripts/thu_trinh_duyet_tai_du_dong.cjs
-// Codex a4e581a mục 1 (17/12/2026): có phiên khác ghi thêm dòng GIỮA LÚC đang tải. 2.000 dòng chi phí phát sinh; đơn #501
-// bán 100.000, vốn 80.000, chi phí 30.000 (dòng chi phí khóa lớn nhất). Sau khi trang đầu được trả, thêm một khoản (khóa ở vị trí
-// 1.501): app phải ra "Lỗ 10.000" hoặc báo thiếu dữ liệu, không bao giờ "Lãi 20.000". Thêm ca dòng mới chen trước khóa đã đọc
-// (phải tải lại từ đầu) và ca số dòng đổi mãi (tải lại tối đa 3 lần rồi báo "chưa đủ").
+// Phương án chủ duyệt (17/12/2026, sau Codex soát 3f471f7): app KHÔNG phân trang; mỗi bảng tải một lần, có số đếm thật.
+// Max rows của Supabase đặt 50.000. Máy chủ giả có tham số max_rows: cắt dòng và trả số đếm đúng như PostgREST.
+//  - max_rows 1.000: 1.002 dòng đơn bị cắt → app phải chặn, báo "Dữ liệu tải về chưa đủ", không bao giờ "Lãi 200.000" cho #501;
+//  - max_rows 50.000: tải đủ, #501 ra "Lỗ 40.000".
 const { chromium } = require("playwright");
 const dem = require("./mock_dem.cjs");
 const http = require("http"), fs = require("fs"), path = require("path");
@@ -25,7 +25,6 @@ const srv = http.createServer((q, r) => {
 const U = "11111111-1111-1111-1111-111111111111";
 const now = Date.now(), today = new Date(now + 7 * 3600e3).toISOString().slice(0, 10);
 const old = new Date(now + 7 * 3600e3 - 10 * 864e5).toISOString().slice(0, 10);
-const CAP = 1000;
 const pad = n => String(n).padStart(4, "0");
 // 501 đơn × 2 dòng = 1.002 dòng đơn, 1.002 dòng giá vốn. #1–#500 giao 10 ngày trước; #501 giao hôm nay:
 // 2 dòng × 1 kg × 100.000 = 200.000, vốn 2 × 120.000 = 240.000 → lỗ 40.000. Thiếu 2 dòng cuối thì app cũ ra "Lãi 200.000".
@@ -39,13 +38,6 @@ for (let n = 1; n <= 501; n++) {
     costs.push({ id: costs.length + 1, order_line_id: lid, sku: "SP01", unit_cost: n === 501 ? 120000 : 80000, source: "product", kind: "auto", note: null, created_at: day + "T01:00:00Z", created_by: U, adjustment_id: null });
   }
 }
-// Bộ dữ liệu cho các ca "ghi thêm giữa lúc tải": #1 (10 ngày trước) và #501 (hôm nay, 1 kg × 100.000, vốn 80.000).
-// 2.000 khoản chi phí: khóa 10, 20, …, 20.000; 1.999 khoản đầu 1 đ của đơn #1, khoản cuối (khóa 20.000) 30.000 đ của #501.
-const R_orders = [orders[0], Object.assign({}, orders[500], { goods_total: 100000, grand_total: 100000 })];
-const R_lines = [lines[0], lines[1], lines[1000]];   // #501 chỉ còn 1 dòng 1 kg × 100.000
-const R_costs = [costs[0], costs[1], Object.assign({}, costs[1000], { unit_cost: 80000 })];
-const R_exp = [];
-for (let i = 1; i <= 2000; i++) R_exp.push({ id: i * 10, order_id: i === 2000 ? "o0501" : "o0001", kind: "other", amount: i === 2000 ? 30000 : 1, note: null, created_at: old + "T02:00:00Z" });
 const T = {
   settings: { default_surcharge_bp: 450, long_ago_factor_pct: 150, hide_days: 7, revenue_threshold: 100000000, revenue_alert_bp: 1000, today_limit: 10, min_margin_per_kg: null, refund_approval_threshold: null, return_days: 14, shop_name: "Cửa hàng Mẫu", shop_address: "Địa chỉ giả", shop_phone: "0900000000", shop_tax_code: null, bank_bin: "970436", bank_account_no: "0123456789", bank_account_name: "NGUYEN VAN MAU" },
   customer_groups: [{ code: "HST", name: "Hải sản tươi", default_cycle_days: 7, default_pay_days: 7, is_active: true }],
@@ -73,19 +65,14 @@ async function scan(pg, label) {
 let pass = 0, fail = 0;
 const ok = (name, cond, detail) => { if (cond) pass++; else { fail++; console.log("KHÔNG ĐẠT:", name, detail !== undefined ? JSON.stringify(detail) : ""); } };
 
-// mode "page": như PostgREST thật (mỗi lần tối đa 1.000 dòng, theo offset/limit, đếm khi được hỏi).
-// mode "lie": máy chủ cắt cứng ở 1.000 dòng (trang sau rỗng) nhưng số đếm vẫn là số thật.
+// mode "max1000" / "max50000": Max rows của máy chủ giả (cắt dòng, số đếm vẫn là số thật).
 async function run(browser, mode) {
   const pg = await browser.newPage({ viewport: { width: 420, height: 900 } });
-  const race = mode.startsWith("race");
-  const TT = race ? Object.assign({}, T, { orders: R_orders, order_lines: R_lines, order_line_costs: R_costs, order_expenses: R_exp.slice() }) : T;
-  let inserted = false, extra = 0;
-  // Ghi thêm một khoản 1 đ của đơn #1 với khóa cho trước, chen đúng chỗ theo khóa (như máy chủ thật: dòng mới có thể có khóa ở giữa).
-  const insertExp = id => { TT.order_expenses.push({ id, order_id: "o0001", kind: "other", amount: 1, note: null, created_at: old + "T02:30:00Z" }); TT.order_expenses.sort((a, b) => a.id - b.id); };
+  const maxRows = mode === "max1000" ? 1000 : 50000;
   const errs = [], writes = [];
   pg.on("pageerror", e => errs.push(e.message));
   pg.on("console", m => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) errs.push(m.text()); });
-  await pg.route("https://mock.supabase.co/**", async rt0 => { const rt = dem(rt0);
+  await pg.route("https://mock.supabase.co/**", async rt0 => { const rt = dem(rt0, { maxRows });
     const req = rt.request(), u = new URL(req.url());
     if (u.pathname.startsWith("/auth/v1/user")) return rt.fulfill({ json: { id: U, aud: "authenticated", role: "authenticated", email: "nguoithu@vidu.test" } });
     if (u.pathname.startsWith("/auth/")) return rt.fulfill({ json: {} });
@@ -104,23 +91,11 @@ async function run(browser, mode) {
       if (req.method() !== "GET" && req.method() !== "HEAD") { writes.push(tbl); return rt.fulfill({ json: single ? { id: "new" } : [{ id: "new" }] }); }
       const prof = { id: U, full_name: "Người thử", role: "owner", is_active: true };
       if (tbl === "profiles") rows = [prof];
-      else rows = TT[tbl] !== undefined ? TT[tbl] : [];
+      else rows = T[tbl] !== undefined ? T[tbl] : [];
       if (single) return rt.fulfill({ json: Array.isArray(rows) ? rows[0] : rows });
       if (!Array.isArray(rows)) rows = [rows];
     }
-    const wantCount = /count=exact/.test(req.headers()["prefer"] || "");
-    const tblName = u.pathname.split("/").pop();
-    // Như PostgREST: lọc theo khóa, sắp xếp, rồi cắt tối đa 1.000 dòng. "lie": máy chủ chỉ "thấy" 1.000 dòng đầu.
-    const pgd = dem.page(mode === "lie" ? dem.shape(rows, new URLSearchParams("order=" + (u.searchParams.get("order") || ""))).slice(0, CAP) : rows, req.url(), CAP);
-    if (mode === "lie") pgd.total = dem.shape(rows, u.searchParams).length;   // số đếm vẫn là số thật
-    const body = JSON.stringify(pgd.rows);
-    // Phiên khác ghi thêm khoản chi phí ngay sau khi máy chủ trả trang đầu (lần hỏi có số đếm, không lọc theo khóa).
-    if (tblName === "order_expenses" && wantCount && !/=gt\./.test(u.search) && u.searchParams.get("limit") !== "1") {
-      if (mode === "race_after" && !inserted) { inserted = true; insertExp(15005); }
-      if (mode === "race_before" && !inserted) { inserted = true; insertExp(5005); }
-      if (mode === "race_forever") insertExp(9 - (extra++ % 9));
-    }
-    return rt.fulfill({ status: 200, headers: { "content-type": "application/json", "access-control-allow-origin": "*", "access-control-expose-headers": "content-range", "content-range": `${pgd.range}/${wantCount ? pgd.total : "*"}` }, body });
+    return rt.fulfill({ json: rows });
   });
   await pg.addInitScript(() => {
     const n = Math.floor(Date.now() / 1000);
@@ -130,7 +105,7 @@ async function run(browser, mode) {
   await pg.goto(`http://localhost:${PORT}/`);
   await pg.waitForSelector("#app-shell:not([hidden]), #load-error:not([hidden]), #screen-login:not([hidden])", { timeout: 20000 });
   const txt = sel => pg.$eval(sel, e => e.textContent.replace(/\s+/g, " ").trim()).catch(() => null);
-  if (mode === "page") {
+  if (mode === "max50000") {
     ok(`${R} vào được app`, !!(await pg.$("#app-shell:not([hidden])")), await txt("#load-error"));
     if (await pg.$("#app-shell:not([hidden])")) {
       await pg.click('[data-screen="report"]'); await pg.waitForSelector("#report-body");
@@ -143,21 +118,10 @@ async function run(browser, mode) {
       const shown = await pg.evaluate(() => (document.querySelector("#rep-orders-list") || {}).textContent || "");
       ok(`${R} không có số lãi sai +200.000 cho #501`, !/Lãi 200\.000/.test(await txt('[data-rorder="o0501"]') || "") && !/Lãi 200\.000/.test(shown));
     }
-  } else if (race) {
-    const shell = !!(await pg.$("#app-shell:not([hidden])"));
-    const le = (await txt("#load-error")) || "";
-    if (mode === "race_forever") ok(`${R} số dòng đổi mãi trong lúc tải: báo "chưa đủ", không vào màn có số`, !shell && /chưa đủ/.test(le), { shell, le });
-    else ok(`${R} vào được app sau khi tải lại cho đủ`, shell, le);
-    if (shell) {
-      await pg.click('[data-screen="report"]'); await pg.waitForSelector("#report-body");
-      await pg.click('[data-period="day"]'); await pg.waitForTimeout(200);
-      const p501 = await txt('[data-rorder="o0501"] [data-rdo-profit]');
-      ok(`${R} đơn #501 (bán 100.000, vốn 80.000, chi phí 30.000): "Lỗ 10.000 đ", không bao giờ "Lãi 20.000"`, p501 === "Lỗ 10.000 đ", await txt('[data-rorder="o0501"]'));
-    }
   } else {
     const shell = !!(await pg.$("#app-shell:not([hidden])"));
     const le = (await txt("#load-error")) || "";
-    ok(`${R} máy chủ trả thiếu dòng: app báo rõ dữ liệu chưa đủ, không vào màn có số`, !shell && /chưa đủ/.test(le), { shell, le });
+    ok(`${R} máy chủ cắt ở 1.000 dòng: app báo rõ dữ liệu chưa đủ, không vào màn có số`, !shell && /chưa đủ/.test(le), { shell, le });
     if (shell) {
       await pg.click('[data-screen="report"]'); await pg.waitForSelector("#report-body");
       await pg.click('[data-period="day"]'); await pg.waitForTimeout(200);
@@ -172,7 +136,7 @@ async function run(browser, mode) {
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
-  try { for (const m of ["page", "lie", "race_after", "race_before", "race_forever"]) await run(browser, m); }
+  try { for (const m of ["max1000", "max50000"]) await run(browser, m); }
   catch (e) { fail++; console.log("LỖI:", e.message); }
   await browser.close(); srv.close();
   console.log(`Bộ thử trình duyệt Tải đủ dòng: ${pass}/${pass + fail} đạt`);
