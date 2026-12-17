@@ -20,6 +20,11 @@ const unknown = {
   "504 Gateway Timeout": { message: "<html><body>504 Gateway Time-out</body></html>", httpStatus: 504 },
   "504 không có mã, chỉ có chữ": { message: "504 Gateway Time-out" },
   "408 hết giờ yêu cầu": { message: "", httpStatus: 408 },
+  // Codex d210c5c..0514ca9 lỗi 2: phản hồi đọc không được (máy chủ có thể đã ghi).
+  "2xx JSON hỏng (supabase-js trả lỗi kèm mã 201)": { message: '{"id":"p9","amount":2000', httpStatus: 201 },
+  "lỗi dạng chuỗi, HTTP 500 (đã đổi thành đối tượng, giữ mã)": { message: "upstream reset", httpStatus: 500 },
+  "HTTP 500 không có mã lỗi PostgreSQL": { message: "<html>Internal Server Error</html>", httpStatus: 500 },
+  "thiếu kết quả bắt buộc": { message: "HH86_NO_RESULT", hh86Unreadable: true, httpStatus: 201 },
 };
 for (const [n, er] of Object.entries(unknown)) ok(`chưa rõ: ${n}`, ws(er) === "unknown", ws(er));
 const failed = {

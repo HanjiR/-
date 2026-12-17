@@ -85,6 +85,11 @@ async function run(browser, mode) {
     if (req.method() !== "GET") {
       if (tbl === "payments") posts++;
       if (mode === "mat") return rt.abort("connectionreset");
+      // Codex d210c5c..0514ca9 lỗi 2: máy chủ ĐÃ ghi nhưng phản hồi đọc không được.
+      if (mode === "rong") return rt.fulfill({ status: 201, body: "" });
+      if (mode === "jsonhong") return rt.fulfill({ status: 201, contentType: "application/json", body: '{"id":"p9","amount":2000' });
+      if (mode === "chuoi500") return rt.fulfill({ status: 500, contentType: "application/json", body: '"upstream reset"' });
+      if (mode === "html500") return rt.fulfill({ status: 500, contentType: "text/html", body: "<html>Internal Server Error</html>" });
       if (mode === "tuchoi") return rt.fulfill({ status: 400, json: { code: "P0001", message: "HH86_MONTH_CLOSED", details: null, hint: null } });
     }
     return serve(rt, req, u, snap(0));
@@ -103,8 +108,8 @@ async function run(browser, mode) {
   return { pg, errs, msg, disabled, posts };
 }
 
-async function caseMat(browser) {
-  const x = await run(browser, "mat"), R = "[mất phản hồi]";
+async function caseMat(browser, mode, label) {
+  const x = await run(browser, mode || "mat"), R = `[${label || "mất phản hồi"}]`;
   ok(`${R} báo chưa rõ đã ghi hay chưa`, /chưa rõ/i.test(x.msg), x.msg);
   ok(`${R} bảo kiểm tra hồ sơ khách trước khi ghi lại`, /kiểm tra hồ sơ khách trước khi ghi lại/i.test(x.msg), x.msg);
   ok(`${R} không nói "chưa ghi được"`, !/chưa ghi được/i.test(x.msg), x.msg);
@@ -124,7 +129,9 @@ async function caseTuChoi(browser) {
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
-  for (const c of [caseMat, caseTuChoi]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
+  const unread = [["rong", "2xx rỗng"], ["jsonhong", "2xx JSON hỏng"], ["chuoi500", "lỗi dạng chuỗi, HTTP 500"], ["html500", "HTTP 500 không có mã lỗi"]]
+    .map(([m, l]) => Object.defineProperty(b => caseMat(b, m, "phản hồi đọc không được: " + l), "name", { value: "caseMat_" + m }));
+  for (const c of [caseMat, ...unread, caseTuChoi]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
   await browser.close(); srv.close();
   console.log(`Bộ thử trình duyệt Ghi khoản thu khi mất phản hồi: ${pass}/${pass + fail} đạt`);
   process.exit(fail ? 1 : 0);

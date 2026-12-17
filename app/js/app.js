@@ -59,10 +59,23 @@
     const { data, error, status } = await promise;
     if (e !== epoch) throw new StaleSession("stale");
     if (error) {
-      // Giữ mã HTTP để phân biệt "thất bại" với "chưa rõ" (502, 504…) (Codex d210c5c lỗi 4).
-      if (typeof error === "object" && error.httpStatus === undefined) { try { error.httpStatus = status; } catch (_) { /* bỏ qua */ } }
-      throw error;
+      // Giữ mã HTTP để phân biệt "thất bại" với "chưa rõ" (502, 504…) (Codex d210c5c lỗi 4), cả khi lỗi không phải đối tượng
+      // (máy chủ trả một chuỗi JSON): đổi thành đối tượng có message và mã HTTP (Codex 0514ca9 lỗi 2).
+      let er = error;
+      if (!er || typeof er !== "object") er = Object.assign(new Error(String(er)), { message: String(er) });
+      if (er.httpStatus === undefined) { try { er.httpStatus = status; } catch (_) { /* bỏ qua */ } }
+      // Mã 2xx mà vẫn có lỗi: máy chủ đã làm xong nhưng app không đọc được phản hồi (JSON hỏng).
+      if (status >= 200 && status < 300) { try { er.hh86Unreadable = true; } catch (_) { /* bỏ qua */ } }
+      throw er;
     }
+    return data;
+  }
+  // Ghi cần kết quả (Codex d210c5c..0514ca9 lỗi 2, 17/12/2026): mọi lần ghi đều hỏi lại dòng vừa ghi (select) hoặc hàm trả json.
+  // Máy chủ trả 2xx mà không có kết quả (phản hồi rỗng, thiếu dòng) thì máy chủ CÓ THỂ đã ghi: coi là "chưa rõ", không bảo ghi lại.
+  async function mustW(promise) {
+    const data = await must(promise);
+    if (data === null || data === undefined || (Array.isArray(data) && !data.length))
+      throw Object.assign(new Error("HH86_NO_RESULT"), { hh86Unreadable: true });
     return data;
   }
   function restart(msgKey) {
@@ -689,7 +702,7 @@
   const beginWrite = () => (writeLog = []);
   const endWrite = () => { const d = writeLog || []; writeLog = null; return d; };
   async function step(label, q) {
-    try { const r = await must(q); if (writeLog) writeLog.push(label); return r; }
+    try { const r = await mustW(q); if (writeLog) writeLog.push(label); return r; }
     catch (er) { if (er && typeof er === "object" && !er.hh86Step) { try { er.hh86Step = label; } catch (_) { /* bỏ qua */ } } throw er; }
   }
   function stepsErrorText(done, er) {
@@ -818,7 +831,7 @@
     if (todayState.confirmDeliver !== oid) { todayState.confirmDeliver = oid; renderDeliveries(); return; }
     todayState.confirmDeliver = null;
     try {
-      await must(sb.from("orders").update({ status: "delivered" }).eq("id", oid).select("id").single());
+      await mustW(sb.from("orders").update({ status: "delivered" }).eq("id", oid).select("id").single());
       await reloadAll();
       const o2 = (findCustomer(cid).orders || []).find(x => x.id === oid) || o;
       todayState.notice = t("history.delivered", { no: o2.no, time: o2.deliveredAt ? vnParts(o2.deliveredAt).hm : t("common.na"), total: money(o2.total), due: fmtDate(o2.due) })
@@ -888,7 +901,7 @@
     renderTodayRecon();
   }
   async function addContact(row) {
-    const saved = await must(sb.from("contacts").insert(row).select(CONTACT_COLS).single());
+    const saved = await mustW(sb.from("contacts").insert(row).select(CONTACT_COLS).single());
     D.contacts.unshift(saved);
     return saved;
   }
@@ -1055,7 +1068,7 @@
     $("pay-save").disabled = true;
     $("pay-save").textContent = t("pay.saving");
     try {
-      const row = await must(sb.from("payments").insert({ customer_id: c.id, amount, method: methodOf("pay-method"),
+      const row = await mustW(sb.from("payments").insert({ customer_id: c.id, amount, method: methodOf("pay-method"),
         // Soát chéo mục 3: để nguyên ngày mặc định thì không gửi, máy chủ đặt hôm nay theo giờ Việt Nam.
         ...($("pay-date").value && $("pay-date").value !== $("pay-date").dataset.def ? { paid_on: $("pay-date").value } : {}), status: "confirmed", is_deposit: dep, order_id: $("pay-target").value || null }).select("status").single());
       $("pay").hidden = true;
@@ -1135,7 +1148,7 @@
     if (err) { $("duse-error").textContent = err; $("duse-error").hidden = false; return; }
     $("duse-save").disabled = true;
     try {
-      const row = await must(sb.from("deposit_uses").insert({ payment_id: $("duse-from").value, amount, order_id: $("duse-order").value || null,
+      const row = await mustW(sb.from("deposit_uses").insert({ payment_id: $("duse-from").value, amount, order_id: $("duse-order").value || null,
         status: "approved" }).select("status").single());
       $("duse").hidden = true;
       await reloadAll();
@@ -1212,7 +1225,7 @@
     if (err) { $("refund-error").textContent = err; $("refund-error").hidden = false; return; }
     $("refund-save").disabled = true;
     try {
-      const row = await must(sb.from("refunds").insert({ customer_id: cid, kind: x.kind, payment_id: x.paymentId, amount, method: $("refund-method").value,
+      const row = await mustW(sb.from("refunds").insert({ customer_id: cid, kind: x.kind, payment_id: x.paymentId, amount, method: $("refund-method").value,
         reason: why, note: note || null, status: "approved" }).select("status").single());
       $("refund").hidden = true;
       await reloadAll();
@@ -1226,7 +1239,7 @@
   async function markDelivered(c, o) {
     sheetState.busy = true; renderSheet();
     try {
-      await must(sb.from("orders").update({ status: "delivered" }).eq("id", o.id).select("id").single());
+      await mustW(sb.from("orders").update({ status: "delivered" }).eq("id", o.id).select("id").single());
       await reloadAll();
       const o2 = (findCustomer(c.id).orders || []).find(x => x.id === o.id) || o;
       sheetState.busy = false;
@@ -1823,7 +1836,7 @@
     if (!of.cond) throw userErr("rg.condRequired");
     if (of.cond === "discard" && !of.payer) throw userErr("rg.payerRequired");
     of.busy = true; renderOform();
-    await must(sb.from("returned_goods").insert({ order_id: o.id, order_line_id: ln.lineId, adjustment_id: sc.adjustmentId, reversal_id: sc.reversalId,
+    await mustW(sb.from("returned_goods").insert({ order_id: o.id, order_line_id: ln.lineId, adjustment_id: sc.adjustmentId, reversal_id: sc.reversalId,
       qty: Math.round(q * 1000) / 1000, condition: of.cond, payer: of.cond === "discard" ? of.payer : null, note: (of.rgNote || "").trim() || null }).select("id").single());
     return t("rg.saved." + (of.cond === "resell" ? "resell" : of.payer), { no: o.no });
   }
@@ -1831,7 +1844,7 @@
     const r = (of.voidReason || "").trim();
     if (!r) throw userErr("rg.voidReasonRequired");
     of.busy = true; renderOform();
-    await must(sb.from("returned_goods").update({ void_reason: r }).eq("id", of.rgId).select("id").single());
+    await mustW(sb.from("returned_goods").update({ void_reason: r }).eq("id", of.rgId).select("id").single());
     return t("rg.voided", { no: o.no });
   }
 
@@ -1843,7 +1856,7 @@
     of.busy = true; renderOform();
     // Yêu cầu và cước ghi trong một lần gọi máy chủ, cùng một giao dịch. Mã lần ghi tạo một lần khi mở ô;
     // bấm lại sau khi mất mạng thì máy chủ trả kết quả cũ, không ghi lặp.
-    await must(sb.rpc("hh86_ghi_huy_giao", { p_id: of.reqId, p_order: o.id, p_kind: of.kind, p_reason: r, p_code: of.code || null,
+    await mustW(sb.rpc("hh86_ghi_huy_giao", { p_id: of.reqId, p_order: o.id, p_kind: of.kind, p_reason: r, p_code: of.code || null,
       p_cancel_kind: of.kind === "cancel_order" ? of.cancelKind : null, p_status: direct ? "approved" : "pending", p_ship: ship }));
     return t(direct ? "rev.doneDirect." + of.kind : "rev.doneRequest", { no: o.no }) + shipSavedText(ship);
   }
@@ -1858,7 +1871,7 @@
     if (!r) throw userErr("ship.voidReasonRequired");
     const x = (o.shippings || []).find(s => s.id === of.shipId);
     of.busy = true; renderOform();
-    await must(sb.from("return_shippings").update({ void_reason: r }).eq("id", of.shipId).select("id").single());
+    await mustW(sb.from("return_shippings").update({ void_reason: r }).eq("id", of.shipId).select("id").single());
     return t(x && x.fee && !x.fee.voided ? "ship.voidedFee" : "ship.voided", { no: o.no });
   }
   async function saveShipCost(o) {
@@ -1866,7 +1879,7 @@
     const amt = raw === "" ? null : Number(raw);
     if (amt !== null && (!Number.isInteger(amt) || amt < 0)) throw userErr("shipcost.invalid");
     of.busy = true; renderOform();
-    await must(sb.from("orders").update({ shipping_cost: amt }).eq("id", o.id).select("id").single());
+    await mustW(sb.from("orders").update({ shipping_cost: amt }).eq("id", o.id).select("id").single());
     return amt === null ? t("shipcost.cleared", { no: o.no }) : t("shipcost.done", { no: o.no, amount: money(amt) });
   }
   async function saveRedate(o) {
@@ -1874,7 +1887,7 @@
     if (!of.date) throw userErr("rev.redateDateRequired");
     if (!r) throw userErr("rev.redateReasonRequired");
     of.busy = true; renderOform();
-    await must(sb.from("orders").update({ delivery_on: of.date, delivery_date_reason: r }).eq("id", o.id).select("id").single());
+    await mustW(sb.from("orders").update({ delivery_on: of.date, delivery_date_reason: r }).eq("id", o.id).select("id").single());
     return t("rev.redateDone", { no: o.no, date: fmtDate(of.date) });
   }
   async function saveCancel(o) {
@@ -1888,7 +1901,7 @@
       if (ship) await insertShip(o, ship);
       return t("ocancel.doneDirect", { no: o.no }) + shipSavedText(ship);
     }
-    await must(sb.from("orders").update(Object.assign({ cancel_requested_at: new Date().toISOString() }, codes)).eq("id", o.id).select("id").single());
+    await mustW(sb.from("orders").update(Object.assign({ cancel_requested_at: new Date().toISOString() }, codes)).eq("id", o.id).select("id").single());
     return t("ocancel.doneRequest", { no: o.no });
   }
   // ---------- Giá vốn & lãi của một đơn (chỉ chủ) ----------
@@ -1955,11 +1968,11 @@
     // Soát chéo mục 10: trả hàng (kèm cước nếu có) ghi trong một lần gọi máy chủ, cùng một giao dịch.
     // Mã lần ghi tạo một lần khi mở ô; bấm lại sau khi mất mạng thì máy chủ trả kết quả cũ, không ghi lặp.
     if (ret) {
-      const res = await must(sb.rpc("hh86_ghi_tra_hang", { p_id: of.reqId, p_line: line.id, p_qty: q, p_reason: r, p_code: of.code || null,
+      const res = await mustW(sb.rpc("hh86_ghi_tra_hang", { p_id: of.reqId, p_line: line.id, p_qty: q, p_reason: r, p_code: of.code || null,
         p_status: st.status || "pending", p_ship: ship }));
       return t(res && res.status === "approved" ? "adj.savedApproved" : "adj.savedPending", { no: o.no }) + shipSavedText(ship);
     }
-    const saved = await must(sb.from("order_adjustments").insert(rows).select("id, status"));
+    const saved = await mustW(sb.from("order_adjustments").insert(rows).select("id, status"));
     return t(saved.every(x => x.status === "approved") ? "adj.savedApproved" : "adj.savedPending", { no: o.no }) + shipSavedText(ship);
   }
 
@@ -1977,7 +1990,7 @@
     const rows = entryFixRows(o, { reason, ...st });
     if (rows && L.onePriceViolation(o, rows)) throw userErr("adj.onePrice");
     of.busy = true; renderOform();
-    const saved = await must(sb.from("order_adjustments").insert(rows).select("status"));
+    const saved = await mustW(sb.from("order_adjustments").insert(rows).select("status"));
     return t(saved.every(x => x.status === "approved") ? "adj.savedApproved" : "adj.savedPending", { no: o.no });
   }
   // Các bản ghi Sửa ghi sai sẽ gửi (dùng chung cho lưu và xem trước). extra: lý do, trạng thái. Không có thay đổi thì null.
@@ -2113,23 +2126,23 @@
     let writeResult;
     try {
       if (x.type === "cancel")
-        await must(sb.from("orders").update(yes ? { status: "cancelled" } : { cancel_requested_at: null }).eq("id", x.o.id).select("id").single());
+        await mustW(sb.from("orders").update(yes ? { status: "cancelled" } : { cancel_requested_at: null }).eq("id", x.o.id).select("id").single());
       else if (x.type === "rate")
-        await must(sb.from("orders").update(yes ? { surcharge_bp: x.o.proposedBp } : { proposed_surcharge_bp: null }).eq("id", x.o.id).select("id").single());
+        await mustW(sb.from("orders").update(yes ? { surcharge_bp: x.o.proposedBp } : { proposed_surcharge_bp: null }).eq("id", x.o.id).select("id").single());
       else if (x.type === "profit") {
         if (!yes) throw new Error("no-reject");
-        await must(sb.from("orders").update({ profit_approved_at: new Date().toISOString() }).eq("id", x.o.id).select("id").single());
+        await mustW(sb.from("orders").update({ profit_approved_at: new Date().toISOString() }).eq("id", x.o.id).select("id").single());
       }
       else if (x.type === "pay")
-        await must(sb.from("payments").update({ status: yes ? "confirmed" : "rejected" }).eq("id", x.p.id).select("id").single());
+        await mustW(sb.from("payments").update({ status: yes ? "confirmed" : "rejected" }).eq("id", x.p.id).select("id").single());
       else if (x.type === "rev")
-        await must(sb.from("delivery_reversals").update({ status: yes ? "approved" : "rejected" }).eq("id", x.r.id).select("id").single());
+        await mustW(sb.from("delivery_reversals").update({ status: yes ? "approved" : "rejected" }).eq("id", x.r.id).select("id").single());
       else if (x.type === "refund")
-        await must(sb.from("refunds").update({ status: yes ? "approved" : "rejected" }).eq("id", x.f.id).select("id").single());
+        await mustW(sb.from("refunds").update({ status: yes ? "approved" : "rejected" }).eq("id", x.f.id).select("id").single());
       else if (x.type === "duse")
-        await must(sb.from("deposit_uses").update({ status: yes ? "approved" : "rejected" }).eq("id", x.u.id).select("id").single());
+        await mustW(sb.from("deposit_uses").update({ status: yes ? "approved" : "rejected" }).eq("id", x.u.id).select("id").single());
       else
-        await must(sb.from("order_adjustments").update({ status: yes ? "approved" : "rejected" }).in("id", x.g.rows.map(r => r.id)).select("id"));
+        await mustW(sb.from("order_adjustments").update({ status: yes ? "approved" : "rejected" }).in("id", x.g.rows.map(r => r.id)).select("id"));
       approveState.notice = x.type === "pay" ? t(yes ? "approve.donePayYes" : "approve.donePayNo", { amount: money(Number(x.p.amount)), name: x.c.name })
         : x.type === "duse" ? t(yes ? "approve.doneDuseYes" : "approve.doneDuseNo", { amount: money(Number(x.u.amount)), name: x.c.name })
         : x.type === "profit" ? t("approve.doneProfit", { no: x.o.no })
@@ -2172,7 +2185,7 @@
   async function saveBalanceCheck(cid, result, note, after) {
     balState.busy = true; balState.error = ""; after();
     try {
-      await must(sb.from("balance_checks").insert({ customer_id: cid, result, note: note || null }).select("id").single());
+      await mustW(sb.from("balance_checks").insert({ customer_id: cid, result, note: note || null }).select("id").single());
       balState.customerId = null; balState.bad = false; balState.busy = false;
       await reloadAll();
       return t(result === "ok" ? "bcheck.savedOk" : "bcheck.savedBad");
@@ -2349,20 +2362,20 @@
       if (!Number.isInteger(amount) || amount === 0) { mx.error = t("mx.needAmount"); return renderMonthly(); }
       if ((amount < 0 || cat.note_required) && !note) { mx.error = t(amount < 0 ? "mx.needNoteAdjust" : "mx.needNoteCat", { cat: cat.name }); return renderMonthly(); }
       return run(async () => {
-        await must(sb.from("monthly_expenses").insert({ month: mx.month + "-01", category_id: cat.id, amount, note: note || null }).select("id").single());
+        await mustW(sb.from("monthly_expenses").insert({ month: mx.month + "-01", category_id: cat.id, amount, note: note || null }).select("id").single());
         mx.form = { cat: mx.form.cat, amount: "", note: "" };
       }, t("mx.added", { cat: cat.name, amount: money(amount) }));
     }
     if (b.hasAttribute("data-mx-close")) {
       if (mx.confirm !== "close") { mx.confirm = "close"; return renderMonthly(); }
-      return run(() => must(sb.from("month_closes").insert({ month: mx.month + "-01", action: "close" }).select("id").single()),
+      return run(() => mustW(sb.from("month_closes").insert({ month: mx.month + "-01", action: "close" }).select("id").single()),
         t("mx.closed", { month: monthLower(mx.month) }));
     }
     if (b.hasAttribute("data-mx-reopen")) {
       if (!mx.reason.trim()) { mx.error = t("mx.needReason"); return renderMonthly(); }
       if (mx.confirm !== "reopen") { mx.confirm = "reopen"; return renderMonthly(); }
       const r = mx.reason.trim();
-      return run(async () => { await must(sb.from("month_closes").insert({ month: mx.month + "-01", action: "reopen", reason: r }).select("id").single()); mx.reason = ""; },
+      return run(async () => { await mustW(sb.from("month_closes").insert({ month: mx.month + "-01", action: "reopen", reason: r }).select("id").single()); mx.reason = ""; },
         t("mx.reopened", { month: monthLower(mx.month) }));
     }
   }
@@ -2496,7 +2509,7 @@
     if ((d.t || d.c) && !note) { rc.error = t("recon.needNote"); keep()(); return; }
     rc.busy = true; rc.error = "";
     try {
-      await must(sb.from("cash_checks").insert({ week_start: from, transfer_actual: Math.round(Number($("rc-transfer").value)),
+      await mustW(sb.from("cash_checks").insert({ week_start: from, transfer_actual: Math.round(Number($("rc-transfer").value)),
         cash_actual: Math.round(Number($("rc-cash").value)), note: note || null }).select("id").single());
       await reloadAll();
       rc.notice = t(d.t || d.c ? "recon.savedBad" : "recon.saved");
@@ -2651,7 +2664,7 @@
         const rl = $("s-refund").value.trim() === "" ? null : Number($("s-refund").value);
         if ((rl !== null && !(Number.isInteger(rl) && rl >= 0)) || !(rate >= 0 && rate <= 10000) || !(th > 0) || !(al >= 1 && al <= 10000) || !Number.isInteger(lim) || lim < 3 || lim > 50
           || !Number.isInteger(hide) || hide < 0 || hide > 30 || !(la >= 100) || !Number.isInteger(rd) || rd < 1 || rd > 365) return bad("settings.moneyInvalid");
-        await must(sb.from("settings").update({ default_surcharge_bp: rate, revenue_threshold: th, revenue_alert_bp: al, today_limit: lim,
+        await mustW(sb.from("settings").update({ default_surcharge_bp: rate, revenue_threshold: th, revenue_alert_bp: al, today_limit: lim,
           hide_days: hide, long_ago_factor_pct: la, refund_approval_threshold: rl, return_days: rd }).eq("id", 1).select("id").single());
         await reloadAll(); todayState.shown = todayLimit();
         setMsg(sec2, true, t("settings.moneySaved"));
@@ -2663,7 +2676,7 @@
         if (upd.bank_account_no && !/^[0-9A-Za-z]{1,19}$/.test(upd.bank_account_no)) return bad("settings.bankAccountInvalid");
         const S = D.raw.settings;
         if (SHOP_FIELDS.every(([k]) => (S[k] || null) === upd[k])) return bad("settings.nothing");
-        await must(sb.from("settings").update(upd).eq("id", 1).select("id").single());
+        await mustW(sb.from("settings").update(upd).eq("id", 1).select("id").single());
         st.shopDraft = null;
         await reloadAll();
         setMsg(sec2, true, t("settings.shopSaved"));
@@ -2677,7 +2690,7 @@
         if ([...ws, ...rs].some(i => !(Number(i.value) >= 0) || Math.round(Number(i.value)) !== Number(i.value))) return bad("settings.priceInvalid");
         const rows = ws.flatMap(i => wGroups.map(g => ({ group_code: g, sku: i.dataset.swholesale, price: Number(i.value), effective_from: D.today })))
           .concat(rs.map(i => ({ group_code: L.RETAIL_GROUP, sku: i.dataset.sretail, price: Number(i.value), effective_from: D.today })));
-        await must(sb.from("group_prices").insert(rows).select("id"));
+        await mustW(sb.from("group_prices").insert(rows).select("id"));
         await reloadAll();
         setMsg(sec2, true, t("settings.pricesSaved", { n: ws.length + rs.length }));
       } else if (sec === "costs") {
@@ -2688,8 +2701,8 @@
         if (!cs.length && !mmChanged) return bad("settings.costsNone");
         if (cs.some(i => !(Number(i.value) >= 0) || Math.round(Number(i.value)) !== Number(i.value))) return bad("settings.priceInvalid");
         if (mmChanged && (!Number.isInteger(mm) || mm < 0)) return bad("settings.minMarginInvalid");
-        if (cs.length) await must(sb.from("product_costs").insert(cs.map(i => ({ sku: i.dataset.scost, cost: Number(i.value), effective_from: D.today }))).select("id"));
-        if (mmChanged) await must(sb.from("settings").update({ min_margin_per_kg: mm }).eq("id", 1).select("id").single());
+        if (cs.length) await mustW(sb.from("product_costs").insert(cs.map(i => ({ sku: i.dataset.scost, cost: Number(i.value), effective_from: D.today }))).select("id"));
+        if (mmChanged) await mustW(sb.from("settings").update({ min_margin_per_kg: mm }).eq("id", 1).select("id").single());
         await reloadAll();
         setMsg(sec2, true, cs.length ? t("settings.costsSaved", { n: cs.length }) : t("settings.minMarginSaved"));
       } else if (sec === "groups") {
@@ -2699,7 +2712,7 @@
         }).filter(x => x.cycle !== x.g.default_cycle_days || x.pay !== x.g.default_pay_days);
         if (!changes.length) return bad("settings.nothing");
         if (changes.some(x => (x.cycle !== null && (!Number.isInteger(x.cycle) || x.cycle < 1)) || !Number.isInteger(x.pay) || x.pay < 0)) return bad("settings.groupsInvalid");
-        for (const x of changes) await must(sb.from("customer_groups").update({ default_cycle_days: x.cycle, default_pay_days: x.pay }).eq("code", x.g.code).select("code").single());
+        for (const x of changes) await mustW(sb.from("customer_groups").update({ default_cycle_days: x.cycle, default_pay_days: x.pay }).eq("code", x.g.code).select("code").single());
         await reloadAll();
         setMsg(sec2, true, t("settings.groupsSaved", { n: changes.length }));
       } else if (sec === "names") {
@@ -2713,7 +2726,7 @@
           const upd = {};
           if (x.name !== x.p.name) upd.name = x.name;
           if (x.slip !== (x.p.slip_name || null)) upd.slip_name = x.slip;
-          await must(sb.from("products").update(upd).eq("sku", x.p.sku).select("sku").single());
+          await mustW(sb.from("products").update(upd).eq("sku", x.p.sku).select("sku").single());
         }
         await reloadAll();
         setMsg(sec2, true, t("settings.namesSaved", { n: changes.length }));
@@ -2722,7 +2735,7 @@
         if (!sku || !name) return bad("settings.newRequired");
         if (!/^[A-Z0-9][A-Z0-9-]{1,19}$/.test(sku)) return bad("settings.skuInvalid");
         if (D.raw.products.some(p => p.sku === sku)) return bad("settings.skuTaken");
-        await must(sb.from("products").insert({ sku, name, base_unit: $("s-new-unit").value }).select("sku").single());
+        await mustW(sb.from("products").insert({ sku, name, base_unit: $("s-new-unit").value }).select("sku").single());
         await reloadAll();
         setMsg(sec2, true, t("settings.added", { name }));
       } else if (sec === "ecats") {
@@ -2740,7 +2753,7 @@
           if (x.name !== x.c.name) upd.name = x.name;
           if (x.sal !== x.c.is_salary) upd.is_salary = x.sal;
           if (x.note !== x.c.note_required) upd.note_required = x.note;
-          await must(sb.from("expense_categories").update(upd).eq("id", x.c.id).select("id").single());
+          await mustW(sb.from("expense_categories").update(upd).eq("id", x.c.id).select("id").single());
         }
         await reloadAll();
         setMsg(sec2, true, t("ecat.saved", { n: changes.length }));
@@ -2749,7 +2762,7 @@
         if (!name) return bad("ecat.nameRequired");
         if ((D.expCats || []).some(c => c.name.trim().toLowerCase() === name.toLowerCase())) return bad("ecat.nameTaken");
         const order = Math.max(0, ...(D.expCats || []).map(c => Number(c.sort_order) || 0)) + 10;
-        await must(sb.from("expense_categories").insert({ name, is_salary: $("s-ec-sal").checked, note_required: $("s-ec-note").checked, sort_order: order }).select("id").single());
+        await mustW(sb.from("expense_categories").insert({ name, is_salary: $("s-ec-sal").checked, note_required: $("s-ec-note").checked, sort_order: order }).select("id").single());
         await reloadAll();
         setMsg(sec2, true, t("ecat.added", { name }));
       }
@@ -2760,7 +2773,7 @@
     const c = (D.expCats || []).find(x => String(x.id) === String(id)); if (!c) return;
     st.notice = {}; st.error = {};
     try {
-      await must(sb.from("expense_categories").update({ is_active: !c.is_active }).eq("id", c.id).select("id").single());
+      await mustW(sb.from("expense_categories").update({ is_active: !c.is_active }).eq("id", c.id).select("id").single());
       await reloadAll();
       setMsg("ecats", true, t(c.is_active ? "settings.hidden" : "settings.shown", { name: c.name }));
     } catch (er) { setMsg("ecats", false, t("settings.failed", { reason: reason(er) })); }
@@ -2770,7 +2783,7 @@
     const p = D.raw.products.find(x => x.sku === sku); if (!p) return;
     st.notice = {}; st.error = {};
     try {
-      await must(sb.from("products").update({ is_active: !p.is_active }).eq("sku", sku).select("sku").single());
+      await mustW(sb.from("products").update({ is_active: !p.is_active }).eq("sku", sku).select("sku").single());
       await reloadAll();
       setMsg("products", true, t(p.is_active ? "settings.hidden" : "settings.shown", { name: p.name }));
     } catch (er) { setMsg("products", false, t("settings.failed", { reason: reason(er) })); }
@@ -3265,7 +3278,7 @@
     try {
       // Lấy toàn bộ mã đang có (kể cả khách mình không thấy thì máy chủ vẫn chặn trùng) rồi tạo mã kế tiếp.
       const code = L.nextCustomerCode(D.customers.map(c => c.code));
-      const row = await must(sb.from("customers").insert({ code, name, phone, group_code: group, owner_id: me.id, status: "active" })
+      const row = await mustW(sb.from("customers").insert({ code, name, phone, group_code: group, owner_id: me.id, status: "active" })
         .select("id, code, name, group_code, owner_id, status, phone, area, delivery_place, manual_cycle_days, pay_days, surcharge_bp").single());
       const c = { id: row.id, code: row.code, name: row.name, group: row.group_code, phone: row.phone || "", area: row.area,
         status: row.status, owner: me.full_name, debt: 0, debtDue: null, lastBuy: null, orderCount: 0, medianCycle: null,
@@ -3317,7 +3330,7 @@
       created = await step(t("step.createOrder"), sb.from("orders").insert(head).select("order_no").single());
       const lineIds = lines.map(() => crypto.randomUUID());
       await step(t("step.orderLines"), sb.from("order_lines").insert(lines.map((l, i) => ({ id: lineIds[i], order_id: id, sku: l.sku, unit: productOf(l.sku).unit,
-        qty_ordered: l.qty, unit_price: l.price, price_source: L.sourceToSave(D, c, l.sku, l.price, l.source) }))));
+        qty_ordered: l.qty, unit_price: l.price, price_source: L.sourceToSave(D, c, l.sku, l.price, l.source) }))).select("id"));
       // Chủ: máy chủ đã tự điền giá vốn (riêng của khách hoặc của sản phẩm). Dòng nào chủ chỉnh khác đi (hoặc ghi chú nguyên liệu) thì ghi thêm.
       if (isOwner()) {
         const costRows = lines.map((l, i) => {
@@ -3339,7 +3352,7 @@
           paidAmount = L.paidNowAmount(o.paidAmount, Number(saved.grand_total));
           // Soát chéo mục 11: tổng phải trả bằng 0 thì không tạo khoản thu 0 đ.
           if (paidAmount > 0) {
-            const p = await must(sb.from("payments").insert({ customer_id: c.id, order_id: id, amount: paidAmount, method: o.paidMethod,
+            const p = await mustW(sb.from("payments").insert({ customer_id: c.id, order_id: id, amount: paidAmount, method: o.paidMethod,
               status: "confirmed" }).select("status").single());
             payPending = p.status === "pending";
           }

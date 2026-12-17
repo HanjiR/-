@@ -57,8 +57,13 @@
     if (!er) return "failed";
     const st = typeof er === "object" ? (er.httpStatus !== undefined ? er.httpStatus : er.status) : undefined;
     if (st !== undefined && st !== null && UNKNOWN_HTTP.includes(Number(st))) return "unknown";
+    // Phản hồi đọc không được (Codex d210c5c..0514ca9 lỗi 2): 2xx mà JSON hỏng hoặc thiếu kết quả bắt buộc → máy chủ có thể đã ghi.
+    if (er && typeof er === "object" && er.hh86Unreadable) return "unknown";
+    if (st !== undefined && st !== null && Number(st) >= 200 && Number(st) < 300) return "unknown";
     // Có mã lỗi của PostgreSQL/PostgREST: máy chủ đã trả lời (giao dịch đã hủy, không ghi gì).
     if (er && typeof er === "object" && /^([0-9A-Z]{5}|PGRST\d+)$/.test(String(er.code || ""))) return "failed";
+    // 5xx không có mã của PostgreSQL/PostgREST (lỗi của cổng trung gian, chuỗi lỗi): không chắc máy chủ chưa ghi.
+    if (st !== undefined && st !== null && Number(st) >= 500) return "unknown";
     return UNKNOWN_MSG.test(String((er && er.message) || er || "")) ? "unknown" : "failed";
   }
 
