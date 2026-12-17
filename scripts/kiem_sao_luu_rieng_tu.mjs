@@ -23,7 +23,8 @@ const BODY = JSON.stringify({
   totals: TOTALS,
 });
 
-function run(folder) {
+// resp(url): trả {code, text} giả cho từng lần gọi Supabase; mặc định thành công.
+function run(folder, resp) {
   const logs = [], created = [], calls = [];
   const props = { SUPABASE_URL: "https://vidugia.supabase.co", SUPABASE_SECRET_KEY: ["sb", "secret", "gia"].join("_")  /* khóa giả, ghép lúc chạy để bộ kiểm khóa không báo nhầm */, THU_MUC_ID: "f1", SO_BANG_LAN_TRUOC: "2" };
   const Access = { PRIVATE: "PRIVATE", ANYONE: "ANYONE", ANYONE_WITH_LINK: "ANYONE_WITH_LINK", DOMAIN: "DOMAIN", DOMAIN_WITH_LINK: "DOMAIN_WITH_LINK" };
@@ -33,7 +34,9 @@ function run(folder) {
   }, folder(Access));
   const ctx = vm.createContext({
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = v; } }) },
-    UrlFetchApp: { fetch: (url, o) => { calls.push(url.split("/").pop()); return { getResponseCode: () => 200, getContentText: () => (/xuat$/.test(url) ? BODY : "42") }; } },
+    UrlFetchApp: { fetch: (url, o) => { calls.push(url.split("/").pop());
+      const r = (resp && resp(url)) || { code: 200, text: /xuat$/.test(url) ? BODY : "42" };
+      return { getResponseCode: () => r.code, getContentText: () => r.text }; } },
     DriveApp: { Access, getFolderById: () => f, createFolder: () => f, getRootFolder: () => ({ getOwner: () => user(CHU) }) },
     Session: { getEffectiveUser: () => user(CHU), getActiveUser: () => user(CHU) },
     Utilities: { formatDate: () => "2026-12-17-0200" },
@@ -74,6 +77,27 @@ for (const [name, mk] of cases) {
 // Chủ có trong danh sách người sửa (Drive đôi khi trả cả chủ): vẫn là riêng tư.
 const b = run(A => Object.assign(priv(A), { getEditors: () => [user(CHU)], getViewers: () => [user(CHU.toUpperCase())] }));
 ok("Danh sách người có quyền chỉ có chủ: vẫn ghi file", !b.err && b.created.length === 1, b);
+
+// ---------- Codex a4e581a mục 8: báo lỗi chỉ có mã HTTP, tên hàm, mã lỗi đã lọc; không lọt nội dung phản hồi thô ----------
+const LEAK = /12500000|12\.500\.000|test@example\.com|total/;
+const e1 = run(priv, url => /xuat$/.test(url) ? { code: 500, text: JSON.stringify({ total: 12500000, email: "test@example.com" }) } : null);
+ok("Supabase lỗi 500 kèm số tiền, email trong phản hồi: có báo lỗi", !!e1.err, e1.err);
+ok("Báo lỗi có mã HTTP và tên hàm", /500/.test(e1.err || "") && /hh86_sao_luu_xuat/.test(e1.err || ""), e1.err);
+ok("Báo lỗi KHÔNG có số tiền 12500000, email test@example.com, chữ total", !LEAK.test(e1.err || "") && !LEAK.test(e1.logs.join(" ")), e1.err);
+ok("Lỗi khi xuất: không ghi file", e1.created.length === 0, e1.created);
+const e2 = run(priv, url => /xuat$/.test(url) ? { code: 400, text: JSON.stringify({ code: "P0001", message: "HH86_NOT_ALLOWED total=12500000 email=test@example.com", details: "total=12500000", hint: null }) } : null);
+ok("Lỗi PostgREST: giữ mã lỗi đã lọc (P0001, HH86_NOT_ALLOWED)", /P0001/.test(e2.err || "") && /HH86_NOT_ALLOWED/.test(e2.err || ""), e2.err);
+ok("Lỗi PostgREST: không lọt số tiền, email trong message/details", !LEAK.test(e2.err || ""), e2.err);
+const e3 = run(priv, url => /xuat$/.test(url) ? { code: 401, text: JSON.stringify({ code: "<script>" + "x".repeat(300), message: "test@example.com" }) } : null);
+ok("Mã lỗi lạ (không đúng dạng) bị bỏ, không lọt email", !!e3.err && !/test@example\.com|<script>|xxxx/.test(e3.err), e3.err);
+// Ghi nhật ký sao lưu trả về nội dung lạ (không phải số dòng): nhật ký chạy không in nội dung đó.
+const e4 = run(priv, url => /ghi_nhat_ky$/.test(url) ? { code: 200, text: JSON.stringify({ total: 12500000, email: "test@example.com" }) } : null);
+ok("Phản hồi ghi nhật ký lạ: vẫn sao lưu xong, nhật ký chạy không in nội dung phản hồi", !e4.err && e4.created.length === 1 && !LEAK.test(e4.logs.join(" ")), e4.logs);
+
+// ---------- Codex a4e581a mục 4: quyền đọc email tài khoản (Session.getEffectiveUser().getEmail()) ----------
+const manifest = JSON.parse(readFileSync(join(ROOT, "sao-luu-tu-dong", "appsscript.json"), "utf8"));
+ok("appsscript.json xin quyền userinfo.email (để đọc email tài khoản đang chạy khi kiểm thư mục riêng tư)",
+  (manifest.oauthScopes || []).includes("https://www.googleapis.com/auth/userinfo.email"), manifest.oauthScopes);
 
 console.log(`Sao lưu tự động (riêng tư, nhật ký): ${pass} đạt, ${fail} không đạt`);
 process.exit(fail ? 1 : 0);
