@@ -292,34 +292,36 @@
     // Bán hàng không có ba số này; cảnh báo lãi thấp chỉ hiện cạnh giá vốn, mà bán hàng không thấy giá vốn.
     const secret = costRole ? await must(sb.rpc("hh86_cai_dat_rieng")) : null;
     Object.assign(settings, { min_margin_per_kg: null, refund_approval_threshold: null, revenue_threshold: null }, secret || {});
-    D = L.buildModel({ settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles, payments, allocations, credits, adjustments, releases, reversals, refunds,
+    const N = L.buildModel({ settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles, payments, allocations, credits, adjustments, releases, reversals, refunds,
       productCosts, lineCosts, expenses, shippings, feeLinks, returned, damageLinks, rgCosts }, today);
-    D.shippings = shippings;
-    D.longAgoPct = settings.long_ago_factor_pct;
-    D.hideDays = settings.hide_days;
-    D.returnDays = settings.return_days || L.RETURN_DAYS;
-    D.rgSince = rgSince || null;
-    D.contacts = contacts;
-    D.balances = balances;
+    N.shippings = shippings;
+    N.longAgoPct = settings.long_ago_factor_pct;
+    N.hideDays = settings.hide_days;
+    N.returnDays = settings.return_days || L.RETURN_DAYS;
+    N.rgSince = rgSince || null;
+    N.contacts = contacts;
+    N.balances = balances;
     // Phần 3: khoản thu thô (cho mục Chờ duyệt), lần trừ cọc, cọc đang giữ.
-    D.payments = payments;
-    D.depositUses = depositUses;
-    D.depositsHeld = depositsHeld.map(x => ({ paymentId: x.payment_id, customerId: x.customer_id, orderId: x.order_id, paidOn: x.paid_on,
+    N.payments = payments;
+    N.depositUses = depositUses;
+    N.depositsHeld = depositsHeld.map(x => ({ paymentId: x.payment_id, customerId: x.customer_id, orderId: x.order_id, paidOn: x.paid_on,
       amount: Number(x.amount), used: Number(x.used), pending: Number(x.pending), held: Math.max(0, Number(x.held)),
       refunded: Number(x.refunded) || 0, refundPending: Number(x.refund_pending) || 0 }));
     // Hoàn tiền cho khách (07/12/2026): danh sách lần hoàn, ngưỡng kế toán tự làm (trống = mọi lần chờ chủ duyệt).
-    D.refunds = refunds;
-    D.refundLimit = settings.refund_approval_threshold === null || settings.refund_approval_threshold === undefined ? null : Number(settings.refund_approval_threshold);
-    D.names = Object.fromEntries(profiles.map(p => [p.id, p.full_name]));
+    N.refunds = refunds;
+    N.refundLimit = settings.refund_approval_threshold === null || settings.refund_approval_threshold === undefined ? null : Number(settings.refund_approval_threshold);
+    N.names = Object.fromEntries(profiles.map(p => [p.id, p.full_name]));
     // Phần 4: đối chiếu, cài đặt.
-    D.balanceChecks = balanceChecks;
-    D.lastCheck = L.latestBalanceChecks(balanceChecks);
-    D.cashChecks = cashChecks;
-    D.todayLimit = settings.today_limit || 10;
-    D.raw = { settings, groups, products, groupPrices, costs: productCosts };
-    D.expCats = expCats;
-    D.monthlyExp = monthlyExp;
-    D.closes = closes;
+    N.balanceChecks = balanceChecks;
+    N.lastCheck = L.latestBalanceChecks(balanceChecks);
+    N.cashChecks = cashChecks;
+    N.todayLimit = settings.today_limit || 10;
+    N.raw = { settings, groups, products, groupPrices, costs: productCosts };
+    N.expCats = expCats;
+    N.monthlyExp = monthlyExp;
+    N.closes = closes;
+    // Không gán D ở đây: chỗ gọi quyết định (chỉ lần tải mới nhất được cập nhật dữ liệu, Codex 3f471f7 mục 2).
+    return N;
   }
 
   async function enterApp() {
@@ -333,7 +335,7 @@
       if (!prof || !prof.is_active) { await sb.auth.signOut(); showLogin("login.noAccess"); return; }
       me = prof;
       entered = true;
-      await loadData();
+      D = await loadData();
     } catch (err) {
       $("boot").hidden = true;
       $("load-error").textContent = reason(err);
@@ -669,23 +671,35 @@
   // trước lần ghi. Trả false; ẩn mọi số cũ (màn chính và các bảng mở lên, trừ thông báo "đã lưu"), báo "Đã ghi, nhưng chưa tải lại được
   // số nợ, hãy tải lại trang" kèm nút tải lại. Chỗ gọi không được đưa ra thông báo nào dựa trên số mới.
   let staleData = false;
-  async function reloadAll() {
-    try { await loadData(); }
-    catch (er) {
-      if (er instanceof StaleSession) return false;   // đã rời phiên: trang sắp tải lại, không đánh dấu gì
-      staleData = true;
-      document.body.classList.add("stale-data");
-      $("data-error").innerHTML = `${esc(t("app.reloadFailed"))} <span class="small">(${esc(reason(er))})</span> <button type="button" class="secondary" data-reload-page>${esc(t("app.reloadPage"))}</button>`;
-      $("data-error").hidden = false;
-      return false;
-    }
-    if (staleData) { staleData = false; document.body.classList.remove("stale-data"); }
-    $("data-error").hidden = true;
-    renderFilters(); renderCustomers();
-    if (state.screen === "today") renderToday();
-    if (state.screen === "report") renderReport();
-    if (state.screen === "recon") renderReconBalance();
-    return true;
+  // Codex 3f471f7 mục 2: mỗi lần tải lại có số thứ tự. Chỉ lần MỚI NHẤT được thay dữ liệu và gỡ cảnh báo; lần cũ về muộn
+  // (thành công hay thất bại) bị bỏ, và trả về kết quả của lần mới nhất.
+  let reloadSeq = 0, reloadLatest = Promise.resolve(true);
+  function reloadAll() {
+    const my = ++reloadSeq;
+    const run = (async () => {
+      let N;
+      try { N = await loadData(); }
+      catch (er) {
+        if (my !== reloadSeq) return reloadLatest;
+        if (er instanceof StaleSession) return false;   // đã rời phiên: trang sắp tải lại, không đánh dấu gì
+        staleData = true;
+        document.body.classList.add("stale-data");
+        $("data-error").innerHTML = `${esc(t("app.reloadFailed"))} <span class="small">(${esc(reason(er))})</span> <button type="button" class="secondary" data-reload-page>${esc(t("app.reloadPage"))}</button>`;
+        $("data-error").hidden = false;
+        return false;
+      }
+      if (my !== reloadSeq) return reloadLatest;
+      D = N;
+      if (staleData) { staleData = false; document.body.classList.remove("stale-data"); }
+      $("data-error").hidden = true;
+      renderFilters(); renderCustomers();
+      if (state.screen === "today") renderToday();
+      if (state.screen === "report") renderReport();
+      if (state.screen === "recon") renderReconBalance();
+      return true;
+    })();
+    reloadLatest = run;
+    return run;
   }
 
   // ---------- Màn Hôm nay (phần 1): Gọi, Đã nhắc, Hẹn ngày, Ghi phản hồi ----------
@@ -1002,7 +1016,8 @@
         // Soát chéo mục 3: để nguyên ngày mặc định thì không gửi, máy chủ đặt hôm nay theo giờ Việt Nam.
         ...($("pay-date").value && $("pay-date").value !== $("pay-date").dataset.def ? { paid_on: $("pay-date").value } : {}), status: "confirmed", is_deposit: dep, order_id: $("pay-target").value || null }).select("status").single());
       $("pay").hidden = true;
-      await reloadAll();
+      // Tải lại thất bại (hoặc có lần tải mới hơn thất bại): không báo số còn nợ từ số cũ; reloadAll đã báo "Đã ghi, nhưng chưa tải lại…".
+      if (!(await reloadAll())) return;
       const c2 = findCustomer(c.id);
       openCustomer(c.id, dep ? t(row.status === "pending" ? "dep.pending" : "dep.done", { amount: money(amount) })
         : row.status === "pending" ? t("pay.pending")
@@ -3246,12 +3261,13 @@
         : t("order.saveFailed", { reason: reason(er) });
       $("save-error").hidden = false;
     } finally {
-      state.busy = false;
-      $("save-order").textContent = t("order.save");
-      renderTotals();
+      // Codex 3f471f7 mục 2: ghi được thì giữ khóa nút "Lưu đơn" đến khi tải lại xong (tránh bấm lưu lần nữa trên số cũ).
+      if (!saved) { state.busy = false; $("save-order").textContent = t("order.save"); renderTotals(); }
     }
     if (!saved) return;
-    const fresh = await reloadAll();
+    let fresh;
+    try { fresh = await reloadAll(); }
+    finally { state.busy = false; $("save-order").textContent = t("order.save"); renderTotals(); }
     showSaved(saved, tt, { id, delivered, paidNow, payErr, payPending, paidAmount, creditBefore, customerId: c.id, fresh });
   }
   function showSaved(saved, tt, x) {
