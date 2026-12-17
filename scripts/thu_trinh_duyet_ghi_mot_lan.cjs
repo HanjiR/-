@@ -6,6 +6,7 @@
 // Máy chủ Supabase là máy chủ giả trong bộ thử; không gọi máy chủ thật. Mọi tên, số điện thoại, số tiền là dữ liệu giả.
 // Chạy: node scripts/thu_trinh_duyet_ghi_mot_lan.cjs   (dùng Playwright và Chromium có sẵn trong máy làm việc)
 const { chromium } = require("playwright");
+const dem = require("./mock_dem.cjs");
 const http = require("http"), fs = require("fs"), path = require("path");
 
 const APP = path.join(__dirname, "..", "app");
@@ -110,7 +111,7 @@ async function run(browser, role) {
   let dropNext = null, conflictNext = null, busyNext = false, splitNext = false;   // tên hàm máy chủ sẽ "mất mạng" ở lần gọi kế tiếp
   pg.on("pageerror", e => errs.push(e.message));
   pg.on("console", m => { if (m.type() === "error" && !/Failed to fetch|net::ERR_FAILED|TypeError: Failed|status of 40[09]/.test(m.text())) errs.push(m.text()); });
-  await pg.route("https://mock.supabase.co/**", async rt => {
+  await pg.route("https://mock.supabase.co/**", async rt0 => { const rt = dem(rt0);
     const req = rt.request(), u = new URL(req.url());
     if (u.pathname.startsWith("/auth/v1/user")) return rt.fulfill({ json: { id: U, aud: "authenticated", role: "authenticated", email: "chu@vidu.test" } });
     if (u.pathname.startsWith("/auth/")) return rt.fulfill({ json: {} });

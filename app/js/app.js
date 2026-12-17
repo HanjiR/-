@@ -3,6 +3,8 @@
 "use strict";
 (function () {
   const L = window.HH86Logic;
+  // Mã phiên bản của bản đóng gói (app/build.mjs gắn cùng mã vào trang chính, logic.js, vi.js, sw.js).
+  const BUILD = /* hh86-build */ "__HH86_BUILD__";
   let M = {};          // chữ giao diện
   let D = null;        // dữ liệu đã gom cho 2 màn
   let sb = null;       // kết nối Supabase
@@ -210,55 +212,93 @@
   }
 
   // ---------- nạp dữ liệu ----------
+  // Codex 5ebca6e mục 1 (17/12/2026): Supabase trả tối đa 1.000 dòng mỗi lần hỏi (project thử: không đọc được cài đặt, coi là 1.000)
+  // và cắt âm thầm. Mọi bảng tải cả bảng đều tải theo trang, theo thứ tự ổn định (khóa riêng của dòng ở cuối), và đếm số dòng thật
+  // ngay lần đầu. Tải được ít hơn số đếm, trùng dòng, hoặc máy chủ không trả số đếm: dừng, báo "dữ liệu chưa đủ",
+  // không tính lãi, không hiện số nào từ dữ liệu thiếu (thà chặn nhầm còn hơn tính sai tiền).
+  const PAGE = 1000;
+  class Incomplete extends Error { constructor(what) { super("HH86_DATA_INCOMPLETE " + what); } }
+  async function all(make, order, key) {
+    const rows = [], seen = new Set();
+    let total = null;
+    for (let guard = 0; guard < 10000; guard++) {
+      let q = make(total === null);
+      order.forEach(o => { q = Array.isArray(o) ? q.order(o[0], o[1]) : q.order(o); });
+      const e = epoch;
+      const { data, error, count } = await q.range(rows.length, rows.length + PAGE - 1);
+      if (e !== epoch) throw new StaleSession("stale");
+      if (error) throw error;
+      if (total === null) {
+        if (typeof count !== "number") throw new Incomplete(key.table + " (không có số đếm)");
+        total = count;
+      }
+      (data || []).forEach(r => {
+        const k = key.cols.map(c => r[c]).join("|");
+        if (seen.has(k)) throw new Incomplete(key.table + " (trùng dòng)");
+        seen.add(k); rows.push(r);
+      });
+      if (rows.length >= total || !(data || []).length) break;
+    }
+    if (rows.length !== total) throw new Incomplete(`${key.table} (${rows.length}/${total})`);
+    return rows;
+  }
+  // Bảng: tbl, cột, thứ tự hiển thị (nếu cần), khóa riêng (luôn thêm vào cuối thứ tự), lọc thêm.
+  const tbl = (name, cols, opt) => {
+    opt = opt || {};
+    const key = opt.key || ["id"];
+    return all(first => { const q = sb.from(name).select(cols, first ? { count: "exact" } : undefined); return opt.where ? opt.where(q) : q; },
+      (opt.order || []).concat(key), { table: name, cols: key });
+  };
+  const rpcAll = (fn, key) => all(first => sb.rpc(fn, {}, first ? { count: "exact" } : undefined), key, { table: fn, cols: key });
   async function loadData() {
     const today = L.todayLocal();
     const [settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles] = await Promise.all([
       must(sb.from("settings").select("default_surcharge_bp, long_ago_factor_pct, hide_days, revenue_alert_bp, today_limit, return_days, shop_name, shop_address, shop_phone, shop_tax_code, bank_bin, bank_account_no, bank_account_name").eq("id", 1).single()),
-      must(sb.from("customer_groups").select("code, name, default_cycle_days, default_pay_days, is_active").order("name")),
-      must(sb.from("products").select("sku, name, slip_name, base_unit, is_active").order("sku")),
-      must(sb.from("group_prices").select("id, group_code, sku, price, effective_from")),
-      must(sb.from("customers").select("id, code, name, group_code, owner_id, status, phone, area, delivery_place, manual_cycle_days, pay_days, surcharge_bp")),
-      must(sb.from("promises").select("customer_id, kind, sku, promised_price, promised_on, status").eq("kind", "price").eq("status", "open")),
-      must(sb.from("orders").select("id, order_no, customer_id, status, delivery_on, delivery_place, delivered_at, delivered_by, shipping_payer, shipping_cost, surcharge_bp, goods_total, surcharge_total, grand_total, discount_total, cancel_requested_at, cancel_requested_by, cancel_reason, cancel_reason_code, cancel_kind, cancelled_at, cancelled_by, proposed_surcharge_bp, profit_approved_at, profit_approved_by, created_by, created_at, ordered_on, delivery_date_reason")),
-      must(sb.from("order_lines").select("id, order_id, sku, unit, qty_ordered, unit_price, line_amount, removed_at, price_source, created_at").order("created_at").order("id")),
-      must(sb.from("receivable_balances").select("id, order_id, customer_id, source_kind, arisen_on, due_on, goods_due, surcharge_due, total_outstanding, goods_paid, surcharge_paid, voided_at")),
-      must(sb.from("profiles").select("id, full_name")),
+      tbl("customer_groups", "code, name, default_cycle_days, default_pay_days, is_active", { order: ["name"], key: ["code"] }),
+      tbl("products", "sku, name, slip_name, base_unit, is_active", { key: ["sku"] }),
+      tbl("group_prices", "id, group_code, sku, price, effective_from"),
+      tbl("customers", "id, code, name, group_code, owner_id, status, phone, area, delivery_place, manual_cycle_days, pay_days, surcharge_bp"),
+      tbl("promises", "id, customer_id, kind, sku, promised_price, promised_on, status", { where: q => q.eq("kind", "price").eq("status", "open") }),
+      tbl("orders", "id, order_no, customer_id, status, delivery_on, delivery_place, delivered_at, delivered_by, shipping_payer, shipping_cost, surcharge_bp, goods_total, surcharge_total, grand_total, discount_total, cancel_requested_at, cancel_requested_by, cancel_reason, cancel_reason_code, cancel_kind, cancelled_at, cancelled_by, proposed_surcharge_bp, profit_approved_at, profit_approved_by, created_by, created_at, ordered_on, delivery_date_reason"),
+      tbl("order_lines", "id, order_id, sku, unit, qty_ordered, unit_price, line_amount, removed_at, price_source, created_at", { order: ["created_at"] }),
+      tbl("receivable_balances", "id, order_id, customer_id, source_kind, arisen_on, due_on, goods_due, surcharge_due, total_outstanding, goods_paid, surcharge_paid, voided_at"),
+      tbl("profiles", "id, full_name"),
     ]);
     const [payments, allocations, credits, contacts, adjustments, depositUses, depositsHeld, balanceChecks, cashChecks, releases, reversals, refunds, shippings, feeLinks, returned, damageLinks] = await Promise.all([
-      must(sb.from("payments").select("id, customer_id, order_id, paid_on, amount, method, status, is_deposit, created_at, created_by")),
-      must(sb.from("payment_allocations").select("payment_id, receivable_id, goods_part, surcharge_part, release_id")),
-      must(sb.from("customer_credits").select("customer_id, credit, refund_pending")),
-      must(sb.from("contacts").select(CONTACT_COLS).order("contacted_at", { ascending: false })),
-      must(sb.from("order_adjustments").select("id, order_line_id, kind, sku, unit_price, qty_change, goods_change, surcharge_change, reason, reason_code, status, created_at, created_by, approved_by, approved_at")
-        .order("approved_at", { nullsFirst: false }).order("created_at").order("id")),
-      must(sb.from("deposit_uses").select("id, customer_id, payment_id, order_id, amount, status, created_at, created_by, decided_by")),
-      must(sb.from("deposits_held").select("payment_id, customer_id, order_id, paid_on, amount, used, pending, held, refunded, refund_pending")),
-      must(sb.from("balance_checks").select("id, customer_id, balance_app, result, note, created_at, created_by").order("created_at", { ascending: false })),
-      must(sb.from("cash_checks").select("id, week_start, pay_transfer_app, pay_cash_app, deposit_transfer_app, deposit_cash_app, refund_transfer_app, refund_cash_app, ship_transfer_app, ship_cash_app, transfer_actual, cash_actual, note, created_at, created_by").order("created_at", { ascending: false })),
-      must(sb.from("credit_releases").select("id, customer_id, receivable_id, order_id, payment_id, goods_part, surcharge_part, to_deposit, source, reason, created_at, created_by")),
-      must(sb.from("delivery_reversals").select("id, order_id, customer_id, kind, reason, reason_code, cancel_kind, status, decision_note, month_closed, old_delivered_at, old_delivery_on, old_amount, old_shipping_cost, old_shipping_payer, created_at, created_by, decided_at, decided_by")),
-      must(sb.from("refunds").select("id, customer_id, kind, payment_id, amount, method, reason, note, status, decision_note, refunded_on, decided_at, decided_by, created_at, created_by")),
+      tbl("payments", "id, customer_id, order_id, paid_on, amount, method, status, is_deposit, created_at, created_by"),
+      tbl("payment_allocations", "id, payment_id, receivable_id, goods_part, surcharge_part, release_id"),
+      tbl("customer_credits", "customer_id, credit, refund_pending", { key: ["customer_id"] }),
+      tbl("contacts", CONTACT_COLS, { order: [["contacted_at", { ascending: false }]] }),
+      tbl("order_adjustments", "id, order_line_id, kind, sku, unit_price, qty_change, goods_change, surcharge_change, reason, reason_code, status, created_at, created_by, approved_by, approved_at",
+        { order: [["approved_at", { nullsFirst: false }], "created_at"] }),
+      tbl("deposit_uses", "id, customer_id, payment_id, order_id, amount, status, created_at, created_by, decided_by"),
+      tbl("deposits_held", "payment_id, customer_id, order_id, paid_on, amount, used, pending, held, refunded, refund_pending", { key: ["payment_id"] }),
+      tbl("balance_checks", "id, customer_id, balance_app, result, note, created_at, created_by", { order: [["created_at", { ascending: false }]] }),
+      tbl("cash_checks", "id, week_start, pay_transfer_app, pay_cash_app, deposit_transfer_app, deposit_cash_app, refund_transfer_app, refund_cash_app, ship_transfer_app, ship_cash_app, transfer_actual, cash_actual, note, created_at, created_by", { order: [["created_at", { ascending: false }]] }),
+      tbl("credit_releases", "id, customer_id, receivable_id, order_id, payment_id, goods_part, surcharge_part, to_deposit, source, reason, created_at, created_by"),
+      tbl("delivery_reversals", "id, order_id, customer_id, kind, reason, reason_code, cancel_kind, status, decision_note, month_closed, old_delivered_at, old_delivery_on, old_amount, old_shipping_cost, old_shipping_payer, created_at, created_by, decided_at, decided_by"),
+      tbl("refunds", "id, customer_id, kind, payment_id, amount, method, reason, note, status, decision_note, refunded_on, decided_at, decided_by, created_at, created_by"),
       // Bước 3a (07/12/2026): Cước gửi/hoàn (chủ, kế toán xem hết; bán hàng xem khách mình; marketing không xem) và khoản nợ phí gắn dòng cước.
-      must(sb.from("return_shippings").select("id, order_id, customer_id, adjustment_id, reversal_id, payer_case, amount, method, recorded_on, note, voided_at, voided_by, void_reason, created_at, created_by")),
-      must(sb.from("receivables").select("id, shipping_id").eq("source_kind", "fee")),
+      tbl("return_shippings", "id, order_id, customer_id, adjustment_id, reversal_id, payer_case, amount, method, recorded_on, note, voided_at, voided_by, void_reason, created_at, created_by"),
+      tbl("receivables", "id, shipping_id", { where: q => q.eq("source_kind", "fee") }),
       // Bước 3b (11/12/2026): Hàng hoàn về (không có cột giá vốn: chỉ chủ, kế toán đọc qua hàm riêng) và khoản nợ hàng hỏng khách chịu.
-      must(sb.from("returned_goods").select("id, order_id, customer_id, order_line_id, adjustment_id, reversal_id, sku, unit, qty, condition, payer, charge_adjustment_id, recorded_on, note, voided_at, voided_by, void_reason, created_at, created_by")),
-      must(sb.from("receivables").select("id, returned_goods_id").eq("source_kind", "damage")),
+      tbl("returned_goods", "id, order_id, customer_id, order_line_id, adjustment_id, reversal_id, sku, unit, qty, condition, payer, charge_adjustment_id, recorded_on, note, voided_at, voided_by, void_reason, created_at, created_by"),
+      tbl("receivables", "id, returned_goods_id", { where: q => q.eq("source_kind", "damage") }),
     ]);
     // Giá vốn, giá vốn dòng đơn, chi phí phát sinh, chi phí tháng: chủ và kế toán (kế toán chỉ xem, từ 14/12/2026). Máy chủ cũng chặn người khác.
     const owner = !!me && me.role === "owner";
     const costRole = !!me && (me.role === "owner" || me.role === "accountant");
     // Kế toán: máy chủ bỏ sẵn các dòng chi phí nhóm Lương; lần chốt tháng đọc qua hàm đã che Lương (không có tổng Lương, lãi ròng thật).
     const [productCosts, lineCosts, expenses, expCats, monthlyExp, closes] = costRole ? await Promise.all([
-      must(sb.from("product_costs").select("id, sku, cost, effective_from")),
-      must(sb.from("order_line_costs").select("id, order_line_id, sku, unit_cost, source, kind, note, created_at, created_by, adjustment_id")),
-      must(sb.from("order_expenses").select("id, order_id, kind, amount, note, created_at")),
-      must(sb.from("expense_categories").select("id, name, is_salary, note_required, sort_order, is_active").order("sort_order").order("id")),
-      must(sb.from("monthly_expenses").select("id, month, category_id, amount, note, created_at, created_by")),
-      owner ? must(sb.from("month_closes").select("id, month, action, reason, orders_count, revenue, cost, gross, order_expenses, profit_after, general_expenses, salary_total, net, missing_cost_lines, unapproved_orders, created_at, created_by")) : must(sb.rpc("hh86_lan_chot_thang")),
+      tbl("product_costs", "id, sku, cost, effective_from"),
+      tbl("order_line_costs", "id, order_line_id, sku, unit_cost, source, kind, note, created_at, created_by, adjustment_id"),
+      tbl("order_expenses", "id, order_id, kind, amount, note, created_at"),
+      tbl("expense_categories", "id, name, is_salary, note_required, sort_order, is_active", { order: ["sort_order"] }),
+      tbl("monthly_expenses", "id, month, category_id, amount, note, created_at, created_by"),
+      owner ? tbl("month_closes", "id, month, action, reason, orders_count, revenue, cost, gross, order_expenses, profit_after, general_expenses, salary_total, net, missing_cost_lines, unapproved_orders, created_at, created_by") : rpcAll("hh86_lan_chot_thang", ["id"]),
     ]) : [[], [], [], [], [], []];
     // Giá vốn hàng hoàn về (chụp lúc ghi) và mốc nhãn "Chưa ghi hàng về": chỉ chủ và kế toán.
-    const [rgCostRows, rgSince] = costRole ? await Promise.all([must(sb.rpc("hh86_gia_von_hang_hoan")), must(sb.rpc("hh86_hang_hoan_tu"))]) : [[], null];
+    const [rgCostRows, rgSince] = costRole ? await Promise.all([rpcAll("hh86_gia_von_hang_hoan", ["id"]), must(sb.rpc("hh86_hang_hoan_tu"))]) : [[], null];
     const rgCosts = Object.fromEntries((rgCostRows || []).map(r => [r.id, r.unit_cost]));
     // Soát chéo mục 16: lãi tối thiểu mỗi kg, ngưỡng hoàn tiền, mốc doanh thu năm chỉ chủ và kế toán đọc (qua hàm riêng).
     // Bán hàng không có ba số này; cảnh báo lãi thấp chỉ hiện cạnh giá vốn, mà bán hàng không thấy giá vốn.
@@ -3375,7 +3415,7 @@
     return `<div class="block" id="report-pprofit" data-pprofit><div class="block-title">${t("ppr.title")}</div>
       <div class="row"><span>${t("ppr.total", { n: p.orders - p.missing })}</span><b class="money${p.total < 0 ? " loss-text" : ""}" data-pprofit-total>${totalTxt}</b></div>
       <div class="row"><span>${t("ppr.loss")}</span>${p.lossN ? `<button type="button" class="link loss-text" data-ploss>${t("ppr.lossValue", { n: p.lossN, amount: money(p.loss) })}</button>`
-        : `<span class="muted" data-ploss-none>${t("ppr.lossNone")}</span>`}</div>
+        : `<span class="muted" data-ploss-none>${t(p.orders && p.missing === p.orders ? "ppr.lossUnknown" : p.missing ? "ppr.lossNoneKnown" : "ppr.lossNone")}</span>`}</div>
       ${p.missing ? `<p class="warning small" data-pprofit-missing>${t("ppr.missing", { n: p.missing })}</p>` : ""}
       <p class="muted small">${t("ppr.basis")}</p></div>`;
   }
@@ -3980,6 +4020,25 @@
       $("load-error").hidden = false;
       return;
     }
+    // Codex 5ebca6e mục 2: trang chính, app.js, logic.js, vi.js phải cùng một bản đóng gói. Lẫn bản thì không chạy (không tính gì),
+    // nhờ Service Worker cập nhật rồi tải lại trang một lần; vẫn lẫn thì báo rõ.
+    const meta = document.querySelector('meta[name="hh86-build"]');
+    const builds = [L.BUILD, window.HH86_MESSAGES_BUILD, meta && meta.getAttribute("content")];
+    if (builds.some(b => b !== BUILD)) {
+      $("boot").hidden = true;
+      $("load-error").textContent = M["app.mixedVersion"] || M["app.loadError"] || "⚠";
+      $("load-error").hidden = false;
+      let again = false;
+      try { again = sessionStorage.getItem("hh86.mixReload") === "1"; if (!again) sessionStorage.setItem("hh86.mixReload", "1"); } catch (_) { again = true; }
+      if (!again) {
+        const go = () => location.reload();
+        if ("serviceWorker" in navigator && navigator.serviceWorker.getRegistration)
+          navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {}).then(go);
+        else go();
+      }
+      return;
+    }
+    try { sessionStorage.removeItem("hh86.mixReload"); } catch (_) {}
     applyStaticText();
     if (!cfg || !cfg.supabaseUrl || !cfg.supabaseKey) {
       $("boot").hidden = true;

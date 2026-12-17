@@ -342,6 +342,8 @@
     over = over || {};
     const costOfLine = l => over[l.id] !== undefined ? over[l.id] : (l.cost ? l.cost.cost : null);
     const items = o.lines.map(l => ({ qty: l.qty, unit: l.unit, amount: l.amount, cost: costOfLine(l) }));
+    // Codex 5ebca6e mục 1: đơn có tiền hàng mà không có dòng nào là dữ liệu thiếu (bị cắt), không tính lãi (N/A).
+    if (!o.lines.length && o.goods) items.push({ qty: 0, unit: "kg", amount: 0, cost: null });
     let revenue = o.goods;
     const lineById = Object.fromEntries(o.lines.map(l => [l.id, l]));
     (o.adjustments || []).filter(a => a.status === "approved").forEach(a => {
@@ -1374,7 +1376,7 @@
     return { name: v("shop_name"), address: v("shop_address"), phone: v("shop_phone"), tax: v("shop_tax_code"), bank };
   }
 
-  root.HH86Logic = { lateCheckDate, paidNowAmount, auditChanges, auditRange, cancelReturnReport, orderMatches, parseQuery, wideQuery, orderDates, ORDER_FILTERS, orderList, orderListDay, periodOrderProfit, orderKind, orderChanged, RETAIL_GROUP, BANK_BINS, crc16, transferInfo, transferNote, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
+  root.HH86Logic = { BUILD: /* hh86-build */ "__HH86_BUILD__", lateCheckDate, paidNowAmount, auditChanges, auditRange, cancelReturnReport, orderMatches, parseQuery, wideQuery, orderDates, ORDER_FILTERS, orderList, orderListDay, periodOrderProfit, orderKind, orderChanged, RETAIL_GROUP, BANK_BINS, crc16, transferInfo, transferNote, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
     todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, suggestPayer, returnSources, missingReturned, customerEvents, timelineDays, adjustmentGroups, effectiveLines, effKg, adjustGoods, activePrices, lineLeft, onePriceViolation, bearsGoods, tsKey, RETURN_DAYS,

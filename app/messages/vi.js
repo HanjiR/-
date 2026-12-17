@@ -3,6 +3,7 @@ window.HH86_MESSAGES = {
   "app.title": "HH86",
   "app.banner": "BẢN CHẠY THỬ · dữ liệu giả",
   "app.loadError": "Không tải được app. Hãy tải lại trang.",
+  "app.mixedVersion": "App đang cập nhật lên bản mới nhưng các tệp tải về chưa cùng một bản. App không chạy để tránh tính sai. Hãy đóng app rồi mở lại; nếu vẫn báo thì báo lỗi theo mẫu.",
   "app.configMissing": "App chưa được cài khóa kết nối. Báo người quản trị.",
   "app.loading": "Đang tải…",
   "app.retry": "Thử lại",
@@ -448,6 +449,9 @@ window.HH86_MESSAGES = {
   "ppr.loss": "Đơn bán lỗ",
   "ppr.lossValue": "{n} đơn · lỗ {amount}",
   "ppr.lossNone": "Không có đơn nào lỗ.",
+  // Codex 5ebca6e mục 3: còn đơn thiếu giá vốn thì không khẳng định "không có đơn lỗ".
+  "ppr.lossNoneKnown": "Chưa ghi nhận đơn lỗ trong các đơn đủ giá vốn",
+  "ppr.lossUnknown": "Chưa đủ giá vốn để xác định",
   "ppr.missing": "{n} đơn thiếu giá vốn, chưa cộng vào.",
   "ppr.basis": "Theo từng đơn giao trong kỳ (theo ngày giao), mỗi đơn đúng số ở \"Giá vốn & lãi\": tiền hàng sau chiết khấu và điều chỉnh đã duyệt, trừ giá vốn, chi phí phát sinh và cước HH86 chịu; không tính khoản thu thêm. Không thay cho \"Lãi theo tháng\": số đó còn tính hàng hoàn hỏng, cước gửi/hoàn và chi phí đơn hủy theo ngày ghi.",
   "rdo.kind.pending": "chờ giao",
@@ -725,6 +729,7 @@ window.HH86_MESSAGES = {
   "error.HH86_ADJUST_ONLY_DELIVERED": "Chỉ điều chỉnh được đơn đã giao.",
   "error.busyRetry": "Có người khác đang ghi cùng lúc nên lần này máy chủ chưa lưu gì. Bấm lưu lại.",
   "error.HH86_REQUEST_CONFLICT": "Lần bấm trước đã được lưu, nhưng với nội dung khác nội dung đang nhập. Xem lại đơn (đã tải lại) rồi đóng form; nếu vẫn cần ghi thêm thì mở form mới.",
+  "error.HH86_DATA_INCOMPLETE": "Dữ liệu tải về chưa đủ (máy chủ trả thiếu dòng). App không hiện số nào để tránh tính sai tiền. Hãy tải lại trang; nếu vẫn báo thì báo lỗi theo mẫu.",
   "error.HH86_ADJUST_GROUP_MIXED": "Mỗi lần duyệt hoặc từ chối chỉ gồm một lần gửi. Chưa lưu gì. Tải lại rồi duyệt từng yêu cầu.",
   "error.HH86_ADJUST_GROUP_ORDER": "Lần gửi này có cả bớt và thêm cùng dòng, cùng đơn giá nên không xác định được thứ tự. Chưa lưu gì. Từ chối rồi gửi lại thành một yêu cầu.",
   "error.HH86_ADJUST_GROUP_SPLIT": "Các bản ghi của cùng một lần gửi phải được duyệt hoặc từ chối cùng nhau. Chưa lưu gì. Tải lại rồi duyệt lại cả nhóm.",
@@ -1477,3 +1482,5 @@ window.HH86_MESSAGES = {
   "bank.970419": "NCB",
   "bank.970408": "GPBank",
 };
+// Mã phiên bản của bản đóng gói (Codex 5ebca6e mục 2): app so với mã của các tệp khác, khác thì không chạy lẫn.
+window.HH86_MESSAGES_BUILD = /* hh86-build */ "__HH86_BUILD__";

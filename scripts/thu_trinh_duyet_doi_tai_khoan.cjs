@@ -4,6 +4,7 @@
 // Máy chủ Supabase là máy chủ giả trong bộ thử. Mọi tên, số tiền là dữ liệu giả.
 // Chạy: node scripts/thu_trinh_duyet_doi_tai_khoan.cjs   (dùng Playwright và Chromium có sẵn trong máy làm việc)
 const { chromium } = require("playwright");
+const dem = require("./mock_dem.cjs");
 const http = require("http"), fs = require("fs"), path = require("path");
 
 const APP = path.join(__dirname, "..", "app");
@@ -56,7 +57,7 @@ async function run(browser, mode) {
   let who = "owner";               // tài khoản máy chủ giả đang đăng nhập
   const role = () => who;
   const uid = () => (who === "owner" ? UO : UK);
-  await pg.route("https://mock.supabase.co/**", async rt => {
+  await pg.route("https://mock.supabase.co/**", async rt0 => { const rt = dem(rt0);
     const req = rt.request(), u = new URL(req.url());
     const r = role();                // vai lúc yêu cầu được gửi
     if (u.pathname === "/auth/v1/token") {
@@ -149,7 +150,7 @@ async function offline(browser, mode) {
   pg.on("pageerror", e => errs.push(e.message));
   let net = true;
   const hung = [];
-  await ctx.route("https://mock.supabase.co/**", async rt => {
+  await ctx.route("https://mock.supabase.co/**", async rt0 => { const rt = dem(rt0);
     const req = rt.request(), u = new URL(req.url());
     if (!net && u.pathname.startsWith("/auth/") && mode === "dongtab") return new Promise(res => hung.push(() => { rt.abort("internetdisconnected").catch(() => {}); res(); }));
     if (!net && u.pathname.startsWith("/auth/")) return rt.abort("internetdisconnected");
@@ -249,7 +250,7 @@ async function twoTabs(browser, mode) {
   let net = true, slow = false;
   const tblOf = u => u.pathname.split("/").pop();
   const isK = req => /eyJzdWIiOiIyIn0/.test(req.headers()["authorization"] || "") || subOf(req.headers()["authorization"] || "") === "2";
-  await ctx.route("https://mock.supabase.co/**", async rt => {
+  await ctx.route("https://mock.supabase.co/**", async rt0 => { const rt = dem(rt0);
     const req = rt.request(), u = new URL(req.url());
     if (!net && u.pathname.startsWith("/auth/")) return new Promise(res => hung.push(() => { rt.abort("internetdisconnected").catch(() => {}); res(); }));
     const n = Math.floor(Date.now() / 1000);

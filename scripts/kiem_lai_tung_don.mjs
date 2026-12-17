@@ -47,7 +47,15 @@ const loss = L.orderList(D, F, T, "loss");
 ok("Bộ lọc Bán lỗ: chỉ đơn đã giao lỗ trong kỳ (#1, #8); không lấy đơn chờ giao, đơn hủy, đơn ngoài kỳ, đơn thiếu giá vốn", nos(loss).join() === "1,8", nos(loss));
 ok("Bộ lọc Bán lỗ được nhận (không về Đã giao)", loss.filter === "loss");
 ok("Bán lỗ xếp theo ngày giao", loss.days.map(d => d.day).join() === "2026-12-17");
-ok("Bộ lọc Tất cả: đơn chờ giao, đơn hủy không có lãi", [5].every(n => pr(L.orderList(D, "2026-12-01", "2026-12-31", "all"), n) === null));
+const allDec = L.orderList(D, "2026-12-01", "2026-12-31", "all");
+ok("Bộ lọc Tất cả: có đơn chờ giao #5 và đơn hủy #7 trong danh sách", nos(allDec).includes(5) && nos(allDec).includes(7), nos(allDec));
+ok("Bộ lọc Tất cả: đơn chờ giao #5 và đơn hủy #7 không có lãi (null), dù tiền hàng 0", pr(allDec, 5) === null && pr(allDec, 7) === null, [pr(allDec, 5), pr(allDec, 7)]);
+ok("Bộ lọc Bán lỗ cả tháng 12: không lấy #5 (chờ giao), #7 (đã hủy)", !nos(L.orderList(D, "2026-12-01", "2026-12-31", "loss")).some(n => n === 5 || n === 7));
+ok("Khối kỳ cả tháng 12: không đếm #5, #7 (5 đơn giao trong tháng)", L.periodOrderProfit(D, "2026-12-01", "2026-12-31").orders === 5);
+// Đơn có tiền hàng mà không có dòng nào (dữ liệu bị cắt): N/A, không ra "lãi = toàn bộ tiền hàng".
+const cut = { customers: [{ id: "c9", orders: [base("t9", 9, "delivered", { deliveryOn: "2026-12-17", goods: 200000, lines: [] })] }] };
+ok("Đơn có tiền hàng mà không có dòng (bị cắt): lãi N/A, không phải +200.000", L.orderProfit(cut, cut.customers[0].orders[0]).profit === null);
+ok("Đơn bị cắt: không lọt vào Bán lỗ, khối kỳ đếm là thiếu giá vốn", L.orderList(cut, F, T, "loss").count === 0 && L.periodOrderProfit(cut, F, T).missing === 1);
 
 const p = L.periodOrderProfit(D, F, T);
 ok("Khối kỳ: cộng lãi các đơn đủ giá vốn = −295.000 + 170.000 + 160.000 − 50.000 = −15.000", p.total === -15000, p);
@@ -62,6 +70,7 @@ const noCost = { customers: D.customers.map(c => ({ id: c.id, orders: c.orders.m
 ok("Không có giá vốn: bộ lọc Bán lỗ rỗng", L.orderList(noCost, F, T, "loss").count === 0);
 const pn = L.periodOrderProfit(noCost, F, T);
 ok("Không có giá vốn: khối kỳ không có lỗ, 5 đơn thiếu giá vốn", pn.lossN === 0 && pn.missing === 5 && pn.total === 0, pn);
+ok("Mọi đơn trong kỳ đều thiếu giá vốn: số đơn thiếu = số đơn giao (app ghi \"Chưa đủ giá vốn để xác định\")", pn.orders === 5 && pn.missing === pn.orders, pn);
 ok("Danh sách bộ lọc có \"loss\" ở cuối, các bộ lọc cũ giữ thứ tự", L.ORDER_FILTERS.join() === "delivered,pending,cancelled,changed,all,loss");
 
 console.log(`Lãi lỗ từng đơn (logic): ${pass} đạt, ${fail} không đạt`);

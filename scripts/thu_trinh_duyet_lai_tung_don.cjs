@@ -2,6 +2,7 @@
 // bộ lọc "Bán lỗ", khối "Lãi lỗ các đơn giao trong kỳ" (cả kỳ Tuần); kế toán, bán hàng không thấy gì mới. Máy chủ giả, dữ liệu giả.
 // Chạy: node scripts/thu_trinh_duyet_lai_tung_don.cjs
 const { chromium } = require("playwright");
+const dem = require("./mock_dem.cjs");
 const http = require("http"), fs = require("fs"), path = require("path");
 
 const APP = path.join(__dirname, "..", "app");
@@ -25,6 +26,9 @@ const line = (id, oid, sku, qty, price) => ({ id, order_id: oid, sku, unit: "kg"
 const cost = (id, lid, sku, c) => ({ id, order_line_id: lid, sku, unit_cost: c, source: "product", kind: "auto", note: null, created_at: today + "T01:00:00Z", created_by: U, adjustment_id: null });
 // Hôm nay: #301 đơn biếu chiết khấu 100% (1 kg × 230.000 vốn 170.000 + 1 kg × 170.000 vốn 125.000) → lỗ 295.000;
 // #302 10 kg × 100.000 vốn 80.000 → lãi 200.000; #303 thiếu giá vốn → N/A; #304 chờ giao (không tính).
+// Codex 5ebca6e mục 3: hôm qua #305 lãi 0 (đủ giá vốn) và #306 thiếu giá vốn → "Chưa ghi nhận đơn lỗ trong các đơn đủ giá vốn";
+// hai hôm trước chỉ có #307 thiếu giá vốn → "Chưa đủ giá vốn để xác định".
+const d1 = new Date(now + 7 * 3600e3 - 864e5).toISOString().slice(0, 10), d2 = new Date(now + 7 * 3600e3 - 2 * 864e5).toISOString().slice(0, 10);
 const T = {
   settings: { default_surcharge_bp: 450, long_ago_factor_pct: 150, hide_days: 7, revenue_threshold: 100000000, revenue_alert_bp: 1000, today_limit: 10, min_margin_per_kg: null, refund_approval_threshold: null, return_days: 14, shop_name: "Cửa hàng Mẫu", shop_address: "Địa chỉ giả", shop_phone: "0900000000", shop_tax_code: null, bank_bin: "970436", bank_account_no: "0123456789", bank_account_name: "NGUYEN VAN MAU" },
   customer_groups: [{ code: "HST", name: "Hải sản tươi", default_cycle_days: 7, default_pay_days: 7, is_active: true }],
@@ -32,9 +36,11 @@ const T = {
   group_prices: [{ id: 1, group_code: "HST", sku: "SP01", price: 100000, effective_from: "2026-01-01" }, { id: 2, group_code: "HST", sku: "SP02", price: 170000, effective_from: "2026-01-01" }],
   customers: [cust("c1", "KH-0001", "Khách Mẫu Một")],
   orders: [order("o1", 301, today, { goods_total: 0, grand_total: 0, discount_total: 400000 }), order("o2", 302, today), order("o3", 303, today),
-    order("o4", 304, today, { status: "confirmed", delivered_at: null, delivered_by: null, goods_total: 0, grand_total: 0 })],
-  order_lines: [line("l1a", "o1", "SP01", 1, 230000), line("l1b", "o1", "SP02", 1, 170000), line("l2", "o2", "SP01", 10, 100000), line("l3", "o3", "SP01", 10, 100000), line("l4", "o4", "SP01", 10, 100000)],
-  order_line_costs: [cost(1, "l1a", "SP01", 170000), cost(2, "l1b", "SP02", 125000), cost(3, "l2", "SP01", 80000), cost(4, "l4", "SP01", 300000)],
+    order("o4", 304, today, { status: "confirmed", delivered_at: null, delivered_by: null, goods_total: 0, grand_total: 0 }),
+    order("o5", 305, d1), order("o6", 306, d1), order("o7", 307, d2)],
+  order_lines: [line("l1a", "o1", "SP01", 1, 230000), line("l1b", "o1", "SP02", 1, 170000), line("l2", "o2", "SP01", 10, 100000), line("l3", "o3", "SP01", 10, 100000), line("l4", "o4", "SP01", 10, 100000),
+    line("l5", "o5", "SP01", 10, 100000), line("l6", "o6", "SP01", 10, 100000), line("l7", "o7", "SP01", 10, 100000)],
+  order_line_costs: [cost(1, "l1a", "SP01", 170000), cost(2, "l1b", "SP02", 125000), cost(3, "l2", "SP01", 80000), cost(4, "l4", "SP01", 300000), cost(5, "l5", "SP01", 100000)],
   product_costs: [],
 };
 const mine = (tbl, rows) => rows;
@@ -60,17 +66,27 @@ const ok = (name, cond, detail) => { if (cond) pass++; else { fail++; console.lo
 async function run(browser, role) {
   const pg = await browser.newPage({ viewport: { width: 420, height: 900 } });
   const errs = [], writes = [];
+  // "switch": chủ đang chọn bộ lọc "Bán lỗ" thì đăng xuất, kế toán đăng nhập ngay trên cùng trang (Codex 5ebca6e mục 4).
+  let who = role === "switch" ? "owner" : role;
+  const uid = () => (who === "owner" ? U : U2);
   pg.on("pageerror", e => errs.push(e.message));
   pg.on("console", m => { if (m.type() === "error") errs.push(m.text()); });
-  await pg.route("https://mock.supabase.co/**", async rt => {
+  await pg.route("https://mock.supabase.co/**", async rt0 => { const rt = dem(rt0);
     const req = rt.request(), u = new URL(req.url());
-    if (u.pathname.startsWith("/auth/v1/user")) return rt.fulfill({ json: { id: U, aud: "authenticated", role: "authenticated", email: "nguoithu@vidu.test" } });
+    if (u.pathname === "/auth/v1/token") {
+      who = "accountant";
+      const n = Math.floor(Date.now() / 1000);
+      return rt.fulfill({ json: { access_token: "x.eyJzdWIiOiIyIn0.x", token_type: "bearer", expires_in: 3600, expires_at: n + 3600, refresh_token: "r2",
+        user: { id: U2, aud: "authenticated", role: "authenticated", email: "ketoan@vidu.test" } } });
+    }
+    if (u.pathname === "/auth/v1/logout") return rt.fulfill({ status: 204, body: "" });
+    if (u.pathname.startsWith("/auth/v1/user")) return rt.fulfill({ json: { id: uid(), aud: "authenticated", role: "authenticated", email: "nguoithu@vidu.test" } });
     if (u.pathname.startsWith("/auth/")) return rt.fulfill({ json: {} });
     if (u.pathname.startsWith("/rest/v1/rpc/")) {
       const fn = u.pathname.split("/").pop();
       if (fn === "hh86_so_lieu_thang") return rt.fulfill({ json: {} });
       if (fn === "hh86_lan_chot_thang") return rt.fulfill({ json: [] });
-      if (fn === "hh86_gia_von_hang_hoan") return rt.fulfill({ json: role === "owner" || role === "accountant" ? [{ id: "g3", unit_cost: 80000 }] : [] });
+      if (fn === "hh86_gia_von_hang_hoan") return rt.fulfill({ json: who === "owner" || who === "accountant" ? [{ id: "g3", unit_cost: 80000 }] : [] });
       if (fn === "hh86_hang_hoan_tu") return rt.fulfill({ json: new Date(now - 30 * 864e5).toISOString() });
       if (fn === "hh86_tien_tuan") return rt.fulfill({ json: [{}] });
       return rt.fulfill({ json: null });
@@ -78,13 +94,16 @@ async function run(browser, role) {
     const tbl = u.pathname.split("/").pop();
     const single = /pgrst\.object/.test(req.headers()["accept"] || "");
     if (req.method() !== "GET") { writes.push({ method: req.method(), tbl }); return rt.fulfill({ json: single ? { id: "new" } : [{ id: "new" }] }); }
-    const prof = { id: U, full_name: "Người thử", role, is_active: true };
-    if (tbl === "profiles") return rt.fulfill({ json: single ? prof : u.searchParams.get("id") ? [prof] : [prof, { id: U2, full_name: "Chủ Thử Hai" }] });
+    const prof = { id: uid(), full_name: who === "accountant" && role === "switch" ? "Kế toán thử" : "Người thử", role: who, is_active: true };
+    const people = [{ id: U, full_name: "Người thử" }, { id: U2, full_name: role === "switch" ? "Kế toán thử" : "Chủ Thử Hai" }];
+    if (tbl === "profiles") return rt.fulfill({ json: single ? prof : u.searchParams.get("id") ? [prof] : people });
     // Như máy chủ thật: chi phí phát sinh, giá vốn chỉ chủ và kế toán đọc được.
-    if (["order_expenses", "product_costs", "order_line_costs"].includes(tbl) && role !== "owner" && role !== "accountant") return rt.fulfill({ json: [] });
-    return rt.fulfill({ json: mine(tbl, T[tbl] !== undefined ? T[tbl] : [], role) });
+    if (["order_expenses", "product_costs", "order_line_costs"].includes(tbl) && who !== "owner" && who !== "accountant") return rt.fulfill({ json: [] });
+    return rt.fulfill({ json: mine(tbl, T[tbl] !== undefined ? T[tbl] : [], who) });
   });
   await pg.addInitScript(() => {
+    if (sessionStorage.getItem("t.daDat")) return;
+    sessionStorage.setItem("t.daDat", "1");
     const n = Math.floor(Date.now() / 1000);
     localStorage.setItem("sb-mock-auth-token", JSON.stringify({ access_token: "x.eyJzdWIiOiIxIn0.x", token_type: "bearer", expires_in: 3600, expires_at: n + 3600, refresh_token: "r", user: { id: "u" } }));
   });
@@ -97,6 +116,29 @@ async function run(browser, role) {
   const txt = sel => pg.$eval(sel, e => e.textContent.replace(/\s+/g, " ").trim()).catch(() => null);
   const R = `[${role}]`, owner = role === "owner";
   const listed = () => pg.$$eval("#rep-orders-list [data-rorder]", els => els.map(e => e.textContent.match(/#(\d+)/)[1]).sort().join(","));
+  if (role === "switch") {
+    await pg.click('[data-screen="report"]'); await pg.waitForSelector("#report-body");
+    await pg.click('[data-period="day"]'); await pg.waitForTimeout(150);
+    await pg.click('[data-ofilter="loss"]'); await pg.waitForTimeout(150);
+    ok(`${R} chủ chọn "Bán lỗ": chỉ #301`, (await listed()) === "301", await listed());
+    await pg.click("#logout");
+    await pg.waitForSelector("#screen-login:not([hidden])", { timeout: 15000 });
+    await pg.fill("#login-email", "ketoan@vidu.test"); await pg.fill("#login-password", "matkhau-gia");
+    await pg.click("#login-submit");
+    await pg.waitForSelector("#app-shell:not([hidden])", { timeout: 15000 });
+    ok(`${R} đã vào bằng tài khoản kế toán`, ((await txt("#who")) || "").includes("Kế toán"), await txt("#who"));
+    await pg.click('[data-screen="report"]'); await pg.waitForSelector("#report-body");
+    await pg.click('[data-period="day"]'); await pg.waitForTimeout(200); await look("Kế toán sau khi chủ chọn Bán lỗ");
+    const chips2 = await pg.$$eval("[data-ofilter]", els => els.map(e => e.dataset.ofilter).join());
+    ok(`${R} kế toán: không có nút "Bán lỗ", bộ lọc về "Đã giao"`, chips2 === "delivered,pending,cancelled,changed,all"
+      && (await pg.$eval('[data-ofilter="delivered"]', e => e.classList.contains("active"))), chips2);
+    ok(`${R} kế toán: danh sách là đơn đã giao (không phải danh sách bán lỗ của chủ)`, (await listed()) === "301,302,303", await listed());
+    ok(`${R} kế toán: không thấy chữ lãi/lỗ, khối lãi lỗ, lãi lỗ theo ngày`, !(await pg.$("[data-rdo-profit]")) && !(await pg.$("[data-pprofit]")) && !(await pg.$("[data-rdo-dayprofit]")));
+    ok(`${R} kế toán: không còn chữ "Lỗ 295.000" ở đâu trên trang`, !((await pg.evaluate(() => document.body.innerText)) || "").includes("295.000"));
+    ok(`${R} không lỗi trên trang`, !errs.length, errs);
+    ok(`${R} không có chữ lạ`, !found.length, found);
+    return pg.close();
+  }
   await pg.click('[data-screen="report"]'); await pg.waitForSelector("#report-body");
   await pg.click('[data-period="day"]'); await pg.waitForTimeout(150); await look("Báo cáo ngày");
   const chips = await pg.$$eval("[data-ofilter]", els => els.map(e => e.dataset.ofilter).join());
@@ -111,6 +153,13 @@ async function run(browser, role) {
     ok(`${R} #302: "Lãi 200.000"`, (await txt('[data-rorder="o2"] [data-rdo-profit="gain"]')) === "Lãi 200.000 đ");
     ok(`${R} #303 thiếu giá vốn: "N/A", không ghi lỗ`, ((await txt('[data-rorder="o3"] [data-rdo-profit="na"]')) || "").includes("N/A") && !((await txt('[data-rorder="o3"]')) || "").includes("Lỗ"));
     ok(`${R} dòng ngày: lỗ 95.000 · 1 đơn thiếu giá vốn`, ((await txt("[data-rdo-dayprofit]")) || "") === "lỗ 95.000 đ · 1 đơn thiếu giá vốn", await txt("[data-rdo-dayprofit]"));
+    await pg.click("#report-prev"); await pg.waitForTimeout(150); await look("Hôm qua");
+    ok(`${R} hôm qua (#305 lãi 0, #306 thiếu giá vốn): "Chưa ghi nhận đơn lỗ trong các đơn đủ giá vốn"`,
+      (await txt("[data-ploss-none]")) === "Chưa ghi nhận đơn lỗ trong các đơn đủ giá vốn" && ((await txt("[data-pprofit-missing]")) || "").includes("1 đơn thiếu giá vốn"), await txt("[data-pprofit]"));
+    await pg.click("#report-prev"); await pg.waitForTimeout(150); await look("Hai hôm trước");
+    ok(`${R} hai hôm trước (chỉ #307, thiếu giá vốn): "Chưa đủ giá vốn để xác định", tổng N/A`,
+      (await txt("[data-ploss-none]")) === "Chưa đủ giá vốn để xác định" && ((await txt("[data-pprofit-total]")) || "").includes("N/A"), await txt("[data-pprofit]"));
+    await pg.click("#report-next"); await pg.click("#report-next"); await pg.waitForTimeout(150);
     await pg.click("[data-ploss]"); await pg.waitForTimeout(150); await look("Bấm số đơn lỗ");
     ok(`${R} bấm "1 đơn · lỗ": mở bộ lọc Bán lỗ, chỉ #301`, (await pg.$eval('[data-ofilter="loss"]', e => e.classList.contains("active"))) && (await listed()) === "301", await listed());
     ok(`${R} bộ lọc Bán lỗ ghi rõ cách lọc`, ((await txt("#rep-orders")) || "").includes("Đơn đã giao có lãi âm"));
@@ -121,7 +170,10 @@ async function run(browser, role) {
     await pg.click('[data-period="month"]'); await pg.waitForTimeout(150); await pg.click('[data-ofilter="delivered"]'); await pg.waitForTimeout(120); await look("Báo cáo tháng");
     ok(`${R} kỳ Tháng: dòng ngày (chưa mở) có lãi lỗ cộng của ngày`, ((await txt(`[data-rday="${today}"]`)) || "").includes("lỗ 95.000"), await txt(`[data-rday="${today}"]`));
     await pg.click('[data-period="month"]'); await pg.click("#report-prev"); await pg.waitForTimeout(150);
-    ok(`${R} tháng trước (không có đơn giao): khối vẫn hiện, không có đơn lỗ, số 0`, ((await txt("[data-ploss-none]")) || "") === "Không có đơn nào lỗ." && ((await txt("[data-pprofit-total]")) || "").includes("N/A"), await txt("[data-pprofit]"));
+    // Nếu hôm qua hoặc hai hôm trước rơi vào tháng trước (đầu tháng) thì tháng trước có đơn thiếu giá vốn.
+    const prevHas = d2.slice(0, 7) !== today.slice(0, 7);
+    ok(`${R} tháng trước: khối vẫn hiện, không có đơn lỗ`, (prevHas ? /^(Chưa ghi nhận đơn lỗ trong các đơn đủ giá vốn|Chưa đủ giá vốn để xác định)$/ : /^Không có đơn nào lỗ\.$/).test((await txt("[data-ploss-none]")) || "")
+      && ((await txt("[data-pprofit-total]")) || "").match(/N\/A|0 đ/), await txt("[data-pprofit]"));
   } else {
     ok(`${R} 5 nút lọc như cũ, không có "Bán lỗ"`, chips === "delivered,pending,cancelled,changed,all", chips);
     ok(`${R} không thấy khối lãi lỗ, chữ lãi/lỗ từng đơn, lãi lỗ theo ngày`, !(await pg.$("[data-pprofit]")) && !(await pg.$("[data-rdo-profit]")) && !(await pg.$("[data-rdo-dayprofit]")));
@@ -139,7 +191,7 @@ async function run(browser, role) {
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
-  try { for (const role of ["owner", "accountant", "sales"]) await run(browser, role); }
+  try { for (const role of ["owner", "accountant", "sales", "switch"]) await run(browser, role); }
   catch (e) { fail++; console.log("LỖI:", e.message); }
   await browser.close(); srv.close();
   console.log(`Bộ thử trình duyệt Lãi lỗ từng đơn: ${pass}/${pass + fail} đạt`);
