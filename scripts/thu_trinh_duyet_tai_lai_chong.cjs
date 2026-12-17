@@ -124,7 +124,7 @@ async function caseSaveLock(browser) {
   const { pg, errs } = await setup(browser, async (rt, req, u) => {
     const tbl = u.pathname.split("/").pop();
     const single = /pgrst\.object/.test(req.headers()["accept"] || "");
-    if (req.method() !== "GET") { wrote = true; return rt.fulfill({ json: single ? { id: "new", order_no: 9001, grand_total: 100000, status: "confirmed" } : [] }); }
+    if (req.method() !== "GET") { wrote = true; return rt.fulfill({ json: single ? { id: "new", order_no: 9001, grand_total: 100000, status: "confirmed" } : [{ id: "new" }] }); }
     if (wrote && tbl === "receivable_balances") await hold;
     return serve(rt, req, u, snap(0));
   });

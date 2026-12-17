@@ -137,7 +137,7 @@ async function caseOrderPay(browser) {
     const single = /pgrst\.object/.test(req.headers()["accept"] || "");
     if (req.method() !== "GET") {
       if (tbl === "payments") return rt.fulfill(GW(502));
-      return rt.fulfill({ json: single ? { id: "new", order_no: 9001, grand_total: 100000, status: "delivered" } : [] });
+      return rt.fulfill({ json: single ? { id: "new", order_no: 9001, grand_total: 100000, status: "delivered" } : [{ id: "new" }] });
     }
     return serve(rt, req, u, T);
   });

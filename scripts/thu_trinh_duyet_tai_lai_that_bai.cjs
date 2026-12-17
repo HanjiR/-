@@ -66,7 +66,7 @@ async function run(browser, mode) {
         T.receivable_balances.push({ id: "r-new", order_id: orderId, customer_id: "c1", source_kind: "order", arisen_on: today, due_on: due, goods_due: 1000000, surcharge_due: 0, total_outstanding: 800000, goods_paid: 200000, surcharge_paid: 0, voided_at: null });
         T.payments.push({ id: "p-new", customer_id: "c1", order_id: orderId, paid_on: today, amount: 200000, method: "cash", status: "confirmed", is_deposit: false, created_at: today + "T03:00:01Z", created_by: U });
       }
-      return rt.fulfill({ json: single ? { id: "new", order_no: 9001, grand_total: 1000000, status: "confirmed" } : [] });
+      return rt.fulfill({ json: single ? { id: "new", order_no: 9001, grand_total: 1000000, status: "confirmed" } : [{ id: "new" }] });
     }
     // Ca hỏng: sau khi đã ghi, máy chủ trả dòng đơn mà không có số đếm (app phải coi là dữ liệu chưa đủ).
     if (mode === "fail" && wrote && tbl === "order_lines")
