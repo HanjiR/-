@@ -1,6 +1,7 @@
 # HH86 Food — Quy tắc làm việc cho AI
 
 App quản lý khách hàng, đơn hàng, công nợ của HH86 Food. Kế hoạch và mọi quyết định nằm ở `docs/plan.md`. Đọc file đó trước khi làm bất cứ việc gì.
+Các bất biến về tiền, kho và quy trình cho mọi thay đổi lớn nằm ở `docs/quy-tac-so-lieu.md`. Mọi thay đổi chạm tiền, kho, bảng hoặc quyền phải giữ đúng file đó.
 
 ## Quy tắc
 

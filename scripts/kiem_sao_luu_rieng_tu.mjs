@@ -1,0 +1,79 @@
+// Bộ thử script sao lưu tự động (sao-luu-tu-dong/Code.gs), Codex soát 4764d5f, bảo mật nhóm A (17/12/2026):
+//  - thư mục sao lưu đang chia sẻ cho người khác, bật chia sẻ chung (công khai, theo đường link, trong tổ chức),
+//    hoặc không thuộc tài khoản chủ: dừng, báo lỗi, KHÔNG ghi file;
+//  - nhật ký chạy chỉ ghi tên file, số bảng, số dòng; không ghi tổng nợ, tổng đã thu.
+// Chạy Code.gs trong Node với Google Drive, Supabase giả. Chỉ dữ liệu giả. Chạy: node scripts/kiem_sao_luu_rieng_tu.mjs
+import { readFileSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import vm from "node:vm";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const CODE = readFileSync(join(ROOT, "sao-luu-tu-dong", "Code.gs"), "utf8");
+let pass = 0, fail = 0;
+const ok = (name, cond, extra) => { if (cond) pass++; else { fail++; console.log("KHÔNG ĐẠT:", name, extra === undefined ? "" : JSON.stringify(extra)); } };
+
+const CHU = "chu@vidu.test";
+const user = e => ({ getEmail: () => e });
+// Số tổng giả, dễ nhận ra nếu bị in ra nhật ký.
+const TOTALS = { tong_no: 987654321, tong_da_thu: 123456789 };
+const BODY = JSON.stringify({
+  tables: { customers: JSON.stringify([{ id: 1 }, { id: 2 }]), orders: JSON.stringify([{ id: 1 }]) },
+  fingerprint: [{ bang: "customers", so_dong: 2 }, { bang: "orders", so_dong: 1 }],
+  totals: TOTALS,
+});
+
+function run(folder) {
+  const logs = [], created = [], calls = [];
+  const props = { SUPABASE_URL: "https://vidugia.supabase.co", SUPABASE_SECRET_KEY: ["sb", "secret", "gia"].join("_")  /* khóa giả, ghép lúc chạy để bộ kiểm khóa không báo nhầm */, THU_MUC_ID: "f1", SO_BANG_LAN_TRUOC: "2" };
+  const Access = { PRIVATE: "PRIVATE", ANYONE: "ANYONE", ANYONE_WITH_LINK: "ANYONE_WITH_LINK", DOMAIN: "DOMAIN", DOMAIN_WITH_LINK: "DOMAIN_WITH_LINK" };
+  const f = Object.assign({
+    getId: () => "f1",
+    createFile: (name, text) => { created.push(name); return { getSize: () => text.length }; },
+  }, folder(Access));
+  const ctx = vm.createContext({
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = v; } }) },
+    UrlFetchApp: { fetch: (url, o) => { calls.push(url.split("/").pop()); return { getResponseCode: () => 200, getContentText: () => (/xuat$/.test(url) ? BODY : "42") }; } },
+    DriveApp: { Access, getFolderById: () => f, createFolder: () => f, getRootFolder: () => ({ getOwner: () => user(CHU) }) },
+    Session: { getEffectiveUser: () => user(CHU), getActiveUser: () => user(CHU) },
+    Utilities: { formatDate: () => "2026-12-17-0200" },
+    Logger: { log: m => logs.push(String(m)) },
+    ScriptApp: {},
+    console, JSON, Number, String, Object, Error, Array,
+  });
+  vm.runInContext(CODE, ctx);
+  let err = null;
+  try { ctx.saoLuuHangNgay(); } catch (e) { err = String(e && e.message || e); }
+  return { err, created, logs, calls };
+}
+const priv = A => ({ getSharingAccess: () => A.PRIVATE, getEditors: () => [], getViewers: () => [], getOwner: () => user(CHU) });
+
+const a = run(priv);
+ok("Thư mục riêng tư: ghi file, không lỗi", !a.err && a.created.length === 1, a);
+const logText = a.logs.join("\n");
+ok("Nhật ký chạy có tên file và số bảng", /HH86-sao-luu-/.test(logText) && /2 bảng/.test(logText), a.logs);
+ok("Nhật ký chạy ghi số dòng (3 dòng)", /3 dòng/.test(logText), a.logs);
+ok("Nhật ký chạy KHÔNG có tổng nợ, tổng đã thu (987654321, 123456789)", !/987654321|123456789|987\.654\.321|123\.456\.789/.test(logText) && !/tong_no|tong_da_thu/.test(logText), a.logs);
+
+const cases = [
+  ["chia sẻ cho một người khác (người xem)", A => Object.assign(priv(A), { getViewers: () => [user("nguoikhac@vidu.test")] })],
+  ["chia sẻ cho một người khác (người sửa)", A => Object.assign(priv(A), { getEditors: () => [user("nguoikhac@vidu.test")] })],
+  ["bật chia sẻ công khai", A => Object.assign(priv(A), { getSharingAccess: () => A.ANYONE })],
+  ["bật chia sẻ cho ai có đường link", A => Object.assign(priv(A), { getSharingAccess: () => A.ANYONE_WITH_LINK })],
+  ["bật chia sẻ trong tổ chức theo đường link", A => Object.assign(priv(A), { getSharingAccess: () => A.DOMAIN_WITH_LINK })],
+  ["thư mục không thuộc tài khoản chủ", A => Object.assign(priv(A), { getOwner: () => user("nguoikhac@vidu.test") })],
+  ["thư mục trong Drive dùng chung (không có chủ)", A => Object.assign(priv(A), { getOwner: () => null })],
+  ["vừa bật công khai vừa chia sẻ người khác", A => Object.assign(priv(A), { getSharingAccess: () => A.ANYONE, getEditors: () => [user("nguoikhac@vidu.test")] })],
+];
+for (const [name, mk] of cases) {
+  const r = run(mk);
+  ok(`Thư mục ${name}: dừng, báo lỗi rõ`, !!r.err && /riêng tư/.test(r.err), r.err);
+  ok(`Thư mục ${name}: KHÔNG ghi file, không ghi nhật ký sao lưu lên Supabase`, r.created.length === 0 && !r.calls.includes("hh86_sao_luu_ghi_nhat_ky"), r);
+  ok(`Thư mục ${name}: báo lỗi không lộ email người được chia sẻ`, !r.err || !/nguoikhac@vidu\.test/.test(r.err), r.err);
+}
+// Chủ có trong danh sách người sửa (Drive đôi khi trả cả chủ): vẫn là riêng tư.
+const b = run(A => Object.assign(priv(A), { getEditors: () => [user(CHU)], getViewers: () => [user(CHU.toUpperCase())] }));
+ok("Danh sách người có quyền chỉ có chủ: vẫn ghi file", !b.err && b.created.length === 1, b);
+
+console.log(`Sao lưu tự động (riêng tư, nhật ký): ${pass} đạt, ${fail} không đạt`);
+process.exit(fail ? 1 : 0);

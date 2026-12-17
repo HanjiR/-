@@ -516,6 +516,7 @@ Dù với cách nào, **Sổ cũ chỉ được đọc**: app không ghi vào S�
   - Không xóa file cũ. Lỗi thì Google gửi email cho chủ.
   - Hàm xuất chỉ khóa bí mật gọi được.
   - Định dạng file giống `sao_luu.py`, nên khôi phục bằng cùng một lệnh.
+  - **17/12/2026 (Code.gs phiên bản 3, theo Codex soát `4764d5f`):** trước khi ghi file, đoạn chạy kiểm thư mục còn riêng tư (thuộc tài khoản đang chạy, không chia sẻ chung, không có ai khác trong danh sách chia sẻ); sai thì dừng, báo lỗi, không ghi file. Nhật ký chạy của Apps Script chỉ ghi tên file, số bảng, số dòng, **bỏ tổng nợ và tổng đã thu**. Tổng vẫn gửi lên `backup_log` như cũ (không đổi hàm máy chủ). Không đổi cách lưu khóa. Bài thử `scripts/kiem_sao_luu_rieng_tu.mjs`; cách kiểm tay trong `sao-luu-tu-dong/README.md`. **Chủ phải tự dán lại Code.gs** vào Apps Script thì mới có hiệu lực.
 
 ---
 
@@ -597,6 +598,38 @@ Việc cần làm:
 - **Kiểm thử phân quyền theo từng vai trò:** đăng nhập lần lượt bằng tài khoản giả của chủ, kế toán, bán hàng A, bán hàng B, marketing. Thử **từng dòng trong bảng phân quyền ở mục 2**: việc được phép thì làm được, việc không được phép thì bị chặn, kể cả khi mở thẳng bằng đường link. Kết quả ghi thành bảng "vai trò × quyền: đạt / không đạt".
 - **Kiểm thử bởi một agent độc lập:** giao cho một AI agent mới, **không có bối cảnh của quá trình xây dựng**. Agent này chỉ nhận đường link bản chạy thử, các tài khoản giả và danh sách việc cần thử. Nó tự thử dùng app và cố vượt quyền, rồi viết báo cáo. Báo cáo được chuyển nguyên văn cho chủ. Mọi lỗi agent tìm ra phải được sửa và thử lại.
 - Chủ duyệt kết quả, rồi mới tạo tài khoản cho nhân viên thật.
+
+**🔒 Điều kiện bắt buộc trước khi tạo tài khoản nhân viên (ghi 17/12/2026, theo Codex soát `4764d5f`, bảo mật nhóm A)**
+
+Hiện chỉ chủ dùng app nên các điểm dưới đây chưa gây hại. Nhưng **chưa làm xong và chưa thử đạt hết thì chưa tạo tài khoản cho nhân viên thật nào** (kế toán, bán hàng, marketing). Đây là điều kiện cộng thêm vào cổng ở trên.
+
+Mục có ghi **[ĐỔI QUYỀN]** là thay đổi quyền hoặc bảng: khi làm, AI phải giải thích bằng lời đơn giản (ai được thấy hay làm thêm/bớt điều gì) và **chờ chủ trả lời "duyệt"** rồi mới làm. Mục ghi **[CHỈ APP]** chỉ sửa giao diện, không đổi quyền, vẫn làm theo quy tắc commit trước khi đổi giao diện.
+
+1. **[ĐỔI QUYỀN] Chiết khấu do bán hàng ghi** phải có **trần** (mức tối đa) hoặc **chờ chủ duyệt** (chủ chọn cách khi làm). Hiện bán hàng ghi chiết khấu được ngay. (Trùng với yêu cầu 06/12/2026 ở cổng trên, ghi lại ở đây để không sót.)
+2. **Khóa tài khoản phải thu hồi dữ liệu trên tab đang mở.** Hiện app chỉ kiểm hồ sơ còn hoạt động (`is_active`) lúc mở app; nhân viên bị khóa mà còn tab mở thì vẫn xem số đã tải. Phải kiểm lại trạng thái tài khoản:
+   - khi tab trở lại (hiện lại, được bấm vào);
+   - định kỳ (ví dụ vài phút một lần) khi tab đang mở;
+   - khi tải dữ liệu thất bại (lỗi quyền, phiên hết hạn).
+   Thấy tài khoản bị khóa hoặc mất phiên thì xóa số liệu khỏi màn hình và bộ nhớ, về màn đăng nhập (như cách đăng xuất hiện nay). **[CHỈ APP]** nếu chỉ dùng hồ sơ đã đọc được; nếu cần thêm hàm hay quyền mới ở máy chủ để kiểm thì phần đó là **[ĐỔI QUYỀN]**.
+3. **[ĐỔI QUYỀN] Che lý do mở lại tháng với kế toán.** Lý do mở lại tháng (cột `reason` của lần chốt/mở tháng) có thể chứa thông tin riêng của chủ; kế toán chỉ thấy tháng đang mở hay đã chốt, không thấy lý do.
+4. **[ĐỔI QUYỀN] Luồng đăng nhập riêng cho marketing.** Marketing chỉ đọc danh sách khách tiềm năng qua hàm `marketing_prospects` (đã có từ Bước 0), **không tải bảng `settings`** và các bảng khác lúc mở app. Hiện app tải chung một bộ cho mọi vai; phải tách: vai marketing chỉ gọi `marketing_prospects`, và máy chủ chặn marketing đọc `settings`.
+5. **[ĐỔI QUYỀN] Ẩn ghi chú hoàn tiền với bán hàng.** Bán hàng không thấy ghi chú, lý do, ghi chú quyết định của khoản hoàn tiền (bảng `refunds`), chỉ thấy số tiền và trạng thái nếu cần cho khách mình phụ trách.
+6. **[ĐỔI QUYỀN] Kiểm vai trò bên trong mọi hàm đọc dữ liệu nhạy cảm** (giá vốn, lãi, Lương, sao lưu, nhật ký): hàm tự kiểm người gọi là chủ hay kế toán, không chỉ dựa vào quyền chạy hàm. Đồng thời **thu hồi quyền chạy** (`execute`) của những hàm người đăng nhập không cần gọi trực tiếp (chỉ để lại hàm app thật sự gọi). Lập danh sách từng hàm, ai đang gọi được, ai nên gọi được, trình chủ duyệt trước khi đổi.
+
+✅ Kiểm tra (làm trên bản chạy thử, tài khoản giả):
+- Chiết khấu bán hàng vượt trần bị chặn, hoặc nằm ở "chờ chủ duyệt" (theo cách chủ chọn).
+- Tab của tài khoản giả đang mở; chủ khóa tài khoản đó. Trong vài phút (hoặc ngay khi bấm vào tab, hoặc khi lần tải sau thất bại), tab về màn đăng nhập, không còn số nào.
+- Kế toán xem tháng đã mở lại: không thấy lý do.
+- Marketing đăng nhập: chỉ thấy danh sách khách tiềm năng; gọi thẳng bảng `settings` bị chặn.
+- Bán hàng xem khoản hoàn tiền: không thấy ghi chú.
+- Gọi thẳng từng hàm nhạy cảm bằng tài khoản bán hàng, marketing: bị chặn; bảng "hàm × vai trò: đạt / không đạt".
+
+**📋 Danh sách khi dựng bản chính thức "HH86 chính thức" (ghi 17/12/2026)**
+
+Làm và kiểm từng điểm khi tạo project chính thức (việc tạo project vẫn hỏi chủ trước):
+- **Data API chỉ mở schema `public`.** Kiểm trong cài đặt API của project: không mở `private` hay schema nào khác (các hàm nội bộ ở `private` không được gọi từ ngoài).
+- **Tắt tự đăng ký** trong Supabase (không chỉ ẩn trên giao diện). Thử đăng ký bằng một email lạ: phải bị từ chối.
+- **Kiểm quyền riêng tư của thư mục sao lưu** trên Google Drive: thư mục thuộc tài khoản Google của chủ, "Quyền truy cập chung" là "Bị hạn chế", không có ai khác trong danh sách chia sẻ. Từ 17/12/2026, đoạn sao lưu tự động (Code.gs phiên bản 3) tự kiểm điều này trước mỗi lần ghi và dừng nếu sai; vẫn kiểm tay một lần theo `sao-luu-tu-dong/README.md`.
 
 **Bước 1 — Nhắc công nợ và nhắc tái mua cho khách sỉ, với dữ liệu thật**
 
