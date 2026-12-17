@@ -14,24 +14,25 @@ Chi tiết từng quyết định nằm ở `docs/plan.md`. File này chỉ gi�
    - **đơn đã giao** (tiền hàng + khoản thu thêm, sau chiết khấu);
    - **nợ đầu kỳ** (danh sách công nợ chủ lập lúc chuyển dữ liệu, mỗi khoản có nguồn);
    - **nợ cước riêng** (cước gửi/hoàn HH86 trả hộ, khách chịu);
-   - **nợ hàng hỏng khi hủy đơn hoặc trả hàng** (phần hàng hỏng khách chịu).
+   - **nợ hàng hỏng của đơn đã hủy** (phần hàng hỏng khách chịu, khi đơn không còn tạo nợ tiền hàng).
    "Còn hiệu lực" là chưa bị bỏ (bỏ bằng dòng đối ứng, không xóa). Đơn chưa giao, đơn đã hủy không tạo nợ tiền hàng.
+   **Hàng hỏng khách chịu không được đếm hai lần** (sửa 17/12/2026, Codex soát `3f471f7`): khi đơn vẫn còn (đã giao), phần hàng hỏng khách chịu được tính **qua điều chỉnh** trên đơn (dòng điều chỉnh cộng lại tiền của phần hàng trả về mà khách chịu) — nó nằm trong phải thu của chính đơn đó, **không cộng thêm một khoản phải thu độc lập**. Chỉ khi đơn đã hủy (đơn không còn phải thu tiền hàng) thì phần khách chịu mới đứng thành khoản phải thu riêng (nguồn "hàng hỏng").
    Điều chỉnh chờ duyệt hoặc bị từ chối không làm đổi nợ.
 2. **Mỗi đồng tiền thu vào nằm đúng một chỗ:**
    tiền thu = phân bổ vào đơn + trả trước còn lại + cọc chưa dùng + đã hoàn cho khách + đang giữ chờ duyệt.
    Không đồng nào bị đếm hai lần, không đồng nào bị mất.
 3. **Lãi tháng của máy chủ = lãi tháng app hiện**, từng dòng (tiền hàng, giá vốn, cước, chi phí, hàng hoàn hỏng, chi phí chung). Lệch là lỗi. Bộ thử `supabase/tests/khop_lai_thang/` kiểm điều này.
-   **Ngoại lệ đã biết, chủ bảo chỉ ghi, không sửa (15/12/2026):** giá vốn của phần bớt là số âm và rơi đúng nửa đồng thì có thể lệch **0,5 đồng** (làm ra 1 đồng) do làm tròn. Xem `docs/plan.md`, mục "Việc để làm sau". Ngoài trường hợp này, lệch dù 1 đồng vẫn là lỗi.
+   **Ngoại lệ đã biết, chủ bảo chỉ ghi, không sửa (15/12/2026):** giá vốn của phần bớt (trả hàng) được làm tròn **mỗi lần** về đồng, nên khi giá vốn mỗi đơn vị không chia chẵn, app và máy chủ có thể lệch vài đồng, và **mức lệch cộng dồn theo số lần trả**, không chỉ 0,5 hay 1 đồng. Ví dụ (Codex soát `3f471f7`): giá vốn 100.001 đ/kg, đơn 2 kg, trả hai lần mỗi lần 0,5 kg: app ra 100.000, máy chủ ra 100.002, lệch 2 đ. Trường hợp giá vốn âm rơi đúng nửa đồng cũng thuộc loại này. Xem `docs/plan.md`, mục "Việc để làm sau". Ngoài loại làm tròn này, lệch dù 1 đồng vẫn là lỗi; nếu lệch vượt (số lần trả hàng của tháng) đồng thì cũng coi là lỗi.
 4. **Tiền hàng ròng của một dòng đơn và số lượng không bao giờ âm** (sau chiết khấu, đổi giá, trả hàng).
 5. **Hàng hoàn về không vượt số đã giao, tính theo từng nguồn** (từng dòng đơn, từng mức giá, từng lần giao). Hai lần trả cộng lại cũng không vượt.
 6. **Không xóa. Chỉ điều chỉnh.** Sai thì ghi một dòng điều chỉnh (đối ứng) và có nhật ký thay đổi: ai, lúc nào, vì sao.
 7. **Giờ Việt Nam** (`Asia/Ho_Chi_Minh`) cho mọi ngày, tháng, kỳ báo cáo, ngày chốt. Máy chủ lưu giờ có múi giờ; so giờ theo thời gian thật, không so chuỗi.
 8. **Tiền là số nguyên, đơn vị đồng.** Không dùng số thập phân cho tiền. Chỗ nào phải chia (chiết khấu, thu thêm theo %) thì làm tròn theo một quy tắc duy nhất, máy chủ và app giống nhau, và phần dư dồn vào "miếng cuối" để tổng khớp.
    **Ngoại lệ làm tròn 1 đồng đã biết** (chủ bảo chỉ ghi, chưa sửa; chi tiết và ví dụ ở `docs/plan.md`, mục "Việc để làm sau"):
-   - giá vốn âm đúng nửa đồng: lệch 0,5 đồng (xem A3);
+   - giá vốn của phần trả hàng làm tròn từng lần: lệch có thể **cộng dồn** theo số lần trả (ví dụ giá vốn 100.001 đ/kg, 2 kg, trả hai lần 0,5 kg: app 100.000, máy chủ 100.002, lệch 2 đ), gồm cả trường hợp giá vốn âm đúng nửa đồng (xem A3);
    - hủy đơn có nhiều lần trả hàng mà khách chịu cả hai lần: khoản thu thêm có thể lệch 1 đồng khi làm tròn đúng nửa đồng (ví dụ 9.045 thành 9.046);
    - đơn đã hủy có thể hiện −1 đồng sau khi bỏ dòng hàng hỏng khách chịu theo một thứ tự đặc biệt (tiền ở máy chủ đúng).
-   Ngoài các trường hợp này, lệch 1 đồng là lỗi.
+   Các mức lệch này có thể cộng dồn khi một đơn có nhiều lần trả. Ngoài các trường hợp này, lệch 1 đồng là lỗi.
 9. **App không được tính từ dữ liệu bị cắt.** (sửa 17/12/2026, chủ duyệt) Supabase cắt mỗi lần trả dữ liệu ở **Max rows** (mặc định 1.000). Max rows phải đặt **50.000** (Project Settings → Data API) cho cả bản thử và bản chính. App không phân trang: mỗi bảng tải một lần kèm số đếm thật; số dòng nhận về khác số đếm, hoặc không có số đếm, thì app dừng, báo "Dữ liệu tải về chưa đủ", không hiện số nào (lỗi `HH86_DATA_INCOMPLETE`). Đơn có tiền hàng mà không có dòng nào thì lãi N/A. **Bảng nào vượt 70% giới hạn (35.000 dòng) thì chuyển sang cách máy chủ tính tổng hợp** trước khi chạm giới hạn.
 
 Nguyên tắc chủ đặt: **thà chặn nhầm còn hơn tính sai tiền.** Khi không chắc thứ tự hay số liệu, máy chủ từ chối với mã lỗi rõ ràng, không đoán.
