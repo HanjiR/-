@@ -71,7 +71,7 @@ Không đổi khóa, không đổi lịch.
   1. Trên Google Drive, tạo một thư mục **trống** mới, đặt tên ví dụ "HH86 thử chốt chia sẻ (trống)". Mở thư mục, copy mã thư mục ở cuối địa chỉ trang (phần sau `folders/`).
   2. Vào script.google.com → **Dự án mới**, đặt tên "HH86 thử chốt chia sẻ". Dán toàn bộ `Code.gs` (như bước dán ở trên). **Không** dán khóa, **không** chạy `caiLichHangNgay`, **không** chạy `saoLuuHangNgay`.
   3. Trong dự án thử: **Cài đặt dự án** → **Thuộc tính tập lệnh** → thêm thuộc tính `THU_MUC_ID` = mã thư mục trống vừa copy. Lưu.
-  4. Chọn hàm **kiemThuMucRiengTu**, bấm **Chạy** (cấp quyền nếu được hỏi). Mong đợi: nhật ký "Thư mục sao lưu đang riêng tư."
+  4. Chọn hàm **kiemThuMucRiengTu**, bấm **Chạy** (cấp quyền nếu được hỏi). Mong đợi: nhật ký "Thư mục sao lưu đang riêng tư." Hàm này chỉ đọc thư mục theo `THU_MUC_ID`: gõ sai mã hay chưa đặt mã thì báo lỗi "Không tìm thấy thư mục…" / "Chưa đặt THU_MUC_ID…", **không tự tạo thư mục mới** và không đổi `THU_MUC_ID`.
   5. Mở thư mục **trống** → **Chia sẻ** → "Quyền truy cập chung" chọn **Bất kỳ ai có đường liên kết**. Chạy lại **kiemThuMucRiengTu**: phải báo lỗi đỏ "Thư mục sao lưu đang bật chia sẻ chung …".
   6. Đổi lại thành **Bị hạn chế**. (Tùy chọn) thêm một tài khoản Google khác của chủ làm **Người xem** của thư mục trống, chạy lại: phải báo lỗi "đang chia sẻ cho 1 người khác ngoài chủ". Xóa người đó, chạy lại: báo "đang riêng tư".
   7. Xong thì xóa dự án thử và thư mục trống (không đụng dự án sao lưu thật).

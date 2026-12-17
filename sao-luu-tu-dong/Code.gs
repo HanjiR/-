@@ -106,7 +106,13 @@ function kiemRiengTu_(f) {
  * Dùng để kiểm tay chốt chia sẻ trong MỘT DỰ ÁN THỬ RIÊNG với MỘT THƯ MỤC TRỐNG (xem README.md).
  */
 function kiemThuMucRiengTu() {
-  var f = thuMuc_();
+  // Phiên bản 3.2 (17/12/2026, Codex soát 3f471f7 mục 7): chỉ ĐỌC thư mục theo THU_MUC_ID. Không thấy thì báo lỗi;
+  // không tạo thư mục mới, không ghi đè THU_MUC_ID (khác hàm sao lưu hằng ngày).
+  var id = PropertiesService.getScriptProperties().getProperty('THU_MUC_ID');
+  if (!id) throw new Error('Chưa đặt THU_MUC_ID (mã thư mục cần kiểm). Không tạo thư mục mới.');
+  var f;
+  try { f = DriveApp.getFolderById(id); } catch (e) { f = null; }
+  if (!f) throw new Error('Không tìm thấy thư mục theo THU_MUC_ID (hoặc không có quyền mở). Không tạo thư mục mới, không đổi THU_MUC_ID.');
   kiemRiengTu_(f);
   Logger.log('Thư mục sao lưu đang riêng tư.');
 }

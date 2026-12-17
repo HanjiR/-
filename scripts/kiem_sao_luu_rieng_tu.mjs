@@ -24,9 +24,12 @@ const BODY = JSON.stringify({
 });
 
 // resp(url): trả {code, text} giả cho từng lần gọi Supabase; mặc định thành công.
-function run(folder, resp, fn) {
-  const logs = [], created = [], calls = [];
+// opt: { noId: không có THU_MUC_ID, missing: getFolderById báo không tìm thấy }.
+function run(folder, resp, fn, opt) {
+  opt = opt || {};
+  const logs = [], created = [], calls = [], folders = [];
   const props = { SUPABASE_URL: "https://vidugia.supabase.co", SUPABASE_SECRET_KEY: ["sb", "secret", "gia"].join("_")  /* khóa giả, ghép lúc chạy để bộ kiểm khóa không báo nhầm */, THU_MUC_ID: "f1", SO_BANG_LAN_TRUOC: "2" };
+  if (opt.noId) delete props.THU_MUC_ID;
   const Access = { PRIVATE: "PRIVATE", ANYONE: "ANYONE", ANYONE_WITH_LINK: "ANYONE_WITH_LINK", DOMAIN: "DOMAIN", DOMAIN_WITH_LINK: "DOMAIN_WITH_LINK" };
   const f = Object.assign({
     getId: () => "f1",
@@ -37,7 +40,8 @@ function run(folder, resp, fn) {
     UrlFetchApp: { fetch: (url, o) => { calls.push(url.split("/").pop());
       const r = (resp && resp(url)) || { code: 200, text: /xuat$/.test(url) ? BODY : "42" };
       return { getResponseCode: () => r.code, getContentText: () => r.text }; } },
-    DriveApp: { Access, getFolderById: () => f, createFolder: () => f, getRootFolder: () => ({ getOwner: () => user(CHU) }) },
+    DriveApp: { Access, getFolderById: id => { if (opt.missing) throw new Error("No item with the given ID could be found"); return f; },
+      createFolder: name => { folders.push(name); return f; }, getRootFolder: () => ({ getOwner: () => user(CHU) }) },
     Session: { getEffectiveUser: () => user(CHU), getActiveUser: () => user(CHU) },
     Utilities: { formatDate: () => "2026-12-17-0200" },
     Logger: { log: m => logs.push(String(m)) },
@@ -47,7 +51,7 @@ function run(folder, resp, fn) {
   vm.runInContext(CODE, ctx);
   let err = null;
   try { ctx[fn || "saoLuuHangNgay"](); } catch (e) { err = String(e && e.message || e); }
-  return { err, created, logs, calls };
+  return { err, created, logs, calls, folders, props };
 }
 const priv = A => ({ getSharingAccess: () => A.PRIVATE, getEditors: () => [], getViewers: () => [], getOwner: () => user(CHU) });
 
@@ -99,6 +103,14 @@ const k1 = run(A => Object.assign(priv(A), { getSharingAccess: () => A.ANYONE_WI
 ok("kiemThuMucRiengTu: thư mục bật chia sẻ theo đường link thì báo lỗi, không gọi Supabase, không ghi file", !!k1.err && !k1.calls.length && !k1.created.length, k1);
 const k2 = run(priv, null, "kiemThuMucRiengTu");
 ok("kiemThuMucRiengTu: thư mục riêng tư thì báo ổn, không gọi Supabase, không ghi file", !k2.err && !k2.calls.length && !k2.created.length && /riêng tư/.test(k2.logs.join(" ")), k2);
+
+// Codex 3f471f7 mục 7: kiemThuMucRiengTu chỉ đọc thư mục theo THU_MUC_ID; không thấy thì báo lỗi, KHÔNG tạo thư mục, KHÔNG ghi đè THU_MUC_ID.
+const k3 = run(priv, null, "kiemThuMucRiengTu", { missing: true });
+ok("kiemThuMucRiengTu: THU_MUC_ID trỏ tới thư mục không còn: báo lỗi, không tạo thư mục, giữ nguyên THU_MUC_ID",
+  !!k3.err && /không tìm thấy/i.test(k3.err) && !k3.folders.length && k3.props.THU_MUC_ID === "f1" && !k3.calls.length, { err: k3.err, folders: k3.folders, id: k3.props.THU_MUC_ID });
+const k4 = run(priv, null, "kiemThuMucRiengTu", { noId: true });
+ok("kiemThuMucRiengTu: chưa đặt THU_MUC_ID: báo lỗi, không tạo thư mục, không đặt THU_MUC_ID",
+  !!k4.err && !k4.folders.length && k4.props.THU_MUC_ID === undefined && !k4.calls.length, { err: k4.err, folders: k4.folders, id: k4.props.THU_MUC_ID });
 
 // ---------- Codex a4e581a mục 4: quyền đọc email tài khoản (Session.getEffectiveUser().getEmail()) ----------
 const manifest = JSON.parse(readFileSync(join(ROOT, "sao-luu-tu-dong", "appsscript.json"), "utf8"));
