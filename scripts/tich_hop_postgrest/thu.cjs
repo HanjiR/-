@@ -22,18 +22,28 @@ const ok = (name, cond, detail) => { if (cond) pass++; else { fail++; console.lo
 async function direct() {
   const H = { authorization: "Bearer " + jwt(ACC), "content-type": "application/json", prefer: "count=exact" };
   const a = await fetch(`${API}/rpc/hh86_lan_chot_thang?order=id.asc&offset=0&limit=1000`, { method: "POST", headers: H, body: "{}" });
-  ok(`PostgREST thật: hh86_lan_chot_thang (SETOF json) hỏi kèm order=id.asc thì bị từ chối (lỗi cũ của app)`, a.status >= 400, a.status);
-  const b = await fetch(`${API}/rpc/hh86_lan_chot_thang?offset=0&limit=1000`, { method: "POST", headers: H, body: "{}" });
+  ok(`PostgREST thật: hh86_lan_chot_thang (SETOF json) hỏi kèm order=id.asc thì bị từ chối (vì vậy app không bao giờ gửi)`, a.status >= 400, a.status);
+  // Đúng kiểu app gửi (Codex 3f471f7 mục 1, 5): một lần, có số đếm, không sắp xếp, không phân trang.
+  const b = await fetch(`${API}/rpc/hh86_lan_chot_thang`, { method: "POST", headers: H, body: "{}" });
   const bj = await b.json().catch(() => null);
-  ok(`PostgREST thật: không sắp xếp theo cột thì được, có số đếm, 2 dòng theo thứ tự month, id của hàm`, b.status === 200 && /\/2$/.test(b.headers.get("content-range") || "") && Array.isArray(bj) && bj.length === 2 && bj[0].id < bj[1].id, { s: b.status, cr: b.headers.get("content-range") });
-  const c = await fetch(`${API}/rpc/hh86_gia_von_hang_hoan?order=id.asc&id=gt.00000000-0000-0000-0000-000000000000&limit=1000`, { method: "POST", headers: H, body: "{}" });
-  ok(`PostgREST thật: hh86_gia_von_hang_hoan (có cột id) sắp xếp và lọc theo khóa được`, c.status === 200, c.status);
+  const cr = b.headers.get("content-range") || "";
+  ok(`PostgREST thật: kế toán, nhiều lần chốt tháng: đủ 3 dòng, số đếm 3, đúng thứ tự tháng rồi mã của hàm`, b.status === 200 && /\/3$/.test(cr)
+    && Array.isArray(bj) && bj.length === 3 && bj[0].month < bj[1].month && bj[1].month === bj[2].month && bj[1].id < bj[2].id
+    && bj[2].action === "reopen", { s: b.status, cr, bj });
+  ok(`PostgREST thật: kế toán không thấy tổng Lương, lãi ròng thật trong lần chốt`, Array.isArray(bj) && bj.every(r => r.salary_total === undefined || r.salary_total === null), bj && bj[0]);
+  // Hàm trả một giá trị json (không phải danh sách): hh86_so_lieu_thang.
+  const m = new Date(); m.setMonth(m.getMonth() - 2); const month = m.toISOString().slice(0, 7) + "-01";
+  const c = await fetch(`${API}/rpc/hh86_so_lieu_thang`, { method: "POST", headers: { authorization: H.authorization, "content-type": "application/json" }, body: JSON.stringify({ p_month: month }) });
+  const cj = await c.json().catch(() => null);
+  ok(`PostgREST thật: hàm trả json (hh86_so_lieu_thang) gọi được, trả một đối tượng`, c.status === 200 && cj && typeof cj === "object" && !Array.isArray(cj), { s: c.status, cj });
+  const d = await fetch(`${API}/rpc/hh86_gia_von_hang_hoan`, { method: "POST", headers: H, body: "{}" });
+  ok(`PostgREST thật: hh86_gia_von_hang_hoan gọi một lần, có số đếm`, d.status === 200 && /\/\d+$/.test(d.headers.get("content-range") || ""), d.status);
 }
 
 async function run(browser, role) {
   const uid = role === "owner" ? OWNER : ACC, token = jwt(uid);
   const pg = await browser.newPage({ viewport: { width: 420, height: 900 } });
-  const errs = [], bad = [];
+  const errs = [], bad = [], rpcs = [];
   pg.on("pageerror", e => errs.push(e.message));
   await pg.route("https://mock.supabase.co/**", async rt => {
     const req = rt.request(), u = new URL(req.url());
@@ -41,6 +51,7 @@ async function run(browser, role) {
     if (req.method() === "OPTIONS") return rt.fulfill({ status: 204, headers: cors });
     if (u.pathname.startsWith("/auth/v1/user")) return rt.fulfill({ headers: cors, json: { id: uid, aud: "authenticated", role: "authenticated", email: "nguoithu@vidu.test" } });
     if (u.pathname.startsWith("/auth/")) return rt.fulfill({ headers: cors, json: {} });
+    if (u.pathname.startsWith("/rest/v1/rpc/")) rpcs.push(u.pathname.split("/").pop() + u.search);
     const h = {}; for (const k of ["accept", "prefer", "content-type", "range", "range-unit"]) if (req.headers()[k]) h[k] = req.headers()[k];
     h.authorization = "Bearer " + token;
     const res = await fetch(API + u.pathname.replace(/^\/rest\/v1/, "") + u.search, { method: req.method(), headers: h, body: ["GET", "HEAD"].includes(req.method()) ? undefined : req.postData() });
@@ -59,6 +70,11 @@ async function run(browser, role) {
   const le = await pg.$eval("#load-error", e => e.hidden ? "" : e.textContent).catch(() => "");
   ok(`[${role}] app mở được qua PostgREST thật (đủ mọi bảng, mọi hàm danh sách)`, !!(await pg.$("#app-shell:not([hidden])")), { le, bad });
   ok(`[${role}] không có lần hỏi nào bị PostgREST từ chối`, !bad.length, bad.slice(0, 3));
+  // Codex 3f471f7 mục 5: không còn đường phân trang hay sắp xếp nào cho các hàm trả danh sách.
+  const listed = rpcs.filter(x => /^(hh86_lan_chot_thang|hh86_gia_von_hang_hoan)/.test(x));
+  ok(`[${role}] mỗi hàm trả danh sách gọi đúng một lần, không kèm order/limit/offset/lọc`, listed.every(x => !x.includes("?"))
+    && listed.filter(x => x.startsWith("hh86_gia_von_hang_hoan")).length === 1
+    && listed.filter(x => x.startsWith("hh86_lan_chot_thang")).length === (role === "accountant" ? 1 : 0), listed);
   if (await pg.$("#app-shell:not([hidden])")) {
     await pg.click('[data-screen="report"]'); await pg.waitForSelector("#report-body");
     ok(`[${role}] mở được Báo cáo`, !!(await pg.$("#report-body")));
