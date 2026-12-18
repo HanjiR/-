@@ -1750,3 +1750,8 @@ Việc cần làm:
    - **Ai thấy:** chỉ chủ (như cảnh báo bán lỗ hiện nay). Kế toán và bán hàng không thấy gì mới. Nếu chủ muốn kế toán cũng thấy thì nói thêm, vì kế toán đã được xem giá vốn từ 14/12/2026 và số này không chứa Lương.
    - **Ảnh hưởng:** chỉ sửa app (`app/js/app.js`, `app/js/logic.js`, `app/messages/vi.js`). **Không đổi bảng, không đổi quyền, không thêm thư viện, máy chủ không đổi.** App dùng số giá vốn chủ vốn đã tải về. Có bài thử logic (ví dụ đơn #2592 giả: tiền hàng 0 sau chiết khấu 100%, giá vốn 295.000, ra lỗ 295.000; đơn thiếu giá vốn ra N/A) và bài thử trình duyệt ba vai (chủ thấy, kế toán và bán hàng không thấy). Commit điểm lưu trước khi đổi giao diện.
    - **Chưa làm** cho đến khi chủ trả lời "duyệt". Chủ có thể bỏ bớt mục 1, 2 hoặc 3.
+
+### 18/12/2026, Codex soát `0785853..27d793e` (chủ DUYỆT đổi cách xử lý "chưa rõ": bỏ bản chụp trên trình duyệt; máy chủ cảnh báo nghi trùng)
+
+- **Mục 1 (kiểu id theo bảng, lỗi 3):** kiểm kết quả ghi lấy kiểu khóa `id` theo đúng bảng trong migration: `settings`, `product_costs`, `group_prices`, `payment_allocations`, `order_line_costs`, `expense_categories`, `month_closes`, `backup_log`, `audit_log` khóa số (số nguyên dương); bảng khác khóa uuid (chuỗi); `category_id` là số. Máy chủ giả của bài thử trả id đúng kiểu như SQL. Mã cũ coi id số là thiếu nên khi mạng bình thường: đơn có giá vốn sửa tay kẹt nháp, lưu cài đặt / giá vốn sản phẩm / chốt tháng báo "chưa rõ". Bài thử: trình duyệt `truong_bat_buoc` K1–K3 (mã cũ 21/26), logic `kiem_trang_thai_ghi` (mã cũ 48/56).
+

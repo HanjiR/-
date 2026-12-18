@@ -42,11 +42,15 @@ function match(row, sp) {
   return true;
 }
 
+// Kiểu khóa như SQL thật (Codex 0785853..27d793e lỗi 3): bảng khóa số (bigint/smallint identity) trả id là SỐ, bảng còn lại trả uuid (chuỗi).
+const NUM_ID = new Set(["settings", "product_costs", "group_prices", "payment_allocations", "order_line_costs", "expense_categories", "month_closes", "backup_log", "audit_log"]);
 module.exports = function mayChuGia(tables, opts) {
   opts = opts || {};
   const db = JSON.parse(JSON.stringify(tables));
   let seq = 0;
   const log = [];
+  let numSeq = 1000;
+  const newId = tbl => NUM_ID.has(tbl) ? ++numSeq : require("crypto").randomUUID();
   const defaults = {
     payments: () => ({ status: "confirmed", is_deposit: false, order_id: null, paid_on: new Date().toISOString().slice(0, 10), req_id: null }),
     order_expenses: () => ({ note: null, req_id: null }),
@@ -80,7 +84,7 @@ module.exports = function mayChuGia(tables, opts) {
     if (m === "POST" && opts.late) {
       const ms = opts.late(m, tbl, body);
       if (ms) {
-        setTimeout(() => { const rows = (Array.isArray(body) ? body : [body]).map(r => Object.assign({ id: tbl + "-" + (++seq), created_at: new Date().toISOString() }, defaults[tbl] ? defaults[tbl]() : {}, r));
+        setTimeout(() => { const rows = (Array.isArray(body) ? body : [body]).map(r => Object.assign({ id: newId(tbl), created_at: new Date().toISOString() }, defaults[tbl] ? defaults[tbl]() : {}, r));
           if (!rows.some(r => r.req_id && db[tbl].some(x => x.req_id === r.req_id))) db[tbl].push(...rows); }, ms);
         return rt.fulfill({ status: 504, headers: { "content-type": "text/html" }, body: "<html><body>504 Gateway Time-out</body></html>" });
       }
@@ -88,7 +92,7 @@ module.exports = function mayChuGia(tables, opts) {
     let out;
     if (m === "POST") {
       const rows = Array.isArray(body) ? body : [body];
-      out = rows.map(r => Object.assign({ id: tbl + "-" + (++seq), created_at: new Date().toISOString() }, defaults[tbl] ? defaults[tbl]() : {}, r));
+      out = rows.map(r => Object.assign({ id: newId(tbl), created_at: new Date().toISOString() }, defaults[tbl] ? defaults[tbl]() : {}, r));
       if (REQ_UNIQUE.has(tbl)) {
         const seen = db[tbl].slice();
         for (const r of out) {

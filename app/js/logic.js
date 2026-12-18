@@ -78,8 +78,8 @@
   const isMoneyInt = v => typeof v === "number" && Number.isSafeInteger(v);
   const isText = v => typeof v === "string" && v.trim() !== "";
   const FIELD_TYPES = {
-    uuid: ["id", "customer_id", "order_id", "payment_id", "owner_id", "created_by", "category_id", "order_line_id", "adjustment_id", "reversal_id", "req_id"],
-    int: ["order_no", "grand_total", "goods_total", "surcharge_total", "discount_total", "amount", "goods_change", "surcharge_change", "surcharge_bp",
+    uuid: ["id", "customer_id", "order_id", "payment_id", "owner_id", "created_by", "order_line_id", "adjustment_id", "reversal_id", "req_id"],
+    int: ["category_id", "order_no", "grand_total", "goods_total", "surcharge_total", "discount_total", "amount", "goods_change", "surcharge_change", "surcharge_bp",
       "shipping_cost", "cost", "manual_cycle_days", "pay_days"],
     text: ["status", "code", "name", "group_code", "sku", "task_group", "action", "channel", "kind", "method"],
     time: ["contacted_at", "created_at", "paid_on", "delivered_at"],
@@ -88,14 +88,20 @@
   // Mã (id, *_id): chuỗi không rỗng (máy chủ thật trả uuid; không đòi đúng dạng uuid để không chặn nhầm khi khóa là mã chữ như sku).
   const FIELD_CHECK = { uuid: isText, int: isMoneyInt, text: isText,
     time: v => typeof v === "string" && !Number.isNaN(Date.parse(v)), bool: v => typeof v === "boolean" };
-  const typeOfField = k => Object.keys(FIELD_TYPES).find(ty => FIELD_TYPES[ty].includes(k)) || null;
-  function fieldOk(k, v) {
+  // Kiểu khóa "id" theo từng bảng, lấy từ migration (Codex 0785853..27d793e lỗi 3, 18/12/2026): các bảng dưới có khóa số
+  // (bigint/smallint identity), id là số nguyên dương; bảng còn lại khóa uuid (chuỗi). category_id trỏ tới expense_categories (số).
+  const NUM_ID_TABLES = ["settings", "product_costs", "group_prices", "payment_allocations", "order_line_costs", "expense_categories",
+    "month_closes", "backup_log", "audit_log"];
+  const typeOfField = (k, table) => k === "id" && table && NUM_ID_TABLES.includes(table) ? "posint"
+    : Object.keys(FIELD_TYPES).find(ty => FIELD_TYPES[ty].includes(k)) || null;
+  FIELD_CHECK.posint = v => isMoneyInt(v) && v > 0;
+  function fieldOk(k, v, table) {
     if (v === undefined || v === null || v === "") return false;
     if (typeof v === "number" && !Number.isFinite(v)) return false;
-    const ty = typeOfField(k);
+    const ty = typeOfField(k, table);
     return ty ? FIELD_CHECK[ty](v) : true;
   }
-  function missingFields(data, need) {
+  function missingFields(data, need, table) {
     if (!need || !need.length) return [];
     const rows = Array.isArray(data) ? data : [data];
     const names = need.map(k => String(k).replace(/\?$/, ""));
@@ -106,7 +112,7 @@
       if (!r || typeof r !== "object" || Array.isArray(r) || !Object.prototype.hasOwnProperty.call(r, k)) { miss.add(k); return; }
       const v = r[k];
       if (opt && v === null) return;
-      if (!fieldOk(k, v)) miss.add(k);
+      if (!fieldOk(k, v, table)) miss.add(k);
     });
     return [...miss];
   }

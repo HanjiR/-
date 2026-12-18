@@ -27,7 +27,7 @@ const ord = (id, no) => ({ id, order_no: no, customer_id: "c1", status: "deliver
 const line = (id, oid) => ({ id, order_id: oid, sku: "SP01", unit: "kg", qty_ordered: 10, unit_price: 100000, line_amount: 1000000, removed_at: null, price_source: "group", created_at: old + "T03:00:00Z" });
 const T = {
   profiles: [{ id: U, full_name: "Người thử", role: "owner", is_active: true }],
-  settings: [{ default_surcharge_bp: 0, long_ago_factor_pct: 150, hide_days: 7, revenue_alert_bp: 1000, today_limit: 10, return_days: 14, shop_name: "Cửa hàng Mẫu", shop_address: "Địa chỉ giả", shop_phone: "0900000000", shop_tax_code: null, bank_bin: "970436", bank_account_no: "0123456789", bank_account_name: "NGUYEN VAN MAU" }],
+  settings: [{ id: 1, default_surcharge_bp: 0, long_ago_factor_pct: 150, hide_days: 7, revenue_alert_bp: 1000, today_limit: 10, return_days: 14, shop_name: "Cửa hàng Mẫu", shop_address: "Địa chỉ giả", shop_phone: "0900000000", shop_tax_code: null, bank_bin: "970436", bank_account_no: "0123456789", bank_account_name: "NGUYEN VAN MAU" }],
   customer_groups: [{ code: "HST", name: "Hải sản tươi", default_cycle_days: 7, default_pay_days: 7, is_active: true }],
   products: [{ sku: "SP01", name: "Mực giả", slip_name: null, base_unit: "kg", is_active: true }],
   group_prices: [{ id: 1, group_code: "HST", sku: "SP01", price: 100000, effective_from: "2026-01-01" }],
@@ -59,7 +59,8 @@ async function open(browser, m) {
     if (u.pathname.startsWith("/auth/")) return rt.fulfill({ json: {} });
     if (u.pathname.startsWith("/rest/v1/rpc/")) {
       const fn = u.pathname.split("/").pop();
-      if (fn === "hh86_cai_dat_rieng" || fn === "hh86_so_lieu_thang") return rt.fulfill({ json: {} });
+      if (fn === "hh86_cai_dat_rieng") return rt.fulfill({ json: { min_margin_per_kg: null, refund_approval_threshold: null, revenue_threshold: 100000000 } });
+      if (fn === "hh86_so_lieu_thang") return rt.fulfill({ json: {} });
       if (fn === "hh86_tien_tuan") return rt.fulfill({ json: [{}] });
       return rt.fulfill({ json: fn === "hh86_hang_hoan_tu" || fn === "hh86_thang_da_chot" ? null : [] });
     }
@@ -101,7 +102,8 @@ async function open(browser, m) {
     if (u.pathname.startsWith("/auth/")) return rt.fulfill({ json: {} });
     if (u.pathname.startsWith("/rest/v1/rpc/")) {
       const fn = u.pathname.split("/").pop();
-      if (fn === "hh86_cai_dat_rieng" || fn === "hh86_so_lieu_thang") return rt.fulfill({ json: {} });
+      if (fn === "hh86_cai_dat_rieng") return rt.fulfill({ json: { min_margin_per_kg: null, refund_approval_threshold: null, revenue_threshold: 100000000 } });
+      if (fn === "hh86_so_lieu_thang") return rt.fulfill({ json: {} });
       if (fn === "hh86_tien_tuan") return rt.fulfill({ json: [{}] });
       return rt.fulfill({ json: fn === "hh86_hang_hoan_tu" || fn === "hh86_thang_da_chot" ? null : [] });
     }
@@ -200,10 +202,55 @@ async function caseContact(browser) {
   await pg.close();
 }
 
+// Codex 0785853..27d793e lỗi 3: bảng khóa số (order_line_costs, product_costs, settings, month_closes…) trả id là SỐ như SQL thật.
+// Mã cũ đòi mọi id là chữ nên coi là "chưa rõ" khi mạng bình thường: đơn kẹt nháp, cài đặt và chốt tháng báo lỗi.
+const noUnknown = txt => !/chưa rõ|Chưa lưu được|Không ghi được/i.test(txt);
+async function caseNumIdOrderCost(browser) {
+  const m = gia(T, { uid: U });
+  const { pg, errs } = await open(browser, m);
+  const R = "[K1. tạo đơn, chủ sửa giá vốn: order_line_costs trả id số]";
+  await startOrder(pg, false);
+  await pg.fill('[data-cost="0"]', "65000"); await pg.dispatchEvent('[data-cost="0"]', "change"); await pg.waitForTimeout(150);
+  const x = await saveAndRead(pg);
+  const costs = m.log.filter(e => e.m === "POST" && e.tbl === "order_line_costs");
+  const conf = m.log.filter(e => e.m === "PATCH" && e.tbl === "orders" && e.body && e.body.status);
+  ok(`${R} có ghi giá vốn`, costs.length === 1, costs.length);
+  ok(`${R} đơn không kẹt nháp (đi tiếp bước xác nhận/giao)`, conf.length === 1, m.log.map(e => e.m + " " + e.tbl));
+  ok(`${R} báo đã lưu, không "chưa rõ"`, !!x.saved && noUnknown(x.err + x.saved), (x.err + x.saved).slice(0, 300));
+  ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
+  await pg.close();
+}
+async function caseNumIdSettings(browser) {
+  const m = gia(T, { uid: U });
+  const { pg, errs } = await open(browser, m);
+  const R = "[K2. cài đặt: settings và product_costs trả id số]";
+  await pg.click('[data-screen="report"]'); await pg.click('[data-go="settings"]'); await pg.waitForSelector("#s-returndays");
+  await pg.fill("#s-returndays", "20"); await pg.click('[data-sset="money"]'); await pg.waitForTimeout(900);
+  let txt = await pg.evaluate(() => document.body.innerText);
+  ok(`${R} lưu hạn trả hàng: thành công`, m.db.settings[0].return_days === 20 && noUnknown(txt) && /Đã lưu/i.test(txt), [m.db.settings[0].return_days, txt.match(/.*(lưu|lỗi|rõ).*/gi)]);
+  await pg.fill('[data-scost="SP01"]', "70000"); await pg.click('[data-sset="costs"]'); await pg.waitForTimeout(900);
+  txt = await pg.evaluate(() => document.body.innerText);
+  ok(`${R} lưu giá vốn sản phẩm: thành công`, (m.db.product_costs || []).length === 1 && noUnknown(txt), txt.slice(0, 400));
+  ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
+  await pg.close();
+}
+async function caseNumIdMonthClose(browser) {
+  const m = gia(T, { uid: U });
+  const { pg, errs } = await open(browser, m);
+  const R = "[K3. chốt tháng: month_closes trả id số]";
+  await pg.click('[data-screen="report"]'); await pg.click('[data-go="monthly"]'); await pg.waitForSelector("[data-mx-close]");
+  await pg.click("[data-mx-close]"); await pg.waitForTimeout(200); await pg.click("[data-mx-close]"); await pg.waitForTimeout(900);
+  const txt = await pg.evaluate(() => document.body.innerText);
+  ok(`${R} ghi một lần chốt`, (m.db.month_closes || []).length === 1, m.db.month_closes);
+  ok(`${R} không báo "chưa rõ"`, noUnknown(txt), txt.slice(0, 400));
+  ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
+  await pg.close();
+}
+
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
-  for (const c of [caseGrand, caseOrderNo, caseGrandText, caseContact]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
+  for (const c of [caseGrand, caseOrderNo, caseGrandText, caseContact, caseNumIdOrderCost, caseNumIdSettings, caseNumIdMonthClose]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
   await browser.close(); srv.close();
   console.log(`Bộ thử trình duyệt Thiếu trường bắt buộc: ${pass}/${pass + fail} đạt`);
   process.exit(fail ? 1 : 0);

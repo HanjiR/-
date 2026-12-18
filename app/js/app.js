@@ -83,12 +83,16 @@
       return s ? s.split(",").map(x => x.trim()).filter(x => /^[a-z_][a-z0-9_]*$/.test(x)) : [];
     } catch (_) { return []; }
   }
+  // Bảng của câu ghi (đường dẫn /rest/v1/<bảng>), để kiểm kiểu khóa id theo đúng bảng; hàm RPC (/rpc/…) thì không có bảng.
+  function tableOf(q) {
+    try { const m = q && q.url && q.url.pathname ? q.url.pathname.match(/\/rest\/v1\/([a-z_]+)$/) : null; return m ? m[1] : null; } catch (_) { return null; }
+  }
   async function mustW(promise, need) {
-    const cols = need || selectedCols(promise);
+    const cols = need || selectedCols(promise), table = tableOf(promise);
     const data = await must(promise);
     if (data === null || data === undefined || (Array.isArray(data) && !data.length))
       throw Object.assign(new Error("HH86_NO_RESULT"), { hh86Unreadable: true });
-    const miss = L.missingFields(data, cols);
+    const miss = L.missingFields(data, cols, table);
     if (miss.length) throw Object.assign(new Error("HH86_NO_RESULT"), { hh86Unreadable: true, hh86Missing: miss });
     return data;
   }

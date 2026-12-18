@@ -68,5 +68,14 @@ ok("liên hệ: cột được phép trống là null vẫn đủ", mf(ct, CN) =
 ok("liên hệ: thiếu hẳn cột được phép trống (cấu trúc sai) là thiếu", mf(Object.assign({}, ct, { outcome: undefined }), CN) === "outcome", null);
 ok("liên hệ: thiếu task_group là thiếu", mf(Object.assign({}, ct, { task_group: null }), CN) === "task_group", null);
 ok("liên hệ: contacted_at không phải thời điểm là thiếu", mf(Object.assign({}, ct, { contacted_at: "hôm qua" }), CN) === "contacted_at", null);
+// Codex 0785853..27d793e lỗi 3: kiểu khóa id theo từng bảng (lấy từ migration).
+const mt = (d, n, tb) => { try { return L.missingFields(d, n, tb).join(","); } catch (e) { return "lỗi: " + e.message; } };
+for (const tb of ["order_line_costs", "month_closes", "settings", "group_prices", "product_costs", "expense_categories"])
+  ok(`id số của bảng khóa số ${tb}: đủ`, mt({ id: 7 }, ["id"], tb) === "", mt({ id: 7 }, ["id"], tb));
+ok("bảng khóa số: id 0 hay âm là thiếu", mt({ id: 0 }, ["id"], "month_closes") === "id" && mt({ id: -3 }, ["id"], "settings") === "id", null);
+ok("bảng khóa số: id dạng chữ là thiếu", mt({ id: "7" }, ["id"], "order_line_costs") === "id", null);
+ok("bảng khóa uuid (payments): id số là thiếu", mt({ id: 7 }, ["id"], "payments") === "id", null);
+ok("bảng khóa uuid (payments): id chuỗi là đủ", mt({ id: "a1b2" }, ["id"], "payments") === "", null);
+ok("category_id (expense_categories, bigint) là số: đủ", mt({ category_id: 7 }, ["category_id"], "monthly_expenses") === "", null);
 console.log(`Phân loại lỗi ghi (logic): ${pass} đạt, ${fail} không đạt`);
 process.exit(fail ? 1 : 0);
