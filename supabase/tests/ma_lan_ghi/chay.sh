@@ -23,8 +23,15 @@ STARTED=1
 sudo -u postgres createdb -h "$DATA" -p "$PORT" hh86_malg
 P="sudo -u postgres psql -X -q -h $DATA -p $PORT -d hh86_malg"
 $P < "$DT/stub_supabase.sql" >/dev/null 2>&1
-for f in "$ROOT"/supabase/migrations/*.sql; do $P -v ON_ERROR_STOP=1 < "$f" >/dev/null || { echo "LỖI dựng: $(basename "$f")"; exit 2; }; done
+# Migration trước mốc mã lần ghi chạy trước, rồi ghi dòng "cũ" (du_lieu_cu.sql), rồi mới chạy các migration còn lại: kiểm được dòng
+# có sẵn trước khi thêm cột còn nguyên (Codex soát 2316084..0785853 mục III).
+MOC=20261218100000
+for f in "$ROOT"/supabase/migrations/*.sql; do [ "$(basename "$f" | cut -c1-14)" \< "$MOC" ] || continue
+  $P -v ON_ERROR_STOP=1 < "$f" >/dev/null || { echo "LỖI dựng: $(basename "$f")"; exit 2; }; done
 $P -v ON_ERROR_STOP=1 < "$DT/du_lieu_gia.sql" >/dev/null
+$P -v ON_ERROR_STOP=1 < "$DIR/du_lieu_cu.sql" >/dev/null || { echo "LỖI ghi dòng cũ"; exit 2; }
+for f in "$ROOT"/supabase/migrations/*.sql; do [ "$(basename "$f" | cut -c1-14)" \< "$MOC" ] && continue
+  $P -v ON_ERROR_STOP=1 < "$f" >/dev/null || { echo "LỖI dựng: $(basename "$f")"; exit 2; }; done
 $P -v ON_ERROR_STOP=1 < "$DIR/kich_ban.sql" > "$CTL/out.txt" 2>&1 || { echo "LỖI kịch bản:"; tail -5 "$CTL/out.txt"; exit 2; }
 $P -tA -c "select case when ok then '' else 'KHÔNG ĐẠT: ' || name || coalesce(' · ' || detail, '') end from t.results order by n" | grep -v '^$' || true
 read -r pass total < <($P -tA -F' ' -c "select count(*) filter (where ok), count(*) from t.results")

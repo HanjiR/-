@@ -69,4 +69,8 @@ select t.run($q$insert into public.monthly_expenses (month, category_id, amount,
 select t.ok('chi phí tháng: mã khác (R6) ghi được', :'r' = 'ok', :'r');
 select t.ok('chi phí tháng: hai mã khác nhau ra hai dòng', (select count(*) from public.monthly_expenses where amount = 500000) = 2);
 reset role;
-select t.ok('dòng cũ có sẵn trước khi thêm cột để trống mã', (select count(*) from public.payments p where p.req_id is null and p.amount not in (7000)) >= 0 and (select count(*) from public.payments where req_id is null) >= 2);
+-- Dòng cũ (ghi trước khi có cột mã lần ghi, du_lieu_cu.sql): còn đủ, nội dung không đổi (trừ cột mới), mã lần ghi để trống.
+select t.ok('dòng cũ: đủ 6 dòng đã chụp trước migration (mỗi bảng có cột mã lần ghi một dòng)', (select count(*) from cu.snap) = 6, (select count(*) from cu.snap)::text);
+select t.ok('dòng cũ: khoản thu còn nguyên và để trống mã', (select bool_and(x.req_id is null and to_jsonb(x) - 'req_id' = s.j) from cu.snap s join public.payments x on x.id = s.id where s.tbl = 'payments') and (select count(*) from cu.snap where tbl = 'payments') = 2);
+select t.ok('dòng cũ: chi phí đơn còn nguyên và để trống mã', (select bool_and(x.req_id is null and to_jsonb(x) - 'req_id' = s.j) from cu.snap s join public.order_expenses x on x.id = s.id where s.tbl = 'order_expenses'));
+select t.ok('dòng cũ: chi phí tháng còn nguyên và để trống mã', (select bool_and(x.req_id is null and to_jsonb(x) - 'req_id' = s.j) from cu.snap s join public.monthly_expenses x on x.id = s.id where s.tbl = 'monthly_expenses'));
