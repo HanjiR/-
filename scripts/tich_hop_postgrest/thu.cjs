@@ -40,6 +40,24 @@ async function direct() {
   ok(`PostgREST thật: hh86_gia_von_hang_hoan gọi một lần, có số đếm`, d.status === 200 && /\/\d+$/.test(d.headers.get("content-range") || ""), d.status);
 }
 
+// Codex 0514ca9..2316084 lỗi 1-3 (18/12/2026): mã lần ghi qua PostgREST THẬT. App dựa vào đúng câu trả lời này: gửi lại cùng mã thì
+// 409, mã 23505, tên ràng buộc monthly_expenses_req_id_key trong lời báo, không ghi thêm; đọc lại theo mã được đúng một dòng.
+async function reqId() {
+  const H = { authorization: "Bearer " + jwt(OWNER), "content-type": "application/json", prefer: "return=representation", accept: "application/vnd.pgrst.object+json" };
+  const cats = await (await fetch(`${API}/expense_categories?select=id&is_active=eq.true&limit=1`, { headers: { authorization: H.authorization } })).json();
+  const cat = Array.isArray(cats) && cats[0] ? cats[0].id : null;
+  const d = new Date(Date.now() + 7 * 3600e3), month = d.toISOString().slice(0, 8) + "01";
+  const rid = crypto.randomUUID(), body = JSON.stringify({ month, category_id: cat, amount: 12000, note: "Thử mã lần ghi (giả)", req_id: rid });
+  const a = await fetch(`${API}/monthly_expenses?select=id`, { method: "POST", headers: H, body });
+  const aj = await a.json().catch(() => null);
+  ok(`PostgREST thật: ghi chi phí tháng có mã lần ghi`, a.status === 201 && aj && aj.id, { s: a.status, aj, cat });
+  const b = await fetch(`${API}/monthly_expenses?select=id`, { method: "POST", headers: H, body });
+  const bj = await b.json().catch(() => null);
+  ok(`PostgREST thật: gửi lại cùng mã: 409, 23505, tên ràng buộc monthly_expenses_req_id_key`, b.status === 409 && bj && bj.code === "23505" && /monthly_expenses_req_id_key/.test(`${bj.message} ${bj.details}`), { s: b.status, bj });
+  const c = await fetch(`${API}/monthly_expenses?select=id,amount&req_id=eq.${rid}`, { headers: { authorization: H.authorization } });
+  const cj = await c.json().catch(() => null);
+  ok(`PostgREST thật: đọc lại theo mã: đúng một dòng`, Array.isArray(cj) && cj.length === 1 && cj[0].amount === 12000, cj);
+}
 async function run(browser, role) {
   const uid = role === "owner" ? OWNER : ACC, token = jwt(uid);
   const pg = await browser.newPage({ viewport: { width: 420, height: 900 } });
@@ -86,6 +104,7 @@ async function run(browser, role) {
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   try { await direct(); } catch (e) { fail++; console.log("LỖI:", e.message); }
+  try { await reqId(); } catch (e) { fail++; console.log("LỖI:", e.message); }
   const browser = await chromium.launch();
   for (const r of ["accountant", "owner"]) { try { await run(browser, r); } catch (e) { fail++; console.log("LỖI:", r, e.message.split("\n")[0]); } }
   await browser.close(); srv.close();
