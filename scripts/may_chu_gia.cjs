@@ -34,6 +34,7 @@ module.exports = function mayChuGia(tables, opts) {
     payments: () => ({ status: "confirmed", is_deposit: false, order_id: null, paid_on: new Date().toISOString().slice(0, 10), req_id: null }),
     order_expenses: () => ({ note: null, req_id: null }),
     monthly_expenses: () => ({ note: null, req_id: null }),
+    order_lines: () => ({ removed_at: null, price_source: "group", line_amount: null }),
     orders: () => ({ status: "draft", order_no: 9000 + (++seq), goods_total: 0, surcharge_total: 0, grand_total: 0, discount_total: 0 }),
   };
   async function handle(rt, req, u) {
@@ -57,10 +58,11 @@ module.exports = function mayChuGia(tables, opts) {
           return rt.fulfill({ status: 409, json: { code: "23505", message: `duplicate key value violates unique constraint "${tbl}_req_id_key"`, details: `Key (req_id)=(${r.req_id}) already exists.`, hint: null } });
       }
       out = rows.map(r => Object.assign({ id: tbl + "-" + (++seq), created_at: new Date().toISOString() }, defaults[tbl] ? defaults[tbl]() : {}, r));
+      if (tbl === "order_lines") out.forEach(r => { if (r.line_amount === null) r.line_amount = Math.round(Number(r.qty_ordered) * Number(r.unit_price)); });
       db[tbl].push(...out);
     } else if (m === "PATCH") {
       out = db[tbl].filter(r => match(r, sp));
-      out.forEach(r => Object.assign(r, body));
+      out.forEach(r => { Object.assign(r, body); if (tbl === "order_lines" && ("qty_ordered" in body || "unit_price" in body)) r.line_amount = Math.round(Number(r.qty_ordered) * Number(r.unit_price)); });
     } else return rt.fulfill({ status: 405, json: { code: "PGRST000", message: "method" } });
     if (opts.drop && opts.drop(m, tbl, body, out)) return rt.fulfill(GW);
     if (single) return out.length === 1 ? rt.fulfill({ status: m === "POST" ? 201 : 200, json: out[0] }) : rt.fulfill({ status: 406, json: { code: "PGRST116", message: "JSON object requested, multiple (or no) rows returned", details: null, hint: null } });

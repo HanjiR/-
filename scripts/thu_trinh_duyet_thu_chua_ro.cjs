@@ -79,10 +79,13 @@ const visibleText = pg => pg.evaluate(() => document.body.innerText);
 
 
 async function run(browser, mode) {
-  let posts = 0;
+  let posts = 0, wrote = false;
   const { pg, errs } = await setup(browser, async (rt, req, u) => {
     const tbl = u.pathname.split("/").pop();
+    // Codex 0514ca9..2316084 lỗi 9: đối chiếu xong thì ô tự mở khóa. Tải lại sau lần ghi chậm 1,5 giây để xem được lúc ô còn khóa.
+    if (req.method() === "GET" && wrote) await new Promise(r => setTimeout(r, 1500));
     if (req.method() !== "GET") {
+      wrote = true;
       if (tbl === "payments") posts++;
       if (mode === "mat") return rt.abort("connectionreset");
       // Codex d210c5c..0514ca9 lỗi 2: máy chủ ĐÃ ghi nhưng phản hồi đọc không được.
@@ -105,7 +108,10 @@ async function run(browser, mode) {
   await pg.waitForTimeout(500);
   const msg = await pg.$eval("#pay-error", e => e.hidden ? "" : e.textContent).catch(() => "");
   const disabled = await pg.$eval("#pay-save", b => b.disabled).catch(() => null);
-  return { pg, errs, msg, disabled, posts };
+  // Đối chiếu xong (tải lại được): ô tự cập nhật, mở khóa.
+  if (disabled) await pg.waitForFunction(() => !document.getElementById("pay-save").disabled, null, { timeout: 10000 }).catch(() => {});
+  const after = await pg.evaluate(() => ({ disabled: document.getElementById("pay-save").disabled, msg: document.getElementById("pay-error").textContent, open: !document.getElementById("pay").hidden })).catch(() => null);
+  return { pg, errs, msg, disabled, posts, after };
 }
 
 async function caseMat(browser, mode, label) {
@@ -116,6 +122,7 @@ async function caseMat(browser, mode, label) {
   ok(`${R} không bảo ghi lại / thử lại`, !/(hãy|vui lòng|bấm)\s*(ghi lại|thử lại)|^ghi lại|thử lại/i.test(x.msg.replace(/trước khi ghi lại/gi, "")), x.msg);
   ok(`${R} khóa nút ghi, không cho bấm ghi lần nữa ngay`, x.disabled === true, x.disabled);
   ok(`${R} chỉ gửi một lần`, x.posts === 1, x.posts);
+  ok(`${R} đối chiếu xong: ô tự cập nhật và mở khóa`, x.after && x.after.open && x.after.disabled === false && /đã tải lại/i.test(x.after.msg), x.after);
   ok(`${R} không lỗi trên trang`, !x.errs.length, x.errs.slice(0, 3));
   await x.pg.close();
 }

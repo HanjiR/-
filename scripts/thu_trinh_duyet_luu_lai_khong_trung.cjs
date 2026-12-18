@@ -113,6 +113,8 @@ async function open(browser, handler) {
 const formMsg = pg => pg.$eval("#oform p.error", e => e.textContent).catch(() => "");
 async function saveOform(pg) {
   await pg.click("#oform-save");
+  // Ghi một phần: chờ ô đóng, tải lại và mở lại theo máy chủ (Codex 0514ca9..2316084 lỗi 4).
+  await pg.waitForFunction(() => { const e = document.querySelector("#oform p.error"); return !e || !/đang tải lại/i.test(e.textContent); }, null, { timeout: 10000 }).catch(() => {});
   await pg.waitForFunction(() => { const b = document.getElementById("oform-save"); return document.querySelector("#oform p.error") || document.getElementById("oform").hidden || (b && !b.disabled); }, null, { timeout: 10000 }).catch(() => {});
   await pg.waitForTimeout(700);
 }
@@ -130,14 +132,13 @@ async function caseCost(browser) {
   const m1 = await formMsg(pg);
   ok(`${R} báo phần đã ghi (giá vốn, chi phí phát sinh)`, /đã ghi/i.test(m1) && /giá vốn/i.test(m1) && /chi phí phát sinh/i.test(m1), m1);
   ok(`${R} không hướng dẫn lưu lại toàn bộ`, !RESAVE.test(m1.replace(/không ghi lại|chỉ ghi tiếp[^.]*/gi, "")), m1);
-  ok(`${R} nói rõ không lưu lại trên ô này`, /không lưu lại trên ô này/i.test(m1), m1);
+  ok(`${R} nói rõ ô đã mở lại theo số trên máy chủ`, /mở lại theo số mới trên máy chủ/i.test(m1), m1);
   ok(`${R} lần đầu: 1 dòng giá vốn, 1 khoản chi phí`, s.db.order_line_costs.length === 1 && s.db.order_expenses.length === 1, [s.db.order_line_costs.length, s.db.order_expenses.length]);
   const open2 = await pg.$("#oform:not([hidden]) #oform-save:not([disabled])");
   if (open2) await saveOform(pg);
   ok(`${R} lưu lại: KHÔNG ghi thêm chi phí phát sinh`, s.db.order_expenses.length === 1, s.db.order_expenses.length);
   ok(`${R} lưu lại: KHÔNG ghi thêm giá vốn`, s.db.order_line_costs.length === 1, s.db.order_line_costs.length);
-  // Codex 0514ca9..2316084 lỗi 4: không còn "lưu lại ghi tiếp phần chưa ghi" trên ô cũ: nút Lưu khóa.
-  ok(`${R} nút Lưu trên ô cũ bị khóa`, !(await pg.$("#oform:not([hidden]) #oform-save:not([disabled])")), null);
+  // Codex 0514ca9..2316084 lỗi 4: không lưu lại trên ô cũ; ô mở lại theo máy chủ nên lưu tiếp không ghi lại phần đã có.
   ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
   await pg.close();
 }

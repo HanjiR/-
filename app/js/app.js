@@ -764,9 +764,44 @@
         if (!fresh) return;
         reconciling = false;
         if (!$("sheet").hidden && sheetState.customerId && findCustomer(sheetState.customerId)) renderSheet();
+        refreshMoneyDialogs();
       });
     }
     return unknown;
+  }
+  // Codex 0514ca9..2316084 lỗi 9 (18/12/2026): ô ghi tiền còn mở khi đối chiếu xong thì tự cập nhật theo số mới (còn nợ, đơn, cọc)
+  // và mở khóa, giữ nguyên số đang nhập. Ô khoản trả / tiền cọc giữ nguyên mã lần ghi: ghi lại không tạo dòng trùng (máy chủ chặn).
+  function refreshMoneyDialogs() {
+    const keepVals = ids => Object.fromEntries(ids.map(id => [id, $(id).value]));
+    const putVals = v => Object.entries(v).forEach(([id, x]) => { const e = $(id); if (e.tagName !== "SELECT" || [...e.options].some(o => o.value === x)) e.value = x; });
+    if (!$("pay").hidden) {
+      const id = $("pay").dataset.id, c = findCustomer(id);
+      if (!c) { $("pay").hidden = true; }
+      else {
+        const v = keepVals(["pay-amount", "pay-target", "pay-date"]), m = methodOf("pay-method"), rq = $("pay").dataset.reqId;
+        openPay(id, $("pay").dataset.mode);
+        $("pay").dataset.reqId = rq; putVals(v); setMethod("pay-method", m); payHint();
+        $("pay-error").textContent = t("write.reconciledSafe"); $("pay-error").hidden = false;
+      }
+    }
+    if (!$("duse").hidden) {
+      const id = $("duse").dataset.id, c = findCustomer(id);
+      if (!c || !depositsOf(id).some(d => d.held - d.pending > 0)) { $("duse").hidden = true; }
+      else {
+        const v = keepVals(["duse-from", "duse-order"]), amt = $("duse-amount").value;
+        openDuse(id); putVals(v); duseFrom(); $("duse-amount").value = amt;
+        $("duse-error").textContent = t("write.reconciled"); $("duse-error").hidden = false;
+      }
+    }
+    if (!$("refund").hidden) {
+      const id = $("refund").dataset.id, c = findCustomer(id);
+      if (!c || !refundSources(c).length) { $("refund").hidden = true; }
+      else {
+        const v = keepVals(["refund-from", "refund-method", "refund-reason", "refund-note"]), amt = $("refund-amount").value;
+        openRefund(id); putVals(v); refundFrom(); $("refund-amount").value = amt; refundHint();
+        $("refund-error").textContent = t("write.reconciled"); $("refund-error").hidden = false;
+      }
+    }
   }
   function reloadFailedText(write, er) {
     const st = (write && write.status) || "ok";
@@ -1623,11 +1658,29 @@
       if (er.hh86) { of.error = er.message; renderOform(); return; }
       // Codex d210c5c lỗi 4: ghi được một phần hoặc chưa rõ thì báo đúng phần đã ghi và bước hỏng.
       const st = writeStatusOf(er);
-      // Codex 0514ca9..2316084 lỗi 4: đã ghi một phần hoặc chưa rõ thì không cho lưu lại trên ô cũ (sẽ ghi lại phần đã ghi).
-      if (done.length || st === "unknown") of.locked = true;
-      of.error = !done.length && st === "failed" ? t("oform.failed", { reason: reason(er) })
-        : stepsErrorText(done, er) + " " + t("oform.partialLocked");
-      await reloadAll({ status: st, error: er, text: done.length ? of.error : null }); renderOform(); return;
+      if (!done.length && st === "failed") {
+        of.error = t("oform.failed", { reason: reason(er) });
+        await reloadAll({ status: st, error: er }); renderOform(); return;
+      }
+      // Codex 0514ca9..2316084 lỗi 4, 9 (18/12/2026): đã ghi một phần hoặc chưa rõ thì KHÔNG lưu lại trên ô cũ (ô cũ còn phần đã ghi,
+      // lưu lại sẽ ghi lần nữa). Khóa ô, tải lại từ máy chủ, đóng ô; tải được thì mở lại ô bằng dữ liệu máy chủ (dòng đã thêm có ID
+      // của máy chủ, chi phí đã ghi nằm trong danh sách) và báo phần nào đã có trên máy chủ. Tải không được thì không mở lại trên số cũ.
+      of.locked = true;
+      const msg = stepsErrorText(done, er);
+      of.error = msg + " " + t("oform.partialLocked"); renderOform();
+      const mode = of.mode, oid = of.orderId, cid = of.customerId, from = of.from;
+      const fresh = await reloadAll({ status: st, error: er, text: msg });
+      if (of.mode !== mode || of.orderId !== oid) return;   // người dùng đã đóng hoặc mở ô khác trong lúc tải
+      closeOform();
+      if (!fresh) return;
+      const f = findOrder(oid);
+      const reopen = f && (mode === "cost" ? isOwner() : mode === "edit" ? (f.o.status === "draft" || f.o.status === "confirmed") : false);
+      if (reopen) {
+        openOform(mode, f.c, f.o, mode === "cost" ? from : undefined);
+        of.error = msg + " " + t("oform.reopened"); renderOform(); return;
+      }
+      if (findCustomer(cid)) openCustomer(cid, msg + " " + t("oform.reloadedCheck"));
+      return;
     }
     // Tải lại dữ liệu rồi mới đóng tấm, để hồ sơ khách hiện đúng số mới.
     const fromApprove = of.mode === "cost" && of.from === "approve";
