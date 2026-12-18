@@ -329,6 +329,7 @@ const MF = [["doanh thu", "revenue", "revenue"], ["giá vốn", "cost", "cost"],
 async function check(pg, env, base) {
   const cid = env.id("C");
   const v = await pg.json(`select nn.kiem('${cid}')`), muc = await pg.json(`select nn.phieu('${cid}')`);
+  for (const x of await pg.json(`select nn.phieu_may_chu('${cid}')`)) v.push(x);
   const raw = await pg.json(`select nn.xuat()`);
   let D; try { D = L.buildModel(raw, raw.today); } catch (err) { v.push({ r: "R9_phieu", d: `lỗi khi dựng dữ liệu app: ${err.message}` }); return v; }
   D.shippings = raw.shippings; base.D = D;

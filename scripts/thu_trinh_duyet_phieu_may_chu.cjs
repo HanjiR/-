@@ -164,6 +164,21 @@ async function casePriceDownOnly(browser) {
   ok(`${R} không có dòng chiết khấu`, !(await pg.$("#slip [data-slip-disc]")) && !/Chiết khấu/i.test(x.txt), x.txt.slice(0, 600));
   await pg.close();
 }
+// Codex 2316084..0785853 lỗi 4: giao 2 kg × 100.000, giảm giá 20.000, trả 1 kg. Số đúng của máy chủ mới (bài thử SQL ca 11b):
+// đổi giá −10.000, chiết khấu 0. Phiếu phải in dòng đổi giá −10.000 và KHÔNG in dòng chiết khấu.
+async function casePriceDownAfterReturn(browser) {
+  const R = "[giảm giá rồi trả 1 kg]";
+  const { pg, errs } = await setup(browser, rt => rt.fulfill({ json: PH({ price_change: -10000, discount_applied: 0,
+    lines: [{ line_id: "l1", sku: "SP01", name: "Mực giả", slip_name: null, unit: "kg", qty: 1, price: 100000, gross: 100000, amount: 90000 }],
+    goods: 90000, total: 90000, paid: 0, outstanding: 90000, qr_amount: 90000 }) }));
+  const x = await look(pg);
+  const pc = await pg.$eval("#slip [data-slip-pc]", e => e.innerText).catch(() => "");
+  ok(`${R} vẫn in dòng đổi giá −10.000`, /Đổi giá/.test(pc) && /−10\.000/.test(pc), pc);
+  ok(`${R} không có dòng chiết khấu giả`, !(await pg.$("#slip [data-slip-disc]")) && !/Chiết khấu/i.test(x.txt), x.txt.slice(0, 600));
+  ok(`${R} dòng hàng in theo giá 100.000, tiền hàng 90.000`, x.lines.length === 1 && /100\.000/.test(x.lines[0]) && /90\.000/.test(x.txt), x.lines);
+  ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
+  await pg.close();
+}
 // Codex 0514ca9..2316084 lỗi 6: đơn chưa giao / không có khoản phải thu: không "Đã thanh toán đủ", không lưu ảnh phiếu, báo trạng thái thật.
 async function caseNotDelivered(browser) {
   const R = "[đơn chưa giao]";
@@ -188,7 +203,7 @@ async function caseNoReceivable(browser) {
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
-  for (const c of [caseServer, caseNoQr, caseError, caseBad, caseQrFlagWithoutAmount, casePriceUp, casePriceDownOnly, caseNotDelivered, caseNoReceivable]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
+  for (const c of [caseServer, caseNoQr, caseError, caseBad, caseQrFlagWithoutAmount, casePriceUp, casePriceDownOnly, casePriceDownAfterReturn, caseNotDelivered, caseNoReceivable]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
   await browser.close(); srv.close();
   console.log(`Bộ thử trình duyệt Phiếu và QR do máy chủ tính: ${pass}/${pass + fail} đạt`);
   process.exit(fail ? 1 : 0);

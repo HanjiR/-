@@ -225,3 +225,28 @@ al as (
 select coalesce(json_agg(json_build_object('o', o, 'sku', sku, 'p', p, 'q', q, 'v', v)), '[]')
   from (select o, sku, p, trim_scale(sum(q)) q, sum(v) v from al group by o, sku, p having sum(q) <> 0 or sum(v) <> 0) z
 $$;
+
+-- R10 phiếu máy chủ (Codex soát 2316084..0785853 lỗi 4, 18/12/2026): với mọi đơn đã giao, public.hh86_phieu (vai chủ) phải cho
+-- chiết khấu không âm; tiền theo giá + đổi giá + hàng hỏng khách chịu − chiết khấu = tiền hàng; đơn không có chiết khấu thì chiết khấu 0
+-- (đổi giá rồi trả hàng không được sinh chiết khấu giả).
+create function nn.phieu_may_chu(cid uuid) returns json language plpgsql as $$
+declare o record; j jsonb; g bigint; v jsonb := '[]'; old text := current_setting('request.jwt.claim.sub', true);
+begin
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', true);
+  for o in select od.id, od.discount_total from public.orders od where od.customer_id = cid and od.status = 'delivered' order by od.created_at loop
+    j := to_jsonb(public.hh86_phieu(o.id));
+    select coalesce(sum((x->>'gross')::bigint), 0) into g from jsonb_array_elements(j->'lines') x where (x->>'qty')::numeric <> 0;
+    if (j->>'discount_applied')::bigint < 0 then
+      v := v || jsonb_build_object('r', 'R10_phieu', 'd', format('đơn %s: chiết khấu âm %s', o.id, j->>'discount_applied'));
+    end if;
+    if g + (j->>'price_change')::bigint + (j->>'bears_goods')::bigint - (j->>'discount_applied')::bigint <> (j->>'goods')::bigint then
+      v := v || jsonb_build_object('r', 'R10_phieu', 'd', format('đơn %s: theo giá %s + đổi giá %s + khách chịu %s − chiết khấu %s ≠ tiền hàng %s',
+        o.id, g, j->>'price_change', j->>'bears_goods', j->>'discount_applied', j->>'goods'));
+    end if;
+    if coalesce(o.discount_total, 0) = 0 and (j->>'discount_applied')::bigint <> 0 then
+      v := v || jsonb_build_object('r', 'R10_phieu', 'd', format('đơn %s: không có chiết khấu nhưng phiếu ra chiết khấu %s (đổi giá %s)', o.id, j->>'discount_applied', j->>'price_change'));
+    end if;
+  end loop;
+  perform set_config('request.jwt.claim.sub', coalesce(old, ''), true);
+  return v::json;
+end $$;

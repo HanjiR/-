@@ -205,6 +205,30 @@ update public.orders set status = 'delivered' where id = '20000000-0000-0000-000
 insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status) values ('30000000-0000-0000-0000-000000000110', 'price_change', -30000, 'Đổi giá (giả)', 'approved');
 select t.inv('10 giảm giá, không chiết khấu', t.ph('20000000-0000-0000-0000-000000000110'));
 select t.split('10 giảm giá, không chiết khấu', t.ph('20000000-0000-0000-0000-000000000110'), -30000, 0);
+-- ===== Ca 11: đổi giá rồi trả hàng (Codex soát 2316084..0785853 lỗi 4) =====
+-- Giao 2 kg × 100.000, đổi giá ±20.000, trả 1 kg: đổi giá còn hiệu lực ±10.000, chiết khấu 0 (không sinh chiết khấu giả).
+create function t.pc_ret(oid uuid, lid uuid, pcv bigint, disc bigint) returns void language plpgsql as $$
+begin
+  insert into public.orders (id, customer_id, status, delivery_on, discount_total) values (oid, '10000000-0000-0000-0000-0000000000a1', 'draft', private.vn_today(), disc);
+  insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values (lid, oid, 'T-CM-1', 2, 100000, 'manual');
+  update public.orders set status = 'confirmed' where id = oid;
+  update public.orders set status = 'delivered' where id = oid;
+  insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status) values (lid, 'price_change', pcv, 'Đổi giá (giả)', 'approved');
+  insert into public.order_adjustments (order_line_id, kind, qty_change, reason, reason_code, status) values (lid, 'return', -1, 'Hàng lỗi (giả)', 'defective', 'approved');
+end $$;
+select t.pc_ret('20000000-0000-0000-0000-000000000111', '30000000-0000-0000-0000-000000000111', 20000, 0);
+select t.inv('11a tăng giá 20.000 rồi trả 1 kg', t.ph('20000000-0000-0000-0000-000000000111'));
+select t.split('11a tăng giá 20.000 rồi trả 1 kg', t.ph('20000000-0000-0000-0000-000000000111'), 10000, 0);
+select t.pc_ret('20000000-0000-0000-0000-000000000112', '30000000-0000-0000-0000-000000000112', -20000, 0);
+select t.inv('11b giảm giá 20.000 rồi trả 1 kg', t.ph('20000000-0000-0000-0000-000000000112'));
+select t.split('11b giảm giá 20.000 rồi trả 1 kg', t.ph('20000000-0000-0000-0000-000000000112'), -10000, 0);
+select t.pc_ret('20000000-0000-0000-0000-000000000113', '30000000-0000-0000-0000-000000000113', 20000, 10000);
+select t.inv('11c chiết khấu 10.000, tăng giá 20.000, trả 1 kg', t.ph('20000000-0000-0000-0000-000000000113'));
+select t.split('11c chiết khấu 10.000, tăng giá 20.000, trả 1 kg', t.ph('20000000-0000-0000-0000-000000000113'), 10000, 5000);
+select t.pc_ret('20000000-0000-0000-0000-000000000114', '30000000-0000-0000-0000-000000000114', -20000, 10000);
+select t.inv('11d chiết khấu 10.000, giảm giá 20.000, trả 1 kg', t.ph('20000000-0000-0000-0000-000000000114'));
+select t.split('11d chiết khấu 10.000, giảm giá 20.000, trả 1 kg', t.ph('20000000-0000-0000-0000-000000000114'), -10000, 5000);
+
 -- ===== Ca 12: hai đường tạo khoản phải thu hàng hỏng khách chịu (quy tắc A1; Codex soát 2316084..0785853 lỗi 9) =====
 -- (a) ghi thẳng ở lần "Hủy việc giao": mỗi dòng tạo ngay một khoản, KHÔNG có chốt "lớn hơn 0" (đơn giá 0 đ → khoản 0 đ).
 -- (b) từ lần trả hàng trước đó: chỉ khi việc giao bị hủy mới tách khoản riêng, và CHỈ tạo khi lớn hơn 0.
