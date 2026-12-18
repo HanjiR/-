@@ -5,13 +5,79 @@
 -- Lỗi cũ: price_change cộng TOÀN BỘ đổi giá, kể cả phần của lượng hàng đã trả; chiết khấu = theo giá − sau điều chỉnh + đổi giá
 -- nên sinh chiết khấu giả (giao 2 kg, tăng giá 20.000, trả 1 kg → chiết khấu 10.000), còn giảm giá thì ra chiết khấu âm và app
 -- bỏ dòng đổi giá.
--- Cách mới, theo từng mức giá (dòng × mã hàng × đơn giá) do private.sku_replay trả: lần bớt hàng lấy tiền của mức theo tỉ lệ
--- (bv/bq, số tại lần cộng hàng hoặc đổi giá cuối), nên phần còn lại của mức = tỉ lệ q/bq của cả tiền theo giá, chiết khấu và đổi giá.
---   đổi giá của mức  PC = tổng đổi giá đã duyệt của mức;
---   chiết khấu gốc   Dg = round(bq × giá) + PC − bv   (phần giảm tại lần cộng/đổi giá cuối, không kể đổi giá);
---   chiết khấu còn   d  = max(0, round(Dg × q / bq))   (mức không có hàng: 0);
---   đổi giá còn      pc = v − round(q × giá) + d       (để tiền theo giá + đổi giá − chiết khấu = v đúng từng đồng của mức).
--- Không có chiết khấu thì d = 0 (không sinh chiết khấu giả); đổi giá giảm cho ra pc âm và chiết khấu 0, nên app vẫn in dòng đổi giá.
+-- Cách mới (sửa lại 18/12/2026 sau bộ ngẫu nhiên R10: đổi giá duyệt TRƯỚC lần trả được duyệt sau phải bớt theo lần trả):
+-- hàm đọc private.phieu_pc_replay dựng lại phần đổi giá còn lại của từng mức giá theo ĐÚNG thứ tự và cách bớt của
+-- private.sku_replay_x (thứ tự duyệt; lần bớt lấy theo tỉ lệ bv/bq tại lần cộng hàng hoặc đổi giá cuối), không đổi số tiền nào:
+--   đổi giá cộng vào phần đổi giá của mức; lần bớt pt trên mức còn qs (gốc bq) giữ lại round(đổi giá gốc × (qs − pt) / bq),
+--   bớt hết thì 0.
+-- Phiếu, theo từng mức:  pc = phần đổi giá còn lại;  chiết khấu d = round(q × giá) − v + pc;
+--   đơn không có chiết khấu (discount_total = 0) thì d = 0 và pc = v − round(q × giá) (phần lẻ làm tròn vào đổi giá);
+--   d âm (làm tròn) thì d = 0 và pc = v − round(q × giá).
+-- Nhờ đó tiền theo giá + đổi giá + hàng hỏng khách chịu − chiết khấu = tiền hàng đúng từng đồng; không sinh chiết khấu giả;
+-- đổi giá giảm cho ra pc âm và chiết khấu 0, nên app vẫn in dòng đổi giá.
+create or replace function private.phieu_pc_replay(p_line uuid, p_sku text)
+returns table (seq int, pc bigint)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  l    record;
+  a    record;
+  ps   bigint[] := '{}';
+  qs   numeric[] := '{}';
+  bqs  numeric[] := '{}';
+  ts   timestamptz[] := '{}';
+  pcs  bigint[] := '{}';
+  bpc  bigint[] := '{}';
+  ord  int[];
+  it   int[];
+  k    int;
+  tk   numeric;
+  pt   numeric;
+begin
+  select * into l from public.order_lines where id = p_line;
+  if l.id is not null and l.removed_at is null and l.sku = p_sku then
+    ps := array[l.unit_price]; qs := array[l.qty_ordered]; bqs := qs; ts := array['-infinity'::timestamptz];
+    pcs := array[0::bigint]; bpc := array[0::bigint];
+  end if;
+  for a in select x.* from public.order_adjustments x
+            where x.order_line_id = p_line and x.sku = p_sku and x.kind <> 'customer_bears' and x.status = 'approved'
+            order by coalesce(x.approved_at, x.created_at), x.created_at, x.id loop
+    k := array_position(ps, a.unit_price);
+    if k is null and (a.kind = 'price_change' or a.qty_change > 0) then
+      ps := ps || a.unit_price; qs := qs || 0::numeric; bqs := bqs || 0::numeric; ts := ts || coalesce(a.approved_at, a.created_at);
+      pcs := pcs || 0::bigint; bpc := bpc || 0::bigint;
+      k := array_length(ps, 1);
+    end if;
+    if a.kind = 'price_change' then
+      pcs[k] := pcs[k] + a.goods_change;
+      if qs[k] > 0 then bqs[k] := qs[k]; bpc[k] := pcs[k]; end if;
+    elsif a.qty_change > 0 then
+      qs[k] := qs[k] + a.qty_change; bqs[k] := qs[k]; bpc[k] := pcs[k];
+    elsif a.qty_change < 0 then
+      select array_agg(i order by ts[i], ps[i]) into ord from generate_subscripts(ps, 1) i;
+      it := case when k is null then ord else array[k] || array_remove(ord, k) end;
+      tk := -a.qty_change;
+      foreach k in array coalesce(it, '{}') loop
+        exit when tk <= 0;
+        continue when qs[k] <= 0;
+        pt := least(tk, qs[k]);
+        pcs[k] := case when pt >= qs[k] then 0
+                       when bqs[k] > 0 then round(bpc[k]::numeric * (qs[k] - pt) / bqs[k])::bigint
+                       else round(pcs[k]::numeric * (qs[k] - pt) / qs[k])::bigint end;
+        qs[k] := qs[k] - pt; tk := tk - pt;
+      end loop;
+    end if;
+  end loop;
+  for k in 1 .. coalesce(array_length(ps, 1), 0) loop
+    seq := k; pc := pcs[k];
+    return next;
+  end loop;
+end $$;
+revoke all on function private.phieu_pc_replay(uuid, text) from public, anon, authenticated;
+
 create or replace function public.hh86_phieu(p_order uuid) returns json
 language plpgsql stable security definer set search_path = '' as $$
 declare
@@ -47,14 +113,11 @@ begin
      where l.order_id = p_order and a.status = 'approved'
   ), lp as (
     select lv.*, round(lv.q * lv.price)::bigint as gross,
-           (select coalesce(sum(a.goods_change), 0) from public.order_adjustments a
-             where a.order_line_id = lv.line_id and a.sku = lv.sku and a.unit_price = lv.price
-               and a.kind = 'price_change' and a.status = 'approved')::bigint as pc_all
+           coalesce((select r.pc from private.phieu_pc_replay(lv.line_id, lv.sku) r where r.seq = lv.n), 0)::bigint as pc_left
       from lv
   ), ld as (
-    select lp.*, case when coalesce(lp.bq, 0) > 0 and lp.q > 0
-                      then greatest(0, round((round(lp.bq * lp.price) + lp.pc_all - lp.bv)::numeric * lp.q / lp.bq))
-                      else 0 end::bigint as disc
+    select lp.*, case when coalesce((select od.discount_total from public.orders od where od.id = p_order), 0) = 0 then 0
+                      else greatest(0, lp.gross - lp.v + lp.pc_left) end::bigint as disc
       from lp
   ), pc as (
     select coalesce(sum(ld.v - ld.gross + ld.disc), 0)::bigint as goods, coalesce(sum(ld.disc), 0)::bigint as disc from ld

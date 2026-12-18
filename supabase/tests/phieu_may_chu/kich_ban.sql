@@ -229,6 +229,20 @@ select t.pc_ret('20000000-0000-0000-0000-000000000114', '30000000-0000-0000-0000
 select t.inv('11d chiết khấu 10.000, giảm giá 20.000, trả 1 kg', t.ph('20000000-0000-0000-0000-000000000114'));
 select t.split('11d chiết khấu 10.000, giảm giá 20.000, trả 1 kg', t.ph('20000000-0000-0000-0000-000000000114'), -10000, 5000);
 
+-- 11e (bộ ngẫu nhiên R10, 18/12/2026): yêu cầu trả 1 chờ duyệt, đổi giá +20.000 duyệt TRƯỚC, rồi mới duyệt lần trả (lần trả lấy theo
+-- giá đã đổi, mang theo 1/3 phần đổi giá), rồi đổi giá −45.000. Đơn không chiết khấu: chiết khấu phải 0 (mã trước ra 6.667).
+insert into public.orders (id, customer_id, status, delivery_on) values ('20000000-0000-0000-0000-000000000115', :A1, 'draft', private.vn_today());
+insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values ('30000000-0000-0000-0000-000000000115', '20000000-0000-0000-0000-000000000115', 'T-CM-1', 3, 45000, 'manual');
+update public.orders set status = 'confirmed' where id = '20000000-0000-0000-0000-000000000115';
+update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-000000000115';
+insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason, reason_code, status)
+  values ('50000000-0000-0000-0000-000000000115', '30000000-0000-0000-0000-000000000115', 'return', -1, 'Hàng lỗi (giả)', 'defective', 'pending');
+insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status) values ('30000000-0000-0000-0000-000000000115', 'price_change', 20000, 'Đổi giá (giả)', 'approved');
+update public.order_adjustments set status = 'approved' where id = '50000000-0000-0000-0000-000000000115';
+insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status) values ('30000000-0000-0000-0000-000000000115', 'price_change', -45000, 'Đổi giá (giả)', 'approved');
+select t.inv('11e đổi giá trước lần trả duyệt sau', t.ph('20000000-0000-0000-0000-000000000115'));
+select t.split('11e đổi giá trước lần trả duyệt sau', t.ph('20000000-0000-0000-0000-000000000115'), -31667, 0);
+
 -- ===== Ca 12: hai đường tạo khoản phải thu hàng hỏng khách chịu (quy tắc A1; Codex soát 2316084..0785853 lỗi 9) =====
 -- (a) ghi thẳng ở lần "Hủy việc giao": mỗi dòng tạo ngay một khoản, KHÔNG có chốt "lớn hơn 0" (đơn giá 0 đ → khoản 0 đ).
 -- (b) từ lần trả hàng trước đó: chỉ khi việc giao bị hủy mới tách khoản riêng, và CHỈ tạo khi lớn hơn 0.
