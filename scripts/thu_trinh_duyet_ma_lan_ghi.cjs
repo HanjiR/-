@@ -4,6 +4,8 @@
 //  B. Chi phí đơn: máy chủ ghi xong nhưng mất phản hồi; lưu lại (nếu app còn cho) vẫn chỉ một dòng trên máy chủ.
 //  C. Chi phí tháng: máy chủ ghi xong nhưng mất phản hồi; lưu lại: một dòng, app báo đã thêm, không báo lỗi.
 //  D. Hai lần thêm chi phí tháng giống hệt nhau (hai lần mở ô, mã khác nhau): hai dòng.
+//  E. Trừ cọc: máy chủ ghi xong nhưng mất phản hồi; gửi lại: vẫn một dòng (Codex 2316084..0785853 lỗi 2).
+//  F. Hoàn tiền: máy chủ ghi xong nhưng mất phản hồi; gửi lại: vẫn một dòng.
 // Dữ liệu giả. Chạy: node scripts/thu_trinh_duyet_ma_lan_ghi.cjs
 const { chromium } = require("playwright");
 const dem = require("./mock_dem.cjs");
@@ -37,7 +39,9 @@ const T = {
   orders: [ord("o1", 101), ord("o2", 102)],
   order_lines: [line("l1", "o1"), line("l2", "o2")],
   order_line_costs: [{ id: "k1", order_line_id: "l1", unit_cost: 70000, note: null, created_at: old + "T04:00:00Z", created_by: U }, { id: "k2", order_line_id: "l2", unit_cost: 70000, note: null, created_at: old + "T04:00:00Z", created_by: U }],
-  order_expenses: [], monthly_expenses: [], month_closes: [], payments: [], receivable_balances: [],
+  order_expenses: [], monthly_expenses: [], month_closes: [], payments: [], deposit_uses: [], refunds: [], customer_credits: [],
+  receivable_balances: [{ id: "r1", order_id: "o1", customer_id: "c1", source_kind: "order", arisen_on: old, due_on: today, goods_due: 1000000, surcharge_due: 0, total_outstanding: 1000000, goods_paid: 0, surcharge_paid: 0, voided_at: null }],
+  deposits_held: [{ payment_id: "pd", customer_id: "c1", order_id: null, paid_on: old, amount: 300000, used: 0, pending: 0, held: 300000, refunded: 0, refund_pending: 0 }],
   expense_categories: [{ id: 7, name: "Điện nước (giả)", is_salary: false, note_required: false, sort_order: 1, is_active: true }],
 };
 
@@ -166,10 +170,54 @@ async function caseMonthlyTwice(browser) {
   await pg.close();
 }
 
+// Gửi lại trong ô đang mở: nút "Gửi lại y nguyên" nếu ô đang khóa chờ, không thì nút lưu của ô (khi đã mở lại).
+async function resend(pg, dlg) {
+  await pg.waitForFunction(d => document.querySelector(`#${d} [data-pend-resend]:not([disabled])`) || !document.getElementById(`${d}-save`).disabled, dlg, { timeout: 10000 }).catch(() => {});
+  const b = await pg.$(`#${dlg} [data-pend-resend]:not([disabled])`);
+  await (b ? b.click() : pg.click(`#${dlg}-save`));
+  await pg.waitForTimeout(1200);
+}
+async function caseDuseLost(browser) {
+  let drops = 0;
+  const m = gia(T, { drop: (meth, tbl) => meth === "POST" && tbl === "deposit_uses" && ++drops === 1 });
+  const { pg, errs } = await open(browser, m);
+  const R = "[E. trừ cọc mất phản hồi]";
+  await pg.click('[data-screen="customers"]');
+  await pg.click('li.card[data-id="c1"]'); await pg.waitForSelector('#sheet:not([hidden]) [data-duse="c1"]');
+  await pg.click('[data-duse="c1"]'); await pg.waitForSelector("#duse:not([hidden])");
+  await pg.fill("#duse-amount", "100000");
+  await pg.click("#duse-save");
+  await pg.waitForSelector("#duse-error:not([hidden])", { timeout: 10000 }).catch(() => {});
+  ok(`${R} lần đầu: máy chủ có 1 dòng`, m.db.deposit_uses.length === 1, m.db.deposit_uses.length);
+  ok(`${R} lần ghi mang mã lần ghi`, !!(m.db.deposit_uses[0] && m.db.deposit_uses[0].req_id), m.db.deposit_uses[0]);
+  await resend(pg, "duse");
+  ok(`${R} gửi lại: vẫn chỉ 1 dòng, trừ đúng 100.000`, m.db.deposit_uses.length === 1 && m.db.deposit_uses[0].amount === 100000, m.db.deposit_uses);
+  ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
+  await pg.close();
+}
+async function caseRefundLost(browser) {
+  let drops = 0;
+  const m = gia(T, { drop: (meth, tbl) => meth === "POST" && tbl === "refunds" && ++drops === 1 });
+  const { pg, errs } = await open(browser, m);
+  const R = "[F. hoàn tiền mất phản hồi]";
+  await pg.click('[data-screen="customers"]');
+  await pg.click('li.card[data-id="c1"]'); await pg.waitForSelector('#sheet:not([hidden]) [data-refund="c1"]');
+  await pg.click('[data-refund="c1"]'); await pg.waitForSelector("#refund:not([hidden])");
+  await pg.fill("#refund-amount", "50000"); await pg.fill("#refund-reason", "Khách xin lại (giả)");
+  await pg.click("#refund-save");
+  await pg.waitForSelector("#refund-error:not([hidden])", { timeout: 10000 }).catch(() => {});
+  ok(`${R} lần đầu: máy chủ có 1 dòng`, m.db.refunds.length === 1, m.db.refunds.length);
+  ok(`${R} lần ghi mang mã lần ghi`, !!(m.db.refunds[0] && m.db.refunds[0].req_id), m.db.refunds[0]);
+  await resend(pg, "refund");
+  ok(`${R} gửi lại: vẫn chỉ 1 dòng, hoàn đúng 50.000`, m.db.refunds.length === 1 && m.db.refunds[0].amount === 50000, m.db.refunds);
+  ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
+  await pg.close();
+}
+
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
-  for (const c of [caseTwoOrders, caseOrderExpenseLost, caseMonthlyLost, caseMonthlyTwice]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
+  for (const c of [caseTwoOrders, caseOrderExpenseLost, caseMonthlyLost, caseMonthlyTwice, caseDuseLost, caseRefundLost]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
   await browser.close(); srv.close();
   console.log(`Bộ thử trình duyệt Mã lần ghi (chặn ghi trùng): ${pass}/${pass + fail} đạt`);
   process.exit(fail ? 1 : 0);

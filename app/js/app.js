@@ -799,8 +799,8 @@
       const id = $("duse").dataset.id, c = findCustomer(id);
       if (!c || !depositsOf(id).some(d => d.held - d.pending > 0)) { $("duse").hidden = true; }
       else {
-        const v = keepVals(["duse-from", "duse-order"]), amt = $("duse-amount").value;
-        openDuse(id); putVals(v); duseFrom(); $("duse-amount").value = amt;
+        const v = keepVals(["duse-from", "duse-order"]), amt = $("duse-amount").value, rq = $("duse").dataset.reqId;
+        openDuse(id); $("duse").dataset.reqId = rq; putVals(v); duseFrom(); $("duse-amount").value = amt;
         $("duse-error").textContent = t("write.reconciled"); $("duse-error").hidden = false;
       }
     }
@@ -808,8 +808,8 @@
       const id = $("refund").dataset.id, c = findCustomer(id);
       if (!c || !refundSources(c).length) { $("refund").hidden = true; }
       else {
-        const v = keepVals(["refund-from", "refund-method", "refund-reason", "refund-note"]), amt = $("refund-amount").value;
-        openRefund(id); putVals(v); refundFrom(); $("refund-amount").value = amt; refundHint();
+        const v = keepVals(["refund-from", "refund-method", "refund-reason", "refund-note"]), amt = $("refund-amount").value, rq = $("refund").dataset.reqId;
+        openRefund(id); $("refund").dataset.reqId = rq; putVals(v); refundFrom(); $("refund-amount").value = amt; refundHint();
         $("refund-error").textContent = t("write.reconciled"); $("refund-error").hidden = false;
       }
     }
@@ -1212,6 +1212,7 @@
     const list = depositsOf(cid).filter(d => d.held - d.pending > 0);
     if (!list.length) return;
     $("duse").dataset.id = cid;
+    $("duse").dataset.reqId = newReqId(); // mã lần ghi (Codex 2316084..0785853 lỗi 2): mới mỗi lần mở ô
     $("duse-owing").textContent = money(c.debt);
     $("duse-from").innerHTML = list.map(d => `<option value="${esc(d.paymentId)}">${esc(t("duse.fromOpt", { amount: money(d.amount), date: fmtDate(d.paidOn), free: money(d.held - d.pending) }) + orderNoText(c, d.orderId))}</option>`).join("");
     $("duse-from-wrap").hidden = list.length < 2;
@@ -1242,8 +1243,8 @@
     if (err) { $("duse-error").textContent = err; $("duse-error").hidden = false; return; }
     $("duse-save").disabled = true;
     try {
-      const row = await mustW(sb.from("deposit_uses").insert({ payment_id: $("duse-from").value, amount, order_id: $("duse-order").value || null,
-        status: "approved" }).select("status").single());
+      const row = await insertOnce("deposit_uses", { payment_id: $("duse-from").value, amount, order_id: $("duse-order").value || null,
+        status: "approved", req_id: $("duse").dataset.reqId }, "status", ["payment_id", "amount", "order_id"]);
       $("duse").hidden = true;
       await reloadAll();
       const c2 = findCustomer(cid);
@@ -1287,6 +1288,7 @@
     const c = findCustomer(cid), list = refundSources(c);
     if (!list.length || !canRefund()) return;
     $("refund").dataset.id = cid;
+    $("refund").dataset.reqId = newReqId(); // mã lần ghi (Codex 2316084..0785853 lỗi 2): mới mỗi lần mở ô
     $("refund-name").textContent = c.name;
     $("refund-from").innerHTML = list.map(x => `<option value="${esc(x.key)}">${esc(x.label)}</option>`).join("");
     $("refund-method").value = "transfer";
@@ -1320,8 +1322,8 @@
     if (err) { $("refund-error").textContent = err; $("refund-error").hidden = false; return; }
     $("refund-save").disabled = true;
     try {
-      const row = await mustW(sb.from("refunds").insert({ customer_id: cid, kind: x.kind, payment_id: x.paymentId, amount, method: $("refund-method").value,
-        reason: why, note: note || null, status: "approved" }).select("status").single());
+      const row = await insertOnce("refunds", { customer_id: cid, kind: x.kind, payment_id: x.paymentId, amount, method: $("refund-method").value,
+        reason: why, note: note || null, status: "approved", req_id: $("refund").dataset.reqId }, "status", ["customer_id", "kind", "payment_id", "amount", "method"]);
       $("refund").hidden = true;
       await reloadAll();
       openCustomer(cid, t(row.status === "approved" ? "refund.done" : "refund.asked", { amount: money(amount) }));

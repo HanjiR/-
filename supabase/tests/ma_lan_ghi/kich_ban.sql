@@ -68,9 +68,29 @@ select t.ok('chi phí tháng: cùng mã R5 chỉ có MỘT dòng', (select count
 select t.run($q$insert into public.monthly_expenses (month, category_id, amount, req_id) values (date_trunc('month', current_date)::date, (select id from public.expense_categories where name = 'Điện nước (giả)'), 500000, '30000000-0000-0000-0000-000000000006')$q$) as r \gset
 select t.ok('chi phí tháng: mã khác (R6) ghi được', :'r' = 'ok', :'r');
 select t.ok('chi phí tháng: hai mã khác nhau ra hai dòng', (select count(*) from public.monthly_expenses where amount = 500000) = 2);
+-- ===== Trừ cọc (Codex soát 2316084..0785853 lỗi 2) =====
+select t.run($q$insert into public.deposit_uses (payment_id, amount, status, req_id) values ('40000000-0000-0000-0000-0000000000c2', 5000, 'approved', '30000000-0000-0000-0000-000000000007')$q$) as r \gset
+select t.ok('trừ cọc: lần 1 với mã R7 ghi được', :'r' = 'ok', :'r');
+select t.run($q$insert into public.deposit_uses (payment_id, amount, status, req_id) values ('40000000-0000-0000-0000-0000000000c2', 5000, 'approved', '30000000-0000-0000-0000-000000000007')$q$) as r \gset
+select t.ok('trừ cọc: gửi lại cùng mã R7 không tạo dòng thứ hai (bị từ chối)', :'r' <> 'ok', :'r');
+select t.ok('trừ cọc: cùng mã R7 chỉ có MỘT dòng, trừ đúng 5.000', (select count(*) || '|' || sum(amount) from public.deposit_uses where req_id = '30000000-0000-0000-0000-000000000007') = '1|5000');
+select t.run($q$insert into public.deposit_uses (payment_id, amount, status) values ('40000000-0000-0000-0000-0000000000c2', 1000, 'approved')$q$) as r \gset
+select t.ok('trừ cọc: không có mã (cách ghi cũ) vẫn ghi được', :'r' = 'ok', :'r');
+select t.run($q$update public.deposit_uses set req_id = '30000000-0000-0000-0000-000000000019' where req_id = '30000000-0000-0000-0000-000000000007'$q$) as r \gset
+select t.ok('trừ cọc: mã lần ghi không đổi được (HH86_REQ_ID_FIXED)', :'r' like '%HH86_REQ_ID_FIXED%', :'r');
+-- ===== Hoàn tiền =====
+select t.run($q$insert into public.refunds (customer_id, kind, payment_id, amount, method, reason, status, req_id) values ('10000000-0000-0000-0000-0000000000a1', 'deposit', '40000000-0000-0000-0000-0000000000c2', 3000, 'cash', 'Hoàn thử (giả)', 'approved', '30000000-0000-0000-0000-000000000008')$q$) as r \gset
+select t.ok('hoàn tiền: lần 1 với mã R8 ghi được', :'r' = 'ok', :'r');
+select t.run($q$insert into public.refunds (customer_id, kind, payment_id, amount, method, reason, status, req_id) values ('10000000-0000-0000-0000-0000000000a1', 'deposit', '40000000-0000-0000-0000-0000000000c2', 3000, 'cash', 'Hoàn thử (giả)', 'approved', '30000000-0000-0000-0000-000000000008')$q$) as r \gset
+select t.ok('hoàn tiền: gửi lại cùng mã R8 không tạo dòng thứ hai (bị từ chối)', :'r' <> 'ok', :'r');
+select t.ok('hoàn tiền: cùng mã R8 chỉ có MỘT dòng, hoàn đúng 3.000', (select count(*) || '|' || sum(amount) from public.refunds where req_id = '30000000-0000-0000-0000-000000000008') = '1|3000');
+select t.run($q$update public.refunds set req_id = '30000000-0000-0000-0000-000000000018' where req_id = '30000000-0000-0000-0000-000000000008'$q$) as r \gset
+select t.ok('hoàn tiền: mã lần ghi không đổi được (HH86_REQ_ID_FIXED)', :'r' like '%HH86_REQ_ID_FIXED%', :'r');
 reset role;
 -- Dòng cũ (ghi trước khi có cột mã lần ghi, du_lieu_cu.sql): còn đủ, nội dung không đổi (trừ cột mới), mã lần ghi để trống.
 select t.ok('dòng cũ: đủ 6 dòng đã chụp trước migration (mỗi bảng có cột mã lần ghi một dòng)', (select count(*) from cu.snap) = 6, (select count(*) from cu.snap)::text);
 select t.ok('dòng cũ: khoản thu còn nguyên và để trống mã', (select bool_and(x.req_id is null and to_jsonb(x) - 'req_id' = s.j) from cu.snap s join public.payments x on x.id = s.id where s.tbl = 'payments') and (select count(*) from cu.snap where tbl = 'payments') = 2);
 select t.ok('dòng cũ: chi phí đơn còn nguyên và để trống mã', (select bool_and(x.req_id is null and to_jsonb(x) - 'req_id' = s.j) from cu.snap s join public.order_expenses x on x.id = s.id where s.tbl = 'order_expenses'));
+select t.ok('dòng cũ: trừ cọc còn nguyên và để trống mã', (select bool_and(x.req_id is null and to_jsonb(x) - 'req_id' = s.j) from cu.snap s join public.deposit_uses x on x.id = s.id where s.tbl = 'deposit_uses'));
+select t.ok('dòng cũ: hoàn tiền còn nguyên và để trống mã', (select bool_and(x.req_id is null and to_jsonb(x) - 'req_id' = s.j) from cu.snap s join public.refunds x on x.id = s.id where s.tbl = 'refunds'));
 select t.ok('dòng cũ: chi phí tháng còn nguyên và để trống mã', (select bool_and(x.req_id is null and to_jsonb(x) - 'req_id' = s.j) from cu.snap s join public.monthly_expenses x on x.id = s.id where s.tbl = 'monthly_expenses'));
