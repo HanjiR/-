@@ -2,7 +2,10 @@
 // Khác các máy chủ giả cũ (trả kết quả cố định): mỗi lần ghi (POST, PATCH) được áp vào db; GET đọc lại từ db,
 // lọc theo tham số như PostgREST (cột=eq.x, is.null, in.(...)); câu trả lời của lần ghi là đúng các dòng vừa ghi.
 // Ràng buộc duy nhất của mã lần ghi (req_id) trên payments, order_expenses, monthly_expenses (migration 20261218100000_ma_lan_ghi.sql),
-// deposit_uses, refunds (20261218300000_ma_lan_ghi_coc_hoan.sql): gửi lại cùng mã thì 409, mã 23505, tên ràng buộc <bảng>_req_id_key, không ghi gì.
+// deposit_uses, refunds (20261218300000_ma_lan_ghi_coc_hoan.sql). Máy chủ kiểm mã TRƯỚC mọi chốt (20261218400000_ma_lan_ghi_kiem_truoc.sql):
+// mã đã có, nội dung giống -> 400 P0001 "HH86_REQ_ID_DONE"; nội dung khác -> 400 P0001 "HH86_REQ_ID_CONFLICT"; không ghi gì.
+// Như máy chủ thật, các dòng trong CÙNG một lần gửi (mảng) được kiểm lần lượt: dòng sau trùng mã dòng trước cũng bị chặn,
+// và cả lần gửi bị hủy (không ghi dòng nào).
 // Dùng:
 //   const gia = require("./may_chu_gia.cjs");
 //   const m = gia({ orders: [...], order_lines: [...] }, { drop: (method, table, body, rows) => true|false, reject: (...) => resp|null });
@@ -12,6 +15,16 @@
 //   delay: số mili giây chờ trước khi xử lý lần ghi (máy chủ chậm).
 //   shape: đã ghi, nhưng đổi câu trả lời (ví dụ bỏ một trường) để thử app đọc thiếu trường.
 const REQ_UNIQUE = new Set(["payments", "order_expenses", "monthly_expenses", "deposit_uses", "refunds"]);
+// Các trường so khi gửi lại cùng mã (như hàm private.req_id_first của máy chủ).
+const REQ_FIELDS = {
+  payments: ["customer_id", "amount", "paid_on", "method", "order_id", "is_deposit", "note"],
+  order_expenses: ["order_id", "kind", "amount", "note"],
+  monthly_expenses: ["month", "category_id", "amount", "note"],
+  deposit_uses: ["payment_id", "amount", "order_id", "note"],
+  refunds: ["customer_id", "kind", "payment_id", "amount", "method", "reason", "note"],
+};
+const norm = v => v === undefined || v === null ? null : typeof v === "string" ? (v.trim() === "" ? null : v.trim()) : String(v);
+const pgErr = msg => ({ status: 400, json: { code: "P0001", message: msg, details: null, hint: null } });
 const RESERVED = new Set(["select", "order", "limit", "offset", "columns", "on_conflict"]);
 const GW = { status: 502, headers: { "content-type": "text/html" }, body: "<html><body>502 Bad Gateway</body></html>" };
 
@@ -62,11 +75,15 @@ module.exports = function mayChuGia(tables, opts) {
     let out;
     if (m === "POST") {
       const rows = Array.isArray(body) ? body : [body];
-      if (REQ_UNIQUE.has(tbl)) {
-        for (const r of rows) if (r.req_id && db[tbl].some(x => x.req_id === r.req_id))
-          return rt.fulfill({ status: 409, json: { code: "23505", message: `duplicate key value violates unique constraint "${tbl}_req_id_key"`, details: `Key (req_id)=(${r.req_id}) already exists.`, hint: null } });
-      }
       out = rows.map(r => Object.assign({ id: tbl + "-" + (++seq), created_at: new Date().toISOString() }, defaults[tbl] ? defaults[tbl]() : {}, r));
+      if (REQ_UNIQUE.has(tbl)) {
+        const seen = db[tbl].slice();
+        for (const r of out) {
+          const x = r.req_id && seen.find(y => y.req_id === r.req_id);
+          if (x) return rt.fulfill(pgErr(REQ_FIELDS[tbl].every(k => norm(x[k]) === norm(r[k])) ? "HH86_REQ_ID_DONE" : "HH86_REQ_ID_CONFLICT"));
+          seen.push(r);
+        }
+      }
       if (tbl === "order_lines") out.forEach(r => { if (r.line_amount === null) r.line_amount = Math.round(Number(r.qty_ordered) * Number(r.unit_price)); });
       db[tbl].push(...out);
     } else if (m === "PATCH") {

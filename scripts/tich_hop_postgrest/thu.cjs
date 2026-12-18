@@ -40,23 +40,50 @@ async function direct() {
   ok(`PostgREST thật: hh86_gia_von_hang_hoan gọi một lần, có số đếm`, d.status === 200 && /\/\d+$/.test(d.headers.get("content-range") || ""), d.status);
 }
 
-// Codex 0514ca9..2316084 lỗi 1-3 (18/12/2026): mã lần ghi qua PostgREST THẬT. App dựa vào đúng câu trả lời này: gửi lại cùng mã thì
-// 409, mã 23505, tên ràng buộc monthly_expenses_req_id_key trong lời báo, không ghi thêm; đọc lại theo mã được đúng một dòng.
+// Mã lần ghi qua PostgREST THẬT (Codex 0514ca9..2316084 lỗi 1-3; Codex 2316084..0785853 lỗi 3, 7 và mục III). App dựa vào đúng câu
+// trả lời này: gửi lại cùng mã, cùng nội dung: 400, lời báo "HH86_REQ_ID_DONE", không ghi thêm (kể cả khi chốt nghiệp vụ nay sẽ từ chối,
+// ví dụ điều chỉnh âm); cùng mã, nội dung khác: 400, "HH86_REQ_ID_CONFLICT"; đọc lại theo mã được đúng một dòng.
 async function reqId() {
   const H = { authorization: "Bearer " + jwt(OWNER), "content-type": "application/json", prefer: "return=representation", accept: "application/vnd.pgrst.object+json" };
+  const post = async (tbl, b) => { const r = await fetch(`${API}/${tbl}?select=id`, { method: "POST", headers: H, body: JSON.stringify(b) }); return { s: r.status, j: await r.json().catch(() => null) }; };
+  const count = async (tbl, rid) => { const r = await fetch(`${API}/${tbl}?select=id&req_id=eq.${rid}`, { headers: { authorization: H.authorization } }); const j = await r.json().catch(() => null); return Array.isArray(j) ? j.length : -1; };
+  const isDone = x => x.s === 400 && x.j && x.j.message === "HH86_REQ_ID_DONE";
+  const isConflict = x => x.s === 400 && x.j && x.j.message === "HH86_REQ_ID_CONFLICT";
   const cats = await (await fetch(`${API}/expense_categories?select=id&is_active=eq.true&limit=1`, { headers: { authorization: H.authorization } })).json();
   const cat = Array.isArray(cats) && cats[0] ? cats[0].id : null;
   const d = new Date(Date.now() + 7 * 3600e3), month = d.toISOString().slice(0, 8) + "01";
-  const rid = crypto.randomUUID(), body = JSON.stringify({ month, category_id: cat, amount: 12000, note: "Thử mã lần ghi (giả)", req_id: rid });
-  const a = await fetch(`${API}/monthly_expenses?select=id`, { method: "POST", headers: H, body });
-  const aj = await a.json().catch(() => null);
-  ok(`PostgREST thật: ghi chi phí tháng có mã lần ghi`, a.status === 201 && aj && aj.id, { s: a.status, aj, cat });
-  const b = await fetch(`${API}/monthly_expenses?select=id`, { method: "POST", headers: H, body });
-  const bj = await b.json().catch(() => null);
-  ok(`PostgREST thật: gửi lại cùng mã: 409, 23505, tên ràng buộc monthly_expenses_req_id_key`, b.status === 409 && bj && bj.code === "23505" && /monthly_expenses_req_id_key/.test(`${bj.message} ${bj.details}`), { s: b.status, bj });
-  const c = await fetch(`${API}/monthly_expenses?select=id,amount&req_id=eq.${rid}`, { headers: { authorization: H.authorization } });
-  const cj = await c.json().catch(() => null);
-  ok(`PostgREST thật: đọc lại theo mã: đúng một dòng`, Array.isArray(cj) && cj.length === 1 && cj[0].amount === 12000, cj);
+  // Chi phí tháng: ghi, gửi lại, nội dung khác.
+  const rid = crypto.randomUUID(), body = { month, category_id: cat, amount: 12000, note: "Thử mã lần ghi (giả)", req_id: rid };
+  const a = await post("monthly_expenses", body);
+  ok(`PostgREST thật: ghi chi phí tháng có mã lần ghi`, a.s === 201 && a.j && a.j.id, { a, cat });
+  const b = await post("monthly_expenses", body);
+  ok(`PostgREST thật: chi phí tháng gửi lại cùng mã: 400 HH86_REQ_ID_DONE`, isDone(b), b);
+  ok(`PostgREST thật: chi phí tháng: đọc lại theo mã đúng một dòng`, (await count("monthly_expenses", rid)) === 1);
+  const c = await post("monthly_expenses", Object.assign({}, body, { amount: 13000 }));
+  ok(`PostgREST thật: chi phí tháng cùng mã, số tiền khác: 400 HH86_REQ_ID_CONFLICT`, isConflict(c), c);
+  // Điều chỉnh âm (tổng về 0) rồi gửi lại: chốt "không âm" lẽ ra từ chối, nhưng máy chủ kiểm mã trước.
+  const rn = crypto.randomUUID(), neg = { month, category_id: cat, amount: -12000, note: "Ghi nhầm (giả)", req_id: rn };
+  const n1 = await post("monthly_expenses", neg);
+  ok(`PostgREST thật: điều chỉnh âm chi phí tháng ghi được`, n1.s === 201, n1);
+  const n2 = await post("monthly_expenses", neg);
+  ok(`PostgREST thật: điều chỉnh âm gửi lại: HH86_REQ_ID_DONE (không phải HH86_EXPENSE_NEGATIVE)`, isDone(n2), n2);
+  // Khoản thu.
+  const rp = crypto.randomUUID(), pay = { customer_id: "10000000-0000-0000-0000-0000000000a1", amount: 5000, method: "cash", status: "confirmed", req_id: rp };
+  const p1 = await post("payments", pay);
+  ok(`PostgREST thật: khoản thu có mã lần ghi ghi được`, p1.s === 201, p1);
+  const p2 = await post("payments", pay);
+  ok(`PostgREST thật: khoản thu gửi lại cùng mã: HH86_REQ_ID_DONE, một dòng`, isDone(p2) && (await count("payments", rp)) === 1, p2);
+  const p3 = await post("payments", Object.assign({}, pay, { method: "transfer" }));
+  ok(`PostgREST thật: khoản thu cùng mã, phương thức khác: HH86_REQ_ID_CONFLICT`, isConflict(p3), p3);
+  // Chi phí đơn, kể cả điều chỉnh âm.
+  const re = crypto.randomUUID(), ex = { order_id: "20000000-0000-0000-0000-0000000000d1", kind: "foam", amount: 2000, req_id: re };
+  const e1 = await post("order_expenses", ex), e2 = await post("order_expenses", ex);
+  ok(`PostgREST thật: chi phí đơn ghi rồi gửi lại: 201 rồi HH86_REQ_ID_DONE, một dòng`, e1.s === 201 && isDone(e2) && (await count("order_expenses", re)) === 1, [e1, e2]);
+  const rn2 = crypto.randomUUID(), exn = { order_id: "20000000-0000-0000-0000-0000000000d1", kind: "foam", amount: -2000, note: "Ghi nhầm (giả)", req_id: rn2 };
+  const e3 = await post("order_expenses", exn), e4 = await post("order_expenses", exn);
+  ok(`PostgREST thật: chi phí đơn âm gửi lại: HH86_REQ_ID_DONE (không phải HH86_EXPENSE_NEGATIVE)`, e3.s === 201 && isDone(e4), [e3, e4]);
+  const e5 = await post("order_expenses", Object.assign({}, ex, { kind: "ice" }));
+  ok(`PostgREST thật: chi phí đơn cùng mã, loại khác: HH86_REQ_ID_CONFLICT`, isConflict(e5), e5);
 }
 async function run(browser, role) {
   const uid = role === "owner" ? OWNER : ACC, token = jwt(uid);

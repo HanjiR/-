@@ -43,9 +43,16 @@ async function call(m, method, pathq, body, single) {
   const p = await call(m, "POST", "payments?select=status,amount", { customer_id: "c1", amount: 1234, req_id: "R1" }, true);
   ok("khoản thu: trả đúng số tiền đã gửi", p.json && p.json.amount === 1234, p.json);
   const p2 = await call(m, "POST", "payments?select=status", { customer_id: "c1", amount: 1234, req_id: "R1" }, true);
-  ok("gửi lại cùng mã lần ghi: 409, mã 23505, ràng buộc payments_req_id_key", p2.status === 409 && p2.json && p2.json.code === "23505" && /payments_req_id_key/.test(p2.json.message), p2);
+  ok("gửi lại cùng mã lần ghi, cùng nội dung: 400, HH86_REQ_ID_DONE (máy chủ kiểm mã trước)", p2.status === 400 && p2.json && p2.json.message === "HH86_REQ_ID_DONE", p2);
+  const p3 = await call(m, "POST", "payments?select=status", { customer_id: "c1", amount: 999, req_id: "R1" }, true);
+  ok("cùng mã, nội dung khác: 400, HH86_REQ_ID_CONFLICT", p3.status === 400 && p3.json && p3.json.message === "HH86_REQ_ID_CONFLICT", p3);
   const g3 = await call(m, "GET", "payments?select=*&req_id=eq.R1");
   ok("GET theo mã lần ghi: đúng một dòng", Array.isArray(g3.json) && g3.json.length === 1, g3.json);
+  // Codex 2316084..0785853 mục III: hai dòng cùng mã trong MỘT lần gửi: máy chủ thật chặn dòng sau và hủy cả lần gửi.
+  const e1 = await call(m, "POST", "order_expenses?select=id", [{ order_id: "A", kind: "ice", amount: 5000, req_id: "R2" }, { order_id: "A", kind: "ice", amount: 5000, req_id: "R2" }]);
+  ok("hai dòng cùng mã trong một lần gửi: bị chặn (400 HH86_REQ_ID_DONE)", e1.status === 400 && e1.json && e1.json.message === "HH86_REQ_ID_DONE", e1);
+  const g4 = await call(m, "GET", "order_expenses?select=*&req_id=eq.R2");
+  ok("hai dòng cùng mã trong một lần gửi: không ghi dòng nào", Array.isArray(g4.json) && g4.json.length === 0, g4.json);
   console.log(`Máy chủ giả trả đúng nội dung đã gửi${OLD ? " (mẫu cũ)" : ""}: ${pass}/${pass + fail} đạt`);
   process.exit(fail ? 1 : 0);
 })();

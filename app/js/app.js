@@ -89,23 +89,24 @@
     if (miss.length) throw Object.assign(new Error("HH86_NO_RESULT"), { hh86Unreadable: true, hh86Missing: miss });
     return data;
   }
-  // Máy chủ chặn ghi trùng (Codex 0514ca9..2316084 lỗi 1-3, chủ duyệt 18/12/2026): khoản thu, chi phí đơn, chi phí tháng mang mã lần ghi
-  // (req_id) tạo lúc MỞ ô ghi; bấm lưu lại trong cùng ô gửi lại đúng mã. Máy chủ có ràng buộc duy nhất trên mã: gửi lại thì báo trùng
-  // (23505, ràng buộc <bảng>_req_id_key) và không ghi gì. App đọc lại dòng đã có theo mã, khớp nội dung thì coi là thành công;
-  // khác nội dung (không thể xảy ra nếu app đúng) thì báo lỗi, không ghi gì thêm.
+  // Máy chủ chặn ghi trùng (Codex 0514ca9..2316084 lỗi 1-3, chủ duyệt 18/12/2026): khoản thu, chi phí đơn, chi phí tháng, trừ cọc,
+  // hoàn tiền mang mã lần ghi (req_id) tạo lúc MỞ ô ghi; gửi lại trong cùng ô gửi đúng mã đó.
+  // Codex 2316084..0785853 lỗi 3, 7 (chủ DUYỆT 18/12/2026): máy chủ kiểm mã TRƯỚC mọi chốt nghiệp vụ và trả lời bằng mã riêng:
+  //   HH86_REQ_ID_DONE: mã đã có, nội dung giống -> lần ghi trước đã thành công; app đọc lại dòng đã có theo mã, coi là thành công.
+  //   HH86_REQ_ID_CONFLICT: mã đã có, nội dung khác -> thất bại chắc chắn, báo "nội dung khác lần ghi trước".
+  // App không đoán theo tên ràng buộc trong chuỗi lỗi. Đọc lại không được (mất mạng…) thì vẫn là "chưa rõ".
   const newReqId = () => crypto.randomUUID();
-  async function insertOnce(table, row, sel, keys) {
+  const errCodeOf = er => { const m = er && typeof er === "object" ? String(er.message || "") : ""; return (m.match(/^HH86_[A-Z_]+$/) || [])[0] || null; };
+  async function insertOnce(table, row, sel) {
     try { return await mustW(sb.from(table).insert(row).select(sel).single()); }
     catch (er) {
-      const txt = er && typeof er === "object" ? `${er.message || ""} ${er.details || ""}` : "";
-      if (!(row.req_id && er && er.code === "23505" && txt.includes(table + "_req_id_key"))) throw er;
-      const cols = [...new Set(sel.split(",").map(x => x.trim()).concat(keys))].join(", ");
-      const got = await mustW(sb.from(table).select(cols).eq("req_id", row.req_id).single(), sel.split(",").map(x => x.trim()));
-      for (const k of keys) {
-        const a = row[k] === undefined ? null : row[k], b = got[k] === undefined ? null : got[k];
-        if (String(a) !== String(b)) throw Object.assign(new Error("HH86_REQ_ID_CONFLICT"), { code: "P0001", httpStatus: 400 });
+      if (!(row.req_id && errCodeOf(er) === "HH86_REQ_ID_DONE")) throw er;
+      try { return await mustW(sb.from(table).select(sel).eq("req_id", row.req_id).single()); }
+      catch (e2) {
+        // Máy chủ đã nói chắc là đã ghi; chỉ lần đọc lại hỏng: không được coi là thất bại (sẽ bảo ghi lại) -> "chưa rõ".
+        if (e2 && typeof e2 === "object" && !(e2 instanceof StaleSession)) { try { e2.hh86Unreadable = true; } catch (_) { /* bỏ qua */ } }
+        throw e2;
       }
-      return got;
     }
   }
   function restart(msgKey) {
@@ -1163,7 +1164,7 @@
     try {
       const row = await insertOnce("payments", { customer_id: c.id, amount, method: methodOf("pay-method"), req_id: $("pay").dataset.reqId,
         // Soát chéo mục 3: để nguyên ngày mặc định thì không gửi, máy chủ đặt hôm nay theo giờ Việt Nam.
-        ...($("pay-date").value && $("pay-date").value !== $("pay-date").dataset.def ? { paid_on: $("pay-date").value } : {}), status: "confirmed", is_deposit: dep, order_id: $("pay-target").value || null }, "status", ["customer_id", "amount", "is_deposit", "order_id"]);
+        ...($("pay-date").value && $("pay-date").value !== $("pay-date").dataset.def ? { paid_on: $("pay-date").value } : {}), status: "confirmed", is_deposit: dep, order_id: $("pay-target").value || null }, "status");
       $("pay").hidden = true;
       // Tải lại thất bại (hoặc có lần tải mới hơn thất bại): không báo số còn nợ từ số cũ; reloadAll đã báo "Đã ghi, nhưng chưa tải lại…".
       if (!(await reloadAll())) return;
@@ -1244,7 +1245,7 @@
     $("duse-save").disabled = true;
     try {
       const row = await insertOnce("deposit_uses", { payment_id: $("duse-from").value, amount, order_id: $("duse-order").value || null,
-        status: "approved", req_id: $("duse").dataset.reqId }, "status", ["payment_id", "amount", "order_id"]);
+        status: "approved", req_id: $("duse").dataset.reqId }, "status");
       $("duse").hidden = true;
       await reloadAll();
       const c2 = findCustomer(cid);
@@ -1323,7 +1324,7 @@
     $("refund-save").disabled = true;
     try {
       const row = await insertOnce("refunds", { customer_id: cid, kind: x.kind, payment_id: x.paymentId, amount, method: $("refund-method").value,
-        reason: why, note: note || null, status: "approved", req_id: $("refund").dataset.reqId }, "status", ["customer_id", "kind", "payment_id", "amount", "method"]);
+        reason: why, note: note || null, status: "approved", req_id: $("refund").dataset.reqId }, "status");
       $("refund").hidden = true;
       await reloadAll();
       openCustomer(cid, t(row.status === "approved" ? "refund.done" : "refund.asked", { amount: money(amount) }));
@@ -2060,7 +2061,7 @@
     of.busy = true; renderOform();
     if (rows.length) await step(w, t("step.costs"), sb.from("order_line_costs").insert(rows).select("id"));
     if (exp) await step(w, t("step.expense"), () => insertOnce("order_expenses", { order_id: o.id, kind: exp.kind, amount: exp.amount, note: exp.note || null, req_id: of.expReqId },
-      "id", ["order_id", "kind", "amount"]));
+      "id"));
     const approve = !o.profitApprovedAt;
     if (approve) await step(w, t("step.approveProfit"), sb.from("orders").update({ profit_approved_at: new Date().toISOString() }).eq("id", o.id).select("id").single());
     return t(approve ? "cost.savedApproved" : "cost.saved", { no: o.no });
@@ -2491,7 +2492,7 @@
       if ((amount < 0 || cat.note_required) && !note) { mx.error = t(amount < 0 ? "mx.needNoteAdjust" : "mx.needNoteCat", { cat: cat.name }); return renderMonthly(); }
       return run(async () => {
         await insertOnce("monthly_expenses", { month: mx.month + "-01", category_id: cat.id, amount, note: note || null, req_id: mx.form.reqId },
-          "id", ["month", "category_id", "amount"]);
+          "id");
         mx.form = { cat: mx.form.cat, amount: "", note: "", reqId: newReqId() };
       }, t("mx.added", { cat: cat.name, amount: money(amount) }));
     }
@@ -3491,7 +3492,7 @@
       if (isOwner() && o.expenses.length)
         for (const x of o.expenses)
           await step(w, t("step.expense"), () => insertOnce("order_expenses", { order_id: id, kind: x.kind, amount: x.amount, note: x.note || null, req_id: x.reqId || newReqId() },
-            "id", ["order_id", "kind", "amount"]));
+            "id"));
       saved = await step(w, t(delivered ? "step.deliverOrder" : "step.confirmOrder"), sb.from("orders").update(delivered ? { status: "delivered" } : { status: "confirmed" })
         .eq("id", id).select("order_no, grand_total").single());
       if (paidNow) {
@@ -3501,7 +3502,7 @@
           // Soát chéo mục 11: tổng phải trả bằng 0 thì không tạo khoản thu 0 đ.
           if (paidAmount > 0) {
             const p = await insertOnce("payments", { customer_id: c.id, order_id: id, amount: paidAmount, method: o.paidMethod,
-              status: "confirmed", req_id: newReqId() }, "status", ["customer_id", "order_id", "amount", "is_deposit"]);
+              status: "confirmed", req_id: newReqId() }, "status");
             payPending = p.status === "pending";
           }
         } catch (er) { payErr = er; }

@@ -786,7 +786,7 @@ window.HH86_MESSAGES = {
   "error.HH86_ADJUSTMENT_LOCKED": "Điều chỉnh đã duyệt hoặc đã từ chối nên không đổi được.",
   "error.HH86_ADJUST_ONLY_DELIVERED": "Chỉ điều chỉnh được đơn đã giao.",
   "error.busyRetry": "Có người khác đang ghi cùng lúc nên lần này máy chủ chưa lưu gì. Bấm lưu lại.",
-  "error.HH86_REQ_ID_CONFLICT": "Máy chủ đã có một khoản khác mang cùng mã lần ghi này, nên không ghi thêm. Đóng ô, mở lại rồi kiểm tra trước khi ghi.",
+  "error.HH86_REQ_ID_CONFLICT": "Nội dung khác lần ghi trước: máy chủ đã có một lần ghi cùng mã nhưng nội dung khác, nên không ghi gì. Đóng ô và kiểm tra hồ sơ trước khi ghi lại.",
   "error.HH86_REQUEST_CONFLICT": "Lần bấm trước đã được lưu, nhưng với nội dung khác nội dung đang nhập. Xem lại đơn (đã tải lại) rồi đóng form; nếu vẫn cần ghi thêm thì mở form mới.",
   "error.HH86_DATA_INCOMPLETE": "Dữ liệu tải về chưa đủ (máy chủ trả thiếu dòng). App không hiện số nào để tránh tính sai tiền. Hãy tải lại trang; nếu vẫn báo thì báo lỗi theo mẫu.",
   "error.HH86_ADJUST_GROUP_MIXED": "Mỗi lần duyệt hoặc từ chối chỉ gồm một lần gửi. Chưa lưu gì. Tải lại rồi duyệt từng yêu cầu.",
