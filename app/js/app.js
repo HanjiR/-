@@ -3217,7 +3217,7 @@
 
   // ---------- Màn 2: nhập đơn ----------
   function newOrder(customerId) {
-    state.orderLocked = false;
+    // Khóa "Lưu đơn" nằm trên chính đơn (o.locked, Codex 0514ca9..2316084 lỗi 7): đơn mới là đối tượng mới, không mang khóa của đơn cũ.
     state.order = { customerId: customerId || null, lines: [], deliveryDate: D.today,
       deliveryPlace: "", shippingPayer: "unknown", shippingCost: null, rateOverrideBp: null, delivered: true, paidNow: false,
       paidAmount: null,     // null = bằng tổng đơn
@@ -3308,7 +3308,7 @@
       <div class="due">${t("order.dueDate")}: <b>${fmtDate(tt.due)}</b>${tt.payDays !== null ? " · " + t("order.dueDateHint", { n: tt.payDays }) : ""}</div>
       ${isOwner() && o.lines.some(l => l.qty > 0) ? profitHtml(newOrderProfit(o, tt)) : ""}`;
     if (document.activeElement !== $("paid-amount")) $("paid-amount").value = o.paidAmount === null ? tt.total : o.paidAmount;
-    const ok = !!c && o.lines.some(l => l.qty > 0) && !state.busy && !state.orderLocked;
+    const ok = !!c && o.lines.some(l => l.qty > 0) && !state.busy && !o.locked;
     $("save-order").disabled = !ok;
     $("save-hint").textContent = c && o.lines.some(l => l.qty > 0) ? "" : t("order.saveDisabled");
   }
@@ -3426,7 +3426,7 @@
   async function saveOrder() {
     const o = state.order, c = findCustomer(o.customerId);
     const lines = o.lines.filter(l => l.qty > 0);
-    if (!c || !lines.length || state.busy || state.orderLocked) return;
+    if (!c || !lines.length || state.busy || o.locked) return;
     const tt = L.totals(D, o);
     if (o.delivered && o.paidNow && o.paidAmount !== null && o.paidAmount <= 0) {
       $("save-error").textContent = t("order.paidInvalid"); $("save-error").hidden = false; return;
@@ -3490,10 +3490,20 @@
       const done = w.done, st = writeStatusOf(er);
       // Codex d210c5c..0514ca9 lỗi 3: đã tạo đơn (hoặc chưa rõ đã tạo chưa) thì bấm "Lưu đơn" lần nữa sẽ tạo thêm một đơn trùng:
       // khóa nút đến khi bắt đầu đơn mới, và không hướng dẫn lưu lại.
-      if (done.length || st === "unknown") state.orderLocked = true;
-      $("save-error").textContent = !done.length && st === "failed" ? t("order.saveFailed", { reason: reason(er) })
+      // Codex 0514ca9..2316084 lỗi 7: khóa gắn với ĐÚNG đơn đang lưu (o), không phải cờ chung. Người dùng đã sang đơn khác trong lúc chờ
+      // thì phản hồi của đơn cũ không khóa đơn mới; lời báo ghi rõ là của lần lưu trước (khách nào, đơn số mấy).
+      const partial = done.length || st === "unknown";
+      if (partial) o.locked = true;
+      const text = !done.length && st === "failed" ? t("order.saveFailed", { reason: reason(er) })
         : (created ? t("order.partialNo", { no: created.order_no }) + " " : "") + stepsErrorText(done, er) + (created ? " " + t("order.partialDraft") : "")
-          + (state.orderLocked ? " " + t("order.partialLocked") : "");
+          + (partial ? " " + t("order.partialLocked") : "");
+      const other = state.order !== o;
+      if (other && !partial) return;   // lần lưu trước hỏng hẳn (chưa ghi gì) và người dùng đã sang đơn khác: không có gì cần báo
+      // Đơn nháp tạo dở (app không liệt kê đơn nháp): nút đọc đơn đó thẳng từ máy chủ theo mã đơn và hiện ngay dưới lời báo,
+      // nội dung đang nhập vẫn giữ, để kiểm tra trước khi bỏ nội dung. Chưa rõ đã tạo chưa thì cùng nút đó cho biết máy chủ có đơn hay không.
+      $("save-error").innerHTML = esc(other ? t("order.earlierSave", { name: c.name }) + " " + text : text)
+        + (partial ? ` <button type="button" class="link" data-view-draft="${esc(id)}">${esc(t(created ? "order.viewDraft" : "order.viewServer", { no: created ? created.order_no : "" }))}</button>
+          <div data-draft-view hidden></div>` : "");
       $("save-error").hidden = false;
     } finally {
       // Codex 3f471f7 mục 2: ghi được thì giữ khóa nút "Lưu đơn" đến khi tải lại xong (tránh bấm lưu lần nữa trên số cũ).
@@ -3503,7 +3513,7 @@
     let fresh;
     try { fresh = await reloadAll(); }
     finally { state.busy = false; $("save-order").textContent = t("order.save"); renderTotals(); }
-    showSaved(saved, tt, { id, delivered, paidNow, payErr, payPending, paidAmount, creditBefore, customerId: c.id, fresh });
+    showSaved(saved, tt, { id, delivered, deliveryDate: o.deliveryDate, paidNow, payErr, payPending, paidAmount, creditBefore, customerId: c.id, fresh });
   }
   // Khoản khách trả ngay bị lỗi: chưa rõ (mạng, 502, 504…) thì không bảo ghi lại, chỉ bảo kiểm tra hồ sơ khách (Codex d210c5c lỗi 4).
   const payErrText = (saved, x) => writeStatusOf(x.payErr) === "unknown"
@@ -3527,7 +3537,7 @@
     const due = f && f.o.due ? f.o.due : tt.due;
     const total = money(saved.grand_total);
     let msg;
-    if (!x.delivered) msg = t("order.saved.pending", { date: fmtDate(state.order.deliveryDate) });
+    if (!x.delivered) msg = t("order.saved.pending", { date: fmtDate(x.deliveryDate) });
     // Codex d210c5c..0514ca9 lỗi 6: khoản trả còn chưa rõ thì không nói "khách có thêm khoản nợ" (có thể khách đã trả).
     else if (x.payErr && writeStatusOf(x.payErr) === "unknown") msg = "";
     else if (!x.paidNow || x.payErr || x.payPending) msg = t("order.saved.debt", { total, due: fmtDate(due) });
@@ -4257,6 +4267,23 @@
       renderTotals();
     });
     $("save-order").addEventListener("click", saveOrder);
+    $("save-error").addEventListener("click", async e => {
+      const b = e.target.closest("[data-view-draft]"); if (!b) return;
+      const box = b.parentElement.querySelector("[data-draft-view]"), id = b.dataset.viewDraft;
+      b.disabled = true;
+      let html;
+      try {
+        const [os, ls] = await Promise.all([must(sb.from("orders").select("order_no, status, delivery_on").eq("id", id)),
+          must(sb.from("order_lines").select("sku, qty_ordered, unit_price, line_amount, removed_at").eq("order_id", id))]);
+        const od = os && os[0];
+        html = !od ? `<p class="small">${esc(t("order.draftNone"))}</p>`
+          : `<p class="small"><b>${esc(t("order.draftHead", { no: od.order_no, status: t("hist.status." + od.status) }))}</b></p>
+            <ul class="small">${(ls || []).filter(l => !l.removed_at).map(l => `<li>${esc(t("order.draftLine", { name: productOf(l.sku).name, qty: nf.format(Number(l.qty_ordered)),
+              unit: unitText(productOf(l.sku).unit), price: money(Number(l.unit_price)), amount: money(Number(l.line_amount)) }))}</li>`).join("") || `<li>${esc(t("order.draftNoLines"))}</li>`}</ul>`;
+      } catch (er) { html = `<p class="small">${esc(t("order.draftLoadFailed", { reason: reason(er) }))}</p>`; }
+      b.disabled = false;
+      if (box) { box.innerHTML = html; box.hidden = false; }
+    });
     $("exp-add").addEventListener("click", () => {
       $("exp-error").hidden = true;
       try {

@@ -9,6 +9,7 @@
 //   trong pg.route: return m.handle(rt, req, u)   (rt đã qua mock_dem nếu cần số đếm)
 //   drop: lần ghi ĐÃ áp vào db nhưng phản hồi bị mất (trả 502, như cổng nối hỏng) — "chưa rõ" thật.
 //   reject: máy chủ từ chối, không ghi gì (trả đúng câu trả lời hàm đưa ra).
+//   delay: số mili giây chờ trước khi xử lý lần ghi (máy chủ chậm).
 const REQ_UNIQUE = new Set(["payments", "order_expenses", "monthly_expenses"]);
 const RESERVED = new Set(["select", "order", "limit", "offset", "columns", "on_conflict"]);
 const GW = { status: 502, headers: { "content-type": "text/html" }, body: "<html><body>502 Bad Gateway</body></html>" };
@@ -35,7 +36,11 @@ module.exports = function mayChuGia(tables, opts) {
     order_expenses: () => ({ note: null, req_id: null }),
     monthly_expenses: () => ({ note: null, req_id: null }),
     order_lines: () => ({ removed_at: null, price_source: "group", line_amount: null }),
-    orders: () => ({ status: "draft", order_no: 9000 + (++seq), goods_total: 0, surcharge_total: 0, grand_total: 0, discount_total: 0 }),
+    orders: () => ({ status: "draft", order_no: 9000 + (++seq), goods_total: 0, surcharge_total: 0, grand_total: 0, discount_total: 0, surcharge_bp: 0,
+      delivery_on: null, delivery_place: null, delivered_at: null, delivered_by: null, shipping_payer: "unknown", shipping_cost: null,
+      cancel_requested_at: null, cancel_requested_by: null, cancel_reason: null, cancel_reason_code: null, cancel_kind: null, cancelled_at: null, cancelled_by: null,
+      proposed_surcharge_bp: null, profit_approved_at: null, profit_approved_by: null, ordered_on: new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10),
+      delivery_date_reason: null, created_by: opts.uid || null }),
   };
   async function handle(rt, req, u) {
     const tbl = u.pathname.split("/").pop(), m = req.method(), sp = u.searchParams;
@@ -49,6 +54,7 @@ module.exports = function mayChuGia(tables, opts) {
     }
     const body = req.postDataJSON();
     log.push({ m, tbl, body });
+    if (opts.delay) { const ms = opts.delay(m, tbl, body, db); if (ms) await new Promise(r => setTimeout(r, ms)); }
     if (opts.reject) { const r = opts.reject(m, tbl, body, db); if (r) return rt.fulfill(r); }
     let out;
     if (m === "POST") {
