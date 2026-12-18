@@ -2972,7 +2972,7 @@
         [t("slip.deliveredAt"), when ? `${when.hm} · ${fmtDate(when.date)}` : fmtDate(o.deliveryOn), true], [t("slip.deliveredBy"), o.deliveredBy || na]],
       head: [t("slip.product"), t("slip.qty"), t("slip.price"), t("slip.amount")],
       rows: ef.rows.map(l => [slipLineName(c, l.sku, forCustomer, l), `${nf.format(l.qty)} ${unitText(l.unit)}`, nf.format(l.price), nf.format(l.amount)]),
-      sums: [].concat(ef.bears ? [[t("slip.bears"), money(ef.bears)]] : [], ef.discount ? [[t("order.goodsGross"), money(ef.goods + ef.discount)], [t("order.discountRow"), "−" + money(ef.discount)]] : [],
+      sums: [].concat(ef.bears ? [[t("slip.bears"), money(ef.bears)]] : [], slipAdjRows(ef).map(r => [r[0], r[1]]),
         [[t(ef.discount ? "order.goodsNet" : "order.goodsTotal"), money(ef.goods)], [`${t("order.surchargeAmount")} (${pct(o.bp)}%)`, money(ef.surcharge)],
          [t("order.grandTotal"), money(ef.total), "grand"], [t("slip.due"), fmtDate(o.due)], [t("slip.paidStatus"), status, "bold"]]),
       adjusted: ef.adjusted ? t("slip.adjusted") : null,
@@ -3108,7 +3108,7 @@
   const isNum = v => typeof v === "number" && Number.isFinite(v);
   function slipServerOk(s) {
     if (!s || typeof s !== "object" || Array.isArray(s) || !Array.isArray(s.lines)) return false;
-    if (!["goods", "surcharge", "total", "paid", "outstanding", "bears_goods", "discount"].every(k => isInt(s[k]))) return false;
+    if (!["goods", "surcharge", "total", "paid", "outstanding", "bears_goods", "discount", "price_change", "discount_applied"].every(k => isInt(s[k]))) return false;
     if (s.total !== s.goods + s.surcharge) return false;
     return s.lines.every(l => l && typeof l.sku === "string" && isNum(l.qty) && isInt(l.price) && isInt(l.amount) && isInt(l.gross));
   }
@@ -3134,6 +3134,14 @@
     renderSlip(c, o, mode, opts, s);
   }
   let slipLoad = null, slipRetry = null;
+  // Các dòng giữa tiền hàng theo giá và tiền hàng (dùng chung cho phiếu trên màn và ảnh phiếu): đổi giá có dấu, chiết khấu chỉ khi > 0.
+  const signed = v => (v > 0 ? "+" : "−") + money(Math.abs(v));
+  function slipAdjRows(ef) {
+    if (!ef.discount && !ef.priceChange) return [];
+    return [[t(ef.priceChange ? "slip.goodsAtPrice" : "order.goodsGross"), money(ef.goods + ef.discount - ef.priceChange)]]
+      .concat(ef.priceChange ? [[t("slip.priceChange"), signed(ef.priceChange), "data-slip-pc"]] : [])
+      .concat(ef.discount > 0 ? [[t("order.discountRow"), "−" + money(ef.discount), "data-slip-disc"]] : []);
+  }
   function renderSlip(c, o, mode, opts, s) {
     const wholesale = c.group !== L.RETAIL_GROUP;
     opts = opts || {};
@@ -3141,16 +3149,23 @@
     const forCustomer = slipState.mode === "customer";
     const na = t("common.na");
     const when = s.delivered_at ? vnParts(s.delivered_at) : null;
-    // Số trên phiếu: đúng số máy chủ trả. Có chiết khấu thì dòng hàng in tiền trước chiết khấu, rồi dòng chiết khấu
-    // = (tổng trước chiết khấu + hàng hỏng khách chịu) − tiền hàng; không có thì in tiền sau chiết khấu.
-    const sumGross = s.lines.reduce((x, l) => x + l.gross, 0), sumNet = s.lines.reduce((x, l) => x + l.amount, 0);
-    const disc = s.discount > 0 || sumGross !== sumNet ? sumGross + s.bears_goods - s.goods : 0;
-    const ef = { rows: s.lines.map(l => ({ sku: l.sku, name: l.name, slip_name: l.slip_name || null, unit: l.unit, qty: l.qty, price: l.price, amount: disc ? l.gross : l.amount })),
-      discount: disc, bears: s.bears_goods, goods: s.goods, surcharge: s.surcharge, total: s.total, adjusted: !!s.adjusted };
+    // Số trên phiếu: đúng số máy chủ trả. Codex 0514ca9..2316084 lỗi 5 (18/12/2026): đổi giá và chiết khấu là hai số RIÊNG
+    // của máy chủ (price_change, discount_applied). Có đổi giá hoặc chiết khấu thì dòng hàng in tiền theo giá (mức còn hàng),
+    // rồi dòng đổi giá (+/−), dòng chiết khấu (−, chỉ khi lớn hơn 0); tiền theo giá + đổi giá + hàng hỏng − chiết khấu = tiền hàng.
+    // Không bao giờ in chiết khấu âm: máy chủ trả chiết khấu âm (không thể xảy ra) thì in tiền sau điều chỉnh của từng dòng.
+    const pcv = s.price_change, dv = s.discount_applied;
+    const split = dv >= 0 && (dv > 0 || pcv !== 0);
+    const ef = { rows: (split ? s.lines.filter(l => l.qty !== 0) : s.lines).map(l => ({ sku: l.sku, name: l.name, slip_name: l.slip_name || null, unit: l.unit, qty: l.qty, price: l.price,
+        amount: split ? l.gross : l.amount })),
+      discount: split ? dv : 0, priceChange: split ? pcv : 0, bears: s.bears_goods, goods: s.goods, surcharge: s.surcharge, total: s.total, adjusted: !!s.adjusted };
     const qrAmount = s.qr === true && isInt(s.qr_amount) && s.qr_amount > 0 && s.qr_amount === s.outstanding ? s.qr_amount : 0;
     const left = Math.max(0, s.outstanding);
     const shop = L.shopInfo(D.raw.settings);
-    const status = s.status === "cancelled" ? t("slip.cancelled") : left <= 0 ? t("slip.paidFull")
+    // Codex 0514ca9..2316084 lỗi 6: chỉ đơn đã giao CÓ khoản phải thu mới có trạng thái thanh toán và lưu ảnh phiếu được.
+    // Đơn chưa giao, đã hủy, hoặc đã giao mà máy chủ chưa có khoản phải thu: báo trạng thái thật, không hiện "Đã thanh toán đủ".
+    const billable = s.status === "delivered" && s.has_receivable === true;
+    const status = s.status === "cancelled" ? t("slip.cancelled") : s.status !== "delivered" ? t("slip.notDelivered")
+      : s.has_receivable !== true ? t("slip.noReceivable") : left <= 0 ? t("slip.paidFull")
       : s.paid > 0 ? t("slip.paidPart", { paid: money(s.paid), left: money(left) }) : t("slip.unpaid");
     o = Object.assign({}, o, { no: s.order_no != null ? s.order_no : o.no, bp: s.surcharge_bp, due: s.due_on, deliveryOn: s.delivery_on || o.deliveryOn });
     slipState.model = slipModel({ c, o, forCustomer, na, when, ef, left: qrAmount, shop, status });
@@ -3174,8 +3189,7 @@
             <td class="money">${nf.format(l.price)}</td><td class="money">${nf.format(l.amount)}</td></tr>`).join("")}</tbody></table>
         <div class="slip-sum">
           ${ef.bears ? `<div class="row" data-slip-bears><span>${t("slip.bears")}</span><span class="money">${money(ef.bears)}</span></div>` : ""}
-          ${ef.discount ? `<div class="row"><span>${t("order.goodsGross")}</span><span class="money">${money(ef.goods + ef.discount)}</span></div>
-          <div class="row"><span>${t("order.discountRow")}</span><span class="money">−${money(ef.discount)}</span></div>` : ""}
+          ${slipAdjRows(ef).map(r => `<div class="row"${r[2] ? ` ${r[2]}` : ""}><span>${r[0]}</span><span class="money">${r[1]}</span></div>`).join("")}
           <div class="row"><span>${t(ef.discount ? "order.goodsNet" : "order.goodsTotal")}</span><span class="money">${money(ef.goods)}</span></div>
           <div class="row"><span>${t("order.surchargeAmount")} (${pct(o.bp)}%)</span><span class="money">${money(ef.surcharge)}</span></div>
           <div class="row grand"><span>${t("order.grandTotal")}</span><span class="money">${money(ef.total)}</span></div>
@@ -3186,7 +3200,8 @@
         ${slipPayHtml(shop, c, qrAmount)}
         ${slipSignHtml()}
       </div>
-      ${forCustomer ? `<button type="button" class="primary" data-slip-save>${t("slip.saveImage")}</button>
+      ${forCustomer && !billable ? `<p class="warning small" data-slip-nosave role="status">${esc(t("slip.noSave", { status }))}</p>` : ""}
+      ${forCustomer && billable ? `<button type="button" class="primary" data-slip-save>${t("slip.saveImage")}</button>
       <p class="error small" data-slip-save-error role="alert" hidden></p><p class="notice" data-slip-save-notice role="status" hidden></p>` : ""}
       <p class="muted small center">${forCustomer ? t(wholesale ? "slip.hintWholesale" : "slip.hintRetail") : t("slip.hintApp")}</p>
       ${opts.notice ? `<p class="notice" data-slip-notice>${esc(opts.notice)}</p>` : ""}

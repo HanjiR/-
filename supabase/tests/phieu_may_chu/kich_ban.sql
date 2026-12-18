@@ -157,6 +157,53 @@ select t.ok('7a bán hàng xem phiếu khách của mình', not (t.ph('20000000-
 select t.ok('7b bán hàng không xem được phiếu khách của người khác', t.ph('20000000-0000-0000-0000-000000000108')->>'error' like '%HH86_NOT_ALLOWED%', t.ph('20000000-0000-0000-0000-000000000108')::text);
 select t.ok('7c đơn không có: cùng lỗi không có quyền', t.ph('20000000-0000-0000-0000-0000000009ff')->>'error' like '%HH86_NOT_ALLOWED%');
 select t.as_user(null);
-select t.ok('7d chưa đăng nhập không gọi được', t.ph('20000000-0000-0000-0000-000000000107') ? 'error');
+-- Codex 0514ca9..2316084 lỗi 6: kiểm ĐÚNG lỗi quyền (anon không có quyền EXECUTE), không chấp nhận mọi lỗi.
+select t.ok('7d chưa đăng nhập: bị từ chối vì không có quyền gọi hàm', t.ph('20000000-0000-0000-0000-000000000107')->>'error' like 'permission denied for function hh86_phieu%',
+  t.ph('20000000-0000-0000-0000-000000000107')::text);
+reset role;
+select t.ok('7e anon và public không có quyền EXECUTE', not has_function_privilege('anon', 'public.hh86_phieu(uuid)', 'execute')
+  and not exists (select 1 from pg_proc p, aclexplode(p.proacl) x where p.proname = 'hh86_phieu' and x.grantee = 0 and x.privilege_type = 'EXECUTE'));
+-- Marketing: không xem phiếu (cùng lỗi không có quyền).
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-00000000000d', 'marketing@vidu.test'), ('00000000-0000-0000-0000-00000000000e', 'banhang.khoa@vidu.test');
+insert into public.profiles (id, full_name, role) values ('00000000-0000-0000-0000-00000000000d', 'Marketing (giả)', 'marketing');
+select t.as_user('00000000-0000-0000-0000-00000000000d');
+select t.ok('7f marketing không xem được phiếu', t.ph('20000000-0000-0000-0000-000000000107')->>'error' like '%HH86_NOT_ALLOWED%', t.ph('20000000-0000-0000-0000-000000000107')::text);
+-- Tài khoản bị khóa: bán hàng (chủ của khách A1) bị khóa thì không xem được phiếu của khách mình nữa.
+reset role;
+update public.profiles set is_active = false where id = :SALES;
+select t.as_user(:SALES);
+select t.ok('7g tài khoản bị khóa không xem được phiếu', t.ph('20000000-0000-0000-0000-000000000107')->>'error' like '%HH86_NOT_ALLOWED%', t.ph('20000000-0000-0000-0000-000000000107')::text);
+reset role;
+update public.profiles set is_active = true where id = :SALES;
+select t.as_user(:SALES);
+select t.ok('7h mở khóa lại: xem được', not (t.ph('20000000-0000-0000-0000-000000000107') ? 'error'), t.ph('20000000-0000-0000-0000-000000000107')::text);
+
+-- ===== Ca 9, 10: đổi giá tách khỏi chiết khấu (Codex 0514ca9..2316084 lỗi 5) =====
+-- Phiếu: tiền hàng theo giá (các mức còn hàng) + đổi giá + hàng hỏng khách chịu − chiết khấu = tiền hàng; chiết khấu không bao giờ âm.
+create function t.split(name text, j jsonb, pc bigint, disc bigint) returns void language plpgsql as $$
+declare g bigint;
+begin
+  select coalesce(sum((x->>'gross')::bigint), 0) into g from jsonb_array_elements(coalesce(j->'lines', '[]'::jsonb)) x where (x->>'qty')::numeric <> 0;
+  perform t.ok(name || ': có số đổi giá riêng = ' || pc, (j->>'price_change')::bigint = pc, j::text);
+  perform t.ok(name || ': chiết khấu = ' || disc || ' (không âm)', (j->>'discount_applied')::bigint = disc and (j->>'discount_applied')::bigint >= 0, j::text);
+  perform t.ok(name || ': hàng theo giá + đổi giá + hàng hỏng khách chịu − chiết khấu = tiền hàng',
+    g + (j->>'price_change')::bigint + (j->>'bears_goods')::bigint - (j->>'discount_applied')::bigint = (j->>'goods')::bigint, j::text);
+  perform t.ok(name || ': mọi dòng có đơn giá', not exists (select 1 from jsonb_array_elements(j->'lines') x where (x->>'qty')::numeric <> 0 and x->'price' = 'null'::jsonb), j::text);
+end $$;
+select t.as_user(:OWNER);
+insert into public.orders (id, customer_id, status, delivery_on, discount_total) values ('20000000-0000-0000-0000-000000000109', :A1, 'draft', private.vn_today(), 10000);
+insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values ('30000000-0000-0000-0000-000000000109', '20000000-0000-0000-0000-000000000109', 'T-CM-1', 2, 100000, 'manual');
+update public.orders set status = 'confirmed' where id = '20000000-0000-0000-0000-000000000109';
+update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-000000000109';
+insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status) values ('30000000-0000-0000-0000-000000000109', 'price_change', 20000, 'Đổi giá (giả)', 'approved');
+select t.inv('9 tăng giá + chiết khấu', t.ph('20000000-0000-0000-0000-000000000109'));
+select t.split('9 tăng giá + chiết khấu', t.ph('20000000-0000-0000-0000-000000000109'), 20000, 10000);
+insert into public.orders (id, customer_id, status, delivery_on) values ('20000000-0000-0000-0000-000000000110', :A1, 'draft', private.vn_today());
+insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values ('30000000-0000-0000-0000-000000000110', '20000000-0000-0000-0000-000000000110', 'T-CM-1', 1, 100000, 'manual');
+update public.orders set status = 'confirmed' where id = '20000000-0000-0000-0000-000000000110';
+update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-000000000110';
+insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status) values ('30000000-0000-0000-0000-000000000110', 'price_change', -30000, 'Đổi giá (giả)', 'approved');
+select t.inv('10 giảm giá, không chiết khấu', t.ph('20000000-0000-0000-0000-000000000110'));
+select t.split('10 giảm giá, không chiết khấu', t.ph('20000000-0000-0000-0000-000000000110'), -30000, 0);
 reset role;
 select t.ok('8 hàm chỉ đọc: khai báo STABLE, không ghi', (select provolatile = 's' from pg_proc where proname = 'hh86_phieu'));

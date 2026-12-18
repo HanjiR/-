@@ -38,7 +38,7 @@ const T = Object.assign({}, base, {
 });
 // Phiếu máy chủ trả (ở thời điểm mở phiếu).
 const PH = extra => Object.assign({ order_id: "o1", order_no: 101, status: "delivered", delivered_at: old + "T03:00:00Z", delivery_on: old,
-  surcharge_bp: 0, discount: 0, adjusted: true, bears_goods: 0,
+  surcharge_bp: 0, discount: 0, adjusted: true, bears_goods: 0, price_change: 0, discount_applied: 0,
   lines: [{ line_id: "l1", sku: "SP01", name: "Mực giả", slip_name: null, unit: "kg", qty: 6, price: 100000, gross: 600000, amount: 600000 }],
   goods: 600000, surcharge: 0, total: 600000, paid: 250000, outstanding: 350000, due_on: due, has_receivable: true, lines_match: true,
   qr: true, qr_amount: 350000 }, extra || {});
@@ -136,10 +136,59 @@ async function caseQrFlagWithoutAmount(browser) {
   await pg.close();
 }
 
+// Codex 0514ca9..2316084 lỗi 5: tăng giá 20.000 trên đơn có chiết khấu 10.000 (2 kg × 100.000). Mã cũ gộp đổi giá vào chiết khấu: "−-10.000".
+async function casePriceUp(browser) {
+  const R = "[tăng giá + chiết khấu]";
+  const { pg, errs } = await setup(browser, rt => rt.fulfill({ json: PH({ discount: 10000, price_change: 20000, discount_applied: 10000,
+    lines: [{ line_id: "l1", sku: "SP01", name: "Mực giả", slip_name: null, unit: "kg", qty: 2, price: 100000, gross: 200000, amount: 210000 }],
+    goods: 210000, total: 210000, paid: 0, outstanding: 210000, qr_amount: 210000 }) }));
+  const x = await look(pg);
+  ok(`${R} không có chiết khấu âm hay "−-"`, !/−\s*-|--|−−/.test(x.txt) && !/chiết khấu[^\n]*-\d/i.test(x.txt), x.txt.slice(0, 700));
+  const pc = await pg.$eval("#slip [data-slip-pc]", e => e.innerText).catch(() => "");
+  ok(`${R} dòng đổi giá riêng: +20.000`, /Đổi giá/.test(pc) && /\+20\.000/.test(pc), pc);
+  const dc = await pg.$eval("#slip [data-slip-disc]", e => e.innerText).catch(() => "");
+  ok(`${R} dòng chiết khấu: −10.000`, /−10\.000/.test(dc), dc);
+  ok(`${R} dòng hàng in theo giá: 200.000`, x.lines.length === 1 && /200\.000/.test(x.lines[0]), x.lines);
+  ok(`${R} tiền hàng 210.000`, /210\.000/.test(x.txt), null);
+  ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
+  await pg.close();
+}
+async function casePriceDownOnly(browser) {
+  const R = "[giảm giá, không chiết khấu]";
+  const { pg } = await setup(browser, rt => rt.fulfill({ json: PH({ price_change: -30000, discount_applied: 0,
+    lines: [{ line_id: "l1", sku: "SP01", name: "Mực giả", slip_name: null, unit: "kg", qty: 1, price: 100000, gross: 100000, amount: 70000 }],
+    goods: 70000, total: 70000, paid: 0, outstanding: 70000, qr_amount: 70000 }) }));
+  const x = await look(pg);
+  const pc = await pg.$eval("#slip [data-slip-pc]", e => e.innerText).catch(() => "");
+  ok(`${R} dòng đổi giá −30.000`, /−30\.000/.test(pc), pc);
+  ok(`${R} không có dòng chiết khấu`, !(await pg.$("#slip [data-slip-disc]")) && !/Chiết khấu/i.test(x.txt), x.txt.slice(0, 600));
+  await pg.close();
+}
+// Codex 0514ca9..2316084 lỗi 6: đơn chưa giao / không có khoản phải thu: không "Đã thanh toán đủ", không lưu ảnh phiếu, báo trạng thái thật.
+async function caseNotDelivered(browser) {
+  const R = "[đơn chưa giao]";
+  const { pg } = await setup(browser, rt => rt.fulfill({ json: PH({ status: "confirmed", delivered_at: null, has_receivable: false, paid: 0, outstanding: 0, qr: false, qr_amount: null }) }));
+  const x = await look(pg);
+  ok(`${R} không ghi "Đã thanh toán đủ"`, !/thanh toán đủ/i.test(x.txt), x.txt.slice(0, 600));
+  ok(`${R} báo đơn chưa giao`, /chưa giao/i.test(x.txt), x.txt.slice(0, 600));
+  ok(`${R} không có nút lưu ảnh phiếu`, !(await pg.$("#slip [data-slip-save]")));
+  ok(`${R} không có QR`, x.qr === null && x.amt === null, x);
+  await pg.close();
+}
+async function caseNoReceivable(browser) {
+  const R = "[đã giao, máy chủ không có khoản phải thu]";
+  const { pg } = await setup(browser, rt => rt.fulfill({ json: PH({ has_receivable: false, paid: 0, outstanding: 0, qr: false, qr_amount: null }) }));
+  const x = await look(pg);
+  ok(`${R} không ghi "Đã thanh toán đủ"`, !/thanh toán đủ/i.test(x.txt), x.txt.slice(0, 600));
+  ok(`${R} báo chưa có khoản phải thu`, /chưa có khoản phải thu/i.test(x.txt), x.txt.slice(0, 600));
+  ok(`${R} không có nút lưu ảnh phiếu`, !(await pg.$("#slip [data-slip-save]")));
+  await pg.close();
+}
+
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
-  for (const c of [caseServer, caseNoQr, caseError, caseBad, caseQrFlagWithoutAmount]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
+  for (const c of [caseServer, caseNoQr, caseError, caseBad, caseQrFlagWithoutAmount, casePriceUp, casePriceDownOnly, caseNotDelivered, caseNoReceivable]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
   await browser.close(); srv.close();
   console.log(`Bộ thử trình duyệt Phiếu và QR do máy chủ tính: ${pass}/${pass + fail} đạt`);
   process.exit(fail ? 1 : 0);

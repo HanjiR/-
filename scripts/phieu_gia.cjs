@@ -12,7 +12,7 @@ module.exports = function phieuGia(T, body) {
   const paid = rb ? Number(rb.goods_paid) + Number(rb.surcharge_paid) : 0, outstanding = goods + surcharge - paid;
   const qr = o.status === "delivered" && !!rb && outstanding > 0;
   return { order_id: o.id, order_no: o.order_no, status: o.status, delivered_at: o.delivered_at, delivery_on: o.delivery_on,
-    surcharge_bp: o.surcharge_bp, discount: o.discount_total || 0, lines, bears_goods: 0, adjusted: false,
+    surcharge_bp: o.surcharge_bp, discount: o.discount_total || 0, lines, bears_goods: 0, adjusted: false, price_change: 0, discount_applied: o.discount_total || 0,
     goods, surcharge, total: goods + surcharge, paid, outstanding, due_on: rb ? rb.due_on : null, has_receivable: !!rb,
     lines_match: true, qr, qr_amount: qr ? outstanding : 0 };
 };
