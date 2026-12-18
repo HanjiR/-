@@ -2,8 +2,9 @@
 // Máy chủ giả CÓ LƯU (may_chu_gia.cjs).
 //  E. Sửa đơn: thêm dòng Tôm giả ghi được, sửa dòng Mực giả bị máy chủ hủy: ô đóng, tải lại, MỞ LẠI bằng dữ liệu máy chủ
 //     (dòng Tôm giả đã có ID máy chủ, Mực giả về số trên máy chủ), báo phần đã có; lưu tiếp không thêm dòng trùng.
-//  C. Giá vốn + chi phí đơn mất phản hồi (chưa rõ): ô mở lại theo máy chủ, ô số tiền chi phí trống (khoản đã có nằm trong danh sách).
-//  P. Ô Khách đã trả mất phản hồi: đối chiếu xong ô tự cập nhật, mở khóa; ghi lại trong ô này vẫn chỉ một khoản.
+//  C. Giá vốn + chi phí đơn mất phản hồi (chưa rõ): ô KHÓA CỨNG với đúng số đã gửi (Codex 2316084..0785853 lỗi 1, chủ DUYỆT);
+//     gửi lại y nguyên: máy chủ một dòng, ô mở lại theo máy chủ, ô số tiền chi phí trống (khoản đã có nằm trong danh sách).
+//  P. Ô Khách đã trả mất phản hồi: đối chiếu xong ô cập nhật số mới nhưng VẪN KHÓA; gửi lại y nguyên vẫn chỉ một khoản.
 // Dữ liệu giả. Chạy: node scripts/thu_trinh_duyet_sau_ghi_mot_phan.cjs
 const { chromium } = require("playwright");
 const dem = require("./mock_dem.cjs");
@@ -137,9 +138,15 @@ async function caseCostUnknown(browser) {
   await pg.click('[data-ocost="o2"]'); await pg.waitForSelector("#oform:not([hidden]) #ocost-amount");
   await pg.fill("#ocost-amount", "20000");
   await pg.click("#oform-save");
-  await waitReopen(pg); await pg.waitForTimeout(300);
+  await pg.waitForSelector("#oform [data-pend-resend]", { timeout: 10000 }).catch(() => {});
+  await pg.waitForTimeout(500);
+  const msg0 = await formMsg(pg);
+  const lk = await pg.evaluate(() => ({ amt: document.getElementById("ocost-amount").value, dis: document.getElementById("ocost-amount").disabled, save: document.getElementById("oform-save").disabled })).catch(() => null);
+  ok(`${R} chưa rõ: ô khóa cứng với đúng số đã gửi (20.000), nút Lưu khóa`, /chưa rõ/i.test(msg0) && lk && lk.amt === "20000" && lk.dis && lk.save, { msg0, lk });
+  await pg.click("#oform [data-pend-resend]");
+  await waitReopen(pg); await pg.waitForTimeout(500);
   const msg = await formMsg(pg);
-  ok(`${R} báo chưa rõ và ô đã mở lại theo máy chủ`, /chưa rõ/i.test(msg) && /mở lại/i.test(msg), msg);
+  ok(`${R} gửi lại y nguyên: báo đã ghi, ô mở lại theo máy chủ`, /đã ghi chi phí/i.test(msg) && !(await pg.$("#oform [data-pend-resend]")), msg);
   const amt = await pg.$eval("#ocost-amount", e => e.value).catch(() => null);
   ok(`${R} ô mở lại: ô số tiền chi phí trống (không gửi lại số cũ)`, amt === "", amt);
   const txt = await pg.$eval("#oform", e => e.innerText).catch(() => "");
@@ -158,16 +165,17 @@ async function casePay(browser) {
   await pg.click('[data-pay="c1"]'); await pg.waitForSelector("#pay:not([hidden])");
   await pg.fill("#pay-amount", "300000"); await pg.click('#pay-method [data-pm="cash"]');
   await pg.click("#pay-save");
-  await pg.waitForFunction(() => !document.getElementById("pay-save").disabled, null, { timeout: 10000 }).catch(() => {});
+  await pg.waitForFunction(() => /đã tải lại/i.test(document.getElementById("pay-error").textContent), null, { timeout: 10000 }).catch(() => {});
   await pg.waitForTimeout(300);
-  const st = await pg.evaluate(() => ({ open: !document.getElementById("pay").hidden, dis: document.getElementById("pay-save").disabled, msg: document.getElementById("pay-error").textContent, amt: document.getElementById("pay-amount").value }));
-  ok(`${R} ô còn mở, đối chiếu xong thì mở khóa`, st.open && st.dis === false, st);
+  const st = await pg.evaluate(() => ({ open: !document.getElementById("pay").hidden, dis: document.getElementById("pay-save").disabled, msg: document.getElementById("pay-error").textContent,
+    amt: document.getElementById("pay-amount").value, amtDis: document.getElementById("pay-amount").disabled, rs: !!document.querySelector("#pay [data-pend-resend]") }));
+  ok(`${R} ô còn mở, đối chiếu xong VẪN KHÓA (nút lưu, ô số tiền), còn nút Gửi lại y nguyên`, st.open && st.dis === true && st.amtDis === true && st.rs, st);
   ok(`${R} báo đã tải lại số mới`, /đã tải lại/i.test(st.msg), st.msg);
-  ok(`${R} giữ số đang nhập`, st.amt === "300000", st.amt);
-  if (st.open && !st.dis) { await pg.click("#pay-save"); await pg.waitForSelector("#pay[hidden]", { state: "attached", timeout: 10000 }).catch(() => {}); await pg.waitForTimeout(500); }
-  ok(`${R} ghi lại trong ô: máy chủ vẫn 1 khoản`, m.db.payments.length === 1, m.db.payments);
+  ok(`${R} giữ đúng số đã gửi`, st.amt === "300000", st.amt);
+  if (st.rs) { await pg.click("#pay [data-pend-resend]"); await pg.waitForSelector("#pay[hidden]", { state: "attached", timeout: 10000 }).catch(() => {}); await pg.waitForTimeout(500); }
+  ok(`${R} gửi lại y nguyên: máy chủ vẫn 1 khoản`, m.db.payments.length === 1, m.db.payments);
   const closed = await pg.evaluate(() => document.getElementById("pay").hidden);
-  ok(`${R} ghi lại được coi là thành công (ô đóng)`, closed, null);
+  ok(`${R} gửi lại được coi là thành công (ô đóng)`, closed, null);
   ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
   await pg.close();
 }

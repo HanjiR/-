@@ -14,6 +14,8 @@
 //   reject: máy chủ từ chối, không ghi gì (trả đúng câu trả lời hàm đưa ra).
 //   delay: số mili giây chờ trước khi xử lý lần ghi (máy chủ chậm).
 //   shape: đã ghi, nhưng đổi câu trả lời (ví dụ bỏ một trường) để thử app đọc thiếu trường.
+//   late: (method, table, body) => số mili giây | 0. Khác 0: trả NGAY 504 (cổng hết giờ) nhưng giao dịch chỉ hoàn tất SAU số mili giây đó
+//         (lần tải lại để đối chiếu ngay sau 504 chưa thấy dòng; Codex 2316084..0785853 mục III).
 const REQ_UNIQUE = new Set(["payments", "order_expenses", "monthly_expenses", "deposit_uses", "refunds"]);
 // Các trường so khi gửi lại cùng mã (như hàm private.req_id_first của máy chủ).
 const REQ_FIELDS = {
@@ -72,6 +74,14 @@ module.exports = function mayChuGia(tables, opts) {
     log.push({ m, tbl, body });
     if (opts.delay) { const ms = opts.delay(m, tbl, body, db); if (ms) await new Promise(r => setTimeout(r, ms)); }
     if (opts.reject) { const r = opts.reject(m, tbl, body, db); if (r) return rt.fulfill(r); }
+    if (m === "POST" && opts.late) {
+      const ms = opts.late(m, tbl, body);
+      if (ms) {
+        setTimeout(() => { const rows = (Array.isArray(body) ? body : [body]).map(r => Object.assign({ id: tbl + "-" + (++seq), created_at: new Date().toISOString() }, defaults[tbl] ? defaults[tbl]() : {}, r));
+          if (!rows.some(r => r.req_id && db[tbl].some(x => x.req_id === r.req_id))) db[tbl].push(...rows); }, ms);
+        return rt.fulfill({ status: 504, headers: { "content-type": "text/html" }, body: "<html><body>504 Gateway Time-out</body></html>" });
+      }
+    }
     let out;
     if (m === "POST") {
       const rows = Array.isArray(body) ? body : [body];

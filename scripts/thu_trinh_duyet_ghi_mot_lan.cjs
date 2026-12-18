@@ -50,7 +50,8 @@ const T = {
     order("o10", 110, "c5", d3, { goods_total: 100000, grand_total: 100000 }),  // Codex 609e71c: 1 kg × 100.000 + Sửa ghi sai thêm 1 kg × 200.000
     order("o11", 111, "c5", d3, { goods_total: 280000, grand_total: 300000 }),  // Codex b9c7341 mục 5: dòng gộp có phần khách chịu
   ],
-  order_lines: [line("l5", "o5"), line("l6", "o6"), line("l7", "o7"),
+  order_lines: [Object.assign(line("l5", "o5"), { qty_ordered: 11, line_amount: 1100000 }),   // trả hết 10 kg còn 1 kg cho ca "trùng mã khác nội dung"
+    line("l6", "o6"), line("l7", "o7"),
     Object.assign(line("l8a", "o8"), { qty_ordered: 2, line_amount: 200000 }), Object.assign(line("l8b", "o8"), { qty_ordered: 3, line_amount: 300000 }),
     Object.assign(line("l9a", "o9"), { qty_ordered: 1, line_amount: 100000 }), Object.assign(line("l9b", "o9"), { qty_ordered: 1, line_amount: 100000 }),
     Object.assign(line("l10", "o10"), { qty_ordered: 1, line_amount: 100000 }),
@@ -109,6 +110,7 @@ async function run(browser, role) {
   const pg = await browser.newPage({ viewport: { width: 420, height: 900 } });
   const errs = [], writes = [], rpcs = [], settingsQs = [];
   let dropNext = null, conflictNext = null, busyNext = false, splitNext = false;   // tên hàm máy chủ sẽ "mất mạng" ở lần gọi kế tiếp
+  const Tr = JSON.parse(JSON.stringify(T));   // dữ liệu riêng của lượt này (máy chủ giả ghi vào đây)
   pg.on("pageerror", e => errs.push(e.message));
   pg.on("console", m => { if (m.type() === "error" && !/Failed to fetch|net::ERR_FAILED|TypeError: Failed|status of 40[09]/.test(m.text())) errs.push(m.text()); });
   await pg.route("https://mock.supabase.co/**", async rt0 => { const rt = dem(rt0);
@@ -119,6 +121,16 @@ async function run(browser, role) {
       const fn = u.pathname.split("/").pop();
       const body = req.method() === "POST" ? req.postDataJSON() : null;
       rpcs.push({ fn, body });
+      // Codex 2316084..0785853 mục III: trả hàng mà mất phản hồi thì máy chủ ĐÃ ghi (lần tải lại thấy số lượng đã trả). Gửi lại cùng mã:
+      // máy chủ thật kiểm mã trước (đã có thì trả kết quả cũ, repeat), không kiểm lại số lượng còn lại.
+      if (fn === "hh86_ghi_tra_hang" && body && conflictNext !== fn) {
+        const ex = Tr.order_adjustments.find(a => a.id === body.p_id), l = Tr.order_lines.find(x => x.id === body.p_line), now = new Date().toISOString();
+        if (!ex && l) Tr.order_adjustments.push({ id: body.p_id, order_line_id: body.p_line, kind: "return", sku: l.sku, unit_price: l.unit_price, qty_change: -body.p_qty,
+          goods_change: -Math.round(body.p_qty * l.unit_price), surcharge_change: 0, reason: body.p_reason, reason_code: body.p_code, status: body.p_status,
+          created_at: now, created_by: U, approved_by: body.p_status === "approved" ? U : null, approved_at: body.p_status === "approved" ? now : null });
+        if (dropNext === fn) { dropNext = null; return rt.abort("failed"); }
+        return rt.fulfill({ json: { status: ex ? ex.status : body.p_status, repeat: !!ex } });
+      }
       if (dropNext === fn) { dropNext = null; return rt.abort("failed"); }
       if (conflictNext === fn) { conflictNext = null; return rt.fulfill({ status: 400, json: { code: "P0001", message: "HH86_REQUEST_CONFLICT", details: null, hint: null } }); }
       return rt.fulfill({ json: fn in RPC ? RPC[fn] : null });
@@ -135,8 +147,8 @@ async function run(browser, role) {
       return rt.fulfill({ json: single ? rows[0] : rows }); }
     const prof = { id: U, full_name: "Người thử", role, is_active: true };
     if (tbl === "profiles") return rt.fulfill({ json: single ? prof : [prof] });
-    if (tbl === "settings") return rt.fulfill({ json: single ? T.settings : [T.settings] });
-    return rt.fulfill({ json: T[tbl] !== undefined ? T[tbl] : [] });
+    if (tbl === "settings") return rt.fulfill({ json: single ? Tr.settings : [Tr.settings] });
+    return rt.fulfill({ json: Tr[tbl] !== undefined ? Tr[tbl] : [] });
   });
   await pg.addInitScript(() => {
     const n = Math.floor(Date.now() / 1000);
@@ -186,10 +198,14 @@ async function run(browser, role) {
     ok("[owner] lưu cước xong: form đóng, báo đã lưu", !(await has("#oform:not([hidden])")) && ((await txt("#sheet-body .notice")) || "").includes("40.000"), await txt("#sheet-body .notice"));
   }
 
-  // Trả hàng (kèm cước với chủ): một lần gọi máy chủ; mất mạng thì bấm lại, gửi lại đúng mã.
+  // Trả hàng (kèm cước với chủ): một lần gọi máy chủ; mất mạng thì ô khóa cứng, "Gửi lại y nguyên" gửi đúng mã.
+  // Trả HẾT 10 kg: máy chủ đã ghi dù mất phản hồi, lần tải lại thấy dòng còn 0 kg; gửi lại không được bị chặn vì "vượt số còn lại"
+  // (Codex 2316084..0785853 lỗi 1: kiểm mã trên máy chủ trước khi kiểm số lượng).
+  const resend = async () => { if (await has("#oform:not([hidden]) [data-pend-resend]:not([disabled])")) { await pg.click("#oform [data-pend-resend]"); await pg.waitForTimeout(900); }
+    else if (await has("#oform:not([hidden]) #oform-save:not([disabled])")) { await pg.click("#oform-save"); await pg.waitForTimeout(900); } };
   await pg.click('[data-oadj="o5"]'); await pg.waitForSelector("#oform:not([hidden])");
   await pg.click('[data-okind="return"]'); await pg.waitForTimeout(100);
-  await pg.fill("#oadj-qty", "2"); await pg.selectOption("#of-code", "defective"); await pg.waitForTimeout(100);
+  await pg.fill("#oadj-qty", "10"); await pg.selectOption("#of-code", "defective"); await pg.waitForTimeout(100);
   if (owner) {
     await pg.selectOption("#of-shipcase", "shop_absorbed"); await pg.waitForTimeout(100);
     await pg.fill("#of-shipamount", "30000"); await pg.click('[data-oshipm="cash"]'); await pg.waitForTimeout(100);
@@ -198,13 +214,16 @@ async function run(browser, role) {
   dropNext = "hh86_ghi_tra_hang";
   await pg.click("#oform-save"); await pg.waitForTimeout(700);
   ok(`[${role}] mất mạng: báo lỗi, form còn mở`, !!(await txt("#oform-body .error")) && await has("#oform:not([hidden])"), await txt("#oform-body .error"));
-  if (await has("#oform:not([hidden]) #oform-save:not([disabled])")) { await pg.click("#oform-save"); await pg.waitForTimeout(700); }
+  await pg.waitForTimeout(800);   // đối chiếu (tải lại) xong: máy chủ đã có lần trả 10 kg
+  ok(`[${role}] chưa rõ: ô khóa cứng (không sửa số lượng, nút Lưu khóa), còn nút Gửi lại y nguyên`, await has("#oform [data-pend-resend]") && await has("#oadj-qty[disabled]") && await has("#oform-save[disabled]"));
+  await resend();
   dropNext = null;
   const tr = rpcs.filter(r => r.fn === "hh86_ghi_tra_hang");
   ok(`[${role}] trả hàng gọi hàm máy chủ hai lần (lần đầu mất mạng)`, tr.length === 2, tr.length);
   const b = tr[1] && tr[1].body;
   ok(`[${role}] bấm lại gửi đúng mã lần ghi cũ`, tr.length === 2 && tr[0].body.p_id === tr[1].body.p_id && /^[0-9a-f-]{36}$/.test(tr[1].body.p_id), tr.map(x => x.body.p_id));
-  ok(`[${role}] trả hàng gửi đúng dòng, số lượng, lý do, trạng thái`, b && b.p_line === "l5" && b.p_qty === 2 && b.p_code === "defective"
+  ok(`[${role}] gửi lại y nguyên: ô đóng, báo đã ghi`, !(await has("#oform:not([hidden])")), await txt("#oform-body .error"));
+  ok(`[${role}] trả hàng gửi đúng dòng, số lượng, lý do, trạng thái`, b && b.p_line === "l5" && b.p_qty === 10 && b.p_code === "defective"
     && b.p_status === (costRole ? "approved" : "pending"), b);
   ok(`[${role}] cước ${owner ? "gửi kèm trong cùng lần gọi" : "không gửi (chỉ chủ ghi cước)"}`, owner
     ? !!b && JSON.stringify(b.p_ship) === JSON.stringify({ payer_case: "shop_absorbed", amount: 30000, method: "cash" }) : !!b && b.p_ship === null, b && b.p_ship);
@@ -314,7 +333,7 @@ async function run(browser, role) {
     await look("Form hủy việc giao");
     dropNext = "hh86_ghi_huy_giao";
     await pg.click("#oform-save"); await pg.waitForTimeout(700);
-    if (await has("#oform:not([hidden]) #oform-save:not([disabled])")) { await pg.click("#oform-save"); await pg.waitForTimeout(700); }
+    await resend();
     dropNext = null;
     const hg = rpcs.filter(r => r.fn === "hh86_ghi_huy_giao"), h = hg[1] && hg[1].body;
     ok(`[${role}] hủy việc giao: một hàm máy chủ, bấm lại gửi đúng mã cũ`, hg.length === 2 && hg[0].body.p_id === hg[1].body.p_id, hg.map(x => x.body.p_id));

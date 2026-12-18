@@ -81,11 +81,13 @@ const visibleText = pg => pg.evaluate(() => document.body.innerText);
 
 const sheetText = pg => pg.$eval("#sheet", e => e.innerText).catch(() => "");
 async function casePay(browser) {
-  let paid = 0, slow = false;
+  let paid = 0, slow = false, posts2 = 0;
   const { pg, errs } = await setup(browser, async (rt, req, u) => {
     const tbl = u.pathname.split("/").pop();
     if (req.method() !== "GET") {
-      if (tbl === "payments") { paid = 1; slow = true; return rt.abort("connectionreset"); }   // máy chủ đã ghi, phản hồi mất
+      if (tbl === "payments" && !paid) { paid = 1; slow = true; return rt.abort("connectionreset"); }   // máy chủ đã ghi, phản hồi mất
+      // Gửi lại y nguyên (cùng mã): máy chủ đã có khoản này -> trả dòng cũ (app coi là thành công).
+      if (tbl === "payments") { posts2++; return rt.fulfill({ status: 201, json: { status: "confirmed" } }); }
       return rt.fulfill({ json: [] });
     }
     if (slow) await new Promise(r => setTimeout(r, 2500));   // lần tải lại để đối chiếu còn đang chạy
@@ -102,12 +104,14 @@ async function casePay(browser) {
   await pg.click("#pay-save");
   await pg.waitForSelector("#pay-error:not([hidden])", { timeout: 10000 }).catch(() => {});
   await pg.waitForTimeout(300);
-  // Đang đối chiếu: đóng ô ghi rồi mở lại: nút ghi vẫn phải khóa.
-  await pg.click("#pay-cancel");
+  // Đang đối chiếu: đóng ô ghi (nút "Đóng và kiểm hồ sơ" của ô đã khóa) rồi mở lại: nút ghi vẫn phải khóa.
+  ok(`${R} chưa rõ: nút Hủy của ô bị khóa, chỉ còn hai nút của thanh khóa`, await pg.$eval("#pay-cancel", b => b.disabled) && !!(await pg.$("#pay [data-pend-close]")));
+  await pg.click("#pay [data-pend-close]");
+  await pg.waitForSelector('#sheet:not([hidden]) [data-pay="c1"]', { timeout: 20000 });
   await pg.click('[data-pay="c1"]'); await pg.waitForSelector("#pay:not([hidden])");
   const dis1 = await pg.$eval("#pay-save", b => b.disabled);
   ok(`${R} đang đối chiếu: mở lại ô ghi, nút ghi vẫn khóa`, dis1 === true, dis1);
-  await pg.click("#pay-cancel");
+  await pg.click("#pay [data-pend-close]");
   // Đợi tải lại xong.
   await pg.waitForFunction(() => /800\.000/.test(document.getElementById("sheet").innerText), null, { timeout: 40000 }).catch(() => {});
   const after = await sheetText(pg);
@@ -115,9 +119,15 @@ async function casePay(browser) {
   ok(`${R} tải lại không báo lỗi`, !de, de);
   ok(`${R} hồ sơ khách trước khi ghi có nợ 1.000.000`, /1\.000\.000/.test(before), before.slice(0, 200));
   ok(`${R} tải lại xong: hồ sơ khách đang mở vẽ lại, hiện khoản trả 200.000 và còn nợ 800.000`, /800\.000/.test(after) && /200\.000/.test(after), after.slice(0, 400));
+  ok(`${R} hồ sơ khách ghi rõ còn một lần ghi chưa rõ, có nút mở lại`, /chưa rõ/i.test(after) && !!(await pg.$("#sheet [data-pend-open]")), after.slice(0, 300));
+  // Khóa cứng (Codex 2316084..0785853 lỗi 1): đối chiếu xong vẫn khóa, không ghi mới được; chỉ gửi lại y nguyên (cùng mã).
   await pg.click('[data-pay="c1"]'); await pg.waitForSelector("#pay:not([hidden])");
-  const dis2 = await pg.$eval("#pay-save", b => b.disabled);
-  ok(`${R} đối chiếu xong: mở lại ô ghi theo số mới thì ghi được`, dis2 === false, dis2);
+  const lk = await pg.evaluate(() => ({ save: document.getElementById("pay-save").disabled, amt: document.getElementById("pay-amount").value, amtDis: document.getElementById("pay-amount").disabled }));
+  ok(`${R} đối chiếu xong: mở lại ô ghi vẫn khóa với đúng khoản 200.000 đã gửi`, lk.save && lk.amtDis && lk.amt === "200000", lk);
+  await pg.click("#pay [data-pend-resend]");
+  await pg.waitForSelector("#pay[hidden]", { state: "attached", timeout: 10000 }).catch(() => {});
+  await pg.waitForFunction(() => !document.querySelector("#sheet [data-pend-open]") && /đã ghi/i.test(document.getElementById("sheet").innerText), null, { timeout: 40000 }).catch(() => {});
+  ok(`${R} gửi lại y nguyên: gửi đúng một lần nữa, ô đóng, hết khóa`, posts2 === 1 && await pg.$eval("#pay", e => e.hidden) && !(await pg.$("#sheet [data-pend-open]")), posts2);
   ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
   await pg.close();
 }
@@ -146,6 +156,10 @@ async function caseOrderPayUnknown(browser) {
   const txt = await pg.$eval("#saved", e => e.innerText).catch(() => "");
   ok(`${R} báo khoản trả chưa rõ`, /chưa rõ khoản/i.test(txt), txt.slice(0, 300));
   ok(`${R} không báo "khách có thêm khoản nợ"`, !/có thêm khoản nợ/i.test(txt), txt.slice(0, 300));
+  // Khóa cứng (Codex 2316084..0785853 lỗi 1): khoản trả ngay chưa rõ nằm trong sổ "lần ghi chưa rõ" của khách (gửi lại y nguyên được).
+  ok(`${R} báo khoản này nằm trong mục lần ghi chưa rõ của hồ sơ khách`, /lần ghi chưa rõ/i.test(txt), txt.slice(0, 400));
+  const pendStore = await pg.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith("hh86.pend.")).map(k => localStorage.getItem(k)).join(""));
+  ok(`${R} sổ lần ghi chưa rõ có khoản trả của đơn (cùng mã lần ghi để gửi lại)`, /"key":"pay:c1:order:/.test(pendStore) && /"req_id":"[0-9a-f-]{36}"/.test(pendStore), pendStore.slice(0, 300));
   ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
   await pg.close();
 }

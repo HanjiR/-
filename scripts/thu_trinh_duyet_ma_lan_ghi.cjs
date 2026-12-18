@@ -9,6 +9,9 @@
 //  G. Điều chỉnh âm chi phí tháng mất phản hồi; gửi lại: máy chủ báo HH86_REQ_ID_DONE (kiểm mã trước chốt "không âm") -> app báo đã thêm
 //     (Codex 2316084..0785853 lỗi 3, 7: app không dựa vào tên ràng buộc trong lời báo).
 //  H. Máy chủ báo HH86_REQ_ID_CONFLICT: app báo "nội dung khác lần ghi trước", không báo đã thêm.
+//  I. Khoản trả: 504, giao dịch hoàn tất SAU lần tải lại để đối chiếu (đối chiếu chưa thấy khoản): ô VẪN KHÓA (không sửa số, không
+//     ghi mới); gửi lại y nguyên sau khi máy chủ đã ghi: máy chủ báo đã có (HH86_REQ_ID_DONE), app coi là thành công, chỉ một khoản
+//     (Codex 2316084..0785853 lỗi 1 và mục III).
 // Dữ liệu giả. Chạy: node scripts/thu_trinh_duyet_ma_lan_ghi.cjs
 const { chromium } = require("playwright");
 const dem = require("./mock_dem.cjs");
@@ -149,10 +152,8 @@ async function caseMonthlyLost(browser) {
   await toMonthly(pg);
   await addMonthly(pg, 150000);
   ok(`${R} lần đầu: máy chủ có 1 dòng`, m.db.monthly_expenses.length === 1, m.db.monthly_expenses.length);
-  // App vẫn để số trong ô (chưa rõ): bấm thêm lại đúng ô đó.
-  const amt = await pg.$eval("#mx-amount", e => e.value).catch(() => "");
-  if (amt === "") await pg.fill("#mx-amount", "150000");
-  await pg.click("[data-mx-add]");
+  // Ô thêm khóa cứng (chưa rõ): gửi lại y nguyên.
+  await pg.click("[data-pend-resend]:not([disabled])", { timeout: 10000 });
   await pg.waitForFunction(() => { const b = document.querySelector("[data-mx-add]"); return b && !b.disabled; }, null, { timeout: 10000 }).catch(() => {});
   await pg.waitForTimeout(800);
   ok(`${R} sau lưu lại: vẫn chỉ 1 dòng`, m.db.monthly_expenses.length === 1, m.db.monthly_expenses);
@@ -185,8 +186,7 @@ async function caseMonthlyNegativeLost(browser) {
   await pg.click("[data-mx-add]");
   await pg.waitForTimeout(1500);
   ok(`${R} lần đầu: máy chủ có thêm 1 dòng âm`, m.db.monthly_expenses.filter(r => r.amount === -80000).length === 1, m.db.monthly_expenses);
-  const rs = await pg.$("[data-pend-resend]:not([disabled])");
-  if (rs) await rs.click(); else { const a = await pg.$eval("#mx-amount", e => e.value).catch(() => ""); if (a === "") { await pg.fill("#mx-amount", "-80000"); await pg.fill("#mx-note", "Ghi nhầm (giả)"); } await pg.click("[data-mx-add]"); }
+  await pg.click("[data-pend-resend]:not([disabled])", { timeout: 10000 });
   await pg.waitForTimeout(1500);
   const sent = m.log.filter(x => x.m === "POST" && x.tbl === "monthly_expenses").length;
   ok(`${R} đã gửi lại (2 lần gửi)`, sent === 2, sent);
@@ -210,11 +210,37 @@ async function caseConflict(browser) {
   ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
   await pg.close();
 }
+async function casePayLate(browser) {
+  let n = 0;
+  const m = gia(T, { late: (meth, tbl) => tbl === "payments" && ++n === 1 ? 4000 : 0 });
+  const { pg, errs } = await open(browser, m);
+  const R = "[I. khoản trả 504, máy chủ ghi xong sau lần đối chiếu]";
+  await pg.click('[data-screen="customers"]');
+  await pg.click('li.card[data-id="c1"]'); await pg.waitForSelector('#sheet:not([hidden]) [data-pay="c1"]');
+  await pg.click('[data-pay="c1"]'); await pg.waitForSelector("#pay:not([hidden])");
+  await pg.fill("#pay-amount", "200000"); await pg.click('#pay-method [data-pm="cash"]');
+  await pg.click("#pay-save");
+  await pg.waitForFunction(() => /đã tải lại/i.test(document.getElementById("pay-error").textContent), null, { timeout: 3500 }).catch(() => {});
+  const st = await pg.evaluate(() => ({ open: !document.getElementById("pay").hidden, save: document.getElementById("pay-save").disabled, amt: document.getElementById("pay-amount").value,
+    amtDis: document.getElementById("pay-amount").disabled, rs: !!document.querySelector("#pay [data-pend-resend]"), msg: document.getElementById("pay-error").textContent }));
+  ok(`${R} đối chiếu xong khi máy chủ CHƯA ghi: máy chủ 0 khoản`, m.db.payments.length === 0, m.db.payments.length);
+  ok(`${R} ô vẫn khóa sau đối chiếu (nút lưu, ô số tiền), giữ đúng 200.000, còn Gửi lại y nguyên`, st.open && st.save && st.amtDis && st.amt === "200000" && st.rs, st);
+  await pg.waitForTimeout(4000);   // giao dịch hoàn tất muộn
+  ok(`${R} máy chủ ghi xong (muộn): 1 khoản`, m.db.payments.length === 1, m.db.payments.length);
+  await pg.click("#pay [data-pend-resend]");
+  await pg.waitForSelector("#pay[hidden]", { state: "attached", timeout: 10000 }).catch(() => {});
+  await pg.waitForTimeout(800);
+  const posts = m.log.filter(x => x.m === "POST" && x.tbl === "payments");
+  ok(`${R} gửi lại y nguyên: cùng mã, cùng nội dung`, posts.length === 2 && posts[0].body.req_id === posts[1].body.req_id && JSON.stringify(posts[0].body) === JSON.stringify(posts[1].body), posts.map(x => x.body));
+  ok(`${R} gửi lại: app coi là thành công (ô đóng), máy chủ vẫn 1 khoản`, await pg.$eval("#pay", e => e.hidden) && m.db.payments.length === 1, m.db.payments.length);
+  ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
+  await pg.close();
+}
 // Gửi lại trong ô đang mở: nút "Gửi lại y nguyên" nếu ô đang khóa chờ, không thì nút lưu của ô (khi đã mở lại).
 async function resend(pg, dlg) {
   await pg.waitForFunction(d => document.querySelector(`#${d} [data-pend-resend]:not([disabled])`) || !document.getElementById(`${d}-save`).disabled, dlg, { timeout: 10000 }).catch(() => {});
   const b = await pg.$(`#${dlg} [data-pend-resend]:not([disabled])`);
-  await (b ? b.click() : pg.click(`#${dlg}-save`));
+  await (b ? pg.click(`#${dlg} [data-pend-resend]:not([disabled])`) : pg.click(`#${dlg}-save`));
   await pg.waitForTimeout(1200);
 }
 async function caseDuseLost(browser) {
@@ -257,7 +283,7 @@ async function caseRefundLost(browser) {
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
-  for (const c of [caseTwoOrders, caseOrderExpenseLost, caseMonthlyLost, caseMonthlyTwice, caseDuseLost, caseRefundLost, caseMonthlyNegativeLost, caseConflict]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
+  for (const c of [caseTwoOrders, caseOrderExpenseLost, caseMonthlyLost, caseMonthlyTwice, caseDuseLost, caseRefundLost, caseMonthlyNegativeLost, caseConflict, casePayLate]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
   await browser.close(); srv.close();
   console.log(`Bộ thử trình duyệt Mã lần ghi (chặn ghi trùng): ${pass}/${pass + fail} đạt`);
   process.exit(fail ? 1 : 0);
