@@ -1,5 +1,5 @@
 // Bộ thử trình duyệt "lưu lại không ghi trùng" (Codex d210c5c..0514ca9 lỗi 3, 17/12/2026).
-// Máy chủ giả GHI THẬT (đếm từng dòng đã ghi) rồi mới trả lỗi ở một bước sau. Bấm lưu lại: phần đã ghi phải bị loại,
+// Máy chủ giả GHI THẬT (đếm từng dòng đã ghi) rồi mới trả lỗi ở một bước sau. Bấm lưu lại (nếu còn bấm được): phần đã ghi phải bị loại,
 // không ghi trùng chi phí, giá vốn, dòng đơn hay cả đơn. Khi đã ghi một phần thì không hướng dẫn "lưu lại" toàn bộ.
 // Máy chủ giả, dữ liệu giả. Chạy: node scripts/thu_trinh_duyet_luu_lai_khong_trung.cjs
 const { chromium } = require("playwright");
@@ -130,13 +130,14 @@ async function caseCost(browser) {
   const m1 = await formMsg(pg);
   ok(`${R} báo phần đã ghi (giá vốn, chi phí phát sinh)`, /đã ghi/i.test(m1) && /giá vốn/i.test(m1) && /chi phí phát sinh/i.test(m1), m1);
   ok(`${R} không hướng dẫn lưu lại toàn bộ`, !RESAVE.test(m1.replace(/không ghi lại|chỉ ghi tiếp[^.]*/gi, "")), m1);
-  ok(`${R} nói rõ phần đã ghi sẽ không ghi lại`, /không ghi lại/i.test(m1), m1);
+  ok(`${R} nói rõ không lưu lại trên ô này`, /không lưu lại trên ô này/i.test(m1), m1);
   ok(`${R} lần đầu: 1 dòng giá vốn, 1 khoản chi phí`, s.db.order_line_costs.length === 1 && s.db.order_expenses.length === 1, [s.db.order_line_costs.length, s.db.order_expenses.length]);
-  const open2 = await pg.$("#oform:not([hidden]) #oform-save");
+  const open2 = await pg.$("#oform:not([hidden]) #oform-save:not([disabled])");
   if (open2) await saveOform(pg);
   ok(`${R} lưu lại: KHÔNG ghi thêm chi phí phát sinh`, s.db.order_expenses.length === 1, s.db.order_expenses.length);
   ok(`${R} lưu lại: KHÔNG ghi thêm giá vốn`, s.db.order_line_costs.length === 1, s.db.order_line_costs.length);
-  ok(`${R} lưu lại: ghi tiếp bước duyệt lãi lỗ`, s.db.approve === 1, s.db.approve);
+  // Codex 0514ca9..2316084 lỗi 4: không còn "lưu lại ghi tiếp phần chưa ghi" trên ô cũ: nút Lưu khóa.
+  ok(`${R} nút Lưu trên ô cũ bị khóa`, !(await pg.$("#oform:not([hidden]) #oform-save:not([disabled])")), null);
   ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
   await pg.close();
 }
@@ -155,7 +156,7 @@ async function caseEditAdd(browser) {
   const m1 = await formMsg(pg);
   ok(`${R} lần đầu: thêm đúng 1 dòng`, s.db.order_lines.length === 1, s.db.order_lines.length);
   ok(`${R} không hướng dẫn lưu lại toàn bộ`, !RESAVE.test(m1.replace(/không ghi lại|chỉ ghi tiếp[^.]*/gi, "")), m1);
-  const open2 = await pg.$("#oform:not([hidden]) #oform-save");
+  const open2 = await pg.$("#oform:not([hidden]) #oform-save:not([disabled])");
   if (open2) await saveOform(pg);
   ok(`${R} lưu lại: KHÔNG thêm dòng Tôm giả lần nữa`, s.db.order_lines.length === 1, s.db.order_lines.length);
   ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));

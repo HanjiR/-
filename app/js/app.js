@@ -78,6 +78,25 @@
       throw Object.assign(new Error("HH86_NO_RESULT"), { hh86Unreadable: true });
     return data;
   }
+  // Máy chủ chặn ghi trùng (Codex 0514ca9..2316084 lỗi 1-3, chủ duyệt 18/12/2026): khoản thu, chi phí đơn, chi phí tháng mang mã lần ghi
+  // (req_id) tạo lúc MỞ ô ghi; bấm lưu lại trong cùng ô gửi lại đúng mã. Máy chủ có ràng buộc duy nhất trên mã: gửi lại thì báo trùng
+  // (23505, ràng buộc <bảng>_req_id_key) và không ghi gì. App đọc lại dòng đã có theo mã, khớp nội dung thì coi là thành công;
+  // khác nội dung (không thể xảy ra nếu app đúng) thì báo lỗi, không ghi gì thêm.
+  const newReqId = () => crypto.randomUUID();
+  async function insertOnce(table, row, sel, keys) {
+    try { return await mustW(sb.from(table).insert(row).select(sel).single()); }
+    catch (er) {
+      const txt = er && typeof er === "object" ? `${er.message || ""} ${er.details || ""}` : "";
+      if (!(row.req_id && er && er.code === "23505" && txt.includes(table + "_req_id_key"))) throw er;
+      const cols = [...new Set(sel.split(",").map(x => x.trim()).concat(keys))].join(", ");
+      const got = await mustW(sb.from(table).select(cols).eq("req_id", row.req_id).single());
+      for (const k of keys) {
+        const a = row[k] === undefined ? null : row[k], b = got[k] === undefined ? null : got[k];
+        if (String(a) !== String(b)) throw Object.assign(new Error("HH86_REQ_ID_CONFLICT"), { code: "P0001", httpStatus: 400 });
+      }
+      return got;
+    }
+  }
   function restart(msgKey) {
     epoch++; entered = false; D = null; me = null;
     $("app-shell").hidden = true;
@@ -698,15 +717,12 @@
   // Ghi nhiều bước (Codex d210c5c lỗi 4, 17/12/2026): mỗi bước ghi qua step(tên bước, câu ghi). Bước xong thì ghi tên vào danh sách
   // đã xong của lần ghi đang chạy (beginWrite); bước hỏng thì gắn tên bước vào lỗi. Khi lỗi, stepsErrorText báo đúng phần đã ghi,
   // bước hỏng, và bước đó thất bại hay chưa rõ (chưa rõ thì không bảo ghi lại).
-  // Lưu lại sau khi đã ghi một phần (Codex d210c5c..0514ca9 lỗi 3): biểu mẫu giữ danh sách bước đã ghi (written: khóa → kết quả);
-  // lần lưu lại bỏ qua các bước đó (không gửi lại), chỉ ghi tiếp phần chưa ghi. key: khóa của bước (mặc định là tên bước).
-  // Codex d210c5c..0514ca9 lỗi 7: mỗi lần ghi có danh sách bước RIÊNG (w = beginWrite()), truyền tay qua các hàm ghi;
-  // hai lần ghi chạy chồng nhau (lưu đơn mới đang chờ, sửa đơn khác) không lẫn bước của nhau.
-  const beginWrite = written => ({ done: [], skip: written || null });
-  async function step(w, label, q, key) {
-    const k = key === undefined ? label : key;
-    if (w.skip && w.skip.has(k)) return w.skip.get(k);
-    try { const r = await mustW(q); w.done.push(label); if (w.skip) w.skip.set(k, r); return r; }
+  // Codex 0514ca9..2316084 lỗi 1-3 (18/12/2026): bỏ hẳn danh sách "bước đã ghi" dùng để bỏ qua bước khi lưu lại (giữ theo biểu mẫu
+  // thì lẫn sang ô khác, đơn khác). Chống ghi trùng nay do máy chủ làm (mã lần ghi); w.done chỉ dùng để báo phần đã ghi.
+  // Mỗi lần ghi có danh sách bước RIÊNG (w = beginWrite()), truyền tay qua các hàm ghi (Codex d210c5c..0514ca9 lỗi 7).
+  const beginWrite = () => ({ done: [] });
+  async function step(w, label, q) {
+    try { const r = await (typeof q === "function" ? q() : mustW(q)); w.done.push(label); return r; }
     catch (er) { if (er && typeof er === "object" && !er.hh86Step) { try { er.hh86Step = label; } catch (_) { /* bỏ qua */ } } throw er; }
   }
   // tail: câu hướng dẫn khi đã ghi một phần và bước hỏng chắc chắn chưa ghi (biểu mẫu: lưu chỉ ghi tiếp phần chưa ghi;
@@ -1052,6 +1068,7 @@
     const c = findCustomer(id), dep = mode === "deposit";
     $("pay").dataset.id = id;
     $("pay").dataset.mode = dep ? "deposit" : "pay";
+    $("pay").dataset.reqId = newReqId(); // mã lần ghi: mới mỗi lần mở ô, giữ khi bấm lưu lại trong ô này
     $("pay-title").textContent = t(dep ? "dep.title" : "pay.title");
     $("pay-owing-row").hidden = dep;
     $("pay-owing").textContent = money(c.debt);
@@ -1098,9 +1115,9 @@
     $("pay-save").disabled = true;
     $("pay-save").textContent = t("pay.saving");
     try {
-      const row = await mustW(sb.from("payments").insert({ customer_id: c.id, amount, method: methodOf("pay-method"),
+      const row = await insertOnce("payments", { customer_id: c.id, amount, method: methodOf("pay-method"), req_id: $("pay").dataset.reqId,
         // Soát chéo mục 3: để nguyên ngày mặc định thì không gửi, máy chủ đặt hôm nay theo giờ Việt Nam.
-        ...($("pay-date").value && $("pay-date").value !== $("pay-date").dataset.def ? { paid_on: $("pay-date").value } : {}), status: "confirmed", is_deposit: dep, order_id: $("pay-target").value || null }).select("status").single());
+        ...($("pay-date").value && $("pay-date").value !== $("pay-date").dataset.def ? { paid_on: $("pay-date").value } : {}), status: "confirmed", is_deposit: dep, order_id: $("pay-target").value || null }, "status", ["customer_id", "amount", "is_deposit", "order_id"]);
       $("pay").hidden = true;
       // Tải lại thất bại (hoặc có lần tải mới hơn thất bại): không báo số còn nợ từ số cũ; reloadAll đã báo "Đã ghi, nhưng chưa tải lại…".
       if (!(await reloadAll())) return;
@@ -1289,7 +1306,7 @@
   // Một tấm dùng chung (#oform). Mọi thay đổi đi qua máy chủ; máy chủ kiểm quyền và ghi nhật ký.
   const of = { mode: null, orderId: null, customerId: null, busy: false, error: "" };
   function openOform(mode, c, o, from) {
-    Object.assign(of, { mode, orderId: o.id, customerId: c.id, busy: false, error: "", from: null });
+    Object.assign(of, { mode, orderId: o.id, customerId: c.id, busy: false, locked: false, error: "", from: null });
     if (mode === "edit") {
       of.deliveryOn = o.deliveryOn || "";
       of.lines = o.lines.map(l => ({ id: l.id, sku: l.sku, qty: l.qty, price: l.price, source: "keep", removed: false, orig: { qty: l.qty, price: l.price } }));
@@ -1316,7 +1333,7 @@
       fixKey: "", fixSku: "", fixQty: "", fixPrice: "", reqId: crypto.randomUUID() }); initReasonShip(""); }
     if (mode === "cost") Object.assign(of, { from: from || "sheet",
       costs: Object.fromEntries(o.lines.map(l => [l.id, { cost: l.cost ? String(l.cost.cost) : "", note: "" }])),
-      expKind: "foam", expAmount: "", expNote: "" });
+      expKind: "foam", expAmount: "", expNote: "", expReqId: newReqId() });
     renderOform();
     $("oform").hidden = false;
   }
@@ -1324,7 +1341,7 @@
   function oformOrder() { const f = findOrder(of.orderId); return f ? f.o : null; }
   function oformFoot(saveKey) {
     return `${of.error ? `<p class="error small" role="alert">${esc(of.error)}</p>` : ""}
-      <div class="stack"><button type="submit" class="primary big" id="oform-save"${of.busy ? " disabled" : ""}>${t(of.busy ? "oform.saving" : saveKey)}</button>
+      <div class="stack"><button type="submit" class="primary big" id="oform-save"${of.busy || of.locked ? " disabled" : ""}>${t(of.busy ? "oform.saving" : saveKey)}</button>
       <button type="button" class="secondary" data-oclose>${t("oform.close")}</button></div>`;
   }
   function renderOform() {
@@ -1581,12 +1598,12 @@
   }
   async function submitOform(e) {
     e.preventDefault();
-    if (of.busy) return;
+    if (of.busy || of.locked) return;
     readOformInputs();
     const o = oformOrder(), c = findCustomer(of.customerId);
     of.error = "";
     let notice;
-    const w = beginWrite(of.written || (of.written = new Map()));
+    const w = beginWrite();
     try {
       if (of.mode === "edit") notice = await saveOrderEdit(o, w);
       else if (of.mode === "cancel") notice = await saveCancel(o, w);
@@ -1606,9 +1623,10 @@
       if (er.hh86) { of.error = er.message; renderOform(); return; }
       // Codex d210c5c lỗi 4: ghi được một phần hoặc chưa rõ thì báo đúng phần đã ghi và bước hỏng.
       const st = writeStatusOf(er);
-      const wrote = done.length || of.written.size;
-      of.error = !wrote && st === "failed" ? t("oform.failed", { reason: reason(er) })
-        : stepsErrorText(done.length ? done : [t("write.earlier")], er, t("write.resumeOnly"));
+      // Codex 0514ca9..2316084 lỗi 4: đã ghi một phần hoặc chưa rõ thì không cho lưu lại trên ô cũ (sẽ ghi lại phần đã ghi).
+      if (done.length || st === "unknown") of.locked = true;
+      of.error = !done.length && st === "failed" ? t("oform.failed", { reason: reason(er) })
+        : stepsErrorText(done, er) + " " + t("oform.partialLocked");
       await reloadAll({ status: st, error: er, text: done.length ? of.error : null }); renderOform(); return;
     }
     // Tải lại dữ liệu rồi mới đóng tấm, để hồ sơ khách hiện đúng số mới.
@@ -1673,22 +1691,22 @@
     of.busy = true; renderOform();
     // Chiết khấu giảm thì ghi trước khi sửa dòng, tăng thì ghi sau, để không lúc nào chiết khấu lớn hơn tiền hàng.
     const pname = sku => productOf(sku).name;
-    const setDiscount = () => step(w, t("step.discount"), sb.from("orders").update({ discount_total: of.discount }).eq("id", o.id).select("id").single(), "disc:" + of.discount);
+    const setDiscount = () => step(w, t("step.discount"), sb.from("orders").update({ discount_total: of.discount }).eq("id", o.id).select("id").single());
     if (of.discount < of.origDiscount) await setDiscount();
     // Thứ tự: thêm dòng mới, sửa dòng cũ, rồi mới bỏ dòng — để đơn không lúc nào trống.
     for (const l of of.lines.filter(x => !x.id && !x.removed))
       await step(w, t("step.addLine", { name: pname(l.sku) }), sb.from("order_lines").insert({ order_id: o.id, sku: l.sku, unit: productOf(l.sku).unit, qty_ordered: l.qty,
-        unit_price: l.price, price_source: L.sourceToSave(D, c, l.sku, l.price, l.source) }).select("id").single(), l);
+        unit_price: l.price, price_source: L.sourceToSave(D, c, l.sku, l.price, l.source) }).select("id").single());
     for (const l of of.lines.filter(x => x.id && !x.removed && (x.qty !== x.orig.qty || x.price !== x.orig.price))) {
       const upd = { qty_ordered: l.qty, unit_price: l.price };
       if (l.price !== l.orig.price) upd.price_source = L.sourceToSave(D, c, l.sku, l.price, "manual");
-      await step(w, t("step.editLine", { name: pname(l.sku) }), sb.from("order_lines").update(upd).eq("id", l.id).select("id").single(), `edit:${l.id}:${l.qty}:${l.price}`);
+      await step(w, t("step.editLine", { name: pname(l.sku) }), sb.from("order_lines").update(upd).eq("id", l.id).select("id").single());
     }
     for (const l of of.lines.filter(x => x.id && x.removed))
-      await step(w, t("step.removeLine", { name: pname(l.sku) }), sb.from("order_lines").update({ removed_at: new Date().toISOString() }).eq("id", l.id).select("id").single(), "rm:" + l.id);
+      await step(w, t("step.removeLine", { name: pname(l.sku) }), sb.from("order_lines").update({ removed_at: new Date().toISOString() }).eq("id", l.id).select("id").single());
     if (of.discount > of.origDiscount) await setDiscount();
     if ((of.deliveryOn || null) !== (o.deliveryOn || null))
-      await step(w, t("step.deliveryDate"), sb.from("orders").update({ delivery_on: of.deliveryOn || null }).eq("id", o.id).select("id").single(), "date:" + (of.deliveryOn || ""));
+      await step(w, t("step.deliveryDate"), sb.from("orders").update({ delivery_on: of.deliveryOn || null }).eq("id", o.id).select("id").single());
     return t("oedit.saved", { no: o.no });
   }
   // ---------- Bước 3a (07/12/2026): lý do chọn sẵn, loại hủy, Cước gửi/hoàn ----------
@@ -1968,7 +1986,8 @@
     const exp = readExpense(of.expKind, of.expAmount, of.expNote, true);
     of.busy = true; renderOform();
     if (rows.length) await step(w, t("step.costs"), sb.from("order_line_costs").insert(rows).select("id"));
-    if (exp) await step(w, t("step.expense"), sb.from("order_expenses").insert({ order_id: o.id, kind: exp.kind, amount: exp.amount, note: exp.note || null }).select("id").single());
+    if (exp) await step(w, t("step.expense"), () => insertOnce("order_expenses", { order_id: o.id, kind: exp.kind, amount: exp.amount, note: exp.note || null, req_id: of.expReqId },
+      "id", ["order_id", "kind", "amount"]));
     const approve = !o.profitApprovedAt;
     if (approve) await step(w, t("step.approveProfit"), sb.from("orders").update({ profit_approved_at: new Date().toISOString() }).eq("id", o.id).select("id").single());
     return t(approve ? "cost.savedApproved" : "cost.saved", { no: o.no });
@@ -2259,7 +2278,10 @@
   }
   function openMonthly(month) {
     if (!canSeeCost()) return show("today");
-    mx.month = month || mx.month || L.monthShift(curMonth(), -1);
+    const m0 = month || mx.month || L.monthShift(curMonth(), -1);
+    // Mã lần ghi của ô thêm chi phí tháng: mới khi mở màn hình hoặc đổi tháng; giữ khi bấm thêm lại trong ô này.
+    if (m0 !== mx.month || !mx.form.reqId) mx.form.reqId = newReqId();
+    mx.month = m0;
     mx.error = ""; mx.notice = ""; mx.confirm = ""; mx.reason = ""; mx.showMissing = false; mx.showUnapproved = false;
     renderMonthly();
     loadFigures();
@@ -2379,7 +2401,7 @@
   }
   async function onMonthlyClick(e) {
     const b = e.target.closest("button"); if (!b || b.disabled) return;
-    if (b.dataset.mxMonth) { mx.month = b.dataset.mxMonth; mx.fig = null; mx.figMonth = null; return openMonthly(mx.month); }
+    if (b.dataset.mxMonth) { mx.month = b.dataset.mxMonth; mx.form.reqId = newReqId(); mx.fig = null; mx.figMonth = null; return openMonthly(mx.month); }
     if (b.dataset.mxToggle) { const k = b.dataset.mxToggle === "missing" ? "showMissing" : "showUnapproved"; mx[k] = !mx[k]; return renderMonthly(); }
     const run = async (fn, okText) => {
       mx.busy = true; mx.error = ""; mx.notice = ""; renderMonthly();
@@ -2395,8 +2417,9 @@
       if (!Number.isInteger(amount) || amount === 0) { mx.error = t("mx.needAmount"); return renderMonthly(); }
       if ((amount < 0 || cat.note_required) && !note) { mx.error = t(amount < 0 ? "mx.needNoteAdjust" : "mx.needNoteCat", { cat: cat.name }); return renderMonthly(); }
       return run(async () => {
-        await mustW(sb.from("monthly_expenses").insert({ month: mx.month + "-01", category_id: cat.id, amount, note: note || null }).select("id").single());
-        mx.form = { cat: mx.form.cat, amount: "", note: "" };
+        await insertOnce("monthly_expenses", { month: mx.month + "-01", category_id: cat.id, amount, note: note || null, req_id: mx.form.reqId },
+          "id", ["month", "category_id", "amount"]);
+        mx.form = { cat: mx.form.cat, amount: "", note: "", reqId: newReqId() };
       }, t("mx.added", { cat: cat.name, amount: money(amount) }));
     }
     if (b.hasAttribute("data-mx-close")) {
@@ -3377,7 +3400,9 @@
       }
       // Chi phí phát sinh (chỉ chủ) ghi trước khi xác nhận đơn: lỗi thì đơn chưa xác nhận, không mất dấu.
       if (isOwner() && o.expenses.length)
-        await step(w, t("step.expense"), sb.from("order_expenses").insert(o.expenses.map(x => ({ order_id: id, kind: x.kind, amount: x.amount, note: x.note || null }))).select("id"));
+        for (const x of o.expenses)
+          await step(w, t("step.expense"), () => insertOnce("order_expenses", { order_id: id, kind: x.kind, amount: x.amount, note: x.note || null, req_id: x.reqId || newReqId() },
+            "id", ["order_id", "kind", "amount"]));
       saved = await step(w, t(delivered ? "step.deliverOrder" : "step.confirmOrder"), sb.from("orders").update(delivered ? { status: "delivered" } : { status: "confirmed" })
         .eq("id", id).select("order_no, grand_total").single());
       if (paidNow) {
@@ -3386,8 +3411,8 @@
           paidAmount = L.paidNowAmount(o.paidAmount, Number(saved.grand_total));
           // Soát chéo mục 11: tổng phải trả bằng 0 thì không tạo khoản thu 0 đ.
           if (paidAmount > 0) {
-            const p = await mustW(sb.from("payments").insert({ customer_id: c.id, order_id: id, amount: paidAmount, method: o.paidMethod,
-              status: "confirmed" }).select("status").single());
+            const p = await insertOnce("payments", { customer_id: c.id, order_id: id, amount: paidAmount, method: o.paidMethod,
+              status: "confirmed", req_id: newReqId() }, "status", ["customer_id", "order_id", "amount", "is_deposit"]);
             payPending = p.status === "pending";
           }
         } catch (er) { payErr = er; }
@@ -4169,7 +4194,7 @@
       try {
         const x = readExpense($("exp-kind").value, $("exp-amount").value, $("exp-note").value, false);
         if (!x) throw userErr("exp.invalid");
-        state.order.expenses.push(x);
+        state.order.expenses.push(Object.assign(x, { reqId: newReqId() }));
         $("exp-amount").value = ""; $("exp-note").value = "";
         renderOrderExpenses(); renderTotals();
       } catch (er) { $("exp-error").textContent = er.message; $("exp-error").hidden = false; }
