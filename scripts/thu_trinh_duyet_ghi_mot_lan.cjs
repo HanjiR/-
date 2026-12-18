@@ -130,7 +130,9 @@ async function run(browser, role) {
       return rt.fulfill({ status: 409, json: { code: "40P01", message: "deadlock detected", details: null, hint: null } }); }
     if (tbl === "order_adjustments" && req.method() === "PATCH" && splitNext) { splitNext = false; writes.push({ method: "PATCH", tbl, body: req.postDataJSON(), q: u.search, failed: true });
       return rt.fulfill({ status: 400, json: { code: "P0001", message: "HH86_ADJUST_GROUP_SPLIT", details: null, hint: null } }); }
-    if (req.method() !== "GET") { writes.push({ method: req.method(), tbl, body: req.postDataJSON(), q: u.search }); return rt.fulfill({ json: single ? { id: "new" } : [{ id: "new" }] }); }
+    if (req.method() !== "GET") { writes.push({ method: req.method(), tbl, body: req.postDataJSON(), q: u.search }); // Trả lại đúng nội dung đã gửi kèm mã (Codex 0514ca9..2316084 mục 6: không trả kết quả cố định).
+      const bd = req.postDataJSON(), rows = (Array.isArray(bd) ? bd : [bd]).map(r => Object.assign({ id: "new" }, r));
+      return rt.fulfill({ json: single ? rows[0] : rows }); }
     const prof = { id: U, full_name: "Người thử", role, is_active: true };
     if (tbl === "profiles") return rt.fulfill({ json: single ? prof : [prof] });
     if (tbl === "settings") return rt.fulfill({ json: single ? T.settings : [T.settings] });

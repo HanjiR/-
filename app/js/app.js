@@ -1673,6 +1673,13 @@
         of.error = t("oform.failed", { reason: reason(er) });
         await reloadAll({ status: st, error: er }); renderOform(); return;
       }
+      // Ô ghi bằng MỘT hàm máy chủ có mã lần ghi riêng (hủy việc giao, trả hàng): máy chủ nhận ra lần gửi lại cùng mã và không ghi trùng,
+      // nên chưa rõ thì giữ nguyên ô (cùng mã), cho bấm Lưu lại như trước (A11).
+      const serverDedup = of.mode === "reverse" || (of.mode === "adj" && of.kind === "return");
+      if (!done.length && st === "unknown" && serverDedup) {
+        of.error = stepsErrorText(done, er) + " " + t("oform.resendSafe");
+        await reloadAll({ status: st, error: er }); renderOform(); return;
+      }
       // Codex 0514ca9..2316084 lỗi 4, 9 (18/12/2026): đã ghi một phần hoặc chưa rõ thì KHÔNG lưu lại trên ô cũ (ô cũ còn phần đã ghi,
       // lưu lại sẽ ghi lần nữa). Khóa ô, tải lại từ máy chủ, đóng ô; tải được thì mở lại ô bằng dữ liệu máy chủ (dòng đã thêm có ID
       // của máy chủ, chi phí đã ghi nằm trong danh sách) và báo phần nào đã có trên máy chủ. Tải không được thì không mở lại trên số cũ.
@@ -1680,7 +1687,7 @@
       const msg = stepsErrorText(done, er);
       of.error = msg + " " + t("oform.partialLocked"); renderOform();
       const mode = of.mode, oid = of.orderId, cid = of.customerId, from = of.from;
-      const fresh = await reloadAll({ status: st, error: er, text: msg });
+      const fresh = await reloadAll({ status: st, error: er, text: done.length ? msg : null });
       if (of.mode !== mode || of.orderId !== oid) return;   // người dùng đã đóng hoặc mở ô khác trong lúc tải
       closeOform();
       if (!fresh) return;
