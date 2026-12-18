@@ -6,6 +6,8 @@
 //  - max_rows 1.000: 1.002 dòng đơn bị cắt → app phải chặn, báo "Dữ liệu tải về chưa đủ", không bao giờ "Lãi 200.000" cho #501;
 //  - max_rows 50.000: tải đủ, #501 ra "Lỗ 40.000".
 const { chromium } = require("playwright");
+// Cảnh báo nghi trùng (18/12/2026): mặc định máy chủ giả không thấy khoản nào nghi trùng; ca riêng đặt global.NT_HOOK.
+const NT_ROWS = req => (global.NT_HOOK ? global.NT_HOOK(req) : []);
 const dem = require("./mock_dem.cjs");
 const http = require("http"), fs = require("fs"), path = require("path");
 
@@ -78,7 +80,7 @@ async function run(browser, mode) {
     if (u.pathname.startsWith("/auth/")) return rt.fulfill({ json: {} });
     const single = /pgrst\.object/.test(req.headers()["accept"] || "");
     let rows;
-    if (u.pathname.startsWith("/rest/v1/rpc/")) {
+    if (u.pathname.startsWith("/rest/v1/rpc/")) { if (u.pathname.endsWith("/hh86_nghi_trung")) return rt.fulfill({ json: NT_ROWS(req) });
       const fn = u.pathname.split("/").pop();
       if (fn === "hh86_so_lieu_thang") return rt.fulfill({ json: {} });
       if (fn === "hh86_hang_hoan_tu") return rt.fulfill({ json: null });

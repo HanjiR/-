@@ -4,6 +4,8 @@
 // Máy chủ Supabase là máy chủ giả trong bộ thử; không gọi máy chủ thật. Mọi tên, số điện thoại, số tiền là dữ liệu giả.
 // Chạy: node scripts/thu_trinh_duyet_quet_man.cjs   (dùng Playwright và Chromium có sẵn trong máy làm việc)
 const { chromium } = require("playwright");
+// Cảnh báo nghi trùng (18/12/2026): mặc định máy chủ giả không thấy khoản nào nghi trùng; ca riêng đặt global.NT_HOOK.
+const NT_ROWS = req => (global.NT_HOOK ? global.NT_HOOK(req) : []);
 const dem = require("./mock_dem.cjs");
 const phieuGia = require("./phieu_gia.cjs");
 const http = require("http"), fs = require("fs"), path = require("path");
@@ -84,7 +86,7 @@ async function run(browser, role) {
     const u = new URL(rt.request().url());
     if (u.pathname.startsWith("/auth/v1/user")) return rt.fulfill({ json: { id: U, aud: "authenticated", role: "authenticated", email: "chu@vidu.test" } });
     if (u.pathname.startsWith("/auth/")) return rt.fulfill({ json: {} });
-    if (u.pathname.startsWith("/rest/v1/rpc/")) { const fn = u.pathname.split("/").pop();
+    if (u.pathname.startsWith("/rest/v1/rpc/")) { if (u.pathname.endsWith("/hh86_nghi_trung")) return rt.fulfill({ json: NT_ROWS(req) }); const fn = u.pathname.split("/").pop();
       if (fn === "hh86_phieu") return rt.fulfill({ json: phieuGia(T, JSON.parse(rt.request().postData() || "{}")) });
       return rt.fulfill({ json: fn in RPC ? RPC[fn] : null }); }
     const tbl = u.pathname.split("/").pop();

@@ -4,6 +4,8 @@
 // không nói "chưa ghi được", và khóa nút ghi (không cho bấm ghi lần nữa ngay). Máy chủ từ chối rõ ràng thì vẫn báo "chưa ghi được".
 // Máy chủ giả, dữ liệu giả. Chạy: node scripts/thu_trinh_duyet_thu_chua_ro.cjs
 const { chromium } = require("playwright");
+// Cảnh báo nghi trùng (18/12/2026): mặc định máy chủ giả không thấy khoản nào nghi trùng; ca riêng đặt global.NT_HOOK.
+const NT_ROWS = req => (global.NT_HOOK ? global.NT_HOOK(req) : []);
 const dem = require("./mock_dem.cjs");
 const http = require("http"), fs = require("fs"), path = require("path");
 
@@ -53,7 +55,7 @@ async function setup(browser, handler) {
     const req = rt.request(), u = new URL(req.url());
     if (u.pathname.startsWith("/auth/v1/user")) return rt.fulfill({ json: { id: U, aud: "authenticated", role: "authenticated", email: "nguoithu@vidu.test" } });
     if (u.pathname.startsWith("/auth/")) return rt.fulfill({ json: {} });
-    if (u.pathname.startsWith("/rest/v1/rpc/")) {
+    if (u.pathname.startsWith("/rest/v1/rpc/")) { if (u.pathname.endsWith("/hh86_nghi_trung")) return rt.fulfill({ json: NT_ROWS(req) });
       const fn = u.pathname.split("/").pop();
       if (fn === "hh86_cai_dat_rieng" || fn === "hh86_so_lieu_thang") return rt.fulfill({ json: {} });
       if (fn === "hh86_tien_tuan") return rt.fulfill({ json: [{}] });

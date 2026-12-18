@@ -156,3 +156,61 @@ select t.ok('dòng cũ: chi phí đơn còn nguyên và để trống mã', (sel
 select t.ok('dòng cũ: trừ cọc còn nguyên và để trống mã', (select bool_and(x.req_id is null and to_jsonb(x) - 'req_id' = s.j) from cu.snap s join public.deposit_uses x on x.id = s.id where s.tbl = 'deposit_uses'));
 select t.ok('dòng cũ: hoàn tiền còn nguyên và để trống mã', (select bool_and(x.req_id is null and to_jsonb(x) - 'req_id' = s.j) from cu.snap s join public.refunds x on x.id = s.id where s.tbl = 'refunds'));
 select t.ok('dòng cũ: chi phí tháng còn nguyên và để trống mã', (select bool_and(x.req_id is null and to_jsonb(x) - 'req_id' = s.j) from cu.snap s join public.monthly_expenses x on x.id = s.id where s.tbl = 'monthly_expenses'));
+
+-- ===== Cảnh báo nghi trùng: public.hh86_nghi_trung (chủ DUYỆT 18/12/2026, Codex soát 0785853..27d793e lỗi 1, 2, 11, 12) =====
+create function t.nt(loai text, cid uuid, amt bigint, oid uuid default null, mon date default null, cat bigint default null) returns json language plpgsql as $$
+begin
+  return public.hh86_nghi_trung(loai, cid, amt, oid, mon, cat);
+exception when others then
+  return json_build_object('error', sqlerrm);
+end $$;
+grant execute on function t.nt(text, uuid, bigint, uuid, date, bigint) to authenticated, anon;
+reset role;
+select t.as_user(:OWNER);
+insert into public.payments (customer_id, amount, method, status) values ('10000000-0000-0000-0000-0000000000a1', 77000, 'cash', 'confirmed');
+select t.ok('NT1 khoản thu 77.000 vừa ghi: nghi trùng trả đúng một dòng, loại khoản thu, có giờ và trạng thái',
+  (select json_array_length(j) = 1 and j->0->>'kind' = 'payment' and (j->0->>'amount')::bigint = 77000 and j->0->>'status' = 'confirmed' and j->0->>'at' is not null
+     from (select t.nt('payment', '10000000-0000-0000-0000-0000000000a1', 77000) j) z), t.nt('payment', '10000000-0000-0000-0000-0000000000a1', 77000)::text);
+select t.ok('NT2 khác số tiền: không nghi trùng', json_array_length(t.nt('payment', '10000000-0000-0000-0000-0000000000a1', 77001)) = 0);
+select t.ok('NT3 cùng số tiền nhưng loại khác (tiền cọc): không nghi trùng', json_array_length(t.nt('deposit', '10000000-0000-0000-0000-0000000000a1', 77000)) = 0);
+-- Dòng cũ hơn 30 phút không tính.
+reset role;
+set session_replication_role = replica;
+insert into public.payments (customer_id, amount, method, status, created_at) values ('10000000-0000-0000-0000-0000000000a1', 88000, 'cash', 'confirmed', now() - interval '31 minutes');
+set session_replication_role = origin;
+select t.as_user(:OWNER);
+select t.ok('NT4 khoản ghi 31 phút trước: không nghi trùng', json_array_length(t.nt('payment', '10000000-0000-0000-0000-0000000000a1', 88000)) = 0);
+-- Quyền: bán hàng khác (không phụ trách khách A1) không thấy gì; chưa đăng nhập bị từ chối.
+reset role;
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000ee', 'banhang.b@vidu.test');
+insert into public.profiles (id, full_name, role) values ('00000000-0000-0000-0000-0000000000ee', 'Bán hàng B (giả)', 'sales');
+select t.as_user('00000000-0000-0000-0000-0000000000ee');
+select t.ok('NT5 bán hàng không phụ trách khách: không thấy dòng nào', json_array_length(t.nt('payment', '10000000-0000-0000-0000-0000000000a1', 77000)) = 0,
+  t.nt('payment', '10000000-0000-0000-0000-0000000000a1', 77000)::text);
+select t.as_user('00000000-0000-0000-0000-00000000000c');
+select t.ok('NT6 bán hàng phụ trách khách A1: thấy dòng nghi trùng', json_array_length(t.nt('payment', '10000000-0000-0000-0000-0000000000a1', 77000)) = 1);
+select t.as_user(null);
+select t.ok('NT7 chưa đăng nhập: bị từ chối', t.nt('payment', '10000000-0000-0000-0000-0000000000a1', 77000)->>'error' like 'permission denied%');
+-- Chi phí tháng nhóm Lương: chủ thấy, kế toán (không xem Lương) không thấy, không lộ số Lương.
+reset role;
+select t.as_user(:OWNER);
+insert into public.monthly_expenses (month, category_id, amount) values (date_trunc('month', current_date)::date, (select id from public.expense_categories where name = 'Lương chủ'), 9000000);
+select t.ok('NT8 chủ: chi phí tháng Lương cùng tháng + loại + số tiền là nghi trùng',
+  json_array_length(t.nt('monthly_expense', null, 9000000, null, current_date, (select id from public.expense_categories where name = 'Lương chủ'))) = 1);
+select t.as_user('00000000-0000-0000-0000-00000000000b');
+select t.ok('NT9 kế toán: không thấy dòng Lương (không lộ Lương)',
+  json_array_length(t.nt('monthly_expense', null, 9000000, null, current_date, (select id from public.expense_categories where name = 'Lương chủ'))) = 0,
+  t.nt('monthly_expense', null, 9000000, null, current_date, (select id from public.expense_categories where name = 'Lương chủ'))::text);
+-- Đơn mới cùng khách + cùng tiền hàng.
+reset role;
+select t.as_user(:OWNER);
+insert into public.orders (id, customer_id, status) values ('20000000-0000-0000-0000-0000000000e1', '10000000-0000-0000-0000-0000000000a1', 'draft');
+insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values ('20000000-0000-0000-0000-0000000000e1', 'T-CM-1', 3, 110000, 'manual');
+select t.ok('NT10 đơn mới (kể cả còn nháp) cùng khách, cùng tiền hàng 330.000: nghi trùng',
+  (select json_array_length(j) = 1 and j->0->>'kind' = 'order' from (select t.nt('order', '10000000-0000-0000-0000-0000000000a1', 330000) j) z),
+  t.nt('order', '10000000-0000-0000-0000-0000000000a1', 330000)::text);
+select t.ok('NT11 đơn khác tiền hàng: không nghi trùng', json_array_length(t.nt('order', '10000000-0000-0000-0000-0000000000a1', 320000)) = 0);
+select t.ok('NT12 loại lạ bị từ chối', t.nt('bogus', '10000000-0000-0000-0000-0000000000a1', 1)->>'error' like '%HH86_BAD_INPUT%');
+reset role;
+select t.ok('NT13 hàm chỉ đọc (STABLE), chạy theo quyền người gọi (không SECURITY DEFINER), anon không có quyền gọi',
+  (select provolatile = 's' and not prosecdef from pg_proc where proname = 'hh86_nghi_trung') and not has_function_privilege('anon', 'public.hh86_nghi_trung(text, uuid, bigint, uuid, date, bigint, text)', 'execute'));

@@ -14,6 +14,8 @@
 //     (Codex 2316084..0785853 lỗi 1 và mục III).
 // Dữ liệu giả. Chạy: node scripts/thu_trinh_duyet_ma_lan_ghi.cjs
 const { chromium } = require("playwright");
+// Cảnh báo nghi trùng (18/12/2026): mặc định máy chủ giả không thấy khoản nào nghi trùng; ca riêng đặt global.NT_HOOK.
+const NT_ROWS = req => (global.NT_HOOK ? global.NT_HOOK(req) : []);
 const dem = require("./mock_dem.cjs");
 const gia = require("./may_chu_gia.cjs");
 const http = require("http"), fs = require("fs"), path = require("path");
@@ -62,7 +64,7 @@ async function open(browser, m) {
     const req = rt.request(), u = new URL(req.url());
     if (u.pathname.startsWith("/auth/v1/user")) return rt.fulfill({ json: { id: U, aud: "authenticated", role: "authenticated", email: "nguoithu@vidu.test" } });
     if (u.pathname.startsWith("/auth/")) return rt.fulfill({ json: {} });
-    if (u.pathname.startsWith("/rest/v1/rpc/")) {
+    if (u.pathname.startsWith("/rest/v1/rpc/")) { if (u.pathname.endsWith("/hh86_nghi_trung")) return rt.fulfill({ json: NT_ROWS(req) });
       const fn = u.pathname.split("/").pop();
       if (fn === "hh86_cai_dat_rieng" || fn === "hh86_so_lieu_thang") return rt.fulfill({ json: {} });
       if (fn === "hh86_tien_tuan") return rt.fulfill({ json: [{}] });
@@ -280,10 +282,106 @@ async function caseRefundLost(browser) {
   await pg.close();
 }
 
+// ---- Cảnh báo nghi trùng (Codex 0785853..27d793e lỗi 1, 2, 4, 11, 12; chủ duyệt 18/12/2026) ----
+// Máy chủ giả trả các khoản cùng khách + cùng số tiền + cùng loại trong 30 phút (như hàm hh86_nghi_trung).
+const dupShown = pg => pg.waitForSelector("#dup-ask [data-dup-yes]", { timeout: 5000 }).then(() => true).catch(() => false);
+const payPosts = m => m.log.filter(x => x.m === "POST" && x.tbl === "payments").length;
+async function payOpen(pg) {
+  if (!(await pg.$('#sheet:not([hidden]) [data-pay="c1"]'))) { await pg.click('[data-screen="customers"]'); await pg.click('li.card[data-id="c1"]'); }
+  await pg.waitForSelector('#sheet:not([hidden]) [data-pay="c1"]');
+  await pg.click('[data-pay="c1"]'); await pg.waitForSelector("#pay:not([hidden])");
+}
+async function payFill(pg, amt) { await pg.fill("#pay-amount", String(amt)); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save"); }
+const pendKeys = pg => pg.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith("hh86.pend")));
+async function caseDupTwoTabs(browser) {
+  const m = gia(T); global.NT_HOOK = req => m.nghiTrung(req.postDataJSON());
+  const a = await open(browser, m), b = await open(browser, m);
+  const R = "[N1. hai tab ghi cùng khoản 200.000]";
+  await payOpen(a.pg); await payOpen(b.pg);
+  await payFill(a.pg, 200000); await a.pg.waitForSelector("#pay[hidden]", { state: "attached", timeout: 10000 }).catch(() => {});
+  ok(`${R} tab 1 ghi xong: 1 khoản`, m.db.payments.length === 1, m.db.payments.length);
+  await payFill(b.pg, 200000);
+  const shown = await dupShown(b.pg);
+  const txt = shown ? await b.pg.$eval("#dup-ask", e => e.innerText) : "";
+  ok(`${R} tab 2: hỏi "Có thể trùng với khoản 200.000 lúc …" TRƯỚC khi ghi`, shown && /trùng/i.test(txt) && /200\.000/.test(txt) && payPosts(m) === 1, { txt, posts: payPosts(m) });
+  if (shown) { await b.pg.click("#dup-ask [data-dup-no]"); await b.pg.waitForTimeout(600); }
+  ok(`${R} chọn "Không ghi": không gửi, máy chủ vẫn 1 khoản, ô còn mở`, payPosts(m) === 1 && m.db.payments.length === 1 && !(await b.pg.$eval("#pay", e => e.hidden)), payPosts(m));
+  await b.pg.click("#pay-save");
+  if (await dupShown(b.pg)) { await b.pg.click("#dup-ask [data-dup-yes]"); await b.pg.waitForSelector("#pay[hidden]", { state: "attached", timeout: 10000 }).catch(() => {}); }
+  ok(`${R} chọn "Vẫn ghi": máy chủ 2 khoản`, m.db.payments.length === 2, m.db.payments.length);
+  ok(`${R} không lỗi trên trang`, !a.errs.length && !b.errs.length, a.errs.concat(b.errs).slice(0, 3));
+  await a.pg.close(); await b.pg.close(); delete global.NT_HOOK;
+}
+async function caseDupReload(browser) {
+  let n = 0;
+  const m = gia(T, { drop: (meth, tbl) => meth === "POST" && tbl === "payments" && ++n === 1 }); global.NT_HOOK = req => m.nghiTrung(req.postDataJSON());
+  const { pg, errs } = await open(browser, m);
+  const R = "[N2. mất phản hồi khoản trả, tải lại trang rồi ghi lại]";
+  await payOpen(pg); await payFill(pg, 200000);
+  await pg.waitForSelector("#pay [data-pend-resend]", { timeout: 10000 }).catch(() => {});
+  await pg.waitForSelector("#pay .pend-recent", { timeout: 10000 }).catch(() => {});   // tải lại từ máy chủ xong
+  const st = await pg.evaluate(() => ({ rs: !!document.querySelector("#pay [data-pend-resend]"), cl: !!document.querySelector("#pay [data-pend-close]"), open: !!document.querySelector("#pay [data-pend-open]"),
+    recent: (document.querySelector("#pay .pend-recent") || {}).innerText || "" }));
+  ok(`${R} chưa rõ: chỉ còn "Gửi lại y nguyên" và "Đóng", hiện các khoản gần nhất của khách (có 200.000)`, st.rs && st.cl && !st.open && /200\.000/.test(st.recent), st);
+  ok(`${R} không lưu gì của ô vào trình duyệt (hh86.pend.*)`, (await pendKeys(pg)).length === 0, await pendKeys(pg));
+  await pg.reload(); await pg.waitForSelector("#app-shell:not([hidden])", { timeout: 20000 });
+  await payOpen(pg);
+  const after = await pg.evaluate(() => ({ amt: document.getElementById("pay-amount").value, dis: document.getElementById("pay-amount").disabled, rs: !!document.querySelector("#pay [data-pend-resend]") }));
+  ok(`${R} sau tải lại: ô mới, không khóa, không còn bản chụp (không giữ 200.000)`, after.amt !== "200000" && !after.dis && !after.rs, after);
+  await payFill(pg, 200000);
+  ok(`${R} ghi lại 200.000: hỏi nghi trùng TRƯỚC khi gửi (máy chủ vẫn 1 khoản, 1 lần gửi)`, (await dupShown(pg)) && payPosts(m) === 1 && m.db.payments.length === 1, payPosts(m));
+  await pg.click("#dup-ask [data-dup-no]").catch(() => {});
+  ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
+  await pg.close(); delete global.NT_HOOK;
+}
+async function caseDupRelogin(browser) {
+  let n = 0;
+  const m = gia(T, { drop: (meth, tbl) => meth === "POST" && tbl === "payments" && ++n === 1 }); global.NT_HOOK = req => m.nghiTrung(req.postDataJSON());
+  const R = "[N3. hết phiên đăng nhập rồi ghi lại]";
+  const a = await open(browser, m);
+  await payOpen(a.pg); await payFill(a.pg, 200000);
+  await a.pg.waitForSelector("#pay [data-pend-resend]", { timeout: 10000 }).catch(() => {});
+  await a.pg.close();
+  // Phiên mới (đăng nhập lại). Bản chụp kiểu cũ còn sót trong trình duyệt (có Lương, giá vốn): app phải xóa, không hiện lại.
+  const b = await open(browser, m);
+  await b.pg.evaluate(() => { localStorage.setItem("hh86.pend.mx", JSON.stringify({ key: "mx", data: { category_id: 9, amount: 15000000, note: "Lương giả" } }));
+    localStorage.setItem("hh86.pend.oform", JSON.stringify({ key: "oform", data: { unit_cost: 70000 } })); });
+  await b.pg.reload(); await b.pg.waitForSelector("#app-shell:not([hidden])", { timeout: 20000 });
+  ok(`${R} bản chụp cũ trong trình duyệt bị xóa khi mở app (không lộ Lương, giá vốn)`, (await pendKeys(b.pg)).length === 0, await pendKeys(b.pg));
+  await payOpen(b.pg); await payFill(b.pg, 200000);
+  ok(`${R} ghi lại 200.000 sau khi đăng nhập lại: hỏi nghi trùng TRƯỚC khi gửi`, (await dupShown(b.pg)) && payPosts(m) === 1, payPosts(m));
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs.slice(0, 3));
+  await b.pg.close(); delete global.NT_HOOK;
+}
+async function startOrder(pg) {
+  await pg.click('[data-screen="customers"]');
+  await pg.click('li.card[data-id="c1"]'); await pg.waitForSelector('#sheet:not([hidden]) [data-order="c1"]');
+  await pg.click('[data-order="c1"]'); await pg.waitForSelector("#screen-order:not([hidden])");
+  await pg.click('[data-sku="SP01"]'); await pg.waitForSelector('[data-qty="0"]');
+  await pg.fill('[data-qty="0"]', "1"); await pg.dispatchEvent('[data-qty="0"]', "change"); await pg.waitForTimeout(150);
+}
+async function caseDupOrder(browser) {
+  const m = gia(T); global.NT_HOOK = req => m.nghiTrung(req.postDataJSON());
+  const { pg, errs } = await open(browser, m);
+  const R = "[N4. tạo đơn trùng sau khi tải lại]";
+  const newOrders = () => m.db.orders.filter(o => o.id !== "o1" && o.id !== "o2");
+  await startOrder(pg); await pg.click("#save-order"); await pg.waitForSelector("#saved:not([hidden])", { timeout: 10000 }).catch(() => {});
+  ok(`${R} đơn đầu đã lưu: 1 đơn mới`, newOrders().length === 1, newOrders().length);
+  await pg.reload(); await pg.waitForSelector("#app-shell:not([hidden])", { timeout: 20000 });
+  await startOrder(pg); await pg.click("#save-order");
+  const shown = await dupShown(pg);
+  const txt = shown ? await pg.$eval("#dup-ask", e => e.innerText) : "";
+  ok(`${R} đơn giống hệt (cùng khách, cùng 100.000): hỏi TRƯỚC khi tạo đơn`, shown && /100\.000/.test(txt) && newOrders().length === 1, { txt, n: newOrders().length });
+  if (shown) { await pg.click("#dup-ask [data-dup-no]"); await pg.waitForTimeout(800); }
+  ok(`${R} "Không ghi": không tạo đơn thứ hai`, newOrders().length === 1, newOrders().length);
+  ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
+  await pg.close(); delete global.NT_HOOK;
+}
+
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
-  for (const c of [caseTwoOrders, caseOrderExpenseLost, caseMonthlyLost, caseMonthlyTwice, caseDuseLost, caseRefundLost, caseMonthlyNegativeLost, caseConflict, casePayLate]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
+  for (const c of [caseTwoOrders, caseOrderExpenseLost, caseMonthlyLost, caseMonthlyTwice, caseDuseLost, caseRefundLost, caseMonthlyNegativeLost, caseConflict, casePayLate, caseDupTwoTabs, caseDupReload, caseDupRelogin, caseDupOrder]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
   await browser.close(); srv.close();
   console.log(`Bộ thử trình duyệt Mã lần ghi (chặn ghi trùng): ${pass}/${pass + fail} đạt`);
   process.exit(fail ? 1 : 0);

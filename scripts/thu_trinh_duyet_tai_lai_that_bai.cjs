@@ -4,6 +4,8 @@
 // "Đã ghi, nhưng chưa tải lại được số nợ, hãy tải lại trang" và ẩn các số cũ. Ca đối chứng: tải lại được thì báo còn nợ 800.000.
 // Máy chủ giả, dữ liệu giả. Chạy: node scripts/thu_trinh_duyet_tai_lai_that_bai.cjs
 const { chromium } = require("playwright");
+// Cảnh báo nghi trùng (18/12/2026): mặc định máy chủ giả không thấy khoản nào nghi trùng; ca riêng đặt global.NT_HOOK.
+const NT_ROWS = req => (global.NT_HOOK ? global.NT_HOOK(req) : []);
 const dem = require("./mock_dem.cjs");
 const http = require("http"), fs = require("fs"), path = require("path");
 
@@ -47,7 +49,7 @@ async function run(browser, mode) {
     if (u.pathname.startsWith("/auth/v1/user")) return rt.fulfill({ json: { id: U, aud: "authenticated", role: "authenticated", email: "nguoithu@vidu.test" } });
     if (u.pathname.startsWith("/auth/")) return rt.fulfill({ json: {} });
     const single = /pgrst\.object/.test(req.headers()["accept"] || "");
-    if (u.pathname.startsWith("/rest/v1/rpc/")) {
+    if (u.pathname.startsWith("/rest/v1/rpc/")) { if (u.pathname.endsWith("/hh86_nghi_trung")) return rt.fulfill({ json: NT_ROWS(req) });
       const fn = u.pathname.split("/").pop();
       if (fn === "hh86_cai_dat_rieng" || fn === "hh86_so_lieu_thang") return rt.fulfill({ json: {} });
       if (fn === "hh86_tien_tuan") return rt.fulfill({ json: [{}] });

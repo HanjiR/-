@@ -4,6 +4,8 @@
 // đối chiếu xong (kể cả đóng rồi mở lại ô ghi); đơn mới có khoản trả chưa rõ thì không báo "khách có thêm khoản nợ".
 // Máy chủ giả, dữ liệu giả. Chạy: node scripts/thu_trinh_duyet_doi_chieu_chua_ro.cjs
 const { chromium } = require("playwright");
+// Cảnh báo nghi trùng (18/12/2026): mặc định máy chủ giả không thấy khoản nào nghi trùng; ca riêng đặt global.NT_HOOK.
+const NT_ROWS = req => (global.NT_HOOK ? global.NT_HOOK(req) : []);
 const dem = require("./mock_dem.cjs");
 const http = require("http"), fs = require("fs"), path = require("path");
 
@@ -53,7 +55,7 @@ async function setup(browser, handler) {
     const req = rt.request(), u = new URL(req.url());
     if (u.pathname.startsWith("/auth/v1/user")) return rt.fulfill({ json: { id: U, aud: "authenticated", role: "authenticated", email: "nguoithu@vidu.test" } });
     if (u.pathname.startsWith("/auth/")) return rt.fulfill({ json: {} });
-    if (u.pathname.startsWith("/rest/v1/rpc/")) {
+    if (u.pathname.startsWith("/rest/v1/rpc/")) { if (u.pathname.endsWith("/hh86_nghi_trung")) return rt.fulfill({ json: NT_ROWS(req) });
       const fn = u.pathname.split("/").pop();
       if (fn === "hh86_cai_dat_rieng" || fn === "hh86_so_lieu_thang") return rt.fulfill({ json: {} });
       if (fn === "hh86_tien_tuan") return rt.fulfill({ json: [{}] });
@@ -111,7 +113,9 @@ async function casePay(browser) {
   await pg.click('[data-pay="c1"]'); await pg.waitForSelector("#pay:not([hidden])");
   const dis1 = await pg.$eval("#pay-save", b => b.disabled);
   ok(`${R} đang đối chiếu: mở lại ô ghi, nút ghi vẫn khóa`, dis1 === true, dis1);
-  await pg.click("#pay [data-pend-close]");
+  // Đóng ô là mã lần ghi mất (chủ duyệt 18/12/2026): mở lại là ô mới (không còn thanh khóa), đóng bằng nút Hủy.
+  ok(`${R} mở lại sau khi đóng: ô mới, không còn bản chụp cũ`, !(await pg.$("#pay [data-pend-close]")));
+  await pg.click("#pay-cancel");
   // Đợi tải lại xong.
   await pg.waitForFunction(() => /800\.000/.test(document.getElementById("sheet").innerText), null, { timeout: 40000 }).catch(() => {});
   const after = await sheetText(pg);
@@ -119,15 +123,13 @@ async function casePay(browser) {
   ok(`${R} tải lại không báo lỗi`, !de, de);
   ok(`${R} hồ sơ khách trước khi ghi có nợ 1.000.000`, /1\.000\.000/.test(before), before.slice(0, 200));
   ok(`${R} tải lại xong: hồ sơ khách đang mở vẽ lại, hiện khoản trả 200.000 và còn nợ 800.000`, /800\.000/.test(after) && /200\.000/.test(after), after.slice(0, 400));
-  ok(`${R} hồ sơ khách ghi rõ còn một lần ghi chưa rõ, có nút mở lại`, /chưa rõ/i.test(after) && !!(await pg.$("#sheet [data-pend-open]")), after.slice(0, 300));
-  // Khóa cứng (Codex 2316084..0785853 lỗi 1): đối chiếu xong vẫn khóa, không ghi mới được; chỉ gửi lại y nguyên (cùng mã).
+  // Chủ duyệt 18/12/2026 (Codex soát 27d793e): đóng ô là mã lần ghi mất; không còn sổ "lần ghi chưa rõ" trong hồ sơ, không lưu gì trên trình duyệt.
+  ok(`${R} đóng ô: không còn sổ lần ghi chưa rõ trong hồ sơ, không lưu gì vào trình duyệt`, !(await pg.$("#sheet [data-pend-open]")) &&
+    (await pg.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith("hh86.pend")).length)) === 0);
   await pg.click('[data-pay="c1"]'); await pg.waitForSelector("#pay:not([hidden])");
-  const lk = await pg.evaluate(() => ({ save: document.getElementById("pay-save").disabled, amt: document.getElementById("pay-amount").value, amtDis: document.getElementById("pay-amount").disabled }));
-  ok(`${R} đối chiếu xong: mở lại ô ghi vẫn khóa với đúng khoản 200.000 đã gửi`, lk.save && lk.amtDis && lk.amt === "200000", lk);
-  await pg.click("#pay [data-pend-resend]");
-  await pg.waitForSelector("#pay[hidden]", { state: "attached", timeout: 10000 }).catch(() => {});
-  await pg.waitForFunction(() => !document.querySelector("#sheet [data-pend-open]") && /đã ghi/i.test(document.getElementById("sheet").innerText), null, { timeout: 40000 }).catch(() => {});
-  ok(`${R} gửi lại y nguyên: gửi đúng một lần nữa, ô đóng, hết khóa`, posts2 === 1 && await pg.$eval("#pay", e => e.hidden) && !(await pg.$("#sheet [data-pend-open]")), posts2);
+  const lk = await pg.evaluate(() => ({ save: document.getElementById("pay-save").disabled, amt: document.getElementById("pay-amount").value, amtDis: document.getElementById("pay-amount").disabled, rs: !!document.querySelector("#pay [data-pend-resend]") }));
+  ok(`${R} đối chiếu xong: mở lại là ô MỚI, không khóa, không giữ khoản 200.000 cũ`, !lk.save && !lk.amtDis && !lk.rs && lk.amt !== "200000", lk);
+  ok(`${R} không gửi thêm lần nào`, posts2 === 0, posts2);
   ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
   await pg.close();
 }
@@ -156,10 +158,11 @@ async function caseOrderPayUnknown(browser) {
   const txt = await pg.$eval("#saved", e => e.innerText).catch(() => "");
   ok(`${R} báo khoản trả chưa rõ`, /chưa rõ khoản/i.test(txt), txt.slice(0, 300));
   ok(`${R} không báo "khách có thêm khoản nợ"`, !/có thêm khoản nợ/i.test(txt), txt.slice(0, 300));
-  // Khóa cứng (Codex 2316084..0785853 lỗi 1): khoản trả ngay chưa rõ nằm trong sổ "lần ghi chưa rõ" của khách (gửi lại y nguyên được).
-  ok(`${R} báo khoản này nằm trong mục lần ghi chưa rõ của hồ sơ khách`, /lần ghi chưa rõ/i.test(txt), txt.slice(0, 400));
-  const pendStore = await pg.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith("hh86.pend.")).map(k => localStorage.getItem(k)).join(""));
-  ok(`${R} sổ lần ghi chưa rõ có khoản trả của đơn (cùng mã lần ghi để gửi lại)`, /"key":"pay:c1:order:/.test(pendStore) && /"req_id":"[0-9a-f-]{36}"/.test(pendStore), pendStore.slice(0, 300));
+  // Chủ duyệt 18/12/2026 (Codex soát 27d793e): không lưu bản chụp trên trình duyệt; báo người dùng xem các khoản gần nhất trong hồ sơ,
+  // ghi lại sẽ được máy chủ cảnh báo nghi trùng.
+  ok(`${R} báo xem các khoản gần nhất trong hồ sơ khách trước khi ghi lại`, /khoản gần nhất/i.test(txt) && /nghi trùng/i.test(txt), txt.slice(0, 400));
+  const pendStore = await pg.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith("hh86.pend")).length);
+  ok(`${R} không lưu bản chụp vào trình duyệt`, pendStore === 0, pendStore);
   ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
   await pg.close();
 }
