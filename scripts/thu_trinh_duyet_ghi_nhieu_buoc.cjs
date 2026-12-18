@@ -6,6 +6,7 @@
 // Máy chủ giả, dữ liệu giả. Chạy: node scripts/thu_trinh_duyet_ghi_nhieu_buoc.cjs
 const { chromium } = require("playwright");
 const dem = require("./mock_dem.cjs");
+const gia = require("./may_chu_gia.cjs");
 const http = require("http"), fs = require("fs"), path = require("path");
 
 const APP = path.join(__dirname, "..", "app");
@@ -82,15 +83,12 @@ const visibleText = pg => pg.evaluate(() => document.body.innerText);
 // Sửa đơn #101: đổi số lượng cả hai dòng. Bước 1 (dòng Mực giả) ghi được; bước 2 (dòng Tôm giả) hỏng theo "fail".
 async function caseEdit(browser, name, fail) {
   let patches = 0;
+  // Codex 0514ca9..2316084 mục 6: máy chủ giả CÓ LƯU (ghi vào db, GET đọc lại từ db); chỉ bước hỏng được chặn trước khi ghi.
+  const m = gia(Object.assign({ profiles: [prof] }, T));
   const { pg, errs } = await setup(browser, async (rt, req, u) => {
     const tbl = u.pathname.split("/").pop();
-    if (req.method() === "PATCH" && tbl === "order_lines") {
-      patches++;
-      if (patches === 2) return fail(rt);
-      return rt.fulfill({ json: { id: "l1" } });
-    }
-    if (req.method() !== "GET") return rt.fulfill({ json: { id: "x" } });
-    return serve(rt, req, u, T);
+    if (req.method() === "PATCH" && tbl === "order_lines" && ++patches === 2) return fail(rt);
+    return m.handle(rt, req, u);
   });
   const R = `[sửa đơn, bước 2 ${name}]`;
   await pg.goto(`http://localhost:${PORT}/`);
@@ -103,6 +101,8 @@ async function caseEdit(browser, name, fail) {
   await pg.waitForSelector("#oform p.error", { timeout: 10000 }).catch(() => {});
   await pg.waitForTimeout(600);
   const msg = await pg.$eval("#oform p.error", e => e.textContent).catch(() => "");
+  const l1 = m.db.order_lines.find(l => l.id === "l1"), l2 = m.db.order_lines.find(l => l.id === "l2");
+  ok(`${R} máy chủ: dòng Mực giả đã thành 8, dòng Tôm giả vẫn 10`, l1 && Number(l1.qty_ordered) === 8 && l2 && Number(l2.qty_ordered) === 10, [l1, l2]);
   return { pg, errs, R, msg, patches };
 }
 async function caseEdit504(browser) {
@@ -132,14 +132,11 @@ async function caseEditTuChoi(browser) {
 
 // Đơn mới, khách trả ngay: tạo và xác nhận đơn được, bước ghi khoản trả gặp 502.
 async function caseOrderPay(browser) {
+  const m = gia(Object.assign({ profiles: [prof] }, T));
   const { pg, errs } = await setup(browser, async (rt, req, u) => {
     const tbl = u.pathname.split("/").pop();
-    const single = /pgrst\.object/.test(req.headers()["accept"] || "");
-    if (req.method() !== "GET") {
-      if (tbl === "payments") return rt.fulfill(GW(502));
-      return rt.fulfill({ json: single ? { id: "new", order_no: 9001, grand_total: 100000, status: "delivered" } : [{ id: "new" }] });
-    }
-    return serve(rt, req, u, T);
+    if (req.method() === "POST" && tbl === "payments") return rt.fulfill(GW(502));
+    return m.handle(rt, req, u);
   });
   const R = "[đơn mới, ghi khoản trả gặp 502]";
   await pg.goto(`http://localhost:${PORT}/`);
@@ -156,6 +153,8 @@ async function caseOrderPay(browser) {
   const txt = await pg.$eval("#saved", e => e.innerText).catch(() => "");
   ok(`${R} báo khoản trả "chưa rõ" đã ghi hay chưa`, /chưa rõ khoản/i.test(txt), txt.slice(0, 300));
   ok(`${R} không nói "chưa ghi được khoản" và không bảo ghi lại`, !/chưa ghi được khoản/i.test(txt) && !/hãy ghi lại/i.test(txt), txt.slice(0, 300));
+  const created = m.db.orders.find(o => o.id !== "o1");
+  ok(`${R} máy chủ: đơn mới đã giao, tổng 100.000 tính từ dòng đã ghi; phiếu báo đúng số đơn`, !!created && created.status === "delivered" && created.grand_total === 100000 && txt.includes("#" + created.order_no), [created && created.order_no, txt.slice(0, 120)]);
   ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
   await pg.close();
 }

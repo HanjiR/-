@@ -48,7 +48,7 @@ module.exports = function mayChuGia(tables, opts) {
     const single = /pgrst\.object/.test(req.headers()["accept"] || "");
     if (!db[tbl]) db[tbl] = [];
     if (m === "GET" || m === "HEAD") {
-      if (tbl === "settings") return rt.fulfill({ json: single ? db.settings[0] : db.settings });
+      if (tbl === "settings") { const st = Array.isArray(db.settings) ? db.settings : [db.settings]; return rt.fulfill({ json: single ? st[0] : st }); }
       const rows = db[tbl].filter(r => match(r, sp));
       if (single) return rows.length === 1 ? rt.fulfill({ json: rows[0] }) : rt.fulfill({ status: 406, json: { code: "PGRST116", message: "JSON object requested, multiple (or no) rows returned", details: null, hint: null } });
       return rt.fulfill({ json: rows });

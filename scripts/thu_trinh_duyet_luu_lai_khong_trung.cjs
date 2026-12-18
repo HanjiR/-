@@ -4,6 +4,7 @@
 // Máy chủ giả, dữ liệu giả. Chạy: node scripts/thu_trinh_duyet_luu_lai_khong_trung.cjs
 const { chromium } = require("playwright");
 const dem = require("./mock_dem.cjs");
+const gia = require("./may_chu_gia.cjs");
 const http = require("http"), fs = require("fs"), path = require("path");
 
 const APP = path.join(__dirname, "..", "app");
@@ -79,28 +80,27 @@ const visibleText = pg => pg.evaluate(() => document.body.innerText);
 
 
 // Lỗi "hai người ghi cùng lúc" (máy chủ hủy bước này, không ghi gì): lời nhắc chuẩn của app là "Bấm lưu lại".
-const BUSY = rt => rt.fulfill({ status: 409, json: { code: "40001", message: "could not serialize access due to concurrent update", details: null, hint: null } });
+const BUSY_RESP = { status: 409, json: { code: "40001", message: "could not serialize access due to concurrent update", details: null, hint: null } };
 // Câu bảo lưu lại / thử lại cả biểu mẫu.
 const RESAVE = /bấm lưu lại|hãy lưu lại|lưu lại\.|thử lại/i;
 
-function server(failAt) {
-  const db = { order_line_costs: [], order_expenses: [], order_lines: [], orders: [], approve: 0, confirm: 0 };
-  let n = 0;
-  const handler = async (rt, req, u) => {
-    const tbl = u.pathname.split("/").pop(), m = req.method();
-    if (m === "GET" || m === "HEAD") return serve(rt, req, u, T);
-    const body = req.postDataJSON(), key = m + " " + tbl + (body && body.profit_approved_at ? " approve" : body && body.status ? " status" : "");
-    n++;
-    if (failAt(key, db)) return BUSY(rt);
-    const rows = Array.isArray(body) ? body : [body];
-    if (m === "POST") rows.forEach(r => db[tbl] && db[tbl].push(r));
-    if (key === "PATCH orders approve") db.approve++;
-    if (key === "PATCH orders status") db.confirm++;
-    const out = rows.map((r, i) => Object.assign({ id: r.id || tbl + "-" + n + "-" + i, order_no: 9001, grand_total: 100000, status: "confirmed" }, r));
-    const single = /pgrst\.object/.test(req.headers()["accept"] || "");
-    return rt.fulfill({ status: m === "POST" ? 201 : 200, json: single ? out[0] : out });
-  };
-  return { db, handler };
+// Codex 0514ca9..2316084 mục 6: máy chủ giả CÓ LƯU (may_chu_gia.cjs): ghi vào db, GET đọc lại từ db, câu trả lời đúng với nội dung đã gửi.
+// failAt(khóa, db): bước nào máy chủ hủy (không ghi). db.approve / db.confirm: số lần ghi duyệt lãi lỗ / xác nhận đơn đã qua.
+function server(failAt, tables) {
+  const keyOf = (m, tbl, body) => m + " " + tbl + (body && body.profit_approved_at ? " approve" : body && body.status ? " status" : "");
+  const n = { approve: 0, confirm: 0 };
+  const g = gia(Object.assign({ profiles: [prof] }, tables || T), { reject: (m, tbl, body, db) => {
+    const k = keyOf(m, tbl, body);
+    if (failAt(k, db)) return BUSY_RESP;
+    if (k === "PATCH orders approve") n.approve++;
+    if (k === "PATCH orders status") n.confirm++;
+    return null;
+  } });
+  // Số dòng MỚI do app ghi vào máy chủ (bảng ban đầu có sẵn vài dòng).
+  const base = {}; for (const k of ["order_line_costs", "order_expenses", "order_lines", "orders"]) base[k] = (g.db[k] || []).length;
+  const db = { get approve() { return n.approve; }, get confirm() { return n.confirm; } };
+  for (const k of Object.keys(base)) Object.defineProperty(db, k, { get: () => ({ length: (g.db[k] || []).length - base[k] }) });
+  return { db, handler: (rt, req, u) => g.handle(rt, req, u), raw: g.db };
 }
 async function open(browser, handler) {
   const x = await setup(browser, handler);
@@ -145,10 +145,9 @@ async function caseCost(browser) {
 // Sửa đơn: thêm dòng Tôm giả (ghi được), sửa dòng Mực giả bị máy chủ hủy. Bấm lưu lại: không thêm dòng Tôm giả lần nữa.
 async function caseEditAdd(browser) {
   let tries = 0;
-  const s = server(k => k === "PATCH order_lines" && ++tries === 1);
   const T2 = Object.assign({}, T, { order_lines: [T.order_lines[0]] });
-  const h = s.handler;
-  const { pg, errs } = await open(browser, (rt, req, u) => req.method() === "GET" ? serve(rt, req, u, T2) : h(rt, req, u));
+  const s = server(k => k === "PATCH order_lines" && ++tries === 1, T2);
+  const { pg, errs } = await open(browser, s.handler);
   const R = "[sửa đơn: thêm dòng xong, sửa dòng hỏng]";
   await pg.click('[data-oedit="o1"]'); await pg.waitForSelector('#oform:not([hidden]) [data-oqty="0"]');
   await pg.selectOption("#oedit-add", "SP02"); await pg.click("[data-oadd]"); await pg.waitForSelector('[data-oqty="1"]');
@@ -176,7 +175,7 @@ async function caseNewOrder(browser) {
   await pg.waitForSelector("#save-error:not([hidden])", { timeout: 10000 }).catch(() => {});
   await pg.waitForTimeout(500);
   const m1 = await pg.$eval("#save-error", e => e.textContent).catch(() => "");
-  ok(`${R} báo đơn đã tạo (#9001) và phần đã ghi`, /9001/.test(m1) && /đã ghi/i.test(m1), m1);
+  ok(`${R} báo đơn đã tạo (số máy chủ cấp) và phần đã ghi`, s.raw.orders.some(o => o.id !== "o1" && m1.includes("#" + o.order_no)) && /đã ghi/i.test(m1), m1);
   ok(`${R} không hướng dẫn lưu lại`, !RESAVE.test(m1.replace(/không bấm lưu đơn lần nữa[^.]*|không ghi lại/gi, "")), m1);
   const dis = await pg.$eval("#save-order", b => b.disabled).catch(() => null);
   ok(`${R} khóa nút "Lưu đơn" (bấm lần nữa sẽ tạo đơn trùng)`, dis === true, dis);
