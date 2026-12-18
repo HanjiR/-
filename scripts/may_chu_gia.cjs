@@ -10,6 +10,7 @@
 //   drop: lần ghi ĐÃ áp vào db nhưng phản hồi bị mất (trả 502, như cổng nối hỏng) — "chưa rõ" thật.
 //   reject: máy chủ từ chối, không ghi gì (trả đúng câu trả lời hàm đưa ra).
 //   delay: số mili giây chờ trước khi xử lý lần ghi (máy chủ chậm).
+//   shape: đã ghi, nhưng đổi câu trả lời (ví dụ bỏ một trường) để thử app đọc thiếu trường.
 const REQ_UNIQUE = new Set(["payments", "order_expenses", "monthly_expenses"]);
 const RESERVED = new Set(["select", "order", "limit", "offset", "columns", "on_conflict"]);
 const GW = { status: 502, headers: { "content-type": "text/html" }, body: "<html><body>502 Bad Gateway</body></html>" };
@@ -68,9 +69,14 @@ module.exports = function mayChuGia(tables, opts) {
       db[tbl].push(...out);
     } else if (m === "PATCH") {
       out = db[tbl].filter(r => match(r, sp));
-      out.forEach(r => { Object.assign(r, body); if (tbl === "order_lines" && ("qty_ordered" in body || "unit_price" in body)) r.line_amount = Math.round(Number(r.qty_ordered) * Number(r.unit_price)); });
+      out.forEach(r => { Object.assign(r, body);
+        // Máy chủ thật tính tiền đơn khi xác nhận/giao: tổng các dòng còn lại − chiết khấu (bài thử không có thu thêm).
+        if (tbl === "orders" && body.status) { const g = db.order_lines.filter(l => l.order_id === r.id && !l.removed_at).reduce((x, l) => x + Number(l.line_amount || 0), 0) - Number(r.discount_total || 0);
+          r.goods_total = g; r.grand_total = g + Number(r.surcharge_total || 0); } if (tbl === "order_lines" && ("qty_ordered" in body || "unit_price" in body)) r.line_amount = Math.round(Number(r.qty_ordered) * Number(r.unit_price)); });
     } else return rt.fulfill({ status: 405, json: { code: "PGRST000", message: "method" } });
     if (opts.drop && opts.drop(m, tbl, body, out)) return rt.fulfill(GW);
+    // shape: máy chủ ĐÃ ghi nhưng câu trả lời khác (thiếu trường…): hàm nhận bản sao các dòng, trả các dòng sẽ gửi về.
+    if (opts.shape) out = opts.shape(m, tbl, body, JSON.parse(JSON.stringify(out))) || out;
     if (single) return out.length === 1 ? rt.fulfill({ status: m === "POST" ? 201 : 200, json: out[0] }) : rt.fulfill({ status: 406, json: { code: "PGRST116", message: "JSON object requested, multiple (or no) rows returned", details: null, hint: null } });
     return rt.fulfill({ status: m === "POST" ? 201 : 200, json: out });
   }

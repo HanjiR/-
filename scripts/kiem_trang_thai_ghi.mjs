@@ -36,5 +36,13 @@ const failed = {
   "máy chủ hủy câu lệnh vì quá giờ (57014): đã hủy, không ghi": { code: "57014", message: "canceling statement due to statement timeout", httpStatus: 500 },
 };
 for (const [n, er] of Object.entries(failed)) ok(`thất bại: ${n}`, ws(er) === "failed", ws(er));
+// Codex 0514ca9..2316084 lỗi 8: trường bắt buộc theo từng thao tác.
+const mf = (d, n) => { try { return L.missingFields(d, n).join(","); } catch (e) { return "lỗi: " + e.message; } };
+ok("trường bắt buộc: đủ order_no, grand_total", mf({ order_no: 12, grand_total: 0 }, ["order_no", "grand_total"]) === "", mf({ order_no: 12, grand_total: 0 }, ["order_no", "grand_total"]));
+ok("trường bắt buộc: thiếu grand_total", mf({ order_no: 12 }, ["order_no", "grand_total"]) === "grand_total", mf({ order_no: 12 }, ["order_no", "grand_total"]));
+ok("trường bắt buộc: order_no null", mf({ order_no: null }, ["order_no"]) === "order_no", mf({ order_no: null }, ["order_no"]));
+ok("trường bắt buộc: một dòng trong danh sách thiếu id", mf([{ id: "a" }, {}], ["id"]) === "id", mf([{ id: "a" }, {}], ["id"]));
+ok("trường bắt buộc: danh sách rỗng là thiếu", mf([], ["id"]) === "id", mf([], ["id"]));
+ok("trường bắt buộc: không đòi trường nào thì đủ", mf({}, []) === "", mf({}, []));
 console.log(`Phân loại lỗi ghi (logic): ${pass} đạt, ${fail} không đạt`);
 process.exit(fail ? 1 : 0);

@@ -72,10 +72,21 @@
   }
   // Ghi cần kết quả (Codex d210c5c..0514ca9 lỗi 2, 17/12/2026): mọi lần ghi đều hỏi lại dòng vừa ghi (select) hoặc hàm trả json.
   // Máy chủ trả 2xx mà không có kết quả (phản hồi rỗng, thiếu dòng) thì máy chủ CÓ THỂ đã ghi: coi là "chưa rõ", không bảo ghi lại.
-  async function mustW(promise) {
+  // Codex 0514ca9..2316084 lỗi 8 (18/12/2026): kết quả phải có ĐỦ các trường mà thao tác dùng để đi tiếp (need). Không truyền need thì
+  // lấy đúng các cột đã hỏi lại (select) của câu ghi. Thiếu trường (không có, null) là "chưa rõ": không đi tiếp bước sau.
+  function selectedCols(q) {
+    try {
+      const s = q && q.url && q.url.searchParams ? q.url.searchParams.get("select") : null;
+      return s ? s.split(",").map(x => x.trim()).filter(x => /^[a-z_][a-z0-9_]*$/.test(x)) : [];
+    } catch (_) { return []; }
+  }
+  async function mustW(promise, need) {
+    const cols = need || selectedCols(promise);
     const data = await must(promise);
     if (data === null || data === undefined || (Array.isArray(data) && !data.length))
       throw Object.assign(new Error("HH86_NO_RESULT"), { hh86Unreadable: true });
+    const miss = L.missingFields(data, cols);
+    if (miss.length) throw Object.assign(new Error("HH86_NO_RESULT"), { hh86Unreadable: true, hh86Missing: miss });
     return data;
   }
   // Máy chủ chặn ghi trùng (Codex 0514ca9..2316084 lỗi 1-3, chủ duyệt 18/12/2026): khoản thu, chi phí đơn, chi phí tháng mang mã lần ghi
@@ -89,7 +100,7 @@
       const txt = er && typeof er === "object" ? `${er.message || ""} ${er.details || ""}` : "";
       if (!(row.req_id && er && er.code === "23505" && txt.includes(table + "_req_id_key"))) throw er;
       const cols = [...new Set(sel.split(",").map(x => x.trim()).concat(keys))].join(", ");
-      const got = await mustW(sb.from(table).select(cols).eq("req_id", row.req_id).single());
+      const got = await mustW(sb.from(table).select(cols).eq("req_id", row.req_id).single(), sel.split(",").map(x => x.trim()));
       for (const k of keys) {
         const a = row[k] === undefined ? null : row[k], b = got[k] === undefined ? null : got[k];
         if (String(a) !== String(b)) throw Object.assign(new Error("HH86_REQ_ID_CONFLICT"), { code: "P0001", httpStatus: 400 });
@@ -3404,7 +3415,8 @@
       // Lấy toàn bộ mã đang có (kể cả khách mình không thấy thì máy chủ vẫn chặn trùng) rồi tạo mã kế tiếp.
       const code = L.nextCustomerCode(D.customers.map(c => c.code));
       const row = await mustW(sb.from("customers").insert({ code, name, phone, group_code: group, owner_id: me.id, status: "active" })
-        .select("id, code, name, group_code, owner_id, status, phone, area, delivery_place, manual_cycle_days, pay_days, surcharge_bp").single());
+        .select("id, code, name, group_code, owner_id, status, phone, area, delivery_place, manual_cycle_days, pay_days, surcharge_bp").single(),
+        ["id", "code", "name", "group_code", "status"]);
       const c = { id: row.id, code: row.code, name: row.name, group: row.group_code, phone: row.phone || "", area: row.area,
         status: row.status, owner: me.full_name, debt: 0, debtDue: null, lastBuy: null, orderCount: 0, medianCycle: null,
         manualCycle: null, surchargeBp: row.surcharge_bp, payDays: row.pay_days, usual: null, deliveryPlace: row.delivery_place,

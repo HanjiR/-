@@ -67,6 +67,21 @@
     return UNKNOWN_MSG.test(String((er && er.message) || er || "")) ? "unknown" : "failed";
   }
 
+  // Trường bắt buộc của kết quả một lần ghi (Codex 0514ca9..2316084 lỗi 8, 18/12/2026): mỗi thao tác cần đúng những trường nó dùng
+  // để đi tiếp (ví dụ tạo đơn cần order_no, xác nhận đơn cần order_no và grand_total). Trả danh sách trường thiếu (không có, null,
+  // hoặc số không đọc được) trên mọi dòng kết quả; rỗng là đủ. Thiếu thì lần ghi là "chưa rõ": máy chủ đã nhận nhưng app không đọc được.
+  function missingFields(data, need) {
+    if (!need || !need.length) return [];
+    const rows = Array.isArray(data) ? data : [data];
+    if (!rows.length) return need.slice();
+    const miss = new Set();
+    for (const r of rows) for (const k of need) {
+      const v = r && typeof r === "object" ? r[k] : undefined;
+      if (v === undefined || v === null || v === "" || (typeof v === "number" && !Number.isFinite(v))) miss.add(k);
+    }
+    return [...miss];
+  }
+
   // Gom dữ liệu thô từ Supabase thành dữ liệu cho 2 màn hình.
   function buildModel(raw, today) {
     const groups = raw.groups.filter(g => g.is_active).map(g => ({
@@ -1400,7 +1415,7 @@
     return { name: v("shop_name"), address: v("shop_address"), phone: v("shop_phone"), tax: v("shop_tax_code"), bank };
   }
 
-  root.HH86Logic = { BUILD: /* hh86-build */ "__HH86_BUILD__", writeStatus, lateCheckDate, paidNowAmount, auditChanges, auditRange, cancelReturnReport, orderMatches, parseQuery, wideQuery, orderDates, ORDER_FILTERS, orderList, orderListDay, periodOrderProfit, orderKind, orderChanged, RETAIL_GROUP, BANK_BINS, crc16, transferInfo, transferNote, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
+  root.HH86Logic = { BUILD: /* hh86-build */ "__HH86_BUILD__", writeStatus, missingFields, lateCheckDate, paidNowAmount, auditChanges, auditRange, cancelReturnReport, orderMatches, parseQuery, wideQuery, orderDates, ORDER_FILTERS, orderList, orderListDay, periodOrderProfit, orderKind, orderChanged, RETAIL_GROUP, BANK_BINS, crc16, transferInfo, transferNote, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
     todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, suggestPayer, returnSources, missingReturned, customerEvents, timelineDays, adjustmentGroups, effectiveLines, effKg, adjustGoods, activePrices, lineLeft, onePriceViolation, bearsGoods, tsKey, RETURN_DAYS,
