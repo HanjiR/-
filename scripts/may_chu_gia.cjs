@@ -54,6 +54,9 @@ module.exports = function mayChuGia(tables, opts) {
     deposit_uses: () => ({ customer_id: null, order_id: null, status: "approved", note: null, req_id: null }),
     refunds: () => ({ payment_id: null, note: null, status: "approved", req_id: null }),
     order_lines: () => ({ removed_at: null, price_source: "group", line_amount: null }),
+    // Như bảng contacts thật (migration phan1_lan_lien_he): các cột được phép trống trả null.
+    contacts: () => ({ contacted_at: new Date().toISOString(), channel: "call", response_code: null, customer_said: null, next_step: null, call_back_on: null,
+      promised_pay_on: null, outcome: null, lost_reason: null, care_step: null, created_by: opts.uid || null }),
     orders: () => ({ status: "draft", order_no: 9000 + (++seq), goods_total: 0, surcharge_total: 0, grand_total: 0, discount_total: 0, surcharge_bp: 0,
       delivery_on: null, delivery_place: null, delivered_at: null, delivered_by: null, shipping_payer: "unknown", shipping_cost: null,
       cancel_requested_at: null, cancel_requested_by: null, cancel_reason: null, cancel_reason_code: null, cancel_kind: null, cancelled_at: null, cancelled_by: null,

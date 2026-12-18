@@ -20,7 +20,10 @@
     return s;
   }
   const nf = new Intl.NumberFormat("vi-VN");
-  const money = v => nf.format(v) + " " + t("common.currency");
+  // Codex 2316084..0785853 lỗi 5 (18/12/2026): không bao giờ in NaN / Infinity / số tiền đọc sai kiểu; in "không rõ" thay vào.
+  // (null giữ như cũ là 0: Intl in null thành 0, nhiều chỗ hiển thị dựa vào đó.)
+  const money = v => { const n = v === null ? 0 : typeof v === "number" ? v : typeof v === "string" && /^-?\d+$/.test(v.trim()) ? Number(v) : NaN;
+    return Number.isFinite(n) ? nf.format(n) + " " + t("common.currency") : t("common.na"); };
   const pct = bp => nf.format(bp / 100);
   const esc = s => String(s === null || s === undefined ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   // Giờ và ngày theo giờ Việt Nam từ một mốc thời gian của máy chủ.
@@ -971,6 +974,8 @@
 
   // ---------- Màn Hôm nay (phần 1): Gọi, Đã nhắc, Hẹn ngày, Ghi phản hồi ----------
   const CONTACT_COLS = "id, customer_id, contacted_at, task_group, action, channel, response_code, customer_said, next_step, call_back_on, promised_pay_on, outcome, lost_reason, created_by";
+  const CONTACT_NEED = ["id", "customer_id", "contacted_at", "task_group", "action", "channel", "response_code?", "customer_said?", "next_step?",
+    "call_back_on?", "promised_pay_on?", "outcome?", "lost_reason?", "created_by?"];
   const GROUPS = ["debt", "buy", "care"];
   const CHANNELS = ["call", "zalo", "facebook", "shop"];
   const RESP = { debt: ["d1", "d2", "d3", "d4", "d5", "d6"], buy: ["b1", "b2", "b3", "b4", "b5", "b6"], care: ["c1", "c2", "c3", "c4", "c5", "c6"] };
@@ -1112,7 +1117,9 @@
     renderTodayRecon();
   }
   async function addContact(row) {
-    const saved = await mustW(sb.from("contacts").insert(row).select(CONTACT_COLS).single());
+    // Codex 2316084..0785853 lỗi 5: chỉ đòi các cột NOT NULL của bảng contacts (migration phan1_lan_lien_he); cột được phép trống
+    // (lời khách, bước tiếp, ngày hẹn…) phải có trong kết quả nhưng null là bình thường, không phải "chưa rõ".
+    const saved = await mustW(sb.from("contacts").insert(row).select(CONTACT_COLS).single(), CONTACT_NEED);
     D.contacts.unshift(saved);
     return saved;
   }
@@ -2216,7 +2223,7 @@
     // Yêu cầu và cước ghi trong một lần gọi máy chủ, cùng một giao dịch. Mã lần ghi tạo một lần khi mở ô;
     // chưa rõ thì ô khóa cứng, gửi lại y nguyên (cùng mã): máy chủ trả kết quả cũ, không ghi lặp.
     const notice = t(direct ? "rev.doneDirect." + of.kind : "rev.doneRequest", { no: o.no }) + shipSavedText(ship);
-    const snap = oformSnap(o, { kind: "rpc", fn: "hh86_ghi_huy_giao", need: ["status"],
+    const snap = oformSnap(o, { kind: "rpc", fn: "hh86_ghi_huy_giao", need: ["status", "repeat"],
       body: { p_id: of.reqId, p_order: o.id, p_kind: of.kind, p_reason: r, p_code: of.code || null,
         p_cancel_kind: of.kind === "cancel_order" ? of.cancelKind : null, p_status: direct ? "approved" : "pending", p_ship: ship },
       notices: { any: notice }, title: t("pend.kind.reverse", { no: o.no }),
@@ -2341,7 +2348,7 @@
       // Chưa rõ thì ô khóa cứng; gửi lại y nguyên (cùng mã) không kiểm lại số lượng còn lại ở app: máy chủ kiểm mã trước (đã có thì
       // trả kết quả cũ), rồi mới kiểm số lượng (Codex 2316084..0785853 lỗi 1).
       const notices = { approved: t("adj.savedApproved", { no: o.no }) + shipSavedText(ship), pending: t("adj.savedPending", { no: o.no }) + shipSavedText(ship) };
-      const snap = oformSnap(o, { kind: "rpc", fn: "hh86_ghi_tra_hang", need: ["status"],
+      const snap = oformSnap(o, { kind: "rpc", fn: "hh86_ghi_tra_hang", need: ["status", "repeat"],
         body: { p_id: of.reqId, p_line: line.id, p_qty: q, p_reason: r, p_code: of.code || null, p_status: st.status || "pending", p_ship: ship },
         notices, title: t("pend.kind.ret", { no: o.no, qty: q + " " + unitText(line.unit), sku: productOf(line.sku).name }),
         view: [["pend.v.kind", t("adj.kind.return")], ["pend.v.line", productOf(line.sku).name], ["pend.v.qty", q + " " + unitText(line.unit)], ["pend.v.reason", r]].concat(shipView(ship)) });

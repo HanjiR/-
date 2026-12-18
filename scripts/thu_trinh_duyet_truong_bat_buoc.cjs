@@ -164,10 +164,46 @@ async function caseOrderNo(browser) {
   await pg.close();
 }
 
+// Codex 2316084..0785853 lỗi 5, 8: kiểm KIỂU, không chỉ có/không. grand_total là chuỗi "abc" (máy chủ hỏng, cổng trung gian đổi kiểu…):
+// mã cũ coi là đủ, tính tiền trả ngay ra NaN. Phải là "chưa rõ", không ghi khoản trả, không in NaN.
+async function caseGrandText(browser) {
+  const m = gia(T, { shape: (meth, tbl, body, out) => meth === "PATCH" && tbl === "orders" && body && body.status ? out.map(r => { r.grand_total = "abc"; return r; }) : out });
+  const { pg, errs } = await open(browser, m);
+  const R = "[F3. bước giao trả grand_total = \"abc\", khách trả ngay]";
+  await startOrder(pg, true);
+  const x = await saveAndRead(pg);
+  const pays = m.log.filter(e => e.m === "POST" && e.tbl === "payments");
+  ok(`${R} không ghi khoản trả`, pays.length === 0, pays.map(e => e.body));
+  ok(`${R} báo chưa rõ`, /chưa rõ/i.test(x.err + x.saved), (x.err + x.saved).slice(0, 400));
+  ok(`${R} không in "undefined" hay "NaN"`, !/undefined|NaN/.test(x.body), (x.err + x.saved).slice(0, 400));
+  ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
+  await pg.close();
+}
+// addContact: máy chủ ghi đúng, các cột được phép trống trả null (như bảng thật). Mã cũ đòi MỌI cột đã hỏi lại phải khác null nên
+// báo "chưa rõ"/không ghi được dù đã ghi. Phải báo đã ghi, thêm đúng một lần liên hệ.
+async function caseContact(browser) {
+  const T2 = JSON.parse(JSON.stringify(T));
+  T2.receivable_balances[0].due_on = old;
+  T2.contacts = [];
+  const m = gia(T2, { uid: U });
+  const { pg, errs } = await open(browser, m);
+  const R = "[F4. ghi \"Đã nhắc\", các cột được phép trống trả null]";
+  await pg.click('[data-screen="today"]').catch(() => {});
+  await pg.waitForSelector('li.task[data-task="c1"] [data-remind]', { timeout: 10000 });
+  await pg.click('li.task[data-task="c1"] [data-remind]');
+  await pg.waitForTimeout(1200);
+  const txt = await pg.evaluate(() => document.body.innerText);
+  const posts = m.log.filter(e => e.m === "POST" && e.tbl === "contacts");
+  ok(`${R} gửi đúng một lần`, posts.length === 1, posts.length);
+  ok(`${R} báo đã ghi, không báo lỗi/chưa rõ`, /Đã ghi nhắc/.test(txt) && !/chưa rõ|Chưa lưu được/i.test(txt), txt.slice(0, 600));
+  ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
+  await pg.close();
+}
+
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
-  for (const c of [caseGrand, caseOrderNo]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
+  for (const c of [caseGrand, caseOrderNo, caseGrandText, caseContact]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
   await browser.close(); srv.close();
   console.log(`Bộ thử trình duyệt Thiếu trường bắt buộc: ${pass}/${pass + fail} đạt`);
   process.exit(fail ? 1 : 0);

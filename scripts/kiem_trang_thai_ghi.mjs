@@ -44,5 +44,29 @@ ok("trường bắt buộc: order_no null", mf({ order_no: null }, ["order_no"])
 ok("trường bắt buộc: một dòng trong danh sách thiếu id", mf([{ id: "a" }, {}], ["id"]) === "id", mf([{ id: "a" }, {}], ["id"]));
 ok("trường bắt buộc: danh sách rỗng là thiếu", mf([], ["id"]) === "id", mf([], ["id"]));
 ok("trường bắt buộc: không đòi trường nào thì đủ", mf({}, []) === "", mf({}, []));
+// Codex 2316084..0785853 lỗi 5, 8: kiểm KIỂU và CẤU TRÚC theo từng thao tác, kể cả RPC.
+const RPC = ["status", "repeat"];
+ok("RPC trả {} (HTTP 200): thiếu status, repeat", mf({}, RPC) === "status,repeat", mf({}, RPC));
+ok("RPC trả status là số: thiếu status", mf({ status: 1, repeat: false }, RPC) === "status", mf({ status: 1, repeat: false }, RPC));
+ok("RPC thiếu repeat: chưa rõ", mf({ status: "approved" }, RPC) === "repeat", mf({ status: "approved" }, RPC));
+ok("RPC repeat là chuỗi \"false\": thiếu repeat", mf({ status: "approved", repeat: "false" }, RPC) === "repeat", mf({ status: "approved", repeat: "false" }, RPC));
+ok("RPC đủ: approved, repeat false", mf({ status: "approved", repeat: false }, RPC) === "", mf({ status: "approved", repeat: false }, RPC));
+ok("RPC trả chuỗi thay đối tượng: thiếu", mf("ok", RPC) === "status,repeat", mf("ok", RPC));
+ok("RPC trả true: thiếu", mf(true, ["status"]) === "status", mf(true, ["status"]));
+ok("danh sách có phần tử không phải đối tượng: thiếu", mf([{ id: "a" }, 5], ["id"]) === "id", mf([{ id: "a" }, 5], ["id"]));
+ok("grand_total là chuỗi \"abc\": thiếu", mf({ order_no: 1, grand_total: "abc" }, ["order_no", "grand_total"]) === "grand_total", null);
+ok("grand_total là chuỗi số \"100\": thiếu (phải là số nguyên)", mf({ order_no: 1, grand_total: "100" }, ["order_no", "grand_total"]) === "grand_total", null);
+ok("grand_total lẻ 1,5: thiếu", mf({ order_no: 1, grand_total: 1.5 }, ["grand_total"]) === "grand_total", null);
+ok("grand_total NaN: thiếu", mf({ grand_total: NaN }, ["grand_total"]) === "grand_total", null);
+ok("amount âm vẫn là số nguyên hợp lệ", mf({ amount: -5000 }, ["amount"]) === "", null);
+ok("status rỗng toàn dấu cách: thiếu", mf({ status: "  " }, ["status"]) === "status", null);
+// addContact: chỉ cột NOT NULL là bắt buộc; cột được phép trống ("tên?") null là đủ, nhưng phải có trong kết quả.
+const CN = ["id", "customer_id", "contacted_at", "task_group", "action", "channel", "response_code?", "customer_said?", "next_step?", "call_back_on?", "promised_pay_on?", "outcome?", "lost_reason?", "created_by?"];
+const ct = { id: "x1", customer_id: "c1", contacted_at: "2026-12-18T03:00:00Z", task_group: "debt", action: "reminded", channel: "call", response_code: null, customer_said: null,
+  next_step: null, call_back_on: null, promised_pay_on: null, outcome: null, lost_reason: null, created_by: null };
+ok("liên hệ: cột được phép trống là null vẫn đủ", mf(ct, CN) === "", mf(ct, CN));
+ok("liên hệ: thiếu hẳn cột được phép trống (cấu trúc sai) là thiếu", mf(Object.assign({}, ct, { outcome: undefined }), CN) === "outcome", null);
+ok("liên hệ: thiếu task_group là thiếu", mf(Object.assign({}, ct, { task_group: null }), CN) === "task_group", null);
+ok("liên hệ: contacted_at không phải thời điểm là thiếu", mf(Object.assign({}, ct, { contacted_at: "hôm qua" }), CN) === "contacted_at", null);
 console.log(`Phân loại lỗi ghi (logic): ${pass} đạt, ${fail} không đạt`);
 process.exit(fail ? 1 : 0);

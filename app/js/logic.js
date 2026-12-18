@@ -68,17 +68,46 @@
   }
 
   // Trường bắt buộc của kết quả một lần ghi (Codex 0514ca9..2316084 lỗi 8, 18/12/2026): mỗi thao tác cần đúng những trường nó dùng
-  // để đi tiếp (ví dụ tạo đơn cần order_no, xác nhận đơn cần order_no và grand_total). Trả danh sách trường thiếu (không có, null,
-  // hoặc số không đọc được) trên mọi dòng kết quả; rỗng là đủ. Thiếu thì lần ghi là "chưa rõ": máy chủ đã nhận nhưng app không đọc được.
+  // để đi tiếp (ví dụ tạo đơn cần order_no, xác nhận đơn cần order_no và grand_total). Trả danh sách trường thiếu trên mọi dòng
+  // kết quả; rỗng là đủ. Thiếu thì lần ghi là "chưa rõ": máy chủ đã nhận nhưng app không đọc được.
+  // Codex 2316084..0785853 lỗi 5, 8 (18/12/2026): kiểm cả KIỂU và CẤU TRÚC, không chỉ có/không:
+  //   - kết quả phải là một đối tượng (hoặc danh sách đối tượng); {} hay chuỗi, số, true… thì thiếu mọi trường;
+  //   - "tên" là trường bắt buộc: phải có, khác null, đúng kiểu theo tên (FIELD_TYPES; số tiền là số nguyên, mã là chuỗi…);
+  //   - "tên?" là trường được phép trống (theo migration, cột cho phép null): phải CÓ trong kết quả, null được, có giá trị thì đúng kiểu.
+  //   Ví dụ grand_total là "abc", 1.5 hay "100" (chuỗi) thì thiếu grand_total ("chưa rõ"), không bao giờ in NaN.
+  const isMoneyInt = v => typeof v === "number" && Number.isSafeInteger(v);
+  const isText = v => typeof v === "string" && v.trim() !== "";
+  const FIELD_TYPES = {
+    uuid: ["id", "customer_id", "order_id", "payment_id", "owner_id", "created_by", "category_id", "order_line_id", "adjustment_id", "reversal_id", "req_id"],
+    int: ["order_no", "grand_total", "goods_total", "surcharge_total", "discount_total", "amount", "goods_change", "surcharge_change", "surcharge_bp",
+      "shipping_cost", "cost", "manual_cycle_days", "pay_days"],
+    text: ["status", "code", "name", "group_code", "sku", "task_group", "action", "channel", "kind", "method"],
+    time: ["contacted_at", "created_at", "paid_on", "delivered_at"],
+    bool: ["repeat", "is_deposit", "is_active"],
+  };
+  // Mã (id, *_id): chuỗi không rỗng (máy chủ thật trả uuid; không đòi đúng dạng uuid để không chặn nhầm khi khóa là mã chữ như sku).
+  const FIELD_CHECK = { uuid: isText, int: isMoneyInt, text: isText,
+    time: v => typeof v === "string" && !Number.isNaN(Date.parse(v)), bool: v => typeof v === "boolean" };
+  const typeOfField = k => Object.keys(FIELD_TYPES).find(ty => FIELD_TYPES[ty].includes(k)) || null;
+  function fieldOk(k, v) {
+    if (v === undefined || v === null || v === "") return false;
+    if (typeof v === "number" && !Number.isFinite(v)) return false;
+    const ty = typeOfField(k);
+    return ty ? FIELD_CHECK[ty](v) : true;
+  }
   function missingFields(data, need) {
     if (!need || !need.length) return [];
     const rows = Array.isArray(data) ? data : [data];
-    if (!rows.length) return need.slice();
+    const names = need.map(k => String(k).replace(/\?$/, ""));
+    if (!rows.length) return names;
     const miss = new Set();
-    for (const r of rows) for (const k of need) {
-      const v = r && typeof r === "object" ? r[k] : undefined;
-      if (v === undefined || v === null || v === "" || (typeof v === "number" && !Number.isFinite(v))) miss.add(k);
-    }
+    for (const r of rows) need.forEach((spec, i) => {
+      const k = names[i], opt = /\?$/.test(String(spec));
+      if (!r || typeof r !== "object" || Array.isArray(r) || !Object.prototype.hasOwnProperty.call(r, k)) { miss.add(k); return; }
+      const v = r[k];
+      if (opt && v === null) return;
+      if (!fieldOk(k, v)) miss.add(k);
+    });
     return [...miss];
   }
 
