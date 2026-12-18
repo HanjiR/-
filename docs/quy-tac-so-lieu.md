@@ -19,7 +19,10 @@ Chi tiết từng quyết định nằm ở `docs/plan.md`. File này chỉ gi�
    **Khi nào tạo khoản phải thu** (sửa 18/12/2026 cho khớp mã, Codex soát `2316084`):
    - **đơn đã giao: luôn tạo đúng một khoản phải thu lúc giao**, kể cả khi tổng phải thu là 0 đ (ví dụ chiết khấu 100%); khoản 0 đ không làm đổi công nợ và không có QR (A10);
    - **cước gửi/hoàn khách chịu**: số tiền cước luôn lớn hơn 0 (máy chủ chặn cước 0 đ hay âm), nên khoản phải thu cước luôn lớn hơn 0;
-   - **hàng hỏng khách chịu** (khoản riêng nguồn "hàng hỏng"): **chỉ tạo khi lớn hơn 0**; 0 đ thì không tạo.
+   - **hàng hỏng khách chịu** (khoản riêng nguồn "hàng hỏng") có **hai đường tạo khác nhau** (sửa 18/12/2026, Codex soát `0785853`, lỗi 9):
+     - **(a) Ghi thẳng ở lần "Hủy việc giao"** (dòng hàng trả về không gắn lần trả, nghĩa là ghi trong ô hủy giao, chọn "bỏ" và "khách chịu"): **mỗi dòng hàng trả về tạo ngay đúng một khoản**, số tiền = làm tròn(số lượng × đơn giá của dòng hàng) + phụ phí. Đường này **không có chốt "lớn hơn 0"**: dòng hàng có đơn giá 0 đ thì khoản tạo ra là 0 đ (không đổi công nợ, không có QR).
+     - **(b) Từ một lần trả hàng trước đó** (dòng hàng trả về gắn với lần trả): khi đơn còn giao, phần khách chịu nằm **trong** điều chỉnh của đơn, không có khoản riêng. Chỉ khi **"Hủy cả đơn"** được duyệt ("Đưa về chưa giao" bị chặn khi đơn đã có điều chỉnh được duyệt, nên không đi đường này) thì máy chủ tính lại tổng phần khách chịu của các dòng hàng trả về đó và **chỉ tạo khoản riêng khi lớn hơn 0**; 0 đ thì không tạo.
+     Bài thử: `supabase/tests/phieu_may_chu/kich_ban.sql` ca 12a–12f.
    Không có khoản phải thu âm.
    **Hàng hỏng khách chịu không được đếm hai lần** (sửa 17/12/2026, Codex soát `3f471f7`): khi đơn vẫn còn (đã giao), phần hàng hỏng khách chịu được tính **qua điều chỉnh** trên đơn (dòng điều chỉnh cộng lại tiền của phần hàng trả về mà khách chịu) — nó nằm trong phải thu của chính đơn đó, **không cộng thêm một khoản phải thu độc lập**. Chỉ khi đơn không còn phải thu tiền hàng (đơn "Đưa về chưa giao", "Hủy cả đơn", hoặc đã hủy) thì phần khách chịu mới đứng thành khoản phải thu riêng (nguồn "hàng hỏng").
    Điều chỉnh chờ duyệt hoặc bị từ chối không làm đổi nợ.

@@ -205,5 +205,52 @@ update public.orders set status = 'delivered' where id = '20000000-0000-0000-000
 insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status) values ('30000000-0000-0000-0000-000000000110', 'price_change', -30000, 'Đổi giá (giả)', 'approved');
 select t.inv('10 giảm giá, không chiết khấu', t.ph('20000000-0000-0000-0000-000000000110'));
 select t.split('10 giảm giá, không chiết khấu', t.ph('20000000-0000-0000-0000-000000000110'), -30000, 0);
+-- ===== Ca 12: hai đường tạo khoản phải thu hàng hỏng khách chịu (quy tắc A1; Codex soát 2316084..0785853 lỗi 9) =====
+-- (a) ghi thẳng ở lần "Hủy việc giao": mỗi dòng tạo ngay một khoản, KHÔNG có chốt "lớn hơn 0" (đơn giá 0 đ → khoản 0 đ).
+-- (b) từ lần trả hàng trước đó: chỉ khi việc giao bị hủy mới tách khoản riêng, và CHỈ tạo khi lớn hơn 0.
+create function t.order1(oid uuid, lid uuid, qty numeric, price bigint) returns void language plpgsql as $$
+begin
+  insert into public.orders (id, customer_id, status, delivery_on) values (oid, '10000000-0000-0000-0000-0000000000a1', 'draft', private.vn_today());
+  insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values (lid, oid, 'T-CM-1', qty, price, 'manual');
+  update public.orders set status = 'confirmed' where id = oid;
+  update public.orders set status = 'delivered' where id = oid;
+end $$;
+create function t.dmg(oid uuid) returns table (n bigint, g bigint) language sql as $$
+  select count(*), coalesce(sum(goods_amount), 0) from public.receivables where order_id = oid and source_kind = 'damage' and voided_at is null $$;
+select t.order1('20000000-0000-0000-0000-000000000121', '30000000-0000-0000-0000-000000000121', 1, 0);
+insert into public.delivery_reversals (id, order_id, kind, reason, reason_code, status)
+  values ('40000000-0000-0000-0000-000000000121', '20000000-0000-0000-0000-000000000121', 'undo_delivery', 'Hàng quay về (giả)', 'other', 'approved');
+insert into public.returned_goods (order_id, reversal_id, order_line_id, qty, condition, payer)
+  values ('20000000-0000-0000-0000-000000000121', '40000000-0000-0000-0000-000000000121', '30000000-0000-0000-0000-000000000121', 1, 'discard', 'customer');
+select t.ok('12a đường (a), đơn giá 0 đ: tạo đúng một khoản hàng hỏng 0 đ (không có chốt lớn hơn 0)',
+  (select n = 1 and g = 0 from t.dmg('20000000-0000-0000-0000-000000000121')), (select format('%s khoản, %s đ', n, g) from t.dmg('20000000-0000-0000-0000-000000000121')));
+select t.order1('20000000-0000-0000-0000-000000000122', '30000000-0000-0000-0000-000000000122', 1, 100000);
+insert into public.delivery_reversals (id, order_id, kind, reason, reason_code, status)
+  values ('40000000-0000-0000-0000-000000000122', '20000000-0000-0000-0000-000000000122', 'undo_delivery', 'Hàng quay về (giả)', 'other', 'approved');
+insert into public.returned_goods (order_id, reversal_id, order_line_id, qty, condition, payer)
+  values ('20000000-0000-0000-0000-000000000122', '40000000-0000-0000-0000-000000000122', '30000000-0000-0000-0000-000000000122', 1, 'discard', 'customer');
+select t.ok('12b đường (a), 1 kg × 100.000: tạo đúng một khoản 100.000',
+  (select n = 1 and g = 100000 from t.dmg('20000000-0000-0000-0000-000000000122')), (select format('%s khoản, %s đ', n, g) from t.dmg('20000000-0000-0000-0000-000000000122')));
+select t.order1('20000000-0000-0000-0000-000000000123', '30000000-0000-0000-0000-000000000123', 2, 0);
+insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason, reason_code, status)
+  values ('50000000-0000-0000-0000-000000000123', '30000000-0000-0000-0000-000000000123', 'return', -1, 'Hàng lỗi (giả)', 'defective', 'approved');
+insert into public.returned_goods (order_id, order_line_id, adjustment_id, qty, condition, payer)
+  values ('20000000-0000-0000-0000-000000000123', '30000000-0000-0000-0000-000000000123', '50000000-0000-0000-0000-000000000123', 1, 'discard', 'customer');
+select t.ok('12c đường (b), đơn còn giao: chưa có khoản riêng', (select n = 0 from t.dmg('20000000-0000-0000-0000-000000000123')));
+insert into public.delivery_reversals (order_id, kind, reason, reason_code, cancel_kind, status)
+  values ('20000000-0000-0000-0000-000000000123', 'cancel_order', 'Hủy (giả)', 'changed_mind', 'failed_delivery', 'approved');
+select t.ok('12d đường (b), đơn giá 0 đ, hủy cả đơn: phần khách chịu 0 đ nên KHÔNG tạo khoản',
+  (select n = 0 from t.dmg('20000000-0000-0000-0000-000000000123')), (select format('%s khoản, %s đ', n, g) from t.dmg('20000000-0000-0000-0000-000000000123')));
+select t.order1('20000000-0000-0000-0000-000000000124', '30000000-0000-0000-0000-000000000124', 2, 100000);
+insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason, reason_code, status)
+  values ('50000000-0000-0000-0000-000000000124', '30000000-0000-0000-0000-000000000124', 'return', -1, 'Hàng lỗi (giả)', 'defective', 'approved');
+insert into public.returned_goods (order_id, order_line_id, adjustment_id, qty, condition, payer)
+  values ('20000000-0000-0000-0000-000000000124', '30000000-0000-0000-0000-000000000124', '50000000-0000-0000-0000-000000000124', 1, 'discard', 'customer');
+select t.ok('12e đường (b), 100.000/kg, đơn còn giao: chưa có khoản riêng', (select n = 0 from t.dmg('20000000-0000-0000-0000-000000000124')));
+insert into public.delivery_reversals (order_id, kind, reason, reason_code, cancel_kind, status)
+  values ('20000000-0000-0000-0000-000000000124', 'cancel_order', 'Hủy (giả)', 'changed_mind', 'failed_delivery', 'approved');
+select t.ok('12f đường (b), 100.000/kg, hủy cả đơn: tạo đúng một khoản 100.000',
+  (select n = 1 and g = 100000 from t.dmg('20000000-0000-0000-0000-000000000124')), (select format('%s khoản, %s đ', n, g) from t.dmg('20000000-0000-0000-0000-000000000124')));
+
 reset role;
 select t.ok('8 hàm chỉ đọc: khai báo STABLE, không ghi', (select provolatile = 's' from pg_proc where proname = 'hh86_phieu'));
