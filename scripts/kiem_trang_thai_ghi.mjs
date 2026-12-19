@@ -77,5 +77,17 @@ ok("bảng khóa số: id dạng chữ là thiếu", mt({ id: "7" }, ["id"], "or
 ok("bảng khóa uuid (payments): id số là thiếu", mt({ id: 7 }, ["id"], "payments") === "id", null);
 ok("bảng khóa uuid (payments): id chuỗi là đủ", mt({ id: "a1b2" }, ["id"], "payments") === "", null);
 ok("category_id (expense_categories, bigint) là số: đủ", mt({ category_id: 7 }, ["category_id"], "monthly_expenses") === "", null);
+// Codex 0785853..27d793e lỗi 7, 8: trạng thái phải thuộc tập hợp lệ của bảng; thao tác cần MỘT đối tượng mà nhận mảng là "chưa rõ".
+const mo = (d, n, tb, one) => { try { return L.missingFields(d, n, tb, one).join(","); } catch (e) { return "lỗi: " + e.message; } };
+ok("khoản thu: trạng thái lạ (approved không có ở payments) là thiếu", mo({ status: "approved" }, ["status"], "payments") === "status", mo({ status: "approved" }, ["status"], "payments"));
+ok("khoản thu: confirmed / pending / rejected đều hợp lệ", ["confirmed", "pending", "rejected"].every(v => mo({ status: v }, ["status"], "payments") === ""), null);
+ok("trừ cọc: trạng thái 'ok' là thiếu", mo({ status: "ok" }, ["status"], "deposit_uses") === "status", null);
+ok("trừ cọc / hoàn tiền: approved / pending / rejected hợp lệ", ["approved", "pending", "rejected"].every(v => mo({ status: v }, ["status"], "deposit_uses") === "" && mo({ status: v }, ["status"], "refunds") === ""), null);
+ok("hoàn tiền: confirmed (của payments) là thiếu", mo({ status: "confirmed" }, ["status"], "refunds") === "status", null);
+ok("trả hàng (hàm hh86_ghi_tra_hang): trạng thái 'done' là thiếu", mo({ status: "done", repeat: false }, ["status", "repeat"], "rpc:hh86_ghi_tra_hang", true) === "status", null);
+ok("trả hàng: rejected + repeat hợp lệ", mo({ status: "rejected", repeat: true }, ["status", "repeat"], "rpc:hh86_ghi_tra_hang", true) === "", null);
+ok("đơn: trạng thái 'paid' là thiếu", mo({ status: "paid" }, ["status"], "orders") === "status", null);
+ok("cần một đối tượng: mảng một dòng là thiếu (chưa rõ)", mo([{ status: "approved", repeat: false }], ["status", "repeat"], "rpc:hh86_ghi_tra_hang", true) === "status,repeat", mo([{ status: "approved", repeat: false }], ["status", "repeat"], "rpc:hh86_ghi_tra_hang", true));
+ok("cần danh sách: mảng các dòng đủ trường là đủ", mo([{ id: "a", status: "approved" }, { id: "b", status: "pending" }], ["id", "status"], "order_adjustments") === "", null);
 console.log(`Phân loại lỗi ghi (logic): ${pass} đạt, ${fail} không đạt`);
 process.exit(fail ? 1 : 0);

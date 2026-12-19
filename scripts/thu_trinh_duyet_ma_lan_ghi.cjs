@@ -420,10 +420,37 @@ async function caseDuseAutoOrder(browser) {
   await pg.close();
 }
 
+// ---- Đọc lại lần ghi cũ đã BỊ TỪ CHỐI (Codex 0785853..27d793e lỗi 7) ----
+// Lần ghi mất phản hồi; trong lúc đó chủ / kế toán từ chối dòng đó. Gửi lại y nguyên: máy chủ báo đã có (HH86_REQ_ID_DONE), app đọc lại
+// theo mã thấy trạng thái "rejected" -> phải báo rõ là BỊ TỪ CHỐI, không báo đã ghi / chờ duyệt.
+async function caseRejectedOld(browser, tbl, dlg, fill) {
+  let drops = 0;
+  const m = gia(T, { drop: (meth, t) => meth === "POST" && t === tbl && ++drops === 1 });
+  const { pg, errs } = await open(browser, m);
+  const R = `[S. ${tbl}: lần ghi trước đã bị từ chối]`;
+  await pg.click('[data-screen="customers"]');
+  await pg.click('li.card[data-id="c1"]'); await pg.waitForSelector(`#sheet:not([hidden]) [data-${dlg === "pay" ? "pay" : dlg}="c1"]`);
+  await pg.click(`[data-${dlg}="c1"]`); await pg.waitForSelector(`#${dlg}:not([hidden])`);
+  await fill(pg);
+  await pg.click(`#${dlg}-save`);
+  await pg.waitForSelector(`#${dlg} [data-pend-resend]`, { timeout: 10000 }).catch(() => {});
+  ok(`${R} máy chủ đã ghi 1 dòng`, m.db[tbl].length === 1, m.db[tbl].length);
+  if (m.db[tbl][0]) m.db[tbl][0].status = "rejected";
+  await resend(pg, dlg);
+  await pg.waitForTimeout(800);
+  const msg = await pg.evaluate(() => document.getElementById("sheet").innerText);
+  ok(`${R} gửi lại: báo rõ BỊ TỪ CHỐI, không báo đã ghi / chờ duyệt`, /BỊ TỪ CHỐI/.test(msg) && m.db[tbl].length === 1, msg.slice(0, 300));
+  ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
+  await pg.close();
+}
+const caseRejPay = b => caseRejectedOld(b, "payments", "pay", async pg => { await pg.fill("#pay-amount", "200000"); await pg.click('#pay-method [data-pm="cash"]'); });
+const caseRejDuse = b => caseRejectedOld(b, "deposit_uses", "duse", async pg => { await pg.fill("#duse-amount", "100000"); });
+const caseRejRefund = b => caseRejectedOld(b, "refunds", "refund", async pg => { await pg.fill("#refund-amount", "50000"); await pg.fill("#refund-reason", "Khách xin lại (giả)"); });
+
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
-  for (const c of [caseTwoOrders, caseOrderExpenseLost, caseMonthlyLost, caseMonthlyTwice, caseDuseLost, caseRefundLost, caseMonthlyNegativeLost, caseConflict, casePayLate, caseDupTwoTabs, caseDupReload, caseDupRelogin, caseDupOrder, casePayMidnight, caseDuseAutoOrder]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
+  for (const c of [caseTwoOrders, caseOrderExpenseLost, caseMonthlyLost, caseMonthlyTwice, caseDuseLost, caseRefundLost, caseMonthlyNegativeLost, caseConflict, casePayLate, caseDupTwoTabs, caseDupReload, caseDupRelogin, caseDupOrder, casePayMidnight, caseDuseAutoOrder, caseRejPay, caseRejDuse, caseRejRefund]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
   await browser.close(); srv.close();
   console.log(`Bộ thử trình duyệt Mã lần ghi (chặn ghi trùng): ${pass}/${pass + fail} đạt`);
   process.exit(fail ? 1 : 0);

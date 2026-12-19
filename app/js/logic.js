@@ -95,16 +95,25 @@
   const typeOfField = (k, table) => k === "id" && table && NUM_ID_TABLES.includes(table) ? "posint"
     : Object.keys(FIELD_TYPES).find(ty => FIELD_TYPES[ty].includes(k)) || null;
   FIELD_CHECK.posint = v => isMoneyInt(v) && v > 0;
+  // Tập trạng thái hợp lệ theo từng bảng (ràng buộc check của migration; Codex 0785853..27d793e lỗi 8). Hàm ghi một lần
+  // trả trạng thái của bảng nó ghi ("rpc:<tên hàm>").
+  const APPROVAL = ["pending", "approved", "rejected"];
+  const STATUS_SETS = { payments: ["pending", "confirmed", "rejected"], deposit_uses: APPROVAL, refunds: APPROVAL, order_adjustments: APPROVAL,
+    delivery_reversals: APPROVAL, orders: ["draft", "confirmed", "delivered", "cancelled"], customers: ["prospect", "active", "stopped"],
+    "rpc:hh86_ghi_tra_hang": APPROVAL, "rpc:hh86_ghi_huy_giao": APPROVAL };
   function fieldOk(k, v, table) {
     if (v === undefined || v === null || v === "") return false;
     if (typeof v === "number" && !Number.isFinite(v)) return false;
+    if (k === "status" && table && STATUS_SETS[table]) return STATUS_SETS[table].includes(v);
     const ty = typeOfField(k, table);
     return ty ? FIELD_CHECK[ty](v) : true;
   }
-  function missingFields(data, need, table) {
+  // one: thao tác cần MỘT đối tượng (.single(), hàm ghi một lần): nhận mảng (kể cả một dòng) là sai cấu trúc -> thiếu mọi trường.
+  function missingFields(data, need, table, one) {
     if (!need || !need.length) return [];
-    const rows = Array.isArray(data) ? data : [data];
     const names = need.map(k => String(k).replace(/\?$/, ""));
+    if (one && Array.isArray(data)) return names;
+    const rows = Array.isArray(data) ? data : [data];
     if (!rows.length) return names;
     const miss = new Set();
     for (const r of rows) need.forEach((spec, i) => {

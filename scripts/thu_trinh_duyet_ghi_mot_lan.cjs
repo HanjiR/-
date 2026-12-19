@@ -111,7 +111,7 @@ const ok = (name, cond, detail) => { if (cond) pass++; else { fail++; console.lo
 async function run(browser, role) {
   const pg = await browser.newPage({ viewport: { width: 420, height: 900 } });
   const errs = [], writes = [], rpcs = [], settingsQs = [];
-  let dropNext = null, conflictNext = null, busyNext = false, splitNext = false;   // tên hàm máy chủ sẽ "mất mạng" ở lần gọi kế tiếp
+  let dropNext = null, conflictNext = null, busyNext = false, splitNext = false, arrayNext = null;   // tên hàm máy chủ sẽ "mất mạng" ở lần gọi kế tiếp
   const Tr = JSON.parse(JSON.stringify(T));   // dữ liệu riêng của lượt này (máy chủ giả ghi vào đây)
   pg.on("pageerror", e => errs.push(e.message));
   pg.on("console", m => { if (m.type() === "error" && !/Failed to fetch|net::ERR_FAILED|TypeError: Failed|status of 40[09]/.test(m.text())) errs.push(m.text()); });
@@ -131,6 +131,8 @@ async function run(browser, role) {
           goods_change: -Math.round(body.p_qty * l.unit_price), surcharge_change: 0, reason: body.p_reason, reason_code: body.p_code, status: body.p_status,
           created_at: now, created_by: U, approved_by: body.p_status === "approved" ? U : null, approved_at: body.p_status === "approved" ? now : null });
         if (dropNext === fn) { dropNext = null; return rt.abort("failed"); }
+        // Codex 0785853..27d793e lỗi 8: máy chủ (sai) trả MẢNG ở chỗ cần một đối tượng.
+        if (arrayNext === fn) { arrayNext = null; return rt.fulfill({ json: [{ status: ex ? ex.status : body.p_status, repeat: !!ex }] }); }
         return rt.fulfill({ json: { status: ex ? ex.status : body.p_status, repeat: !!ex } });
       }
       if (dropNext === fn) { dropNext = null; return rt.abort("failed"); }
@@ -242,6 +244,32 @@ async function run(browser, role) {
   ok(`[${role}] trùng mã khác nội dung: báo bằng lời, form còn mở`, !!ce && ce.includes("nội dung khác") && !ce.includes("HH86_") && await has("#oform:not([hidden])"), ce);
   await look("Báo trùng mã");
   await pg.click("#oform-cancel").catch(() => {}); await pg.waitForTimeout(150);
+  if (await has("#oform:not([hidden])")) await pg.evaluate(() => { document.getElementById("oform").hidden = true; });
+
+  // Codex 0785853..27d793e lỗi 7: lần trả hàng mất phản hồi; trong lúc đó chủ TỪ CHỐI lần trả đó. Gửi lại y nguyên: máy chủ trả kết quả
+  // cũ (repeat, rejected) -> app báo rõ là BỊ TỪ CHỐI, không báo "đã lưu, chờ duyệt".
+  await pg.click('[data-oadj="o5"]'); await pg.waitForSelector("#oform:not([hidden])");
+  await pg.click('[data-okind="return"]'); await pg.waitForTimeout(100);
+  await pg.fill("#oadj-qty", "1"); await pg.selectOption("#of-code", "defective"); await pg.waitForTimeout(100);
+  if (owner) { await pg.selectOption("#of-shipcase", "customer_paid"); await pg.waitForTimeout(100); }
+  dropNext = "hh86_ghi_tra_hang";
+  await pg.click("#oform-save"); await pg.waitForTimeout(1500);
+  const rj = rpcs.filter(r => r.fn === "hh86_ghi_tra_hang").pop(), rjRow = rj && Tr.order_adjustments.find(a => a.id === rj.body.p_id);
+  if (rjRow) rjRow.status = "rejected";
+  await resend();
+  const rjMsg = (await txt("#sheet-body .notice")) || "";
+  ok(`[${role}] gửi lại lần trả hàng đã bị từ chối: báo rõ BỊ TỪ CHỐI, không báo đã lưu`, !!rjRow && /BỊ TỪ CHỐI/.test(rjMsg) && !/đang chờ duyệt|Đã lưu/.test(rjMsg), rjMsg);
+  if (await has("#oform:not([hidden])")) await pg.evaluate(() => { document.getElementById("oform").hidden = true; });
+  // Codex 0785853..27d793e lỗi 8: hàm ghi một lần trả MẢNG (cần một đối tượng): "chưa rõ" (ô khóa, còn Gửi lại y nguyên), không báo đã lưu.
+  await pg.click('[data-oadj="o5"]'); await pg.waitForSelector("#oform:not([hidden])");
+  await pg.click('[data-okind="return"]'); await pg.waitForTimeout(100);
+  await pg.fill("#oadj-qty", "1"); await pg.selectOption("#of-code", "defective"); await pg.waitForTimeout(100);
+  if (owner) { await pg.selectOption("#of-shipcase", "customer_paid"); await pg.waitForTimeout(100); }
+  arrayNext = "hh86_ghi_tra_hang";
+  await pg.click("#oform-save"); await pg.waitForTimeout(1500);
+  ok(`[${role}] trả về mảng ở chỗ cần một đối tượng: chưa rõ (ô còn mở, có Gửi lại y nguyên)`, await has("#oform:not([hidden]) [data-pend-resend]"), await txt("#oform-body .error"));
+  arrayNext = null;
+  await resend();
   if (await has("#oform:not([hidden])")) await pg.evaluate(() => { document.getElementById("oform").hidden = true; });
 
   // Việc để làm sau 2 (14/12/2026): "Sửa ghi sai" dòng SP02 gộp từ hai dòng gốc (mỗi dòng 1 kg): phần giảm chia đúng theo từng dòng nguồn.

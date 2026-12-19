@@ -85,14 +85,23 @@
   }
   // Bảng của câu ghi (đường dẫn /rest/v1/<bảng>), để kiểm kiểu khóa id theo đúng bảng; hàm RPC (/rpc/…) thì không có bảng.
   function tableOf(q) {
-    try { const m = q && q.url && q.url.pathname ? q.url.pathname.match(/\/rest\/v1\/([a-z_]+)$/) : null; return m ? m[1] : null; } catch (_) { return null; }
+    try {
+      const p = q && q.url && q.url.pathname ? q.url.pathname : "", f = p.match(/\/rest\/v1\/rpc\/([a-z0-9_]+)$/), m = p.match(/\/rest\/v1\/([a-z_]+)$/);
+      return f ? "rpc:" + f[1] : m ? m[1] : null;
+    } catch (_) { return null; }
+  }
+  // Thao tác cần MỘT đối tượng (Codex 0785853..27d793e lỗi 8): .single() (Accept: pgrst.object) hoặc hàm ghi một lần trả đối tượng.
+  const ONE_RPC = ["rpc:hh86_ghi_tra_hang", "rpc:hh86_ghi_huy_giao"];
+  function wantsOne(q, table) {
+    if (ONE_RPC.includes(table)) return true;
+    try { const h = q && q.headers, a = h ? (typeof h.get === "function" ? h.get("Accept") : (h.Accept || h.accept)) : ""; return /pgrst\.object/.test(a || ""); } catch (_) { return false; }
   }
   async function mustW(promise, need) {
     const cols = need || selectedCols(promise), table = tableOf(promise);
     const data = await must(promise);
     if (data === null || data === undefined || (Array.isArray(data) && !data.length))
       throw Object.assign(new Error("HH86_NO_RESULT"), { hh86Unreadable: true });
-    const miss = L.missingFields(data, cols, table);
+    const miss = L.missingFields(data, cols, table, wantsOne(promise, table));
     if (miss.length) throw Object.assign(new Error("HH86_NO_RESULT"), { hh86Unreadable: true, hh86Missing: miss });
     return data;
   }
@@ -1376,7 +1385,9 @@
       // Tải lại thất bại (hoặc có lần tải mới hơn thất bại): không báo số còn nợ từ số cũ; reloadAll đã báo "Đã ghi, nhưng chưa tải lại…".
       if (!(await reloadAll())) return;
       const c2 = findCustomer(cid);
-      openCustomer(cid, snap.ctx.orderNo ? t("pend.orderPayDone", { amount: money(amount), no: snap.ctx.orderNo })
+      // Codex 0785853..27d793e lỗi 7: lần ghi trước (đọc lại theo mã) có thể đã bị từ chối: báo rõ, không báo "đã ghi".
+      openCustomer(cid, row.status === "rejected" ? t(dep ? "dep.rejectedOld" : "pay.rejectedOld", { amount: money(amount) })
+        : snap.ctx.orderNo ? t("pend.orderPayDone", { amount: money(amount), no: snap.ctx.orderNo })
         : dep ? t(row.status === "pending" ? "dep.pending" : "dep.done", { amount: money(amount) })
         : row.status === "pending" ? t("pay.pending")
         : c2 && c2.debt <= 0 && c2.credit > 0 ? t("pay.doneCredit", { amount: money(amount), credit: money(c2.credit) })
@@ -1470,8 +1481,8 @@
       const cid = snap.ctx.cid, amount = snap.ctx.amount;
       if (!(await reloadAll())) return;
       const c2 = findCustomer(cid);
-      openCustomer(cid, row.status === "approved"
-        ? t("duse.done", { amount: money(amount), left: money(c2 ? c2.debt : 0), held: money(depositsOf(cid).reduce((x, d) => x + d.held, 0)) })
+      openCustomer(cid, row.status === "rejected" ? t("duse.rejectedOld", { amount: money(amount) })
+        : row.status === "approved" ? t("duse.done", { amount: money(amount), left: money(c2 ? c2.debt : 0), held: money(depositsOf(cid).reduce((x, d) => x + d.held, 0)) })
         : t("duse.asked", { amount: money(amount) }));
     },
   });
@@ -1561,7 +1572,7 @@
     failedText: (snap, er) => t("refund.failed", { reason: reason(er) }),
     async done(snap, row) {
       await reloadAll();
-      openCustomer(snap.ctx.cid, t(row.status === "approved" ? "refund.done" : "refund.asked", { amount: money(snap.ctx.amount) }));
+      openCustomer(snap.ctx.cid, t(row.status === "rejected" ? "refund.rejectedOld" : row.status === "approved" ? "refund.done" : "refund.asked", { amount: money(snap.ctx.amount) }));
     },
   });
 
@@ -1652,7 +1663,9 @@
         // Chi phí đơn: bước sau (duyệt lãi) chưa chạy; mở lại ô giá vốn từ số máy chủ để lưu tiếp phần còn lại.
         if (snap.ctx.mode === "cost" && f && isOwner()) { openOform("cost", f.c, f.o, snap.ctx.of.from); of.error = t("pend.costDone"); renderOform(); return; }
         const n = snap.ctx.notices || {};
-        if (findCustomer(snap.ctx.cid)) openCustomer(snap.ctx.cid, n.any || (res && res.status === "approved" ? n.approved : n.pending) || "");
+        // Lần ghi trước (gửi lại, máy chủ trả kết quả cũ) đã bị từ chối: báo rõ là bị từ chối.
+        if (findCustomer(snap.ctx.cid)) openCustomer(snap.ctx.cid, res && res.status === "rejected" ? (n.rejected || "")
+          : n.any || (res && res.status === "approved" ? n.approved : n.pending) || "");
       } catch (er) {
         of.busy = false;
         if (er instanceof StaleSession) return;
@@ -2281,10 +2294,10 @@
     const snap = oformSnap(o, { kind: "rpc", fn: "hh86_ghi_huy_giao", need: ["status", "repeat"],
       body: { p_id: of.reqId, p_order: o.id, p_kind: of.kind, p_reason: r, p_code: of.code || null,
         p_cancel_kind: of.kind === "cancel_order" ? of.cancelKind : null, p_status: direct ? "approved" : "pending", p_ship: ship },
-      notices: { any: notice }, title: t("pend.kind.reverse", { no: o.no }),
+      notices: { any: notice, rejected: t("rev.rejectedOld", { no: o.no }) }, title: t("pend.kind.reverse", { no: o.no }),
       view: [["pend.v.kind", t("rev.kind." + of.kind)], ["pend.v.reason", r]].concat(shipView(ship)) });
-    await pendSend(snap);
-    return notice;
+    const res = await pendSend(snap);
+    return res && res.status === "rejected" ? t("rev.rejectedOld", { no: o.no }) : notice;
   }
   async function saveShip(o, w) {
     const ship = shipToSave(true);
@@ -2403,13 +2416,14 @@
     if (ret) {
       // Chưa rõ thì ô khóa cứng; gửi lại y nguyên (cùng mã) không kiểm lại số lượng còn lại ở app: máy chủ kiểm mã trước (đã có thì
       // trả kết quả cũ), rồi mới kiểm số lượng (Codex 2316084..0785853 lỗi 1).
-      const notices = { approved: t("adj.savedApproved", { no: o.no }) + shipSavedText(ship), pending: t("adj.savedPending", { no: o.no }) + shipSavedText(ship) };
+      const notices = { approved: t("adj.savedApproved", { no: o.no }) + shipSavedText(ship), pending: t("adj.savedPending", { no: o.no }) + shipSavedText(ship),
+        rejected: t("adj.rejectedOld", { no: o.no }) };
       const snap = oformSnap(o, { kind: "rpc", fn: "hh86_ghi_tra_hang", need: ["status", "repeat"],
         body: { p_id: of.reqId, p_line: line.id, p_qty: q, p_reason: r, p_code: of.code || null, p_status: st.status || "pending", p_ship: ship },
         notices, title: t("pend.kind.ret", { no: o.no, qty: q + " " + unitText(line.unit), sku: productOf(line.sku).name }),
         view: [["pend.v.kind", t("adj.kind.return")], ["pend.v.line", productOf(line.sku).name], ["pend.v.qty", q + " " + unitText(line.unit)], ["pend.v.reason", r]].concat(shipView(ship)) });
       const res = await pendSend(snap);
-      return res && res.status === "approved" ? notices.approved : notices.pending;
+      return res && res.status === "rejected" ? notices.rejected : res && res.status === "approved" ? notices.approved : notices.pending;
     }
     const saved = await mustW(sb.from("order_adjustments").insert(rows).select("id, status"));
     return t(saved.every(x => x.status === "approved") ? "adj.savedApproved" : "adj.savedPending", { no: o.no }) + shipSavedText(ship);
