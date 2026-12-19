@@ -378,10 +378,52 @@ async function caseDupOrder(browser) {
   await pg.close(); delete global.NT_HOOK;
 }
 
+// ---- So nội dung đúng khi gửi lại (Codex 0785853..27d793e lỗi 5, 6) ----
+async function casePayMidnight(browser) {
+  let n = 0, day = "2026-12-18";
+  const m = gia(T, { today: () => day, drop: (meth, tbl) => meth === "POST" && tbl === "payments" && ++n === 1 });
+  const { pg, errs } = await open(browser, m);
+  const R = "[P1. khoản trả chưa rõ, gửi lại y nguyên sau nửa đêm]";
+  await payOpen(pg); await payFill(pg, 200000);
+  await pg.waitForSelector("#pay [data-pend-resend]", { timeout: 10000 }).catch(() => {});
+  day = "2026-12-19";   // máy chủ đã sang ngày mới
+  await resend(pg, "pay");
+  await pg.waitForSelector("#pay[hidden]", { state: "attached", timeout: 10000 }).catch(() => {});
+  const posts = m.log.filter(x => x.m === "POST" && x.tbl === "payments").map(x => x.body);
+  const msg = await pg.$eval("#pay-error", e => e.hidden ? "" : e.textContent).catch(() => "");
+  ok(`${R} hai lần gửi cùng mã, cùng ngày thu (chốt lúc mở ô, luôn gửi kèm)`, posts.length === 2 && !!posts[0].paid_on && posts[0].paid_on === posts[1].paid_on && posts[0].req_id === posts[1].req_id, posts);
+  ok(`${R} gửi lại: thành công (ô đóng), không báo "nội dung khác", máy chủ 1 khoản`, await pg.$eval("#pay", e => e.hidden) && !/khác/i.test(msg) && m.db.payments.length === 1, { msg, n: m.db.payments.length });
+  ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
+  await pg.close();
+}
+async function caseDuseAutoOrder(browser) {
+  let drops = 0;
+  // Khoản cọc gắn đơn #102: trừ cọc không chọn đơn đích -> máy chủ tự điền đơn của khoản cọc (như chốt deposit_uses_guard).
+  const T2 = Object.assign({}, T, { payments: [{ id: "pd", customer_id: "c1", amount: 300000, method: "cash", paid_on: old, status: "confirmed", is_deposit: true, order_id: "o2", req_id: null }],
+    deposits_held: [Object.assign({}, T.deposits_held[0], { order_id: "o2" })] });
+  const m = gia(T2, { drop: (meth, tbl) => meth === "POST" && tbl === "deposit_uses" && ++drops === 1 });
+  const { pg, errs } = await open(browser, m);
+  const R = "[P2. trừ cọc đơn đích tự điền, gửi lại y nguyên]";
+  await pg.click('[data-screen="customers"]');
+  await pg.click('li.card[data-id="c1"]'); await pg.waitForSelector('#sheet:not([hidden]) [data-duse="c1"]');
+  await pg.click('[data-duse="c1"]'); await pg.waitForSelector("#duse:not([hidden])");
+  await pg.fill("#duse-amount", "100000");
+  await pg.click("#duse-save");
+  await pg.waitForSelector("#duse [data-pend-resend]", { timeout: 10000 }).catch(() => {});
+  const first = m.log.find(x => x.m === "POST" && x.tbl === "deposit_uses");
+  ok(`${R} máy chủ đã ghi 1 dòng, đơn đích tự điền #102`, m.db.deposit_uses.length === 1 && m.db.deposit_uses[0].order_id === "o2", { sent: first && first.body, db: m.db.deposit_uses });
+  await resend(pg, "duse");
+  await pg.waitForSelector("#duse[hidden]", { state: "attached", timeout: 10000 }).catch(() => {});
+  const msg = await pg.$eval("#duse-error", e => e.hidden ? "" : e.textContent).catch(() => "");
+  ok(`${R} gửi lại: thành công, không báo "nội dung khác", vẫn 1 dòng`, await pg.$eval("#duse", e => e.hidden) && !/khác/i.test(msg) && m.db.deposit_uses.length === 1, { msg, n: m.db.deposit_uses.length });
+  ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
+  await pg.close();
+}
+
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
-  for (const c of [caseTwoOrders, caseOrderExpenseLost, caseMonthlyLost, caseMonthlyTwice, caseDuseLost, caseRefundLost, caseMonthlyNegativeLost, caseConflict, casePayLate, caseDupTwoTabs, caseDupReload, caseDupRelogin, caseDupOrder]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
+  for (const c of [caseTwoOrders, caseOrderExpenseLost, caseMonthlyLost, caseMonthlyTwice, caseDuseLost, caseRefundLost, caseMonthlyNegativeLost, caseConflict, casePayLate, caseDupTwoTabs, caseDupReload, caseDupRelogin, caseDupOrder, casePayMidnight, caseDuseAutoOrder]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
   await browser.close(); srv.close();
   console.log(`Bộ thử trình duyệt Mã lần ghi (chặn ghi trùng): ${pass}/${pass + fail} đạt`);
   process.exit(fail ? 1 : 0);

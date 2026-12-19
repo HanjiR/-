@@ -1346,16 +1346,17 @@
     if (amount <= 0) { $("pay-error").textContent = t("pay.invalid"); $("pay-error").hidden = false; return; }
     if (!methodOf("pay-method")) { $("pay-error").textContent = t("pay.methodRequired"); $("pay-error").hidden = false; return; }
     const m = methodOf("pay-method"), target = $("pay-target").value || null;
-    const date = $("pay-date").value && $("pay-date").value !== $("pay-date").dataset.def ? $("pay-date").value : null;
+    // Codex 27d793e lỗi 5: ngày thu chốt khi mở ô (mặc định là hôm nay lúc mở) và LUÔN gửi kèm, để gửi lại cùng mã qua nửa đêm
+    // vẫn đúng nội dung lần đầu (máy chủ không tự đặt ngày khác).
+    const date = $("pay-date").value || $("pay-date").dataset.def;
     const tOpt = $("pay-target").selectedOptions[0];
     const snap = { key: `pay:${c.id}:${dep ? "deposit" : "pay"}`, dlg: "pay", kind: "insert", table: "payments", sel: "status",
-      // Soát chéo mục 3: để nguyên ngày mặc định thì không gửi, máy chủ đặt hôm nay theo giờ Việt Nam.
-      body: { customer_id: c.id, amount, method: m, req_id: $("pay").dataset.reqId, ...(date ? { paid_on: date } : {}), status: "confirmed", is_deposit: dep, order_id: target },
+      body: { customer_id: c.id, amount, method: m, req_id: $("pay").dataset.reqId, paid_on: date, status: "confirmed", is_deposit: dep, order_id: target },
       ctx: { cid: c.id, mode: dep ? "deposit" : "pay", amount }, scope: { cid: c.id },
       dup: { p_loai: dep ? "deposit" : "payment", p_customer: c.id, p_amount: amount },
       title: t(dep ? "pend.kind.deposit" : "pend.kind.pay", { amount: money(amount) }),
       vals: { "pay-amount": { v: String(amount) }, "pay-target": { v: target || "", label: tOpt ? tOpt.textContent : "" }, "pay-date": { v: $("pay-date").value }, "pay-method": { v: m } },
-      view: [["pend.v.kind", t(dep ? "dep.title" : "pay.title")], ["pend.v.amount", money(amount)], ["pend.v.method", t("pay.method." + m)], ["pend.v.date", fmtDate(date || D.today)]]
+      view: [["pend.v.kind", t(dep ? "dep.title" : "pay.title")], ["pend.v.amount", money(amount)], ["pend.v.method", t("pay.method." + m)], ["pend.v.date", fmtDate(date)]]
         .concat(target && tOpt ? [["pend.v.order", tOpt.textContent]] : []) };
     $("pay-save").textContent = t("pay.saving");
     await PEND.pay.run(snap, false);
@@ -3588,7 +3589,9 @@
     state.order = { customerId: customerId || null, lines: [], deliveryDate: D.today,
       deliveryPlace: "", shippingPayer: "unknown", shippingCost: null, rateOverrideBp: null, delivered: true, paidNow: false,
       paidAmount: null,     // null = bằng tổng đơn
-      paidMethod: "", discount: 0, expenses: [] };
+      paidMethod: "", discount: 0, expenses: [],
+      // Codex 27d793e lỗi 5: ngày thu của khoản trả ngay chốt khi mở đơn, luôn gửi kèm (không để máy chủ tự đặt lúc gửi).
+      payOn: D.today };
     if (customerId) applyCustomerToOrder();
   }
   function applyCustomerToOrder() {
@@ -3858,7 +3861,7 @@
           if (paidAmount > 0) {
             // Chưa rõ: lần ghi vào sổ "chưa rõ" của khách; ô Khách đã trả của khách này khóa cứng với đúng khoản này (gửi lại y nguyên).
             const p = await pendSend({ key: `pay:${c.id}:order:${id}`, dlg: "pay", kind: "insert", table: "payments", sel: "status",
-              body: { customer_id: c.id, order_id: id, amount: paidAmount, method: o.paidMethod, status: "confirmed", req_id: newReqId() },
+              body: { customer_id: c.id, order_id: id, amount: paidAmount, method: o.paidMethod, paid_on: o.payOn || D.today, status: "confirmed", req_id: newReqId() },
               ctx: { cid: c.id, mode: "pay", amount: paidAmount, orderId: id, orderNo: saved.order_no }, scope: { cid: c.id },
               title: t("pend.kind.orderPay", { amount: money(paidAmount), no: saved.order_no }),
               vals: { "pay-amount": { v: String(paidAmount) }, "pay-target": { v: id, label: t("pend.orderOpt", { no: saved.order_no }) }, "pay-method": { v: o.paidMethod } },

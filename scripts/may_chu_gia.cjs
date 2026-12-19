@@ -52,7 +52,8 @@ module.exports = function mayChuGia(tables, opts) {
   let numSeq = 1000;
   const newId = tbl => NUM_ID.has(tbl) ? ++numSeq : require("crypto").randomUUID();
   const defaults = {
-    payments: () => ({ status: "confirmed", is_deposit: false, order_id: null, paid_on: new Date().toISOString().slice(0, 10), req_id: null }),
+    // Như cột paid_on mặc định private.vn_today(): ngày của MÁY CHỦ lúc ghi (opts.today để thử qua nửa đêm).
+    payments: () => ({ status: "confirmed", is_deposit: false, order_id: null, paid_on: opts.today ? opts.today() : new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10), req_id: null }),
     order_expenses: () => ({ note: null, req_id: null }),
     monthly_expenses: () => ({ note: null, req_id: null }),
     deposit_uses: () => ({ customer_id: null, order_id: null, status: "approved", note: null, req_id: null }),
@@ -93,6 +94,9 @@ module.exports = function mayChuGia(tables, opts) {
     if (m === "POST") {
       const rows = Array.isArray(body) ? body : [body];
       out = rows.map(r => Object.assign({ id: newId(tbl), created_at: new Date().toISOString() }, defaults[tbl] ? defaults[tbl]() : {}, r));
+      // Như chốt deposit_uses_guard: không gửi đơn đích thì máy chủ điền đơn của khoản cọc (Codex 27d793e mục III);
+      // hàm kiểm mã chuẩn hóa như vậy TRƯỚC khi so (migration 20261218800000_ma_lan_ghi_chuan_hoa_coc.sql).
+      if (tbl === "deposit_uses") out.forEach(r => { if (!r.order_id) { const p = (db.payments || []).find(x => x.id === r.payment_id); r.order_id = p && p.order_id || null; } });
       if (REQ_UNIQUE.has(tbl)) {
         const seen = db[tbl].slice();
         for (const r of out) {

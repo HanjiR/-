@@ -148,6 +148,20 @@ select t.ok('K6 trả hàng: trả hết 1 kg (R13) ghi được', :'r' = 'ok', 
 select public.hh86_ghi_tra_hang('30000000-0000-0000-0000-000000000013', (select id from public.order_lines where order_id = '20000000-0000-0000-0000-0000000000d6'), 1, 'Khách trả (giả)', null, 'approved', null)::jsonb ->> 'repeat' as r \gset
 select t.ok('K6 trả hàng: gửi lại R13 khi hàng đã trả hết -> kết quả cũ (repeat), không báo vượt số còn lại', :'r' = 'true', :'r');
 select t.ok('K6 trả hàng: R13 một dòng điều chỉnh', (select count(*) from public.order_adjustments where id = '30000000-0000-0000-0000-000000000013') = 1);
+-- K7 (Codex 0785853..27d793e lỗi 6): trừ cọc KHÔNG ghi đơn đích, khoản cọc có đơn -> máy chủ tự điền đơn của khoản cọc vào dòng đã lưu.
+-- Gửi lại y nguyên (đơn đích vẫn trống) phải là HH86_REQ_ID_DONE, không phải HH86_REQ_ID_CONFLICT.
+insert into public.orders (id, customer_id, status, delivery_on) values ('20000000-0000-0000-0000-0000000000d9', '10000000-0000-0000-0000-0000000000a1', 'draft', private.vn_today());
+insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values ('20000000-0000-0000-0000-0000000000d9', 'T-CM-1', 1, 100000, 'manual');
+select t.run($q$insert into public.payments (id, customer_id, amount, method, status, is_deposit, order_id, req_id) values ('40000000-0000-0000-0000-0000000000c7', '10000000-0000-0000-0000-0000000000a1', 4000, 'cash', 'confirmed', true, '20000000-0000-0000-0000-0000000000d9', '30000000-0000-0000-0000-000000000020')$q$) as r \gset
+select t.ok('K7 cọc có đơn đích ghi được', :'r' = 'ok', :'r');
+update public.orders set status = 'confirmed' where id = '20000000-0000-0000-0000-0000000000d9';
+update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-0000000000d9';
+select t.run($q$insert into public.deposit_uses (payment_id, amount, status, req_id) values ('40000000-0000-0000-0000-0000000000c7', 1000, 'approved', '30000000-0000-0000-0000-000000000021')$q$) as r \gset
+select t.ok('K7 trừ cọc không ghi đơn đích (R21) ghi được, máy chủ tự điền đơn của khoản cọc', :'r' = 'ok' and (select order_id from public.deposit_uses where req_id = '30000000-0000-0000-0000-000000000021') = '20000000-0000-0000-0000-0000000000d9', :'r');
+select t.run($q$insert into public.deposit_uses (payment_id, amount, status, req_id) values ('40000000-0000-0000-0000-0000000000c7', 1000, 'approved', '30000000-0000-0000-0000-000000000021')$q$) as r \gset
+select t.ok('K7 gửi lại R21 y nguyên -> HH86_REQ_ID_DONE (không phải nội dung khác)', :'r' = 'P0001||HH86_REQ_ID_DONE', :'r');
+select t.run($q$insert into public.deposit_uses (payment_id, amount, status, req_id, order_id) values ('40000000-0000-0000-0000-0000000000c7', 1000, 'approved', '30000000-0000-0000-0000-000000000021', '20000000-0000-0000-0000-0000000000d6')$q$) as r \gset
+select t.ok('K7 gửi lại R21 với đơn đích KHÁC -> vẫn HH86_REQ_ID_CONFLICT', :'r' = 'P0001||HH86_REQ_ID_CONFLICT', :'r');
 reset role;
 -- Dòng cũ (ghi trước khi có cột mã lần ghi, du_lieu_cu.sql): còn đủ, nội dung không đổi (trừ cột mới), mã lần ghi để trống.
 select t.ok('dòng cũ: đủ 6 dòng đã chụp trước migration (mỗi bảng có cột mã lần ghi một dòng)', (select count(*) from cu.snap) = 6, (select count(*) from cu.snap)::text);
