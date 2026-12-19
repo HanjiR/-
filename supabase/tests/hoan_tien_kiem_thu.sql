@@ -348,9 +348,12 @@ select t.ok('66 Tiền tuần này: tiền hoàn chuyển khoản và tiền m�
      and w.refund_cash = (select sum(amount) from public.refunds where status = 'approved' and method = 'cash' and refunded_on between t.ws() and t.ws() + 6)
      and w.refund_transfer >= 260000 and w.refund_cash >= 151000
     from public.hh86_tien_tuan(t.ws()) w));
-select t.runs('67 Kế toán ghi đối chiếu tuần này đúng bằng số theo app (thu trừ hoàn), không cần ghi chú', $q$
+-- 19/12/2026: số thực có theo app trừ cả cước gửi/hoàn (Bước 3a, 20261207120000), để mục này đúng cả khi cơ sở dữ liệu
+-- đã có dòng cước gửi/hoàn trong tuần (bản chạy thử). Trước: chỉ thu trừ hoàn, trượt khi tuần có cước.
+select t.runs('67 Kế toán ghi đối chiếu tuần này đúng bằng số theo app (thu trừ hoàn, trừ cước gửi/hoàn), không cần ghi chú', $q$
   insert into public.cash_checks (week_start, transfer_actual, cash_actual)
-  select t.ws(), w.pay_transfer + w.deposit_transfer - w.refund_transfer, w.pay_cash + w.deposit_cash - w.refund_cash
+  select t.ws(), w.pay_transfer + w.deposit_transfer - w.refund_transfer - w.ship_transfer,
+         w.pay_cash + w.deposit_cash - w.refund_cash - w.ship_cash
     from public.hh86_tien_tuan(t.ws()) w $q$);
 select t.ok('68 Dòng đối chiếu lưu cả tiền hoàn theo app', (
   select c.refund_transfer_app = w.refund_transfer and c.refund_cash_app = w.refund_cash

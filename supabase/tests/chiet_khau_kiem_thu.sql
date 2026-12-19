@@ -144,9 +144,13 @@ select t.runs('19 Đơn không chiết khấu (chủ)',
 select t.ok('20 Đơn không chiết khấu: tiền hàng 150.000, chiết khấu 0',
   (select goods_total = 150000 and discount_total = 0 from public.orders where id = '20000000-0000-0000-0000-0000000000d2'));
 select t.as_admin();
-select t.ok('21 Đơn cũ trên bản chạy thử: mọi đơn khác có chiết khấu 0 và tiền hàng = tổng dòng',
+-- 19/12/2026: trước đây mục này đòi mọi đơn có sẵn có chiết khấu 0 (đúng lúc vừa thêm cột), nên trượt khi cơ sở dữ liệu đã có
+-- đơn chiết khấu thật hay giả. Nay kiểm điều luôn phải đúng với mọi đơn có sẵn: chiết khấu không âm và tiền hàng = tổng dòng − chiết khấu.
+select t.ok('21 Mọi đơn khác (cả đơn có sẵn): chiết khấu không âm và tiền hàng = tổng dòng − chiết khấu',
   not exists (select 1 from public.orders o where o.id not in ('20000000-0000-0000-0000-0000000000d1')
-    and (o.discount_total <> 0 or o.goods_total <> coalesce((select sum(l.line_amount) from public.order_lines l where l.order_id = o.id), 0))));
+    and (o.discount_total < 0 or o.goods_total <> coalesce((select sum(l.line_amount) from public.order_lines l where l.order_id = o.id), 0) - o.discount_total)),
+  (select string_agg('#' || o.order_no, ', ') from public.orders o where o.id not in ('20000000-0000-0000-0000-0000000000d1')
+    and (o.discount_total < 0 or o.goods_total <> coalesce((select sum(l.line_amount) from public.order_lines l where l.order_id = o.id), 0) - o.discount_total)));
 select t.ok('22 Sao lưu xuất được cột chiết khấu',
   (select bool_and(x ? 'discount_total') from jsonb_array_elements(((public.hh86_sao_luu_xuat() -> 'tables' ->> 'orders'))::jsonb) x));
 
