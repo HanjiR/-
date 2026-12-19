@@ -1675,7 +1675,9 @@
     if (mode === "shipcost") Object.assign(of, { shipCost: o.shippingCost === null ? "" : String(o.shippingCost) });
     if (mode === "redate") Object.assign(of, { date: o.deliveryOn || D.today, reason: o.deliveryDateReason || "" });
     if (mode === "adj") { Object.assign(of, { lineId: o.lines.length ? o.lines[0].id : "", kind: "short", qty: "", toSku: "", toPrice: "", dir: "down", amount: "", reason: "",
-      fixKey: "", fixSku: "", fixQty: "", fixPrice: "", reqId: crypto.randomUUID() }); initReasonShip(""); }
+      fixKey: "", fixSku: "", fixQty: "", fixPrice: "", reqId: crypto.randomUUID(),
+      // Số gốc của từng dòng lúc MỞ ô (Codex 70a3fe3..ae40cd8 lỗi 4): gửi kèm, máy chủ so với số hiện tại; khác thì từ chối.
+      base: Object.fromEntries(o.lines.concat(o.removedLines || []).map(l => [l.id, L.lineBase(o, l.id)])) }); initReasonShip(""); }
     if (mode === "cost") Object.assign(of, { from: from || "sheet",
       costs: Object.fromEntries(o.lines.map(l => [l.id, { cost: l.cost ? String(l.cost.cost) : "", note: "" }])),
       expKind: "foam", expAmount: "", expNote: "", expReqId: newReqId() });
@@ -2040,6 +2042,22 @@
       // Lỗi nhập liệu: nhắc ngay. Lỗi từ máy chủ: tải lại dữ liệu (có thể đã lưu một phần) rồi nhắc.
       // Đã ghi một phần rồi mới dừng (ví dụ đã ghi giá vốn, chi phí bị từ chối nghi trùng và chọn "Không ghi"): đi đường "ghi một phần"
       // bên dưới (khóa ô, tải lại, mở lại theo số máy chủ), không giữ ô cũ để bấm Lưu lại ghi thêm giá vốn.
+      // Đơn đã được người khác sửa sau lúc mở ô: tải lại số từ máy chủ, mở lại ô mới (số gốc mới, mã lần gửi mới) để làm lại.
+      if (er.hh86Changed) {
+        const mode = of.mode, oid = of.orderId, kind = of.kind, lineId = of.lineId;
+        of.locked = true; of.error = er.message; renderOform();
+        const fresh = await reloadAll();
+        if (of.mode !== mode || of.orderId !== oid) return;
+        closeOform();
+        const f = fresh && findOrder(oid);
+        if (f) {
+          openOform(mode, f.c, f.o);
+          // Mở lại đúng loại điều chỉnh đang làm, với số mới (người dùng nhập lại phần thay đổi).
+          if (mode === "adj" && kind) { of.kind = kind; if (f.o.lines.some(l => l.id === lineId)) of.lineId = lineId; if (kind === "entry_fix") fixSelect(f.o, ""); }
+          of.error = er.message; renderOform();
+        }
+        return;
+      }
       if (er.hh86 && !done.length) { of.error = er.message; renderOform(); return; }
       if (er instanceof StaleSession) return;
       // Codex d210c5c lỗi 4: ghi được một phần hoặc chưa rõ thì báo đúng phần đã ghi và bước hỏng.
@@ -2131,7 +2149,7 @@
       ${p.missing ? `<p class="warning small">${t("cost.missingLines", { n: p.missing })}</p>` : ""}</div>`;
   }
   const expenseName = k => t("exp.kind." + k);
-  const userErr = key => Object.assign(new Error(t(key)), { hh86: true });
+  const userErr = (key, vars) => Object.assign(new Error(t(key, vars)), { hh86: true });
   async function saveOrderEdit(o, w) {
     const keep = of.lines.filter(l => !l.removed);
     if (!keep.length) throw userErr("oedit.needOne");
@@ -2496,8 +2514,26 @@
       const res = await pendSend(snap);
       return res && res.status === "rejected" ? notices.rejected : res && res.status === "approved" ? notices.approved : notices.pending;
     }
-    const saved = await mustW(sb.from("order_adjustments").insert(rows).select("id, status"));
+    const saved = await insertAdj(rows);
     return t(saved.every(x => x.status === "approved") ? "adj.savedApproved" : "adj.savedPending", { no: o.no }) + shipSavedText(ship);
+  }
+  // Giao thiếu, giao nhầm, đổi giá, Sửa ghi sai (Codex 70a3fe3..ae40cd8 lỗi 4, chủ DUYỆT 20/12/2026): mọi bản ghi của một lần gửi mang
+  // cùng mã lần gửi và số gốc của dòng lúc mở ô. Máy chủ khóa dòng đơn, so với số hiện tại: khác thì HH86_DU_LIEU_DA_DOI ("đơn đã được
+  // người khác sửa"); gửi lại cùng mã đã ghi thì HH86_REQ_ID_DONE: đọc lại các bản ghi đã có, coi là thành công.
+  async function insertAdj(rows) {
+    const reqId = of.reqId;
+    rows = rows.map(r => {
+      const b = of.base && of.base[r.order_line_id];
+      if (!b) throw userErr("adj.dataChanged");
+      return Object.assign({}, r, { req_id: reqId, base_qty: b.qty, base_goods: b.goods });
+    });
+    try { return await mustW(sb.from("order_adjustments").insert(rows).select("id, status")); }
+    catch (er) {
+      const code = errCodeOf(er);
+      if (code === "HH86_REQ_ID_DONE") return await mustW(sb.from("order_adjustments").select("id, status").eq("req_id", reqId));
+      if (code === "HH86_DU_LIEU_DA_DOI") throw Object.assign(userErr("adj.dataChanged"), { hh86Changed: true });
+      throw er;
+    }
   }
 
   // Sửa ghi sai: "bỏ số cũ" (số lượng âm, đúng sản phẩm và đơn giá đang ghi) và "thêm số đúng". Chỉ đổi số lượng thì một dòng.
@@ -2514,7 +2550,7 @@
     const rows = entryFixRows(o, { reason, ...st });
     if (rows && L.onePriceViolation(o, rows)) throw userErr("adj.onePrice");
     of.busy = true; renderOform();
-    const saved = await mustW(sb.from("order_adjustments").insert(rows).select("status"));
+    const saved = await insertAdj(rows);
     return t(saved.every(x => x.status === "approved") ? "adj.savedApproved" : "adj.savedPending", { no: o.no });
   }
   // Các bản ghi Sửa ghi sai sẽ gửi (dùng chung cho lưu và xem trước). extra: lý do, trạng thái. Không có thay đổi thì null.
@@ -3898,6 +3934,8 @@
     // mọi bước sau chỉ dùng bản chụp này, sửa ô trong lúc chờ không lọt vào lần ghi. live chỉ dùng để biết người dùng còn ở đơn này
     // không và để khóa đúng đơn này.
     const o = JSON.parse(JSON.stringify(live));
+    // Codex 70a3fe3..ae40cd8 lỗi 4 (chủ DUYỆT 20/12/2026): mã lần ghi của đơn tạo khi bấm Lưu, chỉ nằm trong bản chụp này.
+    o.reqId = newReqId();
     const lines = o.lines.filter(l => l.qty > 0);
     const tt = L.totals(D, o);
     if (o.delivered && o.paidNow && o.paidAmount !== null && o.paidAmount <= 0) {
@@ -3915,29 +3953,34 @@
     $("save-error").hidden = true;
     $("save-order").disabled = true;
     $("save-order").textContent = t("order.saving");
-    // Nghi trùng (chủ DUYỆT 18/12/2026): đơn mới cùng khách, cùng tiền hàng trong 30 phút gần nhất (kể cả đơn tạo dở, tạo ở tab khác,
-    // trước khi tải lại trang): hỏi trước khi tạo. Không ghi thì không có gì được gửi.
-    try { await dupGuard({ p_loai: "order", p_customer: c.id, p_amount: tt.goods }); }
-    catch (er) {
-      state.busy = false; orderFormLock(false); $("save-order").textContent = t("order.save"); renderTotals();
-      if (er instanceof StaleSession) return;
-      if (state.order === live) { $("save-error").textContent = reason(er); $("save-error").hidden = false; }
-      return;
-    }
+    // Nghi trùng của đơn mới (Codex 70a3fe3..ae40cd8 lỗi 4, chủ DUYỆT 20/12/2026): máy chủ kiểm NGAY SAU lệnh thêm dòng hàng, trong
+    // cùng giao dịch, khóa theo khách (cùng khách, cùng tiền hàng trong 30 phút, kể cả đơn tạo ở tab khác). App không hỏi trước nữa.
     const id = crypto.randomUUID();
     const delivered = o.delivered, paidNow = o.delivered && o.paidNow;
     let created = null, saved = null, payErr = null, payPending = false, paidAmount = 0;
     const w = beginWrite();
     try {
-      const head = { id, customer_id: c.id, delivery_on: (delivered ? D.today : o.deliveryDate) || null,
+      const head = { id, customer_id: c.id, req_id: o.reqId, delivery_on: (delivered ? D.today : o.deliveryDate) || null,
         delivery_place: o.deliveryPlace || null, shipping_payer: o.shippingPayer };
       if (o.shippingPayer === "shop" && o.shippingCost !== null) head.shipping_cost = o.shippingCost;
       if (tt.source === "order") head.surcharge_bp = tt.bp;
       if (tt.discount) head.discount_total = tt.discount;
       created = await step(w, t("step.createOrder"), sb.from("orders").insert(head).select("order_no").single());
       const lineIds = lines.map(() => crypto.randomUUID());
-      await step(w, t("step.orderLines"), sb.from("order_lines").insert(lines.map((l, i) => ({ id: lineIds[i], order_id: id, sku: l.sku, unit: productOf(l.sku).unit,
-        qty_ordered: l.qty, unit_price: l.price, price_source: L.sourceToSave(D, c, l.sku, l.price, l.source) }))).select("id"));
+      const lineRows = lines.map((l, i) => ({ id: lineIds[i], order_id: id, sku: l.sku, unit: productOf(l.sku).unit,
+        qty_ordered: l.qty, unit_price: l.price, price_source: L.sourceToSave(D, c, l.sku, l.price, l.source) }));
+      try { await step(w, t("step.orderLines"), sb.from("order_lines").insert(lineRows).select("id")); }
+      catch (er) {
+        // Máy chủ báo nghi trùng: lệnh thêm dòng bị hủy cả (đơn còn là nháp trống, không tính tiền). Hỏi người dùng.
+        if (errCodeOf(er) !== "HH86_NGHI_TRUNG") throw er;
+        const row = dupRowOf(er);
+        if (!(await askDup(row ? [row] : null, true))) {
+          const x = userErr("dup.cancelledOrder", row ? { amount: money(row.amount), time: clockText(row.at) } : { amount: money(tt.goods), time: t("common.na") });
+          x.hh86DupNo = true; throw x;
+        }
+        await step(w, t("step.dupOk"), sb.from("orders").update({ dup_ok: true }).eq("id", id).select("id").single());
+        await step(w, t("step.orderLines"), sb.from("order_lines").insert(lineRows).select("id"));
+      }
       // Chủ: máy chủ đã tự điền giá vốn (riêng của khách hoặc của sản phẩm). Dòng nào chủ chỉnh khác đi (hoặc ghi chú nguyên liệu) thì ghi thêm.
       if (isOwner()) {
         const costRows = lines.map((l, i) => {
@@ -3982,6 +4025,12 @@
         pendClear(`pay:${c.id}:order:${id}`);
       }
     } catch (er) {
+      // Người dùng chọn "Không ghi" đơn nghi trùng: hủy chủ động. Không có dòng hàng nào được ghi (đầu đơn nháp trống không tính tiền,
+      // app không liệt kê). Báo rõ, không hướng dẫn ghi lại, đóng đơn đang nhập (Codex 70a3fe3..ae40cd8 lỗi 8).
+      if (er && er.hh86DupNo) {
+        if (state.order === live) { newOrder(null); show("customers"); openCustomer(c.id, er.message); }
+        return;
+      }
       // Codex d210c5c lỗi 4: báo đúng phần đã ghi, bước hỏng; chưa rõ (mạng, 502, 504…) thì không bảo lưu lại.
       const done = w.done, st = writeStatusOf(er);
       // Codex d210c5c..0514ca9 lỗi 3: đã tạo đơn (hoặc chưa rõ đã tạo chưa) thì bấm "Lưu đơn" lần nữa sẽ tạo thêm một đơn trùng:

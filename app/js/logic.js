@@ -964,6 +964,18 @@
     const l = o.lines.find(x => x.id === lineId); if (!l) return 0;
     return Math.round(skuReplay(o, lineId, l.sku).levels.reduce((s, x) => s + Math.max(x.q, 0), 0) * 1000) / 1000;
   }
+  // Số gốc của một dòng đơn lúc mở ô điều chỉnh (Codex 70a3fe3..ae40cd8 lỗi 4, chủ DUYỆT 20/12/2026), tính ĐÚNG như máy chủ
+  // (private.adjustments_base_check): số lượng = số đặt + mọi thay đổi số lượng đã duyệt hoặc đang chờ duyệt của dòng;
+  // tiền hàng = tiền của dòng + mọi thay đổi tiền hàng đã duyệt hoặc đang chờ duyệt. Số lượng cộng theo phần nghìn (số nguyên),
+  // gửi dạng chuỗi 3 chữ số thập phân để máy chủ so đúng từng phần nghìn. Không có dòng thì null.
+  function lineBase(o, lineId) {
+    const l = (o.lines || []).concat(o.removedLines || []).find(x => x.id === lineId); if (!l) return null;
+    let q = Math.round(Number(l.qty) * 1000), g = Number(l.amount);
+    (o.adjustments || []).forEach(a => {
+      if (a.lineId === lineId && (a.status === "approved" || a.status === "pending")) { q += Math.round(Number(a.qty) * 1000); g += Number(a.goods); }
+    });
+    return { qty: (q < 0 ? "-" : "") + Math.floor(Math.abs(q) / 1000) + "." + String(Math.abs(q) % 1000).padStart(3, "0"), goods: g };
+  }
   // Codex cb1b061 (16/12/2026, chủ duyệt "mỗi dòng một giá"), như private.line_one_price_check của máy chủ: sau khi ghi các bản ghi rows
   // ({ order_line_id, kind, sku, unit_price, qty_change }), mỗi sản phẩm trên một dòng có thêm hàng chỉ còn MỘT mức giá còn hàng.
   // Sửa giá cả dòng (bớt hết giá cũ, thêm giá mới) vẫn được. Có vi phạm thì trả true.
@@ -1462,6 +1474,6 @@
   root.HH86Logic = { BUILD: /* hh86-build */ "__HH86_BUILD__", writeStatus, missingFields, lateCheckDate, paidNowAmount, auditChanges, auditRange, cancelReturnReport, orderMatches, parseQuery, wideQuery, orderDates, ORDER_FILTERS, orderList, orderListDay, periodOrderProfit, orderKind, orderChanged, RETAIL_GROUP, BANK_BINS, crc16, transferInfo, transferNote, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
-    todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, suggestPayer, returnSources, missingReturned, customerEvents, timelineDays, adjustmentGroups, effectiveLines, effKg, adjustGoods, activePrices, lineLeft, onePriceViolation, bearsGoods, tsKey, RETURN_DAYS,
+    todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, suggestPayer, returnSources, missingReturned, customerEvents, timelineDays, adjustmentGroups, effectiveLines, effKg, adjustGoods, activePrices, lineLeft, lineBase, onePriceViolation, bearsGoods, tsKey, RETURN_DAYS,
     todayCollect, debtSchedule, deliveriesDue, latestBalanceChecks };
 })(typeof window !== "undefined" ? window : globalThis);

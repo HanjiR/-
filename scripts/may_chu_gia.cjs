@@ -132,6 +132,49 @@ module.exports = function mayChuGia(tables, opts) {
       if (tbl === "order_line_costs") out.forEach(r => { if (!r.sku) { const l = (db.order_lines || []).find(x => x.id === r.order_line_id); r.sku = l ? l.sku : null; }
         if (!r.source) r.source = "owner"; if (r.kind === undefined) r.kind = null; if (r.adjustment_id === undefined) r.adjustment_id = null; });
       if (tbl === "order_lines") out.forEach(r => { if (r.line_amount === null) r.line_amount = Math.round(Number(r.qty_ordered) * Number(r.unit_price)); });
+      // Như chốt z_dup_check (migration 20261220200000): ngay sau lệnh thêm dòng hàng của đơn nháp có mã lần ghi, chưa "Vẫn ghi":
+      // đơn khác cùng khách, chưa hủy, có dòng, tạo trong 30 phút, cùng tiền hàng sau chiết khấu -> từ chối cả lệnh, kèm đơn cũ.
+      if (tbl === "order_lines") {
+        const goodsOf = (oid, extra) => (db.order_lines || []).concat(extra || []).filter(l => l.order_id === oid && !l.removed_at).reduce((x, l) => x + Number(l.line_amount || 0), 0);
+        for (const oid of [...new Set(out.map(r => r.order_id))]) {
+          const o = (db.orders || []).find(x => x.id === oid);
+          if (!o || !o.req_id || o.status !== "draft" || o.dup_ok === true) continue;
+          const g = goodsOf(oid, out) - Number(o.discount_total || 0), since = Date.now() - 30 * 60e3;
+          const hit = (db.orders || []).filter(y => y.id !== oid && y.customer_id === o.customer_id && y.status !== "cancelled" && y.created_at && Date.parse(y.created_at) > since
+            && (db.order_lines || []).some(l => l.order_id === y.id && !l.removed_at) && goodsOf(y.id) - Number(y.discount_total || 0) === g)
+            .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
+          if (hit) return rt.fulfill({ status: 400, json: { code: "P0001", message: "HH86_NGHI_TRUNG", hint: null,
+            details: JSON.stringify({ at: hit.created_at, amount: goodsOf(hit.id) - Number(hit.discount_total || 0), kind: "order", status: hit.status }) } });
+        }
+      }
+      if (tbl === "orders") {
+        for (const r of out) { const x = r.req_id && (db.orders || []).find(y => y.req_id === r.req_id);
+          if (x) return rt.fulfill(pgErr(x.id === r.id && x.customer_id === r.customer_id ? "HH86_REQ_ID_DONE" : "HH86_REQ_ID_CONFLICT")); }
+        out.forEach(r => { if (r.dup_ok === undefined) r.dup_ok = false; if (r.req_id === undefined) r.req_id = null; });
+      }
+      // Như chốt a0_base_check (migration 20261220200000): giao thiếu, giao nhầm, đổi giá, Sửa ghi sai có mã lần gửi: mã đã có ở lần gửi
+      // trước -> DONE / CONFLICT; số gốc lúc mở ô khác số hiện tại của dòng (số lượng, tiền hàng; đã duyệt hoặc chờ duyệt) -> HH86_DU_LIEU_DA_DOI.
+      // Như máy chủ thật: thay đổi tiền hàng của điều chỉnh số lượng = số lượng × đơn giá (giá của dòng nếu không gửi).
+      if (tbl === "order_adjustments") out.forEach(r => { if (r.goods_change === undefined || r.goods_change === null) {
+        const l = (db.order_lines || []).find(x => x.id === r.order_line_id) || {};
+        r.goods_change = Math.round(Number(r.qty_change || 0) * Number(r.unit_price ?? l.unit_price ?? 0)); } });
+      if (tbl === "order_adjustments") {
+        const KINDS = ["entry_fix", "short", "wrong_item", "price_change"];
+        const prev = (db.order_adjustments || []).slice();
+        for (const r of out) {
+          if (!r.req_id || !KINDS.includes(r.kind)) continue;
+          if (prev.some(x => x.req_id === r.req_id)) {
+            const same = prev.some(x => x.req_id === r.req_id && x.order_line_id === r.order_line_id && x.kind === r.kind && Number(x.qty_change || 0) === Number(r.qty_change || 0));
+            return rt.fulfill(pgErr(same ? "HH86_REQ_ID_DONE" : "HH86_REQ_ID_CONFLICT"));
+          }
+          if (r.base_qty === undefined || r.base_qty === null || r.base_goods === undefined || r.base_goods === null) return rt.fulfill(pgErr("HH86_BAD_INPUT"));
+          const l = (db.order_lines || []).find(x => x.id === r.order_line_id); if (!l) return rt.fulfill(pgErr("HH86_BAD_INPUT"));
+          const adj = prev.filter(x => x.order_line_id === l.id && (x.status === "approved" || x.status === "pending") && x.req_id !== r.req_id);
+          const q = Math.round(Number(l.qty_ordered) * 1000) + adj.reduce((s, x) => s + Math.round(Number(x.qty_change || 0) * 1000), 0);
+          const g = Number(l.line_amount || 0) + adj.reduce((s, x) => s + Number(x.goods_change || 0), 0);
+          if (q !== Math.round(Number(r.base_qty) * 1000) || g !== Number(r.base_goods)) return rt.fulfill(pgErr("HH86_DU_LIEU_DA_DOI"));
+        }
+      }
       db[tbl].push(...out);
     } else if (m === "PATCH") {
       out = db[tbl].filter(r => match(r, sp));

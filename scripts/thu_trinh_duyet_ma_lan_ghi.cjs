@@ -449,16 +449,17 @@ async function caseDupOrder(browser) {
   const m = gia(T);
   const { pg, errs } = await open(browser, m);
   const R = "[N4. tạo đơn trùng sau khi tải lại]";
-  const newOrders = () => m.db.orders.filter(o => o.id !== "o1" && o.id !== "o2");
+  // Đơn có dòng hàng (Codex 70a3fe3..ae40cd8 lỗi 4: máy chủ hỏi ngay sau lệnh thêm dòng; "Không ghi" để lại đầu đơn nháp trống).
+  const newOrders = () => m.db.orders.filter(o => o.id !== "o1" && o.id !== "o2" && m.db.order_lines.some(l => l.order_id === o.id));
   await startOrder(pg); await pg.click("#save-order"); await pg.waitForSelector("#saved:not([hidden])", { timeout: 10000 }).catch(() => {});
   ok(`${R} đơn đầu đã lưu: 1 đơn mới`, newOrders().length === 1, newOrders().length);
   await pg.reload(); await pg.waitForSelector("#app-shell:not([hidden])", { timeout: 20000 });
   await startOrder(pg); await pg.click("#save-order");
   const shown = await dupShown(pg);
   const txt = shown ? await pg.$eval("#dup-ask", e => e.innerText) : "";
-  ok(`${R} đơn giống hệt (cùng khách, cùng 100.000): hỏi TRƯỚC khi tạo đơn`, shown && /100\.000/.test(txt) && newOrders().length === 1, { txt, n: newOrders().length });
+  ok(`${R} đơn giống hệt (cùng khách, cùng 100.000): hỏi TRƯỚC khi ghi dòng hàng`, shown && /100\.000/.test(txt) && newOrders().length === 1, { txt, n: newOrders().length });
   if (shown) { await pg.click("#dup-ask [data-dup-no]"); await pg.waitForTimeout(800); }
-  ok(`${R} "Không ghi": không tạo đơn thứ hai`, newOrders().length === 1, newOrders().length);
+  ok(`${R} "Không ghi": không có đơn thứ hai có dòng hàng`, newOrders().length === 1, newOrders().length);
   ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
   await pg.close();
 }
@@ -646,6 +647,64 @@ async function caseRoleChange(browser, lock) {
   ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
   await pg.close();
 }
+// ---- Máy chủ chặn đơn trùng và điều chỉnh trên dữ liệu cũ (Codex 70a3fe3..ae40cd8 lỗi 4, chủ DUYỆT 20/12/2026) ----
+// Y1. Hai tab cùng tạo một đơn (cùng khách, cùng hàng): tab sau được hỏi nghi trùng (máy chủ báo, không phải app tự hỏi trước);
+//     "Không ghi": chỉ một đơn có dòng hàng, lời báo "Bạn đã chọn không ghi đơn". Đầu đơn gửi kèm mã lần ghi (mỗi lần bấm Lưu một mã).
+async function caseOrderTwoTabs(browser) {
+  const m = gia(T);
+  const a = await open(browser, m), b = await open(browser, m);
+  const R = "[Y1. hai tab cùng tạo một đơn]";
+  const withLines = () => m.db.orders.filter(o => o.id !== "o1" && o.id !== "o2" && m.db.order_lines.some(l => l.order_id === o.id));
+  await startOrder(a.pg); await startOrder(b.pg);
+  await a.pg.click("#save-order"); await a.pg.waitForSelector("#saved:not([hidden])", { timeout: 10000 });
+  await b.pg.click("#save-order");
+  const shown = await dupShown(b.pg);
+  ok(`${R} tab sau: máy chủ báo nghi trùng, app hỏi`, shown && !m.log.some(x => x.tbl === "hh86_nghi_trung"), shown);
+  if (shown) await b.pg.click("#dup-ask [data-dup-no]");
+  await b.pg.waitForFunction(() => /Bạn đã chọn không ghi đơn/.test(document.body.innerText), null, { timeout: 10000 }).catch(() => {});
+  const txt = await b.pg.evaluate(() => document.body.innerText);
+  ok(`${R} "Không ghi": báo rõ đã chọn không ghi, không hướng dẫn ghi lại`, /Bạn đã chọn không ghi đơn/.test(txt) && !/bấm Lưu lại|thử lại/i.test(txt.split("Bạn đã chọn không ghi đơn")[1].slice(0, 200)), txt.slice(0, 300));
+  ok(`${R} chỉ MỘT đơn có dòng hàng`, withLines().length === 1, withLines().length);
+  const heads = m.log.filter(x => x.m === "POST" && x.tbl === "orders").map(x => x.body);
+  ok(`${R} đầu đơn gửi kèm mã lần ghi, mỗi tab một mã`, heads.length === 2 && heads.every(h => /^[0-9a-f-]{36}$/.test(h.req_id || "")) && heads[0].req_id !== heads[1].req_id, heads.map(h => h.req_id));
+  ok(`${R} không lỗi trên trang`, !a.errs.length && !b.errs.length, a.errs.concat(b.errs).slice(0, 3));
+  await a.pg.close(); await b.pg.close();
+}
+// X1. Mở Sửa ghi sai (10 kg thành 11 kg); trong lúc đó người khác đã sửa dòng (thêm 1 kg, đã duyệt). Bấm Lưu: máy chủ từ chối, app báo
+//     "Đơn đã được người khác sửa", không ghi gì, tải lại và mở lại ô với số mới (11 kg); làm lại (12 kg) thì ghi được.
+async function caseAdjStale(browser) {
+  const m = gia(T);
+  const { pg, errs } = await open(browser, m);
+  const R = "[X1. Sửa ghi sai trên số cũ (người khác vừa sửa)]";
+  await pg.click('[data-screen="customers"]');
+  await pg.click('li.card[data-id="c1"]'); await pg.waitForSelector('#sheet:not([hidden]) [data-oadj="o1"]');
+  await pg.click('[data-oadj="o1"]'); await pg.waitForSelector("#oform:not([hidden])");
+  await pg.click('[data-okind="entry_fix"]'); await pg.waitForSelector("#oadj-fixqty");
+  const q0 = await pg.inputValue("#oadj-fixqty");
+  await pg.fill("#oadj-fixqty", "11"); await pg.fill("#oadj-reason", "Ghi nhầm (giả)");
+  // Người khác (tab khác) vừa Sửa ghi sai dòng l1 thêm 1 kg, đã duyệt.
+  m.db.order_adjustments = (m.db.order_adjustments || []).concat([{ id: "x-other", order_line_id: "l1", kind: "entry_fix", sku: "SP01", unit_price: 100000,
+    qty_change: 1, goods_change: 100000, surcharge_change: 0, reason: "Người khác sửa (giả)", reason_code: null, status: "approved",
+    created_at: new Date().toISOString(), created_by: U, approved_by: U, approved_at: new Date().toISOString(), req_id: null }]);
+  const n0 = m.log.filter(x => x.m === "POST" && x.tbl === "order_adjustments").length;
+  await pg.click("#oform-save");
+  await pg.waitForFunction(() => /người khác sửa/i.test(document.getElementById("oform-body").innerText), null, { timeout: 10000 });
+  const posts = m.log.filter(x => x.m === "POST" && x.tbl === "order_adjustments").slice(n0).flatMap(x => [].concat(x.body));
+  ok(`${R} lần gửi mang mã lần gửi và số gốc lúc mở ô (10 kg / 1.000.000)`, q0 === "10" && posts.length >= 1 && posts.every(r => /^[0-9a-f-]{36}$/.test(r.req_id || "") && Number(r.base_qty) === 10 && r.base_goods === 1000000), { q0, posts });
+  ok(`${R} máy chủ không ghi thêm gì (chỉ còn bản ghi của người khác)`, m.db.order_adjustments.length === 1, m.db.order_adjustments.length);
+  await pg.waitForFunction(() => document.getElementById("oadj-fixqty") && !document.getElementById("oform").hidden, null, { timeout: 10000 }).catch(() => {});
+  await pg.waitForTimeout(200);
+  const q1 = await pg.inputValue("#oadj-fixqty").catch(() => "");
+  const msg = await pg.$eval("#oform-body", e => e.innerText).catch(() => "");
+  ok(`${R} báo "đã được người khác sửa", mở lại ô với số mới (11 kg)`, /người khác sửa/i.test(msg) && q1 === "11", { q1, msg: msg.slice(0, 200) });
+  await pg.fill("#oadj-fixqty", "12"); await pg.fill("#oadj-reason", "Ghi nhầm (giả)");
+  await pg.click("#oform-save");
+  await pg.waitForSelector("#oform", { state: "hidden", timeout: 10000 }).catch(() => {});
+  const mine = m.db.order_adjustments.filter(r => r.id !== "x-other");
+  ok(`${R} làm lại trên số mới: ghi được (12 kg), số gốc 11 kg`, mine.length === 1 && Number(mine[0].qty_change) === 1 && Number(mine[0].base_qty) === 11, mine);
+  ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
+  await pg.close();
+}
 const caseRoleChanged = b => caseRoleChange(b, false), caseAccountLocked = b => caseRoleChange(b, true);
 // Chờ app đăng xuất và tải lại trang (về màn đăng nhập), rồi đọc trạng thái trang mới.
 async function relogged(pg) {
@@ -698,7 +757,7 @@ const caseRoleLoadFail = b => caseRoleSwitch(b, "W1"), caseRoleSalesNotice = b =
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
-  for (const c of [caseTwoOrders, caseOrderExpenseLost, caseMonthlyLost, caseMonthlyLeave, caseMonthlyTwice, caseDuseLost, caseRefundLost, caseMonthlyNegativeLost, caseConflict, casePayLate, caseDupTwoTabs, caseDupTwoTabsSameTime, caseDupReload, caseDupRelogin, caseDupLateNewDialog, caseDupOrder, casePayMidnight, casePayDateAtOpen, caseDuseAutoOrder, caseRejPay, caseRejDuse, caseRejRefund, caseCostDupBefore, caseCostDupAfter, caseRoleChanged, caseAccountLocked, caseRoleLoadFail, caseRoleSalesNotice, caseRoleMidReconcile].filter(c => !process.env.CHI || process.env.CHI.split(",").includes(c.name))) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
+  for (const c of [caseTwoOrders, caseOrderExpenseLost, caseMonthlyLost, caseMonthlyLeave, caseMonthlyTwice, caseDuseLost, caseRefundLost, caseMonthlyNegativeLost, caseConflict, casePayLate, caseDupTwoTabs, caseDupTwoTabsSameTime, caseDupReload, caseDupRelogin, caseDupLateNewDialog, caseDupOrder, casePayMidnight, casePayDateAtOpen, caseDuseAutoOrder, caseRejPay, caseRejDuse, caseRejRefund, caseCostDupBefore, caseCostDupAfter, caseRoleChanged, caseAccountLocked, caseRoleLoadFail, caseRoleSalesNotice, caseRoleMidReconcile, caseOrderTwoTabs, caseAdjStale].filter(c => !process.env.CHI || process.env.CHI.split(",").includes(c.name))) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
   await browser.close(); srv.close();
   console.log(`Bộ thử trình duyệt Mã lần ghi (chặn ghi trùng): ${pass}/${pass + fail} đạt`);
   process.exit(fail ? 1 : 0);
