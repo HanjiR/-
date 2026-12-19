@@ -258,10 +258,10 @@
     const flagged = p && (p.legacy || sameSid(p.sid, mySid));
     if (gone || changed || flagged) lockElsewhere();
   }
-  // Codex 27d793e..70a3fe3 lỗi 9 (19/12/2026): tab trở lại hoạt động thì đọc lại vai trò và trạng thái tài khoản từ máy chủ.
-  // Tài khoản bị khóa: đăng xuất trên máy này, về màn đăng nhập. Vai trò đổi: bỏ mọi phản hồi đang chờ, xóa toàn bộ trạng thái biểu mẫu
-  // (kể cả ô chi phí tháng nhóm Lương đang mở, ô ghi tiền, ô đơn, cài đặt) và nội dung các màn, rồi vào lại app theo vai trò mới.
-  // Mất mạng thì bỏ qua, lần sau kiểm lại.
+  // Codex 27d793e..70a3fe3 lỗi 9 (19/12/2026) và 70a3fe3..ae40cd8 lỗi 2, 3, 9 (20/12/2026): tab trở lại hoạt động thì đọc lại vai trò
+  // và trạng thái tài khoản từ máy chủ. Khác lúc vào app (vai trò đổi, hoặc tài khoản bị khóa / không còn): đăng xuất trên máy này,
+  // bỏ toàn bộ dữ liệu trong bộ nhớ và nội dung trên trang, rồi TẢI LẠI TRANG về màn đăng nhập. Không dọn từng phần: không còn
+  // đường nào giữ lại số liệu, thông báo, ô đang nhập hay lần đối chiếu của phiên cũ. Mất mạng thì bỏ qua, lần sau kiểm lại.
   let roleCheck = null;
   function recheckRole() {
     if (!entered || !me || roleCheck) return;
@@ -271,31 +271,18 @@
       try { prof = await must(sb.from("profiles").select("id, full_name, role, is_active").eq("id", id).maybeSingle()); }
       catch (_) { return; }
       if (ep !== epoch || !entered || !me || me.id !== id) return;
-      if (!prof || !prof.is_active) {
-        epoch++; entered = false; D = null; me = null; state.order = null;
-        document.querySelectorAll("#app-shell, .sheet").forEach(el => { el.hidden = true; });
-        try { await sb.auth.signOut({ scope: "local" }); } catch (_) { /* bỏ qua */ }
-        restart("login.noAccess");
-        return;
-      }
-      if (prof.role !== role) await resetForRole();
+      if (!prof || !prof.is_active) return forceRelogin("login.noAccess");
+      if (prof.role !== role) return forceRelogin("role.changed");
     })().finally(() => { roleCheck = null; });
   }
-  async function resetForRole() {
-    epoch++;
-    pend = {};
-    document.querySelectorAll(".sheet").forEach(el => { el.hidden = true; });
+  async function forceRelogin(msgKey) {
+    epoch++; entered = false; D = null; me = null; state.order = null; pend = {};
+    try { sb.auth.stopAutoRefresh(); } catch (_) {}
     const dup = $("dup-ask"); if (dup) dup.remove();
-    ["oform-body", "sheet-body", "slip-body", "saved-body", "tdetail-body", "monthly-body", "settings-body", "history-body", "report-body", "rc-cash-body", "rc-balance-body"]
-      .forEach(x => { const el = $(x); if (el) el.replaceChildren(); });
-    Object.assign(mx, { month: null, fig: null, figMonth: null, loading: false, error: "", notice: "", busy: false, confirm: "", reason: "",
-      showMissing: false, showUnapproved: false, form: { cat: "", amount: "", note: "" } });
-    st.notice = {}; st.error = {}; st.shopDraft = null;
-    of.mode = null; of.busy = false; of.error = ""; of.pendKey = null;
-    state.busy = false; orderFormLock(false);
-    state.screen = "today";
-    await enterApp();
-    if (entered) { todayState.notice = t("role.changed"); renderToday(); }
+    document.querySelectorAll("#app-shell, .sheet").forEach(el => { el.hidden = true; el.replaceChildren(); });
+    try { await withTimeout(sb.auth.signOut({ scope: "local" }), 3000); } catch (_) { /* bỏ qua: xóa phiên trong trình duyệt ngay dưới */ }
+    if (!purgeSession(null)) return showLocked();
+    restart(msgKey);
   }
   async function logout() {
     epoch++; entered = false; D = null; me = null; state.order = null;

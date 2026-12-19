@@ -25,7 +25,7 @@ window.HH86_MESSAGES = {
   "login.invalid": "Email hoặc mật khẩu không đúng.",
   "login.tooMany": "Thử sai quá nhiều lần. Đợi vài phút rồi thử lại.",
   "login.failed": "Không đăng nhập được. Thử lại sau.",
-  "role.changed": "Quyền của tài khoản vừa thay đổi. App đã xóa các ô đang nhập và tải lại theo quyền mới.",
+  "role.changed": "Quyền của tài khoản vừa thay đổi. App đã đăng xuất và xóa dữ liệu trên máy này. Vui lòng đăng nhập lại.",
   "login.noAccess": "Tài khoản này chưa được cấp quyền dùng app. Báo chủ để được cấp.",
   "login.forgot": "Quên mật khẩu: báo chủ để đặt lại.",
 

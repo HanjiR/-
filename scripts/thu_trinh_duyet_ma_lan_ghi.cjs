@@ -74,6 +74,8 @@ async function open(browser, m, pre) {
   });
   await pg.addInitScript(() => {
     const n = Math.floor(Date.now() / 1000);
+    // Phiên đăng nhập giả chỉ đặt MỘT lần cho mỗi tab: app đăng xuất rồi tải lại trang thì phải thấy màn đăng nhập.
+    if (sessionStorage.getItem("t.seeded")) return; sessionStorage.setItem("t.seeded", "1");
     localStorage.setItem("sb-mock-auth-token", JSON.stringify({ access_token: "x.eyJzdWIiOiIxIn0.x", token_type: "bearer", expires_in: 3600, expires_at: n + 3600, refresh_token: "r", user: { id: "u" } }));
   });
   await pg.goto(`http://localhost:${PORT}/`);
@@ -635,28 +637,68 @@ async function caseRoleChange(browser, lock) {
     ok(`${R} về màn đăng nhập, báo chưa được cấp quyền`, st.login && !st.shell && /chưa được cấp quyền/.test(st.txt), { login: st.login, shell: st.shell, txt: st.txt.slice(0, 200) });
     ok(`${R} không còn số Lương trên trang`, !/5\.000\.000|5000000/.test(st.txt));
   } else {
-    await pg.waitForFunction(() => /Kế toán/.test(document.getElementById("who").textContent), null, { timeout: 10000 }).catch(() => {});
-    await pg.waitForTimeout(300);
-    const st = await pg.evaluate(() => ({ who: document.getElementById("who").textContent, today: !document.getElementById("screen-today").hidden,
-      notice: document.getElementById("today-notice").textContent, amt: document.getElementById("mx-amount") ? document.getElementById("mx-amount").value : null,
-      html: document.getElementById("monthly-body").innerHTML }));
-    ok(`${R} vẽ lại theo vai trò mới (Kế toán), về màn Hôm nay có lời báo`, /Kế toán/.test(st.who) && st.today && /Quyền của tài khoản vừa thay đổi/.test(st.notice), st);
-    ok(`${R} ô Lương đã xóa (không còn số đang nhập)`, st.amt === null && !/5000000|Lương tháng \(giả\)/.test(st.html), { amt: st.amt });
-    await pg.click('[data-screen="report"]'); await pg.click('[data-go="monthly"]'); await pg.waitForSelector("#screen-monthly:not([hidden])");
-    await pg.waitForTimeout(500);
-    const amt2 = await pg.$eval("#mx-amount", e => e.value).catch(() => "(không có ô)");
-    ok(`${R} mở lại chi phí tháng: không còn nội dung cũ`, amt2 === "" || amt2 === "(không có ô)", amt2);
+    // Codex 70a3fe3..ae40cd8 lỗi 2, 3, 9: vai trò đổi thì đăng xuất, xóa bộ nhớ, tải lại trang (không dọn từng phần).
+    const st = await relogged(pg);
+    ok(`${R} về màn đăng nhập, báo quyền vừa thay đổi`, st.login && !st.shell && /Quyền của tài khoản vừa thay đổi/.test(st.txt), { login: st.login, shell: st.shell, txt: st.txt.slice(0, 200) });
+    ok(`${R} không còn số / ghi chú Lương trên trang, đã đăng xuất`, !/5\.000\.000|5000000|Lương tháng \(giả\)/.test(st.html) && !st.token, { token: st.token });
   }
   ok(`${R} không gửi gì lên máy chủ`, m.log.filter(x => x.m === "POST").length === posts0);
   ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
   await pg.close();
 }
 const caseRoleChanged = b => caseRoleChange(b, false), caseAccountLocked = b => caseRoleChange(b, true);
+// Chờ app đăng xuất và tải lại trang (về màn đăng nhập), rồi đọc trạng thái trang mới.
+async function relogged(pg) {
+  await pg.waitForFunction(() => !document.getElementById("screen-login").hidden && document.getElementById("app-shell").hidden, null, { timeout: 15000 }).catch(() => {});
+  await pg.waitForLoadState("load").catch(() => {});
+  return pg.evaluate(() => ({ login: !document.getElementById("screen-login").hidden, shell: !document.getElementById("app-shell").hidden,
+    txt: document.body.innerText, html: document.body.innerHTML, token: !!localStorage.getItem("sb-mock-auth-token"),
+    fresh: !window.__t_old }));
+}
+// Codex 70a3fe3..ae40cd8 lỗi 2, 3, 9: đổi vai trò (W1: rồi lần tải lại hỏng; W2: sang bán hàng khi còn thông báo đã thu của khách A;
+// W3: giữa lúc đối chiếu một lần ghi chưa rõ) -> đều về màn đăng nhập, trang đã tải lại (không còn bộ nhớ cũ), không còn dữ liệu cũ.
+async function caseRoleSwitch(browser, kind) {
+  let broken = false, n = 0;
+  const data = Object.assign({}, T, { profiles: [Object.assign({}, T.profiles[0])] });
+  if (kind === "W2") data.customers = T.customers.map(c => Object.assign({}, c, { owner_id: "nguoi-khac" }));
+  const m = gia(data, {
+    reject: (meth, tbl) => broken && meth === "GET" && tbl !== "profiles" ? { status: 500, json: { code: "XX000", message: "lỗi giả", details: null, hint: null } } : null,
+    late: (meth, tbl) => kind === "W3" && meth === "POST" && tbl === "payments" && ++n === 1 ? 6000 : 0 });
+  const { pg, errs } = await open(browser, m);
+  const R = { W1: "[W1. đổi vai trò rồi lần tải lại hỏng]", W2: "[W2. đổi sang bán hàng khi còn thông báo đã thu của khách A]",
+    W3: "[W3. đổi vai trò giữa lúc đối chiếu lần ghi chưa rõ]" }[kind];
+  await pg.click('[data-screen="customers"]');
+  await pg.click('li.card[data-id="c1"]'); await pg.waitForSelector('#sheet:not([hidden]) [data-pay="c1"]');
+  if (kind !== "W1") {
+    await pg.click('[data-pay="c1"]'); await pg.waitForSelector("#pay:not([hidden])");
+    await pg.fill("#pay-amount", "234567"); await pg.click('#pay-method [data-pm="cash"]');
+    await pg.click("#pay-save");
+    if (kind === "W2") await pg.waitForFunction(() => /Đã ghi khoản trả/.test(document.body.innerText), null, { timeout: 10000 });
+    else await pg.waitForFunction(() => /đã tải lại|chưa rõ|chưa biết/i.test(document.getElementById("pay-error").textContent), null, { timeout: 5000 });
+  }
+  await pg.evaluate(() => { window.__t_old = 1; });
+  const posts0 = m.log.filter(x => x.m === "POST").length;
+  m.db.profiles[0].role = kind === "W1" ? "accountant" : "sales";
+  if (kind === "W1") broken = true;
+  await pg.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); window.dispatchEvent(new Event("focus")); });
+  const st = await relogged(pg);
+  ok(`${R} về màn đăng nhập, báo quyền vừa thay đổi`, st.login && !st.shell && /Quyền của tài khoản vừa thay đổi/.test(st.txt), { login: st.login, shell: st.shell, txt: st.txt.slice(0, 200) });
+  ok(`${R} trang đã tải lại (không còn bộ nhớ của phiên cũ), đã đăng xuất`, st.fresh && !st.token, { fresh: st.fresh, token: st.token });
+  ok(`${R} không còn dữ liệu cũ trên trang (tên khách, số tiền, thông báo)`, !/Khách Mẫu Một|234\.567|234567|Đã ghi khoản trả/.test(st.html), st.txt.slice(0, 200));
+  if (kind === "W3") {
+    await pg.waitForTimeout(6500);   // lần ghi đầu xong muộn ở máy chủ: trang mới không được hiện gì của nó, không gửi lại
+    const st2 = await pg.evaluate(() => ({ login: !document.getElementById("screen-login").hidden, html: document.body.innerHTML }));
+    ok(`${R} lần ghi cũ xong muộn: vẫn màn đăng nhập, không hiện gì, không gửi thêm`, st2.login && !/Khách Mẫu Một|234\.567/.test(st2.html) && m.log.filter(x => x.m === "POST").length === posts0, st2.login);
+  }
+  ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
+  await pg.close();
+}
+const caseRoleLoadFail = b => caseRoleSwitch(b, "W1"), caseRoleSalesNotice = b => caseRoleSwitch(b, "W2"), caseRoleMidReconcile = b => caseRoleSwitch(b, "W3");
 
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
-  for (const c of [caseTwoOrders, caseOrderExpenseLost, caseMonthlyLost, caseMonthlyLeave, caseMonthlyTwice, caseDuseLost, caseRefundLost, caseMonthlyNegativeLost, caseConflict, casePayLate, caseDupTwoTabs, caseDupTwoTabsSameTime, caseDupReload, caseDupRelogin, caseDupLateNewDialog, caseDupOrder, casePayMidnight, casePayDateAtOpen, caseDuseAutoOrder, caseRejPay, caseRejDuse, caseRejRefund, caseCostDupBefore, caseCostDupAfter, caseRoleChanged, caseAccountLocked].filter(c => !process.env.CHI || process.env.CHI.split(",").includes(c.name))) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
+  for (const c of [caseTwoOrders, caseOrderExpenseLost, caseMonthlyLost, caseMonthlyLeave, caseMonthlyTwice, caseDuseLost, caseRefundLost, caseMonthlyNegativeLost, caseConflict, casePayLate, caseDupTwoTabs, caseDupTwoTabsSameTime, caseDupReload, caseDupRelogin, caseDupLateNewDialog, caseDupOrder, casePayMidnight, casePayDateAtOpen, caseDuseAutoOrder, caseRejPay, caseRejDuse, caseRejRefund, caseCostDupBefore, caseCostDupAfter, caseRoleChanged, caseAccountLocked, caseRoleLoadFail, caseRoleSalesNotice, caseRoleMidReconcile].filter(c => !process.env.CHI || process.env.CHI.split(",").includes(c.name))) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
   await browser.close(); srv.close();
   console.log(`Bộ thử trình duyệt Mã lần ghi (chặn ghi trùng): ${pass}/${pass + fail} đạt`);
   process.exit(fail ? 1 : 0);
