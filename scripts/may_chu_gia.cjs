@@ -146,28 +146,7 @@ module.exports = function mayChuGia(tables, opts) {
     if (single) return out.length === 1 ? rt.fulfill({ status: m === "POST" ? 201 : 200, json: out[0] }) : rt.fulfill({ status: 406, json: { code: "PGRST116", message: "JSON object requested, multiple (or no) rows returned", details: null, hint: null } });
     return rt.fulfill({ status: m === "POST" ? 201 : 200, json: out });
   }
-  // Cảnh báo nghi trùng như hàm public.hh86_nghi_trung (18/12/2026): cùng loại, cùng khách / đơn / tháng + loại, cùng số tiền,
-  // ghi trong 30 phút gần nhất (dòng không có created_at là dòng cũ của dữ liệu mẫu: không tính).
-  function nghiTrung(b) {
-    b = b || {};
-    const since = Date.now() - 30 * 60e3, recent = r => !!r.created_at && Date.parse(r.created_at) > since, amt = Number(b.p_amount);
-    const L = b.p_loai, out = [];
-    const custOfUse = u => u.customer_id || ((db.payments || []).find(p => p.id === u.payment_id) || {}).customer_id;
-    if (L === "payment" || L === "deposit") (db.payments || []).filter(p => p.customer_id === b.p_customer && Number(p.amount) === amt && !!p.is_deposit === (L === "deposit") && recent(p))
-      .forEach(p => out.push({ at: p.created_at, amount: Number(p.amount), kind: L, status: p.status || "confirmed" }));
-    if (L === "deposit_use") (db.deposit_uses || []).filter(u => custOfUse(u) === b.p_customer && Number(u.amount) === amt && recent(u))
-      .forEach(u => out.push({ at: u.created_at, amount: Number(u.amount), kind: L, status: u.status }));
-    if (L === "refund") (db.refunds || []).filter(f => f.customer_id === b.p_customer && Number(f.amount) === amt && recent(f))
-      .forEach(f => out.push({ at: f.created_at, amount: Number(f.amount), kind: L, status: f.status }));
-    if (L === "order_expense") (db.order_expenses || []).filter(e => e.order_id === b.p_order && Number(e.amount) === amt && (!b.p_kind || e.kind === b.p_kind) && recent(e))
-      .forEach(e => out.push({ at: e.created_at, amount: Number(e.amount), kind: L, status: null }));
-    if (L === "monthly_expense") (db.monthly_expenses || []).filter(e => String(e.month).slice(0, 7) === String(b.p_month).slice(0, 7) && String(e.category_id) === String(b.p_category) && Number(e.amount) === amt && recent(e))
-      .forEach(e => out.push({ at: e.created_at, amount: Number(e.amount), kind: L, status: null }));
-    if (L === "order") (db.orders || []).filter(o => o.customer_id === b.p_customer && o.status !== "cancelled" && recent(o)).forEach(o => {
-      const g = (db.order_lines || []).filter(l => l.order_id === o.id && !l.removed_at).reduce((x, l) => x + Number(l.line_amount || 0), 0) - Number(o.discount_total || 0);
-      if (g === amt) out.push({ at: o.created_at, amount: g, kind: L, status: o.status });
-    });
-    return out.sort((x, y) => String(y.at).localeCompare(String(x.at))).slice(0, 5);
-  }
+  // Cảnh báo nghi trùng như hàm public.hh86_nghi_trung: tính trên đúng dữ liệu máy chủ giả đang lưu (nghi_trung_gia.cjs).
+  const nghiTrung = b => require("./nghi_trung_gia.cjs").nghiTrung(db, b);
   return { db, log, handle, nghiTrung };
 };

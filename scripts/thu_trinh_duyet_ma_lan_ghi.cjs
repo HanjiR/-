@@ -14,8 +14,7 @@
 //     (Codex 2316084..0785853 lỗi 1 và mục III).
 // Dữ liệu giả. Chạy: node scripts/thu_trinh_duyet_ma_lan_ghi.cjs
 const { chromium } = require("playwright");
-// Cảnh báo nghi trùng (18/12/2026): mặc định máy chủ giả không thấy khoản nào nghi trùng; ca riêng đặt global.NT_HOOK.
-const NT_ROWS = req => (global.NT_HOOK ? global.NT_HOOK(req) : []);
+// Cảnh báo nghi trùng: máy chủ giả (may_chu_gia.cjs) trả theo dữ liệu nó đang lưu; ca riêng đặt global.NT_EMPTY để giả lúc hỏi chưa thấy gì.
 const dem = require("./mock_dem.cjs");
 const gia = require("./may_chu_gia.cjs");
 const http = require("http"), fs = require("fs"), path = require("path");
@@ -611,10 +610,48 @@ async function caseCostDupAfter(browser) {
   } finally { global.NT_EMPTY = false; }
 }
 
+// V1, V2 (Codex 27d793e..70a3fe3 lỗi 9): tab được kích hoạt lại thì đọc lại vai trò và trạng thái tài khoản.
+//  V1. Chủ đang nhập khoản Lương ở chi phí tháng; ở chỗ khác chủ bị đổi thành kế toán. Quay lại tab: ô Lương bị xóa, app vẽ lại theo
+//      vai trò mới (tên vai trò, màn Hôm nay có lời báo), không gửi gì.
+//  V2. Tài khoản bị khóa: quay lại tab thì về màn đăng nhập, báo chưa được cấp quyền.
+async function caseRoleChange(browser, lock) {
+  const m = gia(Object.assign({}, T, { profiles: [Object.assign({}, T.profiles[0])],
+    expense_categories: T.expense_categories.concat([{ id: 8, name: "Lương (giả)", is_salary: true, note_required: false, sort_order: 2, is_active: true }]) }));
+  const { pg, errs } = await open(browser, m);
+  const R = lock ? "[V2. tài khoản bị khóa, quay lại tab]" : "[V1. đổi vai trò khi đang nhập Lương, quay lại tab]";
+  await toMonthly(pg);
+  await pg.selectOption("#mx-cat", "8"); await pg.fill("#mx-amount", "5000000"); await pg.fill("#mx-note", "Lương tháng (giả)");
+  const posts0 = m.log.filter(x => x.m === "POST").length;
+  if (lock) m.db.profiles[0].is_active = false; else m.db.profiles[0].role = "accountant";
+  await pg.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); window.dispatchEvent(new Event("focus")); });
+  if (lock) {
+    await pg.waitForSelector("#screen-login:not([hidden])", { timeout: 10000 }).catch(() => {});
+    const st = await pg.evaluate(() => ({ login: !document.getElementById("screen-login").hidden, shell: !document.getElementById("app-shell").hidden, txt: document.body.innerText }));
+    ok(`${R} về màn đăng nhập, báo chưa được cấp quyền`, st.login && !st.shell && /chưa được cấp quyền/.test(st.txt), { login: st.login, shell: st.shell, txt: st.txt.slice(0, 200) });
+    ok(`${R} không còn số Lương trên trang`, !/5\.000\.000|5000000/.test(st.txt));
+  } else {
+    await pg.waitForFunction(() => /Kế toán/.test(document.getElementById("who").textContent), null, { timeout: 10000 }).catch(() => {});
+    await pg.waitForTimeout(300);
+    const st = await pg.evaluate(() => ({ who: document.getElementById("who").textContent, today: !document.getElementById("screen-today").hidden,
+      notice: document.getElementById("today-notice").textContent, amt: document.getElementById("mx-amount") ? document.getElementById("mx-amount").value : null,
+      html: document.getElementById("monthly-body").innerHTML }));
+    ok(`${R} vẽ lại theo vai trò mới (Kế toán), về màn Hôm nay có lời báo`, /Kế toán/.test(st.who) && st.today && /Quyền của tài khoản vừa thay đổi/.test(st.notice), st);
+    ok(`${R} ô Lương đã xóa (không còn số đang nhập)`, st.amt === null && !/5000000|Lương tháng \(giả\)/.test(st.html), { amt: st.amt });
+    await pg.click('[data-screen="report"]'); await pg.click('[data-go="monthly"]'); await pg.waitForSelector("#screen-monthly:not([hidden])");
+    await pg.waitForTimeout(500);
+    const amt2 = await pg.$eval("#mx-amount", e => e.value).catch(() => "(không có ô)");
+    ok(`${R} mở lại chi phí tháng: không còn nội dung cũ`, amt2 === "" || amt2 === "(không có ô)", amt2);
+  }
+  ok(`${R} không gửi gì lên máy chủ`, m.log.filter(x => x.m === "POST").length === posts0);
+  ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
+  await pg.close();
+}
+const caseRoleChanged = b => caseRoleChange(b, false), caseAccountLocked = b => caseRoleChange(b, true);
+
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
-  for (const c of [caseTwoOrders, caseOrderExpenseLost, caseMonthlyLost, caseMonthlyLeave, caseMonthlyTwice, caseDuseLost, caseRefundLost, caseMonthlyNegativeLost, caseConflict, casePayLate, caseDupTwoTabs, caseDupTwoTabsSameTime, caseDupReload, caseDupRelogin, caseDupLateNewDialog, caseDupOrder, casePayMidnight, casePayDateAtOpen, caseDuseAutoOrder, caseRejPay, caseRejDuse, caseRejRefund, caseCostDupBefore, caseCostDupAfter].filter(c => !process.env.CHI || process.env.CHI.split(",").includes(c.name))) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
+  for (const c of [caseTwoOrders, caseOrderExpenseLost, caseMonthlyLost, caseMonthlyLeave, caseMonthlyTwice, caseDuseLost, caseRefundLost, caseMonthlyNegativeLost, caseConflict, casePayLate, caseDupTwoTabs, caseDupTwoTabsSameTime, caseDupReload, caseDupRelogin, caseDupLateNewDialog, caseDupOrder, casePayMidnight, casePayDateAtOpen, caseDuseAutoOrder, caseRejPay, caseRejDuse, caseRejRefund, caseCostDupBefore, caseCostDupAfter, caseRoleChanged, caseAccountLocked].filter(c => !process.env.CHI || process.env.CHI.split(",").includes(c.name))) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
   await browser.close(); srv.close();
   console.log(`Bộ thử trình duyệt Mã lần ghi (chặn ghi trùng): ${pass}/${pass + fail} đạt`);
   process.exit(fail ? 1 : 0);

@@ -4,7 +4,9 @@
 // Chạy: node scripts/thu_trinh_duyet_hang_hoan_ve.cjs   (dùng Playwright và Chromium có sẵn trong máy làm việc)
 const { chromium } = require("playwright");
 // Cảnh báo nghi trùng (18/12/2026): mặc định máy chủ giả không thấy khoản nào nghi trùng; ca riêng đặt global.NT_HOOK.
-const NT_ROWS = req => (global.NT_HOOK ? global.NT_HOOK(req) : []);
+// Nghi trùng theo dữ liệu thật (Codex 27d793e..70a3fe3 mục III): mặc định tính trên các dòng trang này đã gửi lên, không trả [].
+const NTG = require("./nghi_trung_gia.cjs");
+const NT_ROWS = req => (global.NT_HOOK ? global.NT_HOOK(req) : NTG.rowsFor(req));
 const dem = require("./mock_dem.cjs");
 const http = require("http"), fs = require("fs"), path = require("path");
 
@@ -100,7 +102,7 @@ async function run(browser, role) {
   const errs = [], writes = [];
   pg.on("pageerror", e => errs.push(e.message));
   pg.on("console", m => { if (m.type() === "error") errs.push(m.text()); });
-  await pg.route("https://mock.supabase.co/**", async rt0 => { const rt = dem(rt0);
+  await pg.route("https://mock.supabase.co/**", async rt0 => { NTG.see(rt0.request()); const rt = dem(rt0);
     const req = rt.request(), u = new URL(req.url());
     if (u.pathname.startsWith("/auth/v1/user")) return rt.fulfill({ json: { id: U, aud: "authenticated", role: "authenticated", email: "chu@vidu.test" } });
     if (u.pathname.startsWith("/auth/")) return rt.fulfill({ json: {} });

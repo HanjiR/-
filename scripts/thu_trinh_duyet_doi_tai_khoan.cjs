@@ -5,7 +5,9 @@
 // Chạy: node scripts/thu_trinh_duyet_doi_tai_khoan.cjs   (dùng Playwright và Chromium có sẵn trong máy làm việc)
 const { chromium } = require("playwright");
 // Cảnh báo nghi trùng (18/12/2026): mặc định máy chủ giả không thấy khoản nào nghi trùng; ca riêng đặt global.NT_HOOK.
-const NT_ROWS = req => (global.NT_HOOK ? global.NT_HOOK(req) : []);
+// Nghi trùng theo dữ liệu thật (Codex 27d793e..70a3fe3 mục III): mặc định tính trên các dòng trang này đã gửi lên, không trả [].
+const NTG = require("./nghi_trung_gia.cjs");
+const NT_ROWS = req => (global.NT_HOOK ? global.NT_HOOK(req) : NTG.rowsFor(req));
 const dem = require("./mock_dem.cjs");
 const http = require("http"), fs = require("fs"), path = require("path");
 
@@ -59,7 +61,7 @@ async function run(browser, mode) {
   let who = "owner";               // tài khoản máy chủ giả đang đăng nhập
   const role = () => who;
   const uid = () => (who === "owner" ? UO : UK);
-  await pg.route("https://mock.supabase.co/**", async rt0 => { const rt = dem(rt0);
+  await pg.route("https://mock.supabase.co/**", async rt0 => { NTG.see(rt0.request()); const rt = dem(rt0);
     const req = rt.request(), u = new URL(req.url());
     const r = role();                // vai lúc yêu cầu được gửi
     if (u.pathname === "/auth/v1/token") {
@@ -152,7 +154,7 @@ async function offline(browser, mode) {
   pg.on("pageerror", e => errs.push(e.message));
   let net = true;
   const hung = [];
-  await ctx.route("https://mock.supabase.co/**", async rt0 => { const rt = dem(rt0);
+  await ctx.route("https://mock.supabase.co/**", async rt0 => { NTG.see(rt0.request()); const rt = dem(rt0);
     const req = rt.request(), u = new URL(req.url());
     if (!net && u.pathname.startsWith("/auth/") && mode === "dongtab") return new Promise(res => hung.push(() => { rt.abort("internetdisconnected").catch(() => {}); res(); }));
     if (!net && u.pathname.startsWith("/auth/")) return rt.abort("internetdisconnected");
@@ -252,7 +254,7 @@ async function twoTabs(browser, mode) {
   let net = true, slow = false;
   const tblOf = u => u.pathname.split("/").pop();
   const isK = req => /eyJzdWIiOiIyIn0/.test(req.headers()["authorization"] || "") || subOf(req.headers()["authorization"] || "") === "2";
-  await ctx.route("https://mock.supabase.co/**", async rt0 => { const rt = dem(rt0);
+  await ctx.route("https://mock.supabase.co/**", async rt0 => { NTG.see(rt0.request()); const rt = dem(rt0);
     const req = rt.request(), u = new URL(req.url());
     if (!net && u.pathname.startsWith("/auth/")) return new Promise(res => hung.push(() => { rt.abort("internetdisconnected").catch(() => {}); res(); }));
     const n = Math.floor(Date.now() / 1000);
