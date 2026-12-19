@@ -4014,7 +4014,7 @@
         const row = dupRowOf(er);
         if (!(await askDup(row ? [row] : null, true))) {
           const x = userErr("dup.cancelledOrder", row ? { amount: money(row.amount), time: clockText(row.at) } : { amount: money(tt.goods), time: t("common.na") });
-          x.hh86DupNo = true; throw x;
+          x.hh86OrderNo = true; throw x;
         }
         await step(w, t("step.dupOk"), sb.from("orders").update({ dup_ok: true }).eq("id", id).select("id").single());
         await step(w, t("step.orderLines"), sb.from("order_lines").insert(lineRows).select("id"));
@@ -4065,7 +4065,7 @@
     } catch (er) {
       // Người dùng chọn "Không ghi" đơn nghi trùng: hủy chủ động. Không có dòng hàng nào được ghi (đầu đơn nháp trống không tính tiền,
       // app không liệt kê). Báo rõ, không hướng dẫn ghi lại, đóng đơn đang nhập (Codex 70a3fe3..ae40cd8 lỗi 8).
-      if (er && er.hh86DupNo) {
+      if (er && er.hh86OrderNo) {
         if (state.order === live) { newOrder(null); show("customers"); openCustomer(c.id, er.message); }
         return;
       }

@@ -366,10 +366,13 @@ async function caseDupTwoTabs(browser) {
   ok(`${R} tab 2: máy chủ từ chối nghi trùng, app hỏi "Có thể trùng với khoản 200.000 lúc …", máy chủ vẫn 1 khoản`, shown && /trùng/i.test(txt) && /200\.000/.test(txt) && m.db.payments.length === 1, { txt, n: m.db.payments.length });
   const n0 = payBodies(m).length;
   if (shown) { await b.pg.click("#dup-ask [data-dup-no]"); await b.pg.waitForSelector("#dup-ask", { state: "detached", timeout: 5000 }); }
-  await b.pg.waitForTimeout(300);
-  ok(`${R} chọn "Không ghi": không gửi thêm, máy chủ vẫn 1 khoản, ô còn mở`, payBodies(m).length === n0 && m.db.payments.length === 1 && !(await b.pg.$eval("#pay", e => e.hidden)), payBodies(m).length - n0);
-  await b.pg.click("#pay-save");
-  ok(`${R} lưu lại: máy chủ lại hỏi nghi trùng`, await dupShown(b.pg), null);
+  // Codex 70a3fe3..ae40cd8 lỗi 8: "Không ghi" là hủy chủ động: ô đóng, hồ sơ khách báo "Bạn đã chọn không ghi khoản …".
+  await b.pg.waitForFunction(() => document.getElementById("pay").hidden && /Bạn đã chọn không ghi khoản 200\.000/.test(document.getElementById("sheet").innerText), null, { timeout: 5000 }).catch(() => {});
+  ok(`${R} chọn "Không ghi": không gửi thêm, máy chủ vẫn 1 khoản, ô đóng, báo "Bạn đã chọn không ghi khoản 200.000"`, payBodies(m).length === n0 && m.db.payments.length === 1
+    && await b.pg.$eval("#pay", e => e.hidden) && /Bạn đã chọn không ghi khoản 200\.000/.test(await b.pg.$eval("#sheet", e => e.innerText)), payBodies(m).length - n0);
+  // Mở lại ô, nhập lại: máy chủ lại hỏi; lần này chọn "Vẫn ghi".
+  await payOpen(b.pg); await payFill(b.pg, 200000);
+  ok(`${R} mở lại ô, ghi lại: máy chủ lại hỏi nghi trùng`, await dupShown(b.pg), null);
   await b.pg.click("#dup-ask [data-dup-yes]"); await b.pg.waitForSelector("#pay[hidden]", { state: "attached", timeout: 10000 });
   const bs = payBodies(m), last = bs[bs.length - 1], prev = bs[bs.length - 2];
   ok(`${R} chọn "Vẫn ghi": gửi lại CÙNG mã lần ghi với dup_ok = true, máy chủ 2 khoản`, m.db.payments.length === 2 && last.dup_ok === true && last.req_id === prev.req_id && !prev.dup_ok, bs.slice(-2));
