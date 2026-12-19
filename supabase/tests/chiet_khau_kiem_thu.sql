@@ -143,14 +143,42 @@ select t.runs('19 Đơn không chiết khấu (chủ)',
     update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-0000000000d2'$$);
 select t.ok('20 Đơn không chiết khấu: tiền hàng 150.000, chiết khấu 0',
   (select goods_total = 150000 and discount_total = 0 from public.orders where id = '20000000-0000-0000-0000-0000000000d2'));
+-- Codex soát 7938869..8a80bd7 B02 (19/12/2026): đầu đơn nháp có chiết khấu được lưu trước, rồi lệnh thêm dòng hàng bị máy chủ nghi
+-- trùng (HH86_NGHI_TRUNG) và bị hủy cả lệnh, người dùng chọn "Không ghi": còn lại đơn nháp chưa có dòng hàng, chiết khấu > 0,
+-- tiền hàng 0. Đơn như vậy là đúng (app không liệt kê, không tính tiền), mục 21 không được coi là sai. Tái hiện đúng chuỗi đó:
+-- đơn mới cùng khách A1, tiền hàng sau chiết khấu 160.000 − 10.000 = 150.000, trùng đơn d2 vừa tạo ở mục 19.
+select t.as_user(:O);
+select t.runs('21a Tạo đầu đơn nháp có chiết khấu 10.000, có mã lần ghi (chủ)',
+  $$insert into public.orders (id, customer_id, status, delivery_on, discount_total, req_id) values
+      ('20000000-0000-0000-0000-0000000000d3', '10000000-0000-0000-0000-0000000000a1', 'draft', current_date, 10000, gen_random_uuid())$$);
+select t.blocked_with('21b Thêm dòng 1,6 kg × 100.000 (sau chiết khấu 150.000, trùng đơn d2): máy chủ báo nghi trùng, lệnh bị hủy', 'HH86_NGHI_TRUNG',
+  $$insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values ('20000000-0000-0000-0000-0000000000d3', 'T-CM-1', 1.6, 100000, 'group')$$);
 select t.as_admin();
--- 19/12/2026: trước đây mục này đòi mọi đơn có sẵn có chiết khấu 0 (đúng lúc vừa thêm cột), nên trượt khi cơ sở dữ liệu đã có
--- đơn chiết khấu thật hay giả. Nay kiểm điều luôn phải đúng với mọi đơn có sẵn: chiết khấu không âm và tiền hàng = tổng dòng − chiết khấu.
-select t.ok('21 Mọi đơn khác (cả đơn có sẵn): chiết khấu không âm và tiền hàng = tổng dòng − chiết khấu',
-  not exists (select 1 from public.orders o where o.id not in ('20000000-0000-0000-0000-0000000000d1')
-    and (o.discount_total < 0 or o.goods_total <> coalesce((select sum(l.line_amount) from public.order_lines l where l.order_id = o.id), 0) - o.discount_total)),
-  (select string_agg('#' || o.order_no, ', ') from public.orders o where o.id not in ('20000000-0000-0000-0000-0000000000d1')
-    and (o.discount_total < 0 or o.goods_total <> coalesce((select sum(l.line_amount) from public.order_lines l where l.order_id = o.id), 0) - o.discount_total)));
+select t.ok('21c Chọn "Không ghi": đơn còn nháp, chưa có dòng hàng, chiết khấu 10.000, tiền hàng 0',
+  (select o.status = 'draft' and o.discount_total = 10000 and o.goods_total = 0
+          and not exists (select 1 from public.order_lines l where l.order_id = o.id)
+     from public.orders o where o.id = '20000000-0000-0000-0000-0000000000d3'),
+  (select o.status || ' / ' || o.discount_total || ' / ' || o.goods_total from public.orders o where o.id = '20000000-0000-0000-0000-0000000000d3'));
+
+-- Mục 21 kiểm điều luôn phải đúng với mọi đơn có sẵn (cả khi cơ sở dữ liệu đã có dữ liệu thật hay giả):
+--   - chiết khấu không âm;
+--   - đơn có dòng hàng: tiền hàng = tổng dòng − chiết khấu (máy chủ tính lại mỗi lần sửa đơn);
+--   - đơn chưa có dòng hàng: tiền hàng = − chiết khấu (đầu đơn đã được sửa sau khi tạo), hoặc đơn nháp có tiền hàng 0 (đầu đơn mới tạo,
+--     như đơn d3 ở trên). Trước (19/12/2026 lần 1) chỉ có "tiền hàng = tổng dòng − chiết khấu", coi nhầm đơn nháp trống có chiết khấu là sai.
+create function t.don_sai_chiet_khau() returns setof text language sql as $$
+  select '#' || x.order_no || ' (' || x.status || ', chiết khấu ' || x.d || ', tiền hàng ' || x.g || ', tổng dòng ' || x.s || ')'
+    from (select o.order_no, o.status, o.discount_total as d, o.goods_total as g,
+                 (select count(*) from public.order_lines l where l.order_id = o.id) as n,
+                 coalesce((select sum(l.line_amount) from public.order_lines l where l.order_id = o.id), 0) as s
+            from public.orders o where o.id not in ('20000000-0000-0000-0000-0000000000d1')) x
+   where x.d < 0
+      or (x.n > 0 and x.g <> x.s - x.d)
+      or (x.n = 0 and x.g <> - x.d and not (x.status = 'draft' and x.g = 0))
+   order by 1
+$$;
+select t.ok('21 Mọi đơn khác (cả đơn có sẵn): chiết khấu không âm, tiền hàng = tổng dòng − chiết khấu (đơn nháp chưa có dòng: tiền hàng 0 cũng đúng)',
+  not exists (select 1 from t.don_sai_chiet_khau()),
+  (select string_agg(x, ', ') from t.don_sai_chiet_khau() x));
 select t.ok('22 Sao lưu xuất được cột chiết khấu',
   (select bool_and(x ? 'discount_total') from jsonb_array_elements(((public.hh86_sao_luu_xuat() -> 'tables' ->> 'orders'))::jsonb) x));
 
