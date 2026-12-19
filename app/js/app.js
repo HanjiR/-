@@ -1642,7 +1642,9 @@
     of.pendKey = snap.key;
     return snap;
   }
-  const shipView = ship => ship ? [["pend.v.ship", t("pend.shipText", { amount: money(ship.amount), method: t("pay.method." + ship.method) })]] : [];
+  // Khách tự trả nhà xe: không có số tiền, cách trả -> hiện câu tiếng Việt của trường hợp (Codex 0785853..27d793e lỗi 10).
+  const shipView = ship => !ship ? [] : ship.payer_case === "customer_paid" || !ship.method ? [["pend.v.ship", t("ship.case." + ship.payer_case)]]
+    : [["pend.v.ship", t("pend.shipText", { amount: money(ship.amount), method: t("pay.method." + ship.method) })]];
   PEND.oform = {
     show(snap, msg) {
       const c = findCustomer(snap.ctx.cid), f = findOrder(snap.ctx.orderId);
@@ -3490,7 +3492,7 @@
   const isNum = v => typeof v === "number" && Number.isFinite(v);
   function slipServerOk(s) {
     if (!s || typeof s !== "object" || Array.isArray(s) || !Array.isArray(s.lines)) return false;
-    if (!["goods", "surcharge", "total", "paid", "outstanding", "bears_goods", "discount", "price_change", "discount_applied"].every(k => isInt(s[k]))) return false;
+    if (!["goods", "surcharge", "total", "paid", "outstanding", "bears_goods", "discount", "price_change", "discount_applied", "rounding"].every(k => isInt(s[k]))) return false;
     if (s.total !== s.goods + s.surcharge) return false;
     return s.lines.every(l => l && typeof l.sku === "string" && isNum(l.qty) && isInt(l.price) && isInt(l.amount) && isInt(l.gross));
   }
@@ -3520,9 +3522,11 @@
   const signed = v => (v > 0 ? "+" : "−") + money(Math.abs(v));
   function slipAdjRows(ef) {
     if (!ef.discount && !ef.priceChange) return [];
-    return [[t(ef.priceChange ? "slip.goodsAtPrice" : "order.goodsGross"), money(ef.goods + ef.discount - ef.priceChange)]]
+    // Codex 0785853..27d793e lỗi 9: lệch làm tròn là dòng riêng (không bao giờ thành đổi giá hay chiết khấu).
+    return [[t(ef.priceChange ? "slip.goodsAtPrice" : "order.goodsGross"), money(ef.goods + ef.discount - ef.priceChange - ef.rounding), "data-slip-atprice"]]
       .concat(ef.priceChange ? [[t("slip.priceChange"), signed(ef.priceChange), "data-slip-pc"]] : [])
-      .concat(ef.discount > 0 ? [[t("order.discountRow"), "−" + money(ef.discount), "data-slip-disc"]] : []);
+      .concat(ef.discount > 0 ? [[t("order.discountRow"), "−" + money(ef.discount), "data-slip-disc"]] : [])
+      .concat(ef.rounding ? [[t("slip.rounding"), signed(ef.rounding), "data-slip-round"]] : []);
   }
   function renderSlip(c, o, mode, opts, s) {
     const wholesale = c.group !== L.RETAIL_GROUP;
@@ -3539,7 +3543,7 @@
     const split = dv >= 0 && (dv > 0 || pcv !== 0);
     const ef = { rows: (split ? s.lines.filter(l => l.qty !== 0) : s.lines).map(l => ({ sku: l.sku, name: l.name, slip_name: l.slip_name || null, unit: l.unit, qty: l.qty, price: l.price,
         amount: split ? l.gross : l.amount })),
-      discount: split ? dv : 0, priceChange: split ? pcv : 0, bears: s.bears_goods, goods: s.goods, surcharge: s.surcharge, total: s.total, adjusted: !!s.adjusted };
+      discount: split ? dv : 0, priceChange: split ? pcv : 0, rounding: split ? s.rounding : 0, bears: s.bears_goods, goods: s.goods, surcharge: s.surcharge, total: s.total, adjusted: !!s.adjusted };
     const qrAmount = s.qr === true && isInt(s.qr_amount) && s.qr_amount > 0 && s.qr_amount === s.outstanding ? s.qr_amount : 0;
     const left = Math.max(0, s.outstanding);
     const shop = L.shopInfo(D.raw.settings);

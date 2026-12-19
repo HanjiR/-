@@ -254,6 +254,10 @@ async function run(browser, role) {
   if (owner) { await pg.selectOption("#of-shipcase", "customer_paid"); await pg.waitForTimeout(100); }
   dropNext = "hh86_ghi_tra_hang";
   await pg.click("#oform-save"); await pg.waitForTimeout(1500);
+  if (owner) {   // Codex 0785853..27d793e lỗi 10: bản chụp cước "Khách tự trả nhà xe" hiện câu tiếng Việt, không hiện tên khóa.
+    const pv = (await txt("#oform .pend-view")) || "";
+    ok(`[${role}] bản chụp chưa rõ: cước "Khách tự trả nhà xe" bằng lời, không lộ tên khóa`, /Khách tự trả nhà xe/.test(pv) && !/pay\.method|undefined|NaN|\{/.test(pv), pv);
+  }
   const rj = rpcs.filter(r => r.fn === "hh86_ghi_tra_hang").pop(), rjRow = rj && Tr.order_adjustments.find(a => a.id === rj.body.p_id);
   if (rjRow) rjRow.status = "rejected";
   await resend();

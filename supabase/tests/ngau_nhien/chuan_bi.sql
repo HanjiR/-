@@ -229,6 +229,8 @@ $$;
 -- R10 phiếu máy chủ (Codex soát 2316084..0785853 lỗi 4, 18/12/2026): với mọi đơn đã giao, public.hh86_phieu (vai chủ) phải cho
 -- chiết khấu không âm; tiền theo giá + đổi giá + hàng hỏng khách chịu − chiết khấu = tiền hàng; đơn không có chiết khấu thì chiết khấu 0
 -- (đổi giá rồi trả hàng không được sinh chiết khấu giả).
+-- Codex 0785853..27d793e lỗi 9 và mục III (19/12/2026): phương trình có thêm phần lệch làm tròn (khóa rounding, bắt buộc là số nguyên);
+-- đơn mà lịch sử KHÔNG có lần đổi giá nào được duyệt thì đổi giá trên phiếu phải đúng 0 (lệch làm tròn không thành dòng đổi giá).
 create function nn.phieu_may_chu(cid uuid) returns json language plpgsql as $$
 declare o record; j jsonb; g bigint; v jsonb := '[]'; old text := current_setting('request.jwt.claim.sub', true);
 begin
@@ -239,9 +241,15 @@ begin
     if (j->>'discount_applied')::bigint < 0 then
       v := v || jsonb_build_object('r', 'R10_phieu', 'd', format('đơn %s: chiết khấu âm %s', o.id, j->>'discount_applied'));
     end if;
-    if g + (j->>'price_change')::bigint + (j->>'bears_goods')::bigint - (j->>'discount_applied')::bigint <> (j->>'goods')::bigint then
-      v := v || jsonb_build_object('r', 'R10_phieu', 'd', format('đơn %s: theo giá %s + đổi giá %s + khách chịu %s − chiết khấu %s ≠ tiền hàng %s',
-        o.id, g, j->>'price_change', j->>'bears_goods', j->>'discount_applied', j->>'goods'));
+    if jsonb_typeof(j->'rounding') is distinct from 'number' then
+      v := v || jsonb_build_object('r', 'R10_phieu', 'd', format('đơn %s: phiếu thiếu khóa làm tròn', o.id));
+    elsif g + (j->>'price_change')::bigint + (j->>'bears_goods')::bigint - (j->>'discount_applied')::bigint + (j->>'rounding')::bigint <> (j->>'goods')::bigint then
+      v := v || jsonb_build_object('r', 'R10_phieu', 'd', format('đơn %s: theo giá %s + đổi giá %s + khách chịu %s − chiết khấu %s + làm tròn %s ≠ tiền hàng %s',
+        o.id, g, j->>'price_change', j->>'bears_goods', j->>'discount_applied', j->>'rounding', j->>'goods'));
+    end if;
+    if (j->>'price_change')::bigint <> 0 and not exists (select 1 from public.order_adjustments a join public.order_lines l on l.id = a.order_line_id
+                                                        where l.order_id = o.id and a.kind = 'price_change' and a.status = 'approved') then
+      v := v || jsonb_build_object('r', 'R10_phieu', 'd', format('đơn %s: lịch sử không đổi giá nhưng phiếu ra đổi giá %s (làm tròn %s)', o.id, j->>'price_change', j->>'rounding'));
     end if;
     if coalesce(o.discount_total, 0) = 0 and (j->>'discount_applied')::bigint <> 0 then
       v := v || jsonb_build_object('r', 'R10_phieu', 'd', format('đơn %s: không có chiết khấu nhưng phiếu ra chiết khấu %s (đổi giá %s)', o.id, j->>'discount_applied', j->>'price_change'));

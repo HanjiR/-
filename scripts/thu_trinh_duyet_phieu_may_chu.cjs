@@ -40,7 +40,7 @@ const T = Object.assign({}, base, {
 });
 // Phiếu máy chủ trả (ở thời điểm mở phiếu).
 const PH = extra => Object.assign({ order_id: "o1", order_no: 101, status: "delivered", delivered_at: old + "T03:00:00Z", delivery_on: old,
-  surcharge_bp: 0, discount: 0, adjusted: true, bears_goods: 0, price_change: 0, discount_applied: 0,
+  surcharge_bp: 0, discount: 0, adjusted: true, bears_goods: 0, price_change: 0, discount_applied: 0, rounding: 0,
   lines: [{ line_id: "l1", sku: "SP01", name: "Mực giả", slip_name: null, unit: "kg", qty: 6, price: 100000, gross: 600000, amount: 600000 }],
   goods: 600000, surcharge: 0, total: 600000, paid: 250000, outstanding: 350000, due_on: due, has_receivable: true, lines_match: true,
   qr: true, qr_amount: 350000 }, extra || {});
@@ -202,10 +202,44 @@ async function caseNoReceivable(browser) {
   await pg.close();
 }
 
+// Codex 0785853..27d793e lỗi 9: lệch làm tròn là khóa riêng "rounding" của máy chủ (bài thử SQL ca 13), không phải đổi giá hay chiết khấu.
+// 13c: 0,3 kg × 101 đ (tiền theo giá 30), chiết khấu còn 1 (tỷ lệ gốc), làm tròn +1, tiền hàng 30.
+async function caseRoundingDisc(browser) {
+  const R = "[chiết khấu + lệch làm tròn]";
+  const { pg, errs } = await setup(browser, rt => rt.fulfill({ json: PH({ discount: 1, price_change: 0, discount_applied: 1, rounding: 1,
+    lines: [{ line_id: "l1", sku: "SP01", name: "Mực giả", slip_name: null, unit: "kg", qty: 0.3, price: 101, gross: 30, amount: 30 }],
+    goods: 30, total: 30, paid: 0, outstanding: 30, qr_amount: 30 }) }));
+  const x = await look(pg);
+  ok(`${R} không có dòng đổi giá`, !(await pg.$("#slip [data-slip-pc]")) && !/Đổi giá/.test(x.txt), x.txt.slice(0, 600));
+  const ap = await pg.$eval("#slip [data-slip-atprice]", e => e.innerText).catch(() => "");
+  ok(`${R} dòng tiền hàng theo giá = tổng các dòng hàng (30), không cộng phần làm tròn`, /(^|\s)30(\s|$|\s?đ)/.test(ap.split("\n").pop().trim()) && !/31/.test(ap), ap);
+  const rd = await pg.$eval("#slip [data-slip-round]", e => e.innerText).catch(() => "");
+  ok(`${R} dòng làm tròn riêng +1`, /Làm tròn/.test(rd) && /\+1\b/.test(rd), rd);
+  ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
+  await pg.close();
+}
+async function caseRoundingOnly(browser) {
+  const R = "[chỉ lệch làm tròn, lịch sử không đổi giá]";
+  const { pg } = await setup(browser, rt => rt.fulfill({ json: PH({ rounding: 1,
+    lines: [{ line_id: "l1", sku: "SP01", name: "Mực giả", slip_name: null, unit: "kg", qty: 0.3, price: 101, gross: 30, amount: 31 }],
+    goods: 31, total: 31, paid: 0, outstanding: 31, qr_amount: 31 }) }));
+  const x = await look(pg);
+  ok(`${R} không có dòng đổi giá hay chiết khấu`, !(await pg.$("#slip [data-slip-pc]")) && !(await pg.$("#slip [data-slip-disc]")), x.txt.slice(0, 500));
+  await pg.close();
+}
+async function caseNoRounding(browser) {
+  const R = "[máy chủ thiếu khóa làm tròn]";
+  const bad = PH(); delete bad.rounding;
+  const { pg } = await setup(browser, rt => rt.fulfill({ json: bad }));
+  const x = await look(pg);
+  ok(`${R} không hiện phiếu và QR`, x.qr === null && x.lines.length === 0 && /Chưa tải được phiếu/.test(x.txt), x.txt.slice(0, 300));
+  await pg.close();
+}
+
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
-  for (const c of [caseServer, caseNoQr, caseError, caseBad, caseQrFlagWithoutAmount, casePriceUp, casePriceDownOnly, casePriceDownAfterReturn, caseNotDelivered, caseNoReceivable]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
+  for (const c of [caseServer, caseNoQr, caseError, caseBad, caseQrFlagWithoutAmount, casePriceUp, casePriceDownOnly, casePriceDownAfterReturn, caseNotDelivered, caseNoReceivable, caseRoundingDisc, caseRoundingOnly, caseNoRounding]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
   await browser.close(); srv.close();
   console.log(`Bộ thử trình duyệt Phiếu và QR do máy chủ tính: ${pass}/${pass + fail} đạt`);
   process.exit(fail ? 1 : 0);

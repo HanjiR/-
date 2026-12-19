@@ -268,6 +268,7 @@ window.HH86_MESSAGES = {
   "slip.noSave": "Chưa lưu ảnh phiếu được: {status}. Chỉ đơn đã giao có khoản phải thu mới gửi phiếu cho khách.",
   "slip.goodsAtPrice": "Tiền hàng theo giá ban đầu",
   "slip.priceChange": "Đổi giá",
+  "slip.rounding": "Làm tròn",
   "slip.modes": "Chọn bản phiếu",
   "slip.modeApp": "Bản trong app",
   "slip.modeCustomer": "Bản gửi khách",
