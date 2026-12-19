@@ -2,6 +2,8 @@
 window.HH86_MESSAGES = {
   "app.title": "HH86",
   "app.banner": "BẢN CHẠY THỬ · dữ liệu giả",
+  "app.bannerProd": "BẢN CHÍNH THỨC · dữ liệu thật",
+  "app.bannerUnknown": "⚠ KHÔNG XÁC ĐỊNH ĐƯỢC ĐANG Ở BẢN NÀO (chạy thử hay chính thức) · báo lỗi theo mẫu trước khi ghi",
   "app.loadError": "Không tải được app. Hãy tải lại trang.",
   "app.mixedVersion": "App đang cập nhật lên bản mới nhưng các tệp tải về chưa cùng một bản. App không chạy để tránh tính sai. Hãy đóng app rồi mở lại; nếu vẫn báo thì báo lỗi theo mẫu.",
   "app.reloadFailed": "Đã ghi, nhưng chưa tải lại được số nợ, hãy tải lại trang.",

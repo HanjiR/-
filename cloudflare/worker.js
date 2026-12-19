@@ -4,6 +4,7 @@
 // Chỉ chấp nhận khóa CÔNG KHAI. Nếu lỡ dán khóa bí mật thì không trả khóa ra, app sẽ báo "chưa cài khóa".
 
 import ASSETS from "./assets.gen.js";
+import { banNao } from "./du-an.mjs";
 
 function jwtRole(token) {
   const parts = token.split(".");
@@ -44,8 +45,11 @@ export default {
       const supabaseUrl = String(env.SUPABASE_URL || "");
       const key = String(env.SUPABASE_PUBLISHABLE_KEY || "");
       const ok = /^https:\/\/[a-z0-9]+\.supabase\.co$/.test(supabaseUrl) && isPublishable(key);
+      // Bản nào: "thu" (chạy thử) hoặc "chinh" (chính thức). HH86_ENV đặt trong wrangler.jsonc cùng chỗ với SUPABASE_URL;
+      // chỉ báo một bản khi HH86_ENV và SUPABASE_URL cùng chỉ bản đó (du-an.mjs). Lệch hay lạ thì null: app hiện dải đỏ "không xác định được bản".
+      const which = banNao(supabaseUrl, String(env.HH86_ENV || ""));
       const body = "window.HH86_CONFIG = " +
-        JSON.stringify(ok ? { supabaseUrl, supabaseKey: key } : { supabaseUrl: null, supabaseKey: null }) + ";\n";
+        JSON.stringify(ok ? { supabaseUrl, supabaseKey: key, env: which } : { supabaseUrl: null, supabaseKey: null, env: which }) + ";\n";
       return withHeaders(new Response(body, {
         headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": "no-store" },
       }));

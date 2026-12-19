@@ -83,9 +83,11 @@ for (const name of readdirSync(here)) {
   writeFileSync(swp, sw.replace("{} /* __HH86_FILES__ */", JSON.stringify(files)));
   console.log("Mã phiên bản: " + build + " (" + list.length + " tệp trong bộ)");
 }
-if (!fromServer) writeFileSync(join(out, "config.js"),
+// Bản nào (chạy thử / chính thức) theo cloudflare/du-an.mjs. Chỉ đọc khi tự ghi config.js (chạy ở máy), để khi đóng gói cho
+// Cloudflare thư mục app vẫn tự đủ (các bộ thử chép riêng thư mục app ra chỗ tạm rồi đóng gói).
+if (!fromServer) { const { banNao } = await import("../cloudflare/du-an.mjs"); writeFileSync(join(out, "config.js"),
   "// Sinh tự động lúc đóng gói. Chỉ chứa địa chỉ và khóa CÔNG KHAI của Supabase.\n" +
-  "window.HH86_CONFIG = " + JSON.stringify({ supabaseUrl: url, supabaseKey: key }) + ";\n");
+  "window.HH86_CONFIG = " + JSON.stringify({ supabaseUrl: url, supabaseKey: key, env: banNao(url, (process.env.HH86_ENV || "").trim()) }) + ";\n"); }
 
 // Quét đầu ra tìm thứ giống khóa bí mật.
 const bad = [];

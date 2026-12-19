@@ -4958,9 +4958,24 @@
     $("load-error").querySelector("[data-retry-config]").addEventListener("click", retryConfig);
     if (offline) window.addEventListener("online", retryConfig, { once: true });
   }
+  // 19/12/2026 (chủ yêu cầu): app hiện rõ đang ở bản nào, để không nhầm bản chạy thử với bản chính thức.
+  // config.js (worker.js trên Cloudflare, hoặc app/build.mjs khi chạy ở máy) cho biết env: "thu" hoặc "chinh".
+  // Thiếu hay lạ thì hiện dải đỏ "không xác định được bản", không đoán.
+  function showEnvBanner(cfg) {
+    const el = $("env-banner");
+    if (!el) return;
+    const env = cfg && cfg.env;
+    el.classList.remove("prod", "unknown");
+    if (env === "chinh") { el.textContent = t("app.bannerProd"); el.classList.add("prod"); }
+    else if (env === "thu") el.textContent = t("app.banner");
+    else { el.textContent = t("app.bannerUnknown"); el.classList.add("unknown"); }
+    el.dataset.env = env === "chinh" || env === "thu" ? env : "unknown";
+    el.hidden = false;
+  }
   async function start(cfg) {
     if (started) return;
     started = true;
+    showEnvBanner(cfg);
     // Lần đăng xuất trước chưa xong (mất mạng, đóng trang giữa chừng): xóa phiên trước khi thư viện đăng nhập kịp đọc lại.
     // Codex 609e71c mục 5 (16/12/2026): dấu chờ đăng xuất nằm ở vùng lưu chung các tab (localStorage), đóng tab không mất dấu.
     // Chỉ xóa đúng phiên của lần đăng xuất dở; phiên khác (đăng nhập mới) giữ nguyên.
