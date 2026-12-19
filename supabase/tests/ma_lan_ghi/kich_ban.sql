@@ -164,12 +164,28 @@ select t.run($q$insert into public.deposit_uses (payment_id, amount, status, req
 select t.ok('K7 gửi lại R21 với đơn đích KHÁC -> vẫn HH86_REQ_ID_CONFLICT', :'r' = 'P0001||HH86_REQ_ID_CONFLICT', :'r');
 reset role;
 -- Dòng cũ (ghi trước khi có cột mã lần ghi, du_lieu_cu.sql): còn đủ, nội dung không đổi (trừ cột mới), mã lần ghi để trống.
+-- Codex 0785853..27d793e mục III: đếm số dòng NỐI ĐƯỢC (không dùng bool_and, vì nối không ra dòng nào thì bool_and là null).
 select t.ok('dòng cũ: đủ 6 dòng đã chụp trước migration (mỗi bảng có cột mã lần ghi một dòng)', (select count(*) from cu.snap) = 6, (select count(*) from cu.snap)::text);
-select t.ok('dòng cũ: khoản thu còn nguyên và để trống mã', (select bool_and(x.req_id is null and to_jsonb(x) - 'req_id' = s.j) from cu.snap s join public.payments x on x.id = s.id where s.tbl = 'payments') and (select count(*) from cu.snap where tbl = 'payments') = 2);
-select t.ok('dòng cũ: chi phí đơn còn nguyên và để trống mã', (select bool_and(x.req_id is null and to_jsonb(x) - 'req_id' = s.j) from cu.snap s join public.order_expenses x on x.id = s.id where s.tbl = 'order_expenses'));
-select t.ok('dòng cũ: trừ cọc còn nguyên và để trống mã', (select bool_and(x.req_id is null and to_jsonb(x) - 'req_id' = s.j) from cu.snap s join public.deposit_uses x on x.id = s.id where s.tbl = 'deposit_uses'));
-select t.ok('dòng cũ: hoàn tiền còn nguyên và để trống mã', (select bool_and(x.req_id is null and to_jsonb(x) - 'req_id' = s.j) from cu.snap s join public.refunds x on x.id = s.id where s.tbl = 'refunds'));
-select t.ok('dòng cũ: chi phí tháng còn nguyên và để trống mã', (select bool_and(x.req_id is null and to_jsonb(x) - 'req_id' = s.j) from cu.snap s join public.monthly_expenses x on x.id = s.id where s.tbl = 'monthly_expenses'));
+select t.ok('dòng cũ: khoản thu còn nguyên và để trống mã (đếm số dòng nối được = số dòng đã chụp, > 0)',
+  (select count(*) from cu.snap s join public.payments x on x.id = s.id where s.tbl = 'payments' and x.req_id is null and to_jsonb(x) - 'req_id' = s.j)
+  = (select count(*) from cu.snap where tbl = 'payments') and (select count(*) from cu.snap where tbl = 'payments') > 0,
+  (select count(*) from cu.snap s join public.payments x on x.id = s.id where s.tbl = 'payments')::text || '/' || (select count(*) from cu.snap where tbl = 'payments')::text);
+select t.ok('dòng cũ: chi phí đơn còn nguyên và để trống mã (đếm số dòng nối được = số dòng đã chụp, > 0)',
+  (select count(*) from cu.snap s join public.order_expenses x on x.id = s.id where s.tbl = 'order_expenses' and x.req_id is null and to_jsonb(x) - 'req_id' = s.j)
+  = (select count(*) from cu.snap where tbl = 'order_expenses') and (select count(*) from cu.snap where tbl = 'order_expenses') > 0,
+  (select count(*) from cu.snap s join public.order_expenses x on x.id = s.id where s.tbl = 'order_expenses')::text || '/' || (select count(*) from cu.snap where tbl = 'order_expenses')::text);
+select t.ok('dòng cũ: trừ cọc còn nguyên và để trống mã (đếm số dòng nối được = số dòng đã chụp, > 0)',
+  (select count(*) from cu.snap s join public.deposit_uses x on x.id = s.id where s.tbl = 'deposit_uses' and x.req_id is null and to_jsonb(x) - 'req_id' = s.j)
+  = (select count(*) from cu.snap where tbl = 'deposit_uses') and (select count(*) from cu.snap where tbl = 'deposit_uses') > 0,
+  (select count(*) from cu.snap s join public.deposit_uses x on x.id = s.id where s.tbl = 'deposit_uses')::text || '/' || (select count(*) from cu.snap where tbl = 'deposit_uses')::text);
+select t.ok('dòng cũ: hoàn tiền còn nguyên và để trống mã (đếm số dòng nối được = số dòng đã chụp, > 0)',
+  (select count(*) from cu.snap s join public.refunds x on x.id = s.id where s.tbl = 'refunds' and x.req_id is null and to_jsonb(x) - 'req_id' = s.j)
+  = (select count(*) from cu.snap where tbl = 'refunds') and (select count(*) from cu.snap where tbl = 'refunds') > 0,
+  (select count(*) from cu.snap s join public.refunds x on x.id = s.id where s.tbl = 'refunds')::text || '/' || (select count(*) from cu.snap where tbl = 'refunds')::text);
+select t.ok('dòng cũ: chi phí tháng còn nguyên và để trống mã (đếm số dòng nối được = số dòng đã chụp, > 0)',
+  (select count(*) from cu.snap s join public.monthly_expenses x on x.id = s.id where s.tbl = 'monthly_expenses' and x.req_id is null and to_jsonb(x) - 'req_id' = s.j)
+  = (select count(*) from cu.snap where tbl = 'monthly_expenses') and (select count(*) from cu.snap where tbl = 'monthly_expenses') > 0,
+  (select count(*) from cu.snap s join public.monthly_expenses x on x.id = s.id where s.tbl = 'monthly_expenses')::text || '/' || (select count(*) from cu.snap where tbl = 'monthly_expenses')::text);
 
 -- ===== Cảnh báo nghi trùng: public.hh86_nghi_trung (chủ DUYỆT 18/12/2026, Codex soát 0785853..27d793e lỗi 1, 2, 11, 12) =====
 create function t.nt(loai text, cid uuid, amt bigint, oid uuid default null, mon date default null, cat bigint default null) returns json language plpgsql as $$
