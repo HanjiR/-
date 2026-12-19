@@ -1348,9 +1348,12 @@
     $("pay-target-wrap").hidden = !opts.length;
     payHint();
     setMethod("pay-method", "");
-    $("pay-date").value = D.today;
-    $("pay-date").max = D.today;
-    $("pay-date").dataset.def = D.today;
+    // Codex 27d793e..70a3fe3 lỗi 5: ngày thu là ngày Việt Nam lúc MỞ ô (không dùng D.today của lần tải trang, có thể từ hôm qua);
+    // giới hạn max cũng theo ngày đó. Lần gửi đầu và mọi lần gửi lại dùng đúng ngày này (nằm trong bản chụp).
+    const today = L.todayLocal();
+    $("pay-date").value = today;
+    $("pay-date").max = today;
+    $("pay-date").dataset.def = today;
     $("pay-error").hidden = true;
     $("pay-extra").hidden = true;
     $("pay-save").disabled = false;
@@ -1385,7 +1388,7 @@
       body: { customer_id: c.id, amount, method: m, req_id: $("pay").dataset.reqId, paid_on: date, status: "confirmed", is_deposit: dep, order_id: target },
       ctx: { cid: c.id, mode: dep ? "deposit" : "pay", amount }, scope: { cid: c.id },
       title: t(dep ? "pend.kind.deposit" : "pend.kind.pay", { amount: money(amount) }),
-      vals: { "pay-amount": { v: String(amount) }, "pay-target": { v: target || "", label: tOpt ? tOpt.textContent : "" }, "pay-date": { v: $("pay-date").value }, "pay-method": { v: m } },
+      vals: { "pay-amount": { v: String(amount) }, "pay-target": { v: target || "", label: tOpt ? tOpt.textContent : "" }, "pay-date": { v: date }, "pay-method": { v: m } },
       view: [["pend.v.kind", t(dep ? "dep.title" : "pay.title")], ["pend.v.amount", money(amount)], ["pend.v.method", t("pay.method." + m)], ["pend.v.date", fmtDate(date)]]
         .concat(target && tOpt ? [["pend.v.order", tOpt.textContent]] : []) };
     $("pay-save").textContent = t("pay.saving");
@@ -3634,7 +3637,7 @@
       paidAmount: null,     // null = bằng tổng đơn
       paidMethod: "", discount: 0, expenses: [],
       // Codex 27d793e lỗi 5: ngày thu của khoản trả ngay chốt khi mở đơn, luôn gửi kèm (không để máy chủ tự đặt lúc gửi).
-      payOn: D.today };
+      payOn: L.todayLocal() };   // ngày thu của khoản trả ngay: ngày Việt Nam lúc mở đơn (Codex 70a3fe3 lỗi 5)
     if (customerId) applyCustomerToOrder();
   }
   function applyCustomerToOrder() {

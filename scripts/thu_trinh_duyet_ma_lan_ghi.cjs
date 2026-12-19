@@ -56,8 +56,9 @@ const T = {
 let pass = 0, fail = 0;
 const ok = (name, cond, detail) => { if (cond) pass++; else { fail++; console.log("KHÔNG ĐẠT:", name, detail !== undefined ? JSON.stringify(detail) : ""); } };
 
-async function open(browser, m) {
+async function open(browser, m, pre) {
   const pg = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  if (pre) await pre(pg);
   const errs = [];
   pg.on("pageerror", e => errs.push(e.message));
   await pg.route("https://mock.supabase.co/**", async rt0 => { const rt = dem(rt0);
@@ -453,6 +454,31 @@ async function casePayMidnight(browser) {
   ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
   await pg.close();
 }
+// P2 (Codex 27d793e..70a3fe3 lỗi 5): trang mở từ hôm qua (D.today cũ). Mở ô thu sau nửa đêm: ngày thu và giới hạn max là ngày Việt Nam
+// lúc MỞ ô; mở ô lúc 23:58, bấm lưu sau nửa đêm: lần gửi đầu vẫn là ngày lúc mở ô.
+async function casePayDateAtOpen(browser) {
+  const m = gia(T);
+  const vnDay = ms => new Date(ms + 7 * 3600e3).toISOString().slice(0, 10);
+  const X = vnDay(Date.now()), T0 = Date.parse(`${X}T23:50:00+07:00`);
+  const R = "[P2. ngày thu lấy lúc mở ô]";
+  const { pg, errs } = await open(browser, m, async page => { await page.clock.setFixedTime(T0); });
+  const d1 = vnDay(T0 + 20 * 60e3), d2 = vnDay(T0 + 24 * 3600e3 + 12 * 60e3);
+  await pg.clock.setFixedTime(T0 + 20 * 60e3);          // 00:10 ngày hôm sau, trang chưa tải lại
+  await payOpen(pg);
+  const v = await pg.evaluate(() => ({ v: document.getElementById("pay-date").value, max: document.getElementById("pay-date").max }));
+  ok(`${R} mở ô sau nửa đêm: ngày thu và max là ${d1}`, v.v === d1 && v.max === d1, v);
+  await pg.click("#pay-cancel");
+  await pg.clock.setFixedTime(T0 + 24 * 3600e3 + 8 * 60e3);   // 23:58 ngày d1
+  await payOpen(pg);
+  await pg.clock.setFixedTime(T0 + 24 * 3600e3 + 12 * 60e3);   // 00:02 ngày d2, rồi mới bấm lưu
+  await payFill(pg, 200000);
+  await pg.waitForSelector("#pay", { state: "hidden", timeout: 10000 }).catch(() => {});
+  const posts = payBodies(m);
+  ok(`${R} mở ô 23:58, lưu sau nửa đêm: lần gửi đầu ngày ${d1} (lúc mở ô), không phải ${d2}`, posts.length === 1 && posts[0].paid_on === d1, posts.map(b => b.paid_on));
+  ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
+  await pg.close();
+}
+
 async function caseDuseAutoOrder(browser) {
   let drops = 0;
   // Khoản cọc gắn đơn #102: trừ cọc không chọn đơn đích -> máy chủ tự điền đơn của khoản cọc (như chốt deposit_uses_guard).
@@ -567,7 +593,7 @@ async function caseCostDupAfter(browser) {
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
-  for (const c of [caseTwoOrders, caseOrderExpenseLost, caseMonthlyLost, caseMonthlyTwice, caseDuseLost, caseRefundLost, caseMonthlyNegativeLost, caseConflict, casePayLate, caseDupTwoTabs, caseDupTwoTabsSameTime, caseDupReload, caseDupRelogin, caseDupLateNewDialog, caseDupOrder, casePayMidnight, caseDuseAutoOrder, caseRejPay, caseRejDuse, caseRejRefund, caseCostDupBefore, caseCostDupAfter].filter(c => !process.env.CHI || process.env.CHI.split(",").includes(c.name))) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
+  for (const c of [caseTwoOrders, caseOrderExpenseLost, caseMonthlyLost, caseMonthlyTwice, caseDuseLost, caseRefundLost, caseMonthlyNegativeLost, caseConflict, casePayLate, caseDupTwoTabs, caseDupTwoTabsSameTime, caseDupReload, caseDupRelogin, caseDupLateNewDialog, caseDupOrder, casePayMidnight, casePayDateAtOpen, caseDuseAutoOrder, caseRejPay, caseRejDuse, caseRejRefund, caseCostDupBefore, caseCostDupAfter].filter(c => !process.env.CHI || process.env.CHI.split(",").includes(c.name))) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
   await browser.close(); srv.close();
   console.log(`Bộ thử trình duyệt Mã lần ghi (chặn ghi trùng): ${pass}/${pass + fail} đạt`);
   process.exit(fail ? 1 : 0);

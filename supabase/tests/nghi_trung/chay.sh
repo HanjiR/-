@@ -10,6 +10,8 @@
 #  N6. Khác khách / khác số tiền / khác loại (cọc với khoản thu): không bị chặn.
 #  N7. Trừ cọc và hoàn tiền: cùng khách, cùng số tiền, mã mới -> HH86_NGHI_TRUNG; chi tiết lỗi có thời điểm và số tiền của khoản cũ.
 #  N8. Dòng cũ: cột dup_ok mặc định false.
+#  T1-T4 (Codex 70a3fe3 lỗi 5, migration 20261219200000): khoản thu có ngày thu rơi vào tháng đã chốt bị từ chối HH86_MONTH_CLOSED
+#      (chủ và bán hàng); ngày hôm nay vẫn ghi được; mở lại tháng thì ghi lùi ngày được.
 set -euo pipefail
 DIR=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$DIR/../../.." && pwd); DT="$ROOT/supabase/tests/dong_thoi"
 PGBIN=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)
@@ -105,6 +107,24 @@ ok "N7 hoàn tiền lần 2 cùng khách, cùng 3.000, mã mới: HH86_NGHI_TRUN
 # N8
 ok "N8 cột dup_ok có ở 5 bảng, mặc định false, không trống" "$(q "select count(*) = 5 from information_schema.columns where table_schema = 'public' and column_name = 'dup_ok' and column_default = 'false' and is_nullable = 'NO' and table_name in ('payments','order_expenses','monthly_expenses','deposit_uses','refunds')")" ""
 ok "N8 dòng cũ (không có mã lần ghi, dữ liệu giả có sẵn) giữ mặc định false" "$(q "select coalesce(bool_and(not dup_ok), true) from public.payments where req_id is null")" ""
+
+# T1-T4: khoản thu vào tháng đã chốt
+PM=$(q "select (date_trunc('month', private.vn_today()) - interval '1 month')::date")
+PD=$(q "select '$PM'::date + 14")
+printf '%s\ninsert into public.month_closes (month, action) values ('"'$PM'"', '"'close'"');\n' "$(as $O)" | $P -v ON_ERROR_STOP=1 >/dev/null
+payd() { echo "insert into public.payments (customer_id, amount, method, status, paid_on, req_id) values ('$C1', $1, 'cash', 'confirmed', '$2', '$3');"; }
+OUT=$(printf '%s\n%s\n' "$(as $O)" "$(payd 61001 "$PD" 32000000-0000-0000-0000-000000000001)" | $P -v ON_ERROR_STOP=0 2>&1 || true)
+ok "T1 chủ ghi khoản thu ngày $PD (tháng đã chốt): HH86_MONTH_CLOSED, không có dòng" "$(echo "$OUT" | grep -q HH86_MONTH_CLOSED && q "select count(*) = 0 from public.payments where amount = 61001")" "$OUT"
+OUT=$(printf '%s\n%s\n' "$(as $K)" "$(payd 61002 "$PD" 32000000-0000-0000-0000-000000000002)" | $P -v ON_ERROR_STOP=0 2>&1 || true)
+ok "T2 vai khác ($K) ghi khoản thu vào tháng đã chốt: HH86_MONTH_CLOSED" "$(echo "$OUT" | grep -q HH86_MONTH_CLOSED && q "select count(*) = 0 from public.payments where amount = 61002")" "$OUT"
+SA=00000000-0000-0000-0000-00000000000c
+OUT=$(printf '%s\n%s\n' "$(as $SA)" "$(payd 61005 "$PD" 32000000-0000-0000-0000-000000000005)" | $P -v ON_ERROR_STOP=0 2>&1 || true)
+ok "T2 bán hàng (không đọc bảng chốt tháng) ghi khoản thu vào tháng đã chốt: HH86_MONTH_CLOSED" "$(echo "$OUT" | grep -q HH86_MONTH_CLOSED && q "select count(*) = 0 from public.payments where amount = 61005")" "$OUT"
+OUT=$(printf '%s\n%s\n' "$(as $O)" "$(payd 61003 "$(q "select private.vn_today()")" 32000000-0000-0000-0000-000000000003)" | $P -v ON_ERROR_STOP=0 2>&1 || true)
+ok "T3 ngày hôm nay: ghi được" "$(q "select count(*) = 1 from public.payments where amount = 61003")" "$OUT"
+printf '%s\ninsert into public.month_closes (month, action, reason) values ('"'$PM'"', '"'reopen'"', '"'Mở lại (giả)'"');\n' "$(as $O)" | $P -v ON_ERROR_STOP=1 >/dev/null
+OUT=$(printf '%s\n%s\n' "$(as $O)" "$(payd 61004 "$PD" 32000000-0000-0000-0000-000000000004)" | $P -v ON_ERROR_STOP=0 2>&1 || true)
+ok "T4 mở lại tháng: ghi lùi ngày được" "$(q "select count(*) = 1 from public.payments where amount = 61004")" "$OUT"
 
 echo "Chốt nghi trùng trong giao dịch (SQL, song song): $pass/$((pass + fail)) đạt"
 [ "$fail" = 0 ]
