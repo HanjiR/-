@@ -3718,10 +3718,12 @@
       deliveryPlace: "", shippingPayer: "unknown", shippingCost: null, rateOverrideBp: null, delivered: true, paidNow: false,
       paidAmount: null,     // null = bằng tổng đơn
       paidMethod: "", discount: 0, expenses: [],
-      // Codex 27d793e lỗi 5: ngày thu của khoản trả ngay chốt khi mở đơn, luôn gửi kèm (không để máy chủ tự đặt lúc gửi).
-      payOn: L.todayLocal() };   // ngày thu của khoản trả ngay: ngày Việt Nam lúc mở đơn (Codex 70a3fe3 lỗi 5)
+      // Ngày thu của khoản trả ngay (Codex 70a3fe3..ae40cd8 lỗi 5): CHƯA chốt lúc tạo đơn trống (đơn trống có sẵn từ lúc vào app);
+      // chốt khi bắt đầu nhập đơn thật sự (thêm hàng) hoặc khi bật "trả ngay" lần đầu (markOrderStart), luôn gửi kèm.
+      payOn: null };
     if (customerId) applyCustomerToOrder();
   }
+  function markOrderStart() { const o = state.order; if (o && !o.payOn) o.payOn = L.todayLocal(); }
   function applyCustomerToOrder() {
     const o = state.order, c = findCustomer(o.customerId);
     if (c.deliveryPlace) o.deliveryPlace = c.deliveryPlace;
@@ -3936,6 +3938,7 @@
     const o = JSON.parse(JSON.stringify(live));
     // Codex 70a3fe3..ae40cd8 lỗi 4 (chủ DUYỆT 20/12/2026): mã lần ghi của đơn tạo khi bấm Lưu, chỉ nằm trong bản chụp này.
     o.reqId = newReqId();
+    if (!o.payOn) o.payOn = L.todayLocal();   // chưa chốt (không qua thêm hàng / bật trả ngay): chốt lúc bấm Lưu, giữ trong bản chụp
     const lines = o.lines.filter(l => l.qty > 0);
     const tt = L.totals(D, o);
     if (o.delivered && o.paidNow && o.paidAmount !== null && o.paidAmount <= 0) {
@@ -4012,7 +4015,7 @@
           if (paidAmount > 0) {
             // Chưa rõ: lần ghi vào sổ "chưa rõ" của khách; ô Khách đã trả của khách này khóa cứng với đúng khoản này (gửi lại y nguyên).
             const p = await pendSend({ key: `pay:${c.id}:order:${id}`, dlg: "pay", kind: "insert", table: "payments", sel: "status",
-              body: { customer_id: c.id, order_id: id, amount: paidAmount, method: o.paidMethod, paid_on: o.payOn || D.today, status: "confirmed", req_id: newReqId() },
+              body: { customer_id: c.id, order_id: id, amount: paidAmount, method: o.paidMethod, paid_on: o.payOn, status: "confirmed", req_id: newReqId() },
               ctx: { cid: c.id, mode: "pay", amount: paidAmount, orderId: id, orderNo: saved.order_no }, scope: { cid: c.id },
               title: t("pend.kind.orderPay", { amount: money(paidAmount), no: saved.order_no }),
               vals: { "pay-amount": { v: String(paidAmount) }, "pay-target": { v: id, label: t("pend.orderOpt", { no: saved.order_no }) }, "pay-method": { v: o.paidMethod } },
@@ -4733,7 +4736,7 @@
       if (box.id === "pay-method") $("pay-error").hidden = true;
     });
     $("order-discount").addEventListener("input", e => { state.order.discount = e.target.value === "" ? 0 : Number(e.target.value); renderTotals(); });
-    $("paid-now").addEventListener("change", e => { state.order.paidNow = e.target.checked; state.order.paidAmount = null; renderOrder(); });
+    $("paid-now").addEventListener("change", e => { if (e.target.checked) markOrderStart(); state.order.paidNow = e.target.checked; state.order.paidAmount = null; renderOrder(); });
     $("paid-amount").addEventListener("input", e => {
       state.order.paidAmount = e.target.value === "" ? null : Math.max(0, Math.round(Number(e.target.value) || 0));
     });
@@ -4767,6 +4770,7 @@
 
     $("product-buttons").addEventListener("click", e => {
       const b = e.target.closest("[data-sku]"); if (!b) return;
+      markOrderStart();
       const o = state.order, c = findCustomer(o.customerId);
       const line = o.lines.find(l => l.sku === b.dataset.sku);
       if (line) line.qty += 1;

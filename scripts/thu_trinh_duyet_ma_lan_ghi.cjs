@@ -507,6 +507,42 @@ async function casePayDateAtOpen(browser) {
   await pg.close();
 }
 
+// P3 (Codex 70a3fe3..ae40cd8 lỗi 5): ngày thu của khoản trả ngay chốt khi BẮT ĐẦU nhập đơn (thêm hàng) hoặc khi bật "trả ngay" lần đầu,
+// không phải lúc vào app; giữ trong bản chụp khi lưu.
+async function casePayNowDate(browser) {
+  const vnDay = ms => new Date(ms + 7 * 3600e3).toISOString().slice(0, 10);
+  const X = vnDay(Date.now()), T0 = Date.parse(`${X}T23:50:00+07:00`);
+  const R = "[P3. ngày thu của khoản trả ngay]";
+  const payNow = async pg => { await pg.check("#paid-now"); await pg.click('#paid-method [data-pm="cash"]'); };
+  {
+    const m = gia(T);
+    const { pg, errs } = await open(browser, m, async page => { await page.clock.setFixedTime(T0); });   // vào app 23:50 ngày X
+    await pg.clock.setFixedTime(T0 + 20 * 60e3);                                                     // 00:10 hôm sau mới nhập đơn
+    const d1 = vnDay(T0 + 20 * 60e3);
+    // Vào thẳng tab "Nhập đơn" (đơn trống tạo sẵn lúc vào app), chọn khách, thêm hàng.
+    await pg.click('[data-screen="order"]'); await pg.waitForSelector("#screen-order:not([hidden])");
+    await pg.click("#pick-customer"); await pg.click('[data-pick="c1"]');
+    await pg.click('[data-sku="SP01"]'); await pg.waitForSelector('[data-qty="0"]');
+    await payNow(pg);
+    await pg.click("#save-order"); await pg.waitForSelector("#saved:not([hidden])", { timeout: 10000 }).catch(() => {});
+    const posts = payBodies(m);
+    ok(`${R} vào app 23:50 ngày ${X}, 00:10 mới nhập đơn và bật trả ngay: ngày thu ${d1}`, posts.length === 1 && posts[0].paid_on === d1, posts.map(b => b.paid_on));
+    ok(`${R} không lỗi trên trang (a)`, !errs.length, errs.slice(0, 3));
+    await pg.close();
+  }
+  {
+    const m = gia(T);
+    const T1 = T0 + 24 * 3600e3 + 8 * 60e3, d1 = vnDay(T1);                                          // 23:58 ngày d1
+    const { pg, errs } = await open(browser, m, async page => { await page.clock.setFixedTime(T1); });
+    await startOrder(pg); await payNow(pg);
+    await pg.clock.setFixedTime(T1 + 4 * 60e3);                                                      // 00:02 hôm sau mới bấm Lưu
+    await pg.click("#save-order"); await pg.waitForSelector("#saved:not([hidden])", { timeout: 10000 }).catch(() => {});
+    const posts = payBodies(m);
+    ok(`${R} bắt đầu nhập 23:58 ngày ${d1}, lưu 00:02 hôm sau: ngày thu vẫn ${d1}`, posts.length === 1 && posts[0].paid_on === d1, posts.map(b => b.paid_on));
+    ok(`${R} không lỗi trên trang (b)`, !errs.length, errs.slice(0, 3));
+    await pg.close();
+  }
+}
 async function caseDuseAutoOrder(browser) {
   let drops = 0;
   // Khoản cọc gắn đơn #102: trừ cọc không chọn đơn đích -> máy chủ tự điền đơn của khoản cọc (như chốt deposit_uses_guard).
@@ -757,7 +793,7 @@ const caseRoleLoadFail = b => caseRoleSwitch(b, "W1"), caseRoleSalesNotice = b =
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
-  for (const c of [caseTwoOrders, caseOrderExpenseLost, caseMonthlyLost, caseMonthlyLeave, caseMonthlyTwice, caseDuseLost, caseRefundLost, caseMonthlyNegativeLost, caseConflict, casePayLate, caseDupTwoTabs, caseDupTwoTabsSameTime, caseDupReload, caseDupRelogin, caseDupLateNewDialog, caseDupOrder, casePayMidnight, casePayDateAtOpen, caseDuseAutoOrder, caseRejPay, caseRejDuse, caseRejRefund, caseCostDupBefore, caseCostDupAfter, caseRoleChanged, caseAccountLocked, caseRoleLoadFail, caseRoleSalesNotice, caseRoleMidReconcile, caseOrderTwoTabs, caseAdjStale].filter(c => !process.env.CHI || process.env.CHI.split(",").includes(c.name))) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
+  for (const c of [caseTwoOrders, caseOrderExpenseLost, caseMonthlyLost, caseMonthlyLeave, caseMonthlyTwice, caseDuseLost, caseRefundLost, caseMonthlyNegativeLost, caseConflict, casePayLate, caseDupTwoTabs, caseDupTwoTabsSameTime, caseDupReload, caseDupRelogin, caseDupLateNewDialog, caseDupOrder, casePayMidnight, casePayDateAtOpen, casePayNowDate, caseDuseAutoOrder, caseRejPay, caseRejDuse, caseRejRefund, caseCostDupBefore, caseCostDupAfter, caseRoleChanged, caseAccountLocked, caseRoleLoadFail, caseRoleSalesNotice, caseRoleMidReconcile, caseOrderTwoTabs, caseAdjStale].filter(c => !process.env.CHI || process.env.CHI.split(",").includes(c.name))) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
   await browser.close(); srv.close();
   console.log(`Bộ thử trình duyệt Mã lần ghi (chặn ghi trùng): ${pass}/${pass + fail} đạt`);
   process.exit(fail ? 1 : 0);
