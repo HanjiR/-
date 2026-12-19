@@ -75,6 +75,12 @@ async function reqId() {
   ok(`PostgREST thật: khoản thu gửi lại cùng mã: HH86_REQ_ID_DONE, một dòng`, isDone(p2) && (await count("payments", rp)) === 1, p2);
   const p3 = await post("payments", Object.assign({}, pay, { method: "transfer" }));
   ok(`PostgREST thật: khoản thu cùng mã, phương thức khác: HH86_REQ_ID_CONFLICT`, isConflict(p3), p3);
+  // Nghi trùng: mã mới, cùng khách, cùng số tiền trong 30 phút: 400 HH86_NGHI_TRUNG kèm chi tiết khoản cũ.
+  const rq = crypto.randomUUID(), q1 = await post("payments", Object.assign({}, pay, { req_id: rq }));
+  let det = null; try { det = JSON.parse(q1.j && q1.j.details); } catch (e) { det = null; }
+  ok(`PostgREST thật: khoản thu mã mới, cùng số tiền: 400 HH86_NGHI_TRUNG, chi tiết có số tiền và giờ`, q1.s === 400 && q1.j && q1.j.message === "HH86_NGHI_TRUNG" && det && det.amount === 5000 && typeof det.at === "string" && (await count("payments", rq)) === 0, q1);
+  const q2 = await post("payments", Object.assign({}, pay, { req_id: rq, dup_ok: true }));
+  ok(`PostgREST thật: gửi lại cùng mã với dup_ok: 201, một dòng`, q2.s === 201 && (await count("payments", rq)) === 1, q2);
   // Chi phí đơn, kể cả điều chỉnh âm.
   const re = crypto.randomUUID(), ex = { order_id: "20000000-0000-0000-0000-0000000000d1", kind: "foam", amount: 2000, req_id: re };
   const e1 = await post("order_expenses", ex), e2 = await post("order_expenses", ex);

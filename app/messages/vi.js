@@ -682,6 +682,7 @@ window.HH86_MESSAGES = {
   "pend.recentRow": "{time} · {kind} · {amount} · {status}",
   "pend.recentNone": "Chưa có khoản nào.",
   "dup.ask": "Có thể trùng với khoản {amount} lúc {time}. Vẫn ghi?",
+  "dup.serverNoDetail": "Máy chủ báo có thể trùng với một khoản ghi trong 30 phút gần nhất (không đọc được chi tiết). Vẫn ghi?",
   "dup.unchecked": "Không kiểm được có khoản trùng hay không (mất kết nối hoặc máy chủ không trả lời). Vẫn ghi?",
   "dup.row": "{time} · {kind} · {amount} · {status}",
   "dup.yes": "Vẫn ghi",

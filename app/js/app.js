@@ -809,13 +809,14 @@
   const dupKind = k => t("dup.kind." + (["payment", "deposit", "deposit_use", "refund", "order_expense", "monthly_expense", "order"].includes(k) ? k : "other"));
   const dupStatus = st => st && ["confirmed", "pending", "approved", "rejected", "draft", "delivered", "cancelled"].includes(st) ? t("dup.status." + st) : "";
   const clockText = at => { const d = at ? new Date(at) : null; return d && !isNaN(d) ? tsText(at) : t("common.na"); };
-  function askDup(list) {
+  // list: các khoản nghi trùng; null: không đọc được chi tiết (server: máy chủ báo nghi trùng nhưng chi tiết hỏng; còn lại: chưa kiểm được).
+  function askDup(list, server) {
     return new Promise(res => {
       const old = $("dup-ask"); if (old) old.remove();
       const box = document.createElement("div");
       box.id = "dup-ask"; box.className = "dup-ask"; box.setAttribute("role", "alertdialog"); box.setAttribute("aria-modal", "true");
       const first = list && list[0];
-      box.innerHTML = `<div class="dup-card"><p class="warning"><b>${esc(first ? t("dup.ask", { amount: money(first.amount), time: clockText(first.at) }) : t("dup.unchecked"))}</b></p>
+      box.innerHTML = `<div class="dup-card"><p class="warning"><b>${esc(first ? t("dup.ask", { amount: money(first.amount), time: clockText(first.at) }) : t(server ? "dup.serverNoDetail" : "dup.unchecked"))}</b></p>
         ${first ? `<ul class="small">${list.map(r => `<li>${esc(t("dup.row", { time: clockText(r.at), kind: dupKind(r.kind), amount: money(r.amount), status: dupStatus(r.status) }))}</li>`).join("")}</ul>` : ""}
         <div class="stack"><button type="button" class="primary" data-dup-yes>${esc(t("dup.yes"))}</button>
         <button type="button" class="secondary" data-dup-no>${esc(t("dup.no"))}</button></div></div>`;
@@ -827,14 +828,35 @@
       });
     });
   }
-  async function pendSend(snap, resend) {
-    if (!resend && !pend[snap.key] && snap.dup) await dupGuard(snap.dup);
-    pend[snap.key] = snap;
+  // Khoản cũ máy chủ gửi kèm lỗi HH86_NGHI_TRUNG (chi tiết dạng JSON: thời điểm, số tiền, loại, trạng thái).
+  function dupRowOf(er) {
     try {
-      const r = snap.kind === "rpc" ? await mustW(sb.rpc(snap.fn, snap.body), snap.need) : await insertOnce(snap.table, snap.body, snap.sel);
-      pendClear(snap.key);
-      return r;
-    } catch (er) { if (certainFail(er)) pendClear(snap.key); throw er; }
+      const d = JSON.parse(er && typeof er.details === "string" ? er.details : "");
+      return d && typeof d === "object" && !Array.isArray(d) && Number.isSafeInteger(d.amount) && typeof d.at === "string" ? d : null;
+    } catch (_) { return null; }
+  }
+  // Chốt nghi trùng nằm TRONG giao dịch ghi ở máy chủ (Codex 27d793e..70a3fe3 lỗi 1, chủ DUYỆT 19/12/2026): lần gửi đầu không hỏi trước;
+  // máy chủ thấy khoản cùng khách, cùng loại, cùng số tiền trong 30 phút thì từ chối HH86_NGHI_TRUNG (không ghi gì). App hỏi
+  // "Có thể trùng với khoản … lúc …. Vẫn ghi?"; "Vẫn ghi" gửi lại CÙNG mã lần ghi với dup_ok = true; "Không ghi" thì không ghi gì.
+  async function pendSend(snap, resend) {
+    pend[snap.key] = snap;
+    for (;;) {
+      try {
+        const r = snap.kind === "rpc" ? await mustW(sb.rpc(snap.fn, snap.body), snap.need) : await insertOnce(snap.table, snap.body, snap.sel);
+        pendClear(snap.key);
+        return r;
+      } catch (er) {
+        if (snap.kind !== "rpc" && errCodeOf(er) === "HH86_NGHI_TRUNG" && !snap.body.dup_ok) {
+          const row = dupRowOf(er);
+          if (!(await askDup(row ? [row] : null, true))) { pendClear(snap.key); throw userErr("dup.cancelled"); }
+          snap.body = Object.assign({}, snap.body, { dup_ok: true });
+          pend[snap.key] = snap;
+          continue;
+        }
+        if (certainFail(er)) pendClear(snap.key);
+        throw er;
+      }
+    }
   }
   const pendOf = key => (key && pend[key]) || null;
   // Các khoản gần nhất (số đã tải từ máy chủ) cho người dùng tự xem lần ghi chưa rõ đã có chưa: của khách (khoản thu, cọc, trừ cọc,
@@ -1362,7 +1384,6 @@
     const snap = { key: `pay:${c.id}:${dep ? "deposit" : "pay"}`, dlg: "pay", kind: "insert", table: "payments", sel: "status",
       body: { customer_id: c.id, amount, method: m, req_id: $("pay").dataset.reqId, paid_on: date, status: "confirmed", is_deposit: dep, order_id: target },
       ctx: { cid: c.id, mode: dep ? "deposit" : "pay", amount }, scope: { cid: c.id },
-      dup: { p_loai: dep ? "deposit" : "payment", p_customer: c.id, p_amount: amount },
       title: t(dep ? "pend.kind.deposit" : "pend.kind.pay", { amount: money(amount) }),
       vals: { "pay-amount": { v: String(amount) }, "pay-target": { v: target || "", label: tOpt ? tOpt.textContent : "" }, "pay-date": { v: $("pay-date").value }, "pay-method": { v: m } },
       view: [["pend.v.kind", t(dep ? "dep.title" : "pay.title")], ["pend.v.amount", money(amount)], ["pend.v.method", t("pay.method." + m)], ["pend.v.date", fmtDate(date)]]
@@ -1467,7 +1488,6 @@
     const snap = { key: `duse:${cid}`, dlg: "duse", kind: "insert", table: "deposit_uses", sel: "status",
       body: { payment_id: from, amount, order_id: order, status: "approved", req_id: $("duse").dataset.reqId },
       ctx: { cid, amount }, title: t("pend.kind.duse", { amount: money(amount) }), scope: { cid },
-      dup: { p_loai: "deposit_use", p_customer: cid, p_amount: amount },
       vals: { "duse-from": { v: from, label: fOpt ? fOpt.textContent : "" }, "duse-amount": { v: String(amount) }, "duse-order": { v: order || "", label: oOpt ? oOpt.textContent : "" } },
       view: [["pend.v.kind", t("duse.title")], ["pend.v.amount", money(amount)], ["pend.v.source", fOpt ? fOpt.textContent : from]]
         .concat(order && oOpt ? [["pend.v.order", oOpt.textContent]] : []) };
@@ -1560,7 +1580,6 @@
     const snap = { key: `refund:${cid}`, dlg: "refund", kind: "insert", table: "refunds", sel: "status",
       body: { customer_id: cid, kind: x.kind, payment_id: x.paymentId, amount, method: m, reason: why, note: note || null, status: "approved", req_id: $("refund").dataset.reqId },
       ctx: { cid, amount }, title: t("pend.kind.refund", { amount: money(amount) }), scope: { cid },
-      dup: { p_loai: "refund", p_customer: cid, p_amount: amount },
       vals: { "refund-from": { v: x.key, label: x.label }, "refund-amount": { v: String(amount) }, "refund-method": { v: m }, "refund-reason": { v: why }, "refund-note": { v: note } },
       view: [["pend.v.kind", t("refund.title")], ["pend.v.amount", money(amount)], ["pend.v.source", x.label], ["pend.v.method", t("pay.method." + m)], ["pend.v.reason", why]]
         .concat(note ? [["pend.v.note", note]] : []) };
@@ -2378,7 +2397,6 @@
     if (rows.length) await step(w, t("step.costs"), sb.from("order_line_costs").insert(rows).select("id"));
     if (exp) {
       const snap = oformSnap(o, { kind: "insert", table: "order_expenses", sel: "id",
-        dup: { p_loai: "order_expense", p_order: o.id, p_amount: exp.amount, p_kind: exp.kind },
         body: { order_id: o.id, kind: exp.kind, amount: exp.amount, note: exp.note || null, req_id: of.expReqId },
         title: t("pend.kind.cost", { no: o.no, amount: money(exp.amount) }),
         view: [["pend.v.kind", expenseName(exp.kind)], ["pend.v.amount", money(exp.amount)]].concat(exp.note ? [["pend.v.note", exp.note]] : []) });
@@ -2855,7 +2873,7 @@
       if ((amount < 0 || cat.note_required) && !note) { mx.error = t(amount < 0 ? "mx.needNoteAdjust" : "mx.needNoteCat", { cat: cat.name }); return renderMonthly(); }
       return PEND.mx.run({ key: "mx", dlg: "mx", kind: "insert", table: "monthly_expenses", sel: "id",
         body: { month: mx.month + "-01", category_id: cat.id, amount, note: note || null, req_id: mx.form.reqId },
-        scope: { month: mx.month, cat: cat.id }, dup: { p_loai: "monthly_expense", p_month: mx.month + "-01", p_category: cat.id, p_amount: amount },
+        scope: { month: mx.month, cat: cat.id },
         ctx: { month: mx.month, cat: cat.id, catName: cat.name, amount, note }, title: t("pend.kind.mx", { cat: cat.name, amount: money(amount) }),
         view: [["pend.v.month", monthLabel(mx.month)], ["pend.v.cat", cat.name], ["pend.v.amount", money(amount)]].concat(note ? [["pend.v.note", note]] : []) }, false);
     }

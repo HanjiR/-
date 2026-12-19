@@ -50,6 +50,7 @@ module.exports = function mayChuGia(tables, opts) {
   let seq = 0;
   const log = [];
   let numSeq = 1000;
+  const lateRuns = [];   // giao dịch còn chạy sau 504 (opts.late)
   const newId = tbl => NUM_ID.has(tbl) ? ++numSeq : require("crypto").randomUUID();
   const defaults = {
     // Như cột paid_on mặc định private.vn_today(): ngày của MÁY CHỦ lúc ghi (opts.today để thử qua nửa đêm).
@@ -68,6 +69,20 @@ module.exports = function mayChuGia(tables, opts) {
       proposed_surcharge_bp: null, profit_approved_at: null, profit_approved_by: null, ordered_on: new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10),
       delivery_date_reason: null, created_by: opts.uid || null }),
   };
+  const custOfPay = id => ((db.payments || []).find(p => p.id === id) || {}).customer_id;
+  function dupOf(tbl, r, rows) {
+    const since = Date.now() - 30 * 60e3, amt = Number(r.amount);
+    const hit = rows.filter(x => x.created_at && Date.parse(x.created_at) > since && Number(x.amount) === amt && (
+      tbl === "payments" ? x.customer_id === r.customer_id && !!x.is_deposit === !!r.is_deposit
+      : tbl === "refunds" ? x.customer_id === r.customer_id
+      : tbl === "deposit_uses" ? custOfPay(x.payment_id) === custOfPay(r.payment_id)
+      : tbl === "order_expenses" ? x.order_id === r.order_id && x.kind === r.kind
+      : String(x.month).slice(0, 7) === String(r.month).slice(0, 7) && String(x.category_id) === String(r.category_id)))
+      .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
+    if (!hit) return null;
+    const kind = tbl === "payments" ? (hit.is_deposit ? "deposit" : "payment") : { refunds: "refund", deposit_uses: "deposit_use", order_expenses: "order_expense", monthly_expenses: "monthly_expense" }[tbl];
+    return { at: hit.created_at, amount: Number(hit.amount), kind, status: hit.status || null };
+  }
   async function handle(rt, req, u) {
     const tbl = u.pathname.split("/").pop(), m = req.method(), sp = u.searchParams;
     const single = /pgrst\.object/.test(req.headers()["accept"] || "");
@@ -82,11 +97,15 @@ module.exports = function mayChuGia(tables, opts) {
     log.push({ m, tbl, body });
     if (opts.delay) { const ms = opts.delay(m, tbl, body, db); if (ms) await new Promise(r => setTimeout(r, ms)); }
     if (opts.reject) { const r = opts.reject(m, tbl, body, db); if (r) return rt.fulfill(r); }
+    // Như khóa theo khách của máy chủ thật: lần ghi vào bảng tiền chờ các giao dịch "late" (còn chạy sau 504) xong rồi mới kiểm.
+    if (m === "POST" && REQ_UNIQUE.has(tbl) && lateRuns.length) await Promise.all(lateRuns.slice());
     if (m === "POST" && opts.late) {
       const ms = opts.late(m, tbl, body);
       if (ms) {
-        setTimeout(() => { const rows = (Array.isArray(body) ? body : [body]).map(r => Object.assign({ id: newId(tbl), created_at: new Date().toISOString() }, defaults[tbl] ? defaults[tbl]() : {}, r));
-          if (!rows.some(r => r.req_id && db[tbl].some(x => x.req_id === r.req_id))) db[tbl].push(...rows); }, ms);
+        const run = new Promise(done => setTimeout(() => { const rows = (Array.isArray(body) ? body : [body]).map(r => Object.assign({ id: newId(tbl), created_at: new Date().toISOString() }, defaults[tbl] ? defaults[tbl]() : {}, r));
+          if (!rows.some(r => r.req_id && db[tbl].some(x => x.req_id === r.req_id))) db[tbl].push(...rows);
+          lateRuns.splice(lateRuns.indexOf(run), 1); done(); }, ms));
+        lateRuns.push(run);
         return rt.fulfill({ status: 504, headers: { "content-type": "text/html" }, body: "<html><body>504 Gateway Time-out</body></html>" });
       }
     }
@@ -102,6 +121,10 @@ module.exports = function mayChuGia(tables, opts) {
         for (const r of out) {
           const x = r.req_id && seen.find(y => y.req_id === r.req_id);
           if (x) return rt.fulfill(pgErr(REQ_FIELDS[tbl].every(k => norm(x[k]) === norm(r[k])) ? "HH86_REQ_ID_DONE" : "HH86_REQ_ID_CONFLICT"));
+          // Chốt nghi trùng trong giao dịch ghi (migration 20261219100000_nghi_trung_trong_giao_dich.sql): mã mới, chưa xác nhận
+          // (dup_ok khác true) mà có khoản cùng khách / đơn + loại / tháng + loại, cùng số tiền trong 30 phút -> từ chối, kèm khoản cũ.
+          const dup = r.req_id && r.dup_ok !== true ? dupOf(tbl, r, seen) : null;
+          if (dup) return rt.fulfill({ status: 400, json: { code: "P0001", message: "HH86_NGHI_TRUNG", details: JSON.stringify(dup), hint: null } });
           seen.push(r);
         }
       }

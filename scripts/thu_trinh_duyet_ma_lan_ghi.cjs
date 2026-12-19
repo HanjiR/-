@@ -64,7 +64,7 @@ async function open(browser, m) {
     const req = rt.request(), u = new URL(req.url());
     if (u.pathname.startsWith("/auth/v1/user")) return rt.fulfill({ json: { id: U, aud: "authenticated", role: "authenticated", email: "nguoithu@vidu.test" } });
     if (u.pathname.startsWith("/auth/")) return rt.fulfill({ json: {} });
-    if (u.pathname.startsWith("/rest/v1/rpc/")) { if (u.pathname.endsWith("/hh86_nghi_trung")) return rt.fulfill({ json: NT_ROWS(req) });
+    if (u.pathname.startsWith("/rest/v1/rpc/")) { if (u.pathname.endsWith("/hh86_nghi_trung")) return rt.fulfill({ json: m.nghiTrung(req.postDataJSON()) });
       const fn = u.pathname.split("/").pop();
       if (fn === "hh86_cai_dat_rieng" || fn === "hh86_so_lieu_thang") return rt.fulfill({ json: {} });
       if (fn === "hh86_tien_tuan") return rt.fulfill({ json: [{}] });
@@ -168,10 +168,23 @@ async function caseMonthlyTwice(browser) {
   const m = gia(T);
   const { pg, errs } = await open(browser, m);
   const R = "[D. hai lần thêm chi phí tháng giống nhau]";
+  const posts = () => m.log.filter(x => x.m === "POST" && x.tbl === "monthly_expenses").length;
+  // Codex 27d793e..70a3fe3 mục III: không nuốt lỗi, không chờ cố định; chờ đúng lần gửi và câu trả lời.
+  const addAndWait = async (amount, n) => {
+    await pg.selectOption("#mx-cat", "7"); await pg.fill("#mx-amount", String(amount)); await pg.click("[data-mx-add]");
+    for (let i = 0; i < 100 && posts() < n; i++) await pg.waitForTimeout(50);
+  };
   await toMonthly(pg);
-  await addMonthly(pg, 50000);
-  await addMonthly(pg, 50000);
-  ok(`${R} hai dòng (hai mã lần ghi khác nhau)`, m.db.monthly_expenses.length === 2 && m.db.monthly_expenses[0].req_id !== m.db.monthly_expenses[1].req_id && !!m.db.monthly_expenses[0].req_id, m.db.monthly_expenses);
+  await addAndWait(50000, 1);
+  await pg.waitForFunction(() => { const b = document.querySelector("[data-mx-add]"); return b && !b.disabled; }, null, { timeout: 10000 });
+  ok(`${R} lần 1: một dòng`, m.db.monthly_expenses.length === 1, m.db.monthly_expenses.length);
+  await addAndWait(50000, 2);
+  ok(`${R} lần 2 (mã mới, cùng tháng + loại + số tiền trong 30 phút): máy chủ từ chối nghi trùng, app hỏi`, await dupShown(pg) && m.db.monthly_expenses.length === 1, m.db.monthly_expenses.length);
+  await pg.click("#dup-ask [data-dup-yes]");
+  for (let i = 0; i < 100 && posts() < 3; i++) await pg.waitForTimeout(50);
+  await pg.waitForFunction(() => { const b = document.querySelector("[data-mx-add]"); return b && !b.disabled; }, null, { timeout: 10000 });
+  const rows = m.db.monthly_expenses;
+  ok(`${R} "Vẫn ghi": hai dòng, hai mã lần ghi khác nhau, dòng sau đánh dấu đã xác nhận`, rows.length === 2 && rows[0].req_id !== rows[1].req_id && !!rows[0].req_id && rows[1].dup_ok === true && !rows[0].dup_ok, rows);
   ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
   await pg.close();
 }
@@ -293,33 +306,54 @@ async function payOpen(pg) {
 }
 async function payFill(pg, amt) { await pg.fill("#pay-amount", String(amt)); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save"); }
 const pendKeys = pg => pg.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith("hh86.pend")));
+// Chốt nghi trùng nằm TRONG giao dịch ghi ở máy chủ (Codex 27d793e..70a3fe3 lỗi 1, chủ DUYỆT 19/12/2026): máy chủ giả từ chối
+// HH86_NGHI_TRUNG (kèm khoản cũ) như migration 20261219100000; app hỏi, "Vẫn ghi" gửi lại CÙNG mã với dup_ok = true.
+const payBodies = m => m.log.filter(x => x.m === "POST" && x.tbl === "payments").map(x => x.body);
 async function caseDupTwoTabs(browser) {
-  const m = gia(T); global.NT_HOOK = req => m.nghiTrung(req.postDataJSON());
+  const m = gia(T);
   const a = await open(browser, m), b = await open(browser, m);
-  const R = "[N1. hai tab ghi cùng khoản 200.000]";
+  const R = "[N1. hai tab ghi cùng khoản 200.000, lần lượt]";
   await payOpen(a.pg); await payOpen(b.pg);
-  await payFill(a.pg, 200000); await a.pg.waitForSelector("#pay[hidden]", { state: "attached", timeout: 10000 }).catch(() => {});
+  await payFill(a.pg, 200000); await a.pg.waitForSelector("#pay[hidden]", { state: "attached", timeout: 10000 });
   ok(`${R} tab 1 ghi xong: 1 khoản`, m.db.payments.length === 1, m.db.payments.length);
   await payFill(b.pg, 200000);
   const shown = await dupShown(b.pg);
   const txt = shown ? await b.pg.$eval("#dup-ask", e => e.innerText) : "";
-  ok(`${R} tab 2: hỏi "Có thể trùng với khoản 200.000 lúc …" TRƯỚC khi ghi`, shown && /trùng/i.test(txt) && /200\.000/.test(txt) && payPosts(m) === 1, { txt, posts: payPosts(m) });
-  if (shown) { await b.pg.click("#dup-ask [data-dup-no]"); await b.pg.waitForTimeout(600); }
-  ok(`${R} chọn "Không ghi": không gửi, máy chủ vẫn 1 khoản, ô còn mở`, payPosts(m) === 1 && m.db.payments.length === 1 && !(await b.pg.$eval("#pay", e => e.hidden)), payPosts(m));
+  ok(`${R} tab 2: máy chủ từ chối nghi trùng, app hỏi "Có thể trùng với khoản 200.000 lúc …", máy chủ vẫn 1 khoản`, shown && /trùng/i.test(txt) && /200\.000/.test(txt) && m.db.payments.length === 1, { txt, n: m.db.payments.length });
+  const n0 = payBodies(m).length;
+  if (shown) { await b.pg.click("#dup-ask [data-dup-no]"); await b.pg.waitForSelector("#dup-ask", { state: "detached", timeout: 5000 }); }
+  await b.pg.waitForTimeout(300);
+  ok(`${R} chọn "Không ghi": không gửi thêm, máy chủ vẫn 1 khoản, ô còn mở`, payBodies(m).length === n0 && m.db.payments.length === 1 && !(await b.pg.$eval("#pay", e => e.hidden)), payBodies(m).length - n0);
   await b.pg.click("#pay-save");
-  if (await dupShown(b.pg)) { await b.pg.click("#dup-ask [data-dup-yes]"); await b.pg.waitForSelector("#pay[hidden]", { state: "attached", timeout: 10000 }).catch(() => {}); }
-  ok(`${R} chọn "Vẫn ghi": máy chủ 2 khoản`, m.db.payments.length === 2, m.db.payments.length);
+  ok(`${R} lưu lại: máy chủ lại hỏi nghi trùng`, await dupShown(b.pg), null);
+  await b.pg.click("#dup-ask [data-dup-yes]"); await b.pg.waitForSelector("#pay[hidden]", { state: "attached", timeout: 10000 });
+  const bs = payBodies(m), last = bs[bs.length - 1], prev = bs[bs.length - 2];
+  ok(`${R} chọn "Vẫn ghi": gửi lại CÙNG mã lần ghi với dup_ok = true, máy chủ 2 khoản`, m.db.payments.length === 2 && last.dup_ok === true && last.req_id === prev.req_id && !prev.dup_ok, bs.slice(-2));
   ok(`${R} không lỗi trên trang`, !a.errs.length && !b.errs.length, a.errs.concat(b.errs).slice(0, 3));
-  await a.pg.close(); await b.pg.close(); delete global.NT_HOOK;
+  await a.pg.close(); await b.pg.close();
+}
+// Hai tab bấm lưu CÙNG LÚC (máy chủ chậm 800 ms): chỉ một khoản; tab kia được hỏi nghi trùng (Codex 27d793e..70a3fe3 lỗi 1, mục III).
+async function caseDupTwoTabsSameTime(browser) {
+  const m = gia(T, { delay: (meth, tbl) => meth === "POST" && tbl === "payments" ? 800 : 0 });
+  const a = await open(browser, m), b = await open(browser, m);
+  const R = "[N1b. hai tab bấm lưu cùng lúc]";
+  await payOpen(a.pg); await payOpen(b.pg);
+  for (const x of [a, b]) { await x.pg.fill("#pay-amount", "200000"); await x.pg.click('#pay-method [data-pm="cash"]'); }
+  await Promise.all([a.pg.click("#pay-save"), b.pg.click("#pay-save")]);
+  const asked = await Promise.all([dupShown(a.pg), dupShown(b.pg)]);
+  ok(`${R} máy chủ chỉ có MỘT khoản`, m.db.payments.length === 1, m.db.payments.length);
+  ok(`${R} đúng một tab được hỏi nghi trùng`, asked.filter(Boolean).length === 1, asked);
+  ok(`${R} hai lần gửi có hai mã khác nhau (hai ô khác nhau)`, new Set(payBodies(m).map(x => x.req_id)).size === 2, payBodies(m).map(x => x.req_id));
+  await a.pg.close(); await b.pg.close();
 }
 async function caseDupReload(browser) {
   let n = 0;
-  const m = gia(T, { drop: (meth, tbl) => meth === "POST" && tbl === "payments" && ++n === 1 }); global.NT_HOOK = req => m.nghiTrung(req.postDataJSON());
+  const m = gia(T, { drop: (meth, tbl) => meth === "POST" && tbl === "payments" && ++n === 1 });
   const { pg, errs } = await open(browser, m);
   const R = "[N2. mất phản hồi khoản trả, tải lại trang rồi ghi lại]";
   await payOpen(pg); await payFill(pg, 200000);
-  await pg.waitForSelector("#pay [data-pend-resend]", { timeout: 10000 }).catch(() => {});
-  await pg.waitForSelector("#pay .pend-recent", { timeout: 10000 }).catch(() => {});   // tải lại từ máy chủ xong
+  await pg.waitForSelector("#pay [data-pend-resend]", { timeout: 10000 });
+  await pg.waitForSelector("#pay .pend-recent", { timeout: 10000 });   // tải lại từ máy chủ xong
   const st = await pg.evaluate(() => ({ rs: !!document.querySelector("#pay [data-pend-resend]"), cl: !!document.querySelector("#pay [data-pend-close]"), open: !!document.querySelector("#pay [data-pend-open]"),
     recent: (document.querySelector("#pay .pend-recent") || {}).innerText || "" }));
   ok(`${R} chưa rõ: chỉ còn "Gửi lại y nguyên" và "Đóng", hiện các khoản gần nhất của khách (có 200.000)`, st.rs && st.cl && !st.open && /200\.000/.test(st.recent), st);
@@ -329,18 +363,18 @@ async function caseDupReload(browser) {
   const after = await pg.evaluate(() => ({ amt: document.getElementById("pay-amount").value, dis: document.getElementById("pay-amount").disabled, rs: !!document.querySelector("#pay [data-pend-resend]") }));
   ok(`${R} sau tải lại: ô mới, không khóa, không còn bản chụp (không giữ 200.000)`, after.amt !== "200000" && !after.dis && !after.rs, after);
   await payFill(pg, 200000);
-  ok(`${R} ghi lại 200.000: hỏi nghi trùng TRƯỚC khi gửi (máy chủ vẫn 1 khoản, 1 lần gửi)`, (await dupShown(pg)) && payPosts(m) === 1 && m.db.payments.length === 1, payPosts(m));
-  await pg.click("#dup-ask [data-dup-no]").catch(() => {});
+  ok(`${R} ghi lại 200.000 (mã mới): máy chủ từ chối nghi trùng, app hỏi, máy chủ vẫn 1 khoản`, (await dupShown(pg)) && m.db.payments.length === 1, m.db.payments.length);
+  await pg.click("#dup-ask [data-dup-no]");
   ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
-  await pg.close(); delete global.NT_HOOK;
+  await pg.close();
 }
 async function caseDupRelogin(browser) {
   let n = 0;
-  const m = gia(T, { drop: (meth, tbl) => meth === "POST" && tbl === "payments" && ++n === 1 }); global.NT_HOOK = req => m.nghiTrung(req.postDataJSON());
+  const m = gia(T, { drop: (meth, tbl) => meth === "POST" && tbl === "payments" && ++n === 1 });
   const R = "[N3. hết phiên đăng nhập rồi ghi lại]";
   const a = await open(browser, m);
   await payOpen(a.pg); await payFill(a.pg, 200000);
-  await a.pg.waitForSelector("#pay [data-pend-resend]", { timeout: 10000 }).catch(() => {});
+  await a.pg.waitForSelector("#pay [data-pend-resend]", { timeout: 10000 });
   await a.pg.close();
   // Phiên mới (đăng nhập lại). Bản chụp kiểu cũ còn sót trong trình duyệt (có Lương, giá vốn): app phải xóa, không hiện lại.
   const b = await open(browser, m);
@@ -349,9 +383,32 @@ async function caseDupRelogin(browser) {
   await b.pg.reload(); await b.pg.waitForSelector("#app-shell:not([hidden])", { timeout: 20000 });
   ok(`${R} bản chụp cũ trong trình duyệt bị xóa khi mở app (không lộ Lương, giá vốn)`, (await pendKeys(b.pg)).length === 0, await pendKeys(b.pg));
   await payOpen(b.pg); await payFill(b.pg, 200000);
-  ok(`${R} ghi lại 200.000 sau khi đăng nhập lại: hỏi nghi trùng TRƯỚC khi gửi`, (await dupShown(b.pg)) && payPosts(m) === 1, payPosts(m));
+  ok(`${R} ghi lại 200.000 sau khi đăng nhập lại: máy chủ từ chối nghi trùng, app hỏi, vẫn 1 khoản`, (await dupShown(b.pg)) && m.db.payments.length === 1, m.db.payments.length);
   ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs.slice(0, 3));
-  await b.pg.close(); delete global.NT_HOOK;
+  await b.pg.close();
+}
+// Ca 504: giao dịch đầu còn chạy (hoàn tất sau 3 giây); người dùng bấm Đóng, mở ô MỚI ghi lại cùng khoản (mã mới):
+// máy chủ chờ giao dịch đầu xong (khóa theo khách) rồi từ chối nghi trùng; chỉ một khoản (Codex 27d793e..70a3fe3 lỗi 1, mục III).
+async function caseDupLateNewDialog(browser) {
+  let n = 0;
+  const m = gia(T, { late: (meth, tbl) => tbl === "payments" && ++n === 1 ? 3000 : 0 });
+  const { pg, errs } = await open(browser, m);
+  const R = "[N5. 504, Đóng rồi mở ô mới khi giao dịch đầu chưa xong]";
+  await payOpen(pg); await payFill(pg, 200000);
+  await pg.waitForSelector("#pay [data-pend-close]:not([disabled])", { timeout: 10000 });
+  await pg.click("#pay [data-pend-close]");
+  await pg.waitForSelector('#sheet:not([hidden]) [data-pay="c1"]', { timeout: 20000 });
+  await pg.waitForFunction(() => !document.getElementById("pay-save") || true);
+  await payOpen(pg);
+  await pg.waitForFunction(() => !document.getElementById("pay-save").disabled, null, { timeout: 20000 });
+  await payFill(pg, 200000);
+  const shown = await dupShown(pg);
+  ok(`${R} lần ghi lại bị máy chủ từ chối nghi trùng sau khi giao dịch đầu xong; app hỏi`, shown && m.db.payments.length === 1, m.db.payments.length);
+  const bs = payBodies(m);
+  ok(`${R} hai lần gửi có mã khác nhau (ô mới), chỉ một khoản`, bs.length === 2 && bs[0].req_id !== bs[1].req_id && m.db.payments.length === 1, bs.map(x => x.req_id));
+  if (shown) await pg.click("#dup-ask [data-dup-no]");
+  ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
+  await pg.close();
 }
 async function startOrder(pg) {
   await pg.click('[data-screen="customers"]');
@@ -361,7 +418,7 @@ async function startOrder(pg) {
   await pg.fill('[data-qty="0"]', "1"); await pg.dispatchEvent('[data-qty="0"]', "change"); await pg.waitForTimeout(150);
 }
 async function caseDupOrder(browser) {
-  const m = gia(T); global.NT_HOOK = req => m.nghiTrung(req.postDataJSON());
+  const m = gia(T);
   const { pg, errs } = await open(browser, m);
   const R = "[N4. tạo đơn trùng sau khi tải lại]";
   const newOrders = () => m.db.orders.filter(o => o.id !== "o1" && o.id !== "o2");
@@ -375,7 +432,7 @@ async function caseDupOrder(browser) {
   if (shown) { await pg.click("#dup-ask [data-dup-no]"); await pg.waitForTimeout(800); }
   ok(`${R} "Không ghi": không tạo đơn thứ hai`, newOrders().length === 1, newOrders().length);
   ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
-  await pg.close(); delete global.NT_HOOK;
+  await pg.close();
 }
 
 // ---- So nội dung đúng khi gửi lại (Codex 0785853..27d793e lỗi 5, 6) ----
@@ -450,7 +507,7 @@ const caseRejRefund = b => caseRejectedOld(b, "refunds", "refund", async pg => {
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
-  for (const c of [caseTwoOrders, caseOrderExpenseLost, caseMonthlyLost, caseMonthlyTwice, caseDuseLost, caseRefundLost, caseMonthlyNegativeLost, caseConflict, casePayLate, caseDupTwoTabs, caseDupReload, caseDupRelogin, caseDupOrder, casePayMidnight, caseDuseAutoOrder, caseRejPay, caseRejDuse, caseRejRefund]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
+  for (const c of [caseTwoOrders, caseOrderExpenseLost, caseMonthlyLost, caseMonthlyTwice, caseDuseLost, caseRefundLost, caseMonthlyNegativeLost, caseConflict, casePayLate, caseDupTwoTabs, caseDupTwoTabsSameTime, caseDupReload, caseDupRelogin, caseDupLateNewDialog, caseDupOrder, casePayMidnight, caseDuseAutoOrder, caseRejPay, caseRejDuse, caseRejRefund]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
   await browser.close(); srv.close();
   console.log(`Bộ thử trình duyệt Mã lần ghi (chặn ghi trùng): ${pass}/${pass + fail} đạt`);
   process.exit(fail ? 1 : 0);

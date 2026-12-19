@@ -41,6 +41,8 @@ select t.ok('khoản thu: cùng mã R1 chỉ có MỘT dòng', (select count(*) 
 select t.ok('khoản thu: đọc lại được dòng đã có theo mã (20.000)', (select amount from public.payments where req_id = '30000000-0000-0000-0000-000000000001') = 20000);
 select t.ok('khoản thu: lần gửi lại không phân bổ thêm (tổng phân bổ của mã R1 không quá 20.000)', (select coalesce(sum(a.goods_part + a.surcharge_part), 0) from public.payment_allocations a join public.payments p on p.id = a.payment_id where p.req_id = '30000000-0000-0000-0000-000000000001') <= 20000);
 select t.run($q$insert into public.payments (customer_id, amount, method, status, req_id) values ('10000000-0000-0000-0000-0000000000a1', 20000, 'cash', 'confirmed', '30000000-0000-0000-0000-000000000002')$q$) as r \gset
+select t.ok('khoản thu: mã khác (R2) cùng số tiền trong 30 phút, chưa xác nhận -> máy chủ từ chối HH86_NGHI_TRUNG (không ghi)', :'r' = 'P0001||HH86_NGHI_TRUNG', :'r');
+select t.run($q$insert into public.payments (customer_id, amount, method, status, req_id, dup_ok) values ('10000000-0000-0000-0000-0000000000a1', 20000, 'cash', 'confirmed', '30000000-0000-0000-0000-000000000002', true)$q$) as r \gset
 select t.ok('khoản thu: mã khác (R2) ghi được', :'r' = 'ok', :'r');
 select t.ok('khoản thu: hai mã khác nhau ra hai dòng', (select count(*) from public.payments where req_id in ('30000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000002')) = 2);
 select t.run($q$insert into public.payments (customer_id, amount, method, status) values ('10000000-0000-0000-0000-0000000000a1', 7000, 'cash', 'confirmed')$q$) as r \gset
@@ -57,6 +59,8 @@ select t.run($q$insert into public.order_expenses (order_id, kind, amount, req_i
 select t.ok('chi phí đơn: gửi lại cùng mã R3: máy chủ báo đã ghi (HH86_REQ_ID_DONE), không ghi gì thêm', :'r' = 'P0001||HH86_REQ_ID_DONE', :'r');
 select t.ok('chi phí đơn: cùng mã R3 chỉ có MỘT dòng', (select count(*) from public.order_expenses where req_id = '30000000-0000-0000-0000-000000000003') = 1);
 select t.run($q$insert into public.order_expenses (order_id, kind, amount, req_id) values ('20000000-0000-0000-0000-0000000000d1', 'foam', 15000, '30000000-0000-0000-0000-000000000004')$q$) as r \gset
+select t.ok('chi phí đơn: mã khác (R4) cùng số tiền trong 30 phút, chưa xác nhận -> máy chủ từ chối HH86_NGHI_TRUNG (không ghi)', :'r' = 'P0001||HH86_NGHI_TRUNG', :'r');
+select t.run($q$insert into public.order_expenses (order_id, kind, amount, req_id, dup_ok) values ('20000000-0000-0000-0000-0000000000d1', 'foam', 15000, '30000000-0000-0000-0000-000000000004', true)$q$) as r \gset
 select t.ok('chi phí đơn: mã khác (R4) ghi được', :'r' = 'ok', :'r');
 select t.ok('chi phí đơn: hai mã khác nhau ra hai dòng', (select count(*) from public.order_expenses where order_id = :O1 and amount = 15000) = 2);
 select t.run($q$insert into public.order_expenses (order_id, kind, amount) values ('20000000-0000-0000-0000-0000000000d1', 'ice', 3000)$q$) as r \gset
@@ -68,6 +72,8 @@ select t.run($q$insert into public.monthly_expenses (month, category_id, amount,
 select t.ok('chi phí tháng: gửi lại cùng mã R5: máy chủ báo đã ghi (HH86_REQ_ID_DONE), không ghi gì thêm', :'r' = 'P0001||HH86_REQ_ID_DONE', :'r');
 select t.ok('chi phí tháng: cùng mã R5 chỉ có MỘT dòng', (select count(*) from public.monthly_expenses where req_id = '30000000-0000-0000-0000-000000000005') = 1);
 select t.run($q$insert into public.monthly_expenses (month, category_id, amount, req_id) values (date_trunc('month', current_date)::date, (select id from public.expense_categories where name = 'Điện nước (giả)'), 500000, '30000000-0000-0000-0000-000000000006')$q$) as r \gset
+select t.ok('chi phí tháng: mã khác (R6) cùng số tiền trong 30 phút, chưa xác nhận -> máy chủ từ chối HH86_NGHI_TRUNG (không ghi)', :'r' = 'P0001||HH86_NGHI_TRUNG', :'r');
+select t.run($q$insert into public.monthly_expenses (month, category_id, amount, req_id, dup_ok) values (date_trunc('month', current_date)::date, (select id from public.expense_categories where name = 'Điện nước (giả)'), 500000, '30000000-0000-0000-0000-000000000006', true)$q$) as r \gset
 select t.ok('chi phí tháng: mã khác (R6) ghi được', :'r' = 'ok', :'r');
 select t.ok('chi phí tháng: hai mã khác nhau ra hai dòng', (select count(*) from public.monthly_expenses where amount = 500000) = 2);
 -- ===== Trừ cọc (Codex soát 2316084..0785853 lỗi 2) =====
@@ -156,34 +162,34 @@ select t.run($q$insert into public.payments (id, customer_id, amount, method, st
 select t.ok('K7 cọc có đơn đích ghi được', :'r' = 'ok', :'r');
 update public.orders set status = 'confirmed' where id = '20000000-0000-0000-0000-0000000000d9';
 update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-0000000000d9';
-select t.run($q$insert into public.deposit_uses (payment_id, amount, status, req_id) values ('40000000-0000-0000-0000-0000000000c7', 1000, 'approved', '30000000-0000-0000-0000-000000000021')$q$) as r \gset
+select t.run($q$insert into public.deposit_uses (payment_id, amount, status, req_id, dup_ok) values ('40000000-0000-0000-0000-0000000000c7', 1000, 'approved', '30000000-0000-0000-0000-000000000021', true)$q$) as r \gset
 select t.ok('K7 trừ cọc không ghi đơn đích (R21) ghi được, máy chủ tự điền đơn của khoản cọc', :'r' = 'ok' and (select order_id from public.deposit_uses where req_id = '30000000-0000-0000-0000-000000000021') = '20000000-0000-0000-0000-0000000000d9', :'r');
-select t.run($q$insert into public.deposit_uses (payment_id, amount, status, req_id) values ('40000000-0000-0000-0000-0000000000c7', 1000, 'approved', '30000000-0000-0000-0000-000000000021')$q$) as r \gset
+select t.run($q$insert into public.deposit_uses (payment_id, amount, status, req_id, dup_ok) values ('40000000-0000-0000-0000-0000000000c7', 1000, 'approved', '30000000-0000-0000-0000-000000000021', true)$q$) as r \gset
 select t.ok('K7 gửi lại R21 y nguyên -> HH86_REQ_ID_DONE (không phải nội dung khác)', :'r' = 'P0001||HH86_REQ_ID_DONE', :'r');
-select t.run($q$insert into public.deposit_uses (payment_id, amount, status, req_id, order_id) values ('40000000-0000-0000-0000-0000000000c7', 1000, 'approved', '30000000-0000-0000-0000-000000000021', '20000000-0000-0000-0000-0000000000d6')$q$) as r \gset
+select t.run($q$insert into public.deposit_uses (payment_id, amount, status, req_id, order_id, dup_ok) values ('40000000-0000-0000-0000-0000000000c7', 1000, 'approved', '30000000-0000-0000-0000-000000000021', '20000000-0000-0000-0000-0000000000d6', true)$q$) as r \gset
 select t.ok('K7 gửi lại R21 với đơn đích KHÁC -> vẫn HH86_REQ_ID_CONFLICT', :'r' = 'P0001||HH86_REQ_ID_CONFLICT', :'r');
 reset role;
 -- Dòng cũ (ghi trước khi có cột mã lần ghi, du_lieu_cu.sql): còn đủ, nội dung không đổi (trừ cột mới), mã lần ghi để trống.
 -- Codex 0785853..27d793e mục III: đếm số dòng NỐI ĐƯỢC (không dùng bool_and, vì nối không ra dòng nào thì bool_and là null).
 select t.ok('dòng cũ: đủ 6 dòng đã chụp trước migration (mỗi bảng có cột mã lần ghi một dòng)', (select count(*) from cu.snap) = 6, (select count(*) from cu.snap)::text);
 select t.ok('dòng cũ: khoản thu còn nguyên và để trống mã (đếm số dòng nối được = số dòng đã chụp, > 0)',
-  (select count(*) from cu.snap s join public.payments x on x.id = s.id where s.tbl = 'payments' and x.req_id is null and to_jsonb(x) - 'req_id' = s.j)
+  (select count(*) from cu.snap s join public.payments x on x.id = s.id where s.tbl = 'payments' and x.req_id is null and to_jsonb(x) - 'req_id' - 'dup_ok' = s.j)
   = (select count(*) from cu.snap where tbl = 'payments') and (select count(*) from cu.snap where tbl = 'payments') > 0,
   (select count(*) from cu.snap s join public.payments x on x.id = s.id where s.tbl = 'payments')::text || '/' || (select count(*) from cu.snap where tbl = 'payments')::text);
 select t.ok('dòng cũ: chi phí đơn còn nguyên và để trống mã (đếm số dòng nối được = số dòng đã chụp, > 0)',
-  (select count(*) from cu.snap s join public.order_expenses x on x.id = s.id where s.tbl = 'order_expenses' and x.req_id is null and to_jsonb(x) - 'req_id' = s.j)
+  (select count(*) from cu.snap s join public.order_expenses x on x.id = s.id where s.tbl = 'order_expenses' and x.req_id is null and to_jsonb(x) - 'req_id' - 'dup_ok' = s.j)
   = (select count(*) from cu.snap where tbl = 'order_expenses') and (select count(*) from cu.snap where tbl = 'order_expenses') > 0,
   (select count(*) from cu.snap s join public.order_expenses x on x.id = s.id where s.tbl = 'order_expenses')::text || '/' || (select count(*) from cu.snap where tbl = 'order_expenses')::text);
 select t.ok('dòng cũ: trừ cọc còn nguyên và để trống mã (đếm số dòng nối được = số dòng đã chụp, > 0)',
-  (select count(*) from cu.snap s join public.deposit_uses x on x.id = s.id where s.tbl = 'deposit_uses' and x.req_id is null and to_jsonb(x) - 'req_id' = s.j)
+  (select count(*) from cu.snap s join public.deposit_uses x on x.id = s.id where s.tbl = 'deposit_uses' and x.req_id is null and to_jsonb(x) - 'req_id' - 'dup_ok' = s.j)
   = (select count(*) from cu.snap where tbl = 'deposit_uses') and (select count(*) from cu.snap where tbl = 'deposit_uses') > 0,
   (select count(*) from cu.snap s join public.deposit_uses x on x.id = s.id where s.tbl = 'deposit_uses')::text || '/' || (select count(*) from cu.snap where tbl = 'deposit_uses')::text);
 select t.ok('dòng cũ: hoàn tiền còn nguyên và để trống mã (đếm số dòng nối được = số dòng đã chụp, > 0)',
-  (select count(*) from cu.snap s join public.refunds x on x.id = s.id where s.tbl = 'refunds' and x.req_id is null and to_jsonb(x) - 'req_id' = s.j)
+  (select count(*) from cu.snap s join public.refunds x on x.id = s.id where s.tbl = 'refunds' and x.req_id is null and to_jsonb(x) - 'req_id' - 'dup_ok' = s.j)
   = (select count(*) from cu.snap where tbl = 'refunds') and (select count(*) from cu.snap where tbl = 'refunds') > 0,
   (select count(*) from cu.snap s join public.refunds x on x.id = s.id where s.tbl = 'refunds')::text || '/' || (select count(*) from cu.snap where tbl = 'refunds')::text);
 select t.ok('dòng cũ: chi phí tháng còn nguyên và để trống mã (đếm số dòng nối được = số dòng đã chụp, > 0)',
-  (select count(*) from cu.snap s join public.monthly_expenses x on x.id = s.id where s.tbl = 'monthly_expenses' and x.req_id is null and to_jsonb(x) - 'req_id' = s.j)
+  (select count(*) from cu.snap s join public.monthly_expenses x on x.id = s.id where s.tbl = 'monthly_expenses' and x.req_id is null and to_jsonb(x) - 'req_id' - 'dup_ok' = s.j)
   = (select count(*) from cu.snap where tbl = 'monthly_expenses') and (select count(*) from cu.snap where tbl = 'monthly_expenses') > 0,
   (select count(*) from cu.snap s join public.monthly_expenses x on x.id = s.id where s.tbl = 'monthly_expenses')::text || '/' || (select count(*) from cu.snap where tbl = 'monthly_expenses')::text);
 
