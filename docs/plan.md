@@ -625,6 +625,28 @@ Mục có ghi **[ĐỔI QUYỀN]** là thay đổi quyền hoặc bảng: khi l�
 - Bán hàng xem khoản hoàn tiền: không thấy ghi chú.
 - Gọi thẳng từng hàm nhạy cảm bằng tài khoản bán hàng, marketing: bị chặn; bảng "hàm × vai trò: đạt / không đạt".
 
+**🔒 Bắt buộc trước khi tạo tài khoản nhân viên — nhóm bảo mật B (ghi 20/12/2026, theo Codex soát `ae40cd8..f9b676b`)**
+
+Cùng điều kiện như nhóm A ở trên: **chưa sửa xong, chưa có bài thử tái hiện đúng ca dưới đây đạt thì chưa tạo tài khoản nhân viên thật nào.** Chủ chọn để lại (20/12/2026): đợt `ae40cd8..f9b676b` chỉ sửa R03 và bài thử R05–R07. Mục nào đụng bảng, hàm máy chủ hoặc quyền thì phải giải thích bằng lời đơn giản và chờ chủ "duyệt".
+
+1. **R01 — Sửa ghi sai trong lúc còn yêu cầu chờ duyệt bị cộng hai lần.**
+   - Ca tái hiện: đơn đã giao 1 kg × 200.000 đ, thực tế giao 2 kg. Bán hàng bấm Sửa ghi sai 1 → 2 kg: ghi +1 kg, **chờ duyệt**. Kế toán tải lại, mở Sửa ghi sai: ô vẫn hiện 1 kg (vì `effectiveLines` chỉ tính điều chỉnh đã duyệt, còn số gốc `lineBase` tính cả phần chờ duyệt). Kế toán nhập 2 kg: máy chủ nhận (số gốc `base_qty` = 2 khớp), ghi +1 kg đã duyệt. Chủ duyệt yêu cầu của bán hàng.
+   - Kết quả sai: dòng thành 3 kg / 600.000 đ, thừa 200.000 đ (209.000 đ nếu khách có thu thêm 4,5 %).
+   - Vì sao lọt: chốt số gốc `a0_base_check` chỉ chạy khi THÊM (before insert); duyệt là SỬA (update), không kiểm lại.
+   - Hướng sửa: chặn Sửa ghi sai khi dòng còn yêu cầu đổi số lượng chờ duyệt, hoặc thống nhất số hiện trên ô với số gốc; và kiểm lại số gốc lúc duyệt.
+2. **R02 — Dòng gộp trên màn Sửa ghi sai.**
+   - Ca tái hiện: dòng A 3 kg × 200.000 (loại 1), dòng B 2 kg × 180.000 (loại 2). Ghi giao nhầm B thành 2 kg loại 1 @ 200.000 → màn Sửa ghi sai hiện MỘT dòng 5 kg (A 3 + B 2). Chủ và kế toán cùng mở Sửa ghi sai, cùng thấy 5 kg. Chủ lưu 6 kg: +1 vào A (dòng gốc đầu tiên). Kế toán lưu 4 kg: −1 từ B (bớt từ nguồn cuối trước).
+   - Vì sao lọt: máy chủ chỉ kiểm số gốc của `order_line_id` của bản ghi (B không đổi vì lần +1 ghi vào A). Không cần hai giao dịch đồng thời.
+   - Kết quả sai: tổng 5 kg thay vì 4 kg (lệch 200.000 đ).
+   - **Lưu ý: lỗi này xảy ra được cả khi chỉ có chủ dùng app, mở cùng một đơn trên hai máy.** Trong lúc chưa sửa: **không mở Sửa ghi sai của cùng một đơn trên hai máy (hai tab) cùng lúc.**
+   - Hướng sửa: app gửi số gốc của TẤT CẢ các dòng nguồn của dòng gộp; máy chủ kiểm tất cả.
+3. **R04 — Buộc đăng nhập lại xóa nhầm phiên mới của tab khác.**
+   - Ca tái hiện: `forceRelogin` gọi `purgeSession(null)`. Supabase JS 2.120.0 `signOut({scope:"local"})` xóa phiên rồi mới chờ máy chủ trả lời; tab A chờ tối đa 3 giây. Trong lúc đó tab B đăng nhập phiên mới. `purgeSession(null)` của A xóa luôn phiên mới của B.
+   - Hướng sửa: giữ mã phiên bị buộc đăng xuất ngay từ đầu, gọi `purgeSession(sid)` (chỉ xóa đúng phiên đó).
+   - Bài thử cần có: B đăng nhập tài khoản khác hoặc cùng tài khoản trong lúc A chờ; signOut chậm (10 giây) hoặc lỗi; không có tab nào khác.
+
+✅ Kiểm tra (khi làm): mỗi mục có bài thử tái hiện đúng ca trên, thất bại trên mã hiện tại và đạt sau khi sửa; chạy lại đủ các bộ thử.
+
 **📋 Danh sách khi dựng bản chính thức "HH86 chính thức" (ghi 17/12/2026)**
 
 Làm và kiểm từng điểm khi tạo project chính thức (việc tạo project vẫn hỏi chủ trước):
@@ -1803,3 +1825,8 @@ Việc cần làm:
 Điểm quay lại: `f9b676b`. Mỗi mục có bài thử tái hiện đúng ca Codex, thất bại trên mã cũ, commit riêng. Không triển khai, không dùng khóa, không thêm migration, không đổi bảng, quyền, công thức tiền.
 
 - **R03 (hàng theo miếng làm tròn hai lần):** ô số lượng ở Nhập đơn và Sửa đơn: hàng theo miếng làm tròn số nguyên MỘT lần trên đúng số người dùng nhập (`L.qtyWhole`, nửa lên, tính trên chữ số): 1.4999 → 1, 1.4995 → 1, 1.5 → 2, 2.4999 → 2. Hàng theo kg giữ `L.qty3` (.5005 → 0,501). Trước: làm tròn 3 chữ số trước (1.4999 → 1,5) rồi mới làm tròn miếng (→ 2), tiền hàng gấp đôi. `L.qty3` và `L.qtyWhole` dùng chung một hàm làm tròn chính xác. Bài thử trình duyệt R03 (ma_lan_ghi `caseQtyPieces`: 4 số × Nhập đơn + Sửa đơn): mã cũ 6/12, mới 12/12; logic `kiem_qty3.mjs` 55/55.
+- **R05 (máy chủ giả so thiếu trường khi gửi lại cùng mã điều chỉnh):** máy chủ giả (`scripts/may_chu_gia.cjs`) so đủ như chốt `a0_base_check` thật: dòng, loại, số lượng luôn so; mã hàng, đơn giá, tiền hàng so khi lần gửi lại có gửi; lý do so sau khi bỏ khoảng trắng. So trên giá trị gửi lên (trước khi máy chủ điền).
+- **R06 (máy chủ giả tính tiền điều chỉnh khác máy chủ thật):** tiền hàng của giao thiếu, trả hàng, giao nhầm, Sửa ghi sai tính bằng `L.adjustGoods` (bớt theo phần đã bán, chiết khấu phân bổ, làm tròn kiểu PostgreSQL), bỏ số gửi lên; đổi giá giữ số gửi lên; mã hàng, đơn giá thiếu thì lấy của dòng.
+- **R07 (đường 504 ghi muộn đi tắt các chốt):** đường ghi muộn dùng chung hàm ghi `applyPost` với đường thường (mã lần ghi, nghi trùng, đơn trùng, số gốc, tính tiền dòng và điều chỉnh); bị chốt từ chối thì không ghi gì. Lần ghi vào đơn, dòng đơn, điều chỉnh chờ giao dịch ghi muộn còn chạy xong rồi mới kiểm (như khóa của máy chủ thật).
+- Bài thử mới `scripts/kiem_may_chu_gia_pg.sh` (cụm PostgreSQL tạm, biệt lập, dữ liệu giả): R06 đối chiếu tiền hàng máy chủ giả với máy chủ thật trên 10 ca (chiết khấu 25 % → 150.000, 100 % → 0, nửa đồng âm có/không chiết khấu, nhiều lần trên một dòng, thêm sau khi giảm giá, thêm rồi bớt quá phần thêm, giao nhầm có chiết khấu, hai dòng chiết khấu phân bổ); R05 gửi lại cùng mã với từng trường đổi (12 biến thể, so với máy chủ thật); R07 5 ca ghi muộn (số gốc cũ, trùng mã khác nội dung, tính tiền, đơn trùng, lần ghi sau chờ ghi muộn). Máy chủ giả cũ 28/47, mới 47/47.
+- R01, R02, R04: không sửa đợt này, ghi vào "Bắt buộc trước khi tạo tài khoản nhân viên — nhóm bảo mật B" (cùng ca tái hiện Codex nêu).
