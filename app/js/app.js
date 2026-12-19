@@ -832,9 +832,12 @@
     catch (er) { if (er instanceof StaleSession) throw er; rows = null; }
     const list = Array.isArray(rows) ? rows.filter(r => r && typeof r === "object" && !Array.isArray(r)) : null;
     if (list && !list.length && rows.length === 0) return false;
-    if (!(await askDup(list))) throw userErr("dup.cancelled");
+    if (!(await askDup(list))) throw dupNo(dup.p_loai, dup.p_amount);
     return true;   // người dùng đã chọn "Vẫn ghi"
   }
+  // Codex 70a3fe3..ae40cd8 lỗi 8: người dùng chọn "Không ghi" là hủy chủ động: lời báo nói rõ khoản nào không ghi, không hướng dẫn ghi lại.
+  // Nơi bắt lỗi thấy cờ hh86DupNo thì đóng ô (không giữ ô cũ để bấm lưu lại) và hiện lời báo ở màn đang đứng.
+  const dupNo = (kind, amount) => Object.assign(userErr("dup.cancelled", { kind: dupKind(kind).toLowerCase(), amount: money(Number(amount)) }), { hh86DupNo: true });
   const dupKind = k => t("dup.kind." + (["payment", "deposit", "deposit_use", "refund", "order_expense", "monthly_expense", "order"].includes(k) ? k : "other"));
   const dupStatus = st => st && ["confirmed", "pending", "approved", "rejected", "draft", "delivered", "cancelled"].includes(st) ? t("dup.status." + st) : "";
   const clockText = at => { const d = at ? new Date(at) : null; return d && !isNaN(d) ? tsText(at) : t("common.na"); };
@@ -877,7 +880,7 @@
       } catch (er) {
         if (snap.kind !== "rpc" && errCodeOf(er) === "HH86_NGHI_TRUNG" && !snap.body.dup_ok) {
           const row = dupRowOf(er);
-          if (!(await askDup(row ? [row] : null, true))) { pendClear(snap.key); throw userErr("dup.cancelled"); }
+          if (!(await askDup(row ? [row] : null, true))) { pendClear(snap.key); throw dupNo(snap.table === "payments" && snap.body.is_deposit ? "deposit" : snap.table.replace(/s$/, ""), snap.body.amount); }
           snap.body = Object.assign({}, snap.body, { dup_ok: true });
           pend[snap.key] = snap;
           continue;
@@ -978,6 +981,13 @@
             pend[snap.key] = snap; pendSave();
             h.show(snap, snap.msg);
             reconcileMoney(er);
+          } else if (er && er.hh86DupNo) {
+            // "Không ghi": đóng ô, báo ở hồ sơ khách. Không giữ số đã nhập để bấm lưu lại.
+            pendUnlock($(dlg).querySelector("form")); delete $(dlg).dataset.pendKey;
+            $(dlg).dataset.reqId = newReqId();
+            saveEl().disabled = false; cfg.idle && cfg.idle(snap);
+            $(dlg).hidden = true;
+            if (findCustomer(snap.ctx.cid)) openCustomer(snap.ctx.cid, er.message);
           } else {
             pendUnlock($(dlg).querySelector("form")); delete $(dlg).dataset.pendKey;
             $(dlg).dataset.reqId = newReqId();   // thất bại chắc chắn: lần sau là lần ghi mới
@@ -1728,6 +1738,19 @@
           snap.msg = t("pend.stillUnknown"); pend[snap.key] = snap; pendSave();
           of.error = snap.msg; renderOform();
           reloadAll({ status: "unknown", error: er }).then(() => { if (of.pendKey === snap.key && !$("oform").hidden && of.mode) renderOform(); });
+        } else if (snap.ctx.mode === "cost" || (er && er.hh86DupNo)) {
+          // Codex 70a3fe3..ae40cd8 lỗi 7: ô giá vốn gửi lại chi phí mà bị hủy (chọn "Không ghi") hoặc thất bại chắc chắn: giá vốn có thể
+          // đã ghi ở lần lưu đầu. Không giữ ô cũ (bấm Lưu sẽ ghi thêm dòng giá vốn): đóng, tải lại, mở lại theo số máy chủ.
+          of.pendKey = null; of.locked = true;
+          const msg = er && er.hh86DupNo ? (snap.ctx.costsDone ? t("cost.costOnlyNo", { msg: er.message }) : er.message)
+            : (snap.ctx.costsDone ? t("cost.costOnly", { reason: reasonPartial(er) }) : t("oform.failed", { reason: reason(er) }));
+          of.error = msg; renderOform();
+          const fresh = await reloadAll();
+          if (of.orderId !== snap.ctx.orderId) return;
+          closeOform();
+          const f = fresh && findOrder(snap.ctx.orderId);
+          if (snap.ctx.mode === "cost" && f && isOwner()) { openOform("cost", f.c, f.o, snap.ctx.of.from); of.error = msg; renderOform(); return; }
+          if (findCustomer(snap.ctx.cid)) openCustomer(snap.ctx.cid, msg);
         } else {
           of.pendKey = null; newOformIds();
           of.error = t("oform.failed", { reason: reason(er) }); renderOform();
@@ -1963,23 +1986,21 @@
   }
   // Codex 27d793e..70a3fe3 lỗi 8: số lượng nhập chuẩn hóa về 3 chữ số thập phân (như cột numeric(12, 3) của máy chủ) ngay khi đọc ô,
   // nên xem trước, kiểm tra và lần gửi (kể cả gửi lại cùng mã) đều dùng đúng số máy chủ lưu.
-  // Làm tròn theo chữ số thập phân của chuỗi nhập (nửa lên, như PostgreSQL), không qua số thực: 0,5005 -> 0,501.
+  // Codex 70a3fe3..ae40cd8 lỗi 6: mọi màn nhập số lượng dùng chung L.qty3 (nhận cả ".5005", "5.005e-1"; tính trên chữ số, không qua số thực).
+  // Ô biểu mẫu giữ dạng chuỗi; ô trống hoặc không phải số thì giữ nguyên để báo lỗi nhập như cũ.
   const qty3 = x => {
     if (x === undefined || String(x).trim() === "") return x;
-    const str = String(x).trim(), m = /^(\d+)(?:\.(\d*))?$/.exec(str);
-    if (!m) { const n = Number(str); return Number.isFinite(n) ? String(Math.round(n * 1000) / 1000) : x; }
-    const frac = (m[2] || "").padEnd(4, "0");
-    let k = BigInt(m[1] + frac.slice(0, 3)); if (Number(frac[3]) >= 5) k += 1n;
-    const d = k.toString().padStart(4, "0");
-    return String(Number(d.slice(0, -3) + "." + d.slice(-3)));
+    const n = L.qty3(x);
+    return Number.isFinite(n) ? String(n) : x;
   };
+  const kgIn = v => Math.max(0, L.qty3(v) || 0);   // ô số lượng của đơn: trống, sai thì 0
   function readOformInputs() {
     const v = id => $(id) ? $(id).value : undefined;
     if (of.mode === "edit") {
       document.querySelectorAll("[data-oqty]").forEach(el => {
-        const l = of.lines[+el.dataset.oqty]; let q = Math.max(0, Number(el.value) || 0);
+        const l = of.lines[+el.dataset.oqty]; let q = kgIn(el.value);
         if (productOf(l.sku).unit === "piece") q = Math.round(q);
-        l.qty = Math.round(q * 1000) / 1000;
+        l.qty = q;
       });
       document.querySelectorAll("[data-oprice]").forEach(el => {
         const l = of.lines[+el.dataset.oprice], p = Math.max(0, Math.round(Number(el.value) || 0));
@@ -2058,6 +2079,13 @@
         }
         return;
       }
+      // Codex 70a3fe3..ae40cd8 lỗi 8: chọn "Không ghi" khi chưa ghi gì: đóng ô, báo ở màn mở ô (không giữ ô để bấm lưu lại).
+      if (er.hh86DupNo && !done.length) {
+        const from = of.from; closeOform();
+        if (from === "approve") { approveState.notice = er.message; renderApprovals(); return; }
+        if (c) openCustomer(c.id, er.message);
+        return;
+      }
       if (er.hh86 && !done.length) { of.error = er.message; renderOform(); return; }
       if (er instanceof StaleSession) return;
       // Codex d210c5c lỗi 4: ghi được một phần hoặc chưa rõ thì báo đúng phần đã ghi và bước hỏng.
@@ -2082,8 +2110,10 @@
       // của máy chủ, chi phí đã ghi nằm trong danh sách) và báo phần nào đã có trên máy chủ. Tải không được thì không mở lại trên số cũ.
       of.locked = true;
       const costOnly = of.mode === "cost" && done.length === 1 && done[0] === t("step.costs") && er && er.hh86Step === t("step.expense");
-      const msg = costOnly ? t("cost.costOnly", { reason: er.hh86 ? er.message : reasonPartial(er) }) : stepsErrorText(done, er);
+      const msg = costOnly && er.hh86DupNo ? t("cost.costOnlyNo", { msg: er.message })
+        : costOnly ? t("cost.costOnly", { reason: er.hh86 ? er.message : reasonPartial(er) }) : stepsErrorText(done, er);
       of.error = msg + " " + t("oform.partialLocked"); renderOform();
+      const dupNoPartial = !!er.hh86DupNo;
       const mode = of.mode, oid = of.orderId, cid = of.customerId, from = of.from;
       const fresh = await reloadAll({ status: st, error: er, text: done.length ? msg : null });
       if (of.mode !== mode || of.orderId !== oid) return;   // người dùng đã đóng hoặc mở ô khác trong lúc tải
@@ -2093,7 +2123,7 @@
       const reopen = f && (mode === "cost" ? isOwner() : mode === "edit" ? (f.o.status === "draft" || f.o.status === "confirmed") : false);
       if (reopen) {
         openOform(mode, f.c, f.o, mode === "cost" ? from : undefined);
-        of.error = msg + " " + t("oform.reopened"); renderOform(); return;
+        of.error = dupNoPartial ? msg : msg + " " + t("oform.reopened"); renderOform(); return;
       }
       if (findCustomer(cid)) openCustomer(cid, msg + " " + t("oform.reloadedCheck"));
       return;
@@ -2357,7 +2387,7 @@
     if (of.cond === "discard" && !of.payer) throw userErr("rg.payerRequired");
     of.busy = true; renderOform();
     await mustW(sb.from("returned_goods").insert({ order_id: o.id, order_line_id: ln.lineId, adjustment_id: sc.adjustmentId, reversal_id: sc.reversalId,
-      qty: Math.round(q * 1000) / 1000, condition: of.cond, payer: of.cond === "discard" ? of.payer : null, note: (of.rgNote || "").trim() || null }).select("id").single());
+      qty: L.qty3(q), condition: of.cond, payer: of.cond === "discard" ? of.payer : null, note: (of.rgNote || "").trim() || null }).select("id").single());
     return t("rg.saved." + (of.cond === "resell" ? "resell" : of.payer), { no: o.no });
   }
   async function saveReturnedVoid(o) {
@@ -2469,6 +2499,7 @@
         body: Object.assign({ order_id: o.id, kind: exp.kind, amount: exp.amount, note: exp.note || null, req_id: of.expReqId }, dupOk ? { dup_ok: true } : {}),
         title: t("pend.kind.cost", { no: o.no, amount: money(exp.amount) }),
         view: [["pend.v.kind", expenseName(exp.kind)], ["pend.v.amount", money(exp.amount)]].concat(exp.note ? [["pend.v.note", exp.note]] : []) });
+      snap.ctx.costsDone = rows.length > 0;   // giá vốn đã ghi trước chi phí (lần gửi lại hỏng thì báo đúng phần đã có)
       await step(w, t("step.expense"), () => pendSend(snap));
     }
     const approve = !o.profitApprovedAt;
@@ -2539,7 +2570,7 @@
   // Sửa ghi sai: "bỏ số cũ" (số lượng âm, đúng sản phẩm và đơn giá đang ghi) và "thêm số đúng". Chỉ đổi số lượng thì một dòng.
   async function saveEntryFix(o) {
     const r = fixRowOf(o), reason = of.reason.trim();
-    const q = Math.round(Number(of.fixQty) * 1000) / 1000, p = Math.round(Number(of.fixPrice));
+    const q = of.fixQty === "" ? 0 : L.qty3(of.fixQty), p = Math.round(Number(of.fixPrice));
     if (!of.fixSku) throw userErr("adj.fixNeedSku");
     if (of.fixQty === "" || !(q >= 0) || (!r && !(q > 0))) throw userErr("adj.fixNeedQty");
     if (productOf(of.fixSku).unit === "piece" && q !== Math.round(q)) throw userErr("adj.wholePieces");
@@ -2556,7 +2587,7 @@
   // Các bản ghi Sửa ghi sai sẽ gửi (dùng chung cho lưu và xem trước). extra: lý do, trạng thái. Không có thay đổi thì null.
   function entryFixRows(o, extra) {
     const r = fixRowOf(o);
-    const q = Math.round(Number(of.fixQty) * 1000) / 1000, p = Math.round(Number(of.fixPrice));
+    const q = of.fixQty === "" ? 0 : L.qty3(of.fixQty), p = Math.round(Number(of.fixPrice));
     if (r && r.sku === of.fixSku && r.qty === q && r.price === p) return null;
     const anchor = r ? r.lineId : o.lines[0].id;
     const row = (sku, price, qty) => ({ order_line_id: anchor, kind: "entry_fix", sku, unit_price: price, qty_change: Math.round(qty * 1000) / 1000, ...extra });
@@ -2932,6 +2963,10 @@
         if (pend.mx) {
           mx.error = resend ? t("pend.stillUnknown") : t("pend.mxUnknown", { cat: snap.ctx.catName, amount: money(snap.ctx.amount) });
           reloadAll({ status: "unknown", error: er }).then(() => { if (!$("screen-monthly").hidden) { renderMonthly(); loadFigures(); } });
+        } else if (er && er.hh86DupNo) {
+          // "Không ghi": dọn ô thêm (không giữ số để bấm thêm lại), báo rõ là người dùng đã chọn không ghi.
+          mx.form = { cat: snap.ctx.cat, amount: "", note: "", reqId: newReqId() };
+          mx.notice = er.message;
         } else { mx.error = reason(er); mx.form.reqId = newReqId(); }
       }
       mx.busy = false; mx.confirm = "";
@@ -4064,7 +4099,8 @@
     showSaved(saved, tt, { id, delivered, deliveryDate: o.deliveryDate, paidNow, payErr, payPending, paidAmount, creditBefore, customerId: c.id, fresh });
   }
   // Khoản khách trả ngay bị lỗi: chưa rõ (mạng, 502, 504…) thì không bảo ghi lại, chỉ bảo kiểm tra hồ sơ khách (Codex d210c5c lỗi 4).
-  const payErrText = (saved, x) => writeStatusOf(x.payErr) === "unknown"
+  const payErrText = (saved, x) => x.payErr && x.payErr.hh86DupNo ? t("order.saved.paidNo", { no: saved.order_no, msg: x.payErr.message })
+    : writeStatusOf(x.payErr) === "unknown"
     ? t("order.saved.paidUnknown", { no: saved.order_no, amount: money(x.paidAmount) }) + " " + t("pend.inSheet2")
     : t("order.saved.paidFailed", { no: saved.order_no, reason: reason(x.payErr) });
   function showSaved(saved, tt, x) {
@@ -4789,9 +4825,9 @@
       const o = state.order;
       if (e.target.dataset.qty !== undefined) {
         const l = o.lines[+e.target.dataset.qty];
-        let q = Math.max(0, Number(e.target.value) || 0);
+        let q = kgIn(e.target.value);
         if (productOf(l.sku).unit === "piece") q = Math.round(q);   // tính theo miếng thì không có số lẻ
-        l.qty = Math.round(q * 1000) / 1000;
+        l.qty = q;
       }
       if (e.target.dataset.price !== undefined) { const l = o.lines[+e.target.dataset.price]; l.price = Math.max(0, Math.round(Number(e.target.value) || 0)); l.source = "manual"; }
       if (e.target.dataset.cost !== undefined) {
