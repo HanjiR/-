@@ -240,14 +240,30 @@ async function caseMonthlyNegativeLost(browser) {
   ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
   await pg.close();
 }
+// H (Codex 70a3fe3..ae40cd8 lỗi 12): kiểm lần gửi THẬT SỰ đi ra (POST chi phí tháng, đúng nội dung và mã lần ghi), chờ đúng lời báo;
+// không nuốt lỗi chờ (.catch), không chờ cố định: bước nào không tới là ca hỏng.
 async function caseConflict(browser) {
   const m = gia(T, { reject: (meth, tbl) => meth === "POST" && tbl === "monthly_expenses" ? { status: 400, json: { code: "P0001", message: "HH86_REQ_ID_CONFLICT", details: null, hint: null } } : null });
   const { pg, errs } = await open(browser, m);
   const R = "[H. máy chủ báo nội dung khác lần ghi trước]";
-  await toMonthly(pg);
-  await addMonthly(pg, 50000);
-  const txt = await pg.$eval("#screen-monthly", e => e.innerText).catch(() => "");
-  ok(`${R} báo "nội dung khác lần ghi trước"`, /nội dung khác lần ghi trước/i.test(txt), txt.slice(0, 300));
+  await pg.click('[data-screen="report"]');
+  await pg.click('[data-go="monthly"]');
+  await pg.waitForSelector("[data-mx-net]", { timeout: 10000 });
+  await pg.selectOption("#mx-cat", "7");
+  await pg.fill("#mx-amount", "50000"); await pg.fill("#mx-note", "Tiền điện (giả)");
+  await pg.waitForFunction(() => document.getElementById("mx-amount").value === "50000", null, { timeout: 2000 });
+  const sent = pg.waitForRequest(r => r.method() === "POST" && /\/rest\/v1\/monthly_expenses/.test(r.url()), { timeout: 10000 });
+  await pg.click("[data-mx-add]");
+  const req = await sent, body = req.postDataJSON();
+  const b = [].concat(body)[0] || {};
+  ok(`${R} lần gửi thật sự đi ra: POST chi phí tháng 50.000, loại 7, ghi chú, có mã lần ghi`, b.amount === 50000 && String(b.category_id) === "7" && b.note === "Tiền điện (giả)"
+    && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(b.req_id || ""), b);
+  ok(`${R} máy chủ giả nhận đúng một lần gửi, cùng mã`, m.log.filter(x => x.m === "POST" && x.tbl === "monthly_expenses").length === 1
+    && m.log.find(x => x.m === "POST" && x.tbl === "monthly_expenses").body.req_id === b.req_id, m.log.filter(x => x.tbl === "monthly_expenses").length);
+  await pg.waitForFunction(() => { const e = document.querySelector("#screen-monthly p.error"); return !!e && /nội dung khác lần ghi trước/i.test(e.textContent); }, null, { timeout: 10000 });
+  const er = await pg.$eval("#screen-monthly p.error", e => e.textContent);
+  const txt = await pg.$eval("#screen-monthly", e => e.innerText);
+  ok(`${R} báo "nội dung khác lần ghi trước" (lời báo lỗi của ô thêm)`, /nội dung khác lần ghi trước/i.test(er) && !/HH86_/.test(er), er);
   ok(`${R} không báo đã thêm`, !/đã thêm/i.test(txt), txt.slice(0, 300));
   ok(`${R} máy chủ không có dòng nào`, m.db.monthly_expenses.length === 0, m.db.monthly_expenses);
   ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
