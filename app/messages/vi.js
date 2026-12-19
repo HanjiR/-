@@ -732,6 +732,7 @@ window.HH86_MESSAGES = {
   "write.reconciling": "Đang tải lại để đối chiếu khoản vừa ghi chưa rõ. Đợi tải xong, kiểm tra hồ sơ khách rồi mới ghi.",
   "write.earlier": "các bước ở lần lưu trước",
   "oform.partialLocked": "Không lưu lại trên ô này (sẽ ghi lại phần đã ghi): đang tải lại số mới từ máy chủ.",
+  "cost.costOnly": "Đã ghi giá vốn, chưa ghi chi phí ({reason}).",
   "oform.reopened": "Ô đã được mở lại theo số mới trên máy chủ (phần đã ghi nằm trong số này). Kiểm tra rồi chỉ nhập phần còn thiếu.",
   "oform.reloadedCheck": "Đã tải lại số mới trên máy chủ: kiểm tra đơn này trước khi ghi tiếp.",
   "write.stepUnknown": "Chưa rõ bước \"{step}\" đã ghi hay chưa (mất kết nối hoặc máy chủ không trả lời kịp). Chưa rõ, kiểm tra lại trước khi ghi lại.",

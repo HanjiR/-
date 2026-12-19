@@ -64,7 +64,7 @@ async function open(browser, m) {
     const req = rt.request(), u = new URL(req.url());
     if (u.pathname.startsWith("/auth/v1/user")) return rt.fulfill({ json: { id: U, aud: "authenticated", role: "authenticated", email: "nguoithu@vidu.test" } });
     if (u.pathname.startsWith("/auth/")) return rt.fulfill({ json: {} });
-    if (u.pathname.startsWith("/rest/v1/rpc/")) { if (u.pathname.endsWith("/hh86_nghi_trung")) return rt.fulfill({ json: m.nghiTrung(req.postDataJSON()) });
+    if (u.pathname.startsWith("/rest/v1/rpc/")) { if (u.pathname.endsWith("/hh86_nghi_trung")) return rt.fulfill({ json: global.NT_EMPTY ? [] : m.nghiTrung(req.postDataJSON()) });
       const fn = u.pathname.split("/").pop();
       if (fn === "hh86_cai_dat_rieng" || fn === "hh86_so_lieu_thang") return rt.fulfill({ json: {} });
       if (fn === "hh86_tien_tuan") return rt.fulfill({ json: [{}] });
@@ -504,10 +504,70 @@ const caseRejPay = b => caseRejectedOld(b, "payments", "pay", async pg => { awai
 const caseRejDuse = b => caseRejectedOld(b, "deposit_uses", "duse", async pg => { await pg.fill("#duse-amount", "100000"); });
 const caseRejRefund = b => caseRejectedOld(b, "refunds", "refund", async pg => { await pg.fill("#refund-amount", "50000"); await pg.fill("#refund-reason", "Khách xin lại (giả)"); });
 
+// G1, G2 (Codex 27d793e..70a3fe3 lỗi 4): ô giá vốn đổi giá vốn + chi phí trùng với khoản vừa ghi.
+//  G1. Hỏi nghi trùng TRƯỚC khi ghi giá vốn; "Không ghi" thì không ghi giá vốn, không ghi chi phí; bấm Lưu lại vẫn không có dòng giá vốn thừa.
+//  G2. Hàm hỏi trước không thấy (khoản kia ghi xen giữa), máy chủ từ chối chi phí SAU khi đã ghi giá vốn, chọn "Không ghi": báo đúng
+//      "Đã ghi giá vốn, chưa ghi chi phí", tải lại từ máy chủ; bấm Lưu lại không ghi thêm dòng giá vốn.
+async function costDupSetup(browser) {
+  const m = gia(T);
+  m.db.order_expenses.push({ id: "e0", order_id: "o1", kind: "foam", amount: 20000, note: null, req_id: "00000000-0000-4000-8000-0000000000e0", dup_ok: false, created_at: new Date(Date.now() - 5 * 60e3).toISOString() });
+  const { pg, errs } = await open(browser, m);
+  await toCustomer(pg);
+  await pg.click('[data-ocost="o1"]'); await pg.waitForSelector("#oform:not([hidden]) #ocost-amount");
+  await pg.fill('[data-ccost="l1"]', "75000"); await pg.fill('[data-ccnote="l1"]', "Giá nhập mới (giả)");
+  await pg.selectOption("#ocost-kind", "foam"); await pg.fill("#ocost-amount", "20000");
+  return { m, pg, errs };
+}
+const costPosts = m => m.log.filter(x => x.m === "POST" && x.tbl === "order_line_costs").length;
+async function caseCostDupBefore(browser) {
+  const { m, pg, errs } = await costDupSetup(browser);
+  const R = "[G1. giá vốn + chi phí nghi trùng: hỏi trước khi ghi giá vốn]";
+  await pg.click("#oform-save");
+  const asked = await dupShown(pg);
+  ok(`${R} có hỏi nghi trùng`, asked);
+  ok(`${R} lúc hỏi chưa ghi giá vốn`, costPosts(m) === 0, costPosts(m));
+  if (asked) await pg.click("#dup-ask [data-dup-no]");
+  await pg.waitForTimeout(600);
+  ok(`${R} "Không ghi": không có dòng giá vốn, chi phí mới`, costPosts(m) === 0 && m.db.order_expenses.length === 1, [costPosts(m), m.db.order_expenses.length]);
+  // Lưu lại, lần này chọn "Vẫn ghi": đúng một dòng giá vốn, chi phí thứ hai mang dup_ok, máy chủ không hỏi lại.
+  const again = await pg.$("#oform:not([hidden]) #oform-save:not([disabled])");
+  if (again) { await again.click(); if (await dupShown(pg)) await pg.click("#dup-ask [data-dup-yes]"); await pg.waitForSelector("#oform", { state: "hidden", timeout: 10000 }).catch(() => {}); await pg.waitForTimeout(400); }
+  const ex = m.db.order_expenses;
+  ok(`${R} "Vẫn ghi": một dòng giá vốn, hai dòng chi phí (dòng sau dup_ok)`, costPosts(m) === 1 && ex.length === 2 && ex[1].dup_ok === true, [costPosts(m), ex.map(e => e.dup_ok)]);
+  ok(`${R} không hỏi lần hai sau khi đã chọn "Vẫn ghi"`, !(await pg.$("#dup-ask")));
+  ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
+  await pg.close();
+}
+async function caseCostDupAfter(browser) {
+  global.NT_EMPTY = true;
+  try {
+    const { m, pg, errs } = await costDupSetup(browser);
+    const R = "[G2. máy chủ từ chối chi phí sau khi đã ghi giá vốn]";
+    await pg.click("#oform-save");
+    const asked = await dupShown(pg);
+    ok(`${R} máy chủ báo nghi trùng, app hỏi`, asked);
+    ok(`${R} giá vốn đã ghi trước đó (1 dòng)`, costPosts(m) === 1, costPosts(m));
+    if (asked) await pg.click("#dup-ask [data-dup-no]");
+    await pg.waitForFunction(() => /Đã ghi giá vốn, chưa ghi chi phí/.test(document.body.innerText), null, { timeout: 10000 }).catch(() => {});
+    await pg.waitForTimeout(600);
+    const txt = await pg.evaluate(() => document.body.innerText);
+    ok(`${R} báo đúng "Đã ghi giá vốn, chưa ghi chi phí"`, /Đã ghi giá vốn, chưa ghi chi phí/.test(txt), txt.slice(0, 400));
+    const cost = await pg.$eval('[data-ccost="l1"]', e => e.value).catch(() => null);
+    ok(`${R} ô mở lại theo số máy chủ (giá vốn 75000)`, cost === "75000", cost);
+    // Bấm Lưu lại (không nhập gì thêm): không ghi thêm dòng giá vốn.
+    const again = await pg.$("#oform:not([hidden]) #oform-save:not([disabled])");
+    if (again) { await again.click(); await pg.waitForTimeout(1200); if (await pg.$("#dup-ask")) await pg.click("#dup-ask [data-dup-no]"); await pg.waitForTimeout(400); }
+    ok(`${R} bấm Lưu lại: vẫn đúng 1 dòng giá vốn, 1 dòng chi phí`, costPosts(m) === 1 && m.db.order_line_costs.filter(k => k.order_line_id === "l1").length === 2 && m.db.order_expenses.length === 1,
+      [costPosts(m), m.db.order_line_costs.length, m.db.order_expenses.length]);
+    ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
+    await pg.close();
+  } finally { global.NT_EMPTY = false; }
+}
+
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
-  for (const c of [caseTwoOrders, caseOrderExpenseLost, caseMonthlyLost, caseMonthlyTwice, caseDuseLost, caseRefundLost, caseMonthlyNegativeLost, caseConflict, casePayLate, caseDupTwoTabs, caseDupTwoTabsSameTime, caseDupReload, caseDupRelogin, caseDupLateNewDialog, caseDupOrder, casePayMidnight, caseDuseAutoOrder, caseRejPay, caseRejDuse, caseRejRefund]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
+  for (const c of [caseTwoOrders, caseOrderExpenseLost, caseMonthlyLost, caseMonthlyTwice, caseDuseLost, caseRefundLost, caseMonthlyNegativeLost, caseConflict, casePayLate, caseDupTwoTabs, caseDupTwoTabsSameTime, caseDupReload, caseDupRelogin, caseDupLateNewDialog, caseDupOrder, casePayMidnight, caseDuseAutoOrder, caseRejPay, caseRejDuse, caseRejRefund, caseCostDupBefore, caseCostDupAfter].filter(c => !process.env.CHI || process.env.CHI.split(",").includes(c.name))) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
   await browser.close(); srv.close();
   console.log(`Bộ thử trình duyệt Mã lần ghi (chặn ghi trùng): ${pass}/${pass + fail} đạt`);
   process.exit(fail ? 1 : 0);

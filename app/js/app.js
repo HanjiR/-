@@ -802,8 +802,9 @@
     try { rows = await must(sb.rpc("hh86_nghi_trung", dup)); }
     catch (er) { if (er instanceof StaleSession) throw er; rows = null; }
     const list = Array.isArray(rows) ? rows.filter(r => r && typeof r === "object" && !Array.isArray(r)) : null;
-    if (list && !list.length && rows.length === 0) return;
+    if (list && !list.length && rows.length === 0) return false;
     if (!(await askDup(list))) throw userErr("dup.cancelled");
+    return true;   // người dùng đã chọn "Vẫn ghi"
   }
   const dupKind = k => t("dup.kind." + (["payment", "deposit", "deposit_use", "refund", "order_expense", "monthly_expense", "order"].includes(k) ? k : "other"));
   const dupStatus = st => st && ["confirmed", "pending", "approved", "rejected", "draft", "delivered", "cancelled"].includes(st) ? t("dup.status." + st) : "";
@@ -1993,7 +1994,9 @@
       of.busy = false;
       const done = w.done;
       // Lỗi nhập liệu: nhắc ngay. Lỗi từ máy chủ: tải lại dữ liệu (có thể đã lưu một phần) rồi nhắc.
-      if (er.hh86) { of.error = er.message; renderOform(); return; }
+      // Đã ghi một phần rồi mới dừng (ví dụ đã ghi giá vốn, chi phí bị từ chối nghi trùng và chọn "Không ghi"): đi đường "ghi một phần"
+      // bên dưới (khóa ô, tải lại, mở lại theo số máy chủ), không giữ ô cũ để bấm Lưu lại ghi thêm giá vốn.
+      if (er.hh86 && !done.length) { of.error = er.message; renderOform(); return; }
       if (er instanceof StaleSession) return;
       // Codex d210c5c lỗi 4: ghi được một phần hoặc chưa rõ thì báo đúng phần đã ghi và bước hỏng.
       const st = writeStatusOf(er);
@@ -2016,7 +2019,8 @@
       // lưu lại sẽ ghi lần nữa). Khóa ô, tải lại từ máy chủ, đóng ô; tải được thì mở lại ô bằng dữ liệu máy chủ (dòng đã thêm có ID
       // của máy chủ, chi phí đã ghi nằm trong danh sách) và báo phần nào đã có trên máy chủ. Tải không được thì không mở lại trên số cũ.
       of.locked = true;
-      const msg = stepsErrorText(done, er);
+      const costOnly = of.mode === "cost" && done.length === 1 && done[0] === t("step.costs") && er && er.hh86Step === t("step.expense");
+      const msg = costOnly ? t("cost.costOnly", { reason: er.hh86 ? er.message : reasonPartial(er) }) : stepsErrorText(done, er);
       of.error = msg + " " + t("oform.partialLocked"); renderOform();
       const mode = of.mode, oid = of.orderId, cid = of.customerId, from = of.from;
       const fresh = await reloadAll({ status: st, error: er, text: done.length ? msg : null });
@@ -2393,10 +2397,14 @@
     }
     const exp = readExpense(of.expKind, of.expAmount, of.expNote, true);
     of.busy = true; renderOform();
+    // Codex 27d793e..70a3fe3 lỗi 4: có giá vốn cần ghi trước chi phí thì hỏi nghi trùng của chi phí TRƯỚC khi ghi giá vốn
+    // ("Không ghi" thì chưa ghi gì cả). Đã chọn "Vẫn ghi" thì chi phí gửi kèm dup_ok, máy chủ không hỏi lại.
+    let dupOk = false;
+    if (exp && rows.length) dupOk = await dupGuard({ p_loai: "order_expense", p_order: o.id, p_amount: exp.amount, p_kind: exp.kind });
     if (rows.length) await step(w, t("step.costs"), sb.from("order_line_costs").insert(rows).select("id"));
     if (exp) {
       const snap = oformSnap(o, { kind: "insert", table: "order_expenses", sel: "id",
-        body: { order_id: o.id, kind: exp.kind, amount: exp.amount, note: exp.note || null, req_id: of.expReqId },
+        body: Object.assign({ order_id: o.id, kind: exp.kind, amount: exp.amount, note: exp.note || null, req_id: of.expReqId }, dupOk ? { dup_ok: true } : {}),
         title: t("pend.kind.cost", { no: o.no, amount: money(exp.amount) }),
         view: [["pend.v.kind", expenseName(exp.kind)], ["pend.v.amount", money(exp.amount)]].concat(exp.note ? [["pend.v.note", exp.note]] : []) });
       await step(w, t("step.expense"), () => pendSend(snap));

@@ -128,6 +128,9 @@ module.exports = function mayChuGia(tables, opts) {
           seen.push(r);
         }
       }
+      // Như chốt của order_line_costs: máy chủ tự điền mã hàng theo dòng đơn; chủ ghi thì nguồn là "owner".
+      if (tbl === "order_line_costs") out.forEach(r => { if (!r.sku) { const l = (db.order_lines || []).find(x => x.id === r.order_line_id); r.sku = l ? l.sku : null; }
+        if (!r.source) r.source = "owner"; if (r.kind === undefined) r.kind = null; if (r.adjustment_id === undefined) r.adjustment_id = null; });
       if (tbl === "order_lines") out.forEach(r => { if (r.line_amount === null) r.line_amount = Math.round(Number(r.qty_ordered) * Number(r.unit_price)); });
       db[tbl].push(...out);
     } else if (m === "PATCH") {
