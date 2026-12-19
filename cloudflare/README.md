@@ -7,6 +7,14 @@ Có **hai Worker riêng**, cùng một mã app, khai báo chung trong `wrangler.
 | `hh86-app` (bản thử) | `--env=""` | chạy thử `dvqauolygeecxtdzzcqy` (dữ liệu giả) | vàng: **BẢN CHẠY THỬ · dữ liệu giả** |
 | `hh86-chinh-thuc` (bản chính thức) | `--env=chinh` | "HH86 chính thức" `gxzivzfmajnqfpwasiuf` (dữ liệu thật) | xanh: **BẢN CHÍNH THỨC · dữ liệu thật** |
 
+> **Quy tắc cố định: hai Worker giữ hai địa chỉ riêng mãi mãi** (ghi 19/12/2026, Codex soát `7938869..8a80bd7` B01)
+>
+> - `hh86-app` (địa chỉ `hh86-app.….workers.dev`) **chỉ bao giờ** trỏ vào project chạy thử. **Không bao giờ** đổi `SUPABASE_URL` hay `HH86_ENV` của `hh86-app` sang project chính thức, kể cả tạm thời hay "để thử".
+> - **Không bao giờ dùng lại địa chỉ bản thử cho dữ liệu thật:** không đổi tên Worker để bản chính thức nhận địa chỉ `hh86-app…`, không gắn địa chỉ hay tên miền của bản thử vào `hh86-chinh-thuc`, không đưa đường link bản thử cho nhân viên dùng thật.
+> - `hh86-chinh-thuc` chỉ trỏ vào project "HH86 chính thức".
+> - Vì sao: điện thoại và trình duyệt nhớ theo địa chỉ (app đã cài ra màn hình chính, dấu trang, bộ nhớ đệm, bản nháp). Một địa chỉ đổi từ dữ liệu giả sang dữ liệu thật thì người đang thử có thể ghi thật mà tưởng là thử, hoặc ngược lại.
+> - Cần đổi thì làm **Worker mới, địa chỉ mới**, chủ duyệt, ghi vào `docs/plan.md`. Không sửa `du-an.mjs` hay `wrangler.jsonc` để đổi chỗ trỏ của Worker đang có.
+
 - `worker.js` là phần duy nhất chạy trên Cloudflare. Nó làm 3 việc:
   - gửi các file giao diện. Các file trong `dist/app` được `gen-assets.mjs` gói sẵn vào `assets.gen.js` (file sinh tự động, không đưa lên GitHub);
   - trả về `/config.js` từ cài đặt của Worker: địa chỉ Supabase, khóa công khai chủ đã dán, và **bản nào** (`env`);
