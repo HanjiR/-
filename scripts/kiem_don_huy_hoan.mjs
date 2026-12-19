@@ -1,0 +1,60 @@
+// Bộ thử logic báo cáo "Đơn hủy và hoàn" (Bước 3c phần B, 14/12/2026): loại, ngày, tiền hàng giảm, lý do,
+// và các tổng (cước HH86 trả, chi phí đơn hủy, hàng hoàn hỏng) ra cùng số với "Lãi theo tháng". Chỉ dữ liệu giả.
+// Chạy: node scripts/kiem_don_huy_hoan.mjs
+import { createRequire } from "module";
+const require = createRequire(import.meta.url);
+require("../app/js/logic.js");
+const L = globalThis.HH86Logic;
+let pass = 0, fail = 0;
+const ok = (name, cond, extra) => { if (cond) pass++; else { fail++; console.log("KHÔNG ĐẠT:", name, extra === undefined ? "" : JSON.stringify(extra)); } };
+
+const line = (id, qty, price, cost) => ({ id, sku: "SP01", unit: "kg", qty, price, amount: qty * price, cost: cost === null ? null : { cost, source: "product" } });
+const base = (id, no, status, extra) => Object.assign({ id, no, status, deliveryOn: "2026-11-10", deliveredAt: "2026-11-10T03:00:00Z", orderedOn: "2026-11-09",
+  goods: 1000000, surcharge: 0, total: 1000000, discount: 0, shippingCost: null, lines: [line("l" + no, 10, 100000, 80000)], adjustments: [], reversals: [], returned: [],
+  shippings: [], expenses: [], cancelledAt: null, cancelKind: null, cancelReasonCode: null, cancelReason: null }, extra || {});
+const sh = (id, oid, kase, amount, date, extra) => Object.assign({ id, order_id: oid, payer_case: kase, amount, recorded_on: date, voided_at: null }, extra || {});
+const toModel = r => ({ id: r.id, payerCase: r.payer_case, amount: r.amount, date: r.recorded_on, at: r.recorded_on + "T05:00:00Z", voidedAt: r.voided_at });
+// Tháng 11/2026:
+//  #1 hủy trước giao 05/11 (Khách đổi ý), cước chiều đi 30.000, chi phí phát sinh 12.000.
+//  #2 giao không thành, hủy 23:30 ngày 30/11 giờ VN (vẫn tháng 11), cước 25.000 HH86 trả và chịu; hàng về hỏng 2 kg HH86 chịu (giá vốn 80.000).
+//  #3 đã giao 10/11, trả 3 kg ngày 12/11 (Hàng lỗi); cước hoàn 40.000 HH86 trả hộ khách chịu; hàng về 1 kg bán lại, 2 kg hỏng khách chịu.
+//  #4 hủy đơn đã giao qua "Hủy việc giao" ngày 15/11 (tiền cũ 900.000). #5 đưa về chưa giao ngày 16/11 (tiền cũ 500.000).
+//  #6 hủy ngày 02/12 (tháng sau): không vào tháng 11. Một dòng cước đã bỏ: không tính.
+const S = [sh("s2", "o2", "shop_absorbed", 25000, "2026-11-30"), sh("s3", "o3", "shop_billed", 40000, "2026-11-12"),
+  sh("s9", "o3", "shop_absorbed", 99000, "2026-11-12", { voided_at: "2026-11-13T00:00:00Z" }), sh("s6", "o6", "customer_paid", null, "2026-12-02")];
+const shipsOf = oid => S.filter(x => x.order_id === oid).map(toModel);
+const D = { shippings: S, customers: [{ id: "c1", orders: [
+  base("o1", 1, "cancelled", { cancelledAt: "2026-11-05T03:00:00Z", cancelKind: "before_delivery", cancelReasonCode: "changed_mind", shippingCost: 30000,
+    expenses: [{ kind: "ice", amount: 12000 }], deliveredAt: null }),
+  base("o2", 2, "cancelled", { cancelledAt: "2026-11-30T16:30:00Z", cancelKind: "failed_delivery", cancelReasonCode: "no_answer", deliveredAt: null, shippings: shipsOf("o2"),
+    returned: [{ id: "g2", sku: "SP01", unit: "kg", qty: 2, condition: "discard", payer: "shop", cost: 80000, date: "2026-11-30", voidedAt: null }] }),
+  base("o3", 3, "delivered", { shippings: shipsOf("o3"),
+    adjustments: [{ id: "a3", lineId: "l3", kind: "return", sku: "SP01", price: 100000, qty: -3, goods: -300000, surcharge: 0, status: "approved", at: "2026-11-12T02:00:00Z", reasonCode: "defective", reason: "" }],
+    returned: [{ id: "g3", sku: "SP01", unit: "kg", qty: 1, condition: "resell", payer: null, cost: 80000, date: "2026-11-12", voidedAt: null },
+      { id: "g4", sku: "SP01", unit: "kg", qty: 2, condition: "discard", payer: "customer", cost: 80000, date: "2026-11-12", voidedAt: null }] }),
+  base("o4", 4, "cancelled", { cancelledAt: "2026-11-15T04:00:00Z", reversals: [{ id: "r4", kind: "cancel_order", status: "approved", reasonCode: "wrong_order", reason: "", oldAmount: 900000, at: "2026-11-15T03:00:00Z", decidedAt: "2026-11-15T04:00:00Z" }] }),
+  base("o5", 5, "confirmed", { reversals: [{ id: "r5", kind: "undo_delivery", status: "approved", reasonCode: "wrong_customer", reason: "", oldAmount: 500000, at: "2026-11-16T03:00:00Z", decidedAt: "2026-11-16T03:10:00Z" }] }),
+  base("o6", 6, "cancelled", { cancelledAt: "2026-12-02T03:00:00Z", cancelKind: "before_delivery", cancelReasonCode: "changed_mind", shippings: shipsOf("o6"), deliveredAt: null }),
+] }] };
+const x = L.cancelReturnReport(D, "2026-11-01", "2026-11-30");
+const types = x.events.map(e => e.type + "#" + e.order.no);
+ok("Đủ 5 lần hủy, trả trong tháng 11, mới nhất trước", types.join() === "failed_delivery#2,undo_delivery#5,cancel_delivered#4,return#3,before_delivery#1", types);
+ok("Hủy 23:30 ngày 30/11 giờ VN vào ngày 30/11", x.events[0].date === "2026-11-30");
+ok("Hủy đơn đã giao qua Hủy việc giao: tiền hàng giảm = tiền cũ 900.000", x.events.find(e => e.order.no === 4).goods === 900000);
+ok("Trả hàng: tiền hàng giảm 300.000, lý do Hàng lỗi", (e => e.goods === 300000 && e.reasonCode === "defective")(x.events.find(e => e.type === "return")));
+ok("Tổng tiền hàng giảm = 1.000.000 + 1.000.000 + 900.000 + 300.000 + 500.000", x.totals.goods === 3700000, x.totals.goods);
+ok("Theo lý do: mỗi lý do 1 lần", x.totals.byReason.length === 5 && x.totals.byReason.every(b => b.n === 1));
+ok("Cước: 2 dòng (bỏ dòng đã hủy, dòng tháng sau)", x.shippings.length === 2 && x.totals.ship === 65000 && x.totals.shipBilled === 40000, x.totals);
+ok("Chi phí đơn hủy = 30.000 + 12.000 (đơn #1)", x.totals.cancelledCost === 42000);
+ok("Hàng hỏng HH86 chịu = 2 × 80.000; bán lại 1 dòng, khách chịu 1 dòng", x.totals.discard === 160000 && x.totals.resellQty === 1 && x.totals.customerBears === 1);
+const pr = L.monthlyProfit(D, "2026-11-01", "2026-11-30")[0];
+ok("Khớp Lãi theo tháng: cước gửi/hoàn", pr.returnShip === x.totals.ship, [pr.returnShip, x.totals.ship]);
+ok("Khớp Lãi theo tháng: cước mất và chi phí của đơn hủy", pr.cancelledExp === x.totals.cancelledCost, [pr.cancelledExp, x.totals.cancelledCost]);
+ok("Khớp Lãi theo tháng: hàng hoàn hỏng", pr.discard === x.totals.discard, [pr.discard, x.totals.discard]);
+const dec = L.cancelReturnReport(D, "2026-12-01", "2026-12-31");
+ok("Tháng 12: chỉ đơn #6 và dòng cước khách tự trả (không có tiền)", dec.events.map(e => e.order.no).join() === "6" && dec.shippings.length === 1 && dec.totals.ship === 0);
+const day = L.cancelReturnReport(D, "2026-11-12", "2026-11-12");
+ok("Kỳ một ngày (12/11): lần trả hàng, cước, 2 dòng hàng về", day.events.length === 1 && day.shippings.length === 1 && day.returned.length === 2);
+
+console.log(`Bộ thử Đơn hủy và hoàn: ${pass}/${pass + fail} đạt`);
+process.exit(fail ? 1 : 0);

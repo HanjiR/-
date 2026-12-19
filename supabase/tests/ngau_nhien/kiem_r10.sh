@@ -1,0 +1,68 @@
+#!/bin/bash
+# Bài thử cố định cho quy tắc R10 của bộ ngẫu nhiên (Codex soát 70a3fe3..ae40cd8 lỗi 10, 20/12/2026): giới hạn phần lệch làm tròn của
+# phiếu tính theo SỐ LẦN điều chỉnh / trả hàng trong lịch sử của đơn, không theo số dòng in trên phiếu.
+# Ca: đơn 1 kg × 100.001 đ, 8 lần Sửa ghi sai thêm 0,5 kg × 100.001 đ (mỗi lần máy chủ làm tròn 50.000,5 → 50.001):
+# phiếu in MỘT dòng 5 kg (500.005 đ), tiền hàng 500.009 đ, lệch làm tròn 4 đ là thật. Giới hạn cũ (3 đ × 1 dòng phiếu) báo sai;
+# giới hạn mới (3 đ × 8 lần) không báo. Ca đối chứng: lệch làm tròn giả lớn (đơn không có điều chỉnh) vẫn bị bắt.
+# Chạy trong MỘT CỤM PostgreSQL TẠM, BIỆT LẬP (như phieu_may_chu/chay.sh). Chỉ dữ liệu giả.
+# Chạy: bash supabase/tests/ngau_nhien/kiem_r10.sh
+set -euo pipefail
+DIR=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$DIR/../../.." && pwd); DT="$ROOT/supabase/tests/dong_thoi"
+PGBIN=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)
+[ -x "$PGBIN/initdb" ] || { echo "BỎ QUA: không có initdb."; exit 77; }
+CTL=$(mktemp -d /tmp/hh86-r10-XXXXXX)
+DATA=$(mktemp -d /tmp/hh86-r10-data-XXXXXX)
+STARTED=0
+don() {
+  [ "$STARTED" = 1 ] && sudo -u postgres "$PGBIN/pg_ctl" -D "$DATA/pg" -m immediate stop >/dev/null 2>&1 || true
+  sudo rm -rf "$DATA"; rm -rf "$CTL"
+}
+trap don EXIT
+chmod 755 "$DATA"; sudo chown postgres "$DATA"
+PORT=$((54000 + RANDOM % 900))
+sudo -u postgres "$PGBIN/initdb" -D "$DATA/pg" -U postgres --auth-local=peer --auth-host=scram-sha-256 >/dev/null
+sudo -u postgres "$PGBIN/pg_ctl" -D "$DATA/pg" -l "$DATA/pg.log" -w -o "-p $PORT -k $DATA -c listen_addresses=127.0.0.1" start >/dev/null
+STARTED=1
+sudo -u postgres createdb -h "$DATA" -p "$PORT" hh86_r10
+P="sudo -u postgres psql -X -q -h $DATA -p $PORT -d hh86_r10"
+$P < "$DT/stub_supabase.sql" >/dev/null 2>&1
+for f in "$ROOT"/supabase/migrations/*.sql; do $P -v ON_ERROR_STOP=1 < "$f" >/dev/null || { echo "LỖI dựng: $(basename "$f")"; exit 2; }; done
+$P -v ON_ERROR_STOP=1 < "${R10_CHUAN_BI:-$DIR/chuan_bi.sql}" >/dev/null
+pass=0; fail=0
+Q() { $P -tA -c "set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a'; $1"; }   # đọc phiếu với vai chủ
+ok() { if [ "$2" = "t" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "KHÔNG ĐẠT: $1 ${3:-}"; fi; }
+C1=11111111-0000-0000-0000-000000000001; O1=21111111-0000-0000-0000-000000000001; L1=31111111-0000-0000-0000-000000000001
+$P -v ON_ERROR_STOP=1 >/dev/null <<SQL
+select nn.khach('$C1', 0);
+insert into public.orders (id, customer_id, status, delivery_on) values ('$O1', '$C1', 'draft', private.vn_today());
+insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values ('$L1', '$O1', 'T-1', 1, 100001, 'manual');
+update public.orders set status = 'confirmed' where id = '$O1';
+update public.orders set status = 'delivered' where id = '$O1';
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status)
+  select '$L1', 'entry_fix', 'T-1', 100001, 0.5, 'Ghi thêm (giả) ' || g, 'approved' from generate_series(1, 8) g;
+SQL
+G=$(Q "select (public.hh86_phieu('$O1')::jsonb->>'goods')")
+R=$(Q "select (public.hh86_phieu('$O1')::jsonb->>'rounding')")
+N=$(Q "select jsonb_array_length(public.hh86_phieu('$O1')::jsonb->'lines')")
+ok "ca 8 lần Sửa ghi sai: tiền hàng 500.009 đ" "$([ "$G" = 500009 ] && echo t)" "($G)"
+ok "ca 8 lần Sửa ghi sai: phiếu in 1 dòng, lệch làm tròn 4 đ (quá 3 đ × 1 dòng: ca thật sự chạm giới hạn cũ)" "$([ "$N" = 1 ] && [ "$R" = 4 ] && echo t)" "(dòng $N, làm tròn $R)"
+V=$($P -tA -c "select nn.phieu_may_chu('$C1')::text")
+ok "R10 không báo sai cho lệch làm tròn thật (8 lần điều chỉnh)" "$([ "$V" = "[]" ] && echo t)" "$V"
+# Đối chứng: đơn có MỘT lần điều chỉnh mà tiền lệch 10 đ (giả lập bằng cách sửa thẳng tiền của bản ghi trong CSDL tạm) vẫn bị R10 bắt.
+C2=12222222-0000-0000-0000-000000000002; O2=21111111-0000-0000-0000-000000000002; L2=31111111-0000-0000-0000-000000000002
+$P -v ON_ERROR_STOP=1 >/dev/null <<SQL
+select nn.khach('$C2', 0);
+insert into public.orders (id, customer_id, status, delivery_on) values ('$O2', '$C2', 'draft', private.vn_today());
+insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values ('$L2', '$O2', 'T-1', 5, 100001, 'manual');
+update public.orders set status = 'confirmed' where id = '$O2';
+update public.orders set status = 'delivered' where id = '$O2';
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values ('$L2', 'entry_fix', 'T-1', 100001, 0.5, 'Ghi thêm (giả)', 'approved');
+alter table public.order_adjustments disable trigger user;
+update public.order_adjustments set goods_change = goods_change + 10 where order_line_id = '$L2';
+alter table public.order_adjustments enable trigger user;
+SQL
+R2=$(Q "select (public.hh86_phieu('$O2')::jsonb->>'rounding')")
+V2=$($P -tA -c "select nn.phieu_may_chu('$C2')::text")
+ok "đối chứng: 1 lần điều chỉnh mà lệch làm tròn $R2 đ (quá 3 đ × 1 lần) vẫn bị R10 bắt" "$(echo "$V2" | grep -q 'quá lớn' && echo t)" "$V2"
+echo "Quy tắc R10 (làm tròn theo số lần điều chỉnh): $pass/$((pass+fail)) đạt"
+[ "$fail" = 0 ]

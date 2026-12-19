@@ -101,6 +101,8 @@ select t.blocked_with('10 Số tài khoản quá 19 ký tự bị chặn', 'HH86
 select t.blocked_with('11 Tên cửa hàng quá 120 ký tự bị chặn', 'HH86_SHOP_TOO_LONG', $$update public.settings set shop_name = repeat('x', 121)$$);
 select t.runs('12 Chủ xóa trắng mã số thuế (tùy chọn)', $$update public.settings set shop_tax_code = '   '$$);
 select t.ok('13 Ô trắng lưu thành trống', (select shop_tax_code is null from public.settings));
+-- Soát chéo mục 16 (14/12/2026): mốc doanh thu, ngưỡng hoàn tiền không đọc thẳng được nữa; so bằng quyền quản trị.
+select t.as_admin();
 select t.ok('14 Sửa thông tin cửa hàng không đổi các cài đặt khác',
   (select s.default_surcharge_bp = s0.default_surcharge_bp and s.today_limit = s0.today_limit and s.revenue_threshold = s0.revenue_threshold
      and s.refund_approval_threshold is not distinct from s0.refund_approval_threshold from public.settings s, t.s0 s0));
@@ -128,9 +130,12 @@ select t.as_admin();
 select t.ok('24 Nhật ký ghi lại các lần chủ sửa thông tin cửa hàng (người sửa, giá trị cũ và mới)', (
   select count(*) >= 4 and bool_and(actor = :O) from public.audit_log
    where table_name = 'settings' and new_data ? 'shop_name' and old_data is not null
-     and (old_data -> 'shop_tax_code') is distinct from (new_data -> 'shop_tax_code')));
-select t.ok('25 Sao lưu vẫn 30 bảng, bảng Cài đặt có cột mới',
-  (select count(*) = 30 from jsonb_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::jsonb))
+     and (old_data -> 'shop_tax_code') is distinct from (new_data -> 'shop_tax_code')
+     -- Chỉ xét các dòng ghi trong lần chạy thử này (cả bộ thử chạy trong một giao dịch nên now() không đổi);
+     -- bản chạy thử có thể đã có nhật ký thật từ trước (sửa 11/12/2026).
+     and at = now()));
+select t.ok('25 Sao lưu 31 bảng (từ Bước 3b), bảng Cài đặt có cột mới',
+  (select count(*) = 31 from jsonb_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::jsonb))
   and (select (public.hh86_sao_luu_xuat() -> 'tables' -> 'settings')::text like '%bank_account_no%'));
 -- Kết quả -----------------------------------------------------------------------------------
 select t.as_admin();

@@ -17,7 +17,11 @@
   // Giống hàm private.surcharge_of trên máy chủ: làm tròn đến 1 đồng (số dương).
   function surchargeOf(goods, bp) { return Math.round(goods * bp / 10000); }
   // Giống order_lines: thành tiền = số lượng × đơn giá, làm tròn đến 1 đồng.
-  function lineAmount(qty, price) { return Math.round(qty * price); }
+  // Soát chéo mục 9 (14/12/2026): tính bằng số nguyên (số lượng theo phần nghìn), làm tròn nửa lên xa số 0 như máy chủ.
+  function lineAmount(qty, price) {
+    const m = Math.round(Number(qty) * 1000) * Math.round(Number(price));
+    return (m < 0 ? -1 : 1) * Math.floor((Math.abs(m) + 500) / 1000);
+  }
   function percentToBp(p) { return Math.round(Number(p) * 100); }
 
   function median(xs) {
@@ -42,6 +46,86 @@
     return g._ || {};
   }
 
+  const cmpStr = (a, b) => { a = a == null ? "" : String(a); b = b == null ? "" : String(b); return a < b ? -1 : a > b ? 1 : 0; };
+  // Kết quả một lần ghi bị lỗi (Codex 3f471f7..d210c5c lỗi 4, 17/12/2026):
+  //   "unknown": máy chủ CÓ THỂ đã nhận (lỗi mạng, phản hồi bị cắt "terminated", hết giờ, cổng trung gian 502/503/504, mã 0/408);
+  //   "failed": máy chủ trả lời rõ là không ghi (từ chối, sai dữ liệu, thiếu quyền…).
+  // Chưa rõ thì không được bảo người dùng ghi lại (dễ ghi trùng).
+  const UNKNOWN_HTTP = [0, 408, 502, 503, 504];
+  const UNKNOWN_MSG = /Failed to fetch|NetworkError|network|Load failed|fetch failed|\bterminated\b|AbortError|aborted|timed? ?out|ECONNRESET|socket hang up|other side closed|Bad Gateway|Gateway Time-?out|Service Unavailable/i;
+  function writeStatus(er) {
+    if (!er) return "failed";
+    const st = typeof er === "object" ? (er.httpStatus !== undefined ? er.httpStatus : er.status) : undefined;
+    if (st !== undefined && st !== null && UNKNOWN_HTTP.includes(Number(st))) return "unknown";
+    // Phản hồi đọc không được (Codex d210c5c..0514ca9 lỗi 2): 2xx mà JSON hỏng hoặc thiếu kết quả bắt buộc → máy chủ có thể đã ghi.
+    if (er && typeof er === "object" && er.hh86Unreadable) return "unknown";
+    if (st !== undefined && st !== null && Number(st) >= 200 && Number(st) < 300) return "unknown";
+    // Có mã lỗi của PostgreSQL/PostgREST: máy chủ đã trả lời (giao dịch đã hủy, không ghi gì).
+    if (er && typeof er === "object" && /^([0-9A-Z]{5}|PGRST\d+)$/.test(String(er.code || ""))) return "failed";
+    // 5xx không có mã của PostgreSQL/PostgREST (lỗi của cổng trung gian, chuỗi lỗi): không chắc máy chủ chưa ghi.
+    if (st !== undefined && st !== null && Number(st) >= 500) return "unknown";
+    return UNKNOWN_MSG.test(String((er && er.message) || er || "")) ? "unknown" : "failed";
+  }
+
+  // Trường bắt buộc của kết quả một lần ghi (Codex 0514ca9..2316084 lỗi 8, 18/12/2026): mỗi thao tác cần đúng những trường nó dùng
+  // để đi tiếp (ví dụ tạo đơn cần order_no, xác nhận đơn cần order_no và grand_total). Trả danh sách trường thiếu trên mọi dòng
+  // kết quả; rỗng là đủ. Thiếu thì lần ghi là "chưa rõ": máy chủ đã nhận nhưng app không đọc được.
+  // Codex 2316084..0785853 lỗi 5, 8 (18/12/2026): kiểm cả KIỂU và CẤU TRÚC, không chỉ có/không:
+  //   - kết quả phải là một đối tượng (hoặc danh sách đối tượng); {} hay chuỗi, số, true… thì thiếu mọi trường;
+  //   - "tên" là trường bắt buộc: phải có, khác null, đúng kiểu theo tên (FIELD_TYPES; số tiền là số nguyên, mã là chuỗi…);
+  //   - "tên?" là trường được phép trống (theo migration, cột cho phép null): phải CÓ trong kết quả, null được, có giá trị thì đúng kiểu.
+  //   Ví dụ grand_total là "abc", 1.5 hay "100" (chuỗi) thì thiếu grand_total ("chưa rõ"), không bao giờ in NaN.
+  const isMoneyInt = v => typeof v === "number" && Number.isSafeInteger(v);
+  const isText = v => typeof v === "string" && v.trim() !== "";
+  const FIELD_TYPES = {
+    uuid: ["id", "customer_id", "order_id", "payment_id", "owner_id", "created_by", "order_line_id", "adjustment_id", "reversal_id", "req_id"],
+    int: ["category_id", "order_no", "grand_total", "goods_total", "surcharge_total", "discount_total", "amount", "goods_change", "surcharge_change", "surcharge_bp",
+      "shipping_cost", "cost", "manual_cycle_days", "pay_days"],
+    text: ["status", "code", "name", "group_code", "sku", "task_group", "action", "channel", "kind", "method"],
+    time: ["contacted_at", "created_at", "paid_on", "delivered_at"],
+    bool: ["repeat", "is_deposit", "is_active"],
+  };
+  // Mã (id, *_id): chuỗi không rỗng (máy chủ thật trả uuid; không đòi đúng dạng uuid để không chặn nhầm khi khóa là mã chữ như sku).
+  const FIELD_CHECK = { uuid: isText, int: isMoneyInt, text: isText,
+    time: v => typeof v === "string" && !Number.isNaN(Date.parse(v)), bool: v => typeof v === "boolean" };
+  // Kiểu khóa "id" theo từng bảng, lấy từ migration (Codex 0785853..27d793e lỗi 3, 18/12/2026): các bảng dưới có khóa số
+  // (bigint/smallint identity), id là số nguyên dương; bảng còn lại khóa uuid (chuỗi). category_id trỏ tới expense_categories (số).
+  const NUM_ID_TABLES = ["settings", "product_costs", "group_prices", "payment_allocations", "order_line_costs", "expense_categories",
+    "month_closes", "backup_log", "audit_log"];
+  const typeOfField = (k, table) => k === "id" && table && NUM_ID_TABLES.includes(table) ? "posint"
+    : Object.keys(FIELD_TYPES).find(ty => FIELD_TYPES[ty].includes(k)) || null;
+  FIELD_CHECK.posint = v => isMoneyInt(v) && v > 0;
+  // Tập trạng thái hợp lệ theo từng bảng (ràng buộc check của migration; Codex 0785853..27d793e lỗi 8). Hàm ghi một lần
+  // trả trạng thái của bảng nó ghi ("rpc:<tên hàm>").
+  const APPROVAL = ["pending", "approved", "rejected"];
+  const STATUS_SETS = { payments: ["pending", "confirmed", "rejected"], deposit_uses: APPROVAL, refunds: APPROVAL, order_adjustments: APPROVAL,
+    delivery_reversals: APPROVAL, orders: ["draft", "confirmed", "delivered", "cancelled"], customers: ["prospect", "active", "stopped"],
+    "rpc:hh86_ghi_tra_hang": APPROVAL, "rpc:hh86_ghi_huy_giao": APPROVAL };
+  function fieldOk(k, v, table) {
+    if (v === undefined || v === null || v === "") return false;
+    if (typeof v === "number" && !Number.isFinite(v)) return false;
+    if (k === "status" && table && STATUS_SETS[table]) return STATUS_SETS[table].includes(v);
+    const ty = typeOfField(k, table);
+    return ty ? FIELD_CHECK[ty](v) : true;
+  }
+  // one: thao tác cần MỘT đối tượng (.single(), hàm ghi một lần): nhận mảng (kể cả một dòng) là sai cấu trúc -> thiếu mọi trường.
+  function missingFields(data, need, table, one) {
+    if (!need || !need.length) return [];
+    const names = need.map(k => String(k).replace(/\?$/, ""));
+    if (one && Array.isArray(data)) return names;
+    const rows = Array.isArray(data) ? data : [data];
+    if (!rows.length) return names;
+    const miss = new Set();
+    for (const r of rows) need.forEach((spec, i) => {
+      const k = names[i], opt = /\?$/.test(String(spec));
+      if (!r || typeof r !== "object" || Array.isArray(r) || !Object.prototype.hasOwnProperty.call(r, k)) { miss.add(k); return; }
+      const v = r[k];
+      if (opt && v === null) return;
+      if (!fieldOk(k, v, table)) miss.add(k);
+    });
+    return [...miss];
+  }
+
   // Gom dữ liệu thô từ Supabase thành dữ liệu cho 2 màn hình.
   function buildModel(raw, today) {
     const groups = raw.groups.filter(g => g.is_active).map(g => ({
@@ -52,7 +136,9 @@
 
     const promised = {};
     raw.promises.filter(p => p.kind === "price" && p.status === "open" && p.promised_on <= today)
-      .sort((a, b) => a.promised_on < b.promised_on ? -1 : 1)
+      // Thứ tự cố định (Codex d210c5c lỗi 2, 17/12/2026): ngày hứa, rồi lúc ghi, rồi mã; lời hứa sau cùng thắng.
+      // Không phụ thuộc thứ tự máy chủ trả về.
+      .sort((a, b) => cmpStr(a.promised_on, b.promised_on) || cmpStr(a.created_at, b.created_at) || cmpStr(a.id, b.id))
       .forEach(p => { (promised[p.customer_id] = promised[p.customer_id] || {})[p.sku] = { price: p.promised_price, date: p.promised_on }; });
 
     // Giá đã bán cho từng khách (chủ chọn 2aA, 06/12/2026): lấy dòng gần nhất của mỗi sản phẩm trên các đơn không hủy.
@@ -138,8 +224,12 @@
     (raw.lines || []).forEach(l => {
       const target = l.removed_at ? removedBy : linesBy;
       (target[l.order_id] = target[l.order_id] || []).push({ id: l.id, sku: l.sku, unit: l.unit, qty: Number(l.qty_ordered),
-        price: Number(l.unit_price), amount: Number(l.line_amount), removedAt: l.removed_at || null, cost: costOf[l.id] || null });
+        price: Number(l.unit_price), amount: Number(l.line_amount), removedAt: l.removed_at || null, cost: costOf[l.id] || null, createdAt: l.created_at || "" });
     });
+    // Codex 609e71c mục 3 (16/12/2026): thứ tự ổn định, giống máy chủ (tạo lúc, rồi id), không phụ thuộc thứ tự bản ghi trả về.
+    // Codex 19f9b16 mục 2: so giờ theo thời gian thật (tsKey), không so chuỗi theo ngôn ngữ.
+    const byTimeId = ka => (a, b) => { const x = tsKey(ka(a)), y = tsKey(ka(b)); return (x < y ? -1 : x > y ? 1 : 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0); };
+    [linesBy, removedBy].forEach(m => Object.values(m).forEach(list => list.sort(byTimeId(x => x.createdAt))));
     const expBy = {};
     (raw.expenses || []).forEach(e => (expBy[e.order_id] = expBy[e.order_id] || []).push({ id: e.id, kind: e.kind, amount: Number(e.amount),
       note: e.note || "", at: e.created_at }));
@@ -156,12 +246,15 @@
       (adjBy[oid] = adjBy[oid] || []).push({ id: a.id, lineId: a.order_line_id, kind: a.kind, sku: a.sku, price: Number(a.unit_price),
         qty: Number(a.qty_change), goods: Number(a.goods_change), surcharge: Number(a.surcharge_change), reason: a.reason,
         status: a.status, at: a.created_at, by: a.created_by, approvedBy: a.approved_by || null, reasonCode: a.reason_code || null,
-        cost: adjCost[a.id] ? adjCost[a.id].cost : null, unit: unitOfSku[a.sku] || "kg" });
+        approvedAt: a.approved_at || null, cost: adjCost[a.id] ? adjCost[a.id].cost : null, unit: unitOfSku[a.sku] || "kg" });
     });
+    // Codex 609e71c mục 3: điều chỉnh xếp theo thời điểm có hiệu lực (lúc duyệt; chưa duyệt thì lúc ghi), rồi theo id.
+    Object.values(adjBy).forEach(list => list.sort(adjOrder));
     const recBy = {};
     // Khoản nợ đã bỏ (Hủy việc giao, từ 06/12/2026) không phải khoản nợ đang tính của đơn.
     // Khoản nợ phí ship (Bước 3a, 07/12/2026) gắn với đơn nhưng không phải khoản nợ tiền hàng của đơn.
-    (raw.balances || []).forEach(b => { if (b.order_id && !b.voided_at && b.source_kind !== "fee") recBy[b.order_id] = b; });
+    // Khoản nợ tiền hàng hỏng khách chịu (Bước 3b, 11/12/2026) cũng gắn với đơn nhưng không phải khoản nợ tiền hàng của đơn.
+    (raw.balances || []).forEach(b => { if (b.order_id && !b.voided_at && b.source_kind !== "fee" && b.source_kind !== "damage") recBy[b.order_id] = b; });
     // Cước gửi/hoàn của từng đơn (cũ trước, mới sau), kèm khoản nợ phí (trường hợp HH86 trả hộ, khách chịu).
     const feeOfShip = {}, balById = Object.fromEntries((raw.balances || []).map(b => [b.id, b]));
     (raw.feeLinks || []).forEach(f => { if (f.shipping_id && balById[f.id]) feeOfShip[f.shipping_id] = balById[f.id]; });
@@ -175,13 +268,31 @@
         fee: fb ? { id: fb.id, amount: Number(fb.goods_due), outstanding: Number(fb.total_outstanding), voided: !!fb.voided_at } : null });
     });
     Object.values(shipBy).forEach(list => list.sort((a, b) => (a.at || "").localeCompare(b.at || "")));
+    // Hàng hoàn về của từng đơn (Bước 3b, 11/12/2026), cũ trước. Giá vốn chụp lại chỉ có khi là chủ hoặc kế toán.
+    // Khách chịu ở đơn hủy: khoản nợ damage gắn với dòng.
+    const dmgOfRg = {};
+    (raw.damageLinks || []).forEach(f => { if (f.returned_goods_id && balById[f.id]) dmgOfRg[f.returned_goods_id] = balById[f.id]; });
+    const rgCost = raw.rgCosts || {};
+    const rgBy = {};
+    (raw.returned || []).forEach(g => {
+      const db = dmgOfRg[g.id];
+      (rgBy[g.order_id] = rgBy[g.order_id] || []).push({ id: g.id, orderId: g.order_id, lineId: g.order_line_id, adjustmentId: g.adjustment_id || null,
+        reversalId: g.reversal_id || null, sku: g.sku, unit: g.unit, qty: Number(g.qty), condition: g.condition, payer: g.payer || null,
+        chargeAdjustmentId: g.charge_adjustment_id || null, cost: rgCost[g.id] === null || rgCost[g.id] === undefined ? null : Number(rgCost[g.id]),
+        date: g.recorded_on, at: g.created_at, by: g.created_by || null, note: g.note || "",
+        voidedAt: g.voided_at || null, voidedBy: g.voided_by || null, voidReason: g.void_reason || "",
+        damage: db ? { id: db.id, goods: Number(db.goods_due), amount: Number(db.goods_due) + Number(db.surcharge_due || 0),
+          outstanding: Number(db.total_outstanding), voided: !!db.voided_at } : null });
+    });
+    Object.values(rgBy).forEach(list => list.sort((a, b) => (a.at || "").localeCompare(b.at || "")));
     // Yêu cầu Hủy việc giao của từng đơn (cũ trước, mới sau).
     const revBy = {};
     (raw.reversals || []).forEach(r => (revBy[r.order_id] = revBy[r.order_id] || []).push({ id: r.id, kind: r.kind, reason: r.reason,
       reasonCode: r.reason_code || null, cancelKind: r.cancel_kind || null,
       status: r.status, at: r.created_at, by: r.created_by, decidedAt: r.decided_at || null, decidedBy: r.decided_by || null,
       note: r.decision_note || "", monthClosed: !!r.month_closed, oldDeliveredAt: r.old_delivered_at || null, oldDeliveryOn: r.old_delivery_on || null,
-      oldAmount: r.old_amount === null || r.old_amount === undefined ? null : Number(r.old_amount) }));
+      oldAmount: r.old_amount === null || r.old_amount === undefined ? null : Number(r.old_amount),
+      oldShip: Number(r.old_shipping_cost) || 0, oldShipPayer: r.old_shipping_payer || null }));
     Object.values(revBy).forEach(list => list.sort((a, b) => (a.at || "").localeCompare(b.at || "")));
     const payById = Object.fromEntries((raw.payments || []).map(p => [p.id, p]));
     const lastPay = {};
@@ -213,13 +324,17 @@
         discount: Number(o.discount_total || 0),
         lines: linesBy[o.id] || [], removedLines: removedBy[o.id] || [], adjustments: adjBy[o.id] || [],
         cancelRequestedAt: o.cancel_requested_at || null, cancelRequestedBy: o.cancel_requested_by || null,
+        // Người hủy (14/12/2026): máy chủ ghi lúc đơn chuyển sang Đã hủy; trống = máy chủ tự hủy hoặc đơn cũ không tìm được.
+        cancelledBy: o.status === "cancelled" ? o.cancelled_by || null : null,
         cancelReason: o.cancel_reason || null, proposedBp: o.proposed_surcharge_bp ?? null, customerId: o.customer_id,
         // Bước 3a: mã lý do hủy, loại hủy, giờ hủy. Đơn hủy qua "Hủy việc giao" trước khi có cột giờ hủy: lấy giờ duyệt yêu cầu.
         cancelReasonCode: o.cancel_reason_code || null, cancelKind: o.cancel_kind || null,
         cancelledAt: o.status !== "cancelled" ? null : (o.cancelled_at || ((revBy[o.id] || []).filter(r => r.kind === "cancel_order" && r.status === "approved")
           .map(r => r.decidedAt).filter(Boolean).sort().pop()) || null),
         shippings: shipBy[o.id] || [],
+        returned: rgBy[o.id] || [],
         due: r ? r.due_on : null, outstanding: out, paid: r ? Number(r.goods_paid) + Number(r.surcharge_paid) : 0,
+        // Tiền phải thu sau điều chỉnh theo công nợ (dùng để kiểm chéo với phiếu, Codex d210c5c lỗi 1, 17/12/2026).
         paidFullOn: r && out <= 0 ? (lastPay[r.id] || null) : null,
         released: releasedBy[o.id] || 0,
         reversals: revBy[o.id] || [], pendingReversal: (revBy[o.id] || []).find(r => r.status === "pending") || null,
@@ -310,6 +425,8 @@
     over = over || {};
     const costOfLine = l => over[l.id] !== undefined ? over[l.id] : (l.cost ? l.cost.cost : null);
     const items = o.lines.map(l => ({ qty: l.qty, unit: l.unit, amount: l.amount, cost: costOfLine(l) }));
+    // Codex 5ebca6e mục 1: đơn có tiền hàng mà không có dòng nào là dữ liệu thiếu (bị cắt), không tính lãi (N/A).
+    if (!o.lines.length && o.goods) items.push({ qty: 0, unit: "kg", amount: 0, cost: null });
     let revenue = o.goods;
     const lineById = Object.fromEntries(o.lines.map(l => [l.id, l]));
     (o.adjustments || []).filter(a => a.status === "approved").forEach(a => {
@@ -338,9 +455,24 @@
       m = mm === 12 ? `${y + 1}-01` : `${y}-${pad2(mm + 1)}`;
     }
     const rows = Object.fromEntries(months.map(m => [m, { month: m, orders: 0, revenue: 0, cost: 0, expenses: 0, missing: 0,
-      cancelled: 0, cancelledExp: 0, returnShip: 0, fee: 0 }]));
+      cancelled: 0, cancelledExp: 0, returnShip: 0, undoneShip: 0, fee: 0, discard: 0, dmgRev: 0, dmgCost: 0 }]));
     const inRange = d => d && d >= from && d <= to ? rows[d.slice(0, 7)] : null;
     D.customers.forEach(c => c.orders.forEach(o => {
+      // Hàng hoàn về (Bước 3b): theo ngày ghi. HH86 chịu → "Hàng hoàn hỏng"; khách chịu ở đơn hủy (cả đơn đã hủy) → tiền hàng và giá vốn phần đó.
+      // Khách chịu khi trả hàng: điều chỉnh "Khách chịu hàng hỏng" đã nằm trong lãi của đơn.
+      (o.returned || []).forEach(g => {
+        if (g.voidedAt || g.condition !== "discard") return;
+        const rr = inRange(g.date); if (!rr) return;
+        if (g.payer === "shop") { if (g.cost === null) rr.missing++; else rr.discard += lineAmount(g.qty, g.cost); }
+        else if (g.damage && !g.damage.voided) { rr.dmgRev += g.damage.goods; if (g.cost === null) rr.missing++; else rr.dmgCost += lineAmount(g.qty, g.cost); }
+        // Ca biên (14/12/2026): đơn đã hủy, phần khách chịu bằng 0 (chiết khấu 100%) nên không có khoản nợ riêng; giá vốn vẫn tính, như máy chủ.
+        else if (!g.damage && o.status === "cancelled" && g.payer === "customer" && g.chargeAdjustmentId) { if (g.cost === null) rr.missing++; else rr.dmgCost += lineAmount(g.qty, g.cost); }
+      });
+      // Cước chiều đi của lần giao bị "Đưa về chưa giao" (soát chéo mục 15): theo ngày duyệt, như máy chủ.
+      (o.reversals || []).forEach(rv => {
+        if (rv.kind !== "undo_delivery" || rv.status !== "approved" || !rv.oldShip) return;
+        const rr = inRange(rv.decidedAt ? todayLocal(new Date(rv.decidedAt)) : null); if (rr) rr.undoneShip += rv.oldShip;
+      });
       // Đơn đã hủy (Bước 3a): cước mất (chiều đi HH86 trả) và chi phí phát sinh tính vào tháng của ngày hủy.
       if (o.status === "cancelled") {
         const r = inRange(o.cancelledAt ? todayLocal(new Date(o.cancelledAt)) : null); if (!r) return;
@@ -360,10 +492,12 @@
       if (x.payer_case === "shop_billed") r.fee += Number(x.amount);
     });
     return months.map(m => {
-      const r = rows[m], ok = !r.missing, all = r.expenses + r.cancelledExp + r.returnShip;
-      return { month: m, orders: r.orders, revenue: r.revenue, fee: r.fee, cost: ok ? r.cost : null, gross: ok ? r.revenue - r.cost : null,
-        expenses: all, deliveredExpenses: r.expenses, cancelled: r.cancelled, cancelledExp: r.cancelledExp, returnShip: r.returnShip,
-        totalCost: ok ? r.cost + all : null, profit: ok ? r.revenue + r.fee - r.cost - all : null, missing: r.missing };
+      const r = rows[m], ok = !r.missing, all = r.expenses + r.cancelledExp + r.returnShip + r.undoneShip;
+      const revenue = r.revenue + r.dmgRev, cost = r.cost + r.dmgCost;
+      return { month: m, orders: r.orders, revenue, fee: r.fee, cost: ok ? cost : null, gross: ok ? revenue - cost : null,
+        expenses: all, deliveredExpenses: r.expenses, cancelled: r.cancelled, cancelledExp: r.cancelledExp, returnShip: r.returnShip, undoneShip: r.undoneShip,
+        discard: r.discard, dmgRev: r.dmgRev, dmgCost: r.dmgCost,
+        totalCost: ok ? cost + all + r.discard : null, profit: ok ? revenue + r.fee - cost - all - r.discard : null, missing: r.missing };
     });
   }
 
@@ -481,22 +615,115 @@
 
   // Phần 2: trả hàng, giao nhầm quá 30 ngày kể từ ngày thực giao thì chỉ chủ duyệt (máy chủ cũng chặn).
   // Đúng 30 ngày vẫn trong hạn. deliveredDate: ngày giao theo giờ Việt Nam (yyyy-mm-dd).
-  const RETURN_DAYS = 30;
-  function isLateAdjustment(kind, deliveredDate, today) {
+  // Hạn trả hàng (ngày) kể từ lần giao sau cùng: lấy từ Cài đặt (settings.return_days, 11/12/2026); số này chỉ là mặc định.
+  const RETURN_DAYS = 14;
+  // Soát chéo mục 7: xét hạn trả theo ngày người bán ghi (giờ Việt Nam); chưa ghi thì theo hôm nay.
+  function lateCheckDate(recordedAt, today) { return recordedAt ? todayLocal(new Date(recordedAt)) : today; }
+  // Soát chéo mục 11: số tiền "đã trả ngay" sẽ gửi; 0 nghĩa là không gửi khoản thu (tổng phải trả bằng 0).
+  function paidNowAmount(paidAmount, grandTotal) {
+    const v = Math.round(Number(paidAmount === null || paidAmount === undefined ? grandTotal : paidAmount));
+    return Number.isFinite(v) && v > 0 ? v : 0;
+  }
+  function isLateAdjustment(kind, deliveredDate, today, days) {
     if (kind !== "return" && kind !== "wrong_item") return false;
     if (!deliveredDate) return false;
-    return daysBetween(deliveredDate, today) > RETURN_DAYS;
+    return daysBetween(deliveredDate, today) > (days || RETURN_DAYS);
+  }
+  // Hàng hoàn về (Bước 3b, 11/12/2026). Gợi ý "ai chịu" hàng hỏng theo lý do trả: Hàng lỗi, Giao trễ → HH86;
+  // Khách đổi ý, Không nhận hoặc không nghe máy, Sai địa chỉ → khách; Khác hoặc không có mã → chủ chọn ("").
+  function suggestPayer(code) {
+    if (code === "defective" || code === "late") return "shop";
+    if (code === "changed_mind" || code === "no_answer" || code === "wrong_address") return "customer";
+    return "";
+  }
+  // Các nguồn ghi được hàng hoàn về của một đơn: lần trả hàng đã duyệt, lần Hủy việc giao đã duyệt,
+  // đơn hủy "giao không thành" thẳng. Mỗi nguồn kèm các dòng đơn ghi được và số lượng còn ghi được.
+  function returnSources(o) {
+    const live = (o.returned || []).filter(g => !g.voidedAt);
+    const usedOf = (lineId, adj, rev) => live.filter(g => g.lineId === lineId && (g.adjustmentId || null) === adj && (g.reversalId || null) === rev)
+      .reduce((x, g) => x + g.qty, 0);
+    const round3 = x => Math.round(x * 1000) / 1000;
+    const out = [];
+    (o.adjustments || []).filter(a => a.kind === "return" && a.status === "approved").forEach(a => {
+      const cap = Math.abs(a.qty);
+      out.push({ key: "a:" + a.id, type: "return", adjustmentId: a.id, reversalId: null, code: a.reasonCode || "", at: a.at,
+        lines: [{ lineId: a.lineId, sku: a.sku, unit: a.unit, cap, left: round3(cap - usedOf(a.lineId, a.id, null)) }] });
+    });
+    const lines = rev => (o.lines || []).map(l => ({ lineId: l.id, sku: l.sku, unit: l.unit, cap: l.qty, left: round3(l.qty - usedOf(l.id, null, rev)) }));
+    (o.reversals || []).filter(r => r.status === "approved").forEach(r => {
+      out.push({ key: "r:" + r.id, type: r.kind, adjustmentId: null, reversalId: r.id, code: r.reasonCode || "", at: r.decidedAt || r.at, lines: lines(r.id) });
+    });
+    if (o.status === "cancelled" && o.cancelKind === "failed_delivery"
+        && !(o.reversals || []).some(r => r.kind === "cancel_order" && r.status === "approved")) {
+      out.push({ key: "o:" + o.id, type: "failed", adjustmentId: null, reversalId: null, code: o.cancelReasonCode || "", at: o.cancelledAt, lines: lines(null) });
+    }
+    return out;
+  }
+  // Nhãn "Chưa ghi hàng về": lần trả hàng đã duyệt hoặc đơn hủy giao không thành từ mốc áp dụng (since) mà chưa ghi dòng nào.
+  // Lần "Đưa về chưa giao" và hủy trước giao không cần nhãn (thường hàng không đi đâu).
+  function missingReturned(o, since) {
+    if (!since) return false;
+    const live = (o.returned || []).filter(g => !g.voidedAt);
+    return returnSources(o).some(sc => {
+      if (sc.type !== "return" && sc.type !== "failed" && !(sc.type === "cancel_order" && o.cancelKind === "failed_delivery")) return false;
+      // Mốc từ máy chủ có thể dạng "2026-12-11 10:00:00+00" hoặc "2026-12-11T10:00:00.1+00:00": đưa về dạng đọc được.
+      const at = Date.parse(sc.at || ""), from = Date.parse(String(since).replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00"));
+      if (!(at >= from)) return false;
+      return !live.some(g => (g.adjustmentId || null) === sc.adjustmentId && (g.reversalId || null) === sc.reversalId);
+    });
   }
 
   // Gom các điều chỉnh ghi cùng lúc (giao nhầm = 2 dòng: trừ hàng sai, cộng hàng đúng) thành một việc.
   function adjustmentGroups(list) {
     const g = {};
     (list || []).forEach(a => {
-      const k = a.lineId + "|" + a.kind + "|" + a.at;
+      // Codex 15/12/2026: một nhóm = một lần gửi (cùng loại, cùng người gửi, cùng giờ ghi), không tách theo dòng.
+      // "Sửa ghi sai" dòng gộp ghi vào nhiều dòng nguồn trong một lần: phải duyệt hoặc từ chối cùng nhau (máy chủ cũng chặn duyệt lẻ).
+      const k = a.kind + "|" + a.at + "|" + (a.by || "");
       (g[k] = g[k] || { key: k, lineId: a.lineId, kind: a.kind, at: a.at, by: a.by, reason: a.reason, status: a.status, rows: [], goods: 0, surcharge: 0 });
       g[k].rows.push(a); g[k].goods += a.goods; g[k].surcharge += a.surcharge;
     });
     return Object.values(g).sort((a, b) => (a.at || "").localeCompare(b.at || ""));
+  }
+
+  // Thẻ "Dòng thời gian" của một khách (Bước 3b Phần 2, 11/12/2026): gom mọi việc đã có trong dữ liệu đang tải, không thêm bảng.
+  // Mỗi việc: { type, date (ngày theo giờ Việt Nam, hoặc ngày trả tiền), at (giờ ghi, để xếp trong ngày), ... }.
+  // Dữ liệu đã lọc theo quyền người xem ở máy chủ, nên ai thấy gì theo đúng quyền hiện tại.
+  function customerEvents(D, c) {
+    const out = [], day = at => at ? dateOf(at) : null;
+    const add = (type, at, extra, date) => { const d = date || day(at); if (d) out.push(Object.assign({ type, date: d, at: at || "" }, extra)); };
+    (c.orders || []).forEach(o => {
+      add("order", o.createdAt, { o }, o.createdAt ? null : o.orderedOn);
+      if (o.deliveredAt) add("delivered", o.deliveredAt, { o });
+      if (o.cancelRequestedAt && o.status !== "cancelled") add("cancelRequest", o.cancelRequestedAt, { o });
+      const viaRev = (o.reversals || []).some(r => r.kind === "cancel_order" && r.status === "approved");
+      if (o.status === "cancelled" && !viaRev) add("cancelled", o.cancelledAt, { o });
+      adjustmentGroups(o.adjustments).forEach(g => add("adjustment", g.at, { o, g }));
+      (o.reversals || []).forEach(r => add("reversal", r.at, { o, r }));
+      (o.shippings || []).forEach(x => add("shipping", x.at, { o, x }));
+      (o.returned || []).forEach(g => add("returned", g.at, { o, g }));
+    });
+    const noOf = Object.fromEntries((c.orders || []).map(o => [o.id, o.no]));
+    (D.payments || []).filter(p => p.customer_id === c.id).forEach(p =>
+      add("payment", p.created_at, { p, orderNo: p.order_id ? (noOf[p.order_id] ?? null) : null }, p.paid_on));
+    (c.payments || []).forEach(p => {
+      if (p.release) add("release", p.at, { p }, p.date);
+      else if (p.refund) add("refund", p.at, { p }, p.date);
+    });
+    (D.depositUses || []).filter(u => u.customer_id === c.id).forEach(u =>
+      add("depositUse", u.created_at, { u, orderNo: u.order_id ? (noOf[u.order_id] ?? null) : null }));
+    (D.contacts || []).filter(x => x.customer_id === c.id).forEach(x => add("contact", x.contacted_at, { x }));
+    (D.balanceChecks || []).filter(x => x.customer_id === c.id).forEach(x => add("balanceCheck", x.created_at, { x }));
+    return out.sort((a, b) => b.date.localeCompare(a.date) || b.at.localeCompare(a.at));
+  }
+  // Gom việc theo ngày (mới nhất trước), chỉ lấy n việc đầu. Trả về { days: [{ date, items }], total }.
+  function timelineDays(events, n) {
+    const days = [];
+    events.slice(0, n).forEach(e => {
+      const last = days[days.length - 1];
+      if (last && last.date === e.date) last.items.push(e); else days.push({ date: e.date, items: [e] });
+    });
+    return { days, total: events.length };
   }
 
   // Số đã sửa của đơn đã giao (06/12/2026): dòng đơn + điều chỉnh đã duyệt (giao thiếu, trả hàng, giao nhầm, sửa ghi sai,
@@ -504,22 +731,319 @@
   // Đổi giá (không có số lượng) cộng vào tiền của dòng. Dòng về 0 thì bỏ. unitOf(sku) cho đơn vị của sản phẩm mới.
   // Trả về { rows: [{ key, lineId, sku, unit, qty, price, amount, adjusted }], goods, surcharge, total, adjusted }.
   function effectiveLines(o, unitOf) {
-    const rows = o.lines.map(l => ({ key: l.id, lineId: l.id, sku: l.sku, unit: l.unit, qty: l.qty, price: l.price, amount: l.amount, adjusted: false }));
-    let goods = o.goods, surcharge = o.surcharge, any = false;
-    (o.adjustments || []).filter(a => a.status === "approved").forEach(a => {
-      any = true; goods += a.goods; surcharge += a.surcharge;
-      let r;
-      if (!a.qty) r = rows.find(x => x.lineId === a.lineId);
-      else r = rows.find(x => x.key === a.lineId && x.sku === a.sku && x.price === a.price)
-        || rows.find(x => x.sku === a.sku && x.price === a.price);
+    // sources: số lượng của dòng hiển thị theo từng dòng đơn gốc (dòng gộp từ nhiều dòng gốc vẫn biết phần của mỗi dòng).
+    // fix (Codex b9c7341 mục 5): phần của mỗi dòng gốc được phép bớt bằng Sửa ghi sai (không gồm phần khách chịu). sources: phần hiển thị.
+    const rows = o.lines.map(l => ({ key: l.id, lineId: l.id, sku: l.sku, unit: l.unit, qty: l.qty, price: l.price, amount: l.amount, adjusted: false,
+      sources: { [l.id]: l.qty }, fix: { [l.id]: l.qty } }));
+    // Như máy chủ (Codex b324109, 16/12/2026): mỗi sản phẩm trên một dòng dựng lại các mức giá (skuReplay). Phần bớt lấy từ mức bắt đầu,
+    // tràn sang mức kế tiếp; mỗi phần có tiền sau chiết khấu (số máy chủ) và tiền trước chiết khấu (hiện trên phiếu).
+    // Phần chênh giữa hai số là phần chiết khấu được bớt. Đơn không chiết khấu: hai số bằng nhau.
+    const hasDisc = Number(o.discount || 0) > 0;
+    const pgRound = x => Math.sign(x) * Math.round(Math.abs(x));
+    const lineSku = {}; o.lines.forEach(l => { lineSku[l.id] = l.sku; });
+    // Bộ thử ngẫu nhiên lượt 5 (16/12/2026): đơn đã hủy thì máy chủ không ghi điều chỉnh khi bỏ dòng hàng hỏng khách chịu (quy tắc 14/12),
+    // chỉ bỏ khoản nợ hàng hỏng riêng. Phần khách chịu có dòng hàng hoàn về đã bỏ mà không có điều chỉnh ngược lại: coi như đã bỏ.
+    const all = (o.adjustments || []).filter(a => a.status === "approved");
+    const orphan = a => {
+      if (o.status !== "cancelled" || a.kind !== "customer_bears" || !(a.qty > 0)) return false;
+      const g = (o.returned || []).find(x => x.chargeAdjustmentId === a.id);
+      return !!(g && g.voidedAt) && !all.some(x => x.kind === "customer_bears" && x.qty < 0 && x.lineId === g.lineId && x.at === g.voidedAt && Math.abs(g.qty + x.qty) < 1e-9);
+    };
+    const appr = all.filter(a => !orphan(a)).sort(adjOrder);
+    const parts = new Map();
+    const groups = new Set(appr.filter(a => a.kind !== "customer_bears" && a.qty < 0).map(a => a.lineId + "\u0000" + a.sku));
+    groups.forEach(gk => { const [lid, sku] = gk.split("\u0000"); skuReplay(o, lid, sku).parts.forEach((v, k) => parts.set(k, v)); });
+    const q3 = x => Math.round(x * 1000) / 1000;
+    // Codex b324109 mục 3: "khách chịu" (và bỏ dòng khách chịu) hoàn nguyên đúng phần của LẦN TRẢ NGUỒN, trước và sau chiết khấu, cộng dồn.
+    // Nguồn: dòng hàng hoàn về có "khách chịu" trỏ tới bản ghi này (bỏ dòng: dòng bị bỏ cùng lúc, cùng số lượng);
+    // không tìm được (dữ liệu thiếu) thì lần trả gần nhất trước đó trên cùng dòng, cùng sản phẩm.
+    const srcOf = (a, idx) => {
+      const rg = (o.returned || []).find(g => g.chargeAdjustmentId && (a.qty > 0 ? g.chargeAdjustmentId === a.id
+        : g.voidedAt === a.at && g.lineId === a.lineId && Math.abs(g.qty + a.qty) < 1e-9));
+      const byId = rg && appr.find(x => x.id === rg.adjustmentId);
+      if (byId) return byId;
+      for (let k = idx - 1; k >= 0; k--) { const x = appr[k]; if (x.kind === "return" && x.qty < 0 && x.lineId === a.lineId && x.sku === a.sku) return x; }
+      return null;
+    };
+    const bearsQ = new Map();
+    let goods = o.goods, surcharge = o.surcharge, any = false, discount = Number(o.discount || 0);
+    const rowOf = (lineId, sku, price) => {
+      let r = rows.find(x => x.key === lineId && x.sku === sku && x.price === price) || rows.find(x => x.sku === sku && x.price === price);
       if (!r) {
-        r = { key: "x|" + a.sku + "|" + a.price, lineId: a.lineId, sku: a.sku, unit: unitOf ? unitOf(a.sku) : (a.unit || "kg"), qty: 0, price: a.price, amount: 0, adjusted: true };
+        r = { key: "x|" + sku + "|" + price, lineId, sku, unit: unitOf ? unitOf(sku) : "kg", qty: 0, price, amount: 0, adjusted: true, sources: {}, fix: {} };
         rows.push(r);
       }
-      r.qty = Math.round((r.qty + (a.qty || 0)) * 1000) / 1000; r.amount += a.goods; r.adjusted = true;
+      return r;
+    };
+    const put = (r, lineId, qty, amount, bears) => {
+      r.qty = q3(r.qty + qty); r.amount += amount; r.adjusted = true;
+      if (qty) r.sources[lineId] = q3((r.sources[lineId] || 0) + qty);
+      if (qty && !bears) r.fix[lineId] = q3((r.fix[lineId] || 0) + qty);
+    };
+    appr.forEach((a, idx) => {
+      any = true; goods += a.goods; surcharge += a.surcharge;
+      let gross;
+      if (!a.qty) {                                         // đổi giá: vào mức giá ghi trên bản ghi
+        gross = a.goods;
+        // Bộ ngẫu nhiên lượt 6: mức giá của dòng có thể nằm trong dòng hiển thị gộp của dòng khác (cùng sản phẩm, cùng giá):
+        // tìm theo phần của dòng trong dòng hiển thị (sources), như máy chủ ghi đổi giá vào đúng mức giá đó.
+        const r = rows.find(x => x.sku === lineSku[a.lineId] && x.price === a.price && x.qty > 0 && (x.lineId === a.lineId || (x.sources[a.lineId] || 0) > 0))
+          || rows.find(x => x.lineId === a.lineId && x.sku === lineSku[a.lineId] && x.qty > 0) || rows.find(x => x.lineId === a.lineId);
+        if (r) { r.amount += gross; r.adjusted = true; } else discount -= gross;
+      } else if (a.kind === "customer_bears") {
+        // Codex ab63667 mục 3 (chủ chọn: theo thứ tự tràn): số kg khách chịu cộng dồn trên lần trả nguồn chia theo đúng các phần lần trả đã lấy
+        // (mức sớm nhất trước); mỗi phần vào dòng đúng đơn giá của nó.
+        const src = srcOf(a, idx), sp = src && parts.get(src);
+        if (sp && sp.length) {
+          const before = bearsQ.get(src) || 0, after = q3(before + a.qty);
+          bearsQ.set(src, after);
+          const pcs = bearsPieces(sp, before, after);
+          gross = 0; let net = 0;
+          pcs.forEach((pc, i) => {
+            let g = hasDisc ? pc.gross : pc.net;
+            net += pc.net;
+            if (!hasDisc && i === pcs.length - 1) g += a.goods - pcs.reduce((x, y) => x + y.net, 0);
+            gross += g;
+            put(rowOf(a.lineId, a.sku, pc.price), a.lineId, pc.qty, g, true);
+          });
+        } else {
+          gross = hasDisc ? lineAmount(a.qty, a.price) : a.goods;
+          put(rowOf(a.lineId, a.sku, a.price), a.lineId, a.qty, gross, true);
+        }
+      } else if (a.qty < 0 && parts.get(a) && parts.get(a).length) {   // bớt hàng: theo từng mức (có thể tràn)
+        gross = 0;
+        parts.get(a).forEach(p => { const g = hasDisc ? p.gross : p.net; gross += g; put(rowOf(a.lineId, a.sku, p.price), a.lineId, -p.qty, g); });
+      } else {                                              // thêm hàng; bớt không còn mức nào (dữ liệu cũ): theo số lượng × đơn giá
+        gross = hasDisc ? lineAmount(a.qty, a.price) : a.goods;
+        put(rowOf(a.lineId, a.sku, a.price), a.lineId, a.qty, gross);
+      }
+      discount -= a.goods - gross;
+    });
+    // Dòng số lượng 0 không hiện tiền: phần tiền còn lại (do đổi giá, làm tròn) chuyển sang dòng cùng sản phẩm còn hàng;
+    // không còn dòng nào thì thuộc phần chiết khấu (tổng dòng − chiết khấu vẫn bằng tiền hàng).
+    rows.forEach(r => {
+      if (r.qty !== 0 || r.amount === 0) return;
+      const to = rows.find(x => x !== r && x.qty > 0 && x.sku === r.sku && x.lineId === r.lineId) || rows.find(x => x !== r && x.qty > 0 && x.sku === r.sku);
+      if (to) to.amount += r.amount; else discount -= r.amount;
+      r.amount = 0;
+    });
+    // Một sản phẩm trên một dòng có nhiều mức giá mà một dòng hiển thị bị âm (đổi giá dồn vào dòng gốc rồi trả bớt):
+    // chia lại tổng tiền của sản phẩm đó cho các dòng theo số lượng, như máy chủ tính (giá trị còn lại chia đều theo số lượng).
+    const grp = {};
+    rows.forEach(r => { if (r.qty > 0) (grp[r.lineId + "|" + r.sku] = grp[r.lineId + "|" + r.sku] || []).push(r); });
+    Object.values(grp).forEach(g => {
+      if (g.length < 2 || !g.some(r => r.amount < 0)) return;
+      const total = g.reduce((x, r) => x + r.amount, 0), qty = g.reduce((x, r) => x + r.qty, 0);
+      let left = total;
+      g.forEach((r, i) => { r.amount = i === g.length - 1 ? left : pgRound(total * r.qty / qty); left -= r.amount; });
     });
     const pending = (o.adjustments || []).some(a => a.status === "pending");
-    return { rows: rows.filter(r => r.qty !== 0 || r.amount !== 0), goods, surcharge, total: goods + surcharge, adjusted: any, pending };
+    return { rows: rows.filter(r => r.qty !== 0 || r.amount !== 0), goods, surcharge, discount, total: goods + surcharge, adjusted: any, pending };
+  }
+  // Codex 609e71c mục 1 (16/12/2026): tiền hàng máy chủ sẽ ghi cho một điều chỉnh (cùng công thức với private.bucket_state,
+  // bucket_take, adjust_amounts), để app xem trước đúng số máy chủ lưu. Chưa tính thu thêm.
+  // Phần chiết khấu của một dòng: chia chiết khấu đơn theo tiền dòng, cộng dồn theo thứ tự dòng (như private.line_discount).
+  // round(a × b / c) như numeric của Postgres (làm tròn nửa xa số 0), tính bằng số nguyên lớn để không lệch do số thực. a, b, c là số nguyên.
+  function mulDivRound(a, b, c) {
+    const n = BigInt(Math.round(a)) * BigInt(Math.round(b)), d = BigInt(Math.round(c));
+    const neg = (n < 0n) !== (d < 0n), an = n < 0n ? -n : n, ad = d < 0n ? -d : d;
+    const r = (2n * an + ad) / (2n * ad);
+    return Number(neg ? -r : r);
+  }
+  function lineDiscount(o, lineId) {
+    const d = Number(o.discount || 0), live = o.lines.filter(l => !l.removedAt), tot = live.reduce((x, l) => x + l.amount, 0);
+    if (d <= 0 || tot <= 0) return 0;
+    let cum = 0;
+    for (const l of live) { const before = cum; cum += l.amount; if (l.id === lineId) return mulDivRound(d, cum, tot) - mulDivRound(d, before, tot); }
+    return 0;
+  }
+  // Thứ tự có hiệu lực như máy chủ: lúc duyệt (chưa duyệt thì lúc ghi), lúc ghi, rồi mã.
+  // Codex 19f9b16 mục 2: khóa so thời gian. Máy chủ trả giờ có hoặc không có phần lẻ giây ("…07:00:00+00:00", "…07:00:00.000123+00:00"),
+  // so chuỗi trực tiếp có thể đảo thứ tự. Đổi về giờ UTC, đủ sáu chữ số phần lẻ (giữ micro giây), cùng độ dài, so chuỗi được.
+  // Không đọc được thì giữ nguyên chuỗi (dữ liệu thử cũ).
+  function tsKey(s) {
+    const m = /^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d):(\d\d)(?:\.(\d{1,6}))?(Z|[+-]\d\d(?::?\d\d)?)?$/.exec(String(s || ""));
+    if (!m) return String(s || "");
+    let off = 0;
+    if (m[8] && m[8] !== "Z") { const sg = m[8][0] === "-" ? -1 : 1, d = m[8].slice(1).replace(":", ""); off = sg * (Number(d.slice(0, 2)) * 60 + Number(d.slice(2, 4) || 0)); }
+    const ms = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) - off * 60000;
+    return new Date(ms).toISOString().slice(0, 19) + "." + (m[7] || "").padEnd(6, "0") + "Z";
+  }
+  function adjOrder(a, b) {
+    const ka = tsKey(a.approvedAt || a.at), kb = tsKey(b.approvedAt || b.at);
+    // Lượt 7 (Codex b9c7341): bỏ thứ tự theo loại của lượt 6 (làm sai tiền). Máy chủ cấp cho mỗi điều chỉnh giờ riêng tăng dần
+    // và từ chối dữ liệu trùng giờ mà thứ tự làm đổi số tiền, nên mã chỉ là tiêu chí cuối cho trường hợp không ảnh hưởng tiền.
+    const cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
+    return cmp(ka, kb) || cmp(tsKey(a.at), tsKey(b.at)) || cmp(a.id, b.id);
+  }
+  // Dựng lại các mức giá của một sản phẩm trên một dòng, cùng cách với private.sku_replay của máy chủ (Codex b324109, 16/12/2026).
+  // Mỗi mức: số còn q, giá trị còn sau chiết khấu v (gốc bq, bv), giá trị còn trước chiết khấu g (gốc gbq, gbv), thứ tự tràn t.
+  // Gốc đặt lại khi thêm hàng hoặc đổi giá ở mức đó; phần bớt = làm tròn(gốc × số còn sau / số gốc) − giá trị còn (cộng dồn, không lệch).
+  // parts (Map: bản ghi bớt → các phần lấy ở từng mức). take, price: phần bớt thử (không ghi) bắt đầu ở mức price.
+  function skuReplay(o, lineId, sku, take, price) {
+    const hasDisc = Number(o.discount || 0) > 0, lv = [], parts = new Map();
+    const l = o.lines.find(x => x.id === lineId);
+    if (l && !l.removedAt && l.sku === sku) {
+      const v = l.amount - lineDiscount(o, lineId);
+      lv.push({ price: l.price, q: l.qty, v, bq: l.qty, bv: v, g: l.amount, gbq: l.qty, gbv: l.amount, t: "" });
+    }
+    const appr = (o.adjustments || []).filter(a => a.status === "approved" && a.lineId === lineId && a.sku === sku && a.kind !== "customer_bears").sort(adjOrder);
+    // Codex ab63667 mục 1: mức xuất hiện đúng lúc có hiệu lực lần đầu (lúc duyệt) trong lần dựng lại; duyệt muộn không đổi các lần bớt trước.
+    const add = (p, t) => { const x = { price: p, q: 0, v: 0, bq: 0, bv: 0, g: 0, gbq: 0, gbv: 0, t }; lv.push(x); return x; };
+    const ord = () => lv.slice().sort((x, y) => (x.t < y.t ? -1 : x.t > y.t ? 1 : 0) || x.price - y.price);
+    const m = x => Math.round(x * 1000);
+    const part = (x, pt, net) => {
+      const [val, bq, bv] = net ? [x.v, x.bq, x.bv] : [x.g, x.gbq, x.gbv];
+      if (val <= 0) return 0;
+      if (pt >= x.q - 1e-9) return -val;
+      return bq > 0 ? Math.min(mulDivRound(bv, m(x.q - pt), m(bq)) - val, 0) : Math.min(mulDivRound(val, m(x.q - pt), m(x.q)) - val, 0);
+    };
+    const walk = (startPrice, qty, apply, stored) => {
+      const s0 = lv.find(x => x.price === startPrice), it = s0 ? [s0].concat(ord().filter(x => x !== s0)) : ord();
+      let tk = qty; const out = [];
+      for (const x of it) {
+        if (tk <= 1e-9) break;
+        if (x.q <= 1e-9) continue;
+        const pt = Math.round(Math.min(tk, x.q) * 1000) / 1000, net = part(x, pt, true), gr = hasDisc ? part(x, pt, false) : net;
+        out.push({ x, price: x.price, qty: pt, net, gross: gr });
+        tk = Math.round((tk - pt) * 1000) / 1000;
+      }
+      if (apply) {
+        const sum = out.reduce((s, p) => s + p.net, 0);
+        if (out.length && stored !== undefined) { const last = out[out.length - 1]; last.net += stored - sum; if (!hasDisc) last.gross = last.net; }
+        out.forEach(p => { p.x.v += p.net; p.x.g += p.gross; p.x.q = Math.round((p.x.q - p.qty) * 1000) / 1000; });
+      }
+      return { out, left: tk };
+    };
+    appr.forEach(a => {
+      let x = lv.find(y => y.price === a.price);
+      if (!x && (!a.qty || a.qty > 0)) x = add(a.price, tsKey(a.approvedAt || a.at));
+      if (!a.qty) { x.v += a.goods; x.g += a.goods; if (x.q > 0) { x.bq = x.q; x.bv = x.v; x.gbq = x.q; x.gbv = x.g; } }
+      else if (a.qty > 0) {
+        x.q = Math.round((x.q + a.qty) * 1000) / 1000; x.v += a.goods; x.g += hasDisc ? lineAmount(a.qty, a.price) : a.goods;
+        x.bq = x.q; x.bv = x.v; x.gbq = x.q; x.gbv = x.g;
+      } else parts.set(a, walk(a.price, -a.qty, true, a.goods).out.map(p => ({ price: p.price, qty: p.qty, net: p.net, gross: p.gross })));
+    });
+    let trial = null;
+    if (take > 0) {
+      const avail = lv.reduce((s, x) => s + Math.max(x.q, 0), 0);
+      trial = avail + 1e-9 < take ? null : Math.min(walk(price, take, false).out.reduce((s, p) => s + p.net, 0), 0);
+    }
+    return { levels: ord().map(x => ({ price: x.price, q: x.q, v: x.v, t: x.t })), parts, trial };
+  }
+  // Codex ab63667 mục 3 (chủ chọn: theo thứ tự tràn), như private.removal_value của máy chủ: x đơn vị đầu tiên của một lần bớt
+  // có giá trị F(x) = tổng các phần đầu theo thứ tự đã lấy (phần lấy dở theo tỉ lệ, làm tròn). Trả về các mảnh của đoạn [trước, sau].
+  function bearsPieces(parts, before, after) {
+    const m = x => Math.round(x * 1000), out = [];
+    let s = 0;
+    parts.forEach(p => {
+      const cl = x => Math.min(Math.max(x - s, 0), p.qty);
+      const f = (x, val) => { const c = cl(x); return c >= p.qty - 1e-9 ? -val : c <= 1e-9 ? 0 : -mulDivRound(val, m(c), m(p.qty)); };
+      const dq = Math.round((cl(after) - cl(before)) * 1000) / 1000;
+      if (dq !== 0) out.push({ price: p.price, qty: dq, net: f(after, p.net) - f(before, p.net), gross: f(after, p.gross) - f(before, p.gross) });
+      s = Math.round((s + p.qty) * 1000) / 1000;
+    });
+    return out;
+  }
+  // Tiền hàng (sau chiết khấu, như máy chủ ghi) khi khách chịu thêm qty của lần trả srcId (đã tính các dòng khách chịu đang có).
+  function bearsGoods(o, srcId, qty) {
+    const src = (o.adjustments || []).find(a => a.id === srcId && a.status === "approved" && a.qty < 0); if (!src) return null;
+    const sp = skuReplay(o, src.lineId, src.sku).parts.get(src);
+    const active = (o.returned || []).filter(g => g.adjustmentId === srcId && g.chargeAdjustmentId && !g.voidedAt).reduce((x, g) => x + Number(g.qty), 0);
+    const after = Math.round((active + Number(qty)) * 1000) / 1000, m = x => Math.round(x * 1000);
+    if (!sp || !sp.length) return mulDivRound(src.goods, m(after), m(src.qty)) - mulDivRound(src.goods, m(active), m(src.qty));
+    return bearsPieces(sp, active, after).reduce((x, p) => x + p.net, 0);
+  }
+  // Các mức giá còn hàng ĐÃ DUYỆT của sản phẩm của dòng (Codex b324109 mục 2: không tính yêu cầu bớt đang chờ). Đổi giá chỉ khi còn một mức.
+  function activePrices(o, lineId) {
+    const l = o.lines.find(x => x.id === lineId); if (!l) return [];
+    return skuReplay(o, lineId, l.sku).levels.filter(x => x.q > 1e-9).map(x => x.price).sort((x, y) => x - y);
+  }
+  // Số còn (đã duyệt) của sản phẩm của dòng, mọi mức giá cộng lại: trần cho trả hàng, giao thiếu, giao nhầm (tràn qua các mức).
+  function lineLeft(o, lineId) {
+    const l = o.lines.find(x => x.id === lineId); if (!l) return 0;
+    return Math.round(skuReplay(o, lineId, l.sku).levels.reduce((s, x) => s + Math.max(x.q, 0), 0) * 1000) / 1000;
+  }
+  // Số gốc của một dòng đơn lúc mở ô điều chỉnh (Codex 70a3fe3..ae40cd8 lỗi 4, chủ DUYỆT 20/12/2026), tính ĐÚNG như máy chủ
+  // (private.adjustments_base_check): số lượng = số đặt + mọi thay đổi số lượng đã duyệt hoặc đang chờ duyệt của dòng;
+  // tiền hàng = tiền của dòng + mọi thay đổi tiền hàng đã duyệt hoặc đang chờ duyệt. Số lượng cộng theo phần nghìn (số nguyên),
+  // gửi dạng chuỗi 3 chữ số thập phân để máy chủ so đúng từng phần nghìn. Không có dòng thì null.
+  // Codex 70a3fe3..ae40cd8 lỗi 6: số lượng nhập (kg, miếng) đổi CHÍNH XÁC về 3 chữ số thập phân như cột numeric(12, 3) của máy chủ
+  // (nửa làm tròn ra xa số 0, như PostgreSQL). Nhận mọi dạng ô số chấp nhận: "0.5005", ".5005", "5.005e-1", "+0.5", "5005e-4";
+  // tính trên chuỗi chữ số (BigInt), không qua phép nhân số thực (0,5005 × 1000 = 500,4999… làm tròn sai thành 0,5).
+  // Trả về số (Number); chuỗi rỗng hoặc không phải số thì NaN. Dùng chung cho mọi màn nhập số lượng.
+  function qty3(x) { return roundQty(x, 3); }
+  // R03 (Codex soát ae40cd8..f9b676b): hàng bán theo miếng làm tròn MỘT lần về số nguyên trên đúng số người dùng nhập (nửa lên):
+  // 1.4999 → 1, 1.5 → 2. Không làm tròn 3 chữ số trước (1.4999 → 1,5 → 2 là làm tròn hai lần).
+  function qtyWhole(x) { return roundQty(x, 0); }
+  // Làm tròn chính xác về d chữ số thập phân (nửa ra xa số 0, như PostgreSQL) trên chuỗi chữ số; NaN nếu không phải số.
+  function roundQty(x, d) {
+    if (x === null || x === undefined) return NaN;
+    if (typeof x === "number" && !Number.isFinite(x)) return NaN;
+    const str = String(x).trim();
+    const m = /^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(str);
+    if (!m || !(m[2] + (m[3] || ""))) return NaN;
+    const digits = (m[2] + (m[3] || "")).replace(/^0+(?=\d)/, "");
+    const e = (m[4] ? Number(m[4]) : 0) - (m[3] || "").length + d;   // giá trị × 10^d = digits × 10^e
+    if (!Number.isSafeInteger(e) || e > 30) return NaN;
+    let k = BigInt(digits);
+    if (e >= 0) k *= 10n ** BigInt(e);
+    else if (-e > digits.length + 1) k = 0n;
+    else { const p = 10n ** BigInt(-e), r = k % p; k = k / p; if (2n * r >= p) k += 1n; }
+    const s = k.toString().padStart(d + 1, "0"), v = d ? Number(s.slice(0, -d) + "." + s.slice(-d)) : Number(s);
+    return m[1] === "-" && v !== 0 ? -v : v;
+  }
+  function lineBase(o, lineId) {
+    const l = (o.lines || []).concat(o.removedLines || []).find(x => x.id === lineId); if (!l) return null;
+    let q = Math.round(Number(l.qty) * 1000), g = Number(l.amount);
+    (o.adjustments || []).forEach(a => {
+      if (a.lineId === lineId && (a.status === "approved" || a.status === "pending")) { q += Math.round(Number(a.qty) * 1000); g += Number(a.goods); }
+    });
+    return { qty: (q < 0 ? "-" : "") + Math.floor(Math.abs(q) / 1000) + "." + String(Math.abs(q) % 1000).padStart(3, "0"), goods: g };
+  }
+  // Codex cb1b061 (16/12/2026, chủ duyệt "mỗi dòng một giá"), như private.line_one_price_check của máy chủ: sau khi ghi các bản ghi rows
+  // ({ order_line_id, kind, sku, unit_price, qty_change }), mỗi sản phẩm trên một dòng có thêm hàng chỉ còn MỘT mức giá còn hàng.
+  // Sửa giá cả dòng (bớt hết giá cũ, thêm giá mới) vẫn được. Có vi phạm thì trả true.
+  // Codex dcef83a mục 1: kiểm hai trạng thái như máy chủ: đã duyệt thực tế (khi có phần thêm đã duyệt) và giả định duyệt hết phần chờ.
+  // Bản ghi không ghi trạng thái là yêu cầu chờ duyệt (máy chủ tự để chờ khi người gửi không đủ quyền).
+  function onePriceViolation(o, rows) {
+    const appr = rows.filter(r => r.status === "approved");
+    if (appr.some(r => r.kind !== "price_change" && r.kind !== "customer_bears" && Number(r.qty_change) > 0) && onePriceCheck(o, appr, appr)) return true;
+    return onePriceCheck(o, rows, rows);
+  }
+  function onePriceCheck(o, rows, keyRows) {
+    const keys = new Set();
+    keyRows.forEach(r => { if (r.kind !== "price_change" && r.kind !== "customer_bears" && Number(r.qty_change) > 0) keys.add(r.order_line_id + "\u0000" + r.sku); });
+    for (const k of keys) {
+      const [lid, sku] = k.split("\u0000"), lv = skuReplay(o, lid, sku).levels.map(x => ({ price: x.price, q: x.q }));
+      rows.filter(r => r.order_line_id === lid && (r.sku || (o.lines.find(l => l.id === lid) || {}).sku) === sku && r.kind !== "price_change" && r.kind !== "customer_bears")
+        .forEach(r => {
+          let q = Number(r.qty_change);
+          if (q > 0) { const x = lv.find(y => y.price === r.unit_price); if (x) x.q += q; else lv.push({ price: r.unit_price, q }); return; }
+          q = -q;
+          const s0 = lv.find(y => y.price === r.unit_price && y.q > 1e-9), it = s0 ? [s0].concat(lv.filter(y => y !== s0)) : lv;
+          for (const x of it) { if (q <= 1e-9) break; const tk = Math.min(q, Math.max(x.q, 0)); x.q -= tk; q -= tk; }
+        });
+      if (lv.filter(x => x.q > 1e-9).length > 1) return true;
+    }
+    return false;
+  }
+  // row: { lineId, kind, sku, price, qty }. Phần bớt không ghi đơn giá: bắt đầu từ mức thêm sớm nhất còn hàng, tràn sang mức kế tiếp.
+  function adjustGoods(o, row) {
+    const l = o.lines.find(x => x.id === row.lineId); if (!l) return null;
+    const sku = row.sku || l.sku, qty = Number(row.qty);
+    if (row.kind === "price_change") return Math.round(Number(row.goods));
+    if (qty < 0) {
+      const rp = skuReplay(o, l.id, sku);
+      let price = row.price;
+      if (price === undefined || price === null) { const f = rp.levels.find(x => x.q > 1e-9); price = f ? f.price : l.price; }
+      const tr = skuReplay(o, l.id, sku, -qty, price).trial;
+      return tr === null ? Math.min(lineAmount(qty, price), 0) : tr;
+    }
+    const price = row.price === undefined || row.price === null ? l.price : row.price;
+    let g = lineAmount(qty, price);
+    if (row.kind === "entry_fix" && l.amount > 0) { const ld = lineDiscount(o, l.id); if (ld > 0) g -= mulDivRound(g, ld, l.amount); }
+    return g;
   }
   // Số kg đã giao của một đơn, theo số đã sửa (B, 06/12/2026): dùng chung cho báo cáo, hồ sơ khách, Chờ duyệt.
   function effKg(o) {
@@ -586,6 +1110,155 @@
       byProduct: Object.entries(byP).map(([sku, v]) => ({ sku, kg: r3(v.kg), pieces: v.pieces })).filter(p => p.kg || p.pieces).sort((a, b) => b.kg - a.kg || b.pieces - a.pieces),
     };
   }
+
+  // Danh sách đơn (Bước 3c phần A, 14/12/2026): đơn trong [from, to] theo bộ lọc.
+  // Ngày của đơn: đã giao → ngày giao; đã hủy → ngày hủy theo giờ Việt Nam (thiếu thì ngày giao hẹn); chờ giao → ngày hẹn giao
+  // (thiếu thì ngày đặt đơn). Bộ lọc: delivered, pending, cancelled, changed (có điều chỉnh, trả hàng, Hủy việc giao hoặc hàng hoàn về), all.
+  // "loss" (17/12/2026, chủ duyệt): đơn đã giao có lãi âm (chỉ chủ thấy nút này; người không có giá vốn thì không đơn nào lỗ).
+  const ORDER_FILTERS = ["delivered", "pending", "cancelled", "changed", "all", "loss"];
+  function orderKind(o) { return o.status === "delivered" ? "delivered" : o.status === "cancelled" ? "cancelled" : "pending"; }
+  function orderChanged(o) { return (o.adjustments || []).length > 0 || (o.reversals || []).length > 0 || (o.returned || []).length > 0; }
+  function orderListDay(o) {
+    if (o.status === "cancelled") return o.cancelledAt ? todayLocal(new Date(o.cancelledAt)) : o.deliveryOn;
+    if (o.status === "delivered") return o.deliveryOn;
+    return o.deliveryOn || o.orderedOn || (o.createdAt ? todayLocal(new Date(o.createdAt)) : null);
+  }
+  function orderList(D, from, to, filter) {
+    const f = ORDER_FILTERS.includes(filter) ? filter : "delivered", byDay = {};
+    D.customers.forEach(c => c.orders.forEach(o => {
+      const kind = orderKind(o);
+      if (f === "changed" ? !orderChanged(o) : f === "loss" ? kind !== "delivered" : f !== "all" && f !== kind) return;
+      const day = orderListDay(o);
+      if (!day || day < from || day > to) return;
+      // Lãi của đơn đã giao: cùng số với "Giá vốn & lãi" của đơn; thiếu giá vốn thì null (N/A, không coi là lỗ).
+      const profit = kind === "delivered" ? orderProfit(D, o).profit : null;
+      if (f === "loss" && !(profit !== null && profit < 0)) return;
+      const ef = effectiveLines(o), okg = effKg(o);
+      const d = (byDay[day] = byDay[day] || { day, orders: [], kg: 0, goods: 0 });
+      d.orders.push({ customerId: c.id, order: o, kind, changed: orderChanged(o), kg: okg, goods: ef.goods, total: ef.total, rows: ef.rows, adjusted: ef.adjusted, pending: ef.pending, profit });
+      d.kg += okg; d.goods += ef.goods;
+    }));
+    const r3 = v => Math.round(v * 1000) / 1000;
+    const days = Object.values(byDay).map(d => Object.assign(d, { kg: r3(d.kg), orders: d.orders.sort((a, b) => b.order.no - a.order.no) }))
+      .sort((a, b) => b.day.localeCompare(a.day));
+    return { filter: f, days, count: days.reduce((x, d) => x + d.orders.length, 0) };
+  }
+
+  // Lãi lỗ các đơn giao trong kỳ (17/12/2026, chủ duyệt; chỉ chủ thấy). Theo ngày giao của từng đơn, mỗi đơn đúng số "Giá vốn & lãi".
+  // Không thay cho "Lãi theo tháng": số đó còn tính hàng hoàn hỏng, cước gửi/hoàn, chi phí đơn hủy theo ngày ghi.
+  // total: cộng lãi các đơn đủ giá vốn; lossN, loss: số đơn lỗ và tổng lỗ (số dương); missing: số đơn thiếu giá vốn (không cộng).
+  function periodOrderProfit(D, from, to) {
+    let total = 0, n = 0, lossN = 0, loss = 0, missing = 0;
+    D.customers.forEach(c => c.orders.forEach(o => {
+      if (o.status !== "delivered" || !o.deliveryOn || o.deliveryOn < from || o.deliveryOn > to) return;
+      n++;
+      const p = orderProfit(D, o).profit;
+      if (p === null) { missing++; return; }
+      total += p;
+      if (p < 0) { lossN++; loss += -p; }
+    }));
+    return { total, orders: n, lossN, loss, missing };
+  }
+
+  // Báo cáo "Đơn hủy và hoàn" (Bước 3c phần B, 14/12/2026) cho kỳ [from, to]. Ba danh sách, mỗi thứ theo đúng ngày mà "Lãi theo tháng" dùng:
+  //  - events: lần hủy đơn (theo ngày hủy), lần trả hàng đã duyệt (theo ngày ghi), lần "Đưa về chưa giao" đã duyệt (theo ngày duyệt).
+  //  - shippings: cước gửi/hoàn chưa bỏ (theo ngày ghi cước).  - returned: hàng hoàn về chưa bỏ (theo ngày ghi hàng về).
+  // Tổng: cước HH86 trả = "cước gửi/hoàn" của lãi tháng; chi phí đơn hủy = "cước mất và chi phí của đơn hủy"; hàng hỏng HH86 chịu = "Hàng hoàn hỏng".
+  function cancelReturnReport(D, from, to) {
+    const inR = d => !!d && d >= from && d <= to, events = [], shippings = [], returned = [];
+    D.customers.forEach(c => c.orders.forEach(o => {
+      const rv = (o.reversals || []).filter(r => r.kind === "cancel_order" && r.status === "approved").pop();
+      if (o.status === "cancelled") {
+        const d = o.cancelledAt ? todayLocal(new Date(o.cancelledAt)) : null;
+        if (inR(d)) {
+          const exp = (o.expenses || []).reduce((x, e) => x + e.amount, 0);
+          events.push({ type: rv ? "cancel_delivered" : (o.cancelKind || "cancelled"), date: d, at: o.cancelledAt, customerId: c.id, order: o,
+            reasonCode: (rv ? rv.reasonCode : o.cancelReasonCode) || "", reason: (rv ? rv.reason : o.cancelReason) || "",
+            goods: rv && rv.oldAmount !== null && rv.oldAmount !== undefined ? rv.oldAmount : o.goods,
+            lostShip: o.shippingCost || 0, otherExp: exp, cost: (o.shippingCost || 0) + exp });
+        }
+      }
+      const byAt = {};
+      (o.adjustments || []).filter(a => a.kind === "return" && a.status === "approved").forEach(a => { (byAt[a.at] = byAt[a.at] || []).push(a); });
+      Object.entries(byAt).forEach(([at, rows]) => {
+        const d = at ? todayLocal(new Date(at)) : null; if (!inR(d)) return;
+        events.push({ type: "return", date: d, at, customerId: c.id, order: o, reasonCode: rows[0].reasonCode || "", reason: rows[0].reason || "",
+          goods: -rows.reduce((x, a) => x + a.goods, 0), lostShip: 0, otherExp: 0, cost: 0 });
+      });
+      (o.reversals || []).filter(r => r.kind === "undo_delivery" && r.status === "approved").forEach(r => {
+        const at = r.decidedAt || r.at, d = at ? todayLocal(new Date(at)) : null; if (!inR(d)) return;
+        events.push({ type: "undo_delivery", date: d, at, customerId: c.id, order: o, reasonCode: r.reasonCode || "", reason: r.reason || "",
+          goods: r.oldAmount || 0, lostShip: r.oldShip || 0, otherExp: 0, cost: r.oldShip || 0 });
+      });
+      (o.shippings || []).forEach(x => { if (!x.voidedAt && inR(x.date)) shippings.push({ customerId: c.id, order: o, x }); });
+      (o.returned || []).forEach(g => {
+        if (g.voidedAt || !inR(g.date)) return;
+        returned.push({ customerId: c.id, order: o, g, value: g.cost === null ? null : lineAmount(g.qty, g.cost) });
+      });
+    }));
+    const byTime = (a, b) => b.date.localeCompare(a.date) || String(b.at || "").localeCompare(String(a.at || ""));
+    events.sort(byTime);
+    shippings.sort((a, b) => b.x.date.localeCompare(a.x.date) || String(b.x.at || "").localeCompare(String(a.x.at || "")));
+    returned.sort((a, b) => b.g.date.localeCompare(a.g.date) || String(b.g.at || "").localeCompare(String(a.g.at || "")));
+    const byReason = {};
+    events.forEach(e => { byReason[e.reasonCode] = (byReason[e.reasonCode] || 0) + 1; });
+    const discardRows = returned.filter(r => r.g.condition === "discard" && r.g.payer === "shop");
+    return { events, shippings, returned,
+      totals: {
+        count: events.length, byReason: Object.entries(byReason).map(([code, n]) => ({ code, n })).sort((a, b) => b.n - a.n || a.code.localeCompare(b.code)),
+        goods: events.reduce((x, e) => x + e.goods, 0),
+        ship: shippings.reduce((x, r) => x + (r.x.amount || 0), 0),
+        shipBilled: shippings.filter(r => r.x.payerCase === "shop_billed").reduce((x, r) => x + (r.x.amount || 0), 0),
+        cancelledCost: events.reduce((x, e) => x + e.cost, 0),
+        discard: discardRows.reduce((x, r) => x + (r.value || 0), 0), discardMissing: discardRows.filter(r => r.value === null).length,
+        resellQty: returned.filter(r => r.g.condition === "resell").length,
+        customerBears: returned.filter(r => r.g.condition === "discard" && r.g.payer === "customer").length } };
+  }
+
+  // Lịch sử thao tác (Bước 3c phần C, 14/12/2026): các ô đã đổi của một dòng nhật ký.
+  // Sửa: chỉ ô có giá trị khác trước. Thêm: các ô có giá trị. Bỏ ô kỹ thuật (mã dòng, giờ ghi, người ghi).
+  const AUDIT_SKIP = ["id", "created_at", "created_by", "updated_at", "updated_by"];
+  function auditChanges(row) {
+    const o = row.old_data || {}, n = row.new_data || {}, out = [];
+    const same = (x, y) => JSON.stringify(x === undefined ? null : x) === JSON.stringify(y === undefined ? null : y);
+    Object.keys(Object.assign({}, o, n)).forEach(k => {
+      if (AUDIT_SKIP.includes(k)) return;
+      if (row.action === "update") { if (!same(o[k], n[k])) out.push({ key: k, old: o[k] === undefined ? null : o[k], new: n[k] === undefined ? null : n[k] }); }
+      else if (n[k] !== null && n[k] !== undefined && n[k] !== "") out.push({ key: k, old: null, new: n[k] });
+    });
+    return out;
+  }
+  // Ngày theo giờ Việt Nam của một dòng nhật ký, và khoảng giờ gửi lên máy chủ cho [from, to] (gồm cả ngày to).
+  function auditRange(from, to) { return { p_from: from + "T00:00:00+07:00", p_to: addDays(to, 1) + "T00:00:00+07:00" }; }
+
+  // Ô tìm của Danh sách đơn (chủ bổ sung 14/12/2026): số đơn ("64", "#64"), ngày ("14/12", "14/12/2026", "2026-12-14"),
+  // còn lại là tên khách hoặc mã khách (bỏ dấu, bỏ gạch, khoảng trắng). Số đơn và ngày tìm trong mọi kỳ, mọi trạng thái.
+  function parseQuery(query) {
+    const q = normalize(query).trim();
+    if (!q) return { kind: "" };
+    let m = q.match(/^#?\s*(\d+)$/);
+    if (m) return { kind: "number", no: Number(m[1]) };
+    m = q.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    const ok = (d, mo) => d >= 1 && d <= 31 && mo >= 1 && mo <= 12;
+    if (m && ok(+m[3], +m[2])) return { kind: "date", y: +m[1], m: +m[2], d: +m[3] };
+    m = q.match(/^(\d{1,2})[\/.-](\d{1,2})(?:[\/.-](\d{2}|\d{4}))?$/);
+    if (m && ok(+m[1], +m[2])) return { kind: "date", d: +m[1], m: +m[2], y: m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : null };
+    return { kind: "text", q };
+  }
+  // Ngày gắn với đơn để tìm theo ngày: ngày đặt, ngày giao (hẹn giao), ngày hủy.
+  function orderDates(o) {
+    return [o.orderedOn, o.deliveryOn, o.cancelledAt ? todayLocal(new Date(o.cancelledAt)) : null].filter(Boolean);
+  }
+  function orderMatches(o, c, query) {
+    const p = typeof query === "object" && query ? query : parseQuery(query);
+    if (!p.kind) return true;
+    if (p.kind === "number") return p.no === Number(o.no);
+    if (p.kind === "date") return orderDates(o).some(x => { const [y, m, d] = x.split("-").map(Number); return d === p.d && m === p.m && (p.y === null || y === p.y); });
+    const bare = v => normalize(v).replace(/[^a-z0-9]/g, "");
+    return !!c && (normalize(c.name).includes(p.q) || (bare(p.q) !== "" && bare(c.code).includes(bare(p.q))));
+  }
+  // Số đơn, ngày: tìm trong mọi kỳ và mọi trạng thái. Tên, mã khách: trong kỳ và bộ lọc đang chọn.
+  const wideQuery = query => { const k = parseQuery(query).kind; return k === "number" || k === "date"; };
 
   function groupOf(D, c) { return D.groups.find(g => g.id === c.group) || { id: c.group, name: c.group, defaultCycleDays: null, payDays: 0 }; }
 
@@ -782,6 +1455,29 @@
     return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "D")
       .replace(/[^A-Za-z0-9 ]/g, " ").replace(/\s+/g, " ").trim().toUpperCase().slice(0, 25);
   }
+  // Nội dung chuyển khoản trên phiếu (11/12/2026): "HH86 " + tên khách không dấu, tối đa 25 ký tự tính cả "HH86 ".
+  // Tên dài thì cắt ở chỗ cách giữa hai chữ (một chữ quá dài thì cắt cứng).
+  // Có khách khác cùng tên (so sau khi bỏ dấu và cắt gọn) thì thêm 3 số cuối điện thoại; thiếu điện thoại hoặc
+  // vẫn trùng 3 số đó thì thêm phần số của mã khách (KH-0012 → 0012). Tên trống thì dùng mã khách.
+  const TRANSFER_MAX = 25;
+  function fitWords(s, max) {
+    if (s.length <= max) return s;
+    const cut = s.slice(0, max + 1), sp = cut.lastIndexOf(" ");
+    return (sp > 0 ? cut.slice(0, sp) : s.slice(0, max)).trim();
+  }
+  function transferNote(prefix, c, customers) {
+    const head = transferInfo(prefix), room = TRANSFER_MAX - head.length - 1;
+    const codeTail = cc => transferInfo(String(cc.code || "").replace(/\D/g, "") || cc.code);
+    const nameOf = cc => fitWords(transferInfo(cc.name), room);
+    const name = nameOf(c);
+    if (!name) return transferInfo(head + " " + codeTail(c));
+    const same = (customers || []).filter(x => x.id !== c.id && nameOf(x) === name);
+    if (!same.length) return head + " " + name;
+    const tail = cc => digits(cc.phone).slice(-3);
+    const mine = tail(c);
+    const suffix = mine.length === 3 && !same.some(x => tail(x) === mine) ? mine : codeTail(c);
+    return head + " " + fitWords(name, room - suffix.length - 1) + " " + suffix;
+  }
   // Trả null khi thiếu thông tin (phiếu bỏ phần chuyển khoản, không báo lỗi).
   function vietQrPayload(o) {
     const bin = String(o.bin || ""), acc = String(o.account || ""), amount = Number(o.amount);
@@ -800,9 +1496,9 @@
     return { name: v("shop_name"), address: v("shop_address"), phone: v("shop_phone"), tax: v("shop_tax_code"), bank };
   }
 
-  root.HH86Logic = { RETAIL_GROUP, BANK_BINS, crc16, transferInfo, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
+  root.HH86Logic = { BUILD: /* hh86-build */ "__HH86_BUILD__", writeStatus, missingFields, lateCheckDate, paidNowAmount, auditChanges, auditRange, cancelReturnReport, orderMatches, parseQuery, wideQuery, orderDates, ORDER_FILTERS, orderList, orderListDay, periodOrderProfit, orderKind, orderChanged, RETAIL_GROUP, BANK_BINS, crc16, transferInfo, transferNote, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
-    todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, adjustmentGroups, effectiveLines, effKg, RETURN_DAYS,
+    todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, suggestPayer, returnSources, missingReturned, customerEvents, timelineDays, adjustmentGroups, effectiveLines, effKg, adjustGoods, activePrices, lineLeft, lineBase, qty3, qtyWhole, onePriceViolation, bearsGoods, tsKey, RETURN_DAYS,
     todayCollect, debtSchedule, deliveriesDue, latestBalanceChecks };
 })(typeof window !== "undefined" ? window : globalThis);

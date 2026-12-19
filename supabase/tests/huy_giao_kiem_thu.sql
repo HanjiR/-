@@ -49,6 +49,16 @@ exception when others then
   perform t.ok(name, false, sqlerrm);
 end $$;
 grant execute on all functions in schema t to authenticated, anon;
+-- Soát chéo 14/12/2026: người dùng bấm giao thì ngày giao luôn là hôm nay. Ca cần đơn giao ngày cũ thì giả lập
+-- máy chủ ghi thay (như chuyển dữ liệu cũ): vẫn biết người giao, nhưng không đi qua app.
+create function t.giao_ngay_cu(oid uuid) returns void language plpgsql as $$
+declare r text := current_user;
+begin
+  execute 'reset role';
+  update public.orders set status = 'delivered' where id = oid;
+  if r <> current_user then execute format('set local role %I', r); end if;
+end $$;
+grant execute on function t.giao_ngay_cu(uuid) to authenticated;
 
 -- Người dùng, khách, sản phẩm giả ------------------------------------------------------------
 insert into auth.users (id, email) values
@@ -102,7 +112,7 @@ begin
   insert into public.orders (id, customer_id, status, delivery_on) values (oid, cid, 'draft', d);
   insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values (oid, 'T-CM-1', qty, price, 'manual');
   update public.orders set status = 'confirmed' where id = oid;
-  update public.orders set status = 'delivered' where id = oid;
+  if d = current_date then update public.orders set status = 'delivered' where id = oid; else perform t.giao_ngay_cu(oid); end if;
 end $$;
 grant execute on function t.deliver1(uuid, uuid, numeric, bigint, date) to authenticated;
 create function t.line1(oid uuid) returns uuid language sql as $$ select id from public.order_lines where order_id = oid limit 1 $$;
@@ -143,7 +153,7 @@ select t.ok('06 Khoản nợ không bị xóa: vẫn 1 dòng, đánh dấu đã 
   and (select total_outstanding = 0 and goods_due = 0 from public.receivable_balances where order_id = :U1));
 select t.ok('07 Yêu cầu lưu: loại undo_delivery, đã duyệt, người gửi = người duyệt = chủ, giờ; ảnh chụp lần giao cũ (giờ, người, ngày, 560.000)', (
   select kind = 'undo_delivery' and status = 'approved' and created_by = :O and decided_by = :O and decided_at is not null
-     and old_delivered_at is not null and old_delivered_by = :O and old_delivery_on = current_date and old_amount = 560000
+     and old_delivered_at is not null and old_delivered_by = :O and old_delivery_on = (now() at time zone 'Asia/Ho_Chi_Minh')::date and old_amount = 560000
      and receivable_id is not null and not month_closed
     from t.rv(:U1)));
 select t.as_user(:O);
@@ -398,8 +408,8 @@ select t.ok('70 Mỗi yêu cầu, việc bỏ khoản nợ và đổi trạng th
   and exists (select 1 from public.audit_log g where g.table_name = 'receivables' and g.new_data ->> 'voided_at' is not null and g.old_data ->> 'voided_at' is null)
   and exists (select 1 from public.audit_log g where g.table_name = 'orders' and g.row_key = '20000000-0000-0000-0000-000000000301'
                  and g.old_data ->> 'status' = 'delivered' and g.new_data ->> 'status' = 'confirmed' and g.actor = :O));
-select t.ok('71 Sao lưu 30 bảng (từ Bước 3a), có bảng Hủy việc giao và cột "đã bỏ" của khoản nợ', (
-  select count(*) = 30 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
+select t.ok('71 Sao lưu 31 bảng (từ Bước 3b), có bảng Hủy việc giao và cột "đã bỏ" của khoản nợ', (
+  select count(*) = 31 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
   and (public.hh86_sao_luu_xuat() -> 'tables' ->> 'delivery_reversals') is not null
   and (select bool_and(x ? 'voided_at') from jsonb_array_elements(((public.hh86_sao_luu_xuat() -> 'tables' ->> 'receivables'))::jsonb) x));
 -- 07/12/2026: chủ đã tự làm Hủy việc giao trên bản chạy thử, nên kiểm điều đúng: khoản nợ nào đã bỏ cũng có yêu cầu đã duyệt đi kèm.

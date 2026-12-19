@@ -21,6 +21,8 @@ begin
   execute 'reset role';
   perform set_config('request.jwt.claim.sub', '', true);
 end $$;
+-- Mọi bản ghi trong bộ thử cùng một giao dịch nên cùng giờ (như các bản ghi của một lần gọi máy chủ thật). Từ Codex dcef83a
+-- máy chủ dựng lại các bản ghi cùng giờ theo thứ tự nghiệp vụ cố định (thêm, đổi giá, bớt), nên bước 05 không còn tùy mã ngẫu nhiên.
 create function t.ok(name text, cond boolean, detail text default null) returns void language sql as $$
   insert into t.results (name, ok, detail) values (name, coalesce(cond, false), detail)
 $$;
@@ -49,6 +51,16 @@ exception when others then
   perform t.ok(name, false, sqlerrm);
 end $$;
 grant execute on all functions in schema t to authenticated, anon;
+-- Soát chéo 14/12/2026: người dùng bấm giao thì ngày giao luôn là hôm nay. Ca cần đơn giao ngày cũ thì giả lập
+-- máy chủ ghi thay (như chuyển dữ liệu cũ): vẫn biết người giao, nhưng không đi qua app.
+create function t.giao_ngay_cu(oid uuid) returns void language plpgsql as $$
+declare r text := current_user;
+begin
+  execute 'reset role';
+  update public.orders set status = 'delivered' where id = oid;
+  if r <> current_user then execute format('set local role %I', r); end if;
+end $$;
+grant execute on function t.giao_ngay_cu(uuid) to authenticated;
 
 -- Người dùng, khách, sản phẩm giả ------------------------------------------------------------
 insert into auth.users (id, email) values
@@ -108,7 +120,7 @@ insert into public.orders (id, customer_id, status, delivery_on) values
 insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values
   ('20000000-0000-0000-0000-000000000e01', 'T-CM-1', 2, 280000, 'manual'), ('20000000-0000-0000-0000-000000000e02', 'T-CM-1', 1, 280000, 'manual');
 update public.orders set status = 'confirmed' where id in ('20000000-0000-0000-0000-000000000e01', '20000000-0000-0000-0000-000000000e02');
-update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-000000000e01';
+select t.giao_ngay_cu('20000000-0000-0000-0000-000000000e01');
 select t.as_admin();
 create function t.due(oid uuid) returns numeric language sql as $$ select goods_due from public.receivable_balances where order_id = oid $$;
 create function t.fig(k text) returns bigint language sql as $$
@@ -203,9 +215,10 @@ select t.as_user(:A);
 select t.runs('25 Bán hàng gửi bỏ 2 kg T-CM-3 (chờ duyệt)', $q$
   insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason) values (t.l1(), 'entry_fix', 'T-CM-3', 300000, -2, 'ghi dư')$q$);
 select t.as_user(:O);
-select t.runs('26 Trong lúc chờ, chủ bỏ 1 kg T-CM-3 (còn 1,5 kg)', $q$
+-- Soát chéo 14/12/2026: số đang chờ duyệt cũng tính vào trần, nên chủ bỏ thêm 1 kg lúc 2 kg đang chờ (còn 2,5 kg) bị chặn.
+select t.blocked_with('26 Trong lúc 2 kg đang chờ, chủ bỏ thêm 1 kg (còn 2,5 kg): bị chặn', 'HH86_ADJUST_TOO_MUCH', $q$
   insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values (t.l1(), 'entry_fix', 'T-CM-3', 300000, -1, 'ghi dư', 'approved')$q$);
-select t.blocked_with('27 Duyệt yêu cầu bỏ 2 kg lúc chỉ còn 1,5 kg bị chặn (kiểm lại lúc duyệt)', 'HH86_ADJUST_TOO_MUCH', $q$
+select t.runs('27 Duyệt yêu cầu bỏ 2 kg (còn 2,5 kg): được; kiểm lại lúc duyệt có ca riêng trong soat_cheo_kiem_thu', $q$
   update public.order_adjustments set status = 'approved' where order_line_id = t.l1() and status = 'pending'$q$);
 select t.as_user(:BB);
 select t.blocked('28 Bán hàng B không sửa được đơn của khách bán hàng A', $q$
@@ -214,7 +227,7 @@ select t.as_user(:M);
 select t.blocked('29 Marketing không sửa được', $q$
   insert into public.order_adjustments (order_line_id, kind, qty_change, reason) values (t.l1(), 'entry_fix', 1, 'x')$q$);
 select t.as_user(:K);
-select t.ok('30 Kế toán không thấy giá vốn (kể cả giá vốn máy chủ tự ghi cho dòng sửa)', (select count(*) = 0 from public.order_line_costs));
+select t.ok('30 Kế toán xem được giá vốn, kể cả giá vốn máy chủ tự ghi cho dòng sửa (từ 14/12/2026)', (select count(*) > 0 from public.order_line_costs where adjustment_id is not null));
 select t.as_user(:A);
 select t.ok('31 Bán hàng không thấy giá vốn', (select count(*) = 0 from public.order_line_costs));
 select t.ok('32 Bán hàng vẫn thấy các dòng điều chỉnh của đơn khách mình (để xem số đã sửa)', (
@@ -224,8 +237,8 @@ select t.ok('32 Bán hàng vẫn thấy các dòng điều chỉnh của đơn k
 select t.as_admin();
 select t.ok('33 Mỗi lần sửa có nhật ký thay đổi', (
   select bool_and(exists (select 1 from public.audit_log g where g.row_key = a.id::text)) from public.order_adjustments a where a.order_line_id = t.l1()));
-select t.ok('34 Sao lưu 30 bảng (từ Bước 3a), có cột giá vốn của dòng điều chỉnh', (
-  select count(*) = 30 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
+select t.ok('34 Sao lưu 31 bảng (từ Bước 3b), có cột giá vốn của dòng điều chỉnh', (
+  select count(*) = 31 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
   and (select bool_and(x ? 'adjustment_id') from jsonb_array_elements(((public.hh86_sao_luu_xuat() -> 'tables' ->> 'order_line_costs'))::jsonb) x));
 select t.ok('35 Dữ liệu cũ không đổi: không dòng giá vốn nào được ghi bù về sau cho điều chỉnh có từ trước (giá vốn ghi cùng lúc với điều chỉnh)', not exists (
   select 1 from public.order_line_costs c join public.order_adjustments a on a.id = c.adjustment_id where c.created_at > a.created_at + interval '1 minute'));

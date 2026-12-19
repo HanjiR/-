@@ -45,6 +45,16 @@ exception when others then
   perform t.ok(name, false, sqlerrm);
 end $$;
 grant execute on all functions in schema t to authenticated, anon;
+-- Soát chéo 14/12/2026: người dùng bấm giao thì ngày giao luôn là hôm nay. Ca cần đơn giao ngày cũ thì giả lập
+-- máy chủ ghi thay (như chuyển dữ liệu cũ): vẫn biết người giao, nhưng không đi qua app.
+create function t.giao_ngay_cu(oid uuid) returns void language plpgsql as $$
+declare r text := current_user;
+begin
+  execute 'reset role';
+  update public.orders set status = 'delivered' where id = oid;
+  if r <> current_user then execute format('set local role %I', r); end if;
+end $$;
+grant execute on function t.giao_ngay_cu(uuid) to authenticated;
 
 -- Người dùng giả ---------------------------------------------------------------
 insert into auth.users (id, email) values
@@ -108,7 +118,7 @@ select t.ok('05b Tiền hàng cộng thêm 125.000, thu thêm tính lại',
   (select goods_total || ' / ' || surcharge_total from public.orders where id = '20000000-0000-0000-0000-000000000001'));
 
 -- 2. Giao hàng → tự sinh công nợ; đơn đã giao bị khóa -------------------------------------
-update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-000000000001';
+select t.giao_ngay_cu('20000000-0000-0000-0000-000000000001');
 select t.ok('06 Đơn đã giao tự sinh 1 khoản nợ, hạn = ngày giao + 7 ngày',
   (select count(*) = 1 and min(due_on) = '2026-11-08' and min(total_amount) = 1175625
      from public.receivables where order_id = '20000000-0000-0000-0000-000000000001'));
@@ -181,7 +191,7 @@ insert into public.orders (id, customer_id, delivery_on) values
   ('20000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-0000000000a1', '2026-11-20');
 insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values
   ('20000000-0000-0000-0000-000000000002', 'T-CM-1', 2, 300000, 'group');
-update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-000000000002';
+select t.giao_ngay_cu('20000000-0000-0000-0000-000000000002');
 insert into public.payments (id, customer_id, amount, method, status) values
   ('30000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-0000000000a1', 700000, 'transfer', 'confirmed');
 select t.ok('28 Trừ nợ cũ nhất trước: đơn cũ hết nợ, đơn mới còn 579.625',
@@ -221,9 +231,10 @@ select t.blocked('36 Kế toán không sửa được số tiền nợ',
   $$update public.receivables set goods_amount = 1 where order_id = '20000000-0000-0000-0000-000000000002'$$);
 select t.blocked('37 Kế toán không tạo được đơn',
   $$insert into public.orders (customer_id) values ('10000000-0000-0000-0000-0000000000b1')$$);
-select t.ok('38 Kế toán không thấy giá vốn (chủ đổi 06/12/2026: chỉ chủ xem giá vốn)', (select count(*) = 0 from public.product_costs));
-select t.ok('39 Kế toán xem được nhật ký thay đổi, có ghi lần sửa hạn trả',
-  (select count(*) > 0 from public.audit_log where table_name = 'receivables' and action = 'update'));
+select t.ok('38 Kế toán xem được giá vốn (chủ đổi 14/12/2026: kế toán xem, không sửa)', (select count(*) > 0 from public.product_costs));
+select t.ok('39 Kế toán xem nhật ký qua hàm hh86_nhat_ky, có ghi lần sửa hạn trả; đọc thẳng bảng nhật ký không thấy dòng nào (từ 14/12/2026)',
+  (select count(*) > 0 from public.hh86_nhat_ky(p_table => 'receivables') where action = 'update')
+  and (select count(*) = 0 from public.audit_log));
 
 -- 9. Tỉ lệ thu thêm và hủy đơn: bán hàng cần chủ duyệt ------------------------------------
 select t.as_user(:A);

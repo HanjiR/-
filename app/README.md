@@ -21,18 +21,40 @@ Bước 0: màn đăng nhập, danh sách khách, nhập đơn. Giao diện theo
 | `vendor/supabase-js-2.120.0.js` | Thư viện kết nối Supabase (bản 2.120.0, giấy phép MIT trong `supabase-js-LICENSE.txt`) |
 | `vendor/qrcode-generator-2.0.4.js` | Thư viện vẽ mã QR chuyển khoản trên Phiếu giao hàng, chạy ngay trong app, không gọi dịch vụ ngoài (bản 2.0.4, giấy phép MIT trong `qrcode-generator-LICENSE.txt`; chủ duyệt 07/12/2026) |
 | `manifest.webmanifest`, `sw.js`, `icons/` | Để cài app lên màn hình chính điện thoại |
-| `build.mjs` | Đóng gói vào `dist/app` và ghi `config.js` từ biến môi trường |
+| `build.mjs` | Đóng gói vào `dist/app`; khi chạy ở máy thì ghi thêm `config.js` từ biến môi trường (xem "Đóng gói") |
 
 ## Đóng gói
 
-Cần 2 biến môi trường. Trên Cloudflare, chủ dán chúng vào phần cài đặt; không dán vào code hay chat.
+`build.mjs` đóng gói app vào `dist/app` và gắn mã phiên bản. Có **hai cách**, chọn bằng biến `HH86_CONFIG_FROM_SERVER`.
 
-- `SUPABASE_URL`
-- `SUPABASE_PUBLISHABLE_KEY`: khóa công khai, bắt đầu bằng `sb_publishable_`
+### Biến môi trường
+
+| Biến | Giá trị | Dùng khi nào |
+|---|---|---|
+| `HH86_CONFIG_FROM_SERVER` | `1` hoặc để trống | `1`: đóng gói để đưa lên Cloudflare. **Không** ghi `config.js`, không cần khóa; `config.js` do `cloudflare/worker.js` trả về từ cài đặt của từng Worker (xem `cloudflare/README.md`). Để trống: đóng gói chạy ở máy, ghi `config.js` từ 3 biến dưới. |
+| `SUPABASE_URL` | `https://<mã project>.supabase.co` | Chỉ khi chạy ở máy (`HH86_CONFIG_FROM_SERVER` trống). |
+| `SUPABASE_PUBLISHABLE_KEY` | khóa công khai `sb_publishable_…` | Chỉ khi chạy ở máy. Chủ tự đặt trong `.env.local`; không dán vào code hay chat. |
+| `HH86_ENV` | `thu` (bản chạy thử) hoặc `chinh` (bản chính thức) | Chỉ khi chạy ở máy. Ghi vào `config.js` thành `env`, để app hiện dải "BẢN CHẠY THỬ" (vàng) hay "BẢN CHÍNH THỨC" (xanh). Chỉ được nhận khi khớp `SUPABASE_URL` theo `cloudflare/du-an.mjs`; thiếu, sai chữ, hoặc lệch địa chỉ thì `env` để trống và app hiện dải đỏ "KHÔNG XÁC ĐỊNH ĐƯỢC ĐANG Ở BẢN NÀO". Trên Cloudflare, `HH86_ENV` nằm trong `cloudflare/wrangler.jsonc`, không đặt ở đây. |
+
+### Đóng gói để đưa lên Cloudflare
 
 ```bash
-node app/build.mjs
+HH86_CONFIG_FROM_SERVER=1 node app/build.mjs
 ```
+
+Cách này chỉ cần thư mục `app/`. Các bước tiếp theo (gói vào worker, đưa lên đúng Worker) ở `cloudflare/README.md`.
+
+### Đóng gói chạy ở máy
+
+```bash
+HH86_ENV=thu node app/build.mjs
+```
+
+(`SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` lấy từ `.env.local` của chủ.)
+
+**Cần giữ cả `cloudflare/du-an.mjs`** cạnh thư mục `app/` (đúng cấu trúc repo: `app/build.mjs` đọc `../cloudflare/du-an.mjs` để xét `HH86_ENV`). Chép riêng thư mục `app/` ra chỗ khác rồi đóng gói kiểu này sẽ báo lỗi không tìm thấy `du-an.mjs`. Đóng gói cho Cloudflare (`HH86_CONFIG_FROM_SERVER=1`) không đọc file này.
+
+### Chốt an toàn
 
 Script dừng lại nếu khóa là khóa bí mật (`sb_secret_…`, `service_role`). Sau khi đóng gói, nó quét lại toàn bộ file đầu ra; thấy thứ giống khóa bí mật thì xóa đầu ra.
 
