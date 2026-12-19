@@ -251,7 +251,7 @@ declare g bigint;
 begin
   select coalesce(sum((x->>'gross')::bigint), 0) into g from jsonb_array_elements(coalesce(j->'lines', '[]'::jsonb)) x where (x->>'qty')::numeric <> 0;
   perform t.ok(name || ': đổi giá = ' || pc || ' (không suy ra từ làm tròn)', (j->>'price_change')::bigint = pc, j::text);
-  perform t.ok(name || ': chiết khấu = ' || disc || ' (theo tỷ lệ chiết khấu gốc)', (j->>'discount_applied')::bigint = disc, j::text);
+  perform t.ok(name || ': chiết khấu = ' || disc || ' (dựng theo lịch sử điều chỉnh)', (j->>'discount_applied')::bigint = disc, j::text);
   perform t.ok(name || ': lệch làm tròn riêng = ' || rnd, (j->>'rounding')::bigint is not distinct from rnd, j::text);
   perform t.ok(name || ': hàng theo giá + đổi giá + hàng hỏng khách chịu − chiết khấu + làm tròn = tiền hàng',
     g + (j->>'price_change')::bigint + (j->>'bears_goods')::bigint - (j->>'discount_applied')::bigint + coalesce((j->>'rounding')::bigint, 0) = (j->>'goods')::bigint, j::text);
@@ -280,6 +280,32 @@ update public.orders set status = 'delivered' where id = '20000000-0000-0000-000
 insert into public.order_adjustments (order_line_id, kind, qty_change, reason, reason_code, status) values ('30000000-0000-0000-0000-000000000133', 'return', -0.2, 'Hàng lỗi (giả)', 'defective', 'approved');
 select t.inv('13c chiết khấu 1 đ + làm tròn', t.ph('20000000-0000-0000-0000-000000000133'));
 select t.round_case('13c chiết khấu 1 đ + làm tròn', t.ph('20000000-0000-0000-0000-000000000133'), 0, 1, (select (t.ph('20000000-0000-0000-0000-000000000133')->>'goods')::bigint - 30 + 1));
+
+-- ===== Ca 14: chiết khấu còn hiệu lực dựng theo lịch sử, kể cả hàng ghi thêm bằng Sửa ghi sai (Codex 27d793e..70a3fe3 lỗi 6) =====
+-- 14a: 2 × 120.000, chiết khấu 1.000; Sửa ghi sai thêm 1 × 120.000 (adjust_amounts trừ chiết khấu 500): chiết khấu trên phiếu 1.500,
+--      làm tròn 0 (trước: chiết khấu 1.000, làm tròn −500).
+insert into public.orders (id, customer_id, status, delivery_on, discount_total) values ('20000000-0000-0000-0000-000000000141', :A1, 'draft', private.vn_today(), 1000);
+insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values ('30000000-0000-0000-0000-000000000191', '20000000-0000-0000-0000-000000000141', 'T-CM-1', 2, 120000, 'manual');
+update public.orders set status = 'confirmed' where id = '20000000-0000-0000-0000-000000000141';
+update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-000000000141';
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values ('30000000-0000-0000-0000-000000000191', 'entry_fix', 'T-CM-1', 120000, 1, 'Ghi thêm (giả)', 'approved');
+select t.inv('14a Sửa ghi sai thêm hàng có chiết khấu', t.ph('20000000-0000-0000-0000-000000000141'));
+select t.round_case('14a Sửa ghi sai thêm hàng có chiết khấu', t.ph('20000000-0000-0000-0000-000000000141'), 0, 1500, 0);
+-- 14b: chiết khấu 100%: 2 × 50.000, chiết khấu 100.000; ghi thêm 1 (tiền 0); trả 0,5: còn 2,5 kg, tiền 0, chiết khấu = tiền theo giá 125.000,
+--      làm tròn 0 (trước: chiết khấu 100.000, làm tròn −25.000).
+insert into public.orders (id, customer_id, status, delivery_on, discount_total) values ('20000000-0000-0000-0000-000000000142', :A1, 'draft', private.vn_today(), 100000);
+insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values ('30000000-0000-0000-0000-000000000192', '20000000-0000-0000-0000-000000000142', 'T-CM-1', 2, 50000, 'manual');
+update public.orders set status = 'confirmed' where id = '20000000-0000-0000-0000-000000000142';
+update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-000000000142';
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values ('30000000-0000-0000-0000-000000000192', 'entry_fix', 'T-CM-1', 50000, 1, 'Ghi thêm (giả)', 'approved');
+insert into public.order_adjustments (order_line_id, kind, qty_change, reason, reason_code, status) values ('30000000-0000-0000-0000-000000000192', 'return', -0.5, 'Hàng lỗi (giả)', 'defective', 'approved');
+select t.inv('14b chiết khấu 100% + ghi thêm + trả', t.ph('20000000-0000-0000-0000-000000000142'));
+select t.round_case('14b chiết khấu 100% + ghi thêm + trả', t.ph('20000000-0000-0000-0000-000000000142'), 0, 125000, 0);
+select t.ok('14b tiền hàng 0', (t.ph('20000000-0000-0000-0000-000000000142')->>'goods')::bigint = 0);
+-- 14c: 14a rồi trả 1,5: chiết khấu giảm theo cùng tỷ lệ với tiền mức (1.500 × 1,5/3 = 750), làm tròn chỉ vài đồng.
+insert into public.order_adjustments (order_line_id, kind, qty_change, reason, reason_code, status) values ('30000000-0000-0000-0000-000000000191', 'return', -1.5, 'Hàng lỗi (giả)', 'defective', 'approved');
+select t.inv('14c Sửa ghi sai thêm rồi trả', t.ph('20000000-0000-0000-0000-000000000141'));
+select t.round_case('14c Sửa ghi sai thêm rồi trả', t.ph('20000000-0000-0000-0000-000000000141'), 0, 750, 0);
 
 -- ===== Ca 12: hai đường tạo khoản phải thu hàng hỏng khách chịu (quy tắc A1; Codex soát 2316084..0785853 lỗi 9) =====
 -- (a) ghi thẳng ở lần "Hủy việc giao": mỗi dòng tạo ngay một khoản, KHÔNG có chốt "lớn hơn 0" (đơn giá 0 đ → khoản 0 đ).

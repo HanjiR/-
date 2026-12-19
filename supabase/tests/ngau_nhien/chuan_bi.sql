@@ -232,7 +232,7 @@ $$;
 -- Codex 0785853..27d793e lỗi 9 và mục III (19/12/2026): phương trình có thêm phần lệch làm tròn (khóa rounding, bắt buộc là số nguyên);
 -- đơn mà lịch sử KHÔNG có lần đổi giá nào được duyệt thì đổi giá trên phiếu phải đúng 0 (lệch làm tròn không thành dòng đổi giá).
 create function nn.phieu_may_chu(cid uuid) returns json language plpgsql as $$
-declare o record; j jsonb; g bigint; v jsonb := '[]'; old text := current_setting('request.jwt.claim.sub', true);
+declare o record; j jsonb; g bigint; dx bigint; nq bigint; v jsonb := '[]'; old text := current_setting('request.jwt.claim.sub', true);
 begin
   perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', true);
   for o in select od.id, od.discount_total from public.orders od where od.customer_id = cid and od.status = 'delivered' order by od.created_at loop
@@ -250,6 +250,24 @@ begin
     if (j->>'price_change')::bigint <> 0 and not exists (select 1 from public.order_adjustments a join public.order_lines l on l.id = a.order_line_id
                                                         where l.order_id = o.id and a.kind = 'price_change' and a.status = 'approved') then
       v := v || jsonb_build_object('r', 'R10_phieu', 'd', format('đơn %s: lịch sử không đổi giá nhưng phiếu ra đổi giá %s (làm tròn %s)', o.id, j->>'price_change', j->>'rounding'));
+    end if;
+    -- Codex 27d793e..70a3fe3 lỗi 6 (19/12/2026): kiểm RIÊNG chiết khấu và làm tròn, không chỉ kiểm tổng.
+    --  * làm tròn chỉ là phần lệch làm tròn thật: không quá 3 đồng cho mỗi dòng in trên phiếu (mỗi mức giá);
+    --  * chiết khấu không vượt chiết khấu gốc + phần chiết khấu của hàng ghi thêm bằng Sửa ghi sai;
+    --  * đơn chưa có lần bớt nào được duyệt (trả, thiếu, giao nhầm, Sửa ghi sai bớt) và không ghi thêm: chiết khấu đúng bằng chiết khấu gốc.
+    select coalesce(sum(round(a.qty_change * a.unit_price)::bigint - a.goods_change) filter (where a.kind = 'entry_fix' and a.qty_change > 0), 0),
+           count(*) filter (where a.qty_change <> 0 and a.kind <> 'customer_bears')
+      into dx, nq
+      from public.order_adjustments a join public.order_lines l on l.id = a.order_line_id where l.order_id = o.id and a.status = 'approved';
+    if jsonb_typeof(j->'rounding') = 'number' and abs((j->>'rounding')::bigint) > 3 * greatest(jsonb_array_length(j->'lines'), 1) then
+      v := v || jsonb_build_object('r', 'R10_phieu', 'd', format('đơn %s: làm tròn %s đ quá lớn (không phải lệch làm tròn thật; %s dòng phiếu, chiết khấu %s, đổi giá %s)',
+        o.id, j->>'rounding', jsonb_array_length(j->'lines'), j->>'discount_applied', j->>'price_change'));
+    end if;
+    if (j->>'discount_applied')::bigint > coalesce(o.discount_total, 0) + dx then
+      v := v || jsonb_build_object('r', 'R10_phieu', 'd', format('đơn %s: chiết khấu %s vượt chiết khấu gốc %s + chiết khấu hàng ghi thêm %s', o.id, j->>'discount_applied', o.discount_total, dx));
+    end if;
+    if nq = 0 and (j->>'discount_applied')::bigint <> coalesce(o.discount_total, 0) then
+      v := v || jsonb_build_object('r', 'R10_phieu', 'd', format('đơn %s: chưa bớt / thêm hàng nhưng chiết khấu %s khác chiết khấu gốc %s', o.id, j->>'discount_applied', o.discount_total));
     end if;
     if coalesce(o.discount_total, 0) = 0 and (j->>'discount_applied')::bigint <> 0 then
       v := v || jsonb_build_object('r', 'R10_phieu', 'd', format('đơn %s: không có chiết khấu nhưng phiếu ra chiết khấu %s (đổi giá %s)', o.id, j->>'discount_applied', j->>'price_change'));
