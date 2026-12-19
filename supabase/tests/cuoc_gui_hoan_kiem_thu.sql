@@ -443,9 +443,39 @@ select t.ok('84 Mọi khoản nợ phí đều gắn một dòng cước trườ
     from public.receivables r join public.return_shippings s on s.id = r.shipping_id where r.source_kind = 'fee'));
 select t.ok('85 Mỗi đơn chỉ một khoản nợ tiền hàng đang tính (toàn bộ dữ liệu)', (
   select coalesce(max(c), 1) = 1 from (select count(*) c from public.receivables where source_kind = 'order' and voided_at is null group by order_id) x));
-select t.ok('86 Đơn hủy cũ (trước Bước 3a) không bị gán ngày hủy hay loại hủy', (
-  select count(*) = 0 from public.orders where (cancelled_at is not null or cancel_kind is not null or cancel_reason_code is not null)
-     and id not in ('20000000-0000-0000-0000-000000000305', '20000000-0000-0000-0000-000000000307', '20000000-0000-0000-0000-000000000302')));
+-- 19/12/2026: trước đây mục này đòi mọi đơn ngoài 3 đơn của bài thử có các cột hủy trống (đúng lúc vừa thêm cột), nên trượt khi
+-- cơ sở dữ liệu đã có đơn hủy thật hay giả sau Bước 3a. Nay kiểm điều luôn phải đúng với mọi đơn có sẵn (theo nhật ký thay đổi):
+--   a. đơn có ngày hủy thì đang ở trạng thái Đã hủy;
+--   b. ngày hủy khớp đúng lần đơn chuyển sang Đã hủy trong nhật ký (máy chủ ghi lúc hủy, không gán sau);
+--   c. không lần sửa nào gán hay đổi ngày hủy, loại hủy, mã lý do cho đơn ĐÃ hủy từ trước (không gán ngược cho đơn hủy cũ).
+create function t.don_sai_cot_huy() returns setof text language sql as $$
+  select '#' || o.order_no || ' có ngày hủy nhưng trạng thái ' || o.status
+    from public.orders o where o.cancelled_at is not null and o.status <> 'cancelled'
+  union all
+  select '#' || o.order_no || ' có ngày hủy không khớp lần chuyển sang Đã hủy trong nhật ký'
+    from public.orders o
+   where o.cancelled_at is not null
+     and not exists (select 1 from public.audit_log g
+                      where g.table_name = 'orders' and g.row_key = o.id::text and g.action = 'update'
+                        and g.old_data ->> 'status' <> 'cancelled' and g.new_data ->> 'status' = 'cancelled'
+                        and (g.new_data ->> 'cancelled_at')::timestamptz = o.cancelled_at)
+  union all
+  select '#' || o.order_no || ' bị gán ' || concat_ws(', ',
+           case when (g.old_data ->> 'cancelled_at') is distinct from (g.new_data ->> 'cancelled_at') then 'ngày hủy' end,
+           case when (g.old_data ->> 'cancel_kind') is distinct from (g.new_data ->> 'cancel_kind') then 'loại hủy' end,
+           case when (g.old_data ->> 'cancel_reason_code') is distinct from (g.new_data ->> 'cancel_reason_code') then 'mã lý do' end)
+         || ' khi đã hủy từ trước'
+    from public.audit_log g join public.orders o on o.id::text = g.row_key
+   where g.table_name = 'orders' and g.action = 'update'
+     and g.old_data ->> 'status' = 'cancelled' and g.new_data ->> 'status' = 'cancelled'
+     and ((g.old_data ->> 'cancelled_at') is distinct from (g.new_data ->> 'cancelled_at')
+       or (g.old_data ->> 'cancel_kind') is distinct from (g.new_data ->> 'cancel_kind')
+       or (g.old_data ->> 'cancel_reason_code') is distinct from (g.new_data ->> 'cancel_reason_code'))
+  order by 1
+$$;
+select t.ok('86 Ngày hủy, loại hủy, mã lý do chỉ ghi lúc đơn chuyển sang Đã hủy, không gán ngược cho đơn đã hủy (toàn bộ dữ liệu)',
+  not exists (select 1 from t.don_sai_cot_huy()),
+  (select string_agg(x, '; ') from t.don_sai_cot_huy() x));
 
 -- Kết quả -----------------------------------------------------------------------------------
 select t.as_admin();
