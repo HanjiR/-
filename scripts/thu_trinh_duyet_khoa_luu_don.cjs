@@ -2,6 +2,11 @@
 //  K1. Lưu đơn A (máy chủ chậm, bước xác nhận bị hủy); trong lúc chờ, mở đơn mới B. Phản hồi của A không được khóa nút Lưu của B;
 //      lưu B được, máy chủ có cả hai đơn.
 //  K2. Đơn A tạo dở (nháp) bị khóa: có nút xem đơn nháp (đọc từ máy chủ; nội dung đang nhập vẫn giữ) trước khi bỏ nội dung.
+//  K3. (Codex 27d793e..70a3fe3 lỗi 2) Bấm Lưu, máy chủ chậm; trong lúc chờ đổi số lượng, số tiền trả ngay, thêm chi phí: máy chủ chỉ
+//      nhận đúng nội dung lúc bấm Lưu; các ô sửa đơn bị khóa tới khi có kết quả.
+//  K4. (lỗi 3) Hai dòng chi phí giống nhau trong cùng biểu mẫu: dòng thứ hai qua chốt nghi trùng của máy chủ, app hỏi; "Vẫn ghi"
+//      ghi đủ hai dòng (dòng sau dup_ok), cùng mã lần ghi.
+//  K5. (lỗi 3) Như K4 nhưng bấm "Không ghi": chỉ một dòng chi phí, đơn chưa xác nhận, báo đúng phần đã ghi.
 // Dữ liệu giả. Chạy: node scripts/thu_trinh_duyet_khoa_luu_don.cjs
 const { chromium } = require("playwright");
 // Cảnh báo nghi trùng (18/12/2026): mặc định máy chủ giả không thấy khoản nào nghi trùng; ca riêng đặt global.NT_HOOK.
@@ -173,10 +178,83 @@ async function caseDraft(browser) {
   await pg.close();
 }
 
+async function newOrderSetup(pg, paid) {
+  await startOrder(pg);
+  if (paid) {
+    await pg.check("#paid-now"); await pg.waitForTimeout(100);
+    await pg.fill("#paid-amount", String(paid)); await pg.click('[data-pm="cash"]'); await pg.waitForTimeout(100);
+  }
+}
+async function addExp(pg, kind, amount) {
+  await pg.selectOption("#exp-kind", kind); await pg.fill("#exp-amount", String(amount)); await pg.click("#exp-add"); await pg.waitForTimeout(100);
+}
+async function caseSnapshot(browser) {
+  const m = gia(T, { delay: (meth, tbl) => meth === "POST" && tbl === "orders" ? 2000 : 0 });
+  const { pg, errs } = await open(browser, m);
+  const R = "[K3. bản chụp đơn lúc bấm Lưu]";
+  await newOrderSetup(pg, 50000);
+  const kinds = await pg.$$eval("#exp-kind option", os => os.map(o => o.value));
+  await pg.click("#save-order");
+  await pg.waitForTimeout(400);   // đang chờ bước tạo đơn
+  const locked = await pg.evaluate(() => ["#paid-amount", "[data-qty=\"0\"]", "#exp-add", "#order-discount"].map(q => { const e = document.querySelector(q); return !!(e && e.closest("[inert]")); }));
+  ok(`${R} các ô sửa đơn bị khóa khi đang lưu`, locked.every(Boolean), locked);
+  // Đổi nội dung bằng mã (vượt khóa giao diện): bản chụp vẫn phải giữ nguyên.
+  await pg.evaluate(k => {
+    const fire = (q, v, ev) => { const e = document.querySelector(q); e.value = v; e.dispatchEvent(new Event(ev, { bubbles: true })); };
+    fire('[data-qty="0"]', "5", "change"); fire("#paid-amount", "90000", "input");
+    document.getElementById("exp-kind").value = k; fire("#exp-amount", "30000", "input"); document.getElementById("exp-add").click();
+  }, kinds[0]);
+  await pg.waitForSelector("#saved:not([hidden])", { timeout: 15000 }).catch(() => {});
+  await pg.waitForTimeout(300);
+  const created = m.db.orders.find(o => o.id !== "o1" && o.id !== "o2");
+  const ls = created ? m.db.order_lines.filter(l => l.order_id === created.id) : [];
+  const pays = m.db.payments.filter(p => created && p.order_id === created.id);
+  const exps = m.db.order_expenses.filter(e => created && e.order_id === created.id);
+  ok(`${R} máy chủ: dòng hàng đúng 1 kg như lúc bấm Lưu`, ls.length === 1 && Number(ls[0].qty_ordered) === 1, ls.map(l => l.qty_ordered));
+  ok(`${R} máy chủ: khoản trả ngay đúng 50.000 như lúc bấm Lưu`, pays.length === 1 && pays[0].amount === 50000, pays.map(p => p.amount));
+  ok(`${R} máy chủ: không có chi phí thêm trong lúc chờ`, exps.length === 0, exps);
+  const unlocked = await pg.evaluate(() => !document.querySelector("#screen-order [inert]"));
+  ok(`${R} có kết quả thì mở khóa`, unlocked);
+  ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
+  await pg.close();
+}
+async function caseTwoSameExp(browser, yes) {
+  const m = gia(T);
+  const { pg, errs } = await open(browser, m);
+  const R = yes ? "[K4. hai chi phí giống nhau, Vẫn ghi]" : "[K5. hai chi phí giống nhau, Không ghi]";
+  await newOrderSetup(pg, 0);
+  const kind = (await pg.$$eval("#exp-kind option", os => os.map(o => o.value)))[0];
+  await addExp(pg, kind, 20000); await addExp(pg, kind, 20000);
+  await pg.click("#save-order");
+  const asked = await pg.waitForSelector("#dup-ask", { timeout: 10000 }).then(() => true).catch(() => false);
+  const askTxt = asked ? await pg.$eval("#dup-ask", e => e.innerText) : "";
+  ok(`${R} máy chủ báo nghi trùng ở dòng thứ hai, app hỏi kèm số tiền 20.000`, asked && /20\.000/.test(askTxt), askTxt);
+  if (asked) await pg.click(yes ? "#dup-ask [data-dup-yes]" : "#dup-ask [data-dup-no]");
+  if (yes) await pg.waitForSelector("#saved:not([hidden])", { timeout: 10000 }).catch(() => {});
+  else await pg.waitForFunction(() => !document.getElementById("save-error").hidden, null, { timeout: 10000 }).catch(() => {});
+  await pg.waitForTimeout(300);
+  const created = m.db.orders.find(o => o.id !== "o1" && o.id !== "o2");
+  const exps = m.db.order_expenses.filter(e => created && e.order_id === created.id);
+  const posts = m.log.filter(x => x.m === "POST" && x.tbl === "order_expenses").map(x => x.body);
+  if (yes) {
+    ok(`${R} máy chủ: đủ hai dòng chi phí, dòng sau dup_ok`, exps.length === 2 && exps.filter(e => e.dup_ok === true).length === 1, exps.map(e => [e.amount, e.dup_ok]));
+    const rq = posts.map(b => b.req_id);
+    ok(`${R} gửi lại sau "Vẫn ghi" dùng cùng mã lần ghi`, posts.length === 3 && rq[1] === rq[2] && rq[0] !== rq[1] && posts[2].dup_ok === true, posts.map(b => [b.req_id && b.req_id.slice(0, 8), b.dup_ok]));
+    ok(`${R} đơn đã giao`, !!created && created.status === "delivered", created && created.status);
+  } else {
+    ok(`${R} máy chủ: chỉ một dòng chi phí`, exps.length === 1 && posts.length === 2, [exps.length, posts.length]);
+    ok(`${R} đơn chưa xác nhận (nháp)`, !!created && created.status === "draft", created && created.status);
+    const msg = await pg.$eval("#save-error", e => e.textContent);
+    ok(`${R} báo đúng phần đã ghi và bước dừng`, /đã ghi/i.test(msg) && /chi phí/i.test(msg), msg);
+  }
+  ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
+  await pg.close();
+}
+
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
-  for (const c of [caseOther, caseDraft]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
+  for (const c of [caseOther, caseDraft, caseSnapshot, b => caseTwoSameExp(b, true), b => caseTwoSameExp(b, false)]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
   await browser.close(); srv.close();
   console.log(`Bộ thử trình duyệt Khóa Lưu đơn theo đơn: ${pass}/${pass + fail} đạt`);
   process.exit(fail ? 1 : 0);

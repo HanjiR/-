@@ -783,8 +783,7 @@
   // Kết quả "chưa rõ": ô khóa (không sửa nội dung, không cấp mã mới), tải lại từ máy chủ và hiện các khoản gần nhất (giờ, số tiền,
   // loại, trạng thái) để người dùng tự xem đã có chưa; chỉ còn "Gửi lại y nguyên" (cùng mã) và "Đóng". Bản chụp bỏ khi máy chủ trả
   // lời chắc chắn (thành công, hoặc thất bại có mã lỗi PostgreSQL / PostgREST) hoặc khi đóng ô.
-  // Lần ghi ĐẦU (mã mới) hỏi máy chủ trước (hh86_nghi_trung): có khoản cùng loại, cùng số tiền trong 30 phút gần nhất thì hỏi
-  // "Có thể trùng… Vẫn ghi?". Gửi lại cùng mã thì không hỏi (máy chủ chặn trùng theo mã).
+  // Nghi trùng: máy chủ chặn trong chính giao dịch ghi (HH86_NGHI_TRUNG), app hỏi rồi gửi lại cùng mã với dup_ok (xem pendSend).
   let pend = {};
   function pendPurgeStorage() {
     try { for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (k && k.startsWith("hh86.pend.")) localStorage.removeItem(k); } } catch (_) { /* bỏ qua */ }
@@ -3830,10 +3829,19 @@
   // ---------- lưu đơn ----------
   // Tạo đơn nháp → thêm dòng → chuyển sang Đã giao (hoặc Đã xác nhận nếu giao sau).
   // Khách trả ngay thì ghi thêm một khoản thu đúng bằng tổng đơn do máy chủ tính.
+  // Khóa các ô sửa đơn khi đang lưu (Codex 27d793e..70a3fe3 lỗi 2): khối nhập đơn không bấm, không gõ được tới khi có kết quả
+  // (kể cả phần vẽ lại bên trong). Nút xem đơn nháp trong lời báo lỗi nằm ngoài các khối nên vẫn dùng được.
+  function orderFormLock(on) {
+    document.querySelectorAll("#screen-order .block").forEach(b => { if (on) b.setAttribute("inert", ""); else b.removeAttribute("inert"); });
+  }
   async function saveOrder() {
-    const o = state.order, c = findCustomer(o.customerId);
+    const live = state.order, c = findCustomer(live.customerId);
+    if (!c || !live.lines.some(l => l.qty > 0) || state.busy || live.locked) return;
+    // Codex 27d793e..70a3fe3 lỗi 2: chụp TOÀN BỘ nội dung đơn lúc bấm Lưu (khách, dòng hàng, chiết khấu, khoản trả ngay, chi phí);
+    // mọi bước sau chỉ dùng bản chụp này, sửa ô trong lúc chờ không lọt vào lần ghi. live chỉ dùng để biết người dùng còn ở đơn này
+    // không và để khóa đúng đơn này.
+    const o = JSON.parse(JSON.stringify(live));
     const lines = o.lines.filter(l => l.qty > 0);
-    if (!c || !lines.length || state.busy || o.locked) return;
     const tt = L.totals(D, o);
     if (o.delivered && o.paidNow && o.paidAmount !== null && o.paidAmount <= 0) {
       $("save-error").textContent = t("order.paidInvalid"); $("save-error").hidden = false; return;
@@ -3846,6 +3854,7 @@
     }
     const creditBefore = c.credit || 0;
     state.busy = true;
+    orderFormLock(true);
     $("save-error").hidden = true;
     $("save-order").disabled = true;
     $("save-order").textContent = t("order.saving");
@@ -3853,9 +3862,9 @@
     // trước khi tải lại trang): hỏi trước khi tạo. Không ghi thì không có gì được gửi.
     try { await dupGuard({ p_loai: "order", p_customer: c.id, p_amount: tt.goods }); }
     catch (er) {
-      state.busy = false; $("save-order").textContent = t("order.save"); renderTotals();
+      state.busy = false; orderFormLock(false); $("save-order").textContent = t("order.save"); renderTotals();
       if (er instanceof StaleSession) return;
-      if (state.order === o) { $("save-error").textContent = reason(er); $("save-error").hidden = false; }
+      if (state.order === live) { $("save-error").textContent = reason(er); $("save-error").hidden = false; }
       return;
     }
     const id = crypto.randomUUID();
@@ -3883,10 +3892,16 @@
         if (costRows.length) await step(w, t("step.costs"), sb.from("order_line_costs").insert(costRows).select("id"));
       }
       // Chi phí phát sinh (chỉ chủ) ghi trước khi xác nhận đơn: lỗi thì đơn chưa xác nhận, không mất dấu.
+      // Codex 27d793e..70a3fe3 lỗi 3: từng chi phí đi qua chốt nghi trùng của máy chủ (kể cả hai dòng giống nhau trong cùng biểu mẫu):
+      // máy chủ báo HH86_NGHI_TRUNG thì hỏi; "Vẫn ghi" gửi lại cùng mã với dup_ok; "Không ghi" thì dừng ở bước này, đơn chưa xác nhận.
       if (isOwner() && o.expenses.length)
-        for (const x of o.expenses)
-          await step(w, t("step.expense"), () => insertOnce("order_expenses", { order_id: id, kind: x.kind, amount: x.amount, note: x.note || null, req_id: x.reqId || newReqId() },
-            "id"));
+        for (let i = 0; i < o.expenses.length; i++) {
+          const x = o.expenses[i], key = `oexp:${id}:${i}`;
+          try {
+            await step(w, t("step.expense"), () => pendSend({ key, kind: "insert", table: "order_expenses", sel: "id",
+              body: { order_id: id, kind: x.kind, amount: x.amount, note: x.note || null, req_id: x.reqId || newReqId() } }));
+          } finally { pendClear(key); }
+        }
       saved = await step(w, t(delivered ? "step.deliverOrder" : "step.confirmOrder"), sb.from("orders").update(delivered ? { status: "delivered" } : { status: "confirmed" })
         .eq("id", id).select("order_no, grand_total").single());
       if (paidNow) {
@@ -3917,11 +3932,11 @@
       // Codex 0514ca9..2316084 lỗi 7: khóa gắn với ĐÚNG đơn đang lưu (o), không phải cờ chung. Người dùng đã sang đơn khác trong lúc chờ
       // thì phản hồi của đơn cũ không khóa đơn mới; lời báo ghi rõ là của lần lưu trước (khách nào, đơn số mấy).
       const partial = done.length || st === "unknown";
-      if (partial) o.locked = true;
+      if (partial) live.locked = true;
       const text = !done.length && st === "failed" ? t("order.saveFailed", { reason: reason(er) })
         : (created ? t("order.partialNo", { no: created.order_no }) + " " : "") + stepsErrorText(done, er) + (created ? " " + t("order.partialDraft") : "")
           + (partial ? " " + t("order.partialLocked") : "");
-      const other = state.order !== o;
+      const other = state.order !== live;
       if (other && !partial) return;   // lần lưu trước hỏng hẳn (chưa ghi gì) và người dùng đã sang đơn khác: không có gì cần báo
       // Đơn nháp tạo dở (app không liệt kê đơn nháp): nút đọc đơn đó thẳng từ máy chủ theo mã đơn và hiện ngay dưới lời báo,
       // nội dung đang nhập vẫn giữ, để kiểm tra trước khi bỏ nội dung. Chưa rõ đã tạo chưa thì cùng nút đó cho biết máy chủ có đơn hay không.
@@ -3931,12 +3946,12 @@
       $("save-error").hidden = false;
     } finally {
       // Codex 3f471f7 mục 2: ghi được thì giữ khóa nút "Lưu đơn" đến khi tải lại xong (tránh bấm lưu lần nữa trên số cũ).
-      if (!saved) { state.busy = false; $("save-order").textContent = t("order.save"); renderTotals(); }
+      if (!saved) { state.busy = false; orderFormLock(false); $("save-order").textContent = t("order.save"); renderTotals(); }
     }
     if (!saved) return;
     let fresh;
     try { fresh = await reloadAll(); }
-    finally { state.busy = false; $("save-order").textContent = t("order.save"); renderTotals(); }
+    finally { state.busy = false; orderFormLock(false); $("save-order").textContent = t("order.save"); renderTotals(); }
     showSaved(saved, tt, { id, delivered, deliveryDate: o.deliveryDate, paidNow, payErr, payPending, paidAmount, creditBefore, customerId: c.id, fresh });
   }
   // Khoản khách trả ngay bị lỗi: chưa rõ (mạng, 502, 504…) thì không bảo ghi lại, chỉ bảo kiểm tra hồ sơ khách (Codex d210c5c lỗi 4).
