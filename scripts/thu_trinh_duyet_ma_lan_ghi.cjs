@@ -137,10 +137,15 @@ async function toMonthly(pg) {
   await pg.click('[data-screen="report"]');
   await pg.click('[data-go="monthly"]');
   await pg.waitForSelector("#mx-cat");
+  // Chờ màn chi phí tháng tải xong số liệu (vẽ lại xong) rồi mới điền: tránh điền vào ô cũ đã bị thay khi máy bận.
+  await pg.waitForSelector("[data-mx-net]", { timeout: 10000 }).catch(() => {});
 }
 async function addMonthly(pg, amount) {
   await pg.selectOption("#mx-cat", "7");
-  await pg.fill("#mx-amount", String(amount));
+  for (let i = 0; i < 3; i++) {
+    await pg.fill("#mx-amount", String(amount));
+    if (await pg.waitForFunction(v => { const e = document.getElementById("mx-amount"); return e && e.value === v; }, String(amount), { timeout: 1000 }).then(() => true).catch(() => false)) break;
+  }
   await pg.click("[data-mx-add]");
   await pg.waitForFunction(() => { const b = document.querySelector("[data-mx-add]"); return b && !b.disabled; }, null, { timeout: 10000 }).catch(() => {});
   await pg.waitForTimeout(600);

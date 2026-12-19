@@ -66,7 +66,7 @@ async function open(browser, m) {
     const req = rt.request(), u = new URL(req.url());
     if (u.pathname.startsWith("/auth/v1/user")) return rt.fulfill({ json: { id: U, aud: "authenticated", role: "authenticated", email: "nguoithu@vidu.test" } });
     if (u.pathname.startsWith("/auth/")) return rt.fulfill({ json: {} });
-    if (u.pathname.startsWith("/rest/v1/rpc/")) { if (u.pathname.endsWith("/hh86_nghi_trung")) return rt.fulfill({ json: NT_ROWS(req) });
+    if (u.pathname.startsWith("/rest/v1/rpc/")) { if (u.pathname.endsWith("/hh86_nghi_trung")) return rt.fulfill({ json: global.NT_HOOK ? global.NT_HOOK(req) : m.nghiTrung(req.postDataJSON()) });
       const fn = u.pathname.split("/").pop();
       if (fn === "hh86_cai_dat_rieng" || fn === "hh86_so_lieu_thang") return rt.fulfill({ json: {} });
       if (fn === "hh86_tien_tuan") return rt.fulfill({ json: [{}] });
@@ -108,7 +108,7 @@ async function open(browser, m) {
     const req = rt.request(), u = new URL(req.url());
     if (u.pathname.startsWith("/auth/v1/user")) return rt.fulfill({ json: { id: U, aud: "authenticated", role: "authenticated", email: "nguoithu@vidu.test" } });
     if (u.pathname.startsWith("/auth/")) return rt.fulfill({ json: {} });
-    if (u.pathname.startsWith("/rest/v1/rpc/")) { if (u.pathname.endsWith("/hh86_nghi_trung")) return rt.fulfill({ json: NT_ROWS(req) });
+    if (u.pathname.startsWith("/rest/v1/rpc/")) { if (u.pathname.endsWith("/hh86_nghi_trung")) return rt.fulfill({ json: global.NT_HOOK ? global.NT_HOOK(req) : m.nghiTrung(req.postDataJSON()) });
       const fn = u.pathname.split("/").pop();
       if (fn === "hh86_cai_dat_rieng" || fn === "hh86_so_lieu_thang") return rt.fulfill({ json: {} });
       if (fn === "hh86_tien_tuan") return rt.fulfill({ json: [{}] });
@@ -152,7 +152,15 @@ async function caseOther(browser) {
   const st = await pg.evaluate(() => ({ dis: document.getElementById("save-order").disabled, msg: document.getElementById("save-error").textContent }));
   ok(`${R} nút Lưu của đơn B không bị khóa`, st.dis === false, st);
   ok(`${R} lời báo ghi rõ là của lần lưu trước`, /lần lưu đơn trước/i.test(st.msg), st.msg);
-  if (!st.dis) { await pg.click("#save-order"); await pg.waitForSelector("#saved:not([hidden])", { timeout: 10000 }).catch(() => {}); await pg.waitForTimeout(300); }
+  let asked = false;
+  if (!st.dis) {
+    await pg.click("#save-order");
+    // B cùng khách, cùng tiền hàng với A vừa tạo: máy chủ giả (theo dữ liệu thật) báo nghi trùng, người dùng chọn "Vẫn ghi".
+    asked = await pg.waitForSelector("#dup-ask [data-dup-yes]", { timeout: 5000 }).then(() => true).catch(() => false);
+    if (asked) await pg.click("#dup-ask [data-dup-yes]");
+    await pg.waitForSelector("#saved:not([hidden])", { timeout: 10000 }).catch(() => {}); await pg.waitForTimeout(300);
+  }
+  ok(`${R} đơn B giống đơn A vừa tạo: app hỏi nghi trùng trước khi ghi`, asked);
   const orders = m.db.orders.filter(o => o.id !== "o1" && o.id !== "o2");
   ok(`${R} máy chủ có 2 đơn mới (A nháp, B đã giao)`, orders.length === 2 && orders.some(o => o.status === "delivered"), orders.map(o => o.status));
   ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
