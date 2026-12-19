@@ -819,6 +819,46 @@ async function caseDupNoCost(browser) {
   } finally { global.NT_EMPTY = false; }
 }
 
+// R03 (Codex soát ae40cd8..f9b676b): hàng bán theo miếng làm tròn MỘT lần trên số người dùng nhập (quy tắc số nguyên cũ):
+// 1.4999 → 1, 1.4995 → 1, 1.5 → 2, 2.4999 → 2. Trước: làm tròn 3 chữ số (1.4999 → 1,5) rồi làm tròn miếng (→ 2), tiền hàng gấp đôi.
+// Kiểm cả màn Nhập đơn (đơn mới) và Sửa đơn (đơn chờ giao).
+function tPieces() {
+  const t2 = JSON.parse(JSON.stringify(T));
+  t2.products.push({ sku: "SP03", name: "Hộp cá viên giả", slip_name: null, base_unit: "piece", is_active: true });
+  t2.group_prices.push({ id: 3, group_code: "HST", sku: "SP03", price: 20000, effective_from: "2026-01-01" });
+  t2.orders.push(Object.assign(ord("o3", 103), { status: "confirmed", delivered_at: null, delivered_by: null, delivery_on: today, goods_total: 60000, grand_total: 60000, profit_approved_at: null, profit_approved_by: null }));
+  t2.order_lines.push({ id: "l3", order_id: "o3", sku: "SP03", unit: "piece", qty_ordered: 3, unit_price: 20000, line_amount: 60000, removed_at: null, price_source: "group", created_at: old + "T03:00:00Z" });
+  return t2;
+}
+async function caseQtyPieces(browser) {
+  const R = "[R03. hàng theo miếng làm tròn một lần]";
+  for (const [v, want] of [["1.4999", 1], ["1.4995", 1], ["1.5", 2], ["2.4999", 2]]) {
+    const m = gia(tPieces());
+    const { pg, errs } = await open(browser, m);
+    // Nhập đơn mới
+    await pg.click('[data-screen="customers"]');
+    await pg.click('li.card[data-id="c1"]'); await pg.waitForSelector('#sheet:not([hidden]) [data-order="c1"]');
+    await pg.click('[data-order="c1"]'); await pg.waitForSelector("#screen-order:not([hidden])");
+    await pg.click('[data-sku="SP03"]'); await pg.waitForSelector('[data-qty="0"]');
+    await pg.fill('[data-qty="0"]', v); await pg.dispatchEvent('[data-qty="0"]', "change");
+    await pg.waitForFunction(w => document.querySelector('[data-qty="0"]').value === String(w), want, { timeout: 3000 }).catch(() => {});
+    await pg.click("#save-order"); await pg.waitForSelector("#saved:not([hidden])", { timeout: 10000 });
+    const ls = m.log.filter(x => x.m === "POST" && x.tbl === "order_lines").flatMap(x => [].concat(x.body));
+    ok(`${R} Nhập đơn "${v}" miếng: gửi ${want} miếng`, ls.length === 1 && ls[0].qty_ordered === want, ls.map(l => l.qty_ordered));
+    // Sửa đơn chờ giao (đơn #103 đang 3 miếng)
+    await pg.click("#saved [data-tocustomers]");
+    await pg.click('li.card[data-id="c1"]'); await pg.waitForSelector('#sheet:not([hidden]) [data-oedit="o3"]');
+    await pg.click('[data-oedit="o3"]'); await pg.waitForSelector('#oform:not([hidden]) [data-oqty="0"]');
+    await pg.fill('[data-oqty="0"]', v);
+    const n0 = m.log.length;
+    await pg.click("#oform-save"); await pg.waitForSelector("#oform", { state: "hidden", timeout: 10000 });
+    const ed = m.log.slice(n0).filter(x => x.m === "PATCH" && x.tbl === "order_lines" && x.body && "qty_ordered" in x.body).map(x => x.body.qty_ordered);
+    ok(`${R} Sửa đơn 3 → "${v}" miếng: gửi ${want} miếng`, ed.length === 1 && ed[0] === want, ed);
+    ok(`${R} không lỗi trên trang (${v})`, !errs.length, errs.slice(0, 3));
+    await pg.close();
+  }
+}
+
 // V1, V2 (Codex 27d793e..70a3fe3 lỗi 9): tab được kích hoạt lại thì đọc lại vai trò và trạng thái tài khoản.
 //  V1. Chủ đang nhập khoản Lương ở chi phí tháng; ở chỗ khác chủ bị đổi thành kế toán. Quay lại tab: ô Lương bị xóa, app vẽ lại theo
 //      vai trò mới (tên vai trò, màn Hôm nay có lời báo), không gửi gì.
@@ -958,7 +998,7 @@ const caseRoleLoadFail = b => caseRoleSwitch(b, "W1"), caseRoleSalesNotice = b =
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
-  for (const c of [caseTwoOrders, caseOrderExpenseLost, caseMonthlyLost, caseMonthlyLeave, caseMonthlyTwice, caseDuseLost, caseRefundLost, caseMonthlyNegativeLost, caseConflict, casePayLate, caseDupTwoTabs, caseDupTwoTabsSameTime, caseDupReload, caseDupRelogin, caseDupLateNewDialog, caseDupOrder, casePayMidnight, casePayDateAtOpen, casePayNowDate, caseDuseAutoOrder, caseRejPay, caseRejDuse, caseRejRefund, caseCostDupBefore, caseCostDupAfter, caseRoleChanged, caseAccountLocked, caseRoleLoadFail, caseRoleSalesNotice, caseRoleMidReconcile, caseOrderTwoTabs, caseAdjStale, caseKgForms, caseCostResendNo, caseDupNoPay, caseDupNoMonthly, caseDupNoCost].filter(c => !process.env.CHI || process.env.CHI.split(",").includes(c.name))) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, process.env.DBG ? e.message : e.message.split("\n")[0]); } }
+  for (const c of [caseTwoOrders, caseOrderExpenseLost, caseMonthlyLost, caseMonthlyLeave, caseMonthlyTwice, caseDuseLost, caseRefundLost, caseMonthlyNegativeLost, caseConflict, casePayLate, caseDupTwoTabs, caseDupTwoTabsSameTime, caseDupReload, caseDupRelogin, caseDupLateNewDialog, caseDupOrder, casePayMidnight, casePayDateAtOpen, casePayNowDate, caseDuseAutoOrder, caseRejPay, caseRejDuse, caseRejRefund, caseCostDupBefore, caseCostDupAfter, caseRoleChanged, caseAccountLocked, caseRoleLoadFail, caseRoleSalesNotice, caseRoleMidReconcile, caseOrderTwoTabs, caseAdjStale, caseKgForms, caseCostResendNo, caseDupNoPay, caseDupNoMonthly, caseDupNoCost, caseQtyPieces].filter(c => !process.env.CHI || process.env.CHI.split(",").includes(c.name))) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, process.env.DBG ? e.message : e.message.split("\n")[0]); } }
   await browser.close(); srv.close();
   console.log(`Bộ thử trình duyệt Mã lần ghi (chặn ghi trùng): ${pass}/${pass + fail} đạt`);
   process.exit(fail ? 1 : 0);

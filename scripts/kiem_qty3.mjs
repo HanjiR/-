@@ -14,6 +14,10 @@ const C = [
 ];
 for (const [x, want] of C) { const got = L.qty3(x); ok(`qty3(${JSON.stringify(x)}) = ${want}`, got === want && !Object.is(got, -0), got); }
 for (const x of ["", " ", ".", "e3", "abc", "1,5", "1.2.3", "--1", null, undefined, NaN, Infinity, "1e400"]) ok(`qty3(${JSON.stringify(x)}) = NaN`, Number.isNaN(L.qty3(x)), L.qty3(x));
+// R03 (Codex soát ae40cd8..f9b676b): hàng theo miếng làm tròn số nguyên MỘT lần trên số nhập (không qua 3 chữ số trước).
+for (const [x, want] of [["1.4999", 1], ["1.4995", 1], ["1.5", 2], ["2.4999", 2], ["2.5", 3], [".5", 1], ["0.4999", 0], ["1.49999999", 1], ["15e-1", 2], ["3", 3], ["0", 0], [1.4999, 1]])
+  { const got = L.qtyWhole(x); ok(`qtyWhole(${JSON.stringify(x)}) = ${want}`, got === want, got); }
+for (const x of ["", "abc", null]) ok(`qtyWhole(${JSON.stringify(x)}) = NaN`, Number.isNaN(L.qtyWhole(x)), L.qtyWhole(x));
 // So với phép làm tròn của PostgreSQL round(x::numeric, 3) trên chuỗi thập phân ngẫu nhiên (tính tay bằng BigInt).
 const ref = s => { const [a, b = ""] = s.split("."); const f = (b + "0000").slice(0, 4); let k = BigInt(a + f.slice(0, 3)); if (+f[3] >= 5) k += 1n; return Number(k) / 1000; };
 let bad = 0;
@@ -25,5 +29,5 @@ for (let i = 0; i < 20000; i++) {
   if (L.qty3(s) !== ref(s) || L.qty3(exp) !== ref(s)) { if (bad++ < 3) console.log("lệch", s, exp, L.qty3(s), L.qty3(exp), ref(s)); }
 }
 ok("20.000 số ngẫu nhiên (dạng thường và dạng mũ) khớp làm tròn của máy chủ", bad === 0, bad);
-console.log(`Bộ thử L.qty3: ${pass}/${pass + fail} đạt`);
+console.log(`Bộ thử L.qty3, L.qtyWhole: ${pass}/${pass + fail} đạt`);
 process.exit(fail ? 1 : 0);

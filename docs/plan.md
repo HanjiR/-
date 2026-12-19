@@ -1796,3 +1796,10 @@ Việc cần làm:
   - **R10 (lỗi 10):** quy tắc R10 của bộ ngẫu nhiên (`supabase/tests/ngau_nhien/chuan_bi.sql`) giới hạn phần lệch làm tròn của phiếu là 3 đ × số lần điều chỉnh / trả hàng đã duyệt trong lịch sử của đơn (trước: 3 đ × số dòng in trên phiếu). Bài thử cố định `supabase/tests/ngau_nhien/kiem_r10.sh`: 1 kg × 100.001 đ + 8 lần Sửa ghi sai 0,5 kg × 100.001 đ → phiếu một dòng 5 kg, tiền hàng 500.009 đ, lệch làm tròn thật 4 đ: R10 cũ báo sai "quá lớn", R10 mới không báo; ca đối chứng (một lần điều chỉnh mà lệch 10 đ) vẫn bị bắt. Mã cũ 3/4, mới 4/4.
   - **Ca H (lỗi 12):** bài thử "máy chủ báo nội dung khác lần ghi trước" nay kiểm lần gửi thật sự đi ra (bắt đúng yêu cầu POST chi phí tháng: số tiền, loại, ghi chú, mã lần ghi dạng UUID; máy chủ giả nhận đúng một lần, cùng mã), chờ đúng lời báo lỗi của ô thêm; bỏ `.catch(() => {})` và chờ cố định trong ca này (bước nào không tới là ca hỏng).
   - **Ghi chú (lỗi 11 và ngày thu):** thêm vào "Việc để làm sau": thứ tự lấy khóa cố định nếu sau này một giao dịch ghi cho nhiều khách; ngày thu theo ngày máy chủ.
+
+
+### 20/12/2026, Codex soát `ae40cd8..f9b676b` (chủ chọn điểm dừng: đợt này chỉ sửa R03 và bài thử R05–R07; R01, R02, R04 ghi vào điều kiện trước khi tạo tài khoản nhân viên)
+
+Điểm quay lại: `f9b676b`. Mỗi mục có bài thử tái hiện đúng ca Codex, thất bại trên mã cũ, commit riêng. Không triển khai, không dùng khóa, không thêm migration, không đổi bảng, quyền, công thức tiền.
+
+- **R03 (hàng theo miếng làm tròn hai lần):** ô số lượng ở Nhập đơn và Sửa đơn: hàng theo miếng làm tròn số nguyên MỘT lần trên đúng số người dùng nhập (`L.qtyWhole`, nửa lên, tính trên chữ số): 1.4999 → 1, 1.4995 → 1, 1.5 → 2, 2.4999 → 2. Hàng theo kg giữ `L.qty3` (.5005 → 0,501). Trước: làm tròn 3 chữ số trước (1.4999 → 1,5) rồi mới làm tròn miếng (→ 2), tiền hàng gấp đôi. `L.qty3` và `L.qtyWhole` dùng chung một hàm làm tròn chính xác. Bài thử trình duyệt R03 (ma_lan_ghi `caseQtyPieces`: 4 số × Nhập đơn + Sửa đơn): mã cũ 6/12, mới 12/12; logic `kiem_qty3.mjs` 55/55.

@@ -1993,14 +1993,15 @@
     const n = L.qty3(x);
     return Number.isFinite(n) ? String(n) : x;
   };
-  const kgIn = v => Math.max(0, L.qty3(v) || 0);   // ô số lượng của đơn: trống, sai thì 0
+  // Ô số lượng của đơn (Nhập đơn, Sửa đơn): trống, sai thì 0. Hàng theo miếng: làm tròn số nguyên MỘT lần trên số nhập (R03);
+  // hàng theo kg: 3 chữ số.
+  const qtyIn = (sku, v) => Math.max(0, (productOf(sku).unit === "piece" ? L.qtyWhole(v) : L.qty3(v)) || 0);
   function readOformInputs() {
     const v = id => $(id) ? $(id).value : undefined;
     if (of.mode === "edit") {
       document.querySelectorAll("[data-oqty]").forEach(el => {
-        const l = of.lines[+el.dataset.oqty]; let q = kgIn(el.value);
-        if (productOf(l.sku).unit === "piece") q = Math.round(q);
-        l.qty = q;
+        const l = of.lines[+el.dataset.oqty];
+        l.qty = qtyIn(l.sku, el.value);
       });
       document.querySelectorAll("[data-oprice]").forEach(el => {
         const l = of.lines[+el.dataset.oprice], p = Math.max(0, Math.round(Number(el.value) || 0));
@@ -4825,9 +4826,7 @@
       const o = state.order;
       if (e.target.dataset.qty !== undefined) {
         const l = o.lines[+e.target.dataset.qty];
-        let q = kgIn(e.target.value);
-        if (productOf(l.sku).unit === "piece") q = Math.round(q);   // tính theo miếng thì không có số lẻ
-        l.qty = q;
+        l.qty = qtyIn(l.sku, e.target.value);   // tính theo miếng thì không có số lẻ (làm tròn một lần)
       }
       if (e.target.dataset.price !== undefined) { const l = o.lines[+e.target.dataset.price]; l.price = Math.max(0, Math.round(Number(e.target.value) || 0)); l.source = "manual"; }
       if (e.target.dataset.cost !== undefined) {

@@ -972,20 +972,25 @@
   // (nửa làm tròn ra xa số 0, như PostgreSQL). Nhận mọi dạng ô số chấp nhận: "0.5005", ".5005", "5.005e-1", "+0.5", "5005e-4";
   // tính trên chuỗi chữ số (BigInt), không qua phép nhân số thực (0,5005 × 1000 = 500,4999… làm tròn sai thành 0,5).
   // Trả về số (Number); chuỗi rỗng hoặc không phải số thì NaN. Dùng chung cho mọi màn nhập số lượng.
-  function qty3(x) {
+  function qty3(x) { return roundQty(x, 3); }
+  // R03 (Codex soát ae40cd8..f9b676b): hàng bán theo miếng làm tròn MỘT lần về số nguyên trên đúng số người dùng nhập (nửa lên):
+  // 1.4999 → 1, 1.5 → 2. Không làm tròn 3 chữ số trước (1.4999 → 1,5 → 2 là làm tròn hai lần).
+  function qtyWhole(x) { return roundQty(x, 0); }
+  // Làm tròn chính xác về d chữ số thập phân (nửa ra xa số 0, như PostgreSQL) trên chuỗi chữ số; NaN nếu không phải số.
+  function roundQty(x, d) {
     if (x === null || x === undefined) return NaN;
     if (typeof x === "number" && !Number.isFinite(x)) return NaN;
     const str = String(x).trim();
     const m = /^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(str);
     if (!m || !(m[2] + (m[3] || ""))) return NaN;
     const digits = (m[2] + (m[3] || "")).replace(/^0+(?=\d)/, "");
-    const e = (m[4] ? Number(m[4]) : 0) - (m[3] || "").length + 3;   // giá trị × 1000 = digits × 10^e
+    const e = (m[4] ? Number(m[4]) : 0) - (m[3] || "").length + d;   // giá trị × 10^d = digits × 10^e
     if (!Number.isSafeInteger(e) || e > 30) return NaN;
     let k = BigInt(digits);
     if (e >= 0) k *= 10n ** BigInt(e);
     else if (-e > digits.length + 1) k = 0n;
-    else { const d = 10n ** BigInt(-e), r = k % d; k = k / d; if (2n * r >= d) k += 1n; }
-    const s = k.toString().padStart(4, "0"), v = Number(s.slice(0, -3) + "." + s.slice(-3));
+    else { const p = 10n ** BigInt(-e), r = k % p; k = k / p; if (2n * r >= p) k += 1n; }
+    const s = k.toString().padStart(d + 1, "0"), v = d ? Number(s.slice(0, -d) + "." + s.slice(-d)) : Number(s);
     return m[1] === "-" && v !== 0 ? -v : v;
   }
   function lineBase(o, lineId) {
@@ -1494,6 +1499,6 @@
   root.HH86Logic = { BUILD: /* hh86-build */ "__HH86_BUILD__", writeStatus, missingFields, lateCheckDate, paidNowAmount, auditChanges, auditRange, cancelReturnReport, orderMatches, parseQuery, wideQuery, orderDates, ORDER_FILTERS, orderList, orderListDay, periodOrderProfit, orderKind, orderChanged, RETAIL_GROUP, BANK_BINS, crc16, transferInfo, transferNote, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
-    todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, suggestPayer, returnSources, missingReturned, customerEvents, timelineDays, adjustmentGroups, effectiveLines, effKg, adjustGoods, activePrices, lineLeft, lineBase, qty3, onePriceViolation, bearsGoods, tsKey, RETURN_DAYS,
+    todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, suggestPayer, returnSources, missingReturned, customerEvents, timelineDays, adjustmentGroups, effectiveLines, effKg, adjustGoods, activePrices, lineLeft, lineBase, qty3, qtyWhole, onePriceViolation, bearsGoods, tsKey, RETURN_DAYS,
     todayCollect, debtSchedule, deliveriesDue, latestBalanceChecks };
 })(typeof window !== "undefined" ? window : globalThis);
