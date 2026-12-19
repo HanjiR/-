@@ -420,6 +420,9 @@
 
   // ---------- điều hướng ----------
   function show(screen) {
+    // Codex 27d793e..70a3fe3 lỗi 7: rời màn chi phí tháng xử lý như bấm Đóng: bỏ lần thêm đang dở (kể cả chưa rõ), xóa nội dung ô thêm,
+    // lần mở sau cấp mã lần ghi mới.
+    if (state.screen === "monthly" && screen !== "monthly") mxLeave();
     state.screen = screen;
     $("screen-today").hidden = screen !== "today";
     $("screen-customers").hidden = screen !== "customers";
@@ -1930,6 +1933,18 @@
     }
     return sum([{ order_line_id: line.id, kind: of.kind, qty_change: -q }]);
   }
+  // Codex 27d793e..70a3fe3 lỗi 8: số lượng nhập chuẩn hóa về 3 chữ số thập phân (như cột numeric(12, 3) của máy chủ) ngay khi đọc ô,
+  // nên xem trước, kiểm tra và lần gửi (kể cả gửi lại cùng mã) đều dùng đúng số máy chủ lưu.
+  // Làm tròn theo chữ số thập phân của chuỗi nhập (nửa lên, như PostgreSQL), không qua số thực: 0,5005 -> 0,501.
+  const qty3 = x => {
+    if (x === undefined || String(x).trim() === "") return x;
+    const str = String(x).trim(), m = /^(\d+)(?:\.(\d*))?$/.exec(str);
+    if (!m) { const n = Number(str); return Number.isFinite(n) ? String(Math.round(n * 1000) / 1000) : x; }
+    const frac = (m[2] || "").padEnd(4, "0");
+    let k = BigInt(m[1] + frac.slice(0, 3)); if (Number(frac[3]) >= 5) k += 1n;
+    const d = k.toString().padStart(4, "0");
+    return String(Number(d.slice(0, -3) + "." + d.slice(-3)));
+  };
   function readOformInputs() {
     const v = id => $(id) ? $(id).value : undefined;
     if (of.mode === "edit") {
@@ -1948,7 +1963,7 @@
     }
     readReasonShip(v);
     if (of.mode === "rg") {
-      if (v("of-rgqty") !== undefined) of.qty = v("of-rgqty");
+      if (v("of-rgqty") !== undefined) of.qty = qty3(v("of-rgqty"));
       if (v("of-rgnote") !== undefined) of.rgNote = v("of-rgnote");
     }
     if (of.mode === "shipcost" && v("of-shipcost") !== undefined) of.shipCost = v("of-shipcost");
@@ -1962,14 +1977,14 @@
     }
     if (of.mode === "adj") {
       if (v("oadj-line") !== undefined) of.lineId = v("oadj-line");
-      if (v("oadj-qty") !== undefined) of.qty = v("oadj-qty");
+      if (v("oadj-qty") !== undefined) of.qty = qty3(v("oadj-qty"));
       if (v("oadj-tosku") !== undefined) of.toSku = v("oadj-tosku");
       if (v("oadj-toprice") !== undefined) of.toPrice = v("oadj-toprice");
       if (v("oadj-amount") !== undefined) of.amount = v("oadj-amount");
       if (v("oadj-reason") !== undefined) of.reason = v("oadj-reason");
       if (v("oadj-fixline") !== undefined) of.fixKey = v("oadj-fixline");
       if (v("oadj-fixsku") !== undefined) of.fixSku = v("oadj-fixsku");
-      if (v("oadj-fixqty") !== undefined) of.fixQty = v("oadj-fixqty");
+      if (v("oadj-fixqty") !== undefined) of.fixQty = qty3(v("oadj-fixqty"));
       if (v("oadj-fixprice") !== undefined) of.fixPrice = v("oadj-fixprice");
     }
   }
@@ -2706,6 +2721,11 @@
     const show = !!prev && !L.monthGeneral(D, prev).count && !L.closeState(D, prev).closed;
     el.hidden = !show;
     el.innerHTML = show ? `<span>${t("mx.todayLine", { month: monthLabel(prev) })}</span> <button type="button" class="link" data-mx-open="${prev}">${t("mx.open")}</button>` : "";
+  }
+  function mxLeave() {
+    pendClear("mx");
+    mx.form = { cat: mx.form.cat, amount: "", note: "", reqId: newReqId() };
+    mx.error = ""; mx.notice = ""; mx.confirm = "";
   }
   function openMonthly(month) {
     if (!canSeeCost()) return show("today");

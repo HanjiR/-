@@ -246,6 +246,23 @@ async function run(browser, role) {
   await pg.click("#oform-cancel").catch(() => {}); await pg.waitForTimeout(150);
   if (await has("#oform:not([hidden])")) await pg.evaluate(() => { document.getElementById("oform").hidden = true; });
 
+  // Codex 27d793e..70a3fe3 lỗi 8: số lượng nhập hơn 3 chữ số thập phân (0,5005 kg) gửi đi đã chuẩn hóa 0,501 (làm tròn như cột máy chủ),
+  // để gửi lại y nguyên cùng mã khớp đúng nội dung máy chủ đã lưu.
+  {
+    const n0 = rpcs.filter(r => r.fn === "hh86_ghi_tra_hang").length;
+    await pg.click('[data-oadj="o5"]'); await pg.waitForSelector("#oform:not([hidden])");
+    await pg.click('[data-okind="return"]'); await pg.waitForTimeout(100);
+    await pg.fill("#oadj-qty", "0.5005"); await pg.selectOption("#of-code", "defective"); await pg.waitForTimeout(100);
+    if (owner) { await pg.selectOption("#of-shipcase", "customer_paid"); await pg.waitForTimeout(100); }
+    conflictNext = "hh86_ghi_tra_hang";   // máy chủ giả không ghi lần này (giữ số còn lại của dòng cho các ca sau), chỉ xem số gửi đi
+    await pg.click("#oform-save"); await pg.waitForTimeout(700);
+    conflictNext = null;
+    const q = rpcs.filter(r => r.fn === "hh86_ghi_tra_hang").slice(n0);
+    ok(`[${role}] trả 0,5005 kg: gửi p_qty = 0.501 (3 chữ số, nửa lên như máy chủ)`, q.length === 1 && q[0].body.p_qty === 0.501, [q.map(x => x.body.p_qty), await txt("#oform-body .error")]);
+    await pg.click("#oform-cancel").catch(() => {}); await pg.waitForTimeout(150);
+    if (await has("#oform:not([hidden])")) await pg.evaluate(() => { document.getElementById("oform").hidden = true; });
+  }
+
   // Codex 0785853..27d793e lỗi 7: lần trả hàng mất phản hồi; trong lúc đó chủ TỪ CHỐI lần trả đó. Gửi lại y nguyên: máy chủ trả kết quả
   // cũ (repeat, rejected) -> app báo rõ là BỊ TỪ CHỐI, không báo "đã lưu, chờ duyệt".
   await pg.click('[data-oadj="o5"]'); await pg.waitForSelector("#oform:not([hidden])");

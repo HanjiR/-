@@ -168,6 +168,19 @@ select t.run($q$insert into public.deposit_uses (payment_id, amount, status, req
 select t.ok('K7 gửi lại R21 y nguyên -> HH86_REQ_ID_DONE (không phải nội dung khác)', :'r' = 'P0001||HH86_REQ_ID_DONE', :'r');
 select t.run($q$insert into public.deposit_uses (payment_id, amount, status, req_id, order_id, dup_ok) values ('40000000-0000-0000-0000-0000000000c7', 1000, 'approved', '30000000-0000-0000-0000-000000000021', '20000000-0000-0000-0000-0000000000d6', true)$q$) as r \gset
 select t.ok('K7 gửi lại R21 với đơn đích KHÁC -> vẫn HH86_REQ_ID_CONFLICT', :'r' = 'P0001||HH86_REQ_ID_CONFLICT', :'r');
+-- K8 (Codex 27d793e..70a3fe3 lỗi 8): trả hàng với số lượng hơn 3 chữ số thập phân (1,2345 kg). Cột lưu 3 chữ số (1,235); gửi lại y nguyên
+-- (cùng mã, cùng 1,2345) phải trả kết quả cũ (repeat), không phải "nội dung khác lần ghi trước".
+insert into public.orders (id, customer_id, status, delivery_on) values ('20000000-0000-0000-0000-0000000000da', '10000000-0000-0000-0000-0000000000a1', 'draft', private.vn_today());
+insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values ('20000000-0000-0000-0000-0000000000da', 'T-CM-1', 5, 100000, 'manual');
+update public.orders set status = 'confirmed' where id = '20000000-0000-0000-0000-0000000000da';
+update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-0000000000da';
+select t.run($q$select public.hh86_ghi_tra_hang('30000000-0000-0000-0000-000000000030', (select id from public.order_lines where order_id = '20000000-0000-0000-0000-0000000000da'), 1.2345, 'Khách trả (giả)', null, 'approved', null)$q$) as r \gset
+select t.ok('K8 trả 1,2345 kg ghi được, lưu 1,235', :'r' = 'ok' and (select qty_change from public.order_adjustments where id = '30000000-0000-0000-0000-000000000030') = -1.235, :'r');
+select t.run($q$select public.hh86_ghi_tra_hang('30000000-0000-0000-0000-000000000030', (select id from public.order_lines where order_id = '20000000-0000-0000-0000-0000000000da'), 1.2345, 'Khách trả (giả)', null, 'approved', null)$q$) as r \gset
+select t.ok('K8 gửi lại y nguyên 1,2345 -> kết quả cũ, không báo nội dung khác', :'r' = 'ok', :'r');
+select t.ok('K8 một dòng điều chỉnh', (select count(*) from public.order_adjustments where id = '30000000-0000-0000-0000-000000000030') = 1);
+select t.run($q$select public.hh86_ghi_tra_hang('30000000-0000-0000-0000-000000000030', (select id from public.order_lines where order_id = '20000000-0000-0000-0000-0000000000da'), 1.236, 'Khách trả (giả)', null, 'approved', null)$q$) as r \gset
+select t.ok('K8 cùng mã, số lượng khác thật (1,236) -> vẫn nội dung khác', :'r' like '%HH86_REQUEST_CONFLICT%', :'r');
 reset role;
 -- Dòng cũ (ghi trước khi có cột mã lần ghi, du_lieu_cu.sql): còn đủ, nội dung không đổi (trừ cột mới), mã lần ghi để trống.
 -- Codex 0785853..27d793e mục III: đếm số dòng NỐI ĐƯỢC (không dùng bool_and, vì nối không ra dòng nào thì bool_and là null).

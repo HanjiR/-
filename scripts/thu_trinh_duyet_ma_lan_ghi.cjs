@@ -165,6 +165,27 @@ async function caseMonthlyLost(browser) {
   ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
   await pg.close();
 }
+// C2 (Codex 27d793e..70a3fe3 lỗi 7): thêm chi phí tháng mất phản hồi (chưa rõ), rời sang màn khác rồi quay lại: như bấm Đóng —
+// ô thêm trống, lần thêm sau dùng mã lần ghi MỚI (không báo "nội dung khác lần ghi trước").
+async function caseMonthlyLeave(browser) {
+  let drops = 0;
+  const m = gia(T, { drop: (meth, tbl) => meth === "POST" && tbl === "monthly_expenses" && ++drops === 1 });
+  const { pg, errs } = await open(browser, m);
+  const R = "[C2. rời màn chi phí tháng như bấm Đóng]";
+  await toMonthly(pg);
+  await addMonthly(pg, 150000);
+  await pg.click('[data-screen="customers"]'); await pg.waitForTimeout(300);
+  await toMonthly(pg);
+  const st = await pg.evaluate(() => ({ amt: document.getElementById("mx-amount").value, bar: !!document.querySelector("#screen-monthly [data-pend-bar]"), dis: document.getElementById("mx-amount").disabled }));
+  ok(`${R} quay lại: ô thêm trống, không còn thanh khóa`, st.amt === "" && !st.bar && !st.dis, st);
+  await addMonthly(pg, 160000);
+  const posts = m.log.filter(x => x.m === "POST" && x.tbl === "monthly_expenses").map(x => x.body);
+  const err = await pg.$eval("#screen-monthly p.error", e => e.textContent).catch(() => "");
+  ok(`${R} lần thêm sau: mã lần ghi mới, ghi được 160.000, không báo nội dung khác`, posts.length === 2 && posts[0].req_id !== posts[1].req_id && m.db.monthly_expenses.some(e => e.amount === 160000) && !/khác/i.test(err), { posts: posts.map(b => [b.amount, b.req_id && b.req_id.slice(0, 8)]), err });
+  ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
+  await pg.close();
+}
+
 async function caseMonthlyTwice(browser) {
   const m = gia(T);
   const { pg, errs } = await open(browser, m);
@@ -593,7 +614,7 @@ async function caseCostDupAfter(browser) {
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
-  for (const c of [caseTwoOrders, caseOrderExpenseLost, caseMonthlyLost, caseMonthlyTwice, caseDuseLost, caseRefundLost, caseMonthlyNegativeLost, caseConflict, casePayLate, caseDupTwoTabs, caseDupTwoTabsSameTime, caseDupReload, caseDupRelogin, caseDupLateNewDialog, caseDupOrder, casePayMidnight, casePayDateAtOpen, caseDuseAutoOrder, caseRejPay, caseRejDuse, caseRejRefund, caseCostDupBefore, caseCostDupAfter].filter(c => !process.env.CHI || process.env.CHI.split(",").includes(c.name))) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
+  for (const c of [caseTwoOrders, caseOrderExpenseLost, caseMonthlyLost, caseMonthlyLeave, caseMonthlyTwice, caseDuseLost, caseRefundLost, caseMonthlyNegativeLost, caseConflict, casePayLate, caseDupTwoTabs, caseDupTwoTabsSameTime, caseDupReload, caseDupRelogin, caseDupLateNewDialog, caseDupOrder, casePayMidnight, casePayDateAtOpen, caseDuseAutoOrder, caseRejPay, caseRejDuse, caseRejRefund, caseCostDupBefore, caseCostDupAfter].filter(c => !process.env.CHI || process.env.CHI.split(",").includes(c.name))) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
   await browser.close(); srv.close();
   console.log(`Bộ thử trình duyệt Mã lần ghi (chặn ghi trùng): ${pass}/${pass + fail} đạt`);
   process.exit(fail ? 1 : 0);
