@@ -17,6 +17,8 @@
 //   late: (method, table, body) => số mili giây | 0. Khác 0: trả NGAY 504 (cổng hết giờ) nhưng giao dịch chỉ hoàn tất SAU số mili giây đó
 //         (lần tải lại để đối chiếu ngay sau 504 chưa thấy dòng; Codex 2316084..0785853 mục III).
 const REQ_UNIQUE = new Set(["payments", "order_expenses", "monthly_expenses", "deposit_uses", "refunds"]);
+// Bảng có chốt khóa khác (đơn trùng theo khách, số gốc theo dòng đơn): lần ghi chờ giao dịch ghi muộn còn chạy (R07).
+const LOCKED = new Set(["orders", "order_lines", "order_adjustments"]);
 // Các trường so khi gửi lại cùng mã (như hàm private.req_id_first của máy chủ).
 const REQ_FIELDS = {
   payments: ["customer_id", "amount", "paid_on", "method", "order_id", "is_deposit", "note"],
@@ -51,6 +53,7 @@ module.exports = function mayChuGia(tables, opts) {
   const log = [];
   let numSeq = 1000;
   const lateRuns = [];   // giao dịch còn chạy sau 504 (opts.late)
+  const lateLog = [];    // kết quả các giao dịch ghi muộn: bảng, lỗi chốt (nếu bị từ chối)
   const newId = tbl => NUM_ID.has(tbl) ? ++numSeq : require("crypto").randomUUID();
   const defaults = {
     // Như cột paid_on mặc định private.vn_today(): ngày của MÁY CHỦ lúc ghi (opts.today để thử qua nửa đêm).
@@ -83,36 +86,31 @@ module.exports = function mayChuGia(tables, opts) {
     const kind = tbl === "payments" ? (hit.is_deposit ? "deposit" : "payment") : { refunds: "refund", deposit_uses: "deposit_use", order_expenses: "order_expense", monthly_expenses: "monthly_expense" }[tbl];
     return { at: hit.created_at, amount: Number(hit.amount), kind, status: hit.status || null };
   }
-  async function handle(rt, req, u) {
-    const tbl = u.pathname.split("/").pop(), m = req.method(), sp = u.searchParams;
-    const single = /pgrst\.object/.test(req.headers()["accept"] || "");
-    if (!db[tbl]) db[tbl] = [];
-    if (m === "GET" || m === "HEAD") {
-      if (tbl === "settings") { const st = Array.isArray(db.settings) ? db.settings : [db.settings]; return rt.fulfill({ json: single ? st[0] : st }); }
-      const rows = db[tbl].filter(r => match(r, sp));
-      if (single) return rows.length === 1 ? rt.fulfill({ json: rows[0] }) : rt.fulfill({ status: 406, json: { code: "PGRST116", message: "JSON object requested, multiple (or no) rows returned", details: null, hint: null } });
-      return rt.fulfill({ json: rows });
-    }
-    const body = req.postDataJSON();
-    log.push({ m, tbl, body });
-    if (opts.delay) { const ms = opts.delay(m, tbl, body, db); if (ms) await new Promise(r => setTimeout(r, ms)); }
-    if (opts.reject) { const r = opts.reject(m, tbl, body, db); if (r) return rt.fulfill(r); }
-    // Như khóa theo khách của máy chủ thật: lần ghi vào bảng tiền chờ các giao dịch "late" (còn chạy sau 504) xong rồi mới kiểm.
-    if (m === "POST" && REQ_UNIQUE.has(tbl) && lateRuns.length) await Promise.all(lateRuns.slice());
-    if (m === "POST" && opts.late) {
-      const ms = opts.late(m, tbl, body);
-      if (ms) {
-        const run = new Promise(done => setTimeout(() => { const rows = (Array.isArray(body) ? body : [body]).map(r => Object.assign({ id: newId(tbl), created_at: new Date().toISOString() }, defaults[tbl] ? defaults[tbl]() : {}, r));
-          if (!rows.some(r => r.req_id && db[tbl].some(x => x.req_id === r.req_id))) db[tbl].push(...rows);
-          lateRuns.splice(lateRuns.indexOf(run), 1); done(); }, ms));
-        lateRuns.push(run);
-        return rt.fulfill({ status: 504, headers: { "content-type": "text/html" }, body: "<html><body>504 Gateway Time-out</body></html>" });
-      }
-    }
-    let out;
-    if (m === "POST") {
+  const fail = r => ({ err: r });
+  // Tiền hàng của một điều chỉnh như máy chủ thật: dựng đơn (dòng, chiết khấu, các điều chỉnh đã có) bằng L.buildModel rồi gọi L.adjustGoods.
+  function serverGoods(l, r) {
+    require("../app/js/logic.js"); const L = globalThis.HH86Logic;
+    const o = (db.orders || []).find(x => x.id === l.order_id); if (!o) return Math.round(Number(r.qty_change) * Number(r.unit_price));
+    const lines = (db.order_lines || []).filter(x => x.order_id === o.id), ids = new Set(lines.map(x => x.id));
+    const st = Array.isArray(db.settings) ? db.settings[0] : db.settings;
+    const prods = [...new Set(lines.map(x => x.sku).concat(r.sku))].map(sku => Object.assign({ sku, name: sku, slip_name: null, base_unit: "kg", is_active: true },
+      (db.products || []).find(p => p.sku === sku) || {}, { is_active: true }));
+    const raw = { settings: Object.assign({ default_surcharge_bp: 0, long_ago_factor_pct: 100, hide_days: 0 }, st || {}), groups: [], products: prods, groupPrices: [],
+      customers: [{ id: o.customer_id, code: "X", name: "X", group_code: null, owner_id: null, status: "active" }], promises: [],
+      orders: [Object.assign({ discount_total: 0, surcharge_bp: 0, goods_total: 0, surcharge_total: 0, grand_total: 0 }, o)], lines, balances: [], profiles: [],
+      payments: [], allocations: [], credits: [], adjustments: (db.order_adjustments || []).filter(a => ids.has(a.order_line_id)), releases: [], reversals: [], refunds: [],
+      productCosts: [], lineCosts: [], expenses: [], shippings: [], feeLinks: [], returned: [], damageLinks: [], rgCosts: {} };
+    const D = L.buildModel(raw, new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10));
+    const m = D.customers.flatMap(c => c.orders).find(x => x.id === o.id);
+    const g = m && L.adjustGoods(m, { lineId: l.id, kind: r.kind, sku: r.sku, price: Number(r.unit_price), qty: Number(r.qty_change), goods: r.goods_change });
+    return g === null || g === undefined ? Math.round(Number(r.qty_change) * Number(r.unit_price)) : g;
+  }
+  // Ghi (POST) một lần: kiểm như các chốt của máy chủ thật rồi áp vào db. Trả { out } (các dòng vừa ghi) hoặc { err } (câu trả lời lỗi,
+  // không ghi gì). Dùng chung cho đường thường và đường ghi muộn sau 504 (R07).
+  function applyPost(tbl, body) {
+      if (!db[tbl]) db[tbl] = [];
       const rows = Array.isArray(body) ? body : [body];
-      out = rows.map(r => Object.assign({ id: newId(tbl), created_at: new Date().toISOString() }, defaults[tbl] ? defaults[tbl]() : {}, r));
+      let out = rows.map(r => Object.assign({ id: newId(tbl), created_at: new Date().toISOString() }, defaults[tbl] ? defaults[tbl]() : {}, r));
       // Như chốt deposit_uses_guard: không gửi đơn đích thì máy chủ điền đơn của khoản cọc (Codex 27d793e mục III);
       // hàm kiểm mã chuẩn hóa như vậy TRƯỚC khi so (migration 20261218800000_ma_lan_ghi_chuan_hoa_coc.sql).
       if (tbl === "deposit_uses") out.forEach(r => { if (!r.order_id) { const p = (db.payments || []).find(x => x.id === r.payment_id); r.order_id = p && p.order_id || null; } });
@@ -120,11 +118,11 @@ module.exports = function mayChuGia(tables, opts) {
         const seen = db[tbl].slice();
         for (const r of out) {
           const x = r.req_id && seen.find(y => y.req_id === r.req_id);
-          if (x) return rt.fulfill(pgErr(REQ_FIELDS[tbl].every(k => norm(x[k]) === norm(r[k])) ? "HH86_REQ_ID_DONE" : "HH86_REQ_ID_CONFLICT"));
+          if (x) return fail(pgErr(REQ_FIELDS[tbl].every(k => norm(x[k]) === norm(r[k])) ? "HH86_REQ_ID_DONE" : "HH86_REQ_ID_CONFLICT"));
           // Chốt nghi trùng trong giao dịch ghi (migration 20261219100000_nghi_trung_trong_giao_dich.sql): mã mới, chưa xác nhận
           // (dup_ok khác true) mà có khoản cùng khách / đơn + loại / tháng + loại, cùng số tiền trong 30 phút -> từ chối, kèm khoản cũ.
           const dup = r.req_id && r.dup_ok !== true ? dupOf(tbl, r, seen) : null;
-          if (dup) return rt.fulfill({ status: 400, json: { code: "P0001", message: "HH86_NGHI_TRUNG", details: JSON.stringify(dup), hint: null } });
+          if (dup) return fail({ status: 400, json: { code: "P0001", message: "HH86_NGHI_TRUNG", details: JSON.stringify(dup), hint: null } });
           seen.push(r);
         }
       }
@@ -143,39 +141,89 @@ module.exports = function mayChuGia(tables, opts) {
           const hit = (db.orders || []).filter(y => y.id !== oid && y.customer_id === o.customer_id && y.status !== "cancelled" && y.created_at && Date.parse(y.created_at) > since
             && (db.order_lines || []).some(l => l.order_id === y.id && !l.removed_at) && goodsOf(y.id) - Number(y.discount_total || 0) === g)
             .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
-          if (hit) return rt.fulfill({ status: 400, json: { code: "P0001", message: "HH86_NGHI_TRUNG", hint: null,
+          if (hit) return fail({ status: 400, json: { code: "P0001", message: "HH86_NGHI_TRUNG", hint: null,
             details: JSON.stringify({ at: hit.created_at, amount: goodsOf(hit.id) - Number(hit.discount_total || 0), kind: "order", status: hit.status }) } });
         }
       }
       if (tbl === "orders") {
         for (const r of out) { const x = r.req_id && (db.orders || []).find(y => y.req_id === r.req_id);
-          if (x) return rt.fulfill(pgErr(x.id === r.id && x.customer_id === r.customer_id ? "HH86_REQ_ID_DONE" : "HH86_REQ_ID_CONFLICT")); }
+          if (x) return fail(pgErr(x.id === r.id && x.customer_id === r.customer_id ? "HH86_REQ_ID_DONE" : "HH86_REQ_ID_CONFLICT")); }
         out.forEach(r => { if (r.dup_ok === undefined) r.dup_ok = false; if (r.req_id === undefined) r.req_id = null; });
       }
       // Như chốt a0_base_check (migration 20261220200000): giao thiếu, giao nhầm, đổi giá, Sửa ghi sai có mã lần gửi: mã đã có ở lần gửi
       // trước -> DONE / CONFLICT; số gốc lúc mở ô khác số hiện tại của dòng (số lượng, tiền hàng; đã duyệt hoặc chờ duyệt) -> HH86_DU_LIEU_DA_DOI.
       // Như máy chủ thật: thay đổi tiền hàng của điều chỉnh số lượng = số lượng × đơn giá (giá của dòng nếu không gửi).
-      if (tbl === "order_adjustments") out.forEach(r => { if (r.goods_change === undefined || r.goods_change === null) {
-        const l = (db.order_lines || []).find(x => x.id === r.order_line_id) || {};
-        r.goods_change = Math.round(Number(r.qty_change || 0) * Number(r.unit_price ?? l.unit_price ?? 0)); } });
       if (tbl === "order_adjustments") {
+        // Giá trị GỬI LÊN của từng dòng (trước khi máy chủ điền mã hàng, đơn giá, tiền hàng): chốt mã lần gửi so trên các giá trị này.
+        const sent = rows.map(r => Object.assign({}, r));
         const KINDS = ["entry_fix", "short", "wrong_item", "price_change"];
         const prev = (db.order_adjustments || []).slice();
-        for (const r of out) {
+        for (const [i, r] of out.entries()) {
           if (!r.req_id || !KINDS.includes(r.kind)) continue;
           if (prev.some(x => x.req_id === r.req_id)) {
-            const same = prev.some(x => x.req_id === r.req_id && x.order_line_id === r.order_line_id && x.kind === r.kind && Number(x.qty_change || 0) === Number(r.qty_change || 0));
-            return rt.fulfill(pgErr(same ? "HH86_REQ_ID_DONE" : "HH86_REQ_ID_CONFLICT"));
+            // R05 (Codex soát ae40cd8..f9b676b): so ĐỦ các trường như private.adjustments_base_check: dòng đơn, loại, số lượng luôn so;
+            // mã hàng, đơn giá, tiền hàng so khi lần gửi lại có gửi; lý do so sau khi bỏ khoảng trắng (rỗng = không có).
+            const q = sent[i], has = v => v !== undefined && v !== null;
+            const same = prev.some(x => x.req_id === r.req_id && x.order_line_id === q.order_line_id && x.kind === q.kind && Number(x.qty_change) === Number(q.qty_change)
+              && (!has(q.sku) || x.sku === q.sku) && (!has(q.unit_price) || Number(x.unit_price) === Number(q.unit_price))
+              && (!has(q.goods_change) || Number(x.goods_change) === Number(q.goods_change)) && norm(x.reason) === norm(q.reason));
+            return fail(pgErr(same ? "HH86_REQ_ID_DONE" : "HH86_REQ_ID_CONFLICT"));
           }
-          if (r.base_qty === undefined || r.base_qty === null || r.base_goods === undefined || r.base_goods === null) return rt.fulfill(pgErr("HH86_BAD_INPUT"));
-          const l = (db.order_lines || []).find(x => x.id === r.order_line_id); if (!l) return rt.fulfill(pgErr("HH86_BAD_INPUT"));
+          if (r.base_qty === undefined || r.base_qty === null || r.base_goods === undefined || r.base_goods === null) return fail(pgErr("HH86_BAD_INPUT"));
+          const l = (db.order_lines || []).find(x => x.id === r.order_line_id); if (!l) return fail(pgErr("HH86_BAD_INPUT"));
           const adj = prev.filter(x => x.order_line_id === l.id && (x.status === "approved" || x.status === "pending") && x.req_id !== r.req_id);
           const q = Math.round(Number(l.qty_ordered) * 1000) + adj.reduce((s, x) => s + Math.round(Number(x.qty_change || 0) * 1000), 0);
           const g = Number(l.line_amount || 0) + adj.reduce((s, x) => s + Number(x.goods_change || 0), 0);
-          if (q !== Math.round(Number(r.base_qty) * 1000) || g !== Number(r.base_goods)) return rt.fulfill(pgErr("HH86_DU_LIEU_DA_DOI"));
+          if (q !== Math.round(Number(r.base_qty) * 1000) || g !== Number(r.base_goods)) return fail(pgErr("HH86_DU_LIEU_DA_DOI"));
+        }
+        // R06: tiền hàng của điều chỉnh tính như private.adjust_amounts (sau chốt số gốc): mã hàng, đơn giá thiếu thì lấy của dòng;
+        // giao thiếu, trả hàng, giao nhầm, Sửa ghi sai: tính lại (bớt theo phần đã bán, phân bổ chiết khấu, làm tròn kiểu PostgreSQL),
+        // bỏ số gửi lên; đổi giá giữ số gửi lên. Dùng L.adjustGoods (bộ ngẫu nhiên R10 đối chiếu hàm này với máy chủ thật).
+        for (const r of out) {
+          const l = (db.order_lines || []).find(x => x.id === r.order_line_id); if (!l) continue;
+          if (r.sku === undefined || r.sku === null) r.sku = l.sku;
+          if (r.unit_price === undefined || r.unit_price === null) r.unit_price = l.unit_price;
+          if (["short", "return", "wrong_item", "entry_fix"].includes(r.kind)) r.goods_change = serverGoods(l, r);
+          else if (r.goods_change === undefined || r.goods_change === null) r.goods_change = 0;
         }
       }
       db[tbl].push(...out);
+      return { out };
+  }
+  async function handle(rt, req, u) {
+    const tbl = u.pathname.split("/").pop(), m = req.method(), sp = u.searchParams;
+    const single = /pgrst\.object/.test(req.headers()["accept"] || "");
+    if (!db[tbl]) db[tbl] = [];
+    if (m === "GET" || m === "HEAD") {
+      if (tbl === "settings") { const st = Array.isArray(db.settings) ? db.settings : [db.settings]; return rt.fulfill({ json: single ? st[0] : st }); }
+      const rows = db[tbl].filter(r => match(r, sp));
+      if (single) return rows.length === 1 ? rt.fulfill({ json: rows[0] }) : rt.fulfill({ status: 406, json: { code: "PGRST116", message: "JSON object requested, multiple (or no) rows returned", details: null, hint: null } });
+      return rt.fulfill({ json: rows });
+    }
+    const body = req.postDataJSON();
+    log.push({ m, tbl, body });
+    if (opts.delay) { const ms = opts.delay(m, tbl, body, db); if (ms) await new Promise(r => setTimeout(r, ms)); }
+    if (opts.reject) { const r = opts.reject(m, tbl, body, db); if (r) return rt.fulfill(r); }
+    // Như khóa theo khách của máy chủ thật: lần ghi vào bảng tiền chờ các giao dịch "late" (còn chạy sau 504) xong rồi mới kiểm.
+    // R07 (Codex soát ae40cd8..f9b676b): mọi lần ghi có chốt khóa ở máy chủ thật (bảng tiền: theo khách; đơn, dòng hàng: theo khách;
+    // điều chỉnh: theo dòng đơn) chờ các giao dịch "late" còn chạy xong rồi mới kiểm.
+    if (m === "POST" && (REQ_UNIQUE.has(tbl) || LOCKED.has(tbl)) && lateRuns.length) await Promise.all(lateRuns.slice());
+    if (m === "POST" && opts.late) {
+      const ms = opts.late(m, tbl, body);
+      if (ms) {
+        // R07: giao dịch ghi muộn đi qua ĐÚNG hàm ghi của đường thường (đủ các chốt: mã lần ghi, nghi trùng, đơn trùng, số gốc,
+        // tính tiền); chỉ khác lúc hoàn tất và câu trả lời (504 ngay). Bị chốt từ chối thì không ghi gì, như giao dịch thật bị hủy.
+        const run = new Promise(done => setTimeout(() => { const r = applyPost(tbl, body); lateLog.push({ tbl, err: r.err ? r.err.json.message : null });
+          lateRuns.splice(lateRuns.indexOf(run), 1); done(); }, ms));
+        lateRuns.push(run);
+        return rt.fulfill({ status: 504, headers: { "content-type": "text/html" }, body: "<html><body>504 Gateway Time-out</body></html>" });
+      }
+    }
+    let out;
+    if (m === "POST") {
+      const r = applyPost(tbl, body);
+      if (r.err) return rt.fulfill(r.err);
+      out = r.out;
     } else if (m === "PATCH") {
       out = db[tbl].filter(r => match(r, sp));
       out.forEach(r => { Object.assign(r, body);
@@ -191,5 +239,5 @@ module.exports = function mayChuGia(tables, opts) {
   }
   // Cảnh báo nghi trùng như hàm public.hh86_nghi_trung: tính trên đúng dữ liệu máy chủ giả đang lưu (nghi_trung_gia.cjs).
   const nghiTrung = b => require("./nghi_trung_gia.cjs").nghiTrung(db, b);
-  return { db, log, handle, nghiTrung };
+  return { db, log, lateLog, handle, nghiTrung, applyPost };
 };
