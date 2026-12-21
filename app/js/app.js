@@ -1032,7 +1032,16 @@
   }
   // Chưa rõ: tải lại để hồ sơ khách có số mới (đối chiếu); trong lúc đó các nút ghi tiền khác giữ khóa. Ô đang khóa vẫn khóa.
   let reconciling = false;
-  const lockIfReconciling = (saveId, errId) => {
+  // cid: Codex e033447..079417e mục 2: khách có lệnh bỏ khoản nợ đầu kỳ đang gửi hoặc chưa đối chiếu số dư thì ô ghi tiền trừ nợ
+  // (Khách đã trả, Trừ cọc) của khách đó khóa: số nợ trong ô có thể còn tính khoản đã bỏ. Ô mở lúc đó thì kiểm lại số dư ngay.
+  const lockIfReconciling = (saveId, errId, cid) => {
+    if (cid && odHeld(cid)) {
+      $(saveId).disabled = true;
+      if (errId) { $(errId).textContent = od.syncErr ? t("od.syncFailed", { reason: od.syncErr }) : t("od.payLocked"); $(errId).hidden = false; }
+      // Kiểm ngay nếu chưa có lượt kiểm nào đang chạy hoặc đã hẹn; lần kiểm trước lỗi thì không tự kiểm lại liên tục (chờ nút "Kiểm lại").
+      if (!odFlying(cid) && !od.syncErr && !od.checking && !od.recheck) odSyncCheck();
+      return;
+    }
     if (!reconciling) return;
     $(saveId).disabled = true;
     if (errId) { $(errId).textContent = t("write.reconciling"); $(errId).hidden = false; }
@@ -1070,6 +1079,7 @@
         const v = keepVals(["refund-from", "refund-method", "refund-reason", "refund-note"]), amt = $("refund-amount").value, rq = $("refund").dataset.reqId;
         openRefund(id); $("refund").dataset.reqId = rq; putVals(v); refundFrom(); $("refund-amount").value = amt; refundHint();
       }
+      if ($(dlg + "-save").disabled) continue;   // vẫn khóa (lệnh bỏ khoản nợ đầu kỳ chưa đối chiếu): giữ lời báo khóa
       $(dlg + "-error").textContent = t("write.reconciledSafe"); $(dlg + "-error").hidden = false;
     }
   }
@@ -1205,6 +1215,7 @@
     renderToday();
   }
   function openDetail(kind) {
+    $("tdetail").dataset.kind = kind;
     const name = cid => { const c = findCustomer(cid); return c ? c.name : t("common.na"); };
     let title, total, rows, note;
     if (kind === "collect") {
@@ -1420,7 +1431,7 @@
     $("pay-extra").hidden = true;
     $("pay-save").disabled = false;
     $("pay-save").textContent = t(dep ? "dep.save" : "pay.save");
-    lockIfReconciling("pay-save", "pay-error");
+    lockIfReconciling("pay-save", "pay-error", dep ? null : id);
   }
   // Chủ chọn 1A (06/12/2026): mọi khoản thu phải bấm chọn Tiền mặt hoặc Chuyển khoản, không chọn sẵn.
   function methodOf(id) { return $(id).dataset.value || ""; }
@@ -1438,6 +1449,7 @@
     e.preventDefault();
     if (pendOf($("pay").dataset.pendKey)) return;
     const c = findCustomer($("pay").dataset.id), dep = $("pay").dataset.mode === "deposit";
+    if (!dep && odHeld(c.id)) return lockIfReconciling("pay-save", "pay-error", c.id);
     const amount = Math.round(Number($("pay-amount").value) || 0);
     if (amount <= 0) { $("pay-error").textContent = t("pay.invalid"); $("pay-error").hidden = false; return; }
     if (!methodOf("pay-method")) { $("pay-error").textContent = t("pay.methodRequired"); $("pay-error").hidden = false; return; }
@@ -1530,7 +1542,7 @@
     $("duse-save").disabled = false;
     $("duse-error").hidden = true;
     duseFrom();
-    lockIfReconciling("duse-save", "duse-error");
+    lockIfReconciling("duse-save", "duse-error", cid);
     return true;
   }
   function duseMax() {
@@ -1546,6 +1558,7 @@
     e.preventDefault();
     if (pendOf($("duse").dataset.pendKey)) return;
     const cid = $("duse").dataset.id, amount = Math.round(Number($("duse-amount").value) || 0), max = duseMax();
+    if (odHeld(cid)) return lockIfReconciling("duse-save", "duse-error", cid);
     const err = amount <= 0 ? t("pay.invalid") : amount > max ? t("duse.tooMuch", { amount: money(max) }) : "";
     if (err) { $("duse-error").textContent = err; $("duse-error").hidden = false; return; }
     const from = $("duse-from").value, order = $("duse-order").value || null;
@@ -4455,7 +4468,7 @@
   const OD_COLS = "id, customer_id, goods_amount, arisen_on, due_on, note, evidence_source, evidence_note, voided_at, void_reason, created_at, created_by";
   const odBlank = () => ({ cid: "", amount: "", arisen: "", due: "", src: "", ev: "", note: "", reqId: newReqId() });
   // carry: lần ghi xong khi chủ đang ở màn khác: giữ lời báo (và ô) để thấy khi quay lại.
-  const od = { form: null, rows: null, loading: false, error: "", notice: "", busy: false, edit: null, ef: null, voidId: null, voidReason: "", carry: false, hl: null, bal: null, seq: 0, sync: new Set(), locked: null };
+  const od = { form: null, rows: null, loading: false, error: "", notice: "", busy: false, edit: null, ef: null, voidId: null, voidReason: "", carry: false, hl: null, bal: null, seq: 0, sync: new Map(), syncGen: 0, syncErr: "", checking: null, recheck: null, locked: null };
   const odSrcName = s => OD_SRC.includes(s) ? t("od.src." + s) : t("od.srcNone");
   const odSrcOptions = sel => `<option value="">${t("od.pickSrc")}</option>` + OD_SRC.map(s => `<option value="${s}"${s === sel ? " selected" : ""}>${t("od.src." + s)}</option>`).join("");
   // Codex 5f69f6f..0905f78 mục 2, 5: rời màn KHÔNG bỏ lần ghi đang gửi hoặc chưa rõ (bản chụp pend.od giữ mã lần ghi và nội dung);
@@ -4498,9 +4511,10 @@
       // Codex 0905f78..13d6053 mục 2: danh sách vừa đọc mới hơn số dư dùng chung (D.balances: Cần thu hôm nay, tổng nợ, hồ sơ khách)
       // hoặc còn lệnh bỏ khoản đã xong / chưa rõ: tải lại số dư dùng chung SAU danh sách (nên thấy ít nhất những gì danh sách thấy).
       if (od.sync.size || odBalDiff(bal)) {
-        await reloadAll();
+        const g = od.syncGen, fresh = await reloadAll();
         if (my !== od.seq) return;
-        odSyncDone(rows);
+        if (fresh && g === od.syncGen) odSyncDone(bal);
+        else if (!fresh) { od.syncErr = t("app.reloadFailed"); od.error = t("od.syncFailed", { reason: od.syncErr }); }
       }
     } catch (er) {
       if (er instanceof StaleSession || my !== od.seq) return;
@@ -4516,18 +4530,53 @@
       return !d || !!d.voided_at !== !!b.voided_at || Number(d.total_outstanding) !== Number(b.total_outstanding)
         || Number(d.goods_paid || 0) + Number(d.surcharge_paid || 0) !== Number(b.goods_paid || 0) + Number(b.surcharge_paid || 0); });
   }
-  // Lệnh bỏ đã thấy có hiệu lực (khoản đã bỏ) và số dư dùng chung đã tải lại sau đó: thôi theo dõi. Chưa rõ mà chưa thấy bỏ thì theo dõi tiếp.
-  function odSyncDone(rows) { (rows || []).forEach(r => { if (r.voided_at) od.sync.delete(r.id); }); }
-  // Mở màn có số dư (Hôm nay, Khách, Báo cáo, Đối chiếu) khi còn lệnh bỏ chưa thấy có hiệu lực: đọc lại các khoản đó; khác số dư dùng chung
-  // thì tải lại toàn bộ công nợ (máy chủ có thể bỏ xong sau khi app mất phản hồi).
-  async function odSyncCheck() {
-    if (!od.sync.size || !D) return;
-    const ids = [...od.sync];
-    let bal;
-    try { bal = await tbl("receivable_balances", "id, total_outstanding, goods_paid, surcharge_paid, voided_at", { where: q => q.in("id", ids) }); }
-    catch (er) { return; }
-    bal = (bal || []).filter(b => ids.includes(b.id));
-    if (odBalDiff(bal)) { await reloadAll(); bal.forEach(b => { if (b.voided_at) od.sync.delete(b.id); }); }
+  // od.sync: các lệnh bỏ khoản đã gửi mà số dư dùng chung (D.balances) chưa chắc đã theo kịp. id khoản -> { cid, fly: đang gửi,
+  // at: lúc nhận phản hồi (xong hoặc chưa rõ) }. Codex e033447..079417e mục 2: còn lệnh nào của khách thì ô Khách đã trả / Trừ cọc của
+  // khách đó khóa (odHeld), vì số nợ trong ô có thể còn tính khoản đã bỏ. Hết theo dõi (mở khóa) khi: đọc số dư mới của máy chủ thấy khoản
+  // đã bỏ (và số dư dùng chung đã tải lại theo); hoặc lệnh bỏ thất bại chắc chắn; hoặc đã quá OD_SETTLE kể từ phản hồi mà khoản vẫn chưa bỏ
+  // (giao dịch còn chạy sau khi mất phản hồi đã bị máy chủ dừng; mặc định của máy chủ dừng câu lệnh sau vài giây). Mỗi lần hết theo dõi thì
+  // cập nhật hồ sơ khách, bảng chi tiết và ô ghi tiền đang mở. syncGen tăng mỗi lần lệnh bỏ đổi trạng thái: lượt đối chiếu bắt đầu trước
+  // đó không được dùng để mở khóa.
+  const OD_SETTLE = 60000, OD_RECHECK = 3000;
+  const odHeld = cid => [...od.sync.values()].some(x => x.cid === cid);
+  const odFlying = cid => [...od.sync.values()].some(x => x.cid === cid && x.fly);
+  function odSyncDone(bal) {
+    const now = Date.now();
+    (bal || []).forEach(b => { const x = od.sync.get(b.id); if (!x || x.fly) return; if (b.voided_at || now - x.at > OD_SETTLE) od.sync.delete(b.id); });
+    od.syncErr = "";
+    odRefreshOpen();
+    // Còn lệnh chưa thấy có hiệu lực (giao dịch có thể còn chạy): tự đọc lại sau ít giây, để ô đang khóa mở ra khi có kết quả.
+    if ([...od.sync.values()].some(x => !x.fly) && !od.recheck) od.recheck = setTimeout(() => { od.recheck = null; odSyncCheck(); }, OD_RECHECK);
+  }
+  // Số dư dùng chung vừa đổi: hồ sơ khách, bảng chi tiết (Cần thu hôm nay / Tổng nợ) và ô ghi tiền đang mở hiện số mới.
+  function odRefreshOpen() {
+    if (!D) return;
+    if (!$("sheet").hidden && sheetState.customerId && findCustomer(sheetState.customerId)) renderSheet();
+    if (!$("tdetail").hidden && $("tdetail").dataset.kind) openDetail($("tdetail").dataset.kind);
+    refreshMoneyDialogs();
+  }
+  // Mở màn có số dư (Hôm nay, Khách, Báo cáo, Đối chiếu) hoặc mở ô ghi tiền đang khóa: đọc lại các khoản còn theo dõi; khác số dư dùng chung
+  // thì tải lại toàn bộ công nợ. Không đọc được thì GIỮ khóa và báo (không im lặng).
+  function odSyncCheck() {
+    if (!od.sync.size || !D) return Promise.resolve();
+    if (od.checking) return od.checking;
+    od.checking = (async () => {
+      const g = od.syncGen, ids = [...od.sync.keys()];
+      try {
+        let bal = await tbl("receivable_balances", "id, total_outstanding, goods_paid, surcharge_paid, voided_at", { where: q => q.in("id", ids) });
+        bal = (bal || []).filter(b => ids.includes(b.id));
+        if (odBalDiff(bal) && !(await reloadAll())) throw new Error(t("app.reloadFailed"));
+        if (g !== od.syncGen) return;
+        odSyncDone(bal);
+      } catch (er) {
+        if (er instanceof StaleSession) return;
+        od.syncErr = reason(er);
+        $("data-error").innerHTML = `${esc(t("od.syncFailed", { reason: od.syncErr }))} <button type="button" class="secondary" data-od-recheck>${esc(t("od.recheck"))}</button>`;
+        $("data-error").hidden = false;
+        refreshMoneyDialogs();
+      } finally { od.checking = null; }
+    })();
+    return od.checking;
   }
   function odRowHtml(r) {
     const c = findCustomer(r.customer_id), b = (od.bal || []).find(x => x.id === r.id) || null;
@@ -4723,19 +4772,25 @@
     od.notice = "";
     if (!why) { od.error = t("od.need.reason"); return renderOpening(); }
     od.busy = true; od.error = ""; renderOpening();
+    // Codex e033447..079417e mục 2: từ lúc gửi, ô ghi tiền trừ nợ của khách này khóa (kể cả khi chủ chuyển màn trước khi lệnh bỏ xong).
+    const had = od.sync.get(id);
+    od.sync.set(id, { cid: r.customer_id, fly: true, at: 0 }); od.syncGen++;
+    refreshMoneyDialogs();
     try {
       await mustW(sb.rpc("hh86_bo_no_dau_ky", { p_id: id, p_reason: why }), ["status", "repeat"]);
       const c = findCustomer(r.customer_id);
       od.voidId = null; od.voidReason = "";
       od.notice = t("od.voidedOk", { name: c ? c.name : t("common.na"), amount: money(Number(r.goods_amount)) });
-      od.sync.add(id);
+      od.sync.set(id, { cid: r.customer_id, fly: false, at: Date.now() });
     } catch (er) {
       if (er instanceof StaleSession) return;
       od.error = certainFail(er) ? t("od.voidFailed", { reason: reason(er) }) : t("od.voidUnknown");
       // Codex 5f69f6f..0905f78 mục 1, 0905f78..13d6053 mục 2: chưa rõ thì có thể máy chủ đã bỏ (kể cả bỏ xong SAU khi mất phản hồi):
       // theo dõi khoản này; lượt tải danh sách dưới đây và mỗi lần mở màn có số dư sẽ tải lại số dư dùng chung khi thấy khác.
-      if (!certainFail(er)) od.sync.add(id);
-    } finally { od.busy = false; }
+      if (!certainFail(er)) od.sync.set(id, { cid: r.customer_id, fly: false, at: Date.now() });
+      else if (had) od.sync.set(id, had);
+      else od.sync.delete(id);
+    } finally { od.busy = false; od.syncGen++; }
     await loadOpening();
   }
   function onOpeningClick(e) {
@@ -5057,6 +5112,7 @@
     $("open-settings").addEventListener("click", () => show("settings"));
     document.addEventListener("click", e => { const g = e.target.closest("[data-go]"); if (g) show(g.dataset.go); });
     document.addEventListener("click", e => { if (e.target.closest("[data-reload-page]")) location.reload(); });
+    document.addEventListener("click", e => { if (e.target.closest("[data-od-recheck]")) { od.syncErr = ""; $("data-error").hidden = true; odSyncCheck(); } });
     document.addEventListener("click", e => { const g = e.target.closest("[data-mx-open]"); if (g) { mx.month = g.dataset.mxOpen; show("monthly"); } });
     $("rc-back").addEventListener("click", () => show("report"));
     $("settings-back").addEventListener("click", () => show("report"));
