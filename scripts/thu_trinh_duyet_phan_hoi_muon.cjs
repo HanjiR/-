@@ -1,0 +1,139 @@
+// Bộ thử trình duyệt "phản hồi muộn của lần ghi trước" (Codex e033447..079417e mục 1, 21/12/2026).
+// Ô ghi tiền (khoản thu, cọc, trừ cọc, hoàn tiền) giữ lần ghi chưa rõ theo khóa khách + loại thao tác. Ca: lần ghi A gửi đi, chậm;
+// người dùng đóng ô, mở ô mới, ghi B: máy chủ ĐÃ ghi B nhưng phản hồi mất (502), ô B khóa. Sau đó phản hồi muộn của A về: máy chủ hủy
+// (57014, HTTP 500, không ghi gì). Phản hồi của A không được mở khóa, cấp mã mới hay xóa trạng thái chờ của ô B; bấm tiếp chỉ gửi lại
+// đúng mã của B, máy chủ chỉ có 1 khoản.
+// Máy chủ giả, dữ liệu giả. Chạy: node scripts/thu_trinh_duyet_phan_hoi_muon.cjs   (HH86_APP=<thư mục app> để chạy trên mã khác)
+const { chromium } = require("playwright");
+const NTG = require("./nghi_trung_gia.cjs");
+const dem = require("./mock_dem.cjs");
+const http = require("http"), fs = require("fs"), path = require("path");
+
+const APP = process.env.HH86_APP || path.join(__dirname, "..", "app");
+const PORT = 8813;
+const srv = http.createServer((q, r) => {
+  let p = decodeURIComponent(q.url.split("?")[0]); if (p === "/") p = "/index.html";
+  if (p === "/config.js") { r.setHeader("content-type", "text/javascript"); r.end('window.HH86_CONFIG={supabaseUrl:"https://mock.supabase.co",supabaseKey:"dummy"};'); return; }
+  const f = path.join(APP, p);
+  if (!f.startsWith(APP) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { r.statusCode = 404; r.end(); return; }
+  const ext = path.extname(f);
+  r.setHeader("content-type", ext === ".js" ? "text/javascript" : ext === ".css" ? "text/css" : ext === ".png" ? "image/png" : ext === ".webmanifest" ? "application/manifest+json" : "text/html");
+  r.end(fs.readFileSync(f));
+});
+
+const U = "11111111-1111-1111-1111-111111111111";
+const now = Date.now(), today = new Date(now + 7 * 3600e3).toISOString().slice(0, 10);
+const old = new Date(now + 7 * 3600e3 - 3 * 864e5).toISOString().slice(0, 10);
+const due = new Date(now + 7 * 3600e3 + 4 * 864e5).toISOString().slice(0, 10);
+// Khách nợ 1.000.000 (một đơn đã giao), có một khoản cọc 300.000 đang giữ, có tiền trả trước 150.000.
+const T = {
+  settings: { default_surcharge_bp: 0, long_ago_factor_pct: 150, hide_days: 7, revenue_alert_bp: 1000, today_limit: 10, return_days: 14, refund_approval_threshold: 1000000, shop_name: "Cửa hàng Mẫu", shop_address: "Địa chỉ giả", shop_phone: "0900000000", shop_tax_code: null, bank_bin: "970436", bank_account_no: "0123456789", bank_account_name: "NGUYEN VAN MAU" },
+  customer_groups: [{ code: "HST", name: "Hải sản tươi", default_cycle_days: 7, default_pay_days: 7, is_active: true }],
+  products: [{ sku: "SP01", name: "Mực giả", slip_name: null, base_unit: "kg", is_active: true }],
+  group_prices: [{ id: 1, group_code: "HST", sku: "SP01", price: 100000, effective_from: "2026-01-01" }],
+  customers: [{ id: "c1", code: "KH-0001", name: "Khách Mẫu Một", group_code: "HST", owner_id: U, status: "active", phone: "0900000000", area: null, delivery_place: null, manual_cycle_days: null, pay_days: 7, surcharge_bp: 0 }],
+  orders: [{ id: "o1", order_no: 101, customer_id: "c1", status: "delivered", delivery_on: old, delivery_place: null, delivered_at: old + "T03:00:00Z", delivered_by: U, shipping_payer: "unknown", shipping_cost: null, surcharge_bp: 0, goods_total: 1000000, surcharge_total: 0, grand_total: 1000000, discount_total: 0, cancel_requested_at: null, cancel_requested_by: null, cancel_reason: null, cancel_reason_code: null, cancel_kind: null, cancelled_at: null, cancelled_by: null, proposed_surcharge_bp: null, profit_approved_at: null, profit_approved_by: null, created_by: U, created_at: old + "T03:00:00Z", ordered_on: old, delivery_date_reason: null }],
+  order_lines: [{ id: "l1", order_id: "o1", sku: "SP01", unit: "kg", qty_ordered: 10, unit_price: 100000, line_amount: 1000000, removed_at: null, price_source: "group", created_at: old + "T03:00:00Z" }],
+  receivable_balances: [{ id: "r1", order_id: "o1", customer_id: "c1", source_kind: "order", arisen_on: old, due_on: due, goods_due: 1000000, surcharge_due: 0, total_outstanding: 1000000, goods_paid: 0, surcharge_paid: 0, voided_at: null }],
+  payments: [{ id: "pd", customer_id: "c1", order_id: null, paid_on: old, amount: 300000, method: "cash", status: "confirmed", is_deposit: true, created_at: old + "T04:00:00Z", created_by: U },
+             { id: "pc", customer_id: "c1", order_id: null, paid_on: old, amount: 150000, method: "cash", status: "confirmed", is_deposit: false, created_at: old + "T05:00:00Z", created_by: U }],
+  deposits_held: [{ payment_id: "pd", customer_id: "c1", order_id: null, paid_on: old, amount: 300000, used: 0, pending: 0, held: 300000, refunded: 0, refund_pending: 0 }],
+  customer_credits: [{ customer_id: "c1", credit: 150000, refund_pending: 0 }],
+};
+
+let pass = 0, fail = 0;
+const ok = (name, cond, detail) => { if (cond) pass++; else { fail++; console.log("KHÔNG ĐẠT:", name, detail !== undefined ? JSON.stringify(detail) : ""); } };
+
+// Máy chủ giả có lưu các lần ghi (payments, deposit_uses, refunds) theo mã lần ghi. plan[bảng]: cách trả lời các lần ghi kế tiếp.
+async function boot(browser) {
+  const pg = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const errs = [], wrote = { payments: [], deposit_uses: [], refunds: [] }, plan = { payments: [], deposit_uses: [], refunds: [] };
+  pg.on("pageerror", e => errs.push(e.message));
+  await pg.route("https://mock.supabase.co/**", async rt0 => { NTG.see(rt0.request()); const rt = dem(rt0);
+    const req = rt.request(), u = new URL(req.url());
+    if (u.pathname.startsWith("/auth/v1/user")) return rt.fulfill({ json: { id: U, aud: "authenticated", role: "authenticated", email: "nguoithu@vidu.test" } });
+    if (u.pathname.startsWith("/auth/")) return rt.fulfill({ json: {} });
+    if (u.pathname.startsWith("/rest/v1/rpc/")) {
+      if (u.pathname.endsWith("/hh86_nghi_trung")) return rt.fulfill({ json: [] });
+      const fn = u.pathname.split("/").pop();
+      if (fn === "hh86_cai_dat_rieng" || fn === "hh86_so_lieu_thang") return rt.fulfill({ json: {} });
+      if (fn === "hh86_tien_tuan") return rt.fulfill({ json: [{}] });
+      return rt.fulfill({ json: fn === "hh86_hang_hoan_tu" ? null : [] });
+    }
+    const tbl = u.pathname.split("/").pop(), single = /pgrst\.object/.test(req.headers()["accept"] || "");
+    const prof = { id: U, full_name: "Người thử", role: "owner", is_active: true };
+    if (req.method() === "POST" && wrote[tbl]) {
+      const b = JSON.parse(req.postData() || "{}"), row = Array.isArray(b) ? b[0] : b;
+      if (wrote[tbl].some(x => x.req_id === row.req_id)) return rt.fulfill({ status: 400, json: { code: "P0001", message: "HH86_REQ_ID_DONE" } });
+      const how = plan[tbl].shift() || "ok";
+      if (how === "slow57014") { await new Promise(r => setTimeout(r, 1800)); return rt.fulfill({ status: 500, json: { code: "57014", message: "canceling statement due to statement timeout" } }); }
+      wrote[tbl].push(Object.assign({ id: tbl + wrote[tbl].length, status: "confirmed" }, row));
+      if (how === "write502") return rt.fulfill({ status: 502, headers: { "content-type": "text/html" }, body: "<html>502 Bad Gateway</html>" });
+      return rt.fulfill({ status: 201, json: single ? { status: "confirmed" } : [{ status: "confirmed" }] });
+    }
+    if (req.method() !== "GET") return rt.fulfill({ json: single ? {} : [] });
+    if (wrote[tbl] && u.searchParams.get("req_id")) {
+      const rq = u.searchParams.get("req_id").replace(/^eq\./, ""), x = wrote[tbl].find(r => r.req_id === rq);
+      return x ? rt.fulfill({ json: single ? { status: x.status } : [{ status: x.status }] }) : rt.fulfill({ status: 406, json: { code: "PGRST116", message: "no rows" } });
+    }
+    if (tbl === "profiles") return rt.fulfill({ json: single ? prof : [prof] });
+    if (tbl === "settings") return rt.fulfill({ json: single ? T.settings : [T.settings] });
+    return rt.fulfill({ json: T[tbl] !== undefined ? T[tbl] : [] });
+  });
+  await pg.addInitScript(() => {
+    const n = Math.floor(Date.now() / 1000);
+    localStorage.setItem("sb-mock-auth-token", JSON.stringify({ access_token: "x.eyJzdWIiOiIxIn0.x", token_type: "bearer", expires_in: 3600, expires_at: n + 3600, refresh_token: "r", user: { id: "u" } }));
+  });
+  await pg.goto(`http://localhost:${PORT}/`);
+  await pg.waitForSelector("#app-shell:not([hidden])", { timeout: 20000 });
+  await pg.click('[data-screen="customers"]');
+  await pg.click('li.card[data-id="c1"]'); await pg.waitForSelector('#sheet:not([hidden]) [data-pay="c1"]');
+  return { pg, errs, wrote, plan };
+}
+
+// Mỗi loại ô: nút mở trong hồ sơ khách, ô, bảng ghi, cách điền.
+const KINDS = {
+  "khoản thu": { open: '[data-pay="c1"]', dlg: "pay", tbl: "payments", fill: async pg => { await pg.fill("#pay-amount", "200000"); await pg.click('#pay-method [data-pm="cash"]'); } },
+  "tiền cọc": { open: '[data-deposit="c1"]', dlg: "pay", tbl: "payments", fill: async pg => { await pg.fill("#pay-amount", "100000"); await pg.click('#pay-method [data-pm="transfer"]'); } },
+  "trừ cọc": { open: '[data-duse="c1"]', dlg: "duse", tbl: "deposit_uses", fill: async pg => { await pg.fill("#duse-amount", "50000"); } },
+  "hoàn tiền": { open: '[data-refund="c1"]', dlg: "refund", tbl: "refunds", fill: async pg => { await pg.fill("#refund-amount", "50000"); await pg.fill("#refund-reason", "Khách xin lại (giả)"); } },
+};
+
+async function caseKind(browser, name) {
+  const K = KINDS[name], R = `[${name}]`, b = await boot(browser), { pg } = b;
+  const openDlg = async () => {
+    if (!(await pg.$(`#sheet:not([hidden]) ${K.open}`))) { await pg.click('li.card[data-id="c1"]'); }
+    await pg.click(`#sheet:not([hidden]) ${K.open}`); await pg.waitForSelector(`#${K.dlg}:not([hidden])`); await K.fill(pg);
+  };
+  b.plan[K.tbl].push("slow57014", "write502");
+  await openDlg();
+  await pg.click(`#${K.dlg}-save`); await pg.waitForTimeout(200);                 // lần ghi A: đang gửi, chậm
+  await pg.click(`#${K.dlg}-cancel`); await pg.waitForTimeout(100);               // đóng ô
+  await openDlg();
+  await pg.click(`#${K.dlg}-save`);                                               // lần ghi B: máy chủ ghi, mất phản hồi
+  await pg.waitForSelector(`#${K.dlg} [data-pend-resend]`, { timeout: 8000 }).catch(() => null);
+  ok(`${R} lần ghi B chưa rõ: ô khóa, có nút gửi lại`, !!(await pg.$(`#${K.dlg} [data-pend-resend]`)));
+  await pg.waitForTimeout(2500);                                                  // phản hồi muộn của A (57014) về
+  const st = await pg.evaluate(d => ({ open: !document.getElementById(d).hidden, resend: !!document.querySelector(`#${d} [data-pend-resend]`),
+    save: document.getElementById(d + "-save").disabled }), K.dlg);
+  ok(`${R} phản hồi muộn của lần ghi trước không mở khóa ô của lần ghi sau`, st.open && st.resend && st.save === true, st);
+  // Bấm tiếp: gửi lại nếu còn nút, không thì nút lưu.
+  const reqs0 = b.wrote[K.tbl].map(x => x.req_id);
+  if (await pg.$(`#${K.dlg} [data-pend-resend]`)) await pg.click(`#${K.dlg} [data-pend-resend]`);
+  else { await K.fill(pg).catch(() => null); await pg.click(`#${K.dlg}-save`).catch(() => null); }
+  await pg.waitForTimeout(1500);
+  ok(`${R} máy chủ chỉ có 1 khoản (gửi tiếp vẫn đúng mã của lần ghi sau)`, b.wrote[K.tbl].length === 1, { trước: reqs0, sau: b.wrote[K.tbl].map(x => x.req_id) });
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs.slice(0, 3));
+  await pg.close();
+}
+
+(async () => {
+  await new Promise(r => srv.listen(PORT, r));
+  const browser = await chromium.launch();
+  for (const name of Object.keys(KINDS)) {
+    try { await caseKind(browser, name); } catch (e) { fail++; console.log(`LỖI (${name}):`, e.message.split("\n")[0]); }
+  }
+  await browser.close(); srv.close();
+  console.log(`Phản hồi muộn của lần ghi trước (trình duyệt): ${pass} đạt, ${fail} không đạt`);
+  process.exit(fail ? 1 : 0);
+})();

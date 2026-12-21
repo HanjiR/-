@@ -826,6 +826,11 @@
   function pendLoad() { pend = {}; pendPurgeStorage(); }
   function pendSave() { /* không lưu đâu cả: bản chụp chỉ ở trong bộ nhớ */ }
   const pendClear = key => { delete pend[key]; };
+  // Codex e033447..079417e mục 1: khóa pend theo khách + loại thao tác, nên phản hồi muộn của lần ghi TRƯỚC (ô đã đóng, mở ô mới) không
+  // được xóa bản chụp của lần ghi SAU đang chờ: chỉ xóa khi bản chụp đang giữ đúng là của lần ghi này (cùng đối tượng / cùng mã lần ghi).
+  const snapReq = sn => sn && sn.body ? (sn.body.req_id || sn.body.p_req || null) : null;
+  const pendMine = sn => { const cur = pend[sn.key]; return !!cur && (cur === sn || (snapReq(cur) !== null && snapReq(cur) === snapReq(sn))); };
+  const pendClearMine = sn => { if (pendMine(sn)) delete pend[sn.key]; };
   const pendDrop = dlg => Object.keys(pend).forEach(k => { if (pend[k] && pend[k].dlg === dlg) delete pend[k]; });
   // Thất bại CHẮC CHẮN: máy chủ đã xử lý và trả lời bằng mã lỗi của PostgreSQL (5 ký tự) hoặc PostgREST (PGRST…), không ghi gì.
   const certainFail = er => !!er && typeof er === "object" && !(er instanceof StaleSession) && writeStatusOf(er) === "failed"
@@ -880,12 +885,12 @@
     for (;;) {
       try {
         const r = snap.kind === "rpc" ? await mustW(sb.rpc(snap.fn, snap.body), snap.need) : await insertOnce(snap.table, snap.body, snap.sel);
-        pendClear(snap.key);
+        pendClearMine(snap);
         return r;
       } catch (er) {
         if (snap.kind !== "rpc" && errCodeOf(er) === "HH86_NGHI_TRUNG" && !snap.body.dup_ok) {
           const row = dupRowOf(er);
-          if (!(await askDup(row ? [row] : null, true))) { pendClear(snap.key); throw dupNo(snap.table === "payments" && snap.body.is_deposit ? "deposit" : snap.table.replace(/s$/, ""), snap.body.amount); }
+          if (!(await askDup(row ? [row] : null, true))) { pendClearMine(snap); throw dupNo(snap.table === "payments" && snap.body.is_deposit ? "deposit" : snap.table.replace(/s$/, ""), snap.body.amount); }
           snap.body = Object.assign({}, snap.body, { dup_ok: true });
           pend[snap.key] = snap;
           continue;
@@ -893,7 +898,7 @@
         // Codex 0905f78..13d6053 mục 1: một lần gửi của mã này đã "chưa rõ" (có thể máy chủ đã ghi) thì lỗi chắc chắn của lần gửi lại
         // (ví dụ 57014 hết giờ, 500) chỉ nói về LẦN GỬI LẠI, không nói mã đó chưa ghi: giữ bản chụp (cùng mã), vẫn là "chưa rõ".
         // Chỉ lỗi nghiệp vụ của máy chủ (HH86_…, máy chủ kiểm SAU khi đã kiểm mã lần ghi) mới cho biết chắc mã đó chưa ghi.
-        if (certainFail(er) && !(snap.unk && !errCodeOf(er))) pendClear(snap.key);
+        if (certainFail(er) && !(snap.unk && !errCodeOf(er))) pendClearMine(snap);
         else snap.unk = true;
         throw er;
       }
@@ -972,6 +977,7 @@
       show(snap, msg) {
         if (!findCustomer(snap.ctx.cid)) return false;
         cfg.fill(snap);
+        $(dlg).dataset.reqId = snap.body.req_id;   // ô đang giữ đúng lần ghi này (fill có thể đã cấp mã mới cho ô)
         $(dlg).dataset.pendKey = snap.key;
         pendLock($(dlg).querySelector("form"), snap, false);
         errEl().textContent = msg || snap.msg || t("pend.title"); errEl().hidden = false;
@@ -981,14 +987,19 @@
       async run(snap, resend) {
         saveEl().disabled = true;
         if (resend) pendLock($(dlg).querySelector("form"), snap, true);
+        // Codex e033447..079417e mục 1: ô này còn là ô của lần ghi này không (đóng ô rồi mở ô mới thì ô có mã lần ghi khác). Phản hồi muộn
+        // của lần ghi cũ không được mở khóa, cấp mã mới hay đóng ô của lần ghi mới: chỉ tải lại số.
+        const own = () => $(dlg).dataset.reqId === snap.body.req_id;
         try {
           const res = await pendSend(snap, resend);
+          if (!own()) { await reloadAll(); return; }
           pendUnlock($(dlg).querySelector("form")); delete $(dlg).dataset.pendKey;
           $(dlg).hidden = true;
           await cfg.done(snap, res);
         } catch (er) {
           if (er instanceof StaleSession) return;
-          if (pend[snap.key]) {
+          if (!own()) { if (!certainFail(er)) reloadAll({ status: "unknown", error: er }); return; }
+          if (pendMine(snap)) {
             snap.msg = resend ? t("pend.stillUnknown") : cfg.unknownText(snap);
             pend[snap.key] = snap; pendSave();
             h.show(snap, snap.msg);
