@@ -47,7 +47,18 @@ const ok = (name, cond, detail) => { if (cond) pass++; else { fail++; console.lo
 // Máy chủ giả có lưu các lần ghi (payments, deposit_uses, refunds) theo mã lần ghi. plan[bảng]: cách trả lời các lần ghi kế tiếp.
 async function boot(browser) {
   const pg = await browser.newPage({ viewport: { width: 420, height: 900 } });
-  const errs = [], wrote = { payments: [], deposit_uses: [], refunds: [] }, plan = { payments: [], deposit_uses: [], refunds: [] };
+  const errs = [], wrote = { payments: [], deposit_uses: [], refunds: [] }, plan = { payments: [], deposit_uses: [], refunds: [] }, posts = [];
+  // Số dư theo các khoản đã ghi (như bảng xem của máy chủ): khoản thu (không phải cọc) và trừ cọc trừ vào nợ; trừ cọc, hoàn từ cọc trừ vào
+  // cọc đang giữ; hoàn từ tiền trả trước trừ vào tiền trả trước.
+  const sum = (a, f) => a.filter(f).reduce((n, x) => n + Number(x.amount), 0);
+  const live = tbl => {
+    const paid = Math.min(1000000, sum(wrote.payments, x => !x.is_deposit) + sum(wrote.deposit_uses, () => true));
+    if (tbl === "receivable_balances") return [Object.assign({}, T.receivable_balances[0], { goods_paid: paid, total_outstanding: 1000000 - paid })];
+    if (tbl === "deposits_held") { const used = sum(wrote.deposit_uses, () => true), rf = sum(wrote.refunds, x => x.kind === "deposit");
+      return [Object.assign({}, T.deposits_held[0], { used, refunded: rf, held: 300000 - used - rf })]; }
+    if (tbl === "customer_credits") return [Object.assign({}, T.customer_credits[0], { credit: 150000 - sum(wrote.refunds, x => x.kind !== "deposit") })];
+    return null;
+  };
   pg.on("pageerror", e => errs.push(e.message));
   await pg.route("https://mock.supabase.co/**", async rt0 => { NTG.see(rt0.request()); const rt = dem(rt0);
     const req = rt.request(), u = new URL(req.url());
@@ -64,7 +75,11 @@ async function boot(browser) {
     const prof = { id: U, full_name: "Người thử", role: "owner", is_active: true };
     if (req.method() === "POST" && wrote[tbl]) {
       const b = JSON.parse(req.postData() || "{}"), row = Array.isArray(b) ? b[0] : b;
-      if (wrote[tbl].some(x => x.req_id === row.req_id)) return rt.fulfill({ status: 400, json: { code: "P0001", message: "HH86_REQ_ID_DONE" } });
+      posts.push({ tbl, row });
+      // Trùng mã lần ghi: so nội dung như hàm SQL thật (bỏ cờ dup_ok): giống thì HH86_REQ_ID_DONE, khác thì HH86_REQ_ID_CONFLICT.
+      const body = x => JSON.stringify(Object.keys(x).filter(k => !["dup_ok", "id", "status"].includes(k)).sort().map(k => [k, x[k] ?? null]));
+      const old = wrote[tbl].find(x => x.req_id === row.req_id);
+      if (old) return rt.fulfill({ status: 400, json: { code: "P0001", message: body(old) === body(row) ? "HH86_REQ_ID_DONE" : "HH86_REQ_ID_CONFLICT" } });
       const how = plan[tbl].shift() || "ok";
       // slowDup: máy chủ giữ giao dịch rồi từ chối nghi trùng (HH86_NGHI_TRUNG, kèm khoản cũ), không ghi gì; đến muộn.
       if (how === "slowDup" && !row.dup_ok) { await new Promise(r => setTimeout(r, 1800));
@@ -81,6 +96,8 @@ async function boot(browser) {
     }
     if (tbl === "profiles") return rt.fulfill({ json: single ? prof : [prof] });
     if (tbl === "settings") return rt.fulfill({ json: single ? T.settings : [T.settings] });
+    const lv = live(tbl);
+    if (lv) return rt.fulfill({ json: lv });
     return rt.fulfill({ json: T[tbl] !== undefined ? T[tbl] : [] });
   });
   await pg.addInitScript(() => {
@@ -91,16 +108,19 @@ async function boot(browser) {
   await pg.waitForSelector("#app-shell:not([hidden])", { timeout: 20000 });
   await pg.click('[data-screen="customers"]');
   await pg.click('li.card[data-id="c1"]'); await pg.waitForSelector('#sheet:not([hidden]) [data-pay="c1"]');
-  return { pg, errs, wrote, plan };
+  return { pg, errs, wrote, plan, posts };
 }
 
-// Mỗi loại ô: nút mở trong hồ sơ khách, ô, bảng ghi, cách điền.
+// Mỗi loại ô: nút mở trong hồ sơ khách, ô, bảng ghi, ô số tiền, số tự điền mong đợi (null: không kiểm số cụ thể), cách điền.
+// Codex 079417e..aa5488b mục 4: khoản thu, trừ cọc, hoàn tiền GIỮ NGUYÊN số tự điền khi lưu (không gõ đè); cọc không tự điền thì gõ số.
 const KINDS = {
-  "khoản thu": { open: '[data-pay="c1"]', dlg: "pay", tbl: "payments", fill: async pg => { await pg.fill("#pay-amount", "200000"); await pg.click('#pay-method [data-pm="cash"]'); } },
-  "tiền cọc": { open: '[data-deposit="c1"]', dlg: "pay", tbl: "payments", fill: async pg => { await pg.fill("#pay-amount", "100000"); await pg.click('#pay-method [data-pm="transfer"]'); } },
-  "trừ cọc": { open: '[data-duse="c1"]', dlg: "duse", tbl: "deposit_uses", fill: async pg => { await pg.fill("#duse-amount", "50000"); } },
-  "hoàn tiền": { open: '[data-refund="c1"]', dlg: "refund", tbl: "refunds", fill: async pg => { await pg.fill("#refund-amount", "50000"); await pg.fill("#refund-reason", "Khách xin lại (giả)"); } },
+  "khoản thu": { open: '[data-pay="c1"]', dlg: "pay", tbl: "payments", amt: "#pay-amount", auto: "1000000", fill: async pg => { await pg.click('#pay-method [data-pm="cash"]'); } },
+  "tiền cọc": { open: '[data-deposit="c1"]', dlg: "pay", tbl: "payments", amt: "#pay-amount", auto: "", fill: async pg => { await pg.fill("#pay-amount", "100000"); await pg.click('#pay-method [data-pm="transfer"]'); } },
+  "trừ cọc": { open: '[data-duse="c1"]', dlg: "duse", tbl: "deposit_uses", amt: "#duse-amount", auto: "300000", fill: async () => {} },
+  "hoàn tiền": { open: '[data-refund="c1"]', dlg: "refund", tbl: "refunds", amt: "#refund-amount", auto: null, fill: async pg => { await pg.fill("#refund-reason", "Khách xin lại (giả)"); } },
 };
+// Số nợ hiện trong hồ sơ khách sau khi ghi xong (máy chủ giả cập nhật số dư theo khoản đã ghi).
+const DEBT_AFTER = { "khoản thu": /^Không nợ$/, "trừ cọc": /700\.000/ };
 
 async function caseKind(browser, name) {
   const K = KINDS[name], R = `[${name}]`, b = await boot(browser), { pg } = b;
@@ -109,7 +129,12 @@ async function caseKind(browser, name) {
     await pg.click(`#sheet:not([hidden]) ${K.open}`); await pg.waitForSelector(`#${K.dlg}:not([hidden])`); await K.fill(pg);
   };
   b.plan[K.tbl].push("slow57014", "write502");
-  await openDlg();
+  const autoOf = async () => (await pg.$eval(`#${K.dlg}`, e => e.hidden)) ? null : pg.$eval(K.amt, e => e.value);
+  await pg.click(`#sheet:not([hidden]) ${K.open}`); await pg.waitForSelector(`#${K.dlg}:not([hidden])`);
+  const a0 = await autoOf();
+  ok(`${R} ô tự điền số tiền${K.auto === null ? " (có số)" : " " + JSON.stringify(K.auto)}`, K.auto === null ? Number(a0) > 0 : a0 === K.auto, a0);
+  await K.fill(pg);
+  const amtA = await pg.$eval(K.amt, e => e.value);
   await pg.click(`#${K.dlg}-save`); await pg.waitForTimeout(200);                 // lần ghi A: đang gửi, chậm
   await pg.click(`#${K.dlg}-cancel`); await pg.waitForTimeout(100);               // đóng ô
   await openDlg();
@@ -121,11 +146,20 @@ async function caseKind(browser, name) {
     save: document.getElementById(d + "-save").disabled }), K.dlg);
   ok(`${R} phản hồi muộn của lần ghi trước không mở khóa ô của lần ghi sau`, st.open && st.resend && st.save === true, st);
   // Bấm tiếp: gửi lại nếu còn nút, không thì nút lưu.
-  const reqs0 = b.wrote[K.tbl].map(x => x.req_id);
+  const reqs0 = b.wrote[K.tbl].map(x => x.req_id), rqB = await pg.$eval(`#${K.dlg}`, e => e.dataset.reqId), p0 = b.posts.length;
   if (await pg.$(`#${K.dlg} [data-pend-resend]`)) await pg.click(`#${K.dlg} [data-pend-resend]`);
   else { await K.fill(pg).catch(() => null); await pg.click(`#${K.dlg}-save`).catch(() => null); }
   await pg.waitForTimeout(1500);
+  const sent = b.posts.slice(p0).filter(x => x.tbl === K.tbl).map(x => x.row.req_id);
+  ok(`${R} nút gửi lại thực sự gửi: đúng 1 lần, đúng mã lần ghi B`, sent.length === 1 && sent[0] === rqB, { sent, rqB });
   ok(`${R} máy chủ chỉ có 1 khoản (gửi tiếp vẫn đúng mã của lần ghi sau)`, b.wrote[K.tbl].length === 1, { trước: reqs0, sau: b.wrote[K.tbl].map(x => x.req_id) });
+  ok(`${R} khoản đã ghi giữ đúng số trong ô (số tự điền không bị đổi)`, b.wrote[K.tbl].length === 1 && b.wrote[K.tbl][0].amount === Number(amtA), { ô: amtA, ghi: b.wrote[K.tbl].map(x => x.amount) });
+  ok(`${R} ghi xong: ô đóng`, await pg.$eval(`#${K.dlg}`, e => e.hidden));
+  if (DEBT_AFTER[name]) {
+    await pg.waitForTimeout(400);
+    const d = await pg.$eval("#sheet .debt-big", e => e.textContent.trim()).catch(() => "");
+    ok(`${R} hồ sơ khách hiện số nợ mới theo máy chủ`, DEBT_AFTER[name].test(d), d);
+  }
   ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs.slice(0, 3));
   await pg.close();
 }
