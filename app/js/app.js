@@ -889,7 +889,11 @@
           pend[snap.key] = snap;
           continue;
         }
-        if (certainFail(er)) pendClear(snap.key);
+        // Codex 0905f78..13d6053 mục 1: một lần gửi của mã này đã "chưa rõ" (có thể máy chủ đã ghi) thì lỗi chắc chắn của lần gửi lại
+        // (ví dụ 57014 hết giờ, 500) chỉ nói về LẦN GỬI LẠI, không nói mã đó chưa ghi: giữ bản chụp (cùng mã), vẫn là "chưa rõ".
+        // Chỉ lỗi nghiệp vụ của máy chủ (HH86_…, máy chủ kiểm SAU khi đã kiểm mã lần ghi) mới cho biết chắc mã đó chưa ghi.
+        if (certainFail(er) && !(snap.unk && !errCodeOf(er))) pendClear(snap.key);
+        else snap.unk = true;
         throw er;
       }
     }

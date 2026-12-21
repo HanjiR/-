@@ -15,7 +15,8 @@ const NT_ROWS = req => (global.NT_HOOK ? global.NT_HOOK(req) : NTG.rowsFor(req))
 const dem = require("./mock_dem.cjs");
 const http = require("http"), fs = require("fs"), path = require("path");
 
-const APP = path.join(__dirname, "..", "app");
+// HH86_APP: thư mục app khác (để chạy bài thử mới trên mã cũ).
+const APP = process.env.HH86_APP || path.join(__dirname, "..", "app");
 const PORT = 8812;
 const srv = http.createServer((q, r) => {
   let p = decodeURIComponent(q.url.split("?")[0]); if (p === "/") p = "/index.html";
@@ -71,7 +72,8 @@ async function boot(browser, role, opts) {
   const paid = opts.paid || { r0: 100000 };
   // dropAdd / dropVoid: máy chủ ĐÃ ghi nhưng phản hồi mất (502). addDelay: chờ trước khi trả lời hàm ghi.
   // listDelayOnce: lần tải danh sách nợ đầu kỳ kế tiếp trả chậm (dữ liệu chụp lúc hỏi, như máy chủ thật).
-  const ctl = { dropAdd: false, dropVoid: false, voidErr: null, addDelay: 0, listDelayOnce: 0 };
+  // addErr: lần gọi hàm ghi kế tiếp bị máy chủ hủy giữa chừng, không ghi gì (ví dụ 57014 hết giờ, HTTP 500).
+  const ctl = { dropAdd: false, dropVoid: false, voidErr: null, addDelay: 0, listDelayOnce: 0, addErr: null };
   const gets = [];
   const balances = () => rows.map(r => ({ id: r.id, order_id: null, customer_id: r.customer_id, source_kind: "opening", arisen_on: r.arisen_on, due_on: r.due_on,
     goods_due: r.voided_at ? 0 : r.goods_amount, surcharge_due: 0, goods_paid: paid[r.id] || 0, surcharge_paid: 0,
@@ -87,6 +89,7 @@ async function boot(browser, role, opts) {
         rpc.push({ fn, a });
         if (role !== "owner") return rt.fulfill({ status: 403, json: { code: "42501", message: "new row violates row-level security policy" } });
         if (ctl.addDelay) await new Promise(r => setTimeout(r, ctl.addDelay));
+        if (ctl.addErr) { const e = ctl.addErr; ctl.addErr = null; return rt.fulfill({ status: e.status, json: e.json }); }
         // Trùng mã lần ghi: so nội dung như hàm SQL thật (khách, số tiền, ngày, hạn, nguồn, ghi chú đã bỏ khoảng trắng).
         const old = rows.find(r => r.req_id === a.p_req);
         const tx = v => (v === null || v === undefined || String(v).trim() === "") ? null : String(v).trim();
@@ -412,6 +415,32 @@ CASES.sua_han_khoan_cu = async browser => {
   await pg.fill("#od-e-ev", "Tin nhắn ngày 06 (giả)"); await pg.click('[data-od-esave="r7"]'); await settle();
   ok(`${R} sửa bằng chứng: gửi nguồn và ghi chú bằng chứng cùng nhau`, patches.length === 3
     && JSON.stringify(patches[2].b) === JSON.stringify({ evidence_source: "zalo", evidence_note: "Tin nhắn ngày 06 (giả)" }), patches);
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
+  await pg.close();
+};
+
+// Codex 0905f78..13d6053 mục 1: lần đầu mất phản hồi (502, máy chủ ĐÃ ghi), lần gửi lại bị máy chủ hủy (57014, HTTP 500, không ghi gì).
+// Mã đó vẫn chưa rõ: ô vẫn khóa, không cấp mã mới; lần gửi sau vẫn đúng mã cũ, máy chủ trả "đã có", chỉ 1 khoản.
+CASES.hai_lan_loi_lien_tiep = async browser => {
+  const R = "[hai lần lỗi liên tiếp]";
+  const b = await boot(browser, "owner", { rows: [], paid: {} });
+  const { pg, ctl, rpc, rows, txt, settle } = b;
+  await b.openScreen();
+  await b.fill("c1", 500000, addDays(today, -20), addDays(today, -13), "bank", "Sao kê ngày 01 (giả)", "");
+  ctl.dropAdd = true;
+  await pg.click("[data-od-add]"); await pg.waitForSelector('[data-pend-resend="od"]'); await settle();
+  ctl.addErr = { status: 500, json: { code: "57014", message: "canceling statement due to statement timeout" } };
+  await pg.click('[data-pend-resend="od"]'); await settle(); await pg.waitForTimeout(300);
+  ok(`${R} lần gửi lại bị hủy (57014): ô vẫn khóa, vẫn còn nút gửi lại y nguyên`, !!(await pg.$('[data-pend-resend="od"]')) && await pg.$eval("#od-amount", e => e.disabled),
+    [await txt("[data-od-error]"), await txt("[data-od-notice]")]);
+  ok(`${R} báo vẫn chưa rõ, không báo "không lưu được"`, /Vẫn chưa rõ|chưa rõ/i.test(await txt("[data-od-error]") || "") && !/Không lưu được/.test(await txt("[data-od-error]") || ""), await txt("[data-od-error]"));
+  // Bấm tiếp: nút gửi lại nếu còn, không thì nút Lưu (mã cũ thì máy chủ trả "đã có"; mã mới thì tạo khoản thứ hai).
+  const again = (await pg.$('[data-pend-resend="od"]')) ? '[data-pend-resend="od"]' : "[data-od-add]";
+  await pg.click(again); await settle(); await pg.waitForTimeout(300);
+  const g = rpc.filter(x => x.fn === "hh86_ghi_no_dau_ky");
+  ok(`${R} cả 3 lần gửi cùng một mã lần ghi`, g.length === 3 && g.every(x => x.a.p_req === g[0].a.p_req), g.map(x => x.a.p_req));
+  ok(`${R} máy chủ chỉ có 1 khoản`, rows.length === 1, rows.length);
+  ok(`${R} báo đã lưu ở lần bấm trước, ô mở lại`, /đã được lưu ở lần bấm trước/.test(await txt("[data-od-notice]") || "") && !(await pg.$('[data-pend-bar="od"]')), await txt("[data-od-notice]"));
   ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
   await pg.close();
 };
