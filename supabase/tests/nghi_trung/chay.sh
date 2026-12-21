@@ -10,6 +10,8 @@
 #  N6. Khác khách / khác số tiền / khác loại (cọc với khoản thu): không bị chặn.
 #  N7. Trừ cọc và hoàn tiền: cùng khách, cùng số tiền, mã mới -> HH86_NGHI_TRUNG; chi tiết lỗi có thời điểm và số tiền của khoản cũ.
 #  N8. Dòng cũ: cột dup_ok mặc định false.
+#  Từ 21/12/2026 (số dư lúc mở ô): N1, N2 phiên sau đọc số dư trước khi phiên đầu xong -> HH86_SO_DU_DOI (chốt số dư trước nghi trùng);
+#      N1b: hai lần ghi cọc song song (tiền trả trước không đổi) -> phiên sau HH86_NGHI_TRUNG.
 #  T1-T4 (Codex 70a3fe3 lỗi 5, migration 20261219200000): khoản thu có ngày thu rơi vào tháng đã chốt bị từ chối HH86_MONTH_CLOSED
 #      (chủ và bán hàng); ngày hôm nay vẫn ghi được; mở lại tháng thì ghi lùi ngày được.
 #  Q1-Q5 (Codex 70a3fe3..ae40cd8 lỗi 1, migration 20261220100000): người không có quyền thêm dòng chỉ nhận lỗi quyền (42501), không
@@ -38,6 +40,13 @@ P="sudo -u postgres psql -X -q -h $DATA -p $PORT -d hh86_ngt"
 $P < "$DT/stub_supabase.sql" >/dev/null 2>&1
 for f in "$ROOT"/supabase/migrations/*.sql; do $P -v ON_ERROR_STOP=1 < "$f" >/dev/null || { echo "LỖI dựng: $(basename "$f")"; exit 2; }; done
 $P -v ON_ERROR_STOP=1 < "$DT/du_lieu_gia.sql" >/dev/null
+# Số dư lúc mở ô (21/12/2026): mọi lần ghi tiền có mã lần ghi phải gửi so_du_luc_mo. Bài thử đọc số dư thật NGAY TRONG câu lệnh ghi
+# (như app vừa mở ô); hai phiên song song thì phiên sau đọc số dư TRƯỚC khi phiên đầu xong (xem N1, N2).
+$P -v ON_ERROR_STOP=1 >/dev/null <<'SQL'
+create function public.t_so_du(cust uuid, cong_no boolean) returns bigint language sql volatile security definer set search_path = '' as
+  $$ select private.so_du_khach(cust, cong_no) $$;
+grant execute on function public.t_so_du(uuid, boolean) to authenticated;
+SQL
 
 pass=0; fail=0
 ok() { if [ "$2" = "t" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "KHÔNG ĐẠT: $1 ($3)"; fi; }
@@ -52,7 +61,8 @@ song_song() {
   ( printf '%s\nbegin;\n%s\ncommit;\n' "$(as "$3")" "$4" | $P -v ON_ERROR_STOP=0 >"$CTL/s2.out" 2>&1; date +%s.%N > "$CTL/s2.end" ) &
   wait
 }
-pay() { echo "insert into public.payments (customer_id, amount, method, status, req_id${4:+, dup_ok}) values ('$C1', $1, '$2', 'confirmed', '$3'${4:+, $4});"; }
+pay() { echo "insert into public.payments (customer_id, amount, method, status, req_id, so_du_luc_mo${4:+, dup_ok}) values ('$C1', $1, '$2', 'confirmed', '$3', public.t_so_du('$C1', true)${4:+, $4});"; }
+dep() { echo "insert into public.payments (customer_id, amount, method, status, is_deposit, req_id, so_du_luc_mo) values ('$C1', $1, 'cash', 'confirmed', true, '$2', public.t_so_du('$C1', false));"; }
 R1=31000000-0000-0000-0000-000000000001; R2=31000000-0000-0000-0000-000000000002; R3=31000000-0000-0000-0000-000000000003
 R4=31000000-0000-0000-0000-000000000004
 
@@ -60,13 +70,18 @@ R4=31000000-0000-0000-0000-000000000004
 song_song $O "$(pay 77000 cash $R1)" $K "$(pay 77000 transfer $R2)" 2
 ok "N1 hai giao dịch song song cùng khách, cùng 77.000, mã khác: chỉ MỘT dòng" "$(q "select count(*) = 1 from public.payments where amount = 77000")" "$(q "select count(*) from public.payments where amount = 77000")"
 ok "N1 phiên đầu ghi được" "$(grep -q ERROR "$CTL/s1.out" && echo f || echo t)" "$(grep -m1 ERROR "$CTL/s1.out" || true)"
-ok "N1 phiên sau bị từ chối nghi trùng (HH86_NGHI_TRUNG)" "$(grep -q 'ERROR:  HH86_NGHI_TRUNG' "$CTL/s2.out" && echo t || echo f)" "$(head -3 "$CTL/s2.out")"
-ok "N1 lỗi kèm khoản cũ: 77.000 và thời điểm" "$(grep -q 'DETAIL:  {"at" : "[0-9-]*T\{0,1\}[ 0-9:.+-]*", "amount" : 77000' "$CTL/s2.out" && echo t || echo f)" "$(grep DETAIL "$CTL/s2.out" || true)"
+# Từ 21/12/2026: phiên sau đọc công nợ lúc phiên đầu chưa xong; sau khi khóa theo khách, công nợ thật đã đổi -> HH86_SO_DU_DOI
+# (chốt số dư chạy TRƯỚC chốt nghi trùng). Nghi trùng song song vẫn kiểm ở N1b (tiền cọc: tiền trả trước không đổi).
+ok "N1 phiên sau bị từ chối vì số dư đã đổi (HH86_SO_DU_DOI)" "$(grep -q 'ERROR:  HH86_SO_DU_DOI' "$CTL/s2.out" && echo t || echo f)" "$(head -3 "$CTL/s2.out")"
+song_song $O "$(dep 66000 31000000-0000-0000-0000-000000000016)" $K "$(dep 66000 31000000-0000-0000-0000-000000000017)" 2
+ok "N1b hai lần ghi cọc song song cùng 66.000 (tiền trả trước không đổi): chỉ MỘT dòng" "$(q "select count(*) = 1 from public.payments where amount = 66000")" "$(q "select count(*) from public.payments where amount = 66000")"
+ok "N1b phiên sau bị từ chối nghi trùng (HH86_NGHI_TRUNG)" "$(grep -q 'ERROR:  HH86_NGHI_TRUNG' "$CTL/s2.out" && echo t || echo f)" "$(head -3 "$CTL/s2.out")"
+ok "N1b lỗi kèm khoản cũ: 66.000 và thời điểm" "$(grep -q 'DETAIL:  {"at" : "[0-9-]*T\{0,1\}[ 0-9:.+-]*", "amount" : 66000' "$CTL/s2.out" && echo t || echo f)" "$(grep DETAIL "$CTL/s2.out" || true)"
 
 # N2: giao dịch đầu chạy 3 giây (504 ở app), ô mới ghi lại sau 0,5 giây với mã mới
 song_song $O "$(pay 88000 cash $R3)" $O "$(pay 88000 cash $R4)" 3
 ok "N2 ca 504: chỉ MỘT dòng 88.000" "$(q "select count(*) = 1 from public.payments where amount = 88000")" "$(q "select count(*) from public.payments where amount = 88000")"
-ok "N2 lần ghi lại (ô mới) bị từ chối nghi trùng" "$(grep -q 'ERROR:  HH86_NGHI_TRUNG' "$CTL/s2.out" && echo t || echo f)" "$(head -3 "$CTL/s2.out")"
+ok "N2 lần ghi lại (ô mới, đọc số dư lúc lần đầu chưa xong) bị từ chối vì số dư đã đổi" "$(grep -q 'ERROR:  HH86_SO_DU_DOI' "$CTL/s2.out" && echo t || echo f)" "$(head -3 "$CTL/s2.out")"
 ok "N2 lần ghi lại chỉ trả lời SAU khi giao dịch đầu hoàn tất (chờ khóa theo khách)" "$(awk -v a="$(cat "$CTL/s1.end")" -v b="$(cat "$CTL/s2.end")" 'BEGIN{print (b >= a - 0.05) ? "t" : "f"}')" "s1 $(cat "$CTL/s1.end"), s2 $(cat "$CTL/s2.end")"
 
 # N3: gửi lại cùng mã R3
@@ -93,17 +108,17 @@ ok "N6 chi phí đơn khác loại (foam) cùng số tiền: ghi được" "$(q 
 # N6: khác số tiền, cọc với khoản thu
 OUT=$(printf '%s\n%s\n' "$(as $O)" "$(pay 77001 cash 31000000-0000-0000-0000-000000000010)" | $P -v ON_ERROR_STOP=0 2>&1 || true)
 ok "N6 khác số tiền (77.001): ghi được" "$(q "select count(*) = 1 from public.payments where amount = 77001")" "$OUT"
-OUT=$(printf '%s\ninsert into public.payments (customer_id, amount, method, status, is_deposit, req_id) values ('"'$C1'"', 77000, '"'cash'"', '"'confirmed'"', true, '"'31000000-0000-0000-0000-000000000011'"');\n' "$(as $O)" | $P -v ON_ERROR_STOP=0 2>&1 || true)
+OUT=$(printf '%s\n%s\n' "$(as $O)" "$(dep 77000 31000000-0000-0000-0000-000000000011)" | $P -v ON_ERROR_STOP=0 2>&1 || true)
 ok "N6 tiền cọc 77.000 (khác loại với khoản thu 77.000): ghi được" "$(q "select count(*) = 1 from public.payments where amount = 77000 and is_deposit")" "$OUT"
 
 # N7: trừ cọc, hoàn tiền (giao thêm một đơn 100.000 để khách còn nợ)
 printf '%s\nselect public.t_giao_don_kg('"'20000000-0000-0000-0000-0000000000e1'"', 10);\n' "$(as $O)" | $P -v ON_ERROR_STOP=1 >/dev/null
 DEP=$(q "select id from public.payments where amount = 77000 and is_deposit")
-DUSE() { echo "insert into public.deposit_uses (payment_id, amount, status, req_id) values ('$DEP', 5000, 'approved', '$1');"; }
+DUSE() { echo "insert into public.deposit_uses (payment_id, amount, status, req_id, so_du_luc_mo) values ('$DEP', 5000, 'approved', '$1', public.t_so_du('$C1', true));"; }
 OUT=$(printf '%s\n%s\n' "$(as $O)" "$(DUSE 31000000-0000-0000-0000-000000000012)" | $P -v ON_ERROR_STOP=0 2>&1 || true)
 OUT2=$(printf '%s\n%s\n' "$(as $O)" "$(DUSE 31000000-0000-0000-0000-000000000013)" | $P -v ON_ERROR_STOP=0 2>&1 || true)
 ok "N7 trừ cọc lần 2 cùng khách, cùng 5.000, mã mới: HH86_NGHI_TRUNG, vẫn 1 dòng" "$(echo "$OUT2" | grep -q HH86_NGHI_TRUNG && q "select count(*) = 1 from public.deposit_uses where amount = 5000")" "$OUT | $OUT2"
-RF() { echo "insert into public.refunds (customer_id, kind, payment_id, amount, method, reason, status, req_id) values ('$C1', 'deposit', '$DEP', 3000, 'cash', 'Hoàn (giả)', 'approved', '$1');"; }
+RF() { echo "insert into public.refunds (customer_id, kind, payment_id, amount, method, reason, status, req_id, so_du_luc_mo) values ('$C1', 'deposit', '$DEP', 3000, 'cash', 'Hoàn (giả)', 'approved', '$1', public.t_so_du('$C1', false));"; }
 OUT=$(printf '%s\n%s\n' "$(as $O)" "$(RF 31000000-0000-0000-0000-000000000014)" | $P -v ON_ERROR_STOP=0 2>&1 || true)
 OUT2=$(printf '%s\n%s\n' "$(as $O)" "$(RF 31000000-0000-0000-0000-000000000015)" | $P -v ON_ERROR_STOP=0 2>&1 || true)
 ok "N7 hoàn tiền lần 2 cùng khách, cùng 3.000, mã mới: HH86_NGHI_TRUNG kèm số tiền cũ, vẫn 1 dòng" "$(echo "$OUT2" | grep -q 'HH86_NGHI_TRUNG' && echo "$OUT2" | grep -q '"amount" : 3000' && q "select count(*) = 1 from public.refunds where amount = 3000")" "$OUT | $OUT2"
@@ -116,7 +131,7 @@ ok "N8 dòng cũ (không có mã lần ghi, dữ liệu giả có sẵn) giữ m
 PM=$(q "select (date_trunc('month', private.vn_today()) - interval '1 month')::date")
 PD=$(q "select '$PM'::date + 14")
 printf '%s\ninsert into public.month_closes (month, action) values ('"'$PM'"', '"'close'"');\n' "$(as $O)" | $P -v ON_ERROR_STOP=1 >/dev/null
-payd() { echo "insert into public.payments (customer_id, amount, method, status, paid_on, req_id) values ('$C1', $1, 'cash', 'confirmed', '$2', '$3');"; }
+payd() { echo "insert into public.payments (customer_id, amount, method, status, paid_on, req_id, so_du_luc_mo) values ('$C1', $1, 'cash', 'confirmed', '$2', '$3', public.t_so_du('$C1', true));"; }
 OUT=$(printf '%s\n%s\n' "$(as $O)" "$(payd 61001 "$PD" 32000000-0000-0000-0000-000000000001)" | $P -v ON_ERROR_STOP=0 2>&1 || true)
 ok "T1 chủ ghi khoản thu ngày $PD (tháng đã chốt): HH86_MONTH_CLOSED, không có dòng" "$(echo "$OUT" | grep -q HH86_MONTH_CLOSED && q "select count(*) = 0 from public.payments where amount = 61001")" "$OUT"
 OUT=$(printf '%s\n%s\n' "$(as $K)" "$(payd 61002 "$PD" 32000000-0000-0000-0000-000000000002)" | $P -v ON_ERROR_STOP=0 2>&1 || true)
@@ -143,7 +158,7 @@ ok "Q2 kế toán gửi lại đúng mã lần ghi của chủ: chỉ lỗi quy�
 ok "Q1-Q2 máy chủ vẫn chỉ 1 dòng Lương 456.789" "$(q "select count(*) = 1 from public.monthly_expenses where amount = 456789")" ""
 C2=10000000-0000-0000-0000-0000000000a2
 q "insert into public.customers (id, code, name, group_code, owner_id, phone, status, surcharge_bp) values ('$C2', 'KH-T02', 'Nhà hàng Mẫu A2', 't_rest', '$O', '0900 000 102', 'active', 0);" >/dev/null
-PC2() { echo "insert into public.payments (customer_id, amount, method, status, req_id) values ('$C2', 654321, 'cash', 'confirmed', '$1');"; }
+PC2() { echo "insert into public.payments (customer_id, amount, method, status, req_id, so_du_luc_mo) values ('$C2', 654321, 'cash', 'confirmed', '$1', public.t_so_du('$C2', true));"; }
 OUT=$(printf '%s\n%s\n' "$(as $O)" "$(PC2 33000000-0000-0000-0000-000000000003)" | $P -v ON_ERROR_STOP=0 2>&1 || true)
 OUT2=$(printf '%s\n%s\n' "$(as $SA)" "$(PC2 33000000-0000-0000-0000-000000000004)" | $P -v ON_ERROR_STOP=0 2>&1 || true)
 ok "Q3 bán hàng ghi khoản thu cho khách không thuộc mình, trùng khoản của chủ: chỉ lỗi quyền" "$(noleak "$OUT2" 654321)" "$OUT | $OUT2"

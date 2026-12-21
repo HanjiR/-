@@ -26,6 +26,9 @@ exception when others then
   get stacked diagnostics st = returned_sqlstate, cn = constraint_name, msg = message_text;
   return st || '|' || coalesce(cn, '') || '|' || msg;
 end $$;
+-- Số dư lúc mở ô (21/12/2026): mọi lần ghi tiền có mã lần ghi gửi so_du_luc_mo; kịch bản đọc số dư thật ngay trong câu ghi.
+create function t.sd(cust uuid, cong_no boolean) returns bigint language sql volatile security definer set search_path = '' as
+  $$ select private.so_du_khach(cust, cong_no) $$;
 grant execute on all functions in schema t to authenticated, anon;
 
 \set OWNER '''00000000-0000-0000-0000-00000000000a'''
@@ -33,16 +36,16 @@ grant execute on all functions in schema t to authenticated, anon;
 insert into public.expense_categories (name) values ('Điện nước (giả)');
 select t.as_user(:OWNER);
 -- ===== Khoản thu =====
-select t.run($q$insert into public.payments (customer_id, amount, method, status, req_id) values ('10000000-0000-0000-0000-0000000000a1', 20000, 'cash', 'confirmed', '30000000-0000-0000-0000-000000000001')$q$) as r \gset
+select t.run($q$insert into public.payments (customer_id, amount, method, status, req_id, so_du_luc_mo) values ('10000000-0000-0000-0000-0000000000a1', 20000, 'cash', 'confirmed', '30000000-0000-0000-0000-000000000001', t.sd('10000000-0000-0000-0000-0000000000a1', true))$q$) as r \gset
 select t.ok('khoản thu: lần 1 với mã R1 ghi được', :'r' = 'ok', :'r');
-select t.run($q$insert into public.payments (customer_id, amount, method, status, req_id) values ('10000000-0000-0000-0000-0000000000a1', 20000, 'cash', 'confirmed', '30000000-0000-0000-0000-000000000001')$q$) as r \gset
+select t.run($q$insert into public.payments (customer_id, amount, method, status, req_id, so_du_luc_mo) values ('10000000-0000-0000-0000-0000000000a1', 20000, 'cash', 'confirmed', '30000000-0000-0000-0000-000000000001', t.sd('10000000-0000-0000-0000-0000000000a1', true))$q$) as r \gset
 select t.ok('khoản thu: gửi lại cùng mã R1: máy chủ báo đã ghi (HH86_REQ_ID_DONE), không ghi gì thêm', :'r' = 'P0001||HH86_REQ_ID_DONE', :'r');
 select t.ok('khoản thu: cùng mã R1 chỉ có MỘT dòng', (select count(*) from public.payments where req_id = '30000000-0000-0000-0000-000000000001') = 1);
 select t.ok('khoản thu: đọc lại được dòng đã có theo mã (20.000)', (select amount from public.payments where req_id = '30000000-0000-0000-0000-000000000001') = 20000);
 select t.ok('khoản thu: lần gửi lại không phân bổ thêm (tổng phân bổ của mã R1 không quá 20.000)', (select coalesce(sum(a.goods_part + a.surcharge_part), 0) from public.payment_allocations a join public.payments p on p.id = a.payment_id where p.req_id = '30000000-0000-0000-0000-000000000001') <= 20000);
-select t.run($q$insert into public.payments (customer_id, amount, method, status, req_id) values ('10000000-0000-0000-0000-0000000000a1', 20000, 'cash', 'confirmed', '30000000-0000-0000-0000-000000000002')$q$) as r \gset
+select t.run($q$insert into public.payments (customer_id, amount, method, status, req_id, so_du_luc_mo) values ('10000000-0000-0000-0000-0000000000a1', 20000, 'cash', 'confirmed', '30000000-0000-0000-0000-000000000002', t.sd('10000000-0000-0000-0000-0000000000a1', true))$q$) as r \gset
 select t.ok('khoản thu: mã khác (R2) cùng số tiền trong 30 phút, chưa xác nhận -> máy chủ từ chối HH86_NGHI_TRUNG (không ghi)', :'r' = 'P0001||HH86_NGHI_TRUNG', :'r');
-select t.run($q$insert into public.payments (customer_id, amount, method, status, req_id, dup_ok) values ('10000000-0000-0000-0000-0000000000a1', 20000, 'cash', 'confirmed', '30000000-0000-0000-0000-000000000002', true)$q$) as r \gset
+select t.run($q$insert into public.payments (customer_id, amount, method, status, req_id, dup_ok, so_du_luc_mo) values ('10000000-0000-0000-0000-0000000000a1', 20000, 'cash', 'confirmed', '30000000-0000-0000-0000-000000000002', true, t.sd('10000000-0000-0000-0000-0000000000a1', true))$q$) as r \gset
 select t.ok('khoản thu: mã khác (R2) ghi được', :'r' = 'ok', :'r');
 select t.ok('khoản thu: hai mã khác nhau ra hai dòng', (select count(*) from public.payments where req_id in ('30000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000002')) = 2);
 select t.run($q$insert into public.payments (customer_id, amount, method, status) values ('10000000-0000-0000-0000-0000000000a1', 7000, 'cash', 'confirmed')$q$) as r \gset
@@ -77,9 +80,9 @@ select t.run($q$insert into public.monthly_expenses (month, category_id, amount,
 select t.ok('chi phí tháng: mã khác (R6) ghi được', :'r' = 'ok', :'r');
 select t.ok('chi phí tháng: hai mã khác nhau ra hai dòng', (select count(*) from public.monthly_expenses where amount = 500000) = 2);
 -- ===== Trừ cọc (Codex soát 2316084..0785853 lỗi 2) =====
-select t.run($q$insert into public.deposit_uses (payment_id, amount, status, req_id) values ('40000000-0000-0000-0000-0000000000c2', 5000, 'approved', '30000000-0000-0000-0000-000000000007')$q$) as r \gset
+select t.run($q$insert into public.deposit_uses (payment_id, amount, status, req_id, so_du_luc_mo) values ('40000000-0000-0000-0000-0000000000c2', 5000, 'approved', '30000000-0000-0000-0000-000000000007', t.sd('10000000-0000-0000-0000-0000000000a1', true))$q$) as r \gset
 select t.ok('trừ cọc: lần 1 với mã R7 ghi được', :'r' = 'ok', :'r');
-select t.run($q$insert into public.deposit_uses (payment_id, amount, status, req_id) values ('40000000-0000-0000-0000-0000000000c2', 5000, 'approved', '30000000-0000-0000-0000-000000000007')$q$) as r \gset
+select t.run($q$insert into public.deposit_uses (payment_id, amount, status, req_id, so_du_luc_mo) values ('40000000-0000-0000-0000-0000000000c2', 5000, 'approved', '30000000-0000-0000-0000-000000000007', t.sd('10000000-0000-0000-0000-0000000000a1', true))$q$) as r \gset
 select t.ok('trừ cọc: gửi lại cùng mã R7: máy chủ báo đã ghi (HH86_REQ_ID_DONE), không tạo dòng thứ hai', :'r' = 'P0001||HH86_REQ_ID_DONE', :'r');
 select t.ok('trừ cọc: cùng mã R7 chỉ có MỘT dòng, trừ đúng 5.000', (select count(*) || '|' || sum(amount) from public.deposit_uses where req_id = '30000000-0000-0000-0000-000000000007') = '1|5000');
 select t.run($q$insert into public.deposit_uses (payment_id, amount, status) values ('40000000-0000-0000-0000-0000000000c2', 1000, 'approved')$q$) as r \gset
@@ -87,9 +90,9 @@ select t.ok('trừ cọc: không có mã (cách ghi cũ) vẫn ghi được', :'
 select t.run($q$update public.deposit_uses set req_id = '30000000-0000-0000-0000-000000000019' where req_id = '30000000-0000-0000-0000-000000000007'$q$) as r \gset
 select t.ok('trừ cọc: mã lần ghi không đổi được (HH86_REQ_ID_FIXED)', :'r' like '%HH86_REQ_ID_FIXED%', :'r');
 -- ===== Hoàn tiền =====
-select t.run($q$insert into public.refunds (customer_id, kind, payment_id, amount, method, reason, status, req_id) values ('10000000-0000-0000-0000-0000000000a1', 'deposit', '40000000-0000-0000-0000-0000000000c2', 3000, 'cash', 'Hoàn thử (giả)', 'approved', '30000000-0000-0000-0000-000000000008')$q$) as r \gset
+select t.run($q$insert into public.refunds (customer_id, kind, payment_id, amount, method, reason, status, req_id, so_du_luc_mo) values ('10000000-0000-0000-0000-0000000000a1', 'deposit', '40000000-0000-0000-0000-0000000000c2', 3000, 'cash', 'Hoàn thử (giả)', 'approved', '30000000-0000-0000-0000-000000000008', t.sd('10000000-0000-0000-0000-0000000000a1', false))$q$) as r \gset
 select t.ok('hoàn tiền: lần 1 với mã R8 ghi được', :'r' = 'ok', :'r');
-select t.run($q$insert into public.refunds (customer_id, kind, payment_id, amount, method, reason, status, req_id) values ('10000000-0000-0000-0000-0000000000a1', 'deposit', '40000000-0000-0000-0000-0000000000c2', 3000, 'cash', 'Hoàn thử (giả)', 'approved', '30000000-0000-0000-0000-000000000008')$q$) as r \gset
+select t.run($q$insert into public.refunds (customer_id, kind, payment_id, amount, method, reason, status, req_id, so_du_luc_mo) values ('10000000-0000-0000-0000-0000000000a1', 'deposit', '40000000-0000-0000-0000-0000000000c2', 3000, 'cash', 'Hoàn thử (giả)', 'approved', '30000000-0000-0000-0000-000000000008', t.sd('10000000-0000-0000-0000-0000000000a1', false))$q$) as r \gset
 select t.ok('hoàn tiền: gửi lại cùng mã R8: máy chủ báo đã ghi (HH86_REQ_ID_DONE), không tạo dòng thứ hai', :'r' = 'P0001||HH86_REQ_ID_DONE', :'r');
 select t.ok('hoàn tiền: cùng mã R8 chỉ có MỘT dòng, hoàn đúng 3.000', (select count(*) || '|' || sum(amount) from public.refunds where req_id = '30000000-0000-0000-0000-000000000008') = '1|3000');
 select t.run($q$update public.refunds set req_id = '30000000-0000-0000-0000-000000000018' where req_id = '30000000-0000-0000-0000-000000000008'$q$) as r \gset
@@ -116,35 +119,35 @@ select t.ok('K2 chi phí đơn: gửi lại R11 -> HH86_REQ_ID_DONE (không ph�
 -- K3. Trừ cọc hết phần cọc còn lại rồi gửi lại: không phải "vượt số cọc".
 select public.t_giao_don('20000000-0000-0000-0000-0000000000d7');  -- thêm nợ 100.000 để số trừ không vượt nợ
 select (60000 - 10000 - 5000 - 1000 - 5000 - 3000) as free \gset
-select t.run(format($q$insert into public.deposit_uses (payment_id, amount, status, req_id) values ('40000000-0000-0000-0000-0000000000c2', %s, 'approved', '30000000-0000-0000-0000-000000000012')$q$, :free)) as r \gset
+select t.run(format($q$insert into public.deposit_uses (payment_id, amount, status, req_id, so_du_luc_mo) values ('40000000-0000-0000-0000-0000000000c2', %s, 'approved', '30000000-0000-0000-0000-000000000012', t.sd('10000000-0000-0000-0000-0000000000a1', true))$q$, :free)) as r \gset
 select t.ok('K3 trừ cọc: trừ hết phần cọc còn lại (R12) ghi được', :'r' = 'ok', :'r');
-select t.run(format($q$insert into public.deposit_uses (payment_id, amount, status, req_id) values ('40000000-0000-0000-0000-0000000000c2', %s, 'approved', '30000000-0000-0000-0000-000000000012')$q$, :free)) as r \gset
+select t.run(format($q$insert into public.deposit_uses (payment_id, amount, status, req_id, so_du_luc_mo) values ('40000000-0000-0000-0000-0000000000c2', %s, 'approved', '30000000-0000-0000-0000-000000000012', t.sd('10000000-0000-0000-0000-0000000000a1', true))$q$, :free)) as r \gset
 select t.ok('K3 trừ cọc: gửi lại R12 -> HH86_REQ_ID_DONE (không phải HH86_DEPOSIT_EXCEEDS)', :'r' = 'P0001||HH86_REQ_ID_DONE', :'r');
 -- K4. Cùng mã, nội dung khác: báo rõ HH86_REQ_ID_CONFLICT (không phải "trùng" như gửi lại đúng), không ghi gì.
-select t.run($q$insert into public.payments (customer_id, amount, method, status, req_id) values ('10000000-0000-0000-0000-0000000000a1', 21000, 'cash', 'confirmed', '30000000-0000-0000-0000-000000000001')$q$) as r \gset
+select t.run($q$insert into public.payments (customer_id, amount, method, status, req_id, so_du_luc_mo) values ('10000000-0000-0000-0000-0000000000a1', 21000, 'cash', 'confirmed', '30000000-0000-0000-0000-000000000001', t.sd('10000000-0000-0000-0000-0000000000a1', true))$q$) as r \gset
 select t.ok('K4 khoản thu: R1 với số tiền khác -> HH86_REQ_ID_CONFLICT', :'r' = 'P0001||HH86_REQ_ID_CONFLICT', :'r');
-select t.run($q$insert into public.payments (customer_id, amount, method, status, req_id) values ('10000000-0000-0000-0000-0000000000a1', 20000, 'transfer', 'confirmed', '30000000-0000-0000-0000-000000000001')$q$) as r \gset
+select t.run($q$insert into public.payments (customer_id, amount, method, status, req_id, so_du_luc_mo) values ('10000000-0000-0000-0000-0000000000a1', 20000, 'transfer', 'confirmed', '30000000-0000-0000-0000-000000000001', t.sd('10000000-0000-0000-0000-0000000000a1', true))$q$) as r \gset
 select t.ok('K4 khoản thu: R1 với phương thức khác -> HH86_REQ_ID_CONFLICT', :'r' = 'P0001||HH86_REQ_ID_CONFLICT', :'r');
-select t.run($q$insert into public.payments (customer_id, amount, method, status, paid_on, req_id) values ('10000000-0000-0000-0000-0000000000a1', 20000, 'cash', 'confirmed', current_date - 1, '30000000-0000-0000-0000-000000000001')$q$) as r \gset
+select t.run($q$insert into public.payments (customer_id, amount, method, status, paid_on, req_id, so_du_luc_mo) values ('10000000-0000-0000-0000-0000000000a1', 20000, 'cash', 'confirmed', current_date - 1, '30000000-0000-0000-0000-000000000001', t.sd('10000000-0000-0000-0000-0000000000a1', true))$q$) as r \gset
 select t.ok('K4 khoản thu: R1 với ngày khác -> HH86_REQ_ID_CONFLICT', :'r' = 'P0001||HH86_REQ_ID_CONFLICT', :'r');
-select t.run($q$insert into public.payments (customer_id, amount, method, status, order_id, req_id) values ('10000000-0000-0000-0000-0000000000a1', 20000, 'cash', 'confirmed', '20000000-0000-0000-0000-0000000000d1', '30000000-0000-0000-0000-000000000001')$q$) as r \gset
+select t.run($q$insert into public.payments (customer_id, amount, method, status, order_id, req_id, so_du_luc_mo) values ('10000000-0000-0000-0000-0000000000a1', 20000, 'cash', 'confirmed', '20000000-0000-0000-0000-0000000000d1', '30000000-0000-0000-0000-000000000001', t.sd('10000000-0000-0000-0000-0000000000a1', true))$q$) as r \gset
 select t.ok('K4 khoản thu: R1 với đơn đích khác -> HH86_REQ_ID_CONFLICT', :'r' = 'P0001||HH86_REQ_ID_CONFLICT', :'r');
-select t.run($q$insert into public.payments (customer_id, amount, method, status, note, req_id) values ('10000000-0000-0000-0000-0000000000a1', 20000, 'cash', 'confirmed', 'ghi chú khác (giả)', '30000000-0000-0000-0000-000000000001')$q$) as r \gset
+select t.run($q$insert into public.payments (customer_id, amount, method, status, note, req_id, so_du_luc_mo) values ('10000000-0000-0000-0000-0000000000a1', 20000, 'cash', 'confirmed', 'ghi chú khác (giả)', '30000000-0000-0000-0000-000000000001', t.sd('10000000-0000-0000-0000-0000000000a1', true))$q$) as r \gset
 select t.ok('K4 khoản thu: R1 với ghi chú khác -> HH86_REQ_ID_CONFLICT', :'r' = 'P0001||HH86_REQ_ID_CONFLICT', :'r');
-select t.run($q$insert into public.payments (customer_id, amount, method, status, is_deposit, req_id) values ('10000000-0000-0000-0000-0000000000a1', 20000, 'cash', 'confirmed', true, '30000000-0000-0000-0000-000000000001')$q$) as r \gset
+select t.run($q$insert into public.payments (customer_id, amount, method, status, is_deposit, req_id, so_du_luc_mo) values ('10000000-0000-0000-0000-0000000000a1', 20000, 'cash', 'confirmed', true, '30000000-0000-0000-0000-000000000001', t.sd('10000000-0000-0000-0000-0000000000a1', false))$q$) as r \gset
 select t.ok('K4 khoản thu: R1 thành tiền cọc -> HH86_REQ_ID_CONFLICT', :'r' = 'P0001||HH86_REQ_ID_CONFLICT', :'r');
 select t.run($q$insert into public.order_expenses (order_id, kind, amount, req_id) values ('20000000-0000-0000-0000-0000000000d1', 'bag', 15000, '30000000-0000-0000-0000-000000000003')$q$) as r \gset
 select t.ok('K4 chi phí đơn: R3 với loại khác -> HH86_REQ_ID_CONFLICT', :'r' = 'P0001||HH86_REQ_ID_CONFLICT', :'r');
 select t.run($q$insert into public.monthly_expenses (month, category_id, amount, note, req_id) values (date_trunc('month', current_date)::date, (select id from public.expense_categories where name = 'Quảng cáo (giả)'), -90000, 'Ghi nhầm (giả)', '30000000-0000-0000-0000-000000000010')$q$) as r \gset
 select t.ok('K4 chi phí tháng: R10 với số tiền khác -> HH86_REQ_ID_CONFLICT', :'r' = 'P0001||HH86_REQ_ID_CONFLICT', :'r');
-select t.run($q$insert into public.deposit_uses (payment_id, amount, order_id, status, req_id) values ('40000000-0000-0000-0000-0000000000c2', 5000, '20000000-0000-0000-0000-0000000000d1', 'approved', '30000000-0000-0000-0000-000000000007')$q$) as r \gset
+select t.run($q$insert into public.deposit_uses (payment_id, amount, order_id, status, req_id, so_du_luc_mo) values ('40000000-0000-0000-0000-0000000000c2', 5000, '20000000-0000-0000-0000-0000000000d1', 'approved', '30000000-0000-0000-0000-000000000007', t.sd('10000000-0000-0000-0000-0000000000a1', true))$q$) as r \gset
 select t.ok('K4 trừ cọc: R7 với đơn đích khác -> HH86_REQ_ID_CONFLICT', :'r' = 'P0001||HH86_REQ_ID_CONFLICT', :'r');
-select t.run($q$insert into public.refunds (customer_id, kind, payment_id, amount, method, reason, status, req_id) values ('10000000-0000-0000-0000-0000000000a1', 'deposit', '40000000-0000-0000-0000-0000000000c2', 3000, 'transfer', 'Hoàn thử (giả)', 'approved', '30000000-0000-0000-0000-000000000008')$q$) as r \gset
+select t.run($q$insert into public.refunds (customer_id, kind, payment_id, amount, method, reason, status, req_id, so_du_luc_mo) values ('10000000-0000-0000-0000-0000000000a1', 'deposit', '40000000-0000-0000-0000-0000000000c2', 3000, 'transfer', 'Hoàn thử (giả)', 'approved', '30000000-0000-0000-0000-000000000008', t.sd('10000000-0000-0000-0000-0000000000a1', false))$q$) as r \gset
 select t.ok('K4 hoàn tiền: R8 với phương thức khác -> HH86_REQ_ID_CONFLICT', :'r' = 'P0001||HH86_REQ_ID_CONFLICT', :'r');
-select t.run($q$insert into public.refunds (customer_id, kind, payment_id, amount, method, reason, status, req_id) values ('10000000-0000-0000-0000-0000000000a1', 'deposit', '40000000-0000-0000-0000-0000000000c2', 3000, 'cash', 'Lý do khác (giả)', 'approved', '30000000-0000-0000-0000-000000000008')$q$) as r \gset
+select t.run($q$insert into public.refunds (customer_id, kind, payment_id, amount, method, reason, status, req_id, so_du_luc_mo) values ('10000000-0000-0000-0000-0000000000a1', 'deposit', '40000000-0000-0000-0000-0000000000c2', 3000, 'cash', 'Lý do khác (giả)', 'approved', '30000000-0000-0000-0000-000000000008', t.sd('10000000-0000-0000-0000-0000000000a1', false))$q$) as r \gset
 select t.ok('K4 hoàn tiền: R8 với lý do khác -> HH86_REQ_ID_CONFLICT', :'r' = 'P0001||HH86_REQ_ID_CONFLICT', :'r');
 -- K5. Hoàn tiền: gửi lại khi số hoàn nay vượt số còn lại -> vẫn HH86_REQ_ID_DONE. Cọc đã trừ hết ở K3 nên R8 gửi lại lẽ ra "vượt".
-select t.run($q$insert into public.refunds (customer_id, kind, payment_id, amount, method, reason, status, req_id) values ('10000000-0000-0000-0000-0000000000a1', 'deposit', '40000000-0000-0000-0000-0000000000c2', 3000, 'cash', 'Hoàn thử (giả)', 'approved', '30000000-0000-0000-0000-000000000008')$q$) as r \gset
+select t.run($q$insert into public.refunds (customer_id, kind, payment_id, amount, method, reason, status, req_id, so_du_luc_mo) values ('10000000-0000-0000-0000-0000000000a1', 'deposit', '40000000-0000-0000-0000-0000000000c2', 3000, 'cash', 'Hoàn thử (giả)', 'approved', '30000000-0000-0000-0000-000000000008', t.sd('10000000-0000-0000-0000-0000000000a1', false))$q$) as r \gset
 select t.ok('K5 hoàn tiền: gửi lại R8 khi cọc đã hết -> HH86_REQ_ID_DONE (không phải HH86_REFUND_EXCEEDS)', :'r' = 'P0001||HH86_REQ_ID_DONE', :'r');
 select t.ok('K: mọi mã thử chỉ có đúng một dòng', (select count(*) from (select req_id from public.payments where req_id is not null union all select req_id from public.order_expenses where req_id is not null union all select req_id from public.monthly_expenses where req_id is not null union all select req_id from public.deposit_uses where req_id is not null union all select req_id from public.refunds where req_id is not null) z) = (select count(distinct req_id) from (select req_id from public.payments where req_id is not null union all select req_id from public.order_expenses where req_id is not null union all select req_id from public.monthly_expenses where req_id is not null union all select req_id from public.deposit_uses where req_id is not null union all select req_id from public.refunds where req_id is not null) z));
 -- K6. Trả hàng / hủy giao (hàm một lần): gửi lại sau khi đã trả HẾT số lượng -> trả kết quả cũ (repeat), không phải "vượt số còn lại".
@@ -158,15 +161,15 @@ select t.ok('K6 trả hàng: R13 một dòng điều chỉnh', (select count(*) 
 -- Gửi lại y nguyên (đơn đích vẫn trống) phải là HH86_REQ_ID_DONE, không phải HH86_REQ_ID_CONFLICT.
 insert into public.orders (id, customer_id, status, delivery_on) values ('20000000-0000-0000-0000-0000000000d9', '10000000-0000-0000-0000-0000000000a1', 'draft', private.vn_today());
 insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values ('20000000-0000-0000-0000-0000000000d9', 'T-CM-1', 1, 100000, 'manual');
-select t.run($q$insert into public.payments (id, customer_id, amount, method, status, is_deposit, order_id, req_id) values ('40000000-0000-0000-0000-0000000000c7', '10000000-0000-0000-0000-0000000000a1', 4000, 'cash', 'confirmed', true, '20000000-0000-0000-0000-0000000000d9', '30000000-0000-0000-0000-000000000020')$q$) as r \gset
+select t.run($q$insert into public.payments (id, customer_id, amount, method, status, is_deposit, order_id, req_id, so_du_luc_mo) values ('40000000-0000-0000-0000-0000000000c7', '10000000-0000-0000-0000-0000000000a1', 4000, 'cash', 'confirmed', true, '20000000-0000-0000-0000-0000000000d9', '30000000-0000-0000-0000-000000000020', t.sd('10000000-0000-0000-0000-0000000000a1', false))$q$) as r \gset
 select t.ok('K7 cọc có đơn đích ghi được', :'r' = 'ok', :'r');
 update public.orders set status = 'confirmed' where id = '20000000-0000-0000-0000-0000000000d9';
 update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-0000000000d9';
-select t.run($q$insert into public.deposit_uses (payment_id, amount, status, req_id, dup_ok) values ('40000000-0000-0000-0000-0000000000c7', 1000, 'approved', '30000000-0000-0000-0000-000000000021', true)$q$) as r \gset
+select t.run($q$insert into public.deposit_uses (payment_id, amount, status, req_id, dup_ok, so_du_luc_mo) values ('40000000-0000-0000-0000-0000000000c7', 1000, 'approved', '30000000-0000-0000-0000-000000000021', true, t.sd('10000000-0000-0000-0000-0000000000a1', true))$q$) as r \gset
 select t.ok('K7 trừ cọc không ghi đơn đích (R21) ghi được, máy chủ tự điền đơn của khoản cọc', :'r' = 'ok' and (select order_id from public.deposit_uses where req_id = '30000000-0000-0000-0000-000000000021') = '20000000-0000-0000-0000-0000000000d9', :'r');
-select t.run($q$insert into public.deposit_uses (payment_id, amount, status, req_id, dup_ok) values ('40000000-0000-0000-0000-0000000000c7', 1000, 'approved', '30000000-0000-0000-0000-000000000021', true)$q$) as r \gset
+select t.run($q$insert into public.deposit_uses (payment_id, amount, status, req_id, dup_ok, so_du_luc_mo) values ('40000000-0000-0000-0000-0000000000c7', 1000, 'approved', '30000000-0000-0000-0000-000000000021', true, t.sd('10000000-0000-0000-0000-0000000000a1', true))$q$) as r \gset
 select t.ok('K7 gửi lại R21 y nguyên -> HH86_REQ_ID_DONE (không phải nội dung khác)', :'r' = 'P0001||HH86_REQ_ID_DONE', :'r');
-select t.run($q$insert into public.deposit_uses (payment_id, amount, status, req_id, order_id, dup_ok) values ('40000000-0000-0000-0000-0000000000c7', 1000, 'approved', '30000000-0000-0000-0000-000000000021', '20000000-0000-0000-0000-0000000000d6', true)$q$) as r \gset
+select t.run($q$insert into public.deposit_uses (payment_id, amount, status, req_id, order_id, dup_ok, so_du_luc_mo) values ('40000000-0000-0000-0000-0000000000c7', 1000, 'approved', '30000000-0000-0000-0000-000000000021', '20000000-0000-0000-0000-0000000000d6', true, t.sd('10000000-0000-0000-0000-0000000000a1', true))$q$) as r \gset
 select t.ok('K7 gửi lại R21 với đơn đích KHÁC -> vẫn HH86_REQ_ID_CONFLICT', :'r' = 'P0001||HH86_REQ_ID_CONFLICT', :'r');
 -- K8 (Codex 27d793e..70a3fe3 lỗi 8): trả hàng với số lượng hơn 3 chữ số thập phân (1,2345 kg). Cột lưu 3 chữ số (1,235); gửi lại y nguyên
 -- (cùng mã, cùng 1,2345) phải trả kết quả cũ (repeat), không phải "nội dung khác lần ghi trước".
@@ -186,7 +189,7 @@ reset role;
 -- Codex 0785853..27d793e mục III: đếm số dòng NỐI ĐƯỢC (không dùng bool_and, vì nối không ra dòng nào thì bool_and là null).
 select t.ok('dòng cũ: đủ 6 dòng đã chụp trước migration (mỗi bảng có cột mã lần ghi một dòng)', (select count(*) from cu.snap) = 6, (select count(*) from cu.snap)::text);
 select t.ok('dòng cũ: khoản thu còn nguyên và để trống mã (đếm số dòng nối được = số dòng đã chụp, > 0)',
-  (select count(*) from cu.snap s join public.payments x on x.id = s.id where s.tbl = 'payments' and x.req_id is null and to_jsonb(x) - 'req_id' - 'dup_ok' = s.j)
+  (select count(*) from cu.snap s join public.payments x on x.id = s.id where s.tbl = 'payments' and x.req_id is null and to_jsonb(x) - 'req_id' - 'dup_ok' - 'so_du_luc_mo' = s.j and x.so_du_luc_mo is null)
   = (select count(*) from cu.snap where tbl = 'payments') and (select count(*) from cu.snap where tbl = 'payments') > 0,
   (select count(*) from cu.snap s join public.payments x on x.id = s.id where s.tbl = 'payments')::text || '/' || (select count(*) from cu.snap where tbl = 'payments')::text);
 select t.ok('dòng cũ: chi phí đơn còn nguyên và để trống mã (đếm số dòng nối được = số dòng đã chụp, > 0)',
@@ -194,11 +197,11 @@ select t.ok('dòng cũ: chi phí đơn còn nguyên và để trống mã (đế
   = (select count(*) from cu.snap where tbl = 'order_expenses') and (select count(*) from cu.snap where tbl = 'order_expenses') > 0,
   (select count(*) from cu.snap s join public.order_expenses x on x.id = s.id where s.tbl = 'order_expenses')::text || '/' || (select count(*) from cu.snap where tbl = 'order_expenses')::text);
 select t.ok('dòng cũ: trừ cọc còn nguyên và để trống mã (đếm số dòng nối được = số dòng đã chụp, > 0)',
-  (select count(*) from cu.snap s join public.deposit_uses x on x.id = s.id where s.tbl = 'deposit_uses' and x.req_id is null and to_jsonb(x) - 'req_id' - 'dup_ok' = s.j)
+  (select count(*) from cu.snap s join public.deposit_uses x on x.id = s.id where s.tbl = 'deposit_uses' and x.req_id is null and to_jsonb(x) - 'req_id' - 'dup_ok' - 'so_du_luc_mo' = s.j and x.so_du_luc_mo is null)
   = (select count(*) from cu.snap where tbl = 'deposit_uses') and (select count(*) from cu.snap where tbl = 'deposit_uses') > 0,
   (select count(*) from cu.snap s join public.deposit_uses x on x.id = s.id where s.tbl = 'deposit_uses')::text || '/' || (select count(*) from cu.snap where tbl = 'deposit_uses')::text);
 select t.ok('dòng cũ: hoàn tiền còn nguyên và để trống mã (đếm số dòng nối được = số dòng đã chụp, > 0)',
-  (select count(*) from cu.snap s join public.refunds x on x.id = s.id where s.tbl = 'refunds' and x.req_id is null and to_jsonb(x) - 'req_id' - 'dup_ok' = s.j)
+  (select count(*) from cu.snap s join public.refunds x on x.id = s.id where s.tbl = 'refunds' and x.req_id is null and to_jsonb(x) - 'req_id' - 'dup_ok' - 'so_du_luc_mo' = s.j and x.so_du_luc_mo is null)
   = (select count(*) from cu.snap where tbl = 'refunds') and (select count(*) from cu.snap where tbl = 'refunds') > 0,
   (select count(*) from cu.snap s join public.refunds x on x.id = s.id where s.tbl = 'refunds')::text || '/' || (select count(*) from cu.snap where tbl = 'refunds')::text);
 select t.ok('dòng cũ: chi phí tháng còn nguyên và để trống mã (đếm số dòng nối được = số dòng đã chụp, > 0)',
