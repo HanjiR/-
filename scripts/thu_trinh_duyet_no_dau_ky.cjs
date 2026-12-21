@@ -357,6 +357,19 @@ CASES.trung_ma_khac_noi_dung = async browser => {
   await pg.close();
 };
 
+// Mục 4: tiền trừ vào khoản sau khi app đã tải số liệu: mở màn thì số dư đọc cùng danh sách: không có nút bỏ, còn nợ đúng.
+CASES.so_du_moi_khi_mo_man = async browser => {
+  const R = "[số dư mới khi mở màn]";
+  const b = await boot(browser, "owner", { rows: [r5("r5", "c1", 300000)], paid: {} });
+  const { pg, paid, txt } = b;
+  paid.r5 = 50000;   // có khoản thu trừ vào r5 sau khi app đã tải (ví dụ người khác vừa ghi)
+  await b.openScreen();
+  ok(`${R} không có nút bỏ, có lời báo đã có tiền trừ vào`, !(await pg.$('[data-od-void="r5"]')) && !!(await pg.$('[data-od-row="r5"] [data-od-paid]')));
+  ok(`${R} còn nợ theo số mới: 250.000`, /Còn nợ: 250\.000/.test(await txt('[data-od-row="r5"]') || ""), await txt('[data-od-row="r5"]'));
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
+  await pg.close();
+};
+
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();

@@ -4439,7 +4439,7 @@
   const OD_COLS = "id, customer_id, goods_amount, arisen_on, due_on, note, evidence_source, evidence_note, voided_at, void_reason, created_at, created_by";
   const odBlank = () => ({ cid: "", amount: "", arisen: "", due: "", src: "", ev: "", note: "", reqId: newReqId() });
   // carry: lần ghi xong khi chủ đang ở màn khác: giữ lời báo (và ô) để thấy khi quay lại.
-  const od = { form: null, rows: null, loading: false, error: "", notice: "", busy: false, edit: null, ef: null, voidId: null, voidReason: "", carry: false, hl: null };
+  const od = { form: null, rows: null, loading: false, error: "", notice: "", busy: false, edit: null, ef: null, voidId: null, voidReason: "", carry: false, hl: null, bal: null };
   const odSrcName = s => OD_SRC.includes(s) ? t("od.src." + s) : t("od.srcNone");
   const odSrcOptions = sel => `<option value="">${t("od.pickSrc")}</option>` + OD_SRC.map(s => `<option value="${s}"${s === sel ? " selected" : ""}>${t("od.src." + s)}</option>`).join("");
   // Codex 5f69f6f..0905f78 mục 2, 5: rời màn KHÔNG bỏ lần ghi đang gửi hoặc chưa rõ (bản chụp pend.od giữ mã lần ghi và nội dung);
@@ -4458,17 +4458,23 @@
   async function loadOpening() {
     od.loading = true;
     if (state.screen === "opening") renderOpening();
+    // Codex 5f69f6f..0905f78 mục 4: số đã trả / còn nợ đọc CÙNG LÚC với danh sách (không dùng số dư tải từ trước), nên nút "Bỏ khoản"
+    // chỉ hiện theo số mới nhất của máy chủ.
     try {
-      od.rows = await tbl("receivables", OD_COLS, { where: q => q.eq("source_kind", "opening"), order: [["created_at", { ascending: false }], "id"] });
+      const [rows, bal] = await Promise.all([
+        tbl("receivables", OD_COLS, { where: q => q.eq("source_kind", "opening"), order: [["created_at", { ascending: false }], "id"] }),
+        tbl("receivable_balances", "id, total_outstanding, goods_paid, surcharge_paid, voided_at", { where: q => q.eq("source_kind", "opening") }),
+      ]);
+      od.rows = rows; od.bal = bal;
     } catch (er) {
       if (er instanceof StaleSession) return;
-      od.rows = null; od.error = t("od.loadFailed", { reason: reason(er) });
+      od.rows = null; od.bal = null; od.error = t("od.loadFailed", { reason: reason(er) });
     }
     od.loading = false;
     if (state.screen === "opening") renderOpening();
   }
   function odRowHtml(r) {
-    const c = findCustomer(r.customer_id), b = (D.balances || []).find(x => x.id === r.id) || null;
+    const c = findCustomer(r.customer_id), b = (od.bal || []).find(x => x.id === r.id) || null;
     const paid = b ? Number(b.goods_paid || 0) + Number(b.surcharge_paid || 0) : 0;
     let tail;
     if (r.voided_at) {
@@ -4492,7 +4498,7 @@
     } else {
       tail = `<div class="small" data-od-out>${b ? t("od.outstanding", { amount: money(Number(b.total_outstanding)) }) : t("od.outstandingNa")}</div>
         <div class="stack od-actions"><button type="button" class="secondary" data-od-edit="${esc(r.id)}"${od.busy ? " disabled" : ""}>${t("od.edit")}</button>
-        ${paid > 0 ? `<p class="muted small" data-od-paid>${t("od.paidNoVoid")}</p>` : `<button type="button" class="secondary" data-od-void="${esc(r.id)}"${od.busy ? " disabled" : ""}>${t("od.void")}</button>`}</div>`;
+        ${!b ? "" : paid > 0 ? `<p class="muted small" data-od-paid>${t("od.paidNoVoid")}</p>` : `<button type="button" class="secondary" data-od-void="${esc(r.id)}"${od.busy ? " disabled" : ""}>${t("od.void")}</button>`}</div>`;
     }
     const hl = od.hl === r.id;
     return `<li class="card od-row${r.voided_at ? " voided" : ""}${hl ? " od-hl" : ""}" data-od-row="${esc(r.id)}"${hl ? " data-od-hl" : ""}>
