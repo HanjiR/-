@@ -79,8 +79,11 @@ insert into public.products (sku, name, base_unit) values ('T-CM-1', 'Chả mự
 
 -- 1. Ghi thu chỉ định 1 đơn (khách A1) ---------------------------------------------------------
 select t.as_user(:O);
+-- Từ 21/12/2026 chủ ghi nợ đầu kỳ qua hàm hh86_ghi_no_dau_ky (không thêm thẳng). Ở đây cần mã khoản cố định nên ghi bằng quyền hệ thống.
+select t.as_admin();
 insert into public.receivables (id, customer_id, source_kind, goods_amount, arisen_on, due_on, evidence_source, evidence_note) values
   ('50000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-0000000000a1', 'opening', 500000, current_date - 20, current_date - 13, 'bank', 'Sao kê (giả)');
+select t.as_user(:O);
 insert into public.orders (id, customer_id, status, delivery_on) values
   ('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-0000000000a1', 'confirmed', current_date);
 insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values
@@ -273,8 +276,11 @@ create function t.bal3() returns text language sql as $$
 $$;
 grant execute on function t.bal3() to authenticated;
 select t.as_user(:O);
+-- Từ 21/12/2026 chủ ghi nợ đầu kỳ qua hàm hh86_ghi_no_dau_ky (không thêm thẳng). Ở đây cần mã khoản cố định nên ghi bằng quyền hệ thống.
+select t.as_admin();
 insert into public.receivables (id, customer_id, source_kind, goods_amount, arisen_on, due_on, evidence_source, evidence_note) values
   ('50000000-0000-0000-0000-000000000031', '10000000-0000-0000-0000-0000000000a3', 'opening', 400000, current_date - 30, current_date - 23, 'zalo', 'Tin nhắn Zalo (giả)');
+select t.as_user(:O);
 insert into public.orders (id, customer_id, status, delivery_on) values
   ('20000000-0000-0000-0000-000000000031', '10000000-0000-0000-0000-0000000000a3', 'confirmed', current_date),
   ('20000000-0000-0000-0000-000000000032', '10000000-0000-0000-0000-0000000000a3', 'confirmed', current_date + 3);
