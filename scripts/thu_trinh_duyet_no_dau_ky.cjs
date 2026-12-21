@@ -101,6 +101,7 @@ async function boot(browser, role, opts) {
   const debtOf = cid => balances().filter(b => b.customer_id === cid && b.total_outstanding > 0).reduce((n, b) => n + b.total_outstanding, 0);
   const creditOf = cid => { const base = ((TT.customer_credits || []).find(x => x.customer_id === cid) || {}).credit || 0;
     return base + (extraCredit[cid] || 0) - moneyRows.refunds.filter(f => f.customer_id === cid && f.kind === "credit").reduce((n, f) => n + f.amount, 0); };
+  const cocOf = pid => { const d = (TT.deposits_held || []).find(x => x.payment_id === pid); return d ? Math.max(0, d.held - (heldUsed[pid] || 0)) - (d.pending || 0) : 0; };
   const custOfPay = pid => { const p = (TT.payments || []).concat(payRows).find(x => x.id === pid); return p ? p.customer_id : null; };
   const recent = x => !x.created_at || Date.now() - Date.parse(x.created_at) < 30 * 60e3;
   // Trả lỗi kiểm số dư / nghi trùng (null: ghi được).
@@ -109,6 +110,11 @@ async function boot(browser, role, opts) {
     if (row.so_du_luc_mo === undefined || row.so_du_luc_mo === null) return { message: "HH86_SO_DU_THIEU" };
     const that = tbl === "deposit_uses" || (tbl === "payments" && !row.is_deposit) ? debtOf(cid) : Math.max(0, creditOf(cid));
     if (Number(row.so_du_luc_mo) !== that) return { message: "HH86_SO_DU_DOI" };
+    // Hoàn từ cọc (Codex c065b3c lỗi 3): so thêm số cọc còn hoàn được của đúng khoản cọc (cọc còn giữ, không âm, trừ phần chờ trừ).
+    if (tbl === "refunds" && row.kind === "deposit") {
+      if (row.coc_con_luc_mo === undefined || row.coc_con_luc_mo === null) return { message: "HH86_SO_DU_THIEU" };
+      if (Number(row.coc_con_luc_mo) !== cocOf(row.payment_id)) return { message: "HH86_SO_DU_DOI" };
+    }
     if (row.dup_ok) return null;
     const same = tbl === "payments" ? payRows.filter(x => x.customer_id === cid && !!x.is_deposit === !!row.is_deposit && x.amount === row.amount && recent(x))
       : moneyRows[tbl].filter(x => (tbl === "deposit_uses" ? custOfPay(x.payment_id) : x.customer_id) === cid && x.amount === row.amount && recent(x));
@@ -279,7 +285,7 @@ async function boot(browser, role, opts) {
     await pg.selectOption("#od-cid", cid); await pg.fill("#od-amount", String(amount)); await pg.fill("#od-arisen", arisen); await pg.fill("#od-due", due);
     await pg.selectOption("#od-src", src); await pg.fill("#od-ev", ev); await pg.fill("#od-note", note || "");
   };
-  return { pg, rows, paid, ctl, rpc, patches, gets, posts, payRows, moneyRows, writePay, debtOf, creditOf, errs, found, look, R, txt, body, settle, openScreen, fill };
+  return { pg, rows, paid, ctl, rpc, patches, gets, posts, payRows, moneyRows, writePay, debtOf, creditOf, cocOf, heldUsed, errs, found, look, R, txt, body, settle, openScreen, fill };
 }
 
 async function run(browser, role) {
@@ -1001,6 +1007,37 @@ CASES.chuoi3_tru_coc_hoan_so_du_cu = async browser => {
   ok(`${R} Hoàn tiền: từ chối, không hoàn, ô đóng, báo`, !moneyRows.refunds.length && !st.open && CHANGED.test(st.notice), st);
   await openMoney(pg, "data-refund", "refund");
   ok(`${R} mở lại Hoàn tiền: tự điền 250.000`, (await pg.$eval("#refund-amount", e => e.value)) === "250000");
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
+  await pg.close();
+};
+// Chuỗi 6 (Codex 6731abf..c065b3c lỗi 3): Hoàn tiền từ khoản cọc 300.000, mở ô (còn 300.000); máy khác hoàn 50.000 từ CÙNG khoản cọc
+// (tiền trả trước không đổi) -> máy chủ so số cọc còn lại của khoản đó, từ chối, không hoàn; mở lại tự điền 250.000, hoàn được.
+CASES.chuoi6_hoan_coc_so_coc_cu = async browser => {
+  const R = "[chuỗi 6: Hoàn từ cọc, số cọc cũ]";
+  const b = await boot(browser, "owner", { rows: W_ROWS(), paid: {}, tables: W_TABLES });
+  const { pg, moneyRows, posts } = b;
+  await openMoney(pg, "data-refund", "refund");
+  await pg.selectOption("#refund-from", "pd"); await pg.dispatchEvent("#refund-from", "change");
+  ok(`${R} chọn khoản cọc: tự điền 300.000`, (await pg.$eval("#refund-amount", e => e.value)) === "300000");
+  await pg.fill("#refund-amount", "100000"); await pg.fill("#refund-reason", "Khách xin lại cọc (giả)");
+  // Máy khác hoàn 50.000 từ cùng khoản cọc: tiền trả trước không đổi, cọc còn lại 250.000.
+  moneyRows.refunds.push({ id: "rf_khac", customer_id: "c1", kind: "deposit", payment_id: "pd", amount: 50000, method: "cash", reason: "Máy khác (giả)", status: "approved", req_id: "khac", created_at: new Date(Date.now() - 40 * 60e3).toISOString() });
+  b.heldUsed.pd = (b.heldUsed.pd || 0) + 50000;
+  const credit0 = b.creditOf("c1");
+  const n0 = posts.length;
+  await pg.click("#refund-save"); await pg.waitForTimeout(1200);
+  const sent = posts.slice(n0).filter(x => x.tbl === "refunds").map(x => JSON.parse(x.b));
+  ok(`${R} gửi kèm số cọc còn lại của khoản cọc lúc mở ô (300.000) và tiền trả trước lúc mở ô`, sent.length === 1 && sent[0].payment_id === "pd" && sent[0].coc_con_luc_mo === 300000 && sent[0].so_du_luc_mo === credit0,
+    sent.map(x => [x.payment_id, x.coc_con_luc_mo, x.so_du_luc_mo]));
+  let st = await dlgState(pg, "refund");
+  ok(`${R} máy chủ từ chối (số cọc đã đổi): không hoàn thêm, ô đóng, báo số dư đã đổi`, moneyRows.refunds.length === 1 && !st.open && CHANGED.test(st.notice), st);
+  await openMoney(pg, "data-refund", "refund");
+  await pg.selectOption("#refund-from", "pd"); await pg.dispatchEvent("#refund-from", "change");
+  ok(`${R} mở lại: khoản cọc còn 250.000`, (await pg.$eval("#refund-amount", e => e.value)) === "250000");
+  await pg.fill("#refund-amount", "100000"); await pg.fill("#refund-reason", "Khách xin lại cọc (giả)");
+  await pg.click("#refund-save"); await pg.waitForTimeout(1200);
+  const w = moneyRows.refunds[moneyRows.refunds.length - 1];
+  ok(`${R} hoàn 100.000 được với số cọc còn lại 250.000; cọc còn 150.000`, moneyRows.refunds.length === 2 && w.coc_con_luc_mo === 250000 && b.cocOf("pd") === 150000, [moneyRows.refunds.length, w.coc_con_luc_mo, b.cocOf("pd")]);
   ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
   await pg.close();
 };

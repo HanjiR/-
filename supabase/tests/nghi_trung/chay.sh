@@ -46,6 +46,9 @@ $P -v ON_ERROR_STOP=1 >/dev/null <<'SQL'
 create function public.t_so_du(cust uuid, cong_no boolean) returns bigint language sql volatile security definer set search_path = '' as
   $$ select private.so_du_khach(cust, cong_no) $$;
 grant execute on function public.t_so_du(uuid, boolean) to authenticated;
+create function public.t_coc(p uuid) returns bigint language sql volatile security definer set search_path = '' as
+  $$ select private.coc_con(p) $$;
+grant execute on function public.t_coc(uuid) to authenticated;
 SQL
 
 pass=0; fail=0
@@ -118,7 +121,7 @@ DUSE() { echo "insert into public.deposit_uses (payment_id, amount, status, req_
 OUT=$(printf '%s\n%s\n' "$(as $O)" "$(DUSE 31000000-0000-0000-0000-000000000012)" | $P -v ON_ERROR_STOP=0 2>&1 || true)
 OUT2=$(printf '%s\n%s\n' "$(as $O)" "$(DUSE 31000000-0000-0000-0000-000000000013)" | $P -v ON_ERROR_STOP=0 2>&1 || true)
 ok "N7 trừ cọc lần 2 cùng khách, cùng 5.000, mã mới: HH86_NGHI_TRUNG, vẫn 1 dòng" "$(echo "$OUT2" | grep -q HH86_NGHI_TRUNG && q "select count(*) = 1 from public.deposit_uses where amount = 5000")" "$OUT | $OUT2"
-RF() { echo "insert into public.refunds (customer_id, kind, payment_id, amount, method, reason, status, req_id, so_du_luc_mo) values ('$C1', 'deposit', '$DEP', 3000, 'cash', 'Hoàn (giả)', 'approved', '$1', public.t_so_du('$C1', false));"; }
+RF() { echo "insert into public.refunds (customer_id, kind, payment_id, amount, method, reason, status, req_id, so_du_luc_mo, coc_con_luc_mo) values ('$C1', 'deposit', '$DEP', 3000, 'cash', 'Hoàn (giả)', 'approved', '$1', public.t_so_du('$C1', false), public.t_coc('$DEP'));"; }
 OUT=$(printf '%s\n%s\n' "$(as $O)" "$(RF 31000000-0000-0000-0000-000000000014)" | $P -v ON_ERROR_STOP=0 2>&1 || true)
 OUT2=$(printf '%s\n%s\n' "$(as $O)" "$(RF 31000000-0000-0000-0000-000000000015)" | $P -v ON_ERROR_STOP=0 2>&1 || true)
 ok "N7 hoàn tiền lần 2 cùng khách, cùng 3.000, mã mới: HH86_NGHI_TRUNG kèm số tiền cũ, vẫn 1 dòng" "$(echo "$OUT2" | grep -q 'HH86_NGHI_TRUNG' && echo "$OUT2" | grep -q '"amount" : 3000' && q "select count(*) = 1 from public.refunds where amount = 3000")" "$OUT | $OUT2"

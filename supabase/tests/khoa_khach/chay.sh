@@ -12,6 +12,8 @@
 #  K6. Bỏ nợ đầu kỳ chưa commit, kế toán ghi cọc (tiền trả trước không đổi) -> ghi được, sau khi phiên 1 xong.
 #  K7. Thứ tự ngược: khoản thu giữ giao dịch, bỏ nợ đầu kỳ chạy sau -> cả hai xong, không khóa chết.
 #  K8. Ghi lại bằng số dư mới sau K1 -> ghi được.
+#  K9. Từ chối hoàn cọc đang chờ chưa commit (cọc còn lại tăng, tiền trả trước không đổi), kế toán ghi hoàn từ cùng khoản cọc với số cọc
+#      còn lại cũ -> HH86_SO_DU_DOI (Codex c065b3c lỗi 3; cần khóa khách khi duyệt/từ chối hoàn tiền).
 set -euo pipefail
 DIR=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$DIR/../../.." && pwd); DT="$ROOT/supabase/tests/dong_thoi"
 PGBIN=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)
@@ -39,6 +41,9 @@ $P -v ON_ERROR_STOP=1 >/dev/null <<'SQL'
 create function public.t_so_du(cust uuid, cong_no boolean) returns bigint language sql volatile security definer set search_path = '' as
   $$ select private.so_du_khach(cust, cong_no) $$;
 grant execute on function public.t_so_du(uuid, boolean) to authenticated;
+create function public.t_coc(p uuid) returns bigint language sql volatile security definer set search_path = '' as
+  $$ select private.coc_con(p) $$;
+grant execute on function public.t_coc(uuid) to authenticated;
 SQL
 
 pass=0; fail=0
@@ -127,6 +132,20 @@ song_song $O "update public.refunds set status = 'rejected', decision_note = 'Kh
 ok "K5 phiên 1 từ chối hoàn tiền xong" "$(clean s1)" "$(head -3 "$CTL/s1.out")"
 ok "K5 phiên 2 ghi cọc với tiền trả trước cũ -> HH86_SO_DU_DOI" "$(err s2 HH86_SO_DU_DOI)" "$(head -3 "$CTL/s2.out")"
 ok "K5 không có khoản cọc nào" "$( [ "$(seen 32000000-0000-0000-0000-000000000005)" = 0 ] && echo t || echo f)" "$(seen 32000000-0000-0000-0000-000000000005)"
+
+# K9
+run_as $O "insert into public.orders (id, customer_id, status, delivery_on) values ('20000000-0000-0000-0000-0000000000c2', '$C1', 'draft', private.vn_today() + 3);
+  insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values ('20000000-0000-0000-0000-0000000000c2', 'T-CM-1', 1, 100000, 'manual');
+  update public.orders set status = 'confirmed' where id = '20000000-0000-0000-0000-0000000000c2';
+  insert into public.payments (customer_id, order_id, amount, method, status, is_deposit) values ('$C1', '20000000-0000-0000-0000-0000000000c2', 300000, 'cash', 'confirmed', true);"
+DEP2=$(q "select id from public.payments where is_deposit and amount = 300000")
+run_as $K "insert into public.refunds (customer_id, kind, payment_id, amount, method, reason, status) values ('$C1', 'deposit', '$DEP2', 9000, 'cash', 'Hoàn cọc (giả)', 'pending');"
+RFD=$(q "select id from public.refunds where amount = 9000 and status = 'pending'")
+song_song $O "update public.refunds set status = 'rejected', decision_note = 'Không hoàn (giả)' where id = '$RFD';" $K \
+  "insert into public.refunds (customer_id, kind, payment_id, amount, method, reason, status, req_id, so_du_luc_mo, coc_con_luc_mo) values ('$C1', 'deposit', '$DEP2', 8000, 'cash', 'Hoàn cọc (giả)', 'pending', '32000000-0000-0000-0000-000000000009', public.t_so_du('$C1', false), public.t_coc('$DEP2'));" 2
+ok "K9 phiên 1 từ chối hoàn cọc xong" "$(clean s1)" "$(head -3 "$CTL/s1.out")"
+ok "K9 phiên 2 hoàn cọc với số cọc còn lại cũ -> HH86_SO_DU_DOI" "$(err s2 HH86_SO_DU_DOI)" "$(head -3 "$CTL/s2.out")"
+ok "K9 không có dòng hoàn cọc mới" "$(q "select count(*) = 0 from public.refunds where req_id = '32000000-0000-0000-0000-000000000009'")" ""
 
 echo "Khóa khách trước chốt số dư: đạt $pass / $((pass+fail))"
 [ "$fail" = 0 ]

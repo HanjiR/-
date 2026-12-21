@@ -1001,6 +1001,9 @@
         cfg.fill(snap);
         $(dlg).dataset.reqId = snap.body.req_id;   // ô đang giữ đúng lần ghi này (fill có thể đã cấp mã mới cho ô)
         $(dlg).dataset.soDu = String(snap.body.so_du_luc_mo);   // và số dư lúc mở ô của lần ghi này (fill đã đọc số hiện tại)
+        if (snap.body.coc_con_luc_mo !== undefined && snap.body.coc_con_luc_mo !== null && snap.body.payment_id) {   // hoàn từ cọc: số cọc lúc mở ô của lần ghi này
+          const m = JSON.parse($(dlg).dataset.coc || "{}"); m[snap.body.payment_id] = snap.body.coc_con_luc_mo; $(dlg).dataset.coc = JSON.stringify(m);
+        }
         $(dlg).dataset.pendKey = snap.key;
         pendLock($(dlg).querySelector("form"), snap, false);
         errEl().textContent = msg || snap.msg || t("pend.title"); errEl().hidden = false;
@@ -1654,6 +1657,9 @@
     $("refund").dataset.id = cid;
     $("refund").dataset.reqId = newReqId(); // mã lần ghi (Codex 2316084..0785853 lỗi 2): mới mỗi lần mở ô
     $("refund").dataset.soDu = String(c.credit);   // số dư lúc mở ô: tiền trả trước
+    // Codex 6731abf..c065b3c lỗi 3: số cọc còn hoàn được của TỪNG khoản cọc lúc mở ô (đúng số ô hiện "còn"); hoàn từ cọc gửi số của
+    // đúng khoản cọc đã chọn, máy chủ so với số thật của khoản đó (lệch thì HH86_SO_DU_DOI, không ghi gì).
+    $("refund").dataset.coc = JSON.stringify(Object.fromEntries(list.filter(x => x.kind === "deposit").map(x => [x.paymentId, x.max])));
     $("refund-name").textContent = c.name;
     $("refund-from").innerHTML = list.map(x => `<option value="${esc(x.key)}">${esc(x.label)}</option>`).join("");
     $("refund-method").value = "transfer";
@@ -1664,6 +1670,8 @@
     refundFrom();
     return true;
   }
+  // Số cọc còn lại của khoản cọc lúc mở ô (không có trong ô thì 0: máy chủ sẽ báo số đã đổi).
+  const refundCocAtOpen = pid => { const m = JSON.parse($("refund").dataset.coc || "{}"); return Object.prototype.hasOwnProperty.call(m, pid) ? Number(m[pid]) : 0; };
   const refundSrc = () => refundSources(findCustomer($("refund").dataset.id)).find(x => x.key === $("refund-from").value) || null;
   function refundFrom() {
     const x = refundSrc();
@@ -1690,7 +1698,7 @@
     const m = $("refund-method").value;
     const snap = { key: `refund:${cid}`, dlg: "refund", kind: "insert", table: "refunds", sel: "status",
       body: { customer_id: cid, kind: x.kind, payment_id: x.paymentId, amount, method: m, reason: why, note: note || null, status: "approved", req_id: $("refund").dataset.reqId,
-        so_du_luc_mo: Number($("refund").dataset.soDu) },
+        so_du_luc_mo: Number($("refund").dataset.soDu), coc_con_luc_mo: x.kind === "deposit" ? refundCocAtOpen(x.paymentId) : null },
       ctx: { cid, amount }, title: t("pend.kind.refund", { amount: money(amount) }), scope: { cid },
       vals: { "refund-from": { v: x.key, label: x.label }, "refund-amount": { v: String(amount) }, "refund-method": { v: m }, "refund-reason": { v: why }, "refund-note": { v: note } },
       view: [["pend.v.kind", t("refund.title")], ["pend.v.amount", money(amount)], ["pend.v.source", x.label], ["pend.v.method", t("pay.method." + m)], ["pend.v.reason", why]]

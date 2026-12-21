@@ -207,6 +207,29 @@ select t.runs('34 Bán hàng của khách, số dư đúng (0): ghi được',
 select t.blocked('35 Người dùng không gọi thẳng được hàm số dư', $$select private.so_du_khach('10000000-0000-0000-0000-0000000000a1', true)$$);
 select t.as_admin();
 
+-- F. Hoàn từ cọc: so thêm số cọc còn lại của đúng khoản cọc (Codex 6731abf..c065b3c lỗi 3) -------------------------------
+-- Khách A1 có tiền trả trước 20.000; nhận thêm cọc 50.000 cho đơn 102 (ghi không có mã lần ghi).
+select t.as_user(:O);
+select t.runs('36 Chuẩn bị: cọc 50.000 cho đơn 102',
+  $$insert into public.payments (id, customer_id, amount, method, status, is_deposit, order_id) values ('40000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-0000000000a1', 50000, 'cash', 'confirmed', true, '20000000-0000-0000-0000-000000000102')$$);
+select t.chk('37 Cột coc_con_luc_mo là số nguyên', $q$ exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'refunds'
+  and column_name = 'coc_con_luc_mo' and data_type = 'bigint') $q$);
+select t.blocked_with('38 Hoàn từ cọc thiếu số cọc còn lại lúc mở ô: HH86_SO_DU_THIEU', 'HH86_SO_DU_THIEU',
+  $$insert into public.refunds (customer_id, kind, payment_id, amount, method, reason, status, req_id, so_du_luc_mo) values ('10000000-0000-0000-0000-0000000000a1', 'deposit', '40000000-0000-0000-0000-000000000002', 12000, 'cash', 'Hoàn cọc (giả)', 'approved', '30000000-0000-0000-0000-000000000010', 20000)$$);
+select t.blocked_with('39 Hoàn từ cọc, tiền trả trước đúng nhưng số cọc còn lại sai (60.000): HH86_SO_DU_DOI', 'HH86_SO_DU_DOI',
+  $$insert into public.refunds (customer_id, kind, payment_id, amount, method, reason, status, req_id, so_du_luc_mo, coc_con_luc_mo) values ('10000000-0000-0000-0000-0000000000a1', 'deposit', '40000000-0000-0000-0000-000000000002', 12000, 'cash', 'Hoàn cọc (giả)', 'approved', '30000000-0000-0000-0000-000000000010', 20000, 60000)$$);
+select t.runs('40 Hoàn từ cọc với số cọc còn lại đúng (50.000): ghi được 12.000',
+  $$insert into public.refunds (customer_id, kind, payment_id, amount, method, reason, status, req_id, so_du_luc_mo, coc_con_luc_mo) values ('10000000-0000-0000-0000-0000000000a1', 'deposit', '40000000-0000-0000-0000-000000000002', 12000, 'cash', 'Hoàn cọc (giả)', 'approved', '30000000-0000-0000-0000-000000000010', 20000, 50000)$$);
+select t.blocked_with('41 Lần hoàn cọc thứ hai vẫn gửi 50.000 (nay còn 38.000, tiền trả trước không đổi): HH86_SO_DU_DOI', 'HH86_SO_DU_DOI',
+  $$insert into public.refunds (customer_id, kind, payment_id, amount, method, reason, status, req_id, so_du_luc_mo, coc_con_luc_mo) values ('10000000-0000-0000-0000-0000000000a1', 'deposit', '40000000-0000-0000-0000-000000000002', 7000, 'cash', 'Hoàn cọc (giả)', 'approved', '30000000-0000-0000-0000-000000000011', 20000, 50000)$$);
+select t.chk('42 Chỉ một lần hoàn cọc', $q$ (select count(*) from public.refunds where kind = 'deposit') = 1 $q$);
+select t.blocked_with('43 Gửi lại lần hoàn cọc đã ghi với số cọc cũ: DONE (không so số cọc)', 'HH86_REQ_ID_DONE',
+  $$insert into public.refunds (customer_id, kind, payment_id, amount, method, reason, status, req_id, so_du_luc_mo, coc_con_luc_mo) values ('10000000-0000-0000-0000-0000000000a1', 'deposit', '40000000-0000-0000-0000-000000000002', 12000, 'cash', 'Hoàn cọc (giả)', 'approved', '30000000-0000-0000-0000-000000000010', 20000, 1)$$);
+select t.runs('44 Hoàn cọc với số cọc còn lại đúng (38.000): ghi được 7.000',
+  $$insert into public.refunds (customer_id, kind, payment_id, amount, method, reason, status, req_id, so_du_luc_mo, coc_con_luc_mo) values ('10000000-0000-0000-0000-0000000000a1', 'deposit', '40000000-0000-0000-0000-000000000002', 7000, 'cash', 'Hoàn cọc (giả)', 'approved', '30000000-0000-0000-0000-000000000011', 20000, 38000)$$);
+select t.blocked('45 Người dùng không gọi thẳng được hàm số cọc còn lại', $$select private.coc_con('40000000-0000-0000-0000-000000000002')$$);
+select t.as_admin();
+
 -- Kết quả -----------------------------------------------------------------------------------
 select t.as_admin();
 \pset pager off
