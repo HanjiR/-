@@ -367,10 +367,18 @@ CASES.trung_ma_khac_noi_dung = async browser => {
   ok(`${R} báo đã được ghi và đã sửa`, /đã được ghi ở lần bấm trước và đã sửa/.test(await txt("[data-od-notice]") || ""), [await txt("[data-od-notice]"), await txt("[data-od-error]")]);
   ok(`${R} tô đúng khoản đã ghi theo mã đó`, (await pg.$$eval("[data-od-hl]", es => es.map(e => e.dataset.odRow))).join() === rows[0].id);
   ok(`${R} máy chủ chỉ có 1 khoản`, rows.length === 1);
-  await pg.click("[data-od-add]"); await settle(); await pg.waitForTimeout(300);
+  // Codex 0905f78..13d6053 mục 3: sau CONFLICT ô thêm khóa: không gửi lại được, không cấp mã mới.
+  ok(`${R} ô thêm và nút Lưu khóa, có nút "Nhập khoản khác"`, await pg.$eval("[data-od-add]", e => e.disabled) && await pg.$eval("#od-amount", e => e.disabled)
+    && await pg.$eval("#od-cid", e => e.disabled) && !!(await pg.$("[data-od-fresh]")));
+  await pg.evaluate(() => document.querySelector("[data-od-add]").click()); await pg.waitForTimeout(300);
   const g = rpc.filter(x => x.fn === "hh86_ghi_no_dau_ky");
-  ok(`${R} bấm lưu lại: vẫn đúng mã lần ghi cũ (không cấp mã mới)`, g.length === 3 && g[2].a.p_req === g[0].a.p_req, g.map(x => x.a.p_req));
+  ok(`${R} bấm lưu (nút khóa): không gửi thêm`, g.length === 2 && g[1].a.p_req === g[0].a.p_req, g.map(x => x.a.p_req));
   ok(`${R} vẫn chỉ 1 khoản, vẫn báo đã ghi`, rows.length === 1 && /đã được ghi ở lần bấm trước/.test(await txt("[data-od-notice]") || ""));
+  await pg.click("[data-od-fresh]"); await settle();
+  ok(`${R} "Nhập khoản khác": ô trống, mở lại`, (await pg.$eval("#od-amount", e => e.value)) === "" && !(await pg.$eval("#od-amount", e => e.disabled)) && !(await pg.$eval("[data-od-add]", e => e.disabled)));
+  await b.fill("c2", 60000, addDays(today, -10), addDays(today, -3), "zalo", "Tin nhắn ngày 08 (giả)", ""); await pg.click("[data-od-add]"); await settle();
+  const g2 = rpc.filter(x => x.fn === "hh86_ghi_no_dau_ky");
+  ok(`${R} khoản khác dùng mã mới, lưu được`, g2.length === 3 && g2[2].a.p_req !== g[0].a.p_req && rows.length === 2 && /Đã lưu khoản nợ đầu kỳ 60\.000/.test(await txt("[data-od-notice]") || ""));
   await b.look("trùng mã");
   ok(`${R} không chữ lỗi lập trình`, !b.found.length, b.found);
   ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
@@ -494,6 +502,35 @@ CASES.bo_xong_sau_mat_phan_hoi_mo_lai = async browser => {
   await reopen(b); await settle(); await pg.waitForTimeout(500);
   ok(`${R} danh sách thấy đã bỏ`, /Đã bỏ lúc/.test(await txt('[data-od-row="r5"]') || ""));
   ok(`${R} thấy khác số dư dùng chung: tải lại toàn bộ công nợ (không cần sang màn khác)`, gets.filter(g => g.tbl === "customers").length > n0);
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
+  await pg.close();
+};
+
+// Codex 0905f78..13d6053 mục 3: sau CONFLICT người dùng đổi khách, số tiền rồi bấm lưu: không được gửi; lời báo luôn theo khoản ĐÃ GHI trên máy chủ.
+CASES.trung_ma_doi_khach_so_tien = async browser => {
+  const R = "[trùng mã rồi đổi khách, số tiền]";
+  const b = await boot(browser, "owner", { rows: [], paid: {} });
+  const { pg, ctl, rpc, rows, txt, settle } = b;
+  await b.openScreen();
+  await b.fill("c1", 500000, addDays(today, -20), addDays(today, -13), "bank", "Sao kê ngày 01 (giả)", "");
+  ctl.dropAdd = true;
+  await pg.click("[data-od-add]"); await pg.waitForSelector('[data-pend-resend="od"]'); await settle();
+  rows[0].note = "Đã sửa ở máy khác (giả)";
+  await pg.click('[data-pend-resend="od"]'); await settle(); await pg.waitForTimeout(300);
+  ok(`${R} báo đúng khoản đã ghi: 500.000 của Khách Mẫu Một`, /500\.000 đ của Khách Mẫu Một đã được ghi/.test(await txt("[data-od-notice]") || ""), await txt("[data-od-notice]"));
+  // Cố đổi khách, số tiền (kể cả khi ô khóa: đặt giá trị bằng mã) rồi bấm Lưu.
+  await pg.evaluate(() => {
+    const c = document.getElementById("od-cid"), a = document.getElementById("od-amount");
+    c.value = "c2"; c.dispatchEvent(new Event("change", { bubbles: true }));
+    a.value = "999000"; a.dispatchEvent(new Event("input", { bubbles: true }));
+    document.querySelector("[data-od-add]").click();
+  });
+  await pg.waitForTimeout(600);
+  const g = rpc.filter(x => x.fn === "hh86_ghi_no_dau_ky");
+  ok(`${R} không gửi nội dung đã đổi`, g.length === 2 && !g.some(x => x.a.p_amount === 999000), g.map(x => [x.a.p_customer, x.a.p_amount]));
+  ok(`${R} lời báo vẫn theo khoản trên máy chủ (không phải 999.000 / Khách Mẫu Hai)`, /500\.000 đ của Khách Mẫu Một/.test(await txt("[data-od-notice]") || "")
+    && !/999\.000|Khách Mẫu Hai/.test(await txt("[data-od-notice]") || ""), await txt("[data-od-notice]"));
+  ok(`${R} máy chủ vẫn 1 khoản`, rows.length === 1);
   ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
   await pg.close();
 };

@@ -4444,7 +4444,7 @@
   const OD_COLS = "id, customer_id, goods_amount, arisen_on, due_on, note, evidence_source, evidence_note, voided_at, void_reason, created_at, created_by";
   const odBlank = () => ({ cid: "", amount: "", arisen: "", due: "", src: "", ev: "", note: "", reqId: newReqId() });
   // carry: lần ghi xong khi chủ đang ở màn khác: giữ lời báo (và ô) để thấy khi quay lại.
-  const od = { form: null, rows: null, loading: false, error: "", notice: "", busy: false, edit: null, ef: null, voidId: null, voidReason: "", carry: false, hl: null, bal: null, seq: 0, sync: new Set() };
+  const od = { form: null, rows: null, loading: false, error: "", notice: "", busy: false, edit: null, ef: null, voidId: null, voidReason: "", carry: false, hl: null, bal: null, seq: 0, sync: new Set(), locked: null };
   const odSrcName = s => OD_SRC.includes(s) ? t("od.src." + s) : t("od.srcNone");
   const odSrcOptions = sel => `<option value="">${t("od.pickSrc")}</option>` + OD_SRC.map(s => `<option value="${s}"${s === sel ? " selected" : ""}>${t("od.src." + s)}</option>`).join("");
   // Codex 5f69f6f..0905f78 mục 2, 5: rời màn KHÔNG bỏ lần ghi đang gửi hoặc chưa rõ (bản chụp pend.od giữ mã lần ghi và nội dung);
@@ -4454,7 +4454,7 @@
   }
   function openOpening() {
     if (!isOwner()) return show("today");
-    if (!od.carry && !od.busy && !pend.od) { od.form = odBlank(); od.error = ""; od.notice = ""; od.hl = null; }
+    if (!od.carry && !od.busy && !pend.od) { od.form = odBlank(); od.error = ""; od.notice = ""; od.hl = null; od.locked = null; }
     if (!od.form) od.form = odBlank();
     od.carry = false; od.edit = null; od.ef = null; od.voidId = null; od.voidReason = "";
     renderOpening();
@@ -4566,7 +4566,8 @@
         <label class="field"><span>${t("od.ev")}</span><input id="od-ev" type="text" maxlength="500" value="${esc(f.ev)}" placeholder="${esc(t("od.evPh"))}"></label>
         <label class="field"><span>${t("od.note")}</span><input id="od-note" type="text" maxlength="500" value="${esc(f.note)}" placeholder="${esc(t("od.notePh"))}"></label>
         <p class="muted small">${t("od.addHint")}</p>
-        <button type="button" class="primary" data-od-add${od.busy ? " disabled" : ""}>${t(od.busy && !pm ? "od.saving" : "od.add")}</button>
+        <button type="button" class="primary" data-od-add${od.busy || od.locked ? " disabled" : ""}>${t(od.busy && !pm ? "od.saving" : "od.add")}</button>
+        ${od.locked && !pm ? `<button type="button" class="secondary" data-od-fresh${od.busy ? " disabled" : ""}>${t("od.fresh")}</button>` : ""}
       </section>
       <section class="block" id="od-list">
         <div class="block-title">${t("od.listTitle")}</div>
@@ -4574,6 +4575,7 @@
           : rows.length ? `<ul class="cards" data-od-list>${rows.map(odRowHtml).join("")}</ul>` : `<p class="muted small" data-od-empty>${t("od.empty")}</p>`}
       </section>`;
     if (pm) { const add = $("od-add"); if (add) pendLock(add, pm, od.busy, add.firstElementChild.nextElementSibling); }
+    else if (od.locked) $("od-add").querySelectorAll("input, select").forEach(el => { el.disabled = true; });
   }
   // Kiểm ô trước khi gửi (máy chủ kiểm lại y như vậy). Trả tên ô sai đầu tiên, hoặc "".
   function odBad(f) {
@@ -4604,18 +4606,23 @@
   // Codex 5f69f6f..0905f78 mục 3: máy chủ trả HH86_REQUEST_CONFLICT (mã lần ghi đã có, nội dung khác) nghĩa là lần bấm trước ĐÃ ghi
   // khoản này, rồi khoản đã được sửa. Không cấp mã mới (bấm lưu lại vẫn là cùng lần ghi, không tạo khoản thứ hai); đọc khoản đã ghi theo
   // mã đó, tô nó trong danh sách và báo. Trả true nếu nơi gọi còn phải tải lại danh sách.
+  // Codex 0905f78..13d6053 mục 3: sau CONFLICT khóa ô thêm (không sửa được khách, số tiền rồi bấm lưu cùng mã), và báo theo khoản ĐÃ GHI
+  // trên máy chủ (khách, số tiền đọc theo mã lần ghi), không theo nội dung ô. Muốn nhập khoản khác thì bấm "Nhập khoản khác" (mã mới:
+  // mã cũ đã biết chắc là đã ghi).
   async function odConflict(snap) {
     if (odMine(snap) || !od.form) od.form = Object.assign({}, snap.ctx.form);
-    od.notice = t("od.conflict", { name: snap.ctx.name, amount: money(snap.ctx.amount) });
+    od.locked = { req: snap.body.p_req };
     od.hl = null;
-    try {
-      const got = await tbl("receivables", "id", { where: q => q.eq("req_id", snap.body.p_req) });
-      od.hl = got && got[0] ? got[0].id : null;
-    } catch (e2) { if (e2 instanceof StaleSession) return false; }
-    if (!od.hl) od.notice += " " + t("od.conflictNotFound");
+    let got = null;
+    try { got = await tbl("receivables", "id, customer_id, goods_amount", { where: q => q.eq("req_id", snap.body.p_req) }); }
+    catch (e2) { if (e2 instanceof StaleSession) return false; }
+    const row = got && got[0] ? got[0] : null, c = row ? findCustomer(row.customer_id) : null;
+    od.hl = row ? row.id : null;
+    od.notice = row ? t("od.conflict", { name: c ? c.name : t("common.na"), amount: money(Number(row.goods_amount)) }) : t("od.conflictNotFound");
     await reloadAll();
     return true;
   }
+
   PEND.od = {
     show() { show("opening"); },
     async run(snap, resend) {
@@ -4710,7 +4717,8 @@
   }
   function onOpeningClick(e) {
     const b = e.target.closest("button"); if (!b || b.disabled || od.busy) return;
-    if (b.hasAttribute("data-od-add")) { if (pend.od) return; return odAdd(); }
+    if (b.hasAttribute("data-od-add")) { if (pend.od || od.locked) return; return odAdd(); }
+    if (b.hasAttribute("data-od-fresh")) { if (pend.od) return; od.locked = null; od.form = odBlank(); od.notice = ""; od.error = ""; od.hl = null; return renderOpening(); }
     if (b.dataset.odEdit) {
       const r = (od.rows || []).find(x => x.id === b.dataset.odEdit); if (!r) return;
       od.edit = r.id; od.voidId = null; od.error = ""; od.notice = "";
@@ -4727,7 +4735,7 @@
     const id = e.target.id, v = e.target.value;
     const F = { "od-cid": "cid", "od-amount": "amount", "od-arisen": "arisen", "od-due": "due", "od-src": "src", "od-ev": "ev", "od-note": "note" };
     const E = { "od-e-due": "due", "od-e-src": "src", "od-e-ev": "ev", "od-e-note": "note" };
-    if (F[id] && od.form && !pend.od) od.form[F[id]] = v;
+    if (F[id] && od.form && !pend.od && !od.locked) od.form[F[id]] = v;
     if (E[id] && od.ef) od.ef[E[id]] = v;
     if (id === "od-v-reason") od.voidReason = v;
   }
