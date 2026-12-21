@@ -76,7 +76,11 @@ async function boot(browser, role, opts) {
   // voidLate: lệnh bỏ trả 504 ngay, máy chủ bỏ xong SAU đó voidLate ms (giao dịch còn chạy khi mất phản hồi).
   // voidDelay: lệnh bỏ giữ giao dịch voidDelay ms rồi mới kiểm và bỏ (như giao dịch chậm), trả lời sau đó.
   // balErr: mọi lần đọc số dư (receivable_balances) lỗi (máy chủ trả 500), tới khi tắt.
-  const ctl = { dropAdd: false, dropVoid: false, voidErr: null, addDelay: 0, listDelayOnce: 0, addErr: null, voidLate: 0, voidDelay: 0, balErr: false, payPlan: [] };
+  const ctl = { dropAdd: false, dropVoid: false, voidErr: null, addDelay: 0, listDelayOnce: 0, addErr: null, voidLate: 0, voidDelay: 0, balErr: false, payPlan: [],
+    voidLost: false, voidRaw: null, balDelayOnce: 0, listErrOnce: false };
+  // voidLost: lệnh bỏ trả 504, máy chủ KHÔNG bỏ. voidRaw: lệnh bỏ kế tiếp trả đúng { status, json } này (ví dụ 57014), không bỏ.
+  // balDelayOnce: lần đọc số dư kế tiếp chụp số lúc hỏi rồi trả chậm. listErrOnce: lần tải danh sách nợ đầu kỳ kế tiếp lỗi 500.
+  const TT = Object.assign({}, T, opts.tables || {});
   // payPlan: cách trả lời các lần ghi khoản thu kế tiếp ("slow502": chờ rồi ghi, trả 502). Khoản thu lưu theo mã lần ghi; gửi lại cùng mã
   // (cùng nội dung) trả HH86_REQ_ID_DONE như máy chủ thật, khác nội dung trả HH86_REQ_ID_CONFLICT.
   const payRows = [];
@@ -115,6 +119,8 @@ async function boot(browser, role, opts) {
         rpc.push({ fn, a });
         if (ctl.voidDelay) { const w = ctl.voidDelay; ctl.voidDelay = 0; await new Promise(r => setTimeout(r, w)); }
         if (ctl.voidErr) return rt.fulfill({ status: 400, json: { code: "P0001", message: ctl.voidErr } });
+        if (ctl.voidRaw) { const e = ctl.voidRaw; ctl.voidRaw = null; return rt.fulfill({ status: e.status, json: e.json }); }
+        if (ctl.voidLost) { ctl.voidLost = false; return rt.fulfill({ status: 504, headers: { "content-type": "text/html" }, body: "<html>504 Gateway Timeout</html>" }); }
         // Như hàm SQL thật: không có khoản; đã bỏ (cùng lý do: "đã bỏ"; khác lý do: HH86_REQUEST_CONFLICT); đã có tiền trừ vào: HH86_OPENING_HAS_PAYMENT.
         const err = m => rt.fulfill({ status: 400, json: { code: "P0001", message: m } });
         const r = rows.find(x => x.id === a.p_id), why = String(a.p_reason || "").trim();
@@ -155,7 +161,7 @@ async function boot(browser, role, opts) {
       const how = ctl.payPlan.shift() || "ok";
       if (how === "slow502") await new Promise(r => setTimeout(r, 3000));
       payRows.push(Object.assign({ id: "p" + payRows.length, status: "confirmed" }, row));
-      if (how === "slow502") return rt.fulfill({ status: 502, headers: { "content-type": "text/html" }, body: "<html>502 Bad Gateway</html>" });
+      if (how === "slow502" || how === "drop502") return rt.fulfill({ status: 502, headers: { "content-type": "text/html" }, body: "<html>502 Bad Gateway</html>" });
       return rt.fulfill({ status: 201, json: single ? { status: "confirmed" } : [{ status: "confirmed" }] });
     }
     if (tbl === "payments" && u.searchParams.get("req_id")) {
@@ -170,13 +176,19 @@ async function boot(browser, role, opts) {
       const k = (u.searchParams.get("source_kind") || "").replace(/^eq\./, ""), rq = (u.searchParams.get("req_id") || "").replace(/^eq\./, "");
       if (rq) return rt.fulfill({ json: rows.filter(r => r.req_id === rq).map(r => Object.assign({}, r)) });
       if (k !== "opening") return rt.fulfill({ json: [] });
+      if (ctl.listErrOnce) { ctl.listErrOnce = false; return rt.fulfill({ status: 500, json: { code: "XX000", message: "internal error (giả)" } }); }
       const snap = rows.slice().reverse().map(r => Object.assign({}, r));   // dữ liệu chụp lúc hỏi
       if (ctl.listDelayOnce) { const w = ctl.listDelayOnce; ctl.listDelayOnce = 0; await new Promise(r => setTimeout(r, w)); }
       return rt.fulfill({ json: snap });
     }
     if (tbl === "receivable_balances" && ctl.balErr) return rt.fulfill({ status: 500, json: { code: "XX000", message: "internal error (giả)" } });
+    if (tbl === "receivable_balances" && ctl.balDelayOnce) {
+      const w = ctl.balDelayOnce, snap = balances(); ctl.balDelayOnce = 0;   // số chụp lúc hỏi
+      await new Promise(r => setTimeout(r, w));
+      return rt.fulfill({ json: snap });
+    }
     if (tbl === "receivable_balances") return rt.fulfill({ json: role === "marketing" ? [] : balances() });
-    return rt.fulfill({ json: T[tbl] !== undefined ? T[tbl] : [] });
+    return rt.fulfill({ json: TT[tbl] !== undefined ? TT[tbl] : [] });
   });
   await pg.addInitScript(() => {
     const n = Math.floor(Date.now() / 1000);
@@ -666,6 +678,167 @@ CASES.thu_khach_khac_khi_cho_bo = async browser => {
   const sent = posts.filter(x => x.tbl === "payments").slice(n0).map(x => JSON.parse(x.b).req_id);
   ok(`${R} bấm gửi lại thực sự gửi, đúng mã lần ghi cũ`, sent.length === 1 && sent[0] === payRows[0].req_id, { sent, first: payRows[0] && payRows[0].req_id });
   ok(`${R} máy chủ chỉ có 1 khoản thu, đúng 200.000`, payRows.length === 1 && payRows[0].amount === 200000, payRows.map(x => [x.req_id, x.amount]));
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
+  await pg.close();
+};
+
+// ---------- Codex 079417e..aa5488b mục 2: khách "chờ đối chiếu bỏ khoản" ----------
+// Khách c1: hai khoản nợ đầu kỳ (300.000, 200.000), một khoản cọc đang giữ, tiền trả trước 150.000 (đủ 4 nút ghi tiền).
+const old2 = addDays(today, -5);
+const W_TABLES = {
+  payments: [{ id: "pd", customer_id: "c1", order_id: null, paid_on: old2, amount: 300000, method: "cash", status: "confirmed", is_deposit: true, created_at: old2 + "T04:00:00Z", created_by: U },
+             { id: "pc", customer_id: "c1", order_id: null, paid_on: old2, amount: 150000, method: "cash", status: "confirmed", is_deposit: false, created_at: old2 + "T05:00:00Z", created_by: U }],
+  deposits_held: [{ payment_id: "pd", customer_id: "c1", order_id: null, paid_on: old2, amount: 300000, used: 0, pending: 0, held: 300000, refunded: 0, refund_pending: 0 }],
+  customer_credits: [{ customer_id: "c1", credit: 150000, refund_pending: 0 }],
+};
+const W_ROWS = () => [r5("r5", "c1", 300000), r5("r6", "c1", 200000)];
+const MONEY_BTNS = ["data-pay", "data-duse", "data-deposit", "data-refund"];
+const sheetBtns = pg => pg.evaluate(names => ({ check: !!document.querySelector("#sheet:not([hidden]) [data-od-check]"),
+  money: names.filter(n => document.querySelector(`#sheet:not([hidden]) [${n}="c1"]`)),
+  notice: (document.querySelector("#sheet .notice") || {}).textContent || "" }), MONEY_BTNS);
+const goCust = async pg => { await pg.click('[data-screen="customers"]'); await pg.click('li.card[data-id="c1"]'); await pg.waitForSelector("#sheet:not([hidden])"); await pg.waitForTimeout(300); };
+const sheetDebt = pg => pg.$eval("#sheet .debt-big", e => e.textContent.replace(/\s+/g, " ").trim()).catch(() => "");
+const goVoid = async (b, id, why) => {
+  if (await b.pg.$("#sheet:not([hidden])")) await b.pg.click("#sheet [data-close]");
+  await b.pg.click('[data-screen="report"]'); await b.pg.waitForSelector('#report-tools [data-go="opening"]'); await b.pg.click('#report-tools [data-go="opening"]');
+  await b.pg.waitForSelector("#screen-opening:not([hidden])"); await b.settle();
+  await b.pg.click(`[data-od-void="${id}"]`); await b.pg.fill("#od-v-reason", why);
+};
+const clickCheck = async pg => { await pg.click("#sheet [data-od-check]"); await pg.waitForTimeout(900); };
+
+// Lệnh bỏ đang gửi rồi chưa rõ: hồ sơ khách không còn nút mở ô ghi tiền, chỉ có "Kiểm lại số dư". Kiểm lại khi lệnh bỏ chưa có hiệu lực:
+// vẫn chờ. Kiểm lại sau khi máy chủ bỏ xong: hết chờ, các nút trở lại, ô Khách đã trả tự điền số mới và giữ nguyên số đó khi lưu.
+CASES.cho_doi_chieu_kiem_lai = async browser => {
+  const R = "[chờ đối chiếu bỏ khoản: kiểm lại số dư]";
+  const b = await boot(browser, "owner", { rows: W_ROWS(), paid: {}, tables: W_TABLES });
+  const { pg, ctl, rows, payRows } = b;
+  await goVoid(b, "r5", "Nhập nhầm (giả)");
+  ctl.voidDelay = 1200; ctl.voidLate = 2500;
+  await pg.click('[data-od-vsave="r5"]'); await pg.waitForTimeout(100);
+  await pg.click("#opening-back"); await pg.waitForSelector("#screen-report:not([hidden])");
+  await goCust(pg);
+  let s1 = await sheetBtns(pg);
+  ok(`${R} lệnh bỏ đang gửi: hồ sơ có "Kiểm lại số dư", không còn nút mở ô ghi tiền`, s1.check && !s1.money.length, s1);
+  await pg.waitForTimeout(1300);   // lệnh bỏ trả 504 (chưa rõ); máy chủ bỏ xong sau đó ~2,5 giây
+  await clickCheck(pg);
+  s1 = await sheetBtns(pg);
+  ok(`${R} kiểm lại khi lệnh bỏ chưa có hiệu lực: vẫn chờ, báo rõ`, s1.check && !s1.money.length && /Chưa thấy lệnh bỏ/.test(s1.notice), s1);
+  ok(`${R} không có ô ghi tiền nào mở`, await pg.evaluate(() => ["pay", "duse", "refund"].every(d => document.getElementById(d).hidden)));
+  await pg.waitForTimeout(2500);
+  ok(`${R} máy chủ đã bỏ xong`, !!rows[0].voided_at);
+  await clickCheck(pg);
+  s1 = await sheetBtns(pg);
+  ok(`${R} kiểm lại sau khi bỏ xong: hết chờ, đủ 4 nút ghi tiền`, !s1.check && s1.money.length === 4 && /Đã kiểm lại số dư/.test(s1.notice), s1);
+  ok(`${R} hồ sơ khách hiện số nợ mới 200.000`, /200\.000/.test(await sheetDebt(pg)), await sheetDebt(pg));
+  await pg.click('[data-pay="c1"]'); await pg.waitForSelector("#pay:not([hidden])");
+  const pa = await pg.$eval("#pay-amount", e => e.value);
+  ok(`${R} ô Khách đã trả tự điền số mới 200.000`, pa === "200000", pa);
+  await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save"); await pg.waitForTimeout(800);
+  ok(`${R} lưu giữ nguyên số tự điền: máy chủ có 1 khoản thu 200.000`, payRows.length === 1 && payRows[0].amount === 200000, payRows.map(x => x.amount));
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
+  await pg.close();
+};
+
+// Ô đang có lần ghi chờ (502) khi lệnh bỏ của khách đó chưa rõ: ô giữ nguyên (bản chụp, mã), không Lưu mới được; gửi lại y nguyên vẫn được.
+CASES.cho_doi_chieu_o_dang_cho = async browser => {
+  const R = "[chờ đối chiếu bỏ khoản: ô đang có lần ghi chờ]";
+  const b = await boot(browser, "owner", { rows: W_ROWS(), paid: {}, tables: W_TABLES });
+  const { pg, ctl, payRows, posts } = b;
+  await goCust(pg);
+  await pg.click('[data-pay="c1"]'); await pg.waitForSelector("#pay:not([hidden])");
+  const pa = await pg.$eval("#pay-amount", e => e.value);
+  ok(`${R} ô tự điền số nợ 500.000`, pa === "500000", pa);
+  await pg.click('#pay-method [data-pm="cash"]');
+  ctl.payPlan.push("drop502");
+  await pg.click("#pay-save"); await pg.waitForSelector("#pay [data-pend-resend]", { timeout: 8000 });
+  const rq = await pg.$eval("#pay", e => e.dataset.reqId);
+  // Ô vẫn mở; chủ chuyển sang Nợ đầu kỳ (bấm thẳng thanh dưới) và bỏ khoản, lệnh bỏ chưa rõ.
+  await pg.evaluate(() => document.querySelector('[data-screen="report"]').click());
+  await pg.waitForSelector('#report-tools [data-go="opening"]');
+  await pg.evaluate(() => document.querySelector('#report-tools [data-go="opening"]').click());
+  await pg.waitForSelector("#screen-opening:not([hidden])"); await b.settle();
+  await pg.evaluate(() => { document.querySelector('[data-od-void="r5"]').click(); });
+  await pg.waitForSelector("#od-v-reason");
+  await pg.evaluate(() => { const i = document.getElementById("od-v-reason"); i.value = "Nhập nhầm (giả)"; i.dispatchEvent(new Event("input", { bubbles: true })); });
+  ctl.voidLost = true;
+  await pg.evaluate(() => document.querySelector('[data-od-vsave="r5"]').click()); await pg.waitForTimeout(1200);
+  const st = await pg.evaluate(() => ({ open: !document.getElementById("pay").hidden, rs: !!document.querySelector("#pay [data-pend-resend]"), rq: document.getElementById("pay").dataset.reqId }));
+  ok(`${R} ô đang có lần ghi chờ giữ nguyên (mở, khóa, cùng mã)`, st.open && st.rs && st.rq === rq, st);
+  const n0 = posts.filter(x => x.tbl === "payments").length;
+  await pg.evaluate(() => document.getElementById("pay").querySelector("form").requestSubmit()); await pg.waitForTimeout(500);
+  ok(`${R} Lưu mới bị chặn (không gửi)`, posts.filter(x => x.tbl === "payments").length === n0);
+  await pg.evaluate(() => document.querySelector("#pay [data-pend-resend]").click()); await pg.waitForTimeout(1200);
+  const sent = posts.filter(x => x.tbl === "payments").slice(n0).map(x => JSON.parse(x.b).req_id);
+  ok(`${R} gửi lại y nguyên vẫn được (đúng mã cũ), máy chủ 1 khoản`, sent.length === 1 && sent[0] === rq && payRows.length === 1, { sent, n: payRows.length });
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
+  await pg.close();
+};
+
+// Thất bại chắc chắn: (1) lệnh bỏ chưa rõ, máy chủ không bỏ; bấm lại thì máy chủ trả lỗi HH86_ → hết chờ. (2) Bấm lại bị hủy (57014) →
+// lượt đọc mới thấy khoản còn → hết chờ. Ô mở sau đó tự điền số theo máy chủ (không bỏ gì: 500.000).
+CASES.cho_doi_chieu_that_bai = async browser => {
+  const R = "[chờ đối chiếu bỏ khoản: thất bại chắc chắn]";
+  const b = await boot(browser, "owner", { rows: W_ROWS(), paid: {}, tables: W_TABLES });
+  const { pg, ctl, rows } = b;
+  await goVoid(b, "r5", "Nhập nhầm (giả)");
+  ctl.voidLost = true;
+  await pg.click('[data-od-vsave="r5"]'); await b.settle();
+  await goCust(pg); await clickCheck(pg);
+  let s1 = await sheetBtns(pg);
+  ok(`${R} (1) chưa rõ, máy chủ không bỏ: kiểm lại vẫn chờ`, s1.check && !s1.money.length, s1);
+  await goVoid(b, "r5", "Nhập nhầm (giả)");
+  ctl.voidErr = "HH86_OPENING_HAS_PAYMENT";
+  await pg.click('[data-od-vsave="r5"]'); await b.settle(); ctl.voidErr = null;
+  await goCust(pg);
+  s1 = await sheetBtns(pg);
+  ok(`${R} (1) bấm lại, máy chủ trả lỗi HH86_: hết chờ, đủ nút`, !s1.check && s1.money.length === 4, s1);
+  await goVoid(b, "r6", "Nhập nhầm (giả)");
+  ctl.voidLost = true;
+  await pg.click('[data-od-vsave="r6"]'); await b.settle();
+  await goCust(pg); await clickCheck(pg);
+  s1 = await sheetBtns(pg);
+  ok(`${R} (2) khoản thứ hai chưa rõ: chờ`, s1.check && !s1.money.length, s1);
+  await goVoid(b, "r6", "Nhập nhầm (giả)");
+  ctl.voidRaw = { status: 500, json: { code: "57014", message: "canceling statement due to statement timeout" } };
+  await pg.click('[data-od-vsave="r6"]'); await b.settle();
+  await goCust(pg);
+  s1 = await sheetBtns(pg);
+  ok(`${R} (2) bấm lại bị hủy 57014, lượt đọc mới thấy khoản còn: hết chờ`, !s1.check && s1.money.length === 4, s1);
+  ok(`${R} máy chủ không bỏ khoản nào`, !rows[0].voided_at && !rows[1].voided_at);
+  await pg.click('[data-pay="c1"]'); await pg.waitForSelector("#pay:not([hidden])");
+  ok(`${R} ô Khách đã trả tự điền 500.000`, (await pg.$eval("#pay-amount", e => e.value)) === "500000");
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
+  await pg.close();
+};
+
+// Phản hồi đọc về chậm: lượt đọc số dư BẮT ĐẦU TRƯỚC phản hồi lệnh bỏ (57014) về sau đó: không được xóa dấu chờ. Lượt đọc mới thì xóa.
+CASES.cho_doi_chieu_doc_cham = async browser => {
+  const R = "[chờ đối chiếu bỏ khoản: lượt đọc về chậm]";
+  const b = await boot(browser, "owner", { rows: W_ROWS(), paid: {}, tables: W_TABLES });
+  const { pg, ctl } = b;
+  await goVoid(b, "r5", "Nhập nhầm (giả)");
+  ctl.voidLost = true;
+  await pg.click('[data-od-vsave="r5"]'); await b.settle();
+  await goCust(pg); await clickCheck(pg);
+  ok(`${R} chưa rõ: chờ`, (await sheetBtns(pg)).check);
+  // Lượt đọc P1 (mở màn Khách) chụp số lúc hỏi, về chậm 2,5 giây. Trong lúc đó bấm lại lệnh bỏ: bị hủy (57014). Lượt tải danh sách
+  // sau lệnh bỏ lỗi (không tự đối chiếu).
+  await pg.click("#sheet [data-close]");
+  ctl.balDelayOnce = 2500;
+  await pg.click('[data-screen="today"]'); await pg.waitForTimeout(150);
+  await goVoid(b, "r5", "Nhập nhầm (giả)");
+  ctl.listErrOnce = true;   // lượt tải danh sách sau lệnh bỏ lỗi: không tự đối chiếu ở màn này
+  ctl.voidRaw = { status: 500, json: { code: "57014", message: "canceling statement due to statement timeout" } };
+  await pg.click('[data-od-vsave="r5"]');
+  await pg.waitForTimeout(2800);   // P1 về (khoản còn, chụp trước khi bị hủy)
+  ctl.balErr = true;   // lượt đọc khi mở màn Khách lỗi: chỉ còn kết quả của P1 quyết định
+  await goCust(pg);
+  const s1 = await sheetBtns(pg);
+  ctl.balErr = false;
+  ok(`${R} lượt đọc bắt đầu trước phản hồi 57014 không xóa dấu chờ`, s1.check && !s1.money.length, s1);
+  await clickCheck(pg);
+  const s2 = await sheetBtns(pg);
+  ok(`${R} lượt đọc mới (sau phản hồi) thấy khoản còn: hết chờ`, !s2.check && s2.money.length === 4, s2);
   ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
   await pg.close();
 };
