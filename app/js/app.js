@@ -4439,7 +4439,7 @@
   const OD_COLS = "id, customer_id, goods_amount, arisen_on, due_on, note, evidence_source, evidence_note, voided_at, void_reason, created_at, created_by";
   const odBlank = () => ({ cid: "", amount: "", arisen: "", due: "", src: "", ev: "", note: "", reqId: newReqId() });
   // carry: lần ghi xong khi chủ đang ở màn khác: giữ lời báo (và ô) để thấy khi quay lại.
-  const od = { form: null, rows: null, loading: false, error: "", notice: "", busy: false, edit: null, ef: null, voidId: null, voidReason: "", carry: false };
+  const od = { form: null, rows: null, loading: false, error: "", notice: "", busy: false, edit: null, ef: null, voidId: null, voidReason: "", carry: false, hl: null };
   const odSrcName = s => OD_SRC.includes(s) ? t("od.src." + s) : t("od.srcNone");
   const odSrcOptions = sel => `<option value="">${t("od.pickSrc")}</option>` + OD_SRC.map(s => `<option value="${s}"${s === sel ? " selected" : ""}>${t("od.src." + s)}</option>`).join("");
   // Codex 5f69f6f..0905f78 mục 2, 5: rời màn KHÔNG bỏ lần ghi đang gửi hoặc chưa rõ (bản chụp pend.od giữ mã lần ghi và nội dung);
@@ -4449,7 +4449,7 @@
   }
   function openOpening() {
     if (!isOwner()) return show("today");
-    if (!od.carry && !od.busy && !pend.od) { od.form = odBlank(); od.error = ""; od.notice = ""; }
+    if (!od.carry && !od.busy && !pend.od) { od.form = odBlank(); od.error = ""; od.notice = ""; od.hl = null; }
     if (!od.form) od.form = odBlank();
     od.carry = false; od.edit = null; od.ef = null; od.voidId = null; od.voidReason = "";
     renderOpening();
@@ -4494,7 +4494,8 @@
         <div class="stack od-actions"><button type="button" class="secondary" data-od-edit="${esc(r.id)}"${od.busy ? " disabled" : ""}>${t("od.edit")}</button>
         ${paid > 0 ? `<p class="muted small" data-od-paid>${t("od.paidNoVoid")}</p>` : `<button type="button" class="secondary" data-od-void="${esc(r.id)}"${od.busy ? " disabled" : ""}>${t("od.void")}</button>`}</div>`;
     }
-    return `<li class="card od-row${r.voided_at ? " voided" : ""}" data-od-row="${esc(r.id)}">
+    const hl = od.hl === r.id;
+    return `<li class="card od-row${r.voided_at ? " voided" : ""}${hl ? " od-hl" : ""}" data-od-row="${esc(r.id)}"${hl ? " data-od-hl" : ""}>
         <div class="card-top"><span class="card-name">${esc(c ? c.name : t("common.na"))}</span><b class="money">${money(Number(r.goods_amount))}</b></div>
         <div class="small">${t("od.rowDates", { arisen: fmtDate(r.arisen_on), due: fmtDate(r.due_on) })}</div>
         <div class="small" data-od-ev>${t("od.rowEvidence", { src: odSrcName(r.evidence_source), note: esc(r.evidence_note || t("common.na")) })}</div>
@@ -4546,7 +4547,7 @@
   }
   function odAdd() {
     const f = od.form, bad = odBad(f);
-    od.notice = "";
+    od.notice = ""; od.hl = null;
     if (bad) { od.error = t("od.need." + bad); return renderOpening(); }
     const c = findCustomer(f.cid), amount = Number(f.amount), ev = f.ev.trim(), note = f.note.trim();
     const snap = { key: "od", dlg: "od", kind: "rpc", fn: "hh86_ghi_no_dau_ky", need: ["id", "repeat"],
@@ -4559,6 +4560,21 @@
   }
   // Ô đang mở có còn là ô của lần ghi này không (chủ có thể đã rời màn rồi quay lại).
   const odMine = snap => !!od.form && od.form.reqId === snap.body.p_req;
+  // Codex 5f69f6f..0905f78 mục 3: máy chủ trả HH86_REQUEST_CONFLICT (mã lần ghi đã có, nội dung khác) nghĩa là lần bấm trước ĐÃ ghi
+  // khoản này, rồi khoản đã được sửa. Không cấp mã mới (bấm lưu lại vẫn là cùng lần ghi, không tạo khoản thứ hai); đọc khoản đã ghi theo
+  // mã đó, tô nó trong danh sách và báo. Trả true nếu nơi gọi còn phải tải lại danh sách.
+  async function odConflict(snap) {
+    if (odMine(snap) || !od.form) od.form = Object.assign({}, snap.ctx.form);
+    od.notice = t("od.conflict", { name: snap.ctx.name, amount: money(snap.ctx.amount) });
+    od.hl = null;
+    try {
+      const got = await tbl("receivables", "id", { where: q => q.eq("req_id", snap.body.p_req) });
+      od.hl = got && got[0] ? got[0].id : null;
+    } catch (e2) { if (e2 instanceof StaleSession) return false; }
+    if (!od.hl) od.notice += " " + t("od.conflictNotFound");
+    await reloadAll();
+    return true;
+  }
   PEND.od = {
     show() { show("opening"); },
     async run(snap, resend) {
@@ -4577,9 +4593,12 @@
           reloadAll({ status: "unknown", error: er }).then(() => { if (state.screen === "opening") loadOpening(); });
           return;
         }
-        od.error = t("od.failed", { reason: reason(er) });
-        // Thất bại chắc chắn: lần sau là lần ghi mới. Giữ nội dung đã nhập (ô đã đóng khi rời màn thì lấy lại từ bản chụp).
-        if (odMine(snap) || !od.form) od.form = Object.assign({}, snap.ctx.form, { reqId: newReqId() });
+        if (errCodeOf(er) === "HH86_REQUEST_CONFLICT") reload = await odConflict(snap);
+        else {
+          od.error = t("od.failed", { reason: reason(er) });
+          // Thất bại chắc chắn: lần sau là lần ghi mới. Giữ nội dung đã nhập (ô đã đóng khi rời màn thì lấy lại từ bản chụp).
+          if (odMine(snap) || !od.form) od.form = Object.assign({}, snap.ctx.form, { reqId: newReqId() });
+        }
       } finally {
         od.busy = false;
         if (state.screen === "opening") renderOpening(); else od.carry = true;

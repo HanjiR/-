@@ -1192,6 +1192,8 @@ window.HH86_MESSAGES = {
   "od.addedRepeat": "Khoản nợ đầu kỳ {amount} của {name} đã được lưu ở lần bấm trước, không tạo khoản thứ hai.",
   "od.failed": "Không lưu được: {reason}",
   "od.unknown": "Chưa rõ khoản nợ đầu kỳ {amount} của {name} đã được lưu hay chưa (mất kết nối hoặc máy chủ không trả lời kịp). Ô đã khóa với đúng nội dung vừa gửi: xem danh sách bên dưới, rồi gửi lại y nguyên (không tạo khoản thứ hai) hoặc đóng.",
+  "od.conflict": "Khoản nợ đầu kỳ {amount} của {name} đã được ghi ở lần bấm trước và đã sửa sau đó (khoản được tô trong danh sách). Không tạo khoản thứ hai. Cần nhập khoản khác thì rời màn rồi vào lại.",
+  "od.conflictNotFound": "Chưa đọc được khoản đó; xem danh sách bên dưới.",
   "od.checkList": "Đã tải lại. Kiểm danh sách bên dưới trước khi nhập lại.",
   "od.need.customer": "Chọn khách.",
   "od.need.amount": "Nhập số tiền là số nguyên đồng, lớn hơn 0.",

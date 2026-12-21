@@ -350,6 +350,7 @@ div.kpi { cursor: default; }
 .ship-block { margin-top: 8px; padding: 8px; border: 1px dashed var(--amber); border-radius: 8px; }
 /* Bước 3b (11/12/2026): Hàng hoàn về, thẻ Dòng thời gian trên màn khách */
 .rg-line { margin-top: 4px; padding-left: 8px; border-left: 3px solid #8a5cf5; }
+.od-row.od-hl { outline: 2px solid var(--amber); }
 .rg-line.voided { border-left-color: var(--grey); color: var(--grey); }
 .tl { list-style: none; margin: 0; padding: 0; }
 .tl-day { margin: 8px 0 0; }

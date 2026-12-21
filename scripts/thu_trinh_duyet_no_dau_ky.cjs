@@ -332,6 +332,31 @@ CASES.roi_man_den_khi_xong = async browser => {
   await pg.close();
 };
 
+// Mục 3: lần bấm trước đã ghi, rồi khoản bị sửa; gửi lại cùng mã thì máy chủ trả HH86_REQUEST_CONFLICT: không cấp mã mới,
+// tô khoản đã ghi theo mã đó, báo "đã được ghi và đã sửa"; bấm lưu lại vẫn cùng mã, không tạo khoản thứ hai.
+CASES.trung_ma_khac_noi_dung = async browser => {
+  const R = "[trùng mã, nội dung khác]";
+  const b = await boot(browser, "owner", { rows: [], paid: {} });
+  const { pg, ctl, rpc, rows, txt, settle } = b;
+  await b.openScreen();
+  await b.fill("c1", 500000, addDays(today, -20), addDays(today, -13), "bank", "Sao kê ngày 01 (giả)", "");
+  ctl.dropAdd = true;
+  await pg.click("[data-od-add]"); await pg.waitForSelector('[data-pend-resend="od"]'); await settle();
+  rows[0].due_on = addDays(today, 3);   // khoản đã được sửa hạn trả (ví dụ ở thiết bị khác)
+  await pg.click('[data-pend-resend="od"]'); await settle(); await pg.waitForTimeout(300);
+  ok(`${R} báo đã được ghi và đã sửa`, /đã được ghi ở lần bấm trước và đã sửa/.test(await txt("[data-od-notice]") || ""), [await txt("[data-od-notice]"), await txt("[data-od-error]")]);
+  ok(`${R} tô đúng khoản đã ghi theo mã đó`, (await pg.$$eval("[data-od-hl]", es => es.map(e => e.dataset.odRow))).join() === rows[0].id);
+  ok(`${R} máy chủ chỉ có 1 khoản`, rows.length === 1);
+  await pg.click("[data-od-add]"); await settle(); await pg.waitForTimeout(300);
+  const g = rpc.filter(x => x.fn === "hh86_ghi_no_dau_ky");
+  ok(`${R} bấm lưu lại: vẫn đúng mã lần ghi cũ (không cấp mã mới)`, g.length === 3 && g[2].a.p_req === g[0].a.p_req, g.map(x => x.a.p_req));
+  ok(`${R} vẫn chỉ 1 khoản, vẫn báo đã ghi`, rows.length === 1 && /đã được ghi ở lần bấm trước/.test(await txt("[data-od-notice]") || ""));
+  await b.look("trùng mã");
+  ok(`${R} không chữ lỗi lập trình`, !b.found.length, b.found);
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
+  await pg.close();
+};
+
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
