@@ -138,6 +138,8 @@ App mới **giữ đúng tinh thần của Sổ**:
 - Giả định 1.000 lượt rút dữ liệu mỗi tháng, mỗi lượt khoảng 2.000 token đầu vào và 500 token đầu ra.
 - Tổng: khoảng 2 triệu token đầu vào × 0,10 USD + 0,5 triệu token đầu ra × 0,50 USD ≈ **0,45 USD/tháng**.
 
+**21/12/2026 (chủ báo):** chủ đã tự kiểm điều khoản gói miễn phí của **Cloudflare** và **Supabase** ngày 21/12/2026; đã cài app lên màn hình chính của điện thoại và đã thử trên mạng 4G. Hai dòng Cloudflare và Supabase gói miễn phí ở bảng trên coi như đã được chủ kiểm ngày 21/12/2026.
+
 Nhà cung cấp AI được chọn ở Bước 4, sau khi thử 20 đoạn chat mẫu. **Trần chi phí: 100.000đ/tháng** (chủ đã chốt).
 
 ### 1.4 Chỗ chạy app: đã chốt cách 2 trên Cloudflare Workers (04/12/2026), chờ chủ kiểm điều khoản trước khi có dữ liệu thật
@@ -922,9 +924,9 @@ Việc cần làm:
   - Khôi phục sao lưu khớp đúng.
   - Đã chọn cách 2 và xóa cách 1.
 - **Còn mở, chuyển thành điều kiện trước khi nhập dữ liệu thật ở Bước 1** (giữ nguyên quy tắc "chưa đạt thì chưa nhập dữ liệu thật"):
-  - Chủ tự đọc giá và điều khoản chính thức của Cloudflare gói miễn phí (mục 2.2.1 của Self-Serve Subscription Agreement) và của Supabase gói miễn phí, rồi ghi ngày kiểm vào mục 1.3.
-  - Kết quả thử 4G trên điện thoại của chủ: hiện N/A.
-  - Chủ xác nhận đã cài được app lên màn hình chính của điện thoại.
+  - ~~Chủ tự đọc giá và điều khoản chính thức của Cloudflare gói miễn phí (mục 2.2.1 của Self-Serve Subscription Agreement) và của Supabase gói miễn phí, rồi ghi ngày kiểm vào mục 1.3.~~ **Xong 21/12/2026** (chủ báo, ghi ở mục 1.3).
+  - ~~Kết quả thử 4G trên điện thoại của chủ: hiện N/A.~~ **Xong 21/12/2026:** chủ đã thử trên 4G.
+  - ~~Chủ xác nhận đã cài được app lên màn hình chính của điện thoại.~~ **Xong 21/12/2026:** chủ đã cài.
 - 04/12/2026: Chủ chốt phạm vi tồn kho (mục "Giai đoạn sau"). App này chỉ làm **kho thành phẩm**, sau mốc kiểm tra 2 tuần. Quy tắc: xuất tự trừ theo đơn đã giao; xuất khác (hỏng, biếu tặng, hàng mẫu) phải có lý do; tồn chỉ tự tính; kiểm kê lệch thì ghi dòng điều chỉnh; tồn không đủ chỉ cảnh báo nhẹ, không chặn bán. **Kho nguyên liệu làm app riêng, ngoài dự án này.** Chưa viết code, chưa thêm màn hình.
 - 04/12/2026: Chủ duyệt **sao lưu tự động hằng ngày vào Google Drive riêng** ("làm luôn").
   - Đã chạy lên project chạy thử file `20261204190000_sao_luu_tu_dong.sql`. File này thêm 3 hàm, chỉ khóa bí mật gọi được; đã thử: khóa công khai gọi vào bị chặn (lỗi 401).
@@ -1686,6 +1688,7 @@ Việc cần làm:
       - **Mục 1 (một lần gửi có cả bớt và thêm cùng dòng, cùng đơn giá):** hai yêu cầu Sửa ghi sai gửi trong cùng một giao dịch được coi là một lần gửi; duyệt chung một lệnh thì kết quả tùy thứ tự Postgres chọn (ví dụ Codex: 2 kg × 100.000, đã giảm 40.000, bớt 1 kg và thêm 1 kg: 180.000 hoặc 173.333). Máy chủ nay từ chối lệnh duyệt như vậy: `HH86_ADJUST_GROUP_ORDER` (có câu báo tiếng Việt). Chọn cách này vì gọn nhất: app không bao giờ gửi như vậy (Sửa ghi sai cùng giá chỉ tạo một bản ghi; đổi giá thì bớt ở giá cũ, thêm ở giá mới), nên app không bị chặn nhầm. Bài thử VD7a (mã cũ duyệt, ra 180.000) và VD7b (đổi giá cả dòng như app: vẫn duyệt được, nợ 180.000).
       - **Mục 2 (từ chối không khóa dòng đơn):** chỉ khi trạng thái mới là "đã duyệt" mới khóa dòng đơn và cấp giờ lớn hơn giờ duyệt đã lưu; từ chối dùng giờ thông thường, không chờ khóa. Bài thử đồng thời TC.01–02: chủ duyệt yêu cầu trả A và còn giữ giao dịch, kế toán từ chối yêu cầu trả B cùng đơn (chờ khóa tối đa 1 giây): mã cũ lỗi hết giờ chờ, nay chạy ngay.
 **Việc để làm sau:**
+- (ghi 21/12/2026, Codex soát `5f69f6f..0905f78` mục 7; **chủ bảo không sửa, chỉ ghi**) **Nghi khóa chết khi sửa hạn trả và bỏ cùng một khoản nợ đầu kỳ cùng lúc:** hàm bỏ khoản (`hh86_bo_no_dau_ky`) khóa theo khách trước rồi mới khóa dòng khoản nợ; lần sửa hạn trả ghi thẳng vào dòng khoản nợ (khóa dòng trước). Hai thao tác trên cùng một khoản chạy đúng lúc (ví dụ hai máy của chủ) có thể chờ nhau vòng tròn; PostgreSQL sẽ hủy một bên (lỗi khóa chết), không sai tiền, app báo không lưu được hoặc chưa rõ. Cách sửa dự kiến: cho lần sửa lấy khóa theo cùng thứ tự (khách rồi dòng), cần đổi hàm máy chủ nên chờ chủ duyệt.
 - ~~(ghi 19/12/2026, phiên triển khai) Bài thử `cuoc_gui_hoan` mục 86 phụ thuộc dữ liệu~~ **Đã sửa 19/12/2026** (chủ giao): mục 86 nay kiểm theo nhật ký thay đổi (ngày hủy chỉ ghi lúc chuyển sang Đã hủy, không gán ngược cho đơn đã hủy), chạy đúng cả khi đã có đơn hủy thật.
 - (ghi 19/12/2026, phiên triển khai) **Bộ `thu_trinh_duyet_ghi_mot_lan.cjs` chạy rất lâu** (khoảng 10 phút, 144/144 đạt) so với các bộ khác (dưới 2 phút); dễ bị cắt nếu đặt giới hạn thời gian ngắn.
 - (ghi 20/12/2026, Codex soát `f9b676b..cfe996b`: không thấy lỗi mới nặng, phần tiền đã qua cổng; **chủ bảo chỉ ghi, chưa sửa mã**) **Độ chính xác máy chủ giả** (`scripts/may_chu_gia.cjs`, chỉ dùng trong bài thử; app và máy chủ thật không bị ảnh hưởng):
@@ -1888,3 +1891,16 @@ Phiên triển khai riêng, không sửa mã trong lúc triển khai. Kế hoạ
   - `scripts/thu_trinh_duyet_no_dau_ky.cjs`: mã mới **44/44**; mã cũ trượt ngay mục đầu (không có nút).
   - Bộ thử cũ chạy lại đều đạt: 25 bộ SQL chính (gồm `phan3` đã sửa cách ghi 2 khoản nợ đầu kỳ: thêm nguồn, ghi bằng quyền hệ thống vì không còn thêm thẳng được), 8 bộ SQL riêng (đồng thời 39, khớp lãi tháng 16, ngẫu nhiên 400 chuỗi 0 vi phạm, mã lần ghi 86, nghi trùng 32, đơn trùng 21, phiếu 186, trùng giờ 45), máy chủ giả đối chiếu máy chủ thật 47/47, 26 bộ trình duyệt, 15 bộ kiểm logic và kiểm khóa. Bộ tích hợp PostgREST bỏ qua vì máy không có PostgREST (như trước).
 - **Chưa làm (chờ duyệt riêng):** áp 3 migration lên bản thử rồi bản chính; đưa app lên. PostgreSQL 17 (Supabase) chưa chạy thử với 3 migration này.
+
+### 21/12/2026, Codex soát `5f69f6f..0905f78` (Nợ đầu kỳ: lỗi ở app; chỉ sửa app, bài thử, tài liệu; **không đổi bảng, quyền, hàm máy chủ**; không triển khai)
+
+- **Mục 1 (`1462c6c`):** bỏ khoản xong **hoặc chưa rõ** (mất phản hồi) đều tải lại toàn bộ công nợ, không chỉ danh sách nợ đầu kỳ.
+- **Mục 2 và 5 (`597730f`):** đang lưu mà rời màn thì lần ghi vẫn giữ (mã lần ghi, nội dung); quay lại thì ô khóa với đúng nội dung đó, gửi lại đúng mã đó (không tạo khoản thứ hai). Trạng thái bận luôn được giải phóng (kể cả khi lỗi); kết quả về chỉ đổi ô khi ô còn là của lần ghi đó; lưu xong lúc đang ở màn khác thì quay lại vẫn thấy lời báo.
+- **Mục 3 (`0134fab`):** máy chủ báo `HH86_REQUEST_CONFLICT` (mã đã có, nội dung khác: khoản đã được ghi rồi bị sửa): app **không cấp mã mới**, đọc khoản đã ghi theo mã đó, tô nó trong danh sách, báo "đã được ghi ở lần bấm trước và đã sửa sau đó"; bấm lưu lại vẫn cùng mã nên không tạo khoản thứ hai. Muốn nhập khoản khác thì rời màn rồi vào lại.
+- **Mục 4 (`019e143`):** mở màn thì đọc số dư (đã trả, còn nợ) **cùng lúc** với danh sách; số đã trả, còn nợ và nút "Bỏ khoản" chỉ hiện theo số vừa đọc. Chưa có số dư của khoản thì không hiện nút bỏ.
+- **Mục 6 (`d087565`):** lượt tải danh sách có đánh số như tải lại toàn bộ; lượt cũ về muộn bị bỏ.
+- **Mục 8 (`3fa8abb`):** khoản cũ chưa có bằng chứng: sửa riêng hạn trả hoặc ghi chú không bắt nhập nguồn; chỉ khi sửa phần bằng chứng mới bắt đủ nguồn và ghi chú (gửi cùng nhau). App chỉ gửi ô đã đổi, không gửi chuỗi rỗng thay cho trống. Không đổi gì thì báo "Không có gì thay đổi".
+- **Mục 7:** không sửa (chủ bảo), đã ghi ở "Việc để làm sau".
+- **Máy chủ giả** của `scripts/thu_trinh_duyet_no_dau_ky.cjs` nay so nội dung khi trùng mã lần ghi như hàm SQL thật (khác nội dung thì `HH86_REQUEST_CONFLICT`); thêm mất phản hồi khi bỏ khoản, trả chậm hàm ghi, trả chậm một lượt tải danh sách (dữ liệu chụp lúc hỏi), đọc khoản theo mã lần ghi.
+- **Kết quả bài thử:** `thu_trinh_duyet_no_dau_ky.cjs` mã mới **77/77** (trước đợt này 44/44; thêm 7 ca riêng). Mỗi ca mới chạy trên `app.js` của `0905f78` đều trượt: mất phản hồi khi bỏ khoản 1 trượt; rời màn khi đang lưu 3 trượt rồi dừng (không còn nút gửi lại); rời màn đến khi lưu xong 1 trượt; trùng mã khác nội dung 4 trượt (lần lưu sau dùng mã mới, tạo khoản thứ hai); số dư mới khi mở màn 2 trượt; lượt tải cũ về muộn 1 trượt (cũng trượt trên `019e143`, trước khi sửa mục 6); sửa hạn khoản cũ 2 trượt rồi dừng (báo thiếu nguồn, không gửi). Chạy lại: 26 bộ thử trình duyệt đều đạt (gồm ghi một lần 144, mã lần ghi 175, danh sách đơn 115), 15 bộ kiểm logic đều đạt, kiểm khóa toàn repo (210 file) không thấy khóa bí mật. Phần máy chủ (SQL) không đổi nên không chạy lại.
+- **Chưa làm (chờ duyệt riêng):** như mục trên (áp 3 migration lên bản thử rồi bản chính, đưa app lên).

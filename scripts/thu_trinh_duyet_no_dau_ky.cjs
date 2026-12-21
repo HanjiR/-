@@ -2,6 +2,11 @@
 // bằng chứng thì không gửi; lưu qua hàm máy chủ một lần với mã lần ghi; mất phản hồi thì ô khóa, gửi lại đúng mã cũ, không tạo khoản
 // thứ hai; sửa hạn trả, nguồn, ghi chú (không gửi số tiền); bỏ khoản bắt buộc lý do, khoản vẫn còn trong danh sách; khoản đã có tiền
 // trừ vào thì không có nút bỏ; lỗi máy chủ hiện bằng tiếng Việt; không hiện chữ lỗi lập trình.
+// Ca riêng (Codex soát 5f69f6f..0905f78, 21/12/2026): mất phản hồi khi bỏ khoản (tải lại toàn bộ công nợ); rời màn khi đang lưu (giữ
+// mã và nội dung, gửi lại đúng mã, không kẹt nút Lưu); trùng mã khác nội dung (không cấp mã mới, tô khoản đã ghi); số dư đọc cùng
+// danh sách; lượt tải cũ về muộn không đè lượt mới; sửa riêng hạn trả của khoản cũ chưa có bằng chứng (chỉ gửi ô đã đổi).
+// Máy chủ giả so nội dung khi trùng mã lần ghi như hàm SQL thật. Chạy một số ca: ONLY=ten_ca,ten_ca. Chạy trên bản app.js khác
+// (ví dụ bản cũ): HH86_APP_JS=/đường/dẫn/app.js.
 // Máy chủ Supabase là máy chủ giả trong bộ thử. Mọi tên, số tiền là dữ liệu giả.
 // Chạy: node scripts/thu_trinh_duyet_no_dau_ky.cjs   (dùng Playwright và Chromium có sẵn trong máy làm việc)
 const { chromium } = require("playwright");
