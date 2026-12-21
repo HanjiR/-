@@ -229,8 +229,8 @@ async function run(browser, role) {
   ok(`${R} sửa mà xóa trống ghi chú bằng chứng: báo, không gửi`, /Ghi chú bằng chứng/.test(await txt("[data-od-error]")) && !patches.length);
   await pg.fill("#od-e-due", addDays(today, 5)); await pg.selectOption("#od-e-src", "zalo"); await pg.fill("#od-e-ev", "Tin nhắn ngày 09 (giả)");
   await pg.click('[data-od-esave="r1"]'); await settle();
-  ok(`${R} sửa gửi đúng 4 cột, không có số tiền`, patches.length === 1 && patches[0].id === "r1"
-    && JSON.stringify(Object.keys(patches[0].b).sort()) === JSON.stringify(["due_on", "evidence_note", "evidence_source", "note"]), patches);
+  ok(`${R} sửa chỉ gửi các ô đã đổi (hạn trả, nguồn + ghi chú bằng chứng), không có số tiền`, patches.length === 1 && patches[0].id === "r1"
+    && JSON.stringify(Object.keys(patches[0].b).sort()) === JSON.stringify(["due_on", "evidence_note", "evidence_source"]), patches);
   ok(`${R} danh sách hiện nguồn mới`, /Nguồn: Zalo · Tin nhắn ngày 09/.test(await txt('[data-od-row="r1"]')) && /Đã lưu sửa/.test(await txt("[data-od-notice]")));
 
   // Bỏ khoản: bắt buộc lý do; lỗi máy chủ dịch tiếng Việt; bỏ được thì khoản vẫn còn, ghi đã bỏ.
@@ -382,6 +382,31 @@ CASES.luot_tai_cu_ve_muon = async browser => {
   await leave(b); await enter(b); await settle();      // lượt 2: dữ liệu mới, trả ngay
   await pg.waitForTimeout(2000);                         // lượt 1 về sau
   ok(`${R} danh sách giữ dữ liệu mới (có khoản vừa thêm)`, !!(await pg.$('[data-od-row="r9"]')) && (await pg.$$("[data-od-row]")).length === 2);
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
+  await pg.close();
+};
+
+// Mục 8: khoản cũ chưa có bằng chứng: sửa riêng hạn trả (hoặc ghi chú) không bắt nhập nguồn; chỉ gửi ô đã đổi.
+// Sửa phần bằng chứng thì vẫn bắt đủ nguồn và ghi chú bằng chứng.
+CASES.sua_han_khoan_cu = async browser => {
+  const R = "[sửa hạn khoản cũ chưa có bằng chứng]";
+  const b = await boot(browser, "owner", { rows: [r5("r7", "c1", 300000, { evidence_source: null, evidence_note: null, note: "Ghi chú cũ (giả)" })], paid: {} });
+  const { pg, patches, txt, settle } = b;
+  await b.openScreen();
+  await pg.click('[data-od-edit="r7"]');
+  await pg.fill("#od-e-due", addDays(today, 7)); await pg.click('[data-od-esave="r7"]'); await settle();
+  ok(`${R} sửa riêng hạn trả: không báo thiếu nguồn, chỉ gửi hạn trả`, !(await pg.$("[data-od-error]")) && patches.length === 1
+    && JSON.stringify(patches[0].b) === JSON.stringify({ due_on: addDays(today, 7) }), [await txt("[data-od-error]"), patches]);
+  ok(`${R} báo đã lưu sửa`, /Đã lưu sửa/.test(await txt("[data-od-notice]") || ""));
+  await pg.click('[data-od-edit="r7"]');
+  await pg.fill("#od-e-note", "Ghi chú mới (giả)"); await pg.click('[data-od-esave="r7"]'); await settle();
+  ok(`${R} sửa riêng ghi chú: chỉ gửi ghi chú`, patches.length === 2 && JSON.stringify(patches[1].b) === JSON.stringify({ note: "Ghi chú mới (giả)" }), patches);
+  await pg.click('[data-od-edit="r7"]');
+  await pg.selectOption("#od-e-src", "zalo"); await pg.click('[data-od-esave="r7"]'); await settle();
+  ok(`${R} sửa phần bằng chứng mà thiếu ghi chú bằng chứng: báo, không gửi`, /Ghi chú bằng chứng/.test(await txt("[data-od-error]") || "") && patches.length === 2);
+  await pg.fill("#od-e-ev", "Tin nhắn ngày 06 (giả)"); await pg.click('[data-od-esave="r7"]'); await settle();
+  ok(`${R} sửa bằng chứng: gửi nguồn và ghi chú bằng chứng cùng nhau`, patches.length === 3
+    && JSON.stringify(patches[2].b) === JSON.stringify({ evidence_source: "zalo", evidence_note: "Tin nhắn ngày 06 (giả)" }), patches);
   ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
   await pg.close();
 };

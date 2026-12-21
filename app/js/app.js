@@ -4627,12 +4627,21 @@
     const r = (od.rows || []).find(x => x.id === id), e = od.ef;
     if (!r || !e) return;
     od.notice = "";
-    const bad = !e.due || e.due < r.arisen_on ? "due" : !OD_SRC.includes(e.src) ? "src" : !e.ev.trim() ? "ev" : "";
+    // Codex 5f69f6f..0905f78 mục 8: chỉ gửi ô đã đổi. Khoản cũ chưa có bằng chứng vẫn sửa riêng hạn trả hoặc ghi chú được; chỉ khi sửa
+    // phần bằng chứng mới bắt chọn nguồn và ghi chú bằng chứng (máy chủ kiểm y như vậy). Nguồn và ghi chú bằng chứng luôn gửi cùng nhau.
+    const txt0 = v => String(v || "").trim();
+    const evChanged = e.src !== (r.evidence_source || "") || txt0(e.ev) !== txt0(r.evidence_note);
+    const bad = !e.due || e.due < r.arisen_on ? "due" : evChanged && !OD_SRC.includes(e.src) ? "src" : evChanged && !txt0(e.ev) ? "ev" : "";
     if (bad) { od.error = t("od.need." + bad); return renderOpening(); }
-    const patch = { due_on: e.due, evidence_source: e.src, evidence_note: e.ev.trim(), note: e.note.trim() || null };
+    const patch = {};
+    if (e.due !== (r.due_on || "")) patch.due_on = e.due;
+    if (txt0(e.note) !== txt0(r.note)) patch.note = txt0(e.note) || null;
+    if (evChanged) { patch.evidence_source = e.src; patch.evidence_note = txt0(e.ev); }
+    if (!Object.keys(patch).length) { od.edit = null; od.ef = null; od.error = ""; od.notice = t("od.editNone"); return renderOpening(); }
     od.busy = true; od.error = ""; renderOpening();
     try {
-      await mustW(sb.from("receivables").update(patch).eq("id", id).select("id, due_on, evidence_source, evidence_note").single());
+      await mustW(sb.from("receivables").update(patch).eq("id", id).select("id, due_on, evidence_source, evidence_note").single(),
+        ["id", "due_on", "evidence_source?", "evidence_note?"]);
       od.edit = null; od.ef = null;
       od.notice = t("od.edited");
       await reloadAll();

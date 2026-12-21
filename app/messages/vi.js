@@ -1175,6 +1175,7 @@ window.HH86_MESSAGES = {
   "od.editHint": "Số tiền không sửa được. Sai số tiền thì bỏ khoản này rồi nhập lại.",
   "od.editSave": "Lưu sửa",
   "od.cancel": "Thôi",
+  "od.editNone": "Không có gì thay đổi.",
   "od.edited": "Đã lưu sửa. Nhật ký đã ghi lần sửa này.",
   "od.editFailed": "Không lưu được: {reason}",
   "od.editUnknown": "Chưa rõ máy chủ đã lưu lần sửa hay chưa. Đã tải lại: xem khoản bên dưới, cần thì sửa lại.",
