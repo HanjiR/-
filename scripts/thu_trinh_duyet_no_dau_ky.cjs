@@ -1041,6 +1041,54 @@ CASES.chuoi6_hoan_coc_so_coc_cu = async browser => {
   ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
   await pg.close();
 };
+// Chuỗi 7 (Codex 6731abf..c065b3c lỗi 4): hai lệnh bỏ (r5, r6) cùng chưa rõ. Khoản r5 được trả tiền, r6 vẫn chờ. Kiểm lại số dư: báo r5
+// đã có tiền nhưng KHÔNG nói "Hết chờ đối chiếu", vẫn chặn ghi tiền; lượt tự đọc cũng vậy (thanh báo). Bỏ r6 có hiệu lực thì mới hết chờ.
+CASES.chuoi7_het_cho_khi_het_khoan = async browser => {
+  const R = "[chuỗi 7: hết chờ chỉ khi không còn khoản chờ]";
+  const b = await boot(browser, "owner", { rows: W_ROWS(), paid: {}, tables: W_TABLES });
+  const { pg, ctl, rows, paid } = b;
+  await goVoid(b, "r5", "Nhập nhầm (giả)");
+  ctl.voidLost = true; await pg.click('[data-od-vsave="r5"]'); await b.settle();
+  await goVoid(b, "r6", "Nhập nhầm (giả)");
+  ctl.voidLost = true; await pg.click('[data-od-vsave="r6"]'); await b.settle();
+  await goCust(pg);
+  let s1 = await sheetBtns(pg);
+  ok(`${R} hai lệnh bỏ chưa rõ: chờ, không có nút ghi tiền`, s1.check && !s1.money.length, s1);
+  paid.r5 = 100000;
+  await clickCheck(pg);
+  s1 = await sheetBtns(pg);
+  ok(`${R} (1) khoản r5 đã có tiền: báo rõ đã có tiền trừ vào`, /đã có tiền trừ vào/.test(s1.notice), s1.notice);
+  ok(`${R} (1) không nói "Hết chờ đối chiếu" / "có thể ghi tiền" khi r6 còn chờ`, !/Hết chờ/i.test(s1.notice) && !/có thể ghi tiền/i.test(s1.notice), s1.notice);
+  ok(`${R} (1) nói rõ còn lệnh bỏ khác đang chờ; vẫn chặn ghi tiền`, /còn lệnh bỏ khoản khác đang chờ/.test(s1.notice) && s1.check && !s1.money.length, s1);
+  // (3) Lệnh bỏ r6 có hiệu lực (máy chủ đã bỏ): kiểm lại thì hết chờ, đủ nút ghi tiền.
+  rows[1].voided_at = new Date().toISOString(); rows[1].void_reason = "Nhập nhầm (giả)";
+  await pg.click("#sheet [data-close]"); await pg.click('[data-screen="report"]'); await pg.waitForTimeout(200);
+  await goCust(pg); await pg.waitForTimeout(900);   // mở màn Khách: lượt tự đọc thấy r6 đã bỏ
+  if (await pg.$("#sheet:not([hidden]) [data-od-check]")) await clickCheck(pg);
+  s1 = await sheetBtns(pg);
+  ok(`${R} (3) r6 đã bỏ: hết chờ, đủ 4 nút ghi tiền`, !s1.check && s1.money.length === 4, s1);
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
+  await pg.close();
+  // (2) Lượt tự đọc (hồ sơ đóng): r5 có tiền, r6 vẫn chờ -> thanh báo ghi tên khách, nói vẫn còn lệnh khác chờ, không nói "Hết chờ".
+  const b2 = await boot(browser, "owner", { rows: W_ROWS(), paid: {}, tables: W_TABLES });
+  await goVoid(b2, "r5", "Nhập nhầm (giả)");
+  b2.ctl.voidLost = true; await b2.pg.click('[data-od-vsave="r5"]'); await b2.settle();
+  await b2.pg.click('[data-od-void="r6"]'); await b2.pg.fill("#od-v-reason", "Nhập nhầm (giả)");   // vẫn ở màn Nợ đầu kỳ
+  b2.ctl.voidLost = true; await b2.pg.click('[data-od-vsave="r6"]'); await b2.settle();
+  b2.paid.r5 = 100000;
+  if (await b2.pg.$("#sheet:not([hidden])")) await b2.pg.click("#sheet [data-close]");
+  if (await b2.pg.$("#screen-opening:not([hidden])")) { await b2.pg.click("#opening-back"); await b2.pg.waitForSelector("#screen-report:not([hidden])"); }
+  else await b2.pg.click('[data-screen="report"]');
+  await b2.pg.click('[data-screen="customers"]'); await b2.pg.waitForTimeout(1200);
+  const bar = await b2.pg.evaluate(() => { const e = document.getElementById("data-error"); return e && !e.hidden ? e.textContent : ""; });
+  ok(`${R} (2) lượt tự đọc: thanh báo ghi tên khách, khoản đã có tiền, vẫn còn lệnh khác chờ`, /Khách Mẫu Một/.test(bar) && /đã có tiền trừ vào/.test(bar) && /còn lệnh bỏ khoản khác đang chờ/.test(bar), bar);
+  ok(`${R} (2) thanh báo không nói "Hết chờ đối chiếu"`, !/Hết chờ/i.test(bar), bar);
+  await b2.pg.click('li.card[data-id="c1"]'); await b2.pg.waitForSelector("#sheet:not([hidden])"); await b2.pg.waitForTimeout(300);
+  const s2 = await sheetBtns(b2.pg);
+  ok(`${R} (2) hồ sơ khách vẫn chờ, chưa có nút ghi tiền`, s2.check && !s2.money.length, s2);
+  ok(`${R} (2) không lỗi trên trang`, !b2.errs.length, b2.errs);
+  await b2.pg.close();
+};
 // Chuỗi 4: lệnh bỏ r5 mất phản hồi (máy chủ không bỏ); máy khác ghi 100.000, máy chủ phân bổ vào r5 (khoản cũ nhất). Kiểm lại số dư:
 // hết chờ, báo khoản đã có tiền; bấm bỏ lại r5 thì máy chủ từ chối HH86_OPENING_HAS_PAYMENT (khoản có tiền thật).
 CASES.chuoi4_cho_bo_khoan_co_tien = async browser => {

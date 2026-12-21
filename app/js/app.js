@@ -4633,11 +4633,14 @@
         else if (Number(b.goods_paid || 0) + Number(b.surcharge_paid || 0) > 0) { odUnmark(cid, id); touched.add(cid); paid.add(cid); }
       }
     }
-    // Hồ sơ khách đang mở là khách hết chờ vì khoản đã có tiền: báo ngay trong hồ sơ; khách khác: báo trên thanh báo, ghi tên khách.
+    // Hồ sơ khách đang mở là khách có khoản đã có tiền: báo ngay trong hồ sơ; khách khác: báo trên thanh báo, ghi tên khách.
+    // Codex 6731abf..c065b3c lỗi 4: chỉ nói "Hết chờ đối chiếu" khi khách KHÔNG còn khoản nào đang chờ; còn khoản khác chờ thì nói rõ vẫn chờ.
     const shown = !$("sheet").hidden && sheetState.customerId && paid.has(sheetState.customerId) ? sheetState.customerId : null;
-    if (shown) sheetState.notice = t("od.waitPaid");
-    const others = [...paid].filter(c => c !== shown && findCustomer(c)).map(c => findCustomer(c).name);
-    if (others.length) { $("data-error").textContent = t("od.waitPaidBar", { names: others.join(", ") }); $("data-error").hidden = false; }
+    if (shown) sheetState.notice = t(odWaiting(shown) ? "od.waitPaidStill" : "od.waitPaid");
+    const others = [...paid].filter(c => c !== shown && findCustomer(c));
+    const done = others.filter(c => !odWaiting(c)).map(c => findCustomer(c).name), still = others.filter(c => odWaiting(c)).map(c => findCustomer(c).name);
+    const bar = (done.length ? [t("od.waitPaidBar", { names: done.join(", ") })] : []).concat(still.length ? [t("od.waitPaidBarStill", { names: still.join(", ") })] : []);
+    if (bar.length) { $("data-error").textContent = bar.join(" "); $("data-error").hidden = false; }
     odRefreshOpen();
     return { touched, paid };
   }
@@ -4666,7 +4669,7 @@
     od.checking = run;
     try {
       const res = await run;
-      if (!quiet && cid && findCustomer(cid)) openCustomer(cid, t(res.paid.has(cid) ? "od.waitPaid" : odWaiting(cid) ? "od.waitStill" : "od.waitDone"));
+      if (!quiet && cid && findCustomer(cid)) openCustomer(cid, t(res.paid.has(cid) ? (odWaiting(cid) ? "od.waitPaidStill" : "od.waitPaid") : odWaiting(cid) ? "od.waitStill" : "od.waitDone"));
     } catch (er) {
       if (er instanceof StaleSession) return;
       if (!quiet && cid && findCustomer(cid)) openCustomer(cid, t("od.waitFailed", { reason: reason(er) }));
