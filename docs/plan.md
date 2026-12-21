@@ -480,7 +480,7 @@ Dù với cách nào, **Sổ cũ chỉ được đọc**: app không ghi vào S�
 **Làm thế nào:**
 1. Chọn một **ngày chốt**.
 2. Chủ lập **danh sách công nợ đầu kỳ** tại ngày chốt, cho từng khách, từ ba nguồn: **sao kê ngân hàng, tin nhắn Zalo và phiếu giao**. Khoản nào cũng ghi rõ đến từ nguồn nào. App có màn hình nhập danh sách này: mỗi khoản phải điền nguồn bằng chứng, để trống thì app không cho lưu.
-3. Khoản nào không có bằng chứng thì nhập với trạng thái "cần kiểm tra" và **không cộng vào tổng**.
+3. ~~Khoản nào không có bằng chứng thì nhập với trạng thái "cần kiểm tra" và **không cộng vào tổng**.~~ **Đổi 21/12/2026 (chủ DUYỆT bản gọn):** khoản chưa có bằng chứng thì **không nhập vào app**, giữ ở Sheet cho tới khi có bằng chứng. App không có trạng thái "cần kiểm tra"; khoản đã nhập tính và bị trừ tiền thu như khoản nợ thường.
 4. Nhập lịch sử mua (từ Sổ và trí nhớ của chủ) chỉ để tính chu kỳ tái mua, không dùng để tính nợ.
 5. Từ ngày chốt trở đi, **chỉ ghi vào app**.
 6. Mỗi tuần, đối chiếu "tiền đã thu" trong app với sao kê ngân hàng, và đối chiếu số dư nợ với khách khi nhắc nợ.
@@ -669,7 +669,7 @@ Làm và kiểm từng điểm khi tạo project chính thức (việc tạo pro
 - Thử khôi phục sao lưu lần hai, lần này với dữ liệu thật.
 
 ✅ Kiểm tra:
-- Tổng nợ đã đối chiếu trên app khớp đúng với danh sách công nợ đầu kỳ chủ lập. Mọi khoản trong tổng đều có nguồn bằng chứng; khoản nào thiếu bằng chứng thì nằm ở mục "cần kiểm tra" và không được cộng vào tổng.
+- Tổng nợ trên app khớp đúng với danh sách công nợ đầu kỳ chủ lập. Mọi khoản trong app đều có nguồn bằng chứng; khoản thiếu bằng chứng thì chưa nhập, còn ở Sheet (đổi 21/12/2026, bản gọn).
 - Kiểm tay toàn bộ khách sỉ (dưới 20 khách nên kiểm hết được).
 - Chu kỳ tái mua hợp lý theo hiểu biết của chủ; khách thiếu dữ liệu hiện N/A.
 
@@ -1872,3 +1872,19 @@ Phiên triển khai riêng, không sửa mã trong lúc triển khai. Kế hoạ
 - **20/12/2026, tài khoản chủ trên bản chính (chủ DUYỆT):** chủ tự tạo và xác nhận tài khoản trong Authentication; AI chỉ thêm hồ sơ `profiles` (tên hiển thị "Chủ", vai trò `owner`, đang hoạt động) cho đúng tài khoản đó, theo cách app quy định (như `supabase/thu/tai_khoan_thu.sql`, không có tài khoản thử). Lệnh tự dừng nếu số tài khoản khác 1 hoặc đã có hồ sơ. Sau khi gán: **1 tài khoản, 1 hồ sơ**; khách 0, đơn 0. Kiểm bằng cách giả lập đăng nhập đúng tài khoản đó trong giao dịch rồi hủy: vai trò `owner`; đọc được Cài đặt (1 dòng), 8 loại chi phí gồm 4 loại nhóm Lương, số liệu tháng có ô Lương (`salary_total`) và lãi ròng (`net`), lần chốt tháng, nhật ký, giá vốn. Không đổi mật khẩu, không tạo tài khoản khác, không nạp dữ liệu, không đụng Apps Script.
 - **21/12/2026:** chủ đăng nhập app bản chính (`hh86-chinh-thuc`) bằng tài khoản chủ: ổn.
 - **21/12/2026, sao lưu tự động cho bản chính (chủ DUYỆT đặt lịch):** chủ tạo dự án Apps Script **riêng** "HH86 sao lưu – chính thức" (tách khỏi dự án sao lưu bản thử), dán `Code.gs` + `appsscript.json` từ repo, tạo khóa bí mật riêng trên project chính và tự dán vào Thuộc tính tập lệnh (AI không cầm khóa). Chạy thử một lần: `HH86-sao-luu-2026-12-21-1007.json · 31 bảng · 23 dòng · nhật ký dòng 1`; AI kiểm chỉ đọc: `backup_log` trên bản chính có đúng 1 dòng, đúng tên file đó. Sau đó chủ chạy `caiLichHangNgay` để sao lưu mỗi ngày lúc 2–3 giờ sáng. Chi phí 0đ. Còn phải: sáng hôm sau kiểm lần chạy theo lịch; thử khôi phục bản chính theo mục 6 sau khi nhập dữ liệu thật.
+
+### 21/12/2026, Nợ đầu kỳ, bản gọn (chủ DUYỆT; điểm quay lại `5f69f6f`; chỉ mã, bài thử, tài liệu; không triển khai, không ghi lên bản chính hay bản thử)
+
+- **Quyết định (21/12/2026):** chủ chọn bản gọn, không làm phương án đầy đủ. **Không** loại khoản "cần kiểm tra" khỏi tổng, **không** tự trừ tiền khi xác nhận, **không** đổi cách trừ tiền thu, **không** đổi cách tính tổng. Khoản nợ đầu kỳ tính và bị trừ tiền thu như khoản nợ thường (tiền chỉ định đơn trừ đơn đó trước, rồi nợ cũ nhất). **Khoản chưa có bằng chứng thì chủ không nhập, giữ ở Sheet.** Mục 5 cách (b) bước 3 và phần Kiểm tra của Bước 1 đã sửa theo quyết định này.
+- **Đổi bảng và quyền (chủ đã duyệt):**
+  - `20261222100000_no_dau_ky_cot.sql`: bảng khoản nợ thêm `evidence_source` (sao kê / Zalo / phiếu giao), `evidence_note`, `req_id` (duy nhất, không đổi được), `void_reason`. Nợ đầu kỳ thiếu nguồn hoặc ghi chú thì máy chủ từ chối. Dòng cũ giữ nguyên.
+  - `20261222200000_no_dau_ky_ghi.sql`: hàm `hh86_ghi_no_dau_ky` chỉ chủ gọi; gửi lại cùng mã trả về khoản đã có. **Bỏ luật cho chủ thêm thẳng dòng nợ đầu kỳ** (`receivables_insert`); quyền cấp bảng giữ nguyên.
+  - `20261222300000_no_dau_ky_bo_sua.sql`: hàm `hh86_bo_no_dau_ky` (chỉ chủ, bắt buộc lý do, không xóa, có nhật ký, đã có tiền trừ vào thì không cho bỏ); chủ sửa được nguồn và ghi chú bằng chứng. Số tiền vẫn không sửa được.
+  - Không thêm bảng: sao lưu vẫn 31 bảng.
+- **Màn "Nợ đầu kỳ"** (nút trong Báo cáo, chỉ chủ): thêm khoản, danh sách các khoản với số còn nợ do máy chủ tính, sửa hạn trả / nguồn / ghi chú, bỏ khoản ghi nhầm. Chữ nằm trong `app/messages/vi.js`.
+- **Commit:** `b85069d` (việc 1), `0710617` (việc 2), `74a6feb` (việc 3), `285c7c1` (việc 4), commit tài liệu này.
+- **Kết quả bài thử** (cụm PostgreSQL 16 tạm trong máy làm việc; trình duyệt dùng máy chủ giả):
+  - `supabase/tests/no_dau_ky_kiem_thu.sql`: mã mới **78/78**. Mã cũ `5f69f6f` 20/78; sau việc 1 31/78; sau việc 2 64/78. Có kịch bản khách có nợ đầu kỳ rồi ghi đơn, ghi thu chỉ định đơn và không chỉ định, phiếu gửi khách, đối chiếu số dư, trả dư, hoàn tiền, ghi thêm nợ đầu kỳ (tiền trả trước tự trừ vào), phiếu sau cùng.
+  - `scripts/thu_trinh_duyet_no_dau_ky.cjs`: mã mới **44/44**; mã cũ trượt ngay mục đầu (không có nút).
+  - Bộ thử cũ chạy lại đều đạt: 25 bộ SQL chính (gồm `phan3` đã sửa cách ghi 2 khoản nợ đầu kỳ: thêm nguồn, ghi bằng quyền hệ thống vì không còn thêm thẳng được), 8 bộ SQL riêng (đồng thời 39, khớp lãi tháng 16, ngẫu nhiên 400 chuỗi 0 vi phạm, mã lần ghi 86, nghi trùng 32, đơn trùng 21, phiếu 186, trùng giờ 45), máy chủ giả đối chiếu máy chủ thật 47/47, 26 bộ trình duyệt, 15 bộ kiểm logic và kiểm khóa. Bộ tích hợp PostgREST bỏ qua vì máy không có PostgREST (như trước).
+- **Chưa làm (chờ duyệt riêng):** áp 3 migration lên bản thử rồi bản chính; đưa app lên. PostgreSQL 17 (Supabase) chưa chạy thử với 3 migration này.
