@@ -920,6 +920,12 @@
     }
   }
   const pendOf = key => (key && pend[key]) || null;
+  // Công nợ của khách đọc thẳng từ máy chủ, đúng cách app và máy chủ tính (tổng còn nợ của các khoản còn nợ > 0).
+  async function debtNow(cid) {
+    const rows = await must(sb.from("receivable_balances").select("total_outstanding").eq("customer_id", cid).gt("total_outstanding", 0));
+    if (!Array.isArray(rows)) throw new Error("unreadable");
+    return rows.reduce((x, b) => x + Number(b.total_outstanding), 0);
+  }
   // Các khoản gần nhất (số đã tải từ máy chủ) cho người dùng tự xem lần ghi chưa rõ đã có chưa: của khách (khoản thu, cọc, trừ cọc,
   // hoàn tiền), của đơn (chi phí, điều chỉnh, hủy việc giao), hoặc của tháng + loại chi phí.
   function recentRows(scope) {
@@ -993,6 +999,7 @@
         if (!findCustomer(snap.ctx.cid)) return false;
         cfg.fill(snap);
         $(dlg).dataset.reqId = snap.body.req_id;   // ô đang giữ đúng lần ghi này (fill có thể đã cấp mã mới cho ô)
+        $(dlg).dataset.soDu = String(snap.body.so_du_luc_mo);   // và số dư lúc mở ô của lần ghi này (fill đã đọc số hiện tại)
         $(dlg).dataset.pendKey = snap.key;
         pendLock($(dlg).querySelector("form"), snap, false);
         errEl().textContent = msg || snap.msg || t("pend.title"); errEl().hidden = false;
@@ -1020,6 +1027,14 @@
             pend[snap.key] = snap; pendSave();
             h.show(snap, snap.msg);
             reconcileMoney(er);
+          } else if (errCodeOf(er) === "HH86_SO_DU_DOI") {
+            // Số dư lúc mở ô đã cũ (máy chủ không ghi gì): bỏ bản chụp (đã bỏ ở pendSend), đóng ô, tải lại công nợ, báo mở lại ô.
+            pendUnlock($(dlg).querySelector("form")); delete $(dlg).dataset.pendKey;
+            $(dlg).dataset.reqId = newReqId();
+            saveEl().disabled = false; cfg.idle && cfg.idle(snap);
+            $(dlg).hidden = true;
+            await reloadAll();
+            if (findCustomer(snap.ctx.cid)) openCustomer(snap.ctx.cid, t("write.balanceChanged"));
           } else if (er && er.hh86DupNo) {
             // "Không ghi": đóng ô, báo ở hồ sơ khách. Không giữ số đã nhập để bấm lưu lại.
             pendUnlock($(dlg).querySelector("form")); delete $(dlg).dataset.pendKey;
@@ -1404,6 +1419,9 @@
     $("pay").dataset.id = id;
     $("pay").dataset.mode = dep ? "deposit" : "pay";
     $("pay").dataset.reqId = newReqId(); // mã lần ghi: mới mỗi lần mở ô, giữ khi bấm lưu lại trong ô này
+    // Số dư lúc mở ô (21/12/2026): khoản thu so với công nợ, cọc so với tiền trả trước. Gửi kèm mọi lần gửi (cả gửi lại bản chụp);
+    // máy chủ thấy số dư thật đã khác thì từ chối HH86_SO_DU_DOI, không ghi gì.
+    $("pay").dataset.soDu = String(dep ? c.credit : c.debt);
     $("pay-title").textContent = t(dep ? "dep.title" : "pay.title");
     $("pay-owing-row").hidden = dep;
     $("pay-owing").textContent = money(c.debt);
@@ -1457,7 +1475,8 @@
     const date = $("pay-date").value || $("pay-date").dataset.def;
     const tOpt = $("pay-target").selectedOptions[0];
     const snap = { key: `pay:${c.id}:${dep ? "deposit" : "pay"}`, dlg: "pay", kind: "insert", table: "payments", sel: "status",
-      body: { customer_id: c.id, amount, method: m, req_id: $("pay").dataset.reqId, paid_on: date, status: "confirmed", is_deposit: dep, order_id: target },
+      body: { customer_id: c.id, amount, method: m, req_id: $("pay").dataset.reqId, paid_on: date, status: "confirmed", is_deposit: dep, order_id: target,
+        so_du_luc_mo: Number($("pay").dataset.soDu) },
       ctx: { cid: c.id, mode: dep ? "deposit" : "pay", amount }, scope: { cid: c.id },
       title: t(dep ? "pend.kind.deposit" : "pend.kind.pay", { amount: money(amount) }),
       vals: { "pay-amount": { v: String(amount) }, "pay-target": { v: target || "", label: tOpt ? tOpt.textContent : "" }, "pay-date": { v: date }, "pay-method": { v: m } },
@@ -1530,6 +1549,7 @@
     if (!list.length && !keepEmpty) return false;
     $("duse").dataset.id = cid;
     $("duse").dataset.reqId = newReqId(); // mã lần ghi (Codex 2316084..0785853 lỗi 2): mới mỗi lần mở ô
+    $("duse").dataset.soDu = String(c.debt);   // số dư lúc mở ô: công nợ
     $("duse-owing").textContent = money(c.debt);
     $("duse-from").innerHTML = list.map(d => `<option value="${esc(d.paymentId)}">${esc(t("duse.fromOpt", { amount: money(d.amount), date: fmtDate(d.paidOn), free: money(d.held - d.pending) }) + orderNoText(c, d.orderId))}</option>`).join("");
     $("duse-from-wrap").hidden = list.length < 2;
@@ -1563,7 +1583,7 @@
     const from = $("duse-from").value, order = $("duse-order").value || null;
     const fOpt = $("duse-from").selectedOptions[0], oOpt = $("duse-order").selectedOptions[0];
     const snap = { key: `duse:${cid}`, dlg: "duse", kind: "insert", table: "deposit_uses", sel: "status",
-      body: { payment_id: from, amount, order_id: order, status: "approved", req_id: $("duse").dataset.reqId },
+      body: { payment_id: from, amount, order_id: order, status: "approved", req_id: $("duse").dataset.reqId, so_du_luc_mo: Number($("duse").dataset.soDu) },
       ctx: { cid, amount }, title: t("pend.kind.duse", { amount: money(amount) }), scope: { cid },
       vals: { "duse-from": { v: from, label: fOpt ? fOpt.textContent : "" }, "duse-amount": { v: String(amount) }, "duse-order": { v: order || "", label: oOpt ? oOpt.textContent : "" } },
       view: [["pend.v.kind", t("duse.title")], ["pend.v.amount", money(amount)], ["pend.v.source", fOpt ? fOpt.textContent : from]]
@@ -1622,6 +1642,7 @@
     if ((!list.length && !keepEmpty) || !canRefund()) return false;
     $("refund").dataset.id = cid;
     $("refund").dataset.reqId = newReqId(); // mã lần ghi (Codex 2316084..0785853 lỗi 2): mới mỗi lần mở ô
+    $("refund").dataset.soDu = String(c.credit);   // số dư lúc mở ô: tiền trả trước
     $("refund-name").textContent = c.name;
     $("refund-from").innerHTML = list.map(x => `<option value="${esc(x.key)}">${esc(x.label)}</option>`).join("");
     $("refund-method").value = "transfer";
@@ -1657,7 +1678,8 @@
     if (err) { $("refund-error").textContent = err; $("refund-error").hidden = false; return; }
     const m = $("refund-method").value;
     const snap = { key: `refund:${cid}`, dlg: "refund", kind: "insert", table: "refunds", sel: "status",
-      body: { customer_id: cid, kind: x.kind, payment_id: x.paymentId, amount, method: m, reason: why, note: note || null, status: "approved", req_id: $("refund").dataset.reqId },
+      body: { customer_id: cid, kind: x.kind, payment_id: x.paymentId, amount, method: m, reason: why, note: note || null, status: "approved", req_id: $("refund").dataset.reqId,
+        so_du_luc_mo: Number($("refund").dataset.soDu) },
       ctx: { cid, amount }, title: t("pend.kind.refund", { amount: money(amount) }), scope: { cid },
       vals: { "refund-from": { v: x.key, label: x.label }, "refund-amount": { v: String(amount) }, "refund-method": { v: m }, "refund-reason": { v: why }, "refund-note": { v: note } },
       view: [["pend.v.kind", t("refund.title")], ["pend.v.amount", money(amount)], ["pend.v.source", x.label], ["pend.v.method", t("pay.method." + m)], ["pend.v.reason", why]]
@@ -4086,9 +4108,14 @@
           paidAmount = L.paidNowAmount(o.paidAmount, Number(saved.grand_total));
           // Soát chéo mục 11: tổng phải trả bằng 0 thì không tạo khoản thu 0 đ.
           if (paidAmount > 0) {
+            // Số dư lúc ghi (21/12/2026): không có ô ghi để lấy số lúc mở, nên đọc thẳng công nợ của khách từ máy chủ ngay trước khi ghi
+            // (đã gồm đơn vừa giao). Đọc không được thì không ghi khoản trả (báo thất bại, ghi lại bằng nút "Khách đã trả").
+            let soDu;
+            try { soDu = await debtNow(c.id); }
+            catch (er) { if (er instanceof StaleSession) throw er; throw userErr("order.saved.balanceUnread"); }
             // Chưa rõ: lần ghi vào sổ "chưa rõ" của khách; ô Khách đã trả của khách này khóa cứng với đúng khoản này (gửi lại y nguyên).
             const p = await pendSend({ key: `pay:${c.id}:order:${id}`, dlg: "pay", kind: "insert", table: "payments", sel: "status",
-              body: { customer_id: c.id, order_id: id, amount: paidAmount, method: o.paidMethod, paid_on: o.payOn, status: "confirmed", req_id: newReqId() },
+              body: { customer_id: c.id, order_id: id, amount: paidAmount, method: o.paidMethod, paid_on: o.payOn, status: "confirmed", req_id: newReqId(), so_du_luc_mo: soDu },
               ctx: { cid: c.id, mode: "pay", amount: paidAmount, orderId: id, orderNo: saved.order_no }, scope: { cid: c.id },
               title: t("pend.kind.orderPay", { amount: money(paidAmount), no: saved.order_no }),
               vals: { "pay-amount": { v: String(paidAmount) }, "pay-target": { v: id, label: t("pend.orderOpt", { no: saved.order_no }) }, "pay-method": { v: o.paidMethod } },
@@ -4140,7 +4167,7 @@
   const payErrText = (saved, x) => x.payErr && x.payErr.hh86DupNo ? t("order.saved.paidNo", { no: saved.order_no, msg: x.payErr.message })
     : writeStatusOf(x.payErr) === "unknown"
     ? t("order.saved.paidUnknown", { no: saved.order_no, amount: money(x.paidAmount) }) + " " + t("pend.inSheet2")
-    : t("order.saved.paidFailed", { no: saved.order_no, reason: reason(x.payErr) });
+    : t("order.saved.paidFailed", { no: saved.order_no, reason: x.payErr && x.payErr.hh86 ? x.payErr.message : reason(x.payErr) });
   function showSaved(saved, tt, x) {
     // Tải lại thất bại: chỉ báo đã ghi; không suy ra "đã trả đủ", còn nợ, hạn trả hay phiếu từ số cũ.
     if (!x.fresh) {

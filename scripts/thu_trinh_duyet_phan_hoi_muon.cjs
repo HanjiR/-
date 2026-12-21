@@ -59,6 +59,9 @@ async function boot(browser) {
     if (tbl === "customer_credits") return [Object.assign({}, T.customer_credits[0], { credit: 150000 - sum(wrote.refunds, x => x.kind !== "deposit") })];
     return null;
   };
+  // Số dư như hàm SQL private.so_du_khach (21/12/2026): công nợ = tổng còn nợ của các khoản còn nợ > 0; tiền trả trước = credit (không âm).
+  const debtNow = () => live("receivable_balances").reduce((n, x) => n + (x.total_outstanding > 0 ? x.total_outstanding : 0), 0);
+  const creditNow = () => Math.max(0, live("customer_credits")[0].credit);
   pg.on("pageerror", e => errs.push(e.message));
   await pg.route("https://mock.supabase.co/**", async rt0 => { NTG.see(rt0.request()); const rt = dem(rt0);
     const req = rt.request(), u = new URL(req.url());
@@ -80,11 +83,17 @@ async function boot(browser) {
       const body = x => JSON.stringify(Object.keys(x).filter(k => !["dup_ok", "id", "status"].includes(k)).sort().map(k => [k, x[k] ?? null]));
       const old = wrote[tbl].find(x => x.req_id === row.req_id);
       if (old) return rt.fulfill({ status: 400, json: { code: "P0001", message: body(old) === body(row) ? "HH86_REQ_ID_DONE" : "HH86_REQ_ID_CONFLICT" } });
+      // Như chốt req_id_first: mã đã ghi -> DONE / CONFLICT (trên); rồi so số dư lúc mở ô với số dư thật; lệch thì không ghi gì.
+      if (row.so_du_luc_mo === undefined || row.so_du_luc_mo === null) return rt.fulfill({ status: 400, json: { code: "P0001", message: "HH86_SO_DU_THIEU" } });
+      const that = tbl === "deposit_uses" || (tbl === "payments" && !row.is_deposit) ? debtNow() : creditNow();
+      if (Number(row.so_du_luc_mo) !== that) return rt.fulfill({ status: 400, json: { code: "P0001", message: "HH86_SO_DU_DOI" } });
       const how = plan[tbl].shift() || "ok";
       // slowDup: máy chủ giữ giao dịch rồi từ chối nghi trùng (HH86_NGHI_TRUNG, kèm khoản cũ), không ghi gì; đến muộn.
       if (how === "slowDup" && !row.dup_ok) { await new Promise(r => setTimeout(r, 1800));
         return rt.fulfill({ status: 400, json: { code: "P0001", message: "HH86_NGHI_TRUNG", details: JSON.stringify({ at: new Date(now - 600e3).toISOString(), amount: row.amount, kind: "payment", status: "confirmed" }) } }); }
       if (how === "slow57014") { await new Promise(r => setTimeout(r, 1800)); return rt.fulfill({ status: 500, json: { code: "57014", message: "canceling statement due to statement timeout" } }); }
+      // drop502: máy chủ không ghi gì, phản hồi mất (502): app chưa rõ.
+      if (how === "drop502") return rt.fulfill({ status: 502, headers: { "content-type": "text/html" }, body: "<html>502 Bad Gateway</html>" });
       wrote[tbl].push(Object.assign({ id: tbl + wrote[tbl].length, status: "confirmed" }, row));
       if (how === "write502") return rt.fulfill({ status: 502, headers: { "content-type": "text/html" }, body: "<html>502 Bad Gateway</html>" });
       return rt.fulfill({ status: 201, json: single ? { status: "confirmed" } : [{ status: "confirmed" }] });
@@ -194,12 +203,74 @@ async function caseDupLate(browser, name) {
   await pg.close();
 }
 
+// Số dư lúc mở ô (21/12/2026, chủ DUYỆT sau Codex soát aa5488b..6731abf). Người khác ghi một khoản làm đổi số dư của khách SAU khi ô đã
+// mở (ô vẫn tự điền theo số cũ): lưu thì máy chủ từ chối HH86_SO_DU_DOI, không ghi gì; app bỏ bản chụp, đóng ô, tải lại công nợ, báo
+// "Số dư khách đã đổi, mở lại ô để ghi theo số mới". Mở lại ô thì tự điền theo số mới và ghi được.
+// Khoản thu, trừ cọc: số dư là công nợ (người khác ghi khoản thu 200.000); cọc, hoàn tiền: tiền trả trước (người khác hoàn 50.000).
+const OTHER = { "khoản thu": "pay", "trừ cọc": "pay", "tiền cọc": "refund", "hoàn tiền": "refund" };
+const SO_DU_MO = { "khoản thu": 1000000, "trừ cọc": 1000000, "tiền cọc": 150000, "hoàn tiền": 150000 };
+function otherWrites(b, name) {
+  if (OTHER[name] === "pay") b.wrote.payments.push({ id: "px", req_id: "khac-1", customer_id: "c1", amount: 200000, method: "cash", status: "confirmed", is_deposit: false, order_id: null, paid_on: today });
+  else b.wrote.refunds.push({ id: "fx", req_id: "khac-2", customer_id: "c1", kind: "credit", payment_id: null, amount: 50000, method: "cash", reason: "Hoàn (giả)", status: "approved" });
+}
+async function caseBalanceChanged(browser, name) {
+  const K = KINDS[name], R = `[số dư đã đổi: ${name}]`, b = await boot(browser), { pg } = b;
+  await pg.click(`#sheet:not([hidden]) ${K.open}`); await pg.waitForSelector(`#${K.dlg}:not([hidden])`); await K.fill(pg);
+  otherWrites(b, name);                                           // người khác ghi, ô đang mở vẫn theo số cũ
+  const n0 = b.wrote[K.tbl].length, p0 = b.posts.length;
+  await pg.click(`#${K.dlg}-save`); await pg.waitForTimeout(1200);
+  const sent = b.posts.slice(p0).filter(x => x.tbl === K.tbl).map(x => x.row.so_du_luc_mo);
+  ok(`${R} gửi kèm số dư lúc mở ô (${SO_DU_MO[name]})`, sent.length === 1 && sent[0] === SO_DU_MO[name], sent);
+  ok(`${R} máy chủ không ghi gì`, b.wrote[K.tbl].length === n0, b.wrote[K.tbl].length - n0);
+  const st = await pg.evaluate(d => ({ open: !document.getElementById(d).hidden, sheet: !document.getElementById("sheet").hidden,
+    notice: (document.querySelector("#sheet .notice") || {}).textContent || "", debt: (document.querySelector("#sheet .debt-big") || {}).textContent || "",
+    rs: !!document.querySelector(`#${d} [data-pend-resend]`) }), K.dlg);
+  ok(`${R} ô đóng, không giữ bản chụp`, !st.open && !st.rs, st);
+  ok(`${R} báo "Số dư khách đã đổi, mở lại ô để ghi theo số mới"`, st.sheet && /Số dư khách đã đổi, mở lại ô để ghi theo số mới/.test(st.notice), st.notice);
+  if (OTHER[name] === "pay") ok(`${R} hồ sơ khách tải lại công nợ mới (800.000)`, /800\.000/.test(st.debt), st.debt);
+  // Mở lại ô: tự điền theo số mới, ghi được (gửi số dư mới).
+  await pg.click(`#sheet:not([hidden]) ${K.open}`); await pg.waitForSelector(`#${K.dlg}:not([hidden])`);
+  if (name === "khoản thu") ok(`${R} mở lại: tự điền theo công nợ mới`, (await pg.$eval(K.amt, e => e.value)) === "800000");
+  await K.fill(pg);
+  const p1 = b.posts.length;
+  await pg.click(`#${K.dlg}-save`); await pg.waitForTimeout(1200);
+  const sent2 = b.posts.slice(p1).filter(x => x.tbl === K.tbl).map(x => x.row.so_du_luc_mo);
+  ok(`${R} mở lại rồi lưu: ghi được, gửi số dư mới`, b.wrote[K.tbl].length === n0 + 1 && sent2.length === 1 && sent2[0] !== SO_DU_MO[name], { sent2, n: b.wrote[K.tbl].length - n0 });
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs.slice(0, 3));
+  await pg.close();
+}
+// Gửi lại bản chụp cũ: lần gửi đầu chưa rõ (502, máy chủ không ghi), rồi người khác ghi; "Gửi lại" gửi ĐÚNG số dư lúc mở ô (trong bản
+// chụp, không đọc lại số mới) -> máy chủ từ chối HH86_SO_DU_DOI: bỏ bản chụp, đóng ô, báo. Không có khoản nào được ghi.
+async function caseResendStale(browser, name) {
+  const K = KINDS[name], R = `[gửi lại bản chụp cũ: ${name}]`, b = await boot(browser), { pg } = b;
+  b.plan[K.tbl].push("drop502");
+  await pg.click(`#sheet:not([hidden]) ${K.open}`); await pg.waitForSelector(`#${K.dlg}:not([hidden])`); await K.fill(pg);
+  await pg.click(`#${K.dlg}-save`);
+  await pg.waitForSelector(`#${K.dlg} [data-pend-resend]:not([disabled])`, { timeout: 8000 }).catch(() => null);
+  ok(`${R} lần gửi đầu chưa rõ: ô khóa, có nút gửi lại`, !!(await pg.$(`#${K.dlg} [data-pend-resend]`)));
+  otherWrites(b, name);
+  await pg.waitForTimeout(300);
+  const n0 = b.wrote[K.tbl].length, p0 = b.posts.length;
+  await pg.click(`#${K.dlg} [data-pend-resend]`); await pg.waitForTimeout(1200);
+  const sent = b.posts.slice(p0).filter(x => x.tbl === K.tbl).map(x => x.row.so_du_luc_mo);
+  ok(`${R} gửi lại đúng số dư lúc mở ô (${SO_DU_MO[name]}), không đọc lại`, sent.length === 1 && sent[0] === SO_DU_MO[name], sent);
+  const st = await pg.evaluate(d => ({ open: !document.getElementById(d).hidden, notice: (document.querySelector("#sheet .notice") || {}).textContent || "" }), K.dlg);
+  ok(`${R} máy chủ từ chối: ô đóng, báo số dư đã đổi, không ghi gì`, !st.open && /Số dư khách đã đổi/.test(st.notice) && b.wrote[K.tbl].length === n0, st);
+  // Mở lại ô là ô mới (bản chụp đã bỏ): không còn thanh khóa.
+  await pg.click(`#sheet:not([hidden]) ${K.open}`); await pg.waitForSelector(`#${K.dlg}:not([hidden])`);
+  ok(`${R} mở lại: ô mới, không còn bản chụp cũ`, !(await pg.$(`#${K.dlg} [data-pend-resend]`)));
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs.slice(0, 3));
+  await pg.close();
+}
+
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
   for (const name of Object.keys(KINDS)) {
     try { await caseKind(browser, name); } catch (e) { fail++; console.log(`LỖI (${name}):`, e.message.split("\n")[0]); }
     try { await caseDupLate(browser, name); } catch (e) { fail++; console.log(`LỖI (nghi trùng ${name}):`, e.message.split("\n")[0]); }
+    try { await caseBalanceChanged(browser, name); } catch (e) { fail++; console.log(`LỖI (số dư đổi ${name}):`, e.message.split("\n")[0]); }
+    try { await caseResendStale(browser, name); } catch (e) { fail++; console.log(`LỖI (gửi lại cũ ${name}):`, e.message.split("\n")[0]); }
   }
   await browser.close(); srv.close();
   console.log(`Phản hồi muộn của lần ghi trước (trình duyệt): ${pass} đạt, ${fail} không đạt`);
