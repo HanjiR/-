@@ -49,7 +49,11 @@ select json_build_object(
  'pUse', (select coalesce(json_agg(id), '[]') from public.deposit_uses where customer_id = cid and status = 'pending'),
  'pRev', (select coalesce(json_agg(id), '[]') from public.delivery_reversals where customer_id = cid and status = 'pending'),
  'pRef', (select coalesce(json_agg(id), '[]') from public.refunds where customer_id = cid and status = 'pending'),
- 'pCan', (select coalesce(json_agg(id), '[]') from public.orders where customer_id = cid and status = 'confirmed' and cancel_requested_at is not null)
+ 'pCan', (select coalesce(json_agg(id), '[]') from public.orders where customer_id = cid and status = 'confirmed' and cancel_requested_at is not null),
+ -- 21/12/2026: các khoản nợ đầu kỳ (mã lần ghi, nội dung để gửi lại y nguyên, đã bỏ chưa, số dòng tiền đã trừ vào).
+ 'ods', (select coalesce(json_agg(json_build_object('req', r.req_id, 'amt', r.goods_amount, 'ar', r.arisen_on, 'due', r.due_on, 'void', r.voided_at is not null,
+            'na', (select count(*) from public.payment_allocations a where a.receivable_id = r.id)) order by r.created_at), '[]')
+          from public.receivables r where r.customer_id = cid and r.source_kind = 'opening' and r.req_id is not null)
 ) $$;
 
 -- Các quy tắc phía máy chủ cho một khách. Trả danh sách vi phạm: [{r: mã quy tắc, d: chi tiết}].
@@ -65,6 +69,32 @@ v as (
     from rb where voided_at is null and (goods_due < 0 or surcharge_due < 0 or goods_paid < 0 or surcharge_paid < 0 or goods_outstanding < 0 or surcharge_outstanding < 0)
   union all
   select 'R1_so_am', format('khoản nợ đã bỏ %s còn tiền đã trừ %s', id, goods_paid + surcharge_paid) from rb where voided_at is not null and goods_paid + surcharge_paid <> 0
+  union all
+  -- R16 (21/12/2026, nợ đầu kỳ): khoản đã bỏ tính 0 (phải thu, còn nợ) và không còn dòng tiền phân bổ nào (đọc thẳng bảng phân bổ);
+  -- khoản nợ đầu kỳ còn hiệu lực: phải thu đúng số đã ghi, không thu thêm; mỗi mã lần ghi chỉ một khoản.
+  select 'R16_khoan_da_bo', format('khoản nợ đã bỏ %s (%s): phải thu %s, còn nợ %s, dòng phân bổ %s / %s đ', rb.id, rb.source_kind, rb.goods_due + rb.surcharge_due,
+         rb.total_outstanding, (select count(*) from public.payment_allocations a where a.receivable_id = rb.id),
+         (select coalesce(sum(a.goods_part + a.surcharge_part), 0) from public.payment_allocations a where a.receivable_id = rb.id))
+    from rb where rb.voided_at is not null and (rb.goods_due + rb.surcharge_due <> 0 or rb.total_outstanding <> 0
+      or (rb.source_kind = 'opening' and exists (select 1 from public.payment_allocations a where a.receivable_id = rb.id)))
+  union all
+  select 'R16_no_dau_ky', format('khoản nợ đầu kỳ %s: ghi %s + %s, phải thu %s + %s', r.id, r.goods_amount, r.surcharge_amount, rb.goods_due, rb.surcharge_due)
+    from public.receivables r join rb on rb.id = r.id
+   where r.source_kind = 'opening' and r.voided_at is null and (rb.goods_due <> r.goods_amount or rb.surcharge_due <> 0 or r.surcharge_amount <> 0)
+  union all
+  select 'R16_ma_lan_ghi', format('mã lần ghi %s có %s khoản nợ', req_id, count(*)) from public.receivables where customer_id = cid and req_id is not null
+   group by req_id having count(*) > 1
+  union all
+  -- R17 (21/12/2026): tổng nợ của khách = tổng phải thu các khoản còn hiệu lực − tiền đã phân bổ (đọc thẳng bảng phân bổ), từng khoản và cả khách.
+  select 'R17_tong_no', format('khoản nợ %s (%s): phải thu %s − đã phân bổ %s ≠ còn nợ %s', rb.id, rb.source_kind, rb.goods_due + rb.surcharge_due, x.s, rb.total_outstanding)
+    from rb cross join lateral (select coalesce(sum(a.goods_part + a.surcharge_part), 0) s from public.payment_allocations a where a.receivable_id = rb.id) x
+   where rb.voided_at is null and rb.goods_due + rb.surcharge_due - x.s <> rb.total_outstanding
+  union all
+  select 'R17_tong_no', format('cả khách: phải thu %s − đã phân bổ %s ≠ tổng còn nợ %s', d, a, o) from (
+    select coalesce(sum(rb.goods_due + rb.surcharge_due), 0) d, coalesce(sum(rb.total_outstanding), 0) o,
+           (select coalesce(sum(a.goods_part + a.surcharge_part), 0) from public.payment_allocations a join public.receivables r on r.id = a.receivable_id
+             where r.customer_id = cid and r.voided_at is null) a
+      from rb where rb.voided_at is null) t where d - a <> o
   union all
   -- R2 mỗi khoản thu: đã trừ vào nợ không âm, không quá số tiền; khoản chưa xác nhận không trừ gì.
   select 'R2_khoan_thu', format('khoản thu %s (%s, %s): số tiền %s, đã trừ nợ %s', id, status, case when is_deposit then 'cọc' else 'thường' end, amount, used)

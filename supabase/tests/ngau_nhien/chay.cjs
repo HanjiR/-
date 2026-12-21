@@ -64,6 +64,28 @@ function shipJson(R) {
 const shipVi = s => !s ? "" : s.payer_case === "customer_paid" ? ", cước: khách tự trả nhà xe" : `, cước: ${s.payer_case === "shop_billed" ? "HH86 trả hộ, khách chịu" : "HH86 chịu"} ${money(s.amount)}`;
 const pick = (R, a) => a[Math.floor(R() * a.length)];
 
+// Nợ đầu kỳ: nguồn và ghi chú bằng chứng cố định để gửi lại y nguyên được; ngày phát sinh trước mọi đơn (đơn giao hôm nay).
+const odSend = (q, amt, ar, due, expect, what) => ({ t: expect === "od_new" ? "ghi_no_dau_ky" : "gui_lai_no_dau_ky", role: "owner", od: { expect, q },
+  desc: `Chủ: ${what} (nợ đầu kỳ ${money(amt)}, phát sinh ${ar}, hạn ${due})`,
+  sql: wrap("owner", `select public.hh86_ghi_no_dau_ky('{{${q}}}', '{{C}}', ${amt}, ${ar}::date, ${due}::date, 'bank', 'Sao kê ngày 01 (giả)', null);`) });
+function odNew(R, k, queue) {
+  const q = `q${k}`, amt = pick(R, [150000, 300000, 77777, 1000000, 45001]), d = 3 + Math.floor(R() * 60), g = pick(R, [0, 7, 30]);
+  const ar = `(private.vn_today() - ${d})`, due = `(private.vn_today() - ${d - g})`, op = odSend(q, amt, ar, due, "od_new", `ghi nợ đầu kỳ ${q}`);
+  const r = R();
+  if (r < 0.2) queue.push(() => odSend(q, amt, ar, due, "od_same", `gửi lại y nguyên mã ${q} (mất phản hồi)`));
+  else if (r < 0.3) queue.push(() => odSend(q, amt + 1000, ar, due, "od_conflict", `gửi lại mã ${q} với số tiền khác`));
+  return op;
+}
+// Bỏ khoản: máy chủ phải từ chối khi đã có dòng tiền trừ vào (HH86_OPENING_HAS_PAYMENT); đã bỏ thì gửi lại cùng lý do trả "đã bỏ",
+// lý do khác thì HH86_REQUEST_CONFLICT. Đúng / sai được kiểm theo trạng thái ngay trước thao tác (execOp).
+function odVoid(q, R, queue, why) {
+  why = why || "Ghi nhầm (giả)";
+  const r = R();
+  if (r < 0.25) queue.push(() => odVoid(q, R, [], why));
+  else if (r < 0.35) queue.push(() => odVoid(q, R, [], "Lý do khác (giả)"));
+  return { t: "bo_no_dau_ky", role: "owner", od: { expect: "void", q, why }, desc: `Chủ: bỏ khoản nợ đầu kỳ mã ${q} (lý do "${why}")`,
+    sql: wrap("owner", `select public.hh86_bo_no_dau_ky((select id from public.receivables where req_id = '{{${q}}}'), '${why}');`) };
+}
 function gen(R, st, env, seqNo, k, queue) {
   // Kịch bản nhiều bước (Codex b324109): các bước sau nằm trong hàng đợi, lấy ra trước mọi thao tác ngẫu nhiên.
   while (queue && queue.length) { const op = queue.shift()(k); if (op) return op; }
@@ -95,7 +117,7 @@ function gen(R, st, env, seqNo, k, queue) {
     return { t: "giao", role, desc: `${ROLE_VI[role]}: giao đơn ${T(o.id)}`, sql: wrap(role, `update public.orders set status = 'delivered' where id = '{{${T(o.id)}}}';`) }; });
   add(2, () => { const role = role3(), dep = R() < 0.25, amt = pick(R, [50000, 100000, 123457, 200001, 300000, 33333]);
     const oid = dep && deliv.length && R() < 0.5 ? T(pick(R, deliv).id) : !dep && deliv.length && R() < 0.3 ? T(pick(R, deliv).id) : null;
-    return { t: "thu_tien", role, desc: `${ROLE_VI[role]}: thu ${dep ? "tiền cọc" : "tiền"} ${money(amt)}${oid ? " (gắn đơn " + oid + ")" : ""} p${k}`,
+    return { t: "thu_tien", role, alloc: dep ? null : `p${k}`, desc: `${ROLE_VI[role]}: thu ${dep ? "tiền cọc" : "tiền"} ${money(amt)}${oid ? " (gắn đơn " + oid + ")" : ""} p${k}`,
       sql: wrap(role, `insert into public.payments (id, customer_id, amount, method, status, is_deposit, order_id) values ('{{p${k}}}', '{{C}}', ${amt}, '${R() < 0.5 ? "cash" : "transfer"}', 'confirmed', ${dep}, ${oid ? `'{{${oid}}}'` : "null"});`) }; });
   const dl = deliv.flatMap(o => linesOf(o.id));
   if (dl.length) {
@@ -298,6 +320,17 @@ function gen(R, st, env, seqNo, k, queue) {
     const o = deliv.length && R() < 0.7 ? T(pick(R, deliv).id) : null;
     return { t: "tru_coc", role, desc: `${ROLE_VI[role]}: trừ cọc ${T(d.id)} ${money(amt)}${o ? " vào đơn " + o : ""}`,
       sql: wrap(role, `insert into public.deposit_uses (id, payment_id, amount, order_id, status) values ('{{u${k}}}', '{{${T(d.id)}}}', ${amt}, ${o ? `'{{${o}}}'` : "null"}, 'approved');`) }; });
+  // ---------- Nợ đầu kỳ (21/12/2026): ghi qua hh86_ghi_no_dau_ky, bỏ khoản qua hh86_bo_no_dau_ky, gửi lại cùng mã lần ghi ----------
+  const ods = (st.ods || []).filter(x => T(x.req));
+  add(ods.length ? 0.4 : 0.8, () => odNew(R, k, queue));
+  if (ods.length) add(0.8, () => { const x = pick(R, ods), same = R() < 0.75;   // gửi lại cùng mã: y nguyên (trả khoản cũ) hoặc khác nội dung (bị từ chối)
+    return odSend(T(x.req), x.amt + (same ? 0 : pick(R, [1, 1000])), `'${x.ar}'`, `'${x.due}'`, same ? "od_same" : "od_conflict", `gửi lại ${same ? "y nguyên" : "khác số tiền"} mã ${T(x.req)}`); });
+  const live = ods.filter(x => !x.void);
+  if (live.length) add(1.2, () => odVoid(T(pick(R, live).req), R, queue));
+  if (live.length) add(0.6, () => { const x = pick(R, live), amt = pick(R, [50000, Math.max(1, Math.floor(x.amt / 2)), x.amt]);   // thu tiền rồi thử bỏ khoản (phải bị từ chối nếu đã trừ vào)
+    queue.push(() => odVoid(T(x.req), R, queue));
+    return { t: "thu_tien", role: "owner", alloc: `p${k}`, desc: `Chủ: thu tiền ${money(amt)} p${k} (không gắn đơn), rồi thử bỏ khoản nợ đầu kỳ ${T(x.req)}`,
+      sql: wrap("owner", `insert into public.payments (id, customer_id, amount, method, status, is_deposit, order_id) values ('{{p${k}}}', '{{C}}', ${amt}, 'cash', 'confirmed', false, null);`) }; });
   // Duyệt hoặc từ chối một việc đang chờ.
   const pend = [];
   st.pAdj.forEach(ids => { if (ids.every(i => T(i))) pend.push(["adj", ids]); });
@@ -313,7 +346,7 @@ function gen(R, st, env, seqNo, k, queue) {
       ref: `update public.refunds set status = '${yes ? "approved" : "rejected"}' where id in (${idl});`,
       can: yes ? `update public.orders set status = 'cancelled' where id in (${idl});` : `update public.orders set cancel_requested_at = null where id in (${idl});` }[kind];
     const what = { adj: "điều chỉnh", pay: "khoản thu", use: "trừ cọc", rev: "hủy việc giao", ref: "hoàn tiền", can: "xin hủy đơn" }[kind];
-    return { t: "duyet", role, desc: `${ROLE_VI[role]}: ${yes ? "duyệt" : "từ chối"} ${what} ${ids.map(T).join("+")}`, sql: wrap(role, sql) };
+    return { t: "duyet", role, alloc: kind === "pay" && yes ? T(ids[0]) : null, desc: `${ROLE_VI[role]}: ${yes ? "duyệt" : "từ chối"} ${what} ${ids.map(T).join("+")}`, sql: wrap(role, sql) };
   });
   const tot = opts.reduce((x, o) => x + o[0], 0);
   for (let tries = 0; tries < 5; tries++) {
@@ -399,6 +432,17 @@ async function execOp(pg, env, base, op) {
   let pcN = null;
   if (op.pc && base.D) { const c = base.D.customers.find(x => x.id === env.id("C")), lid = env.id(op.pc), o = c && c.orders.find(oo => oo.lines.some(l => l.id === lid));
     if (o) pcN = L.activePrices(o, lid).length; }
+  // R18 (21/12/2026): trạng thái ngay trước thao tác nợ đầu kỳ; R19: số còn nợ từng khoản trước khi ghi / duyệt khoản thu.
+  const cid = env.id("C");
+  let odPre = null, allocPre = null;
+  if (op.od) odPre = await pg.json(`select json_build_object('n', (select count(*) from public.receivables where customer_id = '${cid}' and source_kind = 'opening'),
+    'ex', exists (select 1 from public.receivables where req_id = '${env.id(op.od.q)}'),
+    'void', (select voided_at is not null from public.receivables where req_id = '${env.id(op.od.q)}'),
+    'why', (select void_reason from public.receivables where req_id = '${env.id(op.od.q)}'),
+    'na', (select count(*) from public.payment_allocations a join public.receivables r on r.id = a.receivable_id where r.req_id = '${env.id(op.od.q)}'))`);
+  if (op.alloc) allocPre = await pg.json(`select coalesce(json_agg(json_build_object('id', rb.id, 'o', rb.order_id, 'out', rb.total_outstanding, 'k', rb.source_kind)
+      order by rb.arisen_on, rv.created_at, rb.id), '[]')
+    from public.receivable_balances rb join public.receivables rv on rv.id = rb.id where rb.customer_id = '${cid}' and rb.total_outstanding > 0`);
   let r;
   if (op.conc) {
     // Hai phiên psql: phiên 1 mở giao dịch và bỏ dòng (chưa chốt), phiên 2 bỏ dòng (có thể phải chờ khóa); chốt phiên 1 rồi phiên 2.
@@ -429,6 +473,37 @@ async function execOp(pg, env, base, op) {
     }
   } else r = await pg.run(env.fill(op.sql));
   const v = (op.concV || []).map(d => ({ r: "R15_bo_dong_thoi", d }));
+  if (odPre) {
+    const q = op.od.q, x = op.od.expect, errs = [...r.err.matchAll(/ERROR:\s+(\S+)/g)].map(m => m[1]), rep = (r.out.match(/"repeat"\s*:\s*(true|false)/) || [])[1];
+    const post = await pg.json(`select json_build_object('n', (select count(*) from public.receivables where customer_id = '${cid}' and source_kind = 'opening'),
+      'void', (select voided_at is not null from public.receivables where req_id = '${env.id(q)}'))`);
+    const bad = d => v.push({ r: "R18_no_dau_ky", d: `${op.desc}: ${d} (lỗi: ${errs.join(", ") || "không"}; repeat: ${rep || "không"})` });
+    if (x === "od_new" && !odPre.ex && !errs.length && (post.n !== odPre.n + 1 || rep !== "false")) bad(`ghi mới: số khoản ${odPre.n} → ${post.n}`);
+    if (x === "od_same" && odPre.ex && (errs.length || rep !== "true" || post.n !== odPre.n)) bad(`gửi lại y nguyên: số khoản ${odPre.n} → ${post.n}`);
+    if (x === "od_conflict" && odPre.ex && (!errs.includes("HH86_REQUEST_CONFLICT") || post.n !== odPre.n)) bad(`gửi lại khác nội dung phải bị từ chối; số khoản ${odPre.n} → ${post.n}`);
+    if (x === "void" && odPre.ex) {
+      if (odPre.void && odPre.why === op.od.why && (errs.length || rep !== "true")) bad("bỏ lại cùng lý do phải trả \"đã bỏ\"");
+      if (odPre.void && odPre.why !== op.od.why && !errs.includes("HH86_REQUEST_CONFLICT")) bad("bỏ lại khác lý do phải bị từ chối");
+      if (!odPre.void && Number(odPre.na) > 0 && (!errs.includes("HH86_OPENING_HAS_PAYMENT") || post.void)) bad(`đã có ${odPre.na} dòng tiền trừ vào mà ${post.void ? "vẫn bỏ được" : "không báo đúng lỗi"}`);
+      if (!odPre.void && Number(odPre.na) === 0 && (errs.length || !post.void || rep !== "false")) bad("chưa có tiền trừ vào mà không bỏ được");
+    }
+  }
+  if (allocPre) {
+    // R19: tiền của khoản thu trừ khoản nợ của đơn được chỉ định trước, rồi nợ cũ nhất (ngày phát sinh, giờ ghi; kể cả nợ đầu kỳ).
+    const pid = env.id(op.alloc);
+    const got = await pg.json(`select json_build_object('pay', (select row_to_json(p) from (select order_id, amount, status, is_deposit from public.payments where id = '${pid}') p),
+      'a', (select coalesce(json_object_agg(receivable_id, s), '{}') from (select receivable_id, sum(goods_part + surcharge_part) s from public.payment_allocations where payment_id = '${pid}' group by receivable_id) z))`);
+    const A = got.a || {}, X = Object.values(A).reduce((t, n) => t + Number(n), 0);
+    if (got.pay && X > 0) {
+      const ord = allocPre.filter(b => got.pay.order_id && b.o === got.pay.order_id).concat(allocPre.filter(b => !(got.pay.order_id && b.o === got.pay.order_id)));
+      const want = {}; let rem = X;
+      ord.forEach(b => { if (rem <= 0) return; const x = Math.min(rem, Number(b.out)); want[b.id] = x; rem -= x; });
+      const ids = new Set([...Object.keys(want), ...Object.keys(A)]), tag = id => { const b = allocPre.find(z => z.id === id); return b ? `${b.k}${b.o ? " " + (env.tok(b.o) || "") : ""}` : "khoản mới"; };
+      const diff = [...ids].filter(id => Number(A[id] || 0) !== Number(want[id] || 0));
+      if (rem > 0 || X > Number(got.pay.amount) || diff.length)
+        v.push({ r: "R19_thu_tu_tru_no", d: `${op.desc}: trừ ${X} đ; ${diff.map(id => `${tag(id)}: máy chủ ${A[id] || 0}, đúng thứ tự ${want[id] || 0}`).join("; ") || "vượt số nợ / số tiền"}` });
+    }
+  }
   if (pcN !== null) {
     const mixed = /HH86_PRICE_CHANGE_MIXED/.test(r.err), rej = /ERROR:\s+HH86_/.test(r.err);
     if (pcN <= 1 && mixed) v.push({ r: "R12_doi_gia_nhieu_muc", d: `dòng ${op.pc} có ${pcN} mức giá đã duyệt mà máy chủ chặn vì nhiều mức giá` });
@@ -469,6 +544,8 @@ async function genSeq(pg, seed) {
   await pg.run(`select nn.khach('${env.id("C")}', ${bp});`);
   await check(pg, env, base);
   const n = 6 + Math.floor(R() * 15), ops = [], found = [], errs = [], queue = [];
+  // 21/12/2026: khoảng một nửa số khách có 1–2 khoản nợ đầu kỳ ngay đầu chuỗi (ngày phát sinh trước mọi đơn).
+  if (R() < 0.5) { const m = R() < 0.6 ? 1 : 2; for (let i = 0; i < m; i++) queue.push(k => odNew(R, k, queue)); }
   for (let k = 1; k <= n || (queue.length && k <= n + 6); k++) {
     const st = await pg.json(`select nn.trang_thai('${env.id("C")}')`);
     const op = gen(R, st, env, seed, k, queue); if (!op) continue;
