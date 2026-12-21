@@ -736,7 +736,7 @@ window.HH86_MESSAGES = {
   "pend.v.qty": "Số lượng: {v}",
   "pend.v.line": "Mặt hàng: {v}",
   "pend.v.ship": "Cước: {v}",
-  "write.reconciledSafe": "Đã tải lại số mới từ máy chủ (ô này đã cập nhật). Kiểm tra hồ sơ khách: khoản vừa rồi đã có thì đóng ô. Bấm ghi lại trong ô này không tạo khoản trùng.",
+  "write.reconciledClosed": "Đã tải lại số mới từ máy chủ nên ô ghi tiền đang mở đã đóng. Kiểm tra các khoản bên dưới, rồi mở lại ô để ghi theo số mới.",
   "write.reconciling": "Đang tải lại để đối chiếu khoản vừa ghi chưa rõ. Đợi tải xong, kiểm tra hồ sơ khách rồi mới ghi.",
   "write.earlier": "các bước ở lần lưu trước",
   "oform.partialLocked": "Không lưu lại trên ô này (sẽ ghi lại phần đã ghi): đang tải lại số mới từ máy chủ.",

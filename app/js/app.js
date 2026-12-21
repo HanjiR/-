@@ -831,7 +831,11 @@
   const snapReq = sn => sn && sn.body ? (sn.body.req_id || sn.body.p_req || null) : null;
   const pendMine = sn => { const cur = pend[sn.key]; return !!cur && (cur === sn || (snapReq(cur) !== null && snapReq(cur) === snapReq(sn))); };
   const pendClearMine = sn => { if (pendMine(sn)) delete pend[sn.key]; };
-  const pendDrop = dlg => Object.keys(pend).forEach(k => { if (pend[k] && pend[k].dlg === dlg) delete pend[k]; });
+  // Codex 079417e..aa5488b mục 1: mở ô mới chỉ bỏ bản chụp của lần ghi ĐÃ XONG lượt gửi (chưa rõ, ô cũ đã đóng). Lần ghi đang gửi
+  // (flying) không bị xóa ở đây: chỉ phản hồi của đúng mã lần ghi đó mới xóa nó (pendSend / moneyPend.run).
+  const pendDrop = dlg => Object.keys(pend).forEach(k => { if (pend[k] && pend[k].dlg === dlg && !pend[k].flying) delete pend[k]; });
+  // Ô đang có lần ghi đang gửi hoặc đang chờ (bản chụp cùng mã lần ghi với ô).
+  const dlgBusy = dlg => Object.values(pend).some(sn => sn && sn.dlg === dlg && snapReq(sn) !== null && snapReq(sn) === $(dlg).dataset.reqId);
   // Thất bại CHẮC CHẮN: máy chủ đã xử lý và trả lời bằng mã lỗi của PostgreSQL (5 ký tự) hoặc PostgREST (PGRST…), không ghi gì.
   const certainFail = er => !!er && typeof er === "object" && !(er instanceof StaleSession) && writeStatusOf(er) === "failed"
     && /^([0-9A-Z]{5}|PGRST\d+)$/.test(String(er.code || ""));
@@ -882,6 +886,10 @@
   // "Có thể trùng với khoản … lúc …. Vẫn ghi?"; "Vẫn ghi" gửi lại CÙNG mã lần ghi với dup_ok = true; "Không ghi" thì không ghi gì.
   async function pendSend(snap, resend) {
     pend[snap.key] = snap;
+    snap.flying = true;
+    try { return await pendSendLoop(snap); } finally { snap.flying = false; }
+  }
+  async function pendSendLoop(snap) {
     for (;;) {
       try {
         const r = snap.kind === "rpc" ? await mustW(sb.rpc(snap.fn, snap.body), snap.need) : await insertOnce(snap.table, snap.body, snap.sel);
@@ -992,13 +1000,14 @@
         const own = () => $(dlg).dataset.reqId === snap.body.req_id;
         try {
           const res = await pendSend(snap, resend);
-          if (!own()) { await reloadAll(); return; }
+          if (!own()) { pendClearMine(snap); await reloadAll(); return; }
           pendUnlock($(dlg).querySelector("form")); delete $(dlg).dataset.pendKey;
           $(dlg).hidden = true;
           await cfg.done(snap, res);
         } catch (er) {
           if (er instanceof StaleSession) return;
-          if (!own()) { if (!certainFail(er)) reloadAll({ status: "unknown", error: er }); return; }
+          // Phản hồi của lần ghi mà ô đã đóng (ô đang mở là lần ghi khác): bỏ bản chụp của ĐÚNG mã này, chỉ tải lại số, không đụng ô.
+          if (!own()) { pendClearMine(snap); reloadAll(certainFail(er) ? undefined : { status: "unknown", error: er }); return; }
           if (pendMine(snap)) {
             snap.msg = resend ? t("pend.stillUnknown") : cfg.unknownText(snap);
             pend[snap.key] = snap; pendSave();
@@ -1039,7 +1048,7 @@
       $(saveId).disabled = true;
       if (errId) { $(errId).textContent = od.syncErr ? t("od.syncFailed", { reason: od.syncErr }) : t("od.payLocked"); $(errId).hidden = false; }
       // Kiểm ngay nếu chưa có lượt kiểm nào đang chạy hoặc đã hẹn; lần kiểm trước lỗi thì không tự kiểm lại liên tục (chờ nút "Kiểm lại").
-      if (!odFlying(cid) && !od.syncErr && !od.checking && !od.recheck) odSyncCheck();
+      if (!odFlying(cid) && !od.syncErr && !od.checking) odSyncCheck();
       return;
     }
     if (!reconciling) return;
@@ -1055,32 +1064,22 @@
       refreshMoneyDialogs();
     });
   }
-  // Đối chiếu xong: ô ghi tiền còn mở thì cập nhật theo số mới. Ô đang khóa (lần ghi chưa rõ) VẪN KHÓA, giữ nguyên bản chụp;
-  // ô không khóa thì mở khóa nút, giữ số đang nhập.
+  // Đối chiếu xong (Codex 079417e..aa5488b mục 1: không vẽ lại ô, không gọi lại openPay / openDuse / openRefund):
+  // - ô đang có lần ghi chờ (chưa rõ): giữ nguyên bản chụp, mã và khóa; chỉ vẽ lại thanh khóa (các khoản gần nhất) và lời báo;
+  // - ô có lần ghi đang gửi: không đụng;
+  // - ô không có lần ghi nào (mở trong lúc đối chiếu, nút ghi đang khóa): đóng, báo ở hồ sơ khách; mở lại thì ô tự điền theo số mới.
   function refreshMoneyDialogs() {
-    const keepVals = ids => Object.fromEntries(ids.map(id => [id, $(id).value]));
-    const putVals = v => Object.entries(v).forEach(([id, x]) => { const e = $(id); if (e.tagName !== "SELECT" || [...e.options].some(o => o.value === x)) e.value = x; });
     for (const dlg of ["pay", "duse", "refund"]) {
       if ($(dlg).hidden) continue;
       const snap = pendOf($(dlg).dataset.pendKey);
-      if (snap) { PEND[dlg].show(snap, t("pend.reconciled")); continue; }
-      const id = $(dlg).dataset.id, c = findCustomer(id);
-      if (!c) { $(dlg).hidden = true; continue; }
-      if (dlg === "pay") {
-        const v = keepVals(["pay-amount", "pay-target", "pay-date"]), m = methodOf("pay-method"), rq = $("pay").dataset.reqId;
-        openPay(id, $("pay").dataset.mode);
-        $("pay").dataset.reqId = rq; putVals(v); setMethod("pay-method", m); payHint();
-      } else if (dlg === "duse") {
-        if (!depositsOf(id).some(d => d.held - d.pending > 0)) { $("duse").hidden = true; continue; }
-        const v = keepVals(["duse-from", "duse-order"]), amt = $("duse-amount").value, rq = $("duse").dataset.reqId;
-        openDuse(id); $("duse").dataset.reqId = rq; putVals(v); duseFrom(); $("duse-amount").value = amt;
-      } else {
-        if (!refundSources(c).length) { $("refund").hidden = true; continue; }
-        const v = keepVals(["refund-from", "refund-method", "refund-reason", "refund-note"]), amt = $("refund-amount").value, rq = $("refund").dataset.reqId;
-        openRefund(id); $("refund").dataset.reqId = rq; putVals(v); refundFrom(); $("refund-amount").value = amt; refundHint();
+      if (snap) {   // chỉ vẽ lại thanh khóa (các khoản gần nhất theo số mới), giữ nguyên ô và mã lần ghi
+        if (!snap.flying) pendLock($(dlg).querySelector("form"), snap, false);
+        $(dlg + "-error").textContent = t("pend.reconciled"); $(dlg + "-error").hidden = false; continue;
       }
-      if ($(dlg + "-save").disabled) continue;   // vẫn khóa (lệnh bỏ khoản nợ đầu kỳ chưa đối chiếu): giữ lời báo khóa
-      $(dlg + "-error").textContent = t("write.reconciledSafe"); $(dlg + "-error").hidden = false;
+      if (dlgBusy(dlg)) continue;
+      const cid = $(dlg).dataset.id;
+      $(dlg).hidden = true;
+      if (findCustomer(cid)) openCustomer(cid, t("write.reconciledClosed"));
     }
   }
   // Hai nút của thanh khóa (mọi ô). Bắt ở pha bắt sớm để các trình xử lý của từng ô không chạy (ô đang khóa).
@@ -4468,7 +4467,7 @@
   const OD_COLS = "id, customer_id, goods_amount, arisen_on, due_on, note, evidence_source, evidence_note, voided_at, void_reason, created_at, created_by";
   const odBlank = () => ({ cid: "", amount: "", arisen: "", due: "", src: "", ev: "", note: "", reqId: newReqId() });
   // carry: lần ghi xong khi chủ đang ở màn khác: giữ lời báo (và ô) để thấy khi quay lại.
-  const od = { form: null, rows: null, loading: false, error: "", notice: "", busy: false, edit: null, ef: null, voidId: null, voidReason: "", carry: false, hl: null, bal: null, seq: 0, sync: new Map(), syncGen: 0, syncErr: "", checking: null, recheck: null, locked: null };
+  const od = { form: null, rows: null, loading: false, error: "", notice: "", busy: false, edit: null, ef: null, voidId: null, voidReason: "", carry: false, hl: null, bal: null, seq: 0, sync: new Map(), syncGen: 0, syncErr: "", checking: null, locked: null };
   const odSrcName = s => OD_SRC.includes(s) ? t("od.src." + s) : t("od.srcNone");
   const odSrcOptions = sel => `<option value="">${t("od.pickSrc")}</option>` + OD_SRC.map(s => `<option value="${s}"${s === sel ? " selected" : ""}>${t("od.src." + s)}</option>`).join("");
   // Codex 5f69f6f..0905f78 mục 2, 5: rời màn KHÔNG bỏ lần ghi đang gửi hoặc chưa rõ (bản chụp pend.od giữ mã lần ghi và nội dung);
@@ -4537,7 +4536,7 @@
   // (giao dịch còn chạy sau khi mất phản hồi đã bị máy chủ dừng; mặc định của máy chủ dừng câu lệnh sau vài giây). Mỗi lần hết theo dõi thì
   // cập nhật hồ sơ khách, bảng chi tiết và ô ghi tiền đang mở. syncGen tăng mỗi lần lệnh bỏ đổi trạng thái: lượt đối chiếu bắt đầu trước
   // đó không được dùng để mở khóa.
-  const OD_SETTLE = 60000, OD_RECHECK = 3000;
+  const OD_SETTLE = 60000;
   const odHeld = cid => [...od.sync.values()].some(x => x.cid === cid);
   const odFlying = cid => [...od.sync.values()].some(x => x.cid === cid && x.fly);
   function odSyncDone(bal) {
@@ -4545,15 +4544,12 @@
     (bal || []).forEach(b => { const x = od.sync.get(b.id); if (!x || x.fly) return; if (b.voided_at || now - x.at > OD_SETTLE) od.sync.delete(b.id); });
     od.syncErr = "";
     odRefreshOpen();
-    // Còn lệnh chưa thấy có hiệu lực (giao dịch có thể còn chạy): tự đọc lại sau ít giây, để ô đang khóa mở ra khi có kết quả.
-    if ([...od.sync.values()].some(x => !x.fly) && !od.recheck) od.recheck = setTimeout(() => { od.recheck = null; odSyncCheck(); }, OD_RECHECK);
   }
   // Số dư dùng chung vừa đổi: hồ sơ khách, bảng chi tiết (Cần thu hôm nay / Tổng nợ) và ô ghi tiền đang mở hiện số mới.
   function odRefreshOpen() {
     if (!D) return;
     if (!$("sheet").hidden && sheetState.customerId && findCustomer(sheetState.customerId)) renderSheet();
     if (!$("tdetail").hidden && $("tdetail").dataset.kind) openDetail($("tdetail").dataset.kind);
-    refreshMoneyDialogs();
   }
   // Mở màn có số dư (Hôm nay, Khách, Báo cáo, Đối chiếu) hoặc mở ô ghi tiền đang khóa: đọc lại các khoản còn theo dõi; khác số dư dùng chung
   // thì tải lại toàn bộ công nợ. Không đọc được thì GIỮ khóa và báo (không im lặng).
@@ -4573,7 +4569,6 @@
         od.syncErr = reason(er);
         $("data-error").innerHTML = `${esc(t("od.syncFailed", { reason: od.syncErr }))} <button type="button" class="secondary" data-od-recheck>${esc(t("od.recheck"))}</button>`;
         $("data-error").hidden = false;
-        refreshMoneyDialogs();
       } finally { od.checking = null; }
     })();
     return od.checking;
@@ -4775,7 +4770,6 @@
     // Codex e033447..079417e mục 2: từ lúc gửi, ô ghi tiền trừ nợ của khách này khóa (kể cả khi chủ chuyển màn trước khi lệnh bỏ xong).
     const had = od.sync.get(id);
     od.sync.set(id, { cid: r.customer_id, fly: true, at: 0 }); od.syncGen++;
-    refreshMoneyDialogs();
     try {
       await mustW(sb.rpc("hh86_bo_no_dau_ky", { p_id: id, p_reason: why }), ["status", "repeat"]);
       const c = findCustomer(r.customer_id);
