@@ -4438,17 +4438,20 @@
   const OD_SRC = ["bank", "zalo", "delivery_note"];
   const OD_COLS = "id, customer_id, goods_amount, arisen_on, due_on, note, evidence_source, evidence_note, voided_at, void_reason, created_at, created_by";
   const odBlank = () => ({ cid: "", amount: "", arisen: "", due: "", src: "", ev: "", note: "", reqId: newReqId() });
-  const od = { form: null, rows: null, loading: false, error: "", notice: "", busy: false, edit: null, ef: null, voidId: null, voidReason: "" };
+  // carry: lần ghi xong khi chủ đang ở màn khác: giữ lời báo (và ô) để thấy khi quay lại.
+  const od = { form: null, rows: null, loading: false, error: "", notice: "", busy: false, edit: null, ef: null, voidId: null, voidReason: "", carry: false };
   const odSrcName = s => OD_SRC.includes(s) ? t("od.src." + s) : t("od.srcNone");
   const odSrcOptions = sel => `<option value="">${t("od.pickSrc")}</option>` + OD_SRC.map(s => `<option value="${s}"${s === sel ? " selected" : ""}>${t("od.src." + s)}</option>`).join("");
+  // Codex 5f69f6f..0905f78 mục 2, 5: rời màn KHÔNG bỏ lần ghi đang gửi hoặc chưa rõ (bản chụp pend.od giữ mã lần ghi và nội dung);
+  // quay lại thì ô khóa với đúng nội dung đó, gửi lại đúng mã đó. Chỉ khi không còn lần ghi nào mới mở ô trống.
   function odLeave() {
-    pendDrop("od");
-    od.form = null; od.edit = null; od.ef = null; od.voidId = null; od.voidReason = ""; od.error = ""; od.notice = "";
+    od.edit = null; od.ef = null; od.voidId = null; od.voidReason = "";
   }
   function openOpening() {
     if (!isOwner()) return show("today");
-    pendDrop("od");
-    od.form = odBlank(); od.error = ""; od.notice = ""; od.edit = null; od.ef = null; od.voidId = null; od.voidReason = "";
+    if (!od.carry && !od.busy && !pend.od) { od.form = odBlank(); od.error = ""; od.notice = ""; }
+    if (!od.form) od.form = odBlank();
+    od.carry = false; od.edit = null; od.ef = null; od.voidId = null; od.voidReason = "";
     renderOpening();
     loadOpening();
   }
@@ -4554,29 +4557,34 @@
         ["od.v.dates", t("od.rowDates", { arisen: fmtDate(f.arisen), due: fmtDate(f.due) })], ["pend.v.source", odSrcName(f.src) + " · " + ev]].concat(note ? [["pend.v.note", note]] : []) };
     return PEND.od.run(snap, false);
   }
+  // Ô đang mở có còn là ô của lần ghi này không (chủ có thể đã rời màn rồi quay lại).
+  const odMine = snap => !!od.form && od.form.reqId === snap.body.p_req;
   PEND.od = {
     show() { show("opening"); },
     async run(snap, resend) {
       od.busy = true; od.error = ""; od.notice = ""; renderOpening();
+      let reload = true;
       try {
         const res = await pendSend(snap, resend);
-        od.form = odBlank();
+        if (odMine(snap) || !od.form) od.form = odBlank();
         await reloadAll();
         od.notice = t(res && res.repeat ? "od.addedRepeat" : "od.added", { name: snap.ctx.name, amount: money(snap.ctx.amount) });
       } catch (er) {
-        if (er instanceof StaleSession) return;
+        if (er instanceof StaleSession) { reload = false; return; }
         if (pend.od) {
           od.error = resend ? t("pend.stillUnknown") : t("od.unknown", { name: snap.ctx.name, amount: money(snap.ctx.amount) });
-          od.busy = false;
+          reload = false;
           reloadAll({ status: "unknown", error: er }).then(() => { if (state.screen === "opening") loadOpening(); });
-          return renderOpening();
+          return;
         }
         od.error = t("od.failed", { reason: reason(er) });
-        od.form.reqId = newReqId();   // thất bại chắc chắn: lần sau là lần ghi mới
+        // Thất bại chắc chắn: lần sau là lần ghi mới. Giữ nội dung đã nhập (ô đã đóng khi rời màn thì lấy lại từ bản chụp).
+        if (odMine(snap) || !od.form) od.form = Object.assign({}, snap.ctx.form, { reqId: newReqId() });
+      } finally {
+        od.busy = false;
+        if (state.screen === "opening") renderOpening(); else od.carry = true;
       }
-      od.busy = false;
-      renderOpening();
-      loadOpening();
+      if (reload) loadOpening();
     },
     async close() {
       pendClear("od"); od.form = odBlank(); od.error = ""; od.notice = "";
@@ -4604,8 +4612,7 @@
       if (er instanceof StaleSession) return;
       od.error = certainFail(er) ? t("od.editFailed", { reason: reason(er) }) : t("od.editUnknown");
       if (!certainFail(er)) { od.edit = null; od.ef = null; reloadAll({ status: "unknown", error: er }); }
-    }
-    od.busy = false;
+    } finally { od.busy = false; }
     await loadOpening();
   }
   // Bỏ khoản ghi nhầm: hàm máy chủ, bắt buộc lý do. Gửi lại cùng lý do không bỏ hai lần (máy chủ trả "đã bỏ"), nên chưa rõ thì giữ ô
@@ -4628,8 +4635,7 @@
       od.error = certainFail(er) ? t("od.voidFailed", { reason: reason(er) }) : t("od.voidUnknown");
       // Codex 5f69f6f..0905f78 mục 1: chưa rõ thì có thể máy chủ đã bỏ: tải lại toàn bộ công nợ như khi thành công.
       if (!certainFail(er)) await reloadAll({ status: "unknown", error: er });
-    }
-    od.busy = false;
+    } finally { od.busy = false; }
     await loadOpening();
   }
   function onOpeningClick(e) {

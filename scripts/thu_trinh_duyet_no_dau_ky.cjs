@@ -282,6 +282,56 @@ CASES.mat_phan_hoi_khi_bo = async browser => {
   await pg.close();
 };
 
+// Mục 2, 5: đang lưu thì rời màn rồi quay lại: lần ghi vẫn giữ (mã, nội dung), ô khóa; mất phản hồi thì gửi lại đúng mã cũ;
+// không kẹt nút Lưu.
+const reopen = async b => {
+  await b.pg.click("#opening-back"); await b.pg.waitForSelector("#screen-report:not([hidden])");
+  await b.pg.click('#report-tools [data-go="opening"]'); await b.pg.waitForSelector("#screen-opening:not([hidden])");
+};
+const enter = async b => { await b.pg.click('#report-tools [data-go="opening"]'); await b.pg.waitForSelector("#screen-opening:not([hidden])"); };
+const leave = async b => { await b.pg.click("#opening-back"); await b.pg.waitForSelector("#screen-report:not([hidden])"); };
+CASES.roi_man_khi_dang_luu = async browser => {
+  const R = "[rời màn khi đang lưu]";
+  const b = await boot(browser, "owner", { rows: [], paid: {} });
+  const { pg, ctl, rpc, rows, txt, settle } = b;
+  await b.openScreen();
+  await b.fill("c1", 500000, addDays(today, -20), addDays(today, -13), "bank", "Sao kê ngày 01 (giả)", "");
+  ctl.addDelay = 1500; ctl.dropAdd = true;
+  await pg.click("[data-od-add]"); await pg.waitForTimeout(200);
+  await reopen(b); await pg.waitForTimeout(150);
+  ok(`${R} quay lại khi đang gửi: ô khóa, giữ đúng nội dung`, !!(await pg.$('#od-add [data-pend-bar="od"]')) && (await pg.$eval("#od-amount", e => e.value)) === "500000"
+    && await pg.$eval("#od-amount", e => e.disabled) && (await pg.$eval("#od-cid", e => e.value)) === "c1");
+  await pg.waitForSelector("[data-od-error]", { timeout: 5000 }).catch(() => null);
+  ok(`${R} mất phản hồi: báo chưa rõ, ô vẫn khóa`, /Chưa rõ khoản nợ đầu kỳ 500\.000/.test(await txt("[data-od-error]") || "") && await pg.$eval("#od-amount", e => e.disabled), await txt("[data-od-error]"));
+  await leave(b); await pg.waitForTimeout(300); await enter(b); await settle();
+  ok(`${R} rời màn lần nữa rồi vào: ô vẫn khóa, còn nút gửi lại`, !!(await pg.$('[data-pend-resend="od"]')) && (await pg.$eval("#od-amount", e => e.value)) === "500000");
+  ctl.addDelay = 0;
+  await pg.click('[data-pend-resend="od"]'); await settle();
+  const g = rpc.filter(x => x.fn === "hh86_ghi_no_dau_ky");
+  ok(`${R} gửi lại đúng mã cũ, y nguyên nội dung`, g.length === 2 && JSON.stringify(g[0].a) === JSON.stringify(g[1].a), g);
+  ok(`${R} máy chủ chỉ có 1 khoản`, rows.filter(r => r.customer_id === "c1").length === 1);
+  ok(`${R} báo đã lưu ở lần bấm trước; nút Lưu không kẹt, ô trống mở`, /đã được lưu ở lần bấm trước/.test(await txt("[data-od-notice]") || "")
+    && !(await pg.$eval("[data-od-add]", e => e.disabled)) && !(await pg.$eval("#od-amount", e => e.disabled)) && (await pg.$eval("#od-amount", e => e.value)) === "");
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
+  await pg.close();
+};
+CASES.roi_man_den_khi_xong = async browser => {
+  const R = "[rời màn đến khi lưu xong]";
+  const b = await boot(browser, "owner", { rows: [], paid: {} });
+  const { pg, ctl, rpc, rows, txt, settle } = b;
+  await b.openScreen();
+  await b.fill("c2", 70000, addDays(today, -20), addDays(today, -13), "zalo", "Tin nhắn ngày 04 (giả)", "");
+  ctl.addDelay = 800;
+  await pg.click("[data-od-add]"); await pg.waitForTimeout(100);
+  await leave(b); await pg.waitForTimeout(1500); await enter(b); await settle();
+  ok(`${R} quay lại: thấy lời báo đã lưu`, /Đã lưu khoản nợ đầu kỳ 70\.000/.test(await txt("[data-od-notice]") || ""), await txt("[data-od-notice]"));
+  ok(`${R} nút Lưu không kẹt, ô trống mở`, !(await pg.$eval("[data-od-add]", e => e.disabled)) && !(await pg.$eval("#od-amount", e => e.disabled))
+    && (await pg.$eval("#od-amount", e => e.value)) === "" && !(await pg.$('[data-pend-bar="od"]')));
+  ok(`${R} 1 lần gửi, 1 khoản`, rpc.filter(x => x.fn === "hh86_ghi_no_dau_ky").length === 1 && rows.length === 1);
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
+  await pg.close();
+};
+
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
@@ -290,7 +340,7 @@ CASES.mat_phan_hoi_khi_bo = async browser => {
   catch (e) { fail++; console.log("LỖI:", e.message); }
   for (const [name, fn] of Object.entries(CASES)) {
     if (only && !only.includes(name)) continue;
-    try { await fn(browser); } catch (e) { fail++; console.log(`LỖI (${name}):`, e.message.split("\n")[0]); }
+    try { await fn(browser); } catch (e) { fail++; console.log(`LỖI (${name}):`, process.env.DBG ? e.message : e.message.split("\n")[0]); }
   }
   await browser.close(); srv.close();
   console.log(`Nợ đầu kỳ (trình duyệt): ${pass} đạt, ${fail} không đạt`);
