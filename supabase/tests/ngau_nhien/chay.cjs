@@ -322,26 +322,30 @@ function gen(R, st, env, seqNo, k, queue) {
       sql: wrap(role, `insert into public.deposit_uses (id, payment_id, amount, order_id, status) values ('{{u${k}}}', '{{${T(d.id)}}}', ${amt}, ${o ? `'{{${o}}}'` : "null"}, 'approved');`) }; });
   // ---------- Số dư lúc mở ô (21/12/2026, migration 20261222400000): ghi tiền có mã lần ghi, gửi so_du_luc_mo đúng / lệch / thiếu;
   // đôi khi gửi lại cùng mã (y nguyên nội dung) với số dư khác. Kiểm ở R20 (execOp). __SD__ = số dư thật lúc chạy + độ lệch.
+  // Codex 6731abf..c065b3c lỗi 3: hoàn từ cọc (refd) gửi thêm số cọc còn lại của khoản cọc (__CC__ = số thật + độ lệch).
   add(1.5, () => {
-    let kind = pick(R, ["pay", "pay", "dep", "duse", "ref"]);
-    if (kind === "duse" && !deps.length) kind = "pay";
+    let kind = pick(R, ["pay", "pay", "dep", "duse", "ref", "refd"]);
+    if ((kind === "duse" || kind === "refd") && !deps.length) kind = "pay";
     if (kind === "ref" && !(Number(st.credit) > 0)) kind = "dep";
-    const role = kind === "duse" || kind === "ref" ? pick(R, ["owner", "accountant"]) : role3();
+    const role = kind === "duse" || kind === "ref" || kind === "refd" ? pick(R, ["owner", "accountant"]) : role3();
     const x = R(), delta = x < 0.55 ? 0 : x < 0.9 ? pick(R, [1, -1, 1000, -50000, 200000]) : null, dup = R() < 0.5, q = `q${k}`;
-    const amt = kind === "ref" ? pick(R, [10000, Math.max(1, Math.floor(Number(st.credit) / 2))]) : pick(R, [50000, 100000, 33333, 10000]);
-    const d = kind === "duse" ? pick(R, deps) : null;
+    const amt = kind === "ref" ? pick(R, [10000, Math.max(1, Math.floor(Number(st.credit) / 2))]) : kind === "refd" ? 1000 : pick(R, [50000, 100000, 33333, 10000]);
+    const d = kind === "duse" || kind === "refd" ? pick(R, deps) : null;
+    const y = R(), cc = kind !== "refd" ? undefined : y < 0.55 ? 0 : y < 0.9 ? pick(R, [1, -1, 1000, -500]) : null;
     const tail = `, req_id, so_du_luc_mo, dup_ok) values`, end = `'{{${q}}}', __SD__, ${dup})`;
     const sql = kind === "pay" || kind === "dep"
       ? `insert into public.payments (id, customer_id, amount, method, status, is_deposit${tail} ('{{p${k}}}', '{{C}}', ${amt}, 'cash', 'confirmed', ${kind === "dep"}, ${end};`
       : kind === "duse" ? `insert into public.deposit_uses (id, payment_id, amount, status${tail} ('{{u${k}}}', '{{${T(d.id)}}}', ${amt}, 'approved', ${end};`
+      : kind === "refd" ? `insert into public.refunds (id, customer_id, kind, payment_id, amount, method, reason, status, req_id, so_du_luc_mo, coc_con_luc_mo, dup_ok) values ('{{f${k}}}', '{{C}}', 'deposit', '{{${T(d.id)}}}', ${amt}, 'cash', 'Hoàn cọc giả', 'approved', '{{${q}}}', __SD__, __CC__, ${dup});`
       : `insert into public.refunds (id, customer_id, kind, amount, method, reason, status${tail} ('{{f${k}}}', '{{C}}', 'credit', ${amt}, 'cash', 'Hoàn giả', 'approved', ${end};`;
     const tbl = kind === "pay" || kind === "dep" ? "payments" : kind === "duse" ? "deposit_uses" : "refunds";
-    const what = { pay: "thu tiền", dep: "thu cọc", duse: "trừ cọc", ref: "hoàn tiền trả trước" }[kind];
+    const what = { pay: "thu tiền", dep: "thu cọc", duse: "trừ cọc", ref: "hoàn tiền trả trước", refd: "hoàn từ cọc" }[kind];
     const sdText = dl => dl === null ? "thiếu số dư" : dl === 0 ? "số dư đúng" : `số dư lệch ${dl}`;
-    const op = { t: "ghi_so_du", role, sd: { q, tbl, cong: kind === "pay" || kind === "duse", delta }, alloc: kind === "pay" ? `p${k}` : null,
-      desc: `${ROLE_VI[role]}: ${what} ${money(amt)} mã ${q} (${sdText(delta)}${dup ? ", đã chọn Vẫn ghi" : ""})`, sql: wrap(role, sql) };
-    if (R() < 0.35) queue.push(() => { const dl = pick(R, [0, 77, -77, null]);
-      return Object.assign({}, op, { alloc: null, sd: Object.assign({}, op.sd, { delta: dl }), desc: `${op.desc} — gửi lại cùng mã (${sdText(dl)})` }); });
+    const ccText = c => c === undefined ? "" : c === null ? ", thiếu số cọc còn lại" : c === 0 ? ", số cọc đúng" : `, số cọc lệch ${c}`;
+    const op = { t: "ghi_so_du", role, sd: { q, tbl, cong: kind === "pay" || kind === "duse", delta, cc, pay: d && kind === "refd" ? T(d.id) : null }, alloc: kind === "pay" ? `p${k}` : null,
+      desc: `${ROLE_VI[role]}: ${what} ${money(amt)} mã ${q} (${sdText(delta)}${ccText(cc)}${dup ? ", đã chọn Vẫn ghi" : ""})`, sql: wrap(role, sql) };
+    if (R() < 0.35) queue.push(() => { const dl = pick(R, [0, 77, -77, null]), c2 = cc === undefined ? undefined : pick(R, [0, 5, null]);
+      return Object.assign({}, op, { alloc: null, sd: Object.assign({}, op.sd, { delta: dl, cc: c2 }), desc: `${op.desc} — gửi lại cùng mã (${sdText(dl)}${ccText(c2)})` }); });
     return op;
   });
   // ---------- Nợ đầu kỳ (21/12/2026): ghi qua hh86_ghi_no_dau_ky, bỏ khoản qua hh86_bo_no_dau_ky, gửi lại cùng mã lần ghi ----------
@@ -351,6 +355,11 @@ function gen(R, st, env, seqNo, k, queue) {
     return odSend(T(x.req), x.amt + (same ? 0 : pick(R, [1, 1000])), `'${x.ar}'`, `'${x.due}'`, same ? "od_same" : "od_conflict", `gửi lại ${same ? "y nguyên" : "khác số tiền"} mã ${T(x.req)}`); });
   const live = ods.filter(x => !x.void);
   if (live.length) add(1.2, () => odVoid(T(pick(R, live).req), R, queue));
+  // Codex c065b3c lỗi 6: ghi thu đồng thời với bỏ nợ đầu kỳ (hai phiên psql thật), kiểm ở execOp.
+  if (live.length) add(0.5, () => { const x = pick(R, live), role = pick(R, ["owner", "accountant"]), amt = pick(R, [10000, 50000, 33333]);
+    return { t: "thu_bo_dong_thoi", role, sdConc: { od: T(x.req), pay: `p${k}`, rq: `q${k}`, amt },
+      desc: `${ROLE_VI[role]} ghi thu ${money(amt)} p${k} (số dư đọc trước) trong lúc chủ bỏ khoản nợ đầu kỳ ${T(x.req)} chưa chốt`,
+      sql: `-- đồng thời: bỏ khoản nợ đầu kỳ {{${T(x.req)}}} || ghi thu {{p${k}}}` }; });
   if (live.length) add(0.6, () => { const x = pick(R, live), amt = pick(R, [50000, Math.max(1, Math.floor(x.amt / 2)), x.amt]);   // thu tiền rồi thử bỏ khoản (phải bị từ chối nếu đã trừ vào)
     queue.push(() => odVoid(T(x.req), R, queue));
     return { t: "thu_tien", role: "owner", alloc: `p${k}`, desc: `Chủ: thu tiền ${money(amt)} p${k} (không gắn đơn), rồi thử bỏ khoản nợ đầu kỳ ${T(x.req)}`,
@@ -460,7 +469,13 @@ async function execOp(pg, env, base, op) {
   const cid = env.id("C");
   let odPre = null, allocPre = null, sdPre = null;
   // R20 (21/12/2026): số dư thật và mã lần ghi đã có chưa, ngay trước thao tác ghi tiền có số dư lúc mở ô.
-  if (op.sd) sdPre = await pg.json(`select json_build_object('that', private.so_du_khach('${cid}', ${op.sd.cong}),
+  // Codex 6731abf..c065b3c lỗi 6: số dư kỳ vọng tính ĐỘC LẬP từ các bảng xem (như app cộng), không gọi private.so_du_khach:
+  // công nợ = tổng total_outstanding > 0 (receivable_balances); tiền trả trước = max(0, customer_credits.credit);
+  // hoàn từ cọc: số cọc còn hoàn được = max(0, deposits_held.held) − deposits_held.pending (không còn trong bảng xem thì 0).
+  if (op.sd) sdPre = await pg.json(`select json_build_object('that', ${op.sd.cong
+      ? `(select coalesce(sum(b.total_outstanding), 0) from public.receivable_balances b where b.customer_id = '${cid}' and b.total_outstanding > 0)`
+      : `greatest(0, coalesce((select c.credit from public.customer_credits c where c.customer_id = '${cid}'), 0))`},
+    'coc', ${op.sd.pay ? `coalesce((select greatest(0, h.held) - h.pending from public.deposits_held h where h.payment_id = '${env.id(op.sd.pay)}'), 0)` : "null"},
     'ex', exists (select 1 from public.${op.sd.tbl} where req_id = '${env.id(op.sd.q)}'), 'n', (select count(*) from public.${op.sd.tbl}))`);
   if (op.od) odPre = await pg.json(`select json_build_object('n', (select count(*) from public.receivables where customer_id = '${cid}' and source_kind = 'opening'),
     'ex', exists (select 1 from public.receivables where req_id = '${env.id(op.od.q)}'),
@@ -498,8 +513,33 @@ async function execOp(pg, env, base, op) {
     const left = await pg.json(`select count(*) from public.returned_goods where id in (${op.rg.map(g => `'${env.id(g)}'`).join(", ")}) and voided_at is null`);
     if (Number(left) !== 0) op.concV.push(`sau khi chốt còn ${left} dòng chưa bỏ`);
     }
-  } else r = await pg.run(env.fill(sdPre ? op.sql.replace("__SD__", op.sd.delta === null ? "null" : String(Number(sdPre.that) + op.sd.delta)) : op.sql));
-  const v = (op.concV || []).map(d => ({ r: "R15_bo_dong_thoi", d }));
+  } else if (op.sdConc) {
+    // Codex c065b3c lỗi 6: ghi thu đồng thời với bỏ nợ đầu kỳ. Phiên 1 bỏ khoản (chưa chốt); phiên 2 ghi thu với số dư đọc TRƯỚC đó
+    // (như app mở ô trước); chốt phiên 1 rồi phiên 2. Bỏ được một khoản còn nợ thì phiên 2 phải bị HH86_SO_DU_DOI, không ghi gì.
+    const x = op.sdConc, oid = (await pg.json(`select coalesce(json_agg(id), '[]') from public.receivables where req_id = '${env.id(x.od)}'`))[0];
+    if (!oid) { r = { out: "", err: "" }; op.concV = []; }   // khi rút gọn đã bỏ bước ghi khoản này: không có gì để làm
+    else {
+    const pre = await pg.json(`select json_build_object('that', (select coalesce(sum(b.total_outstanding), 0) from public.receivable_balances b where b.customer_id = '${cid}' and b.total_outstanding > 0),
+      'out', (select b.total_outstanding from public.receivable_balances b where b.id = '${oid}'), 'void', (select voided_at is not null from public.receivables where id = '${oid}'))`);
+    const a = await pg.run(`begin;\n${as("owner")}\nselect public.hh86_bo_no_dau_ky('${oid}', 'Ghi nhầm (giả)');`);
+    const bP = pg.pg2.run(`begin;\n${as(op.role)}\n${env.fill(`insert into public.payments (id, customer_id, amount, method, status, is_deposit, req_id, so_du_luc_mo, dup_ok) values ('{{${x.pay}}}', '{{C}}', ${x.amt}, 'cash', 'confirmed', false, '{{${x.rq}}}', ${Number(pre.that)}, true);`)}`);
+    await new Promise(res => setTimeout(res, 150));
+    const c1 = await pg.run("commit; reset role;");
+    const b = await bP, c2 = await pg.pg2.run("commit; reset role;");
+    r = { out: a.out + c1.out + b.out + c2.out, err: a.err + c1.err + b.err + c2.err };
+    const post = await pg.json(`select json_build_object('void', (select voided_at is not null from public.receivables where id = '${oid}'),
+      'n', (select count(*) from public.payments where id = '${env.id(x.pay)}'))`);
+    const changed = !pre.void && post.void && Number(pre.out) > 0;
+    const e2 = [...b.err.matchAll(/ERROR:\s+(\S+)/g)].map(m => m[1]);
+    op.concV = [];
+    if (/deadlock/.test(r.err)) op.concV.push("khóa chết giữa ghi thu và bỏ nợ đầu kỳ");
+    if (changed && (!e2.includes("HH86_SO_DU_DOI") || Number(post.n) !== 0)) op.concV.push(`bỏ khoản còn nợ ${pre.out} có hiệu lực trước mà phiên ghi thu (số dư cũ ${pre.that}) không bị HH86_SO_DU_DOI (lỗi: ${e2.join(", ") || "không"}; ghi ${post.n} dòng)`);
+    if (!changed && e2.some(e => /^HH86_SO_DU_/.test(e))) op.concV.push(`công nợ không đổi mà phiên ghi thu bị từ chối vì số dư (${e2.join(", ")})`);
+    op.concR = "R20_so_du_dong_thoi";
+    }
+  } else r = await pg.run(env.fill(sdPre ? op.sql.replace("__SD__", op.sd.delta === null ? "null" : String(Number(sdPre.that) + op.sd.delta))
+      .replace("__CC__", op.sd.cc === null || op.sd.cc === undefined ? "null" : String(Number(sdPre.coc) + op.sd.cc)) : op.sql));
+  const v = (op.concV || []).map(d => ({ r: op.concR || "R15_bo_dong_thoi", d }));
   if (odPre) {
     const q = op.od.q, x = op.od.expect, errs = [...r.err.matchAll(/ERROR:\s+(\S+)/g)].map(m => m[1]), rep = (r.out.match(/"repeat"\s*:\s*(true|false)/) || [])[1];
     const post = await pg.json(`select json_build_object('n', (select count(*) from public.receivables where customer_id = '${cid}' and source_kind = 'opening'),
@@ -521,11 +561,14 @@ async function execOp(pg, env, base, op) {
     const errs = [...r.err.matchAll(/ERROR:\s+(\S+)/g)].map(m => m[1]), n = Number(await pg.json(`select count(*) from public.${op.sd.tbl}`));
     const bad = d => v.push({ r: "R20_so_du_luc_mo", d: `${op.desc}: ${d} (lỗi: ${errs.join(", ") || "không"}; số dư thật ${sdPre.that})` });
     const sdErr = errs.some(e => /^HH86_SO_DU_/.test(e));
+    // Lỗi kỳ vọng theo thứ tự chốt: số dư (thiếu / lệch), rồi số cọc còn lại của hoàn từ cọc (thiếu / lệch).
+    const sd = op.sd, exp = sd.delta === null ? "HH86_SO_DU_THIEU" : sd.delta !== 0 ? "HH86_SO_DU_DOI"
+      : sd.cc === undefined ? null : sd.cc === null ? "HH86_SO_DU_THIEU" : sd.cc !== 0 ? "HH86_SO_DU_DOI" : null;
     if (sdPre.ex && (!errs.includes("HH86_REQ_ID_DONE") || sdErr || n !== Number(sdPre.n))) bad("gửi lại mã đã ghi phải trả DONE, không so số dư, không ghi thêm");
-    if (!sdPre.ex && op.sd.delta === null && (!errs.includes("HH86_SO_DU_THIEU") || n !== Number(sdPre.n))) bad("thiếu số dư phải bị từ chối, không ghi");
-    if (!sdPre.ex && op.sd.delta !== null && op.sd.delta !== 0 && (!errs.includes("HH86_SO_DU_DOI") || errs.includes("HH86_NGHI_TRUNG") || n !== Number(sdPre.n)))
-      bad("số dư lệch phải bị từ chối HH86_SO_DU_DOI (trước nghi trùng), không ghi");
-    if (!sdPre.ex && op.sd.delta === 0 && sdErr) bad("số dư đúng mà bị từ chối vì số dư");
+    if (!sdPre.ex && exp === "HH86_SO_DU_THIEU" && (!errs.includes("HH86_SO_DU_THIEU") || n !== Number(sdPre.n))) bad("thiếu số dư / số cọc phải bị từ chối, không ghi");
+    if (!sdPre.ex && exp === "HH86_SO_DU_DOI" && (!errs.includes("HH86_SO_DU_DOI") || errs.includes("HH86_NGHI_TRUNG") || n !== Number(sdPre.n)))
+      bad("số dư / số cọc lệch phải bị từ chối HH86_SO_DU_DOI (trước nghi trùng), không ghi");
+    if (!sdPre.ex && exp === null && sdErr) bad("số dư đúng mà bị từ chối vì số dư");
   }
   if (allocPre) {
     // R19: tiền của khoản thu trừ khoản nợ của đơn được chỉ định trước, rồi nợ cũ nhất (ngày phát sinh, giờ ghi; kể cả nợ đầu kỳ).
