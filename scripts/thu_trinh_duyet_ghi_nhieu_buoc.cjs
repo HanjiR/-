@@ -13,7 +13,8 @@ const dem = require("./mock_dem.cjs");
 const gia = require("./may_chu_gia.cjs");
 const http = require("http"), fs = require("fs"), path = require("path");
 
-const APP = path.join(__dirname, "..", "app");
+// HH86_APP: thư mục app khác (để chạy bài thử mới trên mã cũ).
+const APP = process.env.HH86_APP || path.join(__dirname, "..", "app");
 const PORT = 8790;
 const srv = http.createServer((q, r) => {
   let p = decodeURIComponent(q.url.split("?")[0]); if (p === "/") p = "/index.html";
@@ -163,10 +164,50 @@ async function caseOrderPay(browser) {
   await pg.close();
 }
 
+// Codex 6731abf..c065b3c lỗi 2: khoản trả ngay bị máy chủ từ chối HH86_SO_DU_DOI (công nợ của khách đổi ở nơi khác trong lúc lưu:
+// khách có khoản nợ đầu kỳ 350.000, khoản này vừa giảm còn 270.000). Sau khi tải lại, báo đúng số còn nợ thật (270.000), nói rõ CHƯA
+// ghi khoản trả, không bảo "ghi lại bằng nút Khách đã trả", bảo đối chiếu với khách trước khi ghi tiếp.
+async function caseOrderPayBalance(browser) {
+  const rb = { id: "r9", customer_id: "c1", order_id: null, source_kind: "opening", arisen_on: old, due_on: due, promised_pay_on: null, reconcile_status: null,
+    goods_due: 350000, surcharge_due: 0, goods_paid: 0, surcharge_paid: 0, goods_outstanding: 350000, surcharge_outstanding: 0, total_outstanding: 350000, voided_at: null };
+  const m = gia(Object.assign({ profiles: [prof] }, T, { receivable_balances: [rb] }));
+  let sent = null;
+  const { pg, errs } = await setup(browser, async (rt, req, u) => {
+    const tbl = u.pathname.split("/").pop();
+    if (req.method() === "POST" && tbl === "payments") {
+      sent = JSON.parse(req.postData() || "null");
+      // Ở nơi khác vừa có khoản thu 80.000 trừ vào khoản nợ đầu kỳ: máy chủ thấy công nợ đã khác số app gửi lên.
+      m.db.receivable_balances[0] = Object.assign({}, rb, { goods_paid: 80000, goods_outstanding: 270000, total_outstanding: 270000 });
+      return rt.fulfill({ status: 400, json: { code: "P0001", message: "HH86_SO_DU_DOI", details: null, hint: null } });
+    }
+    return m.handle(rt, req, u);
+  });
+  const R = "[đơn mới, khoản trả ngay gặp HH86_SO_DU_DOI]";
+  await pg.goto(`http://localhost:${PORT}/`);
+  await pg.waitForSelector("#app-shell:not([hidden])", { timeout: 20000 });
+  await pg.click('[data-screen="customers"]');
+  await pg.click('li.card[data-id="c1"]'); await pg.waitForSelector('#sheet:not([hidden]) [data-order="c1"]');
+  await pg.click('[data-order="c1"]'); await pg.waitForSelector("#screen-order:not([hidden])");
+  await pg.click('[data-sku="SP01"]'); await pg.waitForSelector('[data-qty="0"]');
+  await pg.fill('[data-qty="0"]', "1"); await pg.dispatchEvent('[data-qty="0"]', "change"); await pg.waitForTimeout(100);
+  await pg.check("#paid-now"); await pg.waitForTimeout(100);
+  const pm = await pg.$('[data-pm="cash"]'); if (pm) await pm.click();
+  await pg.click("#save-order");
+  await pg.waitForSelector("#saved:not([hidden])", { timeout: 10000 }).catch(() => {});
+  const txt = await pg.$eval("#saved", e => e.innerText).catch(() => "");
+  ok(`${R} app gửi khoản trả kèm công nợ đọc ngay trước khi ghi (350.000)`, !!sent && Number(sent.so_du_luc_mo) === 350000, sent);
+  ok(`${R} báo rõ CHƯA ghi khoản khách trả`, /chưa ghi khoản khách trả/i.test(txt), txt.slice(0, 400));
+  ok(`${R} báo số còn nợ thật sau khi tải lại (270.000), không phải số cũ`, /còn nợ 270\.000/.test(txt) && !/350\.000/.test(txt), txt.slice(0, 400));
+  ok(`${R} không bảo ghi lại bằng nút "Khách đã trả"`, !/ghi lại bằng nút/i.test(txt) && !/hãy ghi lại/i.test(txt), txt.slice(0, 400));
+  ok(`${R} bảo đối chiếu với khách trước khi ghi tiếp`, /đối chiếu với khách/i.test(txt) && /trước khi ghi tiếp/i.test(txt), txt.slice(0, 400));
+  ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
+  await pg.close();
+}
+
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
-  for (const c of [caseEdit504, caseEdit502, caseEditMat, caseEditTuChoi, caseOrderPay]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
+  for (const c of [caseEdit504, caseEdit502, caseEditMat, caseEditTuChoi, caseOrderPay, caseOrderPayBalance]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
   await browser.close(); srv.close();
   console.log(`Bộ thử trình duyệt Ghi nhiều bước: ${pass}/${pass + fail} đạt`);
   process.exit(fail ? 1 : 0);

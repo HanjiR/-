@@ -4175,7 +4175,16 @@
     showSaved(saved, tt, { id, delivered, deliveryDate: o.deliveryDate, paidNow, payErr, payPending, paidAmount, creditBefore, customerId: c.id, fresh });
   }
   // Khoản khách trả ngay bị lỗi: chưa rõ (mạng, 502, 504…) thì không bảo ghi lại, chỉ bảo kiểm tra hồ sơ khách (Codex d210c5c lỗi 4).
+  // Codex 6731abf..c065b3c lỗi 2: công nợ của khách đổi ở nơi khác trong lúc lưu (máy chủ báo HH86_SO_DU_DOI, chưa ghi khoản trả):
+  // không bảo ghi lại bằng "Khách đã trả"; báo số còn nợ THẬT của khách sau khi tải lại và bảo đối chiếu với khách trước khi ghi tiếp.
+  // Tải lại không được thì không đưa số cũ, chỉ bảo tải lại trang rồi đối chiếu.
+  const payBalanceText = (saved, x) => {
+    const c2 = x.fresh ? findCustomer(x.customerId) : null;
+    return c2 ? t("order.saved.paidBalanceChanged", { no: saved.order_no, amount: money(x.paidAmount), debt: money(Math.max(0, c2.debt)) })
+      : t("order.saved.paidBalanceChangedStale", { no: saved.order_no, amount: money(x.paidAmount) });
+  };
   const payErrText = (saved, x) => x.payErr && x.payErr.hh86DupNo ? t("order.saved.paidNo", { no: saved.order_no, msg: x.payErr.message })
+    : errCodeOf(x.payErr) === "HH86_SO_DU_DOI" ? payBalanceText(saved, x)
     : writeStatusOf(x.payErr) === "unknown"
     ? t("order.saved.paidUnknown", { no: saved.order_no, amount: money(x.paidAmount) }) + " " + t("pend.inSheet2")
     : t("order.saved.paidFailed", { no: saved.order_no, reason: x.payErr && x.payErr.hh86 ? x.payErr.message : reason(x.payErr) });

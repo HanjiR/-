@@ -526,6 +526,8 @@ window.HH86_MESSAGES = {
   "slip.saveFailed": "Chưa tạo được ảnh phiếu. Hãy thử lại, hoặc chụp màn hình phần phiếu.",
   "order.saved.balanceUnread": "Không đọc được công nợ của khách ngay trước khi ghi, nên chưa ghi khoản trả",
   "order.saved.paidFailed": "Đơn #{no} đã giao nhưng chưa ghi được khoản khách trả: {reason}. Hãy ghi lại bằng nút \"Khách đã trả\" trong hồ sơ khách.",
+  "order.saved.paidBalanceChanged": "Đơn #{no} đã giao nhưng CHƯA ghi khoản khách trả {amount}: công nợ của khách vừa đổi ở nơi khác trong lúc lưu (khoản thu khác, khoản nợ vừa sửa hoặc bỏ). Sau khi tải lại, khách còn nợ {debt}. Hãy đối chiếu với khách số tiền đã trả và số còn nợ trước khi ghi tiếp.",
+  "order.saved.paidBalanceChangedStale": "Đơn #{no} đã giao nhưng CHƯA ghi khoản khách trả {amount}: công nợ của khách vừa đổi ở nơi khác trong lúc lưu. Hãy tải lại trang, xem số còn nợ mới của khách và đối chiếu với khách trước khi ghi tiếp.",
   "order.saved.paidNo": "Đơn #{no} đã lưu. {msg}",
   "order.saved.paidUnknown": "Đơn #{no} đã giao. Chưa rõ khoản khách trả {amount} đã được ghi hay chưa (mất kết nối hoặc máy chủ không trả lời kịp). Chưa rõ, kiểm tra hồ sơ khách trước khi ghi lại.",
   "pay.pending": "Khoản trả đã ghi, đang chờ chủ hoặc kế toán xác nhận.",
