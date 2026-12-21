@@ -885,12 +885,13 @@
   // Chốt nghi trùng nằm TRONG giao dịch ghi ở máy chủ (Codex 27d793e..70a3fe3 lỗi 1, chủ DUYỆT 19/12/2026): lần gửi đầu không hỏi trước;
   // máy chủ thấy khoản cùng khách, cùng loại, cùng số tiền trong 30 phút thì từ chối HH86_NGHI_TRUNG (không ghi gì). App hỏi
   // "Có thể trùng với khoản … lúc …. Vẫn ghi?"; "Vẫn ghi" gửi lại CÙNG mã lần ghi với dup_ok = true; "Không ghi" thì không ghi gì.
-  async function pendSend(snap, resend) {
+  // own (ô ghi tiền): ô hiện tại còn giữ đúng mã lần ghi này không. Không truyền: không kiểm (ô khác dùng chung hàm này).
+  async function pendSend(snap, resend, own) {
     pend[snap.key] = snap;
     snap.flying = true;
-    try { return await pendSendLoop(snap); } finally { snap.flying = false; }
+    try { return await pendSendLoop(snap, own || (() => true)); } finally { snap.flying = false; }
   }
-  async function pendSendLoop(snap) {
+  async function pendSendLoop(snap, own) {
     for (;;) {
       try {
         const r = snap.kind === "rpc" ? await mustW(sb.rpc(snap.fn, snap.body), snap.need) : await insertOnce(snap.table, snap.body, snap.sel);
@@ -898,8 +899,13 @@
         return r;
       } catch (er) {
         if (snap.kind !== "rpc" && errCodeOf(er) === "HH86_NGHI_TRUNG" && !snap.body.dup_ok) {
+          // Codex 079417e..aa5488b mục 3: cảnh báo nghi trùng của lần ghi mà ô đã đóng (ô đang mở là lần ghi khác) đến muộn: không hiện cảnh
+          // báo, không ghi pend[snap.key]; nơi gọi chỉ tải lại số. Kiểm cả trước khi hỏi và sau khi người dùng trả lời.
+          if (!own()) { pendClearMine(snap); throw er; }
           const row = dupRowOf(er);
-          if (!(await askDup(row ? [row] : null, true))) { pendClearMine(snap); throw dupNo(snap.table === "payments" && snap.body.is_deposit ? "deposit" : snap.table.replace(/s$/, ""), snap.body.amount); }
+          const yes = await askDup(row ? [row] : null, true);
+          if (!own()) { pendClearMine(snap); throw er; }
+          if (!yes) { pendClearMine(snap); throw dupNo(snap.table === "payments" && snap.body.is_deposit ? "deposit" : snap.table.replace(/s$/, ""), snap.body.amount); }
           snap.body = Object.assign({}, snap.body, { dup_ok: true });
           pend[snap.key] = snap;
           continue;
@@ -1000,7 +1006,7 @@
         // của lần ghi cũ không được mở khóa, cấp mã mới hay đóng ô của lần ghi mới: chỉ tải lại số.
         const own = () => $(dlg).dataset.reqId === snap.body.req_id;
         try {
-          const res = await pendSend(snap, resend);
+          const res = await pendSend(snap, resend, own);
           if (!own()) { pendClearMine(snap); await reloadAll(); return; }
           pendUnlock($(dlg).querySelector("form")); delete $(dlg).dataset.pendKey;
           $(dlg).hidden = true;

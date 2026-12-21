@@ -66,6 +66,9 @@ async function boot(browser) {
       const b = JSON.parse(req.postData() || "{}"), row = Array.isArray(b) ? b[0] : b;
       if (wrote[tbl].some(x => x.req_id === row.req_id)) return rt.fulfill({ status: 400, json: { code: "P0001", message: "HH86_REQ_ID_DONE" } });
       const how = plan[tbl].shift() || "ok";
+      // slowDup: máy chủ giữ giao dịch rồi từ chối nghi trùng (HH86_NGHI_TRUNG, kèm khoản cũ), không ghi gì; đến muộn.
+      if (how === "slowDup" && !row.dup_ok) { await new Promise(r => setTimeout(r, 1800));
+        return rt.fulfill({ status: 400, json: { code: "P0001", message: "HH86_NGHI_TRUNG", details: JSON.stringify({ at: new Date(now - 600e3).toISOString(), amount: row.amount, kind: "payment", status: "confirmed" }) } }); }
       if (how === "slow57014") { await new Promise(r => setTimeout(r, 1800)); return rt.fulfill({ status: 500, json: { code: "57014", message: "canceling statement due to statement timeout" } }); }
       wrote[tbl].push(Object.assign({ id: tbl + wrote[tbl].length, status: "confirmed" }, row));
       if (how === "write502") return rt.fulfill({ status: 502, headers: { "content-type": "text/html" }, body: "<html>502 Bad Gateway</html>" });
@@ -127,11 +130,42 @@ async function caseKind(browser, name) {
   await pg.close();
 }
 
+// Codex 079417e..aa5488b mục 3: cảnh báo nghi trùng của lần ghi A (ô đã đóng) đến muộn, khi ô đang giữ lần ghi B (502, máy chủ đã ghi):
+// không hiện cảnh báo, không đè bản chụp của B; gửi lại vẫn đúng mã B; máy chủ chỉ có 1 khoản (A không ghi).
+async function caseDupLate(browser, name) {
+  const K = KINDS[name], R = `[nghi trùng đến muộn: ${name}]`, b = await boot(browser), { pg } = b;
+  const openDlg = async () => {
+    if (!(await pg.$(`#sheet:not([hidden]) ${K.open}`))) { await pg.click('li.card[data-id="c1"]'); }
+    await pg.click(`#sheet:not([hidden]) ${K.open}`); await pg.waitForSelector(`#${K.dlg}:not([hidden])`); await K.fill(pg);
+  };
+  b.plan[K.tbl].push("slowDup", "write502");
+  await openDlg();
+  await pg.click(`#${K.dlg}-save`); await pg.waitForTimeout(200);
+  await pg.click(`#${K.dlg}-cancel`); await pg.waitForTimeout(100);
+  await openDlg();
+  await pg.click(`#${K.dlg}-save`);
+  await pg.waitForSelector(`#${K.dlg} [data-pend-resend]`, { timeout: 8000 }).catch(() => null);
+  const rqB = await pg.$eval(`#${K.dlg}`, e => e.dataset.reqId);
+  await pg.waitForTimeout(2300);   // cảnh báo nghi trùng của A về
+  const asked = !!(await pg.$("#dup-ask"));
+  ok(`${R} không hiện cảnh báo nghi trùng của lần ghi đã đóng`, !asked);
+  if (asked) await pg.click("#dup-ask [data-dup-yes]");   // như người dùng bấm "Vẫn ghi"
+  await pg.waitForTimeout(600);
+  const st = await pg.evaluate(d => ({ open: !document.getElementById(d).hidden, rs: !!document.querySelector(`#${d} [data-pend-resend]`), rq: document.getElementById(d).dataset.reqId }), K.dlg);
+  ok(`${R} ô vẫn giữ lần ghi B (khóa, cùng mã)`, st.open && st.rs && st.rq === rqB, st);
+  if (await pg.$(`#${K.dlg} [data-pend-resend]`)) await pg.click(`#${K.dlg} [data-pend-resend]`);
+  await pg.waitForTimeout(1500);
+  ok(`${R} máy chủ chỉ có 1 khoản (của lần ghi B)`, b.wrote[K.tbl].length === 1 && b.wrote[K.tbl][0].req_id === rqB, b.wrote[K.tbl].map(x => x.req_id));
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs.slice(0, 3));
+  await pg.close();
+}
+
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
   for (const name of Object.keys(KINDS)) {
     try { await caseKind(browser, name); } catch (e) { fail++; console.log(`LỖI (${name}):`, e.message.split("\n")[0]); }
+    try { await caseDupLate(browser, name); } catch (e) { fail++; console.log(`LỖI (nghi trùng ${name}):`, e.message.split("\n")[0]); }
   }
   await browser.close(); srv.close();
   console.log(`Phản hồi muộn của lần ghi trước (trình duyệt): ${pass} đạt, ${fail} không đạt`);
