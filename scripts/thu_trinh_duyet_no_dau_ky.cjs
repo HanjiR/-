@@ -74,8 +74,9 @@ async function boot(browser, role, opts) {
   // listDelayOnce: lần tải danh sách nợ đầu kỳ kế tiếp trả chậm (dữ liệu chụp lúc hỏi, như máy chủ thật).
   // addErr: lần gọi hàm ghi kế tiếp bị máy chủ hủy giữa chừng, không ghi gì (ví dụ 57014 hết giờ, HTTP 500).
   // voidLate: lệnh bỏ trả 504 ngay, máy chủ bỏ xong SAU đó voidLate ms (giao dịch còn chạy khi mất phản hồi).
+  // voidDelay: lệnh bỏ giữ giao dịch voidDelay ms rồi mới kiểm và bỏ (như giao dịch chậm), trả lời sau đó.
   // balErr: mọi lần đọc số dư (receivable_balances) lỗi (máy chủ trả 500), tới khi tắt.
-  const ctl = { dropAdd: false, dropVoid: false, voidErr: null, addDelay: 0, listDelayOnce: 0, addErr: null, voidLate: 0, balErr: false };
+  const ctl = { dropAdd: false, dropVoid: false, voidErr: null, addDelay: 0, listDelayOnce: 0, addErr: null, voidLate: 0, voidDelay: 0, balErr: false };
   const gets = [], posts = [];
   const balances = () => rows.map(r => ({ id: r.id, order_id: null, customer_id: r.customer_id, source_kind: "opening", arisen_on: r.arisen_on, due_on: r.due_on,
     goods_due: r.voided_at ? 0 : r.goods_amount, surcharge_due: 0, goods_paid: paid[r.id] || 0, surcharge_paid: 0,
@@ -109,6 +110,7 @@ async function boot(browser, role, opts) {
       }
       if (fn === "hh86_bo_no_dau_ky") {
         rpc.push({ fn, a });
+        if (ctl.voidDelay) { const w = ctl.voidDelay; ctl.voidDelay = 0; await new Promise(r => setTimeout(r, w)); }
         if (ctl.voidErr) return rt.fulfill({ status: 400, json: { code: "P0001", message: ctl.voidErr } });
         // Như hàm SQL thật: không có khoản; đã bỏ (cùng lý do: "đã bỏ"; khác lý do: HH86_REQUEST_CONFLICT); đã có tiền trừ vào: HH86_OPENING_HAS_PAYMENT.
         const err = m => rt.fulfill({ status: 400, json: { code: "P0001", message: m } });
@@ -119,7 +121,9 @@ async function boot(browser, role, opts) {
         if ((paid[r.id] || 0) > 0) return err("HH86_OPENING_HAS_PAYMENT");
         if (ctl.voidLate) {
           const w = ctl.voidLate; ctl.voidLate = 0;
-          setTimeout(() => { r.voided_at = new Date().toISOString(); r.void_reason = why; }, w);
+          // Codex e033447..079417e mục 3: như SQL thật, giao dịch chậm khóa dòng rồi KIỂM LẠI lúc chạy tới: khoản đã bị lệnh khác bỏ
+          // (lý do khác) hoặc đã có tiền trừ vào thì không ghi gì, không đè lý do của lệnh đã thành công.
+          setTimeout(() => { if (r.voided_at || (paid[r.id] || 0) > 0) return; r.voided_at = new Date().toISOString(); r.void_reason = why; }, w);
           return rt.fulfill({ status: 504, headers: { "content-type": "text/html" }, body: "<html>504 Gateway Timeout</html>" });
         }
         r.voided_at = new Date().toISOString(); r.void_reason = why;
@@ -666,6 +670,52 @@ CASES.bo_chua_ro_kiem_loi = async browser => {
   await pg.waitForTimeout(1200);
   d = await payDlg(pg);
   ok(`${R} bấm Kiểm lại: ô hiện số nợ mới 200.000 và mở khóa`, /200\.000/.test(d.owing) && d.save === false, d);
+  ok(`${R} hồ sơ khách hiện số nợ mới`, /200\.000/.test(await sheetDebt(pg)), await sheetDebt(pg));
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
+  await pg.close();
+};
+
+// Codex e033447..079417e mục 3: lệnh bỏ chậm (504, còn chạy) không được đè lý do của lệnh bỏ khác (tab khác) đã thành công trước.
+CASES.bo_cham_khong_de_ly_do = async browser => {
+  const R = "[lệnh bỏ chậm không đè lý do]";
+  const rows = [r5("r5", "c1", 300000)], paid = {};
+  const A = await boot(browser, "owner", { rows, paid }), B = await boot(browser, "owner", { rows, paid });
+  await A.openScreen(); await B.openScreen();
+  await A.pg.bringToFront();
+  await A.pg.click('[data-od-void="r5"]'); await A.pg.fill("#od-v-reason", "Lý do tab A (giả)");
+  A.ctl.voidLate = 1500;
+  await A.pg.click('[data-od-vsave="r5"]'); await A.settle();
+  await B.pg.bringToFront();
+  await B.pg.click('[data-od-void="r5"]'); await B.pg.fill("#od-v-reason", "Lý do tab B (giả)");
+  await B.pg.click('[data-od-vsave="r5"]'); await B.settle();
+  ok(`${R} tab B bỏ xong`, !!rows[0].voided_at && rows[0].void_reason === "Lý do tab B (giả)", rows[0]);
+  await B.pg.waitForTimeout(2000);
+  ok(`${R} giao dịch chậm của tab A chạy tới: không đè lý do của tab B`, rows[0].void_reason === "Lý do tab B (giả)", rows[0].void_reason);
+  ok(`${R} không lỗi trên trang`, !A.errs.length && !B.errs.length, A.errs.concat(B.errs));
+  await A.pg.close(); await B.pg.close();
+};
+// Chuyển màn TRƯỚC khi giao dịch bỏ hoàn tất: mở hồ sơ khách, ô Khách đã trả trong lúc lệnh bỏ còn chạy: ô khóa; bỏ xong thì ô đang mở,
+// hồ sơ khách hiện số mới và mở khóa.
+CASES.chuyen_man_truoc_khi_bo_xong = async browser => {
+  const R = "[chuyển màn trước khi bỏ xong]";
+  const b = await boot(browser, "owner", { rows: [r5("r5", "c1", 300000), r5("r6", "c1", 200000)], paid: {} });
+  const { pg, ctl, rows, posts } = b;
+  await b.openScreen();
+  await pg.click('[data-od-void="r5"]'); await pg.fill("#od-v-reason", "Nhập nhầm (giả)");
+  ctl.voidDelay = 2000;
+  await pg.click('[data-od-vsave="r5"]'); await pg.waitForTimeout(150);
+  await pg.click("#opening-back"); await pg.waitForSelector("#screen-report:not([hidden])");
+  await pg.click('[data-screen="customers"]'); await pg.click('li.card[data-id="c1"]'); await pg.waitForSelector('#sheet:not([hidden]) [data-pay="c1"]');
+  await pg.click('[data-pay="c1"]'); await pg.waitForSelector("#pay:not([hidden])"); await pg.waitForTimeout(200);
+  ok(`${R} lệnh bỏ còn chạy, máy chủ chưa bỏ`, !rows[0].voided_at);
+  let d = await payDlg(pg);
+  ok(`${R} ô Khách đã trả khóa, báo đang chờ xác nhận`, d.save === true && /Đang chờ xác nhận lệnh bỏ khoản nợ đầu kỳ/.test(d.err), d);
+  await forcePay(pg); await pg.waitForTimeout(300);
+  ok(`${R} cố gửi: không ghi khoản thu`, !posts.some(x => x.tbl === "payments"), posts);
+  await pg.waitForTimeout(3000);
+  ok(`${R} máy chủ đã bỏ xong`, !!rows[0].voided_at && rows[0].void_reason === "Nhập nhầm (giả)", rows[0]);
+  d = await payDlg(pg);
+  ok(`${R} bỏ xong: ô đang mở hiện 200.000 và mở khóa`, d.open && /200\.000/.test(d.owing) && d.save === false, d);
   ok(`${R} hồ sơ khách hiện số nợ mới`, /200\.000/.test(await sheetDebt(pg)), await sheetDebt(pg));
   ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
   await pg.close();
