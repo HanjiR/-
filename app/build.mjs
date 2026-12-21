@@ -14,6 +14,7 @@
 // đóng gói; config.js do phần nhỏ trên Cloudflare (cloudflare/worker.js) trả về từ cài đặt chủ đã dán trên Cloudflare.
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -51,9 +52,42 @@ for (const name of readdirSync(here)) {
   if (skip.has(name)) continue;
   cpSync(join(here, name), join(out, name), { recursive: true });
 }
-if (!fromServer) writeFileSync(join(out, "config.js"),
+// Codex 5ebca6e mục 2 (17/12/2026): gắn cùng một mã phiên bản vào trang chính, app.js, logic.js, vi.js và sw.js; ghi vào sw.js
+// danh sách tệp giao diện kèm dấu vân tay SHA-256 để Service Worker chỉ chuyển sang bộ mới khi tải đủ, đúng cả bộ.
+// Mã phiên bản tính từ nội dung các tệp, nên cùng nội dung thì cùng mã. config.js không nằm trong bộ (đổi theo nơi chạy).
+{
+  const TOKEN = "__HH86_BUILD__";
+  const list = [];
+  const walkAll = dir => readdirSync(dir).sort().forEach(n => {
+    const p = join(dir, n);
+    if (statSync(p).isDirectory()) return walkAll(p);
+    const rel = relative(out, p).split("\\").join("/");
+    if (rel === "sw.js" || rel === "config.js") return;
+    list.push(rel);
+  });
+  walkAll(out);
+  const h = createHash("sha256");
+  list.forEach(rel => { h.update(rel + "\0"); h.update(readFileSync(join(out, rel))); h.update("\0"); });
+  h.update(readFileSync(join(out, "sw.js")));
+  const build = h.digest("hex").slice(0, 16);
+  const stamped = ["index.html", "js/app.js", "js/logic.js", "messages/vi.js", "sw.js"];
+  for (const rel of stamped) {
+    const p = join(out, rel), text = readFileSync(p, "utf8");
+    if (!text.includes(TOKEN)) fail("Thiếu chỗ gắn mã phiên bản trong " + rel);
+    writeFileSync(p, text.split(TOKEN).join(build));
+  }
+  const files = {};
+  list.forEach(rel => { files["/" + rel] = createHash("sha256").update(readFileSync(join(out, rel))).digest("hex"); });
+  const swp = join(out, "sw.js"), sw = readFileSync(swp, "utf8");
+  if (!sw.includes("{} /* __HH86_FILES__ */")) fail("Thiếu chỗ ghi danh sách tệp trong sw.js");
+  writeFileSync(swp, sw.replace("{} /* __HH86_FILES__ */", JSON.stringify(files)));
+  console.log("Mã phiên bản: " + build + " (" + list.length + " tệp trong bộ)");
+}
+// Bản nào (chạy thử / chính thức) theo cloudflare/du-an.mjs. Chỉ đọc khi tự ghi config.js (chạy ở máy), để khi đóng gói cho
+// Cloudflare thư mục app vẫn tự đủ (các bộ thử chép riêng thư mục app ra chỗ tạm rồi đóng gói).
+if (!fromServer) { const { banNao } = await import("../cloudflare/du-an.mjs"); writeFileSync(join(out, "config.js"),
   "// Sinh tự động lúc đóng gói. Chỉ chứa địa chỉ và khóa CÔNG KHAI của Supabase.\n" +
-  "window.HH86_CONFIG = " + JSON.stringify({ supabaseUrl: url, supabaseKey: key }) + ";\n");
+  "window.HH86_CONFIG = " + JSON.stringify({ supabaseUrl: url, supabaseKey: key, env: banNao(url, (process.env.HH86_ENV || "").trim()) }) + ";\n"); }
 
 // Quét đầu ra tìm thứ giống khóa bí mật.
 const bad = [];

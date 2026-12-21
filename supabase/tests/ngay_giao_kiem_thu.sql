@@ -117,15 +117,17 @@ select t.ok('04 Đơn thiếu ngày giao: công nợ phát sinh hôm nay theo gi
   select r.arisen_on = private.vn_today() and r.due_on = private.vn_today() + 7
     from public.receivables r where r.order_id = '20000000-0000-0000-0000-000000000f01'));
 select t.as_user(:O);
-select t.runs('05 Chủ ghi đơn có ngày giao 20/10/2025 rồi giao', $q$
+-- Soát chéo 14/12/2026 (mục 3): người dùng bấm giao thì ngày giao = hôm nay, không lấy ngày hẹn giao đã ghi.
+select t.runs('05 Chủ ghi đơn có ngày hẹn giao 20/10/2025 rồi bấm giao', $q$
   insert into public.orders (id, customer_id, status, delivery_on) values ('20000000-0000-0000-0000-000000000f02', '10000000-0000-0000-0000-0000000000a1', 'draft', '2025-10-20');
   insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values ('20000000-0000-0000-0000-000000000f02', 'T-CM-1', 1, 280000, 'manual');
   update public.orders set status = 'confirmed' where id = '20000000-0000-0000-0000-000000000f02';
   update public.orders set status = 'delivered' where id = '20000000-0000-0000-0000-000000000f02';
 $q$);
 select t.as_admin();
-select t.ok('06 Đơn có ngày giao: công nợ phát sinh đúng ngày giao (không đổi so với trước)',
-  (select arisen_on = '2025-10-20' and due_on = '2025-10-27' from public.receivables where order_id = '20000000-0000-0000-0000-000000000f02'));
+select t.ok('06 Bấm giao: ngày giao và ngày phát sinh công nợ = hôm nay (giờ Việt Nam), không lấy ngày hẹn 20/10/2025',
+  (select r.arisen_on = private.vn_today() and r.due_on = private.vn_today() + 7 and o.delivery_on = private.vn_today()
+     from public.receivables r join public.orders o on o.id = r.order_id where r.order_id = '20000000-0000-0000-0000-000000000f02'));
 
 -- B. Ngày giao của đơn đã giao không sửa được ---------------------------------------------------------------------
 select t.as_user(:O);
@@ -148,7 +150,7 @@ select t.blocked('12 Ngày phát sinh công nợ cũng không sửa tay được
 $q$);
 select t.as_admin();
 select t.ok('13 Sau các lần bị chặn: ngày giao, ngày phát sinh công nợ vẫn như cũ',
-  (select o.delivery_on = '2025-10-20' and r.arisen_on = '2025-10-20' from public.orders o join public.receivables r on r.order_id = o.id
+  (select o.delivery_on = private.vn_today() and r.arisen_on = private.vn_today() from public.orders o join public.receivables r on r.order_id = o.id
     where o.id = '20000000-0000-0000-0000-000000000f02'));
 select t.ok('14 Điều chỉnh đơn đã giao không có ô nào đổi ngày giao (chỉ số lượng, giá, tiền, lý do)', not exists (
   select 1 from information_schema.columns where table_schema = 'public' and table_name = 'order_adjustments' and column_name like '%deliver%'));

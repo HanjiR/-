@@ -122,8 +122,8 @@ select t.as_admin();
 select t.ok('09 Đơn của bán hàng vẫn tự có giá vốn 200.000',
   (select unit_cost = 200000 and source = 'product' from t.lc('20000000-0000-0000-0000-0000000000e2')));
 select t.as_user(:K);
-select t.ok('10 Kế toán không thấy giá vốn dòng đơn', (select count(*) = 0 from public.order_line_costs));
-select t.ok('11 Kế toán không còn thấy giá vốn sản phẩm', (select count(*) = 0 from public.product_costs));
+select t.ok('10 Kế toán xem được giá vốn dòng đơn (từ 14/12/2026)', (select count(*) > 0 from public.order_line_costs));
+select t.ok('11 Kế toán xem được giá vốn sản phẩm (từ 14/12/2026)', (select count(*) > 0 from public.product_costs));
 select t.blocked('12 Kế toán không ghi được giá vốn dòng đơn',
   $$insert into public.order_line_costs (order_line_id, sku, unit_cost, source) values (t.line('20000000-0000-0000-0000-0000000000e2'), 'T-CM-1', 1, 'owner')$$);
 select t.blocked('13 Kế toán không duyệt lãi được',
@@ -264,7 +264,7 @@ select t.ok('64 Bán hàng không thấy chi phí phát sinh', (select count(*) 
 select t.blocked('65 Bán hàng không ghi được chi phí phát sinh',
   $$insert into public.order_expenses (order_id, kind, amount) values ('20000000-0000-0000-0000-0000000000e2', 'foam', 1000)$$);
 select t.as_user(:K);
-select t.ok('66 Kế toán không thấy chi phí phát sinh', (select count(*) = 0 from public.order_expenses));
+select t.ok('66 Kế toán xem được chi phí phát sinh (từ 14/12/2026)', (select count(*) > 0 from public.order_expenses));
 select t.blocked('67 Kế toán không ghi được chi phí phát sinh',
   $$insert into public.order_expenses (order_id, kind, amount) values ('20000000-0000-0000-0000-0000000000e2', 'foam', 1000)$$);
 select t.as_user(:M);
@@ -281,8 +281,8 @@ select t.ok('71 Mỗi lần ghi giá vốn và chi phí đều có trong nhật 
     = (select count(*) from public.order_line_costs where created_at >= now())
   and (select count(*) = 4 from public.audit_log where table_name = 'order_expenses' and at >= now()));
 select t.ok('72 Lãi tối thiểu mỗi kg mặc định 60.000', (select min_margin_per_kg = 60000 from public.settings where id = 1));
-select t.ok('73 Sao lưu đủ 30 bảng (từ Bước 3a), có 2 bảng giá vốn dòng đơn và chi phí phát sinh',
-  (select count(*) = 30 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
+select t.ok('73 Sao lưu đủ 31 bảng (từ Bước 3b), có 2 bảng giá vốn dòng đơn và chi phí phát sinh',
+  (select count(*) = 31 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
   and ((public.hh86_sao_luu_xuat() -> 'tables')::jsonb) ? 'order_line_costs'
   and ((public.hh86_sao_luu_xuat() -> 'tables')::jsonb) ? 'order_expenses');
 select t.ok('74 Sao lưu đọc được cả 2 bảng chỉ chủ xem: số dòng trong bản sao lưu = số dòng thật',

@@ -1,15 +1,33 @@
-// Cài đặt đưa app cách 2 lên Cloudflare Workers (gói miễn phí).
-// Khóa công khai Supabase KHÔNG nằm ở đây: chủ dán nó trên trang Cloudflare (mục Variables and Secrets).
+// Cài đặt đưa app cách 2 lên Cloudflare Workers (gói miễn phí). Hai Worker riêng, cùng mã app:
+//   - --env="" (mặc định):       Worker "hh86-app"        → project CHẠY THỬ (dữ liệu giả). Giữ nguyên như trước.
+//   - --env chinh:               Worker "hh86-chinh-thuc" → project "HH86 chính thức" (dữ liệu thật).
+// HH86_ENV phải khớp với SUPABASE_URL (xem du-an.mjs): khớp thì app hiện "Bản chạy thử" / "Bản chính thức"; lệch thì dải đỏ "không xác định được bản".
+// Khóa công khai Supabase KHÔNG nằm ở đây: chủ dán nó trên trang Cloudflare của TỪNG Worker (mục Variables and Secrets).
 {
   "name": "hh86-app",
   "main": "worker.js",
   "compatibility_date": "2026-12-01",
   "vars": {
-    "SUPABASE_URL": "https://dvqauolygeecxtdzzcqy.supabase.co"
+    "SUPABASE_URL": "https://dvqauolygeecxtdzzcqy.supabase.co",
+    "HH86_ENV": "thu"
   },
-  // Giữ nguyên các biến chủ đã dán trên trang Cloudflare khi đưa bản mới lên.
+  // Giữ nguyên các biến chủ đã dán trên trang Cloudflare khi đưa bản mới lên (áp dụng cho cả hai Worker; chỉ đặt được ở đây).
   "keep_vars": true,
   "workers_dev": true,
   "preview_urls": false,
-  "observability": { "enabled": false }
+  "observability": { "enabled": false },
+
+  "env": {
+    // Bản chính thức (thêm 19/12/2026). Đưa lên: npx wrangler@4.171.0 deploy --env chinh
+    "chinh": {
+      "name": "hh86-chinh-thuc",
+      "vars": {
+        "SUPABASE_URL": "https://gxzivzfmajnqfpwasiuf.supabase.co",
+        "HH86_ENV": "chinh"
+      },
+      "workers_dev": true,
+      "preview_urls": false,
+      "observability": { "enabled": false }
+    }
+  }
 }

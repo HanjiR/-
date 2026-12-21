@@ -1,0 +1,432 @@
+// Bộ thử trình duyệt "Nợ đầu kỳ" (chủ DUYỆT bản gọn 21/12/2026): chỉ chủ thấy nút và màn; thiếu khách, số tiền, ngày, nguồn hoặc ghi chú
+// bằng chứng thì không gửi; lưu qua hàm máy chủ một lần với mã lần ghi; mất phản hồi thì ô khóa, gửi lại đúng mã cũ, không tạo khoản
+// thứ hai; sửa hạn trả, nguồn, ghi chú (không gửi số tiền); bỏ khoản bắt buộc lý do, khoản vẫn còn trong danh sách; khoản đã có tiền
+// trừ vào thì không có nút bỏ; lỗi máy chủ hiện bằng tiếng Việt; không hiện chữ lỗi lập trình.
+// Ca riêng (Codex soát 5f69f6f..0905f78, 21/12/2026): mất phản hồi khi bỏ khoản (tải lại toàn bộ công nợ); rời màn khi đang lưu (giữ
+// mã và nội dung, gửi lại đúng mã, không kẹt nút Lưu); trùng mã khác nội dung (không cấp mã mới, tô khoản đã ghi); số dư đọc cùng
+// danh sách; lượt tải cũ về muộn không đè lượt mới; sửa riêng hạn trả của khoản cũ chưa có bằng chứng (chỉ gửi ô đã đổi).
+// Máy chủ giả so nội dung khi trùng mã lần ghi như hàm SQL thật. Chạy một số ca: ONLY=ten_ca,ten_ca. Chạy trên bản app.js khác
+// (ví dụ bản cũ): HH86_APP_JS=/đường/dẫn/app.js.
+// Máy chủ Supabase là máy chủ giả trong bộ thử. Mọi tên, số tiền là dữ liệu giả.
+// Chạy: node scripts/thu_trinh_duyet_no_dau_ky.cjs   (dùng Playwright và Chromium có sẵn trong máy làm việc)
+const { chromium } = require("playwright");
+const NTG = require("./nghi_trung_gia.cjs");
+const NT_ROWS = req => (global.NT_HOOK ? global.NT_HOOK(req) : NTG.rowsFor(req));
+const dem = require("./mock_dem.cjs");
+const http = require("http"), fs = require("fs"), path = require("path");
+
+const APP = path.join(__dirname, "..", "app");
+const PORT = 8812;
+const srv = http.createServer((q, r) => {
+  let p = decodeURIComponent(q.url.split("?")[0]); if (p === "/") p = "/index.html";
+  // HH86_APP_JS: chạy bài thử trên một bản app.js khác (ví dụ bản cũ) để thấy bài thử trượt trên mã cũ.
+  if (p === "/js/app.js" && process.env.HH86_APP_JS) { r.setHeader("content-type", "text/javascript"); r.end(fs.readFileSync(process.env.HH86_APP_JS)); return; }
+  if (p === "/config.js") { r.setHeader("content-type", "text/javascript"); r.end('window.HH86_CONFIG={supabaseUrl:"https://mock.supabase.co",supabaseKey:"dummy"};'); return; }
+  const f = path.join(APP, p);
+  if (!f.startsWith(APP) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { r.statusCode = 404; r.end(); return; }
+  const ext = path.extname(f);
+  r.setHeader("content-type", ext === ".js" ? "text/javascript" : ext === ".css" ? "text/css" : ext === ".png" ? "image/png" : ext === ".webmanifest" ? "application/manifest+json" : "text/html");
+  r.end(fs.readFileSync(f));
+});
+
+// ---------- dữ liệu giả ----------
+const U = "11111111-1111-1111-1111-111111111111";
+const now = Date.now(), today = new Date(now + 7 * 3600e3).toISOString().slice(0, 10);
+const addDays = (d, n) => new Date(Date.parse(d + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+const cust = (id, code, name) => ({ id, code, name, group_code: "HST", owner_id: U, status: "active", phone: "0900000000", area: null, delivery_place: null, manual_cycle_days: null, pay_days: null, surcharge_bp: null });
+const T = {
+  settings: { default_surcharge_bp: 450, long_ago_factor_pct: 150, hide_days: 7, revenue_alert_bp: 1000, today_limit: 10, return_days: 14, shop_name: "Cửa hàng Mẫu", shop_address: "Địa chỉ giả", shop_phone: "0900000000", shop_tax_code: null, bank_bin: "970436", bank_account_no: "0123456789", bank_account_name: "NGUYEN VAN MAU" },
+  customer_groups: [{ code: "HST", name: "Hải sản tươi", default_cycle_days: 7, default_pay_days: 7, is_active: true }],
+  products: [{ sku: "SP01", name: "Mực giả", slip_name: null, base_unit: "kg", is_active: true }],
+  customers: [cust("c1", "KH-0001", "Khách Mẫu Một"), cust("c2", "KH-0002", "Khách Mẫu Hai")],
+};
+const BAD = /\[object [A-Za-z]+\]|\bundefined\b|\bnull\b|\bNaN\b|\b(?:od|pend|dup|error|common)\.[A-Za-z_.]+/;
+async function scan(pg, label) {
+  return pg.evaluate(([src, label]) => {
+    const re = new RegExp(src), out = [];
+    const visible = el => { for (let e = el; e; e = e.parentElement) { if (e.hidden || getComputedStyle(e).display === "none") return false; } return true; };
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n; (n = walker.nextNode());) {
+      if (n.parentElement && /^(SCRIPT|STYLE)$/.test(n.parentElement.tagName)) continue;
+      const m = n.textContent.match(re);
+      if (m && visible(n.parentElement)) out.push(`${label}: chữ "${m[0]}" trong "${n.textContent.trim().slice(0, 80)}"`);
+    }
+    return out;
+  }, [BAD.source, label]);
+}
+
+let pass = 0, fail = 0;
+const ok = (name, cond, detail) => { if (cond) pass++; else { fail++; console.log("KHÔNG ĐẠT:", name, detail !== undefined ? JSON.stringify(detail) : ""); } };
+
+// Mở app với máy chủ giả có lưu. opts.rows / opts.paid: dữ liệu ban đầu. Trả trang và các nút điều khiển máy chủ giả.
+async function boot(browser, role, opts) {
+  opts = opts || {};
+  const pg = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const errs = [], rpc = [], patches = [];
+  pg.on("pageerror", e => errs.push(e.message));
+  pg.on("console", m => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) errs.push(m.text()); });
+  // Máy chủ giả có lưu: các khoản nợ đầu kỳ. Khoản r0 đã có tiền trừ vào (100.000).
+  const rows = opts.rows || [{ id: "r0", customer_id: "c2", source_kind: "opening", goods_amount: 300000, arisen_on: addDays(today, -40), due_on: addDays(today, -33), note: null,
+    evidence_source: "zalo", evidence_note: "Tin nhắn ngày 02 (giả)", voided_at: null, void_reason: null, req_id: "q0", created_at: new Date(now - 864e5).toISOString(), created_by: U }];
+  const paid = opts.paid || { r0: 100000 };
+  // dropAdd / dropVoid: máy chủ ĐÃ ghi nhưng phản hồi mất (502). addDelay: chờ trước khi trả lời hàm ghi.
+  // listDelayOnce: lần tải danh sách nợ đầu kỳ kế tiếp trả chậm (dữ liệu chụp lúc hỏi, như máy chủ thật).
+  const ctl = { dropAdd: false, dropVoid: false, voidErr: null, addDelay: 0, listDelayOnce: 0 };
+  const gets = [];
+  const balances = () => rows.map(r => ({ id: r.id, order_id: null, customer_id: r.customer_id, source_kind: "opening", arisen_on: r.arisen_on, due_on: r.due_on,
+    goods_due: r.voided_at ? 0 : r.goods_amount, surcharge_due: 0, goods_paid: paid[r.id] || 0, surcharge_paid: 0,
+    total_outstanding: r.voided_at ? 0 : r.goods_amount - (paid[r.id] || 0), voided_at: r.voided_at }));
+  await pg.route("https://mock.supabase.co/**", async rt0 => { NTG.see(rt0.request()); const rt = dem(rt0);
+    const req = rt.request(), u = new URL(req.url());
+    if (u.pathname.startsWith("/auth/v1/user")) return rt.fulfill({ json: { id: U, aud: "authenticated", role: "authenticated", email: "nguoithu@vidu.test" } });
+    if (u.pathname.startsWith("/auth/")) return rt.fulfill({ json: {} });
+    if (u.pathname.startsWith("/rest/v1/rpc/")) {
+      if (u.pathname.endsWith("/hh86_nghi_trung")) return rt.fulfill({ json: NT_ROWS(req) });
+      const fn = u.pathname.split("/").pop(), a = JSON.parse(req.postData() || "{}");
+      if (fn === "hh86_ghi_no_dau_ky") {
+        rpc.push({ fn, a });
+        if (role !== "owner") return rt.fulfill({ status: 403, json: { code: "42501", message: "new row violates row-level security policy" } });
+        if (ctl.addDelay) await new Promise(r => setTimeout(r, ctl.addDelay));
+        // Trùng mã lần ghi: so nội dung như hàm SQL thật (khách, số tiền, ngày, hạn, nguồn, ghi chú đã bỏ khoảng trắng).
+        const old = rows.find(r => r.req_id === a.p_req);
+        const tx = v => (v === null || v === undefined || String(v).trim() === "") ? null : String(v).trim();
+        if (old) {
+          const same = old.customer_id === a.p_customer && old.goods_amount === a.p_amount && old.arisen_on === a.p_arisen_on && old.due_on === a.p_due_on
+            && old.evidence_source === a.p_source && tx(old.evidence_note) === tx(a.p_evidence) && tx(old.note) === tx(a.p_note);
+          if (!same) return rt.fulfill({ status: 400, json: { code: "P0001", message: "HH86_REQUEST_CONFLICT" } });
+          return rt.fulfill({ json: { id: old.id, repeat: true } });
+        }
+        const id = "r" + rows.length;
+        rows.push({ id, customer_id: a.p_customer, source_kind: "opening", goods_amount: a.p_amount, arisen_on: a.p_arisen_on, due_on: a.p_due_on, note: a.p_note,
+          evidence_source: a.p_source, evidence_note: a.p_evidence, voided_at: null, void_reason: null, req_id: a.p_req, created_at: new Date().toISOString(), created_by: U });
+        if (ctl.dropAdd) { ctl.dropAdd = false; return rt.fulfill({ status: 502, headers: { "content-type": "text/html" }, body: "<html>502 Bad Gateway</html>" }); }
+        return rt.fulfill({ json: { id, repeat: false } });
+      }
+      if (fn === "hh86_bo_no_dau_ky") {
+        rpc.push({ fn, a });
+        if (ctl.voidErr) return rt.fulfill({ status: 400, json: { code: "P0001", message: ctl.voidErr } });
+        const r = rows.find(x => x.id === a.p_id);
+        r.voided_at = new Date().toISOString(); r.void_reason = a.p_reason;
+        if (ctl.dropVoid) { ctl.dropVoid = false; return rt.fulfill({ status: 502, headers: { "content-type": "text/html" }, body: "<html>502 Bad Gateway</html>" }); }
+        return rt.fulfill({ json: { status: "voided", repeat: false } });
+      }
+      if (fn === "hh86_lan_chot_thang" || fn === "hh86_gia_von_hang_hoan") return rt.fulfill({ json: [] });
+      if (fn === "hh86_hang_hoan_tu") return rt.fulfill({ json: new Date(now - 30 * 864e5).toISOString() });
+      return rt.fulfill({ json: null });
+    }
+    const tbl = u.pathname.split("/").pop();
+    const single = /pgrst\.object/.test(req.headers()["accept"] || "");
+    if (tbl === "receivables" && req.method() === "PATCH") {
+      const b = JSON.parse(req.postData() || "{}"), id = (u.searchParams.get("id") || "").replace(/^eq\./, "");
+      patches.push({ id, b });
+      const r = rows.find(x => x.id === id); Object.assign(r, b);
+      return rt.fulfill({ json: single ? { id, due_on: r.due_on, evidence_source: r.evidence_source, evidence_note: r.evidence_note } : [r] });
+    }
+    if (req.method() === "GET") gets.push({ tbl, q: u.search, at: Date.now() });
+    if (req.method() !== "GET") return rt.fulfill({ json: single ? { id: "new" } : [{ id: "new" }] });
+    const prof = { id: U, full_name: "Người thử", role, is_active: true };
+    if (tbl === "profiles") return rt.fulfill({ json: single ? prof : [prof] });
+    if (tbl === "receivables") {
+      if (role !== "owner") return rt.fulfill({ json: [] });
+      const k = (u.searchParams.get("source_kind") || "").replace(/^eq\./, ""), rq = (u.searchParams.get("req_id") || "").replace(/^eq\./, "");
+      if (rq) return rt.fulfill({ json: rows.filter(r => r.req_id === rq).map(r => Object.assign({}, r)) });
+      if (k !== "opening") return rt.fulfill({ json: [] });
+      const snap = rows.slice().reverse().map(r => Object.assign({}, r));   // dữ liệu chụp lúc hỏi
+      if (ctl.listDelayOnce) { const w = ctl.listDelayOnce; ctl.listDelayOnce = 0; await new Promise(r => setTimeout(r, w)); }
+      return rt.fulfill({ json: snap });
+    }
+    if (tbl === "receivable_balances") return rt.fulfill({ json: role === "marketing" ? [] : balances() });
+    return rt.fulfill({ json: T[tbl] !== undefined ? T[tbl] : [] });
+  });
+  await pg.addInitScript(() => {
+    const n = Math.floor(Date.now() / 1000);
+    localStorage.setItem("sb-mock-auth-token", JSON.stringify({ access_token: "x.eyJzdWIiOiIxIn0.x", token_type: "bearer", expires_in: 3600, expires_at: n + 3600, refresh_token: "r", user: { id: "u" } }));
+  });
+  const found = [];
+  const look = async label => { await pg.waitForTimeout(150); found.push(...await scan(pg, `[${role}] ${label}`)); };
+  await pg.goto(`http://localhost:${PORT}/`);
+  await pg.waitForSelector("#app-shell:not([hidden]), #load-error:not([hidden]), #screen-login:not([hidden])", { timeout: 15000 });
+  const le = await pg.$("#load-error:not([hidden])");
+  if (le) throw new Error("app báo lỗi khi mở: " + await le.textContent() + " " + errs.join(" | "));
+  const R = `[${role}]`;
+  const txt = sel => pg.$eval(sel, e => e.textContent.replace(/\s+/g, " ").trim()).catch(() => null);
+  const body = () => txt("#opening-body");
+  const settle = async () => { await pg.waitForTimeout(250); await pg.waitForFunction(() => !/Đang tải|Đang lưu/.test(document.getElementById("opening-body").textContent)); };
+  const openScreen = async () => { await pg.click('[data-screen="report"]'); await pg.waitForSelector('#report-tools [data-go="opening"]'); await pg.click('#report-tools [data-go="opening"]'); await pg.waitForSelector("#screen-opening:not([hidden])"); await settle(); };
+  const fill = async (cid, amount, arisen, due, src, ev, note) => {
+    await pg.selectOption("#od-cid", cid); await pg.fill("#od-amount", String(amount)); await pg.fill("#od-arisen", arisen); await pg.fill("#od-due", due);
+    await pg.selectOption("#od-src", src); await pg.fill("#od-ev", ev); await pg.fill("#od-note", note || "");
+  };
+  return { pg, rows, paid, ctl, rpc, patches, gets, errs, found, look, R, txt, body, settle, openScreen, fill };
+}
+
+async function run(browser, role) {
+  const { pg, rows, ctl, rpc, patches, errs, found, look, R, txt, body, settle } = await boot(browser, role);
+
+  await pg.click('[data-screen="report"]'); await pg.waitForSelector("#report-body");
+  const btn = await pg.$('#report-tools [data-go="opening"]');
+  if (role !== "owner") {
+    ok(`${R} không có nút Nợ đầu kỳ`, !btn);
+    ok(`${R} màn Nợ đầu kỳ ẩn, không gọi hàm ghi`, await pg.$eval("#screen-opening", e => e.hidden) && !rpc.length);
+    // Mở thẳng màn (như bấm một nút cũ còn sót) cũng không vào được.
+    await pg.evaluate(() => { const b = document.createElement("button"); b.dataset.go = "opening"; document.body.appendChild(b); b.click(); b.remove(); });
+    await pg.waitForTimeout(200);
+    ok(`${R} bấm thẳng vào màn cũng bị đưa về Hôm nay`, await pg.$eval("#screen-opening", e => e.hidden) && !(await pg.$eval("#screen-today", e => e.hidden)));
+    ok(`${R} không lỗi trên trang`, !errs.length, errs);
+    return pg.close();
+  }
+  ok(`${R} có nút "Nợ đầu kỳ"`, !!btn && (await btn.textContent()).trim() === "Nợ đầu kỳ");
+  await btn.click(); await pg.waitForSelector("#screen-opening:not([hidden])"); await settle(); await look("mở màn");
+  ok(`${R} tiêu đề, tab Báo cáo vẫn sáng`, (await txt("#opening-title")) === "Nợ đầu kỳ" && await pg.$eval('[data-screen="report"]', e => e.classList.contains("active")));
+  ok(`${R} danh sách có khoản cũ: số tiền, nguồn Zalo, còn nợ từ máy chủ`, /300\.000/.test(await body()) && /Nguồn: Zalo · Tin nhắn ngày 02/.test(await body()) && /Còn nợ: 200\.000/.test(await body()), await body());
+  ok(`${R} khoản đã có tiền trừ vào: không có nút bỏ, có lời báo`, !(await pg.$('[data-od-void="r0"]')) && !!(await pg.$('[data-od-row="r0"] [data-od-paid]')));
+
+  // Thiếu thông tin thì không gửi.
+  const add = async () => { await pg.click("[data-od-add]"); await settle(); };
+  await add();
+  ok(`${R} chưa chọn khách: báo "Chọn khách", không gửi`, /Chọn khách\./.test(await txt("[data-od-error]")) && !rpc.length, await txt("[data-od-error]"));
+  await pg.selectOption("#od-cid", "c1");
+  await pg.fill("#od-amount", "12.5"); await add();
+  ok(`${R} số tiền không nguyên: báo, không gửi`, /số nguyên đồng/.test(await txt("[data-od-error]")) && !rpc.length);
+  await pg.fill("#od-amount", "500000");
+  await pg.fill("#od-arisen", addDays(today, 1)); await add();
+  ok(`${R} ngày phát sinh sau hôm nay: báo, không gửi`, /không sau hôm nay/.test(await txt("[data-od-error]")) && !rpc.length);
+  await pg.fill("#od-arisen", addDays(today, -20));
+  await pg.fill("#od-due", addDays(today, -21)); await add();
+  ok(`${R} hạn trả trước ngày phát sinh: báo, không gửi`, /không trước ngày phát sinh/.test(await txt("[data-od-error]")) && !rpc.length);
+  await pg.fill("#od-due", addDays(today, -13)); await add();
+  ok(`${R} trống nguồn bằng chứng: không cho lưu`, /Chọn nguồn bằng chứng/.test(await txt("[data-od-error]")) && !rpc.length);
+  await pg.selectOption("#od-src", "bank");
+  await pg.fill("#od-ev", "   "); await add();
+  ok(`${R} trống ghi chú bằng chứng: không cho lưu`, /Ghi chú bằng chứng/.test(await txt("[data-od-error]")) && !rpc.length);
+  ok(`${R} nguồn có đúng 3 loại`, (await pg.$$eval("#od-src option", os => os.map(o => o.textContent).join("|"))) === "Chọn nguồn|Sao kê|Zalo|Phiếu giao");
+  await look("báo thiếu");
+
+  // Lưu, nhưng mất phản hồi (máy chủ đã ghi): ô khóa, gửi lại đúng mã cũ, không tạo khoản thứ hai.
+  await pg.fill("#od-ev", "Sao kê ngày 01 (giả)"); await pg.fill("#od-note", "Nợ cũ (giả)");
+  ctl.dropAdd = true; await add();
+  await pg.waitForSelector('#od-add [data-pend-bar="od"]');
+  const first = rpc.filter(x => x.fn === "hh86_ghi_no_dau_ky");
+  ok(`${R} gửi 1 lần, đúng nội dung (số nguyên đồng, nguồn, ghi chú đã bỏ khoảng trắng)`, first.length === 1 && first[0].a.p_amount === 500000 && first[0].a.p_customer === "c1"
+    && first[0].a.p_source === "bank" && first[0].a.p_evidence === "Sao kê ngày 01 (giả)" && first[0].a.p_note === "Nợ cũ (giả)" && /^[0-9a-f-]{36}$/.test(first[0].a.p_req), first);
+  ok(`${R} chưa rõ: ô khóa, báo chưa rõ`, await pg.$eval("#od-amount", e => e.disabled) && await pg.$eval("#od-ev", e => e.disabled) && /Chưa rõ khoản nợ đầu kỳ 500\.000/.test(await txt("[data-od-error]")), await txt("[data-od-error]"));
+  await pg.waitForTimeout(400);
+  ok(`${R} thanh khóa hiện khoản gần nhất của khách (đã tải lại)`, /Nợ đầu kỳ/.test(await txt('[data-pend-bar="od"]')), await txt('[data-pend-bar="od"]'));
+  await look("chưa rõ");
+  await pg.click('[data-pend-resend="od"]'); await settle();
+  const all = rpc.filter(x => x.fn === "hh86_ghi_no_dau_ky");
+  ok(`${R} gửi lại y nguyên: cùng mã lần ghi, cùng nội dung`, all.length === 2 && JSON.stringify(all[0].a) === JSON.stringify(all[1].a));
+  ok(`${R} máy chủ chỉ có 1 khoản mới (không tạo khoản thứ hai)`, rows.filter(r => r.customer_id === "c1").length === 1);
+  ok(`${R} báo đã lưu ở lần bấm trước, ô mở lại và trống`, /đã được lưu ở lần bấm trước/.test(await txt("[data-od-notice]")) && !(await pg.$eval("#od-amount", e => e.disabled)) && (await pg.$eval("#od-amount", e => e.value)) === "", await txt("[data-od-notice]"));
+  ok(`${R} khoản mới hiện trong danh sách với còn nợ 500.000`, /Còn nợ: 500\.000/.test(await txt('[data-od-row="r1"]')), await txt('[data-od-row="r1"]'));
+
+  // Lưu thường lần nữa: mã lần ghi mới.
+  await pg.selectOption("#od-cid", "c2"); await pg.fill("#od-amount", "80000"); await pg.fill("#od-arisen", addDays(today, -30)); await pg.fill("#od-due", addDays(today, -23));
+  await pg.selectOption("#od-src", "delivery_note"); await pg.fill("#od-ev", "Phiếu giao số 7 (giả)"); await add();
+  const a3 = rpc.filter(x => x.fn === "hh86_ghi_no_dau_ky");
+  ok(`${R} lần lưu sau dùng mã lần ghi mới, ghi chú trống gửi null`, a3.length === 3 && a3[2].a.p_req !== a3[0].a.p_req && a3[2].a.p_note === null);
+  ok(`${R} báo đã lưu`, /Đã lưu khoản nợ đầu kỳ 80\.000 đ của Khách Mẫu Hai/.test(await txt("[data-od-notice]")), await txt("[data-od-notice]"));
+
+  // Sửa hạn trả, nguồn, ghi chú (không gửi số tiền).
+  await pg.click('[data-od-edit="r1"]');
+  ok(`${R} ô sửa không có ô số tiền`, !(await pg.$('[data-od-editbox] input[type="number"]')));
+  await pg.fill("#od-e-ev", ""); await pg.click('[data-od-esave="r1"]'); await settle();
+  ok(`${R} sửa mà xóa trống ghi chú bằng chứng: báo, không gửi`, /Ghi chú bằng chứng/.test(await txt("[data-od-error]")) && !patches.length);
+  await pg.fill("#od-e-due", addDays(today, 5)); await pg.selectOption("#od-e-src", "zalo"); await pg.fill("#od-e-ev", "Tin nhắn ngày 09 (giả)");
+  await pg.click('[data-od-esave="r1"]'); await settle();
+  ok(`${R} sửa chỉ gửi các ô đã đổi (hạn trả, nguồn + ghi chú bằng chứng), không có số tiền`, patches.length === 1 && patches[0].id === "r1"
+    && JSON.stringify(Object.keys(patches[0].b).sort()) === JSON.stringify(["due_on", "evidence_note", "evidence_source"]), patches);
+  ok(`${R} danh sách hiện nguồn mới`, /Nguồn: Zalo · Tin nhắn ngày 09/.test(await txt('[data-od-row="r1"]')) && /Đã lưu sửa/.test(await txt("[data-od-notice]")));
+
+  // Bỏ khoản: bắt buộc lý do; lỗi máy chủ dịch tiếng Việt; bỏ được thì khoản vẫn còn, ghi đã bỏ.
+  await pg.click('[data-od-void="r2"]');
+  await pg.click('[data-od-vsave="r2"]'); await settle();
+  ok(`${R} bỏ mà không có lý do: báo, không gửi`, /Ghi lý do bỏ khoản/.test(await txt("[data-od-error]")) && !rpc.some(x => x.fn === "hh86_bo_no_dau_ky"));
+  await pg.fill("#od-v-reason", "Nhập nhầm số (giả)");
+  ctl.voidErr = "HH86_OPENING_HAS_PAYMENT";
+  await pg.click('[data-od-vsave="r2"]'); await settle();
+  ok(`${R} máy chủ từ chối: lời báo tiếng Việt`, /Đã có tiền trừ vào khoản này nên không bỏ được/.test(await txt("[data-od-error]")), await txt("[data-od-error]"));
+  ctl.voidErr = null;
+  await pg.fill("#od-v-reason", "Nhập nhầm số (giả)");
+  await pg.click('[data-od-vsave="r2"]'); await settle();
+  const v = rpc.filter(x => x.fn === "hh86_bo_no_dau_ky");
+  ok(`${R} gửi đúng khoản và lý do`, v.length === 2 && v[1].a.p_id === "r2" && v[1].a.p_reason === "Nhập nhầm số (giả)", v);
+  ok(`${R} khoản vẫn còn, ghi đã bỏ và lý do, không còn nút sửa/bỏ`, /Đã bỏ lúc .*Lý do: Nhập nhầm số \(giả\)/.test(await txt('[data-od-row="r2"]'))
+    && !(await pg.$('[data-od-edit="r2"]')) && !(await pg.$('[data-od-void="r2"]')), await txt('[data-od-row="r2"]'));
+  ok(`${R} danh sách vẫn đủ 3 khoản`, (await pg.$$("[data-od-row]")).length === 3);
+  await look("sau khi bỏ");
+
+  // Rời màn rồi vào lại: ô thêm trống, không còn lời báo cũ.
+  await pg.click("#opening-back"); await pg.waitForSelector("#screen-report:not([hidden])");
+  await pg.click('#report-tools [data-go="opening"]'); await settle();
+  ok(`${R} vào lại: ô thêm trống, không còn lời báo cũ`, (await pg.$eval("#od-cid", e => e.value)) === "" && !(await pg.$("[data-od-notice]")) && !(await pg.$("[data-od-error]")));
+  ok(`${R} không có chữ lỗi lập trình trên màn`, !found.length, found);
+  ok(`${R} không lỗi trên trang`, !errs.length, errs);
+  await pg.close();
+}
+
+// ---------- Các ca riêng (Codex soát 5f69f6f..0905f78) ----------
+const r5 = (id, cid, amount, extra) => Object.assign({ id, customer_id: cid, source_kind: "opening", goods_amount: amount, arisen_on: addDays(today, -40), due_on: addDays(today, -33),
+  note: null, evidence_source: "bank", evidence_note: "Sao kê ngày 03 (giả)", voided_at: null, void_reason: null, req_id: "q" + id, created_at: new Date(now - 2 * 864e5).toISOString(), created_by: U }, extra || {});
+const CASES = {};
+
+// Mục 1: bỏ khoản mà mất phản hồi (máy chủ đã bỏ): tải lại toàn bộ công nợ, không chỉ danh sách nợ đầu kỳ.
+CASES.mat_phan_hoi_khi_bo = async browser => {
+  const R = "[mất phản hồi khi bỏ khoản]";
+  const b = await boot(browser, "owner", { rows: [r5("r5", "c1", 300000)], paid: {} });
+  const { pg, ctl, gets, txt, settle } = b;
+  await b.openScreen();
+  await pg.click('[data-od-void="r5"]'); await pg.fill("#od-v-reason", "Nhập nhầm (giả)");
+  const before = gets.filter(g => g.tbl === "customers").length;
+  ctl.dropVoid = true;
+  await pg.click('[data-od-vsave="r5"]'); await settle(); await pg.waitForTimeout(600);
+  ok(`${R} báo chưa rõ`, /Chưa rõ máy chủ đã bỏ khoản này/.test(await txt("[data-od-error]") || ""), await txt("[data-od-error]"));
+  ok(`${R} đã tải lại toàn bộ công nợ (đọc lại khách, số dư)`, gets.filter(g => g.tbl === "customers").length > before, gets.slice(-8));
+  ok(`${R} danh sách hiện khoản đã bỏ`, /Đã bỏ lúc/.test(await txt('[data-od-row="r5"]') || ""));
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
+  await pg.close();
+};
+
+// Mục 2, 5: đang lưu thì rời màn rồi quay lại: lần ghi vẫn giữ (mã, nội dung), ô khóa; mất phản hồi thì gửi lại đúng mã cũ;
+// không kẹt nút Lưu.
+const reopen = async b => {
+  await b.pg.click("#opening-back"); await b.pg.waitForSelector("#screen-report:not([hidden])");
+  await b.pg.click('#report-tools [data-go="opening"]'); await b.pg.waitForSelector("#screen-opening:not([hidden])");
+};
+const enter = async b => { await b.pg.click('#report-tools [data-go="opening"]'); await b.pg.waitForSelector("#screen-opening:not([hidden])"); };
+const leave = async b => { await b.pg.click("#opening-back"); await b.pg.waitForSelector("#screen-report:not([hidden])"); };
+CASES.roi_man_khi_dang_luu = async browser => {
+  const R = "[rời màn khi đang lưu]";
+  const b = await boot(browser, "owner", { rows: [], paid: {} });
+  const { pg, ctl, rpc, rows, txt, settle } = b;
+  await b.openScreen();
+  await b.fill("c1", 500000, addDays(today, -20), addDays(today, -13), "bank", "Sao kê ngày 01 (giả)", "");
+  ctl.addDelay = 1500; ctl.dropAdd = true;
+  await pg.click("[data-od-add]"); await pg.waitForTimeout(200);
+  await reopen(b); await pg.waitForTimeout(150);
+  ok(`${R} quay lại khi đang gửi: ô khóa, giữ đúng nội dung`, !!(await pg.$('#od-add [data-pend-bar="od"]')) && (await pg.$eval("#od-amount", e => e.value)) === "500000"
+    && await pg.$eval("#od-amount", e => e.disabled) && (await pg.$eval("#od-cid", e => e.value)) === "c1");
+  await pg.waitForSelector("[data-od-error]", { timeout: 5000 }).catch(() => null);
+  ok(`${R} mất phản hồi: báo chưa rõ, ô vẫn khóa`, /Chưa rõ khoản nợ đầu kỳ 500\.000/.test(await txt("[data-od-error]") || "") && await pg.$eval("#od-amount", e => e.disabled), await txt("[data-od-error]"));
+  await leave(b); await pg.waitForTimeout(300); await enter(b); await settle();
+  ok(`${R} rời màn lần nữa rồi vào: ô vẫn khóa, còn nút gửi lại`, !!(await pg.$('[data-pend-resend="od"]')) && (await pg.$eval("#od-amount", e => e.value)) === "500000");
+  ctl.addDelay = 0;
+  await pg.click('[data-pend-resend="od"]'); await settle();
+  const g = rpc.filter(x => x.fn === "hh86_ghi_no_dau_ky");
+  ok(`${R} gửi lại đúng mã cũ, y nguyên nội dung`, g.length === 2 && JSON.stringify(g[0].a) === JSON.stringify(g[1].a), g);
+  ok(`${R} máy chủ chỉ có 1 khoản`, rows.filter(r => r.customer_id === "c1").length === 1);
+  ok(`${R} báo đã lưu ở lần bấm trước; nút Lưu không kẹt, ô trống mở`, /đã được lưu ở lần bấm trước/.test(await txt("[data-od-notice]") || "")
+    && !(await pg.$eval("[data-od-add]", e => e.disabled)) && !(await pg.$eval("#od-amount", e => e.disabled)) && (await pg.$eval("#od-amount", e => e.value)) === "");
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
+  await pg.close();
+};
+CASES.roi_man_den_khi_xong = async browser => {
+  const R = "[rời màn đến khi lưu xong]";
+  const b = await boot(browser, "owner", { rows: [], paid: {} });
+  const { pg, ctl, rpc, rows, txt, settle } = b;
+  await b.openScreen();
+  await b.fill("c2", 70000, addDays(today, -20), addDays(today, -13), "zalo", "Tin nhắn ngày 04 (giả)", "");
+  ctl.addDelay = 800;
+  await pg.click("[data-od-add]"); await pg.waitForTimeout(100);
+  await leave(b); await pg.waitForTimeout(1500); await enter(b); await settle();
+  ok(`${R} quay lại: thấy lời báo đã lưu`, /Đã lưu khoản nợ đầu kỳ 70\.000/.test(await txt("[data-od-notice]") || ""), await txt("[data-od-notice]"));
+  ok(`${R} nút Lưu không kẹt, ô trống mở`, !(await pg.$eval("[data-od-add]", e => e.disabled)) && !(await pg.$eval("#od-amount", e => e.disabled))
+    && (await pg.$eval("#od-amount", e => e.value)) === "" && !(await pg.$('[data-pend-bar="od"]')));
+  ok(`${R} 1 lần gửi, 1 khoản`, rpc.filter(x => x.fn === "hh86_ghi_no_dau_ky").length === 1 && rows.length === 1);
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
+  await pg.close();
+};
+
+// Mục 3: lần bấm trước đã ghi, rồi khoản bị sửa; gửi lại cùng mã thì máy chủ trả HH86_REQUEST_CONFLICT: không cấp mã mới,
+// tô khoản đã ghi theo mã đó, báo "đã được ghi và đã sửa"; bấm lưu lại vẫn cùng mã, không tạo khoản thứ hai.
+CASES.trung_ma_khac_noi_dung = async browser => {
+  const R = "[trùng mã, nội dung khác]";
+  const b = await boot(browser, "owner", { rows: [], paid: {} });
+  const { pg, ctl, rpc, rows, txt, settle } = b;
+  await b.openScreen();
+  await b.fill("c1", 500000, addDays(today, -20), addDays(today, -13), "bank", "Sao kê ngày 01 (giả)", "");
+  ctl.dropAdd = true;
+  await pg.click("[data-od-add]"); await pg.waitForSelector('[data-pend-resend="od"]'); await settle();
+  rows[0].due_on = addDays(today, 3);   // khoản đã được sửa hạn trả (ví dụ ở thiết bị khác)
+  await pg.click('[data-pend-resend="od"]'); await settle(); await pg.waitForTimeout(300);
+  ok(`${R} báo đã được ghi và đã sửa`, /đã được ghi ở lần bấm trước và đã sửa/.test(await txt("[data-od-notice]") || ""), [await txt("[data-od-notice]"), await txt("[data-od-error]")]);
+  ok(`${R} tô đúng khoản đã ghi theo mã đó`, (await pg.$$eval("[data-od-hl]", es => es.map(e => e.dataset.odRow))).join() === rows[0].id);
+  ok(`${R} máy chủ chỉ có 1 khoản`, rows.length === 1);
+  await pg.click("[data-od-add]"); await settle(); await pg.waitForTimeout(300);
+  const g = rpc.filter(x => x.fn === "hh86_ghi_no_dau_ky");
+  ok(`${R} bấm lưu lại: vẫn đúng mã lần ghi cũ (không cấp mã mới)`, g.length === 3 && g[2].a.p_req === g[0].a.p_req, g.map(x => x.a.p_req));
+  ok(`${R} vẫn chỉ 1 khoản, vẫn báo đã ghi`, rows.length === 1 && /đã được ghi ở lần bấm trước/.test(await txt("[data-od-notice]") || ""));
+  await b.look("trùng mã");
+  ok(`${R} không chữ lỗi lập trình`, !b.found.length, b.found);
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
+  await pg.close();
+};
+
+// Mục 4: tiền trừ vào khoản sau khi app đã tải số liệu: mở màn thì số dư đọc cùng danh sách: không có nút bỏ, còn nợ đúng.
+CASES.so_du_moi_khi_mo_man = async browser => {
+  const R = "[số dư mới khi mở màn]";
+  const b = await boot(browser, "owner", { rows: [r5("r5", "c1", 300000)], paid: {} });
+  const { pg, paid, txt } = b;
+  paid.r5 = 50000;   // có khoản thu trừ vào r5 sau khi app đã tải (ví dụ người khác vừa ghi)
+  await b.openScreen();
+  ok(`${R} không có nút bỏ, có lời báo đã có tiền trừ vào`, !(await pg.$('[data-od-void="r5"]')) && !!(await pg.$('[data-od-row="r5"] [data-od-paid]')));
+  ok(`${R} còn nợ theo số mới: 250.000`, /Còn nợ: 250\.000/.test(await txt('[data-od-row="r5"]') || ""), await txt('[data-od-row="r5"]'));
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
+  await pg.close();
+};
+
+// Mục 6: lượt tải danh sách cũ về muộn (dữ liệu cũ) không được đè lên lượt tải mới hơn.
+CASES.luot_tai_cu_ve_muon = async browser => {
+  const R = "[lượt tải cũ về muộn]";
+  const b = await boot(browser, "owner", { rows: [r5("r5", "c1", 300000)], paid: {} });
+  const { pg, ctl, rows, settle } = b;
+  await b.openScreen(); await leave(b);
+  ctl.listDelayOnce = 1500;
+  await enter(b); await pg.waitForTimeout(150);          // lượt 1: chụp dữ liệu cũ, trả chậm
+  rows.push(r5("r9", "c2", 90000, { created_at: new Date().toISOString() }));
+  await leave(b); await enter(b); await settle();      // lượt 2: dữ liệu mới, trả ngay
+  await pg.waitForTimeout(2000);                         // lượt 1 về sau
+  ok(`${R} danh sách giữ dữ liệu mới (có khoản vừa thêm)`, !!(await pg.$('[data-od-row="r9"]')) && (await pg.$$("[data-od-row]")).length === 2);
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
+  await pg.close();
+};
+
+// Mục 8: khoản cũ chưa có bằng chứng: sửa riêng hạn trả (hoặc ghi chú) không bắt nhập nguồn; chỉ gửi ô đã đổi.
+// Sửa phần bằng chứng thì vẫn bắt đủ nguồn và ghi chú bằng chứng.
+CASES.sua_han_khoan_cu = async browser => {
+  const R = "[sửa hạn khoản cũ chưa có bằng chứng]";
+  const b = await boot(browser, "owner", { rows: [r5("r7", "c1", 300000, { evidence_source: null, evidence_note: null, note: "Ghi chú cũ (giả)" })], paid: {} });
+  const { pg, patches, txt, settle } = b;
+  await b.openScreen();
+  await pg.click('[data-od-edit="r7"]');
+  await pg.fill("#od-e-due", addDays(today, 7)); await pg.click('[data-od-esave="r7"]'); await settle();
+  ok(`${R} sửa riêng hạn trả: không báo thiếu nguồn, chỉ gửi hạn trả`, !(await pg.$("[data-od-error]")) && patches.length === 1
+    && JSON.stringify(patches[0].b) === JSON.stringify({ due_on: addDays(today, 7) }), [await txt("[data-od-error]"), patches]);
+  ok(`${R} báo đã lưu sửa`, /Đã lưu sửa/.test(await txt("[data-od-notice]") || ""));
+  await pg.click('[data-od-edit="r7"]');
+  await pg.fill("#od-e-note", "Ghi chú mới (giả)"); await pg.click('[data-od-esave="r7"]'); await settle();
+  ok(`${R} sửa riêng ghi chú: chỉ gửi ghi chú`, patches.length === 2 && JSON.stringify(patches[1].b) === JSON.stringify({ note: "Ghi chú mới (giả)" }), patches);
+  await pg.click('[data-od-edit="r7"]');
+  await pg.selectOption("#od-e-src", "zalo"); await pg.click('[data-od-esave="r7"]'); await settle();
+  ok(`${R} sửa phần bằng chứng mà thiếu ghi chú bằng chứng: báo, không gửi`, /Ghi chú bằng chứng/.test(await txt("[data-od-error]") || "") && patches.length === 2);
+  await pg.fill("#od-e-ev", "Tin nhắn ngày 06 (giả)"); await pg.click('[data-od-esave="r7"]'); await settle();
+  ok(`${R} sửa bằng chứng: gửi nguồn và ghi chú bằng chứng cùng nhau`, patches.length === 3
+    && JSON.stringify(patches[2].b) === JSON.stringify({ evidence_source: "zalo", evidence_note: "Tin nhắn ngày 06 (giả)" }), patches);
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
+  await pg.close();
+};
+
+(async () => {
+  await new Promise(r => srv.listen(PORT, r));
+  const browser = await chromium.launch();
+  const only = process.env.ONLY ? process.env.ONLY.split(",") : null;
+  if (!only) try { for (const role of ["owner", "accountant", "sales", "marketing"]) await run(browser, role); }
+  catch (e) { fail++; console.log("LỖI:", e.message); }
+  for (const [name, fn] of Object.entries(CASES)) {
+    if (only && !only.includes(name)) continue;
+    try { await fn(browser); } catch (e) { fail++; console.log(`LỖI (${name}):`, process.env.DBG ? e.message : e.message.split("\n")[0]); }
+  }
+  await browser.close(); srv.close();
+  console.log(`Nợ đầu kỳ (trình duyệt): ${pass} đạt, ${fail} không đạt`);
+  process.exit(fail ? 1 : 0);
+})();

@@ -172,7 +172,7 @@ select t.blocked_with('19b Quyền hệ thống cũng không xóa được loạ
 select t.as_user(:O);
 select t.blocked('20 Không đổi được mã loại', $$update public.expense_categories set id = 999 where name = 'Khác'$$);
 select t.as_user(:K);
-select t.ok('21 Kế toán không thấy loại chi phí nào', (select count(*) = 0 from public.expense_categories));
+select t.ok('21 Kế toán xem được các loại chi phí (từ 14/12/2026)', (select count(*) > 0 from public.expense_categories));
 select t.blocked('22 Kế toán không thêm được loại', $$insert into public.expense_categories (name) values ('X')$$);
 select t.as_user(:A);
 select t.ok('23 Bán hàng không thấy loại chi phí nào', (select count(*) = 0 from public.expense_categories));
@@ -208,7 +208,8 @@ select t.as_admin();
 select t.blocked_with('36b Quyền hệ thống cũng không sửa được khoản đã ghi', 'HH86_EXPENSE_LOCKED', $$update public.monthly_expenses set amount = 1 where month = '2025-01-01'$$);
 select t.blocked_with('37b Quyền hệ thống cũng không xóa được khoản đã ghi', 'HH86', $$delete from public.monthly_expenses where month = '2025-01-01'$$);
 select t.as_user(:K);
-select t.ok('38 Kế toán không thấy chi phí chung', (select count(*) = 0 from public.monthly_expenses));
+select t.ok('38 Kế toán thấy chi phí chung không thuộc nhóm Lương, không thấy dòng nào thuộc nhóm Lương (từ 14/12/2026)',
+  (select count(*) > 0 and bool_and(not c.is_salary) from public.monthly_expenses e join public.expense_categories c on c.id = e.category_id));
 select t.blocked('39 Kế toán không nhập được chi phí chung', $$insert into public.monthly_expenses (month, category_id, amount) values ('2025-01-01', 1, 1)$$);
 select t.as_user(:A);
 select t.ok('40 Bán hàng không thấy chi phí chung', (select count(*) = 0 from public.monthly_expenses));
@@ -261,7 +262,9 @@ select t.ok('55 Chi phí chung tháng 01 = 17.200.000 (9.000.000 thuê + 5.000.0
   select (f->>'general_expenses')::bigint = 17200000 and (f->>'salary_total')::bigint = 8000000 and (f->>'order_expenses')::bigint = 20000
     from public.hh86_so_lieu_thang('2025-01-01') f));
 select t.as_user(:K);
-select t.blocked_with('56 Kế toán không xem được số liệu tháng', 'HH86_OWNER_ONLY', $$select public.hh86_so_lieu_thang('2025-01-01')$$);
+select t.ok('56 Kế toán xem được số liệu tháng, đã che Lương: không có tổng Lương, lãi ròng thật; có lãi ròng trước Lương (từ 14/12/2026)', (
+  select not (j ? 'salary_total') and not (j ? 'net') and (j ? 'net_before_salary') and (j->>'salary_hidden')::boolean
+    from (select public.hh86_so_lieu_thang('2025-01-01')::jsonb j) x));
 select t.as_user(:A);
 select t.blocked_with('57 Bán hàng không xem được số liệu tháng', 'HH86_OWNER_ONLY', $$select public.hh86_so_lieu_thang('2025-01-01')$$);
 
@@ -322,8 +325,8 @@ select t.ok('79 Lần chốt tháng 02: 1 đơn, tiền hàng 300.000, lãi gộ
 select t.as_admin();
 select t.ok('80 Nhật ký thay đổi ghi lại loại chi phí, chi phí chung, chốt tháng',
   (select count(distinct table_name) = 3 from public.audit_log where table_name in ('expense_categories', 'monthly_expenses', 'month_closes')));
-select t.ok('81 Sao lưu đủ 30 bảng (từ Bước 3a), có 3 bảng chi phí tháng',
-  (select count(*) = 30 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
+select t.ok('81 Sao lưu đủ 31 bảng (từ Bước 3b), có 3 bảng chi phí tháng',
+  (select count(*) = 31 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
   and (select bool_and((public.hh86_sao_luu_xuat() -> 'tables') ->> x is not null) from unnest(array['expense_categories', 'monthly_expenses', 'month_closes']) x));
 select t.ok('82 Sao lưu đọc được mọi bảng chỉ chủ xem: số dòng trong bản sao lưu = số dòng thật', (
   select bool_and(json_array_length(((public.hh86_sao_luu_xuat() -> 'tables') ->> x)::json) = (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from public.%I', x), false, true, '')))[1]::text::int)

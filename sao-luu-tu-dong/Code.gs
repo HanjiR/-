@@ -14,8 +14,12 @@
  *   1. Gọi hàm hh86_sao_luu_xuat trên Supabase (chỉ khóa bí mật gọi được, chỉ đọc).
  *   2. Kiểm tra file: tự đếm số bảng (không ghi cứng). Mỗi bảng trong "dấu vân tay" phải có trong file, số dòng phải khớp,
  *      và số bảng không được ít hơn lần sao lưu trước (phòng mất bảng). Thêm bảng mới thì không phải sửa file này.
- *   3. Lưu file JSON vào thư mục riêng trên Drive (không chia sẻ với ai).
- *   4. Ghi một dòng vào nhật ký sao lưu (backup_log) trên Supabase.
+ *   3. Kiểm thư mục sao lưu còn riêng tư (phiên bản 3, 17/12/2026): thư mục phải thuộc tài khoản đang chạy, không chia sẻ
+ *      chung (công khai, theo đường link, trong tổ chức), và không có ai khác trong danh sách người xem / người sửa.
+ *      Sai một điều thì dừng, báo lỗi, KHÔNG ghi file.
+ *   4. Lưu file JSON vào thư mục riêng đó.
+ *   5. Ghi một dòng vào nhật ký sao lưu (backup_log) trên Supabase.
+ * Nhật ký chạy (Nhật ký thực thi của Apps Script) chỉ ghi tên file, số bảng, số dòng; không ghi số tiền (tổng nợ, tổng đã thu).
  * Lỗi ở bất kỳ bước nào thì dừng và báo lỗi; Google tự gửi email báo lỗi cho chủ.
  * Không bao giờ xóa file sao lưu cũ.
  */
@@ -42,9 +46,26 @@ function goiHam_(cfg, ten, thamSo) {
     muteHttpExceptions: true,
   });
   var code = r.getResponseCode();
-  // Chỉ báo mã lỗi và một đoạn ngắn; không in khóa.
-  if (code !== 200) throw new Error('Supabase trả lỗi ' + code + ' khi gọi ' + ten + ': ' + r.getContentText().slice(0, 200));
+  // Phiên bản 3.1 (17/12/2026, Codex soát a4e581a mục 8): báo lỗi chỉ có mã HTTP, tên hàm và mã lỗi đã lọc.
+  // KHÔNG đưa nội dung phản hồi thô vào báo lỗi (có thể chứa số tiền, email); Google gửi báo lỗi qua email.
+  if (code !== 200) {
+    var ma = maLoi_(r.getContentText());
+    throw new Error('Supabase trả lỗi ' + code + ' khi gọi ' + ten + (ma ? ' (mã ' + ma + ')' : '') + '.');
+  }
   return r.getContentText();
+}
+
+/** Lấy mã lỗi từ phản hồi lỗi của Supabase, chỉ giữ những mã đúng dạng (ví dụ P0001, 42501, PGRST301, HH86_NOT_ALLOWED). */
+function maLoi_(text) {
+  var out = [];
+  try {
+    var j = JSON.parse(text);
+    var c = j && typeof j.code === 'string' ? j.code : '';
+    if (/^(?:[0-9A-Z]{5}|PGRST[0-9]{3})$/.test(c)) out.push(c);
+    var m = j && typeof j.message === 'string' ? j.message.match(/HH86_[A-Z_]{1,40}/) : null;
+    if (m) out.push(m[0]);
+  } catch (e) { /* không phải JSON: không lấy gì */ }
+  return out.join(', ');
 }
 
 function thuMuc_() {
@@ -56,6 +77,44 @@ function thuMuc_() {
   var f = DriveApp.createFolder(TEN_THU_MUC);
   p.setProperty('THU_MUC_ID', f.getId());
   return f;
+}
+
+/**
+ * Phiên bản 3 (17/12/2026, Codex soát 4764d5f): kiểm thư mục còn riêng tư trước khi ghi file.
+ * Báo lỗi chỉ nói lý do, không in email của người được chia sẻ.
+ */
+function kiemRiengTu_(f) {
+  var toi = String(Session.getEffectiveUser().getEmail() || '').toLowerCase();
+  if (!toi) throw new Error('Không đọc được tài khoản đang chạy sao lưu, nên không kiểm được thư mục còn riêng tư. Không ghi file.');
+  var chu = f.getOwner();
+  if (!chu || String(chu.getEmail() || '').toLowerCase() !== toi) {
+    throw new Error('Thư mục sao lưu không thuộc tài khoản đang chạy sao lưu (hoặc nằm trong Drive dùng chung), nên không còn riêng tư. Không ghi file.');
+  }
+  if (f.getSharingAccess() !== DriveApp.Access.PRIVATE) {
+    throw new Error('Thư mục sao lưu đang bật chia sẻ chung (công khai, ai có đường link, hoặc trong tổ chức), nên không còn riêng tư. Tắt chia sẻ rồi chạy lại. Không ghi file.');
+  }
+  var khac = f.getEditors().concat(f.getViewers()).filter(function (u) {
+    return String(u.getEmail() || '').toLowerCase() !== toi;
+  });
+  if (khac.length) {
+    throw new Error('Thư mục sao lưu đang chia sẻ cho ' + khac.length + ' người khác ngoài chủ, nên không còn riêng tư. Bỏ chia sẻ rồi chạy lại. Không ghi file.');
+  }
+}
+
+/**
+ * Chỉ kiểm thư mục sao lưu còn riêng tư, không gọi Supabase, không ghi file, không cần khóa.
+ * Dùng để kiểm tay chốt chia sẻ trong MỘT DỰ ÁN THỬ RIÊNG với MỘT THƯ MỤC TRỐNG (xem README.md).
+ */
+function kiemThuMucRiengTu() {
+  // Phiên bản 3.2 (17/12/2026, Codex soát 3f471f7 mục 7): chỉ ĐỌC thư mục theo THU_MUC_ID. Không thấy thì báo lỗi;
+  // không tạo thư mục mới, không ghi đè THU_MUC_ID (khác hàm sao lưu hằng ngày).
+  var id = PropertiesService.getScriptProperties().getProperty('THU_MUC_ID');
+  if (!id) throw new Error('Chưa đặt THU_MUC_ID (mã thư mục cần kiểm). Không tạo thư mục mới.');
+  var f;
+  try { f = DriveApp.getFolderById(id); } catch (e) { f = null; }
+  if (!f) throw new Error('Không tìm thấy thư mục theo THU_MUC_ID (hoặc không có quyền mở). Không tạo thư mục mới, không đổi THU_MUC_ID.');
+  kiemRiengTu_(f);
+  Logger.log('Thư mục sao lưu đang riêng tư.');
 }
 
 /** Hàm chạy hằng ngày. Cũng có thể bấm chạy tay để thử. */
@@ -78,12 +137,18 @@ function saoLuuHangNgay() {
   });
 
   var ten = 'HH86-sao-luu-' + Utilities.formatDate(new Date(), 'Asia/Ho_Chi_Minh', 'yyyy-MM-dd-HHmm') + '.json';
-  var file = thuMuc_().createFile(ten, text, 'application/json');
+  var thuMuc = thuMuc_();
+  kiemRiengTu_(thuMuc);   // sai thì dừng ở đây, chưa ghi gì
+  var file = thuMuc.createFile(ten, text, 'application/json');
   if (file.getSize() < text.length * 0.9) throw new Error('File trên Drive không đủ dung lượng sau khi lưu.');
 
   var dong = goiHam_(cfg, 'hh86_sao_luu_ghi_nhat_ky', { ten_file: ten, so_tong: d.totals });
   props.setProperty('SO_BANG_LAN_TRUOC', String(bang.length));
-  Logger.log('Đã sao lưu: ' + ten + ' · ' + bang.length + ' bảng · ' + JSON.stringify(d.totals) + ' · nhật ký dòng ' + dong);
+  // Chỉ ghi số bảng và số dòng; không ghi số tiền vào nhật ký chạy (17/12/2026).
+  var soDong = vanTay.reduce(function (t, f) { return t + Number(f.so_dong); }, 0);
+  // Chỉ in số dòng nhật ký nếu đúng là một con số (không in phản hồi thô).
+  var soNhatKy = /^\s*\d+\s*$/.test(String(dong)) ? String(dong).trim() : '?';
+  Logger.log('Đã sao lưu: ' + ten + ' · ' + bang.length + ' bảng · ' + soDong + ' dòng · nhật ký dòng ' + soNhatKy);
 }
 
 /** Chạy một lần để đặt lịch: mỗi ngày khoảng 2–3 giờ sáng (giờ Việt Nam). Chạy lại không tạo lịch trùng. */

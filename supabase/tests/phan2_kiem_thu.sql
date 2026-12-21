@@ -20,6 +20,8 @@ begin
   execute 'reset role';
   perform set_config('request.jwt.claim.sub', '', true);
 end $$;
+-- Bộ thử này mô phỏng các thao tác ở NHỮNG LÚC KHÁC NHAU (giao thiếu, đổi giá, rồi mới duyệt trả hàng) trong một giao dịch.
+-- Từ lượt 7 (16/12/2026) máy chủ tự cấp cho mỗi điều chỉnh giờ riêng tăng dần theo thứ tự ghi, nên không cần đóng dấu giờ trong bài thử nữa.
 create function t.ok(name text, cond boolean, detail text default null) returns void language sql as $$
   insert into t.results (name, ok, detail) values (name, coalesce(cond, false), detail)
 $$;
@@ -248,6 +250,8 @@ update public.orders set status = 'delivered'
 alter table public.orders disable trigger c_guard;
 update public.orders set delivered_at = now() - interval '40 days' where id = '20000000-0000-0000-0000-000000000006';
 update public.orders set delivered_at = now() - interval '30 days' where id = '20000000-0000-0000-0000-000000000007';
+-- Từ 11/12/2026 hạn trả hàng nằm trong Cài đặt (settings.return_days, mặc định 14). Bộ thử này giữ các ca 30 ngày nên đặt hạn = 30.
+update public.settings set return_days = 30 where id = 1;
 alter table public.orders enable trigger c_guard;
 
 select t.as_user(:K);
@@ -290,8 +294,9 @@ select t.runs('61 Chủ ghi trả hàng quá hạn và duyệt luôn',
   $$insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason, status)
     values ('40000000-0000-0000-0000-000000000066', '30000000-0000-0000-0000-000000000061', 'return', -1, 'Chủ duyệt muộn (giả)', 'approved')$$);
 select t.ok('61b Trả hàng quá hạn do chủ ghi: đã duyệt', (select status = 'approved' from public.order_adjustments where id = '40000000-0000-0000-0000-000000000066'));
-select t.ok('62 Công nợ đơn quá hạn = 1.500.000 - 300.000 (giao thiếu) - 50.000 (đổi giá) - 600.000 (2 lần trả đã duyệt) = 550.000',
-  (select total_outstanding = 550000 from public.receivable_balances where order_id = '20000000-0000-0000-0000-000000000006'),
+-- Từ 15/12/2026 trả hàng tính theo giá hiệu lực: giảm giá 50.000 chia đều cho 4 kg còn lại, mỗi kg trả bớt 287.500.
+select t.ok('62 Công nợ đơn quá hạn = 1.500.000 - 300.000 (giao thiếu) - 50.000 (đổi giá) - 575.000 (2 lần trả đã duyệt, theo giá hiệu lực) = 575.000',
+  (select total_outstanding = 575000 from public.receivable_balances where order_id = '20000000-0000-0000-0000-000000000006'),
   (select total_outstanding::text from public.receivable_balances where order_id = '20000000-0000-0000-0000-000000000006'));
 
 -- 8. Không xóa, có nhật ký ---------------------------------------------------------------------------

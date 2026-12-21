@@ -6,13 +6,15 @@
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#0b6e8a">
   <title data-i18n="app.title">HH86</title>
+  <meta name="hh86-build" content="__HH86_BUILD__">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div class="banner" data-i18n="app.banner"></div>
+  <!-- Dải cho biết đang ở bản nào: chạy thử (vàng), chính thức (xanh), không xác định (đỏ). Hiện sau khi đọc được config.js. -->
+  <div id="env-banner" class="banner" role="status" hidden></div>
   <p id="load-error" class="error center" role="alert" hidden>⚠</p>
   <p id="boot" class="muted center" data-i18n="app.loading"></p>
 
@@ -74,7 +76,8 @@
 
       <!-- Màn 2: Nhập đơn -->
       <section id="screen-order" class="screen" hidden aria-labelledby="order-title">
-        <h1 id="order-title" data-i18n="order.title"></h1>
+        <div class="title-row"><h1 id="order-title" data-i18n="order.title"></h1>
+          <button type="button" class="secondary" id="order-find" data-i18n="rdo.findShortcut"></button></div>
 
         <div class="block">
           <div class="block-title" data-i18n="order.customer"></div>
@@ -191,6 +194,20 @@
         <button type="button" class="link" id="monthly-back" data-i18n="recon.back"></button>
         <h1 id="monthly-title" data-i18n="mx.title"></h1>
         <div id="monthly-body"></div>
+      </section>
+
+      <!-- Bước 3c phần C: Lịch sử thao tác (chủ, kế toán; chỉ xem) -->
+      <section id="screen-history" class="screen" hidden aria-labelledby="history-title">
+        <button type="button" class="link" id="history-back" data-i18n="recon.back"></button>
+        <h1 id="history-title" data-i18n="hist.title"></h1>
+        <div id="history-body"></div>
+      </section>
+
+      <!-- Nợ đầu kỳ (chủ DUYỆT bản gọn 21/12/2026, chỉ chủ) -->
+      <section id="screen-opening" class="screen" hidden aria-labelledby="opening-title">
+        <button type="button" class="link" id="opening-back" data-i18n="recon.back"></button>
+        <h1 id="opening-title" data-i18n="od.title"></h1>
+        <div id="opening-body"></div>
       </section>
 
       <!-- Phần 4: Cài đặt (chỉ chủ) -->
