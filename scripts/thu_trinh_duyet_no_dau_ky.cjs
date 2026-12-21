@@ -13,6 +13,8 @@ const { chromium } = require("playwright");
 const NTG = require("./nghi_trung_gia.cjs");
 const NT_ROWS = req => (global.NT_HOOK ? global.NT_HOOK(req) : NTG.rowsFor(req));
 const dem = require("./mock_dem.cjs");
+// Quy tắc ghi tiền chung của máy chủ giả, đối chiếu với SQL thật (Codex c065b3c lỗi 5): scripts/kiem_so_du_gia_pg.cjs.
+const SDG = require("./so_du_gia.cjs");
 const http = require("http"), fs = require("fs"), path = require("path");
 
 // HH86_APP: thư mục app khác (để chạy bài thử mới trên mã cũ).
@@ -90,18 +92,19 @@ async function boot(browser, role, opts) {
   //   nhận tiền; trả dư thành tiền trả trước. paid[id] là tiền đã phân bổ THẬT vào khoản, nên HH86_OPENING_HAS_PAYMENT chỉ khi khoản có tiền.
   // - thứ tự kiểm như req_id_first: mã đã ghi -> DONE / CONFLICT; số dư lúc mở ô (so_du_luc_mo) khác số dư thật -> HH86_SO_DU_DOI;
   //   thiếu -> HH86_SO_DU_THIEU; rồi nghi trùng (cùng khách, cùng loại, cùng số tiền trong 30 phút, trừ khi dup_ok) -> HH86_NGHI_TRUNG.
-  const extraCredit = {}, heldUsed = {}, moneyRows = { deposit_uses: [], refunds: [] };
+  const extraCredit = {}, heldUsed = {}, pendUse = {}, moneyRows = { deposit_uses: [], refunds: [] };
+  const limit = () => (TT.settings && TT.settings.refund_approval_threshold !== undefined ? TT.settings.refund_approval_threshold : null);
   const allocate = (cid, amount, orderId) => {
     let left = amount;
     const open = rows.filter(r => r.customer_id === cid && !r.voided_at)
-      .sort((a, b) => (a.order_id === orderId ? -1 : 0) - (b.order_id === orderId ? -1 : 0) || a.arisen_on.localeCompare(b.arisen_on) || a.id.localeCompare(b.id));
+      .sort(SDG.allocOrder(orderId));   // đúng đơn, ngày phát sinh, giờ tạo khoản nợ, mã (như SQL)
     for (const r of open) { const due = r.goods_amount - (paid[r.id] || 0), part = Math.min(due, left); if (part > 0) { paid[r.id] = (paid[r.id] || 0) + part; left -= part; } }
     return left;
   };
   const debtOf = cid => balances().filter(b => b.customer_id === cid && b.total_outstanding > 0).reduce((n, b) => n + b.total_outstanding, 0);
   const creditOf = cid => { const base = ((TT.customer_credits || []).find(x => x.customer_id === cid) || {}).credit || 0;
     return base + (extraCredit[cid] || 0) - moneyRows.refunds.filter(f => f.customer_id === cid && f.kind === "credit").reduce((n, f) => n + f.amount, 0); };
-  const cocOf = pid => { const d = (TT.deposits_held || []).find(x => x.payment_id === pid); return d ? Math.max(0, d.held - (heldUsed[pid] || 0)) - (d.pending || 0) : 0; };
+  const cocOf = pid => { const d = (TT.deposits_held || []).find(x => x.payment_id === pid); return d ? Math.max(0, d.held - (heldUsed[pid] || 0)) - (d.pending || 0) - (pendUse[pid] || 0) : 0; };
   const custOfPay = pid => { const p = (TT.payments || []).concat(payRows).find(x => x.id === pid); return p ? p.customer_id : null; };
   const recent = x => !x.created_at || Date.now() - Date.parse(x.created_at) < 30 * 60e3;
   // Trả lỗi kiểm số dư / nghi trùng (null: ghi được).
@@ -125,7 +128,9 @@ async function boot(browser, role, opts) {
   };
   // Ghi một khoản thu (cả "máy khác ghi" trong bài thử): phân bổ như máy chủ thật.
   const writePay = row => {
-    const x = Object.assign({ id: "p" + payRows.length, status: role === "sales" ? "pending" : "confirmed", created_at: new Date().toISOString(), is_deposit: false, order_id: null }, row);
+    // Trạng thái như SQL: bán hàng luôn chờ xác nhận; "máy khác ghi" (không gửi trạng thái) là chủ ghi đã xác nhận.
+    const x = Object.assign({ id: "p" + payRows.length, created_at: new Date().toISOString(), is_deposit: false, order_id: null }, row,
+      { status: row.status === undefined ? "confirmed" : SDG.statusOf("payments", row, role, limit()) });
     payRows.push(x);
     if (x.status === "confirmed" && !x.is_deposit) { const left = allocate(x.customer_id, x.amount, x.order_id); if (left > 0) extraCredit[x.customer_id] = (extraCredit[x.customer_id] || 0) + left; }
     return x;
@@ -200,9 +205,8 @@ async function boot(browser, role, opts) {
     if (tbl === "payments" && req.method() === "POST") {
       const b0 = JSON.parse(req.postData() || "{}"), row = Array.isArray(b0) ? b0[0] : b0;
       posts.push({ tbl, b: req.postData() });
-      const same = (x, y) => ["customer_id", "amount", "method", "paid_on", "is_deposit", "order_id"].every(k => (x[k] ?? null) === (y[k] ?? null));
       const old = payRows.find(x => x.req_id === row.req_id);
-      if (old) return rt.fulfill({ status: 400, json: { code: "P0001", message: same(old, row) ? "HH86_REQ_ID_DONE" : "HH86_REQ_ID_CONFLICT" } });
+      if (old) return rt.fulfill({ status: 400, json: { code: "P0001", message: SDG.sameReq("payments", old, row, k => (k === "paid_on" ? today : null)) ? "HH86_REQ_ID_DONE" : "HH86_REQ_ID_CONFLICT" } });
       const how = ctl.payPlan.shift() || "ok";
       if (how === "slow502" || how === "slow") await new Promise(r => setTimeout(r, how === "slow" ? 1800 : 3000));   // giữ giao dịch rồi mới kiểm
       const g = guard("payments", row);
@@ -216,14 +220,15 @@ async function boot(browser, role, opts) {
     if ((tbl === "deposit_uses" || tbl === "refunds") && req.method() === "POST") {
       const b0 = JSON.parse(req.postData() || "{}"), row = Array.isArray(b0) ? b0[0] : b0;
       posts.push({ tbl, b: req.postData() });
-      const keys = tbl === "deposit_uses" ? ["payment_id", "amount", "order_id", "note"] : ["customer_id", "kind", "payment_id", "amount", "method", "reason", "note"];
       const old = moneyRows[tbl].find(x => x.req_id === row.req_id);
-      if (old) return rt.fulfill({ status: 400, json: { code: "P0001", message: keys.every(k => (old[k] ?? null) === (row[k] ?? null)) ? "HH86_REQ_ID_DONE" : "HH86_REQ_ID_CONFLICT" } });
+      const payOrder = pid => { const p = (TT.payments || []).concat(payRows).find(x => x.id === pid); return p ? p.order_id ?? null : null; };
+      if (old) return rt.fulfill({ status: 400, json: { code: "P0001", message: SDG.sameReq(tbl, old, row, k => (tbl === "deposit_uses" && k === "order_id" ? payOrder(row.payment_id) : null)) ? "HH86_REQ_ID_DONE" : "HH86_REQ_ID_CONFLICT" } });
       const g = guard(tbl, row);
       if (g) return rt.fulfill({ status: 400, json: Object.assign({ code: "P0001" }, g) });
-      const x = Object.assign({ id: tbl + moneyRows[tbl].length, status: "approved", created_at: new Date().toISOString() }, row);
+      const x = Object.assign({ id: tbl + moneyRows[tbl].length, created_at: new Date().toISOString() }, row, { status: SDG.statusOf(tbl, row, role, limit()) });
       moneyRows[tbl].push(x);
-      if (tbl === "deposit_uses") { heldUsed[x.payment_id] = (heldUsed[x.payment_id] || 0) + x.amount; allocate(custOfPay(x.payment_id), x.amount, x.order_id); }
+      if (tbl === "deposit_uses" && x.status === "pending") pendUse[x.payment_id] = (pendUse[x.payment_id] || 0) + x.amount;   // chờ duyệt: chưa trừ vào nợ
+      else if (tbl === "deposit_uses") { heldUsed[x.payment_id] = (heldUsed[x.payment_id] || 0) + x.amount; allocate(custOfPay(x.payment_id), x.amount, x.order_id); }
       else if (x.kind === "deposit") heldUsed[x.payment_id] = (heldUsed[x.payment_id] || 0) + x.amount;
       return rt.fulfill({ status: 201, json: single ? { status: x.status } : [{ status: x.status }] });
     }
@@ -261,7 +266,8 @@ async function boot(browser, role, opts) {
       return rt.fulfill({ json: ids.map(cid => ({ customer_id: cid, credit: creditOf(cid), refund_pending: 0 })).filter(x => x.credit > 0) });
     }
     if (tbl === "deposits_held") return rt.fulfill({ json: (TT.deposits_held || []).map(d => Object.assign({}, d, { held: d.held - (heldUsed[d.payment_id] || 0),
-      used: d.used + moneyRows.deposit_uses.filter(x => x.payment_id === d.payment_id).reduce((n, x) => n + x.amount, 0) })).filter(d => d.held > 0) });
+      pending: (d.pending || 0) + (pendUse[d.payment_id] || 0),
+      used: d.used + moneyRows.deposit_uses.filter(x => x.payment_id === d.payment_id && x.status === "approved").reduce((n, x) => n + x.amount, 0) })).filter(d => d.held > 0) });
     if (tbl === "payments") return rt.fulfill({ json: (TT.payments || []).concat(payRows) });
     if (tbl === "deposit_uses" || tbl === "refunds") return rt.fulfill({ json: (TT[tbl] || []).concat(moneyRows[tbl].map(x => Object.assign({ customer_id: x.customer_id || custOfPay(x.payment_id) }, x))) });
     return rt.fulfill({ json: TT[tbl] !== undefined ? TT[tbl] : [] });

@@ -7,6 +7,8 @@
 const { chromium } = require("playwright");
 const NTG = require("./nghi_trung_gia.cjs");
 const dem = require("./mock_dem.cjs");
+// Quy tắc ghi tiền chung của máy chủ giả, đối chiếu với SQL thật (Codex c065b3c lỗi 5): scripts/kiem_so_du_gia_pg.cjs.
+const SDG = require("./so_du_gia.cjs");
 const http = require("http"), fs = require("fs"), path = require("path");
 
 const APP = process.env.HH86_APP || path.join(__dirname, "..", "app");
@@ -57,18 +59,25 @@ async function boot(browser) {
   const live = tbl => {
     let paid = 0, over = 0;
     for (const { tbl: t, row } of log) {
-      if (!(t === "deposit_uses" || (t === "payments" && !row.is_deposit))) continue;
+      // Chỉ khoản thu đã xác nhận và trừ cọc có hiệu lực mới trừ vào nợ (khoản chờ chưa tính, như SQL).
+      if (!((t === "deposit_uses" && row.status === "approved") || (t === "payments" && !row.is_deposit && row.status === "confirmed"))) continue;
       const part = Math.min(Number(row.amount), 1000000 - paid); paid += part;
       if (t === "payments") over += Number(row.amount) - part;
     }
     if (tbl === "receivable_balances") return [Object.assign({}, T.receivable_balances[0], { goods_paid: paid, total_outstanding: 1000000 - paid })];
-    if (tbl === "deposits_held") { const used = sum(wrote.deposit_uses, () => true), rf = sum(wrote.refunds, x => x.kind === "deposit");
-      return [Object.assign({}, T.deposits_held[0], { used, refunded: rf, held: 300000 - used - rf })]; }
+    if (tbl === "deposits_held") { const used = sum(wrote.deposit_uses, x => x.status === "approved"), pend = sum(wrote.deposit_uses, x => x.status === "pending");
+      const rf = sum(wrote.refunds, x => x.kind === "deposit");   // hoàn từ cọc có hiệu lực và đang chờ đều giữ chỗ
+      return [Object.assign({}, T.deposits_held[0], { used, pending: pend, refunded: sum(wrote.refunds, x => x.kind === "deposit" && x.status === "approved"), held: 300000 - used - rf })]; }
     if (tbl === "customer_credits") return [Object.assign({}, T.customer_credits[0], { credit: 150000 + over - sum(wrote.refunds, x => x.kind !== "deposit") })];
     return null;
   };
   // Ghi vào máy chủ giả (cả "người khác ghi" trong bài thử).
-  const put = (tbl, row) => { const x = Object.assign({ id: tbl + wrote[tbl].length, status: "confirmed", created_at: new Date().toISOString() }, row); wrote[tbl].push(x); log.push({ tbl, row: x }); return x; };
+  // Trạng thái như SQL (người thử là chủ); "người khác ghi" không gửi trạng thái thì là chủ ghi có hiệu lực.
+  const ROLE = "owner";
+  const put = (tbl, row) => {
+    const st = row.status === undefined ? (tbl === "payments" ? "confirmed" : "approved") : SDG.statusOf(tbl, row, ROLE, T.settings.refund_approval_threshold ?? null);
+    const x = Object.assign({ id: tbl + wrote[tbl].length, created_at: new Date().toISOString() }, row, { status: st }); wrote[tbl].push(x); log.push({ tbl, row: x }); return x;
+  };
   // Số dư như hàm SQL private.so_du_khach (21/12/2026): công nợ = tổng còn nợ của các khoản còn nợ > 0; tiền trả trước = credit (không âm).
   const debtNow = () => live("receivable_balances").reduce((n, x) => n + (x.total_outstanding > 0 ? x.total_outstanding : 0), 0);
   const creditNow = () => Math.max(0, live("customer_credits")[0].credit);
@@ -99,10 +108,9 @@ async function boot(browser) {
     if (req.method() === "POST" && wrote[tbl]) {
       const b = JSON.parse(req.postData() || "{}"), row = Array.isArray(b) ? b[0] : b;
       posts.push({ tbl, row });
-      // Trùng mã lần ghi: so nội dung như hàm SQL thật (bỏ cờ dup_ok): giống thì HH86_REQ_ID_DONE, khác thì HH86_REQ_ID_CONFLICT.
-      const body = x => JSON.stringify(Object.keys(x).filter(k => !["dup_ok", "id", "status", "created_at"].includes(k)).sort().map(k => [k, x[k] ?? null]));
+      // Trùng mã lần ghi: so đúng các trường chốt SQL so (không so số dư lúc mở ô, dup_ok): giống thì HH86_REQ_ID_DONE, khác thì CONFLICT.
       const old = wrote[tbl].find(x => x.req_id === row.req_id);
-      if (old) return rt.fulfill({ status: 400, json: { code: "P0001", message: body(old) === body(row) ? "HH86_REQ_ID_DONE" : "HH86_REQ_ID_CONFLICT" } });
+      if (old) return rt.fulfill({ status: 400, json: { code: "P0001", message: SDG.sameReq(tbl, old, row, k => (k === "paid_on" ? today : null)) ? "HH86_REQ_ID_DONE" : "HH86_REQ_ID_CONFLICT" } });
       // Như chốt req_id_first: mã đã ghi -> DONE / CONFLICT (trên); rồi so số dư lúc mở ô với số dư thật (lệch thì không ghi gì); rồi nghi
       // trùng tự kiểm (cùng khách, cùng loại, cùng số tiền trong 30 phút, trừ khi dup_ok). Kế hoạch "slow": kiểm SAU khi giữ giao dịch.
       if (plan[tbl][0] !== "slow") { const e = check(tbl, row); if (e) return rt.fulfill({ status: 400, json: Object.assign({ code: "P0001" }, e) }); }
@@ -115,9 +123,9 @@ async function boot(browser) {
       if (how === "slow57014") { await new Promise(r => setTimeout(r, 1800)); return rt.fulfill({ status: 500, json: { code: "57014", message: "canceling statement due to statement timeout" } }); }
       // drop502: máy chủ không ghi gì, phản hồi mất (502): app chưa rõ.
       if (how === "drop502") return rt.fulfill({ status: 502, headers: { "content-type": "text/html" }, body: "<html>502 Bad Gateway</html>" });
-      put(tbl, row);
+      const x = put(tbl, row);
       if (how === "write502") return rt.fulfill({ status: 502, headers: { "content-type": "text/html" }, body: "<html>502 Bad Gateway</html>" });
-      return rt.fulfill({ status: 201, json: single ? { status: "confirmed" } : [{ status: "confirmed" }] });
+      return rt.fulfill({ status: 201, json: single ? { status: x.status } : [{ status: x.status }] });
     }
     if (req.method() !== "GET") return rt.fulfill({ json: single ? {} : [] });
     if (wrote[tbl] && u.searchParams.get("req_id")) {
