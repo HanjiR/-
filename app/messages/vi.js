@@ -690,6 +690,8 @@ window.HH86_MESSAGES = {
   "dup.serverNoDetail": "Máy chủ báo có thể trùng với một khoản ghi trong 30 phút gần nhất (không đọc được chi tiết). Vẫn ghi?",
   "dup.unchecked": "Không kiểm được có khoản trùng hay không (mất kết nối hoặc máy chủ không trả lời). Vẫn ghi?",
   "dup.row": "{time} · {kind} · {amount} · {status}",
+  "dup.who": "Khách: {name}",
+  "dup.lateClosed": "Khoản {amount} của {name} chưa được ghi: máy chủ báo có thể trùng với khoản đã ghi gần đây, nhưng ô ghi đã đóng nên không hỏi. Mở lại ô nếu vẫn cần ghi.",
   "dup.yes": "Vẫn ghi",
   "dup.no": "Không ghi",
   "dup.cancelled": "Bạn đã chọn không ghi khoản {amount} ({kind}, nghi trùng với khoản đã ghi gần đây). Khoản này không được ghi.",

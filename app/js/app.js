@@ -857,13 +857,14 @@
   const dupStatus = st => st && ["confirmed", "pending", "approved", "rejected", "draft", "delivered", "cancelled"].includes(st) ? t("dup.status." + st) : "";
   const clockText = at => { const d = at ? new Date(at) : null; return d && !isNaN(d) ? tsText(at) : t("common.na"); };
   // list: các khoản nghi trùng; null: không đọc được chi tiết (server: máy chủ báo nghi trùng nhưng chi tiết hỏng; còn lại: chưa kiểm được).
-  function askDup(list, server) {
+  // name: tên khách của khoản đang ghi (Codex aa5488b..6731abf lỗi 5: cảnh báo ghi rõ khách nào).
+  function askDup(list, server, name) {
     return new Promise(res => {
       const old = $("dup-ask"); if (old) old.remove();
       const box = document.createElement("div");
       box.id = "dup-ask"; box.className = "dup-ask"; box.setAttribute("role", "alertdialog"); box.setAttribute("aria-modal", "true");
       const first = list && list[0];
-      box.innerHTML = `<div class="dup-card"><p class="warning"><b>${esc(first ? t("dup.ask", { amount: money(first.amount), time: clockText(first.at) }) : t(server ? "dup.serverNoDetail" : "dup.unchecked"))}</b></p>
+      box.innerHTML = `<div class="dup-card">${name ? `<p class="small" data-dup-who><b>${esc(t("dup.who", { name }))}</b></p>` : ""}<p class="warning"><b>${esc(first ? t("dup.ask", { amount: money(first.amount), time: clockText(first.at) }) : t(server ? "dup.serverNoDetail" : "dup.unchecked"))}</b></p>
         ${first ? `<ul class="small">${list.map(r => `<li>${esc(t("dup.row", { time: clockText(r.at), kind: dupKind(r.kind), amount: money(r.amount), status: dupStatus(r.status) }))}</li>`).join("")}</ul>` : ""}
         <div class="stack"><button type="button" class="primary" data-dup-yes>${esc(t("dup.yes"))}</button>
         <button type="button" class="secondary" data-dup-no>${esc(t("dup.no"))}</button></div></div>`;
@@ -902,8 +903,8 @@
           // Codex 079417e..aa5488b mục 3: cảnh báo nghi trùng của lần ghi mà ô đã đóng (ô đang mở là lần ghi khác) đến muộn: không hiện cảnh
           // báo, không ghi pend[snap.key]; nơi gọi chỉ tải lại số. Kiểm cả trước khi hỏi và sau khi người dùng trả lời.
           if (!own()) { pendClearMine(snap); throw er; }
-          const row = dupRowOf(er);
-          const yes = await askDup(row ? [row] : null, true);
+          const row = dupRowOf(er), cust = snap.ctx && findCustomer(snap.ctx.cid);
+          const yes = await askDup(row ? [row] : null, true, cust ? cust.name : null);
           if (!own()) { pendClearMine(snap); throw er; }
           if (!yes) { pendClearMine(snap); throw dupNo(snap.table === "payments" && snap.body.is_deposit ? "deposit" : snap.table.replace(/s$/, ""), snap.body.amount); }
           snap.body = Object.assign({}, snap.body, { dup_ok: true });
@@ -1013,7 +1014,9 @@
         // của lần ghi cũ không được mở khóa, cấp mã mới hay đóng ô của lần ghi mới: chỉ tải lại số.
         const own = () => $(dlg).dataset.reqId === snap.body.req_id;
         try {
-          const res = await pendSend(snap, resend, own);
+          // Codex aa5488b..6731abf lỗi 5: cảnh báo nghi trùng đến muộn chỉ hiện (và chỉ gửi dup_ok) khi ô còn MỞ và đúng mã lần ghi này.
+          // Ô đã đóng (bấm Hủy, mã vẫn giữ) thì không hỏi, không gửi lại.
+          const res = await pendSend(snap, resend, () => own() && !$(dlg).hidden);
           if (!own()) { pendClearMine(snap); await reloadAll(); return; }
           pendUnlock($(dlg).querySelector("form")); delete $(dlg).dataset.pendKey;
           $(dlg).hidden = true;
@@ -1027,6 +1030,14 @@
             pend[snap.key] = snap; pendSave();
             h.show(snap, snap.msg);
             reconcileMoney(er);
+          } else if ($(dlg).hidden && errCodeOf(er) === "HH86_NGHI_TRUNG") {
+            // Ô đã đóng khi máy chủ báo nghi trùng: không hỏi, không ghi gì; ô về trạng thái trống, tải lại số. Hồ sơ khách đó đang mở thì báo.
+            pendUnlock($(dlg).querySelector("form")); delete $(dlg).dataset.pendKey;
+            $(dlg).dataset.reqId = newReqId();
+            saveEl().disabled = false; cfg.idle && cfg.idle(snap);
+            await reloadAll();
+            const c = findCustomer(snap.ctx.cid);
+            if (c && !$("sheet").hidden && sheetState.customerId === c.id) openCustomer(c.id, t("dup.lateClosed", { name: c.name, amount: money(snap.ctx.amount) }));
           } else if (errCodeOf(er) === "HH86_SO_DU_DOI") {
             // Số dư lúc mở ô đã cũ (máy chủ không ghi gì): bỏ bản chụp (đã bỏ ở pendSend), đóng ô, tải lại công nợ, báo mở lại ô.
             pendUnlock($(dlg).querySelector("form")); delete $(dlg).dataset.pendKey;
@@ -4072,7 +4083,7 @@
         // Máy chủ báo nghi trùng: lệnh thêm dòng bị hủy cả (đơn còn là nháp trống, không tính tiền). Hỏi người dùng.
         if (errCodeOf(er) !== "HH86_NGHI_TRUNG") throw er;
         const row = dupRowOf(er);
-        if (!(await askDup(row ? [row] : null, true))) {
+        if (!(await askDup(row ? [row] : null, true, c.name))) {
           const x = userErr("dup.cancelledOrder", row ? { amount: money(row.amount), time: clockText(row.at) } : { amount: money(tt.goods), time: t("common.na") });
           x.hh86OrderNo = true; throw x;
         }

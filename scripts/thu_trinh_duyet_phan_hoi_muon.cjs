@@ -203,6 +203,46 @@ async function caseDupLate(browser, name) {
   await pg.close();
 }
 
+// Codex aa5488b..6731abf lỗi 5: cảnh báo nghi trùng đến muộn chỉ hiện (và chỉ gửi dup_ok) khi ô còn MỞ và đúng mã lần ghi.
+// (1) Lưu, bấm Hủy ngay (ô đóng, mã lần ghi vẫn giữ trong ô): cảnh báo về sau không hiện, không gửi dup_ok, máy chủ không có khoản nào;
+//     mở lại ô là ô mới. (2) Ô còn mở: cảnh báo hiện, ghi tên khách; "Không ghi" thì không gửi gì thêm.
+async function caseDupClosed(browser, name) {
+  const K = KINDS[name], R = `[nghi trùng, ô đã đóng: ${name}]`, b = await boot(browser), { pg } = b;
+  b.plan[K.tbl].push("slowDup");
+  await pg.click(`#sheet:not([hidden]) ${K.open}`); await pg.waitForSelector(`#${K.dlg}:not([hidden])`); await K.fill(pg);
+  const rq = await pg.$eval(`#${K.dlg}`, e => e.dataset.reqId);
+  await pg.click(`#${K.dlg}-save`); await pg.waitForTimeout(200);
+  await pg.click(`#${K.dlg}-cancel`);
+  ok(`${R} bấm Hủy: ô đóng, mã lần ghi vẫn như cũ`, await pg.$eval(`#${K.dlg}`, (e, r) => e.hidden && e.dataset.reqId === r, rq));
+  await pg.waitForTimeout(2400);   // máy chủ trả nghi trùng
+  ok(`${R} không hiện cảnh báo nghi trùng`, !(await pg.$("#dup-ask")));
+  if (await pg.$("#dup-ask")) await pg.click("#dup-ask [data-dup-yes]");   // như người dùng bấm "Vẫn ghi"
+  await pg.waitForTimeout(800);
+  ok(`${R} không gửi dup_ok, máy chủ không có khoản nào`, !b.posts.some(x => x.tbl === K.tbl && x.row.dup_ok) && b.wrote[K.tbl].length === 0,
+    { dup_ok: b.posts.filter(x => x.row.dup_ok).length, n: b.wrote[K.tbl].length });
+  if (!(await pg.$(`#sheet:not([hidden]) ${K.open}`))) await pg.click('li.card[data-id="c1"]');
+  await pg.click(`#sheet:not([hidden]) ${K.open}`); await pg.waitForSelector(`#${K.dlg}:not([hidden])`);
+  const st = await pg.evaluate(d => ({ rs: !!document.querySelector(`#${d} [data-pend-resend]`), rq: document.getElementById(d).dataset.reqId,
+    save: document.getElementById(d + "-save").disabled }), K.dlg);
+  ok(`${R} mở lại: ô mới (mã mới, không khóa)`, !st.rs && st.rq !== rq && !st.save, st);
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs.slice(0, 3));
+  await pg.close();
+}
+async function caseDupName(browser, name) {
+  const K = KINDS[name], R = `[nghi trùng, ô còn mở: ${name}]`, b = await boot(browser), { pg } = b;
+  b.plan[K.tbl].push("slowDup");
+  await pg.click(`#sheet:not([hidden]) ${K.open}`); await pg.waitForSelector(`#${K.dlg}:not([hidden])`); await K.fill(pg);
+  await pg.click(`#${K.dlg}-save`);
+  await pg.waitForSelector("#dup-ask", { timeout: 6000 }).catch(() => null);
+  const txt = await pg.$eval("#dup-ask", e => e.textContent).catch(() => "");
+  ok(`${R} cảnh báo hiện, ghi tên khách`, /Khách Mẫu Một/.test(txt), txt);
+  if (await pg.$("#dup-ask")) await pg.click("#dup-ask [data-dup-no]");
+  await pg.waitForTimeout(800);
+  ok(`${R} "Không ghi": không gửi dup_ok, không có khoản`, !b.posts.some(x => x.row.dup_ok) && b.wrote[K.tbl].length === 0);
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs.slice(0, 3));
+  await pg.close();
+}
+
 // Số dư lúc mở ô (21/12/2026, chủ DUYỆT sau Codex soát aa5488b..6731abf). Người khác ghi một khoản làm đổi số dư của khách SAU khi ô đã
 // mở (ô vẫn tự điền theo số cũ): lưu thì máy chủ từ chối HH86_SO_DU_DOI, không ghi gì; app bỏ bản chụp, đóng ô, tải lại công nợ, báo
 // "Số dư khách đã đổi, mở lại ô để ghi theo số mới". Mở lại ô thì tự điền theo số mới và ghi được.
@@ -269,6 +309,8 @@ async function caseResendStale(browser, name) {
   for (const name of Object.keys(KINDS)) {
     try { await caseKind(browser, name); } catch (e) { fail++; console.log(`LỖI (${name}):`, e.message.split("\n")[0]); }
     try { await caseDupLate(browser, name); } catch (e) { fail++; console.log(`LỖI (nghi trùng ${name}):`, e.message.split("\n")[0]); }
+    try { await caseDupClosed(browser, name); } catch (e) { fail++; console.log(`LỖI (nghi trùng ô đóng ${name}):`, e.message.split("\n")[0]); }
+    try { await caseDupName(browser, name); } catch (e) { fail++; console.log(`LỖI (nghi trùng tên ${name}):`, e.message.split("\n")[0]); }
     try { await caseBalanceChanged(browser, name); } catch (e) { fail++; console.log(`LỖI (số dư đổi ${name}):`, e.message.split("\n")[0]); }
     try { await caseResendStale(browser, name); } catch (e) { fail++; console.log(`LỖI (gửi lại cũ ${name}):`, e.message.split("\n")[0]); }
   }
