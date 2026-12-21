@@ -295,7 +295,9 @@ CASES.mat_phan_hoi_khi_bo = async browser => {
   const before = gets.filter(g => g.tbl === "customers").length;
   ctl.dropVoid = true;
   await pg.click('[data-od-vsave="r5"]'); await settle(); await pg.waitForTimeout(600);
-  ok(`${R} báo chưa rõ`, /Chưa rõ máy chủ đã bỏ khoản này/.test(await txt("[data-od-error]") || ""), await txt("[data-od-error]"));
+  // Codex 0905f78..13d6053 mục 5: lượt tải sau lệnh chưa rõ thấy khoản đã bỏ thì báo rõ "đã có hiệu lực" (không còn "chưa rõ").
+  ok(`${R} báo chưa rõ, hoặc (đã tải lại thấy đã bỏ) báo lệnh bỏ đã có hiệu lực`, /Chưa rõ máy chủ đã bỏ khoản này/.test(await txt("[data-od-error]") || "")
+    || (/lệnh bỏ trước đã có hiệu lực/.test(await txt("[data-od-notice]") || "") && !(await pg.$("[data-od-error]"))), [await txt("[data-od-error]"), await txt("[data-od-notice]")]);
   ok(`${R} đã tải lại toàn bộ công nợ (đọc lại khách, số dư)`, gets.filter(g => g.tbl === "customers").length > before, gets.slice(-8));
   ok(`${R} danh sách hiện khoản đã bỏ`, /Đã bỏ lúc/.test(await txt('[data-od-row="r5"]') || ""));
   ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
@@ -567,6 +569,26 @@ CASES.sua_tren_hai_tab = async browser => {
     && rows[0].note === "Ghi chú tab B lần 2 (giả)", [A.patches, rows[0].note]);
   ok(`${R} không lỗi trên trang`, !A.errs.length && !B.errs.length, A.errs.concat(B.errs));
   await A.pg.close(); await B.pg.close();
+};
+
+// Codex 0905f78..13d6053 mục 5: ô xác nhận bỏ khoản đang mở; trong lúc đó có tiền trừ vào khoản (người khác ghi thu). Lượt tải mới
+// cho thấy đã trả: đóng ô, báo lý do, không gửi lệnh bỏ.
+CASES.hop_bo_khi_da_tra = async browser => {
+  const R = "[ô bỏ khoản khi đã có tiền trả]";
+  const b = await boot(browser, "owner", { rows: [r5("r5", "c1", 300000)], paid: {} });
+  const { pg, paid, rpc, txt, settle } = b;
+  await b.openScreen();
+  await pg.click('[data-od-void="r5"]'); await pg.fill("#od-v-reason", "Nhập nhầm (giả)");
+  paid.r5 = 50000;
+  await b.fill("c2", 40000, addDays(today, -9), addDays(today, -2), "zalo", "Tin nhắn ngày 10 (giả)", ""); await pg.click("[data-od-add]"); await settle(); await pg.waitForTimeout(300);
+  ok(`${R} ô bỏ khoản đã đóng`, !(await pg.$("[data-od-voidbox]")) && !(await pg.$('[data-od-vsave="r5"]')));
+  ok(`${R} báo lý do: đã có tiền trừ vào`, /đã có tiền trừ vào khoản này/.test(await txt("[data-od-error]") || ""), await txt("[data-od-error]"));
+  ok(`${R} dòng hiện đã có tiền trừ vào, còn nợ 250.000, không có nút bỏ`, !!(await pg.$('[data-od-row="r5"] [data-od-paid]')) && /Còn nợ: 250\.000/.test(await txt('[data-od-row="r5"]') || ""));
+  ok(`${R} không gửi lệnh bỏ`, !rpc.some(x => x.fn === "hh86_bo_no_dau_ky"));
+  await b.look("ô bỏ đóng");
+  ok(`${R} không chữ lỗi lập trình`, !b.found.length, b.found);
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
+  await pg.close();
 };
 
 (async () => {

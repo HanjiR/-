@@ -1181,6 +1181,8 @@ window.HH86_MESSAGES = {
   "od.editUnknown": "Chưa rõ máy chủ đã lưu lần sửa hay chưa. Đã tải lại: xem khoản bên dưới, cần thì sửa lại.",
   "od.void": "Bỏ khoản ghi nhầm",
   "od.paidNoVoid": "Đã có tiền trừ vào khoản này nên không bỏ được.",
+  "od.voidClosedPaid": "Đã đóng ô bỏ khoản: số mới nhất cho thấy đã có tiền trừ vào khoản này nên không bỏ được.",
+  "od.voidClosedVoided": "Khoản này đã được bỏ (lệnh bỏ trước đã có hiệu lực, xem danh sách). Không cần bấm lại.",
   "od.voidReason": "Lý do bỏ (bắt buộc)",
   "od.voidReasonPh": "Ví dụ: nhập nhầm số, đúng là 400000",
   "od.voidHint": "Khoản không bị xóa: vẫn giữ trong danh sách, ghi đã bỏ và lý do, tính bằng 0. Nhật ký ghi lại.",

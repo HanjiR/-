@@ -4474,6 +4474,16 @@
       ]);
       if (my !== od.seq) return;
       od.rows = rows; od.bal = bal;
+      // Codex 0905f78..13d6053 mục 5: ô xác nhận bỏ khoản đang mở mà số vừa đọc cho thấy đã có tiền trừ vào (hoặc khoản đã bỏ): đóng ô, báo lý do.
+      if (od.voidId && !od.busy) {
+        const vr = rows.find(x => x.id === od.voidId), vb = bal.find(x => x.id === od.voidId);
+        const vpaid = vb ? Number(vb.goods_paid || 0) + Number(vb.surcharge_paid || 0) : 0;
+        if (!vr || vr.voided_at || !vb || vpaid > 0) {
+          od.voidId = null; od.voidReason = "";
+          if (vr && vr.voided_at) { od.error = ""; od.notice = t("od.voidClosedVoided"); }
+          else od.error = t("od.voidClosedPaid");
+        }
+      }
       // Codex 0905f78..13d6053 mục 2: danh sách vừa đọc mới hơn số dư dùng chung (D.balances: Cần thu hôm nay, tổng nợ, hồ sơ khách)
       // hoặc còn lệnh bỏ khoản đã xong / chưa rõ: tải lại số dư dùng chung SAU danh sách (nên thấy ít nhất những gì danh sách thấy).
       if (od.sync.size || odBalDiff(bal)) {
@@ -4524,7 +4534,7 @@
           <p class="muted small">${t("od.editHint")}</p>
           <div class="stack"><button type="button" class="primary" data-od-esave="${esc(r.id)}"${od.busy ? " disabled" : ""}>${t("od.editSave")}</button>
           <button type="button" class="link" data-od-ecancel${od.busy ? " disabled" : ""}>${t("od.cancel")}</button></div></div>`;
-    } else if (od.voidId === r.id) {
+    } else if (od.voidId === r.id && b && paid === 0) {
       tail = `<div class="od-void" data-od-voidbox>
           <label class="field"><span>${t("od.voidReason")}</span><input id="od-v-reason" type="text" maxlength="500" value="${esc(od.voidReason)}" placeholder="${esc(t("od.voidReasonPh"))}"></label>
           <p class="muted small">${t("od.voidHint")}</p>
