@@ -535,6 +535,40 @@ CASES.trung_ma_doi_khach_so_tien = async browser => {
   await pg.close();
 };
 
+// Codex 0905f78..13d6053 mục 4: sửa trên 2 tab (cùng máy chủ giả). Tab B sửa ghi chú; tab A sửa hạn trả: chỉ gửi hạn trả, không đè
+// ghi chú của tab B (kể cả khi danh sách của A đã tải lại sau khi A mở ô sửa). Danh sách đang tải lại thì chưa cho mở ô sửa.
+CASES.sua_tren_hai_tab = async browser => {
+  const R = "[sửa trên 2 tab]";
+  const rows = [r5("r5", "c1", 300000)], paid = {};
+  const A = await boot(browser, "owner", { rows, paid }), B = await boot(browser, "owner", { rows, paid });
+  await A.openScreen(); await B.openScreen();
+  // (1) A mở ô sửa từ danh sách đang hiện (ghi chú trống). B sửa ghi chú. A thêm một khoản khác (danh sách của A tải lại, có ghi chú của B).
+  await A.pg.click('[data-od-edit="r5"]');
+  await B.pg.click('[data-od-edit="r5"]'); await B.pg.fill("#od-e-note", "Ghi chú tab B (giả)"); await B.pg.click('[data-od-esave="r5"]'); await B.settle();
+  ok(`${R} tab B lưu ghi chú`, rows[0].note === "Ghi chú tab B (giả)" && B.patches.length === 1, B.patches);
+  await A.fill("c2", 40000, addDays(today, -9), addDays(today, -2), "zalo", "Tin nhắn ngày 10 (giả)", ""); await A.pg.click("[data-od-add]"); await A.settle(); await A.pg.waitForTimeout(300);
+  ok(`${R} tab A: ô sửa vẫn mở sau khi danh sách tải lại`, !!(await A.pg.$("[data-od-editbox]")));
+  await A.pg.fill("#od-e-due", addDays(today, 9)); await A.pg.click('[data-od-esave="r5"]'); await A.settle();
+  ok(`${R} tab A chỉ gửi hạn trả`, A.patches.length === 1 && JSON.stringify(A.patches[0].b) === JSON.stringify({ due_on: addDays(today, 9) }), A.patches);
+  ok(`${R} ghi chú của tab B còn nguyên`, rows[0].note === "Ghi chú tab B (giả)", rows[0].note);
+  // (2) Danh sách của A đang tải lại (trả chậm): chưa cho mở ô sửa; tải xong mới mở, với số mới.
+  await B.pg.click('[data-od-edit="r5"]'); await B.pg.fill("#od-e-note", "Ghi chú tab B lần 2 (giả)"); await B.pg.click('[data-od-esave="r5"]'); await B.settle();
+  await leave(A); A.ctl.listDelayOnce = 1200; await enter(A); await A.pg.waitForTimeout(150);
+  await A.pg.evaluate(() => { const x = document.querySelector('[data-od-edit="r5"]'); if (x) { x.disabled = false; x.click(); } });
+  await A.pg.waitForTimeout(100);
+  ok(`${R} đang tải lại: không mở ô sửa`, !(await A.pg.$("[data-od-editbox]")));
+  // Tab A có thể đang ở nền (trình duyệt hãm): đưa lên trước rồi chờ tải xong.
+  await A.pg.bringToFront(); await A.pg.waitForTimeout(1500);
+  await A.pg.waitForSelector('[data-od-edit="r5"]:not([disabled])');
+  await A.pg.click('[data-od-edit="r5"]'); await A.pg.waitForSelector("#od-e-note");
+  ok(`${R} tải xong: ô sửa có ghi chú mới nhất`, (await A.pg.$eval("#od-e-note", e => e.value)) === "Ghi chú tab B lần 2 (giả)");
+  await A.pg.fill("#od-e-due", addDays(today, 11)); await A.pg.click('[data-od-esave="r5"]'); await A.settle();
+  ok(`${R} lần sửa sau vẫn chỉ gửi hạn trả, ghi chú tab B lần 2 còn nguyên`, A.patches.length === 2 && JSON.stringify(A.patches[1].b) === JSON.stringify({ due_on: addDays(today, 11) })
+    && rows[0].note === "Ghi chú tab B lần 2 (giả)", [A.patches, rows[0].note]);
+  ok(`${R} không lỗi trên trang`, !A.errs.length && !B.errs.length, A.errs.concat(B.errs));
+  await A.pg.close(); await B.pg.close();
+};
+
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();

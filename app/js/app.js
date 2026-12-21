@@ -4532,7 +4532,7 @@
           <button type="button" class="link" data-od-vcancel${od.busy ? " disabled" : ""}>${t("od.cancel")}</button></div></div>`;
     } else {
       tail = `<div class="small" data-od-out>${b ? t("od.outstanding", { amount: money(Number(b.total_outstanding)) }) : t("od.outstandingNa")}</div>
-        <div class="stack od-actions"><button type="button" class="secondary" data-od-edit="${esc(r.id)}"${od.busy ? " disabled" : ""}>${t("od.edit")}</button>
+        <div class="stack od-actions"><button type="button" class="secondary" data-od-edit="${esc(r.id)}"${od.busy || od.loading ? " disabled" : ""}>${t("od.edit")}</button>
         ${!b ? "" : paid > 0 ? `<p class="muted small" data-od-paid>${t("od.paidNoVoid")}</p>` : `<button type="button" class="secondary" data-od-void="${esc(r.id)}"${od.busy ? " disabled" : ""}>${t("od.void")}</button>`}</div>`;
     }
     const hl = od.hl === r.id;
@@ -4668,13 +4668,15 @@
     od.notice = "";
     // Codex 5f69f6f..0905f78 mục 8: chỉ gửi ô đã đổi. Khoản cũ chưa có bằng chứng vẫn sửa riêng hạn trả hoặc ghi chú được; chỉ khi sửa
     // phần bằng chứng mới bắt chọn nguồn và ghi chú bằng chứng (máy chủ kiểm y như vậy). Nguồn và ghi chú bằng chứng luôn gửi cùng nhau.
-    const txt0 = v => String(v || "").trim();
-    const evChanged = e.src !== (r.evidence_source || "") || txt0(e.ev) !== txt0(r.evidence_note);
+    // Codex 0905f78..13d6053 mục 4: "đã đổi" là so với bản chụp LÚC MỞ Ô SỬA (od.e0), không so với danh sách hiện tại (danh sách có thể đã
+    // tải lại với ghi chú người khác vừa sửa ở thiết bị khác; so như vậy sẽ gửi ghi chú cũ hoặc null đè lên).
+    const txt0 = v => String(v || "").trim(), e0 = od.e0 || { due: r.due_on || "", src: r.evidence_source || "", ev: r.evidence_note || "", note: r.note || "" };
+    const evChanged = e.src !== e0.src || txt0(e.ev) !== txt0(e0.ev);
     const bad = !e.due || e.due < r.arisen_on ? "due" : evChanged && !OD_SRC.includes(e.src) ? "src" : evChanged && !txt0(e.ev) ? "ev" : "";
     if (bad) { od.error = t("od.need." + bad); return renderOpening(); }
     const patch = {};
-    if (e.due !== (r.due_on || "")) patch.due_on = e.due;
-    if (txt0(e.note) !== txt0(r.note)) patch.note = txt0(e.note) || null;
+    if (e.due !== e0.due) patch.due_on = e.due;
+    if (txt0(e.note) !== txt0(e0.note)) patch.note = txt0(e.note) || null;
     if (evChanged) { patch.evidence_source = e.src; patch.evidence_note = txt0(e.ev); }
     if (!Object.keys(patch).length) { od.edit = null; od.ef = null; od.error = ""; od.notice = t("od.editNone"); return renderOpening(); }
     od.busy = true; od.error = ""; renderOpening();
@@ -4720,9 +4722,12 @@
     if (b.hasAttribute("data-od-add")) { if (pend.od || od.locked) return; return odAdd(); }
     if (b.hasAttribute("data-od-fresh")) { if (pend.od) return; od.locked = null; od.form = odBlank(); od.notice = ""; od.error = ""; od.hl = null; return renderOpening(); }
     if (b.dataset.odEdit) {
+      // Codex 0905f78..13d6053 mục 4: danh sách đang tải lại thì chưa cho mở ô sửa (đang hiện số cũ).
+      if (od.loading) return;
       const r = (od.rows || []).find(x => x.id === b.dataset.odEdit); if (!r) return;
       od.edit = r.id; od.voidId = null; od.error = ""; od.notice = "";
       od.ef = { due: r.due_on || "", src: r.evidence_source || "", ev: r.evidence_note || "", note: r.note || "" };
+      od.e0 = Object.assign({}, od.ef);
       return renderOpening();
     }
     if (b.hasAttribute("data-od-ecancel")) { od.edit = null; od.ef = null; od.error = ""; return renderOpening(); }
