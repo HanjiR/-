@@ -50,18 +50,38 @@ async function boot(browser) {
   const errs = [], wrote = { payments: [], deposit_uses: [], refunds: [] }, plan = { payments: [], deposit_uses: [], refunds: [] }, posts = [];
   // Số dư theo các khoản đã ghi (như bảng xem của máy chủ): khoản thu (không phải cọc) và trừ cọc trừ vào nợ; trừ cọc, hoàn từ cọc trừ vào
   // cọc đang giữ; hoàn từ tiền trả trước trừ vào tiền trả trước.
+  // Codex aa5488b..6731abf mục 5: theo thứ tự ghi, khoản thu (đã xác nhận, không phải cọc) và trừ cọc trừ vào nợ; khoản thu trả dư thành
+  // tiền trả trước (như SQL: phần khoản thu chưa phân bổ).
   const sum = (a, f) => a.filter(f).reduce((n, x) => n + Number(x.amount), 0);
+  const log = [];   // các lần ghi theo thứ tự: { tbl, row }
   const live = tbl => {
-    const paid = Math.min(1000000, sum(wrote.payments, x => !x.is_deposit) + sum(wrote.deposit_uses, () => true));
+    let paid = 0, over = 0;
+    for (const { tbl: t, row } of log) {
+      if (!(t === "deposit_uses" || (t === "payments" && !row.is_deposit))) continue;
+      const part = Math.min(Number(row.amount), 1000000 - paid); paid += part;
+      if (t === "payments") over += Number(row.amount) - part;
+    }
     if (tbl === "receivable_balances") return [Object.assign({}, T.receivable_balances[0], { goods_paid: paid, total_outstanding: 1000000 - paid })];
     if (tbl === "deposits_held") { const used = sum(wrote.deposit_uses, () => true), rf = sum(wrote.refunds, x => x.kind === "deposit");
       return [Object.assign({}, T.deposits_held[0], { used, refunded: rf, held: 300000 - used - rf })]; }
-    if (tbl === "customer_credits") return [Object.assign({}, T.customer_credits[0], { credit: 150000 - sum(wrote.refunds, x => x.kind !== "deposit") })];
+    if (tbl === "customer_credits") return [Object.assign({}, T.customer_credits[0], { credit: 150000 + over - sum(wrote.refunds, x => x.kind !== "deposit") })];
     return null;
   };
+  // Ghi vào máy chủ giả (cả "người khác ghi" trong bài thử).
+  const put = (tbl, row) => { const x = Object.assign({ id: tbl + wrote[tbl].length, status: "confirmed", created_at: new Date().toISOString() }, row); wrote[tbl].push(x); log.push({ tbl, row: x }); return x; };
   // Số dư như hàm SQL private.so_du_khach (21/12/2026): công nợ = tổng còn nợ của các khoản còn nợ > 0; tiền trả trước = credit (không âm).
   const debtNow = () => live("receivable_balances").reduce((n, x) => n + (x.total_outstanding > 0 ? x.total_outstanding : 0), 0);
   const creditNow = () => Math.max(0, live("customer_credits")[0].credit);
+  const check = (tbl, row) => {
+    if (row.so_du_luc_mo === undefined || row.so_du_luc_mo === null) return { message: "HH86_SO_DU_THIEU" };
+    const that = tbl === "deposit_uses" || (tbl === "payments" && !row.is_deposit) ? debtNow() : creditNow();
+    if (Number(row.so_du_luc_mo) !== that) return { message: "HH86_SO_DU_DOI" };
+    if (row.dup_ok) return null;
+    const o = wrote[tbl].filter(x => x.amount === row.amount && (tbl !== "payments" || !!x.is_deposit === !!row.is_deposit)
+      && Date.now() - Date.parse(x.created_at) < 30 * 60e3).pop();
+    return o ? { message: "HH86_NGHI_TRUNG", details: JSON.stringify({ at: o.created_at, amount: o.amount,
+      kind: tbl === "payments" ? (row.is_deposit ? "deposit" : "payment") : tbl === "deposit_uses" ? "deposit_use" : "refund", status: o.status }) } : null;
+  };
   pg.on("pageerror", e => errs.push(e.message));
   await pg.route("https://mock.supabase.co/**", async rt0 => { NTG.see(rt0.request()); const rt = dem(rt0);
     const req = rt.request(), u = new URL(req.url());
@@ -80,21 +100,22 @@ async function boot(browser) {
       const b = JSON.parse(req.postData() || "{}"), row = Array.isArray(b) ? b[0] : b;
       posts.push({ tbl, row });
       // Trùng mã lần ghi: so nội dung như hàm SQL thật (bỏ cờ dup_ok): giống thì HH86_REQ_ID_DONE, khác thì HH86_REQ_ID_CONFLICT.
-      const body = x => JSON.stringify(Object.keys(x).filter(k => !["dup_ok", "id", "status"].includes(k)).sort().map(k => [k, x[k] ?? null]));
+      const body = x => JSON.stringify(Object.keys(x).filter(k => !["dup_ok", "id", "status", "created_at"].includes(k)).sort().map(k => [k, x[k] ?? null]));
       const old = wrote[tbl].find(x => x.req_id === row.req_id);
       if (old) return rt.fulfill({ status: 400, json: { code: "P0001", message: body(old) === body(row) ? "HH86_REQ_ID_DONE" : "HH86_REQ_ID_CONFLICT" } });
-      // Như chốt req_id_first: mã đã ghi -> DONE / CONFLICT (trên); rồi so số dư lúc mở ô với số dư thật; lệch thì không ghi gì.
-      if (row.so_du_luc_mo === undefined || row.so_du_luc_mo === null) return rt.fulfill({ status: 400, json: { code: "P0001", message: "HH86_SO_DU_THIEU" } });
-      const that = tbl === "deposit_uses" || (tbl === "payments" && !row.is_deposit) ? debtNow() : creditNow();
-      if (Number(row.so_du_luc_mo) !== that) return rt.fulfill({ status: 400, json: { code: "P0001", message: "HH86_SO_DU_DOI" } });
+      // Như chốt req_id_first: mã đã ghi -> DONE / CONFLICT (trên); rồi so số dư lúc mở ô với số dư thật (lệch thì không ghi gì); rồi nghi
+      // trùng tự kiểm (cùng khách, cùng loại, cùng số tiền trong 30 phút, trừ khi dup_ok). Kế hoạch "slow": kiểm SAU khi giữ giao dịch.
+      if (plan[tbl][0] !== "slow") { const e = check(tbl, row); if (e) return rt.fulfill({ status: 400, json: Object.assign({ code: "P0001" }, e) }); }
       const how = plan[tbl].shift() || "ok";
+      if (how === "slow") await new Promise(r => setTimeout(r, 1800));   // giữ giao dịch (chờ khóa) rồi mới kiểm
+      if (how === "slow") { const e = check(tbl, row); if (e) return rt.fulfill({ status: 400, json: Object.assign({ code: "P0001" }, e) }); }
       // slowDup: máy chủ giữ giao dịch rồi từ chối nghi trùng (HH86_NGHI_TRUNG, kèm khoản cũ), không ghi gì; đến muộn.
       if (how === "slowDup" && !row.dup_ok) { await new Promise(r => setTimeout(r, 1800));
         return rt.fulfill({ status: 400, json: { code: "P0001", message: "HH86_NGHI_TRUNG", details: JSON.stringify({ at: new Date(now - 600e3).toISOString(), amount: row.amount, kind: "payment", status: "confirmed" }) } }); }
       if (how === "slow57014") { await new Promise(r => setTimeout(r, 1800)); return rt.fulfill({ status: 500, json: { code: "57014", message: "canceling statement due to statement timeout" } }); }
       // drop502: máy chủ không ghi gì, phản hồi mất (502): app chưa rõ.
       if (how === "drop502") return rt.fulfill({ status: 502, headers: { "content-type": "text/html" }, body: "<html>502 Bad Gateway</html>" });
-      wrote[tbl].push(Object.assign({ id: tbl + wrote[tbl].length, status: "confirmed" }, row));
+      put(tbl, row);
       if (how === "write502") return rt.fulfill({ status: 502, headers: { "content-type": "text/html" }, body: "<html>502 Bad Gateway</html>" });
       return rt.fulfill({ status: 201, json: single ? { status: "confirmed" } : [{ status: "confirmed" }] });
     }
@@ -117,7 +138,7 @@ async function boot(browser) {
   await pg.waitForSelector("#app-shell:not([hidden])", { timeout: 20000 });
   await pg.click('[data-screen="customers"]');
   await pg.click('li.card[data-id="c1"]'); await pg.waitForSelector('#sheet:not([hidden]) [data-pay="c1"]');
-  return { pg, errs, wrote, plan, posts };
+  return { pg, errs, wrote, plan, posts, put, live };
 }
 
 // Mỗi loại ô: nút mở trong hồ sơ khách, ô, bảng ghi, ô số tiền, số tự điền mong đợi (null: không kiểm số cụ thể), cách điền.
@@ -250,8 +271,8 @@ async function caseDupName(browser, name) {
 const OTHER = { "khoản thu": "pay", "trừ cọc": "pay", "tiền cọc": "refund", "hoàn tiền": "refund" };
 const SO_DU_MO = { "khoản thu": 1000000, "trừ cọc": 1000000, "tiền cọc": 150000, "hoàn tiền": 150000 };
 function otherWrites(b, name) {
-  if (OTHER[name] === "pay") b.wrote.payments.push({ id: "px", req_id: "khac-1", customer_id: "c1", amount: 200000, method: "cash", status: "confirmed", is_deposit: false, order_id: null, paid_on: today });
-  else b.wrote.refunds.push({ id: "fx", req_id: "khac-2", customer_id: "c1", kind: "credit", payment_id: null, amount: 50000, method: "cash", reason: "Hoàn (giả)", status: "approved" });
+  if (OTHER[name] === "pay") b.put("payments", { req_id: "khac-1", customer_id: "c1", amount: 200000, method: "cash", is_deposit: false, order_id: null, paid_on: today });
+  else b.put("refunds", { req_id: "khac-2", customer_id: "c1", kind: "credit", payment_id: null, amount: 50000, method: "cash", reason: "Hoàn (giả)", status: "approved" });
 }
 async function caseBalanceChanged(browser, name) {
   const K = KINDS[name], R = `[số dư đã đổi: ${name}]`, b = await boot(browser), { pg } = b;
@@ -303,6 +324,24 @@ async function caseResendStale(browser, name) {
   await pg.close();
 }
 
+// Codex aa5488b..6731abf mục 5: máy chủ giả trả dư thành tiền trả trước như SQL. Khách trả 1.100.000 khi nợ 1.000.000: hết nợ, tiền trả
+// trước 150.000 + 100.000 = 250.000; ô Hoàn tiền mở sau đó tự điền 250.000 và gửi số dư lúc mở ô 250.000, ghi được.
+async function caseOverpay(browser) {
+  const R = "[trả dư thành tiền trả trước]", b = await boot(browser), { pg } = b;
+  await pg.click('#sheet:not([hidden]) [data-pay="c1"]'); await pg.waitForSelector("#pay:not([hidden])");
+  await pg.fill("#pay-amount", "1100000"); await pg.click('#pay-method [data-pm="cash"]');
+  await pg.click("#pay-save"); await pg.waitForTimeout(1200);
+  const n = await pg.$eval("#sheet .notice", e => e.textContent).catch(() => "");
+  ok(`${R} ghi được; báo tiền trả trước 250.000`, b.wrote.payments.length === 1 && /250\.000/.test(n), n);
+  ok(`${R} máy chủ giả: hết nợ, tiền trả trước 250.000`, b.live("receivable_balances")[0].total_outstanding === 0 && b.live("customer_credits")[0].credit === 250000);
+  await pg.click('#sheet:not([hidden]) [data-refund="c1"]'); await pg.waitForSelector("#refund:not([hidden])");
+  ok(`${R} Hoàn tiền tự điền 250.000`, (await pg.$eval("#refund-amount", e => e.value)) === "250000");
+  await pg.fill("#refund-reason", "Khách xin lại (giả)"); await pg.click("#refund-save"); await pg.waitForTimeout(1200);
+  ok(`${R} hoàn 250.000 được (số dư lúc mở ô 250.000)`, b.wrote.refunds.length === 1 && b.wrote.refunds[0].so_du_luc_mo === 250000 && b.live("customer_credits")[0].credit === 0);
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs.slice(0, 3));
+  await pg.close();
+}
+
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
@@ -314,6 +353,7 @@ async function caseResendStale(browser, name) {
     try { await caseBalanceChanged(browser, name); } catch (e) { fail++; console.log(`LỖI (số dư đổi ${name}):`, e.message.split("\n")[0]); }
     try { await caseResendStale(browser, name); } catch (e) { fail++; console.log(`LỖI (gửi lại cũ ${name}):`, e.message.split("\n")[0]); }
   }
+  try { await caseOverpay(browser); } catch (e) { fail++; console.log("LỖI (trả dư):", e.message.split("\n")[0]); }
   await browser.close(); srv.close();
   console.log(`Phản hồi muộn của lần ghi trước (trình duyệt): ${pass} đạt, ${fail} không đạt`);
   process.exit(fail ? 1 : 0);
