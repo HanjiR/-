@@ -4591,18 +4591,27 @@
   // Ô đang có lần ghi chờ mà khách đang chờ đối chiếu: không Lưu lần ghi mới (gửi lại y nguyên vẫn được, qua thanh khóa).
   function odBlockSave(dlg) { $(dlg + "-error").textContent = t("od.waitBlocked"); $(dlg + "-error").hidden = false; }
   // Số dư vừa đọc (bắt đầu ở lượt t0) và số dư dùng chung đã tải lại thành công SAU lượt đọc đó: xóa dấu các khoản đã có kết quả.
+  // Codex aa5488b..6731abf lỗi 4: lượt đọc đó thấy khoản CHƯA bỏ mà đã có tiền phân bổ (khách đã trả vào khoản): máy chủ không cho bỏ
+  // khoản đã có tiền (HH86_OPENING_HAS_PAYMENT) nên lệnh bỏ không thể có hiệu lực nữa: hết chờ, báo rõ lý do (khoản vẫn còn).
+  // Trả về { touched: các khách đã xóa dấu, paid: các khách hết chờ vì khoản đã có tiền }.
   function odSettle(bal, t0) {
-    const touched = new Set();
+    const touched = new Set(), paid = new Set();
     for (const [cid, m] of [...od.wait.entries()]) {
       for (const [id, x] of [...m.entries()]) {
         if (x.fly || !(x.at < t0)) continue;
         const b = (bal || []).find(y => y.id === id);
         if (!b) continue;
         if (b.voided_at || x.cancelled) { odUnmark(cid, id); touched.add(cid); }
+        else if (Number(b.goods_paid || 0) + Number(b.surcharge_paid || 0) > 0) { odUnmark(cid, id); touched.add(cid); paid.add(cid); }
       }
     }
+    // Hồ sơ khách đang mở là khách hết chờ vì khoản đã có tiền: báo ngay trong hồ sơ; khách khác: báo trên thanh báo, ghi tên khách.
+    const shown = !$("sheet").hidden && sheetState.customerId && paid.has(sheetState.customerId) ? sheetState.customerId : null;
+    if (shown) sheetState.notice = t("od.waitPaid");
+    const others = [...paid].filter(c => c !== shown && findCustomer(c)).map(c => findCustomer(c).name);
+    if (others.length) { $("data-error").textContent = t("od.waitPaidBar", { names: others.join(", ") }); $("data-error").hidden = false; }
     odRefreshOpen();
-    return touched;
+    return { touched, paid };
   }
   // Số dư dùng chung vừa đổi: hồ sơ khách (cả nút ghi tiền) và bảng chi tiết (Cần thu hôm nay / Tổng nợ) vẽ lại theo số mới.
   function odRefreshOpen() {
@@ -4628,8 +4637,8 @@
     })();
     od.checking = run;
     try {
-      await run;
-      if (!quiet && cid && findCustomer(cid)) openCustomer(cid, t(odWaiting(cid) ? "od.waitStill" : "od.waitDone"));
+      const res = await run;
+      if (!quiet && cid && findCustomer(cid)) openCustomer(cid, t(res.paid.has(cid) ? "od.waitPaid" : odWaiting(cid) ? "od.waitStill" : "od.waitDone"));
     } catch (er) {
       if (er instanceof StaleSession) return;
       if (!quiet && cid && findCustomer(cid)) openCustomer(cid, t("od.waitFailed", { reason: reason(er) }));

@@ -1199,6 +1199,8 @@ window.HH86_MESSAGES = {
   "od.waitClosed": "Ô ghi tiền của khách này đã đóng vì lệnh bỏ khoản nợ đầu kỳ chưa rõ kết quả (số nợ có thể chưa đúng). Bấm \"Kiểm lại số dư\".",
   "od.waitBlocked": "Khách này đang chờ đối chiếu lệnh bỏ khoản nợ đầu kỳ: chưa ghi khoản mới được. Gửi lại y nguyên khoản đang chờ thì vẫn được.",
   "od.waitDone": "Đã kiểm lại số dư: lệnh bỏ khoản nợ đầu kỳ đã có kết quả, số nợ đã cập nhật. Có thể ghi tiền.",
+  "od.waitPaid": "Khoản nợ đầu kỳ đang chờ bỏ đã có tiền trừ vào (khách đã trả vào khoản này), nên máy chủ không cho bỏ nữa: khoản vẫn còn, số nợ đã cập nhật. Hết chờ đối chiếu, có thể ghi tiền.",
+  "od.waitPaidBar": "Hết chờ đối chiếu ({names}): khoản nợ đầu kỳ đang chờ bỏ đã có tiền trừ vào nên máy chủ không cho bỏ nữa; khoản vẫn còn, số nợ đã cập nhật.",
   "od.waitStill": "Chưa thấy lệnh bỏ khoản nợ đầu kỳ có hiệu lực. Vào Nợ đầu kỳ bấm lại lệnh bỏ với đúng lý do cũ (máy chủ không bỏ hai lần) để biết chắc, rồi kiểm lại.",
   "od.waitFailed": "Chưa đọc được số dư ({reason}). Khách này vẫn chờ đối chiếu; bấm \"Kiểm lại số dư\" lần nữa sau.",
   "od.syncFailed": "Chưa kiểm lại được số dư sau lệnh bỏ khoản nợ đầu kỳ ({reason}). Các nút ghi tiền của khách đó vẫn tạm khóa.",

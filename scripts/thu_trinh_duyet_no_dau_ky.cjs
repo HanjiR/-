@@ -812,6 +812,41 @@ CASES.cho_doi_chieu_that_bai = async browser => {
 };
 
 // Phản hồi đọc về chậm: lượt đọc số dư BẮT ĐẦU TRƯỚC phản hồi lệnh bỏ (57014) về sau đó: không được xóa dấu chờ. Lượt đọc mới thì xóa.
+// Codex aa5488b..6731abf lỗi 4: lệnh bỏ chưa rõ (máy chủ không bỏ), rồi khoản đó được trừ tiền (khách trả vào khoản). Máy chủ không cho bỏ
+// khoản đã có tiền nữa, nên lượt đọc mới (bắt đầu sau phản hồi lệnh bỏ) thấy khoản có tiền phân bổ thì hết chờ, báo rõ lý do.
+// (1) Bấm "Kiểm lại số dư": báo trong hồ sơ khách. (2) Lượt tự đọc khi sang màn Khách hàng: báo trên thanh báo, ghi tên khách.
+CASES.cho_doi_chieu_da_co_tien = async browser => {
+  const R = "[chờ đối chiếu bỏ khoản: khoản đã có tiền]";
+  const b = await boot(browser, "owner", { rows: W_ROWS(), paid: {}, tables: W_TABLES });
+  const { pg, ctl, rows, paid } = b;
+  await goVoid(b, "r5", "Nhập nhầm (giả)");
+  ctl.voidLost = true;
+  await pg.click('[data-od-vsave="r5"]'); await b.settle();
+  await goCust(pg);
+  let s1 = await sheetBtns(pg);
+  ok(`${R} (1) lệnh bỏ chưa rõ: chờ`, s1.check && !s1.money.length, s1);
+  paid.r5 = 100000;   // khoản r5 được trừ 100.000 (khách trả), máy chủ không bỏ khoản này được nữa
+  await clickCheck(pg);
+  s1 = await sheetBtns(pg);
+  ok(`${R} (1) kiểm lại thấy khoản đã có tiền: hết chờ, đủ 4 nút ghi tiền`, !s1.check && s1.money.length === 4, s1);
+  ok(`${R} (1) báo rõ lý do: đã có tiền trừ vào, máy chủ không cho bỏ nữa`, /đã có tiền trừ vào/.test(s1.notice) && /không cho bỏ nữa/.test(s1.notice), s1.notice);
+  ok(`${R} (1) khoản vẫn còn (máy chủ không bỏ), số nợ mới 400.000`, !rows[0].voided_at && /400\.000/.test(await sheetDebt(pg)), await sheetDebt(pg));
+  // (2) lượt tự đọc
+  await goVoid(b, "r6", "Nhập nhầm (giả)");
+  ctl.voidLost = true;
+  await pg.click('[data-od-vsave="r6"]'); await b.settle();
+  paid.r6 = 50000;
+  await pg.click("#opening-back"); await pg.waitForSelector("#screen-report:not([hidden])");
+  await pg.click('[data-screen="customers"]'); await pg.waitForTimeout(1200);
+  const bar = await pg.evaluate(() => { const e = document.getElementById("data-error"); return e && !e.hidden ? e.textContent : ""; });
+  ok(`${R} (2) lượt tự đọc thấy khoản đã có tiền: báo trên thanh báo, ghi tên khách`, /Khách Mẫu Một/.test(bar) && /không cho bỏ nữa/.test(bar), bar);
+  await pg.click('li.card[data-id="c1"]'); await pg.waitForSelector("#sheet:not([hidden])"); await pg.waitForTimeout(300);
+  s1 = await sheetBtns(pg);
+  ok(`${R} (2) hết chờ: đủ 4 nút ghi tiền`, !s1.check && s1.money.length === 4, s1);
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
+  await pg.close();
+};
+
 CASES.cho_doi_chieu_doc_cham = async browser => {
   const R = "[chờ đối chiếu bỏ khoản: lượt đọc về chậm]";
   const b = await boot(browser, "owner", { rows: W_ROWS(), paid: {}, tables: W_TABLES });
