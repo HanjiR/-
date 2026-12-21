@@ -73,7 +73,8 @@ async function boot(browser, role, opts) {
   // dropAdd / dropVoid: máy chủ ĐÃ ghi nhưng phản hồi mất (502). addDelay: chờ trước khi trả lời hàm ghi.
   // listDelayOnce: lần tải danh sách nợ đầu kỳ kế tiếp trả chậm (dữ liệu chụp lúc hỏi, như máy chủ thật).
   // addErr: lần gọi hàm ghi kế tiếp bị máy chủ hủy giữa chừng, không ghi gì (ví dụ 57014 hết giờ, HTTP 500).
-  const ctl = { dropAdd: false, dropVoid: false, voidErr: null, addDelay: 0, listDelayOnce: 0, addErr: null };
+  // voidLate: lệnh bỏ trả 504 ngay, máy chủ bỏ xong SAU đó voidLate ms (giao dịch còn chạy khi mất phản hồi).
+  const ctl = { dropAdd: false, dropVoid: false, voidErr: null, addDelay: 0, listDelayOnce: 0, addErr: null, voidLate: 0 };
   const gets = [];
   const balances = () => rows.map(r => ({ id: r.id, order_id: null, customer_id: r.customer_id, source_kind: "opening", arisen_on: r.arisen_on, due_on: r.due_on,
     goods_due: r.voided_at ? 0 : r.goods_amount, surcharge_due: 0, goods_paid: paid[r.id] || 0, surcharge_paid: 0,
@@ -108,8 +109,19 @@ async function boot(browser, role, opts) {
       if (fn === "hh86_bo_no_dau_ky") {
         rpc.push({ fn, a });
         if (ctl.voidErr) return rt.fulfill({ status: 400, json: { code: "P0001", message: ctl.voidErr } });
-        const r = rows.find(x => x.id === a.p_id);
-        r.voided_at = new Date().toISOString(); r.void_reason = a.p_reason;
+        // Như hàm SQL thật: không có khoản; đã bỏ (cùng lý do: "đã bỏ"; khác lý do: HH86_REQUEST_CONFLICT); đã có tiền trừ vào: HH86_OPENING_HAS_PAYMENT.
+        const err = m => rt.fulfill({ status: 400, json: { code: "P0001", message: m } });
+        const r = rows.find(x => x.id === a.p_id), why = String(a.p_reason || "").trim();
+        if (!r) return err("HH86_OPENING_NOT_FOUND");
+        if (r.voided_at) return r.void_reason === why ? rt.fulfill({ json: { status: "voided", repeat: true } }) : err("HH86_REQUEST_CONFLICT");
+        if (!why) return err("HH86_OPENING_VOID_REASON");
+        if ((paid[r.id] || 0) > 0) return err("HH86_OPENING_HAS_PAYMENT");
+        if (ctl.voidLate) {
+          const w = ctl.voidLate; ctl.voidLate = 0;
+          setTimeout(() => { r.voided_at = new Date().toISOString(); r.void_reason = why; }, w);
+          return rt.fulfill({ status: 504, headers: { "content-type": "text/html" }, body: "<html>504 Gateway Timeout</html>" });
+        }
+        r.voided_at = new Date().toISOString(); r.void_reason = why;
         if (ctl.dropVoid) { ctl.dropVoid = false; return rt.fulfill({ status: 502, headers: { "content-type": "text/html" }, body: "<html>502 Bad Gateway</html>" }); }
         return rt.fulfill({ json: { status: "voided", repeat: false } });
       }
@@ -441,6 +453,47 @@ CASES.hai_lan_loi_lien_tiep = async browser => {
   ok(`${R} cả 3 lần gửi cùng một mã lần ghi`, g.length === 3 && g.every(x => x.a.p_req === g[0].a.p_req), g.map(x => x.a.p_req));
   ok(`${R} máy chủ chỉ có 1 khoản`, rows.length === 1, rows.length);
   ok(`${R} báo đã lưu ở lần bấm trước, ô mở lại`, /đã được lưu ở lần bấm trước/.test(await txt("[data-od-notice]") || "") && !(await pg.$('[data-pend-bar="od"]')), await txt("[data-od-notice]"));
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
+  await pg.close();
+};
+
+// Codex 0905f78..13d6053 mục 2: lệnh bỏ trả 504 khi giao dịch còn chạy; máy chủ bỏ xong sau đó. Số dư dùng chung (Cần thu hôm nay,
+// tổng nợ, nút "Khách đã trả" trong hồ sơ khách) phải được tải lại, không giữ số cũ.
+const kpi = (b, k) => b.txt(`[data-kpi="${k}"]`).then(x => x || "");
+CASES.bo_xong_sau_mat_phan_hoi = async browser => {
+  const R = "[bỏ khoản xong sau khi mất phản hồi]";
+  const b = await boot(browser, "owner", { rows: [r5("r5", "c1", 300000)], paid: {} });
+  const { pg, ctl, rows, txt, settle } = b;
+  await pg.click('[data-screen="today"]'); await pg.waitForSelector('[data-kpi="debt"]');
+  ok(`${R} trước khi bỏ: tổng nợ, cần thu hôm nay có 300.000`, /300\.000/.test(await kpi(b, "debt")) && /300\.000/.test(await kpi(b, "collect")), [await kpi(b, "debt"), await kpi(b, "collect")]);
+  await b.openScreen();
+  await pg.click('[data-od-void="r5"]'); await pg.fill("#od-v-reason", "Nhập nhầm (giả)");
+  ctl.voidLate = 900;
+  await pg.click('[data-od-vsave="r5"]'); await settle();
+  ok(`${R} báo chưa rõ`, /Chưa rõ máy chủ đã bỏ khoản này/.test(await txt("[data-od-error]") || ""), await txt("[data-od-error]"));
+  await pg.waitForTimeout(1300);
+  ok(`${R} máy chủ đã bỏ xong (sau phản hồi)`, !!rows[0].voided_at);
+  // Sang màn Hôm nay (không mở lại danh sách): số phải theo máy chủ.
+  await pg.click('[data-screen="today"]'); await pg.waitForTimeout(800);
+  ok(`${R} Hôm nay: tổng nợ, cần thu hôm nay không còn 300.000`, !/300\.000/.test(await kpi(b, "debt")) && !/300\.000/.test(await kpi(b, "collect")), [await kpi(b, "debt"), await kpi(b, "collect")]);
+  await pg.click('[data-screen="customers"]'); await pg.click('li.card[data-id="c1"]'); await pg.waitForSelector("#sheet:not([hidden])"); await pg.waitForTimeout(200);
+  ok(`${R} hồ sơ khách: không còn nút "Khách đã trả" (hết nợ)`, !(await pg.$('#sheet:not([hidden]) [data-pay="c1"]')));
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
+  await pg.close();
+};
+// Như trên nhưng mở lại danh sách nợ đầu kỳ trước: danh sách thấy đã bỏ thì số dư dùng chung cũng phải theo.
+CASES.bo_xong_sau_mat_phan_hoi_mo_lai = async browser => {
+  const R = "[bỏ xong sau mất phản hồi, mở lại danh sách]";
+  const b = await boot(browser, "owner", { rows: [r5("r5", "c1", 300000)], paid: {} });
+  const { pg, ctl, gets, txt, settle } = b;
+  await b.openScreen();
+  await pg.click('[data-od-void="r5"]'); await pg.fill("#od-v-reason", "Nhập nhầm (giả)");
+  ctl.voidLate = 900;
+  await pg.click('[data-od-vsave="r5"]'); await settle(); await pg.waitForTimeout(1300);
+  const n0 = gets.filter(g => g.tbl === "customers").length;
+  await reopen(b); await settle(); await pg.waitForTimeout(500);
+  ok(`${R} danh sách thấy đã bỏ`, /Đã bỏ lúc/.test(await txt('[data-od-row="r5"]') || ""));
+  ok(`${R} thấy khác số dư dùng chung: tải lại toàn bộ công nợ (không cần sang màn khác)`, gets.filter(g => g.tbl === "customers").length > n0);
   ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
   await pg.close();
 };
