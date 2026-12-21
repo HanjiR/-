@@ -4626,6 +4626,8 @@
     } catch (er) {
       if (er instanceof StaleSession) return;
       od.error = certainFail(er) ? t("od.voidFailed", { reason: reason(er) }) : t("od.voidUnknown");
+      // Codex 5f69f6f..0905f78 mục 1: chưa rõ thì có thể máy chủ đã bỏ: tải lại toàn bộ công nợ như khi thành công.
+      if (!certainFail(er)) await reloadAll({ status: "unknown", error: er });
     }
     od.busy = false;
     await loadOpening();

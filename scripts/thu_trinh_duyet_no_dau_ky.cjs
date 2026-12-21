@@ -14,6 +14,8 @@ const APP = path.join(__dirname, "..", "app");
 const PORT = 8812;
 const srv = http.createServer((q, r) => {
   let p = decodeURIComponent(q.url.split("?")[0]); if (p === "/") p = "/index.html";
+  // HH86_APP_JS: chạy bài thử trên một bản app.js khác (ví dụ bản cũ) để thấy bài thử trượt trên mã cũ.
+  if (p === "/js/app.js" && process.env.HH86_APP_JS) { r.setHeader("content-type", "text/javascript"); r.end(fs.readFileSync(process.env.HH86_APP_JS)); return; }
   if (p === "/config.js") { r.setHeader("content-type", "text/javascript"); r.end('window.HH86_CONFIG={supabaseUrl:"https://mock.supabase.co",supabaseKey:"dummy"};'); return; }
   const f = path.join(APP, p);
   if (!f.startsWith(APP) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { r.statusCode = 404; r.end(); return; }
@@ -51,16 +53,21 @@ async function scan(pg, label) {
 let pass = 0, fail = 0;
 const ok = (name, cond, detail) => { if (cond) pass++; else { fail++; console.log("KHÔNG ĐẠT:", name, detail !== undefined ? JSON.stringify(detail) : ""); } };
 
-async function run(browser, role) {
+// Mở app với máy chủ giả có lưu. opts.rows / opts.paid: dữ liệu ban đầu. Trả trang và các nút điều khiển máy chủ giả.
+async function boot(browser, role, opts) {
+  opts = opts || {};
   const pg = await browser.newPage({ viewport: { width: 420, height: 900 } });
   const errs = [], rpc = [], patches = [];
   pg.on("pageerror", e => errs.push(e.message));
   pg.on("console", m => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) errs.push(m.text()); });
   // Máy chủ giả có lưu: các khoản nợ đầu kỳ. Khoản r0 đã có tiền trừ vào (100.000).
-  const rows = [{ id: "r0", customer_id: "c2", source_kind: "opening", goods_amount: 300000, arisen_on: addDays(today, -40), due_on: addDays(today, -33), note: null,
+  const rows = opts.rows || [{ id: "r0", customer_id: "c2", source_kind: "opening", goods_amount: 300000, arisen_on: addDays(today, -40), due_on: addDays(today, -33), note: null,
     evidence_source: "zalo", evidence_note: "Tin nhắn ngày 02 (giả)", voided_at: null, void_reason: null, req_id: "q0", created_at: new Date(now - 864e5).toISOString(), created_by: U }];
-  const paid = { r0: 100000 };
-  const ctl = { dropAdd: false, voidErr: null };
+  const paid = opts.paid || { r0: 100000 };
+  // dropAdd / dropVoid: máy chủ ĐÃ ghi nhưng phản hồi mất (502). addDelay: chờ trước khi trả lời hàm ghi.
+  // listDelayOnce: lần tải danh sách nợ đầu kỳ kế tiếp trả chậm (dữ liệu chụp lúc hỏi, như máy chủ thật).
+  const ctl = { dropAdd: false, dropVoid: false, voidErr: null, addDelay: 0, listDelayOnce: 0 };
+  const gets = [];
   const balances = () => rows.map(r => ({ id: r.id, order_id: null, customer_id: r.customer_id, source_kind: "opening", arisen_on: r.arisen_on, due_on: r.due_on,
     goods_due: r.voided_at ? 0 : r.goods_amount, surcharge_due: 0, goods_paid: paid[r.id] || 0, surcharge_paid: 0,
     total_outstanding: r.voided_at ? 0 : r.goods_amount - (paid[r.id] || 0), voided_at: r.voided_at }));
@@ -74,8 +81,16 @@ async function run(browser, role) {
       if (fn === "hh86_ghi_no_dau_ky") {
         rpc.push({ fn, a });
         if (role !== "owner") return rt.fulfill({ status: 403, json: { code: "42501", message: "new row violates row-level security policy" } });
+        if (ctl.addDelay) await new Promise(r => setTimeout(r, ctl.addDelay));
+        // Trùng mã lần ghi: so nội dung như hàm SQL thật (khách, số tiền, ngày, hạn, nguồn, ghi chú đã bỏ khoảng trắng).
         const old = rows.find(r => r.req_id === a.p_req);
-        if (old) return rt.fulfill({ json: { id: old.id, repeat: true } });
+        const tx = v => (v === null || v === undefined || String(v).trim() === "") ? null : String(v).trim();
+        if (old) {
+          const same = old.customer_id === a.p_customer && old.goods_amount === a.p_amount && old.arisen_on === a.p_arisen_on && old.due_on === a.p_due_on
+            && old.evidence_source === a.p_source && tx(old.evidence_note) === tx(a.p_evidence) && tx(old.note) === tx(a.p_note);
+          if (!same) return rt.fulfill({ status: 400, json: { code: "P0001", message: "HH86_REQUEST_CONFLICT" } });
+          return rt.fulfill({ json: { id: old.id, repeat: true } });
+        }
         const id = "r" + rows.length;
         rows.push({ id, customer_id: a.p_customer, source_kind: "opening", goods_amount: a.p_amount, arisen_on: a.p_arisen_on, due_on: a.p_due_on, note: a.p_note,
           evidence_source: a.p_source, evidence_note: a.p_evidence, voided_at: null, void_reason: null, req_id: a.p_req, created_at: new Date().toISOString(), created_by: U });
@@ -87,6 +102,7 @@ async function run(browser, role) {
         if (ctl.voidErr) return rt.fulfill({ status: 400, json: { code: "P0001", message: ctl.voidErr } });
         const r = rows.find(x => x.id === a.p_id);
         r.voided_at = new Date().toISOString(); r.void_reason = a.p_reason;
+        if (ctl.dropVoid) { ctl.dropVoid = false; return rt.fulfill({ status: 502, headers: { "content-type": "text/html" }, body: "<html>502 Bad Gateway</html>" }); }
         return rt.fulfill({ json: { status: "voided", repeat: false } });
       }
       if (fn === "hh86_lan_chot_thang" || fn === "hh86_gia_von_hang_hoan") return rt.fulfill({ json: [] });
@@ -101,12 +117,18 @@ async function run(browser, role) {
       const r = rows.find(x => x.id === id); Object.assign(r, b);
       return rt.fulfill({ json: single ? { id, due_on: r.due_on, evidence_source: r.evidence_source, evidence_note: r.evidence_note } : [r] });
     }
+    if (req.method() === "GET") gets.push({ tbl, q: u.search, at: Date.now() });
     if (req.method() !== "GET") return rt.fulfill({ json: single ? { id: "new" } : [{ id: "new" }] });
     const prof = { id: U, full_name: "Người thử", role, is_active: true };
     if (tbl === "profiles") return rt.fulfill({ json: single ? prof : [prof] });
     if (tbl === "receivables") {
-      const k = (u.searchParams.get("source_kind") || "").replace(/^eq\./, "");
-      return rt.fulfill({ json: k === "opening" ? (role === "owner" ? rows.slice().reverse() : []) : [] });
+      if (role !== "owner") return rt.fulfill({ json: [] });
+      const k = (u.searchParams.get("source_kind") || "").replace(/^eq\./, ""), rq = (u.searchParams.get("req_id") || "").replace(/^eq\./, "");
+      if (rq) return rt.fulfill({ json: rows.filter(r => r.req_id === rq).map(r => Object.assign({}, r)) });
+      if (k !== "opening") return rt.fulfill({ json: [] });
+      const snap = rows.slice().reverse().map(r => Object.assign({}, r));   // dữ liệu chụp lúc hỏi
+      if (ctl.listDelayOnce) { const w = ctl.listDelayOnce; ctl.listDelayOnce = 0; await new Promise(r => setTimeout(r, w)); }
+      return rt.fulfill({ json: snap });
     }
     if (tbl === "receivable_balances") return rt.fulfill({ json: role === "marketing" ? [] : balances() });
     return rt.fulfill({ json: T[tbl] !== undefined ? T[tbl] : [] });
@@ -125,6 +147,16 @@ async function run(browser, role) {
   const txt = sel => pg.$eval(sel, e => e.textContent.replace(/\s+/g, " ").trim()).catch(() => null);
   const body = () => txt("#opening-body");
   const settle = async () => { await pg.waitForTimeout(250); await pg.waitForFunction(() => !/Đang tải|Đang lưu/.test(document.getElementById("opening-body").textContent)); };
+  const openScreen = async () => { await pg.click('[data-screen="report"]'); await pg.waitForSelector('#report-tools [data-go="opening"]'); await pg.click('#report-tools [data-go="opening"]'); await pg.waitForSelector("#screen-opening:not([hidden])"); await settle(); };
+  const fill = async (cid, amount, arisen, due, src, ev, note) => {
+    await pg.selectOption("#od-cid", cid); await pg.fill("#od-amount", String(amount)); await pg.fill("#od-arisen", arisen); await pg.fill("#od-due", due);
+    await pg.selectOption("#od-src", src); await pg.fill("#od-ev", ev); await pg.fill("#od-note", note || "");
+  };
+  return { pg, rows, paid, ctl, rpc, patches, gets, errs, found, look, R, txt, body, settle, openScreen, fill };
+}
+
+async function run(browser, role) {
+  const { pg, rows, ctl, rpc, patches, errs, found, look, R, txt, body, settle } = await boot(browser, role);
 
   await pg.click('[data-screen="report"]'); await pg.waitForSelector("#report-body");
   const btn = await pg.$('#report-tools [data-go="opening"]');
@@ -228,11 +260,38 @@ async function run(browser, role) {
   await pg.close();
 }
 
+// ---------- Các ca riêng (Codex soát 5f69f6f..0905f78) ----------
+const r5 = (id, cid, amount, extra) => Object.assign({ id, customer_id: cid, source_kind: "opening", goods_amount: amount, arisen_on: addDays(today, -40), due_on: addDays(today, -33),
+  note: null, evidence_source: "bank", evidence_note: "Sao kê ngày 03 (giả)", voided_at: null, void_reason: null, req_id: "q" + id, created_at: new Date(now - 2 * 864e5).toISOString(), created_by: U }, extra || {});
+const CASES = {};
+
+// Mục 1: bỏ khoản mà mất phản hồi (máy chủ đã bỏ): tải lại toàn bộ công nợ, không chỉ danh sách nợ đầu kỳ.
+CASES.mat_phan_hoi_khi_bo = async browser => {
+  const R = "[mất phản hồi khi bỏ khoản]";
+  const b = await boot(browser, "owner", { rows: [r5("r5", "c1", 300000)], paid: {} });
+  const { pg, ctl, gets, txt, settle } = b;
+  await b.openScreen();
+  await pg.click('[data-od-void="r5"]'); await pg.fill("#od-v-reason", "Nhập nhầm (giả)");
+  const before = gets.filter(g => g.tbl === "customers").length;
+  ctl.dropVoid = true;
+  await pg.click('[data-od-vsave="r5"]'); await settle(); await pg.waitForTimeout(600);
+  ok(`${R} báo chưa rõ`, /Chưa rõ máy chủ đã bỏ khoản này/.test(await txt("[data-od-error]") || ""), await txt("[data-od-error]"));
+  ok(`${R} đã tải lại toàn bộ công nợ (đọc lại khách, số dư)`, gets.filter(g => g.tbl === "customers").length > before, gets.slice(-8));
+  ok(`${R} danh sách hiện khoản đã bỏ`, /Đã bỏ lúc/.test(await txt('[data-od-row="r5"]') || ""));
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
+  await pg.close();
+};
+
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
-  try { for (const role of ["owner", "accountant", "sales", "marketing"]) await run(browser, role); }
+  const only = process.env.ONLY ? process.env.ONLY.split(",") : null;
+  if (!only) try { for (const role of ["owner", "accountant", "sales", "marketing"]) await run(browser, role); }
   catch (e) { fail++; console.log("LỖI:", e.message); }
+  for (const [name, fn] of Object.entries(CASES)) {
+    if (only && !only.includes(name)) continue;
+    try { await fn(browser); } catch (e) { fail++; console.log(`LỖI (${name}):`, e.message.split("\n")[0]); }
+  }
   await browser.close(); srv.close();
   console.log(`Nợ đầu kỳ (trình duyệt): ${pass} đạt, ${fail} không đạt`);
   process.exit(fail ? 1 : 0);
