@@ -4439,7 +4439,7 @@
   const OD_COLS = "id, customer_id, goods_amount, arisen_on, due_on, note, evidence_source, evidence_note, voided_at, void_reason, created_at, created_by";
   const odBlank = () => ({ cid: "", amount: "", arisen: "", due: "", src: "", ev: "", note: "", reqId: newReqId() });
   // carry: lần ghi xong khi chủ đang ở màn khác: giữ lời báo (và ô) để thấy khi quay lại.
-  const od = { form: null, rows: null, loading: false, error: "", notice: "", busy: false, edit: null, ef: null, voidId: null, voidReason: "", carry: false, hl: null, bal: null };
+  const od = { form: null, rows: null, loading: false, error: "", notice: "", busy: false, edit: null, ef: null, voidId: null, voidReason: "", carry: false, hl: null, bal: null, seq: 0 };
   const odSrcName = s => OD_SRC.includes(s) ? t("od.src." + s) : t("od.srcNone");
   const odSrcOptions = sel => `<option value="">${t("od.pickSrc")}</option>` + OD_SRC.map(s => `<option value="${s}"${s === sel ? " selected" : ""}>${t("od.src." + s)}</option>`).join("");
   // Codex 5f69f6f..0905f78 mục 2, 5: rời màn KHÔNG bỏ lần ghi đang gửi hoặc chưa rõ (bản chụp pend.od giữ mã lần ghi và nội dung);
@@ -4455,7 +4455,9 @@
     renderOpening();
     loadOpening();
   }
+  // Codex 5f69f6f..0905f78 mục 6: đánh số lượt tải (như reloadAll); kết quả của lượt cũ về muộn thì bỏ, chỉ nhận lượt mới nhất.
   async function loadOpening() {
+    const my = ++od.seq;
     od.loading = true;
     if (state.screen === "opening") renderOpening();
     // Codex 5f69f6f..0905f78 mục 4: số đã trả / còn nợ đọc CÙNG LÚC với danh sách (không dùng số dư tải từ trước), nên nút "Bỏ khoản"
@@ -4465,9 +4467,10 @@
         tbl("receivables", OD_COLS, { where: q => q.eq("source_kind", "opening"), order: [["created_at", { ascending: false }], "id"] }),
         tbl("receivable_balances", "id, total_outstanding, goods_paid, surcharge_paid, voided_at", { where: q => q.eq("source_kind", "opening") }),
       ]);
+      if (my !== od.seq) return;
       od.rows = rows; od.bal = bal;
     } catch (er) {
-      if (er instanceof StaleSession) return;
+      if (er instanceof StaleSession || my !== od.seq) return;
       od.rows = null; od.bal = null; od.error = t("od.loadFailed", { reason: reason(er) });
     }
     od.loading = false;

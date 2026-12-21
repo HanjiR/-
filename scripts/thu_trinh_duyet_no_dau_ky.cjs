@@ -370,6 +370,22 @@ CASES.so_du_moi_khi_mo_man = async browser => {
   await pg.close();
 };
 
+// Mục 6: lượt tải danh sách cũ về muộn (dữ liệu cũ) không được đè lên lượt tải mới hơn.
+CASES.luot_tai_cu_ve_muon = async browser => {
+  const R = "[lượt tải cũ về muộn]";
+  const b = await boot(browser, "owner", { rows: [r5("r5", "c1", 300000)], paid: {} });
+  const { pg, ctl, rows, settle } = b;
+  await b.openScreen(); await leave(b);
+  ctl.listDelayOnce = 1500;
+  await enter(b); await pg.waitForTimeout(150);          // lượt 1: chụp dữ liệu cũ, trả chậm
+  rows.push(r5("r9", "c2", 90000, { created_at: new Date().toISOString() }));
+  await leave(b); await enter(b); await settle();      // lượt 2: dữ liệu mới, trả ngay
+  await pg.waitForTimeout(2000);                         // lượt 1 về sau
+  ok(`${R} danh sách giữ dữ liệu mới (có khoản vừa thêm)`, !!(await pg.$('[data-od-row="r9"]')) && (await pg.$$("[data-od-row]")).length === 2);
+  ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
+  await pg.close();
+};
+
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
