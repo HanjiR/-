@@ -1904,3 +1904,18 @@ Phiên triển khai riêng, không sửa mã trong lúc triển khai. Kế hoạ
 - **Máy chủ giả** của `scripts/thu_trinh_duyet_no_dau_ky.cjs` nay so nội dung khi trùng mã lần ghi như hàm SQL thật (khác nội dung thì `HH86_REQUEST_CONFLICT`); thêm mất phản hồi khi bỏ khoản, trả chậm hàm ghi, trả chậm một lượt tải danh sách (dữ liệu chụp lúc hỏi), đọc khoản theo mã lần ghi.
 - **Kết quả bài thử:** `thu_trinh_duyet_no_dau_ky.cjs` mã mới **77/77** (trước đợt này 44/44; thêm 7 ca riêng). Mỗi ca mới chạy trên `app.js` của `0905f78` đều trượt: mất phản hồi khi bỏ khoản 1 trượt; rời màn khi đang lưu 3 trượt rồi dừng (không còn nút gửi lại); rời màn đến khi lưu xong 1 trượt; trùng mã khác nội dung 4 trượt (lần lưu sau dùng mã mới, tạo khoản thứ hai); số dư mới khi mở màn 2 trượt; lượt tải cũ về muộn 1 trượt (cũng trượt trên `019e143`, trước khi sửa mục 6); sửa hạn khoản cũ 2 trượt rồi dừng (báo thiếu nguồn, không gửi). Chạy lại: 26 bộ thử trình duyệt đều đạt (gồm ghi một lần 144, mã lần ghi 175, danh sách đơn 115), 15 bộ kiểm logic đều đạt, kiểm khóa toàn repo (210 file) không thấy khóa bí mật. Phần máy chủ (SQL) không đổi nên không chạy lại.
 - **Chưa làm (chờ duyệt riêng):** như mục trên (áp 3 migration lên bản thử rồi bản chính, đưa app lên).
+
+### 21/12/2026, Bộ ngẫu nhiên 1.000 chuỗi có nợ đầu kỳ (trên `13d6053`; chỉ bài thử, tài liệu; **không đổi bảng, quyền, hàm máy chủ, app**; không triển khai)
+
+- **Mở rộng `supabase/tests/ngau_nhien` (`65dd5b7`):** khoảng một nửa số khách có 1–2 khoản nợ đầu kỳ ngay đầu chuỗi, ghi qua `hh86_ghi_no_dau_ky` (ngày phát sinh 3–62 ngày trước hôm nay, tức trước mọi đơn). Xen thêm: ghi thêm nợ đầu kỳ giữa chuỗi; gửi lại cùng mã lần ghi (y nguyên, như mất phản hồi; hoặc khác số tiền); bỏ khoản qua `hh86_bo_no_dau_ky` (cả khoản đã có tiền trừ vào: có kịch bản thu tiền rồi thử bỏ ngay); gửi lại lệnh bỏ cùng lý do và khác lý do.
+- **Quy tắc mới:**
+  - R16: khoản đã bỏ tính 0 (phải thu, còn nợ) và không còn dòng tiền phân bổ nào (đọc thẳng bảng phân bổ); khoản nợ đầu kỳ còn hiệu lực phải thu đúng số đã ghi, không thu thêm; mỗi mã lần ghi đúng một khoản.
+  - R17: còn nợ = tổng phải thu các khoản còn hiệu lực − tiền đã phân bổ, từng khoản và cả khách. R1 có sẵn: không khoản nào âm.
+  - R18: kết quả từng thao tác nợ đầu kỳ đúng theo trạng thái ngay trước: ghi mới thêm đúng 1 khoản; gửi lại y nguyên trả "đã có", không thêm khoản; khác nội dung thì `HH86_REQUEST_CONFLICT`; bỏ khoản đã có tiền trừ vào thì `HH86_OPENING_HAS_PAYMENT` và khoản vẫn còn; chưa có tiền thì bỏ được; bỏ lại cùng lý do trả "đã bỏ", khác lý do thì bị từ chối.
+  - R19: mỗi khoản thu (ghi thẳng hoặc duyệt) trừ khoản nợ của đơn được chỉ định trước, rồi nợ cũ nhất theo ngày phát sinh, giờ ghi (kể cả nợ đầu kỳ); không trừ quá số tiền, quá số nợ.
+- **Chứng minh bộ thử bắt được lỗi** (cài tạm lỗi giả vào CSDL tạm qua biến `HH86_NN_LOI`, 20 chuỗi mỗi lỗi, rồi bỏ; migration trong repo không đổi):
+  - Cho bỏ khoản đã có tiền trừ vào: 3 kiểu vỡ (R18, R1, R16), 9/20 chuỗi, chuỗi tối thiểu 3 bước.
+  - Trừ nợ mới nhất trước: R19, 5/20 chuỗi, tối thiểu 3 bước.
+  - Gửi lại cùng mã tạo khoản thứ hai: R18, 5/20 chuỗi, tối thiểu 2 bước.
+- **Chạy thật** (PostgreSQL 16 tạm trong máy làm việc, 4 tiến trình × 250 chuỗi, hạt giống 20261221, 13 phút 40 giây): **1.000 chuỗi, 14.035 bước, 0 vi phạm, 0 lỗi lạ**. Trong đó: ghi nợ đầu kỳ 1.065 lần; gửi lại cùng mã 631 lần (165 khác nội dung, đều bị từ chối đúng); bỏ khoản 792 lần (448 bị từ chối vì đã có tiền trừ vào, 27 bỏ lại khác lý do bị từ chối, còn lại bỏ được hoặc trả "đã bỏ"); thu tiền 1.461 lần, duyệt 409 lần đều qua R19. Không tìm ra ca lỗi nào.
+- **Chưa chạy:** PostgreSQL 17 (Supabase). Chưa làm (chờ duyệt riêng): áp 3 migration nợ đầu kỳ lên bản thử rồi bản chính; đưa app lên.
