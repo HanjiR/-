@@ -267,7 +267,97 @@ select t.chk('53 Tổng tiền: đã thu 1.700.000 − hoàn 150.000 = nợ đã
   $q$(select sum(pa.goods_part + pa.surcharge_part) = 1550000 from public.payment_allocations pa
         join public.receivables r on r.id = pa.receivable_id where r.customer_id = '10000000-0000-0000-0000-0000000000d1')$q$);
 
---@@VIEC3@@
+-- Việc 3: bỏ khoản ghi nhầm; sửa hạn trả, nguồn, ghi chú ---------------------------------------------------
+select t.as_admin();
+create function t.bo(id text, reason text) returns text language plpgsql as $$
+begin return public.hh86_bo_no_dau_ky(id::uuid, reason)::text; end $$;
+grant execute on function t.bo(text, text) to authenticated, anon;
+-- Mã khoản theo mã lần ghi (khoản do hàm tạo, mã khoản do máy chủ sinh).
+create function t.rid(req text) returns text language plpgsql stable as $$
+begin return (select id::text from public.receivables where req_id = req::uuid); end $$;
+grant execute on function t.rid(text) to authenticated, anon;
+
+select t.as_user(:O);
+select t.chk('60 Chủ ghi nợ đầu kỳ 120.000 cho khách D2 (phiếu giao), khách chưa trả gì',
+  $q$(t.gn('71000000-0000-0000-0000-000000000020', '10000000-0000-0000-0000-0000000000d2', 120000, current_date - 15, current_date - 8,
+          'delivery_note', 'Phiếu giao số 7 (giả)')::json ->> 'repeat') = 'false'$q$);
+select t.as_user(:K);
+select t.blocked('61 Kế toán không bỏ được khoản nợ đầu kỳ',
+  $$select t.bo(t.rid('71000000-0000-0000-0000-000000000020'), 'Ghi nhầm (giả)')$$);
+select t.as_user(:A);
+select t.blocked('62 Bán hàng không bỏ được khoản nợ đầu kỳ của khách mình',
+  $$select t.bo(t.rid('71000000-0000-0000-0000-000000000020'), 'Ghi nhầm (giả)')$$);
+select t.as_user(:M);
+select t.blocked('63 Marketing không bỏ được', $$select public.hh86_bo_no_dau_ky('50000000-0000-0000-0000-0000000000d0', 'Ghi nhầm (giả)')$$);
+select t.as_user(null);
+select t.blocked('64 Người chưa đăng nhập không bỏ được', $$select public.hh86_bo_no_dau_ky('50000000-0000-0000-0000-0000000000d0', 'Ghi nhầm (giả)')$$);
+select t.as_user(:O);
+select t.blocked_with('65 Chủ bỏ mà không ghi lý do: bị chặn', 'HH86_OPENING_VOID_REASON',
+  $$select t.bo(t.rid('71000000-0000-0000-0000-000000000020'), '   ')$$);
+select t.blocked_with('66 Khoản nợ đầu kỳ đã có tiền trừ vào (500.000 của D1): không cho bỏ', 'HH86_OPENING_HAS_PAYMENT',
+  $$select t.bo(t.rid('71000000-0000-0000-0000-000000000010'), 'Ghi nhầm (giả)')$$);
+select t.blocked_with('67 Khoản nợ đầu kỳ mới trừ một phần (80.000 còn 30.000): không cho bỏ', 'HH86_OPENING_HAS_PAYMENT',
+  $$select t.bo(t.rid('71000000-0000-0000-0000-000000000011'), 'Ghi nhầm (giả)')$$);
+select t.blocked_with('68 Không bỏ được khoản nợ của đơn hàng bằng hàm này', 'HH86_OPENING_NOT_FOUND',
+  $$select t.bo((select id::text from public.receivables where order_id = '20000000-0000-0000-0000-0000000000d1'), 'Ghi nhầm (giả)')$$);
+select t.chk('69 Chủ bỏ khoản 120.000 của D2 có lý do: được (repeat = false)',
+  $q$(t.bo(t.rid('71000000-0000-0000-0000-000000000020'), 'Nhập nhầm số, đúng là 100.000 (giả)')::json ->> 'repeat') = 'false'$q$);
+select t.chk('70 Không xóa: dòng vẫn còn, ghi đã bỏ, người bỏ là chủ, có lý do, số tiền gốc giữ nguyên, còn nợ 0',
+  $q$(select r.voided_at is not null and r.voided_by = '00000000-0000-0000-0000-00000000000a'
+             and r.void_reason = 'Nhập nhầm số, đúng là 100.000 (giả)' and r.goods_amount = 120000 and b.total_outstanding = 0
+        from public.receivables r join public.receivable_balances b on b.id = r.id
+       where r.req_id = '71000000-0000-0000-0000-000000000020')$q$);
+select t.chk('71 Gửi lại lần bỏ cùng lý do: trả về đã bỏ (repeat = true), không đổi gì',
+  $q$(t.bo(t.rid('71000000-0000-0000-0000-000000000020'), 'Nhập nhầm số, đúng là 100.000 (giả)')::json ->> 'repeat') = 'true'$q$);
+select t.blocked_with('72 Gửi lại lần bỏ với lý do khác: báo nội dung khác', 'HH86_REQUEST_CONFLICT',
+  $$select t.bo(t.rid('71000000-0000-0000-0000-000000000020'), 'Lý do khác (giả)')$$);
+select t.as_admin();
+select t.chk('73 Nhật ký có dòng sửa ghi lý do bỏ, người làm là chủ',
+  $q$(select count(*) = 1 from public.audit_log where table_name = 'receivables' and action = 'update'
+        and new_data ->> 'req_id' = '71000000-0000-0000-0000-000000000020' and new_data ->> 'void_reason' is not null
+        and actor = '00000000-0000-0000-0000-00000000000a')$q$);
+select t.as_user(:O);
+select t.chk('74 Nhập lại số đúng 100.000 (mã lần ghi mới): khách D2 còn nợ đúng 100.000',
+  $q$(t.gn('71000000-0000-0000-0000-000000000021', '10000000-0000-0000-0000-0000000000d2', 100000, current_date - 15, current_date - 8,
+          'delivery_note', 'Phiếu giao số 7 (giả)')::json ->> 'repeat') = 'false'$q$);
+select t.chk('74a Tổng còn nợ của D2 (gồm khoản 100.000 ghi ở việc 1): 200.000; khoản đã bỏ tính 0',
+  $q$(select sum(total_outstanding) = 200000 from public.receivable_balances where customer_id = '10000000-0000-0000-0000-0000000000d2')$q$);
+insert into public.payments (customer_id, amount, method, status) values ('10000000-0000-0000-0000-0000000000d2', 150000, 'cash', 'confirmed');
+select t.chk('75 Ghi thu 150.000 sau khi bỏ: không trừ vào khoản đã bỏ, trừ khoản cũ nhất còn tính trước',
+  $q$not exists (select 1 from public.payment_allocations pa where pa.receivable_id = t.rid('71000000-0000-0000-0000-000000000020')::uuid)
+     and (select sum(total_outstanding) = 50000 from public.receivable_balances where customer_id = '10000000-0000-0000-0000-0000000000d2')$q$);
+select t.blocked('76 Không ai xóa được khoản nợ', $$delete from public.receivables where req_id = '71000000-0000-0000-0000-000000000020'$$);
+select t.blocked('77 Chủ không tự ghi "đã bỏ" thẳng trên bảng (phải qua hàm)',
+  $$update public.receivables set voided_at = now(), void_reason = 'x' where req_id = '71000000-0000-0000-0000-000000000021'$$);
+select t.blocked('78 Chủ không sửa thẳng lý do bỏ',
+  $$update public.receivables set void_reason = 'Sửa lý do (giả)' where req_id = '71000000-0000-0000-0000-000000000020'$$);
+select t.blocked('79 Chủ không sửa được số tiền (sai thì bỏ rồi nhập lại)',
+  $$update public.receivables set goods_amount = 90000 where req_id = '71000000-0000-0000-0000-000000000021'$$);
+select t.runs('80 Chủ sửa hạn trả, nguồn (sang Zalo), ghi chú bằng chứng và ghi chú của nợ đầu kỳ',
+  $$update public.receivables set due_on = current_date + 3, evidence_source = 'zalo', evidence_note = 'Tin nhắn ngày 09 (giả)',
+           note = 'Khách hẹn cuối tuần (giả)' where req_id = '71000000-0000-0000-0000-000000000021'$$);
+select t.chk('81 Đã lưu đúng hạn trả, nguồn, ghi chú; số tiền giữ nguyên',
+  $q$(select due_on = current_date + 3 and evidence_source = 'zalo' and evidence_note = 'Tin nhắn ngày 09 (giả)'
+             and note = 'Khách hẹn cuối tuần (giả)' and goods_amount = 100000
+        from public.receivables where req_id = '71000000-0000-0000-0000-000000000021')$q$);
+select t.blocked_with('82 Chủ xóa trống ghi chú bằng chứng: bị chặn', 'HH86_OPENING_EVIDENCE',
+  $$update public.receivables set evidence_note = '  ' where req_id = '71000000-0000-0000-0000-000000000021'$$);
+select t.as_admin();
+select t.chk('83 Nhật ký ghi lần sửa (giá trị cũ và mới của nguồn bằng chứng)',
+  $q$(select count(*) = 1 from public.audit_log where table_name = 'receivables' and action = 'update'
+        and new_data ->> 'req_id' = '71000000-0000-0000-0000-000000000021'
+        and old_data ->> 'evidence_source' = 'delivery_note' and new_data ->> 'evidence_source' = 'zalo')$q$);
+select t.as_user(:K);
+select t.runs('84 Kế toán vẫn sửa được hạn trả (như cũ)',
+  $$update public.receivables set due_on = current_date + 4 where req_id = '71000000-0000-0000-0000-000000000021'$$);
+select t.blocked('85 Kế toán không sửa được nguồn bằng chứng',
+  $$update public.receivables set evidence_source = 'bank' where req_id = '71000000-0000-0000-0000-000000000021'$$);
+select t.as_user(:A);
+select t.blocked('86 Bán hàng không sửa được ghi chú bằng chứng',
+  $$update public.receivables set evidence_note = 'Sửa (giả)' where req_id = '71000000-0000-0000-0000-000000000021'$$);
+select t.as_user(:O);
+select t.blocked('87 Chủ không gắn nguồn bằng chứng cho khoản nợ đơn hàng',
+  $$update public.receivables set evidence_source = 'bank', evidence_note = 'x' where order_id = '20000000-0000-0000-0000-0000000000d1'$$);
 
 -- Kết quả -----------------------------------------------------------------------------------
 select t.as_admin();
