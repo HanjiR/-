@@ -184,6 +184,9 @@ export function buildBook(T, { today = vnToday(), checkDate = null } = {}) {
     if (r.ma_don && !o) at(t, r, "ma_don không có trong App_DonHang");
     if (o && o.ma_kh !== r.ma_kh) at(t, r, "ma_don là đơn của khách khác");
     if (r.loai === "tru_coc") {
+      // Máy chủ luôn đặt deposit_uses.created_at = lúc ghi (chốt stamp_created) và app hiện đúng ngày đó, không có cột ngày khác.
+      // Giữ ngày cũ thì phải tắt chốt hoặc đổi migration, nên chưa nhận: chờ chủ quyết (Codex mục 7, 22/12/2026).
+      if (r.ngay < today) at(t, r, "trừ cọc ngày cũ chưa nhập được: máy chủ sẽ ghi thành ngày nhập. Để riêng dòng này và báo lại");
       const d = r.ma_coc ? pays.get(r.ma_coc) : null;
       if (!d || d.loai !== "coc") at(t, r, "tru_coc phải có ma_coc là ma_thu của một khoản cọc");
       else if (d.ma_kh !== r.ma_kh) at(t, r, "ma_coc là cọc của khách khác");
@@ -266,7 +269,7 @@ export function buildBook(T, { today = vnToday(), checkDate = null } = {}) {
   });
   const sorted = [...orders.values()].sort((a, b) => cmp(a.day, b.day) || a.row._d - b.row._d);
   sorted.forEach((o, i) => { o.no = i + 1; });
-  return { T, groups, custs, prods, orders: sorted, events, recs, payments, deposits, final: totals(), checkDate, checkAfter, atCheck };
+  return { T, groups, custs, prods, orders: sorted, events, recs, payments, deposits, final: totals(), checkDate, checkAfter, atCheck, today };
 }
 
 // ---------------------------------------------------------------- Che tên khách, số điện thoại, ghi chú (nhập thử lên bản thử)
@@ -336,7 +339,8 @@ begin
   foreach t in array array[${BANG_PHAI_TRONG.map(lit).join(", ")}] loop
     execute format('select exists (select 1 from public.%I)', t) into co;
     if co then raise exception 'HH86_NHAP_DA_CO_DU_LIEU: bảng % không trống, không nhập', t; end if;
-  end loop;
+  end loop;${B.events.some(e => e.kind === "tru_coc") ? `
+  if private.vn_today() <> ${lit(B.today)} then raise exception 'HH86_NHAP_KHAC_NGAY: tệp có trừ cọc ngày ${dmy(B.today)}, phải chạy đúng ngày đó; hãy tạo lại tệp'; end if;` : ""}
 end $nhap$;`);
 
   p(`-- 1. Nhóm khách, sản phẩm, giá vốn mặc định (quyền hệ thống, để giữ ngày áp dụng cũ)`);
@@ -376,7 +380,7 @@ end $nhap$;`);
       p(`update public.orders set status = 'delivered' where id = ${lit(e.o.id)};`);
       if (e.o.han_tra) p(`update public.receivables set due_on = ${lit(e.o.han_tra)} where order_id = ${lit(e.o.id)} and due_on <> ${lit(e.o.han_tra)};`);
     } else if (e.kind === "tru_coc") {
-      p(`insert into public.deposit_uses (id, payment_id, order_id, amount, status, note) values (${lit(e.id)}, ${lit(e.dep.id)}, ${lit(e.o ? e.o.id : null)}, ${e.r.so_tien}, 'approved', ${lit(joinNote(`Sổ: ${e.r.ma_thu}, ngày trừ ${dmy(e.date)}`, e.r.ghi_chu))});`);
+      p(`insert into public.deposit_uses (id, payment_id, order_id, amount, status, note) values (${lit(e.id)}, ${lit(e.dep.id)}, ${lit(e.o ? e.o.id : null)}, ${e.r.so_tien}, 'approved', ${lit(joinNote(`Sổ: ${e.r.ma_thu}`, e.r.ghi_chu))});`);
     } else {
       p(`insert into public.payments (id, customer_id, order_id, paid_on, amount, method, is_deposit, status, note, evidence) values (${lit(e.id)}, ${lit(uid("khach", e.r.ma_kh))}, ${lit(e.o ? e.o.id : null)}, ${lit(e.date)}, ${e.r.so_tien}, ${lit(METHOD[e.r.hinh_thuc])}, ${e.kind === "coc"}, 'confirmed', ${lit(joinNote("Sổ: " + e.r.ma_thu, e.r.ghi_chu))}, ${lit(joinNote(e.r.chung_tu, e.r.nguon))});`);
     }

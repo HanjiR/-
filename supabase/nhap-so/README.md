@@ -53,6 +53,8 @@ Kế hoạch và quyết định: `docs/plan.md` mục 5 (22/12/2026). **Chưa c
 
 **Chưa nhập được** (chờ kênh PTKD): trả hàng, điều chỉnh, hoàn tiền, cước hoàn. Số âm bị từ chối.
 
+**Trừ cọc (`tru_coc`) ngày cũ cũng chưa nhập được:** máy chủ luôn ghi ngày trừ là ngày nhập, app sẽ hiện sai ngày. Chỉ nhận `tru_coc` có `ngay` là đúng ngày tạo và chạy tệp. Dòng cũ để riêng, chờ chủ quyết.
+
 Cùng một ngày, máy chủ ghi theo thứ tự: cọc, giao đơn, thu tiền, trừ cọc.
 
 ## Số PTKD chốt (tệp JSON ngoài repo, ví dụ số giả)
