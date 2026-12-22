@@ -161,6 +161,9 @@ export function buildBook(T, { today = vnToday(), checkDate = null, batDau = nul
   if (!batDau) throw new NhapLoi(["Phải khai ngày bắt đầu sổ (--bat-dau-so)."]);
   doiNgay("batDau", batDau); doiNgay("today", today);
   if (checkDate !== null) doiNgay("checkDate", checkDate);
+  // Nợ đầu kỳ phải trước ngày bắt đầu sổ, nên chặn mốc này ở tương lai là chặn luôn nợ đầu kỳ ở tương lai.
+  if (batDau > today) throw new NhapLoi([`Ngày bắt đầu sổ ${dmy(batDau)} ở tương lai.`]);
+  if (checkDate && checkDate > today) throw new NhapLoi([`Ngày chốt ${dmy(checkDate)} ở tương lai.`]);
   if (checkDate && batDau > checkDate) throw new NhapLoi([`Ngày bắt đầu sổ ${dmy(batDau)} sau ngày chốt ${dmy(checkDate)}.`]);
   const err = [], at = (tab, r, m) => err.push(`${tab} dòng ${r._d}: ${m}`);
   const index = (tab, key) => {

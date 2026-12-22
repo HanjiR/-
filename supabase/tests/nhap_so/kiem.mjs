@@ -158,6 +158,9 @@ bad("Nợ đầu kỳ 20/12 của khách chưa có giao dịch nào (Codex mục
   ok("Không khai ngày bắt đầu sổ: từ chối", !x("").ok && x("").out.includes("--bat-dau-so"));
   ok("Ngày bắt đầu sổ sau giao dịch sớm nhất: từ chối, chỉ đúng dòng và cột", /App_DonHang dòng 2: ngay_dat trước ngày bắt đầu sổ 21\/11\/2026/.test(x("21/11/2026").out));
   ok("Khoản thu trước ngày bắt đầu sổ: từ chối", /App_ThuTien dòng 2: ngay trước ngày bắt đầu sổ/.test(x("25/11/2026").out));
+  { const t = structuredClone(BASE); ["App_DonHang", "App_ThuTien"].forEach(n => { t[n] = t[n].slice(0, 1); }); t.App_NoDauKy[1] = t.App_NoDauKy[1].replace("01/11/2026,10/11/2026", "25/12/2098,31/12/2098");
+    const y = cli("kiem", "--vao", write(t), "--bat-dau-so", "30/12/2098"); ok("Sổ bắt đầu ở tương lai kèm nợ đầu kỳ tương lai, không kèm PTKD: từ chối", !y.ok && /Ngày bắt đầu sổ 30\/12\/2098 ở tương lai/.test(y.out), y.out); }
+  { const y = cli("kiem", "--vao", write(BASE), "--ptkd", jf({ ...PT, den_ngay: "31/12/2098" })); ok("Ngày chốt PTKD ở tương lai: từ chối", !y.ok && /Ngày chốt 31\/12\/2098 ở tương lai/.test(y.out), y.out); }
   ok("Ngày bắt đầu sổ sau ngày chốt: từ chối", /sau ngày chốt/.test(x("19/12/2026", true).out)); }
 bad("Cột lạ (ví dụ tra_hang)", edit("App_ThuTien", ",nguon", ",nguon,tra_hang"), /cột lạ tra_hang/);
 bad("Thiếu cột", edit("App_ThuTien", ",ma_coc", ""), /thiếu cột ma_coc/);
