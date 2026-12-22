@@ -6,7 +6,7 @@
 const { chromium } = require("playwright");
 const { taoMay, mo, ghiThu, today, ad } = require("./mock_bo_cuc.cjs");
 const PORT = Number(process.env.HH86_PORT) || 8798;
-const MUC = (process.env.HH86_MUC || "1,2,3,4,5,6,S1,S2,S3,S4,S5,S6,S7,T1,T2,T3,T4,T5,T6").split(",");
+const MUC = (process.env.HH86_MUC || "1,2,3,4,5,6,S1,S2,S3,S4,S5,S6,S7,T1,T2,T3,T4,T5,T6,U1,U2").split(",");
 const kq = {};
 const ok = (ten, dung, them) => { const m = ten.slice(0, 2); kq[m] = kq[m] || [0, 0]; kq[m][dung ? 0 : 1]++;
   if (!dung) console.log("KHÔNG ĐẠT:", ten, them !== undefined ? JSON.stringify(them) : ""); };
@@ -335,6 +335,11 @@ async function muc6(browser) {
 const BAI = { 1: muc1, 2: muc2, 3: muc3, 4: muc4, 5: muc5, 6: muc6 };
 
 // ========== Codex soát 0ce183f..3f8d9da: 7 lỗi ==========
+// QUY TẮC LỜI BÁO (Codex e80de0e..8083164 lỗi 2, 22/12/2026; S5, T1, T2, T3 đổi kỳ vọng theo): mỗi lần gửi một dòng, có giờ, xếp theo lúc bắt đầu; chỉ
+// cùng mã lần ghi mới thay nhau. Lần cũ đã có lần làm sau: DA_LAM_SAU ở cuối dòng; "đã ghi" thì chỉ nói lúc mấy giờ, không nói trạng thái hiện tại.
+const DA_LAM_SAU = /Sau đó đã có lần làm khác, mời mở hồ sơ xem lại trạng thái hiện tại\.$/, GIO = /^\d\d:\d\d /, LUC = viec => new RegExp("Lúc \\d\\d:\\d\\d đã ghi được: " + viec);
+// d: các dòng trên thanh; can: từng dòng phải khớp mẫu nào, theo đúng thứ tự gửi. Chỉ dòng của lần gửi cuối (cuoi = true) được nói như trạng thái hiện tại.
+const dungThuTu = (d, can, cuoi) => d.length === can.length && d.every((x, i) => GIO.test(x) && can[i].test(x) && DA_LAM_SAU.test(x) === !(cuoi !== false && i === d.length - 1));
 const dong = pg => pg.$$eval("#late .late-row p", es => es.map(e => e.textContent.replace(/\s+/g, " ").trim()));
 // S1. Hai lần duyệt xen nhau: lượt tải lại của lần sau xong trước. Lời báo nào đúng khách nấy.
 const CHO_DUYET = [["p_an", "c3", 310000, TEN.c3], ["p_binh", "c4", 420000, "Bếp Thử Nghiệm"]];
@@ -499,32 +504,33 @@ BAI.S5 = async browser => {
     ok(`S5 ${w}: hai khoản cùng hỏng thì có đủ hai dòng, mỗi dòng nêu số tiền của khoản đó`, d.length === 2 && d.every(x => x.includes(TEN.c1) && /Chưa ghi được khoản trả/.test(x)) && /100\.000/.test(d[0]) && /200\.000/.test(d[1]), d);
     ok(`S5 ${w}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
   });
-  await thu("S5 làm lại", async () => {   // giao đơn hỏng (báo trên thanh), làm lại thì được: chỉ còn kết quả mới của đơn đó
+  await thu("S5 làm lại", async () => {   // giao đơn hỏng (báo trên thanh), làm lại thì được: lần đầu còn dòng của nó, nói rõ đã có lần làm sau
     let lan = 0; const g = [khoa(), khoa()], pg = await mo(browser, PORT, 1440, 900, { nut: async (bang, pt) => { if (bang === "orders" && pt === "PATCH") { const i = lan++; await g[i].p; return i ? null : TU_CHOI; } } });
     for (const i of [0, 1]) { await vaoKhach(pg, "c3"); await VIEC.giao.lam(pg); await pg.click('li.card[data-id="c2"]'); g[i].mo(); await pg.waitForTimeout(700);
-      const d = await dong(pg); ok(`S5 làm lại lần ${i + 1}: một dòng, đúng kết quả mới nhất, nêu số đơn`, d.length === 1 && (i ? VIEC.giao.duoc : VIEC.giao.khong).test(d[0]) && /[Đđ]ơn #\d+/.test(d[0]), d); }
+      const d = await dong(pg); ok(`S5 làm lại lần ${i + 1}: mỗi lần một dòng, đúng thứ tự, nêu số đơn`, dungThuTu(d, [VIEC.giao.khong, VIEC.giao.duoc].slice(0, i + 1)) && d.every(x => /[Đđ]ơn #\d+/.test(x)), d); }
     await pg.close();
   });
 };
 // T1. Lần làm trước về sau lần làm lại: không thay kết quả của lần sau; một lần đã được thì không báo là chưa được.
 // ds: kết quả từng lần giao (null: được); ve: thứ tự phản hồi về; cho: lời phải còn lại.
 const CO = { duoc: /Đã ghi: đơn #\d+ giao lúc/, khong: /Chưa ghi được đã giao/ };
+const GIAO_LUC = LUC("đánh dấu giao đơn #\\d+");
 BAI.T1 = async browser => {
   const giaoHomNay = async pg => { const nut = '[data-dcust="c3"] [data-ddeliver]'; await pg.click(nut); await pg.click(nut); };
   const chan = (g, ds) => { let lan = 0; return async (bang, pt) => { if (bang === "orders" && pt === "PATCH") { const i = lan++; await g[i].p; return ds[i]; } }; };
-  for (const [w, h] of [[1440, 900], [390, 844]]) for (const [ten, ds, ve, phai, cam] of [
-    ["lần đầu hỏng về sau lần hai được", [TU_CHOI, null], [1, 0], CO.duoc, CO.khong], ["lần đầu hỏng về trước", [TU_CHOI, null], [0, 1], CO.duoc, CO.khong],
-    ["lần đầu được về sau, lần hai bị từ chối vì đã giao", [null, TU_CHOI], [1, 0], CO.duoc, CO.khong], ["lần đầu được về trước, lần hai bị từ chối", [null, TU_CHOI], [0, 1], CO.duoc, CO.khong],
-    ["cả hai lần đều hỏng", [TU_CHOI, TU_CHOI], [1, 0], CO.khong, CO.duoc]]) await thu(`T1 giao ${w} ${ten}`, async () => {
+  for (const [w, h] of [[1440, 900], [390, 844]]) for (const [ten, ds, ve, can] of [
+    ["lần đầu hỏng về sau lần hai được", [TU_CHOI, null], [1, 0], [CO.khong, CO.duoc]], ["lần đầu hỏng về trước", [TU_CHOI, null], [0, 1], [CO.khong, CO.duoc]],
+    ["lần đầu được về sau, lần hai bị từ chối vì đã giao", [null, TU_CHOI], [1, 0], [GIAO_LUC, CO.khong]], ["lần đầu được về trước, lần hai bị từ chối", [null, TU_CHOI], [0, 1], [GIAO_LUC, CO.khong]],
+    ["cả hai lần đều hỏng", [TU_CHOI, TU_CHOI], [1, 0], [CO.khong, CO.khong]]]) await thu(`T1 giao ${w} ${ten}`, async () => {
     const g = [khoa(), khoa()], pg = await mo(browser, PORT, w, h, { nut: chan(g, ds) });
     await giaoHomNay(pg); await vaoKhach(pg, "c3"); await VIEC.giao.lam(pg); if (w < 1200) await pg.click("#sheet [data-close]"); await pg.click('li.card[data-id="c2"]');
     for (const i of ve) { g[i].mo(); await pg.waitForTimeout(600); } const d = await dong(pg);
-    ok(`T1 giao ${w} ${ten}: còn đúng một dòng, đúng kết quả`, d.length === 1 && phai.test(d[0]) && !cam.test(d[0]), d); ok(`T1 giao ${w} ${ten}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+    ok(`T1 giao ${w} ${ten}: mỗi lần một dòng, xếp theo lúc bấm, chỉ lần cuối nói như hiện tại`, dungThuTu(d, can), d); ok(`T1 giao ${w} ${ten}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
   });
   await thu("T1 trong hồ sơ", async () => {   // vẫn đứng ở hồ sơ khách: lời báo thành công trong hồ sơ không bị lần cũ thay
     const g = [khoa(), khoa()], pg = await mo(browser, PORT, 1440, 900, { nut: chan(g, [TU_CHOI, null]) }); await giaoHomNay(pg); await vaoKhach(pg, "c3"); await VIEC.giao.lam(pg);
     g[1].mo(); await pg.waitForSelector("#sheet .notice"); const a = await pg.innerText("#sheet .notice"); g[0].mo(); await pg.waitForTimeout(600); const b = await pg.innerText("#sheet .notice");
-    ok("T1 trong hồ sơ: lời báo đã giao còn nguyên, không có dòng hỏng nào trên thanh", /giao lúc/.test(a) && a === b && !(await dong(pg)).length, [a, b, await dong(pg)]); await pg.close();
+    ok("T1 trong hồ sơ: lời báo đã giao còn nguyên, lần đầu hỏng nằm trên thanh, nói rõ đã có lần làm sau", /giao lúc/.test(a) && a === b && dungThuTu(await dong(pg), [CO.khong], false), [a, b, await dong(pg)]); await pg.close();
   });
   await thu("T1 việc khác", async () => {   // hai việc khác nhau của cùng khách: việc cũ về sau không xóa lời báo của việc mới, nằm thêm trên thanh
     const g = khoa(), pg = await mo(browser, PORT, 1440, 900, { nut: async (bang, pt) => { if (bang === "orders" && pt === "PATCH") { await g.p; return TU_CHOI; } } }); await giaoHomNay(pg); await vaoKhach(pg, "c3");
@@ -535,8 +541,8 @@ BAI.T1 = async browser => {
     const g = khoa(); let lan = 0, giu = false; const pg = await mo(browser, PORT, 1440, 900, { nut: async (bang, pt) => { if (bang === "payments" && pt === "PATCH") { if (!lan++) { giu = true; return TU_CHOI; } return { status: 200, json: { id: "pcho" } }; } if (giu && bang === "contacts" && pt === "GET") { giu = false; await g.p; } } });
     const duyet = () => pg.locator("#today-approve .approve-item", { hasText: "1.000.000" }).locator("[data-approve]").click({ timeout: 3000 });
     await duyet(); await pg.waitForTimeout(400); await pg.click('.tab[data-screen="customers"]'); await pg.click('.tab[data-screen="today"]'); await duyet(); if (roi) await pg.click('.tab[data-screen="customers"]'); await pg.waitForTimeout(600); g.mo(); await pg.waitForTimeout(600);
-    const d = roi ? (await dong(pg)).join(" / ") : await pg.locator("#today-approve .notice").allInnerTexts().then(x => x.join(" / "));
-    ok(`T1 duyệt ${roi ? "đã rời màn" : "còn ở Hôm nay"}: chỉ báo đã xác nhận`, lan === 2 && /Đã xác nhận/.test(d) && !/Chưa/.test(d), [lan, d]); await pg.close();
+    const d = roi ? await dong(pg) : await pg.locator("#today-approve .notice").allInnerTexts();
+    ok(`T1 duyệt ${roi ? "đã rời màn" : "còn ở Hôm nay"}: hai lời báo theo thứ tự bấm, lời cuối là đã xác nhận`, lan === 2 && d.length === 2 && /Chưa lưu được/.test(d[0]) && DA_LAM_SAU.test(d[0]) && /Đã xác nhận/.test(d[1]) && !DA_LAM_SAU.test(d[1]), [lan, d]); await pg.close();
   });
 };
 // T2. Đối chiếu số dư hai lần liền nhau: thanh báo và hồ sơ giữ kết quả của lần đối chiếu mới nhất, dù lần trước tải lại xong sau.
@@ -549,7 +555,7 @@ BAI.T2 = async browser => {
     await pg.click("#sheet [data-bbad]"); await pg.fill("#sheet .bcheck-note", "Lệch giả 20.000"); await pg.click("#sheet [data-bsave]"); await pg.waitForTimeout(400);
     if (roi) { if (w < 1200) await pg.click("#sheet [data-close]"); await pg.click('li.card[data-id="c2"]'); }
     for (const i of ve) { g[i].mo(); await pg.waitForTimeout(600); } const d = roi ? await dong(pg) : await pg.$$eval("#sheet .notice", es => es.map(e => e.textContent));
-    ok(`T2 ${w} ${ten}, ${roi ? "đã sang khách khác" : "còn ở hồ sơ"}: lời báo là của lần Lệch`, gui === 2 && doc === 2 && d.length === 1 && /Đã ghi lệch/.test(d[0]), [gui, doc, d]);
+    ok(`T2 ${w} ${ten}, ${roi ? "đã sang khách khác" : "còn ở hồ sơ"}: lời báo hiện tại là của lần Lệch, lần Khớp chỉ nói lúc mấy giờ`, gui === 2 && doc === 2 && (roi ? dungThuTu(d, [LUC('đối chiếu số dư, kết quả "Khớp"'), /Đã ghi lệch/]) : d.length === 1 && /Đã ghi lệch/.test(d[0])), [gui, doc, d]);
     ok(`T2 ${w} ${ten} ${roi}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
   });
 };
@@ -572,7 +578,7 @@ BAI.T3 = async browser => {
     const x = await dung(w, h), pg = x.pg; await vaoKhach(pg, "c3"); await moTam(pg); await pg.fill("#oedit-discount", "50000"); await pg.click("#oform-save"); await pg.waitForTimeout(400); await pg.click("#oform [data-oclose]");
     await moTam(pg); await pg.fill("#oedit-discount", "50000"); await pg.click("#oform-save"); await pg.waitForTimeout(400);
     for (const i of ve) { x.g[i].mo(); await pg.waitForTimeout(600); } const n = (await pg.locator("#sheet .notice").allInnerTexts()).join(), d = await dong(pg);
-    ok(`T3 đóng rồi mở lại ${w}, thứ tự ${ve}: báo đã sửa đơn, không có dòng nào nói chưa lưu được`, x.gui === 2 && /Đã sửa đơn #205/.test(n) && !/Chưa/.test(n + d.join()), [x.gui, n, d]); await pg.close();
+    ok(`T3 đóng rồi mở lại ${w}, thứ tự ${ve}: hồ sơ báo đã sửa đơn, lần hỏng nằm trên thanh và nói rõ đã có lần làm sau`, x.gui === 2 && /Đã sửa đơn #205/.test(n) && !/Chưa/.test(n) && dungThuTu(d, [/Đơn #205\. Chưa lưu được/], false), [x.gui, n, d]); await pg.close();
   });
   await thu("T3 tải lại hỏng", async () => {   // tải lại cũng hỏng: tấm không kẹt
     const x = await dung(1440, 900, true), pg = x.pg; x.hong = true; await vaoKhach(pg, "c3"); await moTam(pg); await pg.fill("#oedit-discount", "50000"); await pg.click("#oform-save"); await pg.waitForTimeout(300); x.g[0].mo(); await cho(pg, () => !document.getElementById("data-error").hidden); await pg.waitForTimeout(300);
@@ -651,6 +657,70 @@ BAI.T6 = async browser => {
     const a = await vt(), b = await hien(x, vt); ok(`T6 cột phải ${w} ${nhieu ? "đơn dài" : "đơn ngắn"}: thanh hiện thì cột tổng tiền và nút Lưu đứng yên, không bị che`, JSON.stringify(a.cot) === JSON.stringify(b.cot) && !b.chong && b.bam, [a, b]);
     await pg.evaluate(() => window.scrollTo(0, 0)); await pg.waitForTimeout(150); const c = await vt(); ok(`T6 cột phải ${w} ${nhieu}: về đầu trang nút Lưu vẫn trong màn hình, bấm được`, c.trong && c.bam && !c.chong, c);
     for (let i = 0; i < 3; i++) await pg.click("#late [data-late]"); ok(`T6 cột phải ${w} ${nhieu}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+};
+
+// ========== Codex soát e80de0e..8083164, lỗi 2: mỗi lần gửi một dòng ==========
+BAI.U1 = async browser => {
+  const sangKhac = async (pg, w) => { if (w < 1200) await pg.click("#sheet [data-close]"); await pg.click('li.card[data-id="c2"]'); };
+  for (const [w, h] of [[1440, 900], [390, 844]]) {
+    // a) Giao đơn (được, lượt tải lại treo), đưa về chưa giao, giao lại bị từ chối. Đơn đang CHƯA giao: không dòng nào được nói "Đã ghi: ... giao lúc".
+    for (const roi of [true, false]) await thu(`U1a ${w} ${roi}`, async () => {
+      const g = khoa(); let lan = 0, giu = false; const pg = await mo(browser, PORT, w, h, { nut: async (bang, pt, x) => { if (bang === "orders" && pt === "PATCH" && x && x.status === "delivered") return lan++ ? TU_CHOI : (giu = true, null); if (giu && bang === "contacts" && pt === "GET") { giu = false; await g.p; } } });
+      await vaoKhach(pg, "c3"); await VIEC.giao.lam(pg); await pg.waitForTimeout(400);
+      const o = pg.T.orders.find(x => x.id === "o2_0"), da = o.status; o.status = "confirmed"; o.delivered_at = null;   // nơi khác đưa đơn về chưa giao
+      if (w < 1200) await pg.click("#sheet [data-close]"); else await sangKhac(pg, w); await pg.click('.tab[data-screen="today"]');
+      const nut = '[data-dcust="c3"] [data-ddeliver]'; await pg.click(nut); await pg.click(nut); await pg.waitForTimeout(500);
+      if (roi) await pg.click('.tab[data-screen="report"]'); g.mo(); await pg.waitForTimeout(900);
+      const d = await dong(pg), nay = await pg.locator("#today-notice").textContent();
+      ok(`U1a ${w} ${roi}: lần giao đầu chỉ nói lúc mấy giờ đã ghi, không nói đơn đang đã giao`, da === "delivered" && lan === 2 && d.some(x => GIAO_LUC.test(x) && DA_LAM_SAU.test(x)) && !CO.duoc.test(d.join() + nay), [da, lan, d, nay]);
+      ok(`U1a ${w} ${roi}: lần giao sau báo chưa ghi được, còn nguyên`, CO.khong.test(d.slice(1).join() + nay), [d, nay]); ok(`U1a ${w} ${roi}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+    });
+    // b) Khớp (được), Lệch (được), Khớp (bị từ chối); mọi thứ tự tải lại xong.
+    for (const ve of [[1, 0], [0, 1]]) for (const roi of [true, false]) await thu(`U1b ${w} ${ve} ${roi}`, async () => {
+      const g = [khoa(), khoa()]; let gui = 0, doc = 0; const pg = await mo(browser, PORT, w, h, { nut: async (bang, pt) => { if (bang === "balance_checks" && pt === "POST" && ++gui === 3) return TU_CHOI; if (gui && gui < 3 && bang === "contacts" && pt === "GET" && doc < 2) await g[doc++].p; } });
+      const quay = async () => { await sangKhac(pg, w); if (w < 1200) await pg.click("#sheet [data-close]"); await pg.click('li.card[data-id="c1"]'); };
+      await vaoKhach(pg, "c1"); await pg.click("#sheet [data-bok]"); await pg.waitForTimeout(350); await quay(); await VIEC.lech.lam(pg); await pg.waitForTimeout(350); await quay();
+      await pg.click("#sheet [data-bok]"); await pg.waitForTimeout(350); const loi = await pg.locator("#sheet .bcheck .error").allInnerTexts(); if (roi) await sangKhac(pg, w);
+      for (const i of ve) { g[i].mo(); await pg.waitForTimeout(500); } const d = await dong(pg), n = (await pg.locator("#sheet .notice").allInnerTexts()).join();
+      ok(`U1b ${w} ${ve} ${roi}: Khớp rồi Lệch, mỗi lần một dòng theo thứ tự bấm, chỉ nói lúc mấy giờ`, gui === 3 && dungThuTu(d, [LUC('đối chiếu số dư, kết quả "Khớp"'), LUC('đối chiếu số dư, kết quả "Lệch"')], false) && !/Đã ghi/.test(n), [gui, d, n]);
+      ok(`U1b ${w} ${ve} ${roi}: lần Khớp sau cùng báo chưa ghi được`, /Chưa ghi được/.test(loi.join()), loi); ok(`U1b ${w} ${ve} ${roi}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+    });
+    // c) Hai chi phí khác nhau của cùng một đơn: khoản đầu bị từ chối, khoản sau ghi được. Lời báo hỏng không được mất, nêu đúng khoản.
+    for (const ve of [[1, 0], [0, 1]]) for (const roi of [true, false]) await thu(`U1c ${w} ${ve} ${roi}`, async () => {
+      const g = [khoa(), khoa()]; let gui = 0, doc = 0; const ma = [], pg = await mo(browser, PORT, w, h, { nut: async (bang, pt, x) => { if (bang === "order_expenses" && pt === "POST") { ma.push(x.req_id); return gui++ ? { status: 201, json: { id: "cp-mau" } } : TU_CHOI; } if (gui && bang === "contacts" && pt === "GET" && doc < 2) await g[doc++].p; } });
+      const chi = async (so, chu) => { await pg.click("#sheet [data-ocost]"); await pg.waitForSelector("#ocost-amount"); await pg.selectOption("#ocost-kind", { index: 1 }); await pg.fill("#ocost-amount", so); await pg.fill("#ocost-note", chu); await pg.click("#oform-save"); await pg.waitForTimeout(400); };
+      await vaoKhach(pg, "c1"); await chi("31000", "Chi phí mẫu A"); await pg.click("#oform [data-oclose]"); await chi("47000", "Chi phí mẫu B");
+      if (roi && await pg.locator("#oform").isHidden()) await sangKhac(pg, w); for (const i of ve) { g[i].mo(); await pg.waitForTimeout(600); }
+      const d = await dong(pg), n = (await pg.locator("#sheet .notice").allInnerTexts()).join();
+      ok(`U1c ${w} ${ve} ${roi}: khoản 31.000 bị từ chối vẫn còn dòng của nó`, gui === 2 && ma[0] !== ma[1] && d.length >= 1 && /31\.000/.test(d[0]) && /Chưa lưu được/.test(d[0]) && DA_LAM_SAU.test(d[0]), [gui, d, n]);
+      ok(`U1c ${w} ${ve} ${roi}: khoản sau báo đã lưu`, /Đã (lưu|ghi)/.test(d.slice(1).join() + n), [d, n]); ok(`U1c ${w} ${ve} ${roi}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+    });
+  }
+};
+// U2. Quy tắc theo mã lần ghi: gửi lại y nguyên (cùng mã) thì thay; "chưa rõ" của lần khác không bao giờ mất; dừng ở kiểm nội dung thì không tính là một lần gửi.
+BAI.U2 = async browser => {
+  await thu("U2 cùng mã", async () => {   // khoản thu chưa rõ, gửi lại y nguyên thì được: không còn dòng chưa rõ
+    let lan = 0; const pg = await mo(browser, PORT, 1440, 900, { nut: (bang, pt) => bang === "payments" && pt === "POST" && !lan++ ? { status: 502 } : null });
+    await vaoKhach(pg, "c1"); await pg.click('#sheet [data-pay="c1"]'); await pg.fill("#pay-amount", "81000"); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save"); await pg.waitForSelector("[data-pend-bar] button"); await pg.click("[data-pend-bar] [data-pend-resend], [data-pend-bar] button.primary"); await pg.waitForTimeout(800);
+    const d = await dong(pg), n = (await pg.locator("#sheet .notice").allInnerTexts()).join(); ok("U2 cùng mã: gửi lại được thì chỉ còn lời đã ghi", lan === 2 && /Đã ghi khoản trả 81\.000/.test(n + d.join()) && !/Chưa rõ/.test(n + d.join()), [lan, d, n]); await pg.close();
+  });
+  await thu("U2 chưa rõ", async () => {   // giao đơn chưa rõ, báo ngay trong hồ sơ; giao lại được: lời "chưa rõ" chuyển lên thanh, không mất
+    let lan = 0; const pg = await mo(browser, PORT, 1440, 900, { nut: (bang, pt) => bang === "orders" && pt === "PATCH" && !lan++ ? { status: 502 } : null });
+    await vaoKhach(pg, "c3"); await VIEC.giao.lam(pg); await pg.waitForTimeout(500); const a = (await pg.locator("#sheet .notice").allInnerTexts()).join(); await VIEC.giao.lam(pg); await pg.waitForTimeout(700);
+    const d = await dong(pg), n = (await pg.locator("#sheet .notice").allInnerTexts()).join(); ok("U2 chưa rõ: hồ sơ báo đã giao, lần chưa rõ còn trên thanh", lan === 2 && !!a && CO.duoc.test(n) && dungThuTu(d, [/Đơn #\d+\./], false), [lan, a, n, d]); await pg.close();
+  });
+  await thu("U2 chưa gửi", async () => {   // giao đơn được, báo trên thanh; mở Sửa giá vốn, nhập thiếu, app nhắc tại tấm: dòng cũ không đổi thành "đã có lần làm khác"
+    const g = khoa(), pg = await mo(browser, PORT, 1440, 900, { nut: async (bang, pt) => { if (bang === "orders" && pt === "PATCH") await g.p; } });
+    await vaoKhach(pg, "c3"); await VIEC.giao.lam(pg); await pg.click('li.card[data-id="c2"]'); g.mo(); await pg.waitForTimeout(700); const a = await dong(pg);
+    await pg.click('li.card[data-id="c3"]'); await pg.click("#sheet [data-ocost]"); await pg.waitForSelector("#ocost-amount"); await pg.fill("#oform-body [data-ccnote]", "Chỉ có ghi chú"); await pg.locator("#oform-body [data-ccost]").first().fill(""); await pg.click("#oform-save"); await pg.waitForTimeout(300);
+    const loi = (await pg.locator("#oform .error").allInnerTexts()).join(), d = await dong(pg); ok("U2 chưa gửi: nhắc nhập liệu không tính là một lần làm", !!loi && a.length === 1 && CO.duoc.test(a[0]) && JSON.stringify(a) === JSON.stringify(d), [loi, a, d]); await pg.close();
+  });
+  await thu("U2 chưa kịp thấy", async () => {   // hai việc khác nhau cùng đang gửi, cùng báo trong một hồ sơ: lời hỏng vừa hiện bị lời sau thay chỗ thì chuyển lên thanh
+    const g = [khoa(), khoa()], pg = await mo(browser, PORT, 1440, 900, { nut: async (bang, pt) => { if (bang === "orders" && pt === "PATCH") { await g[0].p; return TU_CHOI; } if (bang === "balance_checks" && pt === "POST") await g[1].p; } });
+    await pg.click('[data-dcust="c3"] [data-ddeliver]'); await pg.click('[data-dcust="c3"] [data-ddeliver]'); await vaoKhach(pg, "c3"); await pg.click("#sheet [data-bok]"); await pg.waitForTimeout(200);
+    g[0].mo(); await pg.waitForTimeout(500); g[1].mo(); await pg.waitForTimeout(700); const d = await dong(pg), n = (await pg.locator("#sheet .notice").allInnerTexts()).join();
+    ok("U2 chưa kịp thấy: hồ sơ báo đối chiếu, lần giao hỏng còn trên thanh", /số dư khớp/.test(n) && d.length === 1 && CO.khong.test(d[0]), [n, d]); ok("U2: không lỗi trang", !pg.loi.length, pg.loi); await pg.close();
   });
 };
 
