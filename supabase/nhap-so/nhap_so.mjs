@@ -325,6 +325,8 @@ export const BANG_PHAI_TRONG = ["customer_groups", "customers", "products", "pro
   "returned_goods", "payments", "deposit_uses", "credit_releases", "refunds", "payment_allocations", "contacts", "balance_checks", "cash_checks"];
 
 export function buildSql(B, { real = false, ptkd = null } = {}) {
+  if (real && !ptkd) throw new NhapLoi(["Nhập thật phải có số PTKD để đối chiếu trước khi lưu."]);
+  if (ptkd && B.checkDate !== ptkd.den_ngay) throw new NhapLoi([`Ngày chốt của sổ (${B.checkDate ? dmy(B.checkDate) : "chưa có"}) khác ngày PTKD chốt (${dmy(ptkd.den_ngay)}).`]);
   const S = [], p = s => S.push(s);
   p(`-- Sinh bởi supabase/nhap-so/nhap_so.mjs. CHỨA DỮ LIỆU THẬT (trừ khi --che): không đưa vào repo, không gửi qua chat.`);
   p(`-- Chế độ: ${real ? "NHẬP THẬT (commit)" : "CHẠY THỬ (luôn hủy ở cuối)"}.`);
@@ -420,7 +422,7 @@ end $nhap$;`);
     p(`-- 7. So với số PTKD chốt ngày ${dmy(ptkd.den_ngay)}. Dương: máy chủ cao hơn PTKD.`);
     p(`create temp table nhap_ptkd on commit drop as
 select k.muc, k.so_ptkd, k.may_chu, k.may_chu - k.so_ptkd as lech, abs(k.may_chu - k.so_ptkd) <= ${ptkd.sai_so} as khop, k.chac
-  from (select so from nhap_so_lieu where moc = 'chot') s cross join lateral (values
+  from (select 1) mot left join nhap_so_lieu s on s.moc = 'chot' cross join lateral (values
     ('tien_hang', ${ptkd.tien_hang}::bigint, (s.so ->> 'tien_hang')::bigint, true),
     ('gia_von', ${ptkd.gia_von}::bigint, (s.so ->> 'gia_von')::bigint, true),
     ('lai_gop', ${ptkd.lai_gop}::bigint, (s.so ->> 'lai_gop')::bigint, true),
@@ -430,10 +432,12 @@ select k.muc, k.so_ptkd, k.may_chu, k.may_chu - k.so_ptkd as lech, abs(k.may_chu
       : `('phai_thu', ${ptkd.phai_thu}::bigint, (s.so ->> 'no_don')::bigint${ptkd.phai_thu_gom_no_dau_ky ? " + (s.so ->> 'no_dau_ky_con')::bigint" : ""}, true)`}
   ) k(muc, so_ptkd, may_chu, chac);`);
   }
+  // Bảng đối chiếu rỗng hoặc thiếu dòng là LỖI, không phải là khớp. Ô không so được (null) cũng là lệch.
+  if (ptkd) p(`do $nhap$ begin if (select count(*) from nhap_ptkd where may_chu is not null) <> ${ptkd.phai_thu_gom_no_dau_ky === null ? 5 : 4} then raise exception 'HH86_NHAP_THIEU_DOI_CHIEU: bảng so với PTKD thiếu dòng hoặc thiếu số máy chủ'; end if; end $nhap$;`);
   const report = `json_build_object('so_lieu', (select json_object_agg(moc, so) from nhap_so_lieu), 'ptkd', ${ptkd ? "(select json_agg(x) from nhap_ptkd x)" : "null::json"})`;
   if (!real) p(`do $nhap$ begin raise exception 'HH86_NHAP_THU_XONG_DA_HUY %', ${report}; end $nhap$;\nrollback;`);
   else {
-    p(`do $nhap$ begin if exists (select 1 from nhap_ptkd where not khop or not chac) then raise exception 'HH86_NHAP_LECH_PTKD %', (select json_agg(x) from nhap_ptkd x); end if; end $nhap$;`);
+    p(`do $nhap$ begin if exists (select 1 from nhap_ptkd where khop is not true or chac is not true) then raise exception 'HH86_NHAP_LECH_PTKD %', (select json_agg(x) from nhap_ptkd x); end if; end $nhap$;`);
     p(`drop view nhap_gia_von;`);
     p(`-- Bộ đếm số đơn: chỉ đặt khi mọi kiểm đã qua, ngay trước khi lưu.`);
     p(`select setval('public.orders_order_no_seq', ${B.orders.length || 1}, ${B.orders.length > 0});`);

@@ -97,6 +97,14 @@ sai("Đơn bị áp thu thêm 4,5%: không lưu", that.sql.replace("'draft', 0, 
   ok("Chưa biết: chạy thử báo cả hai cách tính", /phai_thu_neu_da_gom_no_dau_ky/.test(r.err) && /phai_thu_neu_chua_gom_no_dau_ky/.test(r.err) && r.err.includes("DA_HUY"), r.err);
   const v = k => Number((r.err.match(new RegExp(`${k}"[^}]*?"may_chu"\\s*:\\s*(\\d+)`)) || [])[1]);
   ok("Hai cách tính: gồm nợ đầu kỳ 1.895.000, không gồm 1.295.000", v("phai_thu_neu_da_gom_no_dau_ky") === 1895000 && v("phai_thu_neu_chua_gom_no_dau_ky") === 1295000, r.err); }
+{ // Mục 8: gọi thẳng buildSql
+  const T = readTabs(write(BASE)), pt = { ...PT, den_ngay: "2026-12-18" }, thu = o => { try { buildSql(buildBook(T, o.sach), o.sql); return "có SQL"; } catch (e) { if (!(e instanceof NhapLoi)) throw e; return e.message; } };
+  ok("Hàm tạo SQL: có PTKD mà sổ không có ngày chốt thì từ chối", /khác ngày PTKD/.test(thu({ sach: {}, sql: { real: true, ptkd: { ...pt, tien_hang: 999999 } } })));
+  ok("Hàm tạo SQL: ngày chốt khác ngày PTKD thì từ chối", /khác ngày PTKD/.test(thu({ sach: { checkDate: "2026-12-17" }, sql: { ptkd: pt } })));
+  ok("Hàm tạo SQL: nhập thật không có PTKD thì từ chối", /phải có số PTKD/.test(thu({ sach: { checkDate: "2026-12-18" }, sql: { real: true } })));
+  ok("Đối chứng: ngày chốt trùng ngày PTKD thì tạo được", thu({ sach: { checkDate: "2026-12-18" }, sql: { real: true, ptkd: pt } }) === "có SQL"); }
+sai("Bảng đối chiếu rỗng: không lưu", that.sql.replace("k(muc, so_ptkd, may_chu, chac);", "k(muc, so_ptkd, may_chu, chac) where false;"), "HH86_NHAP_THIEU_DOI_CHIEU");
+sai("Bảng đối chiếu thiếu một dòng: không lưu", that.sql.replace("k(muc, so_ptkd, may_chu, chac);", "k(muc, so_ptkd, may_chu, chac) where k.muc <> 'phai_thu';"), "HH86_NHAP_THIEU_DOI_CHIEU");
 ok("Nhập thật mà không có số PTKD: từ chối", !cli("sql", "--vao", write(BASE), "--ra", path.join(TMP, "x.sql"), "--that").ok);
 ok("Thư mục CSV trong repo: từ chối", cli("kiem", "--vao", HERE).out.includes("NGOÀI repo"));
 ok("Tệp SQL trong repo: từ chối, không tạo tệp", cli("sql", "--vao", write(BASE), "--ra", path.join(ROOT, "x-nhap.sql")).out.includes("NGOÀI repo") && !fs.existsSync(path.join(ROOT, "x-nhap.sql")));
