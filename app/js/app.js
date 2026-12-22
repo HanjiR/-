@@ -834,16 +834,25 @@
       <ul class="pay-list">${c.payments.length ? c.payments.map(p => p.release ? releaseRow(c, p) : p.refund ? refundRow(c, p) : `<li class="${p.status === "rejected" ? "rejected" : ""}"><span>${t("profile.paymentRow", { date: fmtDate(p.date), method: t("pay.method." + p.method) })}${p.deposit ? " · " + t("dep.label") + orderNoText(c, p.orderId) : ""}${p.status === "pending" ? ` · <i>${t("profile.paymentPending")}</i>` : p.status === "rejected" ? ` · <i>${t("profile.paymentRejected")}</i>` : ""}</span><b class="money">${money(p.amount)}</b></li>`).join("")
         : `<li class="muted small">${t("profile.paymentsEmpty")}</li>`}</ul>`;
   }
+  // Vẽ lại một phần màn hình mà không mất chỗ đang gõ (Codex 785524d..0ce183f lỗi 6): ô đang có con trỏ bị vẽ lại hoặc chuyển chỗ thì trả
+  // con trỏ và vùng chọn về đúng ô đó. see: cuộn tới ô nếu bố cục vừa đổi làm nó ra ngoài màn; không thì giữ nguyên chỗ đang cuộn.
+  function keepFocus(draw, see) {
+    const old = document.activeElement, on = old && old !== document.body;
+    const sel = on && typeof old.selectionStart === "number" ? [old.selectionStart, old.selectionEnd, old.selectionDirection || "none"] : null;
+    draw();
+    if (!on || document.activeElement === old) return;
+    const now = old.isConnected ? old : old.id ? $(old.id) : old.classList.contains("bcheck-note") ? document.querySelector("#sheet-body .bcheck-note") : null;
+    if (!now) return;
+    now.focus({ preventScroll: !see });
+    if (sel && document.activeElement === now) now.setSelectionRange(sel[0], sel[1], sel[2]);
+  }
   // Dữ liệu vừa đổi: vẽ lại hồ sơ đang mở theo số mới (22/12/2026: ở máy tính hồ sơ mở cùng danh sách, không được để hai bên hai số).
   // Giữ lời báo, chỗ đang cuộn và ghi chú "Lệch" đang gõ dở. Khách không còn trong dữ liệu mới thì đóng hồ sơ, không để số cũ.
   function refreshSheet() {
     if ($("sheet").hidden || !sheetState.customerId) return;
     if (!findCustomer(sheetState.customerId)) { $("sheet").hidden = true; return; }
-    const body = $("sheet-body"), top = body.scrollTop, old = body.querySelector(".bcheck-note");
-    const typing = old && document.activeElement === old ? [old.selectionStart, old.selectionEnd] : null;
-    renderSheet();
-    const now = body.querySelector(".bcheck-note");
-    if (typing && now) { now.focus(); now.setSelectionRange(typing[0], typing[1]); }
+    const body = $("sheet-body"), top = body.scrollTop;
+    keepFocus(renderSheet);
     body.scrollTop = top;
   }
   // Codex a4e581a mục 2 (17/12/2026): tải lại sau khi ghi mà thất bại (ví dụ dữ liệu chưa đủ) thì số trên màn hình là số CŨ,
@@ -1270,9 +1279,11 @@
       if (staleData) { staleData = false; document.body.classList.remove("stale-data"); }
       $("data-error").hidden = true;
       renderFilters(); renderCustomers(); refreshSheet(); checkMoved();
-      if (state.screen === "today") renderToday();
-      if (state.screen === "report") renderReport();
-      if (state.screen === "recon") renderReconBalance();
+      keepFocus(() => {
+        if (state.screen === "today") renderToday();
+        if (state.screen === "report") renderReport();
+        if (state.screen === "recon") renderReconBalance();
+      });
       return true;
     })();
     reloadLatest = run;
@@ -5247,7 +5258,7 @@
     el.append(...plan(home, box));
   }
   function applyLayout() {
-    const wide = isWide(), focused = document.activeElement;
+    const wide = isWide();
     $("sheet").setAttribute("aria-modal", wide ? "false" : "true");
     // Hôm nay: việc cần gọi bên trái; chờ duyệt, đối chiếu, chi phí tháng, đơn cần giao, cài đặt bên phải.
     arrange("screen-today", wide, (home, box) => {
@@ -5262,16 +5273,17 @@
       const [title, customer, products, lines, delivery, discount, expense, surcharge, ...side] = home;
       return [title, box("or-main", [customer, products, lines, box("or-extra", [delivery, discount, surcharge]), expense]), box("or-side", side)];
     });
-    if (focused && focused !== document.activeElement && focused.isConnected && focused !== document.body) focused.focus();
   }
   // Kéo cửa sổ qua mốc 1200px: xếp lại khối, vẽ lại các danh sách có dạng riêng cho máy tính.
   function onWideChange() {
     if (!$("screen-today")) return;   // đã rời phiên: nội dung trang đã xóa
-    applyLayout();
-    if (!D || $("app-shell").hidden) return;
-    renderCustomers();
-    if (state.screen === "today") renderToday();
-    if (state.screen === "report") renderReport();
+    keepFocus(() => {
+      applyLayout();
+      if (!D || $("app-shell").hidden) return;
+      renderCustomers();
+      if (state.screen === "today") renderToday();
+      if (state.screen === "report") renderReport();
+    }, true);
   }
 
   // ---------- sự kiện ----------

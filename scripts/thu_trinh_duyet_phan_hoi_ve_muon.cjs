@@ -271,7 +271,29 @@ async function muc4(browser) {
     ok("M4 đang gửi: bị từ chối thì báo cả nợ đã đổi, nút ghi khóa", await pg.isVisible("#pay-moved") && await pg.isDisabled("#pay-save")); await pg.close();
   });
 }
-const BAI = { 1: muc1, 2: muc2, 3: muc3, 4: muc4, 5: muc5 };
+
+// ---------- Mục 6. Đang gõ mà màn hình vẽ lại (kéo qua 1200px, tải lại dữ liệu): giữ con trỏ và vùng chọn ----------
+const conTro = pg => pg.evaluate(() => { const e = document.activeElement; return [e.id || e.className, e.value, e.selectionStart, e.selectionEnd]; });
+async function muc6(browser) {
+  const chon = (pg, o, a, b) => pg.evaluate(([o, a, b]) => { const e = document.querySelector(o); e.focus(); e.setSelectionRange(a, b); }, [o, a, b]);
+  await thu("M6 báo cáo", async () => {
+    const pg = await mo(browser, PORT, 1440, 900); await pg.click('.tab[data-screen="report"]'); await pg.fill("#rep-dfilter", "Quán Mẫu");
+    for (const [w, a, b] of [[1000, 2, 5], [1440, 4, 4], [390, 0, 8], [1300, 1, 3]]) { await chon(pg, "#rep-dfilter", a, b); await pg.setViewportSize({ width: w, height: 900 }); await pg.waitForTimeout(250);
+      const c = await conTro(pg); ok(`M6 báo cáo: sang ${w}px còn con trỏ, chữ và vùng chọn ${a}-${b} ở ô tìm đơn`, c.join() === ["rep-dfilter", "Quán Mẫu", a, b].join(), c); }
+    await pg.setViewportSize({ width: 1000, height: 900 }); await pg.waitForTimeout(250); await pg.keyboard.press("End"); await pg.keyboard.type(" Số"); ok("M6 báo cáo: gõ tiếp được ngay", await pg.inputValue("#rep-dfilter") === "Quán Mẫu Số");
+    ok("M6 báo cáo: không lỗi trang", !pg.loi.length, pg.loi); await pg.close();
+  });
+  await thu("M6 khách", async () => {
+    const pg = await mo(browser, PORT, 1440, 900); await pg.click('.tab[data-screen="customers"]'); await pg.fill("#search", "Mẫu"); await chon(pg, "#search", 1, 2);
+    await pg.setViewportSize({ width: 1000, height: 900 }); await pg.waitForTimeout(250); let c = await conTro(pg); ok("M6 khách: ô tìm khách giữ con trỏ và vùng chọn", c.join() === "search,Mẫu,1,2", c); await pg.close();
+  });
+  await thu("M6 tải lại", async () => {   // việc trước ghi xong, dữ liệu tải lại trong lúc đang gõ ở ô tìm đơn
+    const giu = khoa(), pg = await mo(browser, PORT, 1440, 900, { nut: (bang, pt) => bang === "orders" && pt === "PATCH" ? giu.p : null });
+    const nut = '[data-dcust="c3"] [data-ddeliver]'; await pg.click(nut); await pg.click(nut); await pg.click('.tab[data-screen="report"]'); await pg.fill("#rep-dfilter", "Quán"); await chon(pg, "#rep-dfilter", 1, 3);
+    giu.mo(); await pg.waitForTimeout(900); const c = await conTro(pg); ok("M6 tải lại: ô tìm đơn giữ con trỏ và vùng chọn", c.join() === "rep-dfilter,Quán,1,3", c); await pg.close();
+  });
+}
+const BAI = { 1: muc1, 2: muc2, 3: muc3, 4: muc4, 5: muc5, 6: muc6 };
 
 (async () => {
   const may = taoMay(); await new Promise(r => may.listen(PORT, r));
