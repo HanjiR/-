@@ -555,9 +555,9 @@
   // hồ sơ vẽ lại mà số đã khác thì bỏ lời báo (Codex 785524d..0ce183f lỗi 3). Lời báo không nêu số dư thì giữ nguyên.
   const balKey = c => [c.debt, c.credit, depositsOf(c.id).reduce((x, d) => x + d.held, 0)].join("|");
   function setNotice(msg, bal) { sheetState.notice = msg || ""; sheetState.noticeBal = bal ? balKey(findCustomer(sheetState.customerId)) : null; }
-  function openCustomer(id, notice) {
+  function openCustomer(id, notice, bal) {   // bal: lời báo có nêu số dư (setNotice)
     if (sheetState.customerId !== id) { sheetState.tlShown = 0; sheetState.profitOpen = null; $("sheet-body").scrollTop = 0; }
-    sheetState.customerId = id; sheetState.confirmDeliver = null; setNotice(notice);
+    sheetState.customerId = id; sheetState.confirmDeliver = null; setNotice(notice, bal);
     renderSheet();
     $("sheet").hidden = false;
     markSheet();
@@ -591,7 +591,7 @@
     if (!D) return;
     const o = opt || {};
     if (inFront(cid) && findCustomer(cid)) { setNotice(msg, o.bal); refreshSheet(); return; }
-    if ((o.own === true || o.own === state.screen) && $("sheet").hidden && !boxOpen() && findCustomer(cid)) { openCustomer(cid, msg); return; }
+    if ((o.own === true || o.own === state.screen) && $("sheet").hidden && !boxOpen() && findCustomer(cid)) { openCustomer(cid, msg, o.bal); return; }
     if (onProfile(cid)) refreshSheet();
     tellLate(cid, o.late || msg, o.name);
   }

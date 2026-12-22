@@ -230,6 +230,20 @@ async function muc3(browser) {
     else ok("M3 nguyen: số nợ không đổi thì giữ lời báo", chu.includes("Còn nợ " + tien(no1)));
     ok(`M3 ${kieu}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
   });
+  // Ô thu mở khi không có hồ sơ bên cạnh (như từ Báo cáo): ghi xong mở hồ sơ kèm lời báo, sau đó nợ đổi thì lời báo cũng phải bỏ; không đổi thì giữ.
+  for (const kieu of ["doi", "nguyen"]) await thu("M3 bc " + kieu, async () => {
+    const giu = khoa(), pg = await mo(browser, PORT, 1440, 900, { nut: (ten, pt) => ten === "orders" && pt === "PATCH" ? giu.p : null });
+    const nut = '[data-dcust="c3"] [data-ddeliver]'; await pg.click(nut); await pg.click(nut);
+    await vaoKhach(pg, "c1"); await pg.click('#sheet [data-pay="c1"]'); await pg.evaluate(() => { document.getElementById("sheet").hidden = true; });
+    await pg.fill("#pay-amount", "100000"); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save"); await pg.waitForSelector("#sheet .notice");
+    const no1 = noCua(pg, "c1"); ok(`M3 bc ${kieu}: ghi xong mở hồ sơ kèm đúng số còn nợ`, (await pg.innerText("#sheet .notice")).includes("Còn nợ " + tien(no1)));
+    if (kieu === "doi") nguoiKhacThu(pg, "c1", 50000);
+    giu.mo(); await pg.waitForTimeout(900); const no2 = noCua(pg, "c1"), chu = await pg.innerText("#sheet");
+    ok(`M3 bc ${kieu}: hồ sơ hiện số nợ hiện tại`, (await pg.innerText("#sheet .debt-big")).includes(tien(no2)));
+    if (kieu === "doi") ok("M3 bc doi: nợ đã đổi thì không còn lời báo số nợ cũ", no1 !== no2 && !chu.includes(tien(no1)), await pg.locator("#sheet .notice").allInnerTexts());
+    else ok("M3 bc nguyen: nợ không đổi thì giữ lời báo", chu.includes("Còn nợ " + tien(no1)));
+    ok(`M3 bc ${kieu}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
   await thu("M3 khac", async () => {   // lời báo không nêu số dư thì không mất
     const giu = khoa(), pg = await mo(browser, PORT, 1440, 900, { nut: (ten, pt) => ten === "orders" && pt === "PATCH" ? giu.p : null });
     const nut = '[data-dcust="c3"] [data-ddeliver]'; await pg.click(nut); await pg.click(nut);
