@@ -46,7 +46,7 @@ Kế hoạch và quyết định: `docs/plan.md` mục 5 (22/12/2026). **Chưa c
 | `ngay` | ngày | Có |
 | `so_tien` | số nguyên > 0 | Có |
 | `hinh_thuc` | `tien_mat` / `chuyen_khoan` | Có, trừ `tru_coc` để trống |
-| `ma_don` | mã; trống = trừ nợ cũ nhất. `thu`, `tru_coc`: đơn phải **đã giao** tính đến `ngay`; tiền nhận trước khi giao thì ghi `coc`. Phải ghi rõ khi khách có nhiều khoản nợ cùng ngày mà tiền không đủ trả hết | Tùy ca |
+| `ma_don` | mã; trống = trừ nợ cũ nhất. `thu`, `tru_coc`: đơn phải **đã giao** tính đến `ngay`; tiền nhận trước khi giao thì ghi `coc`. Phải ghi rõ khi: (1) khách có nhiều khoản nợ cùng ngày mà tiền không đủ trả hết; (2) `tru_coc` của khoản cọc **đã gắn đơn**: máy chủ hiểu trống là trừ vào đơn của khoản cọc, nên chỉ được để trống khi khách chỉ còn nợ đúng đơn đó | Tùy ca |
 | `ma_coc` | `ma_thu` của khoản cọc | Có nếu `tru_coc` |
 | `chung_tu`, `ghi_chu` | chữ | Không |
 | `nguon` | chữ | Có |

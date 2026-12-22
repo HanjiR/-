@@ -269,6 +269,13 @@ export function buildBook(T, { today = vnToday(), checkDate = null, batDau = nul
       const d = deposits.get(e.r.ma_coc);
       if (!d || e.r.so_tien > d.left) { at("App_ThuTien", e.r, "trừ nhiều hơn số cọc còn giữ"); throw new NhapLoi(err); }
       if (e.r.so_tien > debtOf(d.cust)) { at("App_ThuTien", e.r, "trừ cọc nhiều hơn số khách đang nợ lúc đó"); throw new NhapLoi(err); }
+      // Để trống ma_don thì máy chủ tự lấy đơn của khoản cọc (deposit_uses_guard), không phải nợ cũ nhất. Có thể hiểu hai cách thì bắt ghi rõ.
+      if (!e.o && d.o) {
+        const no = openOf(d.cust);
+        if (no.length > 1 || no[0].orderId !== d.o.id) {
+          at("App_ThuTien", e.r, `cọc ${e.r.ma_coc} gắn đơn ${d.o.code}, khách đang có ${no.length} khoản nợ${no.length > 1 ? "" : " và không phải đơn đó"}: ghi rõ ma_don muốn trừ`); throw new NhapLoi(err);
+        }
+      }
       e.dep = d; const oid = (e.o || d.o || {}).id;
       take(d.cust, e.r.so_tien, oid, e.r); d.left -= e.r.so_tien;
     }
