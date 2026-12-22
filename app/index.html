@@ -4,11 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex">
-  <meta name="theme-color" content="#0b6e8a">
+  <meta name="theme-color" content="#414042">
   <title data-i18n="app.title">HH86</title>
   <meta name="hh86-build" content="__HH86_BUILD__">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icons/icon-192.png">
+  <link rel="icon" type="image/png" sizes="64x64" href="icons/favicon-64.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -20,6 +21,7 @@
 
   <!-- Màn đăng nhập. Không có nút đăng ký: tài khoản do chủ cấp. -->
   <section id="screen-login" class="screen login" hidden aria-labelledby="login-title">
+    <div class="login-logo" role="img" data-i18n-aria="nav.brand"></div>
     <h1 id="login-title" data-i18n="login.title"></h1>
     <p class="muted small" data-i18n="login.subtitle"></p>
     <form id="login-form" novalidate>
@@ -154,15 +156,24 @@
 
         <div class="totals" id="totals"></div>
 
-        <p id="save-error" class="error small" role="alert" hidden></p>
-        <button id="save-order" class="primary big" type="button" data-i18n="order.save"></button>
-        <p id="save-hint" class="muted small center"></p>
+        <!-- Điện thoại: dính ngay trên menu. Lời báo lỗi nằm trong thanh này để bấm Lưu ở giữa màn vẫn thấy. -->
+        <div id="save-bar" class="save-bar">
+          <p id="save-error" class="error small" role="alert" hidden></p>
+          <div id="save-total" class="save-total" hidden></div>
+          <button id="save-order" class="primary big" type="button" data-i18n="order.save"></button>
+          <p id="save-hint" class="muted small center"></p>
+        </div>
       </section>
 
       <!-- Màn 3: Báo cáo tổng hợp (phần Giao; phần Nhập làm cùng kho thành phẩm) -->
       <section id="screen-report" class="screen" hidden aria-labelledby="report-title">
         <h1 id="report-title" data-i18n="report.title"></h1>
         <div id="report-periods" class="chips" role="group"></div>
+        <div id="report-range" class="rep-range" hidden>
+          <label class="field"><span data-i18n="report.range.from"></span><input id="report-from" type="date" min="2000-01-01" max="2100-12-31"></label>
+          <label class="field"><span data-i18n="report.range.to"></span><input id="report-to" type="date" min="2000-01-01" max="2100-12-31"></label>
+          <p class="error small" id="report-range-error" role="alert" hidden></p>
+        </div>
         <div class="period-nav">
           <button type="button" class="link" id="report-prev" data-i18n="report.prev"></button>
           <b id="report-label"></b>
@@ -219,7 +230,8 @@
     </main>
 
     <nav class="tabbar">
-      <button type="button" class="tab active" data-screen="today" data-i18n="nav.today"></button>
+      <div class="sb-brand" role="img" data-i18n-aria="nav.brand"></div>
+      <button type="button" class="tab active" data-screen="today"><span data-i18n="nav.today"></span><span id="tab-counts" class="tab-counts"></span></button>
       <button type="button" class="tab" data-screen="customers" data-i18n="nav.customers"></button>
       <button type="button" class="tab" data-screen="order" data-i18n="nav.newOrder"></button>
       <button type="button" class="tab" data-screen="report" data-i18n="nav.report"></button>
@@ -262,6 +274,7 @@
   <div id="pay" class="sheet" hidden role="dialog" aria-modal="true">
     <form class="sheet-body" id="pay-form" novalidate>
       <div class="sheet-head"><strong id="pay-title" data-i18n="pay.title"></strong></div>
+      <p><span class="muted" data-i18n="refund.customer"></span>: <b id="pay-name"></b></p>
       <p id="pay-owing-row"><span class="muted" data-i18n="pay.owing"></span>: <b class="money debt" id="pay-owing"></b></p>
       <label class="field"><span data-i18n="pay.amount"></span><input id="pay-amount" type="number" inputmode="numeric" min="0" step="1000"></label>
       <p class="muted small" id="pay-amount-hint" data-i18n="pay.amountHint"></p>
@@ -272,6 +285,7 @@
         <div class="chips method-pick" id="pay-method" role="group"><button type="button" class="chip" data-pm="cash" data-i18n="pay.method.cash"></button><button type="button" class="chip" data-pm="transfer" data-i18n="pay.method.transfer"></button></div></div>
       <label class="field"><span data-i18n="pay.date"></span><input id="pay-date" type="date"></label>
       <p class="muted small" id="pay-fifo" data-i18n="pay.fifo"></p>
+      <p id="pay-moved" class="warning small" role="alert" hidden></p>
       <p id="pay-error" class="error small" role="alert" hidden></p>
       <div class="stack">
         <button type="submit" class="primary big" id="pay-save" data-i18n="pay.save"></button>
@@ -284,12 +298,14 @@
   <div id="duse" class="sheet" hidden role="dialog" aria-modal="true">
     <form class="sheet-body" id="duse-form" novalidate>
       <div class="sheet-head"><strong data-i18n="duse.title"></strong></div>
+      <p><span class="muted" data-i18n="refund.customer"></span>: <b id="duse-name"></b></p>
       <p><span class="muted" data-i18n="pay.owing"></span>: <b class="money debt" id="duse-owing"></b></p>
       <label class="field" id="duse-from-wrap"><span data-i18n="duse.from"></span><select id="duse-from"></select></label>
       <label class="field"><span data-i18n="duse.amount"></span><input id="duse-amount" type="number" inputmode="numeric" min="0" step="1000"></label>
       <p class="muted small" id="duse-max"></p>
       <label class="field"><span data-i18n="duse.order"></span><select id="duse-order"></select></label>
       <p class="muted small" id="duse-hint"></p>
+      <p id="duse-moved" class="warning small" role="alert" hidden></p>
       <p id="duse-error" class="error small" role="alert" hidden></p>
       <div class="stack">
         <button type="submit" class="primary big" id="duse-save"></button>
@@ -313,6 +329,7 @@
       <label class="field"><span data-i18n="refund.reason"></span><textarea id="refund-reason" rows="2" maxlength="500" data-i18n-placeholder="refund.reasonPh"></textarea></label>
       <label class="field"><span data-i18n="refund.note"></span><input id="refund-note" type="text" maxlength="500" autocomplete="off" data-i18n-placeholder="refund.notePh"></label>
       <p class="small muted" id="refund-hint"></p>
+      <p id="refund-moved" class="warning small" role="alert" hidden></p>
       <p id="refund-error" class="error small" role="alert" hidden></p>
       <div class="stack">
         <button type="submit" class="primary big" id="refund-save"></button>
@@ -378,6 +395,9 @@
   <div id="saved" class="sheet" hidden role="dialog" aria-modal="true">
     <div class="sheet-body" id="saved-body"></div>
   </div>
+
+  <!-- Kết quả của việc làm cho một khách mà người dùng không còn đứng ở hồ sơ khách đó (22/12/2026): luôn thấy, trên mọi ô -->
+  <div id="late" class="late" role="status" hidden></div>
 
   <script src="messages/vi.js"></script>
   <script src="config.js"></script>
