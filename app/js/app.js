@@ -1190,7 +1190,7 @@
     const can = canWriteGroup(x.group);
     return `<li class="task${open ? " open" : ""}" data-task="${esc(c.id)}" data-g="${x.group}">
       <div class="task-main" data-toggle tabindex="0">
-        <div class="task-top"><span class="card-name">${esc(c.name)}</span>${c.debt > 0 ? `<b class="money debt">${money(c.debt)}</b>` : ""}</div>
+        <div class="task-top"><span class="card-name">${esc(c.name)}${isWide() && c.phone ? `<span class="tel-wide">${esc(c.phone)}</span>` : ""}</span>${c.debt > 0 ? `<b class="money debt">${money(c.debt)}</b>` : ""}</div>
         <div class="small">${x.reasons.map(r => taskReasonText(r)).map(esc).join(" · ")}</div>${last}
       </div>
       ${hiddenRow ? "" : `<div class="task-actions">${tel}${can ? `<button type="button" class="secondary" data-remind>${t("today.reminded")}</button>` : ""}</div>`}
@@ -5053,11 +5053,35 @@
   // Hồ sơ khách ở máy tính là cột bên phải, danh sách bên trái vẫn dùng được. Mọi chỗ mở / đóng hồ sơ đều đổi thuộc tính hidden
   // của #sheet, nên theo dõi đúng thuộc tính đó để đặt lớp has-sheet cho trang.
   function markSheet() { document.body.classList.toggle("has-sheet", !$("sheet").hidden); }
-  function applyLayout() {
-    $("sheet").setAttribute("aria-modal", isWide() ? "false" : "true");
+  // Xếp khối của một màn vào các hộp cột (máy tính), hoặc trả về đúng thứ tự gốc trong index.html (điện thoại).
+  // Chỉ chuyển chỗ phần tử có sẵn, không vẽ lại: nội dung đang gõ và trình xử lý bấm giữ nguyên.
+  const layoutHome = new Map();
+  function arrange(screenId, wide, plan) {
+    const el = $(screenId);
+    if (!layoutHome.has(screenId)) layoutHome.set(screenId, [...el.children]);
+    const home = layoutHome.get(screenId), arranged = !!el.querySelector(":scope > .w-col");
+    if (wide === arranged) return;
+    if (!wide) { home.forEach(x => el.append(x)); el.querySelectorAll(":scope > .w-col").forEach(x => x.remove()); return; }
+    const box = (cls, kids) => { const d = document.createElement("div"); d.className = "w-col " + cls; d.append(...kids); return d; };
+    el.append(...plan(home, box));
   }
-  // Kéo cửa sổ qua mốc 1200px: xếp lại khối.
-  function onWideChange() { applyLayout(); }
+  function applyLayout() {
+    const wide = isWide(), focused = document.activeElement;
+    $("sheet").setAttribute("aria-modal", wide ? "false" : "true");
+    // Hôm nay: việc cần gọi bên trái; chờ duyệt, đối chiếu, chi phí tháng, đơn cần giao, cài đặt bên phải.
+    arrange("screen-today", wide, (home, box) => {
+      const side = ["today-approve", "today-recon", "today-monthly", "today-deliver", "today-settings"].map($);
+      const main = home.filter(x => !side.includes(x));
+      return [box("td-main", [box("td-head", main.slice(0, 2)), ...main.slice(2)]), box("td-side", side)];
+    });
+    if (focused && focused !== document.activeElement && focused.isConnected && focused !== document.body) focused.focus();
+  }
+  // Kéo cửa sổ qua mốc 1200px: xếp lại khối, vẽ lại các danh sách có dạng riêng cho máy tính.
+  function onWideChange() {
+    applyLayout();
+    if (!D || $("app-shell").hidden) return;
+    if (state.screen === "today") renderToday();
+  }
 
   // ---------- sự kiện ----------
   function bind() {
