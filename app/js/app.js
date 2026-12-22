@@ -5466,12 +5466,17 @@
       state.group = b.dataset.group; renderFilters(); renderCustomers();
     });
     $("customer-list").addEventListener("click", e => { const li = e.target.closest("[data-id]"); if (li) openCustomer(li.dataset.id); });
+    // --late-cut: phần thanh báo đang đẩy cột phải của Nhập đơn xuống (chỉ khi ở gần đầu trang), để cột ngắn lại và nút Lưu vẫn trong màn hình.
+    const lateCut = () => document.documentElement.style.setProperty("--late-cut", Math.max(0, $("late").offsetHeight - window.scrollY) + "px");
+    window.addEventListener("scroll", lateCut, { passive: true });
     if (window.ResizeObserver) new ResizeObserver(() => {
       // Màn chính lùi theo chiều cao thanh (styles.css). Đang cuộn giữa màn thì cuộn bù đúng phần vừa lùi, để nút dưới tay không nhảy chỗ.
+      // Mới cuộn chưa quá chiều cao thanh thì KHÔNG bù: bù sẽ đưa các nút đầu trang vào dưới thanh (Codex 3f8d9da..e80de0e lỗi 6).
       const main = document.querySelector("main");   // rời phiên thì wipe() đã bỏ màn chính: chỉ đặt lại chiều cao
       const y = window.scrollY, top = () => main ? main.getBoundingClientRect().top : 0, t0 = top();
       document.documentElement.style.setProperty("--late-h", $("late").offsetHeight + "px");
-      const d = top() - t0; if (y > 0 && d) window.scrollBy(0, d);
+      const d = top() - t0; if (d < 0 ? y > 0 : d > 0 && y >= $("late").offsetHeight) window.scrollBy(0, d);
+      lateCut();
     }).observe($("late"));
     $("late").addEventListener("click", e => { const b = e.target.closest("[data-late]"); if (b) { lateList.splice(+b.dataset.late, 1); renderLate(); } });
     $("sheet").addEventListener("click", e => {

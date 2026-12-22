@@ -630,6 +630,29 @@ BAI.T5 = async browser => {
     ok("T5 đơn bị người khác sửa, tải lại hỏng: nói đơn đã bị sửa, không nói đã tải lại", hong && /người khác sửa/.test(chu) && !DA_TAI.test(chu), chu); await pg.close();
   });
 };
+// T6. Thanh báo hiện khi mới cuộn vài pixel: nút đầu trang không nằm dưới thanh. Máy tính, Nhập đơn: tổng tiền và nút Lưu bên phải không nhảy, không bị che.
+BAI.T6 = async browser => {
+  const treo = async (w, h) => { const giu = khoa(), pg = await mo(browser, PORT, w, h, { nut: async (bang, pt) => { if (bang === "payments" && pt === "POST") { await giu.p; return TU_CHOI; } } });   // ba khoản cùng hỏng: thanh dài
+    await vaoKhach(pg, "c1"); for (const so of ["100000", "200000", "300000"]) { await pg.click('#sheet [data-pay="c1"]'); await pg.fill("#pay-amount", so); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save"); await pg.click("#pay-cancel"); }
+    await pg.click("#sheet [data-close]"); return { giu, pg }; };
+  const hien = async (x, vt) => { x.giu.mo(); await cho(x.pg, () => document.querySelectorAll("#late .late-row").length === 3); await x.pg.waitForTimeout(400); return vt(); };
+  for (const [w, h] of [[390, 844], [1440, 900]]) for (const y of [6, 40]) for (const man of ["report", "customers", "order"]) await thu(`T6 gần đầu ${w} ${y} ${man}`, async () => {
+    const x = await treo(w, h), pg = x.pg; await pg.click(`.tab[data-screen="${man}"]`); await pg.evaluate(() => { document.querySelector("main").style.minHeight = "3000px"; }); await pg.evaluate(y => window.scrollTo(0, y), y); await pg.waitForTimeout(80);
+    const nut = () => pg.evaluate(m => { const l = document.getElementById("late").getBoundingClientRect(); return [...document.querySelectorAll(`#screen-${m} button, #screen-${m} input`)].filter(e => e.offsetWidth).slice(0, 12).map(e => { const r = e.getBoundingClientRect(); return { t: e.textContent.trim().slice(0, 20) || e.id, tren: r.top, che: l.height > 0 && r.top < l.bottom - 1 && r.bottom > l.top && r.right > l.left && r.left < l.right }; }); }, man);
+    const a = await nut(), b = await hien(x, nut), che = b.filter((e, i) => a[i] && a[i].tren >= 0 && e.che);
+    ok(`T6 gần đầu ${w} ${man}, đã cuộn ${y}px: nút nào đang thấy thì thanh hiện lên vẫn thấy`, b.length > 0 && !che.length, che.slice(0, 4)); ok(`T6 gần đầu ${w} ${y} ${man}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+  for (const [w, h] of [[1280, 720], [1440, 900], [1920, 1080]]) for (const nhieu of [false, true]) await thu(`T6 cột phải ${w} ${nhieu}`, async () => {
+    const x = await treo(w, h), pg = x.pg; await pg.click('.tab[data-screen="order"]'); await pg.click("#pick-customer"); await pg.click('[data-pick="c3"]'); const sku = await pg.$$eval("[data-sku]", es => es.map(e => e.dataset.sku)); for (const s of nhieu ? sku : sku.slice(0, 1)) await pg.click(`[data-sku="${s}"]`);
+    if (nhieu) await pg.check("#delivered-now").then(() => pg.check("#paid-now")).catch(() => null);
+    await pg.evaluate(() => { document.querySelector("main").style.minHeight = "3000px"; }); await pg.evaluate(() => window.scrollTo(0, 600)); await pg.waitForTimeout(150);
+    const vt = () => pg.evaluate(() => { const l = document.getElementById("late").getBoundingClientRect(), s = document.querySelector(".or-side").getBoundingClientRect(), n = document.getElementById("save-order").getBoundingClientRect(), d = document.elementFromPoint(n.left + n.width / 2, n.top + n.height / 2);
+      return { cot: [s.top, s.bottom, n.top].map(Math.round), chong: l.height > 0 && l.right > s.left + 1 && l.bottom > s.top, bam: !!d && !!d.closest("#save-order"), trong: n.bottom <= innerHeight }; });
+    const a = await vt(), b = await hien(x, vt); ok(`T6 cột phải ${w} ${nhieu ? "đơn dài" : "đơn ngắn"}: thanh hiện thì cột tổng tiền và nút Lưu đứng yên, không bị che`, JSON.stringify(a.cot) === JSON.stringify(b.cot) && !b.chong && b.bam, [a, b]);
+    await pg.evaluate(() => window.scrollTo(0, 0)); await pg.waitForTimeout(150); const c = await vt(); ok(`T6 cột phải ${w} ${nhieu}: về đầu trang nút Lưu vẫn trong màn hình, bấm được`, c.trong && c.bam && !c.chong, c);
+    for (let i = 0; i < 3; i++) await pg.click("#late [data-late]"); ok(`T6 cột phải ${w} ${nhieu}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+};
 
 (async () => {
   const may = taoMay(); await new Promise(r => may.listen(PORT, r));

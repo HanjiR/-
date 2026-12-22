@@ -449,7 +449,7 @@ body { padding-top: var(--late-h, 0px); }
    Mọi quy tắc nằm trong @media từ 1200px trở lên (cùng mốc với isWide() trong app.js), nên điện thoại giữ nguyên. */
 .sb-brand { display: none; }
 @media (min-width: 1200px) {
-  :root { --side: 208px; --panel: 456px; }
+  :root { --side: 208px; --panel: 456px; --or-side: 392px; }
 }
 @media (min-width: 1200px) and (max-width: 1399px) {
   :root { --side: 176px; --panel: 412px; }
@@ -537,10 +537,12 @@ body { padding-top: var(--late-h, 0px); }
   .has-sheet #screen-customers { padding-right: var(--panel); }
 
   /* 7. Nhập đơn: soạn đơn bên trái; tổng tiền và nút Lưu đứng yên bên phải */
-  #screen-order:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) 392px; gap: 0 24px; align-items: start; }
+  #screen-order:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) var(--or-side); gap: 0 24px; align-items: start; }
   #screen-order .title-row { grid-column: 1 / -1; }
   #screen-order .title-row .secondary { min-height: 40px; padding: 8px 16px; }
-  .or-side { position: sticky; top: calc(44px + var(--late-h, 0px)); max-height: calc(100vh - 100px - var(--late-h, 0px)); overflow-y: auto; }
+  /* Thanh báo chỉ nằm trên cột soạn đơn: tổng tiền và nút Lưu bên phải không bị che, không nhảy (Codex 3f8d9da..e80de0e lỗi 6). */
+  body:not(.has-sheet):has(#screen-order:not([hidden])) .late { right: calc(var(--or-side) + 24px); }
+  .or-side { position: sticky; top: 44px; max-height: calc(100vh - 100px - var(--late-cut, 0px)); overflow-y: auto; }
   .save-bar { display: contents; }
   .save-bar #save-total { display: none; }
   .or-side #save-order { position: sticky; bottom: 0; }
@@ -597,13 +599,13 @@ body { padding-top: var(--late-h, 0px); }
   .has-sheet .c-extra { display: none; }
 }
 @media (min-width: 1200px) and (max-width: 1399px) {
-  #screen-order:not([hidden]) { grid-template-columns: minmax(0, 1fr) 344px; }
+  :root { --or-side: 344px; }
   #order-lines .line { grid-template-columns: minmax(90px, 1fr) 136px 120px 104px 40px; gap: 8px 10px; }
   .cost-edit { grid-template-columns: 130px 120px minmax(0, 1fr); gap: 4px 10px; }
   .rdo-cols.p { grid-template-columns: 98px 48px 74px minmax(96px, 1fr) minmax(106px, 1.2fr); gap: 0 8px; }
 }
 @media (min-width: 1700px) {
-  #screen-order:not([hidden]) { grid-template-columns: minmax(0, 1fr) 440px; }
+  :root { --or-side: 440px; }
   .rp-cols { grid-template-columns: minmax(0, 1.2fr) minmax(0, 2fr); }
   .rp-side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; align-items: start; }
 }
