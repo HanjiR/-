@@ -167,7 +167,121 @@ select t.blocked('83 Không xóa dòng sổ', $$delete from public.supplier_move
 select t.blocked('84 Không xóa NCC', $$delete from public.suppliers$$);
 select t.blocked_with('85 Không đổi ngày bắt đầu', 'HH86_NCC_LOCKED', $$update public.suppliers set started_on = started_on - 1$$);
 
--- PHẦN N2
+-- 5. Nối với kho: từng dòng của bảng mục 1 --------------------------------------------------------------------------------------------------
+insert into public.products (sku, name, base_unit) values ('T-A', 'Chả giả A', 'kg'), ('T-B', 'Chả giả B', 'kg');
+insert into public.customer_groups (code, name, default_cycle_days, default_pay_days) values ('t_rest', 'Nhà hàng', 7, 7);
+insert into public.customers (id, code, name, group_code, owner_id, phone, status) values ('10000000-0000-0000-0000-000000000001', 'T-01', 'Khách giả 1', 't_rest', :A, '0900 000 001', 'active');
+create function t.d(n integer) returns uuid language sql immutable as $$ select ('20000000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid $$;
+create function t.l(n integer) returns uuid language sql immutable as $$ select ('30000000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid $$;
+create function t.don(n integer, q numeric) returns void language sql as $$
+  insert into public.orders (id, customer_id, status, delivery_on) values (t.d(n), '10000000-0000-0000-0000-000000000001', 'confirmed', private.vn_today());
+  insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values (t.l(n), t.d(n), 'T-A', q, 500000, 'manual') $$;
+create function t.thang(i integer, n integer, c bigint, ncc integer) returns json language sql as $$
+  select public.hh86_kho_giao_thang(t.op(i), t.d(n), jsonb_build_array(jsonb_build_object('line_id', t.l(n), 'cost', c, 'supplier_id', t.n(ncc)))) $$;
+create function t.lo(i integer) returns uuid language sql security definer set search_path = '' as $$ select lot_id from public.stock_moves where op_id = t.op(i) and lot_id is not null and for_op is null order by id limit 1 $$;
+create function t.lo_thang(n integer, s text) returns uuid language sql security definer set search_path = '' as $$ select id from public.stock_lots where order_line_id = t.l(n) and sku = s order by seq desc limit 1 $$;
+create function t.ton(s text) returns numeric language sql as $$ select ton from public.hh86_kho_ton() where sku = s $$;
+create function t.cho(n integer) returns bigint language sql as $$ select cho_gia from public.hh86_ncc_xem() where id = t.n(n) $$;
+-- Mỗi (lô, NCC): sổ NCC phải bằng đúng số lẽ ra nợ.
+create function t.khop() returns boolean language sql security definer set search_path = '' as $$
+  select not exists (select 1 from public.stock_lots l cross join lateral private.supplier_lot_due(l.id) d
+                      where coalesce(round(d.qty * d.unit_cost), 0) <> coalesce((select sum(m.amount) from public.supplier_moves m where m.lot_id = l.id and m.supplier_id = d.supplier_id), 0)) $$;
+grant execute on all functions in schema t to authenticated, anon;
+select t.as_user(:O);
+select t.runs('100 Hai xưởng mới, không nợ', $$select public.hh86_ncc_them(t.op(100), 'Xưởng kho 1', null, private.vn_today(), 0), public.hh86_ncc_them(t.op(101), 'Xưởng kho 2', null, private.vn_today(), 0)$$);
+select t.runs('101 Bật kho A, B với tồn đầu', $$select public.hh86_kho_bat(t.op(102), 'T-A', '[{"qty":10,"cost":380000}]'), public.hh86_kho_bat(t.op(103), 'T-B', '[]')$$);
+select t.ok('102 Tồn đầu kho không tạo nợ', t.no(100) = 0 and t.no(101) = 0);
+select t.runs('103 Nhập 10 kg giá 400.000 của xưởng 1', $$select public.hh86_kho_nhap_lo(t.op(110), 'T-A', 10, 400000, null, null, null, t.n(100))$$);
+select t.ok('104 Nợ 4.000.000, đúng ngày nhập, gắn lô', t.no(100) = 4000000 and (select count(*) = 1 and bool_and(kind = 'lot_in' and lot_id = t.lo(110) and moved_on = private.vn_today()) from public.hh86_ncc_so(t.n(100))));
+select t.ok('105 Gửi lại cùng lần nhập: nợ không đổi', (public.hh86_kho_nhap_lo(t.op(110), 'T-A', 10, 400000, null, null, null, t.n(100)) ->> 'repeat')::boolean and t.no(100) = 4000000);
+select t.blocked_with('106 Cùng mã, đổi NCC', 'HH86_REQUEST_CONFLICT', $$select public.hh86_kho_nhap_lo(t.op(110), 'T-A', 10, 400000, null, null, null, t.n(101))$$);
+select t.runs('107 Trả lại 2 kg lỗi', $$select public.hh86_kho_tra_xuong(t.op(111), t.lo(110), 2, 'Lỗi (giả)')$$);
+select t.ok('108 Còn 3.200.000', t.no(100) = 3200000);
+select t.runs('109 Trả tiền 2.000.000', $$select public.hh86_ncc_ghi(t.op(112), t.n(100), 'payment', 2000000, null, 'transfer')$$);
+select t.ok('110 Còn 1.200.000 (đúng ví dụ trong thiết kế)', t.no(100) = 1200000);
+select t.runs('111 Sửa giá lô thành 390.000', $$select public.hh86_kho_sua_gia_lo(t.op(113), t.lo(110), 390000, 'Giá đúng (giả)')$$);
+select t.ok('112 Giảm 8 × 10.000', t.no(100) = 1120000);
+select t.runs('113 Bỏ lần trả 2 kg', $$select public.hh86_kho_bo(t.op(114), t.op(111), 'Giả')$$);
+select t.ok('114 Tăng lại 2 × 390.000', t.no(100) = 1900000);
+select t.blocked_with('115 Trả lô của xưởng 1 cho xưởng 2', 'HH86_NCC_LOT', $$select public.hh86_kho_tra_xuong(t.op(115), t.lo(110), 1, 'Giả', t.n(101))$$);
+select t.blocked_with('116 NCC không có', 'HH86_NCC_NOT_FOUND', $$select public.hh86_kho_nhap_lo(t.op(115), 'T-A', 1, 1, null, null, null, t.op(115))$$);
+select t.blocked_with('117 Dòng theo lô không bỏ ở sổ NCC', 'HH86_NCC_FROM_STOCK', $$select public.hh86_ncc_bo(t.op(115), t.dong(110), 'Giả')$$);
+select t.runs('118 Nhập 3,001 kg giá 333.333, trả ba lần cho hết lô', $$select public.hh86_kho_nhap_lo(t.op(116), 'T-A', 3.001, 333333, null, null, null, t.n(101)),
+  public.hh86_kho_tra_xuong(t.op(117), t.lo(116), 1, 'Giả'), public.hh86_kho_tra_xuong(t.op(118), t.lo(116), 1.333, 'Giả'), public.hh86_kho_tra_xuong(t.op(119), t.lo(116), 0.668, 'Giả')$$);
+select t.ok('119 Trả hết lô: nợ của lô đúng 0 đồng', t.no(101) = 0 and (select count(*) from public.hh86_ncc_so(t.n(101))) = 4);
+select t.runs('120 Nhập nhầm rồi bỏ lần nhập', $$select public.hh86_kho_nhap_lo(t.op(120), 'T-B', 7, 200000, null, null, null, t.n(101)), public.hh86_kho_bo(t.op(121), t.op(120), 'Giả')$$);
+select t.ok('121 Nợ về 0', t.no(101) = 0);
+select t.runs('122 Nhập không chọn NCC', $$select public.hh86_kho_nhap_lo(t.op(122), 'T-B', 5, 210000)$$);
+select t.ok('123 Không ai bị ghi nợ', t.no(100) = 1900000 and t.no(101) = 0);
+select t.runs('124 Trả xưởng 1 kg tồn đầu, chọn xưởng 2', $$select public.hh86_kho_tra_xuong(t.op(123), t.lo(102), 1, 'Giả', t.n(101))$$);
+select t.ok('125 Giảm nợ xưởng 2 đúng giá lô đó', t.no(101) = -380000);
+select t.runs('126 Trả 1 kg tồn đầu, không chọn NCC', $$select public.hh86_kho_tra_xuong(t.op(124), t.lo(102), 1, 'Giả')$$);
+select t.ok('127 Không đụng nợ ai', t.no(100) = 1900000 and t.no(101) = -380000);
+select t.runs('128 Các việc khác của kho: biếu, đếm, chuyển loại, vay, trả hàng vay', $$select public.hh86_kho_xuat_khac(t.op(130), 'gift', 'T-A', 1, 'Giả'), public.hh86_kho_xuat_khac(t.op(131), 'spoiled', 'T-A', 1, 'Giả'),
+  public.hh86_kho_chuyen_loai(t.op(132), 'T-A', 'T-B', 8), public.hh86_kho_vay(t.op(133), 'T-A', 6, 'Quán giả'), public.hh86_kho_tra_vay(t.op(134), t.lo(133), 2),
+  public.hh86_kho_kiem_dem(t.op(135), '[{"sku":"T-B","counted":12,"seen":13}]')$$);
+select t.ok('129 Không đổi nợ', t.no(100) = 1900000 and t.no(101) = -380000 and t.khop());
+
+-- 6. Giao thẳng, và các việc của đơn ----------------------------------------------------------------------------------------------------------
+select t.runs('130 Đơn 1: 4 kg giao thẳng từ xưởng 2, giá 395.000', $$select t.don(1, 4), t.thang(140, 1, 395000, 101)$$);
+select t.ok('131 Tăng 1.580.000', t.no(101) = -380000 + 1580000);
+select t.runs('132 Xưởng giao thiếu 1 kg', $$insert into public.order_adjustments (order_line_id, kind, qty_change, reason, status) values (t.l(1), 'short', -1, 'Giả', 'approved')$$);
+select t.ok('133 Nợ theo số thật nhận: 3 kg', t.no(101) = -380000 + 1185000);
+select t.runs('134 Xưởng giao nhầm: 1 kg là B', $$insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+  (t.l(1), 'wrong_item', 'T-A', 500000, -1, 'Giả', 'approved'), (t.l(1), 'wrong_item', 'T-B', 450000, 1, 'Giả', 'approved')$$);
+select t.ok('135 A còn 2 kg; lô B chờ giá, không coi là 0 đồng', t.no(101) = -380000 + 790000 and t.cho(101) = 1 and t.cho(100) = 0);
+select t.runs('136 Điền giá lô B 210.000', $$select public.hh86_kho_sua_gia_lo(t.op(141), t.lo_thang(1, 'T-B'), 210000)$$);
+select t.ok('137 Nợ tự tăng, hết chờ giá', t.no(101) = -380000 + 1000000 and t.cho(101) = 0);
+select t.runs('138 Khách trả 1 kg A, bán lại được', $$select public.hh86_ghi_tra_hang(t.op(142), t.l(1), 1, 'Lý do giả', 'late', 'approved', null)$$);
+select t.runs('139 …', $$insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition) values (t.op(143), t.d(1), t.l(1), t.op(142), 1, 'resell')$$);
+select t.ok('140 Khách trả hàng: nợ xưởng không đổi', t.no(101) = 620000);
+select t.runs('141 Trả 1 kg đó cho xưởng', $$select public.hh86_kho_tra_xuong(t.op(144), t.lo_thang(1, 'T-A'), 1, 'Giả')$$);
+select t.ok('142 Giờ mới giảm 395.000', t.no(101) = 225000);
+select t.runs('143 Đơn 2: 2 kg giao thẳng, rồi đưa về chưa giao', $$select t.don(2, 2), t.thang(145, 2, 400000, 101), public.hh86_ghi_huy_giao(t.op(146), t.d(2), 'undo_delivery', 'Giả', null, null, 'approved', null)$$);
+select t.ok('144 Đưa về chưa giao: vẫn nợ xưởng', t.no(101) = 225000 + 800000);
+select t.runs('145 Hàng chưa từng tới: bỏ phần nhập', $$select public.hh86_kho_bo(t.op(147), t.op(145), 'Giả')$$);
+select t.ok('146 Hết nợ phần đó', t.no(101) = 225000);
+select t.runs('147 Đơn 3: 1 kg giao thẳng, rồi hủy cả đơn', $$select t.don(3, 1), t.thang(148, 3, 400000, 101), public.hh86_ghi_huy_giao(t.op(149), t.d(3), 'cancel_order', 'Giả', null, 'failed_delivery', 'approved', null)$$);
+select t.ok('148 Hủy đơn: vẫn nợ xưởng', t.no(101) = 625000);
+select t.runs('149 Đơn 4: giao từ kho', $$select t.don(4, 1), 1 from (select 1) x$$);
+select t.runs('150 …', $$update public.orders set status = 'delivered' where id = t.d(4)$$);
+select t.ok('151 Bán hàng trong kho: không đổi nợ', t.no(100) = 1900000 and t.no(101) = 625000 and t.khop());
+
+-- 7. Ngày bắt đầu, chuyển vay thành mua ---------------------------------------------------------------------------------------------------------
+select t.runs('160 Đơn 5 không chọn NCC khi giao thẳng', $$select t.don(5, 1), public.hh86_kho_giao_thang(t.op(150), t.d(5), jsonb_build_array(jsonb_build_object('line_id', t.l(5), 'cost', 1000)))$$);
+select t.ok('161 Không ai bị ghi nợ', t.no(100) = 1900000 and t.no(101) = 625000);
+select t.as_admin();
+-- Lùi ngày bắt đầu kho để nhập được lô có ngày cũ; xưởng 1 của phần này bắt đầu hôm nay.
+set local session_replication_role = replica;
+update public.stock_products set started_on = started_on - 5;
+insert into public.products (sku, name, base_unit) values ('T-C', 'Chả giả C', 'kg');
+insert into public.stock_products (sku, started_on, op_id, op_hash) values ('T-C', private.vn_today() - 5, t.op(159), 'x');
+set local session_replication_role = origin;
+select t.as_user(:O);
+select t.runs('162 Nhập lô có ngày trước ngày bắt đầu của NCC', $$select public.hh86_kho_nhap_lo(t.op(160), 'T-C', 5, 100000, private.vn_today() - 2, null, null, t.n(100))$$);
+select t.ok('163 Không tạo nợ (đã nằm trong nợ đầu kỳ)', t.no(100) = 1900000);
+select t.runs('164 Sửa giá lô đó, rồi trả xưởng 1 kg', $$select public.hh86_kho_sua_gia_lo(t.op(161), t.lo(160), 110000, 'Giả'), public.hh86_kho_tra_xuong(t.op(162), t.lo(160), 1, 'Giả')$$);
+select t.ok('165 Chỉ giảm phần trả', t.no(100) = 1790000);
+select t.blocked_with('166 Chuyển vay thành mua: thiếu giá', 'HH86_STOCK_COST', $$select public.hh86_kho_chuyen_mua(t.op(170), t.lo(133), t.n(100), null)$$);
+select t.blocked_with('167 … thiếu NCC', 'HH86_NCC_NOT_FOUND', $$select public.hh86_kho_chuyen_mua(t.op(170), t.lo(133), null, 1)$$);
+select t.blocked_with('168 … không phải lô vay', 'HH86_STOCK_LOT', $$select public.hh86_kho_chuyen_mua(t.op(170), t.lo(110), t.n(100), 1)$$);
+select t.runs('169 Vay 6, đã trả 2: chuyển 4 kg còn nợ thành mua, giá 405.000', $$select public.hh86_kho_chuyen_mua(t.op(170), t.lo(133), t.n(100), 405000)$$);
+select t.ok('170 Thành nợ tiền 1.620.000; hết nợ hàng', t.no(100) = 1790000 + 1620000);
+select t.ok('171 Gửi lại: không ghi thêm', (public.hh86_kho_chuyen_mua(t.op(170), t.lo(133), t.n(100), 405000) ->> 'repeat')::boolean and t.no(100) = 3410000);
+select t.blocked_with('172 Không trả hàng vay nữa', 'HH86_STOCK_BORROW_OVER', $$select public.hh86_kho_tra_vay(t.op(171), t.lo(133), 1)$$);
+select t.blocked_with('173 Không chuyển lần nữa', 'HH86_STOCK_BORROW_OVER', $$select public.hh86_kho_chuyen_mua(t.op(171), t.lo(133), t.n(100), 1)$$);
+create temp table giu_ton as select t.ton('T-A') as a;
+select t.runs('174 Ghi nhầm: bỏ', $$select public.hh86_kho_bo(t.op(172), t.op(170), 'Giả')$$);
+select t.ok('175 Hết nợ tiền, lại còn nợ hàng 4 kg, tồn không đổi', t.no(100) = 1790000 and t.ton('T-A') = (select a from giu_ton));
+select t.runs('176 … trả hàng vay 1, chuyển 3 kg thành mua của xưởng 2', $$select public.hh86_kho_tra_vay(t.op(173), t.lo(133), 1), public.hh86_kho_chuyen_mua(t.op(174), t.lo(133), t.n(101), 400000)$$);
+select t.ok('177 Nợ xưởng 2 thêm 1.200.000', t.no(101) = 1825000 and t.no(100) = 1790000);
+select t.runs('178 Sửa giá lô vay đã mua', $$select public.hh86_kho_sua_gia_lo(t.op(175), t.lo(133), 410000, 'Giả')$$);
+select t.ok('179 Tăng 3 × 10.000', t.no(101) = 1855000 and t.khop());
+select t.as_user(:K);
+select t.blocked_with('180 Kế toán không chuyển vay thành mua', 'HH86_NOT_ALLOWED', $$select public.hh86_kho_chuyen_mua(t.op(176), t.lo(133), t.n(100), 1)$$);
+select t.as_admin();
+select t.ok('181 Chạy lại phần tính nợ của mọi lô: không thêm dòng nào', (select count(*) from public.supplier_moves) = (select t.dem('supplier_moves') from (select count(private.supplier_lot_sync(id, t.op(180), 'x', 'lot_fix', private.vn_today(), null)::text) from public.stock_lots) x));
+select t.ok('182 Không lô nào âm, dòng gán lô tổng 0', not exists (select 1 from public.stock_moves where lot_id is not null group by lot_id having sum(qty) < 0) and not exists (select 1 from public.stock_moves where kind = 'assign' group by op_id, for_op having sum(qty) <> 0));
 
 -- 9. Nhật ký, sao lưu, không đụng khách hàng ----------------------------------------------------------------------------------------------
 select t.as_admin();

@@ -40,6 +40,8 @@ create table public.stock_lots (
   created_by   uuid default auth.uid(),
   order_line_id uuid references public.order_lines (id),
   delivery_no  smallint,
+  supplier_id  uuid references public.suppliers (id),
+  constraint stock_lots_supplier check (supplier_id is null or source in ('purchase', 'direct')),
   constraint stock_lots_borrow_party check ((source = 'borrow') = (party is not null)),
   constraint stock_lots_direct check ((source = 'direct') = (order_line_id is not null) and (order_line_id is null) = (delivery_no is null))
 );
@@ -47,6 +49,8 @@ comment on table public.stock_lots is 'Lô thành phẩm. Xuất lô cũ trướ
 comment on column public.stock_lots.source is 'opening: tồn đầu kỳ; purchase: nhập; borrow: hàng vay (party = vay của ai); count: hàng dư lúc đếm khi chưa có lô nào; transfer: chuyển từ loại khác sang; direct: giao thẳng từ xưởng, dành cho đúng dòng đơn order_line_id, lần giao thứ delivery_no; order_return: khách trả hàng của đơn chưa từng trừ kho.';
 create index stock_lots_sku_idx on public.stock_lots (sku, received_on, seq);
 create index stock_lots_line_idx on public.stock_lots (order_line_id) where order_line_id is not null;
+comment on column public.stock_lots.supplier_id is 'Nhập, giao thẳng: của NCC nào; lô này tính vào nợ NCC đó (file 20261222950000). Trống = không theo dõi nợ.';
+create index stock_lots_supplier_idx on public.stock_lots (supplier_id) where supplier_id is not null;
 create index stock_lots_created_by_idx on public.stock_lots (created_by);
 
 create table public.stock_lot_costs (
@@ -72,6 +76,7 @@ language sql immutable set search_path = '' as $$
          ('purchase',      1, 'nhap'),     -- nhập lô
          ('borrow_in',     1, 'vay'),      -- vay hàng
          ('borrow_return', -1, 'vay'),     -- trả hàng vay
+         ('borrow_buy',    0, 'vay'),      -- chuyển hàng vay thành mua: hai dòng ngược nhau trên lô vay, tồn không đổi
          ('spoiled',       -1, 'khac'),    -- hỏng
          ('gift',          -1, 'khac'),    -- biếu
          ('sample',        -1, 'khac'),    -- hàng mẫu
@@ -107,17 +112,20 @@ create table public.stock_moves (
   order_line_id  uuid references public.order_lines (id),
   delivery_no    smallint,
   source_id      uuid,
+  supplier_id    uuid references public.suppliers (id),
   created_at     timestamptz not null default now(),
   created_by     uuid default auth.uid(),
   constraint stock_moves_qty check (qty <> 0 or counted_qty is not null),
   constraint stock_moves_count check (counted_qty is null or (kind = 'count' and qty = 0 and book_qty is not null)),
-  constraint stock_moves_borrow check ((kind = 'borrow_return') = (borrow_lot_id is not null)),
+  constraint stock_moves_borrow check ((borrow_lot_id is null or kind in ('borrow_return', 'borrow_buy')) and (kind <> 'borrow_return' or borrow_lot_id is not null)),
+  constraint stock_moves_supplier check (supplier_id is null or kind in ('supplier_return', 'borrow_buy')),
   constraint stock_moves_assign check (kind <> 'assign' or for_op is not null),
   constraint stock_moves_line check ((kind in ('sale', 'sale_fix', 'sale_undo', 'sale_return', 'return_spoiled')) = (order_line_id is not null)
                                      and (order_line_id is null) = (delivery_no is null))
 );
 comment on table public.stock_moves is 'Biến động kho thành phẩm. Tồn = tổng qty. Không sửa, không xóa; ghi sai thì "Bỏ lần ghi" thêm dòng đối ứng.';
-comment on column public.stock_moves.borrow_lot_id is 'Trả hàng vay: trả cho lần vay (lô vay) nào. Hàng trả thực tế lấy ở lot_id, lô cũ trước.';
+comment on column public.stock_moves.borrow_lot_id is 'Trả hàng vay: trả cho lần vay (lô vay) nào. Hàng trả thực tế lấy ở lot_id, lô cũ trước. Chuyển vay thành mua: dòng trừ số còn nợ mang lô vay ở đây.';
+comment on column public.stock_moves.supplier_id is 'Trả xưởng: trả cho NCC nào. Chuyển vay thành mua: mua của NCC nào.';
 comment on column public.stock_moves.counted_qty is 'Kiểm đếm: số đếm được, trên một dòng qty = 0. book_qty là số tồn trên app lúc đó.';
 comment on column public.stock_moves.order_line_id is 'Dòng máy chủ tự ghi theo đơn: dòng đơn nào. delivery_no: lần giao thứ mấy (đưa về chưa giao rồi giao lại là lần 2).';
 comment on column public.stock_moves.source_id is 'Việc nào làm ra dòng máy chủ tự ghi: đơn, điều chỉnh, hoặc dòng hàng hoàn về. Kiểm đếm có source_id = dòng bù lần đếm do sửa đơn sau khi đếm.';
@@ -127,6 +135,7 @@ create index stock_moves_lot_idx on public.stock_moves (lot_id);
 create index stock_moves_op_idx on public.stock_moves (op_id);
 create index stock_moves_for_op_idx on public.stock_moves (for_op) where for_op is not null;
 create index stock_moves_borrow_idx on public.stock_moves (borrow_lot_id) where borrow_lot_id is not null;
+create index stock_moves_supplier_idx on public.stock_moves (supplier_id) where supplier_id is not null;
 create index stock_moves_day_idx on public.stock_moves (moved_on, sku);
 create index stock_moves_created_by_idx on public.stock_moves (created_by);
 

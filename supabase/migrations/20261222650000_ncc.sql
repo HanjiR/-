@@ -270,13 +270,14 @@ begin
 end $$;
 
 -- 5. Xem ----------------------------------------------------------------------------------------------------------------
-create or replace function public.hh86_ncc_xem() returns table (id uuid, name text, phone text, started_on date, is_active boolean, con_no bigint)
+create or replace function public.hh86_ncc_xem() returns table (id uuid, name text, phone text, started_on date, is_active boolean, con_no bigint, cho_gia bigint)
 language plpgsql stable security definer set search_path = '' as $$
 begin
   if not private.has_role('owner', 'accountant') then
     raise exception 'HH86_NOT_ALLOWED' using errcode = '42501';
   end if;
-  return query select s.id, s.name, s.phone, s.started_on, s.is_active, private.supplier_balance(s.id) from public.suppliers s order by s.is_active desc, lower(s.name), s.id;
+  -- cho_gia: số lô chưa có giá nên chưa tính được vào nợ (hàm ở file 20261222950000).
+  return query select s.id, s.name, s.phone, s.started_on, s.is_active, private.supplier_balance(s.id), private.supplier_waiting(s.id) from public.suppliers s order by s.is_active desc, lower(s.name), s.id;
 end $$;
 
 create or replace function public.hh86_ncc_so(p_supplier uuid)

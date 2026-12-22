@@ -195,8 +195,8 @@ begin
           values (op, h, rop, 'direct_fix', private.vn_today(), r.sku, lid, q, p_source);
         else
           -- Xưởng giao nhầm sang sản phẩm khác: lô riêng, chưa có giá vốn.
-          insert into public.stock_lots (sku, source, received_on, order_line_id, delivery_no)
-          values (r.sku, 'direct', private.vn_today(), r.line_id, no) returning id into lid;
+          insert into public.stock_lots (sku, source, received_on, order_line_id, delivery_no, supplier_id)
+          values (r.sku, 'direct', private.vn_today(), r.line_id, no, d.supplier_id) returning id into lid;
           insert into public.stock_moves (op_id, op_hash, kind, moved_on, sku, lot_id, qty, source_id)
           values (op, h, 'direct_in', private.vn_today(), r.sku, lid, q, p_source);
         end if;
@@ -295,7 +295,7 @@ create trigger zz_stock_upd after update on public.returned_goods
 
 -- 6. Giao thẳng từ xưởng ------------------------------------------------------------------------------------------------
 -- Một lần ghi: nhập lô dành riêng cho dòng đơn, rồi chuyển đơn sang Đã giao (đúng phần tiền như bấm nút Đã giao). Được cả hai hoặc không gì cả.
---   p_lines: [{"line_id", "cost", "expires_on"}]; cả số lượng của dòng đi thẳng. Dòng không có trong danh sách thì lấy hàng trong kho như thường.
+--   p_lines: [{"line_id", "cost", "expires_on", "supplier_id"}]; cả số lượng của dòng đi thẳng. Dòng không có trong danh sách thì lấy hàng trong kho như thường.
 create or replace function public.hh86_kho_giao_thang(p_op uuid, p_order uuid, p_lines jsonb, p_note text default null) returns json
 language plpgsql security definer set search_path = '' as $$
 declare h text := private.stock_hash('giao_thang', p_order::text, p_lines::text, p_note); nt text; o public.orders; no smallint; x record; lid uuid; td date := private.vn_today();
@@ -313,7 +313,7 @@ begin
   perform 1 from public.order_lines l where l.order_id = p_order order by l.id for update;
   perform private.stock_order_lock(p_order);
   no := private.stock_delivery_no(p_order);
-  for x in select (e ->> 'line_id')::uuid as line_id, (e ->> 'cost')::bigint as cost, (e ->> 'expires_on')::date as exp, l.sku, l.qty_ordered,
+  for x in select (e ->> 'line_id')::uuid as line_id, (e ->> 'cost')::bigint as cost, (e ->> 'expires_on')::date as exp, (e ->> 'supplier_id')::uuid as ncc, l.sku, l.qty_ordered,
                   s.sku as co_kho from jsonb_array_elements(p_lines) e
              left join public.order_lines l on l.id = (e ->> 'line_id')::uuid and l.order_id = p_order and l.removed_at is null
              left join public.stock_products s on s.sku = l.sku order by l.sku collate "C", l.id loop
@@ -329,8 +329,8 @@ begin
     if x.exp < td then
       raise exception 'HH86_STOCK_EXPIRY';
     end if;
-    insert into public.stock_lots (sku, source, received_on, expires_on, note, order_line_id, delivery_no)
-    values (x.sku, 'direct', td, x.exp, nt, x.line_id, no) returning id into lid;
+    insert into public.stock_lots (sku, source, received_on, expires_on, note, order_line_id, delivery_no, supplier_id)
+    values (x.sku, 'direct', td, x.exp, nt, x.line_id, no, private.stock_supplier(x.ncc)) returning id into lid;
     insert into public.stock_lot_costs (lot_id, unit_cost, op_id, op_hash) values (lid, x.cost, p_op, h);
     insert into public.stock_moves (op_id, op_hash, kind, moved_on, sku, lot_id, qty, reason) values (p_op, h, 'direct_in', td, x.sku, lid, x.qty_ordered, nt);
   end loop;

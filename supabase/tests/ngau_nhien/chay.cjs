@@ -668,7 +668,7 @@ async function worker(db, n, seed0, outFile) {
   const pg = new PG(db), res = { seqs: 0, steps: 0, rejected: 0, sigs: {}, errs: {}, ops: {} };
   pg.pg2 = new PG(db);          // phiên thứ hai cho thao tác đồng thời
   // Bước 2 kho (22/12/2026): thêm cơ sở dữ liệu song song có kho (tên thêm "_k"), xem kho_doi.cjs.
-  const kk = [], so = { lech: [], lenh: 0, thang: 0, ma: new Map(), batHet: false };
+  const kk = [], so = { lech: [], lenh: 0, thang: 0, ma: new Map(), batHet: false, ncc: [null], nccDon: {} };
   if (process.env.HH86_NN_KHO) { const { noi, Kho } = require("./kho_doi.cjs"); kk.push(new PG(db + "_k"), new PG(db + "_k"));
     noi(pg, kk[0], so); noi(pg.pg2, kk[1], so); pg.kho = new Kho(kk[0], so); }
   for (let i = 0; i < n; i++) {

@@ -26,12 +26,12 @@ const goi = async (p, s) => JSON.parse(await p.chay(`select public.t_goi($q$${s}
 
 console.log("== A. Phần tiền không đổi");
 { const HAM = `select md5(string_agg(pg_get_functiondef(p.oid) || coalesce(p.proacl::text, ''), '|' order by p.oid::regprocedure::text)) || ' ' || count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname in ('public', 'private') and p.prokind = 'f' and p.proname not like 'stock\\_%' and p.proname not like 'hh86\\_kho\\_%' and p.proname <> 'hh86_sao_luu_xuat' and p.proname not like 't\\_%'`;   // t_… là hàm của dữ liệu giả
+    where n.nspname in ('public', 'private') and p.prokind = 'f' and p.proname not like 'stock\\_%' and p.proname not like 'hh86\\_kho\\_%' and p.proname not like 'supplier\\_%' and p.proname not like 'hh86\\_ncc\\_%' and p.proname <> 'hh86_sao_luu_xuat' and p.proname not like 't\\_%'`;   // t_… là hàm của dữ liệu giả
   const COT = `select md5(string_agg(c.relname || a.attname || format_type(a.atttypid, a.atttypmod) || a.attnotnull || coalesce(pg_get_expr(d.adbin, d.adrelid), ''), '|' order by c.relname, a.attnum)) || ' ' || count(*)
-    from pg_class c join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped left join pg_attrdef d on d.adrelid = c.oid and d.adnum = a.attnum where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'v') and c.relname not like 'stock\\_%'`;
-  const CHOT = `select string_agg(c.relname || '.' || t.tgname || ' ' || md5(pg_get_triggerdef(t.oid)), E'\\n' order by c.relname, t.tgname) from pg_trigger t join pg_class c on c.oid = t.tgrelid where not t.tgisinternal and c.relname not like 'stock\\_%'`;
-  const LUAT = `select md5(string_agg(p::text, '|' order by tablename, policyname)) || ' ' || count(*) from pg_policies p where tablename not like 'stock\\_%'`;
-  const RB = `select md5(string_agg(conrelid::regclass || conname || pg_get_constraintdef(oid), '|' order by conrelid::regclass::text, conname)) || ' ' || count(*) from pg_constraint where conrelid <> 0 and conrelid::regclass::text not like 'stock\\_%' and conrelid::regclass::text not like 'public.stock\\_%'`;
+    from pg_class c join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped left join pg_attrdef d on d.adrelid = c.oid and d.adnum = a.attnum where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'v') and c.relname not like 'stock\\_%' and c.relname not like 'supplier%'`;
+  const CHOT = `select string_agg(c.relname || '.' || t.tgname || ' ' || md5(pg_get_triggerdef(t.oid)), E'\\n' order by c.relname, t.tgname) from pg_trigger t join pg_class c on c.oid = t.tgrelid where not t.tgisinternal and c.relname not like 'stock\\_%' and c.relname not like 'supplier%'`;
+  const LUAT = `select md5(string_agg(p::text, '|' order by tablename, policyname)) || ' ' || count(*) from pg_policies p where tablename not like 'stock\\_%' and tablename not like 'supplier%'`;
+  const RB = `select md5(string_agg(conrelid::regclass || conname || pg_get_constraintdef(oid), '|' order by conrelid::regclass::text, conname)) || ' ' || count(*) from pg_constraint where conrelid <> 0 and conrelid::regclass::text not like 'supplier%' and conrelid::regclass::text not like 'public.supplier%' and conrelid::regclass::text not like 'stock\\_%' and conrelid::regclass::text not like 'public.stock\\_%'`;
   for (const [ten, s] of [["Mọi hàm (trừ hàm sao lưu) giống từng chữ, quyền gọi như cũ, gồm orders_after", HAM], ["Cột của mọi bảng cũ", COT], ["Quyền xem, ghi từng dòng của mọi bảng cũ", LUAT], ["Ràng buộc của mọi bảng cũ", RB]]) { const a = q("truoc_kho", s), b = q("goc", s); ok(ten, a === b && !a.endsWith(" 0"), a + " / " + b); }
   const a = new Set(q("truoc_kho", CHOT).split("\n")), b = q("goc", CHOT).split("\n"), them = b.filter(x => !a.has(x));
   const CHO = ["order_adjustments.zz_stock_ins", "order_adjustments.zz_stock_upd", "orders.zz_stock", "products.c_stock_unit", "returned_goods.zz_stock_ins", "returned_goods.zz_stock_upd"];
@@ -129,6 +129,17 @@ console.log("== B3. Hai người cùng ghi sổ NCC");
   const D0 = q(d, `select id from public.supplier_moves where op_id = '${id(5001)}'`); await goi(p1, `public.hh86_ncc_bo('${id(5015)}', ${D0}, 'Giả')`);
   r = await cung(`public.hh86_ncc_dau_ky('${id(5016)}', '${N}', 300000, 'Giả')`, `public.hh86_ncc_dau_ky('${id(5017)}', '${N}', 300000, 'Giả')`); ok("Hai người cùng ghi nợ đầu kỳ: chỉ một", r[0].ok && !r[1].ok && r[1].err === "HH86_NCC_OPENING_EXISTS" && no() === "200000", JSON.stringify(r));
   r = await cung(`public.hh86_ncc_them('${id(5018)}', 'Xưởng B', null, private.vn_today(), 0)`, `public.hh86_ncc_them('${id(5019)}', 'xưởng b', null, private.vn_today(), 0)`); ok("Hai người cùng thêm một NCC: chỉ một", r[0].ok && !r[1].ok && r[1].err === "HH86_NCC_NAME_EXISTS", JSON.stringify(r));
+  // Nối với kho: số nợ sau mỗi lần phải đúng dù hai việc trên cùng một lô chạy sát nhau.
+  const N2 = r[0].v.supplier_id, no2 = () => q(d, `select private.supplier_balance('${N2}')`), lo = m => q(d, `select lot_id from public.stock_moves where op_id = '${id(m)}' and kind in ('purchase', 'borrow_in') limit 1`);
+  const nhap = (m, a) => `public.hh86_kho_nhap_lo('${id(m)}', 'G-1', ${a}, 100000, null, null, null, '${N2}')`;
+  r = await cung(nhap(5030, 10), nhap(5030, 10)); ok("Nhập lô có NCC, gửi hai lần cùng lúc: nợ một lần", r[0].ok && r[1].ok && no2() === "1000000", JSON.stringify(r) + no2());
+  const A = lo(5030);
+  r = await cung(`public.hh86_kho_tra_xuong('${id(5031)}', '${A}', 4, 'Giả')`, `public.hh86_kho_sua_gia_lo('${id(5032)}', '${A}', 90000, 'Giả')`); ok("Người trả xưởng, người sửa giá cùng một lô: nợ 6 × 90.000", r[0].ok && r[1].ok && no2() === "540000", JSON.stringify(r) + no2());
+  r = await cung(`public.hh86_kho_sua_gia_lo('${id(5033)}', '${A}', 80000, 'Giả')`, `public.hh86_kho_bo('${id(5034)}', '${id(5031)}', 'Giả')`); ok("Người sửa giá, người bỏ lần trả: nợ 10 × 80.000", r[0].ok && r[1].ok && no2() === "800000", JSON.stringify(r) + no2());
+  r = await cung(nhap(5035, 1), `public.hh86_ncc_ghi('${id(5036)}', '${N2}', 'payment', 100000, null, 'cash')`); ok("Người nhập hàng, người trả tiền cùng một NCC: không mất dòng nào", r[0].ok && r[1].ok && no2() === "800000", JSON.stringify(r) + no2());
+  await goi(p1, `public.hh86_kho_vay('${id(5037)}', 'G-1', 3, 'Quán giả')`); const V = lo(5037), mua = m => `public.hh86_kho_chuyen_mua('${id(m)}', '${V}', '${N2}', 50000)`;
+  r = await cung(mua(5038), mua(5039)); ok("Hai người cùng chuyển một lần vay thành mua: chỉ một", r[0].ok && !r[1].ok && r[1].err === "HH86_STOCK_BORROW_OVER" && no2() === "950000", JSON.stringify(r) + no2());
+  r = await cung(`public.hh86_kho_bo('${id(5040)}', '${id(5038)}', 'Giả')`, `public.hh86_kho_bo('${id(5041)}', '${id(5038)}', 'Giả')`); ok("Hai người cùng bỏ lần chuyển đó: bỏ một lần", r[0].ok && !r[1].ok && r[1].err === "HH86_STOCK_VOIDED" && no2() === "800000", JSON.stringify(r) + no2());
   p1.dong(); p2.dong(); }
 
 console.log("== C. Chuỗi ngẫu nhiên so với mô hình độc lập");

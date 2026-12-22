@@ -1,6 +1,6 @@
 # Công nợ nhà cung cấp: thiết kế (chủ DUYỆT 22/12/2026)
 
-**N1 đã viết và thử trên máy chủ tạm, chưa chạy lên bản thử hay bản chính.** Chưa có màn hình (N3). Số trong ví dụ là số giả. "NCC" là xưởng giao hàng cho mình, sau này là nơi bán nguyên liệu.
+**N1 và N2 đã viết và thử trên máy chủ tạm, chưa chạy lên bản thử hay bản chính.** Chưa có màn hình (N3). Số trong ví dụ là số giả. "NCC" là xưởng giao hàng cho mình, sau này là nơi bán nguyên liệu.
 
 ## 1. Việc gì làm đổi nợ NCC
 
@@ -68,7 +68,7 @@ Bảng lô thêm một ô "NCC". Dòng nợ do máy chủ ghi **cùng lúc** v�
 | Bước | Làm | Bài thử chính |
 |---|---|---|
 | N1 | Hai bảng, quyền, sao lưu; nợ đầu kỳ, ghi tay, trả tiền, bỏ dòng | Nợ = tổng các dòng; bấm hai lần, hai người cùng ghi; bán hàng không xem được |
-| N2 | Nối với kho: nhập, giao thẳng, trả xưởng, sửa giá, bỏ lần ghi | Từng dòng của bảng mục 1; chuỗi ngẫu nhiên so với cách tính độc lập; **nợ khách, thu, lãi không đổi một đồng** |
+| N2 | Nối với kho: nhập, giao thẳng, trả xưởng, sửa giá, bỏ lần ghi, chuyển vay thành mua | Từng dòng của bảng mục 1; chuỗi ngẫu nhiên so với cách tính độc lập; **nợ khách, thu, lãi không đổi một đồng** |
 | N3 | Màn NCC; dòng "Trả NCC" ở đối chiếu tuần | Điện thoại 390px; tiền ra khớp tổng tiền đã trả |
 
 ## Đã chốt (chủ DUYỆT 22/12/2026, cả 6 đề xuất)
@@ -89,5 +89,15 @@ Quy tắc "nợ NCC = tổng các dòng trong sổ NCC" đã ghi vào `docs/quy-
 - **Hai NCC không được trùng tên**, không phân biệt chữ hoa.
 - **Ẩn NCC** chỉ để gọn danh sách; nợ vẫn tính, vẫn ghi được.
 - **Tháng đã chốt lãi** vẫn ghi lùi ngày trả NCC được, vì khoản này không vào lãi.
+
+## N2: những điểm rõ thêm
+
+- **Nợ của một lô = làm tròn((đã nhận − đã trả) × giá lô đang dùng).** Mỗi việc chỉ ghi phần chênh, nên trả lắt nhắt hết lô vẫn về đúng 0.
+- **Không chọn NCC** khi nhập hay giao thẳng thì không ai bị ghi nợ. Lô có NCC thì chỉ trả được cho đúng NCC đó.
+- **Chọn nhầm NCC:** bỏ lần nhập rồi nhập lại. Lô đã bán bớt, hoặc đã đếm kho sau đó, thì không bỏ được: ghi điều chỉnh ở cả hai NCC, có lý do.
+- **Lô nhập trước ngày bắt đầu của NCC** không tạo nợ, nhưng trả lô đó cho xưởng thì vẫn giảm nợ.
+- **Dòng nợ theo lô** không bỏ được ở sổ NCC; phải sửa ở kho, để kho và nợ luôn khớp.
+- **Chuyển vay thành mua** lấy cả phần hàng còn nợ của lần vay đó, tồn không đổi; giá vốn của lô vay thành giá mua. Bỏ được: hết nợ tiền, lại còn nợ hàng, nhưng giá lô giữ nguyên giá vừa nhập.
+- **Giao thẳng rồi đưa về chưa giao:** vẫn nợ xưởng. Hàng chưa từng tới thì bỏ phần nhập, nợ tự giảm.
 
 **Rõ thêm từ kho bước 2:** giao thẳng mà xưởng giao thiếu hoặc ghi sai số thì số nhận của lô đổi theo, nên nợ NCC cũng đổi theo đúng số thật nhận.

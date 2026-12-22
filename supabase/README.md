@@ -24,7 +24,7 @@
 - `tests/quyen_maintain_kiem_thu.sql`: bộ kiểm thử thu hồi quyền MAINTAIN (migration `20261221100000_thu_hoi_maintain.sql`, 19/12/2026): anon và authenticated không còn MAINTAIN ở bảng nào trong `public`, quyền mặc định của postgres không cấp lại, bảng mới tạo không tự có, quyền đọc/ghi cấp bảng giữ đúng danh sách 33 bảng/bảng xem (4 mục; PostgreSQL dưới 17 tự đạt mục 1–3). Không phụ thuộc dữ liệu có sẵn.
 - `tests/kho_kiem_thu.sql`: bộ kiểm thử kho thành phẩm bước 1 (22/12/2026): tồn đầu, nhập lô, vay/trả, trả xưởng, chuyển loại, xuất khác, kiểm đếm, giá lô, bỏ lần ghi, quyền từng vai trò, nhật ký, sao lưu (154 mục).
 - `tests/kho_don_kiem_thu.sql`: kho bước 2 (22/12/2026): từng dòng của bảng mục 1 trong `docs/kho-thanh-pham.md`, đơn cũ, giao thẳng từ xưởng, sửa đơn sau khi đếm, câu hỏi hàng về kho, quyền (206 mục).
-- `tests/ncc_kiem_thu.sql`: công nợ nhà cung cấp (22/12/2026).
+- `tests/ncc_kiem_thu.sql`: công nợ nhà cung cấp N1, N2 (22/12/2026), 144 mục. Hai người cùng ghi: `tests/kho/chay.sh`; chuỗi ngẫu nhiên so với mô hình nợ độc lập: `HH86_NN_KHO=1 bash supabase/tests/ngau_nhien/chay.sh`.
 - `tests/kho/chay.sh`: kho trên cụm tạm: phần tiền không đổi, hai người ghi hoặc cùng giao, chuỗi ngẫu nhiên, đo thời gian bấm Đã giao, sao lưu rồi khôi phục.
 - `HH86_NN_KHO=1 bash tests/ngau_nhien/chay.sh 25 4 1`: cùng một chuỗi việc trên hai cơ sở dữ liệu tạm, một có kho, một không: nợ, thu, lãi, phiếu phải giống từng đồng; số kho so với mô hình riêng (`ngau_nhien/kho_doi.cjs`).
 - `tests/phan1_kiem_thu.sql`: bộ kiểm thử bảng lần liên hệ và quyền của từng vai trò (chủ, kế toán, bán hàng A/B, marketing, chưa đăng nhập). Cả hai bộ thử chạy trong một giao dịch rồi `ROLLBACK` ở cuối, nên không để lại dữ liệu. Chỉ chạy trên cơ sở dữ liệu thử có dữ liệu giả.
@@ -67,6 +67,7 @@
 | `20261222700000_kho_bang.sql` | Kho bước 1a, chủ DUYỆT 22/12/2026: năm bảng `stock_products`, `stock_lots`, `stock_lot_costs`, `stock_moves`, `stock_reviews`; chủ, kế toán xem; không ai ghi thẳng; sao lưu 35 bảng. **Chưa chạy lên bản thử, bản chính** |
 | `20261222800000_kho_ghi.sql` | Kho bước 1b: các hàm `hh86_kho_*`, chỉ chủ ghi; `hh86_kho_ton` cho bán hàng xem số tồn. Gồm trả hàng cho xưởng, chuyển loại (chủ duyệt thêm 22/12/2026). **Chưa chạy lên bản thử, bản chính** |
 | `20261222900000_kho_don.sql` | Kho bước 2, chủ duyệt 22/12/2026: năm chốt `zz_stock*` trên đơn, điều chỉnh, hàng hoàn về (chạy sau phần tiền, chỉ đọc đơn); hàm `hh86_kho_giao_thang` (chủ), `hh86_kho_don` xem giá vốn theo lô của đơn (chủ, kế toán); `hh86_kho_can_xem` danh sách "Hàng có về kho không?" (chủ, kế toán), `hh86_kho_tra_loi` trả lời (chủ). `orders_after` và mọi hàm tiền không đổi. **Chưa chạy lên bản thử, bản chính** |
+| `20261222950000_ncc_kho.sql` | Công nợ NCC bước N2 (22/12/2026): mỗi dòng kho nhận, trả xưởng, sửa số nhận, chuyển vay thành mua, bỏ lần ghi hoặc giá lô mới thì sổ NCC tự ghi phần chênh, trong cùng giao dịch. **Chưa chạy lên bản thử, bản chính** |
 | `ban-chay-thu/chep_bu_gia_von_20261206.sql` | CHỈ bản chạy thử: chép bù giá vốn cho dòng đơn cũ theo giá vốn tại ngày đặt; đơn cũ đã giao coi như đã duyệt lãi. Không chạy trên dự án chính thức. |
 
 ## Dữ liệu giả (chỉ cho project chạy thử)

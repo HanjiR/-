@@ -21,7 +21,7 @@ $CDB goc
 P="sudo -u postgres psql -X -q -h $DATA -p $PORT -d goc -v ON_ERROR_STOP=1"
 $P < "$ROOT/supabase/tests/dong_thoi/stub_supabase.sql" >/dev/null 2>&1
 for f in "$ROOT"/supabase/migrations/*.sql; do
-  if [ "$(basename "$f")" = 20261222700000_kho_bang.sql ]; then $CDB -T goc truoc_kho; fi
+  if [ "$(basename "$f")" = 20261222650000_ncc.sql ]; then $CDB -T goc truoc_kho; fi
   $P < "$f" >/dev/null 2>&1 || { echo "LỖI dựng: $(basename "$f")"; exit 2; }; done
 $CDB -T goc khoi_phuc
 $P < "$ROOT/supabase/tests/dong_thoi/du_lieu_gia.sql" >/dev/null
