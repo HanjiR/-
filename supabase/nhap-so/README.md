@@ -76,8 +76,7 @@ Cùng một ngày, máy chủ ghi theo thứ tự: cọc, giao đơn, thu tiền
   - Ba số này phải lấy từ sao kê hoặc sổ, **không cộng lại từ chính tab App_ThuTien**, thì mới phát hiện được dòng chép trùng.
 - `sai_so`: số đồng được phép lệch (số PTKD làm tròn đến 10.000 đ thì ghi `5000`).
 - Phải thu của máy chủ **gồm cả khoản thu thêm** chưa thu.
-
-- Dòng **sau** `den_ngay` không có số PTKD để so, chỉ được so với mô hình. `den_ngay` càng sát ngày nhập càng tốt.
+- **Nhập thật: mọi đơn đã giao và mọi khoản tiền phải có ngày không sau `den_ngay`.** Dòng sau đó không có số nào để so, chép thừa vẫn "khớp". Có dòng nào thì xin PTKD chốt lại số. Chạy thử thì chỉ báo có bao nhiêu dòng.
 
 ## Cách chạy
 

@@ -34,8 +34,11 @@ const BASE = {
     "C1,coc,30/11/2026,KH-B,500000,chuyen_khoan,D3,,,,GD-9",
     "T3,thu,19/12/2026,KH-B,936000,tien_mat,,,,,GD-11"],              // D3 còn 109.000
 };
-// Đến 18/12: tiền hàng 250.000 + 280.000 + 1.000.000 = 1.530.000; vốn 125.000 + 200.000 + 500.000 = 825.000; nợ 150.000 + 1.045.000 = 1.195.000 (nợ đầu kỳ đã hết)
-const PT = { den_ngay: "18/12/2026", tien_hang: 1530000, gia_von: 825000, lai_gop: 705000, phai_thu: 1195000, phai_thu_gom_no_dau_ky: true, da_thu: 680000, coc_con: 500000, tra_truoc: 0, sai_so: 0 };   // đã thu = T1 + T2, không gồm cọc
+// Đến 20/12 (hết sổ): tiền hàng 250.000 + 280.000 + 1.000.000 + 100.000 = 1.630.000; vốn 125.000 + 200.000 + 500.000 + 50.000 = 875.000;
+// nợ D1 150.000 + D3 109.000 + D4 100.000 = 359.000 (nợ đầu kỳ đã hết); đã thu T1 + T2 + T3, không gồm cọc
+const PT = { den_ngay: "20/12/2026", tien_hang: 1630000, gia_von: 875000, lai_gop: 755000, phai_thu: 359000, phai_thu_gom_no_dau_ky: true, da_thu: 1616000, coc_con: 500000, tra_truoc: 0, sai_so: 0 };
+// Đến 18/12 (giữa sổ, chưa có T3 và D4): nợ 150.000 + 1.045.000
+const PT18 = { ...PT, den_ngay: "18/12/2026", tien_hang: 1530000, gia_von: 825000, lai_gop: 705000, phai_thu: 1195000, da_thu: 680000 };
 let dn = 0;
 const write = tabs => { const d = path.join(TMP, "so" + ++dn); fs.mkdirSync(d); for (const [k, v] of Object.entries(tabs)) fs.writeFileSync(path.join(d, k + ".csv"), v.join("\n") + "\n"); return d; };
 const edit = (tab, from, to) => { const t = structuredClone(BASE); const i = t[tab].findIndex(x => x.includes(from)); if (i < 0) throw new Error("không thấy " + from); t[tab][i] = t[tab][i].replace(from, to); return t; };
@@ -45,12 +48,13 @@ const jf = o => { const f = path.join(TMP, `pt${++dn}.json`); fs.writeFileSync(f
 const gen = (tabs, pt, ...f) => { const ra = path.join(TMP, `s${++dn}.sql`); const r = cli("sql", "--vao", write(tabs), "--ptkd", jf(pt), "--ra", ra, ...f); return { ...r, sql: r.ok ? fs.readFileSync(ra, "utf8") : "", ra }; };
 
 console.log("== A. Chạy thử (luôn hủy)");
-const thu = gen(BASE, PT); ok("Sổ giả hợp lệ, viết được SQL chạy thử", thu.ok, thu.out);
+const thu = gen(BASE, PT18); ok("Sổ giả hợp lệ, viết được SQL chạy thử", thu.ok, thu.out);
 ok("Tệp SQL chỉ chủ máy đọc được (0600)", (fs.statSync(thu.ra).mode & 0o777) === 0o600);
 const d1 = fresh(), fp0 = q(d1, FP), sq0 = q(d1, SEQ);
 let r = psql(d1, thu.sql);
 ok("Chạy thử: đi hết mọi đối chiếu rồi tự hủy", !r.ok && r.err.includes("HH86_NHAP_THU_XONG_DA_HUY"), r.err);
 ok("Chạy thử báo khớp cả 7 số PTKD", (r.err.match(/"khop"\s*:\s*true/g) || []).length === 7 && !/"khop"\s*:\s*false/.test(r.err), r.err);
+ok("Chạy thử: báo số dòng nằm sau ngày chốt", /LƯU Ý: 1 đơn đã giao và 1 khoản tiền có ngày sau ngày chốt PTKD 18\/12\/2026 \(muộn nhất 20\/12\/2026\)/.test(thu.out), thu.out);
 ok("Chạy thử không để lại dòng nào", q(d1, FP) === fp0);
 ok("Chạy thử không làm nhảy bộ đếm số đơn", q(d1, SEQ) === sq0, q(d1, SEQ));
 
@@ -93,18 +97,24 @@ sai("Đơn bị áp thu thêm 4,5%: không lưu", that.sql.replace("'draft', 0, 
   const x = gen(edit("App_NoDauKy", "300.000", "1.000.000"), { ...PT, phai_thu_gom_no_dau_ky: null }); r = psql(d2, x.sql);
   ok("Chưa biết: chạy thử báo cả hai cách tính", /phai_thu_neu_da_gom_no_dau_ky/.test(r.err) && /phai_thu_neu_chua_gom_no_dau_ky/.test(r.err) && r.err.includes("DA_HUY"), r.err);
   const v = k => Number((r.err.match(new RegExp(`${k}"[^}]*?"may_chu"\\s*:\\s*(\\d+)`)) || [])[1]);
-  ok("Hai cách tính: gồm nợ đầu kỳ 1.895.000, không gồm 1.295.000", v("phai_thu_neu_da_gom_no_dau_ky") === 1895000 && v("phai_thu_neu_chua_gom_no_dau_ky") === 1295000, r.err); }
+  ok("Hai cách tính: gồm nợ đầu kỳ 1.059.000, không gồm 459.000", v("phai_thu_neu_da_gom_no_dau_ky") === 1059000 && v("phai_thu_neu_chua_gom_no_dau_ky") === 459000, r.err); }
 { // Mục 8: gọi thẳng buildSql
-  const T = readTabs(write(BASE)), pt = { ...PT, den_ngay: "2026-12-18" }, thu = o => { try { buildSql(buildBook(T, o.sach), o.sql); return "có SQL"; } catch (e) { if (!(e instanceof NhapLoi)) throw e; return e.message; } };
+  const T = readTabs(write(BASE)), pt = { ...PT, den_ngay: "2026-12-20" }, thu = o => { try { buildSql(buildBook(T, o.sach), o.sql); return "có SQL"; } catch (e) { if (!(e instanceof NhapLoi)) throw e; return e.message; } };
   ok("Hàm tạo SQL: có PTKD mà sổ không có ngày chốt thì từ chối", /khác ngày PTKD/.test(thu({ sach: { batDau: bd }, sql: { real: true, ptkd: { ...pt, tien_hang: 999999 } } })));
-  ok("Hàm tạo SQL: ngày chốt khác ngày PTKD thì từ chối", /khác ngày PTKD/.test(thu({ sach: { batDau: bd, checkDate: "2026-12-17" }, sql: { ptkd: pt } })));
+  ok("Hàm tạo SQL: ngày chốt khác ngày PTKD thì từ chối", /khác ngày PTKD/.test(thu({ sach: { batDau: bd, checkDate: "2026-12-19" }, sql: { ptkd: pt } })));
   { const sai = [{ batDau: bd, checkDate: "25/11/2026" }, { batDau: BD }, { batDau: bd, checkDate: "2026-11-31" }, { batDau: bd, checkDate: "2026-11-25 " }, { batDau: bd, checkDate: "" }].map(s => thu({ sach: s, sql: {} }));
     ok("Dựng sổ: ngày sai dạng (25/11/2026, 31/11, thừa khoảng trắng, rỗng) đều bị từ chối", sai.every(x => /yyyy-mm-dd/.test(x)), sai); }
   ok("Hàm tạo SQL: ngày PTKD sai dạng, dù trùng nhau, bị từ chối", /yyyy-mm-dd/.test((() => { const B = buildBook(T, { batDau: bd, checkDate: "2026-12-18" }); B.checkDate = "18/12/2026"; try { buildSql(B, { ptkd: { ...pt, den_ngay: "18/12/2026" } }); return "có SQL"; } catch (e) { return e.message; } })()));
-  ok("Hàm tạo SQL: nhập thật không có PTKD thì từ chối", /phải có số PTKD/.test(thu({ sach: { batDau: bd, checkDate: "2026-12-18" }, sql: { real: true } })));
-  ok("Đối chứng: ngày chốt trùng ngày PTKD thì tạo được", thu({ sach: { batDau: bd, checkDate: "2026-12-18" }, sql: { real: true, ptkd: pt } }) === "có SQL"); }
+  ok("Hàm tạo SQL: nhập thật không có PTKD thì từ chối", /phải có số PTKD/.test(thu({ sach: { batDau: bd, checkDate: "2026-12-20" }, sql: { real: true } })));
+  ok("Đối chứng: ngày chốt trùng ngày PTKD thì tạo được", thu({ sach: { batDau: bd, checkDate: "2026-12-20" }, sql: { real: true, ptkd: pt } }) === "có SQL"); }
 for (const k of ["da_thu", "coc_con", "tra_truoc"]) { const x = gen(BASE, { ...PT, [k]: null }, "--that"); ok(`Chưa có số ${k}: không cho nhập thật`, !x.ok && x.out.includes(`chưa có ${k}`), x.out); }
-{ r = psql(d2, gen(BASE, { ...PT, da_thu: null, coc_con: null, tra_truoc: null }).sql); ok("Chưa có ba số tiền thu: chạy thử vẫn in số máy chủ", /"da_thu"[^}]*"may_chu"\s*:\s*680000/.test(r.err) && /"coc_con"[^}]*"may_chu"\s*:\s*500000/.test(r.err) && /"tra_truoc"[^}]*"may_chu"\s*:\s*0/.test(r.err), r.err); }
+{ r = psql(d2, gen(BASE, { ...PT, da_thu: null, coc_con: null, tra_truoc: null }).sql); ok("Chưa có ba số tiền thu: chạy thử vẫn in số máy chủ", /"da_thu"[^}]*"may_chu"\s*:\s*1616000/.test(r.err) && /"coc_con"[^}]*"may_chu"\s*:\s*500000/.test(r.err) && /"tra_truoc"[^}]*"may_chu"\s*:\s*0/.test(r.err), r.err); }
+{ // Codex 55992f8: khoản ghi thừa nằm sau ngày chốt thì cả 7 số vẫn khớp, nên nhập thật phải không có dòng nào sau ngày chốt
+  const x = gen(BASE, PT18, "--that"); ok("Có đơn và khoản tiền sau ngày chốt: không cho nhập thật, dù 7 số đều khớp", !x.ok && /1 đơn đã giao và 1 khoản tiền có ngày sau ngày chốt.*chưa được nhập thật/.test(x.out), x.out);
+  const t = structuredClone(BASE); t.App_DonHang = t.App_DonHang.filter(l => !l.startsWith("D4,")); t.App_ThuTien = t.App_ThuTien.filter(l => !l.startsWith("T3,"));
+  const y = gen(t, PT18, "--that"); ok("Bỏ hai dòng đó (đơn chưa giao đặt sau ngày chốt thì không sao): nhập thật được", y.ok, y.out);
+  t.App_ThuTien.push("C9,coc,19/12/2026,KH-C,1000,tien_mat,D5,,,,GD-40"); const z = gen(t, PT18, "--that"); ok("Chỉ một khoản cọc sau ngày chốt cũng không cho nhập thật", !z.ok && /0 đơn đã giao và 1 khoản tiền/.test(z.out), z.out);
+  const T = readTabs(write(BASE)); let e = ""; try { buildSql(buildBook(T, { batDau: bd, checkDate: "2026-12-18" }), { real: true, ptkd: { ...PT18, den_ngay: "2026-12-18" } }); } catch (l) { e = l.message; } ok("Gọi thẳng hàm tạo SQL cũng bị chặn", /chưa được nhập thật/.test(e), e); }
 sai("Bảng đối chiếu rỗng: không lưu", that.sql.replace("k(muc, so_ptkd, may_chu, chac);", "k(muc, so_ptkd, may_chu, chac) where false;"), "HH86_NHAP_THIEU_DOI_CHIEU");
 sai("Bảng đối chiếu thiếu một dòng: không lưu", that.sql.replace("k(muc, so_ptkd, may_chu, chac);", "k(muc, so_ptkd, may_chu, chac) where k.muc <> 'phai_thu';"), "HH86_NHAP_THIEU_DOI_CHIEU");
 ok("Nhập thật mà không có số PTKD: từ chối", !cli("sql", "--vao", write(BASE), "--ra", path.join(TMP, "x.sql"), "--that").ok);
@@ -164,7 +174,7 @@ bad("Loại hoàn tiền chưa có", edit("App_ThuTien", "T2,thu", "T2,hoan"), /
 bad("Cọc ghi sau khi đơn đã giao", edit("App_ThuTien", "coc,30/11/2026", "coc,02/12/2026"), /cọc cho đơn đã giao/);
 bad("Nợ đầu kỳ đúng ngày bắt đầu sổ", edit("App_NoDauKy", "01/11/2026,10/11/2026", "20/11/2026,25/11/2026"), /ngay_phat_sinh phải trước ngày bắt đầu sổ/);
 bad("Nợ đầu kỳ 20/12 của khách chưa có giao dịch nào (Codex mục 3)", (() => { const t = structuredClone(BASE); t.App_KhachHang.push("KH-D,Khách Mẫu D,nha_hang,,,"); t.App_NoDauKy.push("NO-2,KH-D,300000,20/12/2026,21/12/2026,zalo,giả,"); return t; })(), /App_NoDauKy dòng 3: ngay_phat_sinh phải trước/);
-{ const x = (b, pt) => cli("kiem", "--vao", write(BASE), "--bat-dau-so", b, ...(pt ? ["--ptkd", jf(PT)] : []));
+{ const x = (b, pt) => cli("kiem", "--vao", write(BASE), "--bat-dau-so", b, ...(pt ? ["--ptkd", jf(PT18)] : []));
   ok("Không khai ngày bắt đầu sổ: từ chối", !x("").ok && x("").out.includes("--bat-dau-so"));
   ok("Ngày bắt đầu sổ sau giao dịch sớm nhất: từ chối, chỉ đúng dòng và cột", /App_DonHang dòng 2: ngay_dat trước ngày bắt đầu sổ 21\/11\/2026/.test(x("21/11/2026").out));
   ok("Khoản thu trước ngày bắt đầu sổ: từ chối", /App_ThuTien dòng 2: ngay trước ngày bắt đầu sổ/.test(x("25/11/2026").out));

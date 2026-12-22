@@ -357,11 +357,18 @@ export const BANG_PHAI_TRONG = ["customer_groups", "customers", "products", "pro
   "returned_goods", "payments", "deposit_uses", "credit_releases", "refunds", "payment_allocations", "contacts", "balance_checks", "cash_checks"];
 
 const chuaBiet = p => ["phai_thu_gom_no_dau_ky", ...PTKD_TIEN].filter(k => p[k] === null || p[k] === undefined);
+// Dòng nằm sau ngày chốt không có số PTKD nào để so, nên chép thừa ở đó vẫn "khớp". Nhập thật thì không được có dòng nào như vậy.
+export function sauChot(B) {
+  if (!B.checkDate) return null;
+  const l = B.events.filter(e => e.date > B.checkDate), don = l.filter(e => e.kind === "giao").length;
+  return l.length ? `${don} đơn đã giao và ${l.length - don} khoản tiền có ngày sau ngày chốt PTKD ${dmy(B.checkDate)} (muộn nhất ${dmy(l[l.length - 1].date)})` : null;
+}
 export function buildSql(B, { real = false, ptkd = null } = {}) {
   if (real && !ptkd) throw new NhapLoi(["Nhập thật phải có số PTKD để đối chiếu trước khi lưu."]);
   if (real && chuaBiet(ptkd).length) throw new NhapLoi([`Tệp PTKD chưa có ${chuaBiet(ptkd).join(", ")}: chưa được nhập thật.`]);
   if (ptkd) doiNgay("ptkd.den_ngay", ptkd.den_ngay);
   if (ptkd && B.checkDate !== ptkd.den_ngay) throw new NhapLoi([`Ngày chốt của sổ (${B.checkDate ? dmy(B.checkDate) : "chưa có"}) khác ngày PTKD chốt (${dmy(ptkd.den_ngay)}).`]);
+  if (real && sauChot(B)) throw new NhapLoi([`${sauChot(B)}: không có số để so, chưa được nhập thật. Xin PTKD chốt lại số đến ngày đó hoặc muộn hơn.`]);
   const S = [], p = s => S.push(s);
   p(`-- Sinh bởi supabase/nhap-so/nhap_so.mjs. CHỨA DỮ LIỆU THẬT (trừ khi --che): không đưa vào repo, không gửi qua chat.`);
   p(`-- Chế độ: ${real ? "NHẬP THẬT (commit)" : "CHẠY THỬ (luôn hủy ở cuối)"}.`);
@@ -537,6 +544,7 @@ function main(argv) {
   const show = t => Object.entries(t).map(([k, v]) => `  ${k}: ${String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ".")}`).join("\n");
   console.log(`Hợp lệ: ${T.App_KhachHang.length} khách, ${T.App_SanPham.length} sản phẩm, ${T.App_NoDauKy.length} nợ đầu kỳ, ${B.orders.length} đơn, ${T.App_ThuTien.length} dòng thu/cọc. Sổ bắt đầu ${dmy(bd.v)}.`);
   if (B.luuY.length) console.log(`LƯU Ý, xem lại ${B.luuY.length} dòng (không chặn):\n${B.luuY.map(x => "- " + x).join("\n")}`);
+  if (sauChot(B)) console.log(`LƯU Ý: ${sauChot(B)}, không so được với PTKD. Nhập thật sẽ bị từ chối.`);
   if (ptkd) console.log(`Mô hình tính đến hết ${dmy(ptkd.den_ngay)}:\n${show(B.atCheck)}`);
   console.log(`Mô hình tính đến hết sổ:\n${show(B.final)}`);
   if (cmd === "sql") {
