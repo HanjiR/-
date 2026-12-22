@@ -301,6 +301,8 @@ window.HH86_MESSAGES = {
   "report.range.order": "\"Từ ngày\" đang sau \"Đến ngày\". Sửa lại một trong hai ngày thì báo cáo mới hiện số.",
   "report.range.wholeMonth": "Khối này luôn tính trọn tháng: số dưới đây là của cả {months}, không phải riêng khoảng {from} đến {to}. Lãi các đơn trong đúng khoảng đã chọn nằm ở khối \"Lãi lỗ các đơn giao trong kỳ\".",
   "report.range.wholeMonthAcc": "Khối này luôn tính trọn tháng: số dưới đây là của cả {months}, không phải riêng khoảng {from} đến {to}.",
+  "report.range.wholeMonthDay": "Khối này luôn tính trọn tháng: số dưới đây là của cả {months}, không phải riêng ngày {from}. Lãi các đơn trong ngày đang xem nằm ở khối \"Lãi lỗ các đơn giao trong kỳ\".",
+  "report.range.wholeMonthDayAcc": "Khối này luôn tính trọn tháng: số dưới đây là của cả {months}, không phải riêng ngày {from}.",
   "report.range.months": "{a} đến {b}",
   "report.range.tag": "số cả tháng",
   "report.label.day": "Ngày {d}",

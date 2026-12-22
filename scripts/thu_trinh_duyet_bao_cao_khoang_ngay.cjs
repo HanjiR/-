@@ -78,6 +78,23 @@ const than = pg => pg.evaluate(() => document.getElementById("report-body").inne
         await pg.click('[data-period="range"]'); const giu = await pg.inputValue("#report-from"); ok(`${w}: quay lại Chọn ngày thì còn khoảng đã chọn`, giu === TU, giu); await pg.close();
       });
     }
+    // Nút Ngày, Tuần (chủ đồng ý sửa 22/12/2026): "Lãi theo tháng" là số trọn tháng, có ghi rõ; trước đó cộng đơn của ngày, tuần rồi trừ chi phí chung cả tháng.
+    for (const [w, h, role] of [[390, 844, "owner"], [1440, 900, "owner"], [1440, 900, "accountant"]]) await thu(`${w} ${role} Ngày, Tuần`, async () => {
+      const ten = `${w} ${role}`, pg = await moBC(w, h, { role }), the = () => pg.$$eval("#report-profit [data-pmonth]", es => es.map(e => { const tag = e.querySelector("[data-pcut]"), c = !!tag; if (tag) tag.remove(); return { thang: e.dataset.pmonth, cat: c, chu: e.textContent.replace(/\s+/g, "") }; }));
+      await pg.click('[data-period="month"]'); const cua = {}; for (let i = 0; i < 2; i++) { const x = await the(); cua[x[0].thang] = x[0].chu; ok(`${ten}: nút Tháng không có câu nhắc`, x.length === 1 && !x[0].cat && !(await pg.locator("[data-pwhole]").count())); await pg.click("#report-prev"); }
+      const dung = (x, thang) => x.map(y => y.thang).join() === thang.join() && x.every(y => y.cat && y.chu === cua[y.thang]), cau = async () => (await pg.locator("[data-pwhole]").allInnerTexts()).join("|");
+      await pg.click('[data-period="day"]'); let x = await the(), c = await cau();
+      ok(`${ten}: nút Ngày ra số trọn tháng, y như nút Tháng, ghi "số cả tháng"`, dung(x, [today.slice(0, 7)]), [x, cua]);
+      ok(`${ten}: nút Ngày có câu nói rõ không phải riêng ngày đang xem`, c.includes("trọn tháng") && c.includes("riêng ngày " + vn(today)) && /Lãi lỗ các đơn/.test(c) === (role === "owner"), c);
+      // Lùi từng tuần tới tuần vắt qua hai tháng, hoặc hết tháng này nếu tháng bắt đầu đúng thứ Hai.
+      await pg.click('[data-period="week"]'); let vat = 0;
+      for (let d = today; ; d = ad(d, -7)) { const wd = (new Date(d + "T00:00:00Z").getUTCDay() + 6) % 7, a = ad(d, -wd), b = ad(a, 6); if (b < truoc1) break;
+        const thang = [...new Set([a, b].map(z => z.slice(0, 7)))]; x = await the(); c = await cau();
+        if (thang.every(m => cua[m])) { if (thang.length === 2) vat++; ok(`${ten}: tuần ${vn(a)}: ${thang.length} tháng, mỗi tháng số trọn tháng, có câu nói rõ`, dung(x, thang) && c.includes(vn(a)) && c.includes(vn(b)), [x, c]); }
+        await pg.click("#report-prev"); }
+      const thu2 = new Date(nay1 + "T00:00:00Z").getUTCDay() === 1; ok(`${ten}: đã thử tuần vắt qua hai tháng`, vat >= 1 || thu2, vat);
+      for (const k of ["quarter", "year"]) { await pg.click(`[data-period="${k}"]`); x = await the(); ok(`${ten}: ${k}: mỗi tháng y như nút Tháng, không câu nhắc`, x.length === (k === "year" ? 12 : 3) && x.every(y => !y.cat && (!cua[y.thang] || y.chu === cua[y.thang])) && !(await cau()), x.map(y => y.thang)); }
+      ok(`${ten} Ngày, Tuần: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close(); });
     await thu("kế toán", async () => { const pg = await moBC(1440, 900, { role: "accountant" }); await chon(pg, TU, DEN); const c = await pg.locator("[data-pwhole]").allInnerTexts();
       ok("Kế toán: câu nhắc trọn tháng không chỉ tới khối chỉ chủ thấy", c.length === 1 && !/Lãi lỗ các đơn/.test(c[0]) && !(await pg.locator("#report-pprofit").count()), c); await pg.close(); });
     await thu("bán hàng", async () => { const pg = await moBC(390, 844, { role: "sales" }); await chon(pg, TU, DEN); ok("Bán hàng: chọn khoảng được, không thấy lãi, giá vốn", soLieu(await doc(pg)).don > 0 && !(await pg.locator("#report-pprofit, #report-profit").count())); await pg.close(); });

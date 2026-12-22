@@ -4747,12 +4747,13 @@
   }
   function monthlyProfitHtml(from, to) {
     const na = t("common.na"), v = x => x === null ? na : money(x);
-    // Khối này tính theo trọn tháng (chi phí chung, số đã chốt đều là của cả tháng). Khoảng tự chọn thì lấy trọn các tháng có trong khoảng;
-    // cắt giữa tháng thì ghi rõ là số cả tháng.
-    const cut = m => rep.period === "range" && (from > L.rangeOf("month", m + "-01")[0] || to < L.rangeOf("month", m + "-01")[1]);
-    const rows = rep.period === "range" ? L.monthlyProfit(D, L.rangeOf("month", from)[0], L.rangeOf("month", to)[1]) : L.monthlyProfit(D, from, to);
+    // Khối này luôn tính theo trọn tháng ở mọi kỳ (chi phí chung, số đã chốt đều là của cả tháng): lấy trọn các tháng có ngày trong kỳ.
+    // Kỳ cắt giữa tháng (Ngày, Tuần, Chọn ngày) thì ghi rõ là số cả tháng. Trước 22/12/2026 nút Ngày, Tuần cộng đơn của ngày, tuần
+    // rồi trừ chi phí chung cả tháng, nên báo lỗ sai.
+    const cut = m => (from > L.rangeOf("month", m + "-01")[0] || to < L.rangeOf("month", m + "-01")[1]);
+    const rows = L.monthlyProfit(D, L.rangeOf("month", from)[0], L.rangeOf("month", to)[1]);
     const mName = m => periodLabel("month", m + "-01"), m1 = from.slice(0, 7), m2 = to.slice(0, 7);
-    const whole = cut(m1) || cut(m2) ? `<p class="warning small" data-pwhole>${t(isOwner() ? "report.range.wholeMonth" : "report.range.wholeMonthAcc", { from: fmtDate(from), to: fmtDate(to),
+    const whole = cut(m1) || cut(m2) ? `<p class="warning small" data-pwhole>${t("report.range.wholeMonth" + (from === to ? "Day" : "") + (isOwner() ? "" : "Acc"), { from: fmtDate(from), to: fmtDate(to),
       months: m1 === m2 ? mName(m1) : t("report.range.months", { a: mName(m1), b: mName(m2) }) })}</p>` : "";
     return `<div class="block" id="report-profit"><div class="block-title">${t("pr.title")}</div>${whole}
       ${rows.map(cur => { const [y, m] = cur.month.split("-").map(Number);
