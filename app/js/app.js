@@ -577,6 +577,8 @@
     $("late").innerHTML = lateList.map((x, i) => `<div class="late-row"><p><b>${esc(t("late.who", { name: x.name }))}</b> ${esc(x.msg)}</p>
       <button type="button" class="secondary" data-late="${i}">${esc(t("late.seen"))}</button></div>`).join("");
   }
+  // QUY TẮC (Codex 0ce183f..3f8d9da lỗi 2): thanh này ở lại tới khi bấm "Đã xem" và không vẽ lại theo số mới, nên KHÔNG BAO GIỜ nêu số nợ, tiền
+  // trả trước, cọc còn giữ của khách. Chỉ nêu việc đã xảy ra: số tiền của lần ghi, tổng tiền đơn. Lời báo có số dư thì phải có câu riêng (late).
   // key: mã của lần ghi (hoặc của việc: đơn nào, yêu cầu nào). Cùng mã thì kết quả sau thay kết quả trước; khác mã thì luôn là dòng riêng, dù
   // câu chữ giống hệt (Codex 0ce183f..3f8d9da lỗi 5: hai khoản cùng hỏng chỉ còn một dòng). Không có mã thì mỗi lần gọi là một dòng.
   function tellLate(cid, msg, name, key) {
@@ -1375,7 +1377,7 @@
       await mustW(sb.from("orders").update({ status: "delivered" }).eq("id", oid).select("id").single());
       await reloadAll();
       if (!D) return;
-      tellToday(cid, deliveredText(oid, o), { key: "giao:" + oid });
+      tellToday(cid, deliveredText(oid, o), { key: "giao:" + oid, late: deliveredLate(oid, o) });
     } catch (er) {
       if (er instanceof StaleSession) return;
       const msg = t("history.deliverFailed", { reason: reason(er) });
@@ -1672,7 +1674,8 @@
         : snap.ctx.orderNo ? t("pend.orderPayDone", { amount: money(amount), no: snap.ctx.orderNo })
         : dep ? t(row.status === "pending" ? "dep.pending" : "dep.done", { amount: money(amount) })
         : row.status === "pending" ? t("pay.pending") : "";
-      return { bal: !same, late: same || t("late.payDone", { amount: money(amount) }),
+      return { bal: !same, late: dep && row.status !== "rejected" && row.status !== "pending" ? t("late.depDone", { amount: money(amount) })
+          : row.status === "pending" && !dep && !snap.ctx.orderNo ? t("late.ofAmount", { amount: money(amount), msg: same }) : same || t("late.payDone", { amount: money(amount) }),
         msg: c2 => same || (c2 && c2.debt <= 0 && c2.credit > 0 ? t("pay.doneCredit", { amount: money(amount), credit: money(c2.credit) })
           : t("pay.done", { amount: money(amount), left: money(c2 ? c2.debt : 0) })) };
     },
@@ -1873,6 +1876,8 @@
   // ---------- Đã giao: máy chủ tự ghi giờ, người xác nhận và tạo khoản nợ ----------
   const deliveredText = (oid, o) => { const f = findOrder(oid), o2 = f ? f.o : o;
     return t("history.delivered", { no: o2.no, time: o2.deliveredAt ? vnParts(o2.deliveredAt).hm : t("common.na"), total: money(o2.total), due: fmtDate(o2.due) }) + depositDeliverNote(oid); };
+  const deliveredLate = (oid, o) => { const f = findOrder(oid), o2 = f ? f.o : o;
+    return t("late.delivered", { no: o2.no, time: o2.deliveredAt ? vnParts(o2.deliveredAt).hm : t("common.na") }) + (depositOfOrder(oid) > 0 ? " " + t("late.deliverDeposit") : ""); };
   async function markDelivered(c, o) {
     sheetState.confirmDeliver = null;
     delivering.add(c.id); refreshSheet();
@@ -1881,7 +1886,7 @@
       await mustW(sb.from("orders").update({ status: "delivered" }).eq("id", o.id).select("id").single());
       await reloadAll();
       if (!D) return;
-      msg = deliveredText(o.id, o);
+      msg = deliveredText(o.id, o); late = deliveredLate(o.id, o);
     } catch (er) {
       if (er instanceof StaleSession) return;
       msg = t("history.deliverFailed", { reason: reason(er) }); late = t("late.ofOrder", { no: o.no, msg });
@@ -4388,6 +4393,16 @@
     : writeStatusOf(x.payErr) === "unknown"
     ? t("order.saved.paidUnknown", { no: saved.order_no, amount: money(x.paidAmount) }) + " " + t("pend.inSheet2")
     : t("order.saved.paidFailed", { no: saved.order_no, reason: x.payErr && x.payErr.hh86 ? x.payErr.message : reason(x.payErr) });
+  // Lời báo đã lưu đơn cho thanh #late: tổng tiền đơn và khoản khách vừa trả, không nêu đơn hay khách còn nợ bao nhiêu, tiền trả trước bao nhiêu.
+  function savedLate(saved, tt, x) {
+    const out = [t("order.saved.titleNo", { no: saved.order_no }) + "."];
+    if (!x.delivered) out.push(t("order.saved.pending", { date: fmtDate(x.deliveryDate) }));
+    else if (!x.payErr) out.push(t("late.orderDelivered", { total: money(saved.grand_total) }), x.paidNow && x.paidAmount > 0 ? t("pend.orderPayDone", { amount: money(x.paidAmount), no: saved.order_no }) : "");
+    else out.push(errCodeOf(x.payErr) === "HH86_SO_DU_DOI" ? t("late.orderPayMoved", { no: saved.order_no, amount: money(x.paidAmount) }) : payErrText(saved, x));
+    if (x.payPending) out.push(t("pay.pending"));
+    if (Number(saved.grand_total) !== tt.total) out.push(t("order.saved.mismatch", { server: money(saved.grand_total), client: money(tt.total) }));
+    return out.filter(Boolean).join(" ");
+  }
   function showSaved(saved, tt, x) {
     // Tải lại thất bại: chỉ báo đã ghi; không suy ra "đã trả đủ", còn nợ, hạn trả hay phiếu từ số cũ.
     if (!x.fresh) {
@@ -4427,7 +4442,7 @@
     // khi bấm "Nhập đơn mới" trong thông báo, để không bấm Lưu lần nữa.
     if (boxOpen() || !$("sheet").hidden) {
       if (state.order === x.live) { newOrder(null); if (state.screen === "order") renderOrder(); }
-      tellLate(x.customerId, t("order.saved.titleNo", { no: saved.order_no }) + ". " + msg + (mismatch ? " " + t("order.saved.mismatch", { server: money(saved.grand_total), client: money(tt.total) }) : ""), x.name, "don:" + x.id);
+      tellLate(x.customerId, savedLate(saved, tt, x), x.name, "don:" + x.id);
       return;
     }
     $("saved-body").innerHTML = `

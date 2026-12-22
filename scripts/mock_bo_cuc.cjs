@@ -85,7 +85,7 @@ async function mo(browser, cong, w, h, tuy = {}) {
     if (u.pathname.startsWith("/auth/v1/user")) return rt.fulfill({ json: { id: U, aud: "authenticated", role: "authenticated", email: "chu@vidu.test" } });
     if (u.pathname.startsWith("/auth/")) { if (tuy.auth) await tuy.auth(u.pathname); return rt.fulfill({ json: {} }); }
     const pt = rt.request().method(), than = pt === "POST" || pt === "PATCH" ? rt.request().postDataJSON() : null;
-    if (tuy.nut) { const x = await tuy.nut(ten, pt, than); if (x) return rt.fulfill({ status: x.status, json: x.json || { message: "máy chủ giả từ chối" } }); }
+    if (tuy.nut) { const x = await tuy.nut(ten, pt, than, u.searchParams); if (x) return rt.fulfill({ status: x.status, json: x.json || { message: "máy chủ giả từ chối" } }); }
     const xong = async kq => { const x = tuy.sau && await tuy.sau(ten, pt, than); return rt.fulfill(x ? { status: x.status, json: { message: "mất phản hồi" } } : kq); };
     if (pt === "POST" && ten === "payments") return xong(ghiThu(T, than));
     if (pt === "POST" && ten === "balance_checks") { const x = Object.assign({ id: "bc" + (T.balance_checks.length + 1), balance_app: 0, created_at: new Date().toISOString(), created_by: U }, than);

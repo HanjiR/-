@@ -355,6 +355,49 @@ async function duyetXen(browser, w, h, kieu, hong) {
   });
 }
 BAI.S1 = async browser => { await duyetXen(browser, 1440, 900, "đi"); await duyetXen(browser, 1440, 900, "ở lại"); await duyetXen(browser, 390, 844, "đi"); await duyetXen(browser, 1440, 900, "đi", true); };
+// S2. Thanh báo không bao giờ nêu số nợ, tiền trả trước, cọc còn giữ: nó ở lại tới khi bấm "Đã xem", số có thể đã đổi.
+const NEU_SO_DU = /(còn nợ|khoản nợ|đang nợ|trả trước|còn giữ|đang giữ|hiện có)[^.]*?\d|\d[\d.]* đ (đang giữ|ghi thành tiền trả trước|đã trừ vào nợ cũ)/i;
+// Máy chủ giả cho đơn mới: tạo đơn, dòng hàng, giao; tổng đơn 500.000 thêm vào công nợ.
+function mayDon(giuGiao, soDuDoi) {
+  let don = null; return pgT => async (bang, pt, x, q) => { const T = pgT();
+    if (bang === "orders" && pt === "POST") { don = x; return { status: 201, json: { order_no: 999 } }; }
+    if (bang === "order_lines" && pt === "POST") { don.lines = x; return { status: 201, json: x.map(l => ({ id: l.id })) }; }
+    if (bang === "orders" && pt === "PATCH" && don && q.get("id") === "eq." + don.id) { await giuGiao; const mau = T.orders.find(o => o.status === "delivered"), giao = x.status === "delivered";
+      T.orders.push(Object.assign({}, mau, { id: don.id, order_no: 999, customer_id: don.customer_id, status: x.status, delivery_on: "2026-12-22", delivered_at: giao ? new Date().toISOString() : null, goods_total: 500000, surcharge_total: 0, grand_total: 500000, created_at: new Date().toISOString() }));
+      don.lines.forEach(l => T.order_lines.push({ id: l.id, order_id: don.id, sku: l.sku, unit: "kg", qty_ordered: l.qty_ordered, unit_price: l.unit_price, line_amount: 500000, removed_at: null, price_source: "group", created_at: new Date().toISOString() }));
+      if (giao) T.receivable_balances.push({ id: "rmoi", order_id: don.id, customer_id: don.customer_id, source_kind: "order", arisen_on: "2026-12-22", due_on: "2027-01-05", goods_due: 500000, surcharge_due: 0, total_outstanding: 500000, goods_paid: 0, surcharge_paid: 0, voided_at: null });
+      return { status: 200, json: { order_no: 999, grand_total: 500000 } }; }
+    if (bang === "receivable_balances" && pt === "GET" && q.get("customer_id")) { const c = q.get("customer_id").slice(3), rs = T.receivable_balances.filter(b => b.customer_id === c && b.total_outstanding > 0).map(b => ({ total_outstanding: b.total_outstanding + (soDuDoi ? 1000 : 0) })); return { status: 200, json: rs }; }
+    return null; };
+}
+async function luuDonRoiDi(browser, w, h, tra, them = {}) {   // lưu đơn cho khách 3 (không nợ gì), trong lúc chờ mở ô thu tiền của khách 2
+  const giu = khoa(); let pg = null; const nut = mayDon(giu.p, them.doi)(() => pg.T); pg = await mo(browser, PORT, w, h, Object.assign({}, them.tuy, { nut: (...a) => pg ? nut(...a) : null }));
+  await pg.click('.tab[data-screen="order"]'); await pg.click("#pick-customer"); await pg.click('[data-pick="c3"]'); await pg.click('[data-sku="SP01"]');
+  if (tra === null) await pg.uncheck("#delivered-now");
+  else { await pg.check("#delivered-now"); if (tra) { await pg.check("#paid-now"); await pg.fill("#paid-amount", String(tra)); await pg.click('#paid-method [data-pm="cash"]'); } }
+  await pg.click("#save-order"); await vaoKhach(pg, "c2"); await pg.click('#sheet [data-pay="c2"]'); giu.mo(); await pg.waitForSelector("#late:not([hidden])"); await pg.waitForTimeout(300); return pg;
+}
+BAI.S2 = async browser => {
+  for (const [w, h] of [[1440, 900], [390, 844]]) await thu("S2 trả một phần " + w, async () => {
+    const pg = await luuDonRoiDi(browser, w, h, 200000), d = await dong(pg);
+    ok(`S2 trả một phần ${w}: thanh báo nêu số đơn, tổng tiền đơn và khoản đã trả`, d.length === 1 && d[0].includes(TEN.c3) && /#999/.test(d[0]) && /500\.000/.test(d[0]) && /200\.000/.test(d[0]), d);
+    ok(`S2 trả một phần ${w}: khách còn nợ 300.000 nhưng thanh báo không nêu số nợ`, noCua(pg, "c3") === 300000 && !NEU_SO_DU.test(d[0]) && !/300\.000/.test(d[0]), d);
+    await pg.click("#pay-cancel"); if (w < 1200) await pg.click("#sheet [data-close]"); await pg.click('li.card[data-id="c3"]');
+    await pg.click('#sheet [data-pay="c3"]'); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save"); await pg.waitForSelector("#sheet .notice"); await pg.click("#sheet [data-close]");
+    const d2 = await dong(pg); ok(`S2 trả một phần ${w}: thu hết rồi thì thanh báo không còn câu nào nói khách còn nợ`, noCua(pg, "c3") === 0 && d2.length === 1 && !/còn nợ|300\.000/.test(d2[0]), d2);
+    ok(`S2 trả một phần ${w}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+  for (const [ten, tra, them, can] of [["chưa trả", 0, {}, /tổng tiền đơn 500\.000/], ["trả dư", 700000, {}, /700\.000/], ["chờ giao", null, {}, /chờ giao/], ["nợ vừa đổi", 200000, { doi: true }, /CHƯA ghi khoản khách trả 200\.000/]])
+    await thu("S2 " + ten, async () => { const pg = await luuDonRoiDi(browser, 1440, 900, tra, them), d = await dong(pg);
+      ok(`S2 ${ten}: báo rõ việc đã xảy ra, không nêu số nợ hay tiền trả trước`, d.length === 1 && can.test(d[0]) && !NEU_SO_DU.test(d[0]), d); await pg.close(); });
+  // Giao đơn có cọc, từ hồ sơ và từ Hôm nay.
+  for (const tu of ["hồ sơ", "Hôm nay"]) await thu("S2 giao từ " + tu, async () => {
+    const giu = khoa(), pg = await mo(browser, PORT, 1440, 900, { truoc: T => { T.deposits_held = [{ payment_id: "pc", customer_id: "c3", order_id: "o2_0", paid_on: "2026-12-01", amount: 300000, used: 0, pending: 0, held: 300000, refunded: 0, refund_pending: 0 }]; }, nut: (bang, pt) => bang === "orders" && pt === "PATCH" ? giu.p : null });
+    if (tu === "hồ sơ") { await vaoKhach(pg, "c3"); await VIEC.giao.lam(pg); } else { const nut = '[data-dcust="c3"] [data-ddeliver]'; await pg.click(nut); await pg.click(nut); await pg.click('.tab[data-screen="customers"]'); }
+    await pg.click('li.card[data-id="c2"]'); giu.mo(); await pg.waitForTimeout(800); const d = await dong(pg);
+    ok(`S2 giao từ ${tu}: báo đã giao và có cọc chưa trừ, không nêu số nợ, số cọc`, d.length === 1 && VIEC.giao.duoc.test(d[0]) && /Trừ cọc vào nợ/.test(d[0]) && !NEU_SO_DU.test(d[0]) && !/300\.000/.test(d[0]), d); await pg.close();
+  });
+};
 // S5. Hai khoản của cùng một khách cùng hỏng: hai dòng, dòng nào nêu số tiền của khoản đó. Cùng một việc làm lại thì chỉ còn kết quả mới nhất.
 BAI.S5 = async browser => {
   for (const [w, h] of [[1440, 900], [390, 844]]) await thu("S5 " + w, async () => {
