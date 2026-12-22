@@ -2050,6 +2050,6 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
   - Máy chủ từ chối giao đơn trong lúc đã mở khách khác: lời báo nằm nhầm ở hồ sơ khách kia.
   - Bấm "Khớp" mà không ghi được thì lời báo bị giấu (lỗi có sẵn, cả điện thoại). Chỉ sửa chỗ hiện lời báo, không đổi cách ghi.
 - **Lỗi hiển thị điện thoại đã sửa:** Nhập đơn tràn ngang 51px; khối "Lãi lỗ" ở Báo cáo dính chữ với số; Lịch sử thao tác tràn ngang 81px.
-- **Kiểm:** bài thử mới `scripts/thu_trinh_duyet_bo_cuc.cjs` 258/258 trên `0ce183f` (390, 1200, 1280, 1440, 1920px; 3 vai trò). Trên `9d47bce`: đủ 28 bộ trình duyệt và 14 bộ logic đều đạt, số mục các bộ cũ bằng bản gốc. Lượt chạy lại đủ bộ trên `0ce183f`: đang chạy. Điện thoại 390px so từng điểm ảnh cả trang với bản gốc (11 màn): 8 màn giống hệt, 3 màn khác chỉ do các lỗi hiển thị đã sửa (Nhập đơn, ô chọn khách mở trên màn Nhập đơn, Báo cáo).
+- **Kiểm:** bài thử mới `scripts/thu_trinh_duyet_bo_cuc.cjs` 258/258 trên `0ce183f` (390, 1200, 1280, 1440, 1920px; 3 vai trò). Đủ 28 bộ trình duyệt (gồm bài mới) và 14 bộ logic đều đạt trên `0ce183f`; 27 bộ trình duyệt và 14 bộ logic có từ trước giữ nguyên số mục đạt so với bản gốc `5d9669c`. Điện thoại 390px so từng điểm ảnh cả trang với bản gốc (11 màn): 8 màn giống hệt, 3 màn khác chỉ do các lỗi hiển thị đã sửa (Nhập đơn, ô chọn khách mở trên màn Nhập đơn, Báo cáo).
 - **Chưa kiểm:** máy tính bảng và trình duyệt Safari thật (chỉ thử bằng Chromium); chưa thử trên bản thử vì chưa triển khai.
 - **Điểm quay lại:** `785524d` (app chưa đổi).
