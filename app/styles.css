@@ -375,6 +375,7 @@ div.kpi { cursor: default; }
 
 /* Bước 3c phần C: Lịch sử thao tác */
 .hist-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+.hist-filters .field { min-width: 0; grid-template-columns: minmax(0, 1fr); }   /* ô "Loại việc" có chữ dài, trước đây đẩy trang tràn ngang 81px ở điện thoại (22/12/2026) */
 .hist-log { list-style: none; padding: 0; margin: 8px 0; }
 .hist-day { margin: 12px 0 4px; }
 .hist-row { border-bottom: 1px solid #eee; padding: 6px 0; }
