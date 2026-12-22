@@ -1256,8 +1256,11 @@
         pendUnlock($(dlg).querySelector("form")); delete $(dlg).dataset.pendKey;
         $(dlg).hidden = true;
         const name = nameOf(snap.ctx.cid), at = state.screen, w = begin("tien:" + snap.body.req_id);
-        await reloadAll({ text: cfg.unknownText(snap) });
-        if (settle(w, "unknown")) tell(snap.ctx.cid, t("pend.checkSheet"), { name, own: at, w, late: t("late.ofAmount", { amount: money(snap.ctx.amount), msg: t("pend.checkSheet") }) });
+        // Chỉ nói "Đã tải lại số mới" khi tải lại được thật (Codex 3f8d9da..e80de0e lỗi 5); không được thì số đang ẩn, nhắc trên thanh khoản nào chưa rõ.
+        const fresh = await reloadAll({ text: cfg.unknownText(snap) });
+        if (!settle(w, "unknown")) return;
+        if (!fresh) tellLate(snap.ctx.cid, cfg.unknownText(snap), name, w);
+        else tell(snap.ctx.cid, t("pend.checkSheet"), { name, own: at, w, late: t("late.ofAmount", { amount: money(snap.ctx.amount), msg: t("pend.checkSheet") }) });
       },
     };
     PEND[dlg] = h;
@@ -2103,8 +2106,9 @@
       closeOform();
       const name = nameOf(snap.ctx.cid), at = state.screen, lan = beginOform(snap.ctx.orderId, Object.assign({}, snap.ctx.of, { mode: snap.ctx.mode }));
       settle(lan, "unknown");
-      await reloadAll({ text: t("write.unknown") });
-      tell(snap.ctx.cid, t("pend.checkSheet"), { name, own: at, w: lan });
+      const fresh = await reloadAll({ text: t("write.unknown") });   // lỗi 5: như ô tiền (moneyPend)
+      if (!fresh) tellLate(snap.ctx.cid, t("late.ofOrder", { no: snap.ctx.no, msg: t("write.unknown") }), name, lan);
+      else tell(snap.ctx.cid, t("pend.checkSheet"), { name, own: at, w: lan });
     },
   };
   function oformOrder() { const f = findOrder(of.orderId); return f ? f.o : null; }
@@ -2411,10 +2415,11 @@
       // Đơn đã được người khác sửa sau lúc mở ô: tải lại số từ máy chủ, mở lại ô mới (số gốc mới, mã lần gửi mới) để làm lại.
       if (er.hh86Changed) {
         const mode = of.mode, oid = of.orderId, kind = of.kind, lineId = of.lineId;
-        of.locked = true; of.error = er.message; renderOform();
+        const chua = t("adj.dataChangedOnly");   // er.message có câu "App đã tải lại số mới": chỉ dùng khi tải lại được (lỗi 5)
+        of.locked = true; of.error = chua; renderOform();
         settle(lan, "failed");
-        const fresh = await reloadAll({ text: er.message });
-        if (of.no !== no) return void (settle(lan, "failed") && tell(cid, er.message, { name, w: lan }));
+        const fresh = await reloadAll({ text: chua });
+        if (of.no !== no) return void (settle(lan, "failed") && tell(cid, fresh ? er.message : chua, { name, w: lan }));
         closeOform();
         const f = fresh && findOrder(oid);
         if (f) {
@@ -2917,7 +2922,7 @@
     const reqId = of.reqId;
     rows = rows.map(r => {
       const b = of.base && of.base[r.order_line_id];
-      if (!b) throw userErr("adj.dataChanged");
+      if (!b) throw Object.assign(userErr("adj.dataChanged"), { hh86Changed: true });
       return Object.assign({}, r, { req_id: reqId, base_qty: b.qty, base_goods: b.goods });
     });
     try { return await mustW(sb.from("order_adjustments").insert(rows).select("id, status")); }
@@ -3357,8 +3362,7 @@
     async close() {
       pendClear("mx"); mx.form = { cat: mx.form.cat, amount: "", note: "", reqId: newReqId() };
       mx.notice = ""; mx.error = "";
-      await reloadAll({ text: t("write.unknown") });
-      mx.notice = t("pend.mxCheck");
+      if (await reloadAll({ text: t("write.unknown") })) mx.notice = t("pend.mxCheck"); else mx.error = t("write.unknown");
       renderMonthly(); loadFigures();
     },
   };
@@ -5174,10 +5178,12 @@
       if (reload) loadOpening();
     },
     async close() {
-      pendClear("od"); od.form = odBlank(); od.error = ""; od.notice = "";
-      await reloadAll({ text: t("write.unknown") });
-      od.notice = t("od.checkList");
-      renderOpening(); loadOpening();
+      pendClear("od"); const form = od.form = odBlank(); od.error = ""; od.notice = "";
+      const fresh = await reloadAll({ text: t("write.unknown") });
+      renderOpening(); await loadOpening();
+      if (!D || od.form !== form || od.busy || pend.od || od.notice) return;   // đã rời phiên, hoặc đã làm việc khác trong lúc tải
+      if (fresh && od.rows) od.notice = t("od.checkList"); else od.error = [t("write.unknown"), od.error].filter(Boolean).join(" ");
+      if (state.screen === "opening") renderOpening(); else od.carry = true;
     },
   };
   // Sửa hạn trả, nguồn, ghi chú: ghi thẳng vào bảng (máy chủ chỉ cho chủ, có nhật ký). Sửa lại cùng nội dung không sinh tiền,

@@ -4,7 +4,7 @@
 // Mục M1..M6: Codex soát 785524d..0ce183f. Mục S1..S7: Codex soát 0ce183f..3f8d9da (22/12/2026).
 // Mục T1..T6: Codex soát 3f8d9da..e80de0e (22/12/2026): lần làm trước về sau lần làm lại, tải lại hỏng, thanh báo khi đang cuộn.
 const { chromium } = require("playwright");
-const { taoMay, mo, ghiThu } = require("./mock_bo_cuc.cjs");
+const { taoMay, mo, ghiThu, today, ad } = require("./mock_bo_cuc.cjs");
 const PORT = Number(process.env.HH86_PORT) || 8798;
 const MUC = (process.env.HH86_MUC || "1,2,3,4,5,6,S1,S2,S3,S4,S5,S6,S7,T1,T2,T3,T4,T5,T6").split(",");
 const kq = {};
@@ -599,6 +599,35 @@ BAI.T4 = async browser => {
     if (guiLai) { await pg.waitForSelector(`#${o} [data-pend-resend]:not([disabled])`); await pg.waitForTimeout(300); await pg.click(`#${o} [data-pend-resend]`); }
     const co = await cho(pg, () => !document.getElementById("data-error").hidden), chu = await pg.innerText("#data-error");
     ok(`T4 ${ten}, ${guiLai ? "gửi lại y nguyên" : "lần đầu"}: thanh lỗi nói đã bị từ chối, không nói "Đã ghi"`, co && /ĐÃ BỊ TỪ CHỐI/.test(chu) && !/Đã ghi,/.test(chu), chu); ok(`T4 ${ten} ${guiLai}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+};
+// T5. Đóng ô chưa rõ rồi tải lại không được: không nơi nào nói "Đã tải lại"; nhắc đúng khoản chưa rõ. Tải lại được thì vẫn nói như cũ.
+BAI.T5 = async browser => {
+  const DA_TAI = /[Đđ]ã tải lại/, chuTrang = pg => pg.evaluate(() => [...document.querySelectorAll("#late, #data-error, #sheet .notice, #monthly-body .notice, #monthly-body .error, #opening-body .notice, #opening-body .error, #oform .error")].filter(e => !e.hidden && !e.closest(".sheet[hidden]")).map(e => e.textContent).join(" | "));
+  const VI = [["ô tiền", "payments", async pg => { await vaoKhach(pg, "c1"); await pg.click('#sheet [data-pay="c1"]'); await pg.fill("#pay-amount", "200000"); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save"); }, "#pay", /200\.000/],
+    ["tấm đơn", "hh86_ghi_huy_giao", async pg => { await vaoKhach(pg, "c1"); await pg.locator("#sheet [data-orev]").first().click(); await pg.selectOption("#of-code", { index: 1 }); await pg.waitForTimeout(100); await pg.selectOption("#of-shipcase", { index: 0 }); await pg.click("#oform-save"); }, "#oform", /Đơn #200/]];
+  for (const [w, h] of [[1440, 900], [390, 844]]) for (const [ten, bang0, lam, o, nhac] of VI) for (const duoc of [true, false]) await thu(`T5 ${w} ${ten} ${duoc}`, async () => {
+    let hong = false; const pg = await mo(browser, PORT, w, h, { nut: (bang, pt) => { if (bang === bang0 && pt === "POST") return { status: 502 }; if (hong && pt === "GET") return { status: 500 }; } });
+    await lam(pg); await pg.waitForSelector(`${o} [data-pend-close]:not([disabled])`); await pg.waitForTimeout(500); hong = !duoc; await pg.click(`${o} [data-pend-close]`); await pg.waitForTimeout(900); const chu = await chuTrang(pg);
+    if (duoc) ok(`T5 ${w} ${ten}: tải lại được thì báo đã tải lại`, DA_TAI.test(chu), chu);
+    else ok(`T5 ${w} ${ten}: tải lại hỏng thì không nói đã tải lại, nhắc đúng khoản chưa rõ`, !DA_TAI.test(chu) && /Chưa rõ/.test(chu) && (await dong(pg)).some(d => nhac.test(d) && d.includes(TEN.c1)), [chu, await dong(pg)]);
+    ok(`T5 ${w} ${ten} ${duoc}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+  const manPhu = async (pg, s) => { await pg.click('.tab[data-screen="report"]'); await pg.click(`[data-go="${s}"]`); await pg.waitForTimeout(250); };
+  const loaiChi = T => { T.expense_categories = [{ id: 1, name: "Điện mẫu", is_salary: false, note_required: false, sort_order: 1, is_active: true }]; };
+  for (const [ten, bang0, truoc, lam, man] of [
+    ["Chi phí tháng", "monthly_expenses", loaiChi, async pg => { await manPhu(pg, "monthly"); await pg.selectOption("#mx-cat", "1"); await pg.fill("#mx-amount", "150000"); await pg.click("[data-mx-add]"); }, "#screen-monthly"],
+    ["Nợ đầu kỳ", "hh86_ghi_no_dau_ky", null, async pg => { await manPhu(pg, "opening"); await pg.selectOption("#od-cid", "c2"); await pg.fill("#od-amount", "7850000"); await pg.fill("#od-arisen", ad(today, -30)); await pg.fill("#od-due", ad(today, -10)); await pg.selectOption("#od-src", "bank"); await pg.fill("#od-ev", "Sao kê mẫu"); await pg.click("[data-od-add]"); }, "#screen-opening"]])
+    for (const duoc of [true, false]) await thu(`T5 ${ten} ${duoc}`, async () => {
+      let hong = false, gui = 0; const pg = await mo(browser, PORT, 1440, 900, Object.assign({ nut: (bang, pt) => { if (bang === bang0 && pt === "POST") { gui++; return { status: 502 }; } if (hong && pt === "GET") return { status: 500 }; } }, truoc ? { truoc } : {}));
+      await lam(pg); await pg.waitForSelector(`${man} [data-pend-close]:not([disabled])`); await pg.waitForTimeout(500); hong = !duoc; await pg.click(`${man} [data-pend-close]`); await pg.waitForTimeout(900); const chu = await pg.locator(man).textContent();
+      ok(`T5 ${ten}: ${duoc ? "tải lại được thì báo đã tải lại, kiểm danh sách" : "tải lại hỏng thì báo chưa rõ, không nói đã tải lại"}`, gui === 1 && DA_TAI.test(chu) === duoc && (duoc || /Chưa rõ/.test(chu)), [gui, chu.slice(0, 400)]);
+      ok(`T5 ${ten} ${duoc}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+    });
+  await thu("T5 đơn bị người khác sửa", async () => {
+    let hong = false; const pg = await mo(browser, PORT, 1440, 900, { nut: (bang, pt) => { if (bang === "order_adjustments" && pt === "POST") { hong = true; return { status: 400, json: { code: "P0001", message: "HH86_DU_LIEU_DA_DOI", details: null, hint: null } }; } if (hong && pt === "GET") return { status: 500 }; } });
+    await vaoKhach(pg, "c1"); await pg.locator("#sheet [data-oadj]").first().click(); await pg.click('[data-okind="short"]'); await pg.fill("#oadj-qty", "1"); await pg.fill("#oadj-reason", "Thiếu giả"); await pg.click("#oform-save"); await cho(pg, () => !document.getElementById("data-error").hidden); await pg.waitForTimeout(300); const chu = await chuTrang(pg);
+    ok("T5 đơn bị người khác sửa, tải lại hỏng: nói đơn đã bị sửa, không nói đã tải lại", hong && /người khác sửa/.test(chu) && !DA_TAI.test(chu), chu); await pg.close();
   });
 };
 
