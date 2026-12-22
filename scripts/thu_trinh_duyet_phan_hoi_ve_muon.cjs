@@ -57,12 +57,155 @@ async function muc2(browser) {
     ok(`M2.c ${viec}: không lỗi trang`, !pg.loi.length, pg.loi); ra.mo(); await pg.close();
   });
 }
-const BAI = { 2: muc2 };
+
+// ---------- Mục 1. Phản hồi về muộn không được đổi hồ sơ hay ô đang mở; lời báo ghi tên khách ở chỗ luôn thấy ----------
+// Việc làm cho khách A: bấm gì, bảng nào, lời báo khi được / không được.
+const VIEC = {
+  khop: { kh: "c1", bang: "balance_checks", lam: pg => pg.click("#sheet [data-bok]"), duoc: /số dư khớp/, khong: /Chưa ghi được/ },
+  lech: { kh: "c1", bang: "balance_checks", lam: async pg => { await pg.click("#sheet [data-bbad]"); await pg.fill("#sheet .bcheck-note", "Khách nói lệch 10 nghìn"); await pg.click("#sheet [data-bsave]"); }, duoc: /Đã ghi lệch/, khong: /Chưa ghi được/ },
+  giao: { kh: "c3", bang: "orders", lam: async pg => { await pg.click('#sheet [data-deliver="o2_0"]'); await pg.click('#sheet [data-deliver="o2_0"]'); }, duoc: /Đã ghi: đơn #\d+ giao lúc/, khong: /Chưa ghi được đã giao/ },
+  // Ghi khoản thu của A, bấm Quay lại trong lúc đang gửi.
+  thu: { kh: "c1", bang: "payments", lam: async pg => { await pg.click('#sheet [data-pay="c1"]'); await pg.fill("#pay-amount", "100000"); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save"); await pg.click("#pay-cancel"); }, duoc: /Đã ghi khoản trả 100\.000/, khong: /Chưa ghi được khoản trả/ },
+};
+const TU_CHOI = { status: 400, json: { code: "P0001", message: "HH86_MONTH_CLOSED", details: null, hint: null } };
+const oTien = pg => pg.evaluate(() => { const p = document.getElementById("pay"); return { mo: !p.hidden, kh: p.dataset.id, ma: p.dataset.reqId, soDu: p.dataset.soDu, so: document.getElementById("pay-amount").value,
+  pt: document.getElementById("pay-method").dataset.value, ten: (document.getElementById("pay-name") || {}).textContent, luu: !document.getElementById("pay-save").disabled, dau: (document.querySelector("#sheet .sheet-head strong") || {}).textContent, hs: !document.getElementById("sheet").hidden }; });
+const thanh = async pg => await pg.locator("#late").count() && await pg.isVisible("#late") ? (await pg.innerText("#late")).replace(/\s+/g, " ") : "";
+async function motViec(browser, w, h, ten, kieu) {
+  const V = VIEC[ten], R = `M1 ${w} ${ten} ${kieu}`;
+  await thu(R, async () => {
+    const giu = khoa(), chan = async (bang, pt, x) => { if (bang === V.bang && pt !== "GET" && !(x && x.customer_id === "c2")) { await giu.p; return true; } };
+    const pg = await mo(browser, PORT, w, h, kieu === "duoc" ? { sau: async (...a) => { await chan(...a); } }
+      : { nut: async (...a) => await chan(...a) ? (kieu === "mat" ? { status: 502 } : TU_CHOI) : null });
+    await vaoKhach(pg, V.kh); await V.lam(pg);
+    if (w < 1200) await pg.click("#sheet [data-close]");
+    await pg.click('li.card[data-id="c2"]'); await pg.click('#sheet [data-pay="c2"]');
+    await pg.fill("#pay-amount", "123000"); await pg.click('#pay-method [data-pm="transfer"]');
+    const truoc = await oTien(pg); giu.mo();
+    const thay = await cho(pg, () => { const e = document.getElementById("late"); return e && !e.hidden; }, null, 3000);
+    await pg.waitForTimeout(300);
+    const sau = await oTien(pg), chu = await thanh(pg);
+    ok(`${R}: hồ sơ và ô thu tiền của khách đang mở giữ nguyên (khách, số đang gõ, mã, số dư lúc mở)`, JSON.stringify(sau) === JSON.stringify(truoc) && sau.mo && sau.dau === TEN.c2, { truoc, sau });
+    ok(`${R}: lời báo ghi tên khách ở thanh luôn thấy`, thay && chu.includes("Khách " + TEN[V.kh]) && (kieu === "duoc" ? V.duoc : kieu === "mat" ? /Chưa rõ/ : V.khong).test(chu), chu);
+    if (thay) ok(`${R}: thanh báo nằm trên cùng, không che số tiền và nút ghi`, await pg.evaluate(() => { const g = (e, w) => { const r = e.getBoundingClientRect(), x = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!x && !!x.closest(w); };
+      return g(document.querySelector("#late p"), "#late") && g(document.getElementById("pay-amount"), "#pay") && g(document.getElementById("pay-save"), "#pay"); }));
+    // Bấm lưu: khoản thu phải vào đúng khách đang hiện trên ô, và chỉ một khoản.
+    await pg.click("#pay-save"); await pg.waitForTimeout(500);
+    const cua = pg.T.payments.filter(p => p.amount === 123000).map(p => p.customer_id);
+    ok(`${R}: lưu tiếp thì ghi đúng khách trên ô`, cua.join() === "c2" && /Đã ghi khoản trả 123\.000/.test(await pg.innerText("#sheet")), cua);
+    if (thay) { await pg.click("#late [data-late]"); ok(`${R}: bấm Đã xem thì thanh mất`, !(await thanh(pg))); }
+    ok(`${R}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+}
+async function muc1(browser) {
+  const ds = [];
+  for (const ten of Object.keys(VIEC)) for (const kieu of ["duoc", "khong"]) ds.push([1440, 900, ten, kieu]);
+  ds.push([1440, 900, "thu", "mat"], [390, 844, "giao", "duoc"], [390, 844, "khop", "khong"], [390, 844, "thu", "duoc"], [390, 844, "thu", "mat"], [1200, 720, "giao", "khong"]);
+  const chay = async () => { while (ds.length) await motViec(browser, ...ds.shift()); };
+  await Promise.all([chay(), chay(), muc1b(browser)]);
+}
+async function muc1b(browser) {
+  // Chỉ sang hồ sơ khách khác, không mở ô nào: hồ sơ đang xem giữ nguyên. Ở lại đúng khách: báo ngay trong hồ sơ, không có thanh.
+  for (const o of ["khac", "cung"]) await thu("M1.hs " + o, async () => {
+    const giu = khoa(), pg = await mo(browser, PORT, 1440, 900, { sau: ten => ten === "balance_checks" ? giu.p : null });
+    await vaoKhach(pg, "c1"); await pg.click("#sheet [data-bok]"); if (o === "khac") await pg.click('li.card[data-id="c2"]');
+    giu.mo(); await pg.waitForTimeout(500);
+    const dau = await pg.innerText("#sheet .sheet-head strong"), chu = await thanh(pg);
+    if (o === "khac") ok("M1.hs khac: hồ sơ đang xem không nhảy, báo trên thanh", dau === TEN.c2 && chu.includes(TEN.c1), [dau, chu]);
+    else ok("M1.hs cung: báo trong hồ sơ, không có thanh", dau === TEN.c1 && !chu && /số dư khớp/.test(await pg.innerText("#sheet .notice")), [dau, chu]);
+    await pg.close();
+  });
+  // Nút trên hồ sơ khách khác không bị khóa vì đơn của khách A đang chờ.
+  await thu("M1.khoa", async () => {
+    const giu = khoa(), pg = await mo(browser, PORT, 1440, 900, { sau: ten => ten === "orders" ? giu.p : null });
+    await vaoKhach(pg, "c3"); await VIEC.giao.lam(pg); await pg.click('li.card[data-id="c6"]');
+    ok("M1.khoa: đơn khách 3 đang chờ thì vẫn giao được đơn khách khác", await pg.isEnabled('#sheet [data-deliver="o5_0"]'));
+    await pg.click('li.card[data-id="c3"]'); ok("M1.khoa: đơn đang chờ thì nút của nó khóa", await pg.isDisabled('#sheet [data-deliver="o2_0"]'));
+    giu.mo(); await pg.waitForSelector("#sheet .notice"); ok("M1.khoa: xong thì hồ sơ hết nút giao đơn đó", await pg.locator('#sheet [data-deliver="o2_0"]').count() === 0); await pg.close();
+  });
+  // Giao đơn ở Hôm nay rồi sang khách khác mở ô thu tiền.
+  for (const kieu of ["duoc", "khong"]) await thu("M1.homnay " + kieu, async () => {
+    const giu = khoa(), pg = await mo(browser, PORT, 1440, 900, { nut: async (ten, pt) => { if (ten === "orders" && pt === "PATCH") { await giu.p; return kieu === "khong" ? TU_CHOI : null; } } });
+    const nut = '[data-dcust="c3"] [data-ddeliver]'; await pg.click(nut); await pg.click(nut);
+    await vaoKhach(pg, "c2"); await pg.click('#sheet [data-pay="c2"]'); giu.mo(); await pg.waitForTimeout(700);
+    const o = await oTien(pg), chu = await thanh(pg);
+    ok(`M1.homnay ${kieu}: ô đang mở giữ nguyên, thanh báo ghi tên khách`, o.mo && o.kh === "c2" && o.dau === TEN.c2 && chu.includes(TEN.c3) && (kieu === "duoc" ? VIEC.giao.duoc : VIEC.giao.khong).test(chu), [o, chu]); await pg.close();
+  });
+  // Khoản thu của A chưa rõ, đóng ô khóa, sang B mở ô trong lúc còn đang tải lại để đối chiếu: ô của B không bị đóng, xong thì mở khóa nút ghi.
+  await thu("M1.doichieu", async () => {
+    let lan = 0, cham = null; const pg = await mo(browser, PORT, 1440, 900, { nut: async (ten, pt) => { if (ten === "payments" && pt === "POST" && !lan++) { cham = khoa(); return { status: 502 }; } if (pt === "GET" && cham && ten === "contacts") await cham.p; } });
+    await vaoKhach(pg, "c1"); await pg.click('#sheet [data-pay="c1"]'); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save");
+    await pg.click("#pay [data-pend-close]"); await pg.click('li.card[data-id="c2"]'); await pg.click('#sheet [data-pay="c2"]'); await pg.fill("#pay-amount", "55000");
+    const khoaLuu = await pg.isDisabled("#pay-save"); cham.mo(); cham = null; await pg.waitForTimeout(800);
+    const o = await oTien(pg); ok("M1.doichieu: đang đối chiếu thì nút ghi khóa", khoaLuu);
+    ok("M1.doichieu: đối chiếu xong ô của khách khác vẫn mở, giữ số đang gõ, ghi được", o.mo && o.kh === "c2" && o.dau === TEN.c2 && o.so === "55000" && o.luu, o);
+    ok("M1.doichieu: không lỗi trang", !pg.loi.length, pg.loi); await pg.close();
+  });
+  // Hẹn gọi lại cho A, đang gửi thì bấm Hủy và mở ô hẹn cho B.
+  for (const kieu of ["duoc", "khong"]) await thu("M1.hen " + kieu, async () => {
+    const giu = khoa(); let lan = 0; const pg = await mo(browser, PORT, 1440, 900, { nut: async (ten, pt) => { if (ten === "contacts" && pt === "POST" && !lan++) { await giu.p; return kieu === "khong" ? TU_CHOI : null; } } });
+    const [a, b] = await pg.$$eval("#today-list [data-task]:has([data-remind])", es => es.slice(0, 2).map(e => e.dataset.task)); const mohen = async id => { const s = `#today-list [data-task="${id}"]`; if (!(await pg.isVisible(s + " [data-schedule]"))) await pg.click(s + " [data-toggle]"); await pg.click(s + " [data-schedule]"); };
+    await mohen(a); await pg.click("#csched-save"); await pg.click("#csched-cancel"); await mohen(b); await pg.fill("#csched-next", "Đang gõ cho khách sau"); const ten = await pg.innerText("#csched-name");
+    giu.mo(); await pg.waitForTimeout(600);
+    const chu = await thanh(pg), tenA = pg.T.customers.find(c => c.id === a).name;
+    ok(`M1.hen ${kieu}: ô hẹn của khách đang mở giữ nguyên`, await pg.isVisible("#csched") && await pg.innerText("#csched-name") === ten && await pg.inputValue("#csched-next") === "Đang gõ cho khách sau" && !(await pg.isVisible("#csched-error")));
+    ok(`M1.hen ${kieu}: thanh báo ghi tên khách trước`, chu.includes(tenA), chu); await pg.close();
+  });
+  // Lưu đơn, đang gửi thì sang mở ô thu tiền của khách khác: thông báo "Đã lưu đơn" không che lên ô đó.
+  await thu("M1.donmoi", async () => {
+    const giu = khoa(), pg = await mo(browser, PORT, 1440, 900, { nut: async (ten, pt, x) => { if (pt === "POST" && ten === "orders") { await giu.p; return { status: 201, json: { order_no: 999 } }; }
+      if (pt === "POST" && ten === "order_lines") return { status: 201, json: x.map(l => ({ id: l.id })) };
+      if (pt === "PATCH" && ten === "orders") return { status: 200, json: { order_no: 999, grand_total: 397100 } }; } });
+    await pg.click('.tab[data-screen="order"]'); await pg.click("#pick-customer"); await pg.click('[data-pick="c1"]'); await pg.click('[data-sku="SP01"]'); await pg.click("#save-order");
+    await vaoKhach(pg, "c2"); await pg.click('#sheet [data-pay="c2"]'); giu.mo(); await pg.waitForTimeout(800);
+    const o = await oTien(pg), chu = await thanh(pg);
+    ok("M1.donmoi: ô đang mở không bị che, thanh báo ghi tên khách và số đơn", o.mo && o.dau === TEN.c2 && !(await pg.isVisible("#saved")) && chu.includes(TEN.c1) && /Đã lưu đơn #999/.test(chu), [o, chu]);
+    await pg.click("#pay-cancel"); await pg.click('.tab[data-screen="order"]'); ok("M1.donmoi: đơn đã lưu không còn trên màn Nhập đơn (không lưu lần hai)", await pg.locator("#order-lines [data-remove]").count() === 0);
+    ok("M1.donmoi: không lỗi trang", !pg.loi.length, pg.loi); await pg.close();
+  });
+  // Mọi ô ghi tiền hiện tên khách.
+  await thu("M1.ten", async () => {
+    const pg = await mo(browser, PORT, 1440, 900, { truoc: T => { T.deposits_held = [{ payment_id: "pc", customer_id: "c1", order_id: null, paid_on: "2026-12-01", amount: 300000, used: 0, pending: 0, held: 300000, refunded: 0, refund_pending: 0 }]; } });
+    await vaoKhach(pg, "c1");
+    for (const [nut, o] of [["data-pay", "pay"], ["data-deposit", "pay"], ["data-duse", "duse"], ["data-refund", "refund"]]) {
+      await pg.click(`#sheet [${nut}]`); ok(`M1.ten ${nut}: ô hiện tên khách`, (await pg.innerText("#" + o)).includes(TEN.c1)); await pg.click(`#${o}-cancel`); }
+    await pg.close();
+  });
+}
+
+// ---------- Mục 5. Ghi chú "Lệch" đang gõ: giữ riêng từng khách ----------
+async function muc5(browser) {
+  const ghi = "Khách nói đã trả thêm 500 nghìn ngày 02", o = "#sheet .bcheck-note", giaTri = async pg => await pg.locator(o).count() ? await pg.inputValue(o) : null;
+  for (const [w, h] of [[1440, 900], [390, 844]]) await thu(`M5 ${w}`, async () => {
+    let chan = true; const pg = await mo(browser, PORT, w, h, { nut: (ten, pt) => ten === "balance_checks" && pt === "POST" && chan ? TU_CHOI : null });
+    const sang = async id => { if (w < 1200) await pg.click("#sheet [data-close]"); await pg.click(`li.card[data-id="${id}"]`); };
+    await vaoKhach(pg, "c1"); await pg.click("#sheet [data-bbad]"); await pg.fill(o, ghi);
+    await sang("c2"); ok(`M5 ${w}: khách khác không thấy ghi chú của khách trước`, await giaTri(pg) === null);
+    await pg.click("#sheet [data-bbad]"); await pg.fill(o, "Ghi chú của khách hai");
+    await sang("c1"); ok(`M5 ${w}: quay lại thì ghi chú còn đúng nội dung`, await giaTri(pg) === ghi, await giaTri(pg));
+    await pg.click("#sheet [data-bsave]"); await pg.waitForSelector("#sheet .bcheck .error");
+    ok(`M5 ${w}: ghi không được: ghi chú còn đúng nội dung`, await giaTri(pg) === ghi, await giaTri(pg));
+    await sang("c2"); ok(`M5 ${w}: ghi chú khách hai còn đúng nội dung`, await giaTri(pg) === "Ghi chú của khách hai", await giaTri(pg));
+    await pg.click("#sheet [data-bcancel]"); await sang("c1"); await sang("c2"); ok(`M5 ${w}: bấm Quay lại thì bỏ ghi chú`, await giaTri(pg) === null);
+    chan = false; await sang("c1"); await pg.click("#sheet [data-bsave]"); await pg.waitForSelector("#sheet .notice");
+    ok(`M5 ${w}: ghi được: máy chủ nhận đúng nội dung ghi chú`, pg.T.balance_checks.length === 1 && pg.T.balance_checks[0].note === ghi && pg.T.balance_checks[0].customer_id === "c1", pg.T.balance_checks);
+    await pg.click("#sheet [data-bbad]"); ok(`M5 ${w}: ghi xong thì ô mới trống`, await giaTri(pg) === "");
+    ok(`M5 ${w}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+  // Đang gửi thì sang khách khác, máy chủ từ chối: ghi chú còn nguyên khi mở lại, kèm lời báo.
+  await thu("M5 muộn", async () => {
+    const giu = khoa(), pg = await mo(browser, PORT, 1440, 900, { nut: async (ten, pt) => { if (ten === "balance_checks" && pt === "POST") { await giu.p; return TU_CHOI; } } });
+    await vaoKhach(pg, "c1"); await pg.click("#sheet [data-bbad]"); await pg.fill(o, ghi); await pg.click("#sheet [data-bsave]"); await pg.click('li.card[data-id="c2"]'); giu.mo(); await pg.waitForTimeout(500);
+    await pg.click('li.card[data-id="c1"]'); ok("M5 muộn: mở lại thì còn đúng ghi chú và lời báo", await giaTri(pg) === ghi && await pg.locator("#sheet .bcheck .error").count() === 1, await giaTri(pg));
+    ok("M5 muộn: bấm ghi lại được", await pg.locator("#sheet [data-bsave]").count() === 1 && await pg.isEnabled("#sheet [data-bsave]")); await pg.close();
+  });
+}
+const BAI = { 1: muc1, 2: muc2, 5: muc5 };
 
 (async () => {
   const may = taoMay(); await new Promise(r => may.listen(PORT, r));
   const browser = await chromium.launch();
-  try { await Promise.all(MUC.filter(m => BAI[m]).map(m => BAI[m](browser))); }
+  try { for (const m of MUC) if (BAI[m]) await BAI[m](browser); }
   finally { await browser.close(); may.closeAllConnections(); may.close(); }
   let p = 0, f = 0;
   for (const m of Object.keys(kq).sort()) { p += kq[m][0]; f += kq[m][1]; console.log(`  ${m}: ${kq[m][0]}/${kq[m][0] + kq[m][1]}`); }

@@ -263,6 +263,7 @@
   <div id="pay" class="sheet" hidden role="dialog" aria-modal="true">
     <form class="sheet-body" id="pay-form" novalidate>
       <div class="sheet-head"><strong id="pay-title" data-i18n="pay.title"></strong></div>
+      <p><span class="muted" data-i18n="refund.customer"></span>: <b id="pay-name"></b></p>
       <p id="pay-owing-row"><span class="muted" data-i18n="pay.owing"></span>: <b class="money debt" id="pay-owing"></b></p>
       <label class="field"><span data-i18n="pay.amount"></span><input id="pay-amount" type="number" inputmode="numeric" min="0" step="1000"></label>
       <p class="muted small" id="pay-amount-hint" data-i18n="pay.amountHint"></p>
@@ -285,6 +286,7 @@
   <div id="duse" class="sheet" hidden role="dialog" aria-modal="true">
     <form class="sheet-body" id="duse-form" novalidate>
       <div class="sheet-head"><strong data-i18n="duse.title"></strong></div>
+      <p><span class="muted" data-i18n="refund.customer"></span>: <b id="duse-name"></b></p>
       <p><span class="muted" data-i18n="pay.owing"></span>: <b class="money debt" id="duse-owing"></b></p>
       <label class="field" id="duse-from-wrap"><span data-i18n="duse.from"></span><select id="duse-from"></select></label>
       <label class="field"><span data-i18n="duse.amount"></span><input id="duse-amount" type="number" inputmode="numeric" min="0" step="1000"></label>
@@ -379,6 +381,9 @@
   <div id="saved" class="sheet" hidden role="dialog" aria-modal="true">
     <div class="sheet-body" id="saved-body"></div>
   </div>
+
+  <!-- Kết quả của việc làm cho một khách mà người dùng không còn đứng ở hồ sơ khách đó (22/12/2026): luôn thấy, trên mọi ô -->
+  <div id="late" class="late" role="status" hidden></div>
 
   <script src="messages/vi.js"></script>
   <script src="config.js"></script>

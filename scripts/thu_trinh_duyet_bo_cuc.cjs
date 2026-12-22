@@ -43,20 +43,21 @@ async function phanA(browser) {
     ok("A2: bấm Đã nhắc thì hồ sơ đang mở có thêm dòng liên hệ", dung);
     ok("A2: không lỗi trang", !pg.loi.length, pg.loi); await pg.close();
   });
-  // A3. Bấm giao đơn trong hồ sơ khách 3, đang chờ thì mở khách 1; máy chủ từ chối: lời báo phải nằm ở hồ sơ khách 3.
+  // A3. Bấm giao đơn trong hồ sơ khách 3, đang chờ thì mở khách 1; máy chủ từ chối: hồ sơ đang xem giữ nguyên, thanh báo ghi tên khách 3.
   await thu("A3", async () => {
     const giu = khoa();
     const pg = await mo(browser, PORT, 1440, 900, { nut: async (ten, pt) => { if (ten === "orders" && pt === "PATCH") { await giu.p; return { status: 403 }; } } });
     await tab(pg, "customers"); await pg.click('li.card[data-id="c3"]');
     await pg.click('#sheet [data-deliver="o2_0"]'); await pg.click('#sheet [data-deliver="o2_0"]');
     await pg.click('li.card[data-id="c1"]'); giu.mo();
-    await pg.waitForSelector("#sheet .notice", { timeout: 4000 });
-    ok("A3: lời báo giao không được nằm ở hồ sơ đúng khách", (await pg.innerText("#sheet .sheet-head strong")) === "Chị Mẫu Một", await pg.innerText("#sheet .sheet-head strong"));
+    await pg.waitForSelector("#late:not([hidden])", { timeout: 4000 });
+    ok("A3: lời báo giao không được ghi đúng tên khách, hồ sơ đang xem giữ nguyên", (await pg.innerText("#late")).includes("Chị Mẫu Một") && (await pg.innerText("#sheet .sheet-head strong")) === "Quán Mẫu Sóng Biển", await pg.innerText("#late"));
     ok("A3: không lỗi trang", !pg.loi.length, pg.loi); await pg.close();
   });
 }
 
-// A4. Ghi "Khớp" / "Lệch" cho khách 1, đang chờ thì mở khách 2; máy chủ từ chối: phải thấy lời báo ở hồ sơ khách 1.
+// A4. Ghi "Khớp" / "Lệch" cho khách 1, đang chờ thì mở khách 2; máy chủ từ chối: hồ sơ khách 2 giữ nguyên, thanh báo ghi tên khách 1;
+// mở lại khách 1 thì có lời báo và bấm lại được.
 async function phanA4(browser) {
   for (const lech of [false, true]) await thu("A4" + (lech ? " Lệch" : " Khớp"), async () => {
     const giu = khoa(), ten = "A4 " + (lech ? "Lệch" : "Khớp");
@@ -64,6 +65,9 @@ async function phanA4(browser) {
     await tab(pg, "customers"); await pg.click('li.card[data-id="c1"]');
     if (lech) { await pg.click("#sheet [data-bbad]"); await pg.fill("#sheet .bcheck-note", "Khách nói lệch 10 nghìn"); await pg.click("#sheet [data-bsave]"); } else await pg.click("#sheet [data-bok]");
     await pg.click('li.card[data-id="c2"]'); giu.mo();
+    await pg.waitForSelector("#late:not([hidden])", { timeout: 4000 });
+    ok(ten + ": thanh báo ghi đúng tên khách, hồ sơ đang xem giữ nguyên", (await pg.innerText("#late")).includes("Quán Mẫu Sóng Biển") && (await pg.innerText("#sheet .sheet-head strong")) === "Nhà hàng Giả Định");
+    await pg.click("#late [data-late]"); await pg.click('li.card[data-id="c1"]');
     const thay = await pg.waitForSelector("#sheet .bcheck .error", { timeout: 4000 }).then(() => true, () => false);
     ok(ten + ": không ghi được thì lời báo hiện ở hồ sơ đúng khách", thay && (await pg.innerText("#sheet .sheet-head strong")) === "Quán Mẫu Sóng Biển", await pg.innerText("#sheet .sheet-head strong"));
     ok(ten + ": bấm lại được", await pg.isEnabled(lech ? "#sheet [data-bsave]" : "#sheet [data-bok]"));
