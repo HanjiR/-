@@ -2,7 +2,7 @@
   --bg: #f6f7f9;
   --card: #fff;
   --ink: #1d232b;
-  --muted: #69727d;
+  --muted: #5b646e;
   --line: #e3e6ea;
   /* Màu thương hiệu lấy từ file logo (22/12/2026): than, vàng, xanh biển. Than làm khung (thanh mục, đăng nhập), vàng làm nút chính với chữ than.
      --brand: xanh biển đậm hơn logo cho chữ, liên kết, viền trên nền sáng (tương phản trên 5:1). KHÔNG viết chữ vàng trên nền sáng.
@@ -19,7 +19,7 @@
   --warn-bg: #ffeedd;
   --warn-line: #f0b27a;
   --warn-ink: #7a3b00;
-  --grey: #7f8c8d;
+  --grey: #66727a;
   --radius: 12px;
 }
 html:has(#screen-login:not([hidden])), html:has(#screen-login:not([hidden])) body { background: var(--coal); }
@@ -79,12 +79,12 @@ h1 { font-size: 22px; margin: 14px 0 10px; }
 .stepper { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 .stepper button { width: 44px; height: 44px; border: 0; background: #eef1f4; font-size: 20px; color: var(--ink); }
 .stepper input { width: 100%; border: 0; text-align: center; font-size: 16px; height: 44px; min-width: 0; }
-.line input.price { width: 100%; height: 44px; border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; font-size: 16px; }
+.line input.price, .line input[data-oqty] { width: 100%; height: 44px; border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; font-size: 16px; }
 .price-source { font-size: 12px; color: var(--muted); margin-top: 4px; }
 .price-source.promised { color: var(--brand); font-weight: 600; }
 .line-amount { text-align: right; margin-top: 6px; font-size: 14px; }
 
-.field { display: grid; gap: 4px; margin: 8px 0; font-size: 14px; color: var(--muted); }
+.field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 8px 0; font-size: 14px; color: var(--muted); }
 .field input, .field select { height: 44px; border: 1px solid var(--line); border-radius: 10px; padding: 0 10px;
   font-size: 16px; color: var(--ink); background: #fff; }
 
@@ -151,13 +151,13 @@ a { color: var(--brand); }
 .hist-list, .pay-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 8px; }
 .hist { border: 1px solid var(--line); border-left: 4px solid var(--grey); border-radius: 10px; padding: 10px 12px; font-size: 14px; }
 .hist[data-slip] { cursor: pointer; }
-.hist.paid { border-left-color: #2e8b57; }
+.hist.paid { border-left-color: #1f7a45; }
 .hist.owing { border-left-color: var(--amber); }
 .hist.overdue { border-left-color: var(--red); }
 .hist.pending { border-left-color: var(--brand); }
 .hist-top { display: flex; justify-content: space-between; gap: 8px; }
 .hist-status { margin-top: 4px; color: var(--muted); }
-.hist.paid .hist-status { color: #2e8b57; font-weight: 600; }
+.hist.paid .hist-status { color: #1f7a45; font-weight: 600; }
 .hist.overdue .hist-status { color: var(--red); font-weight: 600; }
 .hist.owing .hist-status { color: var(--amber); font-weight: 600; }
 .deliver-btn { display: block; width: 100%; margin-top: 8px; min-height: 44px; }
@@ -219,7 +219,7 @@ a { color: var(--brand); }
 .prod-table th, .prod-table td { padding: 8px 4px; border-bottom: 1px solid var(--line); text-align: right; }
 .prod-table th:first-child, .prod-table td:first-child { text-align: left; }
 .prod-table th { color: var(--muted); font-weight: 600; font-size: 13px; }
-.badge.top { background: #2e8b57; margin-left: 6px; }
+.badge.top { background: #1f7a45; margin-left: 6px; }
 .hist.cancelled { opacity: .6; }
 
 /* Phần 1: màn Hôm nay */
@@ -250,7 +250,7 @@ textarea { width: 100%; font: inherit; padding: 10px; border: 1px solid var(--li
 .warn-text { color: #9a4a00; }
 .adj-line { color: #444; }
 .adj-line.pending { color: #9a4a00; }
-.adj-line.rejected { color: #888; text-decoration: line-through; }
+.adj-line.rejected { color: var(--muted); text-decoration: line-through; }
 .line.removed { opacity: .7; }
 .row-inline { display: flex; gap: 8px; }
 .row-inline select { flex: 1; }
@@ -293,7 +293,7 @@ div.kpi { cursor: default; }
 /* Điện thoại: các nút vào màn phụ thành một hàng nhỏ, chữ xuống hai dòng, để số liệu lên đầu. Mỗi nút vẫn cao 46px cho dễ bấm. */
 .report-tools:not([hidden]) { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; margin: 4px 0 10px; }
 .report-tools .secondary { position: relative; min-height: 46px; padding: 4px 3px; font-size: 13px; line-height: 1.25; border-radius: 10px; }
-.report-tools .count.bad { position: absolute; top: -6px; right: -3px; margin: 0; padding: 0 6px; }
+.report-tools .count.bad { position: absolute; top: -6px; right: 0; margin: 0; padding: 0 6px; }
 .count.bad { background: var(--red); color: #fff; border-radius: 999px; padding: 0 7px; font-size: 12px; margin-left: 4px; }
 .bcheck { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
 .bcheck.bad { border-left: 4px solid var(--red); padding-left: 10px; }
@@ -336,6 +336,7 @@ div.kpi { cursor: default; }
 .exp-list { list-style: none; padding: 0; margin: 6px 0; }
 .exp-list .row { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-top: 1px solid var(--line); }
 .exp-add { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.exp-add input, .exp-add select, .mx-add select, .mx-add input { background: #fff; color: var(--ink); }
 .exp-add input, .exp-add select { padding: 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; min-width: 0; }
 .profit-month { padding: 8px 0; border-top: 1px solid var(--line); }
 .profit-month .row { display: flex; justify-content: space-between; gap: 8px; }

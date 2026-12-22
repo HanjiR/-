@@ -34,7 +34,7 @@ function taoDuLieu() {
       let goods = 0;
       ls.forEach(([s, q], j) => { const amt = q * SP[s][2]; goods += amt; const lid = oid + "_" + j;
         T.order_lines.push({ id: lid, order_id: oid, sku: SP[s][0], unit: "kg", qty_ordered: q, unit_price: SP[s][2], line_amount: amt, removed_at: null, price_source: "group", created_at: day + "T02:00:00Z" });
-        T.order_line_costs.push({ id: lid + "c", order_line_id: lid, sku: SP[s][0], unit_cost: SP[s][3], source: "default", kind: "initial", note: null, created_at: day + "T02:00:00Z", created_by: U, adjustment_id: null }); });
+        T.order_line_costs.push({ id: lid + "c", order_line_id: lid, sku: SP[s][0], unit_cost: SP[s][3], source: "product", kind: "initial", note: null, created_at: day + "T02:00:00Z", created_by: U, adjustment_id: null }); });
       const sur = Math.round(goods * 450 / 10000);
       T.orders.push({ id: oid, order_no: o, customer_id: id, status: cho ? "confirmed" : "delivered", delivery_on: cho ? ad(today, i === 10 ? -1 : 0) : day, delivery_place: null,
         delivered_at: cho ? null : day + "T03:00:00Z", delivered_by: cho ? null : U, shipping_payer: "customer", shipping_cost: null, surcharge_bp: 450, goods_total: goods, surcharge_total: sur,
