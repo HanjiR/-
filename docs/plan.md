@@ -2106,3 +2106,20 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
   - Kiểm trên `1481792`: đủ 48 bộ (trình duyệt và logic) đạt. Hai bài mới: `scripts/thu_trinh_duyet_o_tien.cjs` 150/150 (17 loại ghi, có trừ cọc và hoàn tiền; 40 lệnh gửi máy chủ giống hệt bản `e80de0e` từng ký tự, trừ mã và giờ), `scripts/thu_trinh_duyet_mau_chu.cjs` 74/74.
 - **Chưa làm:** chế độ tối, chấm màu nhóm, nhãn Im lặng.
 - **Điểm quay lại:** `e80de0e`.
+
+#### 22/12/2026, Sửa 6 lỗi Codex soát `3f8d9da..e80de0e` (cùng nhánh; vẫn chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`, cách tính, cách ghi tiền)
+
+- **Quy tắc mới, giữ cho mọi việc sau này:** phản hồi có thể về ngược thứ tự. Mỗi lần gửi xin số lúc bắt đầu (`begin()`), trước khi báo thì hỏi `settle()`. Kết quả của lần làm trước không bao giờ thay lời báo của lần làm sau. Hai ngoại lệ cố ý:
+  - Việc chỉ xong được một lần (giao đơn, duyệt): lần nào ghi được thì báo ghi được, dù lần kia bắt đầu sau và bị từ chối vì việc đã xong.
+  - Lời "chưa rõ" của lần đối chiếu, sửa đơn, điều chỉnh trước vẫn ở lại, vì máy chủ có thể đã ghi cả hai lần.
+- **Từng lỗi (mỗi lỗi một commit, bài thử trượt trên `56b7bb4`):**
+  1. (nặng, `4e15589`) Giao đơn, duyệt: lần đầu hỏng về muộn không còn xóa lời báo thành công của lần sau. Áp dụng luôn cho ô ghi tiền, liên hệ, lưu đơn. Việc khác của cùng khách về muộn thì báo thêm trên thanh, không đè lời báo mới trong hồ sơ.
+  2. (nặng, `61fdfbb`) Đối chiếu số dư: báo theo lần mới nhất. Bản cũ sai ở cả hai thứ tự tải xong.
+  3. (nặng, `08d3e56`) Sửa đơn không được: nút Lưu khóa tới khi tải lại xong (được hay hỏng), trong lúc đó vẫn gõ và đóng tấm được.
+  4. (nặng, `9f4d9a3`) Lần ghi cũ đã bị từ chối mà tải lại hỏng: báo "đã bị từ chối", không báo "Đã ghi". Gồm khoản trả, cọc, trừ cọc, hoàn tiền, trả hàng, hủy giao. Giao thiếu, giao nhầm, đổi giá, sửa ghi sai: thêm câu riêng cùng quy tắc.
+  5. (`967a9c6`) Chỉ nói "đã tải lại" khi tải lại được thật; không được thì nhắc đúng khoản chưa rõ. Gồm ô tiền, tấm đơn, chi phí tháng, nợ đầu kỳ, đơn bị người khác sửa.
+  6. (`cd40d7a`) Mới cuộn một chút thì thanh báo đẩy cả màn xuống, không che nút đầu trang. Máy tính, Nhập đơn: thanh chỉ nằm trên cột soạn đơn; đang cuộn giữa màn thì cột tổng tiền và nút Lưu đứng yên.
+- **Còn lại của lỗi 6:** ở ngay đầu trang (cuộn ít hơn chiều cao thanh), cả màn vẫn lùi xuống theo thanh, gồm cột phải của Nhập đơn. Chọn như vậy vì nếu không lùi thì thanh che nút đầu trang.
+- **Kiểm trên `cd40d7a`:** đủ 48 bộ (trình duyệt và logic) đạt. `scripts/thu_trinh_duyet_phan_hoi_ve_muon.cjs` 467/467 (thêm mục T1 đến T6). 52 lệnh gửi máy chủ của các loại ghi giống hệt bản `56b7bb4` từng ký tự (trừ mã và giờ). `vi.js` chỉ thêm 2 câu.
+- **Chưa kiểm:** điều chỉnh khác (giao thiếu, giao nhầm, đổi giá, sửa ghi sai) đọc lại lần ghi cũ bị từ chối chưa có bài thử riêng; iPhone thật; bản thử (chưa triển khai).
+- **Điểm quay lại:** `56b7bb4`.
