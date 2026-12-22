@@ -6,7 +6,7 @@
 const { chromium } = require("playwright");
 const { taoMay, mo, ghiThu, today, ad } = require("./mock_bo_cuc.cjs");
 const PORT = Number(process.env.HH86_PORT) || 8798;
-const MUC = (process.env.HH86_MUC || "1,2,3,4,5,6,S1,S2,S3,S4,S5,S6,S7,T1,T2,T3,T4,T5,T6,U1,U2,U3").split(",");
+const MUC = (process.env.HH86_MUC || "1,2,3,4,5,6,S1,S2,S3,S4,S5,S6,S7,T1,T2,T3,T4,T5,T6,U1,U2,U3,X3").split(",");
 const kq = {};
 const ok = (ten, dung, them) => { const m = ten.slice(0, 2); kq[m] = kq[m] || [0, 0]; kq[m][dung ? 0 : 1]++;
   if (!dung) console.log("KHÔNG ĐẠT:", ten, them !== undefined ? JSON.stringify(them) : ""); };
@@ -741,6 +741,28 @@ BAI.U3 = async browser => {
     await pg.click('#sheet [data-pay="c1"]'); await pg.fill("#pay-amount", "100000"); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save"); await pg.click("#pay-cancel"); await pg.click('.tab[data-screen="report"]');
     const cuon = async v => { await pg.evaluate(x => window.scrollTo(0, x), v); await pg.waitForTimeout(150); }; await cuon(400); giu.mo(); await pg.waitForTimeout(500); const b = await pg.evaluate(() => window.scrollY); await cuon(0); await cuon(30);
     await pg.click("#late [data-late]"); await pg.waitForTimeout(150); const c = await pg.evaluate(() => window.scrollY); ok("U3 về đầu trang rồi cuộn lại: đóng thanh không làm mất chỗ đang cuộn", b > 400 && c === 30, [b, c]); await pg.close();
+  });
+};
+
+// ========== Codex soát 8083164..a073733 (22/12/2026): X2 lời báo khi chưa rõ, X3 ô khóa hiện đúng số đã gửi, X6 cuộn sau khi thanh hiện ==========
+BAI.X3 = async browser => {
+  const chu = (pg, c) => pg.locator(c).evaluate(e => Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").get.call(e));
+  const dan = (pg, x) => pg.evaluate(c => { document.activeElement.select(); document.execCommand("insertText", false, c); }, x);
+  // Ô nào, mở ra sao, ô tiền nào, bấm lưu ở đâu, bảng nào. Đang chờ thì dán thêm vào ô (chữ sai, hoặc số khác), rồi máy chủ báo 504.
+  const O = {
+    "chi phí đơn": ["order_expenses", "#ocost-amount", "#oform-body", async pg => { await vaoKhach(pg, "c1"); await pg.click("#sheet [data-ocost]"); await pg.selectOption("#ocost-kind", { index: 1 }); await pg.fill("#ocost-note", "Ghi chú mẫu"); }, "#oform-save"],
+    "khoản thu": ["payments", "#pay-amount", "#pay", async pg => { await vaoKhach(pg, "c1"); await pg.click('#sheet [data-pay="c1"]'); await pg.click('#pay-method [data-pm="cash"]'); }, "#pay-save"],
+    "chi phí tháng": ["monthly_expenses", "#mx-amount", "#monthly-body", async pg => { await pg.click('.tab[data-screen="report"]'); await pg.click('[data-go="monthly"]'); await pg.selectOption("#mx-cat", "1"); await pg.fill("#mx-note", "Tháng mẫu"); }, "[data-mx-add]"],
+    "nợ đầu kỳ": ["hh86_ghi_no_dau_ky", "#od-amount", "#od-add", async pg => { await pg.click('.tab[data-screen="report"]'); await pg.click('[data-go="opening"]'); await pg.waitForSelector("#od-cid"); await pg.selectOption("#od-cid", "c2"); await pg.fill("#od-arisen", ad(today, -30)); await pg.fill("#od-due", ad(today, -10)); await pg.selectOption("#od-src", "bank"); await pg.fill("#od-ev", "Sao kê mẫu"); }, "[data-od-add]"],
+  };
+  for (const [w, h] of [[1440, 900], [390, 844]]) for (const ten in O) for (const them of ["200,000", "40000"]) await thu(`X3 ${w} ${ten} ${them}`, async () => {
+    const [bang, o, khung, moO, luu] = O[ten], g = khoa(), gui = [], pg = await mo(browser, PORT, w, h, { truoc: T => { T.expense_categories = [{ id: 1, name: "Điện mẫu", is_salary: false, note_required: false, sort_order: 1, is_active: true }]; },
+      nut: async (b, pt, x) => { if (b === bang && pt === "POST") { gui.push(x.amount || x.p_amount); if (gui.length === 1) await g.p; return { status: 504 }; } } });
+    await moO(pg); await pg.fill(o, "35000"); await pg.click(luu); await pg.waitForTimeout(150);
+    const dan1 = await pg.locator(o).isEnabled(); if (dan1) { await pg.click(o); await dan(pg, them); } g.mo(); await pg.waitForSelector(`${khung} [data-pend-bar]`); await pg.waitForTimeout(500);
+    const x = [await chu(pg, o), await pg.locator(o).isDisabled(), await pg.locator(`${khung} [data-money-err]`).count(), (await pg.innerText(`${khung} .pend-view`)).replace(/\s+/g, " ")];
+    ok(`X3 ${w} ${ten}, dán ${them}: ô khóa hiện đúng số đã gửi, không còn báo sai`, x[0] === "35.000" && x[1] && x[2] === 0 && /35\.000/.test(x[3]), [dan1, x]);
+    await pg.click(`${khung} [data-pend-resend]`); await pg.waitForTimeout(500); ok(`X3 ${w} ${ten}, dán ${them}: gửi lại đúng số cũ`, JSON.stringify(gui) === "[35000,35000]", gui); ok(`X3 ${w} ${ten}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
   });
 };
 

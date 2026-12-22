@@ -2213,9 +2213,11 @@
       <button type="button" class="secondary" data-oclose>${t("oform.close")}</button></div>`;
   }
   function renderOform() {
+    const sn = pendOf(of.pendKey);
+    // Ô đang khóa hiện ĐÚNG nội dung đã gửi (Codex 8083164..a073733 lỗi 3): chữ gõ, dán thêm trong lúc chờ (cả chữ sai) không được ở lại trong ô.
+    if (sn && of.mode) { Object.assign(of, JSON.parse(JSON.stringify(sn.ctx.of))); if (of.tok) badText.delete(of.tok); }
     renderOformBody();
     moneyIn("oform-body");
-    const sn = pendOf(of.pendKey);
     if (sn && of.mode) pendLock($("oform-body"), sn, of.busy);
   }
   function renderOformBody() {
