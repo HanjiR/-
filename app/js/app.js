@@ -4526,13 +4526,12 @@
     if (period === "quarter") return t("report.label.quarter", { q: Math.floor((m - 1) / 3) + 1, y });
     return t("report.label.year", { y });
   }
+  // Thẻ "Nhập thành phẩm" ẩn đến khi có kho thành phẩm (22/12/2026); chữ report.received, report.receivedNA giữ trong vi.js để dùng lại.
   function statsHtml(kgText, orders, customers, goods) {
     return `<div class="stat-row">
       <div class="stat"><div class="small muted">${t("report.delivered")}</div><div class="stat-num" data-rep-kg>${kgText}</div>
         <div class="small muted">${t("report.orders", { n: orders })} · ${t("report.customersCount", { n: customers })}</div>
-        <div class="small" data-rep-goods>${t("report.goods", { amount: money(goods || 0) })}</div></div>
-      <div class="stat na"><div class="small muted">${t("report.received")}</div><div class="stat-num">${t("common.na")}</div>
-        <div class="small muted">${t("report.receivedNA")}</div></div></div>`;
+        <div class="small" data-rep-goods>${t("report.goods", { amount: money(goods || 0) })}</div></div></div>`;
   }
   // Lãi theo tháng (chỉ chủ): mỗi tháng trong kỳ đang xem một thẻ, các cột theo thứ tự chủ yêu cầu.
   // Phần 3: chi phí chung, nhóm Lương, lãi/lỗ thực của tháng. Đã chốt: theo số đã chốt; chưa chốt: tạm tính.

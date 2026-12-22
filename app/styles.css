@@ -206,10 +206,9 @@ a { color: var(--brand); }
 :root { --tab-h: 50px; }
 .tab { font-size: 14px; padding: 18px 2px 0; height: var(--tab-h); line-height: 20px; white-space: nowrap; }
 .period-nav { display: flex; justify-content: space-between; align-items: center; margin: 6px 0 10px; }
-.stat-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.stat-row { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 10px; margin-bottom: 12px; }
 .stat { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
 .stat-num { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
-.stat.na .stat-num { color: var(--muted); }
 .rank { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 10px; }
 .rank li { font-size: 14px; }
 .rank-top { display: flex; justify-content: space-between; gap: 8px; }
