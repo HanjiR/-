@@ -6,7 +6,7 @@
 const { chromium } = require("playwright");
 const { taoMay, mo, ghiThu, today, ad } = require("./mock_bo_cuc.cjs");
 const PORT = Number(process.env.HH86_PORT) || 8798;
-const MUC = (process.env.HH86_MUC || "1,2,3,4,5,6,S1,S2,S3,S4,S5,S6,S7,T1,T2,T3,T4,T5,T6,U1,U2,U3,X3").split(",");
+const MUC = (process.env.HH86_MUC || "1,2,3,4,5,6,S1,S2,S3,S4,S5,S6,S7,T1,T2,T3,T4,T5,T6,U1,U2,U3,X3,X6").split(",");
 const kq = {};
 const ok = (ten, dung, them) => { const m = ten.slice(0, 2); kq[m] = kq[m] || [0, 0]; kq[m][dung ? 0 : 1]++;
   if (!dung) console.log("KHÔNG ĐẠT:", ten, them !== undefined ? JSON.stringify(them) : ""); };
@@ -763,6 +763,20 @@ BAI.X3 = async browser => {
     const x = [await chu(pg, o), await pg.locator(o).isDisabled(), await pg.locator(`${khung} [data-money-err]`).count(), (await pg.innerText(`${khung} .pend-view`)).replace(/\s+/g, " ")];
     ok(`X3 ${w} ${ten}, dán ${them}: ô khóa hiện đúng số đã gửi, không còn báo sai`, x[0] === "35.000" && x[1] && x[2] === 0 && /35\.000/.test(x[3]), [dan1, x]);
     await pg.click(`${khung} [data-pend-resend]`); await pg.waitForTimeout(500); ok(`X3 ${w} ${ten}, dán ${them}: gửi lại đúng số cũ`, JSON.stringify(gui) === "[35000,35000]", gui); ok(`X3 ${w} ${ten}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+};
+// X6. Thanh hiện lúc ở đầu trang, người dùng cuộn xuống rồi mới bấm Đã xem: nội dung đang xem đứng yên.
+BAI.X6 = async browser => {
+  for (const [w, h] of [[390, 844], [1440, 900]]) for (const so of [1, 2]) for (const [dau, sau] of [[0, 400], [30, 260], [0, 1500], [400, 900], [400, 250]]) await thu(`X6 ${w} ${so} ${dau} ${sau}`, async () => {
+    const giu = [khoa(), khoa()]; let lan = 0; const pg = await mo(browser, PORT, w, h, { nut: async (bang, pt) => { if (bang === "payments" && pt === "POST") { await giu[lan++].p; return TU_CHOI; } } });
+    await pg.addStyleTag({ content: "main { min-height: 3000px; }" }); await vaoKhach(pg, "c1");
+    for (let i = 0; i < so; i++) { await pg.click('#sheet [data-pay="c1"]'); await pg.fill("#pay-amount", String(100000 * (i + 1))); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save"); await pg.click("#pay-cancel"); }
+    await pg.click("#sheet [data-close]"); await pg.click('.tab[data-screen="report"]'); const cuon = async v => { await pg.evaluate(x => window.scrollTo(0, x), v); await pg.waitForTimeout(120); }; await cuon(dau);
+    for (let i = 0; i < so; i++) { giu[i].mo(); await pg.waitForTimeout(350); } const cao = await pg.$eval("#late", e => e.offsetHeight);
+    for (let y = dau; y !== sau; ) { y = y < sau ? Math.min(sau, y + 90) : Math.max(sau, y - 90); await cuon(y); }   // cuộn từng đoạn như người dùng
+    const cho1 = () => pg.evaluate(() => Math.round(document.querySelector("main").getBoundingClientRect().top)), t = [await cho1()];
+    for (let i = 0; i < so; i++) { await pg.click("#late [data-late]"); await pg.waitForTimeout(150); t.push(await cho1()); }
+    ok(`X6 ${w} ${so} dòng, thanh hiện ở ${dau}, cuộn tới ${sau}: đóng thanh thì nội dung đứng yên`, cao > 30 && t.every(x => Math.abs(x - t[0]) <= 1), [cao, t]); ok(`X6 ${w}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
   });
 };
 

@@ -5604,8 +5604,10 @@
     $("customer-list").addEventListener("click", e => { const li = e.target.closest("[data-id]"); if (li) openCustomer(li.dataset.id); });
     // --late-cut: phần thanh báo đang đẩy cột phải của Nhập đơn xuống (chỉ khi ở gần đầu trang), để cột ngắn lại và nút Lưu vẫn trong màn hình.
     const lateCut = () => document.documentElement.style.setProperty("--late-cut", Math.max(0, $("late").offsetHeight - window.scrollY) + "px");
-    let lateMade = 0;   // số px app đã tự cuộn bù khi thanh hiện; người dùng tự cuộn lên đầu trang thì phần đó hết
-    window.addEventListener("scroll", () => { lateMade = Math.min(lateMade, window.scrollY); lateCut(); }, { passive: true });
+    // lateMade: số px phải cuộn trả khi thanh mất. Thanh hiện lúc đang cuộn giữa màn: phần app đã tự cuộn bù. Người dùng tự cuộn trong lúc có thanh:
+    // chỗ đang xem đã tính cả thanh (lateH), nên trả trọn chiều cao thanh để nội dung đứng yên (Codex 8083164..a073733 lỗi 6); về gần đầu trang thì hết.
+    let lateMade = 0, lateH = 0;
+    window.addEventListener("scroll", () => { lateMade = window.scrollY >= lateH ? lateH : Math.min(lateMade, window.scrollY); lateCut(); }, { passive: true });
     if (window.ResizeObserver) new ResizeObserver(() => {
       // Màn chính lùi theo chiều cao thanh (styles.css). Đang cuộn giữa màn thì cuộn bù đúng phần vừa lùi, để nút dưới tay không nhảy chỗ.
       // Mới cuộn chưa quá chiều cao thanh thì KHÔNG bù: bù sẽ đưa các nút đầu trang vào dưới thanh (Codex 3f8d9da..e80de0e lỗi 6).
@@ -5617,6 +5619,7 @@
       if (d > 0 && y >= h) { const from = window.scrollY; window.scrollBy(0, d); lateMade += window.scrollY - from; }
       else if (d < 0 && back > 0) { window.scrollBy(0, -back); lateMade -= back; }
       if (!h) lateMade = 0;
+      lateH = h;
       lateCut();
     }).observe($("late"));
     $("late").addEventListener("click", e => { const b = e.target.closest("[data-late]"); if (b) { lateList.splice(+b.dataset.late, 1); renderLate(); } });
