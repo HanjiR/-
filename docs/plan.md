@@ -2142,3 +2142,15 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 - **Chưa kiểm:** iPhone, Android thật (dán bằng menu của máy, bàn phím gợi ý số).
 - **Để ý, có từ trước, chưa sửa:** giao đơn mà mất kết nối giữa chừng thì câu báo là "Chưa ghi được đã giao: Có lỗi chưa rõ nguyên nhân", trong khi máy chủ có thể đã ghi.
 - **Điểm quay lại:** `8083164`.
+
+#### 22/12/2026, Báo cáo: "Chọn ngày" (cùng nhánh; chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`, cách tính, cách ghi tiền)
+
+- **Chủ yêu cầu (22/12/2026, gõ ở phiên soát):** "phần báo cáo cho tôi check cả ngày/tháng/năm nữa nhé", "có phần để tìm", "hiện lịch từ ngày/tháng năm nào đến ngày tháng năm nào".
+- **Đã làm (`46083cd`):** thêm nút thứ sáu "Chọn ngày" với hai ô lịch "Từ ngày", "Đến ngày". Tính cả ngày đầu và ngày cuối. Mọi khối (đã giao, danh sách đơn, xếp hạng, cước, lãi lỗ các đơn, đơn hủy và hoàn, giá vốn điều chỉnh) theo đúng khoảng, dùng lại các hàm đang có. Năm nút cũ giữ nguyên.
+- **Ngày trống, năm ngoài 2000–2100, hoặc từ ngày sau đến ngày:** báo rõ và không hiện số nào.
+- **"Lãi theo tháng" khi tự chọn khoảng:** luôn lấy trọn các tháng có trong khoảng (chi phí chung và số đã chốt đều là của cả tháng). Tháng bị cắt ghi "số cả tháng", đầu khối có câu nói rõ không phải số của riêng khoảng đã chọn.
+- **Hiển thị:** khoảng tới 7 ngày hiện sẵn từng đơn như nút Tuần; dài hơn thì mỗi ngày một dòng, bấm mới mở. Khoảng đã chọn chỉ nhớ tới khi tải lại trang.
+- **Kiểm trên `46083cd`:** đủ 49 bộ (trình duyệt và logic) đạt. Bài mới `scripts/thu_trinh_duyet_bao_cao_khoang_ngay.cjs` 56/56: số đơn, tiền hàng, cước, lãi của khoảng cắt giữa hai tháng bằng tổng các ngày xem bằng nút Ngày và bằng tổng tính thẳng từ dữ liệu gốc; khoảng đúng một tháng ra y như nút Tháng. `vi.js` chỉ thêm 11 câu.
+- **Chưa kiểm:** ô lịch trên iPhone, Android thật.
+- **Để ý, có từ trước, chưa sửa, chờ chủ quyết:** ở nút Ngày và Tuần, khối "Lãi theo tháng" ghi tên tháng nhưng chỉ cộng đơn của ngày hoặc tuần đó, rồi vẫn trừ chi phí chung của cả tháng, nên "Lãi/lỗ thực" có thể ra âm sai lệch. Tháng đã chốt thì không bị (hiện số đã chốt).
+- **Điểm quay lại:** `7b58081`.
