@@ -414,6 +414,31 @@ BAI.S3 = async browser => {
     await cho(pg, () => !document.getElementById("data-error").hidden); const chu = await pg.innerText("#data-error"); ok("S3 đóng ô chưa rõ: báo chưa rõ, không báo \"Đã ghi\"", /Chưa rõ/.test(chu) && !/^Đã ghi/.test(chu), chu); await pg.close();
   });
 };
+// S4. Lượt đối chiếu sau khoản chưa rõ bị hỏng; sau đó một việc khác tải lại được: hết đối chiếu, nút ghi dùng lại được.
+BAI.S4 = async browser => {
+  const dung = async (them) => { const x = { hong: false, lan: 0 }; const giu = khoa(); x.giu = giu;
+    x.pg = await mo(browser, PORT, 1440, 900, { nut: async (bang, pt) => { if (bang === "payments" && pt === "POST" && !x.lan++) { if (them) await them(x); x.hong = true; return { status: 502 }; }
+      if (bang === "orders" && pt === "PATCH") { await giu.p; x.hong = false; return null; } if (x.hong && pt === "GET") return { status: 500 }; } }); return x; };
+  await thu("S4 khách khác", async () => {
+    const x = await dung(), pg = x.pg, nut = '[data-dcust="c3"] [data-ddeliver]'; await pg.click(nut); await pg.click(nut);   // giao đơn ở Hôm nay, phản hồi còn treo
+    await vaoKhach(pg, "c1"); await pg.click('#sheet [data-pay="c1"]'); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save");
+    await cho(pg, () => !document.getElementById("data-error").hidden); x.giu.mo(); await cho(pg, () => document.getElementById("data-error").hidden); await pg.waitForTimeout(300);
+    const kh = await pg.evaluate(() => ({ mo: !document.getElementById("pay").hidden, luu: document.getElementById("pay-save").disabled, gui: !!document.querySelector("#pay [data-pend-resend]"), so: document.getElementById("pay-amount").value, loi: document.getElementById("pay-error").textContent }));
+    ok("S4: ô có lần ghi chưa rõ vẫn khóa, còn nút gửi lại y nguyên, báo đã tải lại số mới", kh.mo && kh.luu && kh.gui && kh.so === "1567500" && !/Chưa rõ khoản trả/.test(kh.loi), kh);
+    await pg.click("#pay [data-pend-close]"); await pg.waitForTimeout(500); if (await pg.locator("#late [data-late]").count()) await pg.click("#late [data-late]");
+    await pg.click('li.card[data-id="c2"]'); await pg.click('#sheet [data-pay="c2"]'); await pg.fill("#pay-amount", "70000"); await pg.click('#pay-method [data-pm="cash"]');
+    ok("S4 khách khác: việc khác tải lại được rồi thì nút ghi dùng được", await pg.isEnabled("#pay-save") && !/đối chiếu/.test(await pg.locator("#pay-error").textContent()));
+    if (await pg.isEnabled("#pay-save")) { await pg.click("#pay-save"); await pg.waitForTimeout(500); } ok("S4 khách khác: ghi được đúng khách", pg.T.payments.some(p => p.customer_id === "c2" && p.amount === 70000)); ok("S4 khách khác: không lỗi trang", !pg.loi.length, pg.loi); await pg.close();
+  });
+  await thu("S4 ô đang mở", async () => {   // ô của khách khác mở sẵn lúc đối chiếu còn hỏng: việc khác tải lại được thì mở khóa tại chỗ, giữ số đang gõ
+    const x = await dung(), pg = x.pg, nut = '[data-dcust="c3"] [data-ddeliver]'; await pg.click(nut); await pg.click(nut);
+    await vaoKhach(pg, "c1"); await pg.click('#sheet [data-pay="c1"]'); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save"); await cho(pg, () => !document.getElementById("data-error").hidden);
+    // Màn đang ẩn số cũ nên không bấm bằng chuột được: gọi đúng nút trong trang.
+    await pg.evaluate(() => { document.getElementById("pay").hidden = true; document.querySelector('li.card[data-id="c2"]').click(); document.querySelector('#sheet [data-refund], #sheet [data-pay="c2"]').click(); });
+    const khoa1 = await pg.$eval("#pay-save", e => e.disabled); await pg.evaluate(() => { document.getElementById("pay-amount").value = "61000"; }); const t0 = await oTien(pg); x.giu.mo(); await cho(pg, () => document.getElementById("data-error").hidden); await pg.waitForTimeout(300); const o = await oTien(pg);
+    ok("S4 ô đang mở: đang chờ đối chiếu thì khóa; tải lại được thì mở khóa, giữ nguyên khách, số đang gõ, mã, số dư lúc mở", khoa1 && o.luu && o.mo && o.kh === "c2" && o.so === "61000" && o.ma === t0.ma && o.soDu === t0.soDu, [khoa1, t0, o]); await pg.close();
+  });
+};
 // S5. Hai khoản của cùng một khách cùng hỏng: hai dòng, dòng nào nêu số tiền của khoản đó. Cùng một việc làm lại thì chỉ còn kết quả mới nhất.
 BAI.S5 = async browser => {
   for (const [w, h] of [[1440, 900], [390, 844]]) await thu("S5 " + w, async () => {

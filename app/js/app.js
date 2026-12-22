@@ -1188,6 +1188,9 @@
     return h;
   }
   // Chưa rõ: tải lại để hồ sơ khách có số mới (đối chiếu); trong lúc đó các nút ghi tiền khác giữ khóa. Ô đang khóa vẫn khóa.
+  // Codex 0ce183f..3f8d9da lỗi 4: lượt đối chiếu có thể hỏng (mất mạng); khi đó MỌI lượt tải lại thành công sau đó, dù do việc khác gọi, đều kết thúc
+  // đối chiếu (endReconcile, gọi trong reloadAll). Lượt tải bắt đầu trước lần ghi chưa rõ không tính: reloadAll chỉ nhận lượt mới nhất.
+  const reconcileFor = new Set();   // các khách đang chờ đối chiếu
   let reconciling = false;
   const lockIfReconciling = (saveId, errId) => {
     if (!reconciling) return;
@@ -1195,20 +1198,21 @@
     if (errId) { $(errId).textContent = t("write.reconciling"); $(errId).hidden = false; }
   };
   function reconcileMoney(er, cid) {
-    reconciling = true;
-    reloadAll({ status: "unknown", error: er }).then(fresh => {
-      if (!fresh) return;
-      reconciling = false;
-      refreshSheet();
-      refreshMoneyDialogs(cid);
-    });
+    reconciling = true; reconcileFor.add(cid);
+    reloadAll({ status: "unknown", error: er });
+  }
+  function endReconcile() {
+    if (!reconciling) return;
+    reconciling = false;
+    const done = new Set(reconcileFor); reconcileFor.clear();
+    refreshMoneyDialogs(done);
   }
   // Đối chiếu xong (Codex 079417e..aa5488b mục 1: không vẽ lại ô, không gọi lại openPay / openDuse / openRefund):
   // - ô đang có lần ghi chờ (chưa rõ): giữ nguyên bản chụp, mã và khóa; chỉ vẽ lại thanh khóa (các khoản gần nhất) và lời báo;
   // - ô có lần ghi đang gửi: không đụng;
   // - ô không có lần ghi nào (mở trong lúc đối chiếu, nút ghi đang khóa), của ĐÚNG khách vừa đối chiếu: đóng, báo ở hồ sơ khách; mở lại
   //   thì ô tự điền theo số mới. Của khách khác (Codex 785524d..0ce183f lỗi 1): giữ nguyên ô và số đang gõ, chỉ mở khóa nút ghi.
-  function refreshMoneyDialogs(doneCid) {
+  function refreshMoneyDialogs(done) {   // done: các khách vừa đối chiếu xong
     for (const dlg of ["pay", "duse", "refund"]) {
       if ($(dlg).hidden) continue;
       const snap = pendOf($(dlg).dataset.pendKey);
@@ -1218,7 +1222,7 @@
       }
       if (dlgBusy(dlg)) continue;
       const cid = $(dlg).dataset.id;
-      if (cid !== doneCid) { $(dlg + "-save").disabled = false; if ($(dlg + "-error").textContent === t("write.reconciling")) $(dlg + "-error").hidden = true; checkMoved(); continue; }
+      if (!done.has(cid)) { $(dlg + "-save").disabled = false; if ($(dlg + "-error").textContent === t("write.reconciling")) $(dlg + "-error").hidden = true; checkMoved(); continue; }
       $(dlg).hidden = true;
       tell(cid, t("write.reconciledClosed"));
     }
@@ -1290,7 +1294,7 @@
       D = N;
       if (staleData) { staleData = false; document.body.classList.remove("stale-data"); }
       $("data-error").hidden = true;
-      renderFilters(); renderCustomers(); refreshSheet(); checkMoved();
+      renderFilters(); renderCustomers(); refreshSheet(); endReconcile(); checkMoved();
       keepFocus(() => {
         if (state.screen === "today") renderToday();
         if (state.screen === "report") renderReport();
