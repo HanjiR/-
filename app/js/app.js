@@ -178,6 +178,11 @@
     }, true);
   }
 
+  // Mọi ô tiền trong các màn, tấm vẽ lại bằng innerHTML: gọi ngay sau khi vẽ, trước khi khóa ô hay điền lại số. Ô số lượng, phần trăm, số ngày không nằm ở đây.
+  const MONEY_INPUTS = "[data-oprice], [data-ccost], #oedit-discount, #ocost-amount, #of-shipcost, #of-shipamount, #oadj-toprice, #oadj-amount, #oadj-fixprice, "
+    + "#mx-amount, #od-amount, #rc-transfer, #rc-cash, [data-swholesale], [data-sretail], [data-scost], #s-threshold, #s-refund, #s-minmargin";
+  const moneyIn = id => $(id).querySelectorAll(MONEY_INPUTS).forEach(moneyField);
+
   function applyStaticText() {
     document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
     document.querySelectorAll("[data-i18n-placeholder]").forEach(el => { el.placeholder = t(el.dataset.i18nPlaceholder); });
@@ -2063,6 +2068,7 @@
   }
   function renderOform() {
     renderOformBody();
+    moneyIn("oform-body");
     const sn = pendOf(of.pendKey);
     if (sn && of.mode) pendLock($("oform-body"), sn, of.busy);
   }
@@ -3258,7 +3264,7 @@
         ${cs.hist.length ? `<ol class="mx-hist" data-mx-hist>${cs.hist.map(h => `<li class="small">${t(h.action === "close" ? (salaryHidden() ? "mx.histCloseNs" : "mx.histClose") : "mx.histReopen",
           { at: tsText(h.created_at), who: esc(mxWho(h.created_by)), net: netOf(h) === null ? t("common.na") : money(netOf(h)), reason: esc(h.reason || "") })}
           ${h.action === "close" && (h.missing_cost_lines || h.unapproved_orders) ? " · " + t("mx.histWarn", { m: h.missing_cost_lines || 0, u: h.unapproved_orders || 0 }) : ""}</li>`).join("")}</ol>` : ""}
-      </section>`;
+      </section>`; moneyIn("monthly-body");
     if (pm) { const add = $("monthly-body").querySelector(".mx-add"); if (add) pendLock(add, pm, mx.busy, add.firstElementChild); }
   }
   // Thêm chi phí tháng (Codex 2316084..0785853 lỗi 1, 6): chưa rõ thì ô thêm khóa cứng ở đúng tháng, chỉ còn hai nút của thanh khóa.
@@ -3433,7 +3439,7 @@
           <button type="submit" class="primary big" id="rc-save"${rc.busy ? " disabled" : ""}>${t("recon.save")}</button>
         </form>${lastTxt}`;
     }
-    $("rc-cash-body").innerHTML = cash;
+    $("rc-cash-body").innerHTML = cash; moneyIn("rc-cash-body");
     renderReconBalance();
   }
   function renderReconBalance() {
@@ -3581,7 +3587,7 @@
         </div>
         ${msgHtml("ecats")}
       </section>
-`;
+`; moneyIn("settings-body");
   }
   // Thông tin cửa hàng (07/12/2026): in trên Phiếu giao hàng; chỉ chủ sửa, nhật ký ghi ở máy chủ. Không ghi cứng trong code.
   const SHOP_FIELDS = [["shop_name", "settings.shopName", 120], ["shop_address", "settings.shopAddress", 300], ["shop_phone", "settings.shopPhone", 60],
@@ -5024,6 +5030,7 @@
         ${od.loading && !od.rows ? `<p class="muted small">${t("od.loading")}</p>`
           : rows.length ? `<ul class="cards" data-od-list>${rows.map(odRowHtml).join("")}</ul>` : `<p class="muted small" data-od-empty>${t("od.empty")}</p>`}
       </section>`;
+    moneyIn("opening-body");
     if (pm) { const add = $("od-add"); if (add) pendLock(add, pm, od.busy, add.firstElementChild.nextElementSibling); }
     else if (od.locked) $("od-add").querySelectorAll("input, select").forEach(el => { el.disabled = true; });
   }
