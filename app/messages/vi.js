@@ -37,6 +37,7 @@ window.HH86_MESSAGES = {
   "role.sales": "Bán hàng",
   "role.marketing": "Marketing",
 
+  "nav.brand": "HH86 Food",
   "nav.customers": "Khách hàng",
   "nav.newOrder": "Nhập đơn",
 

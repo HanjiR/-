@@ -388,3 +388,48 @@ body.stale-data main, body.stale-data .sheet:not(#saved) { display: none !import
 .dup-ask { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; z-index: 40; padding: 16px; }
 .dup-ask .dup-card { background: #fff; border-radius: 12px; padding: 16px; max-width: 420px; width: 100%; }
 .pend-recent { margin: 4px 0 8px; }
+
+/* ===== Bố cục máy tính (22/12/2026, xem docs/giao-dien-may-tinh/README.md) =====
+   Mọi quy tắc nằm trong @media từ 1200px trở lên (cùng mốc với isWide() trong app.js), nên điện thoại giữ nguyên. */
+.sb-brand { display: none; }
+@media (min-width: 1200px) {
+  :root { --side: 208px; --panel: 456px; }
+}
+@media (min-width: 1200px) and (max-width: 1399px) {
+  :root { --side: 176px; --panel: 412px; }
+}
+@media (min-width: 1200px) {
+  /* 1. Khung: thanh mục bên trái, người dùng và Đăng xuất ở góc dưới */
+  .tabbar { top: 0; bottom: 0; right: auto; width: var(--side); display: flex; flex-direction: column; gap: 4px;
+    padding: 48px 12px 110px; border-top: 0; border-right: 1px solid var(--line); z-index: 4; }
+  .sb-brand { display: block; font-weight: 800; font-size: 18px; color: var(--brand); padding: 6px 12px 14px; }
+  .tab { text-align: left; padding: 12px; border-radius: 10px; font-size: 15px; color: var(--ink); }
+  .tab:hover { background: #f1f4f6; }
+  .tab.active { background: #e7f3f6; box-shadow: none; color: var(--brand); }
+  .topbar { position: fixed; left: 0; bottom: 0; width: var(--side); flex-direction: column; align-items: flex-start; gap: 0;
+    padding: 12px 18px 16px; margin: 0; border-top: 1px solid var(--line); z-index: 5; }
+  .topbar .link { padding: 6px 0; }
+  main { max-width: none; margin: 0 0 0 var(--side); padding: 4px 24px 40px; }
+  #data-error { margin-left: var(--side); padding: 0 24px; }
+  .has-sheet #data-error { margin-right: var(--panel); }
+  h1 { font-size: 24px; }
+
+  /* 2. Hồ sơ khách: cột cố định bên phải, không che danh sách, không làm mờ màn hình */
+  #sheet { inset: 0 0 0 auto; width: var(--panel); background: none; z-index: 4; align-items: stretch; }
+  #sheet .sheet-body { max-width: none; max-height: none; border-radius: 0; border-left: 1px solid var(--line);
+    box-shadow: -6px 0 18px rgba(20,40,60,.07); padding: 48px 18px 24px; }
+  #sheet .sheet-head { position: sticky; top: -48px; background: #fff; padding: 8px 0; z-index: 1; font-size: 18px; }
+
+  /* 3. Các ô mở lên: hộp giữa màn hình. Ô ghi tiền mở từ hồ sơ thì nằm cạnh hồ sơ; vẫn khóa cả màn để không đổi khách giữa lúc đang ghi */
+  #pay, #duse, #refund, #picker, #csched, #cresp, #oform, #tdetail, #slip, #saved { align-items: center; padding: 24px; }
+  #pay .sheet-body, #duse .sheet-body, #refund .sheet-body, #picker .sheet-body, #csched .sheet-body, #cresp .sheet-body,
+  #oform .sheet-body, #tdetail .sheet-body, #slip .sheet-body, #saved .sheet-body { border-radius: 14px; }
+  #pay .sheet-body, #duse .sheet-body, #refund .sheet-body { max-width: 420px; }
+  .has-sheet #pay, .has-sheet #duse, .has-sheet #refund { align-items: flex-start; justify-content: flex-end; padding: 56px calc(var(--panel) + 16px) 16px 0;
+    background: linear-gradient(to left, rgba(0,0,0,.06) var(--panel), rgba(0,0,0,.32) var(--panel)); }
+  .has-sheet #pay .sheet-body, .has-sheet #duse .sheet-body, .has-sheet #refund .sheet-body { margin: 0; max-height: calc(100vh - 72px); }
+
+  /* 4. Các màn phụ (Đối chiếu, Chi phí tháng, Lịch sử thao tác, Nợ đầu kỳ, Cài đặt): giữ nội dung và thứ tự, rộng vừa đọc */
+  #screen-recon, #screen-monthly, #screen-history, #screen-opening, #screen-settings { max-width: 860px; }
+  .has-sheet #screen-recon { max-width: min(860px, calc(100vw - var(--side) - var(--panel) - 40px)); }
+}

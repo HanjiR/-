@@ -34,6 +34,9 @@
   };
   const fmtDate = s => { if (!s) return t("common.na"); const [y, m, d] = s.split("-"); return d + "/" + m + "/" + y; };
   const $ = id => document.getElementById(id);
+  // Bố cục máy tính (22/12/2026): từ 1200px trở lên. Cùng mốc với @media trong styles.css. Hẹp hơn thì giữ nguyên bản điện thoại.
+  const wideMq = window.matchMedia ? window.matchMedia("(min-width: 1200px)") : null;
+  const isWide = () => !!wideMq && wideMq.matches;
   const groupOf = c => L.groupOf(D, c);
   const productOf = sku => D.products.find(p => p.sku === sku) || { sku, name: sku, unit: "kg" };
   const unitText = u => t("unit." + u);
@@ -451,6 +454,8 @@
     if (state.screen === "monthly" && screen !== "monthly") mxLeave();
     // Rời màn Nợ đầu kỳ như bấm Đóng: bỏ lần thêm chưa rõ (nếu có), lần mở sau là lần ghi mới.
     if (state.screen === "opening" && screen !== "opening") odLeave();
+    // Máy tính: thanh mục bên trái bấm được cả khi hồ sơ khách đang mở, nên chuyển mục thì đóng hồ sơ (điện thoại: hồ sơ che thanh mục).
+    if (isWide()) $("sheet").hidden = true;
     state.screen = screen;
     $("screen-today").hidden = screen !== "today";
     $("screen-customers").hidden = screen !== "customers";
@@ -5044,8 +5049,21 @@
     }
   }
 
+  // ---------- Bố cục máy tính (22/12/2026) ----------
+  // Hồ sơ khách ở máy tính là cột bên phải, danh sách bên trái vẫn dùng được. Mọi chỗ mở / đóng hồ sơ đều đổi thuộc tính hidden
+  // của #sheet, nên theo dõi đúng thuộc tính đó để đặt lớp has-sheet cho trang.
+  function markSheet() { document.body.classList.toggle("has-sheet", !$("sheet").hidden); }
+  function applyLayout() {
+    $("sheet").setAttribute("aria-modal", isWide() ? "false" : "true");
+  }
+  // Kéo cửa sổ qua mốc 1200px: xếp lại khối.
+  function onWideChange() { applyLayout(); }
+
   // ---------- sự kiện ----------
   function bind() {
+    applyLayout();
+    new MutationObserver(markSheet).observe($("sheet"), { attributes: true, attributeFilter: ["hidden"] });
+    if (wideMq && wideMq.addEventListener) wideMq.addEventListener("change", onWideChange);
     $("login-form").addEventListener("submit", submitLogin);
     $("order-find").addEventListener("click", openOrderSearch);
     $("logout").addEventListener("click", logout);
