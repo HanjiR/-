@@ -1040,6 +1040,23 @@
   //   { status: "ok" } (mặc định) · { status: "failed", error } máy chủ từ chối · { status: "unknown", error } mất kết nối giữa chừng.
   // Codex d210c5c lỗi 4: lỗi mạng, phản hồi bị cắt ("terminated"), 502, 503, 504, hết giờ là "chưa rõ" (L.writeStatus).
   const writeStatusOf = er => L.writeStatus(er);
+  // QUY TẮC (Codex 8083164..a073733 lỗi 2): lần ghi CHƯA RÕ (mất mạng, 502, 503, 504…) thì máy chủ có thể đã ghi. Không bao giờ báo "Chưa ghi được",
+  // "Chưa lưu được", "Thử lại": báo chưa rõ và bảo kiểm lại. Mọi chỗ bắt lỗi của một lần ghi lấy câu báo qua failText, trừ khi có câu chưa rõ riêng.
+  const unsure = er => writeStatusOf(er) === "unknown";
+  const failText = (key, er) => unsure(er) ? t("write.unknown") : t(key, { reason: reason(er) });
+  // Chưa rõ thì báo NGAY, rồi tải lại để màn hình có số thật mà kiểm (mất mạng hẳn thì lượt tải thử lại nhiều giây mới chịu thua). Việc không dính tiền (liên hệ, thêm khách): máy chủ còn chưa trả lời thì thôi, không ẩn số cũ
+  // như reloadAll, để không mất nội dung đang nhập.
+  async function softReload(er) {
+    try { await must(sb.from("customers").select("id").limit(1)); } catch (_) { return false; }
+    return reloadAll({ status: "unknown", error: er });
+  }
+  // Tải lại sau một lần ghi chưa rõ đã báo tại màn. Tải không được thì số cũ và lời báo tại màn đều ẩn: đưa lời báo lên thanh.
+  async function unsureReload(cid, late, name, w, er) {
+    const fresh = await reloadAll({ status: "unknown", error: er, text: late });
+    if (!fresh && D) tellLate(cid, late, name, w);
+    return fresh;
+  }
+  const addErr = (old, msg) => old && !old.includes(msg) ? old + " " + msg : msg;   // tải lại hỏng không được đè lời báo của lần ghi
   // Ghi nhiều bước (Codex d210c5c lỗi 4, 17/12/2026): mỗi bước ghi qua step(tên bước, câu ghi). Bước xong thì ghi tên vào danh sách
   // đã xong của lần ghi đang chạy (beginWrite); bước hỏng thì gắn tên bước vào lỗi. Khi lỗi, stepsErrorText báo đúng phần đã ghi,
   // bước hỏng, và bước đó thất bại hay chưa rõ (chưa rõ thì không bảo ghi lại).
@@ -1444,7 +1461,7 @@
     if (write && write.text) return write.text + " " + t("app.reloadFailedTail");
     if (st === "none") return t("app.reloadFailedTail");   // lượt này không đi sau lần ghi nào (chỉ kiểm lại số dư)
     if (st === "failed") return t("app.reloadFailedWriteFailed", { reason: reason(write.error) });
-    if (st === "unknown") return t("app.reloadFailedWriteUnknown", { reason: reason(write.error) });
+    if (st === "unknown") return t("app.reloadFailedWriteUnknown", { reason: reasonPartial(write.error) });
     return t("app.reloadFailed");
   }
   // write: kết quả của lần ghi ngay trước lượt tải này, để tải lại không được thì báo đúng (Codex 0ce183f..3f8d9da lỗi 3). Bỏ trống nghĩa là ĐÃ GHI
@@ -1459,7 +1476,7 @@
         if (er instanceof StaleSession) return false;   // đã rời phiên: trang sắp tải lại, không đánh dấu gì
         staleData = true;
         document.body.classList.add("stale-data");
-        $("data-error").innerHTML = `${esc(reloadFailedText(write))} <span class="small">(${esc(reason(er))})</span> <button type="button" class="secondary" data-reload-page>${esc(t("app.reloadPage"))}</button>`;
+        $("data-error").innerHTML = `${esc(reloadFailedText(write))} <span class="small">(${esc(write && write.status === "unknown" ? reasonPartial(er) : reason(er))})</span> <button type="button" class="secondary" data-reload-page>${esc(t("app.reloadPage"))}</button>`;
         $("data-error").hidden = false;
         return false;
       }
@@ -1561,8 +1578,10 @@
       if (ended(w, "ok")) tellToday(cid, deliveredText(oid, o), { w, late: deliveredLate(oid, o) });
     } catch (er) {
       if (er instanceof StaleSession) return;
-      const msg = t("history.deliverFailed", { reason: reason(er) });
-      if (ended(w, writeStatusOf(er))) tellToday(cid, msg, { w, late: t("late.ofOrder", { no: o.no, msg }) });
+      const st = writeStatusOf(er), msg = failText("history.deliverFailed", er), late = t("late.ofOrder", { no: o.no, msg });
+      if (!ended(w, st)) return;
+      tellToday(cid, st === "unknown" ? late : msg, { w, late });
+      if (st === "unknown") await unsureReload(cid, late, c.name, w, er);
     }
   }
   function openDetail(kind) {
@@ -1647,8 +1666,15 @@
     try {
       await addContact({ customer_id: id, task_group: group, action: "reminded", channel: "call" });
       contactDone(id, D.hideDays ? t("today.remindedDone", { name: c.name, d: D.hideDays }) : t("today.remindedDoneZero", { name: c.name }), w);
-    } catch (er) { if (er instanceof StaleSession) return; tellToday(id, t("contact.failed", { reason: reason(er) }), { w }); }
+    } catch (er) { if (er instanceof StaleSession) return; await contactFailed(id, er, w); }
     finally { state.busy = false; }
+  }
+  // Lần liên hệ không ghi được, hoặc chưa rõ (tải lại để xem trong hồ sơ đã có chưa). still: ô còn mở thì báo trong ô, trả false nếu ô đã đóng.
+  async function contactFailed(id, er, w, still) {
+    const msg = failText("contact.failed", er), who = unsure(er) ? t("late.who", { name: nameOf(id) }) + " " : "";
+    ended(w, writeStatusOf(er));
+    if (!still || !still(msg)) tellToday(id, who + msg, { w, late: msg });
+    if (unsure(er)) await softReload(er);
   }
   // Đã ghi xong một lần liên hệ: dòng việc của khách đó thu lại (dòng khách khác đang mở giữ nguyên), hồ sơ khách đó đang mở thì có dòng mới.
   function contactDone(id, msg, w) {
@@ -1683,9 +1709,12 @@
       contactDone(id, t("today.saved", { name: nameOf(id) }), w);
     } catch (er) {
       if (er instanceof StaleSession) return;
-      if (!boxStill("csched", no)) return tellToday(id, t("contact.failed", { reason: reason(er) }), { w });
-      $("csched-error").textContent = t("contact.failed", { reason: reason(er) }); $("csched-error").hidden = false;
-      $("csched-save").disabled = false; $("csched-save").textContent = t("contact.save");
+      await contactFailed(id, er, w, msg => {
+        if (!boxStill("csched", no)) return false;
+        $("csched-error").textContent = msg; $("csched-error").hidden = false;
+        return true;
+      });
+      if (boxStill("csched", no)) { $("csched-save").disabled = false; $("csched-save").textContent = t("contact.save"); }
     }
   }
   // Ghi phản hồi: kênh, câu trả lời, lời khách nói, bước tiếp theo, hẹn gọi lại, hẹn trả, kết quả với khách tiềm năng.
@@ -1739,9 +1768,12 @@
       if (still && outcome === "bought") { newOrder(id); show("order"); }   // đã rời ô thì không đổi đơn, không chuyển màn
     } catch (er) {
       if (er instanceof StaleSession) return;
-      if (!boxStill("cresp", no)) return tellToday(id, t("contact.failed", { reason: reason(er) }), { w });
-      $("cresp-error").textContent = t("contact.failed", { reason: reason(er) }); $("cresp-error").hidden = false;
-      $("cresp-save").disabled = false; $("cresp-save").textContent = t("contact.save");
+      await contactFailed(id, er, w, msg => {
+        if (!boxStill("cresp", no)) return false;
+        $("cresp-error").textContent = msg; $("cresp-error").hidden = false;
+        return true;
+      });
+      if (boxStill("cresp", no)) { $("cresp-save").disabled = false; $("cresp-save").textContent = t("contact.save"); }
     }
   }
   function contactHistory(c) {
@@ -2082,7 +2114,13 @@
       msg = deliveredText(o.id, o); late = deliveredLate(o.id, o);
     } catch (er) {
       if (er instanceof StaleSession) return;
-      status = writeStatusOf(er); msg = t("history.deliverFailed", { reason: reason(er) }); late = t("late.ofOrder", { no: o.no, msg });
+      status = writeStatusOf(er); msg = failText("history.deliverFailed", er); late = t("late.ofOrder", { no: o.no, msg });
+      if (status === "unknown") {   // nút giao còn khóa tới khi tải lại xong
+        if (ended(w, status)) tell(c.id, late, { name: c.name, w });
+        await unsureReload(c.id, late, c.name, w, er);
+        delivering.delete(c.id); if (D) refreshSheet();
+        return;
+      }
     }
     delivering.delete(c.id);
     ended(w, status); tell(c.id, msg, { name: c.name, w, late });
@@ -3221,17 +3259,24 @@
     } catch (er) {
       if (er instanceof StaleSession) return;
       const of1 = x.p || x.f || x.u;   // duyệt không được: nêu khoản nào, đơn nào
-      notice = t("approve.failed", { reason: reason(er) });
+      notice = failText("approve.failed", er);
       notice = of1 ? t("late.ofAmount", { amount: money(Number(of1.amount)), msg: notice }) : x.o ? t("late.ofOrder", { no: x.o.no, msg: notice }) : notice;
       writeResult = { status: writeStatusOf(er), error: er };
     }
+    // Đã rời màn Hôm nay (hoặc đang có ô, hồ sơ che) thì báo trên thanh, ghi tên khách.
+    const say = () => {
+      ended(w, writeResult.status);
+      if (state.screen !== "today" || boxOpen() || (!isWide() && !$("sheet").hidden)) { tellLate(cid, notice, name, w); renderApprovals(); }
+      else approveNote(cid, name, notice, w);
+    };
+    if (writeResult.status === "unknown") {   // các nút duyệt còn khóa tới khi tải lại xong
+      say(); await unsureReload(cid, notice, name, w, writeResult.error);
+      approveState.busy = false; if (D) renderApprovals();
+      return;
+    }
     approveState.busy = false;
     await reloadAll(writeResult);
-    if (!D) return;
-    ended(w, writeResult.status);
-    // Đã rời màn Hôm nay (hoặc đang có ô, hồ sơ che) thì báo trên thanh, ghi tên khách.
-    if (state.screen !== "today" || boxOpen() || (!isWide() && !$("sheet").hidden)) { tellLate(cid, notice, name, w); renderApprovals(); }
-    else approveNote(cid, name, notice, w);
+    if (D) say();
   }
 
   // ---------- Phần 4: đối chiếu số dư với khách ----------
@@ -3259,7 +3304,13 @@
       : `<div class="task-actions"><button type="button" class="secondary" data-bok${dis}>${t("bcheck.ok")}</button>
         <button type="button" class="secondary" data-bbad${dis}>${t("bcheck.bad")}</button></div>`}</div>`;
   }
+  // Bỏ hay thay phần đối chiếu đang hiện của một khách: lời "chưa rõ" thì chuyển lên thanh, không mất (như clearPlace).
+  function dropCheck(cid) {
+    const x = balDraft.get(cid); balDraft.delete(cid);
+    if (x && x.unk) tellLate(cid, t("bcheck.title") + ". " + x.error, nameOf(cid), x.unk);
+  }
   async function saveBalanceCheck(cid, result, note) {
+    dropCheck(cid);
     const name = nameOf(cid), x = { bad: result === "mismatch", note, busy: true, error: "" };
     balDraft.set(cid, x); refreshSheet();
     const w = sent("doi:" + cid, t("late.what.bcheck", { result: t(result === "ok" ? "bcheck.ok" : "bcheck.bad") }));
@@ -3270,11 +3321,12 @@
       if (ended(w, "ok")) tell(cid, t(result === "ok" ? "bcheck.savedOk" : "bcheck.savedBad"), { name, w });
     } catch (er) {
       if (er instanceof StaleSession) return;
-      x.busy = false; x.error = t("bcheck.failed", { reason: reason(er) });
+      x.busy = false; x.error = failText("bcheck.failed", er); if (unsure(er)) x.unk = w;
       // Lời báo nằm ở khối đối chiếu trong hồ sơ khách đó (còn nguyên khi mở lại); khách đó không ở trước mặt thì báo thêm trên thanh.
       ended(w, writeStatusOf(er));
       if (!inFront(cid) || balDraft.get(cid) !== x) tellLate(cid, t("bcheck.title") + ". " + x.error, name, w);
       if (onProfile(cid)) refreshSheet();
+      if (x.unk) await unsureReload(cid, t("bcheck.title") + ". " + x.error, name, w, er);
     }
   }
   // Khách có lần đối chiếu gần nhất là "lệch": danh sách Cần xử lý (chủ, kế toán). Tự hết khi lần sau ghi "khớp".
@@ -3332,7 +3384,7 @@
       if (mx.month === m) { mx.fig = f; mx.figMonth = m; }
     } catch (er) {
       if (er instanceof StaleSession) return;
-      mx.error = t("mx.figFailed", { reason: reason(er) });
+      mx.error = addErr(mx.error, t("mx.figFailed", { reason: reason(er) }));
     }
     mx.loading = false;
     if (state.screen === "monthly") renderMonthly();
@@ -3479,7 +3531,11 @@
     const run = async (fn, okText) => {
       mx.busy = true; mx.error = ""; mx.notice = ""; renderMonthly();
       try { await fn(); await reloadAll(); mx.notice = okText; }
-      catch (er) { if (er instanceof StaleSession) return; mx.error = reason(er); }
+      catch (er) {
+        if (er instanceof StaleSession) return;
+        mx.error = unsure(er) ? t("write.unknown") : reason(er);
+        if (unsure(er)) { renderMonthly(); await reloadAll({ status: "unknown", error: er }); if (!D) return; }
+      }
       mx.busy = false; mx.confirm = "";
       renderMonthly(); loadFigures();
     };
@@ -3528,7 +3584,7 @@
       rc.app = { payT: Number(r.pay_transfer) || 0, payC: Number(r.pay_cash) || 0, depT: Number(r.deposit_transfer) || 0, depC: Number(r.deposit_cash) || 0,
         refT: Number(r.refund_transfer) || 0, refC: Number(r.refund_cash) || 0,
         shipT: Number(r.ship_transfer) || 0, shipC: Number(r.ship_cash) || 0 };
-    } catch (er) { if (er instanceof StaleSession) return; rc.error = t("recon.loadFailed", { reason: reason(er) }); }
+    } catch (er) { if (er instanceof StaleSession) return; rc.error = addErr(rc.error, t("recon.loadFailed", { reason: reason(er) })); }
     rc.loading = false;
     renderRecon();
   }
@@ -3644,7 +3700,11 @@
         cash_actual: Math.round(Number($("rc-cash").value)), note: note || null }).select("id").single());
       await reloadAll();
       rc.notice = t(d.t || d.c ? "recon.savedBad" : "recon.saved");
-    } catch (er) { if (er instanceof StaleSession) return; rc.error = t("recon.failed", { reason: reason(er) }); }
+    } catch (er) {
+      if (er instanceof StaleSession) return;
+      rc.error = failText("recon.failed", er);
+      if (unsure(er)) { renderRecon(); await reloadAll({ status: "unknown", error: er }); if (!D) return; }
+    }
     rc.busy = false;
     await loadReconApp();
   }
@@ -3779,6 +3839,12 @@
       return `<label class="field"><span>${t(key)}</span><input type="text" data-shop="${k}" maxlength="${max}" value="${esc(v)}"${k === "shop_tax_code" || k === "bank_account_no" ? ' inputmode="numeric"' : ""}></label>`;
     }).join("");
   }
+  // Lưu cài đặt không được. Chưa rõ thì tải lại để ô hiện đúng giá trị máy chủ đang có. Trả false nếu đã rời phiên.
+  async function settingsFailed(sec, er, dup) {   // dup: câu cho lỗi trùng (23505) khi lưu cả phần
+    setMsg(sec, false, dup && er && er.code === "23505" ? t("settings.failed", { reason: dup }) : failText("settings.failed", er));
+    if (unsure(er)) { renderSettings(); await reloadAll({ status: "unknown", error: er }); }
+    return !!D;
+  }
   async function saveSettings(sec) {
     if (moneyStop(document.querySelector(`#settings-body [data-sset="${sec}"]`).closest(".block"))) return;   // không vẽ lại màn: giữ mọi thứ đang nhập
     st.notice = {}; st.error = {};
@@ -3898,7 +3964,7 @@
         await reloadAll();
         setMsg(sec2, true, t("ecat.added", { name }));
       }
-    } catch (er) { if (er instanceof StaleSession) return; setMsg(sec2, false, t("settings.failed", { reason: er && er.code === "23505" ? t("ecat.nameTaken") : reason(er) })); }
+    } catch (er) { if (er instanceof StaleSession) return; if (!await settingsFailed(sec2, er, t("ecat.nameTaken"))) return; }
     renderSettings();
   }
   async function toggleCategory(id) {
@@ -3908,7 +3974,7 @@
       await mustW(sb.from("expense_categories").update({ is_active: !c.is_active }).eq("id", c.id).select("id").single());
       await reloadAll();
       setMsg("ecats", true, t(c.is_active ? "settings.hidden" : "settings.shown", { name: c.name }));
-    } catch (er) { if (er instanceof StaleSession) return; setMsg("ecats", false, t("settings.failed", { reason: reason(er) })); }
+    } catch (er) { if (er instanceof StaleSession) return; if (!await settingsFailed("ecats", er)) return; }
     renderSettings();
   }
   async function toggleProduct(sku) {
@@ -3918,7 +3984,7 @@
       await mustW(sb.from("products").update({ is_active: !p.is_active }).eq("sku", sku).select("sku").single());
       await reloadAll();
       setMsg("products", true, t(p.is_active ? "settings.hidden" : "settings.shown", { name: p.name }));
-    } catch (er) { if (er instanceof StaleSession) return; setMsg("products", false, t("settings.failed", { reason: reason(er) })); }
+    } catch (er) { if (er instanceof StaleSession) return; if (!await settingsFailed("products", er)) return; }
     renderSettings();
   }
 
@@ -4458,12 +4524,14 @@
       if (still()) selectCustomerForOrder(c.id); else tellLate(c.id, t("late.customerAdded"), c.name);
     } catch (er) {
       if (er instanceof StaleSession) return;
-      if (!still()) tellLate(null, t("newCustomer.failed", { reason: reason(er) }), name);
+      const msg = failText("newCustomer.failed", er);
+      if (!still()) tellLate(null, msg, name);
+      if (boxStill("picker", no)) { $("nc-error").textContent = msg; $("nc-error").hidden = false; }
+      if (unsure(er)) { await softReload(er); if (!D) return; }
       if (!boxStill("picker", no)) return;
-      $("nc-error").textContent = t("newCustomer.failed", { reason: reason(er) });
-      $("nc-error").hidden = false;
       $("nc-save").disabled = false;
       $("nc-save").textContent = t("newCustomer.save");
+      if (unsure(er)) { updateNewCustomerWarning(); $("nc-error").hidden = false; }   // khách đã được thêm rồi thì cảnh báo trùng hiện ra
     }
   }
 
@@ -5641,8 +5709,8 @@
       const rfb = e.target.closest("[data-refund]");
       if (rfb) { openRefund(rfb.dataset.refund); return; }
       if (e.target.closest("[data-bok]")) { saveBalanceCheck(c.id, "ok", ""); return; }
-      if (e.target.closest("[data-bbad]")) { balDraft.set(c.id, { bad: true, note: "", busy: false, error: "" }); renderSheet(); const n = document.querySelector("#sheet-body .bcheck-note"); if (n) n.focus(); return; }
-      if (e.target.closest("[data-bcancel]")) { balDraft.delete(c.id); renderSheet(); return; }
+      if (e.target.closest("[data-bbad]")) { dropCheck(c.id); balDraft.set(c.id, { bad: true, note: "", busy: false, error: "" }); renderSheet(); const n = document.querySelector("#sheet-body .bcheck-note"); if (n) n.focus(); return; }
+      if (e.target.closest("[data-bcancel]")) { dropCheck(c.id); renderSheet(); return; }
       if (e.target.closest("[data-bsave]")) {
         const x = balDraft.get(c.id); if (!x) return;
         if (!x.note.trim()) { x.error = t("bcheck.needNote"); refreshSheet(); return; }
