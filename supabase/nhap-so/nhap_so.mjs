@@ -185,6 +185,10 @@ export function buildBook(T, { today = vnToday(), checkDate = null, batDau = nul
     if (r.ngay > today) at(t, r, "ngay ở tương lai");
     if (r.ma_don && !o) at(t, r, "ma_don không có trong App_DonHang");
     if (o && o.ma_kh !== r.ma_kh) at(t, r, "ma_don là đơn của khách khác");
+    // Đơn chưa giao thì chưa có khoản nợ: máy chủ sẽ lặng lẽ trừ tiền sang đơn khác. Cùng ngày thì giao trước, thu và trừ cọc sau.
+    else if (o && r.loai !== "coc" && (o.trang_thai !== "da_giao" || r.ngay < o.ngay_giao))
+      at(t, r, `${r.ma_don} ${o.trang_thai === "da_giao" ? "đến " + dmy(o.ngay_giao) + " mới giao" : "chưa giao"}, chưa có nợ để trừ. ${r.loai === "thu"
+        ? "Tiền nhận trước khi giao: ghi loai = coc (kèm ma_don); hoặc để trống ma_don nếu là tiền trả nợ cũ" : "Ghi ma_don là đơn đã giao"}`);
     if (r.loai === "tru_coc") {
       // Máy chủ luôn đặt deposit_uses.created_at = lúc ghi (chốt stamp_created) và app hiện đúng ngày đó, không có cột ngày khác.
       // Giữ ngày cũ thì phải tắt chốt hoặc đổi migration, nên chưa nhận: chờ chủ quyết (Codex mục 7, 22/12/2026).
@@ -215,7 +219,7 @@ export function buildBook(T, { today = vnToday(), checkDate = null, batDau = nul
   events.sort((a, b) => cmp(a.date, b.date) || RANK[a.kind] - RANK[b.kind] || a.seq - b.seq);
 
   // Mô hình độc lập: cùng luật trừ tiền của máy chủ (đơn được chỉ định trước, rồi nợ cũ nhất).
-  const recs = [], payments = [], deposits = new Map();
+  const recs = [], payments = [], deposits = new Map(), luuY = [];
   const openOf = c => recs.filter(x => x.cust === c && x.g + x.s > 0n);
   const take = (cust, amount, orderId, row) => {
     let left = amount;
@@ -257,6 +261,8 @@ export function buildBook(T, { today = vnToday(), checkDate = null, batDau = nul
       credit(e.o.ma_kh);
     } else if (e.kind === "thu") {
       const p = { id: e.id, cust: e.r.ma_kh, date: e.date, amount: e.r.so_tien, orderId: e.o && e.o.id, row: e.r };
+      const no = e.o ? recs.find(x => x.orderId === e.o.id) : null;
+      if (no && p.amount > no.g + no.s) luuY.push(`App_ThuTien dòng ${e.r._d}: ${e.r.so_tien} đ cho ${e.o.code} nhưng đơn này lúc đó chỉ còn nợ ${no.g + no.s} đ, phần dư trừ nợ khác hoặc thành tiền trả trước`);
       p.left = take(p.cust, p.amount, p.orderId, e.r); payments.push(p);
     } else if (e.kind === "coc") deposits.set(e.r.ma_thu, { id: e.id, cust: e.r.ma_kh, amount: e.r.so_tien, left: e.r.so_tien, o: e.o });
     else {
@@ -270,7 +276,7 @@ export function buildBook(T, { today = vnToday(), checkDate = null, batDau = nul
   });
   const sorted = [...orders.values()].sort((a, b) => cmp(a.day, b.day) || a.row._d - b.row._d);
   sorted.forEach((o, i) => { o.no = i + 1; });
-  return { T, groups, custs, prods, orders: sorted, events, recs, payments, deposits, final: totals(), checkDate, checkAfter, atCheck, today };
+  return { T, groups, custs, prods, orders: sorted, events, recs, payments, deposits, final: totals(), checkDate, checkAfter, atCheck, today, luuY };
 }
 
 // ---------------------------------------------------------------- Che tên khách, số điện thoại, ghi chú (nhập thử lên bản thử)
@@ -495,6 +501,7 @@ function main(argv) {
   const B = buildBook(T, opt);
   const show = t => Object.entries(t).map(([k, v]) => `  ${k}: ${String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ".")}`).join("\n");
   console.log(`Hợp lệ: ${T.App_KhachHang.length} khách, ${T.App_SanPham.length} sản phẩm, ${T.App_NoDauKy.length} nợ đầu kỳ, ${B.orders.length} đơn, ${T.App_ThuTien.length} dòng thu/cọc. Sổ bắt đầu ${dmy(bd.v)}.`);
+  if (B.luuY.length) console.log(`LƯU Ý, xem lại ${B.luuY.length} dòng (không chặn):\n${B.luuY.map(x => "- " + x).join("\n")}`);
   if (ptkd) console.log(`Mô hình tính đến hết ${dmy(ptkd.den_ngay)}:\n${show(B.atCheck)}`);
   console.log(`Mô hình tính đến hết sổ:\n${show(B.final)}`);
   if (cmd === "sql") {

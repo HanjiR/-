@@ -125,6 +125,12 @@ bad("Sản phẩm không có trong danh sách", edit("App_DonHang", "da_giao,CM-
 bad("Hai dòng cùng đơn khác ngày giao", edit("App_DonHang", "D2,KH-A,,25/11/2026,da_giao,HOP", "D2,KH-A,,26/11/2026,da_giao,HOP"), /ngay_giao khác dòng 3/);
 bad("Trùng mã thu", edit("App_ThuTien", "T2,thu", "T1,thu"), /ma_thu trùng/);
 bad("Thu cho đơn của khách khác", edit("App_ThuTien", "tien_mat,D2", "tien_mat,D3"), /đơn của khách khác/);
+// Mục 2: D3 của KH-B giao 01/12, D4 giao 20/12, D5 của KH-C chưa giao
+bad("Thu chỉ định đơn 20/12 mới giao", edit("App_ThuTien", "T3,thu,19/12/2026,KH-B,936000,tien_mat,,", "T3,thu,19/12/2026,KH-B,936000,tien_mat,D4,"), /App_ThuTien dòng 5: D4 đến 20\/12\/2026 mới giao.*ghi loai = coc/);
+bad("Thu chỉ định đơn chưa giao", (() => { const t = structuredClone(BASE); t.App_ThuTien.push("T9,thu,20/12/2026,KH-C,1000,tien_mat,D5,,,,GD-20"); return t; })(), /dòng 7: D5 chưa giao/);
+bad("Trừ cọc chỉ định đơn chưa giao", (() => { const t = structuredClone(BASE); t.App_ThuTien.push("C9,coc,20/12/2026,KH-C,1000,tien_mat,D5,,,,GD-21", `TC9,tru_coc,${NAY},KH-C,1000,,D5,C9,,,GD-22`); return t; })(), /dòng 8: D5 chưa giao.*Ghi ma_don là đơn đã giao/);
+{ const x = cli("kiem", "--vao", write(edit("App_ThuTien", "T2,thu,26/11/2026", "T2,thu,25/11/2026"))); ok("Thu đúng ngày giao, chỉ định đơn đó: hợp lệ (giao trước, thu sau)", x.ok && !x.out.includes("LƯU Ý"), x.out); }
+{ const x = cli("kiem", "--vao", write(edit("App_ThuTien", "KH-A,280000", "KH-A,290000"))); ok("Thu nhiều hơn số đơn được chỉ định còn nợ: báo lưu ý đúng dòng", x.ok && /LƯU Ý[^]*App_ThuTien dòng 3: 290000 đ cho D2 .*chỉ còn nợ 280000 đ/.test(x.out), x.out); }
 bad("Tiền lẻ", edit("App_ThuTien", "400000", '"400000,5"'), /cột so_tien/);
 bad("Loại hoàn tiền chưa có", edit("App_ThuTien", "T2,thu", "T2,hoan"), /cột loai/);
 bad("Trừ quá số cọc", edit("App_ThuTien", "KH-B,209000", "KH-B,500001"), /nhiều hơn số cọc/);
@@ -182,7 +188,7 @@ console.log("== G. Sổ ngẫu nhiên: máy chủ so với mô hình, từng kho
       for (let l = 0; l < I(1, 3); l++) t.App_DonHang.push(`D${k},${c},,${day(g)},${giao ? "da_giao" : "chua_giao"},CM-1,"${I(0, 12)},${String(I(1, 999)).padStart(3, "0")}",${I(80, 160) * 1000 + I(0, 9)},${pick([50000, 60000, 50501])},${bp},${ck},,,,,g`); }
     const cs = [];
     for (let k = 0; k < I(1, 9); k++) { const x = R(), o = pick(ds), gan = R() < 0.4;
-      if (x < 0.65) t.App_ThuTien.push(`T${k},thu,${day(I(0, 28))},${o[1]},${I(1, 2500) * 1000 + I(0, 9)},tien_mat,${gan ? o[0] : ""},,,,g`);
+      if (x < 0.65) { const cd = gan && o[3]; t.App_ThuTien.push(`T${k},thu,${day(I(cd ? o[2] : 0, 28))},${o[1]},${I(1, 2500) * 1000 + I(0, 9)},tien_mat,${cd ? o[0] : ""},,,,g`); }
       else { const g = I(0, Math.max(0, o[2])); cs.push([`T${k}`, o[1], g]); t.App_ThuTien.push(`T${k},coc,${day(g)},${o[1]},${I(1, 900) * 1000},chuyen_khoan,${gan ? o[0] : ""},,,,g`); } }
     cs.forEach(([m, c, g], k) => { if (R() < 0.6) t.App_ThuTien.push(`TC${k},tru_coc,${NAY},${c},${I(1, 300) * 1000},,,${m},,,g`); });
     let B; try { B = buildBook(readTabs(write(t)), { batDau: bd, checkDate: day(I(5, 27)) }); } catch (e) { if (!(e instanceof NhapLoi)) throw e; bo++; continue; }
