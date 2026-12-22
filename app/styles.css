@@ -530,6 +530,7 @@ body.stale-data main, body.stale-data .sheet:not(#saved) { display: none !import
   #screen-order:not([hidden]) { grid-template-columns: minmax(0, 1fr) 344px; }
   #order-lines .line { grid-template-columns: minmax(90px, 1fr) 136px 120px 104px 40px; gap: 8px 10px; }
   #order-lines .cost-row { grid-template-columns: 130px 120px minmax(0, 1fr); gap: 4px 10px; }
+  .rdo-cols.p { grid-template-columns: 98px 48px 74px minmax(96px, 1fr) minmax(106px, 1.2fr); gap: 0 8px; }
 }
 @media (min-width: 1700px) {
   #screen-order:not([hidden]) { grid-template-columns: minmax(0, 1fr) 440px; }
