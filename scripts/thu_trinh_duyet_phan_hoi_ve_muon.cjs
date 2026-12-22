@@ -454,7 +454,7 @@ BAI.S6 = async browser => {
   });
   await thu("S6 cùng tấm", async () => {   // vẫn ở tấm đó: báo ngay trong tấm, giữ nội dung đã gõ
     const pg = await mo(browser, PORT, 1440, 900, { nut: (bang, pt) => bang === "orders" && pt === "PATCH" ? TU_CHOI : null }); await vaoKhach(pg, "c3"); await pg.click("#sheet [data-oedit]"); await pg.fill("#oedit-discount", "50000"); await pg.click("#oform-save"); await pg.waitForSelector("#oform .error");
-    ok("S6 cùng tấm: báo trong tấm, giữ số đã gõ, lưu lại được, không có thanh", /Chưa lưu được/.test(await pg.innerText("#oform .error")) && await pg.inputValue("#oedit-discount") === "50000" && await pg.isEnabled("#oform-save") && !(await dong(pg)).length); await pg.close();
+    ok("S6 cùng tấm: báo trong tấm, giữ số đã gõ, lưu lại được, không có thanh", /Chưa lưu được/.test(await pg.innerText("#oform .error")) && await pg.inputValue("#oedit-discount") === "50.000" && await pg.isEnabled("#oform-save") && !(await dong(pg)).length); await pg.close();
   });
 };
 // S7. Thanh báo không che nút nào ở đầu màn chính; đang cuộn thì nội dung không nhảy; bấm "Đã xem" thì về chỗ cũ.
