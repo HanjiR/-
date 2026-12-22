@@ -51,6 +51,12 @@ Kế hoạch và quyết định: `docs/plan.md` mục 5 (22/12/2026). **Chưa c
 | `chung_tu`, `ghi_chu` | chữ | Không |
 | `nguon` | chữ | Có |
 
+**Chép trùng một khoản tiền.** Hai dòng cùng khách và số tiền:
+- cùng cả ngày, loại, và trùng `chung_tu` hoặc `nguon`: từ chối;
+- chỉ cùng ngày và loại, hoặc chỉ cùng `chung_tu` hay `nguon`: dừng và liệt kê. Đúng là hai giao dịch thật thì thêm `--giao-dich-that T1,T2` (lặp lại cho từng nhóm).
+
+Vì vậy `nguon` phải là mã giao dịch hoặc số dòng riêng của từng khoản, không ghi chung chung một chữ cho mọi dòng.
+
 **Chưa nhập được** (chờ kênh PTKD): trả hàng, điều chỉnh, hoàn tiền, cước hoàn. Số âm bị từ chối.
 
 **Trừ cọc (`tru_coc`) ngày cũ cũng chưa nhập được:** máy chủ luôn ghi ngày trừ là ngày nhập, app sẽ hiện sai ngày. Chỉ nhận `tru_coc` có `ngay` là đúng ngày tạo và chạy tệp. Dòng cũ để riêng, chờ chủ quyết.
@@ -61,10 +67,13 @@ Cùng một ngày, máy chủ ghi theo thứ tự: cọc, giao đơn, thu tiền
 
 ```json
 { "den_ngay": "18/12/2026", "tien_hang": 1000000, "gia_von": 800000, "lai_gop": 200000, "phai_thu": 500000,
-  "phai_thu_gom_no_dau_ky": null, "sai_so": 0 }
+  "phai_thu_gom_no_dau_ky": null, "da_thu": 400000, "coc_con": 0, "tra_truoc": 0, "sai_so": 0 }
 ```
 
 - `phai_thu_gom_no_dau_ky`: `true` đã gồm nợ đầu kỳ, `false` chưa gồm, `null` chưa biết. `null` thì báo cả hai cách tính và **không cho nhập thật**.
+- `da_thu`, `coc_con`, `tra_truoc` (đến hết `den_ngay`): **bắt buộc khi nhập thật**, `null` thì chỉ chạy thử được.
+  - `da_thu`: tổng các dòng `thu`, **không gồm cọc**. `coc_con`: tiền cọc còn giữ (đã nhận trừ đã trừ vào nợ). `tra_truoc`: tiền khách trả dư, chưa trừ vào đơn nào (không gồm cọc).
+  - Ba số này phải lấy từ sao kê hoặc sổ, **không cộng lại từ chính tab App_ThuTien**, thì mới phát hiện được dòng chép trùng.
 - `sai_so`: số đồng được phép lệch (số PTKD làm tròn đến 10.000 đ thì ghi `5000`).
 - Phải thu của máy chủ **gồm cả khoản thu thêm** chưa thu.
 

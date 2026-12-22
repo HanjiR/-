@@ -122,9 +122,37 @@ export function uid(kind, code) {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
+// ---------------------------------------------------------------- Một giao dịch bị chép thành hai dòng
+// Nhập trùng một khoản thu không làm lệch tiền hàng, giá vốn, lãi, có khi không lệch cả phải thu (dư thành tiền trả trước).
+// Cùng khách, cùng số tiền, và: cùng ngày + loại + (chứng từ hoặc nguồn) -> chắc là trùng, từ chối;
+// chỉ cùng ngày + loại, hoặc chỉ cùng chứng từ / nguồn -> dừng, trừ khi người chạy khai đó là các giao dịch khác nhau.
+const gon = s => (s || "").toLowerCase().replace(/\s+/g, "");
+function kiemTrung(rows, giaoDichThat) {
+  const err = [], codes = new Set(rows.map(r => r.ma_thu)), dung = new Set();
+  giaoDichThat.forEach(g => {
+    g.filter(c => !codes.has(c)).forEach(c => err.push(`--giao-dich-that: không có ma_thu ${c}`));
+    if (new Set(g).size < 2) err.push(`--giao-dich-that ${g.join(",")}: cần ít nhất 2 ma_thu khác nhau`);
+  });
+  const nhom = new Map();
+  rows.forEach(r => { const k = `${r.ma_kh} ${r.so_tien}`; nhom.set(k, [...(nhom.get(k) || []), r]); });
+  for (const l of nhom.values()) l.forEach((b, j) => l.slice(0, j).forEach(a => {
+    const cung = a.ngay === b.ngay && a.loai === b.loai;
+    const giong = [gon(a.chung_tu) && gon(a.chung_tu) === gon(b.chung_tu) && "chung_tu", gon(a.nguon) === gon(b.nguon) && "nguon"].filter(Boolean).join(", ");
+    // Một khoản cọc và lần trừ chính nó là hai việc khác nhau, không phải chép trùng.
+    if ((!cung && !giong) || (a.loai === "tru_coc") !== (b.loai === "tru_coc")) return;
+    const dau = `App_ThuTien dòng ${a._d} (${a.ma_thu}) và dòng ${b._d} (${b.ma_thu}): cùng ma_kh, so_tien${cung ? ", ngay, loai" : ""}${giong ? ", " + giong : ""}`;
+    if (cung && giong) { err.push(`${dau}. Một giao dịch bị chép hai lần: bỏ một dòng, hoặc ghi đúng chung_tu, nguon riêng của từng dòng`); return; }
+    const khai = giaoDichThat.findIndex(g => g.includes(a.ma_thu) && g.includes(b.ma_thu));
+    if (khai < 0) err.push(`${dau}. Nghi chép trùng: bỏ một dòng, hoặc nếu đúng là hai giao dịch thật thì thêm --giao-dich-that ${a.ma_thu},${b.ma_thu}`);
+    else [a.ma_thu, b.ma_thu].forEach(c => dung.add(`${khai} ${c}`));
+  }));
+  giaoDichThat.forEach((g, i) => g.filter(c => codes.has(c) && !dung.has(`${i} ${c}`)).forEach(c => err.push(`--giao-dich-that ${g.join(",")}: ${c} không bị nghi trùng với mã nào trong nhóm, bỏ khỏi khai báo`)));
+  return err;
+}
+
 // ---------------------------------------------------------------- Dựng sổ: kiểm chéo, xếp thứ tự, tính lại độc lập
 const RANK = { coc: 0, giao: 1, thu: 2, tru_coc: 3 };
-export function buildBook(T, { today = vnToday(), checkDate = null, batDau = null } = {}) {
+export function buildBook(T, { today = vnToday(), checkDate = null, batDau = null, giaoDichThat = [], daKiemTrung = false } = {}) {
   if (!batDau) throw new NhapLoi(["Phải khai ngày bắt đầu sổ (--bat-dau-so)."]);
   if (checkDate && batDau > checkDate) throw new NhapLoi([`Ngày bắt đầu sổ ${dmy(batDau)} sau ngày chốt ${dmy(checkDate)}.`]);
   const err = [], at = (tab, r, m) => err.push(`${tab} dòng ${r._d}: ${m}`);
@@ -214,6 +242,7 @@ export function buildBook(T, { today = vnToday(), checkDate = null, batDau = nul
     // Nợ trước khi có sổ: luôn trước mọi đơn, mọi khoản thu và trước ngày chốt, để tiền thu trừ vào nó trước và số chốt không cộng nhầm.
     if (r.ngay_phat_sinh >= batDau) at(t, r, `ngay_phat_sinh phải trước ngày bắt đầu sổ ${dmy(batDau)}`);
   });
+  if (!daKiemTrung) err.push(...kiemTrung(T.App_ThuTien, giaoDichThat));
   if (err.length) throw new NhapLoi(err);
   // Cùng ngày cùng loại: theo thứ tự dòng trong tab.
   events.sort((a, b) => cmp(a.date, b.date) || RANK[a.kind] - RANK[b.kind] || a.seq - b.seq);
@@ -338,8 +367,10 @@ export const BANG_PHAI_TRONG = ["customer_groups", "customers", "products", "pro
   "order_line_costs", "order_expenses", "order_adjustments", "monthly_expenses", "month_closes", "receivables", "delivery_reversals", "return_shippings",
   "returned_goods", "payments", "deposit_uses", "credit_releases", "refunds", "payment_allocations", "contacts", "balance_checks", "cash_checks"];
 
+const chuaBiet = p => ["phai_thu_gom_no_dau_ky", ...PTKD_TIEN].filter(k => p[k] === null || p[k] === undefined);
 export function buildSql(B, { real = false, ptkd = null } = {}) {
   if (real && !ptkd) throw new NhapLoi(["Nhập thật phải có số PTKD để đối chiếu trước khi lưu."]);
+  if (real && chuaBiet(ptkd).length) throw new NhapLoi([`Tệp PTKD chưa có ${chuaBiet(ptkd).join(", ")}: chưa được nhập thật.`]);
   if (ptkd && B.checkDate !== ptkd.den_ngay) throw new NhapLoi([`Ngày chốt của sổ (${B.checkDate ? dmy(B.checkDate) : "chưa có"}) khác ngày PTKD chốt (${dmy(ptkd.den_ngay)}).`]);
   const S = [], p = s => S.push(s);
   p(`-- Sinh bởi supabase/nhap-so/nhap_so.mjs. CHỨA DỮ LIỆU THẬT (trừ khi --che): không đưa vào repo, không gửi qua chat.`);
@@ -443,11 +474,12 @@ select k.muc, k.so_ptkd, k.may_chu, k.may_chu - k.so_ptkd as lech, abs(k.may_chu
     ${ptkd.phai_thu_gom_no_dau_ky === null
       ? `('phai_thu_neu_da_gom_no_dau_ky', ${ptkd.phai_thu}::bigint, (s.so ->> 'no_don')::bigint + (s.so ->> 'no_dau_ky_con')::bigint, false),
     ('phai_thu_neu_chua_gom_no_dau_ky', ${ptkd.phai_thu}::bigint, (s.so ->> 'no_don')::bigint, false)`
-      : `('phai_thu', ${ptkd.phai_thu}::bigint, (s.so ->> 'no_don')::bigint${ptkd.phai_thu_gom_no_dau_ky ? " + (s.so ->> 'no_dau_ky_con')::bigint" : ""}, true)`}
+      : `('phai_thu', ${ptkd.phai_thu}::bigint, (s.so ->> 'no_don')::bigint${ptkd.phai_thu_gom_no_dau_ky ? " + (s.so ->> 'no_dau_ky_con')::bigint" : ""}, true)`},
+    ${PTKD_TIEN.map(k => `('${k}', ${ptkd[k] ?? "null"}::bigint, (s.so ->> '${k}')::bigint, ${ptkd[k] !== null})`).join(",\n    ")}
   ) k(muc, so_ptkd, may_chu, chac);`);
   }
   // Bảng đối chiếu rỗng hoặc thiếu dòng là LỖI, không phải là khớp. Ô không so được (null) cũng là lệch.
-  if (ptkd) p(`do $nhap$ begin if (select count(*) from nhap_ptkd where may_chu is not null) <> ${ptkd.phai_thu_gom_no_dau_ky === null ? 5 : 4} then raise exception 'HH86_NHAP_THIEU_DOI_CHIEU: bảng so với PTKD thiếu dòng hoặc thiếu số máy chủ'; end if; end $nhap$;`);
+  if (ptkd) p(`do $nhap$ begin if (select count(*) from nhap_ptkd where may_chu is not null) <> ${ptkd.phai_thu_gom_no_dau_ky === null ? 8 : 7} then raise exception 'HH86_NHAP_THIEU_DOI_CHIEU: bảng so với PTKD thiếu dòng hoặc thiếu số máy chủ'; end if; end $nhap$;`);
   const report = `json_build_object('so_lieu', (select json_object_agg(moc, so) from nhap_so_lieu), 'ptkd', ${ptkd ? "(select json_agg(x) from nhap_ptkd x)" : "null::json"})`;
   if (!real) p(`do $nhap$ begin raise exception 'HH86_NHAP_THU_XONG_DA_HUY %', ${report}; end $nhap$;\nrollback;`);
   else {
@@ -461,13 +493,15 @@ select k.muc, k.so_ptkd, k.may_chu, k.may_chu - k.so_ptkd as lech, abs(k.may_chu
 }
 
 // ---------------------------------------------------------------- Số PTKD chốt (tệp JSON ngoài repo)
+const PTKD_TIEN = ["da_thu", "coc_con", "tra_truoc"];   // null = chưa có số: chỉ chạy thử được
 export function readPtkd(file) {
   const j = JSON.parse(fs.readFileSync(file, "utf8")), err = [];
-  const keys = ["den_ngay", "tien_hang", "gia_von", "lai_gop", "phai_thu", "phai_thu_gom_no_dau_ky", "sai_so"];
+  const keys = ["den_ngay", "tien_hang", "gia_von", "lai_gop", "phai_thu", "phai_thu_gom_no_dau_ky", ...PTKD_TIEN, "sai_so"];
   keys.forEach(k => { if (!(k in j)) err.push(`Tệp PTKD thiếu ${k}`); });
   Object.keys(j).forEach(k => { if (!keys.includes(k)) err.push(`Tệp PTKD có mục lạ ${k}`); });
   if (readCell(String(j.den_ngay ?? ""), "date!", ",").e) err.push("Tệp PTKD: den_ngay sai dạng ngày"); else j.den_ngay = readCell(j.den_ngay, "date!", ",").v;
   ["tien_hang", "gia_von", "lai_gop", "phai_thu", "sai_so"].forEach(k => { if (!Number.isSafeInteger(j[k])) err.push(`Tệp PTKD: ${k} phải là số nguyên đồng`); });
+  PTKD_TIEN.forEach(k => { if (j[k] !== null && !(Number.isSafeInteger(j[k]) && j[k] >= 0)) err.push(`Tệp PTKD: ${k} phải là số nguyên đồng không âm, hoặc null (chưa biết)`); });
   if (j.sai_so < 0) err.push("Tệp PTKD: sai_so không được âm");
   if (![true, false, null].includes(j.phai_thu_gom_no_dau_ky)) err.push("Tệp PTKD: phai_thu_gom_no_dau_ky phải là true, false hoặc null (chưa biết)");
   if (!err.length && Math.abs(j.tien_hang - j.gia_von - j.lai_gop) > 3 * j.sai_so) err.push("Tệp PTKD: tien_hang − gia_von khác lai_gop");
@@ -484,28 +518,29 @@ function outside(p, what) {
   return full;
 }
 function main(argv) {
-  const a = { flags: new Set() }, vals = ["--vao", "--ra", "--ptkd", "--bang-che", "--thap-phan", "--bat-dau-so"], flags = ["--che", "--that"];
+  const a = { flags: new Set(), that: [] }, vals = ["--vao", "--ra", "--ptkd", "--bang-che", "--thap-phan", "--bat-dau-so", "--giao-dich-that"], flags = ["--che", "--that"];
   const cmd = argv[0];
   for (let i = 1; i < argv.length; i++) {
-    if (vals.includes(argv[i]) && argv[i + 1] !== undefined) a[argv[i]] = argv[++i];
+    if (argv[i] === "--giao-dich-that" && argv[i + 1] !== undefined) a.that.push(argv[++i].split(",").map(x => x.trim()).filter(Boolean));
+    else if (vals.includes(argv[i]) && argv[i + 1] !== undefined) a[argv[i]] = argv[++i];
     else if (flags.includes(argv[i])) a.flags.add(argv[i]);
     else throw new NhapLoi([`Không hiểu: ${argv[i]}`]);
   }
-  if (!["kiem", "sql"].includes(cmd) || !a["--vao"]) throw new NhapLoi(["Cách dùng: node nhap_so.mjs kiem|sql --vao <thư mục CSV> --bat-dau-so <dd/mm/yyyy> [--ptkd <json>] [--ra <tệp.sql>] [--che [--bang-che <json>]] [--that] [--thap-phan , hoặc .]"]);
+  if (!["kiem", "sql"].includes(cmd) || !a["--vao"]) throw new NhapLoi(["Cách dùng: node nhap_so.mjs kiem|sql --vao <thư mục CSV> --bat-dau-so <dd/mm/yyyy> [--ptkd <json>] [--ra <tệp.sql>] [--che [--bang-che <json>]] [--that] [--giao-dich-that T1,T2]... [--thap-phan , hoặc .]"]);
   const dec = a["--thap-phan"] ?? ",", real = a.flags.has("--that"), che = a.flags.has("--che");
   if (![",", "."].includes(dec)) throw new NhapLoi(["--thap-phan chỉ nhận , hoặc ."]);
   if (cmd === "sql" && !a["--ra"]) throw new NhapLoi(["Thiếu --ra"]);
   if (real && !a["--ptkd"]) throw new NhapLoi(["Nhập thật phải có --ptkd để đối chiếu trước khi lưu."]);
   const dir = outside(a["--vao"], "--vao"), ptkd = a["--ptkd"] ? readPtkd(outside(a["--ptkd"], "--ptkd")) : null;
-  if (real && ptkd.phai_thu_gom_no_dau_ky === null) throw new NhapLoi(["Chưa biết phải thu PTKD đã gồm nợ đầu kỳ chưa: chưa được nhập thật."]);
+  if (real && chuaBiet(ptkd).length) throw new NhapLoi([`Tệp PTKD chưa có ${chuaBiet(ptkd).join(", ")}: chưa được nhập thật.`]);
   const bd = readCell(a["--bat-dau-so"] ?? "", "date!", dec);
   if (bd.e) throw new NhapLoi([`--bat-dau-so: ${bd.e}`]);
   let T = readTabs(dir, dec);
-  const opt = { checkDate: ptkd && ptkd.den_ngay, batDau: bd.v };
+  const opt = { checkDate: ptkd && ptkd.den_ngay, batDau: bd.v, giaoDichThat: a.that };
   buildBook(T, opt);   // kiểm trên tab gốc trước, để báo lỗi đúng dòng
   let maps = null;
   if (che) ({ tabs: T, maps } = mask(T));
-  const B = buildBook(T, opt);
+  const B = buildBook(T, { ...opt, daKiemTrung: true });
   const show = t => Object.entries(t).map(([k, v]) => `  ${k}: ${String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ".")}`).join("\n");
   console.log(`Hợp lệ: ${T.App_KhachHang.length} khách, ${T.App_SanPham.length} sản phẩm, ${T.App_NoDauKy.length} nợ đầu kỳ, ${B.orders.length} đơn, ${T.App_ThuTien.length} dòng thu/cọc. Sổ bắt đầu ${dmy(bd.v)}.`);
   if (B.luuY.length) console.log(`LƯU Ý, xem lại ${B.luuY.length} dòng (không chặn):\n${B.luuY.map(x => "- " + x).join("\n")}`);

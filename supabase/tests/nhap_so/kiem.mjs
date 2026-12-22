@@ -37,7 +37,7 @@ const BASE = {
     `TC1,tru_coc,${NAY},KH-B,209000,,D3,C1,,,GD-10`],                 // 109.000 hết D3, còn 100.000 trừ nợ cũ nhất tiếp theo là D4
 };
 // Đến 18/12: tiền hàng 250.000 + 280.000 + 1.000.000 = 1.530.000; vốn 125.000 + 200.000 + 500.000 = 825.000; nợ 150.000 + 1.045.000 = 1.195.000 (nợ đầu kỳ đã hết)
-const PT = { den_ngay: "18/12/2026", tien_hang: 1530000, gia_von: 825000, lai_gop: 705000, phai_thu: 1195000, phai_thu_gom_no_dau_ky: true, sai_so: 0 };
+const PT = { den_ngay: "18/12/2026", tien_hang: 1530000, gia_von: 825000, lai_gop: 705000, phai_thu: 1195000, phai_thu_gom_no_dau_ky: true, da_thu: 680000, coc_con: 500000, tra_truoc: 0, sai_so: 0 };   // đã thu = T1 + T2, không gồm cọc
 let dn = 0;
 const write = tabs => { const d = path.join(TMP, "so" + ++dn); fs.mkdirSync(d); for (const [k, v] of Object.entries(tabs)) fs.writeFileSync(path.join(d, k + ".csv"), v.join("\n") + "\n"); return d; };
 const edit = (tab, from, to) => { const t = structuredClone(BASE); const i = t[tab].findIndex(x => x.includes(from)); if (i < 0) throw new Error("không thấy " + from); t[tab][i] = t[tab][i].replace(from, to); return t; };
@@ -52,7 +52,7 @@ ok("Tệp SQL chỉ chủ máy đọc được (0600)", (fs.statSync(thu.ra).mod
 const d1 = fresh(), fp0 = q(d1, FP), sq0 = q(d1, SEQ);
 let r = psql(d1, thu.sql);
 ok("Chạy thử: đi hết mọi đối chiếu rồi tự hủy", !r.ok && r.err.includes("HH86_NHAP_THU_XONG_DA_HUY"), r.err);
-ok("Chạy thử báo khớp cả 4 số PTKD", (r.err.match(/"khop"\s*:\s*true/g) || []).length === 4 && !/"khop"\s*:\s*false/.test(r.err), r.err);
+ok("Chạy thử báo khớp cả 7 số PTKD", (r.err.match(/"khop"\s*:\s*true/g) || []).length === 7 && !/"khop"\s*:\s*false/.test(r.err), r.err);
 ok("Chạy thử không để lại dòng nào", q(d1, FP) === fp0);
 ok("Chạy thử không làm nhảy bộ đếm số đơn", q(d1, SEQ) === sq0, q(d1, SEQ));
 
@@ -85,7 +85,7 @@ console.log("== C. Chặn nhập sai");
 const fp1 = q(d1, FP); r = psql(d1, that.sql);
 ok("Nhập lần hai bị từ chối", !r.ok && r.err.includes("HH86_NHAP_DA_CO_DU_LIEU"), r.err); ok("Lần hai không đổi gì", q(d1, FP) === fp1);
 const d2 = fresh(), sai = (name, sql, code) => { const x = psql(d2, sql); ok(name, !x.ok && x.err.includes(code) && q(d2, FP) === fp0 && q(d2, SEQ) === sq0, x.err); };
-for (const k of ["tien_hang", "gia_von", "phai_thu"]) sai(`Lệch PTKD 1 đồng ở ${k}: không lưu`, gen(BASE, { ...PT, [k]: PT[k] + 1, sai_so: k === "phai_thu" ? 0 : 0, lai_gop: PT.lai_gop + (k === "tien_hang" ? 1 : k === "gia_von" ? -1 : 0) }, "--that").sql, "HH86_NHAP_LECH_PTKD");
+for (const k of ["tien_hang", "gia_von", "phai_thu", "da_thu", "coc_con", "tra_truoc"]) sai(`Lệch PTKD 1 đồng ở ${k}: không lưu`, gen(BASE, { ...PT, [k]: PT[k] + 1, lai_gop: PT.lai_gop + (k === "tien_hang" ? 1 : k === "gia_von" ? -1 : 0) }, "--that").sql, "HH86_NHAP_LECH_PTKD");
 sai("Đảo thứ tự (thu trước, giao sau): khác mô hình, không lưu", (() => { const L = that.sql.split("\n"), i = L.findIndex(x => x.includes("Sổ: T2")), x = L.splice(i, 1)[0].replace(`'${uid("don", "D2")}'`, "null"); L.splice(L.findIndex(y => y.startsWith("-- 5.")) + 1, 0, x); return L.join("\n"); })(), "HH86_NHAP_LECH");
 sai("Sửa giá vốn một dòng trong SQL: không lưu", that.sql.replace("60000, 'product'", "61000, 'product'"), "HH86_NHAP_LECH");
 sai("Thiếu một khoản cọc đã trừ: không lưu", that.sql.split("\n").filter(x => !x.includes("Sổ: TC1")).join("\n"), "HH86_NHAP_LECH");
@@ -104,6 +104,8 @@ sai("Đơn bị áp thu thêm 4,5%: không lưu", that.sql.replace("'draft', 0, 
   ok("Hàm tạo SQL: ngày chốt khác ngày PTKD thì từ chối", /khác ngày PTKD/.test(thu({ sach: { batDau: bd, checkDate: "2026-12-17" }, sql: { ptkd: pt } })));
   ok("Hàm tạo SQL: nhập thật không có PTKD thì từ chối", /phải có số PTKD/.test(thu({ sach: { batDau: bd, checkDate: "2026-12-18" }, sql: { real: true } })));
   ok("Đối chứng: ngày chốt trùng ngày PTKD thì tạo được", thu({ sach: { batDau: bd, checkDate: "2026-12-18" }, sql: { real: true, ptkd: pt } }) === "có SQL"); }
+for (const k of ["da_thu", "coc_con", "tra_truoc"]) { const x = gen(BASE, { ...PT, [k]: null }, "--that"); ok(`Chưa có số ${k}: không cho nhập thật`, !x.ok && x.out.includes(`chưa có ${k}`), x.out); }
+{ r = psql(d2, gen(BASE, { ...PT, da_thu: null, coc_con: null, tra_truoc: null }).sql); ok("Chưa có ba số tiền thu: chạy thử vẫn in số máy chủ", /"da_thu"[^}]*"may_chu"\s*:\s*680000/.test(r.err) && /"coc_con"[^}]*"may_chu"\s*:\s*500000/.test(r.err) && /"tra_truoc"[^}]*"may_chu"\s*:\s*0/.test(r.err), r.err); }
 sai("Bảng đối chiếu rỗng: không lưu", that.sql.replace("k(muc, so_ptkd, may_chu, chac);", "k(muc, so_ptkd, may_chu, chac) where false;"), "HH86_NHAP_THIEU_DOI_CHIEU");
 sai("Bảng đối chiếu thiếu một dòng: không lưu", that.sql.replace("k(muc, so_ptkd, may_chu, chac);", "k(muc, so_ptkd, may_chu, chac) where k.muc <> 'phai_thu';"), "HH86_NHAP_THIEU_DOI_CHIEU");
 ok("Nhập thật mà không có số PTKD: từ chối", !cli("sql", "--vao", write(BASE), "--ra", path.join(TMP, "x.sql"), "--that").ok);
@@ -125,6 +127,18 @@ bad("Sản phẩm không có trong danh sách", edit("App_DonHang", "da_giao,CM-
 bad("Hai dòng cùng đơn khác ngày giao", edit("App_DonHang", "D2,KH-A,,25/11/2026,da_giao,HOP", "D2,KH-A,,26/11/2026,da_giao,HOP"), /ngay_giao khác dòng 3/);
 bad("Trùng mã thu", edit("App_ThuTien", "T2,thu", "T1,thu"), /ma_thu trùng/);
 bad("Thu cho đơn của khách khác", edit("App_ThuTien", "tien_mat,D2", "tien_mat,D3"), /đơn của khách khác/);
+// Mục 1: T2 là 280.000 tiền mặt ngày 26/11, nguồn GD-8; T1 có chứng từ "CK giả 01", nguồn GD-7
+{ const them = (...l) => { const t = structuredClone(BASE); t.App_ThuTien.push(...l); return t; };
+  bad("Chép trùng cả nguồn", them("T9,thu,26/11/2026,KH-A,280000,tien_mat,,,,,gd-8"), /dòng 3 \(T2\) và dòng 7 \(T9\): cùng ma_kh, so_tien, ngay, loai, nguon\. Một giao dịch bị chép hai lần/);
+  bad("Chép trùng chứng từ, nguồn khác", them("T9,thu,22/11/2026,KH-A,400000,tien_mat,,,ck  GIẢ 01,,GD-99"), /ngay, loai, chung_tu\. Một giao dịch/);
+  const cung = them("T9,thu,22/11/2026,KH-A,400000,chuyen_khoan,,,CK giả 01,,GD-7"), x = cli("kiem", "--vao", write(cung), "--giao-dich-that", "T1,T9"); ok("Trùng hẳn thì khai --giao-dich-that cũng không qua", !x.ok && /Một giao dịch bị chép hai lần/.test(x.out), x.out);
+  const nghi = them("T9,thu,26/11/2026,KH-A,280000,tien_mat,,,,,GD-98"); bad("Trùng khách, ngày, loại, số tiền nhưng khác nguồn: dừng, liệt kê, chỉ cách khai", nghi, /Nghi chép trùng.*--giao-dich-that T2,T9/);
+  const y = cli("kiem", "--vao", write(nghi), "--giao-dich-that", "T2,T9"); ok("Khai rõ hai giao dịch thật thì qua", y.ok, y.out);
+  r = gen(nghi, PT, "--that", "--giao-dich-that", "T2,T9"); sai("Khai nhầm một giao dịch chép trùng: vẫn bị chặn ở tổng đã thu và tiền trả trước", r.sql, "HH86_NHAP_LECH_PTKD");
+  bad("Cùng chứng từ ghi vừa là thu vừa là cọc, khác ngày: dừng", them("C9,coc,23/11/2026,KH-A,400000,chuyen_khoan,D2,,CK giả 01,,GD-97"), /T1\) và dòng 7 \(C9\): cùng ma_kh, so_tien, chung_tu\. Nghi chép trùng/);
+  ok("Khai mã không bị nghi trùng: từ chối", /T3 không bị nghi trùng/.test(cli("kiem", "--vao", write(nghi), "--giao-dich-that", "T2,T9,T3").out));
+  ok("Khai mã không có trong tab: từ chối", /không có ma_thu T77/.test(cli("kiem", "--vao", write(nghi), "--giao-dich-that", "T2,T77").out));
+  ok("Khác số tiền, cùng ngày, cùng nguồn: không nghi (một lần chuyển chia nhiều đơn)", cli("kiem", "--vao", write(them("T9,thu,26/11/2026,KH-A,100000,tien_mat,,,,,GD-8"))).ok); }
 // Mục 4: cọc C1 gắn D3, lúc trừ khách còn nợ D3 và D4
 bad("Trừ cọc để trống ma_don, cọc gắn đơn, khách còn 2 khoản nợ", edit("App_ThuTien", "KH-B,209000,,D3,C1", "KH-B,209000,,,C1"), /dòng 6: cọc C1 gắn đơn D3, khách đang có 2 khoản nợ: ghi rõ ma_don/);
 { const t = edit("App_ThuTien", "KH-B,209000,,D3,C1", "KH-B,100000,,,C1"); t.App_DonHang = t.App_DonHang.filter(x => !x.startsWith("D4,")); ok("Trừ cọc để trống ma_don, khách chỉ còn nợ đúng đơn của cọc: hợp lệ", cli("kiem", "--vao", write(t)).ok);
