@@ -2014,3 +2014,17 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
   - **App.** Cả 27 bộ trình duyệt đều đạt, gồm: nợ đầu kỳ 203, phản hồi muộn 134, ghi nhiều bước 22, mã lần ghi 175, ghi khoản thu khi mất phản hồi 47, danh sách đơn 115, đổi tài khoản 99, ghi một lần 144, lịch sử 60. 15 bộ kiểm logic đều đạt. Kiểm khóa toàn repo (218 file) không thấy khóa bí mật.
 - **Chưa chạy:** PostgreSQL 17.
 - **Chưa làm (chờ duyệt riêng):** áp các migration nợ đầu kỳ, số dư lúc mở ô (`20261222400000`), khóa khách (`20261222500000`), số cọc còn lại (`20261222600000`) lên bản thử rồi bản chính; đưa app lên. **App mới và các migration này phải lên cùng lúc**: máy chủ mới từ chối hoàn từ cọc thiếu số cọc còn lại, app cũ không gửi số này.
+
+### 22/12/2026, Triển khai `d069146` (chủ DUYỆT; Codex soát `c065b3c..d069146`: không thấy lỗi mới nặng)
+
+- **Bản thử: ĐÃ LÊN, chờ chủ thử trên điện thoại.** Project `dvqauolygeecxtdzzcqy`, Worker `hh86-app`. Bản chính chưa đụng.
+  - **Trước khi áp:** sao lưu thủ công 31 bảng (tệp chỉ ở máy phiên triển khai, không vào repo). Chạy thử cả 6 migration trong một giao dịch rồi hủy trên **PostgreSQL 17.12**: không lỗi (lần đầu chạy trên bản 17).
+  - **Áp 6 migration trong một giao dịch:** `20261222100000` → `20261222600000`. Sổ migration có **71 dòng** (65 cũ + 6 mới).
+  - **App:** **Version `8e08bf72`** (`8e08bf72-9c9b-4531-a2f8-7b77a25e4999`), mã phiên bản `b8c9e0ebd35af078`, dựng từ đúng `d069146`, **13/13 tệp khớp**; `config.js` báo `env: thu`, trỏ project chạy thử; màn đăng nhập mở được, dải vàng.
+  - **Bài kiểm trong giao dịch rồi hủy, sau khi áp:** 27 tệp SQL, **1.589/1.592 mục đạt**. 3 mục trượt đều ở `quyen_maintain_kiem_thu.sql`: bản thử **chưa áp** `20261221100000_thu_hoi_maintain.sql` (có từ trước, không thuộc 6 migration được duyệt; chờ chủ duyệt riêng).
+  - **Bài thử `so_du_luc_mo_kiem_thu.sql` mục 06 và 30 giả định bảng tiền đang trống** (đếm cả bảng), nên chạy nguyên bản trên bản thử thì trượt 2 mục. Đã chạy bằng bản sao tạm trừ số dòng có sẵn: 45/45; cùng bản sao đó trên máy chủ trước khi áp: 7/45. Tệp trong repo **chưa sửa**, nên sửa trước khi chạy trên project đã có dữ liệu.
+  - **Dữ liệu cũ:** so 31/31 bảng trước và sau: số dòng và giá trị giữ nguyên, chỉ thêm cột mới để trống ở `receivables`, `payments`, `refunds` (`deposit_uses` đang trống).
+  - **Ngay sau khi đưa lên**, một lần mở app báo "các tệp tải về chưa cùng một bản"; sau đó mở lại 4 lần bằng trình duyệt mới đều bình thường. Nhiều khả năng do Cloudflare chưa phủ xong bản mới (chưa chứng minh). Gặp thì đóng app rồi mở lại.
+  - **Chưa kiểm:** ghi thu, cọc, hoàn tiền thật qua app khi đã đăng nhập (chủ thử); các bộ hai phiên và bộ ngẫu nhiên chỉ chạy trên PostgreSQL 16 tạm, chưa chạy trên 17.
+- **Điểm quay lại của bản thử:** Version `3103c225` (`3103c225-13ed-4f00-ac2d-5685a4c87228`, mã app `7938869`). **Không quay lại riêng app:** app cũ không gửi số dư lúc mở ô nên máy chủ mới từ chối mọi lần ghi tiền (`HH86_SO_DU_THIEU`); vẫn xem được, không ghi sai. Muốn ghi tiền lại bằng app cũ thì phải có thêm migration gỡ chốt, chủ duyệt.
+- **Bản chính: CHƯA LÀM**, chỉ làm khi chủ gõ "lên bản chính". Worker `hh86-chinh-thuc` hiện ở Version `0a905f4d` (`0a905f4d-dd91-4be6-a35d-64f8c13134e5`, 20/12/2026 04:29 UTC, sau Version `48fa02eb`).
