@@ -1135,7 +1135,7 @@
             tellLate(cid, unknown ? cfg.unknownText(snap) : er && er.hh86DupNo ? er.message
               : errCodeOf(er) === "HH86_NGHI_TRUNG" ? t("dup.lateClosed", { name, amount: money(snap.ctx.amount) })
               : ofAmount(errCodeOf(er) === "HH86_SO_DU_DOI" ? t("write.balanceChanged") : cfg.failedText(snap, er)), name, key);
-            reloadAll(unknown ? { status: "unknown", error: er } : undefined);
+            reloadAll({ status: unknown ? "unknown" : "failed", error: er, text: er && er.hh86DupNo ? er.message : null });
             return;
           }
           if (pendMine(snap)) {
@@ -1148,7 +1148,7 @@
             pendUnlock($(dlg).querySelector("form")); delete $(dlg).dataset.pendKey;
             $(dlg).dataset.reqId = newReqId();
             saveEl().disabled = false; cfg.idle && cfg.idle(snap);
-            await reloadAll();
+            await reloadAll({ status: "failed", error: er });
             tell(cid, t("dup.lateClosed", { name, amount: money(snap.ctx.amount) }), { name, key });
           } else if (errCodeOf(er) === "HH86_SO_DU_DOI") {
             // Số dư lúc mở ô đã cũ (máy chủ không ghi gì): bỏ bản chụp (đã bỏ ở pendSend), đóng ô, tải lại công nợ, báo mở lại ô.
@@ -1156,7 +1156,7 @@
             $(dlg).dataset.reqId = newReqId();
             saveEl().disabled = false; cfg.idle && cfg.idle(snap);
             $(dlg).hidden = true; at = state.screen;
-            await reloadAll();
+            await reloadAll({ status: "failed", error: er });
             tell(cid, t("write.balanceChanged"), { name, own: at, key, late: ofAmount(t("write.balanceChanged")) });
           } else if (er && er.hh86DupNo) {
             // "Không ghi": đóng ô, báo ở hồ sơ khách. Không giữ số đã nhập để bấm lưu lại.
@@ -1180,7 +1180,7 @@
         pendUnlock($(dlg).querySelector("form")); delete $(dlg).dataset.pendKey;
         $(dlg).hidden = true;
         const name = nameOf(snap.ctx.cid), at = state.screen;
-        await reloadAll();
+        await reloadAll({ text: cfg.unknownText(snap) });
         tell(snap.ctx.cid, t("pend.checkSheet"), { name, own: at, key: snap.body.req_id, late: t("late.ofAmount", { amount: money(snap.ctx.amount), msg: t("pend.checkSheet") }) });
       },
     };
@@ -1265,10 +1265,13 @@
   function reloadFailedText(write, er) {
     const st = (write && write.status) || "ok";
     if (write && write.text) return write.text + " " + t("app.reloadFailedTail");
+    if (st === "none") return t("app.reloadFailedTail");   // lượt này không đi sau lần ghi nào (chỉ kiểm lại số dư)
     if (st === "failed") return t("app.reloadFailedWriteFailed", { reason: reason(write.error) });
     if (st === "unknown") return t("app.reloadFailedWriteUnknown", { reason: reason(write.error) });
     return t("app.reloadFailed");
   }
+  // write: kết quả của lần ghi ngay trước lượt tải này, để tải lại không được thì báo đúng (Codex 0ce183f..3f8d9da lỗi 3). Bỏ trống nghĩa là ĐÃ GHI
+  // ĐƯỢC. Ghi hỏng, chưa rõ, hoặc không ghi gì thì PHẢI truyền: { status: "failed" | "unknown", error }, { status: "none" } hoặc { text } (câu báo đã có sẵn).
   function reloadAll(write) {
     const my = ++reloadSeq;
     const run = (async () => {
@@ -1987,7 +1990,7 @@
           const msg = er && er.hh86DupNo ? (snap.ctx.costsDone ? t("cost.costOnlyNo", { msg: er.message }) : er.message)
             : (snap.ctx.costsDone ? t("cost.costOnly", { reason: reasonPartial(er) }) : t("oform.failed", { reason: reason(er) }));
           of.error = msg; renderOform();
-          const fresh = await reloadAll();
+          const fresh = await reloadAll({ text: msg });
           if (of.no !== no) return tell(cid, msg, { name, key: "tam:" + no });   // đã đóng hoặc mở tấm khác trong lúc tải
           closeOform();
           const f = fresh && findOrder(snap.ctx.orderId);
@@ -2003,7 +2006,7 @@
       pendClear(snap.key);
       closeOform();
       const name = nameOf(snap.ctx.cid), at = state.screen;
-      await reloadAll();
+      await reloadAll({ text: t("write.unknown") });
       tell(snap.ctx.cid, t("pend.checkSheet"), { name, own: at, key: "tam-dong:" + snap.key });
     },
   };
@@ -2311,7 +2314,7 @@
       if (er.hh86Changed) {
         const mode = of.mode, oid = of.orderId, kind = of.kind, lineId = of.lineId;
         of.locked = true; of.error = er.message; renderOform();
-        const fresh = await reloadAll();
+        const fresh = await reloadAll({ text: er.message });
         if (of.no !== no) return tell(cid, er.message, { name, key: "tam:" + no });
         closeOform();
         const f = fresh && findOrder(oid);
@@ -3236,7 +3239,7 @@
     async close() {
       pendClear("mx"); mx.form = { cat: mx.form.cat, amount: "", note: "", reqId: newReqId() };
       mx.notice = ""; mx.error = "";
-      await reloadAll();
+      await reloadAll({ text: t("write.unknown") });
       mx.notice = t("pend.mxCheck");
       renderMonthly(); loadFigures();
     },
@@ -4788,10 +4791,10 @@
       // Codex 0905f78..13d6053 mục 2: danh sách vừa đọc mới hơn số dư dùng chung (D.balances: Cần thu hôm nay, tổng nợ, hồ sơ khách)
       // hoặc còn lệnh bỏ khoản đã xong / chưa rõ: tải lại số dư dùng chung SAU danh sách (nên thấy ít nhất những gì danh sách thấy).
       if (od.wait.size || odBalDiff(bal)) {
-        const fresh = await reloadAll();
+        const fresh = await reloadAll({ status: "none" });
         if (my !== od.seq) return;
         if (fresh) odSettle(bal, t0);
-        else od.error = t("od.syncFailed", { reason: t("app.reloadFailed") });
+        else od.error = t("od.syncFailed", { reason: t("app.reloadFailedTail") });
       }
     } catch (er) {
       if (er instanceof StaleSession || my !== od.seq) return;
@@ -4883,7 +4886,7 @@
       const t0 = ++od.tick;
       let bal = await tbl("receivable_balances", "id, total_outstanding, goods_paid, surcharge_paid, voided_at", { where: q => q.in("id", ids) });
       bal = (bal || []).filter(b => ids.includes(b.id));
-      if (!(await reloadAll())) throw new Error(t("app.reloadFailed"));
+      if (!(await reloadAll({ status: "none" }))) throw new Error(t("app.reloadFailedTail"));
       return odSettle(bal, t0);
     })();
     od.checking = run;
@@ -5011,7 +5014,7 @@
     const row = got && got[0] ? got[0] : null, c = row ? findCustomer(row.customer_id) : null;
     od.hl = row ? row.id : null;
     od.notice = row ? t("od.conflict", { name: c ? c.name : t("common.na"), amount: money(Number(row.goods_amount)) }) : t("od.conflictNotFound");
-    await reloadAll();
+    await reloadAll({ text: od.notice });
     return true;
   }
 
@@ -5047,7 +5050,7 @@
     },
     async close() {
       pendClear("od"); od.form = odBlank(); od.error = ""; od.notice = "";
-      await reloadAll();
+      await reloadAll({ text: t("write.unknown") });
       od.notice = t("od.checkList");
       renderOpening(); loadOpening();
     },
