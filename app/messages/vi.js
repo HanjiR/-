@@ -71,6 +71,9 @@ window.HH86_MESSAGES = {
   "customers.phone": "Điện thoại",
   "customers.createOrder": "Tạo đơn cho khách này",
   "customers.close": "Đóng",
+  "customers.colGroup": "Nhóm",
+  "customers.colDue": "Hạn trả",
+  "customers.colStatus": "Tình trạng",
 
   "order.title": "Nhập đơn",
   "order.customer": "Khách",

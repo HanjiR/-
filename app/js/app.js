@@ -515,11 +515,20 @@
     list.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, "vi"));
     $("customer-count").textContent = t("customers.count", { n: list.length });
     if (!list.length) { $("customer-list").innerHTML = `<li class="muted">${t("customers.empty")}</li>`; return; }
-    $("customer-list").innerHTML = list.map(c => {
+    // Máy tính: mỗi khách một hàng của bảng nhiều cột (cùng số liệu với thẻ ở điện thoại). Cột c-extra ẩn khi hồ sơ mở bên cạnh.
+    const wide = isWide(), col = (key, cls) => `<span class="${cls || ""}">${t(key)}</span>`;
+    const head = !wide ? "" : `<li class="cells-head">${col("order.customer")}${col("customers.colGroup", "c-extra")}${col("customers.phone", "c-extra")}${col("customers.debt", "n")}${col("customers.colDue", "n")}${
+      col("customers.lastBuy", "n c-extra")}${col("customers.nextBuy", "n c-extra")}${col("customers.colStatus")}</li>`;
+    $("customer-list").innerHTML = head + list.map(c => {
       const st = statusOf(c);
       const debt = c.debt > 0 ? `<span class="money debt">${money(c.debt)}</span>`
         : c.credit > 0 ? `<span class="small">${t("customers.credit", { amount: money(c.credit) })}</span>` : `<span class="muted small">${t("customers.noDebt")}</span>`;
       const next = st.cycle.source === "event" ? t("customers.eventOnly") : fmtDate(st.next);
+      if (wide) return `<li class="card" data-id="${esc(c.id)}" tabindex="0"><div class="cells">
+        <span class="nm"><b>${esc(c.name)}</b><small>${esc(c.code)} · ${esc(c.owner || t("common.na"))}</small></span>
+        <span class="c-extra">${esc(groupOf(c).name)}</span><span class="c-extra">${esc(c.phone || t("common.na"))}</span>
+        <span class="n">${debt}</span><span class="n">${c.debt > 0 ? fmtDate(c.debtDue) : "–"}</span>
+        <span class="n c-extra">${fmtDate(c.lastBuy)}</span><span class="n c-extra">${next}</span><span>${badgeHtml(st.badges)}</span></div></li>`;
       return `<li class="card" data-id="${esc(c.id)}" tabindex="0">
         <div class="card-top"><span class="card-name">${esc(c.name)}</span>${debt}</div>
         <div class="card-sub">${esc(c.code)} · ${esc(groupOf(c).name)} · ${esc(c.owner || t("common.na"))}</div>
@@ -530,6 +539,7 @@
         ${badgeHtml(st.badges)}
       </li>`;
     }).join("");
+    markSheet();
   }
 
   // ---------- Hồ sơ khách ----------
@@ -539,6 +549,7 @@
     sheetState.customerId = id; sheetState.confirmDeliver = null; sheetState.notice = notice || "";
     renderSheet();
     $("sheet").hidden = false;
+    markSheet();
   }
   // Số kg của đơn theo số đã sửa (dòng đơn + điều chỉnh đã duyệt), cùng số với báo cáo và phiếu giao (06/12/2026).
   const kgOf = o => L.effKg(o);
@@ -5064,7 +5075,12 @@
   // ---------- Bố cục máy tính (22/12/2026) ----------
   // Hồ sơ khách ở máy tính là cột bên phải, danh sách bên trái vẫn dùng được. Mọi chỗ mở / đóng hồ sơ đều đổi thuộc tính hidden
   // của #sheet, nên theo dõi đúng thuộc tính đó để đặt lớp has-sheet cho trang.
-  function markSheet() { document.body.classList.toggle("has-sheet", !$("sheet").hidden); }
+  // Trong bảng khách, tô hàng của khách đang mở.
+  function markSheet() {
+    const on = !$("sheet").hidden;
+    document.body.classList.toggle("has-sheet", on);
+    if (isWide()) $("customer-list").querySelectorAll("[data-id]").forEach(li => li.classList.toggle("sel", on && li.dataset.id === sheetState.customerId));
+  }
   // Xếp khối của một màn vào các hộp cột (máy tính), hoặc trả về đúng thứ tự gốc trong index.html (điện thoại).
   // Chỉ chuyển chỗ phần tử có sẵn, không vẽ lại: nội dung đang gõ và trình xử lý bấm giữ nguyên.
   const layoutHome = new Map();
@@ -5086,12 +5102,15 @@
       const main = home.filter(x => !side.includes(x));
       return [box("td-main", [box("td-head", main.slice(0, 2)), ...main.slice(2)]), box("td-side", side)];
     });
+    // Khách hàng: ô tìm, nút nhóm và số khách nằm trên một thanh.
+    arrange("screen-customers", wide, (home, box) => [home[0], box("cu-tools", home.slice(1, 4)), ...home.slice(4)]);
     if (focused && focused !== document.activeElement && focused.isConnected && focused !== document.body) focused.focus();
   }
   // Kéo cửa sổ qua mốc 1200px: xếp lại khối, vẽ lại các danh sách có dạng riêng cho máy tính.
   function onWideChange() {
     applyLayout();
     if (!D || $("app-shell").hidden) return;
+    renderCustomers();
     if (state.screen === "today") renderToday();
   }
 
