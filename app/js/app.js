@@ -2321,7 +2321,7 @@
       // Codex 70a3fe3..ae40cd8 lỗi 8: chọn "Không ghi" khi chưa ghi gì: đóng ô, báo ở màn mở ô (không giữ ô để bấm lưu lại).
       if (er.hh86DupNo && !done.length) {
         const from = of.from; closeOform();
-        if (from === "approve") { approveState.notice = er.message; renderApprovals(); return; }
+        if (from === "approve") return approveNote(name, er.message);
         tell(cid, er.message, { name, own: true, key: "tam:" + no });
         return;
       }
@@ -2371,7 +2371,7 @@
     const fromApprove = of.mode === "cost" && of.from === "approve";
     await reloadAll();
     closeOform();
-    if (fromApprove) { approveState.notice = notice; renderApprovals(); return; }
+    if (fromApprove) return approveNote(name, notice);
     if (of.from === "report" && o) {
       renderReport();
       const f = findOrder(o.id); if (f) return void openSlip(f.c, f.o, null, { from: "report", notice });
@@ -2880,10 +2880,13 @@
     });
     return items.sort((a, b) => (a.at || "").localeCompare(b.at || ""));
   }
-  const approveState = { busy: false, notice: "" };
+  // notices: lời báo của TỪNG lần duyệt, { name, msg } (Codex 0ce183f..3f8d9da lỗi 1: một ô nhớ chung làm kết quả của khách này hiện dưới tên
+  // khách kia khi hai lần duyệt xen nhau). Nhiều hơn một dòng thì ghi thêm tên khách ở mỗi dòng.
+  const approveState = { busy: false, notices: [] };
+  const approveNote = (name, msg) => { approveState.notices.push({ name, msg }); renderApprovals(); };
   function renderApprovals() {
     const items = pendingItems();
-    $("today-approve").hidden = !items.length && !approveState.notice;
+    $("today-approve").hidden = !items.length && !approveState.notices.length;
     if ($("today-approve").hidden) return;
     const row = (x, i) => {
       let text, can = true, note = "";
@@ -2944,7 +2947,7 @@
         <button type="button" class="secondary" data-reject="${i}"${dis}>${t("approve.no")}</button></div></li>`;
     };
     $("today-approve").innerHTML = `<div class="block-title">${t("approve.title", { n: items.length })}</div>
-      ${approveState.notice ? `<p class="notice" role="status">${esc(approveState.notice)}</p>` : ""}
+      ${approveState.notices.map((n, k, all) => `<p class="notice" role="status">${all.length > 1 ? `<b>${esc(t("late.who", { name: n.name }))}</b> ` : ""}${esc(n.msg)}</p>`).join("")}
       <ul class="tasks">${items.map(row).join("")}</ul>`;
     $("today-approve").dataset.count = items.length;
     approveState.items = items;
@@ -2952,8 +2955,10 @@
   async function decide(i, yes) {
     const x = (approveState.items || [])[i];
     if (!x || approveState.busy) return;
-    approveState.busy = true; approveState.notice = ""; renderApprovals();
-    let writeResult;
+    approveState.busy = true; approveState.notices = []; renderApprovals();
+    // Lời báo và khách của lần duyệt này nằm trong biến riêng, tính TRƯỚC khi chờ tải lại; lần duyệt khác không chạm tới được.
+    let writeResult, notice;
+    const cid = x.c.id, name = x.c.name, rowId = (x.g ? x.g.rows[0] : x.p || x.u || x.f || x.r || x.o).id;
     try {
       if (x.type === "cancel")
         await mustW(sb.from("orders").update(yes ? { status: "cancelled" } : { cancel_requested_at: null }).eq("id", x.o.id).select("id").single());
@@ -2973,7 +2978,7 @@
         await mustW(sb.from("deposit_uses").update({ status: yes ? "approved" : "rejected" }).eq("id", x.u.id).select("id").single());
       else
         await mustW(sb.from("order_adjustments").update({ status: yes ? "approved" : "rejected" }).in("id", x.g.rows.map(r => r.id)).select("id"));
-      approveState.notice = x.type === "pay" ? t(yes ? "approve.donePayYes" : "approve.donePayNo", { amount: money(Number(x.p.amount)), name: x.c.name })
+      notice = x.type === "pay" ? t(yes ? "approve.donePayYes" : "approve.donePayNo", { amount: money(Number(x.p.amount)), name: x.c.name })
         : x.type === "duse" ? t(yes ? "approve.doneDuseYes" : "approve.doneDuseNo", { amount: money(Number(x.u.amount)), name: x.c.name })
         : x.type === "profit" ? t("approve.doneProfit", { no: x.o.no })
         : x.type === "rev" ? t(yes ? "approve.doneRevYes" : "approve.doneRevNo", { no: x.o.no })
@@ -2982,15 +2987,17 @@
       writeResult = { status: "ok" };
     } catch (er) {
       if (er instanceof StaleSession) return;
-      approveState.notice = t("approve.failed", { reason: reason(er) });
+      const of1 = x.p || x.f || x.u;   // duyệt không được: nêu khoản nào, đơn nào
+      notice = t("approve.failed", { reason: reason(er) });
+      notice = of1 ? t("late.ofAmount", { amount: money(Number(of1.amount)), msg: notice }) : x.o ? t("late.ofOrder", { no: x.o.no, msg: notice }) : notice;
       writeResult = { status: writeStatusOf(er), error: er };
     }
     approveState.busy = false;
     await reloadAll(writeResult);
     if (!D) return;
     // Đã rời màn Hôm nay (hoặc đang có ô, hồ sơ che) thì báo trên thanh, ghi tên khách.
-    if (state.screen !== "today" || boxOpen() || (!isWide() && !$("sheet").hidden)) tellLate(x.c.id, approveState.notice, x.c.name);
-    renderApprovals();
+    if (state.screen !== "today" || boxOpen() || (!isWide() && !$("sheet").hidden)) { tellLate(cid, notice, name, `duyet:${x.type}:${rowId}`); renderApprovals(); }
+    else approveNote(name, notice);
   }
 
   // ---------- Phần 4: đối chiếu số dư với khách ----------
@@ -5406,7 +5413,7 @@
     $("today-hidden").addEventListener("click", onTask);
     $("today-approve").addEventListener("click", e => {
       const pf = e.target.closest("[data-aprofit]");
-      if (pf) { const x = (approveState.items || [])[+pf.dataset.aprofit]; if (x && !approveState.busy) { approveState.notice = ""; openOform("cost", x.c, x.o, "approve"); } return; }
+      if (pf) { const x = (approveState.items || [])[+pf.dataset.aprofit]; if (x && !approveState.busy) { approveState.notices = []; openOform("cost", x.c, x.o, "approve"); } return; }
       const y = e.target.closest("[data-approve]"), n = e.target.closest("[data-reject]");
       if (y) decide(+y.dataset.approve, true); else if (n) decide(+n.dataset.reject, false);
     });

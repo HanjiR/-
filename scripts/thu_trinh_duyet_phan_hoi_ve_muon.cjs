@@ -334,6 +334,27 @@ const BAI = { 1: muc1, 2: muc2, 3: muc3, 4: muc4, 5: muc5, 6: muc6 };
 
 // ========== Codex soát 0ce183f..3f8d9da: 7 lỗi ==========
 const dong = pg => pg.$$eval("#late .late-row p", es => es.map(e => e.textContent.replace(/\s+/g, " ").trim()));
+// S1. Hai lần duyệt xen nhau: lượt tải lại của lần sau xong trước. Lời báo nào đúng khách nấy.
+const CHO_DUYET = [["p_an", "c3", 310000, TEN.c3], ["p_binh", "c4", 420000, "Bếp Thử Nghiệm"]];
+async function duyetXen(browser, w, h, kieu, hong) {
+  const R = `S1 ${w} ${kieu}${hong ? " hỏng" : ""}`;
+  await thu(R, async () => {
+    const giu = khoa(); let chan = false; const pg = await mo(browser, PORT, w, h, { truoc: T => { T.payments = T.payments.filter(p => p.id !== "pcho").concat(CHO_DUYET.map(([id, c, so]) => (
+      { id, customer_id: c, order_id: null, paid_on: "2026-12-22", amount: so, method: "transfer", status: "pending", is_deposit: false, created_at: "2026-12-22T01:00:00Z", created_by: "u" }))); },
+      nut: async (bang, pt, than) => { if (bang === "payments" && pt === "PATCH") { if (hong) return TU_CHOI; pg.T.payments.find(p => p.id === lan).status = than.status; chan = lan === "p_an"; return { status: 200, json: { id: lan } }; }
+        if (bang === "contacts" && pt === "GET" && chan) { chan = false; await giu.p; } } });
+    let lan = null; const duyet = async (ten, id) => { lan = id; await pg.locator("#today-approve .approve-item", { hasText: ten }).locator("[data-approve]").click(); };
+    const ve = async () => { await pg.click('.tab[data-screen="customers"]'); await pg.click('.tab[data-screen="today"]'); };
+    if (hong) chan = true;
+    await duyet(TEN.c3, "p_an"); await pg.waitForTimeout(250); await ve();   // lần duyệt An đã ghi xong, lượt tải lại của An còn treo
+    await duyet("Bếp Thử Nghiệm", "p_binh"); if (kieu === "đi") await pg.click('.tab[data-screen="customers"]'); await pg.waitForTimeout(600); giu.mo(); await pg.waitForTimeout(700);
+    const d = kieu === "đi" ? await dong(pg) : await pg.$$eval("#today-approve .notice", es => es.map(e => e.textContent.trim()));
+    const cua = (ten, so) => d.filter(x => x.includes("Khách " + ten + ":") && x.includes(so));
+    ok(`${R}: đủ hai lời báo, mỗi lời đúng tên khách và số tiền của khách đó`, d.length === 2 && cua(TEN.c3, "310.000").length === 1 && cua("Bếp Thử Nghiệm", "420.000").length === 1 && d.every(x => hong ? /Chưa lưu được/.test(x) : /Đã xác nhận khoản thu/.test(x)), d);
+    ok(`${R}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+}
+BAI.S1 = async browser => { await duyetXen(browser, 1440, 900, "đi"); await duyetXen(browser, 1440, 900, "ở lại"); await duyetXen(browser, 390, 844, "đi"); await duyetXen(browser, 1440, 900, "đi", true); };
 // S5. Hai khoản của cùng một khách cùng hỏng: hai dòng, dòng nào nêu số tiền của khoản đó. Cùng một việc làm lại thì chỉ còn kết quả mới nhất.
 BAI.S5 = async browser => {
   for (const [w, h] of [[1440, 900], [390, 844]]) await thu("S5 " + w, async () => {
