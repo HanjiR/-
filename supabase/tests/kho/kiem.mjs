@@ -118,6 +118,19 @@ console.log("== B2. Hai người cùng giao đơn");
   ok("Giao, đếm, đưa về đồng thời xong: sổ kho vẫn sạch, câu hỏi còn đủ ba dòng", sach() && q(d, `select count(*) from private.stock_review_list('${D(W)}') where state = 'ask'`) === "3");
   p1.dong(); p2.dong(); }
 
+console.log("== B3. Hai người cùng ghi sổ NCC");
+{ const d = "giao_cung", p1 = new Phien(d), p2 = new Phien(d); await p1.chay(dangNhap); await p2.chay(dangNhap);
+  const n1 = await goi(p1, `public.hh86_ncc_them('${id(5001)}', 'Xưởng giả', null, private.vn_today(), 1000000, 'Giả')`), N = n1.v.supplier_id, no = () => q(d, `select private.supplier_balance('${N}')`);
+  const cung = async (a, b) => { await p1.chay("begin;"); const x = await goi(p1, a), h = goi(p2, b); await new Promise(z => setTimeout(z, 150)); await p1.chay("commit;"); return [x, await h]; };
+  const tra = (m, a) => `public.hh86_ncc_ghi('${id(m)}', '${N}', 'payment', ${a}, null, 'cash')`;
+  let r = await cung(tra(5010, 100000), tra(5010, 100000)); ok("Trả tiền NCC, gửi hai lần cùng lúc cùng mã: một dòng", r[0].ok && r[1].ok && r[1].v.repeat && no() === "900000", JSON.stringify(r));
+  r = await cung(tra(5011, 200000), tra(5012, 200000)); ok("Hai người cùng ghi một khoản trả: người sau được hỏi lại", r[0].ok && !r[1].ok && r[1].err === "HH86_NGHI_TRUNG" && no() === "700000", JSON.stringify(r));
+  const D = r[0].v.dong[0]; r = await cung(`public.hh86_ncc_bo('${id(5013)}', ${D}, 'Giả')`, `public.hh86_ncc_bo('${id(5014)}', ${D}, 'Giả')`); ok("Hai người cùng bỏ một dòng: bỏ một lần", r[0].ok && !r[1].ok && r[1].err === "HH86_NCC_VOIDED" && no() === "900000", JSON.stringify(r));
+  const D0 = q(d, `select id from public.supplier_moves where op_id = '${id(5001)}'`); await goi(p1, `public.hh86_ncc_bo('${id(5015)}', ${D0}, 'Giả')`);
+  r = await cung(`public.hh86_ncc_dau_ky('${id(5016)}', '${N}', 300000, 'Giả')`, `public.hh86_ncc_dau_ky('${id(5017)}', '${N}', 300000, 'Giả')`); ok("Hai người cùng ghi nợ đầu kỳ: chỉ một", r[0].ok && !r[1].ok && r[1].err === "HH86_NCC_OPENING_EXISTS" && no() === "200000", JSON.stringify(r));
+  r = await cung(`public.hh86_ncc_them('${id(5018)}', 'Xưởng B', null, private.vn_today(), 0)`, `public.hh86_ncc_them('${id(5019)}', 'xưởng b', null, private.vn_today(), 0)`); ok("Hai người cùng thêm một NCC: chỉ một", r[0].ok && !r[1].ok && r[1].err === "HH86_NCC_NAME_EXISTS", JSON.stringify(r));
+  p1.dong(); p2.dong(); }
+
 console.log("== C. Chuỗi ngẫu nhiên so với mô hình độc lập");
 // Mô hình biết: tồn từng sản phẩm, tổng từng lần ghi, số còn nợ từng lần vay, và lần nào được phép. Việc chia lô kiểm bằng bất biến
 // (lô không âm; còn nợ lô thì mọi lô đã hết; dòng gán lô tổng 0); thứ tự lô cụ thể kiểm ở kho_kiem_thu.sql.
@@ -203,8 +216,9 @@ for (const [nguon, dich, soBang, sku] of [[dbs[0], "khoi_phuc", 4, "N-1"], ["gia
     const r = spawnSync("python3", [join(ROOT, "supabase/sao-luu/sao_luu.py"), "khoi_phuc", join(T, "a.json"), join(T, "b.sql")], { encoding: "utf8" }); ok("Sinh được tệp khôi phục", r.status === 0, r.stderr);
     q(dich, readFileSync(join(T, "b.sql"), "utf8"));
     const van = d => q(d, `select string_agg((f ->> 'bang') || ' ' || (f ->> 'so_dong') || ' ' || (f ->> 'ma_bam'), E'\\n') from json_array_elements(public.hh86_sao_luu_xuat() -> 'fingerprint') f`), a = van(nguon), b = van(dich);
-    ok("Khôi phục khớp dấu vân tay cả 36 bảng", a === b && a.split("\n").length === 36, a.split("\n").filter((x, i) => x !== b.split("\n")[i]).join("; "));
+    ok("Khôi phục khớp dấu vân tay cả 38 bảng", a === b && a.split("\n").length === 38, a.split("\n").filter((x, i) => x !== b.split("\n")[i]).join("; "));
     ok(`… trong đó ${soBang} bảng kho đều có dòng`, a.split("\n").filter(x => /^stock_\w+ [1-9]/.test(x)).length === soBang, a);
+    if (soBang === 5) ok("… và hai bảng NCC đều có dòng", a.split("\n").filter(x => /^supplier\w+ [1-9]/.test(x)).length === 2, a);
     q(dich, BOC); const p = new Phien(dich); await p.chay(dangNhap);
     const k = await goi(p, `public.hh86_kho_nhap_lo('${id(9001)}', '${sku}', 1, 1000)`); p.dong(); ok("Sau khôi phục nhập lô tiếp được, số tự tăng không trùng", k.ok, JSON.stringify(k));
   } finally { rmSync(T, { recursive: true, force: true }); } }

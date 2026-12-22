@@ -23,8 +23,8 @@ TABLES = ["roles", "profiles", "settings", "customer_groups", "customers", "prod
           "group_prices", "promises", "orders", "order_lines", "order_line_costs", "order_expenses", "order_adjustments",
           "expense_categories", "monthly_expenses", "month_closes", "receivables", "delivery_reversals", "return_shippings", "returned_goods", "payments",
           "deposit_uses", "credit_releases", "refunds", "payment_allocations", "contacts", "balance_checks", "cash_checks",
-          "stock_products", "stock_lots", "stock_lot_costs", "stock_moves", "stock_reviews", "backup_log", "audit_log"]
-# 22/12/2026 (Kho thành phẩm, bước 1): thêm 5 bảng "stock_*": 36 bảng. File cũ chưa có 5 bảng này vẫn khôi phục được. stock_lots có số tự tăng "seq".
+          "suppliers", "supplier_moves", "stock_products", "stock_lots", "stock_lot_costs", "stock_moves", "stock_reviews", "backup_log", "audit_log"]
+# 22/12/2026 (Kho thành phẩm; công nợ NCC): thêm 5 bảng "stock_*", 2 bảng "supplier*": 38 bảng. File cũ chưa có 7 bảng này vẫn khôi phục được. stock_lots có số tự tăng "seq".
 # 11/12/2026 (Bước 3b): thêm "returned_goods" (Hàng hoàn về) sau "return_shippings": 31 bảng. receivables có cột returned_goods_id
 # trỏ tới bảng này (khoản nợ hàng hỏng khách chịu); khôi phục chạy ở chế độ replica nên thứ tự nạp không vướng.
 # 07/12/2026 (Bước 3a): thêm "return_shippings" (Cước gửi/hoàn) sau "delivery_reversals": 30 bảng. receivables có cột shipping_id trỏ tới bảng này;
@@ -41,7 +41,7 @@ TABLES = ["roles", "profiles", "settings", "customer_groups", "customers", "prod
 # orders.delivery_date_reason, credit_releases.reversal_id: 28 bảng.
 # 07/12/2026 (Hoàn tiền cho khách): thêm "refunds" (lần hoàn tiền), cột settings.refund_approval_threshold,
 # cash_checks.refund_transfer_app, cash_checks.refund_cash_app: 29 bảng.
-IDENTITY_ID = ["product_costs", "order_line_costs", "expense_categories", "month_closes", "group_prices", "payment_allocations", "backup_log", "audit_log", "stock_lot_costs", "stock_moves"]
+IDENTITY_ID = ["product_costs", "order_line_costs", "expense_categories", "month_closes", "group_prices", "payment_allocations", "backup_log", "audit_log", "stock_lot_costs", "stock_moves", "supplier_moves"]
 GENERATED = {"orders": ["grand_total"], "receivables": ["total_amount"]}
 
 FINGERPRINT_SQL = "set timezone = 'UTC';\n" + "\nunion all\n".join(

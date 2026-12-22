@@ -1,6 +1,6 @@
 # Công nợ nhà cung cấp: thiết kế (chủ DUYỆT 22/12/2026)
 
-Chưa tạo bảng, chưa viết mã. Số trong ví dụ là số giả. "NCC" là xưởng giao hàng cho mình, sau này là nơi bán nguyên liệu.
+**N1 đã viết và thử trên máy chủ tạm, chưa chạy lên bản thử hay bản chính.** Chưa có màn hình (N3). Số trong ví dụ là số giả. "NCC" là xưởng giao hàng cho mình, sau này là nơi bán nguyên liệu.
 
 ## 1. Việc gì làm đổi nợ NCC
 
@@ -46,7 +46,7 @@ Mỗi NCC có một **ngày bắt đầu** và một số **nợ đầu kỳ**: 
 
 ## 4. Bảng, quyền, nguyên liệu sau này
 
-**Hai bảng mới**, sao lưu từ 35 lên 37 bảng:
+**Hai bảng mới**, sao lưu từ 36 lên 38 bảng:
 - **Nhà cung cấp:** tên, số điện thoại (không bắt buộc), ngày bắt đầu, đang dùng hay ẩn.
 - **Sổ NCC:** mỗi việc ở mục 1 là một dòng: NCC, ngày, loại, số tiền cộng hoặc trừ, lô nếu có, tiền mặt hay chuyển khoản, ghi chú, người ghi.
 
@@ -80,6 +80,14 @@ Bảng lô thêm một ô "NCC". Dòng nợ do máy chủ ghi **cùng lúc** v�
 5. **Hạn trả NCC:** chưa làm.
 6. **Hàng vay mà trả bằng tiền:** có nút "Chuyển vay thành mua" (ở N2): hết nợ hàng, thành nợ tiền theo giá chủ nhập.
 
-Khi làm N1 thì ghi thêm quy tắc "nợ NCC = tổng các dòng trong sổ NCC; không vào lãi, không lẫn với nợ khách" vào `docs/quy-tac-so-lieu.md`.
+Quy tắc "nợ NCC = tổng các dòng trong sổ NCC" đã ghi vào `docs/quy-tac-so-lieu.md` (A13).
+
+## N1: những điểm rõ thêm
+
+- **Nợ đầu kỳ ghi sai:** bỏ dòng cũ rồi ghi lại. Mỗi NCC chỉ có một dòng nợ đầu kỳ còn hiệu lực. **Ngày bắt đầu** không đổi được sau khi thêm.
+- **Bỏ dòng** thì dòng đối ứng mang ngày của dòng gốc, để tiền ra của đúng tuần đó về đúng.
+- **Hai NCC không được trùng tên**, không phân biệt chữ hoa.
+- **Ẩn NCC** chỉ để gọn danh sách; nợ vẫn tính, vẫn ghi được.
+- **Tháng đã chốt lãi** vẫn ghi lùi ngày trả NCC được, vì khoản này không vào lãi.
 
 **Rõ thêm từ kho bước 2:** giao thẳng mà xưởng giao thiếu hoặc ghi sai số thì số nhận của lô đổi theo, nên nợ NCC cũng đổi theo đúng số thật nhận.

@@ -134,8 +134,8 @@ select t.ok('24 Nhật ký ghi lại các lần chủ sửa thông tin cửa hà
      -- Chỉ xét các dòng ghi trong lần chạy thử này (cả bộ thử chạy trong một giao dịch nên now() không đổi);
      -- bản chạy thử có thể đã có nhật ký thật từ trước (sửa 11/12/2026).
      and at = now()));
-select t.ok('25 Sao lưu 36 bảng (từ kho, 22/12/2026), bảng Cài đặt có cột mới',
-  (select count(*) = 36 from jsonb_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::jsonb))
+select t.ok('25 Sao lưu 38 bảng (từ kho, 22/12/2026), bảng Cài đặt có cột mới',
+  (select count(*) = 38 from jsonb_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::jsonb))
   and (select (public.hh86_sao_luu_xuat() -> 'tables' -> 'settings')::text like '%bank_account_no%'));
 -- Kết quả -----------------------------------------------------------------------------------
 select t.as_admin();

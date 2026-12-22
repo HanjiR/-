@@ -72,7 +72,7 @@ Lúc nhập đơn và lúc bấm giao: một dòng vàng "Còn bán được 5 k
 
 | Bước | Làm | Bài thử chính |
 |---|---|---|
-| 1 | Bảng, quyền, sao lưu (31 lên 36 bảng); nhập lô, tồn đầu, kiểm đếm, xuất khác, vay và trả, trả xưởng, chuyển loại | Tồn = tổng biến động; không sửa, xóa được; thiếu lý do bị từ chối; bán hàng không thấy giá vốn |
+| 1 | Bảng, quyền, sao lưu (31 lên 36 bảng, thêm 2 bảng NCC là 38); nhập lô, tồn đầu, kiểm đếm, xuất khác, vay và trả, trả xưởng, chuyển loại | Tồn = tổng biến động; không sửa, xóa được; thiếu lý do bị từ chối; bán hàng không thấy giá vốn |
 | 2 | Ba chỗ gắn ở mục 1; giao thẳng từ xưởng | Từng dòng của bảng mục 1; bấm giao hai lần, hai người giao cùng lúc; đơn cũ không trừ; **chạy cùng một chuỗi việc có kho và không kho: nợ, thu, lãi giống từng đồng** |
 | 3 | Bản mẫu bấm thử, rồi màn Kho với ba số tồn; nhắc đơn chưa bấm giao trước khi đếm | Điện thoại 390px; bấm Lưu hai lần chỉ ghi một dòng |
 | 4 | Báo cáo, cảnh báo thiếu hàng theo số còn bán được | Tồn cuối kỳ này = tồn đầu kỳ sau; tổng các ngày = tháng |

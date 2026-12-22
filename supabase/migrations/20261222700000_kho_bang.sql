@@ -1,4 +1,4 @@
--- Kho thành phẩm, bước 1a (chủ DUYỆT 22/12/2026, thiết kế docs/kho-thanh-pham.md): năm bảng mới, quyền xem, sao lưu 31 lên 36 bảng.
+-- Kho thành phẩm, bước 1a (chủ DUYỆT 22/12/2026, thiết kế docs/kho-thanh-pham.md): năm bảng mới, quyền xem, sao lưu 31 lên 38 bảng (gồm hai bảng NCC ở file 20261222650000).
 -- Gắn với đơn hàng ở file 20261222900000 (bước 2). Không đổi cột nào của bảng đang có, không đổi hàm tiền, công nợ, orders_after.
 -- Không bật sản phẩm nào thì kho không có dòng nào.
 --
@@ -210,7 +210,7 @@ revoke all on function private.stock_unit_guard() from public;
 create trigger c_stock_unit before update of base_unit on public.products
   for each row when (new.base_unit is distinct from old.base_unit) execute function private.stock_unit_guard();
 
--- Sao lưu: chép nguyên hàm ở 20261211100000, chỉ thêm 5 tên bảng kho (31 lên 36 bảng).
+-- Sao lưu: chép nguyên hàm ở 20261211100000, chỉ thêm 2 bảng NCC và 5 bảng kho (31 lên 38 bảng).
 create or replace function public.hh86_sao_luu_xuat() returns json
 language plpgsql stable security definer
 set search_path = '' set timezone to 'UTC' as $$
@@ -222,7 +222,7 @@ declare
     'expense_categories', 'monthly_expenses', 'month_closes',
     'receivables', 'delivery_reversals', 'return_shippings', 'returned_goods', 'payments', 'deposit_uses', 'credit_releases', 'refunds',
     'payment_allocations', 'contacts', 'balance_checks', 'cash_checks',
-    'stock_products', 'stock_lots', 'stock_lot_costs', 'stock_moves', 'stock_reviews', 'backup_log', 'audit_log'];
+    'suppliers', 'supplier_moves', 'stock_products', 'stock_lots', 'stock_lot_costs', 'stock_moves', 'stock_reviews', 'backup_log', 'audit_log'];
   parts text[] := '{}';
   fparts text[] := '{}';
   cnt bigint; hash text;

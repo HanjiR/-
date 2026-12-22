@@ -93,7 +93,9 @@ insert into t.expected values
   ('stock_lots', 'authenticated', 'SELECT'),
   ('stock_moves', 'authenticated', 'SELECT'),
   ('stock_products', 'authenticated', 'SELECT'),
-  ('stock_reviews', 'authenticated', 'SELECT');
+  ('stock_reviews', 'authenticated', 'SELECT'),
+  ('supplier_moves', 'authenticated', 'SELECT'),
+  ('suppliers', 'authenticated', 'SELECT');
 create table t.actual as
   select c.relname::text as rel, r.rolname::text as role, string_agg(x.privilege_type, ',' order by x.privilege_type) as privs
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
