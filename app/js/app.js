@@ -4317,7 +4317,7 @@
       // chốt khi bắt đầu nhập đơn thật sự (thêm hàng) hoặc khi bật "trả ngay" lần đầu (markOrderStart), luôn gửi kèm.
       payOn: null };
     // Ô thêm chi phí nằm sẵn trong trang, không vẽ lại theo đơn: chi phí gõ dở là của đơn trước, đơn mới thì trống (Codex 8083164..a073733 lỗi 4).
-    $("exp-amount").value = ""; $("exp-note").value = ""; $("exp-error").hidden = true;
+    $("exp-amount").value = ""; $("exp-note").value = ""; $("exp-error").hidden = true; expAskHide();
     if (customerId) applyCustomerToOrder();
   }
   function markOrderStart() { const o = state.order; if (o && !o.payOn) o.payOn = L.todayLocal(); }
@@ -4416,14 +4416,16 @@
     $("save-total").innerHTML = `<span class="small muted">${t("order.grandTotal")}</span><b class="money">${money(tt.total)}</b>`;
     const ok = !!c && o.lines.some(l => l.qty > 0) && !state.busy && !o.locked;
     $("save-order").disabled = !ok;
+    if (!ok) expAskHide();
     $("save-hint").textContent = c && o.lines.some(l => l.qty > 0) ? "" : t("order.saveDisabled");
   }
 
-  // Lãi của đơn đang nhập (chỉ chủ): tiền hàng sau chiết khấu − giá vốn − chi phí phát sinh (cước HH86 chịu + các khoản ghi thêm).
+  // Lãi của đơn đang nhập (chỉ chủ): tiền hàng sau chiết khấu − giá vốn − chi phí phát sinh (cước HH86 chịu + các khoản ghi thêm, kể cả khoản
+  // đang gõ chưa bấm Thêm, như ô chi phí của đơn đã lưu; chủ chốt 22/12/2026).
   function newOrderProfit(o, tt) {
     const items = o.lines.filter(l => l.qty > 0).map(l => ({ qty: l.qty, unit: productOf(l.sku).unit, amount: L.lineAmount(l.qty, l.price),
       cost: l.cost === undefined ? null : l.cost }));
-    const exp = o.expenses.reduce((s, e) => s + e.amount, 0) + (o.shippingPayer === "shop" ? o.shippingCost || 0 : 0);
+    const exp = o.expenses.reduce((s, e) => s + e.amount, 0) + typedExpense() + (o.shippingPayer === "shop" ? o.shippingCost || 0 : 0);
     return L.profitOf(items, tt.goods, exp);
   }
   function renderOrderExpenses() {
@@ -4440,6 +4442,47 @@
     if (!Number.isInteger(a) || a === 0 || (!allowNegative && a < 0)) throw userErr("exp.invalid");
     if ((a < 0 || kind === "other") && !note.trim()) throw userErr(a < 0 ? "exp.needNoteAdjust" : "exp.needNoteOther");
     return { kind, amount: a, note: note.trim() };
+  }
+  // Số tiền đang gõ ở ô thêm chi phí của đơn mới; trống hoặc số sai (kể cả 0, số âm) thì chưa tính.
+  function typedExpense() {
+    if (!isOwner() || moneyBad($("exp-amount"))) return 0;
+    const a = Number($("exp-amount").value);
+    return Number.isInteger(a) && a > 0 ? a : 0;
+  }
+  // Đọc khoản đang gõ; sai thì báo tại ô như khi bấm Thêm và đưa con trỏ tới đó. Trả khoản đó, null (trống), hoặc false (sai).
+  function typedExpenseRead() {
+    $("exp-error").hidden = true;
+    if (!isOwner()) return null;
+    if (moneyStop($("exp-amount"))) return false;
+    try { return readExpense($("exp-kind").value, $("exp-amount").value, $("exp-note").value, false); }
+    catch (er) {
+      $("exp-error").textContent = er.message; $("exp-error").hidden = false;
+      $(typedExpense() ? "exp-note" : "exp-amount").focus();   // số đúng thì chỉ còn thiếu ghi chú
+      return false;
+    }
+  }
+  function addTypedExpense(x) {
+    state.order.expenses.push(Object.assign(x, { reqId: newReqId() }));
+    $("exp-amount").value = ""; $("exp-note").value = "";
+    renderOrderExpenses(); renderTotals();
+  }
+  // Lời nhắc trước khi lưu đơn (chủ, 22/12/2026: "có lời nhắc cho cẩn thận"): ô chi phí còn khoản chưa bấm Thêm thì nêu khoản đó, chờ xác nhận
+  // rồi mới gửi. Đồng ý = bấm Thêm rồi Lưu: khoản đó vào danh sách của đơn, ô gõ trống, nên lưu lại sau một lần hỏng không ghi hai lần.
+  let expAskAt = 0;
+  function expAskHide() { $("exp-ask").hidden = true; $("save-order").hidden = false; }
+  function expAskShow(x) {
+    $("exp-ask-text").textContent = t("exp.ask", { item: expenseName(x.kind) + " " + money(x.amount) + (x.note ? " · " + x.note : "") });
+    $("save-error").hidden = true; $("save-order").hidden = true; $("exp-ask").hidden = false; $("exp-ask").focus();
+    expAskAt = Date.now();
+  }
+  function expAskYes() {
+    // Nút này hiện đúng chỗ nút Lưu đơn: lần bấm thứ hai của một cú bấm đúp không được tính là đã xác nhận.
+    if ($("exp-ask").hidden || Date.now() - expAskAt < 600) return;
+    expAskHide();
+    const x = typedExpenseRead();
+    if (x === false) return;
+    if (x) addTypedExpense(x);
+    saveOrder();
   }
 
   // ---------- chọn khách ----------
@@ -4565,6 +4608,9 @@
     if (tt.discount && (tt.discount > tt.gross || !Number.isInteger(Number(o.discount)))) {
       $("save-error").textContent = t("order.discountInvalid"); $("save-error").hidden = false; return;
     }
+    const typed = typedExpenseRead();
+    if (typed === false) return;
+    if (typed) return expAskShow(typed);
     const creditBefore = c.credit || 0;
     state.busy = true;
     orderFormLock(true);
@@ -6029,16 +6075,17 @@
       if (box) { box.innerHTML = html; box.hidden = false; }
     });
     $("exp-add").addEventListener("click", () => {
-      $("exp-error").hidden = true;
-      if (moneyStop($("exp-amount"))) return;
-      try {
-        const x = readExpense($("exp-kind").value, $("exp-amount").value, $("exp-note").value, false);
-        if (!x) throw userErr("exp.invalid");
-        state.order.expenses.push(Object.assign(x, { reqId: newReqId() }));
-        $("exp-amount").value = ""; $("exp-note").value = "";
-        renderOrderExpenses(); renderTotals();
-      } catch (er) { $("exp-error").textContent = er.message; $("exp-error").hidden = false; }
+      expAskHide();
+      const x = typedExpenseRead();
+      if (x) addTypedExpense(x);
+      else if (x === null) { $("exp-error").textContent = t("exp.invalid"); $("exp-error").hidden = false; }
     });
+    // Gõ tới đâu lãi đổi tới đó; sửa khoản đang gõ thì lời nhắc cũ (nêu số cũ) đóng lại, bấm Lưu sẽ hỏi lại.
+    ["exp-kind", "exp-amount", "exp-note"].forEach(k => $(k).addEventListener(k === "exp-kind" ? "change" : "input", () => {
+      $("exp-error").hidden = true; expAskHide(); if (k === "exp-amount") renderTotals();
+    }));
+    $("exp-ask-yes").addEventListener("click", expAskYes);
+    $("exp-ask-no").addEventListener("click", () => { expAskHide(); $("exp-amount").focus(); });
     $("expense-list").addEventListener("click", e => {
       const b = e.target.closest("[data-exprm]"); if (!b) return;
       state.order.expenses.splice(+b.dataset.exprm, 1); renderOrderExpenses(); renderTotals();

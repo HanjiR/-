@@ -159,6 +159,12 @@
         <!-- Điện thoại: dính ngay trên menu. Lời báo lỗi nằm trong thanh này để bấm Lưu ở giữa màn vẫn thấy. -->
         <div id="save-bar" class="save-bar">
           <p id="save-error" class="error small" role="alert" hidden></p>
+          <!-- Lưu đơn khi ô chi phí còn khoản chưa bấm Thêm: hỏi lại tại đây, chưa gửi gì -->
+          <div id="exp-ask" class="warning exp-ask" role="alertdialog" aria-labelledby="exp-ask-text" tabindex="-1" hidden>
+            <p id="exp-ask-text"></p>
+            <button type="button" class="primary big" id="exp-ask-yes" data-i18n="exp.askYes"></button>
+            <button type="button" class="secondary" id="exp-ask-no" data-i18n="exp.askNo"></button>
+          </div>
           <div id="save-total" class="save-total" hidden></div>
           <button id="save-order" class="primary big" type="button" data-i18n="order.save"></button>
           <p id="save-hint" class="muted small center"></p>

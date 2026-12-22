@@ -116,6 +116,56 @@ async function chiPhiDo(browser, w, h) {
     await pg.click('.tab[data-screen="report"]'); await pg.click('.tab[data-screen="order"]'); ok(`X ${w} cùng đơn: chi phí gõ dở còn nguyên`, await hien(pg, "#exp-amount") === "200,000", await hien(pg, "#exp-amount")); await pg.close();
   });
 }
+// ---------- K. Đơn mới: gõ chi phí là lãi đổi ngay; lưu thì nhắc khoản chưa bấm Thêm rồi mới gửi (chủ chốt 22/12/2026) ----------
+async function chiPhiGo(browser, w, h) {
+  const moK = async (tuy = {}) => { const gui = [], pg = await mo(browser, PORT, w, h, { role: tuy.role, nut: (bang, pt, x) => {
+      if (pt !== "POST" && pt !== "PATCH" || !/^(orders|order_lines|order_line_costs|order_expenses)$/.test(bang)) return null; gui.push([bang, pt, x]);
+      const h1 = tuy.hong && tuy.hong(bang, pt, gui.filter(g => g[0] === bang && g[1] === pt).length); if (h1) return h1;
+      if (bang === "orders") return { status: pt === "POST" ? 201 : 200, json: { order_no: 999, grand_total: 380000 } };
+      return { status: 201, json: Array.isArray(x) ? x.map((r, i) => ({ id: r.id || i + 1 })) : { id: "mau-1" } }; } });
+    pg.gui = gui; await moDon(pg, ["SP01"]); return pg; };
+  const lai = pg => pg.$eval("#totals [data-profit-total]", e => Number(e.textContent.replace(/−/g, "-").replace(/[^\d-]/g, ""))), goChu = (pg, o, c) => pg.locator(o).pressSequentially(c);
+  const hoi = pg => pg.evaluate(() => { const e = document.getElementById("exp-ask"); if (!e || e.hidden) return null; const r = e.getBoundingClientRect(); return { chu: e.textContent.replace(/\s+/g, " "), trong: r.top >= 0 && r.bottom <= innerHeight + 1 && r.height > 0 }; });
+  const luu = pg => pg.click("#save-order", { timeout: 1500 }), dongY = async pg => { await pg.waitForTimeout(650); await pg.click("#exp-ask-yes", { timeout: 1500 }); await pg.waitForSelector("#saved:not([hidden])", { timeout: 3000 }).catch(() => null); };
+  const phi = pg => pg.gui.filter(g => g[0] === "order_expenses").map(g => g[2].kind + " " + g[2].amount), don = pg => pg.gui.filter(g => g[0] === "orders" && g[1] === "POST").length;
+  await thu(`K ${w} lãi`, async () => {
+    const pg = await moK(), l0 = await lai(pg); await goChu(pg, "#exp-amount", "20000"); const l1 = await lai(pg);
+    ok(`K ${w}: gõ 20.000 là lãi giảm đúng 20.000, chưa bấm Thêm`, l1 === l0 - 20000, [l0, l1]);
+    await pg.click("#exp-add"); const l2 = await lai(pg); ok(`K ${w}: bấm Thêm thì khoản vào danh sách, lãi không trừ hai lần`, l2 === l0 - 20000 && await pg.locator("#expense-list [data-exprm]").count() === 1 && await hien(pg, "#exp-amount") === "", l2);
+    await goChu(pg, "#exp-amount", "5000"); ok(`K ${w}: khoản thứ hai đang gõ cũng tính ngay`, await lai(pg) === l0 - 25000, await lai(pg));
+    await pg.fill("#exp-amount", ""); ok(`K ${w}: xóa ô thì lãi trở lại`, await lai(pg) === l0 - 20000, await lai(pg));
+    for (const sai of ["200,000", "-5000", "0"]) { await pg.evaluate(c => { const e = document.getElementById("exp-amount"); e.focus(); e.select(); document.execCommand("insertText", false, c); }, sai);
+      ok(`K ${w}: số sai "${sai}" không tính vào lãi`, await lai(pg) === l0 - 20000, await lai(pg)); await luu(pg); await pg.waitForTimeout(150); ok(`K ${w}: số sai "${sai}" thì báo, chưa lưu, chưa hỏi`, !pg.gui.length && !await hoi(pg) && (await pg.isVisible("#exp-error") || await pg.locator("#expense-block [data-money-err]").count() > 0), pg.gui.length); }
+    ok(`K ${w} lãi: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close(); });
+  await thu(`K ${w} nhắc`, async () => {
+    const pg = await moK(); await pg.selectOption("#exp-kind", "ice"); await goChu(pg, "#exp-amount", "12000"); await pg.fill("#exp-note", "Đá mẫu"); await luu(pg); await pg.waitForTimeout(150); let x = await hoi(pg);
+    ok(`K ${w}: bấm Lưu thì nhắc đúng loại, số tiền, ghi chú, thấy ngay trên màn, chưa gửi gì`, !!x && x.trong && /Đá 12\.000 đ · Đá mẫu/.test(x.chu) && !pg.gui.length, [x, pg.gui.length]);
+    if (process.env.HH86_ANH) await pg.screenshot({ path: `${process.env.HH86_ANH}/nhac_${w}.png` });
+    await pg.click("#exp-ask-no", { timeout: 1500 }); ok(`K ${w}: Quay lại sửa thì còn nguyên khoản đang gõ, con trỏ ở ô đó, nút Lưu trở lại`, !await hoi(pg) && await hien(pg, "#exp-amount") === "12.000" && await pg.evaluate(() => document.activeElement.id) === "exp-amount" && await pg.isVisible("#save-order") && !pg.gui.length);
+    await luu(pg); await pg.waitForTimeout(100); await pg.press("#exp-amount", "End"); await goChu(pg, "#exp-amount", "0"); ok(`K ${w}: sửa số trong lúc đang hỏi thì lời nhắc số cũ đóng lại`, !await hoi(pg) && await pg.isVisible("#save-order"));
+    await luu(pg); x = await hoi(pg); ok(`K ${w}: hỏi lại theo số mới`, !!x && /120\.000 đ/.test(x.chu), x); await dongY(pg);
+    ok(`K ${w}: đồng ý thì ghi đúng một đơn, một chi phí`, don(pg) === 1 && JSON.stringify(phi(pg)) === '["ice 120000"]' && pg.gui.find(g => g[0] === "order_expenses")[2].note === "Đá mẫu", [don(pg), phi(pg)]);
+    ok(`K ${w} nhắc: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close(); });
+  await thu(`K ${w} thiếu ghi chú`, async () => {
+    const pg = await moK(); await pg.selectOption("#exp-kind", "other"); await goChu(pg, "#exp-amount", "9000"); await luu(pg); await pg.waitForTimeout(150);
+    ok(`K ${w}: loại Khác thiếu ghi chú thì báo như bấm Thêm, chưa lưu, con trỏ ở ô ghi chú`, !pg.gui.length && !await hoi(pg) && /phải có ghi chú/.test(await pg.locator("#exp-error").innerText()) && await pg.evaluate(() => document.activeElement.id) === "exp-note");
+    await pg.fill("#exp-note", "Mẫu"); await luu(pg); await dongY(pg); ok(`K ${w}: thêm ghi chú rồi lưu được`, don(pg) === 1 && phi(pg).join() === "other 9000", phi(pg)); await pg.close(); });
+  await thu(`K ${w} bấm đúp`, async () => {
+    const pg = await moK(); await goChu(pg, "#exp-amount", "20000"); await pg.click("#exp-add"); await goChu(pg, "#exp-amount", "7000");
+    const cho = await pg.locator("#save-order").boundingBox(); await pg.locator("#save-order").dblclick({ timeout: 1500 }); await pg.waitForTimeout(200); await pg.mouse.click(cho.x + cho.width / 2, cho.y + cho.height / 2); const x = await hoi(pg);
+    ok(`K ${w}: bấm đúp nút Lưu thì vẫn chỉ hỏi, chưa gửi gì`, !!x && !pg.gui.length, [x, pg.gui.length]); await pg.waitForTimeout(650); await pg.locator("#exp-ask-yes").dblclick({ timeout: 1500 }); await pg.waitForSelector("#saved:not([hidden])"); await pg.waitForTimeout(300);
+    ok(`K ${w}: bấm đúp nút đồng ý thì một đơn, hai chi phí đúng (đã thêm và đang gõ)`, don(pg) === 1 && phi(pg).join() === "foam 20000,foam 7000", [don(pg), phi(pg)]); await pg.close(); });
+  await thu(`K ${w} hỏng rồi lưu lại`, async () => {
+    const pg = await moK({ hong: (bang, pt, lan) => bang === "orders" && pt === "POST" && lan === 1 ? { status: 400, json: { code: "P0001", message: "HH86_MAU", details: null, hint: null } } : null });
+    await goChu(pg, "#exp-amount", "7000"); await luu(pg); await dongY(pg).catch(() => null); await pg.waitForTimeout(300); const ds = await pg.locator("#expense-list [data-exprm]").count();
+    ok(`K ${w}: lần lưu bị từ chối thì khoản nằm một lần trong danh sách, ô gõ trống`, ds === 1 && await hien(pg, "#exp-amount") === "", ds); await luu(pg); await pg.waitForSelector("#saved:not([hidden])");
+    ok(`K ${w}: lưu lại thì ghi đúng một chi phí`, phi(pg).join() === "foam 7000", phi(pg)); await pg.close(); });
+  await thu(`K ${w} chưa rõ`, async () => {
+    const pg = await moK({ hong: bang => bang === "order_expenses" ? { status: 504 } : null }); await goChu(pg, "#exp-amount", "7000"); await luu(pg); await pg.waitForTimeout(650); await pg.click("#exp-ask-yes", { timeout: 1500 }); await pg.waitForTimeout(900);
+    const n = phi(pg).length; ok(`K ${w}: chi phí chưa rõ thì báo chưa rõ, khóa nút Lưu, không gửi thêm`, n === 1 && don(pg) === 1 && await pg.isDisabled("#save-order") && /[Cc]hưa rõ/.test(await pg.locator("#save-error").innerText()), [n, don(pg)]); await pg.close(); });
+  await thu(`K ${w} không có chi phí, nhân viên`, async () => {
+    for (const role of ["owner", "sales"]) { const pg = await moK({ role }); await luu(pg); await pg.waitForSelector("#saved:not([hidden])"); ok(`K ${w} ${role}: không gõ chi phí thì lưu thẳng, không hỏi`, don(pg) === 1 && !phi(pg).length); await pg.close(); } });
+}
 // ---------- V. Giá vốn thu gọn một dòng ----------
 async function giaVon(browser, w, h) {
   await thu("V " + w, async () => {
@@ -163,7 +213,7 @@ async function soDem(browser) {
 (async () => {
   const may = taoMay(); await new Promise(r => may.listen(PORT, r)); const browser = await chromium.launch();
   try { await guiDi(browser, 1440, 900); await guiDi(browser, 390, 844);
-    if (!CU) { await goTien(browser); await giaVon(browser, 1440, 900); await giaVon(browser, 390, 844); await chiPhiDo(browser, 1440, 900); await chiPhiDo(browser, 390, 844); await dinhDay(browser, 390, 844); await dinhDay(browser, 360, 640); await soDem(browser); } }
+    if (!CU) { await goTien(browser); await giaVon(browser, 1440, 900); await giaVon(browser, 390, 844); await chiPhiDo(browser, 1440, 900); await chiPhiDo(browser, 390, 844); await chiPhiGo(browser, 1440, 900); await chiPhiGo(browser, 390, 844); await dinhDay(browser, 390, 844); await dinhDay(browser, 360, 640); await soDem(browser); } }
   finally { await browser.close(); may.closeAllConnections(); may.close(); }
   console.log(`Bộ thử trình duyệt Nhập đơn gọn, ô tiền có dấu chấm: ${p}/${p + f} đạt`); process.exit(f ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

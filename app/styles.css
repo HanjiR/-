@@ -200,6 +200,8 @@ input[aria-invalid="true"] { border-color: var(--red) !important; box-shadow: 0 
 .save-bar #save-hint:empty { display: none; }
 .save-bar #save-error { max-height: 34vh; overflow-y: auto; }
 .save-bar .big { min-height: 48px; }
+.exp-ask { grid-column: 1 / -1; display: grid; gap: 8px; margin: 0 0 6px; }
+.exp-ask p { margin: 0; }
 .save-bar #save-total[hidden] + .big { grid-column: 1 / -1; }
 .save-total { display: grid; line-height: 1.25; }
 .save-total b { font-size: 18px; }
@@ -556,7 +558,7 @@ body { padding-top: var(--late-h, 0px); }
   .or-side { position: sticky; top: 44px; max-height: calc(100vh - 100px - var(--late-cut, 0px)); overflow-y: auto; }
   .save-bar { display: contents; }
   .save-bar #save-total { display: none; }
-  .or-side #save-order { position: sticky; bottom: 0; }
+  .or-side #save-order, .or-side .exp-ask { position: sticky; bottom: 0; }
   .or-side #save-error { position: sticky; bottom: 58px; background: var(--bg); padding: 6px 0; margin: 0 0 6px; max-height: 40vh; overflow-y: auto; }
   .product-grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
   .or-extra { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; align-items: start; }
