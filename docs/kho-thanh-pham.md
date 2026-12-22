@@ -1,6 +1,6 @@
 # Kho thành phẩm: thiết kế (chủ DUYỆT 22/12/2026)
 
-Bước 1 đã viết và thử trên máy chủ tạm, **chưa chạy lên bản thử hay bản chính**. Bước 2 trở đi chưa làm. Số trong ví dụ là số giả.
+Bước 1 và 2 đã viết và thử trên máy chủ tạm, **chưa chạy lên bản thử hay bản chính**. Chưa có màn hình (bước 3 trở đi chưa làm). Số trong ví dụ là số giả.
 
 ## 1. Thêm gì, và vì sao không đụng tiền, công nợ
 
@@ -20,7 +20,7 @@ Bước 1 đã viết và thử trên máy chủ tạm, **chưa chạy lên bả
 
 **Vay và trả hàng** (chủ duyệt thêm 22/12/2026). Hai loại riêng, không phải bán, không đụng tiền hay công nợ. Vay: tạo một lô, bắt buộc ghi vay của ai; giá vốn bổ sung sau được. Trả: chọn lần vay, không trả quá số còn nợ; hàng trả lấy lô cũ trước. Cho người khác vay thì chưa làm.
 
-**Giao thẳng từ xưởng** (chủ duyệt thêm 22/12/2026; làm ở bước 2). Một thao tác ghi cả nhập và xuất. Lô đó **dành riêng cho đúng đơn**: đơn khác và xuất khác không lấy được, đơn đó không lấy lô trong kho, nên giá vốn lô đúng. Tồn trong kho không đổi. Khách trả hàng thì hàng về đúng lô đó và thành hàng trong kho bình thường.
+**Giao thẳng từ xưởng** (chủ duyệt thêm 22/12/2026; đã làm ở bước 2). Một thao tác ghi cả nhập và xuất. Lô đó **dành riêng cho đúng đơn**: đơn khác và xuất khác không lấy được, đơn đó không lấy lô trong kho, nên giá vốn lô đúng. Tồn trong kho không đổi. Khách trả hàng thì hàng về đúng lô đó và thành hàng trong kho bình thường.
 
 **Trả hàng cho xưởng** (chủ duyệt thêm 22/12/2026; đã làm ở bước 1). Loại riêng, bắt buộc lý do. Chọn đúng lô nào thì trừ đúng lô đó, đúng giá vốn lô đó. Phần giảm nợ xưởng: xem `docs/cong-no-ncc.md`.
 
@@ -110,3 +110,15 @@ Mỗi bước dừng cho anh kiểm, chỉ dùng dữ liệu giả trên máy ch
 - **Lô nhập đã trả xưởng hoặc chuyển loại** thì muốn bỏ lần nhập phải bỏ lần kia trước, nếu số còn lại không đủ.
 - **Danh sách lý do biến động nằm ở một chỗ** (`private.stock_kinds`). Thêm một loại xuất khác chỉ cần một dòng.
 - **`xoa_ban_thu.sql` giữ nguyên bản chủ đã duyệt.** Trên bản đã có bảng kho nó tự dừng, không xóa gì. Vì vậy trên bản thử phải xóa và nhập thử sổ **trước** khi thêm bảng kho.
+
+## Bước 2: những điểm rõ thêm so với thiết kế
+
+- **Sửa đơn sau khi đã đếm kho thì tồn không đổi** (mới). Ví dụ: giao 5 kg, thật ra chỉ đi 4 kg; đếm kho đã thấy dư 1 kg và bù rồi; hôm sau mới ghi "giao thiếu 1 kg". Cộng nữa là cộng hai lần. Kho ghi thêm một dòng bù ngược, tồn giữ nguyên, giá vốn của đơn vẫn đúng 4 kg. Áp dụng cho giao thiếu, giao nhầm, sửa ghi sai, đưa về chưa giao, hủy vì hàng chưa đi. Hàng khách trả về thì luôn cộng.
+- **Điểm cần nhớ của quy tắc trên:** đơn đã đếm kho sau khi giao, rồi "Đưa về chưa giao" vì hàng quay về thật, thì kho không tự cộng. Phải đếm lại. Bước 3 app sẽ nhắc.
+- **Giao thẳng mà xưởng giao thiếu, ghi sai:** sửa luôn số nhận của lô đó, tồn trong kho không đổi. Xưởng giao nhầm sang sản phẩm khác thì thành một lô riêng chưa có giá, chờ điền giá.
+- **Giao thẳng rồi "Đưa về chưa giao":** hàng thành hàng trong kho bình thường. Hàng chưa từng tới thì bỏ lần nhập đó.
+- **Giao thẳng tính cho cả dòng đơn.** Một dòng nửa lấy ở xưởng, nửa lấy trong kho thì tách thành hai dòng.
+- **Hàng về nhiều hơn số kho đã xuất** thì chỉ cộng lại bằng số đã xuất.
+- **Đơn giao nhầm sản phẩm rồi hủy vì giao không thành:** ô "Hàng hoàn về" hiện chỉ ghi được sản phẩm gốc của dòng, nên sản phẩm giao nhầm không tự về kho. Phải đếm lại.
+- **Dòng kho do đơn sinh ra thì sửa ở đơn**, không bỏ được ở kho.
+- **Tốc độ:** đo trên máy chủ tạm, đơn 5 sản phẩm đều bật kho, mỗi sản phẩm đã có hơn 4.000 dòng cũ: bấm Đã giao chậm thêm khoảng 0,02 đến 0,03 giây. Sản phẩm chưa bật kho: không chậm đáng kể.

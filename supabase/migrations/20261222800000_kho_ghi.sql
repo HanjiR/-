@@ -1,4 +1,4 @@
--- Kho thành phẩm, bước 1b (chủ DUYỆT 22/12/2026): các hàm ghi kho. Chỉ CHỦ ghi. Chưa gắn với đơn hàng (bước 2).
+-- Kho thành phẩm, bước 1b (chủ DUYỆT 22/12/2026): các hàm ghi kho. Chỉ CHỦ ghi. Gắn với đơn hàng: file 20261222900000.
 --
 --   hh86_kho_bat(op, sku, lots)                 bật theo dõi một sản phẩm, kèm tồn đầu kỳ theo lô: [{"qty","cost","expires_on"}], được để [].
 --   hh86_kho_nhap_lo(op, sku, qty, cost, …)     nhập một lô.
@@ -115,25 +115,25 @@ end $$;
 
 -- Xuất: lô cũ trước; thiếu thì phần còn lại không có lô.
 create or replace function private.stock_take(p_op uuid, p_hash text, p_kind text, p_sku text, p_qty numeric, p_reason text,
-                                              p_borrow_lot uuid default null) returns void
+                                              p_borrow_lot uuid default null, p_source uuid default null) returns void
 language plpgsql security definer set search_path = '' as $$
 declare l record; need numeric := p_qty; x numeric;
 begin
   for l in select * from private.stock_open_lots(p_sku) loop
     exit when need = 0;
     x := least(need, l.con);
-    insert into public.stock_moves (op_id, op_hash, kind, moved_on, sku, lot_id, qty, reason, borrow_lot_id)
-    values (p_op, p_hash, p_kind, private.vn_today(), p_sku, l.lot_id, -x, p_reason, p_borrow_lot);
+    insert into public.stock_moves (op_id, op_hash, kind, moved_on, sku, lot_id, qty, reason, borrow_lot_id, source_id)
+    values (p_op, p_hash, p_kind, private.vn_today(), p_sku, l.lot_id, -x, p_reason, p_borrow_lot, p_source);
     need := need - x;
   end loop;
   if need > 0 then
-    insert into public.stock_moves (op_id, op_hash, kind, moved_on, sku, lot_id, qty, reason, borrow_lot_id)
-    values (p_op, p_hash, p_kind, private.vn_today(), p_sku, null, -need, p_reason, p_borrow_lot);
+    insert into public.stock_moves (op_id, op_hash, kind, moved_on, sku, lot_id, qty, reason, borrow_lot_id, source_id)
+    values (p_op, p_hash, p_kind, private.vn_today(), p_sku, null, -need, p_reason, p_borrow_lot, p_source);
   end if;
 end $$;
 
 -- Làm cho một lô có đủ p_need: trả bớt phần các lần xuất khác đang giữ ở lô này về "nợ lô" (lần mới nhất trước); nơi gọi sẽ gán lô khác.
--- Không đụng lần trả xưởng và chuyển loại: hai loại đó gắn với đúng lô, đúng giá. Không đủ thì từ chối.
+-- Không đụng lần trả xưởng, chuyển loại, và đơn giao thẳng của chính lô đó: các việc này gắn với đúng lô, đúng giá. Không đủ thì từ chối.
 create or replace function private.stock_free(p_op uuid, p_hash text, p_sku text, p_lot uuid, p_need numeric) returns void
 language plpgsql security definer set search_path = '' as $$
 declare con numeric; g record; x numeric;
@@ -143,6 +143,8 @@ begin
             where m.lot_id = p_lot group by 1 having sum(m.qty) < 0 order by max(m.id) desc loop
     exit when con >= p_need;
     continue when exists (select 1 from public.stock_moves k where k.op_id = g.op and k.for_op is null and k.kind in ('supplier_return', 'transfer_out'));
+    continue when exists (select 1 from public.stock_moves k join public.stock_lots d on d.id = p_lot and d.order_line_id = k.order_line_id and d.delivery_no = k.delivery_no
+                           where k.op_id = g.op and k.for_op is null);
     x := least(-g.q, p_need - con);
     insert into public.stock_moves (op_id, op_hash, for_op, kind, moved_on, sku, lot_id, qty) values
       (p_op, p_hash, g.op, 'assign', private.vn_today(), p_sku, p_lot, x),
@@ -312,7 +314,7 @@ begin
   if private.stock_begin(p_op, h) then return private.stock_result(p_op, true); end if;
   r := private.stock_text(p_reason, 500, 'HH86_STOCK_REASON');
   -- Hàng vay thì dùng hh86_kho_tra_vay.
-  select * into l from public.stock_lots x where x.id = p_lot and x.source in ('opening', 'purchase');
+  select * into l from public.stock_lots x where x.id = p_lot and x.source in ('opening', 'purchase', 'direct', 'order_return');
   if not found then
     raise exception 'HH86_STOCK_LOT';
   end if;
@@ -364,6 +366,20 @@ begin
   return private.stock_result(p_op, false);
 end $$;
 
+-- Lô nhận phần dư lúc đếm: lô mới nhất chưa bị bỏ; không có thì tạo lô chưa có giá vốn.
+create or replace function private.stock_last_lot(p_sku text) returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare lid uuid;
+begin
+  select l.id into lid from public.stock_lots l where l.sku = p_sku
+     and (l.source = 'count' or (select sum(m.qty) from public.stock_moves m where m.lot_id = l.id and m.kind in ('opening', 'purchase', 'borrow_in', 'transfer_in')) > 0)
+   order by l.received_on desc, l.seq desc limit 1;
+  if lid is null then
+    insert into public.stock_lots (sku, source, received_on) values (p_sku, 'count', private.vn_today()) returning id into lid;
+  end if;
+  return lid;
+end $$;
+
 -- 5. Kiểm đếm --------------------------------------------------------------------------------------------------------
 -- Khớp cũng ghi một dòng (qty = 0) để biết đã đếm. Thiếu: trừ lô cũ trước. Dư: cộng vào lô mới nhất; chưa có lô nào thì tạo lô "dư lúc đếm"
 -- chưa có giá vốn. Số tồn đã đổi so với lúc màn hình hiện thì không ghi gì (HH86_STOCK_CHANGED), để không chốt nhầm chênh lệch.
@@ -391,13 +407,7 @@ begin
     if d < 0 then
       perform private.stock_take(p_op, h, 'count', r.sku, -d, nt);
     elsif d > 0 then
-      -- Không cộng vào lô đã bỏ.
-      select l.id into lid from public.stock_lots l where l.sku = r.sku
-         and (l.source = 'count' or (select sum(m.qty) from public.stock_moves m where m.lot_id = l.id and m.kind in ('opening', 'purchase', 'borrow_in', 'transfer_in')) > 0)
-       order by l.received_on desc, l.seq desc limit 1;
-      if lid is null then
-        insert into public.stock_lots (sku, source, received_on) values (r.sku, 'count', td) returning id into lid;
-      end if;
+      lid := private.stock_last_lot(r.sku);
       insert into public.stock_moves (op_id, op_hash, kind, moved_on, sku, lot_id, qty, reason) values (p_op, h, 'count', td, r.sku, lid, d, nt);
       perform private.stock_fill(p_op, h, r.sku);
     end if;
@@ -429,7 +439,8 @@ end $$;
 -- 7. Bỏ một lần ghi ---------------------------------------------------------------------------------------------------
 -- Không bỏ được: tồn đầu kỳ và kiểm đếm (sai số thì đếm lại, sai giá thì sửa giá lô); lần ghi trước lần đếm gần nhất
 -- (số đếm đã bù phần sai rồi, bỏ nữa là bù hai lần); lần vay đã trả một phần (bỏ lần trả trước); lần nhập mà lô đã trả xưởng
--- hoặc chuyển loại (bỏ lần đó trước). Chuyển loại thì bỏ cả hai vế.
+-- hoặc chuyển loại (bỏ lần đó trước). Chuyển loại thì bỏ cả hai vế. Dòng máy chủ ghi theo đơn thì sửa ở đơn, không bỏ ở kho.
+-- Giao thẳng: chỉ bỏ được phần nhập khi đơn đã đưa về chưa giao hoặc đã hủy, và lô còn đủ.
 create or replace function public.hh86_kho_bo(p_op uuid, p_target uuid, p_reason text) returns json
 language plpgsql security definer set search_path = '' as $$
 declare h text := private.stock_hash('bo', p_target::text, p_reason); r text; mid bigint; ks text[]; sks text[]; k text; b record; g record; td date := private.vn_today();
@@ -442,14 +453,22 @@ begin
   if mid is null then
     raise exception 'HH86_STOCK_OP';
   end if;
+  if ks && array['sale', 'sale_fix', 'sale_undo', 'sale_return', 'return_spoiled'] then
+    raise exception 'HH86_STOCK_FROM_ORDER';
+  end if;
   if ks && array['opening', 'count'] then
     raise exception 'HH86_STOCK_NO_VOID';
   end if;
   foreach k in array sks loop
     perform private.stock_lock(k);
   end loop;
-  if exists (select 1 from public.stock_moves m where m.for_op = p_target and m.kind <> 'assign') then
+  if exists (select 1 from public.stock_moves m where m.for_op = p_target and m.kind not in ('assign', 'direct_fix')) then
     raise exception 'HH86_STOCK_VOIDED';
+  end if;
+  -- Hàng giao thẳng chỉ vào kho từ lúc đơn được đưa về chưa giao, nên so với lần đếm từ lúc đó.
+  if 'direct_in' = any (ks) then
+    mid := greatest(mid, (select max(m.id) from public.stock_moves m where m.kind = 'sale_undo'
+                            and m.lot_id in (select x.lot_id from public.stock_moves x where x.op_id = p_target and x.for_op is null)));
   end if;
   if exists (select 1 from public.stock_moves m where m.sku = any (sks) and m.counted_qty is not null and m.id > mid) then
     raise exception 'HH86_STOCK_COUNTED';

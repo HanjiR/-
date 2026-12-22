@@ -1,5 +1,5 @@
 -- Kho thành phẩm, bước 1a (chủ DUYỆT 22/12/2026, thiết kế docs/kho-thanh-pham.md): bốn bảng mới, quyền xem, sao lưu 31 lên 35 bảng.
--- CHƯA gắn với đơn hàng (bước 2). Không đổi cột nào của bảng đang có, không đổi hàm tiền, công nợ, orders_after.
+-- Gắn với đơn hàng ở file 20261222900000 (bước 2). Không đổi cột nào của bảng đang có, không đổi hàm tiền, công nợ, orders_after.
 -- Không bật sản phẩm nào thì kho không có dòng nào.
 --
 --   stock_products   sản phẩm theo dõi kho: mã, ngày bắt đầu.
@@ -30,18 +30,22 @@ create table public.stock_lots (
   id           uuid primary key default gen_random_uuid(),
   seq          bigint generated always as identity unique,
   sku          text not null references public.stock_products (sku),
-  source       text not null check (source in ('opening', 'purchase', 'borrow', 'count', 'transfer')),
+  source       text not null check (source in ('opening', 'purchase', 'borrow', 'count', 'transfer', 'direct', 'order_return')),
   received_on  date not null,
   expires_on   date check (expires_on >= received_on),
   party        text check (length(party) <= 200),
   note         text check (length(note) <= 500),
   created_at   timestamptz not null default now(),
   created_by   uuid default auth.uid(),
-  constraint stock_lots_borrow_party check ((source = 'borrow') = (party is not null))
+  order_line_id uuid references public.order_lines (id),
+  delivery_no  smallint,
+  constraint stock_lots_borrow_party check ((source = 'borrow') = (party is not null)),
+  constraint stock_lots_direct check ((source = 'direct') = (order_line_id is not null) and (order_line_id is null) = (delivery_no is null))
 );
 comment on table public.stock_lots is 'Lô thành phẩm. Xuất lô cũ trước: theo received_on, rồi seq.';
-comment on column public.stock_lots.source is 'opening: tồn đầu kỳ; purchase: nhập; borrow: hàng vay (party = vay của ai); count: hàng dư lúc đếm khi chưa có lô nào; transfer: chuyển từ loại khác sang.';
+comment on column public.stock_lots.source is 'opening: tồn đầu kỳ; purchase: nhập; borrow: hàng vay (party = vay của ai); count: hàng dư lúc đếm khi chưa có lô nào; transfer: chuyển từ loại khác sang; direct: giao thẳng từ xưởng, dành cho đúng dòng đơn order_line_id, lần giao thứ delivery_no; order_return: khách trả hàng của đơn chưa từng trừ kho.';
 create index stock_lots_sku_idx on public.stock_lots (sku, received_on, seq);
+create index stock_lots_line_idx on public.stock_lots (order_line_id) where order_line_id is not null;
 create index stock_lots_created_by_idx on public.stock_lots (created_by);
 
 create table public.stock_lot_costs (
@@ -73,6 +77,13 @@ language sql immutable set search_path = '' as $$
          ('supplier_return', -1, 'tra_xuong'),   -- trả hàng cho xưởng, đúng lô
          ('transfer_out',  -1, 'chuyen'),  -- chuyển loại: vế trừ
          ('transfer_in',   1, 'chuyen'),   -- chuyển loại: vế cộng
+         ('sale',          -1, 'don'),     -- đơn Đã giao
+         ('sale_fix',      0, 'don'),      -- giao thiếu, giao nhầm, sửa ghi sai (đã duyệt)
+         ('sale_undo',     0, 'don'),      -- đưa về chưa giao; hủy cả đơn vì hàng chưa đi
+         ('sale_return',   0, 'hang_ve'),  -- hàng hoàn về bán lại được (và bỏ dòng đó)
+         ('return_spoiled', 0, 'hang_ve'), -- hàng hoàn về hỏng, khi hàng đã được cộng lại kho hoặc chưa từng trừ
+         ('direct_in',     1, 'nhap'),     -- giao thẳng từ xưởng: vế nhập
+         ('direct_fix',    0, 'nhap'),     -- sửa số nhận của lô giao thẳng theo số thật giao
          ('count',         0, 'dem'),      -- kiểm đếm
          ('assign',        0, 'gan_lo')    -- gán lô cho phần đã xuất khi thiếu lô (tổng luôn bằng 0)
 $$;
@@ -92,16 +103,24 @@ create table public.stock_moves (
   borrow_lot_id  uuid references public.stock_lots (id),
   counted_qty    numeric(12, 3) check (counted_qty >= 0),
   book_qty       numeric(12, 3),
+  order_line_id  uuid references public.order_lines (id),
+  delivery_no    smallint,
+  source_id      uuid,
   created_at     timestamptz not null default now(),
   created_by     uuid default auth.uid(),
   constraint stock_moves_qty check (qty <> 0 or counted_qty is not null),
   constraint stock_moves_count check (counted_qty is null or (kind = 'count' and qty = 0 and book_qty is not null)),
   constraint stock_moves_borrow check ((kind = 'borrow_return') = (borrow_lot_id is not null)),
-  constraint stock_moves_assign check (kind <> 'assign' or for_op is not null)
+  constraint stock_moves_assign check (kind <> 'assign' or for_op is not null),
+  constraint stock_moves_line check ((kind in ('sale', 'sale_fix', 'sale_undo', 'sale_return', 'return_spoiled')) = (order_line_id is not null)
+                                     and (order_line_id is null) = (delivery_no is null))
 );
 comment on table public.stock_moves is 'Biến động kho thành phẩm. Tồn = tổng qty. Không sửa, không xóa; ghi sai thì "Bỏ lần ghi" thêm dòng đối ứng.';
 comment on column public.stock_moves.borrow_lot_id is 'Trả hàng vay: trả cho lần vay (lô vay) nào. Hàng trả thực tế lấy ở lot_id, lô cũ trước.';
 comment on column public.stock_moves.counted_qty is 'Kiểm đếm: số đếm được, trên một dòng qty = 0. book_qty là số tồn trên app lúc đó.';
+comment on column public.stock_moves.order_line_id is 'Dòng máy chủ tự ghi theo đơn: dòng đơn nào. delivery_no: lần giao thứ mấy (đưa về chưa giao rồi giao lại là lần 2).';
+comment on column public.stock_moves.source_id is 'Việc nào làm ra dòng máy chủ tự ghi: đơn, điều chỉnh, hoặc dòng hàng hoàn về. Kiểm đếm có source_id = dòng bù lần đếm do sửa đơn sau khi đếm.';
+create index stock_moves_line_idx on public.stock_moves (order_line_id) where order_line_id is not null;
 create index stock_moves_sku_idx on public.stock_moves (sku, id);
 create index stock_moves_lot_idx on public.stock_moves (lot_id);
 create index stock_moves_op_idx on public.stock_moves (op_id);

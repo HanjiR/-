@@ -1,4 +1,4 @@
-# Công nợ nhà cung cấp: thiết kế (CHỜ CHỦ DUYỆT, 22/12/2026)
+# Công nợ nhà cung cấp: thiết kế (chủ DUYỆT 22/12/2026)
 
 Chưa tạo bảng, chưa viết mã. Số trong ví dụ là số giả. "NCC" là xưởng giao hàng cho mình, sau này là nơi bán nguyên liệu.
 
@@ -71,13 +71,15 @@ Bảng lô thêm một ô "NCC". Dòng nợ do máy chủ ghi **cùng lúc** v�
 | N2 | Nối với kho: nhập, giao thẳng, trả xưởng, sửa giá, bỏ lần ghi | Từng dòng của bảng mục 1; chuỗi ngẫu nhiên so với cách tính độc lập; **nợ khách, thu, lãi không đổi một đồng** |
 | N3 | Màn NCC; dòng "Trả NCC" ở đối chiếu tuần | Điện thoại 390px; tiền ra khớp tổng tiền đã trả |
 
-## Anh cần chọn
+## Đã chốt (chủ DUYỆT 22/12/2026, cả 6 đề xuất)
 
-1. **Làm lúc nào?** Đề xuất: **sau kho bước 2, trước màn hình kho**. Lúc đó giao thẳng từ xưởng đã có, và màn nhập lô có ô NCC ngay từ đầu.
-2. **Trả tiền trừ vào đâu?** Đề xuất: **trừ vào tổng nợ của NCC**. Cách kia là chọn từng lô để trả: chi tiết hơn nhưng nhiều thao tác.
-3. **Ai xem, ai ghi?** Đề xuất: **chỉ anh ghi; kế toán xem; bán hàng và marketing không thấy gì**, vì số nợ làm lộ giá vốn.
-4. **Nợ đầu kỳ ghi thế nào?** Đề xuất: **mỗi NCC một số tổng** kèm ghi chú bằng chứng. Cách kia là ghi từng lần nhập cũ.
-5. **Hạn trả tiền NCC?** Đề xuất: **chưa làm**. Nếu xưởng có hẹn ngày trả thì anh nói, em thêm phần nhắc.
-6. **Hàng vay mà sau đó trả bằng tiền?** Đề xuất: **thêm nút "Chuyển vay thành mua"** ở N2: hết nợ hàng, thành nợ tiền theo giá anh nhập.
+1. **Thứ tự:** sau kho bước 2, trước màn hình kho.
+2. **Trả tiền** trừ vào tổng nợ của NCC, không chọn từng lô.
+3. **Chỉ chủ ghi; kế toán xem;** bán hàng và marketing không thấy gì.
+4. **Nợ đầu kỳ:** mỗi NCC một số tổng, kèm ghi chú bằng chứng.
+5. **Hạn trả NCC:** chưa làm.
+6. **Hàng vay mà trả bằng tiền:** có nút "Chuyển vay thành mua" (ở N2): hết nợ hàng, thành nợ tiền theo giá chủ nhập.
 
-Nếu anh duyệt, em ghi thêm quy tắc "nợ NCC = tổng các dòng trong sổ NCC; không vào lãi, không lẫn với nợ khách" vào `docs/quy-tac-so-lieu.md`.
+Khi làm N1 thì ghi thêm quy tắc "nợ NCC = tổng các dòng trong sổ NCC; không vào lãi, không lẫn với nợ khách" vào `docs/quy-tac-so-lieu.md`.
+
+**Rõ thêm từ kho bước 2:** giao thẳng mà xưởng giao thiếu hoặc ghi sai số thì số nhận của lô đổi theo, nên nợ NCC cũng đổi theo đúng số thật nhận.

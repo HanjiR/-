@@ -1,7 +1,8 @@
 #!/bin/bash
-# Bài thử kho thành phẩm bước 1 (22/12/2026) trên CỤM PostgreSQL TẠM, BIỆT LẬP. Chỉ dữ liệu giả, không nối mạng:
-#   A. phần tiền, công nợ, orders_after không đổi so với trước khi thêm kho;  B. hai người ghi cùng lúc;
-#   C. chuỗi ngẫu nhiên so với mô hình độc lập;  D. sao lưu rồi khôi phục.
+# Bài thử kho thành phẩm bước 1 và 2 (22/12/2026) trên CỤM PostgreSQL TẠM, BIỆT LẬP. Chỉ dữ liệu giả, không nối mạng:
+#   A. phần tiền, công nợ, orders_after không đổi so với trước khi thêm kho;  B. hai người ghi, hai người giao cùng lúc;
+#   C. chuỗi ngẫu nhiên so với mô hình độc lập;  C2. đo thời gian bấm Đã giao;  D. sao lưu rồi khôi phục.
+# Có kho và không kho giống từng đồng, chuỗi ngẫu nhiên của đơn: HH86_NN_KHO=1 bash supabase/tests/ngau_nhien/chay.sh
 # Chạy: bash supabase/tests/kho/chay.sh      (HH86_KHO_N=<số thao tác mỗi hạt giống, mặc định 400> HH86_KHO_SEED=<hạt giống đầu>)
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)

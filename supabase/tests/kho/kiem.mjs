@@ -34,7 +34,8 @@ console.log("== A. Phần tiền không đổi");
   const RB = `select md5(string_agg(conrelid::regclass || conname || pg_get_constraintdef(oid), '|' order by conrelid::regclass::text, conname)) || ' ' || count(*) from pg_constraint where conrelid <> 0 and conrelid::regclass::text not like 'stock\\_%' and conrelid::regclass::text not like 'public.stock\\_%'`;
   for (const [ten, s] of [["Mọi hàm (trừ hàm sao lưu) giống từng chữ, quyền gọi như cũ, gồm orders_after", HAM], ["Cột của mọi bảng cũ", COT], ["Quyền xem, ghi từng dòng của mọi bảng cũ", LUAT], ["Ràng buộc của mọi bảng cũ", RB]]) { const a = q("truoc_kho", s), b = q("goc", s); ok(ten, a === b && !a.endsWith(" 0"), a + " / " + b); }
   const a = new Set(q("truoc_kho", CHOT).split("\n")), b = q("goc", CHOT).split("\n"), them = b.filter(x => !a.has(x));
-  ok("Chốt của bảng cũ: chỉ thêm đúng một chốt khóa đơn vị ở bảng sản phẩm", them.length === 1 && them[0].startsWith("products.c_stock_unit ") && b.length === a.size + 1, them.join(";")); }
+  const CHO = ["order_adjustments.zz_stock_ins", "order_adjustments.zz_stock_upd", "orders.zz_stock", "products.c_stock_unit", "returned_goods.zz_stock_ins", "returned_goods.zz_stock_upd"];
+  ok("Chốt của bảng cũ: chỉ thêm chốt khóa đơn vị và ba chỗ gắn, không đổi chốt nào", b.length === a.size + CHO.length && them.map(x => x.split(" ")[0]).sort().join() === CHO.join(), them.join(";")); }
 
 console.log("== B. Hai người ghi cùng lúc");
 { const d = tao("goc", "dong_thoi"); q(d, BOC + ` insert into public.products (sku, name, base_unit) values ('K-1', 'Giả 1', 'kg'), ('K-2', 'Giả 2', 'kg'), ('K-3', 'Giả 3', 'kg');`);
@@ -66,6 +67,44 @@ console.log("== B. Hai người ghi cùng lúc");
   const hong = [];
   for (let v = 0; v < 60; v++) { const r = await Promise.all([goi(p1, cl(1000 + 2 * v, "K-2", "K-3")), goi(p2, cl(1001 + 2 * v, "K-3", "K-2"))]); if (!r[0].ok || !r[1].ok) hong.push(r); }
   ok("Hai người chuyển loại ngược chiều cùng lúc, 60 lượt: không khóa chéo, tổng giữ nguyên", !hong.length && ton("K-2") === "4" && ton("K-3") === "4", JSON.stringify(hong[0]));
+  p1.dong(); p2.dong(); }
+
+console.log("== B2. Hai người cùng giao đơn");
+{ const d = tao("goc", "giao_cung"), K = "81000000-0000-0000-0000-000000000001", D = n => "82000000-0000-0000-0000-" + String(n).padStart(12, "0"), L = n => "83000000-0000-0000-0000-" + String(n).padStart(12, "0");
+  const M = 60;   // số cặp đơn ngược thứ tự
+  q(d, BOC + ` insert into public.products (sku, name, base_unit) values ('G-1', 'Giả 1', 'kg'), ('G-2', 'Giả 2', 'kg'), ('G-3', 'Giả 3', 'kg'), ('G-9', 'Chưa bật kho (giả)', 'kg');
+    insert into public.customer_groups (code, name, default_cycle_days, default_pay_days) values ('g_kho', 'Nhóm giả', 7, 7);
+    insert into public.customers (id, code, name, group_code, owner_id, phone, status) select ('81000000-0000-0000-0000-' || lpad(i::text, 12, '0'))::uuid, 'G-' || i, 'Khách giả ' || i, 'g_kho', '${CHU}', '0900 000 00' || i, 'active' from generate_series(1, 2) i;
+    -- Đơn lẻ: G-1, G-2, G-3. Đơn chẵn: ngược lại. Mỗi dòng 1 kg. Hai khách khác nhau, để chỉ còn kho là chỗ chung.
+    insert into public.orders (id, customer_id, status, delivery_on) select ('82000000-0000-0000-0000-' || lpad(i::text, 12, '0'))::uuid, ('81000000-0000-0000-0000-' || lpad((1 + i % 2)::text, 12, '0'))::uuid, 'confirmed', private.vn_today() from generate_series(1, ${2 * M + 20}) i;
+    insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source, created_at) select ('83000000-0000-0000-0000-' || lpad((i * 10 + j)::text, 12, '0'))::uuid, ('82000000-0000-0000-0000-' || lpad(i::text, 12, '0'))::uuid, 'G-' || case when i % 2 = 1 then j else 4 - j end, 1, 100000, 'manual', now() from generate_series(1, ${2 * M + 20}) i, generate_series(1, 3) j order by i, j;`);
+  const p1 = new Phien(d), p2 = new Phien(d); await p1.chay(dangNhap); await p2.chay(dangNhap);
+  const ton = () => q(d, "select string_agg(private.stock_balance(sku)::float8::text, ' ' order by sku) from public.stock_products"), sach = () => q(d, `select (select count(*) from (select 1 from public.stock_moves where lot_id is not null group by lot_id having sum(qty) < 0) x) + (select count(*) from (select sku from public.stock_moves where lot_id is null group by sku having sum(qty) < 0) x join lateral private.stock_open_lots(x.sku) o on true)
+     + (select count(*) from public.orders o cross join lateral private.stock_order_want(o.id) w where w.want <> coalesce((select -sum(m.qty) from public.stock_moves m where m.order_line_id = w.line_id and m.sku = w.sku), 0))`) === "0";
+  const CHAY = `create function public.t_giao(o uuid) returns json language plpgsql as $$ declare n int; begin update public.orders set status = 'delivered' where id = o; get diagnostics n = row_count; return json_build_object('ok', true, 'n', n); exception when others then return json_build_object('ok', false, 'err', sqlerrm); end $$; grant execute on function public.t_giao(uuid) to authenticated;`; q(d, CHAY);
+  const giao = async (p, n) => JSON.parse(await p.chay(`select public.t_giao('${D(n)}');`));
+  for (const k of [1, 2, 3]) await goi(p1, `public.hh86_kho_bat('${id(3000 + k)}', 'G-${k}', '[{"qty":100,"cost":1000},{"qty":100,"cost":2000}]')`);
+  // Một đơn, hai người cùng bấm.
+  await p1.chay("begin;"); const a = await giao(p1, 1), hb = giao(p2, 1); await new Promise(z => setTimeout(z, 150)); await p1.chay("commit;"); const b = await hb;
+  ok("Hai người cùng bấm Đã giao một đơn: chỉ trừ một lần", a.ok && ton() === "199 199 199" && q(d, `select count(*) from public.stock_moves where order_line_id = '${L(11)}'`) === "1", JSON.stringify([a, b]) + ton());
+  // Các cặp đơn ngược thứ tự sản phẩm, cùng lúc.
+  const hong = []; for (let v = 1; v <= M; v++) { const r = await Promise.all([giao(p1, 2 * v), giao(p2, 2 * v + 1)]); if (!r[0].ok || !r[1].ok) hong.push(r); }
+  ok(`${M} cặp đơn cùng nhiều sản phẩm theo thứ tự ngược nhau: không khóa chéo, trừ đủ`, !hong.length && ton() === [1, 2, 3].map(() => 200 - 1 - 2 * M).join(" ") && sach(), JSON.stringify(hong[0]) + ton());
+  // Giao đơn cùng lúc với nhập lô, kiểm đếm, chuyển loại.
+  const N0 = 2 * M + 2, viec = [`public.hh86_kho_nhap_lo('${id(3010)}', 'G-3', 5, 1500)`, `public.hh86_kho_chuyen_loai('${id(3011)}', 'G-3', 'G-1', 2)`, `public.hh86_kho_xuat_khac('${id(3012)}', 'gift', 'G-2', 90, 'giả')`, `public.hh86_kho_chuyen_loai('${id(3013)}', 'G-1', 'G-3', 2)`]; const h2 = [];
+  for (const [i, s] of viec.entries()) { const r = await Promise.all([giao(p1, N0 + i), goi(p2, s)]); if (!r[0].ok || !r[1].ok) h2.push(r); }
+  ok("Giao đơn cùng lúc với nhập lô, chuyển loại, xuất khác: đều ghi được, không khóa chéo", !h2.length && sach(), JSON.stringify(h2));
+  // Đếm trong lúc đơn khác đang giao: số trên màn hình đã đổi thì phải xem lại, không ghi đè.
+  const G = N0 + 4, t0 = Number(ton().split(" ")[0]); await p1.chay("begin;"); await giao(p1, G); const hd = goi(p2, `public.hh86_kho_kiem_dem('${id(3014)}', '[{"sku":"G-1","counted":3,"seen":${t0}}]')`); await new Promise(z => setTimeout(z, 150)); await p1.chay("commit;"); const dd = await hd;
+  ok("Đếm kho đúng lúc có đơn vừa giao: báo số đã đổi, không ghi", !dd.ok && dd.err === "HH86_STOCK_CHANGED" && Number(ton().split(" ")[0]) === t0 - 1, JSON.stringify(dd));
+  // Giao thẳng và bấm Đã giao cùng một đơn.
+  const T = N0 + 5, thang = `public.hh86_kho_giao_thang('${id(3015)}', '${D(T)}', jsonb_build_array(jsonb_build_object('line_id', '${L(T * 10 + 1)}', 'cost', 1234)))`;
+  await p1.chay("begin;"); const x1 = await goi(p1, thang), h3 = giao(p2, T); await new Promise(z => setTimeout(z, 150)); await p1.chay("commit;"); const x2 = await h3;
+  ok("Giao thẳng cùng lúc với nút Đã giao: một khoản nợ, trừ một lần", x1.ok && q(d, `select count(*) from public.receivables where order_id = '${D(T)}'`) === "1" && q(d, `select count(*) from public.stock_moves where kind = 'sale' and source_id = '${D(T)}'`) === "3" && sach(), JSON.stringify([x1, x2]));
+  // Đúng phần tiền như nút Đã giao: hai đơn giống hệt, một đơn giao thẳng, một đơn bấm nút.
+  const U = N0 + 8; await goi(p1, `public.hh86_kho_giao_thang('${id(3016)}', '${D(U)}', jsonb_build_array(jsonb_build_object('line_id', '${L(U * 10 + 1)}', 'cost', 1234)))`); await giao(p1, U + 2);
+  const anh = n => q(d, `select (select (to_jsonb(o) - array['id', 'order_no', 'created_at', 'delivered_at'])::text from public.orders o where o.id = '${D(n)}') || (select string_agg((to_jsonb(r) - array['id', 'order_id', 'created_at'])::text, '|') from public.receivables r where r.order_id = '${D(n)}') || (select string_agg(l.sku || l.qty_delivered || l.delivery_status, '|' order by l.id) from public.order_lines l where l.order_id = '${D(n)}')`);
+  ok("Giao thẳng cho ra đơn, khoản nợ, dòng đơn giống hệt nút Đã giao", anh(U) === anh(U + 2) && anh(U).length > 200, anh(U) + "\n" + anh(U + 2));
   p1.dong(); p2.dong(); }
 
 console.log("== C. Chuỗi ngẫu nhiên so với mô hình độc lập");
@@ -124,6 +163,24 @@ const chuoi = async hat => {
 const dbs = await Promise.all([0, 1, 2, 3].map(i => chuoi(S0 + i)));
 console.log("   " + Object.entries(dem).sort().map(([k, v]) => k + " " + v).join(", "));
 ok("Chuỗi có đủ mọi loại việc, cả được lẫn bị chặn", ["bat", "nhap", "xuat", "vay", "tra", "dem", "trax", "chuyen", "bo", "bo bị chặn", "tra bị chặn", "dem bị chặn", "trax bị chặn", "chuyen bị chặn"].every(k => dem[k] > 0), JSON.stringify(dem));
+
+console.log("== C2. Bấm Đã giao chậm hơn bao nhiêu");
+{ // Ba cơ sở dữ liệu: chưa có kho; có bảng kho nhưng sản phẩm chưa bật; bật cả 5 sản phẩm, mỗi sản phẩm 40 lô và 4.000 dòng cũ.
+  const CHUAN = `insert into public.products (sku, name, base_unit) select 'D-' || i, 'Giả ' || i, 'kg' from generate_series(1, 5) i; insert into public.customer_groups (code, name, default_cycle_days, default_pay_days) values ('g_do', 'Nhóm giả', 7, 7);
+    insert into public.customers (id, code, name, group_code, owner_id, phone, status) values ('84000000-0000-0000-0000-000000000001', 'DO-1', 'Khách giả', 'g_do', '${CHU}', '0900 000 009', 'active');
+    insert into public.orders (id, customer_id, status, delivery_on) select ('85000000-0000-0000-0000-' || lpad(i::text, 12, '0'))::uuid, '84000000-0000-0000-0000-000000000001', 'confirmed', private.vn_today() from generate_series(1, 120) i;
+    insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) select ('85000000-0000-0000-0000-' || lpad(i::text, 12, '0'))::uuid, 'D-' || j, 1.5, 100000, 'manual' from generate_series(1, 120) i, generate_series(1, 5) j;`;
+  const LICHSU = `set request.jwt.claim.sub = '${CHU}'; select public.hh86_kho_bat(gen_random_uuid(), 'D-' || i, (select jsonb_agg(jsonb_build_object('qty', 110, 'cost', 1000 + k)) from generate_series(1, 40) k)) from generate_series(1, 5) i;
+    insert into public.stock_moves (op_id, op_hash, kind, moved_on, sku, lot_id, qty, reason) select gen_random_uuid(), 'x', 'gift', private.vn_today(), l.sku, l.id, -1, 'giả' from public.stock_lots l, generate_series(1, 100); analyze;`;
+  const DO = `create function public.t_do(a int, b int) returns numeric language plpgsql as $$ declare t timestamptz := clock_timestamp(); begin for i in a .. b loop update public.orders set status = 'delivered' where id = ('85000000-0000-0000-0000-' || lpad(i::text, 12, '0'))::uuid; end loop; return round(extract(epoch from clock_timestamp() - t) * 1000 / (b - a + 1), 2); end $$; grant execute on function public.t_do(int, int) to authenticated;`;
+  // Cùng dữ liệu nền ở cả ba bên; chạy xen kẽ ba lượt, bỏ lượt đầu, lấy số giữa.
+  const ds = [["truoc_kho", "do_0", ""], ["goc_trong", "do_1", ""], ["goc_trong", "do_2", LICHSU]]; tao("khoi_phuc", "goc_trong");
+  const NEN = readFileSync(join(ROOT, "supabase/tests/dong_thoi/du_lieu_gia.sql"), "utf8"), ph = [];
+  for (const [mau, dd, them] of ds) { tao(mau, dd); q(dd, NEN); q(dd, CHUAN + DO); if (them) q(dd, them); q(dd, "analyze"); const p = new Phien(dd); await p.chay(dangNhap); ph.push(p); }
+  const kq = [[], [], []]; for (let v = 0; v < 6; v++) for (let i = 0; i < 3; i++) kq[i].push(Number((await ph[i].chay(`select public.t_do(${v * 20 + 1}, ${v * 20 + 20});`)).split("\n").pop()));
+  ph.forEach(p => p.dong()); const giua = a => { const x = a.slice(1).sort((m, n) => m - n); return x[2]; }, [k0, k1, k2] = kq.map(giua);
+  console.log(`   mỗi lần bấm Đã giao, đơn 5 sản phẩm, tính ở máy chủ: chưa có kho ${k0} ms; có kho, chưa bật ${k1} ms; bật cả 5 ${k2} ms`);
+  ok("Đo được cả ba, và phần kho thêm dưới 100 ms mỗi lần giao", [k0, k1, k2].every(x => x > 0) && k2 - k0 < 100 && q("do_2", "select count(distinct op_id) from public.stock_moves where kind = 'sale'") === "600", JSON.stringify(kq)); }
 
 console.log("== D. Sao lưu rồi khôi phục");
 { const T = mkdtempSync(join(tmpdir(), "hh86-kho-sl-")); try {
