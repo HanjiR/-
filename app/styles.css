@@ -364,8 +364,11 @@ div.kpi { cursor: default; }
 .costnow-list .row { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-top: 1px solid var(--line); }
 /* Bước 3c phần A: lối tắt "Tìm đơn" cạnh tiêu đề Nhập đơn; chi tiết đơn đã hủy trong Danh sách đơn. */
 .title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.title-row .secondary { flex: none; }
+.title-row .secondary { flex: none; width: auto; }
 .rdo-cancel { margin-top: 4px; }
+/* Khối "Lãi lỗ các đơn giao trong kỳ": chữ và số tách hai bên, không dính nhau (22/12/2026). */
+#report-pprofit > .row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 3px 0; }
+#report-pprofit > .row > :last-child { flex: none; max-width: 65%; text-align: right; }
 /* Bước 3c phần B: danh sách trong báo cáo Đơn hủy và hoàn. */
 .cr-list { list-style: none; padding: 0; margin: 4px 0 10px; }
 .cr-list li { padding: 4px 0; border-top: 1px solid var(--line); }
