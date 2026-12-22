@@ -463,27 +463,26 @@ Kết quả có nút **"Tạo đơn nháp"** để chuyển thẳng thành đơn
 **Quy tắc nhập:**
 1. **Chèn bằng quyền máy chủ, không tắt chốt nào của bảng đơn** (chủ chọn). Đơn đi đúng đường: nháp → xác nhận → đã giao; khoản nợ, phân bổ tiền, giá vốn do các quy tắc sẵn có của máy chủ tính. **Không đổi migration, không đổi app.**
 2. **Ngày giao, ngày thu, ngày phát sinh nợ là ngày gốc.** Riêng **giờ xác nhận giao là lúc nhập** (chủ chọn, vì không tắt chốt). Hệ quả: phiếu giao và mục "đã giao" trong dòng thời gian của đơn cũ hiện ngày nhập; công nợ, hạn trả, tháng tính lãi vẫn theo ngày giao gốc.
-3. **Thứ tự bắt buộc:** nợ đầu kỳ, rồi cọc / giao đơn / thu tiền / trừ cọc theo ngày. Máy chủ phân bổ tiền ngay lúc ghi và không xếp lại, nên sai thứ tự là sai đơn nào đã trả.
+3. **Thứ tự bắt buộc:** nợ đầu kỳ, rồi cọc / giao đơn / thu tiền theo ngày. Máy chủ phân bổ tiền ngay lúc ghi và không xếp lại, nên sai thứ tự là sai đơn nào đã trả.
 4. **Giá vốn ghi theo từng dòng đơn.** Giá vốn khác mặc định (theo lô) ghi kèm tên lô và **không thành giá vốn riêng của khách**: đơn mới sau khi nhập dùng giá vốn mặc định của sản phẩm (chủ chọn).
 5. **Thu thêm ghi rõ từng đơn**, không thu thì ghi 0; để trống thì từ chối, không tự lấy 4,5%.
 6. **Tất cả trong một giao dịch.** Số máy chủ tính lệch số kịch bản tính độc lập, hoặc lệch số PTKD, thì hủy hết. Đã có dữ liệu thì không nhập lần hai.
 7. **Đơn nhập coi như chủ đã duyệt lãi**, như đơn chủ tự ghi, để không dồn vào Chờ duyệt.
 
 **Quy tắc thêm sau khi Codex soát (22/12/2026).** Không thêm, bớt cột nào ở các tab; chỉ chặt hơn cách điền:
-1. **Khoản tiền chép trùng** (`App_ThuTien`): cùng khách, ngày, loại, số tiền mà trùng `chung_tu` hoặc `nguon` thì từ chối; chỉ nghi trùng thì dừng, phải khai rõ đó là hai giao dịch thật. `nguon` phải riêng cho từng khoản.
+1. **Khoản tiền chép trùng** (`App_ThuTien`): cùng khách, ngày, loại, số tiền mà trùng `chung_tu` hoặc `nguon` thì từ chối. Riêng một lần chuyển chia đều cho hai đơn (hai dòng ghi rõ hai `ma_don` khác nhau), hoặc chỉ nghi trùng, thì dừng và phải khai rõ đó là hai khoản thật. `nguon` phải riêng cho từng khoản.
 2. **Tệp số PTKD thêm ba số bắt buộc khi nhập thật**, tính đến ngày chốt: tổng đã thu (không gồm cọc), cọc còn giữ, tiền trả trước. Lấy từ sao kê hoặc sổ, không cộng từ tab.
-3. **Thu, trừ cọc chỉ định đơn** (`ma_don`): đơn phải đã giao tính đến ngày đó. Tiền nhận trước khi giao thì ghi là `coc`.
-4. **Ngày bắt đầu sổ** khai một lần khi chạy, bắt buộc. Nợ đầu kỳ (`App_NoDauKy.ngay_phat_sinh`) phải trước ngày đó; mọi đơn và khoản tiền từ ngày đó trở đi.
-5. **Trừ cọc của khoản cọc đã gắn đơn**: chỉ được để trống `ma_don` khi khách chỉ còn nợ đúng đơn đó.
-6. **Trừ cọc ngày cũ: chưa nhận.** Chốt sẵn có của máy chủ luôn đặt ngày trừ cọc là lúc ghi, app hiện ngày đó. Giữ ngày gốc thì phải đổi migration hoặc tắt chốt, nên từ chối và **chờ chủ quyết** nếu sổ thật có dòng này: (a) chấp nhận app hiện ngày nhập, ngày gốc nằm ở ghi chú, như giờ xác nhận giao; hoặc (b) một migration nhỏ.
+3. **Nhập thật: không được có đơn đã giao hay khoản tiền nào sau ngày chốt PTKD**, vì phần đó không có số để so, chép thừa vẫn khớp. Có thì **PTKD phải chốt lại số** đến ngày nhập. Chạy thử thì chỉ báo số dòng.
+4. **Thu chỉ định đơn** (`ma_don`): đơn phải đã giao tính đến ngày đó. Tiền nhận trước khi giao thì ghi là `coc`.
+5. **Ngày bắt đầu sổ** khai một lần khi chạy, bắt buộc, không ở tương lai. Nợ đầu kỳ (`App_NoDauKy.ngay_phat_sinh`) phải trước ngày đó; mọi đơn và khoản tiền từ ngày đó trở đi.
+6. **Không nhập trừ cọc** (`tru_coc`), kể cả của hôm nay: máy chủ luôn ghi ngày trừ là lúc nhập, và một lần trừ dễ bị chép thêm thành khoản thu. Sổ có dòng này thì để riêng và báo lại, không đổi thành thu. Lần trừ sau khi nhập thì ghi trong app. **Hệ quả:** nếu trước ngày chốt sổ đã có trừ cọc thì phải thu và cọc còn giữ sẽ lệch PTKD, chưa nhập thật được; lúc đó chủ quyết cách làm.
 7. **Cùng ngày thì trừ tiền theo thứ tự dòng trong tab**, bản gốc và bản che như nhau.
-8. **Dòng sau ngày chốt PTKD không có số nào của PTKD để so**, chỉ so với mô hình. Nên xin PTKD chốt lại số vào đúng ngày nhập.
 
 **Chờ kênh PTKD, chưa viết:** trả hàng, hoàn tiền, cước hoàn (máy chủ đang đặt ngày hôm nay cho các loại này; có thì phải bàn riêng); và phải thu PTKD chốt **đã gồm nợ đầu kỳ hay chưa** (chưa trả lời thì bài đối chiếu báo "chưa kết luận" và không cho nhập thật).
 
 **Thứ tự làm, mỗi bước chủ duyệt riêng:**
-1. Viết kịch bản nhập, bài đối chiếu, bài thử bằng dữ liệu giả trên cụm PostgreSQL tạm. **Đã viết 22/12/2026** (`supabase/nhap-so/`, bài thử `supabase/tests/nhap_so/chay.sh`). Codex soát `5d9669c..6dd7d23` ra 8 mục, **đã sửa cùng ngày, chờ soát lại**: **128/128 đạt** trên PostgreSQL 16 tạm; cùng bộ thử đó trên mã cũ `6dd7d23` trượt 54 bài, mục nào cũng có bài trượt. 720 sổ ngẫu nhiên (3 hạt giống) khớp từng khoản nợ và từng cặp khoản tiền – khoản nợ. Chưa chạy trên PostgreSQL 17, chưa chạy trên bản thử hay bản chính, chưa xóa gì.
-2. **Bản thử:** (Script xóa `xoa_ban_thu.sql` chỉ chạy khi trùng mã máy chủ của bản thử và danh sách tài khoản đúng bằng 1 chủ + 2 tài khoản thử. **Hai mã máy chủ chưa khai**, chủ duyệt việc đọc trước.) Sao lưu, xóa sạch dữ liệu giả (giữ tài khoản chủ, cài đặt, loại chi phí), tắt 2 tài khoản thử, nhập thử bằng **tên khách và số điện thoại đã che**, giữ nguyên số tiền. Chủ đồng ý 22/12/2026; **chưa làm**. Đây là ngoại lệ duy nhất của quy tắc "bản thử chỉ có dữ liệu giả": không có tên, số điện thoại, ghi chú thật.
+1. Viết kịch bản nhập, bài đối chiếu, bài thử bằng dữ liệu giả trên cụm PostgreSQL tạm. **Đã viết 22/12/2026** (`supabase/nhap-so/`, bài thử `supabase/tests/nhap_so/chay.sh`). Codex soát `5d9669c..6dd7d23` (8 mục) rồi `6dd7d23..55992f8` (7 mục), **đã sửa cùng ngày, chờ soát lại**: **138/138 đạt** trên PostgreSQL 16 tạm; mỗi mục sửa ở lượt sau đều có bài trượt trên `55992f8`. Sổ ngẫu nhiên (3 hạt giống, 720 sổ) khớp từng khoản nợ và từng cặp khoản tiền – khoản nợ. Chưa chạy trên PostgreSQL 17, chưa chạy trên bản thử hay bản chính, chưa xóa gì.
+2. **Bản thử:** (Script xóa `xoa_ban_thu.sql` chỉ chạy khi trùng mã máy chủ của bản thử và danh sách tài khoản đúng bằng 1 chủ + 2 tài khoản thử. **Hai mã máy chủ chưa khai**, chủ duyệt việc đọc trước. Mã này là của cả cụm, nên trước khi khai phải xác nhận hai project có mã khác nhau và trong cụm bản thử không có bản sao cơ sở dữ liệu nào.) Sao lưu, xóa sạch dữ liệu giả (giữ tài khoản chủ, cài đặt, loại chi phí), tắt 2 tài khoản thử, nhập thử bằng **tên khách và số điện thoại đã che**, giữ nguyên số tiền. Chủ đồng ý 22/12/2026; **chưa làm**. Đây là ngoại lệ duy nhất của quy tắc "bản thử chỉ có dữ liệu giả": không có tên, số điện thoại, ghi chú thật.
 3. Đối chiếu với số PTKD chốt, sửa tab nếu lệch, làm lại bước 2 đến khi khớp.
 4. **Bản chính:** nhập thật khi chủ duyệt. Sao lưu trước và sau. Dữ liệu đã vào bản chính thì không xóa.
 5. Từ đó trở đi chỉ ghi vào app. Mỗi tuần đối chiếu tiền đã thu với sao kê, và số dư nợ với khách khi nhắc nợ. Khớp với Sổ **chưa chứng minh Sổ đúng**: vẫn cần sao kê, Zalo, phiếu giao.
