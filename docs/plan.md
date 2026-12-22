@@ -2088,7 +2088,7 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 - **Chưa kiểm:** Safari thật, bản thử (chưa triển khai).
 - **Điểm quay lại:** `3f8d9da`.
 
-#### 22/12/2026, Màu thương hiệu, logo, Nhập đơn gọn (cùng nhánh; **chờ chủ xem ảnh 3 màn**; chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`, cách tính, cách ghi tiền)
+#### 22/12/2026, Màu thương hiệu, logo, Nhập đơn gọn (cùng nhánh; **chủ đã duyệt phần nhìn 22/12/2026**; chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`, cách tính, cách ghi tiền)
 
 - **Quyết định (22/12/2026, chủ đồng ý ở phiên soát và gửi file logo gốc):** khung than, chỗ làm việc nền sáng; chủ xem ảnh trước khi làm các màn còn lại.
 - **Màu lấy từ file logo:** than `#414042` (thanh mục, đăng nhập, nút lọc đang chọn), vàng `#FFF200` (nút chính, chữ than), xanh `#1A95FF` đến `#37DFFF`. Chữ và liên kết trên nền sáng dùng xanh đậm `#0A5FA8`. Không viết chữ vàng trên nền sáng. Cảnh báo dùng cam và đỏ.
@@ -2096,7 +2096,13 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 - **Logo:** dựng từ file gốc, giữ nguyên hình và màu, đặt trên nền than ở đầu thanh mục, màn đăng nhập. Biểu tượng app và tab chỉ dùng phần hình, bỏ hai dòng chữ vì cỡ nhỏ không đọc được.
 - **Số nhỏ cạnh mục Hôm nay:** cam là việc chờ duyệt, xám là khách cần gọi. Cùng nguồn với màn Hôm nay.
 - **Nhập đơn:** điện thoại có tổng tiền và nút Lưu dính ngay trên menu, lời báo lỗi hiện trên nút. Giá vốn thu một dòng, bấm mới mở; thiếu giá vốn và bán lỗ vẫn báo khi thu gọn.
-- **Ô tiền có dấu chấm hàng nghìn:** Nhập đơn, Khách đã trả, Ghi tiền cọc, Trừ cọc, Hoàn tiền. Chỉ đổi cách hiện; chỗ đọc giá trị vẫn nhận số nguyên như cũ (`moneyField()`). Các ô tiền khác (sửa đơn, điều chỉnh, chi phí tháng, nợ đầu kỳ, cài đặt) chưa đổi.
+- **Ô tiền có dấu chấm hàng nghìn:** Nhập đơn, Khách đã trả, Ghi tiền cọc, Trừ cọc, Hoàn tiền. Chỉ đổi cách hiện; chỗ đọc giá trị vẫn nhận số nguyên như cũ (`moneyField()`).
 - **Kiểm trên `7b25673`:** đủ 30 bộ trình duyệt và 14 bộ logic, một mục trượt vì bài thử cũ đọc chữ "5000" thay vì "5.000"; sửa bài thử rồi thì bộ đó đạt 323/323. Bài mới `scripts/thu_trinh_duyet_nhap_don_gon.cjs` 67/67; 12 lệnh gửi máy chủ khi lưu đơn giống hệt bản `e80de0e` từng ký tự (trừ mã ngẫu nhiên).
-- **Còn lại, chờ chủ xem ảnh:** Báo cáo ở điện thoại (gom 5 nút thành hàng nhỏ, ẩn thẻ "Nhập thành phẩm N/A"), soát màu các màn phụ. Chưa làm: chế độ tối, chấm màu nhóm, nhãn Im lặng.
+- **Duyệt (22/12/2026):** chủ xem ảnh 3 màn và trả lời "Duyệt giao diện" (gõ ở phiên soát). Chỉ duyệt phần nhìn, chưa duyệt gộp nhánh hay triển khai.
+- **Làm nốt sau khi duyệt (22/12/2026, `b320e06` đến `1481792`):**
+  - Báo cáo ở điện thoại: 5 nút vào màn phụ thành một hàng nhỏ, cao 46px, thấy đủ cùng lúc. Ẩn thẻ "Nhập thành phẩm N/A" đến khi có kho; cột "Nhập" trong bảng sản phẩm vẫn giữ.
+  - Màn phụ: chữ xám, xanh lá đậm hơn; ô chọn, ô số lượng cùng một kiểu, không thò khỏi tấm. Mọi chữ trên 14 màn, tấm đã đo đạt tương phản 4,5 (chữ to 3).
+  - Dấu chấm hàng nghìn ở mọi ô tiền còn lại: sửa đơn, điều chỉnh, cước, giá vốn, chi phí đơn, chi phí tháng, đối chiếu, nợ đầu kỳ, cài đặt.
+  - Kiểm trên `1481792`: đủ 48 bộ (trình duyệt và logic) đạt. Hai bài mới: `scripts/thu_trinh_duyet_o_tien.cjs` 150/150 (17 loại ghi, có trừ cọc và hoàn tiền; 40 lệnh gửi máy chủ giống hệt bản `e80de0e` từng ký tự, trừ mã và giờ), `scripts/thu_trinh_duyet_mau_chu.cjs` 74/74.
+- **Chưa làm:** chế độ tối, chấm màu nhóm, nhãn Im lặng.
 - **Điểm quay lại:** `e80de0e`.
