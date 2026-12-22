@@ -189,6 +189,18 @@ a { color: var(--brand); }
 #pay { z-index: 11; }
 #slip { z-index: 12; }
 
+/* Nhập đơn ở điện thoại: tổng tiền và nút Lưu dính ngay trên menu; hết màn thì nằm đúng chỗ cuối trang */
+.save-bar { position: sticky; bottom: calc(var(--tab-h) + env(safe-area-inset-bottom)); z-index: 3; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 14px;
+  align-items: center; margin: 0 -14px -46px; padding: 8px 14px; background: #fff; border-top: 1px solid var(--line); box-shadow: 0 -4px 14px rgba(20,40,60,.08); }
+.save-bar > p { grid-column: 1 / -1; margin: 0 0 6px; }
+.save-bar #save-hint { margin: 4px 0 0; }
+.save-bar #save-hint:empty { display: none; }
+.save-bar #save-error { max-height: 34vh; overflow-y: auto; }
+.save-bar .big { min-height: 48px; }
+.save-bar #save-total[hidden] + .big { grid-column: 1 / -1; }
+.save-total { display: grid; line-height: 1.25; }
+.save-total b { font-size: 18px; }
+
 /* v2: báo cáo tổng hợp */
 .tabbar { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 :root { --tab-h: 50px; }
@@ -227,6 +239,7 @@ a { color: var(--brand); }
 .hidden-line { display: block; width: 100%; text-align: left; background: #f6f8fa; border: 1px dashed var(--line); border-radius: 10px;
   padding: 10px 12px; margin: 0 0 12px; font: inherit; font-size: 14px; color: inherit; cursor: pointer; }
 [hidden] { display: none !important; }
+.chip.active .count { background: rgba(255,255,255,.22) !important; }
 .chip .count { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 999px; background: rgba(0,0,0,.08); font-size: 12px; text-align: center; }
 .contact-list { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .contact-list li { border-left: 3px solid var(--line); padding: 4px 8px; }
@@ -308,6 +321,10 @@ div.kpi { cursor: default; }
 /* Giá vốn, lãi, chi phí phát sinh (chỉ chủ thấy) */
 .cost-row { margin-top: 8px; padding: 8px; border-radius: 8px; background: #f6f7fb; border: 1px dashed var(--line); display: grid; gap: 4px; }
 .cost-row label { display: block; }
+.cost-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
+.cost-sum { border: 0; background: none; color: var(--brand); font-weight: 600; font-size: 14px; padding: 8px 0; min-height: 40px; text-align: left; }
+.cost-noted { flex: 1 1 100%; overflow-wrap: anywhere; }
+.cost-edit { display: grid; gap: 4px; }
 .cost-row input { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; box-sizing: border-box; }
 .cost-source { color: var(--muted); }
 .cost-source.promised { color: var(--brand); font-weight: 600; }
@@ -416,7 +433,7 @@ body.stale-data main, body.stale-data .sheet:not(#saved) { display: none !import
 /* Thanh báo kết quả của khách không còn ở trước mặt (22/12/2026): trên mọi màn, mọi ô; dưới bảng hỏi nghi trùng.
    --late-h: chiều cao thanh (app.js đo). Màn chính, hồ sơ và ô tự lùi xuống dưới thanh: không nút nào ở đầu màn bị che
    (Codex 0ce183f..3f8d9da lỗi 7). Đang cuộn giữa màn thì app.js cuộn bù, nội dung dưới tay không nhảy. */
-html { scroll-padding-top: var(--late-h, 0px); }
+html { scroll-padding: var(--late-h, 0px) 0 130px; }   /* dưới: chừa menu và thanh Lưu đơn khi trình duyệt tự cuộn tới ô nhập */
 body { padding-top: var(--late-h, 0px); }
 .late { position: fixed; top: 0; left: 0; right: 0; z-index: 30; max-height: 45vh; overflow-y: auto; background: var(--warn-bg); color: var(--warn-ink);
   border-bottom: 1px solid var(--warn-line); box-shadow: 0 4px 14px rgba(20,40,60,.18); }
@@ -452,6 +469,7 @@ body { padding-top: var(--late-h, 0px); }
   .has-sheet #data-error { margin-right: var(--panel); }
   .late { left: var(--side); }
   /* Thanh chỉ nằm trên phần nội dung ở giữa, nên chỉ phần đó lùi; dải tên bản, thanh mục, hồ sơ bên phải đứng yên (không nhảy dưới tay). */
+  html { scroll-padding-bottom: 0; }
   body { padding-top: 0; }
   .banner { top: 0; }
   #app-shell { padding-top: var(--late-h, 0px); }
@@ -520,6 +538,8 @@ body { padding-top: var(--late-h, 0px); }
   #screen-order .title-row { grid-column: 1 / -1; }
   #screen-order .title-row .secondary { min-height: 40px; padding: 8px 16px; }
   .or-side { position: sticky; top: calc(44px + var(--late-h, 0px)); max-height: calc(100vh - 100px - var(--late-h, 0px)); overflow-y: auto; }
+  .save-bar { display: contents; }
+  .save-bar #save-total { display: none; }
   .or-side #save-order { position: sticky; bottom: 0; }
   .or-side #save-error { position: sticky; bottom: 58px; background: var(--bg); padding: 6px 0; margin: 0 0 6px; max-height: 40vh; overflow-y: auto; }
   .product-grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
@@ -536,8 +556,10 @@ body { padding-top: var(--late-h, 0px); }
   #order-lines .line-grid > :nth-child(2) { order: 3; }
   #order-lines .line-amount { order: 4; margin: 0; }
   #order-lines .line-head > .link { order: 5; }
-  #order-lines .cost-row { order: 6; grid-column: 1 / -1; margin: 0; grid-template-columns: 170px 150px minmax(0, 1fr); align-items: center; gap: 4px 14px; }
-  #order-lines .cost-row > :nth-child(1) { grid-row: 1 / span 2; }
+  #order-lines .cost-row { order: 6; grid-column: 1 / -1; margin: 0; padding: 2px 10px; }
+  .cost-sum { min-height: 34px; padding: 4px 0; }
+  .cost-edit { grid-template-columns: 170px 170px minmax(0, 1fr); align-items: end; gap: 4px 14px; padding-bottom: 8px; }
+  .cost-edit .cost-source { align-self: center; padding-top: 18px; }
   .stepper button, .stepper input, .line input.price { height: 40px; }
 
   /* 8. Báo cáo: đơn hàng bên trái; xếp hạng, sản phẩm, lãi bên phải */
@@ -573,7 +595,7 @@ body { padding-top: var(--late-h, 0px); }
 @media (min-width: 1200px) and (max-width: 1399px) {
   #screen-order:not([hidden]) { grid-template-columns: minmax(0, 1fr) 344px; }
   #order-lines .line { grid-template-columns: minmax(90px, 1fr) 136px 120px 104px 40px; gap: 8px 10px; }
-  #order-lines .cost-row { grid-template-columns: 130px 120px minmax(0, 1fr); gap: 4px 10px; }
+  .cost-edit { grid-template-columns: 130px 120px minmax(0, 1fr); gap: 4px 10px; }
   .rdo-cols.p { grid-template-columns: 98px 48px 74px minmax(96px, 1fr) minmax(106px, 1.2fr); gap: 0 8px; }
 }
 @media (min-width: 1700px) {

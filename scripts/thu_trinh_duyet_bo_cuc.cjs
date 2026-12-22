@@ -111,7 +111,7 @@ async function dienThoai(browser) {
     ok("390 hồ sơ: không tràn", !(await tran(pg)).length, await tran(pg));
     await pg.click("#sheet [data-close]");
     await tab(pg, "order"); thuTuGoc = await conCua(pg, "screen-order");
-    ok("390 Nhập đơn: thứ tự khối giữ nguyên", thuTuGoc.join() === "order-title,order-customer,product-buttons,order-lines,delivery-date,discount-block,expense-block,surcharge-rate,delivered-now,totals,save-error,save-order,save-hint", thuTuGoc);
+    ok("390 Nhập đơn: thứ tự khối giữ nguyên", thuTuGoc.join() === "order-title,order-customer,product-buttons,order-lines,delivery-date,discount-block,expense-block,surcharge-rate,delivered-now,totals,save-bar", thuTuGoc);
     await pg.click("#pick-customer"); await pg.click('[data-pick="c1"]'); for (const s of ["SP01", "SP03"]) await pg.click(`[data-sku="${s}"]`);
     ok("390 Nhập đơn: không tràn (nút Tìm đơn)", !(await tran(pg)).length, await tran(pg));
     await tab(pg, "report");

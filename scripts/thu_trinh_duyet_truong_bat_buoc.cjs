@@ -214,6 +214,7 @@ async function caseNumIdOrderCost(browser) {
   const { pg, errs } = await open(browser, m);
   const R = "[K1. tạo đơn, chủ sửa giá vốn: order_line_costs trả id số]";
   await startOrder(pg, false);
+  await pg.click('[data-ctoggle="0"]');   // giá vốn thu gọn, bấm mới mở (22/12/2026)
   await pg.fill('[data-cost="0"]', "65000"); await pg.dispatchEvent('[data-cost="0"]', "change"); await pg.waitForTimeout(150);
   const x = await saveAndRead(pg);
   const costs = m.log.filter(e => e.m === "POST" && e.tbl === "order_line_costs");

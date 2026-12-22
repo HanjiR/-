@@ -4049,6 +4049,8 @@
   }
   const stepOf = sku => productOf(sku).unit === "piece" ? 1 : 0.5;
 
+  // Giá vốn trong đơn thu gọn một dòng, bấm mới mở để sửa. Chỉ là cách hiện: giá vốn, ghi chú vẫn nằm trong dòng đơn và gửi đi như cũ.
+  const costOpen = new WeakSet();   // các dòng đơn đang mở ô giá vốn
   function renderOrder() {
     if (!state.order) newOrder(null);
     const o = state.order, c = findCustomer(o.customerId);
@@ -4080,12 +4082,14 @@
             <div class="price-source${l.source === "promised" || l.source === "remembered" ? " promised" : ""}">${src}</div></div>
         </div>
         <div class="line-amount">${t("order.lineAmount")}: <b class="money">${money(L.lineAmount(l.qty, l.price))}</b></div>
-        ${isOwner() ? `<div class="cost-row">
-          <label><span class="small muted">${t("cost.label", { unit: unitText(p.unit) })}</span>
+        ${isOwner() ? `<div class="cost-row"><div class="cost-head">
+          <button type="button" class="cost-sum" data-ctoggle="${i}" aria-expanded="${costOpen.has(l)}">${l.cost === null || l.cost === undefined ? t("cost.cost") : t("cost.viewLine", { amount: money(l.cost), unit: unitText(p.unit) })}
+            <span aria-hidden="true">${costOpen.has(l) ? "▴" : "▾"}</span></button>
+          ${marginHtml(l.price, l.cost, p.unit)}${l.costNote && !costOpen.has(l) ? `<div class="small muted cost-noted">${esc(l.costNote)}</div>` : ""}</div>
+          <div class="cost-edit"${costOpen.has(l) ? "" : " hidden"}><label><span class="small muted">${t("cost.label", { unit: unitText(p.unit) })}</span>
             <input class="price" type="number" inputmode="numeric" step="1000" min="0" value="${l.cost === null || l.cost === undefined ? "" : l.cost}" data-cost="${i}" aria-label="${esc(t("cost.label", { unit: unitText(p.unit) }) + " · " + p.name)}"></label>
           <div class="small cost-source${l.costSource === "customer" ? " promised" : ""}">${esc(costSourceText(l.costTouched ? "edited" : l.costSource, l.costDate))}</div>
-          <input type="text" class="cost-note" maxlength="500" value="${esc(l.costNote || "")}" data-cnote="${i}" placeholder="${esc(t("cost.notePh"))}" aria-label="${esc(t("cost.notePh"))}">
-          ${marginHtml(l.price, l.cost, p.unit)}</div>` : ""}
+          <input type="text" class="cost-note" maxlength="500" value="${esc(l.costNote || "")}" data-cnote="${i}" placeholder="${esc(t("cost.notePh"))}" aria-label="${esc(t("cost.notePh"))}"></div></div>` : ""}
       </li>`;
     }).join("") : `<li class="muted small">${t("order.noLines")}</li>`;
 
@@ -4123,6 +4127,8 @@
       <div class="due">${t("order.dueDate")}: <b>${fmtDate(tt.due)}</b>${tt.payDays !== null ? " · " + t("order.dueDateHint", { n: tt.payDays }) : ""}</div>
       ${isOwner() && o.lines.some(l => l.qty > 0) ? profitHtml(newOrderProfit(o, tt)) : ""}`;
     if (document.activeElement !== $("paid-amount")) $("paid-amount").value = o.paidAmount === null ? tt.total : o.paidAmount;
+    $("save-total").hidden = !o.lines.length;
+    $("save-total").innerHTML = `<span class="small muted">${t("order.grandTotal")}</span><b class="money">${money(tt.total)}</b>`;
     const ok = !!c && o.lines.some(l => l.qty > 0) && !state.busy && !o.locked;
     $("save-order").disabled = !ok;
     $("save-hint").textContent = c && o.lines.some(l => l.qty > 0) ? "" : t("order.saveDisabled");
@@ -5633,6 +5639,9 @@
       const o = state.order;
       const st = e.target.closest("[data-step]");
       if (st) { const l = o.lines[+st.dataset.step]; const s = stepOf(l.sku); l.qty = Math.max(0, Math.round((l.qty + Number(st.dataset.d)) / s) * s); renderOrder(); }
+      const ct = e.target.closest("[data-ctoggle]");
+      if (ct) { const l = o.lines[+ct.dataset.ctoggle]; if (costOpen.has(l)) costOpen.delete(l); else costOpen.add(l); renderOrder();
+        const b = document.querySelector(`#order-lines [data-ctoggle="${ct.dataset.ctoggle}"]`); if (b) b.focus({ preventScroll: true }); }
       const rm = e.target.closest("[data-remove]");
       if (rm) { o.lines.splice(+rm.dataset.remove, 1); renderOrder(); }
     });

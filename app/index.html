@@ -156,9 +156,13 @@
 
         <div class="totals" id="totals"></div>
 
-        <p id="save-error" class="error small" role="alert" hidden></p>
-        <button id="save-order" class="primary big" type="button" data-i18n="order.save"></button>
-        <p id="save-hint" class="muted small center"></p>
+        <!-- Điện thoại: dính ngay trên menu. Lời báo lỗi nằm trong thanh này để bấm Lưu ở giữa màn vẫn thấy. -->
+        <div id="save-bar" class="save-bar">
+          <p id="save-error" class="error small" role="alert" hidden></p>
+          <div id="save-total" class="save-total" hidden></div>
+          <button id="save-order" class="primary big" type="button" data-i18n="order.save"></button>
+          <p id="save-hint" class="muted small center"></p>
+        </div>
       </section>
 
       <!-- Màn 3: Báo cáo tổng hợp (phần Giao; phần Nhập làm cùng kho thành phẩm) -->
