@@ -1,10 +1,11 @@
 // Bộ thử "phản hồi về muộn và rời phiên" (Codex soát giao diện máy tính 785524d..0ce183f, 6 lỗi, 22/12/2026).
 // App THẬT, máy chủ giả, dữ liệu giả (mock_bo_cuc.cjs). Máy chủ giả GHI ĐƯỢC khoản thu, đối chiếu, giao đơn và giữ lại phản hồi tới khi bài thử cho về.
-// Chạy: node scripts/thu_trinh_duyet_phan_hoi_ve_muon.cjs   (HH86_APP=thư mục app khác để thử trên bản cũ; HH86_MUC=2,5 chỉ chạy các mục đó)
+// Chạy: node scripts/thu_trinh_duyet_phan_hoi_ve_muon.cjs   (HH86_APP=thư mục app khác để thử trên bản cũ; HH86_MUC=2,S5 chỉ chạy các mục đó)
+// Mục M1..M6: Codex soát 785524d..0ce183f. Mục S1..S7: Codex soát 0ce183f..3f8d9da (22/12/2026).
 const { chromium } = require("playwright");
 const { taoMay, mo, ghiThu } = require("./mock_bo_cuc.cjs");
 const PORT = Number(process.env.HH86_PORT) || 8798;
-const MUC = (process.env.HH86_MUC || "1,2,3,4,5,6").split(",");
+const MUC = (process.env.HH86_MUC || "1,2,3,4,5,6,S1,S2,S3,S4,S5,S6,S7").split(",");
 const kq = {};
 const ok = (ten, dung, them) => { const m = ten.slice(0, 2); kq[m] = kq[m] || [0, 0]; kq[m][dung ? 0 : 1]++;
   if (!dung) console.log("KHÔNG ĐẠT:", ten, them !== undefined ? JSON.stringify(them) : ""); };
@@ -330,6 +331,27 @@ async function muc6(browser) {
   });
 }
 const BAI = { 1: muc1, 2: muc2, 3: muc3, 4: muc4, 5: muc5, 6: muc6 };
+
+// ========== Codex soát 0ce183f..3f8d9da: 7 lỗi ==========
+const dong = pg => pg.$$eval("#late .late-row p", es => es.map(e => e.textContent.replace(/\s+/g, " ").trim()));
+// S5. Hai khoản của cùng một khách cùng hỏng: hai dòng, dòng nào nêu số tiền của khoản đó. Cùng một việc làm lại thì chỉ còn kết quả mới nhất.
+BAI.S5 = async browser => {
+  for (const [w, h] of [[1440, 900], [390, 844]]) await thu("S5 " + w, async () => {
+    const giu = khoa(), pg = await mo(browser, PORT, w, h, { nut: async (bang, pt) => { if (bang === "payments" && pt === "POST") { await giu.p; return TU_CHOI; } } });
+    const sang = async id => { if (w < 1200) await pg.click("#sheet [data-close]"); await pg.click(`li.card[data-id="${id}"]`); };
+    await vaoKhach(pg, "c1");
+    for (const so of ["100000", "200000"]) { await pg.click('#sheet [data-pay="c1"]'); await pg.fill("#pay-amount", so); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save"); await pg.click("#pay-cancel"); }
+    await sang("c2"); giu.mo(); await pg.waitForTimeout(900); const d = await dong(pg);
+    ok(`S5 ${w}: hai khoản cùng hỏng thì có đủ hai dòng, mỗi dòng nêu số tiền của khoản đó`, d.length === 2 && d.every(x => x.includes(TEN.c1) && /Chưa ghi được khoản trả/.test(x)) && /100\.000/.test(d[0]) && /200\.000/.test(d[1]), d);
+    ok(`S5 ${w}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+  await thu("S5 làm lại", async () => {   // giao đơn hỏng (báo trên thanh), làm lại thì được: chỉ còn kết quả mới của đơn đó
+    let lan = 0; const g = [khoa(), khoa()], pg = await mo(browser, PORT, 1440, 900, { nut: async (bang, pt) => { if (bang === "orders" && pt === "PATCH") { const i = lan++; await g[i].p; return i ? null : TU_CHOI; } } });
+    for (const i of [0, 1]) { await vaoKhach(pg, "c3"); await VIEC.giao.lam(pg); await pg.click('li.card[data-id="c2"]'); g[i].mo(); await pg.waitForTimeout(700);
+      const d = await dong(pg); ok(`S5 làm lại lần ${i + 1}: một dòng, đúng kết quả mới nhất, nêu số đơn`, d.length === 1 && (i ? VIEC.giao.duoc : VIEC.giao.khong).test(d[0]) && /[Đđ]ơn #\d+/.test(d[0]), d); }
+    await pg.close();
+  });
+};
 
 (async () => {
   const may = taoMay(); await new Promise(r => may.listen(PORT, r));

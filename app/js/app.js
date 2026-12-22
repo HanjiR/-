@@ -571,20 +571,23 @@
   const onProfile = cid => !$("sheet").hidden && sheetState.customerId === cid;
   const inFront = cid => onProfile(cid) && !boxOpen();
   const nameOf = cid => { const c = D && findCustomer(cid); return c ? c.name : t("common.na"); };
-  let lateList = [];   // { cid, name, msg }
+  let lateList = [];   // { cid, name, msg, key }
   function renderLate() {
     $("late").hidden = !lateList.length;
     $("late").innerHTML = lateList.map((x, i) => `<div class="late-row"><p><b>${esc(t("late.who", { name: x.name }))}</b> ${esc(x.msg)}</p>
       <button type="button" class="secondary" data-late="${i}">${esc(t("late.seen"))}</button></div>`).join("");
   }
-  function tellLate(cid, msg, name) {
+  // key: mã của lần ghi (hoặc của việc: đơn nào, yêu cầu nào). Cùng mã thì kết quả sau thay kết quả trước; khác mã thì luôn là dòng riêng, dù
+  // câu chữ giống hệt (Codex 0ce183f..3f8d9da lỗi 5: hai khoản cùng hỏng chỉ còn một dòng). Không có mã thì mỗi lần gọi là một dòng.
+  function tellLate(cid, msg, name, key) {
     if (!D || !msg) return;
-    const x = { cid, name: findCustomer(cid) ? nameOf(cid) : name || t("common.na"), msg };
-    lateList = lateList.filter(y => !(y.cid === cid && y.msg === msg)).concat(x);
+    const x = { cid, name: findCustomer(cid) ? nameOf(cid) : name || t("common.na"), msg, key: key || null };
+    lateList = lateList.filter(y => !key || y.key !== key).concat(x);
     renderLate();
   }
   // opt.bal: lời báo có nêu số dư, bỏ khi số dư đổi (setNotice).
   // opt.late: lời báo khi khách không ở trước mặt (không nêu số còn nợ, vì thanh báo không vẽ lại theo số mới).
+  // opt.key: mã của lần ghi, xem tellLate.
   // opt.own: người dùng ở trong ô tới lúc ô đóng (ô khóa cả màn), nên không có hồ sơ hay ô nào mở thì mở hồ sơ của khách đó. Còn phải
   // chờ thêm sau khi đóng ô thì truyền tên màn lúc đóng (at): đã sang màn khác thì không mở nữa, báo trên thanh.
   function tell(cid, msg, opt) {
@@ -593,13 +596,14 @@
     if (inFront(cid) && findCustomer(cid)) { setNotice(msg, o.bal); refreshSheet(); return; }
     if ((o.own === true || o.own === state.screen) && $("sheet").hidden && !boxOpen() && findCustomer(cid)) { openCustomer(cid, msg, o.bal); return; }
     if (onProfile(cid)) refreshSheet();
-    tellLate(cid, o.late || msg, o.name);
+    tellLate(cid, o.late || msg, o.name, o.key);
   }
   // Kết quả của việc làm ở màn Hôm nay: màn đó đang ở trước mặt thì báo ở đó, không thì báo trên thanh.
-  function tellToday(cid, msg) {
+  function tellToday(cid, msg, opt) {
+    const o = opt || {};
     const here = state.screen === "today" && !boxOpen() && ($("sheet").hidden || (isWide() && onProfile(cid)));
     todayState.notice = here ? msg : "";
-    if (!here) tellLate(cid, msg);
+    if (!here) tellLate(cid, o.late || msg, null, o.key);
     renderToday();
   }
   // Số kg của đơn theo số đã sửa (dòng đơn + điều chỉnh đã duyệt), cùng số với báo cáo và phiếu giao (06/12/2026).
@@ -1107,7 +1111,7 @@
         const own = () => $(dlg).dataset.reqId === snap.body.req_id;
         // Người dùng đã rời ô của lần ghi này: đã mở ô mới (mã khác), hoặc đã đóng ô rồi sang hồ sơ / ô khác (Codex 785524d..0ce183f lỗi 1).
         let at = false;
-        const cid = snap.ctx.cid, name = nameOf(cid), left = () => !own() || ($(dlg).hidden && !inFront(cid));
+        const cid = snap.ctx.cid, name = nameOf(cid), key = snap.body.req_id, ofAmount = m => t("late.ofAmount", { amount: money(snap.ctx.amount), msg: m }), left = () => !own() || ($(dlg).hidden && !inFront(cid));
         try {
           // Codex aa5488b..6731abf lỗi 5: cảnh báo nghi trùng đến muộn chỉ hiện (và chỉ gửi dup_ok) khi ô còn MỞ và đúng mã lần ghi này.
           // Ô đã đóng (bấm Hủy, mã vẫn giữ) thì không hỏi, không gửi lại.
@@ -1118,8 +1122,8 @@
             $(dlg).hidden = true;
           } else pendClearMine(snap);
           const x = cfg.doneText(snap, res);
-          if (await reloadAll()) tell(cid, x.msg(findCustomer(cid)), { late: x.late, name, bal: x.bal, own: at });
-          else if (left()) tellLate(cid, x.late, name);   // số cũ đã ẩn, thanh lỗi chung không nêu khách nào
+          if (await reloadAll()) tell(cid, x.msg(findCustomer(cid)), { late: x.late, name, bal: x.bal, own: at, key });
+          else if (left()) tellLate(cid, x.late, name, key);   // số cũ đã ẩn, thanh lỗi chung không nêu khách nào
         } catch (er) {
           if (er instanceof StaleSession) return;
           // Phản hồi của lần ghi mà người dùng đã rời ô: bỏ bản chụp của ĐÚNG mã này, tải lại số, báo trên thanh; không đụng ô, hồ sơ đang mở.
@@ -1128,7 +1132,7 @@
             pendClearMine(snap);
             tellLate(cid, unknown ? cfg.unknownText(snap) : er && er.hh86DupNo ? er.message
               : errCodeOf(er) === "HH86_NGHI_TRUNG" ? t("dup.lateClosed", { name, amount: money(snap.ctx.amount) })
-              : errCodeOf(er) === "HH86_SO_DU_DOI" ? t("write.balanceChanged") : cfg.failedText(snap, er), name);
+              : ofAmount(errCodeOf(er) === "HH86_SO_DU_DOI" ? t("write.balanceChanged") : cfg.failedText(snap, er)), name, key);
             reloadAll(unknown ? { status: "unknown", error: er } : undefined);
             return;
           }
@@ -1143,7 +1147,7 @@
             $(dlg).dataset.reqId = newReqId();
             saveEl().disabled = false; cfg.idle && cfg.idle(snap);
             await reloadAll();
-            tell(cid, t("dup.lateClosed", { name, amount: money(snap.ctx.amount) }), { name });
+            tell(cid, t("dup.lateClosed", { name, amount: money(snap.ctx.amount) }), { name, key });
           } else if (errCodeOf(er) === "HH86_SO_DU_DOI") {
             // Số dư lúc mở ô đã cũ (máy chủ không ghi gì): bỏ bản chụp (đã bỏ ở pendSend), đóng ô, tải lại công nợ, báo mở lại ô.
             pendUnlock($(dlg).querySelector("form")); delete $(dlg).dataset.pendKey;
@@ -1151,18 +1155,18 @@
             saveEl().disabled = false; cfg.idle && cfg.idle(snap);
             $(dlg).hidden = true; at = state.screen;
             await reloadAll();
-            tell(cid, t("write.balanceChanged"), { name, own: at });
+            tell(cid, t("write.balanceChanged"), { name, own: at, key, late: ofAmount(t("write.balanceChanged")) });
           } else if (er && er.hh86DupNo) {
             // "Không ghi": đóng ô, báo ở hồ sơ khách. Không giữ số đã nhập để bấm lưu lại.
             pendUnlock($(dlg).querySelector("form")); delete $(dlg).dataset.pendKey;
             $(dlg).dataset.reqId = newReqId();
             saveEl().disabled = false; cfg.idle && cfg.idle(snap);
             $(dlg).hidden = true;
-            tell(cid, er.message, { name, own: true });
+            tell(cid, er.message, { name, own: true, key });
           } else {
             pendUnlock($(dlg).querySelector("form")); delete $(dlg).dataset.pendKey;
             $(dlg).dataset.reqId = newReqId();   // thất bại chắc chắn: lần sau là lần ghi mới
-            if ($(dlg).hidden) tell(cid, cfg.failedText(snap, er), { name });   // ô đã đóng (Quay lại): báo trong hồ sơ
+            if ($(dlg).hidden) tell(cid, cfg.failedText(snap, er), { name, key, late: ofAmount(cfg.failedText(snap, er)) });   // ô đã đóng (Quay lại): báo trong hồ sơ
             errEl().textContent = cfg.failedText(snap, er); errEl().hidden = false;
             saveEl().disabled = false; cfg.idle && cfg.idle(snap);
             checkMoved();   // số dư đổi trong lúc lần ghi này đang gửi
@@ -1175,7 +1179,7 @@
         $(dlg).hidden = true;
         const name = nameOf(snap.ctx.cid), at = state.screen;
         await reloadAll();
-        tell(snap.ctx.cid, t("pend.checkSheet"), { name, own: at });
+        tell(snap.ctx.cid, t("pend.checkSheet"), { name, own: at, key: snap.body.req_id, late: t("late.ofAmount", { amount: money(snap.ctx.amount), msg: t("pend.checkSheet") }) });
       },
     };
     PEND[dlg] = h;
@@ -1371,10 +1375,11 @@
       await mustW(sb.from("orders").update({ status: "delivered" }).eq("id", oid).select("id").single());
       await reloadAll();
       if (!D) return;
-      tellToday(cid, deliveredText(oid, o));
+      tellToday(cid, deliveredText(oid, o), { key: "giao:" + oid });
     } catch (er) {
       if (er instanceof StaleSession) return;
-      tellToday(cid, t("history.deliverFailed", { reason: reason(er) }));
+      const msg = t("history.deliverFailed", { reason: reason(er) });
+      tellToday(cid, msg, { key: "giao:" + oid, late: t("late.ofOrder", { no: o.no, msg }) });
     }
   }
   function openDetail(kind) {
@@ -1871,7 +1876,7 @@
   async function markDelivered(c, o) {
     sheetState.confirmDeliver = null;
     delivering.add(c.id); refreshSheet();
-    let msg;
+    let msg, late;
     try {
       await mustW(sb.from("orders").update({ status: "delivered" }).eq("id", o.id).select("id").single());
       await reloadAll();
@@ -1879,10 +1884,10 @@
       msg = deliveredText(o.id, o);
     } catch (er) {
       if (er instanceof StaleSession) return;
-      msg = t("history.deliverFailed", { reason: reason(er) });
+      msg = t("history.deliverFailed", { reason: reason(er) }); late = t("late.ofOrder", { no: o.no, msg });
     }
     delivering.delete(c.id);
-    tell(c.id, msg, { name: c.name });
+    tell(c.id, msg, { name: c.name, key: "giao:" + o.id, late });
   }
 
   // ---------- Phần 2: sửa, hủy đơn chưa giao; điều chỉnh đơn đã giao ----------
@@ -1962,7 +1967,7 @@
         const n = snap.ctx.notices || {};
         // Lần ghi trước (gửi lại, máy chủ trả kết quả cũ) đã bị từ chối: báo rõ là bị từ chối.
         tell(cid, res && res.status === "rejected" ? (n.rejected || "")
-          : n.any || (res && res.status === "approved" ? n.approved : n.pending) || "", { name, own: mine });
+          : n.any || (res && res.status === "approved" ? n.approved : n.pending) || "", { name, own: mine, key: "tam:" + no });
       } catch (er) {
         of.busy = false;
         if (er instanceof StaleSession) return;
@@ -1978,11 +1983,11 @@
             : (snap.ctx.costsDone ? t("cost.costOnly", { reason: reasonPartial(er) }) : t("oform.failed", { reason: reason(er) }));
           of.error = msg; renderOform();
           const fresh = await reloadAll();
-          if (of.no !== no) return tell(cid, msg, { name });   // đã đóng hoặc mở tấm khác trong lúc tải
+          if (of.no !== no) return tell(cid, msg, { name, key: "tam:" + no });   // đã đóng hoặc mở tấm khác trong lúc tải
           closeOform();
           const f = fresh && findOrder(snap.ctx.orderId);
           if (snap.ctx.mode === "cost" && f && isOwner()) { openOform("cost", f.c, f.o, snap.ctx.of.from); of.error = msg; renderOform(); return; }
-          tell(cid, msg, { name, own: true });
+          tell(cid, msg, { name, own: true, key: "tam:" + no });
         } else {
           of.pendKey = null; newOformIds();
           of.error = t("oform.failed", { reason: reason(er) }); renderOform();
@@ -1994,7 +1999,7 @@
       closeOform();
       const name = nameOf(snap.ctx.cid), at = state.screen;
       await reloadAll();
-      tell(snap.ctx.cid, t("pend.checkSheet"), { name, own: at });
+      tell(snap.ctx.cid, t("pend.checkSheet"), { name, own: at, key: "tam-dong:" + snap.key });
     },
   };
   function oformOrder() { const f = findOrder(of.orderId); return f ? f.o : null; }
@@ -2302,7 +2307,7 @@
         const mode = of.mode, oid = of.orderId, kind = of.kind, lineId = of.lineId;
         of.locked = true; of.error = er.message; renderOform();
         const fresh = await reloadAll();
-        if (of.no !== no) return tell(cid, er.message, { name });
+        if (of.no !== no) return tell(cid, er.message, { name, key: "tam:" + no });
         closeOform();
         const f = fresh && findOrder(oid);
         if (f) {
@@ -2317,7 +2322,7 @@
       if (er.hh86DupNo && !done.length) {
         const from = of.from; closeOform();
         if (from === "approve") { approveState.notice = er.message; renderApprovals(); return; }
-        tell(cid, er.message, { name, own: true });
+        tell(cid, er.message, { name, own: true, key: "tam:" + no });
         return;
       }
       if (er.hh86 && !done.length) { of.error = er.message; renderOform(); return; }
@@ -2350,7 +2355,7 @@
       const dupNoPartial = !!er.hh86DupNo;
       const mode = of.mode, oid = of.orderId, from = of.from;
       const fresh = await reloadAll({ status: st, error: er, text: done.length ? msg : null });
-      if (of.no !== no) return tell(cid, msg, { name });   // người dùng đã đóng hoặc mở ô khác trong lúc tải
+      if (of.no !== no) return tell(cid, msg, { name, key: "tam:" + no });   // người dùng đã đóng hoặc mở ô khác trong lúc tải
       closeOform();
       if (!fresh) return;
       const f = findOrder(oid);
@@ -2359,7 +2364,7 @@
         openOform(mode, f.c, f.o, mode === "cost" ? from : undefined);
         of.error = dupNoPartial ? msg : msg + " " + t("oform.reopened"); renderOform(); return;
       }
-      tell(cid, msg + " " + t("oform.reloadedCheck"), { name, own: true });
+      tell(cid, msg + " " + t("oform.reloadedCheck"), { name, own: true, key: "tam:" + no });
       return;
     }
     // Tải lại dữ liệu rồi mới đóng tấm, để hồ sơ khách hiện đúng số mới.
@@ -2371,7 +2376,7 @@
       renderReport();
       const f = findOrder(o.id); if (f) return void openSlip(f.c, f.o, null, { from: "report", notice });
     }
-    tell(cid, notice, { name, own: true });
+    tell(cid, notice, { name, own: true, key: "tam:" + no });
   }
   const canDiscount = () => !!me && me.role !== "accountant";
   // Giá vốn, lãi, chi phí phát sinh: chỉ chủ thấy (máy chủ cũng chặn người khác).
@@ -3020,12 +3025,12 @@
       await mustW(sb.from("balance_checks").insert({ customer_id: cid, result, note: note.trim() || null }).select("id").single());
       balDraft.delete(cid);
       await reloadAll();
-      tell(cid, t(result === "ok" ? "bcheck.savedOk" : "bcheck.savedBad"), { name });
+      tell(cid, t(result === "ok" ? "bcheck.savedOk" : "bcheck.savedBad"), { name, key: "doi:" + cid });
     } catch (er) {
       if (er instanceof StaleSession) return;
       x.busy = false; x.error = t("bcheck.failed", { reason: reason(er) });
       // Lời báo nằm ở khối đối chiếu trong hồ sơ khách đó (còn nguyên khi mở lại); khách đó không ở trước mặt thì báo thêm trên thanh.
-      if (!inFront(cid)) tellLate(cid, t("bcheck.title") + ". " + x.error, name);
+      if (!inFront(cid)) tellLate(cid, t("bcheck.title") + ". " + x.error, name, "doi:" + cid);
       if (onProfile(cid)) refreshSheet();
     }
   }
@@ -4327,7 +4332,7 @@
         const still = state.order === live && state.screen === "order" && !boxOpen() && $("sheet").hidden;
         if (state.order === live) { newOrder(null); if (state.screen === "order") renderOrder(); }
         if (still) show("customers");
-        tell(c.id, er.message, { name: c.name, own: still });
+        tell(c.id, er.message, { name: c.name, own: still, key: "don:" + id });
         return;
       }
       // Codex d210c5c lỗi 4: báo đúng phần đã ghi, bước hỏng; chưa rõ (mạng, 502, 504…) thì không bảo lưu lại.
@@ -4343,7 +4348,7 @@
           + (partial ? " " + t("order.partialLocked") : "");
       const other = state.order !== live;
       // Không còn đứng trước đơn này (đơn khác, màn khác, có ô hoặc hồ sơ che): báo thêm trên thanh, ghi tên khách.
-      if (other || state.screen !== "order" || boxOpen() || !$("sheet").hidden) tellLate(c.id, text, c.name);
+      if (other || state.screen !== "order" || boxOpen() || !$("sheet").hidden) tellLate(c.id, text, c.name, "don:" + id);
       if (other && !partial) return;   // lần lưu trước hỏng hẳn (chưa ghi gì) và người dùng đã sang đơn khác: màn Nhập đơn không có gì để báo
       // Đơn nháp tạo dở (app không liệt kê đơn nháp): nút đọc đơn đó thẳng từ máy chủ theo mã đơn và hiện ngay dưới lời báo,
       // nội dung đang nhập vẫn giữ, để kiểm tra trước khi bỏ nội dung. Chưa rõ đã tạo chưa thì cùng nút đó cho biết máy chủ có đơn hay không.
@@ -4415,7 +4420,7 @@
     // khi bấm "Nhập đơn mới" trong thông báo, để không bấm Lưu lần nữa.
     if (boxOpen() || !$("sheet").hidden) {
       if (state.order === x.live) { newOrder(null); if (state.screen === "order") renderOrder(); }
-      tellLate(x.customerId, t("order.saved.titleNo", { no: saved.order_no }) + ". " + msg + (mismatch ? " " + t("order.saved.mismatch", { server: money(saved.grand_total), client: money(tt.total) }) : ""), x.name);
+      tellLate(x.customerId, t("order.saved.titleNo", { no: saved.order_no }) + ". " + msg + (mismatch ? " " + t("order.saved.mismatch", { server: money(saved.grand_total), client: money(tt.total) }) : ""), x.name, "don:" + x.id);
       return;
     }
     $("saved-body").innerHTML = `
@@ -4806,7 +4811,7 @@
       $(dlg).hidden = true; closed = true;
     }
     if (!$("sheet").hidden && sheetState.customerId === cid && findCustomer(cid)) {
-      if (closed) tell(cid, t("od.waitClosed")); else refreshSheet();
+      if (closed) tell(cid, t("od.waitClosed"), { key: "ndk-dong:" + cid }); else refreshSheet();
     }
   }
   // Ô đang có lần ghi chờ mà khách đang chờ đối chiếu: không Lưu lần ghi mới (gửi lại y nguyên vẫn được, qua thanh khóa).
@@ -4833,7 +4838,7 @@
     if (shown) setNotice(t(odWaiting(shown) ? "od.waitPaidStill" : "od.waitPaid"));
     // Khách đã hết khoản chờ: bỏ dòng "vẫn còn lệnh bỏ khoản khác đang chờ" của khách đó còn trên thanh, không để lời báo đã cũ.
     lateList = lateList.filter(x => !(touched.has(x.cid) && !odWaiting(x.cid) && x.msg === t("od.waitPaidStill"))); renderLate();
-    for (const c of paid) if (c !== shown && findCustomer(c)) tellLate(c, t(odWaiting(c) ? "od.waitPaidStill" : "od.waitPaid"));
+    for (const c of paid) if (c !== shown && findCustomer(c)) tellLate(c, t(odWaiting(c) ? "od.waitPaidStill" : "od.waitPaid"), null, "ndk:" + c);
     odRefreshOpen();
     return { touched, paid };
   }
@@ -4850,7 +4855,7 @@
     if (od.checking) { await od.checking.catch(() => null); if (!quiet && cid && odWaiting(cid)) return odCheckWait(cid, quiet); return; }
     const ids = [];
     for (const [c, m] of od.wait.entries()) if (!cid || c === cid) for (const [id, x] of m.entries()) if (!x.fly) ids.push(id);
-    if (!ids.length) { if (!quiet && cid) tell(cid, t("od.waitStill")); return; }
+    if (!ids.length) { if (!quiet && cid) tell(cid, t("od.waitStill"), { key: "ndk:" + cid }); return; }
     const btn = document.querySelector(`#sheet [data-od-check]`); if (btn) btn.disabled = true;
     const run = (async () => {
       const t0 = ++od.tick;
@@ -4862,10 +4867,10 @@
     od.checking = run;
     try {
       const res = await run;
-      if (!quiet && cid) tell(cid, t(res.paid.has(cid) ? (odWaiting(cid) ? "od.waitPaidStill" : "od.waitPaid") : odWaiting(cid) ? "od.waitStill" : "od.waitDone"));
+      if (!quiet && cid) tell(cid, t(res.paid.has(cid) ? (odWaiting(cid) ? "od.waitPaidStill" : "od.waitPaid") : odWaiting(cid) ? "od.waitStill" : "od.waitDone"), { key: "ndk:" + cid });
     } catch (er) {
       if (er instanceof StaleSession) return;
-      if (!quiet && cid) tell(cid, t("od.waitFailed", { reason: reason(er) }));
+      if (!quiet && cid) tell(cid, t("od.waitFailed", { reason: reason(er) }), { key: "ndk:" + cid });
       else {
         $("data-error").innerHTML = `${esc(t("od.syncFailed", { reason: reason(er) }))} <button type="button" class="secondary" data-od-recheck>${esc(t("od.recheck"))}</button>`;
         $("data-error").hidden = false;

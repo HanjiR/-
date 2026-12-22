@@ -756,6 +756,8 @@ window.HH86_MESSAGES = {
   "late.seen": "Đã xem",
   "late.payDone": "Đã ghi khoản trả {amount}.",
   "late.duseDone": "Đã trừ cọc {amount} vào nợ.",
+  "late.ofAmount": "Khoản {amount}. {msg}",
+  "late.ofOrder": "Đơn #{no}. {msg}",
   "late.customerAdded": "Đã thêm khách mới.",
   "write.balanceChanged": "Số dư khách đã đổi, mở lại ô để ghi theo số mới.",
   "write.reconciledClosed": "Đã tải lại số mới từ máy chủ nên ô ghi tiền đang mở đã đóng. Kiểm tra các khoản bên dưới, rồi mở lại ô để ghi theo số mới.",
