@@ -30,6 +30,7 @@ Các màn phụ (Đối chiếu, Chi phí tháng, Lịch sử thao tác, Nợ đ
 4. **Phản hồi về muộn không đổi hồ sơ hay ô đang mở** (22/12/2026, Codex soát `785524d..0ce183f`). Kết quả của khách không ở trước mặt nằm trên thanh vàng trên cùng, ghi tên khách, tới khi bấm "Đã xem". Mọi ô ghi tiền hiện tên khách.
 5. **Ô ghi tiền đang mở mà số dư của khách đổi**: ô báo đổi từ bao nhiêu sang bao nhiêu, khóa nút ghi, yêu cầu mở lại ô. Không tự đổi số đang gõ.
 6. **Đăng xuất, khóa màn, mất phiên**: xóa ngay nội dung hồ sơ và mọi ô, trước khi chờ mạng.
+7. **Thanh báo `#late`** (22/12/2026, Codex soát `0ce183f..3f8d9da`): không bao giờ nêu số nợ, tiền trả trước, cọc còn giữ; mỗi lần ghi một dòng (lọc theo mã lần ghi); không che nút nào ở đầu màn.
 
 ## Lỗi hiển thị điện thoại đã sửa (chỉ CSS)
 

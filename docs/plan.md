@@ -2072,3 +2072,18 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
   - `6256c14`: lời báo "khoản nợ đầu kỳ chờ bỏ đã có tiền trừ vào" chuyển từ `#data-error` sang thanh `#late`, nên lượt tải lại kế tiếp không ẩn mất (lỗi có sẵn). Dòng "vẫn còn lệnh khác chờ" tự bỏ khi khách hết khoản chờ. Thanh cao thì hồ sơ và ô tự lùi xuống dưới, không che nút Đóng.
   - Kiểm trên `6256c14`: đủ 29 bộ trình duyệt và 14 bộ logic đạt; phản hồi về muộn 212/212, bố cục 260/260, nợ đầu kỳ 205/205 (thêm 2 mục, 2 mục cũ đổi chỗ đọc lời báo). Bài mới của mỗi lỗi trượt trên bản ngay trước khi sửa. Chuỗi 7 chạy lặp dưới tải nặng 40/40 đạt; bản gốc `5d9669c` trượt 11/40.
 - **Điểm quay lại:** `521d5e7`.
+
+#### 22/12/2026, Sửa 7 lỗi Codex soát `0ce183f..3f8d9da` (cùng nhánh; vẫn chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`, cách tính, cách ghi tiền)
+
+- **Quy tắc mới, giữ cho mọi việc sau này:** thanh `#late` ở lại tới khi bấm "Đã xem" và không vẽ lại theo số mới, nên **không bao giờ nêu số nợ, tiền trả trước, cọc còn giữ**. Chỉ nêu việc đã xảy ra: số đơn, tổng tiền đơn, số tiền của lần ghi. Lời báo có số dư thì phải có câu riêng cho thanh (`opt.late`).
+- **Từng lỗi (mỗi lỗi một commit, bài thử trượt trên `3f8d9da`):**
+  1. (nặng, `9c07e07`) Lời báo duyệt riêng từng lần duyệt: hai lần duyệt xen nhau không còn hiện kết quả của khách này dưới tên khách kia. Nhiều lời báo cùng lúc thì mỗi dòng ghi tên khách; duyệt không được thì nêu khoản nào, đơn nào.
+  2. (nặng, `5ae292c`) Quy tắc trên. Câu mới cho thanh: lưu đơn, giao đơn (hồ sơ và Hôm nay), ghi cọc. Đã rà mọi chỗ gọi `tellLate`, `tell`, `tellToday`.
+  3. (`bfde977`) Ghi không được, chưa rõ hoặc không ghi gì mà tải lại cũng hỏng thì không báo "Đã ghi". Sửa cả các đường cùng loại: số dư đổi, nghi trùng, đóng ô chưa rõ, tấm đơn, chi phí tháng, nợ đầu kỳ.
+  4. (`d69ee95`) Lượt đối chiếu hỏng mà việc khác tải lại được thì hết đối chiếu, nút ghi mở lại. Ô có lần ghi chưa rõ vẫn khóa.
+  5. (`1a008b6`) Thanh lọc trùng theo mã lần ghi, không theo câu chữ. Khoản hỏng nêu số tiền.
+  6. (`35803aa`) Sửa đơn hỏng, trong lúc tải lại đã mở tấm khác thì tấm đó giữ nguyên, lời báo lên thanh.
+  7. (`6680d1f`) Thanh không che nút đầu màn. Điện thoại: cả màn lùi xuống. Máy tính: chỉ phần nội dung ở giữa lùi, thanh mục và hồ sơ đứng yên. Đang cuộn thì nội dung dưới tay không nhảy.
+- **Kiểm trên `6680d1f`:** đủ 29 bộ trình duyệt và 14 bộ logic đạt. `scripts/thu_trinh_duyet_phan_hoi_ve_muon.cjs` 323/323 (thêm mục S1 đến S7); các mục S đó trên `3f8d9da` đều có chỗ trượt. `logic.js`, `supabase/` không đổi, `vi.js` chỉ thêm dòng.
+- **Chưa kiểm:** Safari thật, bản thử (chưa triển khai).
+- **Điểm quay lại:** `3f8d9da`.
