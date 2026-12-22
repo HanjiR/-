@@ -68,6 +68,14 @@ async function goTien(browser) {
     await ca("dán có chữ đ", async () => { await pg.click(o); await dan("1.250.000 đ"); }, "1.250.000", "1250000");
     await ca("dán chèn vào số đang có", async () => { await pg.click(o); await pg.keyboard.type("1000"); await dan("500"); }, "1.000.500", "1000500");
     await ca("chọn hết rồi dán thay", async () => { await pg.click(o); await pg.keyboard.type("1000"); await phim("Control+A"); await dan("2.500.000"); }, "2.500.000", "2500000");
+    // Dán thật bằng Ctrl+V (có beforeinput), và sửa tay chữ sai. Không bao giờ đoán số (Codex e80de0e..8083164 lỗi 1).
+    await pg.context().grantPermissions(["clipboard-read", "clipboard-write"]); const dan2 = async c => { await pg.evaluate(x => navigator.clipboard.writeText(x), c); await phim("Control+V"); };
+    const sai = () => pg.locator("#pay [data-money-err]").count();
+    for (const c of ["200,000", "200.000,00", "200000 VND", "200.00", "1.5", "200\t300", "abc"]) { await ca(`Ctrl+V "${c}": giữ nguyên chữ`, async () => { await pg.click(o); await pg.keyboard.type("919600"); await phim("Control+A"); await dan2(c); }, c.replace("\t", "\t"), /^\d+\.\d+$/.test(c) ? c : ""); ok(`C Ctrl+V "${c}": báo tại ô`, await sai() === 1); }
+    await ca("Ctrl+V 200 000", async () => { await pg.click(o); await dan2(" 200 000 đ\n"); }, "200.000", "200000"); ok("C Ctrl+V số đúng: không báo", await sai() === 0);
+    await ca("Ctrl+V chèn 1.5 vào giữa số: không ra số khác", async () => { await pg.click(o); await pg.keyboard.type("2000"); await dan2("1.5"); }, "2.0001.5", "");
+    await ca("chữ sai rồi tự xóa dấu phẩy: ra đúng số đang thấy", async () => { await pg.click(o); await dan2("200,000"); for (let i = 0; i < 3; i++) await phim("ArrowLeft"); await phim("Backspace"); }, "200.000", "200000");
+    await ca("chữ sai rồi gõ thêm: vẫn là chữ sai, không tự bỏ dấu phẩy", async () => { await pg.click(o); await dan2("200,00"); await pg.keyboard.type("0"); }, "200,000", ""); ok("C chữ sai rồi gõ thêm: vẫn báo", await sai() === 1);
     await ca("để trống", async () => {}, "", "");
     ok("C: không lỗi trang", !pg.loi.length, pg.loi); await pg.close();
   });

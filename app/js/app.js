@@ -147,35 +147,108 @@
   // ---------- ô tiền có dấu chấm hàng nghìn (22/12/2026) ----------
   // Chỉ đổi cách HIỆN. Ô nhìn thấy "1.567.500"; mọi chỗ trong app đọc .value vẫn nhận "1567500" như khi ô còn là type="number", ghi .value = 1567500
   // thì ô tự hiện dấu chấm. Vì vậy không chỗ nào tính tiền hay ghi tiền phải đổi. Chữ không đọc được thành số thì .value là "" (như type="number").
+  // Codex e80de0e..8083164 lỗi 1 (SAI TIỀN): ô CÓ CHỮ mà không ra số nguyên đồng ("200,000", "200.000,00", "200000 VND", "200.00") thì không bao giờ
+  // được hiểu là ô trống hay số 0. Chữ giữ nguyên trong ô, báo ngay tại ô, chặn lưu (moneyStop) tới khi sửa. Không đoán số.
+  // Mọi chỗ GHI tiền phải gọi moneyStop(khung chứa ô) trước; mọi chỗ đọc ô tiền vào bộ nhớ phải bỏ qua ô đang sai (moneyBad).
   const nativeValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+  const soNguyen = raw => /^-?\d+$/.test(raw);
   function moneyRaw(text) {
     const s = text.trim();
-    if (/^-?\d+$/.test(s)) return s;
+    if (soNguyen(s)) return s;
     if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) return s.replace(/\./g, "");
     return /^-?\d+\.\d+$/.test(s) ? s : "";   // số lẻ giữ nguyên để chỗ kiểm số nguyên từ chối như trước
   }
-  const moneyDots = raw => /^-?\d+$/.test(raw) ? raw.replace(/^(-?)0+(?=\d)/, "$1").replace(/\B(?=(\d{3})+$)/g, ".") : raw;
+  // Chữ dán vào: chỉ bỏ những thứ chắc chắn không đổi con số: khoảng trắng hai đầu, "đ" ở cuối, khoảng trắng ngăn hàng nghìn (200 000).
+  function moneyPasted(text) {
+    const s = text.trim().replace(/\s*[đ₫]$/i, "");
+    return moneyRaw(/^-?\d{1,3}([ \u00a0\u202f]\d{3})+$/.test(s) ? s.replace(/[ \u00a0\u202f]/g, "") : s);
+  }
+  const moneyDots = raw => soNguyen(raw) ? raw.replace(/^(-?)0+(?=\d)/, "$1").replace(/\B(?=(\d{3})+$)/g, ".") : raw;
+  // Có chữ mà không ra số nguyên, hoặc số âm ở ô không nhận số âm (min >= 0; trước đây tự thành 0).
+  function moneyBad(el) {
+    if (!el || !el.dataset.money) return false;
+    const text = nativeValue.get.call(el).trim(), raw = moneyRaw(text);
+    return text !== "" && (!soNguyen(raw) || (el.min !== "" && Number(el.min) >= 0 && Number(raw) < 0));
+  }
+  // Màn vẽ lại thì chữ sai vẫn phải còn: nhớ theo đối tượng đang nhập (đơn, dòng hàng, lần mở tấm, ô thêm); đối tượng mới thì ô mới.
+  const badText = new WeakMap();   // đối tượng -> { khóa ô: chữ đã dán }
+  function moneyOwner(el) {
+    const o = state.order;
+    if (o && ["shipping-cost", "order-discount", "paid-amount"].includes(el.id)) return [o, el.id];
+    for (const k of ["price", "cost"]) if (el.dataset[k] !== undefined && o && el.closest("#order-lines")) return [o.lines[+el.dataset[k]], k];
+    if (el.closest("#oform-body")) return [of.tok, el.id || (el.dataset.oprice !== undefined ? "oprice:" + el.dataset.oprice : "ccost:" + el.dataset.ccost)];
+    if (el.id === "mx-amount") return [mx.form, el.id];
+    if (el.id === "od-amount") return [od.form, el.id];
+    return [null, ""];
+  }
+  const heldText = (owner, key) => (owner && (badText.get(owner) || {})[key]) || "";
+  function moneyHold(owner, key, text) {
+    if (!owner) return;
+    const m = badText.get(owner) || {}; if (text) m[key] = text; else delete m[key];
+    badText.set(owner, m);
+  }
+  function moneyMark(el) {
+    const bad = moneyBad(el), next = el.nextElementSibling, old = next && next.hasAttribute("data-money-err") ? next : null;
+    if (old) old.remove();
+    if (!bad) { el.removeAttribute("aria-invalid"); return; }
+    el.setAttribute("aria-invalid", "true");
+    const p = document.createElement("p"); p.className = "error small money-err"; p.setAttribute("role", "alert"); p.dataset.moneyErr = "";
+    p.textContent = t("money.unreadable", { text: nativeValue.get.call(el).trim().slice(0, 40) });
+    el.insertAdjacentElement("afterend", p);
+  }
+  // Trước khi ghi: còn ô tiền sai trong khung này (không tính ô đang ẩn, ô khóa) thì báo tại ô, đưa tới ô đó, trả true để nơi gọi dừng.
+  function moneyStop(root) {
+    const bad = [...root.querySelectorAll("[data-money]")].concat(root.matches("[data-money]") ? [root] : []).filter(el => moneyBad(el) && !el.disabled && !el.closest("[hidden]"));
+    bad.forEach(moneyMark);
+    if (bad.length) bad[0].focus();
+    return bad.length > 0;
+  }
   function moneyField(el) {
     if (!el || el.dataset.money) return;
     const first = el.value;
     el.dataset.money = "1"; el.type = "text"; el.autocomplete = "off";
     const see = () => nativeValue.get.call(el), put = v => nativeValue.set.call(el, v);
-    Object.defineProperty(el, "value", { configurable: true, get: () => moneyRaw(see()), set: v => put(moneyDots(v === null || v === undefined ? "" : String(v).trim())) });
+    Object.defineProperty(el, "value", { configurable: true, get: () => moneyRaw(see()), set: v => {
+      put(heldText(...moneyOwner(el)) || moneyDots(v === null || v === undefined ? "" : String(v).trim())); moneyMark(el);
+    } });
     el.value = first;
-    // Gõ hoặc xóa: chỉ giữ chữ số (và dấu trừ ở đầu), chấm lại, con trỏ giữ theo số chữ số nằm bên phải nó. Dán cả đoạn (có thể có dấu chấm,
-    // chữ "đ") thì đọc đúng như đã dán, không đoán; dán chèn vào số đang có thì coi như gõ tiếp. Nghe ở pha bắt và gắn lúc mở app, nên chạy trước mọi chỗ đọc .value.
-    let whole = true;   // lần nhập này thay cả ô
-    el.addEventListener("beforeinput", () => { whole = el.selectionEnd - el.selectionStart === see().length; }, true);
+    // Gõ hoặc xóa: chỉ giữ chữ số (và dấu trừ ở đầu), chấm lại, con trỏ giữ theo số chữ số nằm bên phải nó. Dán đoạn có ký tự khác chữ số thì đọc
+    // đúng như đã dán (moneyPasted), không ra số thì để nguyên. Ô đang có chữ sai thì sửa tay từng ký tự, không tự bỏ ký tự nào.
+    // Nghe ở pha bắt và gắn lúc mở app, nên chạy trước mọi chỗ đọc .value.
+    let was = null, last = see();   // was: chữ và vùng chọn ngay trước lần nhập này; last: chữ sau lần nhập hoặc điền gần nhất
+    // Trình duyệt không báo beforeinput: chỉ coi là chèn thêm khi chữ cũ còn nguyên, là xóa khi đúng là lệnh xóa; còn lại là thay cả ô.
+    const before = (s, type) => {
+      const a = [...last].findIndex((c, i) => c !== s[i]), at = a < 0 ? last.length : a, cut = s.length - (last.length - at);
+      const keep = /^delete/.test(type || "") ? { a: 0, b: 0 } : cut > at && s.slice(cut) === last.slice(at) ? { a: at, b: at } : { a: 0, b: last.length };
+      return Object.assign({ text: last, bad: lastBad }, keep);
+    };
+    let lastBad = moneyBad(el);
+    el.addEventListener("beforeinput", () => { was = { text: see(), a: el.selectionStart, b: el.selectionEnd, bad: moneyBad(el) }; }, true);
     el.addEventListener("input", e => {
-      const s = see(), pasted = whole && (!e.inputType || /Paste|Drop|Replacement/.test(e.inputType) || (e.data && e.data.length > 1 && e.data.includes(".")));
-      const raw = pasted ? moneyRaw(s.replace(/[\sđ₫]/gi, "")) : s.replace(/(?!^-)\D/g, "");
-      if (pasted && !raw) return;
-      const out = moneyDots(raw); if (out === s) return;
-      const right = s.slice(el.selectionEnd).replace(/\D/g, "").length;
-      put(out);
-      let i = out.length; for (let n = right; n > 0 && i > 0; i--) if (out[i - 1] !== ".") n--;
-      if (document.activeElement === el) el.setSelectionRange(i, i);
+      const w = was || before(see(), e.inputType); was = null;
+      let s = see(), i = el.selectionEnd, raw, strict = true;   // strict: chữ dán hoặc đang sai, không ra số nguyên thì để nguyên
+      const ins = s.slice(w.a, Math.max(w.a, s.length - (w.text.length - w.b))), whole = w.a === 0 && w.b === w.text.length;
+      if (/\D/.test(ins) && (!e.inputType || /Paste|Drop|Replacement/.test(e.inputType) || ins.length > 1)) {
+        const x = moneyPasted(ins);
+        if (whole) raw = x;
+        else if (/^\d+$/.test(x) && !w.bad) raw = (w.text.slice(0, w.a) + x + w.text.slice(w.b)).replace(/(?!^-)\D/g, "");
+        else raw = moneyRaw(s);
+      } else if (w.bad && !whole) raw = moneyRaw(s);
+      else { raw = s.replace(/(?!^-)\D/g, ""); strict = false; }
+      if (!strict || soNguyen(raw)) {
+        const out = moneyDots(raw);
+        if (out !== see()) {
+          const right = s.slice(i).replace(/\D/g, "").length;
+          put(out);
+          let j = out.length; for (let n = right; n > 0 && j > 0; j--) if (out[j - 1] !== ".") n--;
+          if (document.activeElement === el) el.setSelectionRange(j, j);
+        }
+      }
+      last = see(); lastBad = moneyBad(el);
+      moneyHold(...moneyOwner(el), lastBad ? last : "");
+      moneyMark(el);
     }, true);
+    el.addEventListener("focus", () => { last = see(); lastBad = moneyBad(el); }, true);   // app vừa điền số khác vào ô
   }
 
   // Mọi ô tiền trong các màn, tấm vẽ lại bằng innerHTML: gọi ngay sau khi vẽ, trước khi khóa ô hay điền lại số. Ô số lượng, phần trăm, số ngày không nằm ở đây.
@@ -1731,6 +1804,7 @@
     if (pendOf($("pay").dataset.pendKey) || $("pay").dataset.moved) return;
     const c = findCustomer($("pay").dataset.id), dep = $("pay").dataset.mode === "deposit";
     if (odWaiting(c.id)) return odBlockSave("pay");
+    if (moneyStop($("pay-form"))) return;
     const amount = Math.round(Number($("pay-amount").value) || 0);
     if (amount <= 0) { $("pay-error").textContent = t("pay.invalid"); $("pay-error").hidden = false; return; }
     if (!methodOf("pay-method")) { $("pay-error").textContent = t("pay.methodRequired"); $("pay-error").hidden = false; return; }
@@ -1846,6 +1920,7 @@
     if (pendOf($("duse").dataset.pendKey) || $("duse").dataset.moved) return;
     const cid = $("duse").dataset.id, amount = Math.round(Number($("duse-amount").value) || 0), max = duseMax();
     if (odWaiting(cid)) return odBlockSave("duse");
+    if (moneyStop($("duse-form"))) return;
     const err = amount <= 0 ? t("pay.invalid") : amount > max ? t("duse.tooMuch", { amount: money(max) }) : "";
     if (err) { $("duse-error").textContent = err; $("duse-error").hidden = false; return; }
     const from = $("duse-from").value, order = $("duse-order").value || null;
@@ -1944,6 +2019,7 @@
     if (pendOf($("refund").dataset.pendKey) || $("refund").dataset.moved) return;
     const cid = $("refund").dataset.id, x = refundSrc(), amount = Math.round(Number($("refund-amount").value) || 0);
     if (odWaiting(cid)) return odBlockSave("refund");
+    if (moneyStop($("refund-form"))) return;
     const why = $("refund-reason").value.trim(), note = $("refund-note").value.trim();
     const err = !x ? t("refund.failed", { reason: t("common.na") }) : amount <= 0 ? t("pay.invalid")
       : amount > x.max ? t("refund.tooMuch", { amount: money(x.max) }) : !why ? t("refund.needReason") : "";
@@ -1998,7 +2074,7 @@
   function openOform(mode, c, o, from) {
     // Còn lần ghi chưa rõ của đơn này (hủy giao, trả hàng, chi phí đơn): hiện lại ô đã khóa với đúng nội dung đã gửi, không mở ô mới.
     pendDrop("oform");   // ô cũ đã đóng: bản chụp của nó không còn (không khôi phục)
-    Object.assign(of, { mode, orderId: o.id, customerId: c.id, busy: false, wait: false, locked: false, error: "", from: null, pendKey: null, no: of.no + 1 });
+    Object.assign(of, { mode, orderId: o.id, customerId: c.id, busy: false, wait: false, locked: false, error: "", from: null, pendKey: null, no: of.no + 1, tok: {} });   // tok: chữ sai trong ô tiền của lần mở này (moneyOwner)
     if (mode === "edit") {
       of.deliveryOn = o.deliveryOn || "";
       of.lines = o.lines.map(l => ({ id: l.id, sku: l.sku, qty: l.qty, price: l.price, source: "keep", removed: false, orig: { qty: l.qty, price: l.price } }));
@@ -2040,7 +2116,7 @@
   function newOformIds() { if (of.reqId) of.reqId = newReqId(); if (of.expReqId) of.expReqId = newReqId(); }
   // Bản chụp của ô đơn: nội dung gửi + toàn bộ ô lúc bấm lưu (để hiện lại đúng như đã gửi). Một đơn chỉ có một lần ghi chưa rõ.
   function oformSnap(o, x) {
-    const keep = JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(of).filter(([k]) => !["busy", "wait", "error", "locked", "pendKey", "no"].includes(k)))));
+    const keep = JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(of).filter(([k]) => !["busy", "wait", "tok", "error", "locked", "pendKey", "no"].includes(k)))));
     const snap = Object.assign({ key: "oform:" + o.id, dlg: "oform", scope: { orderId: o.id }, ctx: { cid: of.customerId, orderId: o.id, no: o.no, mode: of.mode, of: keep, notices: x.notices || null } }, x);
     delete snap.notices;
     of.pendKey = snap.key;
@@ -2280,6 +2356,7 @@
   const fixRows = o => L.effectiveLines(o, sku => productOf(sku).unit).rows.filter(r => r.qty > 0);
   const fixRowOf = o => of.fixKey === "new" ? null : fixRows(o).find(r => r.key === of.fixKey) || null;
   function fixSelect(o, key) {
+    moneyHold(of.tok, "oadj-fixprice", "");   // đổi dòng: đơn giá điền lại theo dòng mới
     const r = key === "new" ? null : fixRows(o).find(x => x.key === key) || fixRows(o)[0] || null;
     of.fixKey = key === "new" ? "new" : r ? r.key : "new";
     if (r) Object.assign(of, { fixSku: r.sku, fixQty: String(r.qty), fixPrice: String(r.price) });
@@ -2345,13 +2422,14 @@
   // hàng theo kg: 3 chữ số.
   const qtyIn = (sku, v) => Math.max(0, (productOf(sku).unit === "piece" ? L.qtyWhole(v) : L.qty3(v)) || 0);
   function readOformInputs() {
-    const v = id => $(id) ? $(id).value : undefined;
+    const v = id => $(id) && !moneyBad($(id)) ? $(id).value : undefined;   // ô tiền đang sai: giữ số cũ trong bộ nhớ, submitOform chặn
     if (of.mode === "edit") {
       document.querySelectorAll("[data-oqty]").forEach(el => {
         const l = of.lines[+el.dataset.oqty];
         l.qty = qtyIn(l.sku, el.value);
       });
       document.querySelectorAll("[data-oprice]").forEach(el => {
+        if (moneyBad(el)) return;
         const l = of.lines[+el.dataset.oprice], p = Math.max(0, Math.round(Number(el.value) || 0));
         if (p !== l.price) { l.price = p; l.source = "manual"; }
       });
@@ -2367,7 +2445,7 @@
     if (of.mode === "shipcost" && v("of-shipcost") !== undefined) of.shipCost = v("of-shipcost");
     if (of.mode === "redate") { if (v("oredate-date") !== undefined) of.date = v("oredate-date"); if (v("oredate-reason") !== undefined) of.reason = v("oredate-reason"); }
     if (of.mode === "cost") {
-      document.querySelectorAll("[data-ccost]").forEach(el => { of.costs[el.dataset.ccost].cost = el.value.trim(); });
+      document.querySelectorAll("[data-ccost]").forEach(el => { if (!moneyBad(el)) of.costs[el.dataset.ccost].cost = el.value.trim(); });
       document.querySelectorAll("[data-ccnote]").forEach(el => { of.costs[el.dataset.ccnote].note = el.value; });
       if (v("ocost-kind") !== undefined) of.expKind = v("ocost-kind");
       if (v("ocost-amount") !== undefined) of.expAmount = v("ocost-amount");
@@ -2389,6 +2467,7 @@
   async function submitOform(e) {
     e.preventDefault();
     if (of.busy || of.wait || of.locked || pendOf(of.pendKey)) return;
+    if (moneyStop($("oform-body"))) return;
     readOformInputs();
     const o = oformOrder(), c = findCustomer(of.customerId);
     of.error = "";
@@ -3383,6 +3462,7 @@
       const amount = Number(mx.form.amount), note = mx.form.note.trim();
       if (!cat) { mx.error = t("mx.needCat"); return renderMonthly(); }
       if (!Number.isInteger(amount) || amount === 0) { mx.error = t("mx.needAmount"); return renderMonthly(); }
+      if (moneyStop($("mx-amount"))) return;
       if ((amount < 0 || cat.note_required) && !note) { mx.error = t(amount < 0 ? "mx.needNoteAdjust" : "mx.needNoteCat", { cat: cat.name }); return renderMonthly(); }
       return PEND.mx.run({ key: "mx", dlg: "mx", kind: "insert", table: "monthly_expenses", sel: "id",
         body: { month: mx.month + "-01", category_id: cat.id, amount, note: note || null, req_id: mx.form.reqId },
@@ -3526,6 +3606,7 @@
   }
   async function submitRecon(e) {
     e.preventDefault();
+    if (moneyStop($("rc-form"))) return;
     const [from] = weekOf(rc.anchor), d = reconDiff(), note = $("rc-note").value.trim();
     const keep = () => { const v = [$("rc-transfer").value, $("rc-cash").value, $("rc-note").value]; return () => { renderRecon(); if ($("rc-transfer")) { [$("rc-transfer").value, $("rc-cash").value, $("rc-note").value] = v; $("rc-diff").textContent = diffText(reconDiff()); } }; };
     rc.notice = "";
@@ -3673,6 +3754,7 @@
     }).join("");
   }
   async function saveSettings(sec) {
+    if (moneyStop(document.querySelector(`#settings-body [data-sset="${sec}"]`).closest(".block"))) return;   // không vẽ lại màn: giữ mọi thứ đang nhập
     st.notice = {}; st.error = {};
     if (sec !== "shop") st.shopDraft = null;
     const sec2 = sec === "names" || sec === "add" ? "products" : sec === "ecadd" ? "ecats" : sec;
@@ -4161,6 +4243,7 @@
   function renderOrder() {
     if (!state.order) newOrder(null);
     const o = state.order, c = findCustomer(o.customerId);
+    o.lines.forEach(l => { if (heldText(l, "cost")) costOpen.add(l); });   // giá vốn đang sai thì không thu gọn được
     $("order-customer").innerHTML = c
       ? `<div class="chosen"><div><div class="card-name">${esc(c.name)}</div><div class="card-sub">${esc(c.code)} · ${esc(groupOf(c).name)}</div></div>
          <button type="button" class="link" id="pick-customer">${t("order.changeCustomer")}</button></div>`
@@ -4367,6 +4450,7 @@
   async function saveOrder() {
     const live = state.order, c = findCustomer(live.customerId);
     if (!c || !live.lines.some(l => l.qty > 0) || state.busy || live.locked) return;
+    if (moneyStop($("screen-order"))) return;   // ô tiền có chữ không ra số nguyên: báo tại ô, không ghi gì
     // Codex 27d793e..70a3fe3 lỗi 2: chụp TOÀN BỘ nội dung đơn lúc bấm Lưu (khách, dòng hàng, chiết khấu, khoản trả ngay, chi phí);
     // mọi bước sau chỉ dùng bản chụp này, sửa ô trong lúc chờ không lọt vào lần ghi. live chỉ dùng để biết người dùng còn ở đơn này
     // không và để khóa đúng đơn này.
@@ -5116,6 +5200,7 @@
     const f = od.form, bad = odBad(f);
     od.notice = ""; od.hl = null;
     if (bad) { od.error = t("od.need." + bad); return renderOpening(); }
+    if (moneyStop($("od-amount"))) return;
     const c = findCustomer(f.cid), amount = Number(f.amount), ev = f.ev.trim(), note = f.note.trim();
     const snap = { key: "od", dlg: "od", kind: "rpc", fn: "hh86_ghi_no_dau_ky", need: ["id", "repeat"],
       body: { p_req: f.reqId, p_customer: f.cid, p_amount: amount, p_arisen_on: f.arisen, p_due_on: f.due, p_source: f.src, p_evidence: ev, p_note: note || null },
@@ -5633,6 +5718,7 @@
       if (e.target.id === "of-rgsrc") { const o = oformOrder(); if (o) rgPickSource(o, e.target.value); }
       if (e.target.id === "of-rgline") of.lineId = e.target.value;
       if (e.target.id === "oadj-fixsku" && of.fixSku) {
+        moneyHold(of.tok, "oadj-fixprice", "");
         const r = oformOrder() && fixRowOf(oformOrder());
         if (!r || r.sku !== of.fixSku) of.fixPrice = String(L.priceFor(D, findCustomer(of.customerId), of.fixSku).price || "");
         else of.fixPrice = String(r.price);
@@ -5708,9 +5794,10 @@
       if (box.id === "paid-method") { state.order.paidMethod = b.dataset.pm; $("save-error").hidden = true; }
       if (box.id === "pay-method") $("pay-error").hidden = true;
     });
-    $("order-discount").addEventListener("input", e => { state.order.discount = e.target.value === "" ? 0 : Number(e.target.value); renderTotals(); });
-    $("paid-now").addEventListener("change", e => { if (e.target.checked) markOrderStart(); state.order.paidNow = e.target.checked; state.order.paidAmount = null; renderOrder(); });
+    $("order-discount").addEventListener("input", e => { if (moneyBad(e.target)) return; state.order.discount = e.target.value === "" ? 0 : Number(e.target.value); renderTotals(); });
+    $("paid-now").addEventListener("change", e => { if (e.target.checked) markOrderStart(); moneyHold(state.order, "paid-amount", ""); state.order.paidNow = e.target.checked; state.order.paidAmount = null; renderOrder(); });
     $("paid-amount").addEventListener("input", e => {
+      if (moneyBad(e.target)) return;   // chữ không ra số: KHÔNG hiểu thành trả đủ; saveOrder chặn
       state.order.paidAmount = e.target.value === "" ? null : Math.max(0, Math.round(Number(e.target.value) || 0));
     });
     $("pay-target").addEventListener("change", payHint);
@@ -5767,8 +5854,8 @@
         const l = o.lines[+e.target.dataset.qty];
         l.qty = qtyIn(l.sku, e.target.value);   // tính theo miếng thì không có số lẻ (làm tròn một lần)
       }
-      if (e.target.dataset.price !== undefined) { const l = o.lines[+e.target.dataset.price]; l.price = Math.max(0, Math.round(Number(e.target.value) || 0)); l.source = "manual"; }
-      if (e.target.dataset.cost !== undefined) {
+      if (e.target.dataset.price !== undefined && !moneyBad(e.target)) { const l = o.lines[+e.target.dataset.price]; l.price = Math.max(0, Math.round(Number(e.target.value) || 0)); l.source = "manual"; }
+      if (e.target.dataset.cost !== undefined && !moneyBad(e.target)) {
         const l = o.lines[+e.target.dataset.cost], v = e.target.value.trim();
         l.cost = v === "" ? null : Math.max(0, Math.round(Number(v) || 0)); l.costTouched = true;
       }
@@ -5779,10 +5866,11 @@
     $("delivery-place").addEventListener("input", e => { state.order.deliveryPlace = e.target.value; });
     $("shipping-payer").addEventListener("change", e => {
       state.order.shippingPayer = e.target.value;
-      if (e.target.value !== "shop") { state.order.shippingCost = null; $("shipping-cost").value = ""; }
+      if (e.target.value !== "shop") { state.order.shippingCost = null; moneyHold(state.order, "shipping-cost", ""); $("shipping-cost").value = ""; }
       $("shipping-cost-row").hidden = e.target.value !== "shop";
     });
     $("shipping-cost").addEventListener("input", e => {
+      if (moneyBad(e.target)) return;
       state.order.shippingCost = e.target.value === "" ? null : Math.max(0, Math.round(Number(e.target.value) || 0));
       if (isOwner()) renderTotals();
     });
@@ -5810,6 +5898,7 @@
     });
     $("exp-add").addEventListener("click", () => {
       $("exp-error").hidden = true;
+      if (moneyStop($("exp-amount"))) return;
       try {
         const x = readExpense($("exp-kind").value, $("exp-amount").value, $("exp-note").value, false);
         if (!x) throw userErr("exp.invalid");

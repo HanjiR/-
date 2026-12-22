@@ -8,7 +8,9 @@ const PORT = Number(process.env.HH86_PORT) || 8798, CU = process.env.HH86_CU ===
 let p = 0, f = 0; const ok = (ten, dung, them) => { if (dung) p++; else { f++; console.log("KHÔNG ĐẠT:", ten, them !== undefined ? JSON.stringify(them) : ""); } };
 const hien = (pg, c) => pg.locator(c).evaluate(e => Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").get.call(e));   // chữ người dùng nhìn thấy
 const cham = s => String(s).replace(/\B(?=(\d{3})+$)/g, ".");
-const go = async (pg, c, so) => { await pg.click(c); await pg.keyboard.press("Control+A"); await pg.keyboard.type(String(so)); await pg.keyboard.press("Tab"); await pg.waitForTimeout(60); if (!CU) ok(`${pg.ca}: ô ${c} hiện dấu chấm`, await hien(pg, c) === cham(so), await hien(pg, c)); };
+const dan = (pg, chu) => pg.evaluate(c => { document.activeElement.select(); document.execCommand("insertText", false, c); }, chu);
+// pg.sai = { k, chu }: lần điền ô tiền thứ k dán chữ sai thay cho số (phần "Dán chữ không ra số nguyên").
+const go = async (pg, c, so) => { if (pg.sai && pg.sai.n++ === pg.sai.k) { pg.sai.o = c; await pg.click(c); await dan(pg, pg.sai.chu); await pg.keyboard.press("Tab"); await pg.waitForTimeout(80); return; } await pg.click(c); await pg.keyboard.press("Control+A"); await pg.keyboard.type(String(so)); await pg.keyboard.press("Tab"); await pg.waitForTimeout(60); if (!CU) ok(`${pg.ca}: ô ${c} hiện dấu chấm`, await hien(pg, c) === cham(so), await hien(pg, c)); };
 const hoSo = async (pg, id) => { await pg.click('.tab[data-screen="customers"]'); await pg.click(`li.card[data-id="${id}"]`); await pg.waitForSelector("#sheet:not([hidden])"); };
 const manPhu = async (pg, s) => { await pg.click('.tab[data-screen="report"]'); await pg.click(`[data-go="${s}"]`); await pg.waitForTimeout(250); };
 const don = (pg, id) => pg.T.orders.find(o => o.customer_id === id && o.status === "delivered").id;
@@ -38,11 +40,44 @@ const CA = [
   ["Trừ cọc vào nợ", coc, async pg => { await hoSo(pg, "c1"); await pg.click('#sheet [data-duse="c1"]'); await go(pg, "#duse-amount", 123000); await pg.click("#duse-save"); }, ['"amount":123000']],
   ["Hoàn tiền", coc, async pg => { await hoSo(pg, "c1"); await pg.click('#sheet [data-refund="c1"]'); await go(pg, "#refund-amount", 150000); await pg.fill("#refund-reason", "Khách xin lại (mẫu)"); await pg.click('#refund-method [data-pm="cash"]').catch(() => null); await pg.click("#refund-save"); }, ['"amount":150000']],
 ];
+// Dán chữ không ra số nguyên (Codex e80de0e..8083164 lỗi 1): mọi ô tiền của mọi ca ghi ở trên, và mọi ô tiền của Nhập đơn.
+const SAI = ["200,000", "200.000,00", "200000 VND", "200.00", "1.5"];
+const nhapDon = async (pg, viec) => { await pg.click('.tab[data-screen="order"]'); await pg.click("#pick-customer"); await pg.click('[data-pick="c3"]'); await pg.click('[data-sku="SP01"]'); await pg.click('[data-sku="SP02"]'); await viec(); await pg.click("#save-order"); };
+const DON = [
+  ["Nhập đơn: trả ngay", null, pg => nhapDon(pg, async () => { await pg.check("#paid-now"); await pg.click('#paid-method [data-pm="cash"]'); await go(pg, "#paid-amount", 200000); })],
+  ["Nhập đơn: đơn giá", null, pg => nhapDon(pg, () => go(pg, '[data-price="0"]', 200000))],
+  ["Nhập đơn: giá vốn", null, pg => nhapDon(pg, async () => { await pg.click('[data-ctoggle="0"]'); await go(pg, '[data-cost="0"]', 200000); })],
+  ["Nhập đơn: chiết khấu", null, pg => nhapDon(pg, () => go(pg, "#order-discount", 20000))],
+  ["Nhập đơn: cước", null, pg => nhapDon(pg, async () => { await pg.selectOption("#shipping-payer", "shop"); await go(pg, "#shipping-cost", 20000); })],
+  ["Nhập đơn: chi phí phát sinh", null, pg => nhapDon(pg, async () => { await pg.selectOption("#exp-kind", { index: 0 }); await go(pg, "#exp-amount", 20000); await pg.click("#exp-add"); })],
+  ["Khách đã trả", null, async pg => { await hoSo(pg, "c1"); await pg.click('#sheet [data-pay="c1"]'); await go(pg, "#pay-amount", 200000); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save"); }],
+];
+async function danSai(browser, gioiHan) {
+  for (const [ten, truoc, viec] of DON.concat(CA)) for (const [w, h] of ten.startsWith("Nhập đơn") ? [[1440, 900], [390, 844]] : [[1440, 900]]) {
+    if (gioiHan && !ten.includes(gioiHan)) continue;
+    for (let k = 0, het = false; !het; k++) for (const chu of k || w < 1200 || !DON.some(x => x[0] === ten) ? SAI.slice(0, 1).concat(SAI.slice(3, 4)) : SAI) {
+      const gui = [], ca = `Dán "${chu}", ${ten} ${w}, ô ${k + 1}`; let pg;
+      try {
+        pg = await mo(browser, PORT, w, h, { truoc: T => truoc && truoc(T), nut: (bang, pt, x) => { if (pt === "GET" || pt === "HEAD" || (/^hh86_/.test(bang) && !/^hh86_ghi|^hh86_sua/.test(bang))) return null; gui.push(`${pt} ${bang} ${JSON.stringify(x)}`); return { status: 400, json: { code: "P0001", message: "HH86_MONTH_CLOSED" } }; } });
+        pg.ca = ca; pg.sai = { k, chu, n: 0, o: "" }; pg.setDefaultTimeout(2500); await viec(pg).catch(e => { if (!pg.sai.o) throw e; }); await pg.waitForTimeout(250);
+        if (!pg.sai.o) { het = true; await pg.close(); break; }
+        const o = pg.sai.o, bao = await pg.evaluate(() => [...document.querySelectorAll("[data-money-err]")].filter(e => e.offsetWidth).map(e => e.textContent).join());
+        ok(`${ca}: không gửi gì lên máy chủ`, !gui.length, gui); ok(`${ca}: giữ nguyên chữ đã dán`, await hien(pg, o) === chu, await hien(pg, o));
+        ok(`${ca}: báo ngay tại ô, thấy được`, bao.includes(`"${chu}"`), bao); ok(`${ca}: không lỗi trang`, !pg.loi.length, pg.loi);
+        // Sửa lại thành số đúng thì hết báo.
+        await pg.click(o); await pg.keyboard.press("Control+A"); await pg.keyboard.type("200000"); await pg.keyboard.press("Tab"); await pg.waitForTimeout(80);
+        ok(`${ca}: gõ lại số đúng thì hết báo`, await hien(pg, o) === "200.000" && !(await pg.locator("[data-money-err]").count()), await hien(pg, o));
+      } catch (e) { ok(`${ca}: chạy hết bài`, false, String(e.message).split("\n").slice(0, 3)); }
+      if (pg && !pg.isClosed()) await pg.close();
+    }
+  }
+}
 (async () => {
   const may = taoMay(); await new Promise(r => may.listen(PORT, r)); const browser = await chromium.launch();
   const loc = process.env.HH86_CA; if (GHI) fs.writeFileSync(GHI, "");
   try {
-    for (const [w, h] of [[1440, 900], [390, 844]]) for (const [ten, truoc, viec, can] of CA) {
+    if (!CU && !GHI) await danSai(browser, loc);
+    for (const [w, h] of process.env.HH86_CHI_SAI ? [] : [[1440, 900], [390, 844]]) for (const [ten, truoc, viec, can] of CA) {
       if (loc && !ten.includes(loc)) continue;
       const gui = []; let pg; const ca = ten + " " + w;
       try {

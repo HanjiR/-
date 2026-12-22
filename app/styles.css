@@ -126,6 +126,9 @@ a { color: var(--brand); }
 .warning { background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn-ink); border-radius: 10px; padding: 10px 12px; font-size: 14px; margin: 8px 0; }
 .warning ul { margin: 8px 0; padding: 0; }
 .error { color: var(--red); font-weight: 600; }
+/* Ô tiền có chữ không ra số nguyên: viền đỏ, lời báo ngay dưới ô, chiếm trọn hàng (Codex e80de0e..8083164 lỗi 1) */
+input[aria-invalid="true"] { border-color: var(--red) !important; box-shadow: 0 0 0 1px var(--red); }
+.money-err { margin: 4px 0 6px; overflow-wrap: anywhere; flex-basis: 100%; grid-column: 1 / -1; white-space: normal; text-align: left; }
 .badge.new { background: var(--brand); }
 
 /* App cách 2: đăng nhập và thanh trên cùng */

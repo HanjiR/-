@@ -708,6 +708,7 @@ window.HH86_MESSAGES = {
   "dup.yes": "Vẫn ghi",
   "dup.no": "Không ghi",
   "dup.cancelled": "Bạn đã chọn không ghi khoản {amount} ({kind}, nghi trùng với khoản đã ghi gần đây). Khoản này không được ghi.",
+  "money.unreadable": "Không đọc được \"{text}\" thành số tiền. Nhập số nguyên đồng, ví dụ 200.000.",
   "adj.dataChangedOnly": "Đơn đã được người khác sửa sau lúc bạn mở ô này. Lần lưu này chưa ghi gì: xem lại đơn theo số mới rồi làm lại.",
   "adj.dataChanged": "Đơn đã được người khác sửa sau lúc bạn mở ô này. App đã tải lại số mới từ máy chủ: hãy xem lại rồi làm lại.",
   "error.HH86_DU_LIEU_DA_DOI": "Đơn đã được người khác sửa. Hãy tải lại rồi làm lại.",
