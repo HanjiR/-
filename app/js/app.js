@@ -228,6 +228,10 @@
       const w = was || before(see(), e.inputType); was = null;
       let s = see(), i = el.selectionEnd, raw, strict = true;   // strict: chữ dán hoặc đang sai, không ra số nguyên thì để nguyên
       const ins = s.slice(w.a, Math.max(w.a, s.length - (w.text.length - w.b))), whole = w.a === 0 && w.b === w.text.length;
+      // Xóa trúng dấu chấm (dấu chấm do app thêm): xóa luôn chữ số bên cạnh, nếu không thì chấm lại y như cũ, bấm hoài không xóa được (lỗi 3).
+      if (!w.bad && /^delete/.test(e.inputType || "") && w.text === s.slice(0, i) + "." + s.slice(i)) {
+        if (/Forward/.test(e.inputType)) s = s.slice(0, i) + s.slice(i + 1); else { s = s.slice(0, i - 1) + s.slice(i); i--; }
+      }
       if (/\D/.test(ins) && (!e.inputType || /Paste|Drop|Replacement/.test(e.inputType) || ins.length > 1)) {
         const x = moneyPasted(ins);
         if (whole) raw = x;

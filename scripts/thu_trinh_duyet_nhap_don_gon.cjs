@@ -68,6 +68,12 @@ async function goTien(browser) {
     await ca("dán có chữ đ", async () => { await pg.click(o); await dan("1.250.000 đ"); }, "1.250.000", "1250000");
     await ca("dán chèn vào số đang có", async () => { await pg.click(o); await pg.keyboard.type("1000"); await dan("500"); }, "1.000.500", "1000500");
     await ca("chọn hết rồi dán thay", async () => { await pg.click(o); await pg.keyboard.type("1000"); await phim("Control+A"); await dan("2.500.000"); }, "2.500.000", "2500000");
+    // Xóa ngay cạnh dấu chấm (Codex e80de0e..8083164 lỗi 3): dấu chấm do app thêm, nên phải xóa chữ số bên cạnh.
+    const toi = n => pg.evaluate(([c, i]) => document.querySelector(c).setSelectionRange(i, i), [o, n]), tro = () => pg.$eval(o, e => e.selectionStart);
+    await ca("Backspace ngay sau dấu chấm", async () => { await pg.click(o); await pg.keyboard.type("1567500"); await toi(6); await phim("Backspace"); }, "156.500", "156500"); ok("C Backspace sau dấu chấm: con trỏ đúng chỗ", await tro() === 3 || await tro() === 4, await tro());
+    await ca("Backspace hai lần liền qua dấu chấm", async () => { await pg.click(o); await pg.keyboard.type("1567500"); await toi(6); await phim("Backspace"); await phim("Backspace"); }, "15.500", "15500");
+    await ca("Delete ngay trước dấu chấm", async () => { await pg.click(o); await pg.keyboard.type("1567500"); await toi(5); await phim("Delete"); }, "156.700", "156700");
+    await ca("Delete hai lần liền qua dấu chấm", async () => { await pg.click(o); await pg.keyboard.type("1567500"); await toi(1); await phim("Delete"); await phim("Delete"); }, "17.500", "17500");
     // Dán thật bằng Ctrl+V (có beforeinput), và sửa tay chữ sai. Không bao giờ đoán số (Codex e80de0e..8083164 lỗi 1).
     await pg.context().grantPermissions(["clipboard-read", "clipboard-write"]); const dan2 = async c => { await pg.evaluate(x => navigator.clipboard.writeText(x), c); await phim("Control+V"); };
     const sai = () => pg.locator("#pay [data-money-err]").count();
