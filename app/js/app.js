@@ -4250,6 +4250,8 @@
       // Ngày thu của khoản trả ngay (Codex 70a3fe3..ae40cd8 lỗi 5): CHƯA chốt lúc tạo đơn trống (đơn trống có sẵn từ lúc vào app);
       // chốt khi bắt đầu nhập đơn thật sự (thêm hàng) hoặc khi bật "trả ngay" lần đầu (markOrderStart), luôn gửi kèm.
       payOn: null };
+    // Ô thêm chi phí nằm sẵn trong trang, không vẽ lại theo đơn: chi phí gõ dở là của đơn trước, đơn mới thì trống (Codex 8083164..a073733 lỗi 4).
+    $("exp-amount").value = ""; $("exp-note").value = ""; $("exp-error").hidden = true;
     if (customerId) applyCustomerToOrder();
   }
   function markOrderStart() { const o = state.order; if (o && !o.payOn) o.payOn = L.todayLocal(); }

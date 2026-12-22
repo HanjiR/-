@@ -96,6 +96,26 @@ async function goTien(browser) {
     ok("C: không lỗi trang", !pg.loi.length, pg.loi); await pg.close();
   });
 }
+// ---------- X. Chi phí gõ dở của đơn trước không sang đơn mới (Codex 8083164..a073733 lỗi 4) ----------
+async function chiPhiDo(browser, w, h) {
+  for (const so of ["200,000", "35000"]) for (const duong of ["hồ sơ khách khác", "lưu xong nhập đơn mới"]) await thu(`X ${w} ${so} ${duong}`, async () => {
+    let don = 0; const pg = await mo(browser, PORT, w, h, { nut: (bang, pt, x) => { if (pt !== "POST" && pt !== "PATCH" || !/^(orders|order_lines|order_line_costs)$/.test(bang)) return null;
+      if (bang === "orders" && pt === "POST") don++; return bang === "orders" ? { status: pt === "POST" ? 201 : 200, json: { order_no: 990 + don, grand_total: 380000 } } : { status: 201, json: x.map((r, i) => ({ id: r.id || i + 1 })) }; } }), ten = `X ${w}, ${so}, ${duong}`;
+    await moDon(pg, ["SP01"]);
+    if (duong === "lưu xong nhập đơn mới") { await pg.click("#save-order"); await pg.waitForSelector("#saved:not([hidden])"); await pg.evaluate(() => { document.getElementById("exp-note").value = "Ghi chú mẫu cũ"; }); }
+    await pg.evaluate(c => { const e = document.getElementById("exp-amount"); e.focus(); document.execCommand("insertText", false, c); document.getElementById("exp-note").value = "Ghi chú mẫu cũ"; }, so);
+    if (duong === "lưu xong nhập đơn mới") await pg.click("#saved [data-again]");
+    else { await pg.click('.tab[data-screen="customers"]'); await pg.click('li.card[data-id="c2"]'); await pg.click('#sheet [data-order="c2"]'); }
+    await pg.waitForTimeout(150); const x = [await hien(pg, "#exp-amount"), await hien(pg, "#exp-note"), await pg.locator("#screen-order [data-money-err]").count(), await pg.isVisible("#exp-error")];
+    ok(`${ten}: đơn mới có ô chi phí trống, không báo sai`, JSON.stringify(x) === JSON.stringify(["", "", 0, false]), x);
+    const truoc = don; if (duong !== "hồ sơ khách khác") { await pg.click("#pick-customer"); await pg.click('[data-pick="c2"]'); } await pg.click('[data-sku="SP01"]'); await pg.click("#save-order"); await pg.waitForTimeout(700);
+    ok(`${ten}: lưu được đơn mới`, don === truoc + 1, [truoc, don]); ok(`${ten}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+  await thu(`X ${w} cùng đơn`, async () => {   // vẫn đơn đó: sang màn khác rồi quay lại, đổi khách thì chi phí gõ dở còn, và vẫn chặn lưu
+    const pg = await mo(browser, PORT, w, h); await moDon(pg, ["SP01"]); await pg.evaluate(() => { const e = document.getElementById("exp-amount"); e.focus(); document.execCommand("insertText", false, "200,000"); });
+    await pg.click('.tab[data-screen="report"]'); await pg.click('.tab[data-screen="order"]'); ok(`X ${w} cùng đơn: chi phí gõ dở còn nguyên`, await hien(pg, "#exp-amount") === "200,000", await hien(pg, "#exp-amount")); await pg.close();
+  });
+}
 // ---------- V. Giá vốn thu gọn một dòng ----------
 async function giaVon(browser, w, h) {
   await thu("V " + w, async () => {
@@ -143,7 +163,7 @@ async function soDem(browser) {
 (async () => {
   const may = taoMay(); await new Promise(r => may.listen(PORT, r)); const browser = await chromium.launch();
   try { await guiDi(browser, 1440, 900); await guiDi(browser, 390, 844);
-    if (!CU) { await goTien(browser); await giaVon(browser, 1440, 900); await giaVon(browser, 390, 844); await dinhDay(browser, 390, 844); await dinhDay(browser, 360, 640); await soDem(browser); } }
+    if (!CU) { await goTien(browser); await giaVon(browser, 1440, 900); await giaVon(browser, 390, 844); await chiPhiDo(browser, 1440, 900); await chiPhiDo(browser, 390, 844); await dinhDay(browser, 390, 844); await dinhDay(browser, 360, 640); await soDem(browser); } }
   finally { await browser.close(); may.closeAllConnections(); may.close(); }
   console.log(`Bộ thử trình duyệt Nhập đơn gọn, ô tiền có dấu chấm: ${p}/${p + f} đạt`); process.exit(f ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
