@@ -163,6 +163,17 @@ async function muc1b(browser) {
     await pg.click("#pay-cancel"); await pg.click('.tab[data-screen="order"]'); ok("M1.donmoi: đơn đã lưu không còn trên màn Nhập đơn (không lưu lần hai)", await pg.locator("#order-lines [data-remove]").count() === 0);
     ok("M1.donmoi: không lỗi trang", !pg.loi.length, pg.loi); await pg.close();
   });
+  // Ô mở khi không có hồ sơ nào bên cạnh (như Hoàn tiền trong Báo cáo), người dùng ở nguyên trong ô tới lúc xong: vẫn mở hồ sơ kèm lời báo như
+  // trước. Đã bấm Quay lại, sang màn khác: không mở hồ sơ, chỉ báo trên thanh.
+  for (const kieu of ["ở lại", "đi"]) await thu("M1.bc " + kieu, async () => {
+    const giu = khoa(), pg = await mo(browser, PORT, 1440, 900, { sau: (bang, pt) => bang === "payments" && pt === "POST" ? giu.p : null });
+    await vaoKhach(pg, "c1"); await pg.click('#sheet [data-pay="c1"]'); await pg.evaluate(() => { document.getElementById("sheet").hidden = true; });
+    await pg.fill("#pay-amount", "100000"); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save");
+    if (kieu === "đi") { await pg.click("#pay-cancel"); await pg.click('.tab[data-screen="report"]'); }
+    giu.mo(); await pg.waitForTimeout(600); const hs = await pg.isVisible("#sheet"), chu = await thanh(pg);
+    if (kieu === "đi") ok("M1.bc đi: không mở hồ sơ, báo trên thanh kèm tên khách", !hs && chu.includes(TEN.c1) && VIEC.thu.duoc.test(chu), [hs, chu]);
+    else ok("M1.bc ở lại: mở hồ sơ khách kèm lời báo, không có thanh", hs && !chu && VIEC.thu.duoc.test(await pg.innerText("#sheet .notice")), [hs, chu]); await pg.close();
+  });
   // Mọi ô ghi tiền hiện tên khách.
   await thu("M1.ten", async () => {
     const pg = await mo(browser, PORT, 1440, 900, { truoc: T => { T.deposits_held = [{ payment_id: "pc", customer_id: "c1", order_id: null, paid_on: "2026-12-01", amount: 300000, used: 0, pending: 0, held: 300000, refunded: 0, refund_pending: 0 }]; } });

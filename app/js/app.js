@@ -585,12 +585,13 @@
   }
   // opt.bal: lời báo có nêu số dư, bỏ khi số dư đổi (setNotice).
   // opt.late: lời báo khi khách không ở trước mặt (không nêu số còn nợ, vì thanh báo không vẽ lại theo số mới).
-  // opt.own: người dùng vẫn ở nguyên trong ô vừa đóng (ô khóa cả màn) nên không có hồ sơ nào mở thì mở hồ sơ của khách đó.
+  // opt.own: người dùng ở trong ô tới lúc ô đóng (ô khóa cả màn), nên không có hồ sơ hay ô nào mở thì mở hồ sơ của khách đó. Còn phải
+  // chờ thêm sau khi đóng ô thì truyền tên màn lúc đóng (at): đã sang màn khác thì không mở nữa, báo trên thanh.
   function tell(cid, msg, opt) {
     if (!D) return;
     const o = opt || {};
     if (inFront(cid) && findCustomer(cid)) { setNotice(msg, o.bal); refreshSheet(); return; }
-    if (o.own && $("sheet").hidden && !boxOpen() && findCustomer(cid)) { openCustomer(cid, msg); return; }
+    if ((o.own === true || o.own === state.screen) && $("sheet").hidden && !boxOpen() && findCustomer(cid)) { openCustomer(cid, msg); return; }
     if (onProfile(cid)) refreshSheet();
     tellLate(cid, o.late || msg, o.name);
   }
@@ -1105,6 +1106,7 @@
         // của lần ghi cũ không được mở khóa, cấp mã mới hay đóng ô của lần ghi mới: chỉ tải lại số.
         const own = () => $(dlg).dataset.reqId === snap.body.req_id;
         // Người dùng đã rời ô của lần ghi này: đã mở ô mới (mã khác), hoặc đã đóng ô rồi sang hồ sơ / ô khác (Codex 785524d..0ce183f lỗi 1).
+        let at = false;
         const cid = snap.ctx.cid, name = nameOf(cid), left = () => !own() || ($(dlg).hidden && !inFront(cid));
         try {
           // Codex aa5488b..6731abf lỗi 5: cảnh báo nghi trùng đến muộn chỉ hiện (và chỉ gửi dup_ok) khi ô còn MỞ và đúng mã lần ghi này.
@@ -1112,10 +1114,11 @@
           const res = await pendSend(snap, resend, () => own() && !$(dlg).hidden);
           if (own()) {
             pendUnlock($(dlg).querySelector("form")); delete $(dlg).dataset.pendKey;
+            if (!$(dlg).hidden) at = state.screen;
             $(dlg).hidden = true;
           } else pendClearMine(snap);
           const x = cfg.doneText(snap, res);
-          if (await reloadAll()) tell(cid, x.msg(findCustomer(cid)), { late: x.late, name, bal: x.bal });
+          if (await reloadAll()) tell(cid, x.msg(findCustomer(cid)), { late: x.late, name, bal: x.bal, own: at });
           else if (left()) tellLate(cid, x.late, name);   // số cũ đã ẩn, thanh lỗi chung không nêu khách nào
         } catch (er) {
           if (er instanceof StaleSession) return;
@@ -1146,16 +1149,16 @@
             pendUnlock($(dlg).querySelector("form")); delete $(dlg).dataset.pendKey;
             $(dlg).dataset.reqId = newReqId();
             saveEl().disabled = false; cfg.idle && cfg.idle(snap);
-            $(dlg).hidden = true;
+            $(dlg).hidden = true; at = state.screen;
             await reloadAll();
-            tell(cid, t("write.balanceChanged"), { name });
+            tell(cid, t("write.balanceChanged"), { name, own: at });
           } else if (er && er.hh86DupNo) {
             // "Không ghi": đóng ô, báo ở hồ sơ khách. Không giữ số đã nhập để bấm lưu lại.
             pendUnlock($(dlg).querySelector("form")); delete $(dlg).dataset.pendKey;
             $(dlg).dataset.reqId = newReqId();
             saveEl().disabled = false; cfg.idle && cfg.idle(snap);
             $(dlg).hidden = true;
-            tell(cid, er.message, { name });
+            tell(cid, er.message, { name, own: true });
           } else {
             pendUnlock($(dlg).querySelector("form")); delete $(dlg).dataset.pendKey;
             $(dlg).dataset.reqId = newReqId();   // thất bại chắc chắn: lần sau là lần ghi mới
@@ -1170,9 +1173,9 @@
         pendClear(snap.key);   // đóng ô: bản chụp và mã lần ghi mất (không lưu đâu cả)
         pendUnlock($(dlg).querySelector("form")); delete $(dlg).dataset.pendKey;
         $(dlg).hidden = true;
-        const name = nameOf(snap.ctx.cid);
+        const name = nameOf(snap.ctx.cid), at = state.screen;
         await reloadAll();
-        tell(snap.ctx.cid, t("pend.checkSheet"), { name });
+        tell(snap.ctx.cid, t("pend.checkSheet"), { name, own: at });
       },
     };
     PEND[dlg] = h;
@@ -1989,9 +1992,9 @@
     async close(snap) {
       pendClear(snap.key);
       closeOform();
-      const name = nameOf(snap.ctx.cid);
+      const name = nameOf(snap.ctx.cid), at = state.screen;
       await reloadAll();
-      tell(snap.ctx.cid, t("pend.checkSheet"), { name, own: true });
+      tell(snap.ctx.cid, t("pend.checkSheet"), { name, own: at });
     },
   };
   function oformOrder() { const f = findOrder(of.orderId); return f ? f.o : null; }
