@@ -4,11 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex">
-  <meta name="theme-color" content="#0b6e8a">
+  <meta name="theme-color" content="#414042">
   <title data-i18n="app.title">HH86</title>
   <meta name="hh86-build" content="__HH86_BUILD__">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icons/icon-192.png">
+  <link rel="icon" type="image/png" sizes="64x64" href="icons/favicon-64.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -20,6 +21,7 @@
 
   <!-- Màn đăng nhập. Không có nút đăng ký: tài khoản do chủ cấp. -->
   <section id="screen-login" class="screen login" hidden aria-labelledby="login-title">
+    <div class="login-logo" role="img" data-i18n-aria="nav.brand"></div>
     <h1 id="login-title" data-i18n="login.title"></h1>
     <p class="muted small" data-i18n="login.subtitle"></p>
     <form id="login-form" novalidate>
@@ -219,7 +221,7 @@
     </main>
 
     <nav class="tabbar">
-      <div class="sb-brand" data-i18n="nav.brand"></div>
+      <div class="sb-brand" role="img" data-i18n-aria="nav.brand"></div>
       <button type="button" class="tab active" data-screen="today" data-i18n="nav.today"></button>
       <button type="button" class="tab" data-screen="customers" data-i18n="nav.customers"></button>
       <button type="button" class="tab" data-screen="order" data-i18n="nav.newOrder"></button>
