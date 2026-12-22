@@ -103,8 +103,8 @@ async function mo(browser, cong, w, h, tuy = {}) {
     if (ten === "profiles") { const p = { id: U, full_name: role === "owner" ? "Chủ (mẫu)" : "Nhân viên (mẫu)", role, is_active: true }; return rt.fulfill({ json: /pgrst\.object/.test(rt.request().headers().accept || "") ? p : [p] }); }
     return rt.fulfill({ json: T[ten] !== undefined ? T[ten] : [] });
   });
-  await pg.addInitScript(U => { const n = Math.floor(Date.now() / 1000);
-    localStorage.setItem("sb-mock-auth-token", JSON.stringify({ access_token: "x.eyJzdWIiOiIxIn0.x", token_type: "bearer", expires_in: 3600, expires_at: n + 3600, refresh_token: "r", user: { id: U } })); }, U);
+  await pg.addInitScript(([U, han]) => { const n = Math.floor(Date.now() / 1000);
+    localStorage.setItem("sb-mock-auth-token", JSON.stringify({ access_token: "x.eyJzdWIiOiIxIn0.x", token_type: "bearer", expires_in: han, expires_at: n + han, refresh_token: "r", user: { id: U } })); }, [U, tuy.han || 3600]);   // han: phiên sống bao lâu (giây)
   await pg.goto(`http://localhost:${cong}/`);
   await pg.waitForSelector("#app-shell:not([hidden])", { timeout: 15000 });
   pg.setDefaultTimeout(6000); pg.loi = loi; pg.T = T; return pg;

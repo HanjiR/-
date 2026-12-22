@@ -34,8 +34,8 @@ console.log("== A. Phần tiền không đổi");
   const RB = `select md5(string_agg(conrelid::regclass || conname || pg_get_constraintdef(oid), '|' order by conrelid::regclass::text, conname)) || ' ' || count(*) from pg_constraint where conrelid <> 0 and conrelid::regclass::text not like 'supplier%' and conrelid::regclass::text not like 'public.supplier%' and conrelid::regclass::text not like 'stock\\_%' and conrelid::regclass::text not like 'public.stock\\_%'`;
   for (const [ten, s] of [["Mọi hàm (trừ hàm sao lưu và ba hàm tiền tuần của N3) giống từng chữ, quyền gọi như cũ, gồm orders_after", HAM], ["Cột của mọi bảng cũ (trừ hai cột Trả NCC của cash_checks)", COT], ["Quyền xem, ghi từng dòng của mọi bảng cũ", LUAT], ["Ràng buộc của mọi bảng cũ", RB]]) { const a = q("truoc_kho", s), b = q("goc", s); ok(ten, a === b && !a.endsWith(" 0"), a + " / " + b); }
   const a = new Set(q("truoc_kho", CHOT).split("\n")), b = q("goc", CHOT).split("\n"), them = b.filter(x => !a.has(x));
-  const CHO = ["order_adjustments.zz_stock_ins", "order_adjustments.zz_stock_upd", "orders.zz_stock", "products.c_stock_unit", "returned_goods.zz_stock_ins", "returned_goods.zz_stock_upd"];
-  ok("Chốt của bảng cũ: chỉ thêm chốt khóa đơn vị và ba chỗ gắn, không đổi chốt nào", b.length === a.size + CHO.length && them.map(x => x.split(" ")[0]).sort().join() === CHO.join(), them.join(";")); }
+  const CHO = ["order_adjustments.zz_stock_ins", "order_adjustments.zz_stock_upd", "order_adjustments.zz_supplier_ins", "order_adjustments.zz_supplier_upd", "orders.zz_stock", "products.c_stock_unit", "returned_goods.zz_stock_ins", "returned_goods.zz_stock_upd"];
+  ok("Chốt của bảng cũ: chỉ thêm chốt khóa đơn vị và ba chỗ gắn (kho, NCC), không đổi chốt nào", b.length === a.size + CHO.length && them.map(x => x.split(" ")[0]).sort().join() === CHO.join(), them.join(";")); }
 
 console.log("== B. Hai người ghi cùng lúc");
 { const d = tao("goc", "dong_thoi"); q(d, BOC + ` insert into public.products (sku, name, base_unit) values ('K-1', 'Giả 1', 'kg'), ('K-2', 'Giả 2', 'kg'), ('K-3', 'Giả 3', 'kg');`);
@@ -140,6 +140,13 @@ console.log("== B3. Hai người cùng ghi sổ NCC");
   await goi(p1, `public.hh86_kho_vay('${id(5037)}', 'G-1', 3, 'Quán giả')`); const V = lo(5037), mua = m => `public.hh86_kho_chuyen_mua('${id(m)}', '${V}', '${N2}', 50000)`;
   r = await cung(mua(5038), mua(5039)); ok("Hai người cùng chuyển một lần vay thành mua: chỉ một", r[0].ok && !r[1].ok && r[1].err === "HH86_STOCK_BORROW_OVER" && no2() === "950000", JSON.stringify(r) + no2());
   r = await cung(`public.hh86_kho_bo('${id(5040)}', '${id(5038)}', 'Giả')`, `public.hh86_kho_bo('${id(5041)}', '${id(5038)}', 'Giả')`); ok("Hai người cùng bỏ lần chuyển đó: bỏ một lần", r[0].ok && !r[1].ok && r[1].err === "HH86_STOCK_VOIDED" && no2() === "800000", JSON.stringify(r) + no2());
+  // Hàng xưởng giao nhầm sang sản phẩm chưa bật kho (Codex mục 3): người điền giá, người khai thêm, cùng lúc.
+  q(d, `create function public.t_nham(l uuid, n numeric) returns json language plpgsql as $$ begin insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values (l, 'wrong_item', null, null, -n, 'Giả', 'approved'), (l, 'wrong_item', 'G-9', 100000, n, 'Giả', 'approved'); return '{}'; end $$; grant execute on function public.t_nham(uuid, numeric) to authenticated;`);
+  const OD = "82000000-0000-0000-0000-" + String(139).padStart(12, "0"), LD = "83000000-0000-0000-0000-" + String(1391).padStart(12, "0"), no0 = Number(no2()); const g0 = [await goi(p1, `public.hh86_kho_giao_thang('${id(5050)}', '${OD}', jsonb_build_array(jsonb_build_object('line_id', '${LD}', 'cost', 100000, 'supplier_id', '${N2}')))`), await goi(p1, `public.t_nham('${LD}', 0.25)`)];
+  const mon = q(d, `select id from public.supplier_items where order_line_id = '${LD}' and root_id is null`), gia = (m, c, g) => `public.hh86_ncc_gia('${id(m)}', ${mon}, ${c}, ${g})`;
+  r = await cung(gia(5051, 40000, "null"), `public.t_nham('${LD}', 0.25)`); ok("Người điền giá, người khai giao nhầm thêm: nợ = 0,5 × 100.000 + 0,5 × 40.000", g0.every(x => x.ok) && r[0].ok && r[1].ok && Number(no2()) === no0 + 70000, JSON.stringify([g0, r]) + no2());
+  r = await cung(`public.t_nham('${LD}', 0.25)`, gia(5052, 60000, "'Giả'")); ok("… ngược thứ tự: nợ = 0,25 × 100.000 + 0,75 × 60.000", r[0].ok && r[1].ok && Number(no2()) === no0 + 70000, JSON.stringify(r) + no2());
+  r = await cung(gia(5053, 20000, "'Giả'"), gia(5053, 20000, "'Giả'")); ok("… điền giá gửi hai lần cùng mã: một lần", r[0].ok && r[1].ok && r[1].v.repeat && Number(no2()) === no0 + 40000, JSON.stringify(r) + no2());
   p1.dong(); p2.dong(); }
 
 console.log("== C. Chuỗi ngẫu nhiên so với mô hình độc lập");
@@ -180,12 +187,12 @@ const chuoi = async hat => {
       lam = () => { sp[x.k].ton -= r; x.con -= r; op.set(o, { k: x.k, q: -r, i, loai: viec, vo }); }; }
     else if (viec === "dem") { if (!m || R() < 0.5) continue; const that = R() < 0.3 ? Math.max(0, m.ton) : I(0, 40000), lech = R() < 0.15 ? 1 : 0; sql = `public.hh86_kho_kiem_dem('${o}', '[{"sku":"${k}","counted":${f(that)},"seen":${f(m.ton + lech)}}]')`;
       cho = lech ? "HH86_STOCK_CHANGED" : null; lam = () => { op.set(o, { k, q: that - m.ton, i, loai: viec }); m.ton = that; m.dem = i; }; }
-    else if (viec === "trax") { const v = [...op.entries()].filter(([, x]) => x.loai === "nhap"); if (!v.length) continue; const [vo] = pick(v), con = await gam(vo), r = R() < 0.7 && con ? I(1, con) : g, x = op.get(vo);
-      sql = `public.hh86_kho_tra_xuong('${o}', '${await loCua(vo)}', ${f(r)}, 'giả')`; cho = r > con ? "HH86_STOCK_LOT_USED" : null; lam = () => { sp[x.k].ton -= r; op.set(o, { k: x.k, q: -r, i, loai: viec }); }; }
+    else if (viec === "trax") { const v = [...op.entries()].filter(([, x]) => x.loai === "nhap"); if (!v.length) continue; const [vo] = pick(v), con = await gam(vo), x = op.get(vo), duoc = (x.bo ? 0 : x.q) - [...op.values()].filter(y => y.loai === "trax" && y.vo2 === vo && !y.bo).reduce((a, y) => a - y.q, 0), r = R() < 0.7 && con ? I(1, con) : g;
+      sql = `public.hh86_kho_tra_xuong('${o}', '${await loCua(vo)}', ${f(r)}, 'giả')`; cho = r > duoc ? "HH86_STOCK_LOT_RECEIVED" : r > con ? "HH86_STOCK_LOT_USED" : null; lam = () => { sp[x.k].ton -= r; op.set(o, { k: x.k, q: -r, i, loai: viec, vo2: vo }); }; }
     else if (viec === "chuyen") { const k2 = pick(["N-1", "N-2", "N-3", "N-4"]), c = R() < 0.7 && m && m.ton > 0 ? I(1, m.ton) : g; sql = `public.hh86_kho_chuyen_loai('${o}', '${k}', '${k2}', ${f(c)})`;
       cho = k === k2 ? "HH86_STOCK_SKU" : !m || !sp[k2] ? "HH86_STOCK_OFF" : c > m.ton ? "HH86_STOCK_NOT_ENOUGH" : null; lam = () => { m.ton -= c; sp[k2].ton += c; op.set(o, { k, k2, c, q: 0, i, loai: viec }); }; }
     else { const v = [...op.entries()]; if (!v.length) continue; const [t, x] = v[Math.max(0, v.length - 1 - I(0, 12))], dm = Math.max(sp[x.k].dem, x.k2 ? sp[x.k2].dem : 0), thieu = !x.bo && ["nhap", "vay", "chuyen"].includes(x.loai) && await kn.chay(`select coalesce(bool_or(o.qty > ${CON}), false) from public.stock_moves o where o.op_id = '${t}' and o.for_op is null and o.qty > 0;`) === "t"; sql = `public.hh86_kho_bo('${o}', '${t}', 'giả')`;
-      cho = ["bat", "dem"].includes(x.loai) ? "HH86_STOCK_NO_VOID" : x.bo ? "HH86_STOCK_VOIDED" : dm > x.i ? "HH86_STOCK_COUNTED" : x.loai === "vay" && x.con !== x.q ? "HH86_STOCK_BORROW_RETURNED" : thieu ? "HH86_STOCK_LOT_USED" : null;
+      cho = ["bat", "dem"].includes(x.loai) ? "HH86_STOCK_NO_VOID" : x.bo ? "HH86_STOCK_VOIDED" : dm > x.i ? "HH86_STOCK_COUNTED" : x.loai === "vay" && x.con !== x.q ? "HH86_STOCK_BORROW_RETURNED" : thieu || (x.loai === "nhap" && [...op.values()].some(y => y.vo2 === t && !y.bo)) ? "HH86_STOCK_LOT_USED" : null;
       lam = () => { x.bo = true; sp[x.k].ton -= x.q; if (x.k2) { sp[x.k].ton += x.c; sp[x.k2].ton -= x.c; } if (x.vo) op.get(x.vo).con -= x.q; }; }
     const r = await goi(p, sql); dem[viec + (cho ? " bị chặn" : "")] = (dem[viec + (cho ? " bị chặn" : "")] || 0) + 1;
     if (r.ok !== !cho || (cho && r.err !== cho)) { loi = `${viec}: máy chủ ${JSON.stringify(r)}, mô hình ${cho} | ${sql}`; break; }
@@ -227,11 +234,37 @@ for (const [nguon, dich, soBang, sku] of [[dbs[0], "khoi_phuc", 4, "N-1"], ["gia
     const r = spawnSync("python3", [join(ROOT, "supabase/sao-luu/sao_luu.py"), "khoi_phuc", join(T, "a.json"), join(T, "b.sql")], { encoding: "utf8" }); ok("Sinh được tệp khôi phục", r.status === 0, r.stderr);
     q(dich, readFileSync(join(T, "b.sql"), "utf8"));
     const van = d => q(d, `select string_agg((f ->> 'bang') || ' ' || (f ->> 'so_dong') || ' ' || (f ->> 'ma_bam'), E'\\n') from json_array_elements(public.hh86_sao_luu_xuat() -> 'fingerprint') f`), a = van(nguon), b = van(dich);
-    ok("Khôi phục khớp dấu vân tay cả 38 bảng", a === b && a.split("\n").length === 38, a.split("\n").filter((x, i) => x !== b.split("\n")[i]).join("; "));
+    ok("Khôi phục khớp dấu vân tay cả 39 bảng", a === b && a.split("\n").length === 39, a.split("\n").filter((x, i) => x !== b.split("\n")[i]).join("; "));
     ok(`… trong đó ${soBang} bảng kho đều có dòng`, a.split("\n").filter(x => /^stock_\w+ [1-9]/.test(x)).length === soBang, a);
-    if (soBang === 5) ok("… và hai bảng NCC đều có dòng", a.split("\n").filter(x => /^supplier\w+ [1-9]/.test(x)).length === 2, a);
+    if (soBang === 5) ok("… và ba bảng NCC đều có dòng", a.split("\n").filter(x => /^supplier\w+ [1-9]/.test(x)).length === 3, a);
     q(dich, BOC); const p = new Phien(dich); await p.chay(dangNhap);
     const k = await goi(p, `public.hh86_kho_nhap_lo('${id(9001)}', '${sku}', 1, 1000)`); p.dong(); ok("Sau khôi phục nhập lô tiếp được, số tự tăng không trùng", k.ok, JSON.stringify(k));
+  } finally { rmSync(T, { recursive: true, force: true }); } }
+
+console.log("== E. sao_luu.py xuất trong lúc có người nhập kho (Codex soát a378963 mục 8)");
+// Chạy đúng hàm export() của sao_luu.py; chỉ thay lệnh gọi Supabase bằng psql trên cơ sở dữ liệu tạm. Sau MỖI lệnh đọc, một người khác nhập một lô có NCC.
+{ const d = tao("goc", "xuat_py"), T = mkdtempSync(join(tmpdir(), "hh86-kho-py-")), ncc = "a0000000-0000-0000-0000-0000000000e1"; try {
+    q(d, BOC + ` insert into public.products (sku, name, base_unit) values ('E-1', 'Giả', 'kg');`); const p = new Phien(d); await p.chay(dangNhap);
+    await goi(p, `public.hh86_ncc_them('${ncc}', 'Xưởng giả E', null, private.vn_today(), 0)`); await goi(p, `public.hh86_kho_bat('${id(9500)}', 'E-1', '[]')`); p.dong();
+    const ma = q(d, "select id from public.suppliers where name = 'Xưởng giả E'"), ghi = `begin; select set_config('request.jwt.claim.sub', '${CHU}', true); set local role authenticated; select public.hh86_kho_nhap_lo(gen_random_uuid(), 'E-1', 1, 1000, null, null, null, '${ma}'); commit;`;
+    writeFileSync(join(T, "chay.py"), `import sys, json, subprocess
+sys.path.insert(0, ${JSON.stringify(join(ROOT, "supabase/sao-luu"))}); sys.dont_write_bytecode = True
+import sao_luu
+def chay(s): return subprocess.run(["sudo"] + ${JSON.stringify(ARG(d))} + ["-v", "ON_ERROR_STOP=1"], input=s, text=True, capture_output=True, check=True).stdout
+def goi(sql):
+    dau, _, hoi = sql.rstrip().rstrip(";").rpartition(";")
+    r = json.loads(chay(dau + ";select coalesce(json_agg(x), '[]') from (" + hoi + ") x;"))
+    chay(${JSON.stringify(ghi)})
+    return r
+sao_luu.api_query = goi
+sao_luu.export(sys.argv[1])
+`);
+    const r = spawnSync("python3", [join(T, "chay.py"), join(T, "x.json")], { encoding: "utf8", maxBuffer: 1 << 28 }); ok("sao_luu.py xuất được", r.status === 0, r.stderr.slice(-600));
+    const x = JSON.parse(readFileSync(join(T, "x.json"), "utf8")), b = n => JSON.parse(x.tables[n] || "[]"), nhap = b("stock_lots").filter(l => l.supplier_id).length, no = b("supplier_moves").filter(m => m.lot_id).length;
+    ok("Bản xuất cùng một thời điểm: số lô có NCC = số dòng nợ của lô", nhap === no, [nhap, no]);
+    const lech = x.fingerprint.filter(f => b(f.bang).length !== Number(f.so_dong)).map(f => f.bang); ok("… và số dòng từng bảng đúng dấu vân tay, đủ 39 bảng", !lech.length && x.fingerprint.length === 39, lech.join());
+    ok("… giữ nguyên chữ số của Postgres (1.000, không thành 1)", nhap === 0 || /"qty":\s*1\.000/.test(x.tables.stock_moves));
+    writeFileSync(join(T, "b.sql"), ""); const k = spawnSync("python3", [join(ROOT, "supabase/sao-luu/sao_luu.py"), "khoi_phuc", join(T, "x.json"), join(T, "b.sql")], { encoding: "utf8" }); ok("Tệp đó sinh được lệnh khôi phục", k.status === 0, k.stderr);
   } finally { rmSync(T, { recursive: true, force: true }); } }
 
 console.log(`Đạt ${dat}, không đạt ${hong}`); process.exit(hong ? 1 : 0);

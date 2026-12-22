@@ -170,6 +170,16 @@ begin
   end if;
 end $$;
 
+-- Số của một lô còn trả được cho xưởng = số đã nhận thật − số đã trả (Codex soát a378963 mục 1). Hàng dư lúc kiểm đếm được cộng vào lô để có
+-- giá vốn, nhưng không phải hàng xưởng đã giao, nên không tính ở đây. Lô "khách trả hàng": số nhận là phần đã cộng lúc khách trả.
+create or replace function private.stock_lot_returnable(p_lot uuid) returns numeric
+language sql stable security definer set search_path = '' as $$
+  select coalesce(sum(m.qty), 0) from public.stock_moves m
+    left join lateral (select f.kind, f.order_line_id from public.stock_moves f join public.stock_lots l on l.id = f.lot_id
+                        where f.lot_id = p_lot and l.source = 'order_return' order by f.id limit 1) d on true
+   where m.lot_id = p_lot and (m.kind in ('opening', 'purchase', 'direct_in', 'direct_fix', 'supplier_return')
+                               or (m.for_op is null and m.kind = d.kind and m.order_line_id = d.order_line_id)) $$;
+
 -- Tạo lô và dòng cộng của lô đó (tồn đầu, nhập, vay).
 create or replace function private.stock_new_lot(p_op uuid, p_hash text, p_source text, p_kind text, p_sku text, p_qty numeric, p_cost bigint,
                                                  p_received_on date, p_expires_on date, p_party text, p_note text, p_supplier uuid default null) returns uuid
@@ -369,6 +379,9 @@ begin
   end if;
   perform private.stock_lock(l.sku);
   perform private.stock_qty_check(l.sku, p_qty);
+  if p_qty > private.stock_lot_returnable(p_lot) then
+    raise exception 'HH86_STOCK_LOT_RECEIVED';
+  end if;
   perform private.stock_free(p_op, h, l.sku, p_lot, p_qty);
   insert into public.stock_moves (op_id, op_hash, kind, moved_on, sku, lot_id, qty, reason, supplier_id)
   values (p_op, h, 'supplier_return', private.vn_today(), l.sku, p_lot, -p_qty, r, coalesce(l.supplier_id, private.stock_supplier(p_supplier)));
@@ -540,6 +553,10 @@ begin
                   (select o.supplier_id from public.stock_moves o where o.op_id = p_target and o.for_op is null and o.sku = m.sku limit 1) as ncc
              from public.stock_moves m where coalesce(m.for_op, m.op_id) = p_target
             group by m.sku, m.lot_id having sum(m.qty) <> 0 order by m.sku collate "C", min(m.id) loop
+    -- Lô còn đủ số chỉ nhờ hàng dư lúc đếm: phần đã trả xưởng vẫn phải bỏ trước, nếu không số trả sẽ lớn hơn số nhận.
+    if g.q > 0 and g.kind in ('purchase', 'direct_in') and private.stock_lot_returnable(g.lot_id) < g.q then
+      raise exception 'HH86_STOCK_LOT_USED';
+    end if;
     if g.q > 0 then
       perform private.stock_free(p_op, h, g.sku, g.lot_id, g.q);
     end if;

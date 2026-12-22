@@ -219,7 +219,7 @@ revoke all on function private.stock_unit_guard() from public;
 create trigger c_stock_unit before update of base_unit on public.products
   for each row when (new.base_unit is distinct from old.base_unit) execute function private.stock_unit_guard();
 
--- Sao lưu: chép nguyên hàm ở 20261211100000, chỉ thêm 2 bảng NCC và 5 bảng kho (31 lên 38 bảng).
+-- Sao lưu: chép nguyên hàm ở 20261211100000, chỉ thêm 3 bảng NCC và 5 bảng kho (31 lên 39 bảng).
 create or replace function public.hh86_sao_luu_xuat() returns json
 language plpgsql stable security definer
 set search_path = '' set timezone to 'UTC' as $$
@@ -231,7 +231,7 @@ declare
     'expense_categories', 'monthly_expenses', 'month_closes',
     'receivables', 'delivery_reversals', 'return_shippings', 'returned_goods', 'payments', 'deposit_uses', 'credit_releases', 'refunds',
     'payment_allocations', 'contacts', 'balance_checks', 'cash_checks',
-    'suppliers', 'supplier_moves', 'stock_products', 'stock_lots', 'stock_lot_costs', 'stock_moves', 'stock_reviews', 'backup_log', 'audit_log'];
+    'suppliers', 'supplier_moves', 'supplier_items', 'stock_products', 'stock_lots', 'stock_lot_costs', 'stock_moves', 'stock_reviews', 'backup_log', 'audit_log'];
   parts text[] := '{}';
   fparts text[] := '{}';
   cnt bigint; hash text;

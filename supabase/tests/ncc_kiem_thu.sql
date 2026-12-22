@@ -287,7 +287,7 @@ select t.ok('182 Không lô nào âm, dòng gán lô tổng 0', not exists (sele
 select t.as_admin();
 select t.ok('190 Mỗi lần ghi có đúng một dòng nhật ký', (select count(*) from public.audit_log where table_name = 'supplier_moves') = t.dem('supplier_moves')
   and (select count(*) from public.audit_log where table_name = 'suppliers') = t.dem('suppliers') + 1);
-select t.ok('191 Sao lưu đủ dòng hai bảng', (select count(*) = 2 and bool_and((f ->> 'so_dong')::bigint = t.dem(f ->> 'bang')) from json_array_elements(public.hh86_sao_luu_xuat() -> 'fingerprint') f where f ->> 'bang' like 'supplier%'));
+select t.ok('191 Sao lưu đủ dòng ba bảng', (select count(*) = 3 and bool_and((f ->> 'so_dong')::bigint = t.dem(f ->> 'bang')) from json_array_elements(public.hh86_sao_luu_xuat() -> 'fingerprint') f where f ->> 'bang' like 'supplier%'));
 select t.ok('192 Không tạo khoản nợ khách, khoản thu, chi phí nào', t.dem('payments') + t.dem('refunds') + t.dem('monthly_expenses') + t.dem('order_expenses') = 0);
 
 -- 10. N3: đối chiếu tiền tuần có dòng "Trả NCC" ---------------------------------------------------------------------------------------------
@@ -305,7 +305,7 @@ select t.runs('201 Trả thêm chuyển khoản, tiền mặt, NCC hoàn lại',
   public.hh86_ncc_ghi(t.op(306), %1$L, 'goods', 5000000, %2$L::date + 2, null, 'Gia vị giả'), public.hh86_ncc_ghi(t.op(307), %1$L, 'adjust', -30000, %2$L::date + 2, null, 'Bớt giả')$$, (select id from ncc3), :W));
 select t.ok('202 Chuyển khoản ra 2.200.000 (cả thứ Hai và Chủ nhật), tiền mặt ra 400.000 − 100.000', (select supplier_transfer = 2200000 and supplier_cash = 300000 from public.hh86_tien_tuan(:W)));
 select t.ok('203 Thứ Hai tuần sau thuộc tuần sau', (select supplier_transfer = 0 and supplier_cash = 250000 from public.hh86_tien_tuan(:W + 7)));
-select t.ok('204 Nhận hàng, điều chỉnh, nợ đầu kỳ không phải tiền ra; các số cũ không đổi', (select (to_jsonb(w) - 'supplier_transfer' - 'supplier_cash') = (select to_jsonb(x) - 'supplier_transfer' - 'supplier_cash' from tuan0 x) from public.hh86_tien_tuan(:W) w));
+select t.ok('204 Nhận hàng, điều chỉnh, nợ đầu kỳ không phải tiền ra; các số cũ không đổi', (select (to_jsonb(w) - 'supplier_transfer' - 'supplier_cash' - 'supplier_rows') = (select to_jsonb(x) - 'supplier_transfer' - 'supplier_cash' - 'supplier_rows' from tuan0 x) from public.hh86_tien_tuan(:W) w));
 select t.blocked_with('205 Lưu số thực không trừ tiền trả NCC, không ghi chú: bị hỏi lý do', 'HH86_NOTE_REQUIRED', format($$insert into public.cash_checks (week_start, transfer_actual, cash_actual) values (%L, 0, 0)$$, :W));
 select t.runs('206 Số thực đã trừ tiền trả NCC: khớp, không cần ghi chú', format($$insert into public.cash_checks (week_start, transfer_actual, cash_actual, supplier_transfer_app) select %L, pay_transfer + deposit_transfer - refund_transfer - ship_transfer - 2200000, pay_cash + deposit_cash - refund_cash - ship_cash - 300000, 77 from public.hh86_tien_tuan(%L)$$, :W, :W));
 select t.ok('207 Máy chủ tự chụp hai số, không nhận số gửi lên', (select supplier_transfer_app = 2200000 and supplier_cash_app = 300000 from public.cash_checks where week_start = :W));
@@ -324,6 +324,92 @@ select t.ok('213 Kế toán xem được', (select supplier_transfer = 700000 fr
 select t.as_user(:A);
 select t.blocked_with('214 Bán hàng không xem được tiền tuần', 'HH86_FIELD_NOT_ALLOWED', $$select * from public.hh86_tien_tuan(current_date)$$);
 select t.as_admin();
+
+-- 11. Codex soát bbaeaa3..e057ff9, e62eac4..a378963 (22/12/2026) -----------------------------------------------------------------------------
+-- Mã cũ chưa có hàm hh86_ncc_mo, hh86_ncc_gia: dùng t.chk để mục đó trượt chứ không dừng cả bài.
+insert into public.products (sku, name, base_unit) values ('S-A', 'Giả SA', 'kg'), ('S-B', 'Giả SB', 'kg'), ('S-C', 'Giả chưa theo dõi kho', 'kg');
+create function t.don2(n integer, s1 text, q1 numeric, s2 text, q2 numeric) returns void language sql as $$
+  insert into public.orders (id, customer_id, status, delivery_on) values (t.d(n), '10000000-0000-0000-0000-000000000001', 'confirmed', private.vn_today());
+  insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source, created_at) values (t.l(n * 10), t.d(n), s1, q1, 500000, 'manual', now() - interval '1 minute');
+  insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) select t.l(n * 10 + 1), t.d(n), s2, q2, 510000, 'manual' where s2 is not null $$;
+create function t.thang2(i integer, n integer, dong integer, c bigint, ncc integer) returns json language sql as $$
+  select public.hh86_kho_giao_thang(t.op(i), t.d(n), jsonb_build_array(jsonb_build_object('line_id', t.l(dong), 'cost', c, 'supplier_id', t.n(ncc)))) $$;
+create function t.nham(l uuid, s text, q numeric) returns void language sql as $$
+  insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values (l, 'wrong_item', null, null, -q, 'Giao nhầm giả', 'approved'), (l, 'wrong_item', s, 450000, q, 'Giao nhầm giả', 'approved') $$;
+create function t.mon(n integer) returns json language plpgsql as $$ declare j json; begin execute 'select public.hh86_ncc_mo($1) -> ''items'' -> 0' into j using t.n(n); return j; end $$;
+create function t.gia(i integer, n integer, c bigint, g text) returns json language plpgsql as $$ declare j json; begin execute 'select public.hh86_ncc_gia($1, $2, $3, $4)' into j using t.op(i), (t.mon(n) ->> 'id')::bigint, c, g; return j; end $$;
+create function t.tra(i integer, n integer, a bigint, thay bigint) returns json language plpgsql as $$ declare j json; begin execute 'select public.hh86_ncc_ghi($1, $2, ''payment'', $3, null, ''cash'', null, false, $4)' into j using t.op(i), t.n(n), a, thay; return j; end $$;
+grant execute on all functions in schema t to authenticated, anon;
+select t.as_user(:O);
+-- Mục 1: hàng dư lúc đếm không phải hàng xưởng đã giao.
+select t.runs('300 Nhập 10 kg giá 400.000, đếm được 12', $$select public.hh86_ncc_them(t.op(400), 'Xưởng Codex 1', null, private.vn_today(), 0), public.hh86_kho_bat(t.op(401), 'S-A', '[]'), public.hh86_kho_nhap_lo(t.op(402), 'S-A', 10, 400000, null, null, null, t.n(400)),
+  public.hh86_kho_kiem_dem(t.op(403), '[{"sku":"S-A","counted":12,"seen":10}]')$$);
+select t.blocked_with('301 Trả xưởng 12 kg: chặn', 'HH86_STOCK_LOT_RECEIVED', $$select public.hh86_kho_tra_xuong(t.op(404), t.lo(402), 12, 'Giả')$$);
+select t.ok('302 Nợ vẫn 4.000.000', t.no(400) = 4000000);
+select t.runs('303 Trả 4 rồi trả 6: đủ 10 kg đã mua', $$select public.hh86_kho_tra_xuong(t.op(405), t.lo(402), 4, 'Giả'), public.hh86_kho_tra_xuong(t.op(406), t.lo(402), 6, 'Giả')$$);
+select t.blocked_with('304 Trả thêm 1 kg dư: chặn', 'HH86_STOCK_LOT_RECEIVED', $$select public.hh86_kho_tra_xuong(t.op(407), t.lo(402), 1, 'Giả')$$);
+select t.ok('305 Nợ đúng 0, tồn còn 2', t.no(400) = 0 and t.ton('S-A') = 2);
+select t.runs('306 Bỏ lần trả 6, trả lại được', $$select public.hh86_kho_bo(t.op(408), t.op(406), 'Giả'), public.hh86_kho_tra_xuong(t.op(409), t.lo(402), 5, 'Giả')$$);
+select t.ok('307 Còn nợ 1 kg', t.no(400) = 400000);
+select t.runs('308 Nhập 3 kg, trả 1, hàng dư 5', $$select public.hh86_ncc_them(t.op(410), 'Xưởng Codex 2', null, private.vn_today(), 0), public.hh86_kho_bat(t.op(411), 'S-B', '[]')$$);
+select public.hh86_kho_kiem_dem(t.op(412), '[{"sku":"S-B","counted":5,"seen":0}]');
+select public.hh86_kho_nhap_lo(t.op(413), 'S-B', 3, 200000, null, null, null, t.n(410)), public.hh86_kho_tra_xuong(t.op(414), t.lo(413), 1, 'Giả');
+select t.blocked_with('309 Bỏ lần nhập khi đã trả một phần: phải bỏ lần trả trước', 'HH86_STOCK_LOT_USED', $$select public.hh86_kho_bo(t.op(415), t.op(413), 'Giả')$$);
+select t.ok('310 Nợ 2 kg', t.no(410) = 400000);
+
+-- Mục 2: hai dòng cùng sản phẩm, một dòng lấy kho (kho hết hàng), một dòng giao thẳng.
+select t.runs('319 Xuất hết hàng trong kho', $$select public.hh86_kho_xuat_khac(t.op(420), 'gift', 'S-A', t.ton('S-A'), 'Giả')$$); select t.don2(41, 'S-A', 2, 'S-A', 3);
+select t.runs('320 Giao thẳng dòng thứ hai 3 kg', $$select t.thang2(421, 41, 411, 400000, 400)$$);
+select t.as_admin();
+select t.ok('321 Lô giao thẳng về đúng 0, không âm', (select sum(qty) = 0 from public.stock_moves where lot_id = (select id from public.stock_lots where order_line_id = t.l(411))));
+select t.ok('322 Dòng lấy kho không lấy lô của dòng kia: 2 kg chưa có lô', (select sum(qty) = -2 and bool_and(lot_id is null) from public.stock_moves where order_line_id = t.l(410)));
+select t.as_user(:O);
+select t.ok('323 Giá vốn theo lô: dòng giao thẳng 1.200.000, dòng kia chưa có giá', (select lot_cost = 1200000 from public.hh86_kho_don(t.d(41)) where order_line_id = t.l(411)) and (select lot_cost = 0 and qty_no_cost = 2 from public.hh86_kho_don(t.d(41)) where order_line_id = t.l(410)));
+select t.runs('324 Nhập bù 2 kg giá 390.000', $$select public.hh86_kho_nhap_lo(t.op(422), 'S-A', 2, 390000)$$);
+select t.ok('325 Lô mới bù đúng dòng còn thiếu', (select lot_cost = 780000 and qty_no_cost = 0 from public.hh86_kho_don(t.d(41)) where order_line_id = t.l(410)) and t.ton('S-A') = 0);
+
+-- Mục 3: giao thẳng 4 kg A, thật ra 1 kg là sản phẩm chưa theo dõi kho.
+select public.hh86_ncc_them(t.op(430), 'Xưởng Codex 3', null, private.vn_today(), 0); select t.don2(42, 'S-A', 4, null, null); select t.thang2(431, 42, 420, 400000, 430); select t.nham(t.l(420), 'S-C', 1);
+select t.ok('330 Nợ 1.200.000 và báo 1 phần hàng chờ giá (không im lặng mất nợ)', t.no(430) = 1200000 and t.cho(430) = 1, t.no(430) || ' ' || t.cho(430));
+select t.chk('331 Phần chờ giá nêu đúng sản phẩm, số lượng, đơn', $$select (m ->> 'sku') = 'S-C' and (m ->> 'qty')::numeric = 1 and m ->> 'unit_cost' is null and (m ->> 'order_no')::bigint = (select order_no from public.orders where id = t.d(42)) from t.mon(430) m$$);
+select t.chk('332 Chủ điền giá 300.000: nợ đúng 1.500.000, hết chờ giá', $$(t.gia(432, 430, 300000, null) ->> 'con_no')::bigint = 1500000 and t.cho(430) = 0$$);
+select t.chk('333 Gửi lại cùng mã: không ghi thêm', $$(t.gia(432, 430, 300000, null) ->> 'repeat')::boolean and t.no(430) = 1500000$$);
+select t.blocked_with('334 Sửa giá mà thiếu lý do', 'HH86_NCC_REASON', $$select t.gia(433, 430, 310000, ' ')$$);
+select t.chk('335 Sửa giá 310.000: chỉ ghi phần chênh', $$(t.gia(433, 430, 310000, 'Giá đúng giả') ->> 'con_no')::bigint = 1510000$$);
+select t.runs('336 Khai giao nhầm thêm 0,5 kg sang sản phẩm đó', $$select t.nham(t.l(420), 'S-C', 0.5)$$);
+select t.ok('337 Nợ tự tính tiếp theo giá đã điền: 2,5 × 400.000 + 1,5 × 310.000', t.no(430) = 1465000 and t.cho(430) = 0, t.no(430)::text);
+select t.runs('338 Hóa ra không nhầm: Sửa ghi sai, đổi 1,5 kg về lại đúng hàng', $$insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values (t.l(420), 'entry_fix', 'S-C', 450000, -1.5, 'Giả', 'approved'), (t.l(420), 'entry_fix', 'S-A', 500000, 1.5, 'Giả', 'approved')$$);
+select t.ok('339 Về đúng 4 kg A: 1.600.000', t.no(430) = 1600000 and t.cho(430) = 0, t.no(430)::text);
+select t.blocked_with('340 Dòng này không bỏ ở sổ NCC', 'HH86_NCC_FROM_STOCK', $$select public.hh86_ncc_bo(t.op(434), (select max(id) from public.supplier_moves where kind = 'item'), 'Giả')$$);
+select t.blocked_with('341 Phần hàng không có', 'HH86_NCC_ITEM', $$select public.hh86_ncc_gia(t.op(434), 999999, 1)$$);
+select t.don2(43, 'S-A', 2, null, null); select t.thang2(435, 43, 430, 400000, 430); select t.nham(t.l(430), 'S-B', 1);
+select t.ok('342 Giao nhầm sang sản phẩm ĐANG theo dõi kho: vẫn là lô chờ giá như cũ, không ghi hai nơi', t.no(430) = 2000000 and t.cho(430) = 1);
+select t.don2(44, 'S-A', 2, null, null); select t.runs('343 Giao thẳng không chọn NCC, giao nhầm: không ai bị ghi nợ', $$select public.hh86_kho_giao_thang(t.op(436), t.d(44), jsonb_build_array(jsonb_build_object('line_id', t.l(440), 'cost', 1000)))$$); select t.nham(t.l(440), 'S-C', 1);
+select t.ok('344 … không thêm phần chờ giá', t.cho(430) = 1);
+select t.as_user(:K); select t.blocked_with('345 Kế toán không điền giá', 'HH86_NOT_ALLOWED', $$select public.hh86_ncc_gia(t.op(437), 1, 1)$$);
+select t.as_user(:A); select t.blocked_with('346 Bán hàng không mở sổ', 'HH86_NOT_ALLOWED', $$select public.hh86_ncc_mo(t.op(1))$$); select t.chk('347 Bán hàng không thấy dòng nào', $$(select count(*) from public.supplier_items) = 0$$);
+select t.as_user(:O); select t.blocked('348 Chủ không thêm thẳng', $$insert into public.supplier_items (op_id, op_hash, supplier_id, order_line_id, delivery_no, sku, unit_cost) values (t.op(438), 'x', t.n(430), t.l(420), 1, 'S-C', 1)$$);
+select t.as_admin(); select t.blocked_with('349 Không sửa', 'HH86_NCC_LOCKED', $$update public.supplier_items set qty = 9$$);
+
+-- Mục 4: khoản ghi tay, điều chỉnh cũng qua chốt nghi trùng.
+select t.as_user(:O);
+select t.runs('350 Mua ngoài kho 300.000, tăng nợ 70.000, giảm nợ 70.000', $$select public.hh86_ncc_ghi(t.op(440), t.n(430), 'goods', 300000, null, null, 'Gia vị giả'), public.hh86_ncc_ghi(t.op(441), t.n(430), 'adjust', 70000, null, null, 'Giả'), public.hh86_ncc_ghi(t.op(442), t.n(430), 'adjust', -70000, null, null, 'Giả')$$);
+select t.blocked_with('351 Mua lần nữa, mã khác: hỏi lại', 'HH86_NGHI_TRUNG', $$select public.hh86_ncc_ghi(t.op(443), t.n(430), 'goods', 300000, null, null, 'Gia vị giả')$$);
+select t.blocked_with('352 Tăng nợ lần nữa', 'HH86_NGHI_TRUNG', $$select public.hh86_ncc_ghi(t.op(443), t.n(430), 'adjust', 70000, null, null, 'Khác')$$);
+select t.blocked_with('353 Giảm nợ lần nữa', 'HH86_NGHI_TRUNG', $$select public.hh86_ncc_ghi(t.op(443), t.n(430), 'adjust', -70000, null, null, 'Khác')$$);
+select t.runs('354 Chủ xác nhận là khoản khác', $$select public.hh86_ncc_ghi(t.op(443), t.n(430), 'goods', 300000, null, null, 'Gia vị giả', true)$$);
+
+-- Mục 5: một lần đọc; nợ đã đổi thì không ghi.
+select t.chk('360 Số còn nợ và sổ trong cùng một lần đọc', $$select (m ->> 'con_no')::bigint = t.no(430) and (m -> 'rows' -> -1 ->> 'so_du')::bigint = t.no(430) and json_array_length(m -> 'rows') = (select count(*) from public.hh86_ncc_so(t.n(430))) from public.hh86_ncc_mo(t.n(430)) m$$);
+select t.blocked_with('361 Trả theo số nợ cũ: không ghi', 'HH86_NCC_CHANGED', $$select t.tra(450, 430, 5000000, t.no(430) + 300000)$$);
+select t.chk('362 Trả theo số đang đúng: ghi', $$(t.tra(450, 430, 100000, t.no(430)) ->> 'repeat')::boolean = false$$);
+select t.chk('363 Gửi lại cùng mã sau khi nợ đã giảm: nhận ra, không báo đổi', $$(t.tra(450, 430, 100000, t.no(430) + 100000) ->> 'repeat')::boolean$$);
+
+-- Mục 6: tổng và danh sách Trả NCC trong một lần đọc.
+select t.chk('370 Mọi tuần: cộng danh sách = tổng', $$select bool_and(x.t = w.supplier_transfer + w.supplier_cash) and sum(json_array_length(w.supplier_rows)) > 3 from generate_series(date_trunc('week', private.vn_today() - 70)::date, private.vn_today(), interval '7 days') g, lateral public.hh86_tien_tuan(g::date) w,
+  lateral (select coalesce(-sum((e ->> 'amount')::bigint), 0) as t from json_array_elements(w.supplier_rows) e) x$$);
+select t.as_admin();
+select t.ok('380 Sổ mọi lô vẫn khớp', t.khop());
 
 -- Kết quả -----------------------------------------------------------------------------------
 \pset pager off

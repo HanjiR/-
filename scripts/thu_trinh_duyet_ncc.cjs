@@ -20,21 +20,22 @@ function goi(role, sql) {
 // may: { role, ghi: [mọi lệnh ghi app đã gửi], mat: "truoc" | "sau" (mất phản hồi lần ghi kế tiếp: chưa ghi / đã ghi), cho: ms, hongDoc }
 function nut(may) {
   return async (ten, pt, than, sp) => {
+    if (ten === "hh86_ncc_mo") {
+      while (may.chen) await new Promise(r => setTimeout(r, 20));
+      return may.hongDoc ? { status: 503 } : goi(may.role, `select public.hh86_ncc_mo(${js(than.p_supplier)})`); }
     if (ten.startsWith("hh86_ncc_") || ten === "hh86_tien_tuan") {
-      const doc = ["hh86_ncc_xem", "hh86_ncc_so", "hh86_tien_tuan"].includes(ten), goiHam = `public.${ten}(${Object.entries(than || {}).map(([k, v]) => `${k} => ${js(v)}`).join(", ")})`;
-      if (doc) { if (may.hongDoc && ten !== "hh86_tien_tuan") return { status: 503 }; return goi(may.role, `select coalesce(json_agg(x), '[]') from ${goiHam} x`); }
+      const doc = ["hh86_ncc_xem", "hh86_tien_tuan"].includes(ten), goiHam = `public.${ten}(${Object.entries(than || {}).map(([k, v]) => `${k} => ${js(v)}`).join(", ")})`;
+      if (doc) { if (may.hongDoc && ten !== "hh86_tien_tuan") return { status: 503 };
+        // chen, chenTuan: một máy khác ghi ngay sau lần đọc này (danh sách NCC; tiền tuần).
+        const kq = goi(may.role, `select coalesce(json_agg(x), '[]') from ${goiHam} x`), f = ten === "hh86_tien_tuan" ? may.chenTuan : may.chen; if (f) { f(); may[ten === "hh86_tien_tuan" ? "chenTuan" : "chen"] = null; } return kq; }
       may.ghi.push({ ten, than }); const mat = may.mat; may.mat = null;
       if (may.cho) await new Promise(r => setTimeout(r, may.cho));
       if (mat === "truoc") return { status: 502 };
       const kq = goi(may.role, `select ${goiHam}`); if (may.xong) may.xong();
       return mat === "sau" ? { status: 502 } : kq;
     }
-    if (ten === "suppliers" && pt === "GET") return goi(may.role, "select coalesce(json_agg(x), '[]') from (select id, name from public.suppliers) x");
-    if (ten === "supplier_moves" && pt === "GET") { const [a, b] = sp.getAll("moved_on").map(x => x.split(".")[1]);
-      ok("Danh sách tuần chỉ hỏi dòng trả tiền, hoàn tiền trong tuần", sp.get("kind") === "in.(payment,refund)" && sp.getAll("moved_on").join() === `gte.${a},lte.${b}`, sp.toString());
-      return goi(may.role, `select coalesce(json_agg(x), '[]') from (select id, supplier_id, moved_on, kind, amount, method, for_id from public.supplier_moves where kind in ('payment', 'refund') and moved_on between '${a}' and '${b}') x`); }
     if (ten === "cash_checks" && pt === "GET") return goi(may.role, "select coalesce(json_agg(x order by created_at desc), '[]') from public.cash_checks x");
-    if (ten === "cash_checks" && pt === "POST") { const kq = goi(may.role, `with x as (insert into public.cash_checks (week_start, transfer_actual, cash_actual, note) values (${[than.week_start, than.transfer_actual, than.cash_actual, than.note].map(js).join(", ")}) returning id) select json_build_object('id', id) from x`);
+    if (ten === "cash_checks" && pt === "POST") { const kq = goi(may.role, `with x as (insert into public.cash_checks (week_start, transfer_actual, cash_actual, note) values (${[than.week_start, than.transfer_actual, than.cash_actual, than.note].map(js).join(", ")}) returning *) select to_json(x) from x`);
       return kq.status === 200 ? { status: 201, json: kq.json } : kq; }
     return null;
   };
@@ -44,7 +45,7 @@ const tien = s => { const n = Number(s.replace(/[^\d]/g, "")); return /−|-|tr�
 const XAU = /\[object|undefined|\bnull\b|NaN|\b(?:ncc|pend|dup|error|common|recon|late)\.[A-Za-z_.]+/;
 
 async function moMan(browser, may, w = 390, h = 844) {
-  may.ghi = []; const pg = await mo(browser, PORT, w, h, { role: may.role, nut: nut(may), dpr: ANH ? 2 : 1 });
+  may.ghi = []; const pg = await mo(browser, PORT, w, h, { role: may.role, nut: nut(may), han: may.han, dpr: ANH ? 2 : 1 });
   pg.vao = async () => { await pg.click('.tab[data-screen="report"]'); await pg.click('#report-tools [data-go="ncc"]'); await pg.waitForSelector("#ncc-body [data-nc-total], #ncc-body [data-nc-debt]"); await pg.yen(); };
   pg.yen = () => pg.waitForFunction(() => !/Đang tải|Đang lưu|Đang gửi/.test(document.getElementById("ncc-body").innerText));
   pg.chon = async ten => { if (await pg.co("[data-nc-debt]") && await pg.chu("#ncc-body .card-name") === ten) return; await pg.click(`#ncc-body [data-nc-sel]:has-text("${ten}")`); await pg.waitForSelector("[data-nc-rows], [data-nc-empty]"); await pg.yen(); };
@@ -78,8 +79,8 @@ async function moMan(browser, may, w = 390, h = 844) {
     ok("Sổ trống: tổng nợ 0, có nút thêm", tien(await pg.chu("[data-nc-total]")) === 0 && await pg.co("[data-nc-empty]") && await pg.co('[data-nc-open="new"]')); await pg.xem("trong");
     await pg.click('[data-nc-open="new"]'); await pg.luu();
     ok("Thiếu tên: báo, không gửi", /Nhập tên/.test(await pg.chu("[data-nc-error]")) && !may.ghi.length);
-    await pg.fill("#nc-name", "Xưởng giả Một"); await pg.fill("#nc-phone", "0900 000 101"); await pg.fill("#nc-on", ad(today, -40)); await pg.fill("#nc-amount", "3000000"); await pg.luu();
-    ok("Có nợ sẵn mà thiếu bằng chứng: báo, không gửi, giữ nội dung", /bằng chứng/.test(await pg.chu("[data-nc-error]")) && !may.ghi.length && await pg.inputValue("#nc-name") === "Xưởng giả Một" && await pg.$eval("#nc-amount", e => e.value) === "3000000");
+    await pg.fill("#ncc-name", "Xưởng giả Một"); await pg.fill("#ncc-phone", "0900 000 101"); await pg.fill("#nc-on", ad(today, -40)); await pg.fill("#nc-amount", "3000000"); await pg.luu();
+    ok("Có nợ sẵn mà thiếu bằng chứng: báo, không gửi, giữ nội dung", /bằng chứng/.test(await pg.chu("[data-nc-error]")) && !may.ghi.length && await pg.inputValue("#ncc-name") === "Xưởng giả Một" && await pg.$eval("#nc-amount", e => e.value) === "3000000");
     ok("Ô tiền hiện dấu chấm", await pg.inputValue("#nc-amount") === "3.000.000", await pg.inputValue("#nc-amount"));
     await pg.fill("#nc-note", "Giấy xác nhận giả"); await pg.xem("them"); await pg.luu();
     ok("Lưu xong mở luôn NCC vừa thêm, nợ 3.000.000", tien(await pg.chu("[data-nc-debt]")) === 3000000 && /Đã ghi: thêm nhà cung cấp/.test(await pg.chu("[data-nc-notice]"))); await pg.khop("Sau khi thêm");
@@ -142,7 +143,7 @@ async function moMan(browser, may, w = 390, h = 844) {
     ok("Nhập lại đầu kỳ là trả trước: số nợ hiện 'Trả trước'", /Trả trước/.test(await pg.chu("[data-nc-debt]"))); await pg.khop("Đầu kỳ trả trước");
 
     // NCC thứ hai, lô chờ giá; tổng nợ chỉ cộng nơi đang nợ, tiền trả trước ghi riêng.
-    await pg.click("[data-nc-back]"); await pg.yen(); await pg.click('[data-nc-open="new"]'); await pg.fill("#nc-name", "Xưởng giả Hai"); await pg.fill("#nc-on", ad(today, -30)); await pg.fill("#nc-amount", "700000"); await pg.fill("#nc-note", "Giả"); await pg.luu();
+    await pg.click("[data-nc-back]"); await pg.yen(); await pg.click('[data-nc-open="new"]'); await pg.fill("#ncc-name", "Xưởng giả Hai"); await pg.fill("#nc-on", ad(today, -30)); await pg.fill("#nc-amount", "700000"); await pg.fill("#nc-note", "Giả"); await pg.luu();
     q(`insert into public.products (sku, name, base_unit) values ('N-1', 'Hàng giả', 'kg'), ('N-2', 'Hàng giả hai', 'kg'); insert into public.customer_groups (code, name, default_cycle_days, default_pay_days) values ('g', 'Nhóm giả', 7, 7);
       insert into public.customers (id, code, name, group_code, owner_id, phone, status) values ('${DON}', 'N-01', 'Khách giả', 'g', '${U}', '0900 000 001', 'active');`); const s2 = q("select id from public.suppliers where name = 'Xưởng giả Hai'");
     const kho = s => { const r = goi("owner", s); if (r.status !== 200) throw new Error(JSON.stringify(r.json)); return r.json; };
@@ -162,7 +163,7 @@ async function moMan(browser, may, w = 390, h = 844) {
     may.hongDoc = false; await pg.click("[data-nc-reload]"); await pg.yen(); ok("Bấm Tải lại: hiện số mới 1.100.000", tien(await pg.chu("[data-nc-debt]")) === 1100000);
     may.hongDoc = true; await pg.click("[data-nc-back]"); await pg.yen(); ok("Mở danh sách mà không tải được: báo, không hiện số cũ", /Chưa tải được/.test(await pg.chu("[data-nc-loaderr]")) && !await pg.co("[data-nc-total]")); may.hongDoc = false; await pg.click("[data-nc-reload]"); await pg.yen(); await pg.chon("Xưởng giả Hai");
     // Máy chủ từ chối: báo bằng tiếng Việt, giữ nội dung, lần sau là mã mới.
-    await pg.click("[data-nc-back]"); await pg.yen(); await pg.click('[data-nc-open="new"]'); await pg.fill("#nc-name", " xưởng GIẢ hai "); await pg.luu(); ok("Trùng tên: báo rõ, giữ ô", /Đã có nhà cung cấp tên này/.test(await pg.chu("[data-nc-error]")) && await pg.inputValue("#nc-name") !== ""); const m1 = may.ghi.at(-1).than.p_op;
+    await pg.click("[data-nc-back]"); await pg.yen(); await pg.click('[data-nc-open="new"]'); await pg.fill("#ncc-name", " xưởng GIẢ hai "); await pg.luu(); ok("Trùng tên: báo rõ, giữ ô", /Đã có nhà cung cấp tên này/.test(await pg.chu("[data-nc-error]")) && await pg.inputValue("#ncc-name") !== ""); const m1 = may.ghi.at(-1).than.p_op;
     await pg.luu(); ok("Bấm lại sau khi bị từ chối: mã lần ghi mới", may.ghi.at(-1).than.p_op !== m1); await pg.click("[data-nc-cancel]");
 
     // ---------- 2. Đối chiếu tiền tuần ----------
@@ -181,8 +182,45 @@ async function moMan(browser, may, w = 390, h = 844) {
 
     // ---------- 3. Hai máy cùng trả ----------
     { const a = { role: "owner" }, b = { role: "owner" }, pa = await moMan(browser, a), pb = await moMan(browser, b); for (const p of [pa, pb]) { await p.vao(); await p.chon("Xưởng giả Hai"); await p.click('[data-nc-open="pay"]'); await p.fill("#nc-amount", "123000"); await p.click('[data-nc-method="cash"]'); }
-      const n = soDong(); await pa.luu(); await pb.click("[data-nc-save]"); await pb.waitForSelector("#dup-ask"); await pb.click("[data-dup-no]"); await pb.yen();
+      const n = soDong(); await pa.luu(); await pb.luu(); ok("Máy thứ hai: số nợ đã đổi, chưa ghi gì, báo kiểm lại", soDong() === n + 1 && /vừa thay đổi/.test(await pb.chu("[data-nc-error]")));
+      await pb.click("[data-nc-save]"); await pb.waitForSelector("#dup-ask"); await pb.click("[data-dup-no]"); await pb.yen();
       ok("Máy thứ hai trả cùng số tiền: được hỏi, không ghi trùng, thấy số mới", soDong() === n + 1 && await pa.chu("[data-nc-debt]") === await pb.chu("[data-nc-debt]")); await pa.close(); await pb.close(); }
+
+    // ---------- 3b. Codex soát a378963 (22/12/2026): mỗi mục một bài ----------
+    { const m = { role: "owner" }, p = await moMan(browser, m), id = n => `20000000-0000-0000-0000-0000000000${n}`, moi = () => q("select gen_random_uuid()"); await p.vao();
+      // Mục 9: ô của màn này không trùng mã với ô "Thêm khách mới".
+      await p.click('[data-nc-open="new"]'); const trung = await p.evaluate(() => [...document.querySelectorAll("[id]")].map(e => e.id).filter((x, i, a) => a.indexOf(x) !== i)); ok("Mục 9: không ô nào trùng mã trên trang", !trung.length, trung); await p.click("[data-nc-cancel]");
+      kho(`select public.hh86_ncc_them('${moi()}', 'Xưởng giả Ba', null, private.vn_today(), 0)`); const s3 = q("select id from public.suppliers where name = 'Xưởng giả Ba'"), no3 = () => Number(q(`select private.supplier_balance('${s3}')`));
+      // Mục 3: giao thẳng 4 kg giá 400.000, thật ra 1 kg là sản phẩm chưa theo dõi kho.
+      q("insert into public.products (sku, name, base_unit) values ('N-9', 'Hàng chưa theo dõi kho giả', 'kg')"); ghi(`insert into public.orders (id, customer_id, status, delivery_on) values ('${id(31)}', '${DON}', 'confirmed', private.vn_today())`);
+      ghi(`insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values ('${id(31)}', '${id(31)}', 'N-1', 4, 500000, 'manual')`); kho(`select public.hh86_kho_giao_thang(gen_random_uuid(), '${id(31)}', '[{"line_id":"${id(31)}","cost":400000,"supplier_id":"${s3}"}]')`);
+      ghi(`insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values ('${id(31)}', 'wrong_item', 'N-1', 500000, -1, 'Giả', 'approved'), ('${id(31)}', 'wrong_item', 'N-9', 450000, 1, 'Giả', 'approved')`);
+      await p.vao(); await p.chon("Xưởng giả Ba"); const co = await p.co("[data-nc-items] [data-nc-price]"); ok("Mục 3: nợ 1.200.000 và hiện rõ 1 kg đang chờ giá, có nút Điền giá", tien(await p.chu("[data-nc-debt]")) === 1200000 && co && /1 kg/.test(await p.chu("[data-nc-items]")), await p.chu("#ncc-body"));
+      if (co) { await p.xem("chogia"); await p.click("[data-nc-items] [data-nc-price]"); await p.luu(); ok("… chưa nhập giá: báo, không gửi", /Nhập giá mua/.test(await p.chu("[data-nc-error]"))); await p.fill("#nc-amount", "300000"); await p.xem("diengia"); await p.luu();
+        ok("… điền 300.000: nợ đúng 1.500.000, hết chờ giá", tien(await p.chu("[data-nc-debt]")) === 1500000 && no3() === 1500000 && !await p.co("[data-nc-items]") && /Đã ghi: giá mua/.test(await p.chu("[data-nc-notice]")), await p.chu("#ncc-body")); await p.khop("Sau khi điền giá");
+        ok("… dòng đó không có nút Bỏ, có nút Sửa giá", !await p.co("[data-nc-void]") && await p.locator("[data-nc-price]").count() === 1); await p.click("[data-nc-price]"); await p.fill("#nc-amount", "0"); await p.luu(); ok("… sửa giá thiếu lý do: báo", /lý do/.test(await p.chu("[data-nc-error]")));
+        await p.fill("#nc-note", "Xưởng không tính tiền (giả)"); await p.luu(); ok("… sửa về 0: nợ còn 1.200.000", tien(await p.chu("[data-nc-debt]")) === 1200000 && no3() === 1200000); await p.xem("suagia"); }
+      // Mục 4: mua ngoài kho, điều chỉnh ghi lần hai thì hỏi.
+      for (const [viec, dau] of [["goods", 1], ["up", 1], ["down", -1]]) { const lam = async () => { await p.click('[data-nc-open="add"]'); await p.selectOption("#nc-kind", viec); await p.fill("#nc-amount", "300000"); await p.fill("#nc-note", "Giả"); await p.click("[data-nc-save]"); };
+        await lam(); await p.yen(); const n = soDong(), t0 = no3(); await lam(); const hoi2 = await p.waitForSelector("#dup-ask", { timeout: 2500 }).then(() => true, () => false); const chu = hoi2 ? await p.chu("#dup-ask") : "";
+        ok(`Mục 4: ${viec} lần hai cùng số tiền: hỏi lại, chưa ghi`, hoi2 && soDong() === n && /300\.000/.test(chu) && !XAU.test(chu), chu); if (hoi2) { await p.click(viec === "goods" ? "[data-dup-yes]" : "[data-dup-no]"); await p.yen(); ok(`… ${viec}: chọn xong ghi đúng`, no3() === t0 + (viec === "goods" ? dau * 300000 : 0)); } else await p.yen(); }
+      // Mục 5: máy khác trả 300.000 đúng lúc màn đang đọc; rồi trả thêm lúc ô ghi đang mở.
+      kho(`select public.hh86_ncc_ghi('${moi()}', '${s3}', 'adjust', ${1000000 - no3()}, null, null, 'Về 1 triệu, giả')`); await p.click("[data-nc-back]"); await p.yen();
+      m.chen = () => kho(`select public.hh86_ncc_ghi('${moi()}', '${s3}', 'payment', 300000, null, 'cash')`); await p.click('#ncc-body [data-nc-sel]:has-text("Xưởng giả Ba")'); await p.waitForSelector("[data-nc-rows]"); await p.yen();
+      ok("Mục 5: số nợ ở đầu màn = số dư dòng cuối của sổ (700.000)", tien(await p.chu("[data-nc-debt]")) === 700000 && tien(await p.chu("[data-nc-row] [data-nc-after]")) === 700000, [await p.chu("[data-nc-debt]"), await p.chu("[data-nc-row] [data-nc-after]")]);
+      await p.click('[data-nc-open="pay"]'); await p.click("[data-nc-all]"); await p.click('[data-nc-method="cash"]'); kho(`select public.hh86_ncc_ghi('${moi()}', '${s3}', 'payment', 100000, null, 'cash')`); let n5 = soDong(); await p.luu();
+      ok("… nợ đổi lúc đang mở ô: không ghi, báo rõ, giữ ô, hiện số mới và phần trả dư", soDong() === n5 && /vừa thay đổi/.test(await p.chu("[data-nc-error]").catch(() => "")) && tien(await p.chu("[data-nc-debt]")) === 600000 && await p.co("#nc-over") && /trả trước/.test(await p.chu("#nc-over")), await p.chu("#ncc-body"));
+      if (await p.co("[data-nc-all]")) { await p.xem("nodoi"); await p.click("[data-nc-all]"); await p.luu(); } ok("… bấm Trả hết lại: ghi 600.000, còn 0", no3() === 0 && soDong() === n5 + 1, no3());
+      // Mục 6: máy khác trả NCC trong lúc đang đối chiếu.
+      m.chenTuan = () => kho(`select public.hh86_ncc_ghi('${moi()}', '${s3}', 'payment', 41000, null, 'transfer')`); await p.click('.tab[data-screen="report"]'); await p.click('#report-tools [data-go="recon"]'); await p.waitForSelector("[data-rc-ncc]", { state: "attached" });
+      const ds6 = (await p.$$eval("[data-rc-ncc] li b", es => es.map(e => e.textContent))).reduce((x, y) => x + tien(y), 0), t6 = tien(await p.chu("[data-rc-ncct]")), c6 = tien(await p.chu("[data-rc-nccc]")); ok("Mục 6: danh sách và hai tổng cùng một lần đọc", ds6 === t6 + c6, [ds6, t6, c6]);
+      await p.fill("#rc-transfer", String(tien(await p.chu("#rc-sum-t")))); await p.fill("#rc-cash", String(tien(await p.chu("#rc-sum-c")))); ok("… trên màn đang khớp", (await p.chu("#rc-diff")).match(/khớp/g).length === 2);
+      await p.fill("#rc-note", "Giả").catch(() => null); await p.click("#rc-save"); await p.waitForFunction(() => /Đã lưu/.test(document.getElementById("rc-cash-body").innerText)); const c = await p.chu("#rc-cash-body"); ok("… lúc lưu số đã khác: báo CÒN LỆCH theo số máy chủ, không báo khớp", /CÒN LỆCH/.test(c) && !/Đã lưu: khớp/.test(c) && !XAU.test(c), c.slice(0, 400));
+      ok("Không lỗi trang (Codex)", !p.loi.length, p.loi); await p.close(); }
+    // Mục 7: app mở từ hôm trước, nay sang ngày mới (chỉ xem ô ngày, không ghi).
+    { const m = { role: "owner", han: 3 * 86400 }, p = await moMan(browser, m); await p.click('.tab[data-screen="order"]'); const nay = await p.inputValue("#delivery-date"), mai = ad(today, 1); await p.click('.tab[data-screen="customers"]'); await p.clock.setFixedTime(new Date(`${mai}T01:00:00Z`));
+      await p.click('.tab[data-screen="order"]'); ok("Mục 7: đơn mới lấy ngày giao là ngày mới", nay === today && await p.inputValue("#delivery-date") === mai, [nay, await p.inputValue("#delivery-date"), mai]);
+      await p.vao(); await p.chon("Xưởng giả Ba"); await p.click('[data-nc-open="pay"]'); ok("… ô ngày trả tiền: mặc định và ngày muộn nhất là ngày mới", await p.inputValue("#nc-on") === mai && await p.getAttribute("#nc-on", "max") === mai, [await p.inputValue("#nc-on"), await p.getAttribute("#nc-on", "max")]); await p.close(); }
 
     // ---------- 4. Vai khác, máy tính ----------
     { const m = { role: "accountant" }, p = await moMan(browser, m); await p.vao(); ok("Kế toán: xem được, không có nút ghi", await p.co("[data-nc-viewonly]") && await p.co("[data-nc-sel]") && !await p.co("[data-nc-open]")); await p.chon("Xưởng giả Hai");

@@ -94,6 +94,7 @@ insert into t.expected values
   ('stock_moves', 'authenticated', 'SELECT'),
   ('stock_products', 'authenticated', 'SELECT'),
   ('stock_reviews', 'authenticated', 'SELECT'),
+  ('supplier_items', 'authenticated', 'SELECT'),
   ('supplier_moves', 'authenticated', 'SELECT'),
   ('suppliers', 'authenticated', 'SELECT');
 create table t.actual as

@@ -46,13 +46,18 @@ grant execute on function private.week_cash(date) to authenticated;
 
 create function public.hh86_tien_tuan(ws date)
 returns table (pay_transfer bigint, pay_cash bigint, deposit_transfer bigint, deposit_cash bigint,
-               refund_transfer bigint, refund_cash bigint, ship_transfer bigint, ship_cash bigint, supplier_transfer bigint, supplier_cash bigint)
+               refund_transfer bigint, refund_cash bigint, ship_transfer bigint, ship_cash bigint, supplier_transfer bigint, supplier_cash bigint, supplier_rows json)
 language plpgsql stable security definer set search_path = '' as $$
 begin
   if not private.has_role('owner', 'accountant') then
     raise exception 'HH86_FIELD_NOT_ALLOWED';
   end if;
-  return query select * from private.week_cash(ws);
+  -- supplier_rows: các lần trả NCC, NCC trả lại tiền trong tuần (bỏ dòng đã bỏ). Đọc cùng một lúc với hai tổng nên cộng lại luôn bằng nhau.
+  return query select w.*, (select coalesce(json_agg(json_build_object('id', m.id, 'moved_on', m.moved_on, 'kind', m.kind, 'amount', m.amount, 'method', m.method, 'name', s.name) order by m.moved_on, m.id), '[]')
+                              from public.supplier_moves m join public.suppliers s on s.id = m.supplier_id
+                             where m.kind in ('payment', 'refund') and m.moved_on between ws and ws + 6 and m.for_id is null
+                               and not exists (select 1 from public.supplier_moves v where v.for_id = m.id))
+                 from private.week_cash(ws) w;
 end $$;
 revoke all on function public.hh86_tien_tuan(date) from public, anon;
 grant execute on function public.hh86_tien_tuan(date) to authenticated;

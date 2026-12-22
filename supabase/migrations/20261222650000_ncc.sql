@@ -1,14 +1,16 @@
--- Công nợ nhà cung cấp (NCC), bước N1 (chủ DUYỆT 22/12/2026, thiết kế docs/cong-no-ncc.md): hai bảng mới, quyền xem, nợ đầu kỳ, ghi tay, trả tiền, bỏ dòng.
+-- Công nợ nhà cung cấp (NCC), bước N1 (chủ DUYỆT 22/12/2026, thiết kế docs/cong-no-ncc.md): ba bảng mới, quyền xem, nợ đầu kỳ, ghi tay, trả tiền, bỏ dòng.
 -- Nối với kho (nhập, giao thẳng, trả xưởng, sửa giá): file 20261222950000 (bước N2). Sao lưu: file 20261222700000.
 -- Tách hẳn khỏi khách hàng: không đọc, không ghi khoản phải thu, khoản thu, cọc, chi phí, lãi.
 --
 --   suppliers        NCC: tên, điện thoại, ngày bắt đầu, đang dùng hay ẩn.
 --   supplier_moves   sổ NCC. Còn nợ = tổng amount (cộng là mình nợ thêm). Số âm là mình đang trả trước. Không có ô nào chứa số nợ để sửa tay.
 --
+--   supplier_items   hàng NCC giao thẳng cho khách mà là sản phẩm chưa theo dõi kho (giao nhầm): số lượng, và giá chủ điền sau. Phần tính ở file 20261222950000.
+--
 --   hh86_ncc_them(op, tên, điện thoại, ngày bắt đầu, nợ đầu kỳ, ghi chú)   thêm NCC kèm nợ đầu kỳ (không nợ thì 0, trả trước thì số âm).
 --   hh86_ncc_dau_ky(op, ncc, số tiền, ghi chú)                             ghi lại nợ đầu kỳ sau khi đã bỏ dòng cũ ghi sai.
 --   hh86_ncc_sua(ncc, tên, điện thoại, đang dùng)                          sửa tên, điện thoại, ẩn hiện.
---   hh86_ncc_ghi(op, ncc, loại, số tiền, ngày, cách trả, ghi chú, dup_ok)  hàng nhận ngoài kho, trả tiền, NCC hoàn tiền, điều chỉnh.
+--   hh86_ncc_ghi(op, ncc, loại, số tiền, ngày, cách trả, ghi chú, dup_ok, số nợ đang hiện)  hàng nhận ngoài kho, trả tiền, NCC hoàn tiền, điều chỉnh.
 --   hh86_ncc_bo(op, dòng, lý do)                                          bỏ dòng ghi tay: thêm dòng đối ứng, dòng cũ giữ nguyên.
 --   hh86_ncc_xem(), hh86_ncc_so(ncc)                                       số nợ từng NCC; các dòng và số dư sau mỗi dòng.
 -- Chỉ CHỦ ghi; chủ, kế toán xem; bán hàng, marketing không thấy gì.
@@ -35,30 +37,60 @@ create table public.supplier_moves (
   for_id       bigint references public.supplier_moves (id),
   supplier_id  uuid not null references public.suppliers (id),
   moved_on     date not null,
-  kind         text not null check (kind in ('opening', 'goods', 'payment', 'refund', 'adjust', 'lot_in', 'lot_fix', 'lot_return', 'lot_price', 'lot_void')),
+  kind         text not null check (kind in ('opening', 'goods', 'payment', 'refund', 'adjust', 'lot_in', 'lot_fix', 'lot_return', 'lot_price', 'lot_void', 'item')),
   amount       bigint not null check (amount <> 0),
   method       text check (method in ('cash', 'transfer')),
   lot_id       uuid,
+  item_id      bigint,
   note         text check (length(note) <= 500),
   created_at   timestamptz not null default now(),
   created_by   uuid default auth.uid(),
   constraint supplier_moves_method check ((kind in ('payment', 'refund')) = (method is not null)),
   constraint supplier_moves_lot check ((kind like 'lot\_%') = (lot_id is not null)),
-  constraint supplier_moves_void check (for_id is null or lot_id is null)
+  constraint supplier_moves_item check ((kind = 'item') = (item_id is not null)),
+  constraint supplier_moves_void check (for_id is null or (lot_id is null and item_id is null))
 );
 comment on table public.supplier_moves is 'Sổ NCC. Còn nợ = tổng amount. Không sửa, không xóa; ghi sai thì bỏ dòng (thêm dòng đối ứng for_id).';
-comment on column public.supplier_moves.kind is 'opening nợ đầu kỳ; goods hàng nhận ngoài kho, sau này gồm nguyên liệu; payment trả tiền; refund NCC hoàn tiền; adjust điều chỉnh; lot_*: máy chủ ghi theo lô (nhận, sửa số nhận, trả xưởng, sửa giá, bỏ lần ghi kho).';
+comment on column public.supplier_moves.kind is 'opening nợ đầu kỳ; goods hàng nhận ngoài kho, sau này gồm nguyên liệu; payment trả tiền; refund NCC hoàn tiền; adjust điều chỉnh; lot_*: máy chủ ghi theo lô (nhận, sửa số nhận, trả xưởng, sửa giá, bỏ lần ghi kho); item: máy chủ ghi theo supplier_items.';
 create unique index supplier_moves_for_idx on public.supplier_moves (for_id) where for_id is not null;
 create index supplier_moves_supplier_idx on public.supplier_moves (supplier_id, moved_on, id);
 create index supplier_moves_op_idx on public.supplier_moves (op_id);
 create index supplier_moves_lot_idx on public.supplier_moves (lot_id) where lot_id is not null;
 create index supplier_moves_created_by_idx on public.supplier_moves (created_by);
 
+-- Codex soát a378963 mục 3 (22/12/2026): xưởng giao thẳng, giao nhầm sang sản phẩm CHƯA theo dõi kho thì không có lô nào để chờ giá.
+-- Mỗi dòng là một số lượng (theo một điều chỉnh của đơn) hoặc một lần điền giá. Nhóm theo (dòng đơn, lần giao, sản phẩm); dòng đầu của nhóm là gốc.
+create table public.supplier_items (
+  id             bigint generated always as identity primary key,
+  op_id          uuid not null unique,
+  op_hash        text not null,
+  root_id        bigint references public.supplier_items (id),
+  supplier_id    uuid not null references public.suppliers (id),
+  order_line_id  uuid not null references public.order_lines (id),
+  delivery_no    smallint not null,
+  sku            text not null references public.products (sku),
+  adjustment_id  uuid unique references public.order_adjustments (id),
+  qty            numeric(12, 3) check (qty <> 0),
+  unit_cost      bigint check (unit_cost >= 0),
+  note           text check (length(note) <= 500),
+  created_at     timestamptz not null default now(),
+  created_by     uuid default auth.uid(),
+  constraint supplier_items_one check ((qty is null) <> (unit_cost is null) and (qty is null) = (adjustment_id is null) and (qty is not null or root_id is not null))
+);
+comment on table public.supplier_items is 'Hàng NCC giao thẳng cho khách nhưng là sản phẩm chưa theo dõi kho (giao nhầm). Chưa điền giá thì hiện "chờ giá". Nợ = làm tròn(tổng qty × giá điền sau cùng). Không sửa, không xóa.';
+create unique index supplier_items_root_idx on public.supplier_items (order_line_id, delivery_no, sku) where root_id is null;
+create index supplier_items_group_idx on public.supplier_items (root_id) where root_id is not null;
+create index supplier_items_supplier_idx on public.supplier_items (supplier_id);
+create index supplier_items_sku_idx on public.supplier_items (sku);
+create index supplier_items_created_by_idx on public.supplier_items (created_by);
+alter table public.supplier_moves add constraint supplier_moves_item_fk foreign key (item_id) references public.supplier_items (id);
+create index supplier_moves_item_idx on public.supplier_moves (item_id) where item_id is not null;
+
 create or replace function private.supplier_locked() returns trigger
 language plpgsql set search_path = '' as $$
 begin
   -- NCC chỉ đổi được tên, điện thoại, ẩn hiện; dòng sổ thì không đổi được gì.
-  if tg_table_name = 'supplier_moves'
+  if tg_table_name <> 'suppliers'
      or to_jsonb(new) - array['name', 'phone', 'is_active'] <> to_jsonb(old) - array['name', 'phone', 'is_active'] then
     raise exception 'HH86_NCC_LOCKED' using hint = 'Không sửa dòng đã ghi trong sổ NCC. Ghi sai thì bỏ dòng rồi ghi lại.';
   end if;
@@ -68,7 +100,7 @@ end $$;
 do $$
 declare t text;
 begin
-  foreach t in array array['suppliers', 'supplier_moves'] loop
+  foreach t in array array['suppliers', 'supplier_moves', 'supplier_items'] loop
     execute format('create trigger a_block_delete before delete on public.%I for each row execute function private.block_delete()', t);
     execute format('create trigger a_block_truncate before truncate on public.%I for each statement execute function private.block_delete()', t);
     execute format('create trigger a_locked before update on public.%I for each row execute function private.supplier_locked()', t);
@@ -98,7 +130,8 @@ begin
   end if;
   perform pg_advisory_xact_lock(hashtext('hh86_req_id'), hashtext(p_op::text));
   select x.op_hash into h from (select s.op_hash from public.suppliers s where s.op_id = p_op
-                                union all select m.op_hash from public.supplier_moves m where m.op_id = p_op) x limit 1;
+                                union all select m.op_hash from public.supplier_moves m where m.op_id = p_op
+                                union all select i.op_hash from public.supplier_items i where i.op_id = p_op) x limit 1;
   if h is null then
     return false;
   end if;
@@ -211,11 +244,12 @@ end $$;
 --   goods    hàng nhận của sản phẩm chưa theo dõi kho, nguyên liệu: tăng nợ; bắt buộc ghi chú.
 --   payment  trả tiền NCC: giảm nợ.   refund  NCC hoàn tiền lại: tăng nợ.   Hai loại này bắt buộc cách trả; số tiền gửi lên luôn dương.
 --   adjust   NCC bớt (số âm), tính thêm (số dương); bắt buộc lý do.
--- Trả tiền cùng NCC, cùng ngày, cùng số tiền với một dòng còn hiệu lực: HH86_NGHI_TRUNG, app hỏi lại rồi gửi cùng mã với p_dup_ok = true.
+-- Cùng NCC, cùng loại, cùng ngày, cùng số tiền (cùng dấu) với một dòng còn hiệu lực: HH86_NGHI_TRUNG, app hỏi lại rồi gửi cùng mã với p_dup_ok = true.
+-- p_seen: số còn nợ app đang hiện lúc chủ bấm trả tiền. Khác số trong sổ thì không ghi (HH86_NCC_CHANGED kèm số mới), app hiện số mới rồi hỏi lại.
 create or replace function public.hh86_ncc_ghi(p_op uuid, p_supplier uuid, p_kind text, p_amount bigint, p_on date default null, p_method text default null,
-                                               p_note text default null, p_dup_ok boolean default false) returns json
+                                               p_note text default null, p_dup_ok boolean default false, p_seen bigint default null) returns json
 language plpgsql security definer set search_path = '' as $$
-declare h text := private.supplier_hash('ghi', p_supplier::text, p_kind, p_amount::text, p_on::text, p_method, p_note); s public.suppliers; d date; a bigint; nt text; old public.supplier_moves;
+declare h text := private.supplier_hash('ghi', p_supplier::text, p_kind, p_amount::text, p_on::text, p_method, p_note); s public.suppliers; d date; a bigint; nt text; old public.supplier_moves; bal bigint;
 begin
   if private.supplier_begin(p_op, h) then return private.supplier_result(p_op, p_supplier, true); end if;
   if p_kind is null or p_kind not in ('goods', 'payment', 'refund', 'adjust') then
@@ -234,11 +268,17 @@ begin
   end if;
   nt := private.supplier_text(p_note, 500, case when p_kind in ('goods', 'adjust') then 'HH86_NCC_REASON' end);
   a := case when p_kind = 'payment' then -p_amount else p_amount end;
-  if p_kind in ('payment', 'refund') and not coalesce(p_dup_ok, false) then
+  if p_kind = 'payment' and p_seen is not null then
+    bal := private.supplier_balance(p_supplier);
+    if bal <> p_seen then
+      raise exception 'HH86_NCC_CHANGED' using detail = json_build_object('con_no', bal)::text;
+    end if;
+  end if;
+  if not coalesce(p_dup_ok, false) then
     select * into old from public.supplier_moves m where m.supplier_id = p_supplier and m.kind = p_kind and m.moved_on = d and m.amount = a and m.for_id is null
        and not exists (select 1 from public.supplier_moves v where v.for_id = m.id) order by m.id desc limit 1;
     if found then
-      raise exception 'HH86_NGHI_TRUNG' using detail = json_build_object('id', old.id, 'at', old.created_at, 'amount', p_amount, 'kind', p_kind, 'method', old.method)::text;
+      raise exception 'HH86_NGHI_TRUNG' using detail = json_build_object('id', old.id, 'at', old.created_at, 'amount', abs(p_amount), 'kind', p_kind, 'method', old.method)::text;
     end if;
   end if;
   insert into public.supplier_moves (op_id, op_hash, supplier_id, moved_on, kind, amount, method, note) values (p_op, h, p_supplier, d, p_kind, a, p_method, nt);
@@ -257,7 +297,7 @@ begin
   if m.id is null or m.for_id is not null then
     raise exception 'HH86_NCC_MOVE';
   end if;
-  if m.lot_id is not null then
+  if m.lot_id is not null or m.item_id is not null then
     raise exception 'HH86_NCC_FROM_STOCK';
   end if;
   perform private.supplier_lock(m.supplier_id);
@@ -281,13 +321,13 @@ begin
 end $$;
 
 create or replace function public.hh86_ncc_so(p_supplier uuid)
-returns table (id bigint, moved_on date, kind text, amount bigint, so_du bigint, method text, lot_id uuid, note text, for_id bigint, da_bo boolean, created_at timestamptz, created_by uuid)
+returns table (id bigint, moved_on date, kind text, amount bigint, so_du bigint, method text, lot_id uuid, item_id bigint, note text, for_id bigint, da_bo boolean, created_at timestamptz, created_by uuid)
 language plpgsql stable security definer set search_path = '' as $$
 begin
   if not private.has_role('owner', 'accountant') then
     raise exception 'HH86_NOT_ALLOWED' using errcode = '42501';
   end if;
-  return query select m.id, m.moved_on, m.kind, m.amount, (sum(m.amount) over (order by m.moved_on, m.id))::bigint, m.method, m.lot_id, m.note, m.for_id,
+  return query select m.id, m.moved_on, m.kind, m.amount, (sum(m.amount) over (order by m.moved_on, m.id))::bigint, m.method, m.lot_id, m.item_id, m.note, m.for_id,
                       exists (select 1 from public.supplier_moves v where v.for_id = m.id), m.created_at, m.created_by
                  from public.supplier_moves m where m.supplier_id = p_supplier order by m.moved_on, m.id;
 end $$;

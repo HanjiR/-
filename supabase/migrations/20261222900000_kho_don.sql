@@ -93,7 +93,10 @@ begin
   no := private.stock_delivery_no(p_order);
   for l in select ln.id, ln.sku, ln.qty_ordered, coalesce(o.delivery_on, private.vn_today()) >= s.started_on as tinh
              from public.order_lines ln join public.orders o on o.id = ln.order_id join public.stock_products s on s.sku = ln.sku
-            where ln.order_id = p_order and ln.removed_at is null order by ln.sku collate "C", ln.created_at, ln.id loop
+            where ln.order_id = p_order and ln.removed_at is null
+            -- Dòng giao thẳng trừ trước: lô của nó đã vào sổ, để sau thì dòng khác cùng sản phẩm lấy mất (Codex soát a378963 mục 2).
+            order by exists (select 1 from public.stock_lots x where x.order_line_id = ln.id and x.delivery_no = no and x.source = 'direct') desc,
+                     ln.sku collate "C", ln.created_at, ln.id loop
     select x.id into d from public.stock_lots x where x.order_line_id = l.id and x.delivery_no = no and x.source = 'direct';
     if d is not null then
       -- Giao thẳng từ xưởng: đúng lô của dòng này.
