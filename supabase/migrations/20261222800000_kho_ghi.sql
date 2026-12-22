@@ -4,6 +4,8 @@
 --   hh86_kho_nhap_lo(op, sku, qty, cost, …)     nhập một lô.
 --   hh86_kho_vay(op, sku, qty, party, …)        vay hàng: thành một lô riêng, ghi vay của ai; giá vốn không bắt buộc.
 --   hh86_kho_tra_vay(op, lot, qty, note)        trả hàng vay, theo từng lần vay; không trả quá số còn nợ.
+--   hh86_kho_tra_xuong(op, lot, qty, reason)    trả hàng cho xưởng, đúng lô đã chọn; bắt buộc lý do.
+--   hh86_kho_chuyen_loai(op, from, to, qty, note)  trừ loại này, cộng loại kia trong một lần ghi; giá vốn từng lô đi theo.
 --   hh86_kho_xuat_khac(op, kind, sku, qty, reason)  hỏng, biếu, hàng mẫu; bắt buộc lý do.
 --   hh86_kho_kiem_dem(op, rows, note)           kiểm đếm nhiều sản phẩm một lần: [{"sku","counted","seen"}]; seen = số tồn màn hình đang hiện.
 --   hh86_kho_sua_gia_lo(op, lot, cost, note)    ghi giá vốn mới cho lô (không đụng giá vốn trên đơn).
@@ -127,6 +129,28 @@ begin
   if need > 0 then
     insert into public.stock_moves (op_id, op_hash, kind, moved_on, sku, lot_id, qty, reason, borrow_lot_id)
     values (p_op, p_hash, p_kind, private.vn_today(), p_sku, null, -need, p_reason, p_borrow_lot);
+  end if;
+end $$;
+
+-- Làm cho một lô có đủ p_need: trả bớt phần các lần xuất khác đang giữ ở lô này về "nợ lô" (lần mới nhất trước); nơi gọi sẽ gán lô khác.
+-- Không đụng lần trả xưởng và chuyển loại: hai loại đó gắn với đúng lô, đúng giá. Không đủ thì từ chối.
+create or replace function private.stock_free(p_op uuid, p_hash text, p_sku text, p_lot uuid, p_need numeric) returns void
+language plpgsql security definer set search_path = '' as $$
+declare con numeric; g record; x numeric;
+begin
+  select coalesce(sum(m.qty), 0) into con from public.stock_moves m where m.lot_id = p_lot;
+  for g in select coalesce(m.for_op, m.op_id) as op, sum(m.qty) as q from public.stock_moves m
+            where m.lot_id = p_lot group by 1 having sum(m.qty) < 0 order by max(m.id) desc loop
+    exit when con >= p_need;
+    continue when exists (select 1 from public.stock_moves k where k.op_id = g.op and k.for_op is null and k.kind in ('supplier_return', 'transfer_out'));
+    x := least(-g.q, p_need - con);
+    insert into public.stock_moves (op_id, op_hash, for_op, kind, moved_on, sku, lot_id, qty) values
+      (p_op, p_hash, g.op, 'assign', private.vn_today(), p_sku, p_lot, x),
+      (p_op, p_hash, g.op, 'assign', private.vn_today(), p_sku, null, -x);
+    con := con + x;
+  end loop;
+  if con < p_need then
+    raise exception 'HH86_STOCK_LOT_USED';
   end if;
 end $$;
 
@@ -279,6 +303,67 @@ begin
   return private.stock_result(p_op, false);
 end $$;
 
+-- 4b. Trả hàng cho xưởng: trừ đúng lô đã chọn. Nếu sổ đang ghi lô đó đã xuất bớt cho việc khác thì việc kia chuyển sang lô khác,
+-- vì hàng trả đi thật là của lô này. Không trả quá số đã nhận của lô.
+create or replace function public.hh86_kho_tra_xuong(p_op uuid, p_lot uuid, p_qty numeric, p_reason text) returns json
+language plpgsql security definer set search_path = '' as $$
+declare h text := private.stock_hash('tra_xuong', p_lot::text, trim_scale(p_qty)::text, p_reason); l public.stock_lots; r text;
+begin
+  if private.stock_begin(p_op, h) then return private.stock_result(p_op, true); end if;
+  r := private.stock_text(p_reason, 500, 'HH86_STOCK_REASON');
+  -- Hàng vay thì dùng hh86_kho_tra_vay.
+  select * into l from public.stock_lots x where x.id = p_lot and x.source in ('opening', 'purchase');
+  if not found then
+    raise exception 'HH86_STOCK_LOT';
+  end if;
+  perform private.stock_lock(l.sku);
+  perform private.stock_qty_check(l.sku, p_qty);
+  perform private.stock_free(p_op, h, l.sku, p_lot, p_qty);
+  insert into public.stock_moves (op_id, op_hash, kind, moved_on, sku, lot_id, qty, reason)
+  values (p_op, h, 'supplier_return', private.vn_today(), l.sku, p_lot, -p_qty, r);
+  perform private.stock_fill(p_op, h, l.sku);
+  return private.stock_result(p_op, false);
+end $$;
+
+-- 4c. Chuyển loại: lấy lô cũ trước của loại này; mỗi lô nguồn thành một lô bên loại kia, giữ ngày nhập, hạn dùng, giá vốn.
+-- Hai loại phải cùng đơn vị. Không chuyển quá số đang có: phần thiếu không có lô nên không có giá vốn để đi theo.
+create or replace function public.hh86_kho_chuyen_loai(p_op uuid, p_from text, p_to text, p_qty numeric, p_note text default null) returns json
+language plpgsql security definer set search_path = '' as $$
+declare h text := private.stock_hash('chuyen', p_from, p_to, trim_scale(p_qty)::text, p_note); nt text; k text; l record; need numeric := p_qty; x numeric;
+        td date := private.vn_today(); lid uuid; c bigint;
+begin
+  if private.stock_begin(p_op, h) then return private.stock_result(p_op, true); end if;
+  nt := private.stock_text(p_note, 500, null);
+  if p_from is null or p_to is null or p_from = p_to then
+    raise exception 'HH86_STOCK_SKU';
+  end if;
+  for k in select u from unnest(array[p_from, p_to]) u order by u collate "C" loop
+    perform private.stock_lock(k);
+  end loop;
+  if (select count(distinct p.base_unit) from public.products p where p.sku in (p_from, p_to)) <> 1 then
+    raise exception 'HH86_STOCK_UNIT';
+  end if;
+  perform private.stock_qty_check(p_from, p_qty);
+  if p_qty > private.stock_balance(p_from) then
+    raise exception 'HH86_STOCK_NOT_ENOUGH';
+  end if;
+  for l in select o.lot_id, o.con, s.received_on, s.expires_on from private.stock_open_lots(p_from) with ordinality o(lot_id, con, tt)
+             join public.stock_lots s on s.id = o.lot_id order by o.tt loop
+    exit when need = 0;
+    x := least(need, l.con);
+    insert into public.stock_moves (op_id, op_hash, kind, moved_on, sku, lot_id, qty, reason) values (p_op, h, 'transfer_out', td, p_from, l.lot_id, -x, nt);
+    insert into public.stock_lots (sku, source, received_on, expires_on, note) values (p_to, 'transfer', l.received_on, l.expires_on, nt) returning id into lid;
+    select lc.unit_cost into c from public.stock_lot_costs lc where lc.lot_id = l.lot_id order by lc.id desc limit 1;
+    if found then
+      insert into public.stock_lot_costs (lot_id, unit_cost, op_id, op_hash) values (lid, c, p_op, h);
+    end if;
+    insert into public.stock_moves (op_id, op_hash, kind, moved_on, sku, lot_id, qty, reason) values (p_op, h, 'transfer_in', td, p_to, lid, x, nt);
+    need := need - x;
+  end loop;
+  perform private.stock_fill(p_op, h, p_to);
+  return private.stock_result(p_op, false);
+end $$;
+
 -- 5. Kiểm đếm --------------------------------------------------------------------------------------------------------
 -- Khớp cũng ghi một dòng (qty = 0) để biết đã đếm. Thiếu: trừ lô cũ trước. Dư: cộng vào lô mới nhất; chưa có lô nào thì tạo lô "dư lúc đếm"
 -- chưa có giá vốn. Số tồn đã đổi so với lúc màn hình hiện thì không ghi gì (HH86_STOCK_CHANGED), để không chốt nhầm chênh lệch.
@@ -308,7 +393,7 @@ begin
     elsif d > 0 then
       -- Không cộng vào lô đã bỏ.
       select l.id into lid from public.stock_lots l where l.sku = r.sku
-         and (l.source = 'count' or (select sum(m.qty) from public.stock_moves m where m.lot_id = l.id and m.kind in ('opening', 'purchase', 'borrow_in')) > 0)
+         and (l.source = 'count' or (select sum(m.qty) from public.stock_moves m where m.lot_id = l.id and m.kind in ('opening', 'purchase', 'borrow_in', 'transfer_in')) > 0)
        order by l.received_on desc, l.seq desc limit 1;
       if lid is null then
         insert into public.stock_lots (sku, source, received_on) values (r.sku, 'count', td) returning id into lid;
@@ -343,53 +428,52 @@ end $$;
 
 -- 7. Bỏ một lần ghi ---------------------------------------------------------------------------------------------------
 -- Không bỏ được: tồn đầu kỳ và kiểm đếm (sai số thì đếm lại, sai giá thì sửa giá lô); lần ghi trước lần đếm gần nhất
--- (số đếm đã bù phần sai rồi, bỏ nữa là bù hai lần); lần vay đã trả một phần (bỏ lần trả trước).
+-- (số đếm đã bù phần sai rồi, bỏ nữa là bù hai lần); lần vay đã trả một phần (bỏ lần trả trước); lần nhập mà lô đã trả xưởng
+-- hoặc chuyển loại (bỏ lần đó trước). Chuyển loại thì bỏ cả hai vế.
 create or replace function public.hh86_kho_bo(p_op uuid, p_target uuid, p_reason text) returns json
 language plpgsql security definer set search_path = '' as $$
-declare h text := private.stock_hash('bo', p_target::text, p_reason); r text; t record; lot uuid; con numeric; g record; x numeric; td date := private.vn_today();
+declare h text := private.stock_hash('bo', p_target::text, p_reason); r text; mid bigint; ks text[]; sks text[]; k text; b record; g record; td date := private.vn_today();
 begin
   if private.stock_begin(p_op, h) then return private.stock_result(p_op, true); end if;
   r := private.stock_text(p_reason, 500, 'HH86_STOCK_REASON');
   -- Dòng gốc của lần ghi (không tính dòng gán lô, dòng đối ứng).
-  select m.kind, m.sku, sum(m.qty) as q, max(m.id) as mid, min(m.borrow_lot_id::text)::uuid as blot into t
-    from public.stock_moves m where m.op_id = p_target and m.for_op is null group by m.kind, m.sku limit 1;
-  if not found then
+  select max(m.id), array_agg(distinct m.kind), array_agg(distinct m.sku collate "C" order by m.sku collate "C") into mid, ks, sks
+    from public.stock_moves m where m.op_id = p_target and m.for_op is null;
+  if mid is null then
     raise exception 'HH86_STOCK_OP';
   end if;
-  if t.kind in ('opening', 'count') then
+  if ks && array['opening', 'count'] then
     raise exception 'HH86_STOCK_NO_VOID';
   end if;
-  perform private.stock_lock(t.sku);
+  foreach k in array sks loop
+    perform private.stock_lock(k);
+  end loop;
   if exists (select 1 from public.stock_moves m where m.for_op = p_target and m.kind <> 'assign') then
     raise exception 'HH86_STOCK_VOIDED';
   end if;
-  if exists (select 1 from public.stock_moves m where m.sku = t.sku and m.counted_qty is not null and m.id > t.mid) then
+  if exists (select 1 from public.stock_moves m where m.sku = any (sks) and m.counted_qty is not null and m.id > mid) then
     raise exception 'HH86_STOCK_COUNTED';
   end if;
-  if t.q > 0 then
-    select m.lot_id into lot from public.stock_moves m where m.op_id = p_target and m.for_op is null;
-    if t.kind = 'borrow_in' and private.stock_borrow_left(lot) <> t.q then
+  for b in select m.lot_id, m.qty from public.stock_moves m where m.op_id = p_target and m.for_op is null and m.kind = 'borrow_in' loop
+    if private.stock_borrow_left(b.lot_id) <> b.qty then
       raise exception 'HH86_STOCK_BORROW_RETURNED';
     end if;
-    -- Lô đã xuất bớt: trả phần xuất đó về "nợ lô" (lần xuất mới nhất trước), để lô đủ số mà bỏ; bên dưới gán lô khác.
-    select sum(m.qty) into con from public.stock_moves m where m.lot_id = lot;
-    for g in select coalesce(m.for_op, m.op_id) as op, sum(m.qty) as q from public.stock_moves m
-              where m.lot_id = lot group by 1 having sum(m.qty) < 0 order by max(m.id) desc loop
-      exit when con >= t.q;
-      x := least(-g.q, t.q - con);
-      insert into public.stock_moves (op_id, op_hash, for_op, kind, moved_on, sku, lot_id, qty) values
-        (p_op, h, g.op, 'assign', td, t.sku, lot, x), (p_op, h, g.op, 'assign', td, t.sku, null, -x);
-      con := con + x;
-    end loop;
-    insert into public.stock_moves (op_id, op_hash, for_op, kind, moved_on, sku, lot_id, qty, reason)
-    values (p_op, h, p_target, t.kind, td, t.sku, lot, -t.q, r);
-  else
-    -- Trả về đúng các lô mà lần xuất đang giữ (kể cả phần được gán lô sau).
+  end loop;
+  -- Đảo đúng phần lần ghi đang giữ ở từng lô (kể cả phần được gán lô sau). Phần đã cộng vào lô thì lô phải đủ số mới bỏ được.
+  for g in select m.sku, m.lot_id, sum(m.qty) as q,
+                  (select o.kind from public.stock_moves o where o.op_id = p_target and o.for_op is null and o.sku = m.sku limit 1) as kind,
+                  (select o.borrow_lot_id from public.stock_moves o where o.op_id = p_target and o.for_op is null and o.sku = m.sku limit 1) as blot
+             from public.stock_moves m where coalesce(m.for_op, m.op_id) = p_target
+            group by m.sku, m.lot_id having sum(m.qty) <> 0 order by m.sku collate "C", min(m.id) loop
+    if g.q > 0 then
+      perform private.stock_free(p_op, h, g.sku, g.lot_id, g.q);
+    end if;
     insert into public.stock_moves (op_id, op_hash, for_op, kind, moved_on, sku, lot_id, qty, reason, borrow_lot_id)
-    select p_op, h, p_target, t.kind, td, t.sku, m.lot_id, -sum(m.qty), r, t.blot
-      from public.stock_moves m where coalesce(m.for_op, m.op_id) = p_target group by m.lot_id having sum(m.qty) <> 0;
-  end if;
-  perform private.stock_fill(p_op, h, t.sku);
+    values (p_op, h, p_target, g.kind, td, g.sku, g.lot_id, -g.q, r, g.blot);
+  end loop;
+  foreach k in array sks loop
+    perform private.stock_fill(p_op, h, k);
+  end loop;
   return private.stock_result(p_op, false);
 end $$;
 

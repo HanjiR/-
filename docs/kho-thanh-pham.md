@@ -22,12 +22,16 @@ Bước 1 đã viết và thử trên máy chủ tạm, **chưa chạy lên bả
 
 **Giao thẳng từ xưởng** (chủ duyệt thêm 22/12/2026; làm ở bước 2). Một thao tác ghi cả nhập và xuất. Lô đó **dành riêng cho đúng đơn**: đơn khác và xuất khác không lấy được, đơn đó không lấy lô trong kho, nên giá vốn lô đúng. Tồn trong kho không đổi. Khách trả hàng thì hàng về đúng lô đó và thành hàng trong kho bình thường.
 
+**Trả hàng cho xưởng** (chủ duyệt thêm 22/12/2026; đã làm ở bước 1). Loại riêng, bắt buộc lý do. Chọn đúng lô nào thì trừ đúng lô đó, đúng giá vốn lô đó. Phần giảm nợ xưởng: xem `docs/cong-no-ncc.md`.
+
+**Chuyển loại** (chủ duyệt thêm 22/12/2026; đã làm ở bước 1). Một thao tác trừ loại này, cộng loại kia, được cả hai hoặc không gì cả. Lấy lô cũ trước; giá vốn, ngày nhập, hạn dùng của từng lô đi theo. Ví dụ chuyển 6 kg gồm 4 kg giá 400.000 đ và 2 kg giá 410.000 đ: loại kia có thêm đúng hai lô đó.
+
 Kho chỉ **đọc** đơn, không ghi vào đơn, khoản nợ hay khoản thu, nên không đổi được số tiền nào. Mỗi lần giao chỉ trừ một lần. Thiếu hàng không phải lỗi: vẫn giao, tồn âm hiện đỏ. **Rủi ro còn lại:** kho ghi cùng lúc với đơn, nên nếu mã kho có lỗi thì lần giao đó không lưu được (không ghi nửa chừng). Bước 2 phải thử kỹ chỗ này.
 
 ## 2. Ngày bắt đầu và tồn đầu kỳ
 
 - **Bật từng sản phẩm.** Bật = nhập tồn đầu kỳ theo từng lô (ví dụ 10 kg giá 380.000 đ, 20 kg giá 400.000 đ). Ngày bật là ngày bắt đầu, không chọn ngày tương lai.
-- **Trước khi đếm:** bấm Đã giao cho mọi đơn hàng đã rời kho, và ghi hết "Hàng hoàn về" còn treo. Đếm xong thì bật ngay, rồi mới giao tiếp.
+- **Trước khi đếm:** bấm Đã giao cho mọi đơn hàng đã rời kho, và ghi hết "Hàng hoàn về" còn treo. Đếm xong thì bật ngay, rồi mới giao tiếp. Áp dụng cho **mọi lần đếm**: còn đơn đến ngày giao mà chưa bấm giao thì app liệt kê và nhắc trước khi cho đếm, vì hàng đã đi mà chưa bấm giao sẽ bị trừ hai lần (chủ duyệt thêm 22/12/2026; làm ở bước 3).
 - **Đơn có ngày giao trước ngày bắt đầu thì không trừ kho.** Phải so **ngày giao gốc**, không so giờ bấm giao: đơn nhập lịch sử có giờ bấm giao là lúc nhập, so nhầm là trừ hai lần.
 - Đơn cũ mà sau ngày bắt đầu khách mới trả hàng: hàng về thật nên vẫn cộng, thành lô "hàng về từ đơn cũ", giá vốn lấy theo đơn đó. Các sửa khác trên đơn cũ không đụng kho; app nhắc đếm lại nếu hàng có về thật.
 - Đơn đã từng trừ kho, đưa về chưa giao rồi giao lại thì luôn trừ, dù ngày giao bị sửa lùi.
@@ -44,7 +48,14 @@ Cần biết: (1) quy tắc B5 "giá vốn kho khớp lãi tháng" chỉ đạt 
 
 ## 4. Màn hình (điện thoại trước)
 
-Mục **Kho** mở ra thấy ngay tồn từng sản phẩm, âm thì đỏ; chạm vào để xem lô và biến động.
+Mục **Kho** mở ra thấy ngay **ba số** của từng sản phẩm (chủ duyệt thêm 22/12/2026), âm thì đỏ; chạm vào để xem lô và biến động.
+
+| | Tồn trong kho | Khách đã đặt, chưa giao | Còn bán được |
+|---|---|---|---|
+| Có 25 kg, khách đặt 10 kg | 25 | 10 | 15 |
+| Bấm Đã giao 10 kg đó | 15 | 0 | 15 |
+
+"Đã đặt" chỉ đếm từ đơn, không ghi vào kho. Đơn giao thẳng từ xưởng không tính vào "đã đặt".
 
 | Việc | Thao tác |
 |---|---|
@@ -53,7 +64,7 @@ Mục **Kho** mở ra thấy ngay tồn từng sản phẩm, âm thì đỏ; ch�
 | Xuất khác | Hỏng / Biếu / Mẫu, sản phẩm, số lượng, ghi chú lý do bắt buộc, Lưu |
 | Báo cáo | Chọn ngày hoặc tháng: tồn đầu, nhập, xuất đơn, hàng về, xuất khác, chênh lệch đếm, tồn cuối. Máy chủ tính |
 
-Lúc nhập đơn và lúc bấm giao: một dòng vàng "Kho còn 5 kg, đơn cần 8 kg", vẫn lưu và giao được.
+Lúc nhập đơn và lúc bấm giao: một dòng vàng "Còn bán được 5 kg, đơn cần 8 kg", vẫn lưu và giao được.
 
 **Tránh sửa trùng tệp.** Nhánh `claude/giao-dien-may-tinh` đang sửa `app.js`, `index.html`, `styles.css`, `vi.js` và cuối `plan.md`; không đụng `supabase/`. Vì vậy kho dùng tệp riêng: `app/js/kho.js`, `app/kho.css`, `app/messages/kho.vi.js`, migration mới. Bước 1, 2 làm ngay được. Vài dòng nối vào `index.html`, `app.js` (nút Kho, cảnh báo) làm **sau khi nhánh kia được gộp**.
 
@@ -61,10 +72,10 @@ Lúc nhập đơn và lúc bấm giao: một dòng vàng "Kho còn 5 kg, đơn c
 
 | Bước | Làm | Bài thử chính |
 |---|---|---|
-| 1 | Bảng, quyền, sao lưu (31 lên 35 bảng); nhập lô, tồn đầu, kiểm đếm, xuất khác, vay và trả | Tồn = tổng biến động; không sửa, xóa được; thiếu lý do bị từ chối; bán hàng không thấy giá vốn |
+| 1 | Bảng, quyền, sao lưu (31 lên 35 bảng); nhập lô, tồn đầu, kiểm đếm, xuất khác, vay và trả, trả xưởng, chuyển loại | Tồn = tổng biến động; không sửa, xóa được; thiếu lý do bị từ chối; bán hàng không thấy giá vốn |
 | 2 | Ba chỗ gắn ở mục 1; giao thẳng từ xưởng | Từng dòng của bảng mục 1; bấm giao hai lần, hai người giao cùng lúc; đơn cũ không trừ; **chạy cùng một chuỗi việc có kho và không kho: nợ, thu, lãi giống từng đồng** |
-| 3 | Bản mẫu bấm thử, rồi màn Kho | Điện thoại 390px; bấm Lưu hai lần chỉ ghi một dòng |
-| 4 | Báo cáo, cảnh báo thiếu hàng | Tồn cuối kỳ này = tồn đầu kỳ sau; tổng các ngày = tháng |
+| 3 | Bản mẫu bấm thử, rồi màn Kho với ba số tồn; nhắc đơn chưa bấm giao trước khi đếm | Điện thoại 390px; bấm Lưu hai lần chỉ ghi một dòng |
+| 4 | Báo cáo, cảnh báo thiếu hàng theo số còn bán được | Tồn cuối kỳ này = tồn đầu kỳ sau; tổng các ngày = tháng |
 | 5 | Chặng B (duyệt riêng) | Lãi đơn cũ không đổi; giá vốn kho khớp lãi tháng |
 
 Mỗi bước dừng cho anh kiểm, chỉ dùng dữ liệu giả trên máy chủ tạm. Từ bước 2, bộ thử ngẫu nhiên có thêm thao tác kho. Codex soát trước khi lên bản chính.
@@ -83,6 +94,7 @@ Mỗi bước dừng cho anh kiểm, chỉ dùng dữ liệu giả trên máy ch
 4. **Bản chính:** nhập xong sổ tiền rồi mới bật kho.
 5. **Chỉ chủ ghi kho;** kế toán xem hết; bán hàng chỉ xem số tồn.
 6. **Giao thẳng từ xưởng** và 7. **Vay, trả hàng:** như mục 1.
+8. **Bốn chỗ thêm:** trả xưởng, chuyển loại (mục 1), nhắc trước khi đếm (mục 2), ba số tồn (mục 4).
 
 ## Bước 1: những điểm rõ thêm so với thiết kế
 
@@ -93,5 +105,8 @@ Mỗi bước dừng cho anh kiểm, chỉ dùng dữ liệu giả trên máy ch
 - **Dư lúc đếm mà chưa có lô nào** thì thành một lô chưa có giá vốn.
 - **Giá lô sửa được**, có lý do, giữ lại giá cũ; không đụng giá vốn trên đơn.
 - **Đơn vị của sản phẩm đã bật kho thì khóa.** Đây là chốt duy nhất thêm vào bảng cũ (bảng sản phẩm).
+- **Trả xưởng:** chỉ lô tồn đầu hoặc lô nhập; không quá số đã nhận còn lại của lô. Lô đó sổ đang ghi đã xuất cho việc khác thì việc kia tự chuyển sang lô khác, vì hàng trả đi thật là của lô này. Hàng vay thì dùng "trả hàng vay".
+- **Chuyển loại:** hai loại phải cùng đơn vị (kg sang kg) và đều đã bật kho; không chuyển quá số đang có, vì phần thiếu không có giá vốn để đi theo.
+- **Lô nhập đã trả xưởng hoặc chuyển loại** thì muốn bỏ lần nhập phải bỏ lần kia trước, nếu số còn lại không đủ.
 - **Danh sách lý do biến động nằm ở một chỗ** (`private.stock_kinds`). Thêm một loại xuất khác chỉ cần một dòng.
 - **`xoa_ban_thu.sql` giữ nguyên bản chủ đã duyệt.** Trên bản đã có bảng kho nó tự dừng, không xóa gì. Vì vậy trên bản thử phải xóa và nhập thử sổ **trước** khi thêm bảng kho.

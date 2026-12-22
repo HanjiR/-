@@ -208,6 +208,41 @@ select t.ok('133 Lô cũ trước tính theo ngày nhập, không theo giờ ghi
 select t.runs('134 Sản phẩm bật với tồn 0, đếm ra 3', $$select public.hh86_kho_bat(t.op(136), 'T-F', '[]'), public.hh86_kho_kiem_dem(t.op(137), '[{"sku":"T-F","counted":3,"seen":0}]')$$);
 select t.ok('135 … thành lô riêng, chưa có giá vốn', t.ton('T-F') = 3 and t.lo('T-F') = 'chưa giá×3', t.lo('T-F'));
 
+-- 7b. Trả xưởng, chuyển loại (chủ duyệt thêm 22/12/2026) ----------------------------------------------------------------------------
+select t.as_admin();
+create function t.lo_gia(s text, g bigint) returns uuid language sql security definer set search_path = '' as $$
+  select l.id from public.stock_lots l join public.stock_lot_costs c on c.lot_id = l.id where l.sku = s and c.unit_cost = g order by l.seq desc limit 1 $$;
+grant execute on function t.lo_gia(text, bigint) to authenticated;
+insert into public.products (sku, name, base_unit) values ('T-G', 'Chả giả G', 'kg'), ('T-H', 'Chả giả H', 'kg'), ('T-I', 'Hộp giả I', 'piece');
+select t.as_user(:O);
+select t.runs('200 Bật G hai lô, H một lô, I', $$select public.hh86_kho_bat(t.op(200), 'T-G', '[{"qty":10,"cost":380000},{"qty":10,"cost":400000}]'), public.hh86_kho_bat(t.op(201), 'T-H', '[{"qty":2,"cost":500000}]'), public.hh86_kho_bat(t.op(202), 'T-I', '[]')$$);
+select t.blocked_with('201 Trả xưởng không có lý do', 'HH86_STOCK_REASON', $$select public.hh86_kho_tra_xuong(t.op(203), t.lo_gia('T-G', 400000), 4, '')$$);
+select t.runs('202 Trả xưởng 4 kg của lô 400.000', $$select public.hh86_kho_tra_xuong(t.op(204), t.lo_gia('T-G', 400000), 4, 'Hàng lỗi (giả)')$$);
+select t.ok('203 Trừ đúng lô đã chọn, không trừ lô cũ hơn', t.ton('T-G') = 16 and t.lo('T-G') = '380000×10 400000×6', t.lo('T-G'));
+select t.ok('204 Gửi lại: không trừ lần hai', (public.hh86_kho_tra_xuong(t.op(204), t.lo_gia('T-G', 400000), 4, 'Hàng lỗi (giả)') ->> 'repeat')::boolean and t.ton('T-G') = 16);
+select t.blocked_with('205 Trả quá số đã nhận của lô', 'HH86_STOCK_LOT_USED', $$select public.hh86_kho_tra_xuong(t.op(205), t.lo_gia('T-G', 400000), 6.001, 'x')$$);
+select t.runs('206 Biếu 12 kg: 10 lô cũ, 2 lô 400.000', $$select public.hh86_kho_xuat_khac(t.op(206), 'gift', 'T-G', 12, 'Biếu (giả)')$$);
+select t.runs('207 Trả xưởng nốt 6 kg lô 400.000 dù sổ ghi lô còn 4', $$select public.hh86_kho_tra_xuong(t.op(207), t.lo_gia('T-G', 400000), 6, 'Hàng lỗi (giả)')$$);
+select t.ok('208 Lần biếu nhả 2 kg lô đó ra, thành thiếu lô 2; tồn −2', t.ton('T-G') = -2 and t.lay(t.op(206)) = '380000×-10 ?×-2' and t.lay(t.op(207)) = '400000×-6', t.lay(t.op(206)));
+select t.runs('209 Bỏ lần trả xưởng đó', $$select public.hh86_kho_bo(t.op(208), t.op(207), 'Ghi nhầm (giả)')$$);
+select t.ok('210 … tồn về 4, hết thiếu lô', t.ton('T-G') = 4 and t.lo('T-G') = '400000×4' and t.no_lo('T-G') = 0, t.lo('T-G'));
+select t.blocked_with('211 Lô vay thì không trả xưởng', 'HH86_STOCK_LOT', $$select public.hh86_kho_tra_xuong(t.op(209), t.lo_vay('Xưởng Giả'), 1, 'x')$$);
+select t.runs('212 Nhập thêm G 410.000, hạn dùng 20 ngày', $$select public.hh86_kho_nhap_lo(t.op(210), 'T-G', 5, 410000, null, private.vn_today() + 20)$$);
+select t.runs('213 Chuyển 6 kg từ G sang H', $$select public.hh86_kho_chuyen_loai(t.op(211), 'T-G', 'T-H', 6, 'Cân đối (giả)')$$);
+select t.ok('214 G trừ 6 lô cũ trước, H cộng 6, giá vốn từng lô đi theo', t.ton('T-G') = 3 and t.ton('T-H') = 8 and t.lo('T-G') = '410000×3' and t.lo('T-H') = '500000×2 400000×4 410000×2', t.lo('T-H'));
+select t.ok('215 Hạn dùng đi theo', (select expires_on = private.vn_today() + 20 from public.stock_lots where id = t.lo_gia('T-H', 410000)));
+select t.ok('216 Gửi lại: không chuyển lần hai', (public.hh86_kho_chuyen_loai(t.op(211), 'T-G', 'T-H', 6, 'Cân đối (giả)') ->> 'repeat')::boolean and t.ton('T-H') = 8);
+select t.blocked_with('217 Chuyển quá số đang có', 'HH86_STOCK_NOT_ENOUGH', $$select public.hh86_kho_chuyen_loai(t.op(212), 'T-G', 'T-H', 3.001)$$);
+select t.blocked_with('218 Chuyển sang chính nó', 'HH86_STOCK_SKU', $$select public.hh86_kho_chuyen_loai(t.op(212), 'T-G', 'T-G', 1)$$);
+select t.blocked_with('219 Khác đơn vị (kg sang cái)', 'HH86_STOCK_UNIT', $$select public.hh86_kho_chuyen_loai(t.op(212), 'T-G', 'T-I', 1)$$);
+select t.blocked_with('220 Loại kia chưa bật kho: không vế nào được ghi', 'HH86_STOCK_OFF', $$select public.hh86_kho_chuyen_loai(t.op(212), 'T-G', 'T-Z', 1)$$);
+select t.blocked_with('221 Lô nhập đã chuyển đi một phần: bỏ lần chuyển trước', 'HH86_STOCK_LOT_USED', $$select public.hh86_kho_bo(t.op(213), t.op(210), 'x')$$);
+select t.runs('222 H đã biếu 7 kg, vẫn bỏ được lần chuyển', $$select public.hh86_kho_xuat_khac(t.op(214), 'gift', 'T-H', 7, 'Biếu (giả)'), public.hh86_kho_bo(t.op(215), t.op(211), 'Ghi nhầm (giả)')$$);
+select t.ok('223 Cả hai vế về như trước: G đủ 9 đúng lô; H còn 2 − 7 = −5', t.ton('T-G') = 9 and t.lo('T-G') = '400000×4 410000×5' and t.ton('T-H') = -5 and t.lay(t.op(214)) = '500000×-2 ?×-5', t.lo('T-G') || ' | ' || t.lay(t.op(214)));
+select t.runs('224 Nay bỏ được lần nhập', $$select public.hh86_kho_bo(t.op(216), t.op(210), 'Ghi nhầm (giả)')$$);
+select t.runs('225 Đếm H rồi', $$select public.hh86_kho_chuyen_loai(t.op(217), 'T-G', 'T-H', 1), public.hh86_kho_kiem_dem(t.op(218), '[{"sku":"T-H","counted":1,"seen":-4}]')$$);
+select t.blocked_with('226 … thì không bỏ lần chuyển vào H được', 'HH86_STOCK_COUNTED', $$select public.hh86_kho_bo(t.op(219), t.op(217), 'x')$$);
+
 -- 8. Quyền -------------------------------------------------------------------------------------------------------------------------
 select t.as_user(:K);
 select t.ok('140 Kế toán xem đủ bốn bảng và số tồn', (select count(*) from public.stock_moves) = t.dem('stock_moves') and (select count(*) from public.stock_lots) = t.dem('stock_lots')
@@ -218,7 +253,7 @@ select t.as_user(:A);
 select t.ok('143 Bán hàng xem được số tồn', t.ton('T-A') = 23.125);
 select t.ok('144 Bán hàng không thấy lô, giá vốn, biến động', (select count(*) from public.stock_moves) + (select count(*) from public.stock_lots) + (select count(*) from public.stock_lot_costs) = 0);
 select t.blocked_with('145 Bán hàng: ' || f, 'HH86_NOT_ALLOWED', 'select public.' || f) from unnest(array[
-  $$hh86_kho_bat(t.op(150), 'T-A', '[]')$$, $$hh86_kho_nhap_lo(t.op(150), 'T-A', 1, 1)$$, $$hh86_kho_vay(t.op(150), 'T-A', 1, 'x')$$, $$hh86_kho_tra_vay(t.op(150), t.op(1), 1)$$,
+  $$hh86_kho_bat(t.op(150), 'T-A', '[]')$$, $$hh86_kho_nhap_lo(t.op(150), 'T-A', 1, 1)$$, $$hh86_kho_vay(t.op(150), 'T-A', 1, 'x')$$, $$hh86_kho_tra_vay(t.op(150), t.op(1), 1)$$, $$hh86_kho_tra_xuong(t.op(150), t.op(1), 1, 'x')$$, $$hh86_kho_chuyen_loai(t.op(150), 'T-A', 'T-B', 1)$$,
   $$hh86_kho_xuat_khac(t.op(150), 'gift', 'T-A', 1, 'x')$$, $$hh86_kho_kiem_dem(t.op(150), '[]')$$, $$hh86_kho_sua_gia_lo(t.op(150), t.op(1), 1)$$, $$hh86_kho_bo(t.op(150), t.op(1), 'x')$$]) f;
 select t.as_user(:M);
 select t.blocked_with('146 Marketing không xem số tồn', 'HH86_NOT_ALLOWED', 'select * from public.hh86_kho_ton()');

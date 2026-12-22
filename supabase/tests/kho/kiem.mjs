@@ -62,6 +62,10 @@ console.log("== B. Hai người ghi cùng lúc");
   const dem = (n, x, y) => `public.hh86_kho_kiem_dem('${id(n)}', '[{"sku":"${x}","counted":4,"seen":5},{"sku":"${y}","counted":4,"seen":5}]')`;
   [a, b] = await Promise.all([goi(p1, dem(22, "K-2", "K-3")), goi(p2, dem(23, "K-3", "K-2"))]);
   ok("Hai người đếm hai sản phẩm ngược thứ tự: không khóa chéo", [a, b].filter(x => x.ok).length === 1 && [a, b].some(x => x.err === "HH86_STOCK_CHANGED") && ton("K-2") === "4" && ton("K-3") === "4", JSON.stringify([a, b]));
+  const cl = (n, x, y) => `public.hh86_kho_chuyen_loai('${id(n)}', '${x}', '${y}', 1)`;
+  const hong = [];
+  for (let v = 0; v < 60; v++) { const r = await Promise.all([goi(p1, cl(1000 + 2 * v, "K-2", "K-3")), goi(p2, cl(1001 + 2 * v, "K-3", "K-2"))]); if (!r[0].ok || !r[1].ok) hong.push(r); }
+  ok("Hai người chuyển loại ngược chiều cùng lúc, 60 lượt: không khóa chéo, tổng giữ nguyên", !hong.length && ton("K-2") === "4" && ton("K-3") === "4", JSON.stringify(hong[0]));
   p1.dong(); p2.dong(); }
 
 console.log("== C. Chuỗi ngẫu nhiên so với mô hình độc lập");
@@ -74,19 +78,24 @@ const chuoi = async hat => {
   const d = tao("goc", "nn_" + hat); q(d, BOC + ` insert into public.products (sku, name, base_unit) values ('N-1', 'Giả', 'kg'), ('N-2', 'Giả', 'kg'), ('N-3', 'Giả', 'kg'), ('N-4', 'Giả', 'kg');`);
   const p = new Phien(d); await p.chay(dangNhap); const kn = new Phien(d);
   const sp = {}, op = new Map(); let n = hat * 1000, loi = null; const f = g => (g / 1000).toFixed(3);   // mô hình tính bằng gam, số nguyên
+  // Số lấy lại được của một lô = mọi dòng của lô, trừ phần các lần xuất thường đang giữ (phần đó chuyển sang lô khác được). Tính theo từng lần ghi, đọc thẳng từ bảng.
+  const CON = `(select coalesce(sum(y.q), 0) from (select sum(z.qty) q, coalesce(z.for_op, z.op_id) g from public.stock_moves z where z.lot_id = o.lot_id group by 2) y where y.q > 0 or exists (select 1 from public.stock_moves w where w.op_id = y.g and w.kind in ('supplier_return', 'transfer_out')))`;
+  const loCua = vo => kn.chay(`select lot_id from public.stock_moves where op_id = '${vo}' and for_op is null;`);
+  const gam = async vo => Number(await kn.chay(`select (${CON} * 1000)::bigint from public.stock_moves o where o.op_id = '${vo}' and o.for_op is null;`));
   const kt = async (viec) => { const t = JSON.parse(await kn.chay(`select json_build_object(
       'ton', (select coalesce(json_object_agg(sku, q), '{}') from (select s.sku, (coalesce(sum(m.qty), 0) * 1000)::bigint q from public.stock_products s left join public.stock_moves m using (sku) group by 1) x),
       'lo_am', (select count(*) from (select 1 from public.stock_moves where lot_id is not null group by lot_id having sum(qty) < 0) x),
       'no_duong', (select count(*) from (select 1 from public.stock_moves where lot_id is null group by sku having sum(qty) > 0) x),
       'no_ma_con_lo', (select count(*) from (select sku from public.stock_moves where lot_id is null group by sku having sum(qty) < 0) x join lateral private.stock_open_lots(x.sku) o on true),
+      'chuyen_lech', (select count(*) from (select 1 from public.stock_moves where kind like 'transfer%' group by op_id having sum(qty) <> 0) x),
       'gan_lech', (select count(*) from (select 1 from public.stock_moves where kind = 'assign' group by op_id, for_op having sum(qty) <> 0) x),
       'lan', (select coalesce(json_object_agg(o, q), '{}') from (select coalesce(for_op, op_id) o, (sum(qty) * 1000)::bigint q from public.stock_moves group by 1) x));`));
     for (const k in sp) if (Number(t.ton[k]) !== sp[k].ton) return `${viec}: tồn ${k} máy chủ ${t.ton[k]}, mô hình ${sp[k].ton}`;
-    for (const k of ["lo_am", "no_duong", "no_ma_con_lo", "gan_lech"]) if (t[k] !== 0) return `${viec}: ${k} = ${t[k]}`;
+    for (const k of ["lo_am", "no_duong", "no_ma_con_lo", "chuyen_lech", "gan_lech"]) if (t[k] !== 0) return `${viec}: ${k} = ${t[k]}`;
     for (const [o, x] of op) if (Number(t.lan[o] || 0) !== (x.bo ? 0 : x.q)) return `${viec}: lần ${o} máy chủ ${t.lan[o]}, mô hình ${x.bo ? 0 : x.q}`;
     return null; };
   for (let i = 0; i < N && !loi; i++) {
-    const o = id(++n), k = pick(["N-1", "N-2", "N-3", "N-4"]), m = sp[k], g = I(1, 30000); let sql, cho, lam = () => {}, viec = pick(["bat", "nhap", "nhap", "nhap", "xuat", "xuat", "xuat", "xuat", "vay", "tra", "tra", "dem", "bo", "bo", "bo"]);
+    const o = id(++n), k = pick(["N-1", "N-2", "N-3", "N-4"]), m = sp[k], g = I(1, 30000); let sql, cho, lam = () => {}, viec = pick(["bat", "nhap", "nhap", "nhap", "xuat", "xuat", "xuat", "xuat", "vay", "tra", "tra", "dem", "trax", "trax", "chuyen", "chuyen", "bo", "bo", "bo", "bo"]);
     if (viec === "bat") { const l = Array.from({ length: I(0, 3) }, () => I(1, 9000)); sql = `public.hh86_kho_bat('${o}', '${k}', '${JSON.stringify(l.map(x => ({ qty: x / 1000, cost: I(1, 9) * 1000 })))}')`;
       cho = m ? "HH86_STOCK_ALREADY_ON" : null; lam = () => { const q = l.reduce((a, b) => a + b, 0); sp[k] = { ton: q, dem: 0 }; if (q) op.set(o, { k, q, i, loai: viec }); }; }
     else if (viec === "nhap") { sql = `public.hh86_kho_nhap_lo('${o}', '${k}', ${f(g)}, ${I(1, 9) * 1000})`; cho = m ? null : "HH86_STOCK_OFF"; lam = () => { m.ton += g; op.set(o, { k, q: g, i, loai: viec }); }; }
@@ -97,9 +106,13 @@ const chuoi = async hat => {
       lam = () => { sp[x.k].ton -= r; x.con -= r; op.set(o, { k: x.k, q: -r, i, loai: viec, vo }); }; }
     else if (viec === "dem") { if (!m || R() < 0.5) continue; const that = R() < 0.3 ? Math.max(0, m.ton) : I(0, 40000), lech = R() < 0.15 ? 1 : 0; sql = `public.hh86_kho_kiem_dem('${o}', '[{"sku":"${k}","counted":${f(that)},"seen":${f(m.ton + lech)}}]')`;
       cho = lech ? "HH86_STOCK_CHANGED" : null; lam = () => { op.set(o, { k, q: that - m.ton, i, loai: viec }); m.ton = that; m.dem = i; }; }
-    else { const v = [...op.entries()]; if (!v.length) continue; const [t, x] = v[Math.max(0, v.length - 1 - I(0, 12))], dm = sp[x.k].dem; sql = `public.hh86_kho_bo('${o}', '${t}', 'giả')`;
-      cho = ["bat", "dem"].includes(x.loai) ? "HH86_STOCK_NO_VOID" : x.bo ? "HH86_STOCK_VOIDED" : dm > x.i ? "HH86_STOCK_COUNTED" : x.loai === "vay" && x.con !== x.q ? "HH86_STOCK_BORROW_RETURNED" : null;
-      lam = () => { x.bo = true; sp[x.k].ton -= x.q; if (x.vo) op.get(x.vo).con -= x.q; }; }
+    else if (viec === "trax") { const v = [...op.entries()].filter(([, x]) => x.loai === "nhap"); if (!v.length) continue; const [vo] = pick(v), con = await gam(vo), r = R() < 0.7 && con ? I(1, con) : g, x = op.get(vo);
+      sql = `public.hh86_kho_tra_xuong('${o}', '${await loCua(vo)}', ${f(r)}, 'giả')`; cho = r > con ? "HH86_STOCK_LOT_USED" : null; lam = () => { sp[x.k].ton -= r; op.set(o, { k: x.k, q: -r, i, loai: viec }); }; }
+    else if (viec === "chuyen") { const k2 = pick(["N-1", "N-2", "N-3", "N-4"]), c = R() < 0.7 && m && m.ton > 0 ? I(1, m.ton) : g; sql = `public.hh86_kho_chuyen_loai('${o}', '${k}', '${k2}', ${f(c)})`;
+      cho = k === k2 ? "HH86_STOCK_SKU" : !m || !sp[k2] ? "HH86_STOCK_OFF" : c > m.ton ? "HH86_STOCK_NOT_ENOUGH" : null; lam = () => { m.ton -= c; sp[k2].ton += c; op.set(o, { k, k2, c, q: 0, i, loai: viec }); }; }
+    else { const v = [...op.entries()]; if (!v.length) continue; const [t, x] = v[Math.max(0, v.length - 1 - I(0, 12))], dm = Math.max(sp[x.k].dem, x.k2 ? sp[x.k2].dem : 0), thieu = !x.bo && ["nhap", "vay", "chuyen"].includes(x.loai) && await kn.chay(`select coalesce(bool_or(o.qty > ${CON}), false) from public.stock_moves o where o.op_id = '${t}' and o.for_op is null and o.qty > 0;`) === "t"; sql = `public.hh86_kho_bo('${o}', '${t}', 'giả')`;
+      cho = ["bat", "dem"].includes(x.loai) ? "HH86_STOCK_NO_VOID" : x.bo ? "HH86_STOCK_VOIDED" : dm > x.i ? "HH86_STOCK_COUNTED" : x.loai === "vay" && x.con !== x.q ? "HH86_STOCK_BORROW_RETURNED" : thieu ? "HH86_STOCK_LOT_USED" : null;
+      lam = () => { x.bo = true; sp[x.k].ton -= x.q; if (x.k2) { sp[x.k].ton += x.c; sp[x.k2].ton -= x.c; } if (x.vo) op.get(x.vo).con -= x.q; }; }
     const r = await goi(p, sql); dem[viec + (cho ? " bị chặn" : "")] = (dem[viec + (cho ? " bị chặn" : "")] || 0) + 1;
     if (r.ok !== !cho || (cho && r.err !== cho)) { loi = `${viec}: máy chủ ${JSON.stringify(r)}, mô hình ${cho} | ${sql}`; break; }
     if (!cho) lam();
@@ -110,7 +123,7 @@ const chuoi = async hat => {
 };
 const dbs = await Promise.all([0, 1, 2, 3].map(i => chuoi(S0 + i)));
 console.log("   " + Object.entries(dem).sort().map(([k, v]) => k + " " + v).join(", "));
-ok("Chuỗi có đủ mọi loại việc, cả được lẫn bị chặn", ["bat", "nhap", "xuat", "vay", "tra", "dem", "bo", "bo bị chặn", "tra bị chặn", "dem bị chặn"].every(k => dem[k] > 0), JSON.stringify(dem));
+ok("Chuỗi có đủ mọi loại việc, cả được lẫn bị chặn", ["bat", "nhap", "xuat", "vay", "tra", "dem", "trax", "chuyen", "bo", "bo bị chặn", "tra bị chặn", "dem bị chặn", "trax bị chặn", "chuyen bị chặn"].every(k => dem[k] > 0), JSON.stringify(dem));
 
 console.log("== D. Sao lưu rồi khôi phục");
 { const T = mkdtempSync(join(tmpdir(), "hh86-kho-sl-")); try {

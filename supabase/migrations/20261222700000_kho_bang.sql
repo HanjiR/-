@@ -3,7 +3,7 @@
 -- Không bật sản phẩm nào thì kho không có dòng nào.
 --
 --   stock_products   sản phẩm theo dõi kho: mã, ngày bắt đầu.
---   stock_lots       lô: sản phẩm, ngày nhập, hạn dùng, nguồn (tồn đầu, nhập, hàng vay, dư lúc đếm), vay của ai.
+--   stock_lots       lô: sản phẩm, ngày nhập, hạn dùng, nguồn (tồn đầu, nhập, hàng vay, dư lúc đếm, chuyển loại), vay của ai.
 --   stock_lot_costs  giá vốn lô (đồng mỗi kg hoặc mỗi cái), để riêng. Dòng mới nhất là giá đang dùng.
 --   stock_moves      biến động. Tồn = tổng qty. Không có ô nào chứa số tồn để sửa tay.
 --
@@ -30,7 +30,7 @@ create table public.stock_lots (
   id           uuid primary key default gen_random_uuid(),
   seq          bigint generated always as identity unique,
   sku          text not null references public.stock_products (sku),
-  source       text not null check (source in ('opening', 'purchase', 'borrow', 'count')),
+  source       text not null check (source in ('opening', 'purchase', 'borrow', 'count', 'transfer')),
   received_on  date not null,
   expires_on   date check (expires_on >= received_on),
   party        text check (length(party) <= 200),
@@ -40,7 +40,7 @@ create table public.stock_lots (
   constraint stock_lots_borrow_party check ((source = 'borrow') = (party is not null))
 );
 comment on table public.stock_lots is 'Lô thành phẩm. Xuất lô cũ trước: theo received_on, rồi seq.';
-comment on column public.stock_lots.source is 'opening: tồn đầu kỳ; purchase: nhập; borrow: hàng vay (party = vay của ai); count: hàng dư lúc đếm khi chưa có lô nào.';
+comment on column public.stock_lots.source is 'opening: tồn đầu kỳ; purchase: nhập; borrow: hàng vay (party = vay của ai); count: hàng dư lúc đếm khi chưa có lô nào; transfer: chuyển từ loại khác sang.';
 create index stock_lots_sku_idx on public.stock_lots (sku, received_on, seq);
 create index stock_lots_created_by_idx on public.stock_lots (created_by);
 
@@ -70,6 +70,9 @@ language sql immutable set search_path = '' as $$
          ('spoiled',       -1, 'khac'),    -- hỏng
          ('gift',          -1, 'khac'),    -- biếu
          ('sample',        -1, 'khac'),    -- hàng mẫu
+         ('supplier_return', -1, 'tra_xuong'),   -- trả hàng cho xưởng, đúng lô
+         ('transfer_out',  -1, 'chuyen'),  -- chuyển loại: vế trừ
+         ('transfer_in',   1, 'chuyen'),   -- chuyển loại: vế cộng
          ('count',         0, 'dem'),      -- kiểm đếm
          ('assign',        0, 'gan_lo')    -- gán lô cho phần đã xuất khi thiếu lô (tổng luôn bằng 0)
 $$;
