@@ -71,7 +71,8 @@ const VIEC = {
 const TU_CHOI = { status: 400, json: { code: "P0001", message: "HH86_MONTH_CLOSED", details: null, hint: null } };
 const oTien = pg => pg.evaluate(() => { const p = document.getElementById("pay"); return { mo: !p.hidden, kh: p.dataset.id, ma: p.dataset.reqId, soDu: p.dataset.soDu, so: document.getElementById("pay-amount").value,
   pt: document.getElementById("pay-method").dataset.value, ten: (document.getElementById("pay-name") || {}).textContent, luu: !document.getElementById("pay-save").disabled, dau: (document.querySelector("#sheet .sheet-head strong") || {}).textContent, hs: !document.getElementById("sheet").hidden }; });
-const thanh = async pg => await pg.locator("#late").count() && await pg.isVisible("#late") ? (await pg.innerText("#late")).replace(/\s+/g, " ") : "";
+const thanh = async pg => await pg.locator("#late").count() && await pg.isVisible("#late") ? khongSoDu((await pg.innerText("#late")).replace(/\s+/g, " ")) : "";
+const khongSoDu = chu => { ok("S2 mọi lời báo từng hiện trên thanh đều không nêu số nợ, tiền trả trước, cọc còn giữ", !NEU_SO_DU.test(chu), chu); return chu; };
 async function motViec(browser, w, h, ten, kieu) {
   const V = VIEC[ten], R = `M1 ${w} ${ten} ${kieu}`;
   await thu(R, async () => {
@@ -454,6 +455,36 @@ BAI.S6 = async browser => {
   await thu("S6 cùng tấm", async () => {   // vẫn ở tấm đó: báo ngay trong tấm, giữ nội dung đã gõ
     const pg = await mo(browser, PORT, 1440, 900, { nut: (bang, pt) => bang === "orders" && pt === "PATCH" ? TU_CHOI : null }); await vaoKhach(pg, "c3"); await pg.click("#sheet [data-oedit]"); await pg.fill("#oedit-discount", "50000"); await pg.click("#oform-save"); await pg.waitForSelector("#oform .error");
     ok("S6 cùng tấm: báo trong tấm, giữ số đã gõ, lưu lại được, không có thanh", /Chưa lưu được/.test(await pg.innerText("#oform .error")) && await pg.inputValue("#oedit-discount") === "50000" && await pg.isEnabled("#oform-save") && !(await dong(pg)).length); await pg.close();
+  });
+};
+// S7. Thanh báo không che nút nào ở đầu màn chính; đang cuộn thì nội dung không nhảy; bấm "Đã xem" thì về chỗ cũ.
+BAI.S7 = async browser => {
+  const thay = (pg, chon) => pg.evaluate(q => [...document.querySelectorAll(q)].filter(e => e.offsetWidth).map(e => { const r = e.getBoundingClientRect(), x = r.left + r.width / 2;
+    const tren = document.elementFromPoint(x, r.top + 3), giua = document.elementFromPoint(x, r.top + r.height / 2); return { t: e.textContent.trim().slice(0, 24), thay: [tren, giua].every(k => k && (k === e || e.contains(k) || k.contains(e))), top: Math.round(r.top), phai: Math.round(r.right) }; }), chon);
+  const hien = pg => pg.evaluate(() => { const l = document.getElementById("late"); return l.hidden ? [0, 0] : [l.offsetHeight, l.getBoundingClientRect().left]; });
+  const duaLen = async pg => { await vaoKhach(pg, "c1"); await pg.click('#sheet [data-pay="c1"]'); await pg.fill("#pay-amount", "100000"); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save"); await pg.click("#pay-cancel"); await pg.click("#sheet [data-close]"); };
+  for (const [w, h] of [[390, 844], [1280, 800], [1440, 900], [1920, 1080]]) await thu("S7 " + w, async () => {
+    const giu = khoa(), pg = await mo(browser, PORT, w, h, { nut: async (bang, pt) => { if (bang === "payments" && pt === "POST") { await giu.p; return TU_CHOI; } } }); await duaLen(pg);
+    await pg.click('.tab[data-screen="report"]'); await pg.evaluate(() => window.scrollTo(0, 0)); const truoc = await thay(pg, "#screen-report button, #logout, .tab"); giu.mo(); await cho(pg, () => !document.getElementById("late").hidden); await pg.waitForTimeout(300);
+    const [cao, trai] = await hien(pg);   // máy tính: thanh nằm bên phải thanh mục, dải tên bản nằm ngay dưới thanh
+    for (const [man, nut] of [["report", "#screen-report button"], ["customers", "#screen-customers button, #search"], ["today", "#screen-today button"], ["order", "#screen-order button"]]) {
+      await pg.click(`.tab[data-screen="${man}"]`); await pg.evaluate(() => window.scrollTo(0, 0)); await pg.waitForTimeout(80);
+      const ds = await thay(pg, nut + ", #logout, .tab, .sb-brand"), che = ds.filter(x => x.top < cao && x.phai > trai); ok(`S7 ${w} ${man}: không nút nào ở đầu màn nằm dưới thanh báo`, cao > 0 && ds.length > 4 && !che.length, [cao, che]);
+      const dau = ds.filter(x => x.top < 260); ok(`S7 ${w} ${man}: nút đầu màn đều thấy và bấm được`, dau.length && dau.every(x => x.thay), dau.filter(x => !x.thay)); }
+    await pg.click("#late [data-late]"); await pg.click('.tab[data-screen="report"]'); await pg.evaluate(() => window.scrollTo(0, 0)); await pg.waitForTimeout(150);
+    ok(`S7 ${w}: bấm Đã xem thì màn về đúng chỗ cũ`, JSON.stringify(await thay(pg, "#screen-report button, #logout, .tab")) === JSON.stringify(truoc));
+    ok(`S7 ${w}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+  await thu("S7 đăng xuất", async () => {
+    const giu = khoa(), pg = await mo(browser, PORT, 390, 844, { nut: async (bang, pt) => { if (bang === "payments" && pt === "POST") { await giu.p; return TU_CHOI; } } }); await duaLen(pg); giu.mo(); await cho(pg, () => !document.getElementById("late").hidden); await pg.waitForTimeout(200);
+    await pg.evaluate(() => { Storage.prototype.removeItem = () => {}; });   // máy không xóa được phiên: app khóa tại chỗ, không tải lại trang
+    await pg.click("#logout", { timeout: 3000 }); ok("S7 đăng xuất: bấm được khi đang có thanh báo", await cho(pg, () => document.getElementById("app-shell").hidden)); await pg.waitForTimeout(200);
+    ok("S7 đăng xuất: thanh báo mất, không còn khoảng trống trên đầu màn", await pg.evaluate(() => document.getElementById("late").hidden && getComputedStyle(document.body).paddingTop === "0px" && !document.getElementById("screen-login").hidden)); ok("S7 đăng xuất: không lỗi trang", !pg.loi.length, pg.loi); await pg.close();
+  });
+  for (const [w, h] of [[390, 844], [1440, 700]]) await thu("S7 cuộn " + w, async () => {
+    const giu = khoa(), pg = await mo(browser, PORT, w, h, { nut: async (bang, pt) => { if (bang === "payments" && pt === "POST") { await giu.p; return TU_CHOI; } } }); await duaLen(pg); await pg.click('.tab[data-screen="report"]'); await pg.evaluate(() => window.scrollTo(0, 300));
+    const vt = () => pg.evaluate(() => Math.round(document.querySelector("main").getBoundingClientRect().top)); const a = await vt(); giu.mo(); await cho(pg, () => !document.getElementById("late").hidden); await pg.waitForTimeout(300); const b = await vt(); await pg.click("#late [data-late]"); await pg.waitForTimeout(200); const c = await vt();
+    ok(`S7 cuộn ${w}: thanh hiện hay mất thì nội dung dưới tay đứng yên`, a < -100 && Math.abs(a - b) <= 1 && Math.abs(a - c) <= 1, [a, b, c]); await pg.close();
   });
 };
 // S5. Hai khoản của cùng một khách cùng hỏng: hai dòng, dòng nào nêu số tiền của khoản đó. Cùng một việc làm lại thì chỉ còn kết quả mới nhất.

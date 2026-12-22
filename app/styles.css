@@ -17,7 +17,7 @@ html, body { margin: 0; background: var(--bg); color: var(--ink);
 main { padding: 0 14px 96px; max-width: 560px; margin: 0 auto; }
 h1 { font-size: 22px; margin: 14px 0 10px; }
 .banner { background: #fff3cd; color: #7a5b00; text-align: center; font-size: 13px;
-  padding: 6px 8px; font-weight: 600; position: sticky; top: 0; z-index: 5; }
+  padding: 6px 8px; font-weight: 600; position: sticky; top: var(--late-h, 0px); z-index: 5; }
 .banner.prod { background: #d1f0dc; color: #0f5132; }
 .banner.unknown { background: #f8d7da; color: #842029; }
 .muted { color: var(--muted); }
@@ -391,7 +391,10 @@ body.stale-data main, body.stale-data .sheet:not(#saved) { display: none !import
 .pend-recent { margin: 4px 0 8px; }
 
 /* Thanh báo kết quả của khách không còn ở trước mặt (22/12/2026): trên mọi màn, mọi ô; dưới bảng hỏi nghi trùng.
-   --late-h: chiều cao thanh (app.js đo). Lời báo dài thì hồ sơ và ô tự lùi xuống dưới thanh, không bị che đầu ô và nút Đóng. */
+   --late-h: chiều cao thanh (app.js đo). Màn chính, hồ sơ và ô tự lùi xuống dưới thanh: không nút nào ở đầu màn bị che
+   (Codex 0ce183f..3f8d9da lỗi 7). Đang cuộn giữa màn thì app.js cuộn bù, nội dung dưới tay không nhảy. */
+html { scroll-padding-top: var(--late-h, 0px); }
+body { padding-top: var(--late-h, 0px); }
 .late { position: fixed; top: 0; left: 0; right: 0; z-index: 30; max-height: 45vh; overflow-y: auto; background: #fff3cd; color: #6b4f00;
   border-bottom: 1px solid #f0d58a; box-shadow: 0 4px 14px rgba(20,40,60,.18); }
 .late[hidden] { display: none; }
@@ -423,6 +426,10 @@ body.stale-data main, body.stale-data .sheet:not(#saved) { display: none !import
   #data-error { margin-left: var(--side); padding: 0 24px; }
   .has-sheet #data-error { margin-right: var(--panel); }
   .late { left: var(--side); }
+  /* Thanh chỉ nằm trên phần nội dung ở giữa, nên chỉ phần đó lùi; dải tên bản, thanh mục, hồ sơ bên phải đứng yên (không nhảy dưới tay). */
+  body { padding-top: 0; }
+  .banner { top: 0; }
+  #app-shell { padding-top: var(--late-h, 0px); }
   .sheet-body { max-height: min(88vh, calc(100vh - 2 * var(--late-h, 0px))); }   /* ô nằm giữa màn */
   .has-sheet .late { right: var(--panel); }
   h1 { font-size: 24px; }
@@ -487,7 +494,7 @@ body.stale-data main, body.stale-data .sheet:not(#saved) { display: none !import
   #screen-order:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) 392px; gap: 0 24px; align-items: start; }
   #screen-order .title-row { grid-column: 1 / -1; }
   #screen-order .title-row .secondary { min-height: 40px; padding: 8px 16px; }
-  .or-side { position: sticky; top: 44px; max-height: calc(100vh - 100px); overflow-y: auto; }
+  .or-side { position: sticky; top: calc(44px + var(--late-h, 0px)); max-height: calc(100vh - 100px - var(--late-h, 0px)); overflow-y: auto; }
   .or-side #save-order { position: sticky; bottom: 0; }
   .or-side #save-error { position: sticky; bottom: 58px; background: var(--bg); padding: 6px 0; margin: 0 0 6px; max-height: 40vh; overflow-y: auto; }
   .product-grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }

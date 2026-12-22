@@ -5342,7 +5342,13 @@
       state.group = b.dataset.group; renderFilters(); renderCustomers();
     });
     $("customer-list").addEventListener("click", e => { const li = e.target.closest("[data-id]"); if (li) openCustomer(li.dataset.id); });
-    if (window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty("--late-h", $("late").offsetHeight + "px")).observe($("late"));
+    if (window.ResizeObserver) new ResizeObserver(() => {
+      // Màn chính lùi theo chiều cao thanh (styles.css). Đang cuộn giữa màn thì cuộn bù đúng phần vừa lùi, để nút dưới tay không nhảy chỗ.
+      const main = document.querySelector("main");   // rời phiên thì wipe() đã bỏ màn chính: chỉ đặt lại chiều cao
+      const y = window.scrollY, top = () => main ? main.getBoundingClientRect().top : 0, t0 = top();
+      document.documentElement.style.setProperty("--late-h", $("late").offsetHeight + "px");
+      const d = top() - t0; if (y > 0 && d) window.scrollBy(0, d);
+    }).observe($("late"));
     $("late").addEventListener("click", e => { const b = e.target.closest("[data-late]"); if (b) { lateList.splice(+b.dataset.late, 1); renderLate(); } });
     $("sheet").addEventListener("click", e => {
       if (e.target === $("sheet") || e.target.closest("[data-close]")) $("sheet").hidden = true;
