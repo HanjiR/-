@@ -5104,6 +5104,11 @@
     });
     // Khách hàng: ô tìm, nút nhóm và số khách nằm trên một thanh.
     arrange("screen-customers", wide, (home, box) => [home[0], box("cu-tools", home.slice(1, 4)), ...home.slice(4)]);
+    // Nhập đơn: soạn đơn bên trái; đã giao / đã trả, tổng tiền, lời báo lỗi và nút Lưu bên phải.
+    arrange("screen-order", wide, (home, box) => {
+      const [title, customer, products, lines, delivery, discount, expense, surcharge, ...side] = home;
+      return [title, box("or-main", [customer, products, lines, box("or-extra", [delivery, discount, surcharge]), expense]), box("or-side", side)];
+    });
     if (focused && focused !== document.activeElement && focused.isConnected && focused !== document.body) focused.focus();
   }
   // Kéo cửa sổ qua mốc 1200px: xếp lại khối, vẽ lại các danh sách có dạng riêng cho máy tính.

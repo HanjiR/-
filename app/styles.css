@@ -470,6 +470,31 @@ body.stale-data main, body.stale-data .sheet:not(#saved) { display: none !import
   .cells .badges { margin: 0; }
   .has-sheet #screen-customers { padding-right: var(--panel); }
 
+  /* 7. Nhập đơn: soạn đơn bên trái; tổng tiền và nút Lưu đứng yên bên phải */
+  #screen-order:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) 392px; gap: 0 24px; align-items: start; }
+  #screen-order .title-row { grid-column: 1 / -1; }
+  #screen-order .title-row .secondary { min-height: 40px; padding: 8px 16px; }
+  .or-side { position: sticky; top: 44px; max-height: calc(100vh - 100px); overflow-y: auto; }
+  .or-side #save-order { position: sticky; bottom: 0; }
+  .or-side #save-error { position: sticky; bottom: 58px; background: var(--bg); padding: 6px 0; margin: 0 0 6px; max-height: 40vh; overflow-y: auto; }
+  .product-grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+  .or-extra { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; align-items: start; }
+  .or-extra > :first-child { grid-row: 1 / span 2; }
+  .exp-add { grid-template-columns: 1fr 1fr 1.6fr auto; }
+  .exp-add .secondary { min-height: 0; }
+  .lines { grid-template-columns: minmax(0, 1fr); }
+  /* Mỗi mặt hàng một hàng: tên, số lượng, đơn giá, thành tiền, bỏ; dòng dưới là giá vốn (chỉ chủ thấy) */
+  #order-lines .line { display: grid; grid-template-columns: minmax(130px, 1.2fr) 168px 150px 130px 48px; gap: 8px 14px; align-items: center; padding: 10px 12px; }
+  #order-lines .line-head, #order-lines .line-grid { display: contents; }
+  #order-lines .line-head > span { order: 1; }
+  #order-lines .line-grid > :nth-child(1) { order: 2; }
+  #order-lines .line-grid > :nth-child(2) { order: 3; }
+  #order-lines .line-amount { order: 4; margin: 0; }
+  #order-lines .line-head > .link { order: 5; }
+  #order-lines .cost-row { order: 6; grid-column: 1 / -1; margin: 0; grid-template-columns: 170px 150px minmax(0, 1fr); align-items: center; gap: 4px 14px; }
+  #order-lines .cost-row > :nth-child(1) { grid-row: 1 / span 2; }
+  .stepper button, .stepper input, .line input.price { height: 40px; }
+
   /* 4. Các màn phụ (Đối chiếu, Chi phí tháng, Lịch sử thao tác, Nợ đầu kỳ, Cài đặt): giữ nội dung và thứ tự, rộng vừa đọc */
   #screen-recon, #screen-monthly, #screen-history, #screen-opening, #screen-settings { max-width: 860px; }
   .has-sheet #screen-recon { max-width: min(860px, calc(100vw - var(--side) - var(--panel) - 40px)); }
@@ -478,4 +503,12 @@ body.stale-data main, body.stale-data .sheet:not(#saved) { display: none !import
 @media (min-width: 1200px) and (max-width: 1699px) {
   .has-sheet .cells, .has-sheet .cells-head { grid-template-columns: minmax(130px, 1fr) 118px 88px minmax(100px, 196px); }
   .has-sheet .c-extra { display: none; }
+}
+@media (min-width: 1200px) and (max-width: 1399px) {
+  #screen-order:not([hidden]) { grid-template-columns: minmax(0, 1fr) 344px; }
+  #order-lines .line { grid-template-columns: minmax(90px, 1fr) 136px 120px 104px 40px; gap: 8px 10px; }
+  #order-lines .cost-row { grid-template-columns: 130px 120px minmax(0, 1fr); gap: 4px 10px; }
+}
+@media (min-width: 1700px) {
+  #screen-order:not([hidden]) { grid-template-columns: minmax(0, 1fr) 440px; }
 }
