@@ -70,7 +70,9 @@ begin
               where m.sku = p_sku and coalesce(m.for_op, m.op_id) in (
                       select k.op_id from public.stock_moves k where k.order_line_id = p_line and k.sku = p_sku and k.for_op is null)
               group by 1, 2 having sum(m.qty) < 0) y left join public.stock_lots l on l.id = y.lot_id
-            order by (select min(k.id) from public.stock_moves k where k.op_id = y.op) desc, l.received_on desc nulls first, l.seq desc loop
+            -- Bớt số đã giao thì trả về lô đã xuất bán; bỏ dòng hàng hỏng thì trả về lô đã trừ phần hỏng. Không lấy lẫn của nhau khi còn đúng loại.
+            order by exists (select 1 from public.stock_moves k where k.op_id = y.op and k.kind = 'return_spoiled') = (p_kind = 'return_spoiled') desc,
+                     (select min(k.id) from public.stock_moves k where k.op_id = y.op) desc, l.received_on desc nulls first, l.seq desc loop
     exit when need = 0;
     x := least(need, -g.q);
     insert into public.stock_moves (op_id, op_hash, for_op, kind, moved_on, sku, lot_id, qty, order_line_id, delivery_no, source_id)

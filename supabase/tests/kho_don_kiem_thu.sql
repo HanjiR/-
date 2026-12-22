@@ -141,6 +141,7 @@ create function t.gia_von(line integer) returns text language sql as $$
   select coalesce(string_agg(sku || ' ' || trim_scale(qty) || ' ' || lot_cost || case when qty_no_cost <> 0 then ' thiếu ' || trim_scale(qty_no_cost) else '' end, ', ' order by sku), '-')
     from public.hh86_kho_don((select order_id from public.order_lines where id = t.l(line))) where order_line_id = t.l(line) $$;
 create function t.lo_thang(line integer) returns uuid language sql security definer set search_path = '' as $$ select id from public.stock_lots where order_line_id = t.l(line) order by seq limit 1 $$;
+create function t.con_lo(uuid) returns numeric language sql security definer set search_path = '' as $$ select coalesce(sum(qty), 0) from public.stock_moves where lot_id = $1 $$;
 create function t.dong_bo_lai() returns bigint language plpgsql security definer set search_path = '' as $$
 declare a bigint := (select count(*) from public.stock_moves);
 begin
@@ -381,6 +382,14 @@ select t.runs('284 Đơn 31: 5 kg D, đếm 15, đưa về, hỏng 2, giao lại
 select t.ok('285 Giao lại: 10', t.ton('T-D') = 10, t.ton('T-D')::text);
 select t.runs('286 Có', $$select t.tl(281, 31, 'yes')$$);
 select t.ok('287 Về 5, hỏng 2, đi 5: còn 13', t.ton('T-D') = 13 and t.gia_von(311) like 'T-D 7 %' and t.bat_bien() = '', t.ton('T-D') || t.gia_von(311) || t.bat_bien());
+-- Lỗi do chuỗi ngẫu nhiên tìm ra (hạt 1500011): bớt số giao thẳng phải về đúng lô giao thẳng, không về phần đã ghi hỏng.
+select t.runs('289 Đơn 32: 1 kg D, đưa về, giao thẳng lại, rồi ghi hỏng 1 kg của lần đưa về', $$select t.don(32, '{T-D}', '{1}'), t.giao(32), t.huy(283, 32, 'undo_delivery'),
+  public.hh86_kho_giao_thang(t.op(284), t.d(32), jsonb_build_array(jsonb_build_object('line_id', t.l(321), 'cost', 5000))), t.ve(285, 32, 321, 1, 'discard', null, t.op(283), 'shop')$$);
+select t.ok('290 Kho mất 1 kg hỏng: còn 12', t.ton('T-D') = 12, t.ton('T-D')::text);
+select t.runs('291 Xưởng giao thiếu 1 kg đó', $$select t.dc(321, 'short', -1)$$);
+select t.ok('292 Tồn vẫn 12; lô giao thẳng nhận 0', t.ton('T-D') = 12 and t.con_lo(t.lo_thang(321)) = 0 and t.gia_von(321) like 'T-D 1 %' and t.bat_bien() = '', t.ton('T-D') || t.gia_von(321) || t.bat_bien());
+select t.runs('293 Bỏ dòng hỏng', $$select t.bo_ve(285)$$);
+select t.ok('294 Hàng hỏng cộng lại: 13, đơn không giữ gì', t.ton('T-D') = 13 and t.giu(321) = '-' and t.bat_bien() = '', t.ton('T-D') || t.giu(321));
 select t.runs('288 Đếm lại cho khớp mục sau', $$select t.dem_kho(282, 'T-D', 17)$$);
 select t.blocked_with('254 Câu trả lời lạ', 'HH86_STOCK_ROWS', $$select t.tl(254, 27, 'chưa rõ')$$);
 select t.blocked_with('255 Câu hỏi của đơn khác', 'HH86_STOCK_REVIEW', $$select public.hh86_kho_tra_loi(t.op(254), t.d(26), (select jsonb_agg(jsonb_build_object('key', key, 'answer', 'yes', 'seen', count_id)) from public.hh86_kho_can_xem(true) where order_id = t.d(27)))$$);
