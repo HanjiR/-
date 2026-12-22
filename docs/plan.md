@@ -2152,5 +2152,6 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 - **Hiển thị:** khoảng tới 7 ngày hiện sẵn từng đơn như nút Tuần; dài hơn thì mỗi ngày một dòng, bấm mới mở. Khoảng đã chọn chỉ nhớ tới khi tải lại trang.
 - **Kiểm trên `46083cd`:** đủ 49 bộ (trình duyệt và logic) đạt. Bài mới `scripts/thu_trinh_duyet_bao_cao_khoang_ngay.cjs` 56/56: số đơn, tiền hàng, cước, lãi của khoảng cắt giữa hai tháng bằng tổng các ngày xem bằng nút Ngày và bằng tổng tính thẳng từ dữ liệu gốc; khoảng đúng một tháng ra y như nút Tháng. `vi.js` chỉ thêm 11 câu.
 - **Chưa kiểm:** ô lịch trên iPhone, Android thật.
-- **Để ý, có từ trước, chưa sửa, chờ chủ quyết:** ở nút Ngày và Tuần, khối "Lãi theo tháng" ghi tên tháng nhưng chỉ cộng đơn của ngày hoặc tuần đó, rồi vẫn trừ chi phí chung của cả tháng, nên "Lãi/lỗ thực" có thể ra âm sai lệch. Tháng đã chốt thì không bị (hiện số đã chốt).
-- **Điểm quay lại:** `7b58081`.
+- **Để ý, có từ trước (đã sửa, xem dòng dưới):** ở nút Ngày và Tuần, khối "Lãi theo tháng" ghi tên tháng nhưng chỉ cộng đơn của ngày hoặc tuần đó, rồi vẫn trừ chi phí chung của cả tháng, nên "Lãi/lỗ thực" có thể ra âm sai lệch. Tháng đã chốt thì không bị (hiện số đã chốt).
+- **Quyết định (22/12/2026, chủ: "Đồng ý sửa", gõ ở phiên soát), làm ở `e28b5c3`:** khối "Lãi theo tháng" luôn hiện số trọn tháng ở mọi kỳ. Nút Ngày, Tuần ghi "số cả tháng" và có câu nói rõ; tuần vắt qua hai tháng thì hiện cả hai. Tháng, Quý, Năm, Chọn ngày giữ nguyên số. Bài thử thêm 48 mục (104/104); cùng bài đó trên `bcb0696` trượt 30 mục. Đủ 49 bộ đạt trên `e28b5c3`. `vi.js` thêm 2 câu.
+- **Điểm quay lại:** `7b58081` (trước Chọn ngày), `bcb0696` (trước khi sửa nút Ngày, Tuần).
