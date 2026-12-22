@@ -4436,10 +4436,15 @@
     }).filter(d => d.orders.length);
     if (!days.length) return `<p class="muted small">${t("rdo.none")}</p>`;
     const kgText = v => nf.format(Math.round(v * 1000) / 1000) + " " + t("unit.kg");
-    return days.map(d => {
+    // Máy tính: dòng ngày canh thành cột (ngày, số đơn, số kg, tiền hàng, lãi), số canh phải; cùng số với dòng chữ ở điện thoại.
+    const wide = isWide(), profitCol = isOwner();
+    const cols = cells => `<span class="rdo-cols${profitCol ? " p" : ""}">${cells.map((x, i) => i < 4 || profitCol ? `<span${i ? ' class="n"' : ""}>${x}</span>` : "").join("")}</span>`;
+    const colHead = wide ? `<div class="rdo-colhead">${cols(["rdo.colDay", "rdo.colOrders", "rdo.colKg", "order.goodsTotal", "rdo.colProfit"].map(k => t(k)))}</div>` : "";
+    return colHead + days.map(d => {
       // Đang tìm thì mở sẵn các ngày có kết quả, khỏi bấm từng ngày.
       const open = listAll || !!q.trim() || rep.openDay === d.day;
-      const head = t("rdo.dayRow", { date: fmtDate(d.day), n: d.orders.length, kg: kgText(d.kg), amount: money(d.goods) }) + (isOwner() ? dayProfitTag(d.orders) : "");
+      const head = wide ? cols([(listAll ? "" : open ? "▾ " : "▸ ") + fmtDate(d.day), nf.format(d.orders.length), kgText(d.kg), money(d.goods), dayProfitTag(d.orders)])
+        : t("rdo.dayRow", { date: fmtDate(d.day), n: d.orders.length, kg: kgText(d.kg), amount: money(d.goods) }) + (isOwner() ? dayProfitTag(d.orders) : "");
       const list = open ? `<ul class="rdo-list">${d.orders.map(x => {
         const c = findCustomer(x.customerId), items = x.rows.filter(l => l.qty).map(l => `${productOf(l.sku).name} ${nf.format(l.qty)} ${unitText(l.unit)}`).join(", ");
         return `<li class="rdo-order" data-rorder="${esc(x.order.id)}" tabindex="0"><div class="rdo-top"><span><b>#${esc(x.order.no)}</b> · ${esc(c ? c.name : t("common.na"))}${c ? ` <span class="small muted" data-rdo-code>${esc(c.code)}</span>` : ""}</span>
@@ -4448,7 +4453,7 @@
           ${x.kind !== "delivered" ? ` <span class="badge ${x.kind === "cancelled" ? "overdue" : "warn"}" data-rdo-kind="${x.kind}">${t("rdo.kind." + x.kind)}</span>` : ""}${x.kind === "cancelled" && x.order.cancelKind ? ` <span class="small">${t("ckind." + x.order.cancelKind)}</span>` : ""}${x.order.undone && x.kind === "pending" ? ` <span class="badge adj" data-rdo-undone>${t("rdo.undone")}</span>` : ""}${x.adjusted ? ` <span class="badge adj" data-rdo-adjusted>${t("rdo.adjusted")}</span>` : ""}${x.pending ? ` <span class="badge warn" data-rdo-pending>${t("rdo.pending")}</span>` : ""}${(x.order.returned || []).some(g => !g.voidedAt) ? ` <span class="badge adj" data-rdo-returned>${t("rdo.returned")}</span>` : ""}</div>${x.kind === "cancelled" ? cancelInfoHtml(c, x.order) : ""}</li>`;
       }).join("")}</ul>` : "";
       return `<div class="rdo-day" data-rdo-day="${d.day}">${listAll ? `<div class="rdo-head">${head}</div>`
-        : `<button type="button" class="rdo-head link" data-rday="${d.day}" aria-expanded="${open}">${open ? "▾" : "▸"} ${head}</button>`}${list}</div>`;
+        : `<button type="button" class="rdo-head link" data-rday="${d.day}" aria-expanded="${open}">${wide ? "" : (open ? "▾" : "▸") + " "}${head}</button>`}${list}</div>`;
     }).join("");
   }
   function renderReport() {
@@ -4478,12 +4483,16 @@
     const crBlock = canSeeCR() ? cancelReturnHtml(from, to) : "";
     const pprofitBlock = isOwner() ? periodProfitHtml(from, to) : "";
     const profitBlock = canSeeCost() ? monthlyProfitHtml(from, to) + costAdjHtml(from, to) + (isOwner() ? "" : costNowHtml()) : "";
-    if (!r.orders) { $("report-body").innerHTML = `${statsHtml(kgFmt(0), 0, 0, 0)}<p class="muted">${t("report.empty")}</p>${pprofitBlock}${ordersBlock}${crBlock}${profitBlock}`; bindReportBody(); return; }
+    // Máy tính: đơn hàng bên trái; xếp hạng, sản phẩm, lãi bên phải (màn rất rộng: lãi theo tháng thành cột thứ ba). Điện thoại: một cột, thứ tự cũ.
+    const lay = (top, sales) => isWide()
+      ? `${top}<div class="rp-cols"><div>${ordersBlock}${crBlock}</div><div class="rp-side"><div>${sales}${pprofitBlock}</div><div>${profitBlock}</div></div></div>`
+      : `${top}${sales}${pprofitBlock}${ordersBlock}${crBlock}${profitBlock}`;
+    if (!r.orders) { $("report-body").innerHTML = lay(`${statsHtml(kgFmt(0), 0, 0, 0)}<p class="muted">${t("report.empty")}</p>`, ""); bindReportBody(); return; }
     const max = r.byCustomer.length ? r.byCustomer[0].kg || 1 : 1;
     const share = v => r.kg ? Math.round(v / r.kg * 1000) / 10 : 0;
     const qtyText = p => p.kg || !p.pieces ? kgFmt(p.kg) : nf.format(p.pieces) + " " + unitText("piece");
     rep.last = r;
-    $("report-body").innerHTML = `${statsHtml(kgFmt(r.kg), r.orders, r.customers, r.goods)}
+    $("report-body").innerHTML = lay(statsHtml(kgFmt(r.kg), r.orders, r.customers, r.goods), `
       <div class="block"><div class="block-title">${t("report.byCustomer")}</div>
         <ol class="rank">${r.byCustomer.map((x, i) => { const c = findCustomer(x.id);
           return `<li data-rep-cust="${esc(x.id)}"><div class="rank-top"><span><span class="n">${i + 1}.</span>${esc(c ? c.name : t("common.na"))}</span><b>${kgFmt(x.kg)}</b></div>
@@ -4493,10 +4502,7 @@
         <tbody>${r.byProduct.map((p, i) => `<tr data-rep-prod="${esc(p.sku)}"><td>${esc(productOf(p.sku).name)}${i === 0 && p.kg > 0 ? `<span class="badge top">${t("report.top")}</span>` : ""}
           ${p.kg > 0 ? `<div class="small muted">${t("report.share", { p: nf.format(share(p.kg)) })}</div>` : ""}</td><td><b>${qtyText(p)}</b></td><td class="muted">${t("common.na")}</td></tr>`).join("")}</tbody></table></div>
       <div class="block"><div class="block-title">${t("report.shipping")}</div>
-        <div>${r.shippingOrders ? t("report.shippingValue", { amount: money(r.shipping), n: r.shippingOrders }) : `<span class="muted">${t("report.shippingNone")}</span>`}</div></div>
-      ${pprofitBlock}${ordersBlock}
-      ${crBlock}
-      ${profitBlock}
+        <div>${r.shippingOrders ? t("report.shippingValue", { amount: money(r.shipping), n: r.shippingOrders }) : `<span class="muted">${t("report.shippingNone")}</span>`}</div></div>`) + `
       <p class="muted small">${t("report.basis")}</p>`;
     // Đặt độ dài thanh bằng JS: trang chặn thuộc tính style viết thẳng trong HTML (chính sách bảo mật).
     $("report-body").querySelectorAll("[data-w]").forEach(el => { el.style.width = el.dataset.w + "%"; });
@@ -5117,6 +5123,7 @@
     if (!D || $("app-shell").hidden) return;
     renderCustomers();
     if (state.screen === "today") renderToday();
+    if (state.screen === "report") renderReport();
   }
 
   // ---------- sự kiện ----------

@@ -495,6 +495,27 @@ body.stale-data main, body.stale-data .sheet:not(#saved) { display: none !import
   #order-lines .cost-row > :nth-child(1) { grid-row: 1 / span 2; }
   .stepper button, .stepper input, .line input.price { height: 40px; }
 
+  /* 8. Báo cáo: đơn hàng bên trái; xếp hạng, sản phẩm, lãi bên phải */
+  #screen-report:not([hidden]) { display: grid; grid-template-columns: auto auto 1fr; gap: 0 24px; align-items: center; }
+  #screen-report h1 { grid-column: 1; white-space: nowrap; }
+  #report-tools { grid-column: 2 / -1; grid-row: 1; justify-content: flex-end; margin: 0; }
+  #report-tools .secondary { width: auto; min-height: 38px; padding: 6px 14px; font-size: 14px; }
+  #report-periods { grid-column: 1; padding: 6px 0; flex-wrap: nowrap; }
+  .period-nav { gap: 14px; }
+  #screen-report .period-nav { grid-column: 2; margin: 6px 0; }
+  #screen-recon .period-nav { justify-content: flex-start; }
+  #report-body { grid-column: 1 / -1; margin-top: 8px; min-width: 0; }
+  .rp-cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 0 16px; align-items: start; }
+  .rp-cols > div, .rp-side > div { min-width: 0; }
+  .rdo-cols { display: grid; grid-template-columns: 104px 60px 92px 1fr; gap: 0 10px; align-items: baseline; font-variant-numeric: tabular-nums; }
+  .rdo-cols.p { grid-template-columns: 104px 56px 84px minmax(104px, 1fr) minmax(116px, 1.2fr); }
+  .rdo-cols .n { text-align: right; }
+  .rdo-colhead { color: var(--muted); font-size: 13px; font-weight: 600; padding: 0 6px 6px; }
+  .rdo-head { padding: 0 6px; }
+  .rdo-day { padding: 7px 0; }
+  button.rdo-head:hover { background: #f4f9fa; }
+  .rdo-order { padding: 7px 0 7px 12px; }
+
   /* 4. Các màn phụ (Đối chiếu, Chi phí tháng, Lịch sử thao tác, Nợ đầu kỳ, Cài đặt): giữ nội dung và thứ tự, rộng vừa đọc */
   #screen-recon, #screen-monthly, #screen-history, #screen-opening, #screen-settings { max-width: 860px; }
   .has-sheet #screen-recon { max-width: min(860px, calc(100vw - var(--side) - var(--panel) - 40px)); }
@@ -511,4 +532,6 @@ body.stale-data main, body.stale-data .sheet:not(#saved) { display: none !import
 }
 @media (min-width: 1700px) {
   #screen-order:not([hidden]) { grid-template-columns: minmax(0, 1fr) 440px; }
+  .rp-cols { grid-template-columns: minmax(0, 1.2fr) minmax(0, 2fr); }
+  .rp-side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; align-items: start; }
 }
