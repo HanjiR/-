@@ -5837,7 +5837,7 @@
     });
     $("report-periods").addEventListener("click", e => { const b = e.target.closest("[data-period]"); if (!b) return;
       // Lần đầu bấm "Chọn ngày": điền sẵn khoảng đang xem. Đã chọn khoảng rồi thì giữ khoảng đó khi quay lại.
-      if (b.dataset.period === "range" && !rep.cf && !rep.ct) [rep.cf, rep.ct] = repRange();
+      if (b.dataset.period === "range" && rep.period !== "range" && !rep.cf && !rep.ct) [rep.cf, rep.ct] = repRange();
       rep.period = b.dataset.period; rep.anchor = D.today; renderReport(); });
     // Ô lịch chưa đủ ngày/tháng/năm thì .value là "": coi như chưa chọn.
     [["report-from", "cf"], ["report-to", "ct"]].forEach(([id, k]) => $(id).addEventListener("input", e => { rep[k] = e.target.value || null; rep.openDay = null; renderReport(); }));
