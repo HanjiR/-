@@ -141,8 +141,7 @@ function kiemTrung(rows, giaoDichThat) {
   for (const l of nhom.values()) l.forEach((b, j) => l.slice(0, j).forEach(a => {
     const cung = a.ngay === b.ngay && a.loai === b.loai;
     const giong = [gon(a.chung_tu) && gon(a.chung_tu) === gon(b.chung_tu) && "chung_tu", gon(a.nguon) === gon(b.nguon) && "nguon"].filter(Boolean).join(", ");
-    // Một khoản cọc và lần trừ chính nó là hai việc khác nhau, không phải chép trùng.
-    if ((!cung && !giong) || (a.loai === "tru_coc") !== (b.loai === "tru_coc")) return;
+    if (!cung && !giong) return;
     const dau = `App_ThuTien dòng ${a._d} (${a.ma_thu}) và dòng ${b._d} (${b.ma_thu}): cùng ma_kh, so_tien${cung ? ", ngay, loai" : ""}${giong ? ", " + giong : ""}`;
     if (cung && giong) { err.push(`${dau}. Một giao dịch bị chép hai lần: bỏ một dòng, hoặc ghi đúng chung_tu, nguon riêng của từng dòng`); return; }
     const khai = giaoDichThat.findIndex(g => g.includes(a.ma_thu) && g.includes(b.ma_thu));
@@ -154,7 +153,7 @@ function kiemTrung(rows, giaoDichThat) {
 }
 
 // ---------------------------------------------------------------- Dựng sổ: kiểm chéo, xếp thứ tự, tính lại độc lập
-const RANK = { coc: 0, giao: 1, thu: 2, tru_coc: 3 };
+const RANK = { coc: 0, giao: 1, thu: 2 };
 export function buildBook(T, { today = vnToday(), checkDate = null, batDau = null, giaoDichThat = [], daKiemTrung = false } = {}) {
   if (!batDau) throw new NhapLoi(["Phải khai ngày bắt đầu sổ (--bat-dau-so)."]);
   if (checkDate && batDau > checkDate) throw new NhapLoi([`Ngày bắt đầu sổ ${dmy(batDau)} sau ngày chốt ${dmy(checkDate)}.`]);
@@ -165,7 +164,8 @@ export function buildBook(T, { today = vnToday(), checkDate = null, batDau = nul
     return m;
   };
   const groups = index("App_NhomKhach", "ma_nhom"), custs = index("App_KhachHang", "ma_kh"), prods = index("App_SanPham", "sku");
-  const openings = index("App_NoDauKy", "ma_no"), pays = index("App_ThuTien", "ma_thu");
+  const openings = index("App_NoDauKy", "ma_no");
+  index("App_ThuTien", "ma_thu");
   T.App_KhachHang.forEach(r => { if (!groups.has(r.ma_nhom)) at("App_KhachHang", r, "ma_nhom không có trong App_NhomKhach"); });
 
   // Đơn: gộp các dòng cùng ma_don; thông tin chung của đơn phải giống nhau ở mọi dòng.
@@ -203,7 +203,7 @@ export function buildBook(T, { today = vnToday(), checkDate = null, batDau = nul
     o.day = o.ngay_giao || o.ngay_dat;
   }
 
-  // Việc theo ngày: cọc, giao đơn, thu tiền, trừ cọc.
+  // Việc theo ngày: cọc, giao đơn, thu tiền.
   const events = [];
   for (const o of orders.values()) if (o.trang_thai === "da_giao") events.push({ kind: "giao", date: o.ngay_giao, o, seq: o.row._d });
   // Mọi đơn, mọi khoản tiền trong tab phải từ ngày bắt đầu sổ trở đi; nợ đầu kỳ phải trước ngày đó. Một mốc chung cho cả sổ.
@@ -216,24 +216,14 @@ export function buildBook(T, { today = vnToday(), checkDate = null, batDau = nul
     if (r.ngay > today) at(t, r, "ngay ở tương lai");
     if (r.ma_don && !o) at(t, r, "ma_don không có trong App_DonHang");
     if (o && o.ma_kh !== r.ma_kh) at(t, r, "ma_don là đơn của khách khác");
-    // Đơn chưa giao thì chưa có khoản nợ: máy chủ sẽ lặng lẽ trừ tiền sang đơn khác. Cùng ngày thì giao trước, thu và trừ cọc sau.
-    else if (o && r.loai !== "coc" && (o.trang_thai !== "da_giao" || r.ngay < o.ngay_giao))
-      at(t, r, `${r.ma_don} ${o.trang_thai === "da_giao" ? "đến " + dmy(o.ngay_giao) + " mới giao" : "chưa giao"}, chưa có nợ để trừ. ${r.loai === "thu"
-        ? "Tiền nhận trước khi giao: ghi loai = coc (kèm ma_don); hoặc để trống ma_don nếu là tiền trả nợ cũ" : "Ghi ma_don là đơn đã giao"}`);
-    if (r.loai === "tru_coc") {
-      // Máy chủ luôn đặt deposit_uses.created_at = lúc ghi (chốt stamp_created) và app hiện đúng ngày đó, không có cột ngày khác.
-      // Giữ ngày cũ thì phải tắt chốt hoặc đổi migration, nên chưa nhận: chờ chủ quyết (Codex mục 7, 22/12/2026).
-      if (r.ngay < today) at(t, r, "trừ cọc ngày cũ chưa nhập được: máy chủ sẽ ghi thành ngày nhập. Để riêng dòng này và báo lại");
-      const d = r.ma_coc ? pays.get(r.ma_coc) : null;
-      if (!d || d.loai !== "coc") at(t, r, "tru_coc phải có ma_coc là ma_thu của một khoản cọc");
-      else if (d.ma_kh !== r.ma_kh) at(t, r, "ma_coc là cọc của khách khác");
-      else if (d.ngay > r.ngay) at(t, r, "trừ cọc trước ngày nhận cọc");
-      if (r.hinh_thuc) at(t, r, "tru_coc thì để trống hinh_thuc");
-    } else {
-      if (!r.hinh_thuc) at(t, r, "thiếu hinh_thuc");
-      if (r.ma_coc) at(t, r, "chỉ dòng tru_coc mới có ma_coc");
-      if (r.loai === "coc" && o && o.trang_thai === "da_giao" && r.ngay > o.ngay_giao) at(t, r, "cọc cho đơn đã giao trước đó: ghi là thu");
-    }
+    // Đơn chưa giao thì chưa có khoản nợ: máy chủ sẽ lặng lẽ trừ tiền sang đơn khác. Cùng ngày thì giao trước, thu sau.
+    else if (o && r.loai === "thu" && (o.trang_thai !== "da_giao" || r.ngay < o.ngay_giao))
+      at(t, r, `${r.ma_don} ${o.trang_thai === "da_giao" ? "đến " + dmy(o.ngay_giao) + " mới giao" : "chưa giao"}, chưa có nợ để trừ. Tiền nhận trước khi giao: ghi loai = coc (kèm ma_don); hoặc để trống ma_don nếu là tiền trả nợ cũ`);
+    // Trừ cọc: không nhập (22/12/2026). Máy chủ luôn ghi ngày trừ là lúc nhập, và một lần trừ dễ bị chép thêm thành khoản thu.
+    if (r.loai === "tru_coc") at(t, r, "trừ cọc không nhập bằng kịch bản. Để riêng dòng này và báo lại, KHÔNG đổi thành thu; trừ cọc sau khi nhập thì ghi trong app");
+    else if (!r.hinh_thuc) at(t, r, "thiếu hinh_thuc");
+    if (r.ma_coc) at(t, r, "ma_coc phải để trống (chỉ dùng cho trừ cọc, chưa nhập được)");
+    if (r.loai === "coc" && o && o.trang_thai === "da_giao" && r.ngay > o.ngay_giao) at(t, r, "cọc cho đơn đã giao trước đó: ghi là thu");
     trongSo(t, r, "ngay");
     events.push({ kind: r.loai, date: r.ngay, r, o, id: uidTien(r), seq: r._d });
   });
@@ -251,7 +241,7 @@ export function buildBook(T, { today = vnToday(), checkDate = null, batDau = nul
   events.sort((a, b) => cmp(a.date, b.date) || RANK[a.kind] - RANK[b.kind] || a.seq - b.seq);
 
   // Mô hình độc lập: cùng luật trừ tiền của máy chủ (đơn được chỉ định trước, rồi nợ cũ nhất).
-  const recs = [], payments = [], deposits = new Map(), luuY = [], phanBo = new Map();   // phanBo: "khoản tiền|khoản nợ" -> đã trừ
+  const recs = [], payments = [], deposits = [], luuY = [], phanBo = new Map();   // phanBo: "khoản tiền|khoản nợ" -> đã trừ
   const openOf = c => recs.filter(x => x.cust === c && x.g + x.s > 0n);
   const take = (payId, cust, amount, orderId, row) => {
     let left = amount;
@@ -277,13 +267,12 @@ export function buildBook(T, { today = vnToday(), checkDate = null, batDau = nul
     payments.filter(p => p.cust === cust && p.left > 0n).sort((a, b) => cmp(a.date, b.date) || a.row._d - b.row._d)
       .forEach(p => { p.left = take(p.id, cust, p.left, p.orderId, p.row); });
   };
-  const debtOf = c => openOf(c).reduce((n, x) => n + x.g + x.s, 0n);
   const totals = () => {
     const sum = (l, f) => l.reduce((n, x) => n + f(x), 0n), done = recs.filter(x => x.o);
     const goods = sum(done, x => x.o.goods), cost = sum(done, x => x.o.cost);
     return { so_don: BigInt(done.length), tien_hang: goods, gia_von: cost, lai_gop: goods - cost, thu_them: sum(done, x => x.o.surcharge),
       no_don: sum(done, x => x.g + x.s), no_dau_ky_con: sum(recs.filter(x => !x.o), x => x.g + x.s),
-      da_thu: sum(payments, p => p.amount), coc_nhan: sum([...deposits.values()], d => d.amount), coc_con: sum([...deposits.values()], d => d.left),
+      da_thu: sum(payments, p => p.amount), coc_con: sum(deposits, d => d.amount),
       tra_truoc: sum(payments, p => p.left) };
   };
   T.App_NoDauKy.forEach(r => recs.push({ kind: "opening", ref: uid("no", r.ma_no), cust: r.ma_kh, arisen: r.ngay_phat_sinh, due: r.han_tra, g: r.so_tien, s: 0n }));
@@ -298,26 +287,12 @@ export function buildBook(T, { today = vnToday(), checkDate = null, batDau = nul
       const no = e.o ? recs.find(x => x.orderId === e.o.id) : null;
       if (no && p.amount > no.g + no.s) luuY.push(`App_ThuTien dòng ${e.r._d}: ${e.r.so_tien} đ cho ${e.o.code} nhưng đơn này lúc đó chỉ còn nợ ${no.g + no.s} đ, phần dư trừ nợ khác hoặc thành tiền trả trước`);
       p.left = take(p.id, p.cust, p.amount, p.orderId, e.r); payments.push(p);
-    } else if (e.kind === "coc") deposits.set(e.r.ma_thu, { id: e.id, cust: e.r.ma_kh, amount: e.r.so_tien, left: e.r.so_tien, o: e.o });
-    else {
-      const d = deposits.get(e.r.ma_coc);
-      if (!d || e.r.so_tien > d.left) { at("App_ThuTien", e.r, "trừ nhiều hơn số cọc còn giữ"); throw new NhapLoi(err); }
-      if (e.r.so_tien > debtOf(d.cust)) { at("App_ThuTien", e.r, "trừ cọc nhiều hơn số khách đang nợ lúc đó"); throw new NhapLoi(err); }
-      // Để trống ma_don thì máy chủ tự lấy đơn của khoản cọc (deposit_uses_guard), không phải nợ cũ nhất. Có thể hiểu hai cách thì bắt ghi rõ.
-      if (!e.o && d.o) {
-        const no = openOf(d.cust);
-        if (no.length > 1 || no[0].orderId !== d.o.id) {
-          at("App_ThuTien", e.r, `cọc ${e.r.ma_coc} gắn đơn ${d.o.code}, khách đang có ${no.length} khoản nợ${no.length > 1 ? "" : " và không phải đơn đó"}: ghi rõ ma_don muốn trừ`); throw new NhapLoi(err);
-        }
-      }
-      e.dep = d; const oid = (e.o || d.o || {}).id;
-      take(d.id, d.cust, e.r.so_tien, oid, e.r); d.left -= e.r.so_tien;
-    }
+    } else deposits.push({ id: e.id, amount: e.r.so_tien });
     if (checkDate && e.date <= checkDate) { checkAfter = i; atCheck = totals(); }
   });
   const sorted = [...orders.values()].sort((a, b) => cmp(a.day, b.day) || a.row._d - b.row._d);
   sorted.forEach((o, i) => { o.no = i + 1; });
-  return { T, groups, custs, prods, orders: sorted, events, recs, payments, deposits, final: totals(), checkDate, checkAfter, atCheck, today, luuY, phanBo };
+  return { T, groups, custs, prods, orders: sorted, events, recs, payments, deposits, final: totals(), checkDate, checkAfter, atCheck, luuY, phanBo };
 }
 
 // ---------------------------------------------------------------- Che tên khách, số điện thoại, ghi chú (nhập thử lên bản thử)
@@ -335,7 +310,7 @@ export function mask(T) {
     App_KhachHang: T.App_KhachHang.map(r => ({ ...r, ma_kh: c(r.ma_kh), ten: "Khách che " + c(r.ma_kh).slice(-2), sdt: null })),
     App_NoDauKy: T.App_NoDauKy.map(r => ({ ...r, ma_no: code("ma_no", "NO", r.ma_no), ma_kh: c(r.ma_kh), ghi_chu_bang_chung: "Đã che", ghi_chu: null })),
     App_DonHang: T.App_DonHang.map(r => ({ ...r, ma_don: code("ma_don", "DON", r.ma_don), ma_kh: c(r.ma_kh), lo_hang: r.lo_hang && "Đã che", ghi_chu: null, nguon: "Đã che" })),
-    App_ThuTien: T.App_ThuTien.map(r => ({ ...r, ma_thu: code("ma_thu", "THU", r.ma_thu), ma_coc: code("ma_thu", "THU", r.ma_coc),
+    App_ThuTien: T.App_ThuTien.map(r => ({ ...r, ma_thu: code("ma_thu", "THU", r.ma_thu),
       ma_don: code("ma_don", "DON", r.ma_don), ma_kh: c(r.ma_kh), chung_tu: null, ghi_chu: null, nguon: "Đã che" })),
   };
   return { tabs: out, maps };
@@ -362,7 +337,6 @@ const SO_MAY_CHU = `select json_build_object(
     'no_don', (select coalesce(sum(total_outstanding), 0)::bigint from public.receivable_balances where source_kind = 'order'),
     'no_dau_ky_con', (select coalesce(sum(total_outstanding), 0)::bigint from public.receivable_balances where source_kind = 'opening'),
     'da_thu', (select coalesce(sum(amount), 0) from public.payments where status = 'confirmed' and not is_deposit),
-    'coc_nhan', (select coalesce(sum(amount), 0) from public.payments where status = 'confirmed' and is_deposit),
     'coc_con', (select coalesce(sum(held), 0) from public.deposits_held),
     'tra_truoc', (select coalesce(sum(credit), 0) from public.customer_credits))`;
 const jsonLit = t => lit(JSON.stringify(Object.fromEntries(Object.entries(t).map(([k, v]) => [k, Number(v)]))));
@@ -391,8 +365,7 @@ begin
   foreach t in array array[${BANG_PHAI_TRONG.map(lit).join(", ")}] loop
     execute format('select exists (select 1 from public.%I)', t) into co;
     if co then raise exception 'HH86_NHAP_DA_CO_DU_LIEU: bảng % không trống, không nhập', t; end if;
-  end loop;${B.events.some(e => e.kind === "tru_coc") ? `
-  if private.vn_today() <> ${lit(B.today)} then raise exception 'HH86_NHAP_KHAC_NGAY: tệp có trừ cọc ngày ${dmy(B.today)}, phải chạy đúng ngày đó; hãy tạo lại tệp'; end if;` : ""}
+  end loop;
 end $nhap$;`);
 
   p(`-- 1. Nhóm khách, sản phẩm, giá vốn mặc định (quyền hệ thống, để giữ ngày áp dụng cũ)`);
@@ -424,15 +397,13 @@ end $nhap$;`);
   p(`create temp view nhap_gia_von as select l.id, l.order_id, l.qty_ordered as qty, (select c.unit_cost from public.order_line_costs c where c.order_line_id = l.id and c.sku = l.sku and c.adjustment_id is null order by c.id desc limit 1) as cost from public.order_lines l;`);
   p(`create temp table nhap_so_lieu (moc text primary key, so json) on commit drop;`);
 
-  p(`-- 5. Cọc, giao đơn, thu tiền, trừ cọc theo đúng thứ tự ngày`);
+  p(`-- 5. Cọc, giao đơn, thu tiền theo đúng thứ tự ngày`);
   const moc = () => p(`insert into nhap_so_lieu values ('chot', (${SO_MAY_CHU}));`);
   if (B.checkDate && B.checkAfter < 0) moc();
   B.events.forEach((e, i) => {
     if (e.kind === "giao") {
       p(`update public.orders set status = 'delivered' where id = ${lit(e.o.id)};`);
       if (e.o.han_tra) p(`update public.receivables set due_on = ${lit(e.o.han_tra)} where order_id = ${lit(e.o.id)} and due_on <> ${lit(e.o.han_tra)};`);
-    } else if (e.kind === "tru_coc") {
-      p(`insert into public.deposit_uses (id, payment_id, order_id, amount, status, note) values (${lit(e.id)}, ${lit(e.dep.id)}, ${lit(e.o ? e.o.id : null)}, ${e.r.so_tien}, 'approved', ${lit(joinNote(`Sổ: ${e.r.ma_thu}`, e.r.ghi_chu))});`);
     } else {
       p(`insert into public.payments (id, customer_id, order_id, paid_on, amount, method, is_deposit, status, note, evidence) values (${lit(e.id)}, ${lit(uid("khach", e.r.ma_kh))}, ${lit(e.o ? e.o.id : null)}, ${lit(e.date)}, ${e.r.so_tien}, ${lit(METHOD[e.r.hinh_thuc])}, ${e.kind === "coc"}, 'confirmed', ${lit(joinNote("Sổ: " + e.r.ma_thu, e.r.ghi_chu))}, ${lit(joinNote(e.r.chung_tu, e.r.nguon))});`);
     }
@@ -446,7 +417,7 @@ end $nhap$;`);
   p(`create temp table nhap_dong (id uuid, tien bigint, von bigint) on commit drop;`);
   if (B.orders.length) p(`insert into nhap_dong values\n${B.orders.flatMap(o => o.lines.map(l => `(${lit(l.id)}, ${l.amount}, ${l.cost})`)).join(",\n")};`);
   p(`create temp table nhap_coc (id uuid, con bigint) on commit drop;`);
-  if (B.deposits.size) p(`insert into nhap_coc values\n${[...B.deposits.values()].map(d => `(${lit(d.id)}, ${d.left})`).join(",\n")};`);
+  if (B.deposits.length) p(`insert into nhap_coc values\n${B.deposits.map(d => `(${lit(d.id)}, ${d.amount})`).join(",\n")};`);
   p(`create temp table nhap_phan_bo (tien uuid, no uuid, hang bigint, thu_them bigint) on commit drop;`);
   if (B.phanBo.size) p(`insert into nhap_phan_bo values\n${[...B.phanBo.values()].map(x => `(${lit(x.pay)}, ${lit(x.ref)}, ${x.g}, ${x.s})`).join(",\n")};`);
   p(`do $nhap$

@@ -1,7 +1,7 @@
 // Bài thử nhap_so.mjs và xoa_ban_thu.sql. Chạy qua chay.sh. Mỗi ca dùng một cơ sở dữ liệu chép từ bản gốc trống.
 import fs from "node:fs"; import os from "node:os"; import path from "node:path";
 import { spawnSync } from "node:child_process"; import { fileURLToPath } from "node:url";
-import { readTabs, buildBook, buildSql, mask, vnToday, NhapLoi, uid } from "../../nhap-so/nhap_so.mjs";
+import { readTabs, buildBook, buildSql, mask, NhapLoi, uid } from "../../nhap-so/nhap_so.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(HERE, "../../.."), CLI = path.join(ROOT, "supabase/nhap-so/nhap_so.mjs");
 const { PGH, PGPT } = process.env, TMP = fs.mkdtempSync(path.join(os.tmpdir(), "hh86-ns-"));
@@ -16,7 +16,6 @@ const FP = `select md5(string_agg(t || ':' || h, '|' order by t)) from (select t
 const SEQ = `select last_value || ',' || is_called from public.orders_order_no_seq`;
 
 // ------------------------------------------------ Sổ giả viết tay, số kỳ vọng tính tay
-const NAY = vnToday();   // trừ cọc chỉ nhận ngày hôm nay (máy chủ ghi ngày trừ = ngày nhập)
 const BASE = {
   App_NhomKhach: ["ma_nhom,ten,so_ngay_no,chu_ky_ngay", "nha_hang,Nhà hàng,7,7", "dai_ly,Đại lý,14,"],
   App_KhachHang: ["ma_kh,ten,ma_nhom,sdt,so_ngay_no,thu_them_phan_tram", `KH-A,"Quán ""O'Mẫu"", A",nha_hang,0900 000 001,,0`, "KH-B,Đại lý Mẫu B,dai_ly,0900 000 002,10,", "KH-C,Khách Mẫu C,nha_hang,,,"],
@@ -33,8 +32,7 @@ const BASE = {
     "T1,thu,22/11/2026,KH-A,400000,chuyen_khoan,,,CK giả 01,,GD-7",   // 300.000 nợ đầu kỳ + 100.000 vào D1 (còn 150.000)
     "T2,thu,26/11/2026,KH-A,280000,tien_mat,D2,,,,GD-8",              // chỉ định D2: hết D2, D1 vẫn còn 150.000
     "C1,coc,30/11/2026,KH-B,500000,chuyen_khoan,D3,,,,GD-9",
-    "T3,thu,19/12/2026,KH-B,936000,tien_mat,,,,,GD-11",               // D3 còn 109.000
-    `TC1,tru_coc,${NAY},KH-B,209000,,D3,C1,,,GD-10`],                 // 109.000 hết D3, còn 100.000 trừ nợ cũ nhất tiếp theo là D4
+    "T3,thu,19/12/2026,KH-B,936000,tien_mat,,,,,GD-11"],              // D3 còn 109.000
 };
 // Đến 18/12: tiền hàng 250.000 + 280.000 + 1.000.000 = 1.530.000; vốn 125.000 + 200.000 + 500.000 = 825.000; nợ 150.000 + 1.045.000 = 1.195.000 (nợ đầu kỳ đã hết)
 const PT = { den_ngay: "18/12/2026", tien_hang: 1530000, gia_von: 825000, lai_gop: 705000, phai_thu: 1195000, phai_thu_gom_no_dau_ky: true, da_thu: 680000, coc_con: 500000, tra_truoc: 0, sai_so: 0 };   // đã thu = T1 + T2, không gồm cọc
@@ -63,9 +61,8 @@ g("Số đơn 1..5 theo ngày giao, đơn kế tiếp là 6", `select string_agg
 g("Ngày giao gốc, ngày đặt gốc", `select string_agg(ordered_on || '/' || coalesce(delivery_on::text, '-'), ' ' order by order_no) from public.orders`, "2026-11-20/2026-11-21 2026-11-25/2026-11-25 2026-12-01/2026-12-01 2026-12-19/2026-12-20 2026-12-20/-");
 g("Giờ xác nhận giao là lúc nhập (chủ chọn, không tắt chốt)", `select bool_and(private.vn_today(delivered_at) = private.vn_today()) from public.orders where status = 'delivered'`, "t");
 g("Hạn trả: theo nhóm, ghi rõ, theo khách", `select string_agg(o.order_no || ':' || r.due_on, ' ' order by o.order_no) from public.receivables r join public.orders o on o.id = r.order_id`, "1:2026-11-28 2:2026-12-30 3:2026-12-11 4:2026-12-30");
-g("Nợ đầu kỳ được trừ trước, D1 còn 150.000, D2 hết, D3 và D4 hết", `select string_agg(coalesce(o.order_no::text, 'dauky') || ':' || b.total_outstanding::bigint, ' ' order by o.order_no nulls first) from public.receivable_balances b left join public.orders o on o.id = b.order_id`, "dauky:0 1:150000 2:0 3:0 4:0");
-g("Cọc còn giữ 291.000, không còn tiền trả trước", `select (select sum(held) from public.deposits_held) || '|' || (select count(*) from public.customer_credits)`, "291000|0");
-g("Ngày trừ cọc app hiện (created_at) đúng ngày trong sổ", `select string_agg(private.vn_today(created_at)::text, ' ') from public.deposit_uses`, NAY);
+g("Nợ đầu kỳ được trừ trước, D1 còn 150.000, D2 hết, D3 còn 109.000, D4 còn 100.000", `select string_agg(coalesce(o.order_no::text, 'dauky') || ':' || b.total_outstanding::bigint, ' ' order by o.order_no nulls first) from public.receivable_balances b left join public.orders o on o.id = b.order_id`, "dauky:0 1:150000 2:0 3:109000 4:100000");
+g("Cọc còn giữ 500.000, không còn tiền trả trước", `select (select sum(held) from public.deposits_held) || '|' || (select count(*) from public.customer_credits)`, "500000|0");
 g("Ngày thu gốc", `select string_agg(paid_on::text, ' ' order by paid_on) from public.payments`, "2026-11-22 2026-11-26 2026-11-30 2026-12-19");
 g("Lãi gộp tháng 11 theo báo cáo của app: 530.000 − 325.000", `select (j->>'revenue') || '|' || (j->>'cost') from (select private.month_figures('2026-11-01') j) x`, "530000|325000");
 g("Báo cáo tháng 12: 1.100.000 − 550.000, không thiếu giá vốn, không chờ duyệt lãi", `select (j->>'revenue') || '|' || (j->>'cost') || '|' || coalesce(j->>'missing_cost_lines', '?') || '|' || (select count(*) from public.orders where profit_approved_at is null) from (select private.month_figures('2026-12-01') j) x`, "1100000|550000|0|0");
@@ -88,8 +85,7 @@ const d2 = fresh(), sai = (name, sql, code) => { const x = psql(d2, sql); ok(nam
 for (const k of ["tien_hang", "gia_von", "phai_thu", "da_thu", "coc_con", "tra_truoc"]) sai(`Lệch PTKD 1 đồng ở ${k}: không lưu`, gen(BASE, { ...PT, [k]: PT[k] + 1, lai_gop: PT.lai_gop + (k === "tien_hang" ? 1 : k === "gia_von" ? -1 : 0) }, "--that").sql, "HH86_NHAP_LECH_PTKD");
 sai("Đảo thứ tự (thu trước, giao sau): khác mô hình, không lưu", (() => { const L = that.sql.split("\n"), i = L.findIndex(x => x.includes("Sổ: T2")), x = L.splice(i, 1)[0].replace(`'${uid("don", "D2")}'`, "null"); L.splice(L.findIndex(y => y.startsWith("-- 5.")) + 1, 0, x); return L.join("\n"); })(), "HH86_NHAP_LECH");
 sai("Sửa giá vốn một dòng trong SQL: không lưu", that.sql.replace("60000, 'product'", "61000, 'product'"), "HH86_NHAP_LECH");
-sai("Thiếu một khoản cọc đã trừ: không lưu", that.sql.split("\n").filter(x => !x.includes("Sổ: TC1")).join("\n"), "HH86_NHAP_LECH");
-sai("Tệp có trừ cọc mà chạy khác ngày tạo tệp: không lưu", that.sql.replace(`private.vn_today() <> '${NAY}'`, "private.vn_today() <> '2026-01-01'"), "HH86_NHAP_KHAC_NGAY");
+sai("Thiếu một khoản cọc: không lưu", that.sql.split("\n").filter(x => !x.includes("Sổ: C1")).join("\n"), "HH86_NHAP_LECH");
 sai("Đơn bị áp thu thêm 4,5%: không lưu", that.sql.replace("'draft', 0, 0,", "'draft', 450, 0,"), "HH86_NHAP_LECH");
 { const d = fresh(); q(d, "insert into public.customer_groups (code, name) values ('co_san', 'Có sẵn')"); r = psql(d, that.sql); ok("Máy chủ đã có nhóm khách: không nhập", !r.ok && r.err.includes("HH86_NHAP_DA_CO_DU_LIEU"), r.err); }
 { const x = gen(BASE, { ...PT, phai_thu_gom_no_dau_ky: null }, "--that"); ok("Chưa biết phải thu gồm nợ đầu kỳ chưa: không cho nhập thật", !x.ok && x.out.includes("chưa được nhập thật"), x.out); }
@@ -129,33 +125,29 @@ bad("Trùng mã thu", edit("App_ThuTien", "T2,thu", "T1,thu"), /ma_thu trùng/);
 bad("Thu cho đơn của khách khác", edit("App_ThuTien", "tien_mat,D2", "tien_mat,D3"), /đơn của khách khác/);
 // Mục 1: T2 là 280.000 tiền mặt ngày 26/11, nguồn GD-8; T1 có chứng từ "CK giả 01", nguồn GD-7
 { const them = (...l) => { const t = structuredClone(BASE); t.App_ThuTien.push(...l); return t; };
-  bad("Chép trùng cả nguồn", them("T9,thu,26/11/2026,KH-A,280000,tien_mat,,,,,gd-8"), /dòng 3 \(T2\) và dòng 7 \(T9\): cùng ma_kh, so_tien, ngay, loai, nguon\. Một giao dịch bị chép hai lần/);
+  bad("Chép trùng cả nguồn", them("T9,thu,26/11/2026,KH-A,280000,tien_mat,,,,,gd-8"), /dòng 3 \(T2\) và dòng 6 \(T9\): cùng ma_kh, so_tien, ngay, loai, nguon\. Một giao dịch bị chép hai lần/);
   bad("Chép trùng chứng từ, nguồn khác", them("T9,thu,22/11/2026,KH-A,400000,tien_mat,,,ck  GIẢ 01,,GD-99"), /ngay, loai, chung_tu\. Một giao dịch/);
   const cung = them("T9,thu,22/11/2026,KH-A,400000,chuyen_khoan,,,CK giả 01,,GD-7"), x = cli("kiem", "--vao", write(cung), "--giao-dich-that", "T1,T9"); ok("Trùng hẳn thì khai --giao-dich-that cũng không qua", !x.ok && /Một giao dịch bị chép hai lần/.test(x.out), x.out);
   const nghi = them("T9,thu,26/11/2026,KH-A,280000,tien_mat,,,,,GD-98"); bad("Trùng khách, ngày, loại, số tiền nhưng khác nguồn: dừng, liệt kê, chỉ cách khai", nghi, /Nghi chép trùng.*--giao-dich-that T2,T9/);
   const y = cli("kiem", "--vao", write(nghi), "--giao-dich-that", "T2,T9"); ok("Khai rõ hai giao dịch thật thì qua", y.ok, y.out);
   r = gen(nghi, PT, "--that", "--giao-dich-that", "T2,T9"); sai("Khai nhầm một giao dịch chép trùng: vẫn bị chặn ở tổng đã thu và tiền trả trước", r.sql, "HH86_NHAP_LECH_PTKD");
-  bad("Cùng chứng từ ghi vừa là thu vừa là cọc, khác ngày: dừng", them("C9,coc,23/11/2026,KH-A,400000,chuyen_khoan,D2,,CK giả 01,,GD-97"), /T1\) và dòng 7 \(C9\): cùng ma_kh, so_tien, chung_tu\. Nghi chép trùng/);
+  bad("Cùng chứng từ ghi vừa là thu vừa là cọc, khác ngày: dừng", them("C9,coc,23/11/2026,KH-A,400000,chuyen_khoan,D2,,CK giả 01,,GD-97"), /T1\) và dòng 6 \(C9\): cùng ma_kh, so_tien, chung_tu\. Nghi chép trùng/);
   ok("Khai mã không bị nghi trùng: từ chối", /T3 không bị nghi trùng/.test(cli("kiem", "--vao", write(nghi), "--giao-dich-that", "T2,T9,T3").out));
   ok("Khai mã không có trong tab: từ chối", /không có ma_thu T77/.test(cli("kiem", "--vao", write(nghi), "--giao-dich-that", "T2,T77").out));
   ok("Khác số tiền, cùng ngày, cùng nguồn: không nghi (một lần chuyển chia nhiều đơn)", cli("kiem", "--vao", write(them("T9,thu,26/11/2026,KH-A,100000,tien_mat,,,,,GD-8"))).ok); }
-// Mục 4: cọc C1 gắn D3, lúc trừ khách còn nợ D3 và D4
-bad("Trừ cọc để trống ma_don, cọc gắn đơn, khách còn 2 khoản nợ", edit("App_ThuTien", "KH-B,209000,,D3,C1", "KH-B,209000,,,C1"), /dòng 6: cọc C1 gắn đơn D3, khách đang có 2 khoản nợ: ghi rõ ma_don/);
-{ const t = edit("App_ThuTien", "KH-B,209000,,D3,C1", "KH-B,100000,,,C1"); t.App_DonHang = t.App_DonHang.filter(x => !x.startsWith("D4,")); ok("Trừ cọc để trống ma_don, khách chỉ còn nợ đúng đơn của cọc: hợp lệ", cli("kiem", "--vao", write(t)).ok);
-  t.App_ThuTien = t.App_ThuTien.map(x => x.startsWith("C1,") ? x.replace("D3", "D6") : x); t.App_DonHang.push("D6,KH-B,20/12/2026,,chua_giao,CM-1,1,100000,50000,0,,,,,,GD-30");
-  bad("Cọc gắn đơn chưa giao, để trống ma_don, chỉ còn nợ đơn khác", t, /gắn đơn D6, khách đang có 1 khoản nợ và không phải đơn đó/);
-  t.App_ThuTien = t.App_ThuTien.map(x => x.startsWith("C1,") ? x.replace("D6", "") : x); t.App_DonHang.push("D7,KH-B,,20/12/2026,da_giao,CM-1,1,100000,50000,0,,,,,,GD-31"); ok("Cọc không gắn đơn, để trống ma_don: trừ nợ cũ nhất, hợp lệ", cli("kiem", "--vao", write(t)).ok); }
+// Trừ cọc: không nhập, kể cả đúng ngày hôm nay (Codex 55992f8 lỗi 1)
+{ const HN = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10), tc = (...l) => { const t = structuredClone(BASE); t.App_ThuTien.push(...l); return t; };
+  bad("Trừ cọc đúng ngày hôm nay: từ chối", tc(`TC1,tru_coc,${HN},KH-B,209000,,D3,C1,,,GD-10`), /App_ThuTien dòng 6: trừ cọc không nhập bằng kịch bản.*KHÔNG đổi thành thu/);
+  bad("Trừ cọc ngày cũ: từ chối", tc("TC1,tru_coc,05/12/2026,KH-B,209000,,D3,C1,,,GD-10"), /App_ThuTien dòng 6: trừ cọc không nhập bằng kịch bản/);
+  bad("Một lần trừ cọc chép thêm thành khoản thu cùng chứng từ (ví dụ của Codex): dừng cả hai", tc(`TC1,tru_coc,${HN},KH-B,100000,,D3,C1,CK01,,GD-10`, `T9,thu,${HN},KH-B,100000,chuyen_khoan,D3,,CK01,,GD-12`), /dòng 6: trừ cọc không nhập[^]*dòng 6 \(TC1\) và dòng 7 \(T9\)[^]*chung_tu\. Nghi chép trùng/);
+  bad("Dòng thu mà điền ma_coc: từ chối", tc("T9,thu,20/12/2026,KH-B,1000,tien_mat,,C1,,,GD-12"), /dòng 6: ma_coc phải để trống/); }
 // Mục 2: D3 của KH-B giao 01/12, D4 giao 20/12, D5 của KH-C chưa giao
 bad("Thu chỉ định đơn 20/12 mới giao", edit("App_ThuTien", "T3,thu,19/12/2026,KH-B,936000,tien_mat,,", "T3,thu,19/12/2026,KH-B,936000,tien_mat,D4,"), /App_ThuTien dòng 5: D4 đến 20\/12\/2026 mới giao.*ghi loai = coc/);
-bad("Thu chỉ định đơn chưa giao", (() => { const t = structuredClone(BASE); t.App_ThuTien.push("T9,thu,20/12/2026,KH-C,1000,tien_mat,D5,,,,GD-20"); return t; })(), /dòng 7: D5 chưa giao/);
-bad("Trừ cọc chỉ định đơn chưa giao", (() => { const t = structuredClone(BASE); t.App_ThuTien.push("C9,coc,20/12/2026,KH-C,1000,tien_mat,D5,,,,GD-21", `TC9,tru_coc,${NAY},KH-C,1000,,D5,C9,,,GD-22`); return t; })(), /dòng 8: D5 chưa giao.*Ghi ma_don là đơn đã giao/);
+bad("Thu chỉ định đơn chưa giao", (() => { const t = structuredClone(BASE); t.App_ThuTien.push("T9,thu,20/12/2026,KH-C,1000,tien_mat,D5,,,,GD-20"); return t; })(), /dòng 6: D5 chưa giao/);
 { const x = cli("kiem", "--vao", write(edit("App_ThuTien", "T2,thu,26/11/2026", "T2,thu,25/11/2026"))); ok("Thu đúng ngày giao, chỉ định đơn đó: hợp lệ (giao trước, thu sau)", x.ok && !x.out.includes("LƯU Ý"), x.out); }
 { const x = cli("kiem", "--vao", write(edit("App_ThuTien", "KH-A,280000", "KH-A,290000"))); ok("Thu nhiều hơn số đơn được chỉ định còn nợ: báo lưu ý đúng dòng", x.ok && /LƯU Ý[^]*App_ThuTien dòng 3: 290000 đ cho D2 .*chỉ còn nợ 280000 đ/.test(x.out), x.out); }
 bad("Tiền lẻ", edit("App_ThuTien", "400000", '"400000,5"'), /cột so_tien/);
 bad("Loại hoàn tiền chưa có", edit("App_ThuTien", "T2,thu", "T2,hoan"), /cột loai/);
-bad("Trừ quá số cọc", edit("App_ThuTien", "KH-B,209000", "KH-B,500001"), /nhiều hơn số cọc/);
-bad("Trừ cọc nhiều hơn nợ còn lại 1 đồng", edit("App_ThuTien", "KH-B,209000", "KH-B,209001"), /nhiều hơn số khách đang nợ/);
-bad("Trừ cọc ngày cũ: máy chủ không giữ được ngày, từ chối", edit("App_ThuTien", `tru_coc,${NAY}`, "tru_coc,05/12/2026"), /App_ThuTien dòng 6: trừ cọc ngày cũ chưa nhập được/);
 bad("Cọc ghi sau khi đơn đã giao", edit("App_ThuTien", "coc,30/11/2026", "coc,02/12/2026"), /cọc cho đơn đã giao/);
 bad("Nợ đầu kỳ đúng ngày bắt đầu sổ", edit("App_NoDauKy", "01/11/2026,10/11/2026", "20/11/2026,25/11/2026"), /ngay_phat_sinh phải trước ngày bắt đầu sổ/);
 bad("Nợ đầu kỳ 20/12 của khách chưa có giao dịch nào (Codex mục 3)", (() => { const t = structuredClone(BASE); t.App_KhachHang.push("KH-D,Khách Mẫu D,nha_hang,,,"); t.App_NoDauKy.push("NO-2,KH-D,300000,20/12/2026,21/12/2026,zalo,giả,"); return t; })(), /App_NoDauKy dòng 3: ngay_phat_sinh phải trước/);
@@ -229,16 +221,13 @@ console.log("== G. Sổ ngẫu nhiên: máy chủ so với mô hình, từng kho
     for (let k = 0; k < I(2, 9); k++) { const c = pick(["KH-A", "KH-B", "KH-C"]), g = I(0, 27), giao = R() < 0.9; ds.push([`D${k}`, c, g, giao]);
       const bp = pick(["0", "0", '"4,5"', '"3,33"']), ck = R() < 0.2 ? I(1, 5000) : "";
       for (let l = 0; l < I(1, 3); l++) t.App_DonHang.push(`D${k},${c},,${day(g)},${giao ? "da_giao" : "chua_giao"},CM-1,"${I(0, 12)},${String(I(1, 999)).padStart(3, "0")}",${I(80, 160) * 1000 + I(0, 9)},${pick([50000, 60000, 50501])},${bp},${ck},,,,,g`); }
-    const cs = [];
-    for (let k = 0; k < I(1, 9); k++) { const x = R(), o = pick(ds), gan = R() < 0.4;
+        for (let k = 0; k < I(1, 9); k++) { const x = R(), o = pick(ds), gan = R() < 0.4;
       if (x < 0.65) { const cd = gan && o[3]; t.App_ThuTien.push(`T${k},thu,${day(I(cd ? o[2] : 0, 28))},${o[1]},${I(1, 2500) * 1000 + I(0, 9)},tien_mat,${cd ? o[0] : ""},,,,g`); }
-      else { const g = I(0, Math.max(0, o[2])); cs.push([`T${k}`, o[1], g]); t.App_ThuTien.push(`T${k},coc,${day(g)},${o[1]},${I(1, 900) * 1000},chuyen_khoan,${gan ? o[0] : ""},,,,g`); } }
-    cs.forEach(([m, c, g], k) => { if (R() < 0.6) { const dg = ds.filter(o => o[1] === c && o[3]), don = dg.length && R() < 0.7 ? pick(dg)[0] : ""; t.App_ThuTien.push(`TC${k},tru_coc,${NAY},${c},${I(1, 300) * 1000},,${don},${m},,,g`); }; });
+      else { const g = I(0, Math.max(0, o[2])); t.App_ThuTien.push(`T${k},coc,${day(g)},${o[1]},${I(1, 900) * 1000},chuyen_khoan,${gan ? o[0] : ""},,,,g`); } }
     let B; try { B = buildBook(readTabs(write(t)), { batDau: bd, checkDate: day(I(5, 27)) }); } catch (e) { if (!(e instanceof NhapLoi)) throw e; bo++; continue; }
-    chay++; coc += T_count(t, "tru_coc"); if (B.final.tra_truoc > 0n) du++; if (B.final.thu_them > 0n) tt++;
+    chay++; if (B.deposits.length) coc++; if (B.final.tra_truoc > 0n) du++; if (B.final.thu_them > 0n) tt++;
     const x = psql(d, buildSql(B)); if (!x.err.includes("HH86_NHAP_THU_XONG_DA_HUY")) { hong++; if (hong < 3) console.log(x.err.slice(0, 500)); }
   }
-  ok(`${chay} sổ ngẫu nhiên khớp từng khoản nợ và từng cặp khoản tiền – khoản nợ (bỏ ${bo} sổ không hợp lệ; ${coc} lần trừ cọc, ${du} sổ có trả trước, ${tt} sổ có thu thêm)`, chay === N && !hong && coc > 0 && du > 0 && tt > 0, `hỏng ${hong}`);
+  ok(`${chay} sổ ngẫu nhiên khớp từng khoản nợ và từng cặp khoản tiền – khoản nợ (bỏ ${bo} sổ không hợp lệ; ${coc} sổ có cọc, ${du} sổ có trả trước, ${tt} sổ có thu thêm)`, chay === N && !hong && coc > 0 && du > 0 && tt > 0, `hỏng ${hong}`);
   ok("Sau mọi lượt chạy thử: không để lại gì, bộ đếm không nhảy", q(d, FP) === fp0 && q(d, SEQ) === sq0); }
-function T_count(t, k) { return t.App_ThuTien.filter(x => x.includes("," + k + ",")).length; }
 console.log(`\nTỔNG: đạt ${dat}, trượt ${truot}`); process.exit(truot ? 1 : 0);

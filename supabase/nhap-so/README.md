@@ -42,12 +42,12 @@ Kế hoạch và quyết định: `docs/plan.md` mục 5 (22/12/2026). **Chưa c
 | Cột | Kiểu | Bắt buộc |
 |---|---|---|
 | `ma_thu`, `ma_kh` | mã | Có |
-| `loai` | `thu` / `coc` / `tru_coc` | Có |
-| `ngay` | ngày; `tru_coc` chỉ nhận ngày chạy tệp (xem dưới) | Có |
+| `loai` | `thu` / `coc` (`tru_coc` bị từ chối, xem dưới) | Có |
+| `ngay` | ngày | Có |
 | `so_tien` | số nguyên > 0 | Có |
-| `hinh_thuc` | `tien_mat` / `chuyen_khoan` | Có, trừ `tru_coc` để trống |
-| `ma_don` | mã; trống = trừ nợ cũ nhất. `thu`, `tru_coc`: đơn phải **đã giao** tính đến `ngay`; tiền nhận trước khi giao thì ghi `coc`. Phải ghi rõ khi: (1) khách có nhiều khoản nợ cùng ngày mà tiền không đủ trả hết; (2) `tru_coc` của khoản cọc **đã gắn đơn**: máy chủ hiểu trống là trừ vào đơn của khoản cọc, nên chỉ được để trống khi khách chỉ còn nợ đúng đơn đó | Tùy ca |
-| `ma_coc` | `ma_thu` của khoản cọc | Có nếu `tru_coc` |
+| `hinh_thuc` | `tien_mat` / `chuyen_khoan` | Có |
+| `ma_don` | mã; trống = trừ nợ cũ nhất. Dòng `thu`: đơn phải **đã giao** tính đến `ngay`; tiền nhận trước khi giao thì ghi `coc`. Phải ghi rõ khi khách có nhiều khoản nợ cùng ngày mà tiền không đủ trả hết | Tùy ca |
+| `ma_coc` | giữ cột, luôn để trống | Không |
 | `chung_tu`, `ghi_chu` | chữ | Không |
 | `nguon` | chữ: mã giao dịch hoặc số dòng trong Sổ, **riêng cho từng khoản** | Có |
 
@@ -59,9 +59,9 @@ Vì vậy `nguon` phải là mã giao dịch hoặc số dòng riêng của từ
 
 **Chưa nhập được** (chờ kênh PTKD): trả hàng, điều chỉnh, hoàn tiền, cước hoàn. Số âm bị từ chối.
 
-**Trừ cọc (`tru_coc`) ngày cũ cũng chưa nhập được:** máy chủ luôn ghi ngày trừ là ngày nhập, app sẽ hiện sai ngày. Chỉ nhận `tru_coc` có `ngay` là đúng ngày tạo và chạy tệp. Dòng cũ để riêng, chờ chủ quyết.
+**Trừ cọc (`tru_coc`): không nhập bằng kịch bản**, kể cả của hôm nay. Sổ có trừ cọc thì **để riêng dòng đó và báo lại, không tự đổi thành `thu`** (đổi thành thu là cộng tiền hai lần: cọc đã nhận rồi). Lần trừ cọc phát sinh sau khi nhập thì ghi trong app.
 
-Cùng một ngày, máy chủ ghi theo thứ tự: cọc, giao đơn, thu tiền, trừ cọc. Cùng ngày, cùng loại thì theo **thứ tự dòng trong tab**, ở bản gốc và bản che như nhau.
+Cùng một ngày, máy chủ ghi theo thứ tự: cọc, giao đơn, thu tiền. Cùng ngày, cùng loại thì theo **thứ tự dòng trong tab**, ở bản gốc và bản che như nhau.
 
 ## Số PTKD chốt (tệp JSON ngoài repo, ví dụ số giả)
 
@@ -72,7 +72,7 @@ Cùng một ngày, máy chủ ghi theo thứ tự: cọc, giao đơn, thu tiền
 
 - `phai_thu_gom_no_dau_ky`: `true` đã gồm nợ đầu kỳ, `false` chưa gồm, `null` chưa biết. `null` thì báo cả hai cách tính và **không cho nhập thật**.
 - `da_thu`, `coc_con`, `tra_truoc` (đến hết `den_ngay`): **bắt buộc khi nhập thật**, `null` thì chỉ chạy thử được.
-  - `da_thu`: tổng các dòng `thu`, **không gồm cọc**. `coc_con`: tiền cọc còn giữ (đã nhận trừ đã trừ vào nợ). `tra_truoc`: tiền khách trả dư, chưa trừ vào đơn nào (không gồm cọc).
+  - `da_thu`: tổng các dòng `thu`, **không gồm cọc**. `coc_con`: tiền cọc còn giữ, chưa trừ vào nợ. `tra_truoc`: tiền khách trả dư, chưa trừ vào đơn nào (không gồm cọc).
   - Ba số này phải lấy từ sao kê hoặc sổ, **không cộng lại từ chính tab App_ThuTien**, thì mới phát hiện được dòng chép trùng.
 - `sai_so`: số đồng được phép lệch (số PTKD làm tròn đến 10.000 đ thì ghi `5000`).
 - Phải thu của máy chủ **gồm cả khoản thu thêm** chưa thu.
