@@ -2166,5 +2166,15 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 - **Lỗi 6 (`64cbab7`):** thanh báo hiện lúc ở đầu trang, cuộn xuống rồi bấm Đã xem thì nội dung đang xem đứng yên.
 - **Kiểm trên `c0466c0`:** đủ 49 bộ đạt. Mỗi lỗi có bài thử trượt trên mã cũ (app như `a073733`), đạt trên mã mới: lỗi 1 và 4 ở `thu_trinh_duyet_nhap_don_gon.cjs` (138/138), lỗi 5 ở `thu_trinh_duyet_bao_cao_khoang_ngay.cjs` (108/108), lỗi 2, 3, 6 là X2, X3, X6 ở `thu_trinh_duyet_phan_hoi_ve_muon.cjs` (867/867; riêng X2 222/222, mã cũ 115/222). `vi.js` không đổi. Lệnh gửi lên máy chủ khi lưu đơn và ở các ô tiền giống hệt bản `8083164` (40 lệnh).
 - **Chưa kiểm:** iPhone, Android thật.
-- **Để ý, có từ trước, chưa sửa (chờ chủ quyết):** gõ chi phí ở màn Nhập đơn mà chưa bấm Thêm rồi lưu đơn thì khoản đó không được ghi và app không nhắc.
+- **Để ý, có từ trước (đã làm, xem mục dưới):** gõ chi phí ở màn Nhập đơn mà chưa bấm Thêm rồi lưu đơn thì khoản đó không được ghi và app không nhắc.
 - **Điểm quay lại:** `a073733`.
+
+#### 22/12/2026, Nhập đơn: gõ chi phí là lãi đổi ngay, có lời nhắc trước khi lưu (cùng nhánh; chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`, cách ghi tiền)
+
+- **Quyết định (22/12/2026, chủ gõ ở phiên soát):** "Khi A điền chi phí thì phần tính sẽ tự động update lãi lỗ luôn chứ em", rồi "Ok đơn mới để như em nói đi, có lời nhắc cho cẩn thận em ạ".
+- **Đã làm (`ba1d214`):** ở đơn mới, số tiền đang gõ ở ô chi phí được trừ vào lãi ngay, chưa cần bấm "Thêm chi phí" (giống đơn đã lưu). Bấm "Thêm chi phí" thì khoản vào danh sách, không trừ hai lần. Số sai, số 0, số âm thì không tính vào lãi.
+- **Lời nhắc:** bấm Lưu mà còn khoản chưa bấm Thêm thì app nêu loại, số tiền, ghi chú và hỏi, chưa gửi gì lên máy chủ. "Ghi kèm và lưu đơn" thì thêm khoản đó vào danh sách của đơn rồi lưu; "Quay lại sửa" thì về ô chi phí. Không muốn ghi khoản đó thì quay lại xóa ô. Số sai hoặc loại "Khác" thiếu ghi chú thì báo như khi bấm Thêm và chưa lưu.
+- **Không ghi trùng:** bấm đúp nút Lưu không tính là đồng ý; bấm đúp nút đồng ý chỉ ra một đơn. Lần lưu bị từ chối thì khoản đã nằm trong danh sách, lưu lại chỉ ghi một lần. Lần lưu chưa rõ thì nút Lưu khóa như cũ.
+- **Kiểm trên `ba1d214`:** đủ 49 bộ đạt. Bài mới là phần K trong `thu_trinh_duyet_nhap_don_gon.cjs` (190/190, trên `7da4dfa` trượt 24 mục). Lệnh gửi khi lưu đơn và ở các ô tiền giống hệt bản `8083164`. `vi.js` chỉ thêm 3 câu.
+- **Chưa kiểm:** iPhone, Android thật.
+- **Điểm quay lại:** `7da4dfa`.
