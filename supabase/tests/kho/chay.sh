@@ -1,0 +1,27 @@
+#!/bin/bash
+# Bài thử kho thành phẩm bước 1 (22/12/2026) trên CỤM PostgreSQL TẠM, BIỆT LẬP. Chỉ dữ liệu giả, không nối mạng:
+#   A. phần tiền, công nợ, orders_after không đổi so với trước khi thêm kho;  B. hai người ghi cùng lúc;
+#   C. chuỗi ngẫu nhiên so với mô hình độc lập;  D. sao lưu rồi khôi phục.
+# Chạy: bash supabase/tests/kho/chay.sh      (HH86_KHO_N=<số thao tác mỗi hạt giống, mặc định 400> HH86_KHO_SEED=<hạt giống đầu>)
+set -euo pipefail
+ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
+PGBIN=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)
+[ -x "$PGBIN/initdb" ] || { echo "BỎ QUA: không có initdb."; exit 77; }
+DATA=$(mktemp -d /tmp/hh86-kho-XXXXXX); STARTED=0
+don() { [ "$STARTED" = 1 ] && sudo -u postgres "$PGBIN/pg_ctl" -D "$DATA/pg" -m immediate stop >/dev/null 2>&1 || true; sudo rm -rf "$DATA"; }
+trap don EXIT
+chmod 755 "$DATA"; sudo chown postgres "$DATA"
+PORT=$((56000 + RANDOM % 900))
+sudo -u postgres "$PGBIN/initdb" -D "$DATA/pg" -U postgres --auth-local=peer --auth-host=scram-sha-256 >/dev/null
+sudo -u postgres "$PGBIN/pg_ctl" -D "$DATA/pg" -l "$DATA/pg.log" -w -o "-p $PORT -k $DATA -c listen_addresses= -c fsync=off" start >/dev/null
+STARTED=1
+CDB="sudo -u postgres createdb -h $DATA -p $PORT"
+$CDB goc
+P="sudo -u postgres psql -X -q -h $DATA -p $PORT -d goc -v ON_ERROR_STOP=1"
+$P < "$ROOT/supabase/tests/dong_thoi/stub_supabase.sql" >/dev/null 2>&1
+for f in "$ROOT"/supabase/migrations/*.sql; do
+  if [ "$(basename "$f")" = 20261222700000_kho_bang.sql ]; then $CDB -T goc truoc_kho; fi
+  $P < "$f" >/dev/null 2>&1 || { echo "LỖI dựng: $(basename "$f")"; exit 2; }; done
+$CDB -T goc khoi_phuc
+$P < "$ROOT/supabase/tests/dong_thoi/du_lieu_gia.sql" >/dev/null
+PGH="$DATA" PGPT="$PORT" node "$ROOT/supabase/tests/kho/kiem.mjs"

@@ -57,7 +57,7 @@ Nguyên tắc chủ đặt: **thà chặn nhầm còn hơn tính sai tiền.** K
 
 (Áp dụng khi làm phần kho thành phẩm; xem mục 3.3 của `docs/plan.md`.)
 
-1. **Tồn cuối = tồn đầu + nhập − xuất ± chênh lệch kiểm đếm − hao hụt**, theo từng sản phẩm, từng kỳ. **Tồn không bao giờ âm**: lệnh nào làm tồn âm thì bị chặn.
+1. **Tồn cuối = tồn đầu + nhập − xuất ± chênh lệch kiểm đếm − hao hụt**, theo từng sản phẩm, từng kỳ. **Tồn được âm** (sửa 22/12/2026, chủ DUYỆT; trước là "không bao giờ âm, chặn"): thiếu hàng vẫn giao, vẫn xuất được, app cảnh báo đỏ để chủ đếm lại. **Từng lô thì không bao giờ âm**: phần xuất thiếu ghi là chưa có lô, có lô mới thì gán vào.
 2. **Mỗi lần xuất gắn với đúng một nguồn:** một đơn giao, hoặc một phiếu hao hụt. Không có xuất "trống".
 3. **Hủy hoặc trả là một dòng đối ứng**, không sửa hay xóa dòng cũ (giống quy tắc tiền).
 4. **Giá vốn của đơn lấy theo lô, nhập trước xuất trước (FIFO).** Mỗi dòng xuất ghi rõ lấy từ lô nào, bao nhiêu, giá bao nhiêu.

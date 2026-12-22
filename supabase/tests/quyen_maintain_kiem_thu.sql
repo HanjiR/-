@@ -87,7 +87,12 @@ insert into t.expected values
   ('refunds', 'authenticated', 'INSERT,SELECT,UPDATE'),
   ('return_shippings', 'authenticated', 'INSERT,SELECT,UPDATE'),
   ('roles', 'authenticated', 'SELECT'),
-  ('settings', 'authenticated', 'UPDATE');
+  ('settings', 'authenticated', 'UPDATE'),
+  -- Kho thành phẩm (22/12/2026): chỉ đọc, ghi qua hàm hh86_kho_*.
+  ('stock_lot_costs', 'authenticated', 'SELECT'),
+  ('stock_lots', 'authenticated', 'SELECT'),
+  ('stock_moves', 'authenticated', 'SELECT'),
+  ('stock_products', 'authenticated', 'SELECT');
 create table t.actual as
   select c.relname::text as rel, r.rolname::text as role, string_agg(x.privilege_type, ',' order by x.privilege_type) as privs
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -96,7 +101,7 @@ create table t.actual as
    where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'f', 'S')
      and r.rolname in ('anon', 'authenticated') and x.privilege_type <> 'MAINTAIN'
    group by 1, 2;
-select t.ok('4 Quyền đọc/ghi cấp bảng của anon, authenticated đúng như trước (33 bảng, bảng xem)',
+select t.ok('4 Quyền đọc/ghi cấp bảng của anon, authenticated đúng như trước (33 bảng, bảng xem, thêm 4 bảng kho chỉ đọc)',
   not exists (select * from t.expected except select * from t.actual)
   and not exists (select * from t.actual except select * from t.expected),
   (select 'thiếu: ' || coalesce((select string_agg(rel || ' ' || role || ' ' || privs, '; ') from (select * from t.expected except select * from t.actual) a), '')

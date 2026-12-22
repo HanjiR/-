@@ -1,0 +1,196 @@
+-- Kho thành phẩm, bước 1a (chủ DUYỆT 22/12/2026, thiết kế docs/kho-thanh-pham.md): bốn bảng mới, quyền xem, sao lưu 31 lên 35 bảng.
+-- CHƯA gắn với đơn hàng (bước 2). Không đổi cột nào của bảng đang có, không đổi hàm tiền, công nợ, orders_after.
+-- Không bật sản phẩm nào thì kho không có dòng nào.
+--
+--   stock_products   sản phẩm theo dõi kho: mã, ngày bắt đầu.
+--   stock_lots       lô: sản phẩm, ngày nhập, hạn dùng, nguồn (tồn đầu, nhập, hàng vay, dư lúc đếm), vay của ai.
+--   stock_lot_costs  giá vốn lô (đồng mỗi kg hoặc mỗi cái), để riêng. Dòng mới nhất là giá đang dùng.
+--   stock_moves      biến động. Tồn = tổng qty. Không có ô nào chứa số tồn để sửa tay.
+--
+-- Mọi bảng: không ai thêm, sửa, xóa thẳng được; chỉ ghi qua các hàm hh86_kho_* (file 20261222800000), có nhật ký.
+-- Xem: chủ, kế toán. Bán hàng chỉ xem số tồn qua hh86_kho_ton().
+--
+-- Cách đọc stock_moves:
+--   op_id    mã lần ghi (app tạo). Một lần ghi có thể nhiều dòng (lấy từ nhiều lô).
+--   lot_id   trống = xuất khi thiếu lô ("nợ lô", tồn âm). Có lô mới thì máy chủ tự gán bằng một cặp dòng 'assign' tổng bằng 0.
+--   for_op   dòng này sửa lại phần của lần ghi nào: 'assign' = gán lô cho lần đó; loại khác = dòng đối ứng bỏ lần đó.
+--   Lần ghi X thật sự lấy lô nào, bao nhiêu = tổng qty theo lô của các dòng có coalesce(for_op, op_id) = X.
+
+create table public.stock_products (
+  sku         text primary key references public.products (sku),
+  started_on  date not null,
+  op_id       uuid not null unique,
+  op_hash     text not null,
+  created_at  timestamptz not null default now(),
+  created_by  uuid default auth.uid()
+);
+comment on table public.stock_products is 'Sản phẩm có theo dõi kho và ngày bắt đầu. Đơn giao trước ngày này không trừ kho (bước 2).';
+
+create table public.stock_lots (
+  id           uuid primary key default gen_random_uuid(),
+  seq          bigint generated always as identity unique,
+  sku          text not null references public.stock_products (sku),
+  source       text not null check (source in ('opening', 'purchase', 'borrow', 'count')),
+  received_on  date not null,
+  expires_on   date check (expires_on >= received_on),
+  party        text check (length(party) <= 200),
+  note         text check (length(note) <= 500),
+  created_at   timestamptz not null default now(),
+  created_by   uuid default auth.uid(),
+  constraint stock_lots_borrow_party check ((source = 'borrow') = (party is not null))
+);
+comment on table public.stock_lots is 'Lô thành phẩm. Xuất lô cũ trước: theo received_on, rồi seq.';
+comment on column public.stock_lots.source is 'opening: tồn đầu kỳ; purchase: nhập; borrow: hàng vay (party = vay của ai); count: hàng dư lúc đếm khi chưa có lô nào.';
+create index stock_lots_sku_idx on public.stock_lots (sku, received_on, seq);
+create index stock_lots_created_by_idx on public.stock_lots (created_by);
+
+create table public.stock_lot_costs (
+  id          bigint generated always as identity primary key,
+  lot_id      uuid not null references public.stock_lots (id),
+  unit_cost   bigint not null check (unit_cost >= 0),
+  note        text check (length(note) <= 500),
+  op_id       uuid not null,
+  op_hash     text not null,
+  created_at  timestamptz not null default now(),
+  created_by  uuid default auth.uid()
+);
+comment on table public.stock_lot_costs is 'Giá vốn lô (đồng mỗi kg hoặc mỗi cái). Không sửa: đổi giá là thêm dòng, dòng id lớn nhất là giá đang dùng. Không làm đổi giá vốn đã ghi trên đơn.';
+create index stock_lot_costs_lot_idx on public.stock_lot_costs (lot_id, id desc);
+create index stock_lot_costs_op_idx on public.stock_lot_costs (op_id);
+create index stock_lot_costs_created_by_idx on public.stock_lot_costs (created_by);
+
+-- DANH SÁCH LÝ DO BIẾN ĐỘNG, một chỗ duy nhất. Thêm loại mới = thêm một dòng ở đây (create or replace trong migration mới).
+--   chieu: 1 chỉ cộng, -1 chỉ trừ, 0 cả hai. nhom: 'khac' là ghi được qua hh86_kho_xuat_khac (bắt buộc lý do).
+create or replace function private.stock_kinds() returns table (kind text, chieu integer, nhom text)
+language sql immutable set search_path = '' as $$
+  values ('opening',       1, 'dau_ky'),   -- tồn đầu kỳ
+         ('purchase',      1, 'nhap'),     -- nhập lô
+         ('borrow_in',     1, 'vay'),      -- vay hàng
+         ('borrow_return', -1, 'vay'),     -- trả hàng vay
+         ('spoiled',       -1, 'khac'),    -- hỏng
+         ('gift',          -1, 'khac'),    -- biếu
+         ('sample',        -1, 'khac'),    -- hàng mẫu
+         ('count',         0, 'dem'),      -- kiểm đếm
+         ('assign',        0, 'gan_lo')    -- gán lô cho phần đã xuất khi thiếu lô (tổng luôn bằng 0)
+$$;
+revoke all on function private.stock_kinds() from public, anon, authenticated;
+
+create table public.stock_moves (
+  id             bigint generated always as identity primary key,
+  op_id          uuid not null,
+  op_hash        text not null,
+  for_op         uuid,
+  kind           text not null,
+  moved_on       date not null,
+  sku            text not null references public.stock_products (sku),
+  lot_id         uuid references public.stock_lots (id),
+  qty            numeric(12, 3) not null,
+  reason         text check (length(reason) <= 500),
+  borrow_lot_id  uuid references public.stock_lots (id),
+  counted_qty    numeric(12, 3) check (counted_qty >= 0),
+  book_qty       numeric(12, 3),
+  created_at     timestamptz not null default now(),
+  created_by     uuid default auth.uid(),
+  constraint stock_moves_qty check (qty <> 0 or counted_qty is not null),
+  constraint stock_moves_count check (counted_qty is null or (kind = 'count' and qty = 0 and book_qty is not null)),
+  constraint stock_moves_borrow check ((kind = 'borrow_return') = (borrow_lot_id is not null)),
+  constraint stock_moves_assign check (kind <> 'assign' or for_op is not null)
+);
+comment on table public.stock_moves is 'Biến động kho thành phẩm. Tồn = tổng qty. Không sửa, không xóa; ghi sai thì "Bỏ lần ghi" thêm dòng đối ứng.';
+comment on column public.stock_moves.borrow_lot_id is 'Trả hàng vay: trả cho lần vay (lô vay) nào. Hàng trả thực tế lấy ở lot_id, lô cũ trước.';
+comment on column public.stock_moves.counted_qty is 'Kiểm đếm: số đếm được, trên một dòng qty = 0. book_qty là số tồn trên app lúc đó.';
+create index stock_moves_sku_idx on public.stock_moves (sku, id);
+create index stock_moves_lot_idx on public.stock_moves (lot_id);
+create index stock_moves_op_idx on public.stock_moves (op_id);
+create index stock_moves_for_op_idx on public.stock_moves (for_op) where for_op is not null;
+create index stock_moves_borrow_idx on public.stock_moves (borrow_lot_id) where borrow_lot_id is not null;
+create index stock_moves_day_idx on public.stock_moves (moved_on, sku);
+create index stock_moves_created_by_idx on public.stock_moves (created_by);
+
+create or replace function private.stock_moves_guard() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare k record;
+begin
+  select * into k from private.stock_kinds() x where x.kind = new.kind;
+  if not found then
+    raise exception 'HH86_STOCK_KIND';
+  end if;
+  -- Dòng đối ứng (for_op) thì ngược chiều nên không kiểm chiều.
+  if new.for_op is null and k.chieu * new.qty < 0 then
+    raise exception 'HH86_STOCK_DIRECTION';
+  end if;
+  if new.lot_id is not null and (select l.sku from public.stock_lots l where l.id = new.lot_id) <> new.sku then
+    raise exception 'HH86_STOCK_LOT_SKU';
+  end if;
+  return new;
+end $$;
+create or replace function private.stock_locked() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  raise exception 'HH86_STOCK_LOCKED' using hint = 'Không sửa dòng kho đã ghi. Ghi sai thì bỏ lần ghi rồi ghi lại.';
+end $$;
+revoke all on function private.stock_moves_guard(), private.stock_locked() from public;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['stock_products', 'stock_lots', 'stock_lot_costs', 'stock_moves'] loop
+    execute format('create trigger a_block_delete before delete on public.%I for each row execute function private.block_delete()', t);
+    execute format('create trigger a_block_truncate before truncate on public.%I for each statement execute function private.block_delete()', t);
+    execute format('create trigger a_locked before update on public.%I for each row execute function private.stock_locked()', t);
+    execute format('create trigger b_stamp_created before insert on public.%I for each row execute function private.stamp_created()', t);
+    execute format('create trigger z_audit after insert on public.%I for each row execute function private.audit()', t);
+    execute format('alter table public.%I enable row level security', t);
+    execute format('revoke all on public.%I from anon, authenticated', t);
+    execute format('grant select on public.%I to authenticated', t);
+    execute format('create policy %I on public.%I for select to authenticated using (private.has_role(''owner'', ''accountant''))', t || '_select', t);
+  end loop;
+end $$;
+create trigger c_guard before insert on public.stock_moves for each row execute function private.stock_moves_guard();
+
+-- Đơn vị gốc của sản phẩm đã theo dõi kho thì không đổi được (trước nay chỉ khóa khi đã có đơn). Mã lỗi dùng lại mã đang có.
+create or replace function private.stock_unit_guard() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if exists (select 1 from public.stock_products s where s.sku = old.sku) then
+    raise exception 'HH86_UNIT_LOCKED';
+  end if;
+  return new;
+end $$;
+revoke all on function private.stock_unit_guard() from public;
+create trigger c_stock_unit before update of base_unit on public.products
+  for each row when (new.base_unit is distinct from old.base_unit) execute function private.stock_unit_guard();
+
+-- Sao lưu: chép nguyên hàm ở 20261211100000, chỉ thêm 4 tên bảng kho (31 lên 35 bảng).
+create or replace function public.hh86_sao_luu_xuat() returns json
+language plpgsql stable security definer
+set search_path = '' set timezone to 'UTC' as $$
+declare
+  t text;
+  raw text;
+  names text[] := array['roles', 'profiles', 'settings', 'customer_groups', 'customers', 'products', 'product_costs',
+    'group_prices', 'promises', 'orders', 'order_lines', 'order_line_costs', 'order_expenses', 'order_adjustments',
+    'expense_categories', 'monthly_expenses', 'month_closes',
+    'receivables', 'delivery_reversals', 'return_shippings', 'returned_goods', 'payments', 'deposit_uses', 'credit_releases', 'refunds',
+    'payment_allocations', 'contacts', 'balance_checks', 'cash_checks',
+    'stock_products', 'stock_lots', 'stock_lot_costs', 'stock_moves', 'backup_log', 'audit_log'];
+  parts text[] := '{}';
+  fparts text[] := '{}';
+  cnt bigint; hash text;
+begin
+  foreach t in array names loop
+    execute format('select coalesce(json_agg(x order by x::text), ''[]''::json)::text from public.%I x', t) into raw;
+    parts := parts || (to_json(t)::text || ':' || to_json(raw)::text);
+    execute format('select count(*), md5(coalesce(string_agg(x::text, ''|'' order by x::text collate "C"), '''')) from public.%I x', t)
+      into cnt, hash;
+    fparts := fparts || json_build_object('bang', t, 'so_dong', cnt, 'ma_bam', hash)::text;
+  end loop;
+  return json_build_object(
+    'auth_user_ids', (select coalesce(json_agg(id order by id), '[]'::json) from auth.users),
+    'tables', ('{' || array_to_string(parts, ',') || '}')::json,
+    'fingerprint', ('[' || array_to_string(fparts, ',') || ']')::json,
+    'totals', public.hh86_so_tong(),
+    'exported_at', now());
+end $$;
+revoke execute on function public.hh86_sao_luu_xuat() from public, anon, authenticated;
+grant execute on function public.hh86_sao_luu_xuat() to service_role;

@@ -820,7 +820,7 @@ Việc cần làm:
 
 **Tồn kho: chỉ kho thành phẩm (nhập, xuất, tồn)** (ghi nhận 04/12/2026, chủ chốt phạm vi 04/12/2026).
 - **Phạm vi:** app này chỉ làm **kho thành phẩm**, tức hàng đã làm xong để bán, như chả mực. **Kho nguyên liệu làm thành app riêng, không nằm trong dự án này.**
-- **Thời điểm (đổi ngày 22/12/2026):** chủ muốn **làm kho ngay**, không chờ mốc kiểm tra 2 tuần như chốt ngày 04/12/2026. Thiết kế ở `docs/kho-thanh-pham.md`, **chờ chủ duyệt**; chưa viết mã, chưa đổi bảng.
+- **Thời điểm (đổi ngày 22/12/2026):** chủ muốn **làm kho ngay**, không chờ mốc kiểm tra 2 tuần như chốt ngày 04/12/2026. Thiết kế ở `docs/kho-thanh-pham.md`, **chủ DUYỆT 22/12/2026** cả 5 đề xuất, thêm giao thẳng từ xưởng (bước 2) và vay, trả hàng (bước 1). Bước 1 (bốn bảng, quyền, sao lưu 35 bảng, các hàm ghi kho) **đã viết, thử trên máy chủ tạm; chưa chạy lên bản thử hay bản chính, chưa có màn hình**. Chờ chủ xác nhận rồi mới sang bước 2.
 - **Nhập:** ghi số lượng thành phẩm nhập kho.
 - **Xuất:**
   - **Xuất theo đơn:** tự trừ khi đơn được đánh dấu đã giao, theo số lượng đã giao trên từng dòng đơn.
