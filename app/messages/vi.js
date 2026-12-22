@@ -546,6 +546,7 @@ window.HH86_MESSAGES = {
   "duse.rejectedOld": "Yêu cầu trừ cọc {amount} đã có trên máy chủ từ lần ghi trước nhưng ĐÃ BỊ TỪ CHỐI. Không ghi thêm. Xem hồ sơ khách.",
   "refund.rejectedOld": "Lần hoàn {amount} đã có trên máy chủ từ lần ghi trước nhưng ĐÃ BỊ TỪ CHỐI. Không ghi thêm. Xem hồ sơ khách.",
   "adj.rejectedOld": "Lần trả hàng của đơn #{no} đã có trên máy chủ từ lần ghi trước nhưng ĐÃ BỊ TỪ CHỐI. Không ghi thêm.",
+  "adj.rejectedOldAny": "Lần điều chỉnh của đơn #{no} đã có trên máy chủ từ lần ghi trước nhưng ĐÃ BỊ TỪ CHỐI. Không ghi thêm.",
   "rev.rejectedOld": "Yêu cầu hủy việc giao đơn #{no} đã có trên máy chủ từ lần ghi trước nhưng ĐÃ BỊ TỪ CHỐI. Không ghi thêm.",
   "profile.paymentPending": "chờ xác nhận",
   "profile.credit": "Tiền trả trước",

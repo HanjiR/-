@@ -579,6 +579,28 @@ BAI.T3 = async browser => {
     ok("T3 tải lại hỏng: nút Lưu mở khóa, tấm báo chưa lưu được", !(await pg.$eval("#oform-save", e => e.disabled)) && /Chưa lưu được/.test(await pg.locator("#oform .error").allTextContents().then(a => a.join()))); await pg.close();
   });
 };
+// T4. Máy chủ trả lại lần ghi cũ ĐÃ BỊ TỪ CHỐI, rồi tải lại cũng hỏng: thanh lỗi nói là bị từ chối, không nói "Đã ghi".
+BAI.T4 = async browser => {
+  const coc = T => { T.deposits_held = [{ payment_id: "pcoc", customer_id: "c1", order_id: null, paid_on: "2026-12-01", amount: 700000, used: 0, pending: 0, held: 700000, refunded: 0, refund_pending: 0 }];
+    T.payments.push({ id: "pcoc", customer_id: "c1", order_id: null, paid_on: "2026-12-01", amount: 700000, method: "cash", status: "confirmed", is_deposit: true, created_at: "2026-12-01T01:00:00Z", created_by: null }); };
+  const O = [["Khách đã trả", "payments", "pay", async pg => { await pg.click('#sheet [data-pay="c1"]'); await pg.fill("#pay-amount", "200000"); await pg.click('#pay-method [data-pm="cash"]'); }],
+    ["Tiền cọc", "payments", "pay", async pg => { await pg.click('#sheet [data-deposit="c1"]'); await pg.fill("#pay-amount", "200000"); await pg.click('#pay-method [data-pm="cash"]'); }],
+    ["Trừ cọc", "deposit_uses", "duse", async pg => { await pg.click('#sheet [data-duse="c1"]'); await pg.fill("#duse-amount", "100000"); }],
+    ["Hoàn tiền", "refunds", "refund", async pg => { await pg.click('#sheet [data-refund="c1"]'); await pg.fill("#refund-amount", "50000"); await pg.fill("#refund-reason", "Khách xin lại (giả)"); }],
+    ["Trả hàng", "hh86_ghi_tra_hang", "oform", async pg => { await pg.locator("#sheet [data-oadj]").first().click(); await pg.click('[data-okind="return"]'); await pg.fill("#oadj-qty", "1"); await pg.selectOption("#of-code", { index: 1 }); await pg.waitForTimeout(100); await pg.selectOption("#of-shipcase", { index: 0 }); }],
+    ["Hủy giao", "hh86_ghi_huy_giao", "oform", async pg => { await pg.locator("#sheet [data-orev]").first().click(); await pg.selectOption("#of-code", { index: 1 }); await pg.waitForTimeout(100); await pg.selectOption("#of-shipcase", { index: 0 }); }]];
+  for (const [ten, bang0, o, dien] of O) for (const guiLai of [true, false]) await thu(`T4 ${ten} ${guiLai}`, async () => {
+    // guiLai: lần đầu chưa rõ (502), bấm Gửi lại y nguyên. Không thì máy chủ trả kết quả cũ ngay lần bấm Lưu.
+    let lan = 0, hong = false; const rpc = bang0.startsWith("hh86_"), pg = await mo(browser, PORT, 1440, 900, { truoc: coc, nut: (bang, pt, than, q) => {
+      if (bang === bang0 && pt === "POST") { if (!lan++ && guiLai) return { status: 502 }; if (!rpc) return { status: 400, json: { code: "P0001", message: "HH86_REQ_ID_DONE", details: null, hint: null } }; hong = true; return { status: 200, json: { id: "cu", status: "rejected", repeat: true } }; }
+      if (bang === bang0 && pt === "GET" && q.get("req_id")) { hong = true; return { status: 200, json: { id: "cu", status: "rejected" } }; }
+      if (hong && pt === "GET") return { status: 500 }; } });
+    await vaoKhach(pg, "c1"); await dien(pg); await pg.click(`#${o}-save`);
+    if (guiLai) { await pg.waitForSelector(`#${o} [data-pend-resend]:not([disabled])`); await pg.waitForTimeout(300); await pg.click(`#${o} [data-pend-resend]`); }
+    const co = await cho(pg, () => !document.getElementById("data-error").hidden), chu = await pg.innerText("#data-error");
+    ok(`T4 ${ten}, ${guiLai ? "gửi lại y nguyên" : "lần đầu"}: thanh lỗi nói đã bị từ chối, không nói "Đã ghi"`, co && /ĐÃ BỊ TỪ CHỐI/.test(chu) && !/Đã ghi,/.test(chu), chu); ok(`T4 ${ten} ${guiLai}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+};
 
 (async () => {
   const may = taoMay(); await new Promise(r => may.listen(PORT, r));

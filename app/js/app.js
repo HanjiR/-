@@ -1199,7 +1199,8 @@
             $(dlg).hidden = true;
           } else pendClearMine(snap);
           const x = cfg.doneText(snap, res);
-          if (await reloadAll()) say("ok", x.msg(findCustomer(cid)), { late: x.late, bal: x.bal, own: at });
+          // Máy chủ trả lần ghi cũ ĐÃ BỊ TỪ CHỐI: tải lại không được cũng phải nói là bị từ chối (Codex 3f8d9da..e80de0e lỗi 4).
+          if (await reloadAll(res && res.status === "rejected" ? { text: x.late } : undefined)) say("ok", x.msg(findCustomer(cid)), { late: x.late, bal: x.bal, own: at });
           else if (left()) sayLate("ok", x.late);   // số cũ đã ẩn, thanh lỗi chung không nêu khách nào
         } catch (er) {
           if (er instanceof StaleSession) return;
@@ -2060,15 +2061,15 @@
       try {
         const res = await pendSend(snap, resend);
         settle(lan, "ok");
-        await reloadAll();   // tấm còn khóa (busy) tới khi tải xong: người dùng chưa đóng được
+        const n = snap.ctx.notices || {}, rejected = !!res && res.status === "rejected";
+        await reloadAll(rejected ? { text: n.rejected } : undefined);   // tấm còn khóa (busy) tới khi tải xong: người dùng chưa đóng được
         of.busy = false; of.pendKey = null;
         const mine = of.no === no; if (mine) closeOform();
         const f = findOrder(snap.ctx.orderId);
         // Chi phí đơn: bước sau (duyệt lãi) chưa chạy; mở lại ô giá vốn từ số máy chủ để lưu tiếp phần còn lại.
         if (mine && snap.ctx.mode === "cost" && f && isOwner()) { openOform("cost", f.c, f.o, snap.ctx.of.from); of.error = t("pend.costDone"); renderOform(); return; }
-        const n = snap.ctx.notices || {};
         // Lần ghi trước (gửi lại, máy chủ trả kết quả cũ) đã bị từ chối: báo rõ là bị từ chối.
-        if (settle(lan, "ok")) tell(cid, res && res.status === "rejected" ? (n.rejected || "")
+        if (settle(lan, "ok")) tell(cid, rejected ? (n.rejected || "")
           : n.any || (res && res.status === "approved" ? n.approved : n.pending) || "", { name, own: mine, w: lan });
       } catch (er) {
         of.busy = false;
@@ -2392,7 +2393,7 @@
     try {
       if (of.mode === "edit") notice = await saveOrderEdit(o, w);
       else if (of.mode === "cancel") notice = await saveCancel(o, w);
-      else if (of.mode === "reverse") notice = await saveReverse(o);
+      else if (of.mode === "reverse") notice = await saveReverse(o, w);
       else if (of.mode === "redate") notice = await saveRedate(o);
       else if (of.mode === "shipcost") notice = await saveShipCost(o);
       else if (of.mode === "cost") notice = await saveCostForm(o, w);
@@ -2400,7 +2401,7 @@
       else if (of.mode === "shipvoid") notice = await saveShipVoid(o);
       else if (of.mode === "rg") notice = await saveReturned(o);
       else if (of.mode === "rgvoid") notice = await saveReturnedVoid(o);
-      else notice = await saveAdjustment(o);
+      else notice = await saveAdjustment(o, w);
     } catch (er) {
       of.busy = false;
       const done = w.done;
@@ -2485,7 +2486,7 @@
     settle(lan, "ok");
     // Tải lại dữ liệu rồi mới đóng tấm, để hồ sơ khách hiện đúng số mới.
     const fromApprove = of.mode === "cost" && of.from === "approve";
-    await reloadAll();
+    await reloadAll(w.rejected ? { text: notice } : undefined);
     closeOform();
     if (!settle(lan, "ok")) return;
     if (fromApprove) return approveNote(name, notice, lan);
@@ -2754,7 +2755,7 @@
     return t("rg.voided", { no: o.no });
   }
 
-  async function saveReverse(o) {
+  async function saveReverse(o, w) {   // w.rejected: máy chủ trả lần ghi cũ đã bị từ chối (submitOform báo theo đó)
     const r = reasonToSave();
     if (of.kind === "cancel_order" && !of.cancelKind) throw userErr("ckind.required");
     const direct = me.role === "owner";
@@ -2769,7 +2770,8 @@
       notices: { any: notice, rejected: t("rev.rejectedOld", { no: o.no }) }, title: t("pend.kind.reverse", { no: o.no }),
       view: [["pend.v.kind", t("rev.kind." + of.kind)], ["pend.v.reason", r]].concat(shipView(ship)) });
     const res = await pendSend(snap);
-    return res && res.status === "rejected" ? t("rev.rejectedOld", { no: o.no }) : notice;
+    w.rejected = !!res && res.status === "rejected";
+    return w.rejected ? t("rev.rejectedOld", { no: o.no }) : notice;
   }
   async function saveShip(o, w) {
     const ship = shipToSave(true);
@@ -2862,8 +2864,8 @@
     if (approve) await step(w, t("step.approveProfit"), sb.from("orders").update({ profit_approved_at: new Date().toISOString() }).eq("id", o.id).select("id").single());
     return t(approve ? "cost.savedApproved" : "cost.saved", { no: o.no });
   }
-  async function saveAdjustment(o) {
-    if (of.kind === "entry_fix") return saveEntryFix(o);
+  async function saveAdjustment(o, w) {
+    if (of.kind === "entry_fix") return saveEntryFix(o, w);
     const line = o.lines.find(l => l.id === of.lineId);
     const ret = of.kind === "return";
     const r = ret ? reasonToSave() : of.reason.trim(), q = Number(of.qty);
@@ -2899,10 +2901,14 @@
         notices, title: t("pend.kind.ret", { no: o.no, qty: q + " " + unitText(line.unit), sku: productOf(line.sku).name }),
         view: [["pend.v.kind", t("adj.kind.return")], ["pend.v.line", productOf(line.sku).name], ["pend.v.qty", q + " " + unitText(line.unit)], ["pend.v.reason", r]].concat(shipView(ship)) });
       const res = await pendSend(snap);
-      return res && res.status === "rejected" ? notices.rejected : res && res.status === "approved" ? notices.approved : notices.pending;
+      w.rejected = !!res && res.status === "rejected";
+      return w.rejected ? notices.rejected : res && res.status === "approved" ? notices.approved : notices.pending;
     }
-    const saved = await insertAdj(rows);
-    return t(saved.every(x => x.status === "approved") ? "adj.savedApproved" : "adj.savedPending", { no: o.no }) + shipSavedText(ship);
+    return adjSavedText(await insertAdj(rows), o, w);   // cước chỉ đi với trả hàng (ở trên)
+  }
+  function adjSavedText(saved, o, w) {
+    w.rejected = saved.length > 0 && saved.every(x => x.status === "rejected");   // HH86_REQ_ID_DONE: đọc lại lần ghi cũ đã bị từ chối
+    return t(w.rejected ? "adj.rejectedOldAny" : saved.every(x => x.status === "approved") ? "adj.savedApproved" : "adj.savedPending", { no: o.no });
   }
   // Giao thiếu, giao nhầm, đổi giá, Sửa ghi sai (Codex 70a3fe3..ae40cd8 lỗi 4, chủ DUYỆT 20/12/2026): mọi bản ghi của một lần gửi mang
   // cùng mã lần gửi và số gốc của dòng lúc mở ô. Máy chủ khóa dòng đơn, so với số hiện tại: khác thì HH86_DU_LIEU_DA_DOI ("đơn đã được
@@ -2924,7 +2930,7 @@
   }
 
   // Sửa ghi sai: "bỏ số cũ" (số lượng âm, đúng sản phẩm và đơn giá đang ghi) và "thêm số đúng". Chỉ đổi số lượng thì một dòng.
-  async function saveEntryFix(o) {
+  async function saveEntryFix(o, w) {
     const r = fixRowOf(o), reason = of.reason.trim();
     const q = of.fixQty === "" ? 0 : L.qty3(of.fixQty), p = Math.round(Number(of.fixPrice));
     if (!of.fixSku) throw userErr("adj.fixNeedSku");
@@ -2937,8 +2943,7 @@
     const rows = entryFixRows(o, { reason, ...st });
     if (rows && L.onePriceViolation(o, rows)) throw userErr("adj.onePrice");
     of.busy = true; renderOform();
-    const saved = await insertAdj(rows);
-    return t(saved.every(x => x.status === "approved") ? "adj.savedApproved" : "adj.savedPending", { no: o.no });
+    return adjSavedText(await insertAdj(rows), o, w);
   }
   // Các bản ghi Sửa ghi sai sẽ gửi (dùng chung cho lưu và xem trước). extra: lý do, trạng thái. Không có thay đổi thì null.
   function entryFixRows(o, extra) {
