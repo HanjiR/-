@@ -124,7 +124,9 @@ export function uid(kind, code) {
 
 // ---------------------------------------------------------------- Dựng sổ: kiểm chéo, xếp thứ tự, tính lại độc lập
 const RANK = { coc: 0, giao: 1, thu: 2, tru_coc: 3 };
-export function buildBook(T, { today = vnToday(), checkDate = null } = {}) {
+export function buildBook(T, { today = vnToday(), checkDate = null, batDau = null } = {}) {
+  if (!batDau) throw new NhapLoi(["Phải khai ngày bắt đầu sổ (--bat-dau-so)."]);
+  if (checkDate && batDau > checkDate) throw new NhapLoi([`Ngày bắt đầu sổ ${dmy(batDau)} sau ngày chốt ${dmy(checkDate)}.`]);
   const err = [], at = (tab, r, m) => err.push(`${tab} dòng ${r._d}: ${m}`);
   const index = (tab, key) => {
     const m = new Map();
@@ -173,9 +175,9 @@ export function buildBook(T, { today = vnToday(), checkDate = null } = {}) {
   // Việc theo ngày: cọc, giao đơn, thu tiền, trừ cọc.
   const events = [];
   for (const o of orders.values()) if (o.trang_thai === "da_giao") events.push({ kind: "giao", date: o.ngay_giao, o, seq: o.row._d });
-  const firstDay = new Map();
-  const seen = (c, d) => { if (d && (!firstDay.has(c) || d < firstDay.get(c))) firstDay.set(c, d); };
-  events.forEach(e => seen(e.o.ma_kh, e.date));
+  // Mọi đơn, mọi khoản tiền trong tab phải từ ngày bắt đầu sổ trở đi; nợ đầu kỳ phải trước ngày đó. Một mốc chung cho cả sổ.
+  const trongSo = (tab, r, cot) => { if (r[cot] && r[cot] < batDau) at(tab, r, `${cot} trước ngày bắt đầu sổ ${dmy(batDau)}`); };
+  orders.forEach(o => { trongSo("App_DonHang", o.row, "ngay_dat"); trongSo("App_DonHang", o.row, "ngay_giao"); });
   T.App_ThuTien.forEach(r => {
     const t = "App_ThuTien", o = r.ma_don ? orders.get(r.ma_don) : null;
     if (!custs.has(r.ma_kh)) at(t, r, "ma_kh không có trong App_KhachHang");
@@ -197,7 +199,7 @@ export function buildBook(T, { today = vnToday(), checkDate = null } = {}) {
       if (r.ma_coc) at(t, r, "chỉ dòng tru_coc mới có ma_coc");
       if (r.loai === "coc" && o && o.trang_thai === "da_giao" && r.ngay > o.ngay_giao) at(t, r, "cọc cho đơn đã giao trước đó: ghi là thu");
     }
-    seen(r.ma_kh, r.ngay);
+    trongSo(t, r, "ngay");
     events.push({ kind: r.loai, date: r.ngay, r, o, id: uid("thu", r.ma_thu), seq: r._d });
   });
   T.App_NoDauKy.forEach(r => {
@@ -205,9 +207,8 @@ export function buildBook(T, { today = vnToday(), checkDate = null } = {}) {
     if (!custs.has(r.ma_kh)) at(t, r, "ma_kh không có trong App_KhachHang");
     if (r.so_tien <= 0n) at(t, r, "so_tien phải lớn hơn 0");
     if (r.han_tra < r.ngay_phat_sinh) at(t, r, "han_tra trước ngay_phat_sinh");
-    if (r.ngay_phat_sinh > today) at(t, r, "ngay_phat_sinh ở tương lai");
-    // Nợ trước khi có sổ: phải trước mọi đơn, mọi khoản thu của khách, để tiền thu trừ vào nó trước.
-    if (firstDay.has(r.ma_kh) && r.ngay_phat_sinh >= firstDay.get(r.ma_kh)) at(t, r, "ngay_phat_sinh phải trước đơn và khoản thu đầu tiên của khách trong sổ");
+    // Nợ trước khi có sổ: luôn trước mọi đơn, mọi khoản thu và trước ngày chốt, để tiền thu trừ vào nó trước và số chốt không cộng nhầm.
+    if (r.ngay_phat_sinh >= batDau) at(t, r, `ngay_phat_sinh phải trước ngày bắt đầu sổ ${dmy(batDau)}`);
   });
   if (err.length) throw new NhapLoi(err);
   // Cùng ngày cùng loại: theo thứ tự dòng trong tab.
@@ -470,27 +471,30 @@ function outside(p, what) {
   return full;
 }
 function main(argv) {
-  const a = { flags: new Set() }, vals = ["--vao", "--ra", "--ptkd", "--bang-che", "--thap-phan"], flags = ["--che", "--that"];
+  const a = { flags: new Set() }, vals = ["--vao", "--ra", "--ptkd", "--bang-che", "--thap-phan", "--bat-dau-so"], flags = ["--che", "--that"];
   const cmd = argv[0];
   for (let i = 1; i < argv.length; i++) {
     if (vals.includes(argv[i]) && argv[i + 1] !== undefined) a[argv[i]] = argv[++i];
     else if (flags.includes(argv[i])) a.flags.add(argv[i]);
     else throw new NhapLoi([`Không hiểu: ${argv[i]}`]);
   }
-  if (!["kiem", "sql"].includes(cmd) || !a["--vao"]) throw new NhapLoi(["Cách dùng: node nhap_so.mjs kiem|sql --vao <thư mục CSV> [--ptkd <json>] [--ra <tệp.sql>] [--che [--bang-che <json>]] [--that] [--thap-phan , hoặc .]"]);
+  if (!["kiem", "sql"].includes(cmd) || !a["--vao"]) throw new NhapLoi(["Cách dùng: node nhap_so.mjs kiem|sql --vao <thư mục CSV> --bat-dau-so <dd/mm/yyyy> [--ptkd <json>] [--ra <tệp.sql>] [--che [--bang-che <json>]] [--that] [--thap-phan , hoặc .]"]);
   const dec = a["--thap-phan"] ?? ",", real = a.flags.has("--that"), che = a.flags.has("--che");
   if (![",", "."].includes(dec)) throw new NhapLoi(["--thap-phan chỉ nhận , hoặc ."]);
   if (cmd === "sql" && !a["--ra"]) throw new NhapLoi(["Thiếu --ra"]);
   if (real && !a["--ptkd"]) throw new NhapLoi(["Nhập thật phải có --ptkd để đối chiếu trước khi lưu."]);
   const dir = outside(a["--vao"], "--vao"), ptkd = a["--ptkd"] ? readPtkd(outside(a["--ptkd"], "--ptkd")) : null;
   if (real && ptkd.phai_thu_gom_no_dau_ky === null) throw new NhapLoi(["Chưa biết phải thu PTKD đã gồm nợ đầu kỳ chưa: chưa được nhập thật."]);
+  const bd = readCell(a["--bat-dau-so"] ?? "", "date!", dec);
+  if (bd.e) throw new NhapLoi([`--bat-dau-so: ${bd.e}`]);
   let T = readTabs(dir, dec);
-  buildBook(T, { checkDate: ptkd && ptkd.den_ngay });   // kiểm trên tab gốc trước, để báo lỗi đúng dòng
+  const opt = { checkDate: ptkd && ptkd.den_ngay, batDau: bd.v };
+  buildBook(T, opt);   // kiểm trên tab gốc trước, để báo lỗi đúng dòng
   let maps = null;
   if (che) ({ tabs: T, maps } = mask(T));
-  const B = buildBook(T, { checkDate: ptkd && ptkd.den_ngay });
+  const B = buildBook(T, opt);
   const show = t => Object.entries(t).map(([k, v]) => `  ${k}: ${String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ".")}`).join("\n");
-  console.log(`Hợp lệ: ${T.App_KhachHang.length} khách, ${T.App_SanPham.length} sản phẩm, ${T.App_NoDauKy.length} nợ đầu kỳ, ${B.orders.length} đơn, ${T.App_ThuTien.length} dòng thu/cọc.`);
+  console.log(`Hợp lệ: ${T.App_KhachHang.length} khách, ${T.App_SanPham.length} sản phẩm, ${T.App_NoDauKy.length} nợ đầu kỳ, ${B.orders.length} đơn, ${T.App_ThuTien.length} dòng thu/cọc. Sổ bắt đầu ${dmy(bd.v)}.`);
   if (ptkd) console.log(`Mô hình tính đến hết ${dmy(ptkd.den_ngay)}:\n${show(B.atCheck)}`);
   console.log(`Mô hình tính đến hết sổ:\n${show(B.final)}`);
   if (cmd === "sql") {

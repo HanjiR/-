@@ -18,7 +18,7 @@ Kế hoạch và quyết định: `docs/plan.md` mục 5 (22/12/2026). **Chưa c
 
 **App_SanPham**: `sku`* (chữ in hoa, số, `-`), `ten`*, `don_vi`* (`kg` / `cai`), `gia_von_mac_dinh`* (đơn mới sau khi nhập dùng giá này).
 
-**App_NoDauKy** (không có thì bỏ tệp): `ma_no`*, `ma_kh`*, `so_tien`*, `ngay_phat_sinh`* (trước đơn và khoản thu đầu tiên của khách trong sổ), `han_tra`*, `nguon_bang_chung`* (`sao_ke` / `zalo` / `phieu_giao`), `ghi_chu_bang_chung`*, `ghi_chu`.
+**App_NoDauKy** (không có thì bỏ tệp): `ma_no`*, `ma_kh`*, `so_tien`*, `ngay_phat_sinh`* (**trước ngày bắt đầu sổ**), `han_tra`*, `nguon_bang_chung`* (`sao_ke` / `zalo` / `phieu_giao`), `ghi_chu_bang_chung`*, `ghi_chu`.
 
 **App_DonHang** (mỗi dòng một sản phẩm; đơn nhiều sản phẩm lặp `ma_don`, các cột chung phải giống nhau)
 
@@ -70,16 +70,18 @@ Cùng một ngày, máy chủ ghi theo thứ tự: cọc, giao đơn, thu tiền
 
 ## Cách chạy
 
+`--bat-dau-so` bắt buộc: một ngày chung cho cả sổ. Mọi `ngay_dat`, `ngay_giao`, `ngay` trong tab phải từ ngày đó trở đi; mọi nợ đầu kỳ phải phát sinh **trước** ngày đó; ngày đó không được sau ngày chốt PTKD. Ngày trong ví dụ là giả.
+
 Kiểm tab, không viết gì:
 
 ```bash
-node supabase/nhap-so/nhap_so.mjs kiem --vao ~/so-csv --ptkd ~/so-csv-ptkd.json
+node supabase/nhap-so/nhap_so.mjs kiem --vao ~/so-csv --bat-dau-so 20/11/2026 --ptkd ~/so-csv-ptkd.json
 ```
 
 Viết SQL chạy thử, đã che khách (dùng cho bản thử). SQL này **luôn hủy ở cuối** và trả số đối chiếu trong lỗi `HH86_NHAP_THU_XONG_DA_HUY`:
 
 ```bash
-node supabase/nhap-so/nhap_so.mjs sql --vao ~/so-csv --ptkd ~/so-csv-ptkd.json --che --bang-che ~/bang-che.json --ra ~/nhap-thu.sql
+node supabase/nhap-so/nhap_so.mjs sql --vao ~/so-csv --bat-dau-so 20/11/2026 --ptkd ~/so-csv-ptkd.json --che --bang-che ~/bang-che.json --ra ~/nhap-thu.sql
 ```
 
 Thêm `--that` thì SQL lưu thật. Lệch mô hình, lệch PTKD, hoặc các bảng không trống thì tự hủy hết. `--che` bỏ tên khách, số điện thoại, mã đơn, ghi chú; giữ số tiền, ngày, sản phẩm, nhóm khách.

@@ -41,7 +41,8 @@ const PT = { den_ngay: "18/12/2026", tien_hang: 1530000, gia_von: 825000, lai_go
 let dn = 0;
 const write = tabs => { const d = path.join(TMP, "so" + ++dn); fs.mkdirSync(d); for (const [k, v] of Object.entries(tabs)) fs.writeFileSync(path.join(d, k + ".csv"), v.join("\n") + "\n"); return d; };
 const edit = (tab, from, to) => { const t = structuredClone(BASE); const i = t[tab].findIndex(x => x.includes(from)); if (i < 0) throw new Error("không thấy " + from); t[tab][i] = t[tab][i].replace(from, to); return t; };
-const cli = (...a) => { const r = spawnSync("node", [CLI, ...a], { encoding: "utf8" }); return { ok: r.status === 0, out: r.stdout + r.stderr }; };
+const BD = "20/11/2026", bd = "2026-11-20";   // ngày bắt đầu sổ giả
+const cli = (...a) => { const r = spawnSync("node", [CLI, ...a, ...(a.includes("--bat-dau-so") ? [] : ["--bat-dau-so", BD])], { encoding: "utf8" }); return { ok: r.status === 0, out: r.stdout + r.stderr }; };
 const jf = o => { const f = path.join(TMP, `pt${++dn}.json`); fs.writeFileSync(f, JSON.stringify(o)); return f; };
 const gen = (tabs, pt, ...f) => { const ra = path.join(TMP, `s${++dn}.sql`); const r = cli("sql", "--vao", write(tabs), "--ptkd", jf(pt), "--ra", ra, ...f); return { ...r, sql: r.ok ? fs.readFileSync(ra, "utf8") : "", ra }; };
 
@@ -99,10 +100,10 @@ sai("Đơn bị áp thu thêm 4,5%: không lưu", that.sql.replace("'draft', 0, 
   ok("Hai cách tính: gồm nợ đầu kỳ 1.895.000, không gồm 1.295.000", v("phai_thu_neu_da_gom_no_dau_ky") === 1895000 && v("phai_thu_neu_chua_gom_no_dau_ky") === 1295000, r.err); }
 { // Mục 8: gọi thẳng buildSql
   const T = readTabs(write(BASE)), pt = { ...PT, den_ngay: "2026-12-18" }, thu = o => { try { buildSql(buildBook(T, o.sach), o.sql); return "có SQL"; } catch (e) { if (!(e instanceof NhapLoi)) throw e; return e.message; } };
-  ok("Hàm tạo SQL: có PTKD mà sổ không có ngày chốt thì từ chối", /khác ngày PTKD/.test(thu({ sach: {}, sql: { real: true, ptkd: { ...pt, tien_hang: 999999 } } })));
-  ok("Hàm tạo SQL: ngày chốt khác ngày PTKD thì từ chối", /khác ngày PTKD/.test(thu({ sach: { checkDate: "2026-12-17" }, sql: { ptkd: pt } })));
-  ok("Hàm tạo SQL: nhập thật không có PTKD thì từ chối", /phải có số PTKD/.test(thu({ sach: { checkDate: "2026-12-18" }, sql: { real: true } })));
-  ok("Đối chứng: ngày chốt trùng ngày PTKD thì tạo được", thu({ sach: { checkDate: "2026-12-18" }, sql: { real: true, ptkd: pt } }) === "có SQL"); }
+  ok("Hàm tạo SQL: có PTKD mà sổ không có ngày chốt thì từ chối", /khác ngày PTKD/.test(thu({ sach: { batDau: bd }, sql: { real: true, ptkd: { ...pt, tien_hang: 999999 } } })));
+  ok("Hàm tạo SQL: ngày chốt khác ngày PTKD thì từ chối", /khác ngày PTKD/.test(thu({ sach: { batDau: bd, checkDate: "2026-12-17" }, sql: { ptkd: pt } })));
+  ok("Hàm tạo SQL: nhập thật không có PTKD thì từ chối", /phải có số PTKD/.test(thu({ sach: { batDau: bd, checkDate: "2026-12-18" }, sql: { real: true } })));
+  ok("Đối chứng: ngày chốt trùng ngày PTKD thì tạo được", thu({ sach: { batDau: bd, checkDate: "2026-12-18" }, sql: { real: true, ptkd: pt } }) === "có SQL"); }
 sai("Bảng đối chiếu rỗng: không lưu", that.sql.replace("k(muc, so_ptkd, may_chu, chac);", "k(muc, so_ptkd, may_chu, chac) where false;"), "HH86_NHAP_THIEU_DOI_CHIEU");
 sai("Bảng đối chiếu thiếu một dòng: không lưu", that.sql.replace("k(muc, so_ptkd, may_chu, chac);", "k(muc, so_ptkd, may_chu, chac) where k.muc <> 'phai_thu';"), "HH86_NHAP_THIEU_DOI_CHIEU");
 ok("Nhập thật mà không có số PTKD: từ chối", !cli("sql", "--vao", write(BASE), "--ra", path.join(TMP, "x.sql"), "--that").ok);
@@ -130,7 +131,13 @@ bad("Trừ quá số cọc", edit("App_ThuTien", "KH-B,209000", "KH-B,500001"), 
 bad("Trừ cọc nhiều hơn nợ còn lại 1 đồng", edit("App_ThuTien", "KH-B,209000", "KH-B,209001"), /nhiều hơn số khách đang nợ/);
 bad("Trừ cọc ngày cũ: máy chủ không giữ được ngày, từ chối", edit("App_ThuTien", `tru_coc,${NAY}`, "tru_coc,05/12/2026"), /App_ThuTien dòng 6: trừ cọc ngày cũ chưa nhập được/);
 bad("Cọc ghi sau khi đơn đã giao", edit("App_ThuTien", "coc,30/11/2026", "coc,02/12/2026"), /cọc cho đơn đã giao/);
-bad("Nợ đầu kỳ không trước đơn đầu tiên", edit("App_NoDauKy", "01/11/2026,10/11/2026", "21/11/2026,25/11/2026"), /ngay_phat_sinh phải trước/);
+bad("Nợ đầu kỳ đúng ngày bắt đầu sổ", edit("App_NoDauKy", "01/11/2026,10/11/2026", "20/11/2026,25/11/2026"), /ngay_phat_sinh phải trước ngày bắt đầu sổ/);
+bad("Nợ đầu kỳ 20/12 của khách chưa có giao dịch nào (Codex mục 3)", (() => { const t = structuredClone(BASE); t.App_KhachHang.push("KH-D,Khách Mẫu D,nha_hang,,,"); t.App_NoDauKy.push("NO-2,KH-D,300000,20/12/2026,21/12/2026,zalo,giả,"); return t; })(), /App_NoDauKy dòng 3: ngay_phat_sinh phải trước/);
+{ const x = (b, pt) => cli("kiem", "--vao", write(BASE), "--bat-dau-so", b, ...(pt ? ["--ptkd", jf(PT)] : []));
+  ok("Không khai ngày bắt đầu sổ: từ chối", !x("").ok && x("").out.includes("--bat-dau-so"));
+  ok("Ngày bắt đầu sổ sau giao dịch sớm nhất: từ chối, chỉ đúng dòng và cột", /App_DonHang dòng 2: ngay_dat trước ngày bắt đầu sổ 21\/11\/2026/.test(x("21/11/2026").out));
+  ok("Khoản thu trước ngày bắt đầu sổ: từ chối", /App_ThuTien dòng 2: ngay trước ngày bắt đầu sổ/.test(x("25/11/2026").out));
+  ok("Ngày bắt đầu sổ sau ngày chốt: từ chối", /sau ngày chốt/.test(x("19/12/2026", true).out)); }
 bad("Cột lạ (ví dụ tra_hang)", edit("App_ThuTien", ",nguon", ",nguon,tra_hang"), /cột lạ tra_hang/);
 bad("Thiếu cột", edit("App_ThuTien", ",ma_coc", ""), /thiếu cột ma_coc/);
 { const t = structuredClone(BASE); t.App_DonHang.push("D6,KH-A,,21/11/2026,da_giao,CM-1,1,100000,50000,0,,,,,,GD-12"); bad("Hai khoản nợ cùng ngày, tiền không đủ trả hết: đòi ma_don", t, /cùng ngày 21\/11\/2026.*ghi rõ ma_don/);
@@ -178,7 +185,7 @@ console.log("== G. Sổ ngẫu nhiên: máy chủ so với mô hình, từng kho
       if (x < 0.65) t.App_ThuTien.push(`T${k},thu,${day(I(0, 28))},${o[1]},${I(1, 2500) * 1000 + I(0, 9)},tien_mat,${gan ? o[0] : ""},,,,g`);
       else { const g = I(0, Math.max(0, o[2])); cs.push([`T${k}`, o[1], g]); t.App_ThuTien.push(`T${k},coc,${day(g)},${o[1]},${I(1, 900) * 1000},chuyen_khoan,${gan ? o[0] : ""},,,,g`); } }
     cs.forEach(([m, c, g], k) => { if (R() < 0.6) t.App_ThuTien.push(`TC${k},tru_coc,${NAY},${c},${I(1, 300) * 1000},,,${m},,,g`); });
-    let B; try { B = buildBook(readTabs(write(t)), { checkDate: day(I(5, 27)) }); } catch (e) { if (!(e instanceof NhapLoi)) throw e; bo++; continue; }
+    let B; try { B = buildBook(readTabs(write(t)), { batDau: bd, checkDate: day(I(5, 27)) }); } catch (e) { if (!(e instanceof NhapLoi)) throw e; bo++; continue; }
     chay++; coc += T_count(t, "tru_coc"); if (B.final.tra_truoc > 0n) du++; if (B.final.thu_them > 0n) tt++;
     const x = psql(d, buildSql(B)); if (!x.err.includes("HH86_NHAP_THU_XONG_DA_HUY")) { hong++; if (hong < 3) console.log(x.err.slice(0, 500)); }
   }
