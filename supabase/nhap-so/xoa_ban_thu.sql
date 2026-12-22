@@ -1,12 +1,13 @@
 -- XÓA SẠCH DỮ LIỆU GIẢ TRÊN BẢN THỬ (chủ đồng ý 22/12/2026, docs/plan.md mục 5). CHƯA CHẠY. Mỗi lần chạy phải có chủ duyệt và sao lưu trước.
 -- TUYỆT ĐỐI KHÔNG chạy trên bản chính. Script chỉ xóa khi ĐỦ cả bốn điều (thiếu một là dừng, không xóa gì):
---   1. Mã cụm máy chủ (system_identifier, PostgreSQL tự sinh khi tạo project, mỗi project một mã, không sửa được bằng SQL)
---      trùng mã bản thử ghi ở dưới, và khác mã bản chính. HIỆN CHƯA KHAI, nên script này chưa chạy được ở đâu cả.
---      Lấy mã (chỉ đọc, chủ duyệt trước), trên từng project, đối chiếu địa chỉ project trong cloudflare/du-an.mjs:
---        select system_identifier from pg_control_system();
---      TRƯỚC KHI KHAI phải xác nhận hai điều, vì mã này là của cả cụm máy chủ, không phải của từng cơ sở dữ liệu:
---        a) hai project có mã KHÁC nhau;
---        b) trong cụm của bản thử không có bản sao cơ sở dữ liệu nào khác:  select datname from pg_database where not datistemplate;
+--   1. Mã cụm máy chủ (system_identifier, không sửa được bằng SQL) trùng mã bản thử ghi ở dưới, và khác mã bản chính.
+--      Đã khai 22/12/2026, chủ duyệt việc đọc: bản chính đọc qua Management API; bản thử chủ tự chạy trong SQL Editor.
+--      Đã xác nhận: hai mã KHÁC nhau; cụm bản thử chỉ có một cơ sở dữ liệu là postgres.
+--      Mã này CHỈ chứng minh máy chủ không phải bản chính. Đừng coi là duy nhất cho mọi project: thời điểm nằm trong mã sớm hơn ngày tạo
+--      project ở cả hai bản, nên project khác có thể được dựng từ cùng một khuôn và trùng mã.
+--      Trước mỗi lần chạy, đọc lại (chỉ đọc) và đối chiếu địa chỉ project trong cloudflare/du-an.mjs:
+--        select system_identifier::text from pg_control_system();
+--        select datname from pg_database where not datistemplate;      -- phải chỉ có postgres
 --   2. Danh sách tài khoản đúng bằng: 1 chủ + 2 tài khoản thử đã duyệt 05/12/2026. Có thêm hay thiếu ai cũng dừng.
 --   3. Người chạy đặt cờ trong cùng phiên:        set hh86.xoa_ban_thu = 'DONG Y XOA BAN THU';
 --   4. Người chạy khai email kế toán thử (email thật, KHÔNG ghi vào repo):  set hh86.ke_toan_thu = '...';
@@ -19,8 +20,8 @@ lock table public.profiles in share row exclusive mode;
 create temp table xoa_tk (id uuid primary key) on commit drop;
 do $xoa$
 declare
-  ma_ban_thu   constant text := 'CHUA_KHAI';   -- system_identifier của project chạy thử
-  ma_ban_chinh constant text := 'CHUA_KHAI';   -- system_identifier của project chính thức (để chắc hai mã không bị khai nhầm chỗ)
+  ma_ban_thu   constant text := '7709921036448056681';   -- system_identifier của project chạy thử
+  ma_ban_chinh constant text := '7720368535670470033';   -- system_identifier của project chính thức (để chắc hai mã không bị khai nhầm chỗ)
   ma_day       text := (select system_identifier::text from pg_control_system());
   chu uuid; ban_hang uuid; ke_toan uuid;
 begin

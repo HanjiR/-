@@ -210,14 +210,16 @@ console.log("== E. Che khách");
 
 console.log("== F. Xóa bản thử");
 { const goc = fs.readFileSync(path.join(ROOT, "supabase/nhap-so/xoa_ban_thu.sql"), "utf8"), CO = "set hh86.xoa_ban_thu = 'DONG Y XOA BAN THU';\n", KT = "set hh86.ke_toan_thu = 'ketoan@vidu.test';\n";
-  const MA = q(d1, "select system_identifier from pg_control_system()"), khai = (thu, chinh) => goc.replace("ma_ban_thu   constant text := 'CHUA_KHAI'", `ma_ban_thu   constant text := '${thu}'`).replace("ma_ban_chinh constant text := 'CHUA_KHAI'", `ma_ban_chinh constant text := '${chinh}'`);
+  const MA = q(d1, "select system_identifier from pg_control_system()"), khai = (thu, chinh) => goc.replace(/(ma_ban_thu   constant text := ')[^']*/, `$1${thu}`).replace(/(ma_ban_chinh constant text := ')[^']*/, `$1${chinh}`);
   const KHAC = "1234567890123456789", xoa = khai(MA, KHAC);
   const chan = (name, sql, code) => { const f = q(d1, FP), x = psql(d1, sql); ok(name, !x.ok && x.err.includes(code) && q(d1, FP) === f, x.err); };
   chan("Đúng máy chủ nhưng không có tài khoản thử: dừng, không xóa", CO + KT + xoa, "HH86_XOA_TAI_KHOAN");
   const TK = `insert into auth.users values ('00000000-0000-0000-0000-00000000000c', 'banhangthu@hh86.test'), ('00000000-0000-0000-0000-00000000000b', 'ketoan@vidu.test');
 insert into public.profiles (id, full_name, role) values ('00000000-0000-0000-0000-00000000000c', 'Bán hàng thử', 'sales'), ('00000000-0000-0000-0000-00000000000b', 'Kế toán thử', 'accountant');`;
   q(d1, TK + ` update public.settings set today_limit = 7; insert into public.backup_log (totals) values ('{}');`);
-  chan("Tệp trong repo chưa khai mã máy chủ: chưa chạy được ở đâu cả", CO + KT + goc, "HH86_XOA_CHUA_KHAI_MA");
+  const daKhai = [...goc.matchAll(/ma_ban_\w+ +constant text := '(\d{19})'/g)].map(x => x[1]); ok("Tệp trong repo đã khai hai mã, khác nhau", daKhai.length === 2 && daKhai[0] !== daKhai[1], daKhai);
+  chan("Tệp trong repo, nguyên văn, chạy trên máy chủ khác: dừng, không xóa", CO + KT + goc, "HH86_XOA_KHONG_PHAI_BAN_THU");
+  chan("Chưa khai mã: dừng", CO + KT + khai("CHUA_KHAI", "CHUA_KHAI"), "HH86_XOA_CHUA_KHAI_MA");
   chan("Đủ hồ sơ thử nhưng là máy chủ khác (Codex mục 5): dừng, không xóa", CO + KT + khai(KHAC, "9876543210987654321"), "HH86_XOA_KHONG_PHAI_BAN_THU");
   chan("Đủ hồ sơ thử nhưng mã là của bản chính: dừng, báo rõ", CO + KT + khai(KHAC, MA), "ĐÂY LÀ BẢN CHÍNH");
   chan("Khai hai mã giống nhau: dừng", CO + KT + khai(MA, MA), "HH86_XOA_CHUA_KHAI_MA");
