@@ -2087,3 +2087,16 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 - **Kiểm trên `6680d1f`:** đủ 29 bộ trình duyệt và 14 bộ logic đạt. `scripts/thu_trinh_duyet_phan_hoi_ve_muon.cjs` 323/323 (thêm mục S1 đến S7); các mục S đó trên `3f8d9da` đều có chỗ trượt. `logic.js`, `supabase/` không đổi, `vi.js` chỉ thêm dòng.
 - **Chưa kiểm:** Safari thật, bản thử (chưa triển khai).
 - **Điểm quay lại:** `3f8d9da`.
+
+#### 22/12/2026, Màu thương hiệu, logo, Nhập đơn gọn (cùng nhánh; **chờ chủ xem ảnh 3 màn**; chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`, cách tính, cách ghi tiền)
+
+- **Quyết định (22/12/2026, chủ đồng ý ở phiên soát và gửi file logo gốc):** khung than, chỗ làm việc nền sáng; chủ xem ảnh trước khi làm các màn còn lại.
+- **Màu lấy từ file logo:** than `#414042` (thanh mục, đăng nhập, nút lọc đang chọn), vàng `#FFF200` (nút chính, chữ than), xanh `#1A95FF` đến `#37DFFF`. Chữ và liên kết trên nền sáng dùng xanh đậm `#0A5FA8`. Không viết chữ vàng trên nền sáng. Cảnh báo dùng cam và đỏ.
+- **Nút "Gọi" ở từng dòng để màu xanh, không vàng:** một màn có hơn 10 nút này, để vàng thì nút chính không còn nổi.
+- **Logo:** dựng từ file gốc, giữ nguyên hình và màu, đặt trên nền than ở đầu thanh mục, màn đăng nhập. Biểu tượng app và tab chỉ dùng phần hình, bỏ hai dòng chữ vì cỡ nhỏ không đọc được.
+- **Số nhỏ cạnh mục Hôm nay:** cam là việc chờ duyệt, xám là khách cần gọi. Cùng nguồn với màn Hôm nay.
+- **Nhập đơn:** điện thoại có tổng tiền và nút Lưu dính ngay trên menu, lời báo lỗi hiện trên nút. Giá vốn thu một dòng, bấm mới mở; thiếu giá vốn và bán lỗ vẫn báo khi thu gọn.
+- **Ô tiền có dấu chấm hàng nghìn:** Nhập đơn, Khách đã trả, Ghi tiền cọc, Trừ cọc, Hoàn tiền. Chỉ đổi cách hiện; chỗ đọc giá trị vẫn nhận số nguyên như cũ (`moneyField()`). Các ô tiền khác (sửa đơn, điều chỉnh, chi phí tháng, nợ đầu kỳ, cài đặt) chưa đổi.
+- **Kiểm trên `7b25673`:** đủ 30 bộ trình duyệt và 14 bộ logic, một mục trượt vì bài thử cũ đọc chữ "5000" thay vì "5.000"; sửa bài thử rồi thì bộ đó đạt 323/323. Bài mới `scripts/thu_trinh_duyet_nhap_don_gon.cjs` 67/67; 12 lệnh gửi máy chủ khi lưu đơn giống hệt bản `e80de0e` từng ký tự (trừ mã ngẫu nhiên).
+- **Còn lại, chờ chủ xem ảnh:** Báo cáo ở điện thoại (gom 5 nút thành hàng nhỏ, ẩn thẻ "Nhập thành phẩm N/A"), soát màu các màn phụ. Chưa làm: chế độ tối, chấm màu nhóm, nhãn Im lặng.
+- **Điểm quay lại:** `e80de0e`.

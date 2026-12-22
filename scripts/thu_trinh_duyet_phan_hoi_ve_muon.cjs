@@ -299,7 +299,7 @@ async function muc4(browser) {
     for (const id of ["c3", "c6"]) { const nut = `[data-dcust="${id}"] [data-ddeliver]`; await pg.click(nut); await pg.click(nut); }
     await vaoKhach(pg, "c1"); await pg.click('#sheet [data-pay="c1"]'); await pg.fill("#pay-amount", "5000"); const r = pg.T.receivable_balances.find(b => b.customer_id === "c1" && b.total_outstanding > 0);
     r.total_outstanding -= 1000; g[0].mo(); await pg.waitForTimeout(700); const co = await pg.isVisible("#pay-moved"); r.total_outstanding += 1000; g[1].mo(); await pg.waitForTimeout(700);
-    ok("M4 yên: nợ trở lại như lúc mở ô thì hết báo, ghi được, số đang gõ còn", co && !(await pg.isVisible("#pay-moved")) && await pg.isEnabled("#pay-save") && await pg.inputValue("#pay-amount") === "5000"); await pg.close();
+    ok("M4 yên: nợ trở lại như lúc mở ô thì hết báo, ghi được, số đang gõ còn", co && !(await pg.isVisible("#pay-moved")) && await pg.isEnabled("#pay-save") && await pg.inputValue("#pay-amount") === "5.000"); await pg.close();
   });
   // Nợ đổi trong lúc khoản thu đang gửi, rồi khoản thu đó bị từ chối: ô báo ngay, không mở nút ghi trên số cũ.
   await thu("M4 đang gửi", async () => {
