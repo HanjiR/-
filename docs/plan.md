@@ -2123,3 +2123,22 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 - **Kiểm trên `cd40d7a`:** đủ 48 bộ (trình duyệt và logic) đạt. `scripts/thu_trinh_duyet_phan_hoi_ve_muon.cjs` 467/467 (thêm mục T1 đến T6). 52 lệnh gửi máy chủ của các loại ghi giống hệt bản `56b7bb4` từng ký tự (trừ mã và giờ). `vi.js` chỉ thêm 2 câu.
 - **Chưa kiểm:** điều chỉnh khác (giao thiếu, giao nhầm, đổi giá, sửa ghi sai) đọc lại lần ghi cũ bị từ chối chưa có bài thử riêng; iPhone thật; bản thử (chưa triển khai).
 - **Điểm quay lại:** `56b7bb4`.
+
+#### 22/12/2026, Sửa lỗi Codex soát `e80de0e..8083164` (4 nặng, 2 nhẹ; cùng nhánh; chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`, cách tính, cách ghi tiền)
+
+- **Quy tắc ô tiền, giữ cho mọi việc sau này:** ô có chữ mà không ra số nguyên đồng thì không bao giờ được hiểu là ô trống hay số 0. Chữ giữ nguyên trong ô, báo ngay dưới ô, chặn lưu tới khi sửa. Mọi chỗ ghi tiền mới phải gọi `moneyStop()` trước khi gửi; mọi chỗ đọc ô tiền vào bộ nhớ phải bỏ qua ô đang sai (`moneyBad()`). Ô trống thật giữ nghĩa cũ (trả ngay để trống là trả đủ).
+- **Quy tắc lời báo, THAY quy tắc `begin()`/`settle()` ở mục trên:** không so lần nào thắng lần nào nữa. Mỗi lần gửi (`sent()`) có đúng một lời báo, ghi giờ gửi, xếp theo lúc bắt đầu.
+  - Chỉ kết quả của cùng mã lần ghi mới thay nhau (gửi lại y nguyên). Khác mã, hoặc loại ghi không có mã, thì luôn là dòng riêng.
+  - Lần cũ mà đơn đó (hoặc số dư khách đó) đã có lần gửi sau: "đã ghi" chỉ còn nói lúc mấy giờ đã ghi việc gì và mời xem lại hồ sơ; "chưa ghi được", "chưa rõ" giữ nguyên câu và thêm lời mời xem lại.
+  - Hồ sơ và màn Hôm nay chỉ có một chỗ báo: lời "chưa rõ", hoặc lời người dùng chưa kịp thấy, khi phải nhường chỗ thì chuyển lên thanh, không mất.
+- **Hệ quả đã biết:** làm hỏng rồi làm lại được thì trên thanh có thể còn dòng "chưa ghi được" của lần đầu, kèm câu "Sau đó đã có lần làm khác". Trước đây dòng đó bị xóa. Kỳ vọng của bài thử S5, T1, T2, T3 đổi theo.
+- **Từng lỗi (mỗi lỗi một commit, bài thử đều trượt trên `8083164`):**
+  1. (nặng, sai tiền, `f758c81`) Dán "200,000", "200.000,00", "200000 VND", "200.00", "1.5" vào ô trả ngay thì app ghi trả đủ cả đơn; đơn giá thành 0; cước thành trống. Nay chặn ở mọi ô tiền của mọi màn.
+  2. (nặng, 3 ca, `6829474`) Giao, đưa về, giao lại bị từ chối; Khớp, Lệch, Khớp bị từ chối; hai chi phí khác nhau cùng đơn. Lời chi phí trên thanh nêu thêm số tiền của khoản.
+  3. (nhẹ, `4e46e67`) Backspace, Delete ngay cạnh dấu chấm xóa được chữ số.
+  4. (nhẹ, `90e6df9`) Đóng thanh báo chỉ cuộn trả phần app đã tự cuộn bù.
+- **Kiểm trên `90e6df9`:** đủ 48 bộ (trình duyệt và logic) đạt, trong đó `scripts/thu_trinh_duyet_o_tien.cjs` 668/668, `scripts/thu_trinh_duyet_phan_hoi_ve_muon.cjs` 557/557. 52 lệnh gửi máy chủ với số hợp lệ giống hệt `8083164` từng ký tự (trừ mã và giờ). `vi.js` chỉ thêm 10 câu.
+- **Sau đó** sửa thêm một chỗ hiển thị (giờ bị in hai lần trong một dòng), chạy lại ba bộ có thanh báo.
+- **Chưa kiểm:** iPhone, Android thật (dán bằng menu của máy, bàn phím gợi ý số).
+- **Để ý, có từ trước, chưa sửa:** giao đơn mà mất kết nối giữa chừng thì câu báo là "Chưa ghi được đã giao: Có lỗi chưa rõ nguyên nhân", trong khi máy chủ có thể đã ghi.
+- **Điểm quay lại:** `8083164`.
