@@ -1294,7 +1294,7 @@
       D = N;
       if (staleData) { staleData = false; document.body.classList.remove("stale-data"); }
       $("data-error").hidden = true;
-      renderFilters(); renderCustomers(); refreshSheet(); endReconcile(); checkMoved();
+      renderFilters(); renderCustomers(); refreshSheet(); endReconcile(); checkMoved(); renderTabCounts();
       keepFocus(() => {
         if (state.screen === "today") renderToday();
         if (state.screen === "report") renderReport();
@@ -1417,8 +1417,15 @@
       <p class="muted small">${esc(note)}</p>`;
     $("tdetail").hidden = false;
   }
+  // Số nhỏ cạnh mục Hôm nay: việc chờ duyệt (cam) và khách cần gọi (xám). Cùng nguồn với màn Hôm nay, chỉ hiển thị.
+  function renderTabCounts() {
+    const el = $("tab-counts"); if (!el || !D) return;
+    const one = (n, cls, key) => n ? `<span class="tab-n ${cls}" role="img" title="${esc(t(key, { n }))}" aria-label="${esc(t(key, { n }))}">${n > 99 ? "99+" : n}</span>` : "";
+    el.innerHTML = one(pendingItems().length, "ap", "nav.toApprove") + one(tasksNow().active.length, "call", "nav.toCall");
+  }
   function renderToday() {
     const tk = tasksNow();
+    renderTabCounts();
     const count = g => tk.active.filter(x => x.group === g).length;
     $("today-date").textContent = t("today.date", { date: fmtDate(D.today) }) + " · " + t("today.doneToday", { n: tk.doneToday });
     $("today-groups").innerHTML = [`<button type="button" class="chip${todayState.group === "all" ? " active" : ""}" data-tg="all">${t("today.all")} <span class="count">${tk.active.length}</span></button>`]

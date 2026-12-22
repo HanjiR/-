@@ -38,6 +38,8 @@ window.HH86_MESSAGES = {
   "role.marketing": "Marketing",
 
   "nav.brand": "HH86 Food",
+  "nav.toCall": "{n} khách cần gọi hôm nay",
+  "nav.toApprove": "{n} việc chờ duyệt",
   "nav.customers": "Khách hàng",
   "nav.newOrder": "Nhập đơn",
 
