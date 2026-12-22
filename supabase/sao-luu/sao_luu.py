@@ -97,8 +97,9 @@ def restore_sql(src, out):
         cols = [c for c in rows[0].keys() if c not in GENERATED.get(t, [])]
         collist = ", ".join(cols)
         # Bảng roles, settings, expense_categories đã có dòng mặc định từ migrations: ghi đè bằng dữ liệu sao lưu.
+        # audit_log cũng vậy (sửa 22/12/2026): 8 loại chi phí mặc định sinh sẵn nhật ký số 1–8, trước đây làm khôi phục dừng vì trùng số.
         conflict = " on conflict (code) do update set created_at = excluded.created_at, created_by = excluded.created_by" if t == "roles" else \
-            " on conflict (id) do update set " + ", ".join(f"{c} = excluded.{c}" for c in cols if c != "id") if t in ("settings", "expense_categories") else ""
+            " on conflict (id) do update set " + ", ".join(f"{c} = excluded.{c}" for c in cols if c != "id") if t in ("settings", "expense_categories", "audit_log") else ""
         lines.append(f"insert into public.{t} ({collist}) overriding system value "
                      f"select {collist} from json_populate_recordset(null::public.{t}, {sql_str(raw)}::json){conflict};")
     # Đặt lại bộ đếm của các cột số tự tăng, để dòng mới sau khôi phục không trùng số.
