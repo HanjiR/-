@@ -2155,3 +2155,16 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 - **Để ý, có từ trước (đã sửa, xem dòng dưới):** ở nút Ngày và Tuần, khối "Lãi theo tháng" ghi tên tháng nhưng chỉ cộng đơn của ngày hoặc tuần đó, rồi vẫn trừ chi phí chung của cả tháng, nên "Lãi/lỗ thực" có thể ra âm sai lệch. Tháng đã chốt thì không bị (hiện số đã chốt).
 - **Quyết định (22/12/2026, chủ: "Đồng ý sửa", gõ ở phiên soát), làm ở `e28b5c3`:** khối "Lãi theo tháng" luôn hiện số trọn tháng ở mọi kỳ. Nút Ngày, Tuần ghi "số cả tháng" và có câu nói rõ; tuần vắt qua hai tháng thì hiện cả hai. Tháng, Quý, Năm, Chọn ngày giữ nguyên số. Bài thử thêm 48 mục (104/104); cùng bài đó trên `bcb0696` trượt 30 mục. Đủ 49 bộ đạt trên `e28b5c3`. `vi.js` thêm 2 câu.
 - **Điểm quay lại:** `7b58081` (trước Chọn ngày), `bcb0696` (trước khi sửa nút Ngày, Tuần).
+
+#### 22/12/2026, Sửa 6 lỗi Codex soát `8083164..a073733` (cùng nhánh; chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`, cách tính, cách ghi tiền)
+
+- **Lỗi 1 (`0bafc20`):** bôi đen riêng dấu chấm trong ô tiền rồi cắt hoặc xóa thì số không đổi. Chỉ xóa chữ số bên cạnh khi con trỏ không bôi đen gì.
+- **Lỗi 2 (`c0466c0`), thành quy tắc chung:** lần ghi **chưa rõ** (mất mạng, 502, 503, 504) thì máy chủ có thể đã ghi, nên không nơi nào được báo "Chưa lưu được", "Chưa ghi được", "Thử lại". App báo ngay "Chưa rõ… kiểm tra lại trước khi ghi lại" rồi tải lại số liệu. Áp dụng cho duyệt và từ chối, nút Đã giao (Hôm nay và hồ sơ), đối chiếu số dư, nhắc, hẹn ngày, phản hồi, chốt và mở lại tháng, đối chiếu tuần, cài đặt, thêm khách. Trong code: chỗ bắt lỗi của một lần ghi lấy câu báo qua `failText`. Máy chủ từ chối chắc chắn thì vẫn báo câu cũ. Các ô ghi tiền, lưu đơn, sửa đơn, nợ đầu kỳ đã đúng từ trước, không đổi.
+- **Lỗi 3 (`5f66ef4`):** ô chi phí đang khóa hiện đúng số đã gửi.
+- **Lỗi 4 (`d41fc56`):** đơn mới thì ô thêm chi phí trống, không mang chữ của đơn trước và không bị chữ đó chặn lưu.
+- **Lỗi 5 (`f5fd324`):** xóa cả hai ngày rồi bấm lại "Chọn ngày": không lỗi, vẫn nhắc chọn đủ ngày.
+- **Lỗi 6 (`64cbab7`):** thanh báo hiện lúc ở đầu trang, cuộn xuống rồi bấm Đã xem thì nội dung đang xem đứng yên.
+- **Kiểm trên `c0466c0`:** đủ 49 bộ đạt. Mỗi lỗi có bài thử trượt trên mã cũ (app như `a073733`), đạt trên mã mới: lỗi 1 và 4 ở `thu_trinh_duyet_nhap_don_gon.cjs` (138/138), lỗi 5 ở `thu_trinh_duyet_bao_cao_khoang_ngay.cjs` (108/108), lỗi 2, 3, 6 là X2, X3, X6 ở `thu_trinh_duyet_phan_hoi_ve_muon.cjs` (867/867; riêng X2 222/222, mã cũ 115/222). `vi.js` không đổi. Lệnh gửi lên máy chủ khi lưu đơn và ở các ô tiền giống hệt bản `8083164` (40 lệnh).
+- **Chưa kiểm:** iPhone, Android thật.
+- **Để ý, có từ trước, chưa sửa (chờ chủ quyết):** gõ chi phí ở màn Nhập đơn mà chưa bấm Thêm rồi lưu đơn thì khoản đó không được ghi và app không nhắc.
+- **Điểm quay lại:** `a073733`.
