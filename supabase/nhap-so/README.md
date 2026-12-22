@@ -3,7 +3,7 @@
 Kế hoạch và quyết định: `docs/plan.md` mục 5 (22/12/2026). **Chưa chạy trên bản thử hay bản chính.** Mỗi lần chạy phải có chủ duyệt.
 
 - `nhap_so.mjs`: đọc các tab CSV, kiểm từng ô, tính lại độc lập, viết ra **một tệp SQL một giao dịch**. Tự nó không nối tới máy chủ nào.
-- `xoa_ban_thu.sql`: xóa sạch dữ liệu giả trên **bản thử** trước khi nhập thử.
+- `xoa_ban_thu.sql`: xóa sạch dữ liệu giả trên **bản thử** trước khi nhập thử. **Chưa chạy được:** còn thiếu mã máy chủ của bản thử và bản chính (chủ duyệt việc đọc mã trước). Chỉ tắt đúng 2 tài khoản thử; có tài khoản nào khác thì dừng.
 - Bài thử: `bash supabase/tests/nhap_so/chay.sh` (cụm PostgreSQL tạm, dữ liệu giả).
 
 **Dữ liệu thật không bao giờ vào repo:** thư mục CSV, tệp số PTKD, tệp SQL, bảng che đều phải nằm ngoài repo; script từ chối đường dẫn trong repo.

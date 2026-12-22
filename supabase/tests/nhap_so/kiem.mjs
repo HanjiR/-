@@ -191,20 +191,31 @@ console.log("== E. Che khách");
   sai("Đảo tiền giữa hai khoản trả trước, tổng nợ không đổi: không lưu", x.replace(new RegExp(`\\('${id(1)}', ('[^']+'), 100001, 0\\)`), `('${id(3)}', $1, 100001, 0)`), "cặp khoản tiền"); }
 
 console.log("== F. Xóa bản thử");
-{ const xoa = fs.readFileSync(path.join(ROOT, "supabase/nhap-so/xoa_ban_thu.sql"), "utf8"), CO = "set hh86.xoa_ban_thu = 'DONG Y XOA BAN THU';\n";
-  r = psql(d1, CO + xoa); ok("Không có tài khoản thử (như bản chính): dừng, không xóa", !r.ok && r.err.includes("HH86_XOA_KHONG_PHAI_BAN_THU") && q(d1, FP) === fp1, r.err);
-  q(d1, `insert into auth.users values ('00000000-0000-0000-0000-00000000000c', 'banhangthu@hh86.test'), ('00000000-0000-0000-0000-00000000000b', 'ketoan@vidu.test');
-insert into public.profiles (id, full_name, role) values ('00000000-0000-0000-0000-00000000000c', 'Bán hàng thử', 'sales'), ('00000000-0000-0000-0000-00000000000b', 'Kế toán thử', 'accountant');
-update public.settings set today_limit = 7; insert into public.backup_log (totals) values ('{}');`);
-  const f2 = q(d1, FP); r = psql(d1, xoa); ok("Thiếu cờ đồng ý: dừng, không xóa", !r.ok && r.err.includes("HH86_XOA_THIEU_CO") && q(d1, FP) === f2, r.err);
-  q(d1, "create table public.bang_moi (id int)"); r = psql(d1, CO + xoa); ok("Có bảng lạ: dừng, không xóa", !r.ok && r.err.includes("HH86_XOA_BANG_LA"), r.err); q(d1, "drop table public.bang_moi");
-  r = psql(d1, CO + xoa); ok("Có cờ, đúng bản thử: xóa được", r.ok, r.err);
+{ const goc = fs.readFileSync(path.join(ROOT, "supabase/nhap-so/xoa_ban_thu.sql"), "utf8"), CO = "set hh86.xoa_ban_thu = 'DONG Y XOA BAN THU';\n", KT = "set hh86.ke_toan_thu = 'ketoan@vidu.test';\n";
+  const MA = q(d1, "select system_identifier from pg_control_system()"), khai = (thu, chinh) => goc.replace("ma_ban_thu   constant text := 'CHUA_KHAI'", `ma_ban_thu   constant text := '${thu}'`).replace("ma_ban_chinh constant text := 'CHUA_KHAI'", `ma_ban_chinh constant text := '${chinh}'`);
+  const KHAC = "1234567890123456789", xoa = khai(MA, KHAC);
+  const chan = (name, sql, code) => { const f = q(d1, FP), x = psql(d1, sql); ok(name, !x.ok && x.err.includes(code) && q(d1, FP) === f, x.err); };
+  chan("Đúng máy chủ nhưng không có tài khoản thử: dừng, không xóa", CO + KT + xoa, "HH86_XOA_TAI_KHOAN");
+  const TK = `insert into auth.users values ('00000000-0000-0000-0000-00000000000c', 'banhangthu@hh86.test'), ('00000000-0000-0000-0000-00000000000b', 'ketoan@vidu.test');
+insert into public.profiles (id, full_name, role) values ('00000000-0000-0000-0000-00000000000c', 'Bán hàng thử', 'sales'), ('00000000-0000-0000-0000-00000000000b', 'Kế toán thử', 'accountant');`;
+  q(d1, TK + ` update public.settings set today_limit = 7; insert into public.backup_log (totals) values ('{}');`);
+  chan("Tệp trong repo chưa khai mã máy chủ: chưa chạy được ở đâu cả", CO + KT + goc, "HH86_XOA_CHUA_KHAI_MA");
+  chan("Đủ hồ sơ thử nhưng là máy chủ khác (Codex mục 5): dừng, không xóa", CO + KT + khai(KHAC, "9876543210987654321"), "HH86_XOA_KHONG_PHAI_BAN_THU");
+  chan("Đủ hồ sơ thử nhưng mã là của bản chính: dừng, báo rõ", CO + KT + khai(KHAC, MA), "ĐÂY LÀ BẢN CHÍNH");
+  chan("Khai hai mã giống nhau: dừng", CO + KT + khai(MA, MA), "HH86_XOA_CHUA_KHAI_MA");
+  chan("Thiếu cờ đồng ý: dừng, không xóa", KT + xoa, "HH86_XOA_THIEU_CO");
+  chan("Không khai email kế toán thử: dừng, không xóa", CO + xoa, "HH86_XOA_TAI_KHOAN");
+  { const f = q(d1, FP), x = psql(d1, CO + KT + xoa.replace("begin;", `begin; insert into auth.users values ('00000000-0000-0000-0000-00000000000d', 'khac@vidu.test'); insert into public.profiles (id, full_name, role) values ('00000000-0000-0000-0000-00000000000d', 'Người khác', 'marketing');`)); ok("Có hồ sơ khác ngoài 2 tài khoản thử: dừng, không tắt ai", !x.ok && x.err.includes("có tài khoản ngoài 1 chủ") && q(d1, FP) === f, x.err); }
+  { const f = q(d1, FP), x = psql(d1, CO + KT + xoa.replace("begin;", `begin; insert into auth.users values ('00000000-0000-0000-0000-00000000000d', 'khac@vidu.test');`)); ok("Có tài khoản đăng nhập lạ chưa có hồ sơ: dừng", !x.ok && x.err.includes("có tài khoản ngoài 1 chủ") && q(d1, FP) === f, x.err); }
+  q(d1, "create table public.bang_moi (id int)"); chan("Có bảng lạ: dừng, không xóa", CO + KT + xoa, "HH86_XOA_BANG_LA"); q(d1, "drop table public.bang_moi");
+  { const x = psql("goc", "create role nguoi_thuong; set role nguoi_thuong; select system_identifier from pg_control_system();"); ok("Đọc mã máy chủ không cần quyền quản trị cao nhất", x.ok && x.out === MA, x.err); }
+  r = psql(d1, CO + KT + xoa); ok("Đủ bốn điều: xóa được", r.ok, r.err);
   g("Giữ 3 tài khoản, Cài đặt, 8 loại chi phí, nhật ký sao lưu", `select (select count(*) from public.profiles) || '|' || (select today_limit from public.settings) || '|' || (select count(*) from public.expense_categories) || '|' || (select count(*) from public.backup_log)`, "3|7|8|1");
   g("Chỉ còn chủ đang bật", `select string_agg(role, ',') from public.profiles where is_active`, "owner");
   g("Khách, đơn, tiền trống; chốt chặn xóa vẫn bật", `select (select count(*) from public.customers) + (select count(*) from public.orders) + (select count(*) from public.payments) + (select count(*) from public.receivables) + (select count(*) from pg_trigger where not tgisinternal and tgenabled <> 'O')`, "0");
   ok("Sau khi xóa vẫn không xóa tay được", psql(d1, "insert into public.customer_groups (code, name) values ('x', 'x'); delete from public.customer_groups;").err.includes("HH86_NO_DELETE"));
-  const d = fresh(); q(d, `insert into auth.users values ('00000000-0000-0000-0000-00000000000c', 'banhangthu@hh86.test'); insert into public.profiles (id, full_name, role) values ('00000000-0000-0000-0000-00000000000c', 'Bán hàng thử', 'sales');`);
-  q(d, that.sql); q(d, CO + xoa); r = psql(d, that.sql); ok("Xóa rồi nhập lại từ đầu được, số đơn bắt đầu từ 1", r.ok && q(d, "select min(order_no) || '-' || max(order_no) from public.orders") === "1-5", r.err); }
+  const d = fresh(); q(d, TK);
+  q(d, that.sql); q(d, CO + KT + xoa); r = psql(d, that.sql); ok("Xóa rồi nhập lại từ đầu được, số đơn bắt đầu từ 1", r.ok && q(d, "select min(order_no) || '-' || max(order_no) from public.orders") === "1-5", r.err); }
 
 console.log("== G. Sổ ngẫu nhiên: máy chủ so với mô hình, từng khoản");
 { const N = Number(process.env.HH86_NS_N || 120); let s = Number(process.env.HH86_NS_SEED || 20261222) >>> 0;
