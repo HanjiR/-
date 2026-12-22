@@ -21,7 +21,7 @@ const TEN = ["Quán Mẫu Sóng Biển", "Nhà hàng Giả Định", "Chị Mẫ
 const SP = [["SP01", "Chả mực mẫu loại 1", 380000, 300000], ["SP02", "Chả mực mẫu loại 2", 320000, 255000], ["SP03", "Chả cá mẫu", 180000, 135000],
   ["SP04", "Mực ống mẫu", 260000, 205000], ["SP05", "Tôm nõn mẫu", 420000, 345000], ["SP06", "Nem hải sản mẫu", 150000, 112000]];
 function taoDuLieu() {
-  const T = { customers: [], orders: [], order_lines: [], order_line_costs: [], receivable_balances: [], payments: [], payment_allocations: [], contacts: [] };
+  const T = { customers: [], orders: [], order_lines: [], order_line_costs: [], receivable_balances: [], payments: [], payment_allocations: [], contacts: [], balance_checks: [], customer_credits: [] };
   let no = 200;
   TEN.forEach((name, i) => {
     const id = "c" + (i + 1), g = i % 5 === 4 ? "LE" : i % 3 === 1 ? "NH" : "HST";
@@ -59,25 +59,45 @@ function taoDuLieu() {
 }
 const RPC = { hh86_cai_dat_rieng: { min_margin_per_kg: null, refund_approval_threshold: null, revenue_threshold: null }, hh86_hang_hoan_tu: null, hh86_gia_von_hang_hoan: [], hh86_lan_chot_thang: [], hh86_nghi_trung: [] };
 
-// tuy: { dpr, role, truoc(T): sửa dữ liệu trước khi mở, nut(ten, phuongThuc): Promise để giữ phản hồi hoặc trả { status } }
+// Ghi một khoản thu như máy chủ: so số dư lúc mở ô, trừ nợ cũ nhất trước, dư thì thành tiền trả trước. Trả { status, json }.
+function ghiThu(T, x) {
+  const cua = () => T.receivable_balances.filter(b => b.customer_id === x.customer_id && b.total_outstanding > 0).sort((a, b) => a.due_on.localeCompare(b.due_on));
+  const tra = (T.customer_credits.find(c => c.customer_id === x.customer_id) || { credit: 0 }).credit, no = cua().reduce((s, b) => s + b.total_outstanding, 0);
+  const cu = T.payments.find(p => p.req_id === x.req_id);
+  if (cu) return { status: 409, json: { code: "P0001", message: "HH86_REQ_ID_DONE", details: null, hint: null } };
+  if (x.so_du_luc_mo !== (x.is_deposit ? tra : no)) return { status: 400, json: { code: "P0001", message: "HH86_SO_DU_DOI", details: null, hint: null } };
+  T.payments.push(Object.assign({ id: "p" + (T.payments.length + 1), created_at: new Date().toISOString(), created_by: U }, x));
+  let con = x.is_deposit ? 0 : x.amount;
+  for (const b of cua()) { const bot = Math.min(con, b.total_outstanding); b.total_outstanding -= bot; b.goods_paid += bot; con -= bot; }
+  if (con > 0) T.customer_credits = [{ customer_id: x.customer_id, credit: tra + con, refund_pending: 0 }, ...T.customer_credits.filter(c => c.customer_id !== x.customer_id)];
+  return { status: 201, json: { status: x.status } };
+}
+// tuy: { dpr, role, truoc(T): sửa dữ liệu trước khi mở; nut(ten, phuongThuc, noiDung): chạy TRƯỚC khi máy chủ ghi, Promise để giữ hoặc
+// trả { status, json? } để từ chối; sau(ten, phuongThuc, noiDung): chạy SAU khi máy chủ đã ghi, Promise để giữ phản hồi (phản hồi muộn),
+// trả { status } để làm mất phản hồi; auth(duongDan): Promise để giữ lệnh đăng xuất }
 async function mo(browser, cong, w, h, tuy = {}) {
   const T = taoDuLieu(), role = tuy.role || "owner"; if (tuy.truoc) tuy.truoc(T);
-  const pg = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: tuy.dpr || 1, locale: "vi-VN" });
+  const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: tuy.dpr || 1, locale: "vi-VN" });
+  const pg = await ctx.newPage(); pg.on("close", () => ctx.close().catch(() => null));
   const loi = []; pg.on("pageerror", e => loi.push(e.message));
   await pg.route("https://mock.supabase.co/**", async rt0 => {
     const rt = dem(rt0), u = new URL(rt.request().url()), ten = u.pathname.split("/").pop();
     if (u.pathname.startsWith("/auth/v1/user")) return rt.fulfill({ json: { id: U, aud: "authenticated", role: "authenticated", email: "chu@vidu.test" } });
-    if (u.pathname.startsWith("/auth/")) return rt.fulfill({ json: {} });
-    const pt = rt.request().method();
-    if (tuy.nut) { const x = await tuy.nut(ten, pt); if (x) return rt.fulfill({ status: x.status, json: { message: "máy chủ giả từ chối" } }); }
+    if (u.pathname.startsWith("/auth/")) { if (tuy.auth) await tuy.auth(u.pathname); return rt.fulfill({ json: {} }); }
+    const pt = rt.request().method(), than = pt === "POST" || pt === "PATCH" ? rt.request().postDataJSON() : null;
+    if (tuy.nut) { const x = await tuy.nut(ten, pt, than); if (x) return rt.fulfill({ status: x.status, json: x.json || { message: "máy chủ giả từ chối" } }); }
+    const xong = async kq => { const x = tuy.sau && await tuy.sau(ten, pt, than); return rt.fulfill(x ? { status: x.status, json: { message: "mất phản hồi" } } : kq); };
+    if (pt === "POST" && ten === "payments") return xong(ghiThu(T, than));
+    if (pt === "POST" && ten === "balance_checks") { const x = Object.assign({ id: "bc" + (T.balance_checks.length + 1), balance_app: 0, created_at: new Date().toISOString(), created_by: U }, than);
+      T.balance_checks.unshift(x); return xong({ status: 201, json: { id: x.id } }); }
     if (pt === "POST" && ten === "contacts") { const x = Object.assign({ id: "ct" + (T.contacts.length + 1), contacted_at: new Date().toISOString(), created_by: U }, rt.request().postDataJSON());
       for (const k of ["response_code", "customer_said", "next_step", "call_back_on", "promised_pay_on", "outcome", "lost_reason"]) if (x[k] === undefined) x[k] = null;
-      T.contacts.unshift(x); return rt.fulfill({ status: 201, json: x }); }
+      T.contacts.unshift(x); return xong({ status: 201, json: x }); }
     if (pt === "PATCH" && ten === "orders") { const x = T.orders.find(o => "eq." + o.id === u.searchParams.get("id")); Object.assign(x, rt.request().postDataJSON());
       if (x.status === "delivered" && !x.delivered_at) { x.delivered_at = new Date().toISOString(); x.delivered_by = U;
         T.receivable_balances.push({ id: "r" + x.id, order_id: x.id, customer_id: x.customer_id, source_kind: "order", arisen_on: x.delivery_on, due_on: ad(today, 14), goods_due: x.goods_total,
           surcharge_due: x.surcharge_total, total_outstanding: x.grand_total, goods_paid: 0, surcharge_paid: 0, voided_at: null }); }
-      return rt.fulfill({ json: { id: x.id } }); }
+      return xong({ json: { id: x.id } }); }
     if (pt !== "GET" && !u.pathname.includes("/rpc/")) return rt.fulfill({ status: 403, json: { message: "máy chủ giả không ghi" } });
     if (u.pathname.includes("/rpc/")) return rt.fulfill({ json: ten in RPC ? RPC[ten] : null });
     if (ten === "profiles") { const p = { id: U, full_name: role === "owner" ? "Chủ (mẫu)" : "Nhân viên (mẫu)", role, is_active: true }; return rt.fulfill({ json: /pgrst\.object/.test(rt.request().headers().accept || "") ? p : [p] }); }
@@ -89,4 +109,4 @@ async function mo(browser, cong, w, h, tuy = {}) {
   await pg.waitForSelector("#app-shell:not([hidden])", { timeout: 15000 });
   pg.setDefaultTimeout(6000); pg.loi = loi; pg.T = T; return pg;
 }
-module.exports = { taoMay, mo, today, ad, U };
+module.exports = { taoMay, mo, ghiThu, today, ad, U };

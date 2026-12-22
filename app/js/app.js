@@ -128,9 +128,16 @@
       }
     }
   }
+  // Rời phiên (đăng xuất, khóa màn, mất phiên): bỏ dữ liệu trong bộ nhớ, ẩn và XÓA nội dung mọi màn, hồ sơ khách và mọi ô NGAY, trước
+  // mọi lần chờ mạng (Codex 785524d..0ce183f lỗi 2: hồ sơ có giá vốn, lãi còn hiện trong lúc chờ đăng xuất). Sau đó trang luôn tải lại.
+  function wipe() {
+    epoch++; entered = false; D = null; me = null; state.order = null; pend = {};
+    const dup = $("dup-ask"); if (dup) dup.remove();
+    document.querySelectorAll("#app-shell, .sheet").forEach(el => { el.hidden = true; el.replaceChildren(); });
+    document.body.classList.remove("has-sheet");
+  }
   function restart(msgKey) {
-    epoch++; entered = false; D = null; me = null;
-    $("app-shell").hidden = true;
+    wipe();
     try { if (msgKey) sessionStorage.setItem("hh86.loginMsg", msgKey); else sessionStorage.removeItem("hh86.loginMsg"); } catch (_) {}
     location.reload();
   }
@@ -226,7 +233,7 @@
   }
   const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
   function showLocked() {
-    epoch++; entered = false; D = null; me = null;
+    wipe();
     showLogin("error.logoutStuck");
     $("login-submit").disabled = true;
   }
@@ -234,9 +241,8 @@
   // bỏ mọi phản hồi đang chờ (đổi lượt), xóa số liệu trên màn hình, ngừng tự làm mới phiên, rồi tải lại trang về màn đăng nhập.
   let mySid = null;
   function lockElsewhere() {
-    epoch++; entered = false; D = null; me = null; state.order = null;
+    wipe();
     try { sb && sb.auth.stopAutoRefresh(); } catch (_) {}
-    document.querySelectorAll("#app-shell, .sheet").forEach(el => { el.hidden = true; el.replaceChildren(); });
     restart("error.loggedOutElsewhere");
   }
   const inSession = () => entered || $("app-shell").hidden === false || $("screen-login").hidden;   // đang (hoặc sắp) ở trong app
@@ -279,17 +285,14 @@
     })().finally(() => { roleCheck = null; });
   }
   async function forceRelogin(msgKey) {
-    epoch++; entered = false; D = null; me = null; state.order = null; pend = {};
+    wipe();
     try { sb.auth.stopAutoRefresh(); } catch (_) {}
-    const dup = $("dup-ask"); if (dup) dup.remove();
-    document.querySelectorAll("#app-shell, .sheet").forEach(el => { el.hidden = true; el.replaceChildren(); });
     try { await withTimeout(sb.auth.signOut({ scope: "local" }), 3000); } catch (_) { /* bỏ qua: xóa phiên trong trình duyệt ngay dưới */ }
     if (!purgeSession(null)) return showLocked();
     restart(msgKey);
   }
   async function logout() {
-    epoch++; entered = false; D = null; me = null; state.order = null;
-    $("app-shell").hidden = true;
+    wipe();
     const sid = storedSessionId();
     try { localStorage.setItem(PENDING_KEY, JSON.stringify({ sid })); } catch (_) {}
     try { sb.auth.stopAutoRefresh(); } catch (_) {}
@@ -1264,6 +1267,7 @@
       todayState.notice = t("history.delivered", { no: o2.no, time: o2.deliveredAt ? vnParts(o2.deliveredAt).hm : t("common.na"), total: money(o2.total), due: fmtDate(o2.due) })
         + depositDeliverNote(oid);
     } catch (er) {
+      if (er instanceof StaleSession) return;
       todayState.notice = t("history.deliverFailed", { reason: reason(er) });
     }
     renderToday();
@@ -1344,7 +1348,7 @@
       todayState.open = null;
       todayState.notice = D.hideDays ? t("today.remindedDone", { name: c.name, d: D.hideDays }) : t("today.remindedDoneZero", { name: c.name });
       if (sheetState.customerId === id) refreshSheet();   // hồ sơ khách này đang mở bên cạnh: phần liên hệ có dòng vừa ghi
-    } catch (er) { todayState.notice = t("contact.failed", { reason: reason(er) }); }
+    } catch (er) { if (er instanceof StaleSession) return; todayState.notice = t("contact.failed", { reason: reason(er) }); }
     finally { state.busy = false; }
     renderToday();
   }
@@ -1370,6 +1374,7 @@
       todayState.notice = t("today.saved", { name: findCustomer(id).name });
       afterContactSaved(id);
     } catch (er) {
+      if (er instanceof StaleSession) return;
       $("csched-error").textContent = t("contact.failed", { reason: reason(er) }); $("csched-error").hidden = false;
       $("csched-save").disabled = false; $("csched-save").textContent = t("contact.save");
     }
@@ -1422,6 +1427,7 @@
       if (outcome === "bought") { newOrder(id); show("order"); return; }
       afterContactSaved(id);
     } catch (er) {
+      if (er instanceof StaleSession) return;
       $("cresp-error").textContent = t("contact.failed", { reason: reason(er) }); $("cresp-error").hidden = false;
       $("cresp-save").disabled = false; $("cresp-save").textContent = t("contact.save");
     }
@@ -1755,6 +1761,7 @@
       openCustomer(c.id, t("history.delivered", { no: o2.no, time: o2.deliveredAt ? vnParts(o2.deliveredAt).hm : t("common.na"),
         total: money(o2.total), due: fmtDate(o2.due) }) + depositDeliverNote(o.id));
     } catch (er) {
+      if (er instanceof StaleSession) return;
       sheetState.busy = false;
       // Báo đúng trên hồ sơ của khách có đơn đó: ở máy tính có thể đã mở khách khác trong lúc chờ (thành công cũng mở lại như vậy).
       openCustomer(c.id, t("history.deliverFailed", { reason: reason(er) }));
@@ -2849,6 +2856,7 @@
         : t(yes ? "approve.doneYes" : "approve.doneNo", { no: x.o.no });
       writeResult = { status: "ok" };
     } catch (er) {
+      if (er instanceof StaleSession) return;
       approveState.notice = t("approve.failed", { reason: reason(er) });
       writeResult = { status: writeStatusOf(er), error: er };
     }
@@ -2888,6 +2896,7 @@
       await reloadAll();
       return t(result === "ok" ? "bcheck.savedOk" : "bcheck.savedBad");
     } catch (er) {
+      if (er instanceof StaleSession) return;
       balState.busy = false; balState.error = t("bcheck.failed", { reason: reason(er) });
       // Lời báo không ghi được phải thấy ở đúng hồ sơ khách đó, kể cả khi đã mở khách khác trong lúc chờ (máy tính).
       if (sheetState.customerId !== cid || $("sheet").hidden) openCustomer(cid); else after();
@@ -3097,7 +3106,7 @@
     const run = async (fn, okText) => {
       mx.busy = true; mx.error = ""; mx.notice = ""; renderMonthly();
       try { await fn(); await reloadAll(); mx.notice = okText; }
-      catch (er) { mx.error = reason(er); }
+      catch (er) { if (er instanceof StaleSession) return; mx.error = reason(er); }
       mx.busy = false; mx.confirm = "";
       renderMonthly(); loadFigures();
     };
@@ -3145,7 +3154,7 @@
       rc.app = { payT: Number(r.pay_transfer) || 0, payC: Number(r.pay_cash) || 0, depT: Number(r.deposit_transfer) || 0, depC: Number(r.deposit_cash) || 0,
         refT: Number(r.refund_transfer) || 0, refC: Number(r.refund_cash) || 0,
         shipT: Number(r.ship_transfer) || 0, shipC: Number(r.ship_cash) || 0 };
-    } catch (er) { rc.error = t("recon.loadFailed", { reason: reason(er) }); }
+    } catch (er) { if (er instanceof StaleSession) return; rc.error = t("recon.loadFailed", { reason: reason(er) }); }
     rc.loading = false;
     renderRecon();
   }
@@ -3260,7 +3269,7 @@
         cash_actual: Math.round(Number($("rc-cash").value)), note: note || null }).select("id").single());
       await reloadAll();
       rc.notice = t(d.t || d.c ? "recon.savedBad" : "recon.saved");
-    } catch (er) { rc.error = t("recon.failed", { reason: reason(er) }); }
+    } catch (er) { if (er instanceof StaleSession) return; rc.error = t("recon.failed", { reason: reason(er) }); }
     rc.busy = false;
     await loadReconApp();
   }
@@ -3513,7 +3522,7 @@
         await reloadAll();
         setMsg(sec2, true, t("ecat.added", { name }));
       }
-    } catch (er) { setMsg(sec2, false, t("settings.failed", { reason: er && er.code === "23505" ? t("ecat.nameTaken") : reason(er) })); }
+    } catch (er) { if (er instanceof StaleSession) return; setMsg(sec2, false, t("settings.failed", { reason: er && er.code === "23505" ? t("ecat.nameTaken") : reason(er) })); }
     renderSettings();
   }
   async function toggleCategory(id) {
@@ -3523,7 +3532,7 @@
       await mustW(sb.from("expense_categories").update({ is_active: !c.is_active }).eq("id", c.id).select("id").single());
       await reloadAll();
       setMsg("ecats", true, t(c.is_active ? "settings.hidden" : "settings.shown", { name: c.name }));
-    } catch (er) { setMsg("ecats", false, t("settings.failed", { reason: reason(er) })); }
+    } catch (er) { if (er instanceof StaleSession) return; setMsg("ecats", false, t("settings.failed", { reason: reason(er) })); }
     renderSettings();
   }
   async function toggleProduct(sku) {
@@ -3533,7 +3542,7 @@
       await mustW(sb.from("products").update({ is_active: !p.is_active }).eq("sku", sku).select("sku").single());
       await reloadAll();
       setMsg("products", true, t(p.is_active ? "settings.hidden" : "settings.shown", { name: p.name }));
-    } catch (er) { setMsg("products", false, t("settings.failed", { reason: reason(er) })); }
+    } catch (er) { if (er instanceof StaleSession) return; setMsg("products", false, t("settings.failed", { reason: reason(er) })); }
     renderSettings();
   }
 
@@ -3939,6 +3948,7 @@
   }
 
   function renderTotals() {
+    if (!D || !state.order) return;   // đã rời phiên trong lúc đang lưu đơn
     const o = state.order, c = findCustomer(o.customerId);
     const tt = L.totals(D, o);
     if (document.activeElement !== $("surcharge-rate")) $("surcharge-rate").value = tt.bp / 100;
@@ -4058,6 +4068,7 @@
       renderCustomers();
       selectCustomerForOrder(c.id);
     } catch (er) {
+      if (er instanceof StaleSession) return;
       $("nc-error").textContent = t("newCustomer.failed", { reason: reason(er) });
       $("nc-error").hidden = false;
       $("nc-save").disabled = false;
@@ -4171,12 +4182,13 @@
               view: [["pend.v.kind", t("pay.title")], ["pend.v.amount", money(paidAmount)], ["pend.v.method", t("pay.method." + o.paidMethod)], ["pend.v.order", t("pend.orderOpt", { no: saved.order_no })]] });
             payPending = p.status === "pending";
           }
-        } catch (er) { payErr = er; }
+        } catch (er) { if (er instanceof StaleSession) throw er; payErr = er; }
         // Khoản trả ngay không có ô ghi đang mở: bản chụp không giữ lại (không lưu đâu cả). Chưa rõ thì lời báo bảo xem hồ sơ khách;
         // ghi lại qua ô "Khách đã trả" sẽ được hỏi nghi trùng trước khi ghi.
         pendClear(`pay:${c.id}:order:${id}`);
       }
     } catch (er) {
+      if (er instanceof StaleSession) return;
       // Người dùng chọn "Không ghi" đơn nghi trùng: hủy chủ động. Không có dòng hàng nào được ghi (đầu đơn nháp trống không tính tiền,
       // app không liệt kê). Báo rõ, không hướng dẫn ghi lại, đóng đơn đang nhập (Codex 70a3fe3..ae40cd8 lỗi 8).
       if (er && er.hh86OrderNo) {
@@ -4204,12 +4216,13 @@
       $("save-error").hidden = false;
     } finally {
       // Codex 3f471f7 mục 2: ghi được thì giữ khóa nút "Lưu đơn" đến khi tải lại xong (tránh bấm lưu lần nữa trên số cũ).
-      if (!saved) { state.busy = false; orderFormLock(false); $("save-order").textContent = t("order.save"); renderTotals(); }
+      if (!saved && D) { state.busy = false; orderFormLock(false); $("save-order").textContent = t("order.save"); renderTotals(); }
     }
     if (!saved) return;
     let fresh;
     try { fresh = await reloadAll(); }
-    finally { state.busy = false; orderFormLock(false); $("save-order").textContent = t("order.save"); renderTotals(); }
+    finally { if (D) { state.busy = false; orderFormLock(false); $("save-order").textContent = t("order.save"); renderTotals(); } }
+    if (!D) return;   // đã rời phiên
     showSaved(saved, tt, { id, delivered, deliveryDate: o.deliveryDate, paidNow, payErr, payPending, paidAmount, creditBefore, customerId: c.id, fresh });
   }
   // Khoản khách trả ngay bị lỗi: chưa rõ (mạng, 502, 504…) thì không bảo ghi lại, chỉ bảo kiểm tra hồ sơ khách (Codex d210c5c lỗi 4).
@@ -4752,6 +4765,7 @@
         ${tail}</li>`;
   }
   function renderOpening() {
+    if (!D) return;   // đã rời phiên
     const pm = pend.od || null;
     if (pm) od.form = Object.assign({}, pm.ctx.form);
     if (!od.form) od.form = odBlank();
@@ -4974,7 +4988,7 @@
       if (hs.table) args.p_table = hs.table;
       if (hs.actor) args.p_actor = hs.actor;
       hs.rows = await must(sb.rpc("hh86_nhat_ky", args));
-    } catch (er) { hs.rows = null; hs.error = t("hist.failed", { reason: reason(er) }); }
+    } catch (er) { if (er instanceof StaleSession) return; hs.rows = null; hs.error = t("hist.failed", { reason: reason(er) }); }
     hs.loading = false;
     if (state.screen === "history") renderHistory();
   }
@@ -5085,6 +5099,7 @@
   // của #sheet, nên theo dõi đúng thuộc tính đó để đặt lớp has-sheet cho trang.
   // Trong bảng khách, tô hàng của khách đang mở.
   function markSheet() {
+    if (!$("customer-list")) return;   // đã rời phiên: nội dung trang đã xóa
     const on = !$("sheet").hidden;
     document.body.classList.toggle("has-sheet", on);
     if (isWide()) $("customer-list").querySelectorAll("[data-id]").forEach(li => li.classList.toggle("sel", on && li.dataset.id === sheetState.customerId));
@@ -5121,6 +5136,7 @@
   }
   // Kéo cửa sổ qua mốc 1200px: xếp lại khối, vẽ lại các danh sách có dạng riêng cho máy tính.
   function onWideChange() {
+    if (!$("screen-today")) return;   // đã rời phiên: nội dung trang đã xóa
     applyLayout();
     if (!D || $("app-shell").hidden) return;
     renderCustomers();
@@ -5461,7 +5477,7 @@
           : `<p class="small"><b>${esc(t("order.draftHead", { no: od.order_no, status: t("hist.status." + od.status) }))}</b></p>
             <ul class="small">${(ls || []).filter(l => !l.removed_at).map(l => `<li>${esc(t("order.draftLine", { name: productOf(l.sku).name, qty: nf.format(Number(l.qty_ordered)),
               unit: unitText(productOf(l.sku).unit), price: money(Number(l.unit_price)), amount: money(Number(l.line_amount)) }))}</li>`).join("") || `<li>${esc(t("order.draftNoLines"))}</li>`}</ul>`;
-      } catch (er) { html = `<p class="small">${esc(t("order.draftLoadFailed", { reason: reason(er) }))}</p>`; }
+      } catch (er) { if (er instanceof StaleSession) return; html = `<p class="small">${esc(t("order.draftLoadFailed", { reason: reason(er) }))}</p>`; }
       b.disabled = false;
       if (box) { box.innerHTML = html; box.hidden = false; }
     });
@@ -5591,8 +5607,8 @@
     // Hết phiên hoặc tab khác đăng nhập tài khoản khác: tải lại trang, không để dữ liệu của phiên cũ trên màn hình.
     sb.auth.onAuthStateChange((event, session) => {
       if (!entered) return;
-      if (event === "SIGNED_OUT") setTimeout(() => restart("error.session"), 0);
-      else if (session && session.user && me && session.user.id !== me.id) setTimeout(() => restart(null), 0);
+      if (event === "SIGNED_OUT") { wipe(); setTimeout(() => restart("error.session"), 0); }
+      else if (session && session.user && me && session.user.id !== me.id) { wipe(); setTimeout(() => restart(null), 0); }
     });
     let msg = null;
     try { msg = sessionStorage.getItem("hh86.loginMsg"); sessionStorage.removeItem("hh86.loginMsg"); } catch (_) {}
