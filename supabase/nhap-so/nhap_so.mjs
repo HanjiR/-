@@ -132,7 +132,7 @@ const uidTien = r => r._d.toString(16).padStart(8, "0") + uid("thu", r.ma_thu).s
 // Nhập trùng một khoản thu không làm lệch tiền hàng, giá vốn, lãi, có khi không lệch cả phải thu (dư thành tiền trả trước).
 // Cùng khách, cùng số tiền, và: cùng ngày + loại + (chứng từ hoặc nguồn) -> chắc là trùng, từ chối;
 // chỉ cùng ngày + loại, hoặc chỉ cùng chứng từ / nguồn -> dừng, trừ khi người chạy khai đó là các giao dịch khác nhau.
-const gon = s => (s || "").toLowerCase().replace(/\s+/g, "");
+const gon = s => (s || "").trim().toLowerCase().replace(/\s+/g, " ");   // không xóa hết khoảng trắng: "CK 1 23" khác "CK 12 3"
 function kiemTrung(rows, giaoDichThat) {
   const err = [], codes = new Set(rows.map(r => r.ma_thu)), dung = new Set();
   giaoDichThat.forEach(g => {

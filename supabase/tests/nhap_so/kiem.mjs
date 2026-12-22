@@ -135,6 +135,8 @@ bad("Thu cho đơn của khách khác", edit("App_ThuTien", "tien_mat,D2", "tien
   const y = cli("kiem", "--vao", write(nghi), "--giao-dich-that", "T2,T9"); ok("Khai rõ hai giao dịch thật thì qua", y.ok, y.out);
   r = gen(nghi, PT, "--that", "--giao-dich-that", "T2,T9"); sai("Khai nhầm một giao dịch chép trùng: vẫn bị chặn ở tổng đã thu và tiền trả trước", r.sql, "HH86_NHAP_LECH_PTKD");
   bad("Cùng chứng từ ghi vừa là thu vừa là cọc, khác ngày: dừng", them("C9,coc,23/11/2026,KH-A,400000,chuyen_khoan,D2,,CK giả 01,,GD-97"), /T1\) và dòng 6 \(C9\): cùng ma_kh, so_tien, chung_tu\. Nghi chép trùng/);
+  { const t = them("T8,thu,26/11/2026,KH-B,1000,tien_mat,,,CK 1 23,,GD-81", "T9,thu,26/11/2026,KH-B,1000,tien_mat,,,CK 12 3,,GD-82"), z = cli("kiem", "--vao", write(t), "--giao-dich-that", "T8,T9"); ok("Chứng từ CK 1 23 và CK 12 3 là hai chứng từ khác nhau: khai rõ thì qua", z.ok, z.out);
+    bad("Hai chứng từ khác nhau, chưa khai: vẫn dừng để hỏi", t, /T8\) và dòng 7 \(T9\): cùng ma_kh, so_tien, ngay, loai\. Nghi chép trùng/); }
   ok("Khai mã không bị nghi trùng: từ chối", /T3 không bị nghi trùng/.test(cli("kiem", "--vao", write(nghi), "--giao-dich-that", "T2,T9,T3").out));
   ok("Khai mã không có trong tab: từ chối", /không có ma_thu T77/.test(cli("kiem", "--vao", write(nghi), "--giao-dich-that", "T2,T77").out));
   ok("Khác số tiền, cùng ngày, cùng nguồn: không nghi (một lần chuyển chia nhiều đơn)", cli("kiem", "--vao", write(them("T9,thu,26/11/2026,KH-A,100000,tien_mat,,,,,GD-8"))).ok); }
