@@ -6,7 +6,7 @@
 const { chromium } = require("playwright");
 const { taoMay, mo, ghiThu, today, ad } = require("./mock_bo_cuc.cjs");
 const PORT = Number(process.env.HH86_PORT) || 8798;
-const MUC = (process.env.HH86_MUC || "1,2,3,4,5,6,S1,S2,S3,S4,S5,S6,S7,T1,T2,T3,T4,T5,T6,U1,U2").split(",");
+const MUC = (process.env.HH86_MUC || "1,2,3,4,5,6,S1,S2,S3,S4,S5,S6,S7,T1,T2,T3,T4,T5,T6,U1,U2,U3").split(",");
 const kq = {};
 const ok = (ten, dung, them) => { const m = ten.slice(0, 2); kq[m] = kq[m] || [0, 0]; kq[m][dung ? 0 : 1]++;
   if (!dung) console.log("KHÔNG ĐẠT:", ten, them !== undefined ? JSON.stringify(them) : ""); };
@@ -721,6 +721,26 @@ BAI.U2 = async browser => {
     await pg.click('[data-dcust="c3"] [data-ddeliver]'); await pg.click('[data-dcust="c3"] [data-ddeliver]'); await vaoKhach(pg, "c3"); await pg.click("#sheet [data-bok]"); await pg.waitForTimeout(200);
     g[0].mo(); await pg.waitForTimeout(500); g[1].mo(); await pg.waitForTimeout(700); const d = await dong(pg), n = (await pg.locator("#sheet .notice").allInnerTexts()).join();
     ok("U2 chưa kịp thấy: hồ sơ báo đối chiếu, lần giao hỏng còn trên thanh", /số dư khớp/.test(n) && d.length === 1 && CO.khong.test(d[0]), [n, d]); ok("U2: không lỗi trang", !pg.loi.length, pg.loi); await pg.close();
+  });
+};
+// U3. Đóng thanh báo: trở về đúng chỗ đang cuộn trước khi thanh hiện, kể cả khi mới cuộn một chút; một hay hai dòng, đóng lần lượt.
+BAI.U3 = async browser => {
+  const CAO = "main { min-height: 3000px; }";
+  for (const [w, h] of [[390, 844], [1440, 900]]) for (const so of [1, 2]) for (const y of [0, 8, 30, 55, 120, 400]) await thu(`U3 ${w} ${so} dòng, cuộn ${y}`, async () => {
+    const giu = [khoa(), khoa()]; let lan = 0; const pg = await mo(browser, PORT, w, h, { nut: async (bang, pt) => { if (bang === "payments" && pt === "POST") { await giu[lan++].p; return TU_CHOI; } } });
+    await pg.addStyleTag({ content: CAO }); await vaoKhach(pg, "c1");
+    for (let i = 0; i < so; i++) { await pg.click('#sheet [data-pay="c1"]'); await pg.fill("#pay-amount", String(100000 * (i + 1))); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save"); await pg.click("#pay-cancel"); }
+    await pg.click("#sheet [data-close]"); await pg.click('.tab[data-screen="report"]'); await pg.evaluate(v => window.scrollTo(0, v), y); await pg.waitForTimeout(150);
+    const vt = () => pg.evaluate(() => [Math.round(window.scrollY), Math.round(document.querySelector("main").getBoundingClientRect().top)]), a = await vt();
+    for (let i = 0; i < so; i++) { giu[i].mo(); await pg.waitForTimeout(400); } const b = await vt(), n = await pg.locator("#late [data-late]").count();
+    for (let i = 0; i < so; i++) { await pg.click("#late [data-late]"); await pg.waitForTimeout(150); } const c = await vt();
+    ok(`U3 ${w} ${so} dòng, cuộn ${y}: đóng thanh thì về đúng chỗ cũ`, n === so && a[0] === y && JSON.stringify(a) === JSON.stringify(c), [a, b, c]); await pg.close();
+  });
+  await thu("U3 về đầu trang rồi cuộn lại", async () => {   // thanh hiện lúc đang cuộn giữa màn (có bù), người dùng về đầu trang rồi cuộn 30: đóng thanh thì vẫn ở 30
+    const giu = khoa(), pg = await mo(browser, PORT, 1440, 900, { nut: async (bang, pt) => { if (bang === "payments" && pt === "POST") { await giu.p; return TU_CHOI; } } }); await pg.addStyleTag({ content: CAO }); await vaoKhach(pg, "c1");
+    await pg.click('#sheet [data-pay="c1"]'); await pg.fill("#pay-amount", "100000"); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save"); await pg.click("#pay-cancel"); await pg.click('.tab[data-screen="report"]');
+    const cuon = async v => { await pg.evaluate(x => window.scrollTo(0, x), v); await pg.waitForTimeout(150); }; await cuon(400); giu.mo(); await pg.waitForTimeout(500); const b = await pg.evaluate(() => window.scrollY); await cuon(0); await cuon(30);
+    await pg.click("#late [data-late]"); await pg.waitForTimeout(150); const c = await pg.evaluate(() => window.scrollY); ok("U3 về đầu trang rồi cuộn lại: đóng thanh không làm mất chỗ đang cuộn", b > 400 && c === 30, [b, c]); await pg.close();
   });
 };
 

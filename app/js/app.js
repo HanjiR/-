@@ -5574,14 +5574,19 @@
     $("customer-list").addEventListener("click", e => { const li = e.target.closest("[data-id]"); if (li) openCustomer(li.dataset.id); });
     // --late-cut: phần thanh báo đang đẩy cột phải của Nhập đơn xuống (chỉ khi ở gần đầu trang), để cột ngắn lại và nút Lưu vẫn trong màn hình.
     const lateCut = () => document.documentElement.style.setProperty("--late-cut", Math.max(0, $("late").offsetHeight - window.scrollY) + "px");
-    window.addEventListener("scroll", lateCut, { passive: true });
+    let lateMade = 0;   // số px app đã tự cuộn bù khi thanh hiện; người dùng tự cuộn lên đầu trang thì phần đó hết
+    window.addEventListener("scroll", () => { lateMade = Math.min(lateMade, window.scrollY); lateCut(); }, { passive: true });
     if (window.ResizeObserver) new ResizeObserver(() => {
       // Màn chính lùi theo chiều cao thanh (styles.css). Đang cuộn giữa màn thì cuộn bù đúng phần vừa lùi, để nút dưới tay không nhảy chỗ.
       // Mới cuộn chưa quá chiều cao thanh thì KHÔNG bù: bù sẽ đưa các nút đầu trang vào dưới thanh (Codex 3f8d9da..e80de0e lỗi 6).
+      // Thanh nhỏ lại hoặc mất: chỉ cuộn trả đúng phần đã bù, chưa bù thì để nguyên chỗ đang cuộn (Codex e80de0e..8083164 lỗi 3).
       const main = document.querySelector("main");   // rời phiên thì wipe() đã bỏ màn chính: chỉ đặt lại chiều cao
       const y = window.scrollY, top = () => main ? main.getBoundingClientRect().top : 0, t0 = top();
       document.documentElement.style.setProperty("--late-h", $("late").offsetHeight + "px");
-      const d = top() - t0; if (d < 0 ? y > 0 : d > 0 && y >= $("late").offsetHeight) window.scrollBy(0, d);
+      const h = $("late").offsetHeight, d = top() - t0, back = Math.min(-d, lateMade, window.scrollY);
+      if (d > 0 && y >= h) { const from = window.scrollY; window.scrollBy(0, d); lateMade += window.scrollY - from; }
+      else if (d < 0 && back > 0) { window.scrollBy(0, -back); lateMade -= back; }
+      if (!h) lateMade = 0;
       lateCut();
     }).observe($("late"));
     $("late").addEventListener("click", e => { const b = e.target.closest("[data-late]"); if (b) { lateList.splice(+b.dataset.late, 1); renderLate(); } });
