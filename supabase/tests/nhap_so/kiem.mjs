@@ -1,6 +1,6 @@
 // Bài thử nhap_so.mjs và xoa_ban_thu.sql. Chạy qua chay.sh. Mỗi ca dùng một cơ sở dữ liệu chép từ bản gốc trống.
 import fs from "node:fs"; import os from "node:os"; import path from "node:path";
-import { spawnSync } from "node:child_process"; import { fileURLToPath } from "node:url";
+import { spawn, spawnSync } from "node:child_process"; import { fileURLToPath } from "node:url";
 import { readTabs, buildBook, buildSql, mask, NhapLoi, uid } from "../../nhap-so/nhap_so.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(HERE, "../../.."), CLI = path.join(ROOT, "supabase/nhap-so/nhap_so.mjs");
@@ -227,6 +227,13 @@ insert into public.profiles (id, full_name, role) values ('00000000-0000-0000-00
   { const f = q(d1, FP), x = psql(d1, CO + KT + xoa.replace("begin;", `begin; insert into auth.users values ('00000000-0000-0000-0000-00000000000d', 'khac@vidu.test');`)); ok("Có tài khoản đăng nhập lạ chưa có hồ sơ: dừng", !x.ok && x.err.includes("có tài khoản ngoài 1 chủ") && q(d1, FP) === f, x.err); }
   q(d1, "create table public.bang_moi (id int)"); chan("Có bảng lạ: dừng, không xóa", CO + KT + xoa, "HH86_XOA_BANG_LA"); q(d1, "drop table public.bang_moi");
   { const x = psql("goc", "create role nguoi_thuong; set role nguoi_thuong; select system_identifier from pg_control_system();"); ok("Đọc mã máy chủ không cần quyền quản trị cao nhất", x.ok && x.out === MA, x.err); }
+  { // Người thứ tư được thêm hồ sơ đúng lúc giữa bước kiểm và bước tắt (Codex 55992f8 lỗi 7)
+    const d = fresh(); q(d, TK); const kiem = "end $xoa$;\n"; const cham = xoa.replace(kiem, kiem + "select pg_sleep(2);\n");
+    const p1 = spawn("sudo", ["-u", "postgres", "psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-h", PGH, "-p", PGPT, "-d", d]); let e1 = ""; p1.stderr.on("data", c => e1 += c); const xong = new Promise(z => p1.on("close", z)); p1.stdin.end(CO + KT + cham);
+    for (let i = 0; i < 60 && q("goc", `select count(*) from pg_stat_activity where datname = '${d}' and wait_event = 'PgSleep'`) !== "1"; i++) await new Promise(z => setTimeout(z, 50));
+    const them = psql(d, `insert into auth.users values ('00000000-0000-0000-0000-00000000000d', 'thutu@vidu.test'); insert into public.profiles (id, full_name, role) values ('00000000-0000-0000-0000-00000000000d', 'Người thứ tư', 'marketing');`);
+    const ma = await xong, bat = q(d, "select string_agg(full_name || '=' || is_active, ',' order by full_name) from public.profiles");
+    ok("Thêm người thứ tư giữa lúc kiểm và lúc tắt: người đó không bị tắt", ma === 0 && them.ok && bat.includes("Người thứ tư=true") && bat.includes("Bán hàng thử=false") && bat.includes("Kế toán thử=false"), bat + e1 + them.err); }
   r = psql(d1, CO + KT + xoa); ok("Đủ bốn điều: xóa được", r.ok, r.err);
   g("Giữ 3 tài khoản, Cài đặt, 8 loại chi phí, nhật ký sao lưu", `select (select count(*) from public.profiles) || '|' || (select today_limit from public.settings) || '|' || (select count(*) from public.expense_categories) || '|' || (select count(*) from public.backup_log)`, "3|7|8|1");
   g("Chỉ còn chủ đang bật", `select string_agg(role, ',') from public.profiles where is_active`, "owner");

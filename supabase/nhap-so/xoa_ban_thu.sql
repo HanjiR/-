@@ -4,6 +4,9 @@
 --      trùng mã bản thử ghi ở dưới, và khác mã bản chính. HIỆN CHƯA KHAI, nên script này chưa chạy được ở đâu cả.
 --      Lấy mã (chỉ đọc, chủ duyệt trước), trên từng project, đối chiếu địa chỉ project trong cloudflare/du-an.mjs:
 --        select system_identifier from pg_control_system();
+--      TRƯỚC KHI KHAI phải xác nhận hai điều, vì mã này là của cả cụm máy chủ, không phải của từng cơ sở dữ liệu:
+--        a) hai project có mã KHÁC nhau;
+--        b) trong cụm của bản thử không có bản sao cơ sở dữ liệu nào khác:  select datname from pg_database where not datistemplate;
 --   2. Danh sách tài khoản đúng bằng: 1 chủ + 2 tài khoản thử đã duyệt 05/12/2026. Có thêm hay thiếu ai cũng dừng.
 --   3. Người chạy đặt cờ trong cùng phiên:        set hh86.xoa_ban_thu = 'DONG Y XOA BAN THU';
 --   4. Người chạy khai email kế toán thử (email thật, KHÔNG ghi vào repo):  set hh86.ke_toan_thu = '...';
@@ -11,6 +14,9 @@
 -- Xóa: khách, nhóm khách, sản phẩm, giá, đơn, tiền, nợ, chi phí tháng, chốt tháng, liên hệ, đối chiếu, nhật ký thay đổi. Bộ đếm về 1.
 begin;
 set local lock_timeout = '10s';
+-- Khóa hồ sơ đến hết giao dịch: không ai thêm, sửa hồ sơ giữa lúc kiểm và lúc tắt. Danh sách 2 tài khoản thử chốt MỘT lần ở bước kiểm.
+lock table public.profiles in share row exclusive mode;
+create temp table xoa_tk (id uuid primary key) on commit drop;
 do $xoa$
 declare
   ma_ban_thu   constant text := 'CHUA_KHAI';   -- system_identifier của project chạy thử
@@ -35,6 +41,7 @@ begin
   if exists (select 1 from public.profiles where id not in (chu, ban_hang, ke_toan)) or exists (select 1 from auth.users where id not in (chu, ban_hang, ke_toan)) then
     raise exception 'HH86_XOA_TAI_KHOAN: có tài khoản ngoài 1 chủ và 2 tài khoản thử đã duyệt, không xóa và không tắt ai';
   end if;
+  insert into xoa_tk values (ban_hang), (ke_toan);
   -- Có bảng mới chưa được phân loại thì dừng, không đoán.
   if exists (select 1 from pg_tables where schemaname = 'public' and tablename not in (
     'roles', 'profiles', 'settings', 'expense_categories', 'backup_log', 'audit_log',
@@ -46,7 +53,7 @@ begin
 end $xoa$;
 create temp table xoa_giu on commit drop as
   select (select count(*) from auth.users) tk, (select count(*) from public.profiles) hs, (select count(*) from public.expense_categories) lcp,
-         (select count(*) from public.backup_log) sl, (select array_agg(id) from public.profiles where role <> 'owner') thu, (select md5(s::text) from public.settings s where id = 1) cd;
+         (select count(*) from public.backup_log) sl, (select md5(string_agg((to_jsonb(p) - 'is_active')::text, '|' order by p.id)) from public.profiles p) hs_nd, (select md5(s::text) from public.settings s where id = 1) cd;
 -- Chỉ trong giao dịch này: không chạy trigger (chốt chặn xóa). Tự hết hiệu lực khi giao dịch kết thúc. Không CASCADE: sót bảng nào thì báo lỗi.
 set local session_replication_role = replica;
 truncate public.customer_groups, public.customers, public.products, public.product_costs, public.group_prices, public.promises, public.orders,
@@ -55,8 +62,7 @@ truncate public.customer_groups, public.customers, public.products, public.produ
   public.credit_releases, public.refunds, public.payment_allocations, public.contacts, public.balance_checks, public.cash_checks, public.audit_log
   restart identity;
 set local session_replication_role = origin;
--- Danh sách đã được chốt ở trên: đúng 2 tài khoản thử, không có ai khác.
-update public.profiles set is_active = false where id = any (array(select unnest(thu) from xoa_giu)) and is_active;   -- có trigger, nên việc tắt được ghi nhật ký
+update public.profiles set is_active = false where id in (select id from xoa_tk) and is_active;   -- có trigger, nên việc tắt được ghi nhật ký
 do $xoa$
 declare g record;
 begin
@@ -65,6 +71,9 @@ begin
       (select count(*) from public.expense_categories), (select count(*) from public.backup_log), (select md5(s::text) from public.settings s where id = 1)) then
     raise exception 'HH86_XOA_LECH: phần phải giữ đã đổi';
   end if;
-  if exists (select 1 from public.profiles where role <> 'owner' and is_active) then raise exception 'HH86_XOA_LECH: còn tài khoản thử đang bật'; end if;
+  if g.hs_nd is distinct from (select md5(string_agg((to_jsonb(p) - 'is_active')::text, '|' order by p.id)) from public.profiles p)
+     or exists (select 1 from public.profiles p where p.is_active <> (p.id not in (select id from xoa_tk))) then
+    raise exception 'HH86_XOA_LECH: hồ sơ sau khi tắt không đúng 1 chủ đang bật và 2 tài khoản thử đã tắt';
+  end if;
 end $xoa$;
 commit;
