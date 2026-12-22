@@ -238,7 +238,7 @@ begin
     select * into old from public.supplier_moves m where m.supplier_id = p_supplier and m.kind = p_kind and m.moved_on = d and m.amount = a and m.for_id is null
        and not exists (select 1 from public.supplier_moves v where v.for_id = m.id) order by m.id desc limit 1;
     if found then
-      raise exception 'HH86_NGHI_TRUNG' using detail = json_build_object('id', old.id, 'created_at', old.created_at, 'amount', p_amount, 'kind', p_kind, 'method', old.method)::text;
+      raise exception 'HH86_NGHI_TRUNG' using detail = json_build_object('id', old.id, 'at', old.created_at, 'amount', p_amount, 'kind', p_kind, 'method', old.method)::text;
     end if;
   end if;
   insert into public.supplier_moves (op_id, op_hash, supplier_id, moved_on, kind, amount, method, note) values (p_op, h, p_supplier, d, p_kind, a, p_method, nt);

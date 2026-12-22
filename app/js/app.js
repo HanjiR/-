@@ -94,7 +94,8 @@
     } catch (_) { return null; }
   }
   // Thao tác cần MỘT đối tượng (Codex 0785853..27d793e lỗi 8): .single() (Accept: pgrst.object) hoặc hàm ghi một lần trả đối tượng.
-  const ONE_RPC = ["rpc:hh86_ghi_tra_hang", "rpc:hh86_ghi_huy_giao", "rpc:hh86_ghi_no_dau_ky", "rpc:hh86_bo_no_dau_ky"];
+  const ONE_RPC = ["rpc:hh86_ghi_tra_hang", "rpc:hh86_ghi_huy_giao", "rpc:hh86_ghi_no_dau_ky", "rpc:hh86_bo_no_dau_ky",
+    "rpc:hh86_ncc_them", "rpc:hh86_ncc_dau_ky", "rpc:hh86_ncc_ghi", "rpc:hh86_ncc_bo"];
   function wantsOne(q, table) {
     if (ONE_RPC.includes(table)) return true;
     try { const h = q && q.headers, a = h ? (typeof h.get === "function" ? h.get("Accept") : (h.Accept || h.accept)) : ""; return /pgrst\.object/.test(a || ""); } catch (_) { return false; }
@@ -179,6 +180,7 @@
     if (el.closest("#oform-body")) return [of.tok, el.id || (el.dataset.oprice !== undefined ? "oprice:" + el.dataset.oprice : "ccost:" + el.dataset.ccost)];
     if (el.id === "mx-amount") return [mx.form, el.id];
     if (el.id === "od-amount") return [od.form, el.id];
+    if (el.id === "nc-amount") return [nc.form, el.id];
     return [null, ""];
   }
   const heldText = (owner, key) => (owner && (badText.get(owner) || {})[key]) || "";
@@ -257,7 +259,7 @@
 
   // Mọi ô tiền trong các màn, tấm vẽ lại bằng innerHTML: gọi ngay sau khi vẽ, trước khi khóa ô hay điền lại số. Ô số lượng, phần trăm, số ngày không nằm ở đây.
   const MONEY_INPUTS = "[data-oprice], [data-ccost], #oedit-discount, #ocost-amount, #of-shipcost, #of-shipamount, #oadj-toprice, #oadj-amount, #oadj-fixprice, "
-    + "#mx-amount, #od-amount, #rc-transfer, #rc-cash, [data-swholesale], [data-sretail], [data-scost], #s-threshold, #s-refund, #s-minmargin";
+    + "#mx-amount, #od-amount, #nc-amount, #rc-transfer, #rc-cash, [data-swholesale], [data-sretail], [data-scost], #s-threshold, #s-refund, #s-minmargin";
   const moneyIn = id => $(id).querySelectorAll(MONEY_INPUTS).forEach(moneyField);
 
   function applyStaticText() {
@@ -476,7 +478,7 @@
       tbl("deposit_uses", "id, customer_id, payment_id, order_id, amount, status, created_at, created_by, decided_by"),
       tbl("deposits_held", "payment_id, customer_id, order_id, paid_on, amount, used, pending, held, refunded, refund_pending"),
       tbl("balance_checks", "id, customer_id, balance_app, result, note, created_at, created_by", { order: [["created_at", { ascending: false }]] }),
-      tbl("cash_checks", "id, week_start, pay_transfer_app, pay_cash_app, deposit_transfer_app, deposit_cash_app, refund_transfer_app, refund_cash_app, ship_transfer_app, ship_cash_app, transfer_actual, cash_actual, note, created_at, created_by", { order: [["created_at", { ascending: false }]] }),
+      tbl("cash_checks", "id, week_start, pay_transfer_app, pay_cash_app, deposit_transfer_app, deposit_cash_app, refund_transfer_app, refund_cash_app, ship_transfer_app, ship_cash_app, supplier_transfer_app, supplier_cash_app, transfer_actual, cash_actual, note, created_at, created_by", { order: [["created_at", { ascending: false }]] }),
       tbl("credit_releases", "id, customer_id, receivable_id, order_id, payment_id, goods_part, surcharge_part, to_deposit, source, reason, created_at, created_by"),
       tbl("delivery_reversals", "id, order_id, customer_id, kind, reason, reason_code, cancel_kind, status, decision_note, month_closed, old_delivered_at, old_delivery_on, old_amount, old_shipping_cost, old_shipping_payer, created_at, created_by, decided_at, decided_by"),
       tbl("refunds", "id, customer_id, kind, payment_id, amount, method, reason, note, status, decision_note, refunded_on, decided_at, decided_by, created_at, created_by"),
@@ -587,7 +589,8 @@
     $("screen-monthly").hidden = screen !== "monthly";
     $("screen-history").hidden = screen !== "history";
     $("screen-opening").hidden = screen !== "opening";
-    const tab = screen === "recon" || screen === "settings" || screen === "monthly" || screen === "history" || screen === "opening" ? "report" : screen;
+    $("screen-ncc").hidden = screen !== "ncc";
+    const tab = screen === "recon" || screen === "settings" || screen === "monthly" || screen === "history" || screen === "opening" || screen === "ncc" ? "report" : screen;
     document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.screen === tab));
     if (screen === "today") renderToday();
     if (["today", "customers", "report", "recon"].includes(screen)) odCheckWait(null, true);
@@ -596,6 +599,7 @@
     if (screen === "monthly") openMonthly();
     if (screen === "history") openHistory();
     if (screen === "opening") openOpening();
+    if (screen === "ncc") openNcc();
     if (screen === "order") renderOrder();
     if (screen === "report") renderReport();
     window.scrollTo(0, 0);
@@ -737,7 +741,7 @@
   const older = (slot, w) => !!w && (redone(w) || !!(slot.notice && slot.by && (slot.by.w ? slot.by.w.no : slot.by.no) > w.no));
   function renderLate() {
     $("late").hidden = !lateList.length;
-    $("late").innerHTML = lateList.map((x, i) => `<div class="late-row"><p>${pastOnly(x.w) ? "" : `<span class="late-at">${esc(x.at)}</span> `}<b>${esc(t("late.who", { name: x.name }))}</b> ${esc(sentText(x.w, x.msg))}</p>
+    $("late").innerHTML = lateList.map((x, i) => `<div class="late-row"><p>${pastOnly(x.w) ? "" : `<span class="late-at">${esc(x.at)}</span> `}<b>${esc(t(x.w && x.w.ncc ? "late.whoNcc" : "late.who", { name: x.name }))}</b> ${esc(sentText(x.w, x.msg))}</p>
       <button type="button" class="secondary" data-late="${i}">${esc(t("late.seen"))}</button></div>`).join("");
   }
   // QUY TẮC (Codex 0ce183f..3f8d9da lỗi 2): thanh này ở lại tới khi bấm "Đã xem" và không vẽ lại theo số mới, nên KHÔNG BAO GIỜ nêu số nợ, tiền
@@ -1087,7 +1091,7 @@
   const pendClear = key => { delete pend[key]; };
   // Codex e033447..079417e mục 1: khóa pend theo khách + loại thao tác, nên phản hồi muộn của lần ghi TRƯỚC (ô đã đóng, mở ô mới) không
   // được xóa bản chụp của lần ghi SAU đang chờ: chỉ xóa khi bản chụp đang giữ đúng là của lần ghi này (cùng đối tượng / cùng mã lần ghi).
-  const snapReq = sn => sn && sn.body ? (sn.body.req_id || sn.body.p_req || null) : null;
+  const snapReq = sn => sn && sn.body ? (sn.body.req_id || sn.body.p_req || sn.body.p_op || null) : null;
   const pendMine = sn => { const cur = pend[sn.key]; return !!cur && (cur === sn || (snapReq(cur) !== null && snapReq(cur) === snapReq(sn))); };
   const pendClearMine = sn => { if (pendMine(sn)) delete pend[sn.key]; };
   // Codex 079417e..aa5488b mục 1: mở ô mới chỉ bỏ bản chụp của lần ghi ĐÃ XONG lượt gửi (chưa rõ, ô cũ đã đóng). Lần ghi đang gửi
@@ -1111,19 +1115,19 @@
   // Codex 70a3fe3..ae40cd8 lỗi 8: người dùng chọn "Không ghi" là hủy chủ động: lời báo nói rõ khoản nào không ghi, không hướng dẫn ghi lại.
   // Nơi bắt lỗi thấy cờ hh86DupNo thì đóng ô (không giữ ô cũ để bấm lưu lại) và hiện lời báo ở màn đang đứng.
   const dupNo = (kind, amount) => Object.assign(userErr("dup.cancelled", { kind: dupKind(kind).toLowerCase(), amount: money(Number(amount)) }), { hh86DupNo: true });
-  const dupKind = k => t("dup.kind." + (["payment", "deposit", "deposit_use", "refund", "order_expense", "monthly_expense", "order", "opening"].includes(k) ? k : "other"));
+  const dupKind = k => t("dup.kind." + (["payment", "deposit", "deposit_use", "refund", "order_expense", "monthly_expense", "order", "opening", "ncc_payment", "ncc_refund"].includes(k) ? k : "other"));
   const dupStatus = st => st && ["confirmed", "pending", "approved", "rejected", "draft", "delivered", "cancelled"].includes(st) ? t("dup.status." + st) : "";
   const clockText = at => { const d = at ? new Date(at) : null; return d && !isNaN(d) ? tsText(at) : t("common.na"); };
   // list: các khoản nghi trùng; null: không đọc được chi tiết (server: máy chủ báo nghi trùng nhưng chi tiết hỏng; còn lại: chưa kiểm được).
   // name: tên khách của khoản đang ghi (Codex aa5488b..6731abf lỗi 5: cảnh báo ghi rõ khách nào).
-  function askDup(list, server, name) {
+  function askDup(list, server, name, who) {
     return new Promise(res => {
       const old = $("dup-ask"); if (old) old.remove();
       const box = document.createElement("div");
       box.id = "dup-ask"; box.className = "dup-ask"; box.setAttribute("role", "alertdialog"); box.setAttribute("aria-modal", "true");
       const first = list && list[0];
-      box.innerHTML = `<div class="dup-card">${name ? `<p class="small" data-dup-who><b>${esc(t("dup.who", { name }))}</b></p>` : ""}<p class="warning"><b>${esc(first ? t("dup.ask", { amount: money(first.amount), time: clockText(first.at) }) : t(server ? "dup.serverNoDetail" : "dup.unchecked"))}</b></p>
-        ${first ? `<ul class="small">${list.map(r => `<li>${esc(t("dup.row", { time: clockText(r.at), kind: dupKind(r.kind), amount: money(r.amount), status: dupStatus(r.status) }))}</li>`).join("")}</ul>` : ""}
+      box.innerHTML = `<div class="dup-card">${name ? `<p class="small" data-dup-who><b>${esc(t(who || "dup.who", { name, v: name }))}</b></p>` : ""}<p class="warning"><b>${esc(first ? t("dup.ask", { amount: money(first.amount), time: clockText(first.at) }) : t(server ? "dup.serverNoDetail" : "dup.unchecked"))}</b></p>
+        ${first ? `<ul class="small">${list.map(r => `<li>${esc(t("dup.row", { time: clockText(r.at), kind: dupKind(r.kind), amount: money(r.amount), status: dupStatus(r.status) }).replace(/ · $/, ""))}</li>`).join("")}</ul>` : ""}
         <div class="stack"><button type="button" class="primary" data-dup-yes>${esc(t("dup.yes"))}</button>
         <button type="button" class="secondary" data-dup-no>${esc(t("dup.no"))}</button></div></div>`;
       document.body.appendChild(box);
@@ -1157,15 +1161,17 @@
         pendClearMine(snap);
         return r;
       } catch (er) {
-        if (snap.kind !== "rpc" && errCodeOf(er) === "HH86_NGHI_TRUNG" && !snap.body.dup_ok) {
+        // N3 (22/12/2026): hàm máy chủ có chốt nghi trùng thì bản chụp có snap.dup { ok: tên ô "vẫn ghi", kind, amount, who, name }.
+        const dq = snap.dup || null, okKey = dq ? dq.ok : "dup_ok";
+        if ((dq || snap.kind !== "rpc") && errCodeOf(er) === "HH86_NGHI_TRUNG" && !snap.body[okKey]) {
           // Codex 079417e..aa5488b mục 3: cảnh báo nghi trùng của lần ghi mà ô đã đóng (ô đang mở là lần ghi khác) đến muộn: không hiện cảnh
           // báo, không ghi pend[snap.key]; nơi gọi chỉ tải lại số. Kiểm cả trước khi hỏi và sau khi người dùng trả lời.
           if (!own()) { pendClearMine(snap); throw er; }
           const row = dupRowOf(er), cust = snap.ctx && findCustomer(snap.ctx.cid);
-          const yes = await askDup(row ? [row] : null, true, cust ? cust.name : null);
+          const yes = await askDup(row ? [dq ? Object.assign({}, row, { kind: dq.kind }) : row] : null, true, dq ? dq.name : cust ? cust.name : null, dq && dq.who);
           if (!own()) { pendClearMine(snap); throw er; }
-          if (!yes) { pendClearMine(snap); throw dupNo(snap.table === "payments" && snap.body.is_deposit ? "deposit" : snap.table.replace(/s$/, ""), snap.body.amount); }
-          snap.body = Object.assign({}, snap.body, { dup_ok: true });
+          if (!yes) { pendClearMine(snap); throw dq ? dupNo(dq.kind, dq.amount) : dupNo(snap.table === "payments" && snap.body.is_deposit ? "deposit" : snap.table.replace(/s$/, ""), snap.body.amount); }
+          snap.body = Object.assign({}, snap.body, { [okKey]: true });
           pend[snap.key] = snap;
           continue;
         }
@@ -1206,15 +1212,16 @@
     // Nợ đầu kỳ (21/12/2026): các khoản nợ đầu kỳ đã tải của khách đó (chỉ chủ thấy màn này).
     if (scope.opening) (od.rows || []).filter(r => r.customer_id === scope.opening)
       .forEach(r => out.push({ at: r.created_at, amount: Number(r.goods_amount), kind: "opening", status: null }));
+    if (scope.ncc && nc.rowsOf === scope.ncc) (nc.rows || []).forEach(r => out.push({ at: r.created_at, amount: Math.abs(Number(r.amount)), kind: (r.for_id ? "nccbo:" : "ncc:") + r.kind, status: null }));
     if (scope.month) (D.monthlyExp || []).filter(e => String(e.month || "").slice(0, 7) === scope.month && String(e.category_id) === String(scope.cat))
       .forEach(e => out.push({ at: e.created_at, amount: Number(e.amount), kind: "monthly_expense", status: null }));
     return out.sort((a, b) => String(b.at || "").localeCompare(String(a.at || ""))).slice(0, 5);
   }
-  const recentKind = k => k.startsWith("adj:") ? t("adj.kind." + k.slice(4)) : k.startsWith("rev:") ? t("rev.kind." + k.slice(4)) : dupKind(k);
+  const recentKind = k => k.startsWith("ncc:") ? t("ncc.k." + k.slice(4)) : k.startsWith("nccbo:") ? t("ncc.voidPrefix") + " " + t("ncc.k." + k.slice(6)) : k.startsWith("adj:") ? t("adj.kind." + k.slice(4)) : k.startsWith("rev:") ? t("rev.kind." + k.slice(4)) : dupKind(k);
   function recentHtml(scope) {
     const rows = recentRows(scope);
     return `<p class="small"><b>${esc(t("pend.recentHead"))}</b></p>${rows.length ? `<ul class="small pend-recent">${rows.map(r =>
-      `<li>${esc(t("pend.recentRow", { time: clockText(r.at), kind: recentKind(r.kind), amount: r.amount === null ? "" : money(r.amount), status: dupStatus(r.status) }))}</li>`).join("")}</ul>`
+      `<li>${esc(t("pend.recentRow", { time: clockText(r.at), kind: recentKind(r.kind), amount: r.amount === null ? "" : money(r.amount), status: dupStatus(r.status) }).replace(/ · $/, ""))}</li>`).join("")}</ul>`
       : `<p class="small muted">${esc(t("pend.recentNone"))}</p>`}`;
   }
   // Thanh khóa: lời báo, nội dung đã gửi (bản chụp), hai nút. Mọi ô nhập, nút khác trong vùng bị khóa (đánh dấu để mở lại đúng ô đó).
@@ -3506,7 +3513,7 @@
 
   // ---------- Phần 4: màn Đối chiếu theo tuần (chủ, kế toán) ----------
   // Tuần: thứ Hai đến Chủ nhật. Tiền theo app: khoản thu đã xác nhận, tách trả nợ và tiền cọc (máy chủ tính).
-  const rc = { anchor: null, app: null, error: "", notice: "", busy: false, loading: false };
+  const rc = { anchor: null, app: null, ncc: [], error: "", notice: "", busy: false, loading: false };
   const weekOf = a => L.rangeOf("week", a);
   async function openRecon() {
     if (!canRecon()) { show("report"); return; }
@@ -3516,13 +3523,21 @@
     await loadReconApp();
   }
   async function loadReconApp() {
+    const [ws, we] = weekOf(rc.anchor), old = () => weekOf(rc.anchor)[0] !== ws;   // đã chuyển tuần khác trong lúc chờ: bỏ kết quả này
     try {
-      const rows = await must(sb.rpc("hh86_tien_tuan", { ws: weekOf(rc.anchor)[0] }));
+      // N3 (22/12/2026): các dòng trả tiền NCC, NCC trả lại tiền trong tuần. Dòng bỏ mang đúng ngày của dòng gốc nên hai dòng cùng tuần.
+      const [rows, moves, sups] = await Promise.all([must(sb.rpc("hh86_tien_tuan", { ws })),
+        tbl("supplier_moves", "id, supplier_id, moved_on, kind, amount, method, for_id", { where: q => q.in("kind", ["payment", "refund"]).gte("moved_on", ws).lte("moved_on", we), order: ["moved_on", "id"] }),
+        tbl("suppliers", "id, name")]);
+      if (old()) return;
+      const gone = new Set(moves.filter(m => m.for_id).map(m => m.for_id)), nameBy = new Map(sups.map(x => [x.id, x.name]));
+      rc.ncc = moves.filter(m => !m.for_id && !gone.has(m.id)).map(m => Object.assign({ name: nameBy.get(m.supplier_id) }, m));
       const r = (Array.isArray(rows) ? rows[0] : rows) || {};
       rc.app = { payT: Number(r.pay_transfer) || 0, payC: Number(r.pay_cash) || 0, depT: Number(r.deposit_transfer) || 0, depC: Number(r.deposit_cash) || 0,
         refT: Number(r.refund_transfer) || 0, refC: Number(r.refund_cash) || 0,
-        shipT: Number(r.ship_transfer) || 0, shipC: Number(r.ship_cash) || 0 };
-    } catch (er) { if (er instanceof StaleSession) return; rc.error = t("recon.loadFailed", { reason: reason(er) }); }
+        shipT: Number(r.ship_transfer) || 0, shipC: Number(r.ship_cash) || 0,
+        nccT: Number(r.supplier_transfer) || 0, nccC: Number(r.supplier_cash) || 0 };
+    } catch (er) { if (er instanceof StaleSession || old()) return; rc.error = t("recon.loadFailed", { reason: reason(er) }); }
     rc.loading = false;
     renderRecon();
   }
@@ -3534,7 +3549,7 @@
     const a = rc.app; if (!a || !$("rc-transfer")) return null;
     const tr = $("rc-transfer").value, ca = $("rc-cash").value;
     if (tr === "" || ca === "") return null;
-    return { t: Math.round(Number(tr)) - (a.payT + a.depT - a.refT - a.shipT), c: Math.round(Number(ca)) - (a.payC + a.depC - a.refC - a.shipC) };
+    return { t: Math.round(Number(tr)) - (a.payT + a.depT - a.refT - a.shipT - a.nccT), c: Math.round(Number(ca)) - (a.payC + a.depC - a.refC - a.shipC - a.nccC) };
   }
   function diffText(d) {
     if (!d) return "";
@@ -3552,15 +3567,17 @@
     else if (!a) cash = `<p class="error small">${esc(rc.error)}</p>`;
     else {
       // Tiền hoàn cho khách và cước gửi/hoàn HH86 trả nhà xe (07/12/2026) là tiền ra: số theo app = tiền vào − tiền hoàn − cước.
-      const sumT = a.payT + a.depT - a.refT - a.shipT, sumC = a.payC + a.depC - a.refC - a.shipC;
+      // Trả NCC (22/12/2026, N3) cũng là tiền ra, đã trừ tiền NCC trả lại nên có thể âm (tiền vào).
+      const sumT = a.payT + a.depT - a.refT - a.shipT - a.nccT, sumC = a.payC + a.depC - a.refC - a.shipC - a.nccC;
       let lastTxt = `<p class="muted small">${t("recon.notYet")}</p>`;
       if (last) {
-        const dT = Number(last.transfer_actual) - (Number(last.pay_transfer_app) + Number(last.deposit_transfer_app) - Number(last.refund_transfer_app || 0) - Number(last.ship_transfer_app || 0));
-        const dC = Number(last.cash_actual) - (Number(last.pay_cash_app) + Number(last.deposit_cash_app) - Number(last.refund_cash_app || 0) - Number(last.ship_cash_app || 0));
+        const dT = Number(last.transfer_actual) - (Number(last.pay_transfer_app) + Number(last.deposit_transfer_app) - Number(last.refund_transfer_app || 0) - Number(last.ship_transfer_app || 0) - Number(last.supplier_transfer_app || 0));
+        const dC = Number(last.cash_actual) - (Number(last.pay_cash_app) + Number(last.deposit_cash_app) - Number(last.refund_cash_app || 0) - Number(last.ship_cash_app || 0) - Number(last.supplier_cash_app || 0));
         const changed = Number(last.pay_transfer_app) !== a.payT || Number(last.pay_cash_app) !== a.payC
           || Number(last.deposit_transfer_app) !== a.depT || Number(last.deposit_cash_app) !== a.depC
           || Number(last.refund_transfer_app || 0) !== a.refT || Number(last.refund_cash_app || 0) !== a.refC
-          || Number(last.ship_transfer_app || 0) !== a.shipT || Number(last.ship_cash_app || 0) !== a.shipC;
+          || Number(last.ship_transfer_app || 0) !== a.shipT || Number(last.ship_cash_app || 0) !== a.shipC
+          || Number(last.supplier_transfer_app || 0) !== a.nccT || Number(last.supplier_cash_app || 0) !== a.nccC;
         const at = vnParts(last.created_at);
         lastTxt = `<div class="rc-last ${dT || dC ? "bad" : "ok"}"><div class="small"><b>${t("recon.lastTitle")}</b> · ${t("recon.savedAt", { at: at.hm + " " + fmtDate(at.date), by: whoName(last.created_by) })}</div>
           <div class="small">${t("recon.lastActual", { tr: money(Number(last.transfer_actual)), ca: money(Number(last.cash_actual)) })}</div>
@@ -3578,11 +3595,13 @@
           <dt>${t("recon.depTransfer")}</dt><dd class="money">${money(a.depT)}</dd>
           <dt>${t("recon.refTransfer")}</dt><dd class="money" data-rc-reft>−${money(a.refT)}</dd>
           <dt>${t("recon.shipTransfer")}</dt><dd class="money" data-rc-shipt>−${money(a.shipT)}</dd>
+          <dt>${t("recon.nccTransfer")}</dt><dd class="money" data-rc-ncct>${nccSigned(-a.nccT)}</dd>
           <dt><b>${t("recon.transferApp")}</b></dt><dd class="money" id="rc-sum-t"><b>${money(sumT)}</b></dd>
           <dt>${t("recon.payCash")}</dt><dd class="money">${money(a.payC)}</dd>
           <dt>${t("recon.depCash")}</dt><dd class="money">${money(a.depC)}</dd>
           <dt>${t("recon.refCash")}</dt><dd class="money" data-rc-refc>−${money(a.refC)}</dd>
           <dt>${t("recon.shipCash")}</dt><dd class="money" data-rc-shipc>−${money(a.shipC)}</dd>
+          <dt>${t("recon.nccCash")}</dt><dd class="money" data-rc-nccc>${nccSigned(-a.nccC)}</dd>
           <dt><b>${t("recon.cashApp")}</b></dt><dd class="money" id="rc-sum-c"><b>${money(sumC)}</b></dd>
         </dl>
         <details class="rc-list"><summary>${t("recon.listTitle", { n: list.length })}</summary>
@@ -3595,6 +3614,8 @@
         ${ships.length ? `<details class="rc-list" data-rc-ships><summary>${t("recon.shipListTitle", { n: ships.length })}</summary>
           <ul class="pay-list">${ships.map(x => { const c = findCustomer(x.customer_id), no = orderNoOf(x.order_id);
             return `<li class="refund"><span>${fmtDate(x.recorded_on)} · ${esc(c ? c.name : t("common.na"))} · ${t("history.order", { no: no === null ? t("common.na") : no })} · ${t("ship.case." + x.payer_case)} · ${t("pay.method." + x.method)}</span><b class="money">−${money(Number(x.amount))}</b></li>`; }).join("")}</ul></details>` : ""}
+        ${rc.ncc.length ? `<details class="rc-list" data-rc-ncc><summary>${t("recon.nccListTitle", { n: rc.ncc.length })}</summary>
+          <ul class="pay-list">${rc.ncc.map(m => `<li class="refund"><span>${fmtDate(m.moved_on)} · ${esc(m.name || t("common.na"))} · ${t("ncc.k." + m.kind)} · ${t("pay.method." + m.method)}</span><b class="money">${nccSigned(Number(m.amount))}</b></li>`).join("")}</ul></details>` : ""}
         <form id="rc-form" novalidate>
           <label class="field"><span>${t("recon.bank")}</span><input id="rc-transfer" type="number" inputmode="numeric" step="1000"></label>
           <label class="field"><span>${t("recon.cashReal")}</span><input id="rc-cash" type="number" inputmode="numeric" step="1000"></label>
@@ -4897,7 +4918,7 @@
     if (!rep.anchor) rep.anchor = D.today;
     const nBad = mismatchList().length;
     $("report-tools").innerHTML = (canRecon() ? `<button type="button" class="secondary" data-go="recon">${t("recon.open")}${nBad ? ` <span class="count bad">${nBad}</span>` : ""}</button>` : "")
-      + (canSeeCost() ? `<button type="button" class="secondary" data-go="monthly">${t("mx.open")}</button><button type="button" class="secondary" data-go="history">${t("hist.open")}</button>` : "")
+      + (canSeeCost() ? `<button type="button" class="secondary" data-go="monthly">${t("mx.open")}</button><button type="button" class="secondary" data-go="history">${t("hist.open")}</button><button type="button" class="secondary" data-go="ncc">${t("ncc.open")}</button>` : "")
       + (isOwner() ? `<button type="button" class="secondary" data-go="opening">${t("od.open")}</button><button type="button" class="secondary" data-go="settings">${t("settings.open")}</button>` : "");
     $("report-tools").hidden = !$("report-tools").innerHTML;
     $("report-periods").innerHTML = ["day", "week", "month", "quarter", "year", "range"].map(p =>
@@ -4989,7 +5010,7 @@
   const HIST_TABLES = ["orders", "order_lines", "order_adjustments", "delivery_reversals", "payments", "payment_allocations", "receivables", "credit_releases",
     "deposit_uses", "refunds", "return_shippings", "returned_goods", "customers", "contacts", "promises", "balance_checks", "cash_checks", "products",
     "group_prices", "customer_groups", "product_costs", "order_line_costs", "order_expenses", "expense_categories", "monthly_expenses", "month_closes",
-    "settings", "profiles", "roles", "backup_log"];
+    "settings", "profiles", "roles", "backup_log", "suppliers", "supplier_moves"];
   // ---------- Nợ đầu kỳ (chủ DUYỆT bản gọn 21/12/2026): chỉ chủ thấy và dùng ----------
   // Mỗi khoản: khách, số tiền (số nguyên đồng), ngày phát sinh, hạn trả, nguồn bằng chứng (sao kê / Zalo / phiếu giao) và ghi chú
   // bằng chứng. Thiếu nguồn hoặc ghi chú thì không lưu (máy chủ cũng từ chối). Khoản chưa có bằng chứng thì không nhập, giữ ở Sheet.
@@ -5405,6 +5426,232 @@
     if (id === "od-v-reason") od.voidReason = v;
   }
 
+  // ---------- N3 (chủ DUYỆT 22/12/2026, docs/cong-no-ncc.md): Nhà cung cấp ----------
+  // Chủ xem và ghi; kế toán chỉ xem; bán hàng, marketing không vào được (máy chủ cũng chặn). Tổng nợ, nợ từng NCC và số dư sau mỗi dòng đều do
+  // máy chủ tính (hh86_ncc_xem, hh86_ncc_so); màn này chỉ cộng tổng nợ của các NCC.
+  // Mỗi lần mở một ô ghi là một mã lần ghi (form.op). Gửi qua pendSend: mất phản hồi thì hiện thanh khóa với đúng nội dung đã gửi, gửi lại đúng mã
+  // đó; máy chủ báo nghi trùng thì hỏi, "Vẫn ghi" gửi lại CÙNG mã với p_dup_ok. Cả màn chỉ có một lần ghi chờ: chưa xong thì chưa mở ô khác.
+  const NCC_NEED = ["op", "repeat", "supplier_id", "con_no"];
+  const NCC_KINDS = ["goods", "up", "down", "refund", "opening", "prepaid"];   // các việc của "Ghi thêm"
+  const nc = { list: null, rows: null, rowsOf: null, sel: null, form: null, error: "", loadErr: "", notice: "", busy: false, loading: false, carry: false, seq: 0 };
+  const nccOf = id => (nc.list || []).find(s => s.id === id) || null;
+  const nccSigned = n => (n > 0 ? "+" : "−") + money(Math.abs(n));
+  const nccDebt = n => n < 0 ? t("ncc.ahead", { amount: money(-n) }) : money(n);
+  const nccForm = (type, x) => Object.assign({ type, sid: nc.sel, op: newReqId(), amount: "", on: D.today, method: "", note: "", kind: "", name: "", phone: "", reason: "" }, x);
+  // Bản chụp đang "chưa rõ" (lần gửi đầu chưa có trả lời thì chưa khóa, chỉ hiện "Đang lưu…").
+  const nccPend = () => pend.ncc && pend.ncc.unk ? pend.ncc : null;
+  const nccLocked = () => nc.busy || !!pend.ncc;
+  function openNcc() {
+    if (!canSeeCost()) return show("today");
+    if (!nc.carry && !nccLocked()) { nc.sel = null; nc.form = null; nc.error = ""; nc.notice = ""; }
+    nc.carry = false;
+    renderNcc();
+    loadNcc();
+  }
+  // after: kết quả lần ghi ngay trước lượt tải ("ok", "unknown"): số cũ ẩn ngay, chờ số mới; tải không được thì nói rõ là đã ghi. Không đọc được số
+  // mới thì không giữ số cũ trên màn.
+  async function loadNcc(after) {
+    const my = ++nc.seq, sel = nc.sel;
+    if (after) { nc.list = null; nc.rows = null; nc.rowsOf = null; }
+    nc.loading = true; nc.loadErr = "";
+    if (state.screen === "ncc") keepFocus(renderNcc);
+    try {
+      const [list, rows] = await Promise.all([rpcAll("hh86_ncc_xem"), sel ? all(sb.rpc("hh86_ncc_so", { p_supplier: sel }, { count: "exact" }), "hh86_ncc_so") : null]);
+      if (my !== nc.seq) return;
+      nc.list = list; nc.rows = rows; nc.rowsOf = sel;
+      if (sel && !nccOf(sel)) nc.sel = null;
+    } catch (er) {
+      if (er instanceof StaleSession || my !== nc.seq) return;
+      nc.list = null; nc.rows = null; nc.rowsOf = null;
+      nc.loadErr = t(after === "ok" ? "ncc.reloadFailed" : "ncc.loadFailed", { reason: reason(er) });
+    }
+    nc.loading = false;
+    if (state.screen === "ncc") keepFocus(renderNcc);
+  }
+  const nccMoney = (id, key) => `<label class="field"><span>${t(key)}</span><input id="${id}" type="number" inputmode="numeric" min="0" step="1000" value="${esc(nc.form.amount)}"></label>`;
+  const nccText = (id, key, k, max, ph) => `<label class="field"><span>${t(key)}</span><input id="${id}" type="text" maxlength="${max}" autocomplete="off" value="${esc(nc.form[k])}"${ph ? ` placeholder="${esc(t(ph))}"` : ""}></label>`;
+  const nccMethod = () => `<div class="field"><span>${t("ncc.method")}</span><div class="chips method-pick" role="group">${["cash", "transfer"].map(m =>
+    `<button type="button" class="chip${nc.form.method === m ? " active" : ""}" data-nc-method="${m}" aria-pressed="${nc.form.method === m}">${t("pay.method." + m)}</button>`).join("")}</div></div>`;
+  const nccDate = s => `<label class="field"><span>${t("ncc.date")}</span><input id="nc-on" type="date" min="${esc(s.started_on)}" max="${esc(D.today)}" value="${esc(nc.form.on)}"></label>`;
+  const nccSave = key => `<div class="stack"><button type="button" class="primary big" data-nc-save${nccLocked() ? " disabled" : ""}>${t(nc.busy ? "ncc.saving" : key)}</button>
+    <button type="button" class="link" data-nc-cancel${nc.busy ? " disabled" : ""}>${t("ncc.cancel")}</button></div>`;
+  const nccOverText = (s, amount) => Number(amount) > 0 && Number(amount) > Number(s.con_no) ? t(Number(s.con_no) > 0 ? "ncc.over" : "ncc.overNone", { debt: money(Math.max(0, Number(s.con_no))) }) : "";
+  // Nợ đầu kỳ còn hiệu lực thì không cho ghi thêm khoản đầu kỳ nữa (máy chủ cũng chặn): bỏ dòng cũ rồi mới nhập lại.
+  const nccHasOpening = () => (nc.rows || []).some(r => r.kind === "opening" && !r.for_id && !r.da_bo);
+  function nccFormHtml(s) {
+    const f = nc.form;
+    if (f.type === "new") return `<section class="block" data-nc-form="new"><div class="block-title">${t("ncc.addTitle")}</div>
+        ${nccText("nc-name", "ncc.name", "name", 200)}${nccText("nc-phone", "ncc.phone", "phone", 50)}
+        <label class="field"><span>${t("ncc.startedOn")}</span><input id="nc-on" type="date" max="${esc(D.today)}" value="${esc(f.on)}"></label>
+        ${nccMoney("nc-amount", "ncc.opening")}${nccText("nc-note", "ncc.evidence", "note", 500, "ncc.evidencePh")}
+        <p class="muted small">${t("ncc.addHint")}</p>${nccSave("ncc.save")}</section>`;
+    if (f.type === "pay") return `<section class="block" data-nc-form="pay"><div class="block-title">${t("ncc.payTitle", { name: esc(s.name) })}</div>
+        <p class="small">${t(Number(s.con_no) < 0 ? "ncc.aheadNow" : "ncc.debtNow", { amount: money(Math.abs(Number(s.con_no))) })}${Number(s.cho_gia) ? " · " + t("ncc.waiting", { n: s.cho_gia }) : ""}</p>
+        ${nccMoney("nc-amount", "ncc.amount")}
+        ${Number(s.con_no) > 0 ? `<button type="button" class="secondary" data-nc-all>${t("ncc.payAll", { amount: money(Number(s.con_no)) })}</button>` : ""}
+        <p class="small warn-text" id="nc-over">${esc(nccOverText(s, f.amount))}</p>
+        ${nccMethod()}${nccDate(s)}${nccText("nc-note", "ncc.note", "note", 500)}
+        <p class="warning small" data-nc-remind>${t("ncc.remind")}</p>${nccSave("ncc.paySave")}</section>`;
+    const has = nccHasOpening(), atStart = f.kind === "opening" || f.kind === "prepaid";
+    return `<section class="block" data-nc-form="add"><div class="block-title">${t("ncc.moreTitle", { name: esc(s.name) })}</div>
+        <label class="field"><span>${t("ncc.kind")}</span><select id="nc-kind"><option value="">${t("ncc.pickKind")}</option>${NCC_KINDS.filter(k => !has || (k !== "opening" && k !== "prepaid")).map(k =>
+          `<option value="${k}"${k === f.kind ? " selected" : ""}>${t("ncc.do." + k)}</option>`).join("")}</select></label>
+        ${f.kind ? `<p class="muted small" data-nc-hint>${t("ncc.hint." + f.kind)}</p>` : ""}
+        ${nccMoney("nc-amount", "ncc.amount")}${f.kind === "refund" ? nccMethod() : ""}
+        ${atStart ? `<p class="small">${t("ncc.startDay", { date: fmtDate(s.started_on) })}</p>` : nccDate(s)}
+        ${nccText("nc-note", atStart ? "ncc.evidence" : f.kind === "refund" ? "ncc.note" : "ncc.reason", "note", 500, atStart ? "ncc.evidencePh" : "")}${nccSave("ncc.save")}</section>`;
+  }
+  function nccRowHtml(r) {
+    const n = Number(r.amount), f = nc.form, voiding = f && f.type === "void" && f.move === r.id && !nccPend(), bal = Number(r.so_du);
+    const can = isOwner() && !r.for_id && !r.da_bo;
+    return `<li class="nc-row${r.da_bo || r.for_id ? " voided" : ""}" data-nc-row="${r.id}">
+        <div class="card-top"><span><b>${esc((r.for_id ? t("ncc.voidPrefix") + " " : "") + t("ncc.k." + r.kind))}</b>${r.method ? " · " + t("pay.method." + r.method) : ""}${r.da_bo ? ` <span class="badge longAgo">${t("ncc.voided")}</span>` : ""}</span>
+          <b class="money${n < 0 ? " nc-minus" : ""}" data-nc-amount>${nccSigned(n)}</b></div>
+        <div class="card-top small"><span class="muted">${fmtDate(r.moved_on)}</span><span data-nc-after>${t(bal < 0 ? "ncc.afterAhead" : "ncc.after", { amount: money(Math.abs(bal)) })}</span></div>
+        ${r.note ? `<div class="small">${esc(r.note)}</div>` : ""}
+        <div class="small muted">${t("ncc.by", { at: tsText(r.created_at), who: esc(mxWho(r.created_by)) })}</div>
+        ${voiding ? `<div data-nc-form="void">${nccText("nc-reason", "ncc.voidReason", "reason", 500, "ncc.voidReasonPh")}<p class="muted small">${t("ncc.voidHint")}</p>
+            ${nccSave("ncc.voidSave")}</div>`
+          : can && r.lot_id ? `<div class="small muted">${t("ncc.fromStock")}</div>`
+          : can ? `<button type="button" class="link" data-nc-void="${r.id}"${nccLocked() || nc.loading ? " disabled" : ""}>${t("ncc.void")}</button>` : ""}</li>`;
+  }
+  function renderNcc() {
+    if (!D) return;   // đã rời phiên
+    const pm = nccPend(), s = nc.sel ? nccOf(nc.sel) : null, list = nc.list || [], own = isOwner(), dis = nccLocked() || nc.loading ? " disabled" : "";
+    const head = `${nc.notice ? `<p class="notice" role="status" data-nc-notice>${esc(nc.notice)}</p>` : ""}${nc.error ? `<p class="error small" role="alert" data-nc-error>${esc(nc.error)}</p>` : ""}${nc.loadErr ? `<p class="error small" role="alert" data-nc-loaderr>${esc(nc.loadErr)}</p>` : ""}
+      ${pm && (nc.list || !nc.loading) ? pendBarHtml(pm.scope && nc.rowsOf !== pm.scope.ncc ? Object.assign({}, pm, { scope: null }) : pm, nc.busy) : ""}`;
+    const showForm = nc.form && nc.form.sid === nc.sel && !pm && own;
+    let body;
+    if (!nc.list) body = nc.loading ? `<p class="muted small">${t("ncc.loading")}</p>` : `<button type="button" class="secondary" data-nc-reload>${t("ncc.reload")}</button>`;
+    else if (nc.sel) {
+      const rows = nc.rowsOf === nc.sel && nc.rows ? nc.rows.slice().reverse() : null;   // mới nhất lên đầu, số dư máy chủ tính theo ngày rồi thứ tự ghi
+      body = s ? `<button type="button" class="link" data-nc-back>${t("ncc.back")}</button>
+        <section class="block"><div class="card-top"><b class="card-name">${esc(s.name)}</b><b class="money nc-big" data-nc-debt>${nccDebt(Number(s.con_no))}</b></div>
+          ${s.phone ? `<div class="small">${esc(s.phone)}</div>` : ""}
+          <div class="small muted">${t("ncc.since", { date: fmtDate(s.started_on) })}${s.is_active ? "" : " · " + t("ncc.hidden")}</div>
+          ${Number(s.cho_gia) ? `<p class="small warn-text" data-nc-wait>${t("ncc.waitingLong", { n: s.cho_gia })}</p>` : ""}
+          ${own && !(showForm && nc.form.type !== "void") ? `<div class="nc-actions"><button type="button" class="primary" data-nc-open="pay"${dis}>${t("ncc.pay")}</button><button type="button" class="secondary" data-nc-open="add"${dis}>${t("ncc.more")}</button></div>` : ""}</section>
+        ${showForm && nc.form.type !== "void" ? nccFormHtml(s) : ""}
+        <section class="block"><div class="block-title">${t("ncc.ledger")}</div>
+          ${!rows ? `<p class="muted small">${t("ncc.loading")}</p>` : rows.length ? `<ul class="nc-rows" data-nc-rows>${rows.map(nccRowHtml).join("")}</ul>` : `<p class="muted small" data-nc-empty>${t("ncc.ledgerEmpty")}</p>`}</section>` : "";
+    } else {
+      const owe = list.reduce((x, y) => x + Math.max(0, Number(y.con_no)), 0), ahead = list.reduce((x, y) => x + Math.max(0, -Number(y.con_no)), 0), wait = list.reduce((x, y) => x + Number(y.cho_gia), 0);
+      body = `<section class="block"><div class="card-top"><span>${t("ncc.total")}</span><b class="money nc-big" data-nc-total>${money(owe)}</b></div>
+          ${ahead ? `<div class="small" data-nc-ahead>${t("ncc.totalAhead", { amount: money(ahead) })}</div>` : ""}
+          ${wait ? `<div class="small warn-text" data-nc-wait>${t("ncc.waitingLong", { n: wait })}</div>` : ""}</section>
+        ${showForm && nc.form.type === "new" ? nccFormHtml(null) : own ? `<button type="button" class="secondary nc-new" data-nc-open="new"${dis}>${t("ncc.addOpen")}</button>` : `<p class="muted small" data-nc-viewonly>${t("ncc.viewOnly")}</p>`}
+        ${list.length ? `<ul class="cards" data-nc-list>${list.map(x => `<li class="card"><button type="button" class="nc-item" data-nc-sel="${esc(x.id)}"><span class="card-top"><span class="card-name">${esc(x.name)}</span>
+            <b class="money">${nccDebt(Number(x.con_no))}</b></span>${Number(x.cho_gia) ? `<span class="small warn-text">${t("ncc.waiting", { n: x.cho_gia })}</span>` : ""}${x.is_active ? "" : `<span class="small muted">${t("ncc.hidden")}</span>`}</button></li>`).join("")}</ul>`
+          : `<p class="muted small" data-nc-empty>${t("ncc.empty")}</p>`}`;
+    }
+    $("ncc-body").innerHTML = head + body;
+    moneyIn("ncc-body");
+    if (nc.busy) $("ncc-body").querySelectorAll("[data-nc-form] input, [data-nc-form] select, [data-nc-form] button").forEach(el => { el.disabled = true; });
+  }
+  // Kiểm ô trước khi gửi (máy chủ kiểm lại y như vậy). Trả tên lời báo của ô sai đầu tiên, hoặc "".
+  function nccBad(f, s) {
+    const n = Number(f.amount), good = /^\d+$/.test(String(f.amount).trim()) && Number.isSafeInteger(n) && n < 1e12, note = f.note.trim();
+    if (f.type === "void") return f.reason.trim() ? "" : "reason";
+    if (f.type === "new") return !f.name.trim() ? "name" : !f.on || f.on > D.today ? "date" : f.amount !== "" && !good ? "amount0" : n > 0 && !note ? "evidence" : "";
+    if (f.type === "add" && !f.kind) return "kind";
+    if (!good || n <= 0) return "amount";
+    const atStart = f.kind === "opening" || f.kind === "prepaid", cash = f.type === "pay" || f.kind === "refund";
+    if (cash && !f.method) return "method";
+    if (!atStart && (!f.on || f.on > D.today || f.on < s.started_on)) return "date";
+    if (atStart && !note) return "evidence";
+    if (!cash && !note) return "reason";
+    return "";
+  }
+  function nccSubmit() {
+    const f = nc.form, s = nc.sel ? nccOf(nc.sel) : null;
+    if (!f || nccLocked() || f.sid !== nc.sel || (f.type !== "new" && !s)) return;
+    nc.notice = ""; nc.error = "";
+    if ($("nc-amount") && moneyStop($("nc-amount"))) return;
+    const bad = nccBad(f, s);
+    if (bad) { nc.error = t("ncc.need." + bad); renderNcc(); $("ncc-body").scrollIntoView({ block: "start" }); return; }
+    const note = f.note.trim() || null, n = Number(f.amount || 0), name = f.type === "new" ? f.name.trim() : s.name;
+    let fn, body, what, dup = null, view;
+    if (f.type === "new") {
+      fn = "hh86_ncc_them"; body = { p_op: f.op, p_name: name, p_phone: f.phone.trim() || null, p_started_on: f.on, p_opening: n, p_note: note };
+      what = t("ncc.done.new"); view = [["pend.v.amount", money(n)], ["pend.v.date", fmtDate(f.on)]];
+    } else if (f.type === "void") {
+      const r = (nc.rows || []).find(x => x.id === f.move); if (!r) return;
+      fn = "hh86_ncc_bo"; body = { p_op: f.op, p_move: r.id, p_reason: f.reason.trim() };
+      what = t("ncc.done.void", { what: t("ncc.k." + r.kind), amount: money(Math.abs(Number(r.amount))) }); view = [["pend.v.date", fmtDate(r.moved_on)], ["pend.v.reason", body.p_reason]];
+    } else if (f.kind === "opening" || f.kind === "prepaid") {
+      fn = "hh86_ncc_dau_ky"; body = { p_op: f.op, p_supplier: s.id, p_amount: f.kind === "opening" ? n : -n, p_note: note };
+      what = t("ncc.done." + f.kind, { amount: money(n) }); view = [];
+    } else {
+      const kind = f.type === "pay" ? "payment" : f.kind === "up" || f.kind === "down" ? "adjust" : f.kind, cash = kind === "payment" || kind === "refund";
+      fn = "hh86_ncc_ghi"; body = { p_op: f.op, p_supplier: s.id, p_kind: kind, p_amount: f.kind === "down" ? -n : n, p_on: f.on, p_method: cash ? f.method : null, p_note: note, p_dup_ok: false };
+      what = t("ncc.done." + (f.type === "pay" ? "pay" : f.kind), { amount: money(n) }); view = [["pend.v.date", fmtDate(f.on)]].concat(cash ? [["pend.v.method", t("pay.method." + f.method)]] : []);
+      if (cash) dup = { ok: "p_dup_ok", kind: "ncc_" + kind, amount: n, who: "ncc.who", name };
+    }
+    return PEND.ncc.run({ key: "ncc", dlg: "ncc", kind: "rpc", fn, body, need: NCC_NEED, dup, ctx: { name, what, sid: s ? s.id : null }, scope: s ? { ncc: s.id } : null,
+      view: [["ncc.who", name], ["pend.v.kind", what]].concat(view, note && f.type !== "void" ? [["pend.v.note", note]] : []) }, false);
+  }
+  PEND.ncc = {
+    async run(snap, resend) {
+      nc.busy = true; nc.error = ""; nc.notice = "";
+      const w = Object.assign(sent("ncc:" + snap.body.p_op, "", snap.body.p_op), { ncc: true }), mine = () => !!nc.form && nc.form.op === snap.body.p_op;
+      const ctx = snap.ctx, x = { name: ctx.name, what: ctx.what };
+      let status = "ok", msg = "", soft = true;   // soft: báo bằng ô xanh (đã ghi, hoặc người dùng tự chọn không ghi)
+      renderNcc();
+      try {
+        const res = await pendSend(snap, resend, () => state.screen === "ncc");
+        msg = t(res.repeat ? "ncc.savedRepeat" : "ncc.saved", x);
+        if (mine()) { nc.form = null; if (!ctx.sid && !nc.sel) nc.sel = res.supplier_id; }
+      } catch (er) {
+        if (er instanceof StaleSession) return;
+        const code = errCodeOf(er);
+        if (pend.ncc) { status = "unknown"; soft = false; msg = resend ? t("pend.stillUnknown") : t("ncc.unknown", x); }
+        else {
+          status = "failed"; soft = !!(er && er.hh86DupNo);
+          msg = er && er.hh86DupNo ? er.message : t(code === "HH86_NGHI_TRUNG" ? "ncc.dupClosed" : code === "HH86_REQUEST_CONFLICT" ? "ncc.conflict" : "ncc.failed", Object.assign({ reason: reason(er) }, x));
+          // Thất bại chắc chắn: giữ nội dung đã nhập, lần bấm sau là lần ghi mới. Chọn "Không ghi" hoặc mã đã ghi rồi thì đóng ô.
+          if (mine()) { if ((er && er.hh86DupNo) || code === "HH86_REQUEST_CONFLICT") nc.form = null; else nc.form = Object.assign(nc.form, { op: newReqId() }); }
+        }
+      } finally { nc.busy = false; }
+      const here = state.screen === "ncc", news = ended(w, status);
+      if (soft) nc.notice = msg; else nc.error = msg;
+      if (!here) { nc.carry = true; if (news) tellLate(null, msg, ctx.name, w); }
+      await loadNcc(status === "failed" ? "" : status);
+    },
+    async close() {
+      pendClear("ncc"); nc.form = null; nc.error = ""; nc.notice = "";
+      await loadNcc();
+      if (nc.list && !nccLocked() && !nc.notice) nc.notice = t("ncc.checkList");
+      if (state.screen === "ncc") renderNcc();
+    },
+  };
+  function onNccClick(e) {
+    const b = e.target.closest("button"); if (!b || b.disabled) return;
+    const go = sel => { nc.sel = sel; if (!nccLocked()) { nc.form = null; nc.notice = ""; nc.error = ""; } loadNcc(); window.scrollTo(0, 0); };
+    if (b.dataset.ncSel) return go(b.dataset.ncSel);
+    if (b.hasAttribute("data-nc-back")) return go(null);
+    if (b.hasAttribute("data-nc-reload")) return loadNcc();
+    if (nccLocked()) return;
+    if (b.hasAttribute("data-nc-save")) return nccSubmit();
+    const f = nc.form;
+    if (b.dataset.ncMethod && f) f.method = b.dataset.ncMethod;
+    else if (b.hasAttribute("data-nc-all") && f) { f.amount = String(nccOf(nc.sel).con_no); moneyHold(f, "nc-amount", ""); }
+    else {
+      nc.error = ""; nc.notice = "";
+      if (b.hasAttribute("data-nc-cancel")) nc.form = null;
+      else if (b.dataset.ncOpen) nc.form = nccForm(b.dataset.ncOpen);
+      else if (b.dataset.ncVoid) nc.form = nccForm("void", { move: Number(b.dataset.ncVoid) });
+    }
+    keepFocus(renderNcc);
+    if (b.dataset.ncOpen) { const el = $("ncc-body").querySelector("[data-nc-form] input, [data-nc-form] select"); if (el) el.focus(); }
+  }
+  function onNccInput(e) {
+    const f = nc.form, k = { "nc-name": "name", "nc-phone": "phone", "nc-on": "on", "nc-amount": "amount", "nc-note": "note", "nc-reason": "reason", "nc-kind": "kind" }[e.target.id];
+    if (!f || !k || nc.busy) return;
+    f[k] = e.target.value;
+    if (k === "kind" && e.type === "change") { f.method = ""; keepFocus(renderNcc); }
+    if (k === "amount" && $("nc-over")) $("nc-over").textContent = nccOverText(nccOf(nc.sel), f.amount);
+  }
+
   const hs = { from: null, to: null, table: "", actor: "", rows: null, loading: false, error: "", open: null };
   const has = key => M[key] !== undefined;
   const histTable = n => has("hist.table." + n) ? t("hist.table." + n) : n;
@@ -5784,6 +6031,10 @@
     $("monthly-back").addEventListener("click", () => show("report"));
     $("history-back").addEventListener("click", () => show("report"));
     $("opening-back").addEventListener("click", () => show("report"));
+    $("ncc-back").addEventListener("click", () => show("report"));
+    $("ncc-body").addEventListener("click", onNccClick);
+    $("ncc-body").addEventListener("input", onNccInput);
+    $("ncc-body").addEventListener("change", onNccInput);
     $("opening-body").addEventListener("click", onOpeningClick);
     $("opening-body").addEventListener("input", onOpeningInput);
     $("opening-body").addEventListener("change", onOpeningInput);

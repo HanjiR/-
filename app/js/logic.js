@@ -78,9 +78,9 @@
   const isMoneyInt = v => typeof v === "number" && Number.isSafeInteger(v);
   const isText = v => typeof v === "string" && v.trim() !== "";
   const FIELD_TYPES = {
-    uuid: ["id", "customer_id", "order_id", "payment_id", "owner_id", "created_by", "order_line_id", "adjustment_id", "reversal_id", "req_id"],
+    uuid: ["id", "customer_id", "order_id", "payment_id", "owner_id", "created_by", "order_line_id", "adjustment_id", "reversal_id", "req_id", "supplier_id"],
     int: ["category_id", "order_no", "grand_total", "goods_total", "surcharge_total", "discount_total", "amount", "goods_change", "surcharge_change", "surcharge_bp",
-      "shipping_cost", "cost", "manual_cycle_days", "pay_days"],
+      "shipping_cost", "cost", "manual_cycle_days", "pay_days", "con_no"],
     text: ["status", "code", "name", "group_code", "sku", "task_group", "action", "channel", "kind", "method"],
     time: ["contacted_at", "created_at", "paid_on", "delivered_at"],
     bool: ["repeat", "is_deposit", "is_active"],

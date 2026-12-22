@@ -1,6 +1,6 @@
 # Công nợ nhà cung cấp: thiết kế (chủ DUYỆT 22/12/2026)
 
-**N1 và N2 đã viết và thử trên máy chủ tạm, chưa chạy lên bản thử hay bản chính.** Chưa có màn hình (N3). Số trong ví dụ là số giả. "NCC" là xưởng giao hàng cho mình, sau này là nơi bán nguyên liệu.
+**N1, N2 và N3 đã viết và thử trên máy chủ tạm, chưa chạy lên bản thử hay bản chính.** N3 (màn hình, đối chiếu tuần) chờ Codex soát. Số trong ví dụ là số giả. "NCC" là xưởng giao hàng cho mình, sau này là nơi bán nguyên liệu.
 
 ## 1. Việc gì làm đổi nợ NCC
 
@@ -101,3 +101,15 @@ Quy tắc "nợ NCC = tổng các dòng trong sổ NCC" đã ghi vào `docs/quy-
 - **Giao thẳng rồi đưa về chưa giao:** vẫn nợ xưởng. Hàng chưa từng tới thì bỏ phần nhập, nợ tự giảm.
 
 **Rõ thêm từ kho bước 2:** giao thẳng mà xưởng giao thiếu hoặc ghi sai số thì số nhận của lô đổi theo, nên nợ NCC cũng đổi theo đúng số thật nhận.
+
+## N3: những điểm rõ thêm (làm xong 22/12/2026, chờ Codex soát)
+
+- **Vào màn NCC:** Báo cáo, nút **Nợ NCC**. Chủ ghi, kế toán chỉ xem, bán hàng và marketing không thấy nút.
+- **Tổng nợ** chỉ cộng những nơi mình đang nợ. Tiền trả trước ghi thành dòng riêng, không trừ vào tổng, để không che mất khoản phải trả.
+- **Sổ của từng NCC** xếp mới nhất ở trên; số dư sau mỗi dòng do máy chủ cộng theo ngày, rồi theo thứ tự ghi. Dòng bỏ và dòng gốc đều còn, gạch ngang.
+- **Ghi thêm** có sáu việc: mua hàng không qua kho, tăng nợ, giảm nợ, NCC trả lại tiền, nợ đầu kỳ, đầu kỳ đang trả trước. Hai việc cuối chỉ hiện khi NCC chưa có nợ đầu kỳ còn hiệu lực.
+- **Trả nhiều hơn số nợ** vẫn ghi được; app báo trước phần dư thành tiền trả trước.
+- **Nghi trùng:** cùng NCC, cùng ngày, cùng số tiền thì máy chủ hỏi lại.
+- **Đối chiếu tuần:** "Trả NCC" đã trừ tiền NCC trả lại, nên có thể là tiền vào. Bỏ một dòng trả tiền của tuần đã đối chiếu thì app báo số tuần đó đã thay đổi.
+- **Chưa có ở N3:** ô chọn NCC khi nhập lô (đi cùng màn hình kho); đổi tên, số điện thoại, ẩn NCC (máy chủ làm được, chưa có nút).
+- **Khi đưa lên:** chạy migration trước, app sau.

@@ -152,7 +152,7 @@ async function run(browser, role) {
   await pg.selectOption("#hist-actor", U2); await settle();
   ok(`${R} lọc người: gửi p_actor, còn 1 dòng`, calls[calls.length - 1].p_actor === U2 && (await lines()) === "4");
   await pg.selectOption("#hist-actor", ""); await settle();
-  ok(`${R} chọn loại việc: 30 loại + Mọi loại, nhãn tiếng Việt`, (await pg.$$eval("#hist-table option", o => o.length)) === 31 && ((await txt('#hist-table option[value="orders"]')) === "Đơn hàng"));
+  ok(`${R} chọn loại việc: 32 loại + Mọi loại, nhãn tiếng Việt`, (await pg.$$eval("#hist-table option", o => o.length)) === 33 && ((await txt('#hist-table option[value="orders"]')) === "Đơn hàng"));
   await pg.selectOption("#hist-table", "orders"); await settle();
   ok(`${R} lọc loại: gửi p_table, bỏ p_actor, còn 2 dòng`, calls[calls.length - 1].p_table === "orders" && !("p_actor" in calls[calls.length - 1]) && (await lines()) === "2,1");
   await pg.fill("#hist-from", today); await pg.dispatchEvent("#hist-from", "change"); await settle();

@@ -290,6 +290,41 @@ select t.ok('190 Mỗi lần ghi có đúng một dòng nhật ký', (select cou
 select t.ok('191 Sao lưu đủ dòng hai bảng', (select count(*) = 2 and bool_and((f ->> 'so_dong')::bigint = t.dem(f ->> 'bang')) from json_array_elements(public.hh86_sao_luu_xuat() -> 'fingerprint') f where f ->> 'bang' like 'supplier%'));
 select t.ok('192 Không tạo khoản nợ khách, khoản thu, chi phí nào', t.dem('payments') + t.dem('refunds') + t.dem('monthly_expenses') + t.dem('order_expenses') = 0);
 
+-- 10. N3: đối chiếu tiền tuần có dòng "Trả NCC" ---------------------------------------------------------------------------------------------
+-- W: thứ Hai cách đây ba tuần. Tiền ra = tiền đã trả trừ tiền NCC trả lại, theo ngày của dòng.
+\set W '(date_trunc(''week'', private.vn_today())::date - 21)'
+select t.as_user(:O);
+create temp table ncc3 (k text primary key, id uuid); grant all on ncc3 to authenticated;
+insert into ncc3 select 'a', (public.hh86_ncc_them(t.op(300), 'Xưởng tuần giả', null, private.vn_today() - 60, 9000000, 'Sổ giả') ->> 'supplier_id')::uuid;
+create temp table tuan0 as select w.* from public.hh86_tien_tuan(:W) w;
+create temp table tuan0s as select w.* from public.hh86_tien_tuan(:W + 7) w;
+select t.ok('200 Tuần chưa trả NCC: hai số bằng 0', (select supplier_transfer = 0 and supplier_cash = 0 from tuan0));
+create temp table lan3 as select public.hh86_ncc_ghi(t.op(301), id, 'payment', 1500000, :W, 'transfer') as r from ncc3;
+select t.runs('201 Trả thêm chuyển khoản, tiền mặt, NCC hoàn lại', format($$select public.hh86_ncc_ghi(t.op(302), %1$L, 'payment', 700000, %2$L::date + 6, 'transfer'), public.hh86_ncc_ghi(t.op(303), %1$L, 'payment', 400000, %2$L::date + 3, 'cash'),
+  public.hh86_ncc_ghi(t.op(304), %1$L, 'refund', 100000, %2$L::date + 3, 'cash'), public.hh86_ncc_ghi(t.op(305), %1$L, 'payment', 250000, %2$L::date + 7, 'cash'),
+  public.hh86_ncc_ghi(t.op(306), %1$L, 'goods', 5000000, %2$L::date + 2, null, 'Gia vị giả'), public.hh86_ncc_ghi(t.op(307), %1$L, 'adjust', -30000, %2$L::date + 2, null, 'Bớt giả')$$, (select id from ncc3), :W));
+select t.ok('202 Chuyển khoản ra 2.200.000 (cả thứ Hai và Chủ nhật), tiền mặt ra 400.000 − 100.000', (select supplier_transfer = 2200000 and supplier_cash = 300000 from public.hh86_tien_tuan(:W)));
+select t.ok('203 Thứ Hai tuần sau thuộc tuần sau', (select supplier_transfer = 0 and supplier_cash = 250000 from public.hh86_tien_tuan(:W + 7)));
+select t.ok('204 Nhận hàng, điều chỉnh, nợ đầu kỳ không phải tiền ra; các số cũ không đổi', (select (to_jsonb(w) - 'supplier_transfer' - 'supplier_cash') = (select to_jsonb(x) - 'supplier_transfer' - 'supplier_cash' from tuan0 x) from public.hh86_tien_tuan(:W) w));
+select t.blocked_with('205 Lưu số thực không trừ tiền trả NCC, không ghi chú: bị hỏi lý do', 'HH86_NOTE_REQUIRED', format($$insert into public.cash_checks (week_start, transfer_actual, cash_actual) values (%L, 0, 0)$$, :W));
+select t.runs('206 Số thực đã trừ tiền trả NCC: khớp, không cần ghi chú', format($$insert into public.cash_checks (week_start, transfer_actual, cash_actual, supplier_transfer_app) select %L, pay_transfer + deposit_transfer - refund_transfer - ship_transfer - 2200000, pay_cash + deposit_cash - refund_cash - ship_cash - 300000, 77 from public.hh86_tien_tuan(%L)$$, :W, :W));
+select t.ok('207 Máy chủ tự chụp hai số, không nhận số gửi lên', (select supplier_transfer_app = 2200000 and supplier_cash_app = 300000 from public.cash_checks where week_start = :W));
+select t.runs('208 Bỏ một dòng trả tiền', format($$select public.hh86_ncc_bo(t.op(308), %s, 'Ghi nhầm giả')$$, (select r -> 'dong' ->> 0 from lan3)));
+select t.ok('209 Tuần đó còn 700.000, tuần hiện tại không đổi', (select supplier_transfer = 700000 and supplier_cash = 300000 from public.hh86_tien_tuan(:W)) and (select supplier_transfer from public.hh86_tien_tuan(date_trunc('week', private.vn_today())::date)) >= 0);
+select t.ok('210 Lần đối chiếu đã lưu giữ số cũ', (select supplier_transfer_app = 2200000 from public.cash_checks where week_start = :W));
+select t.ok('211 Cộng mọi tuần khớp tổng tiền đã trả trong sổ', (select sum(w.supplier_transfer + w.supplier_cash) from generate_series(date_trunc('week', private.vn_today() - 70)::date, private.vn_today(), interval '7 days') g, lateral public.hh86_tien_tuan(g::date) w)
+  = (select -sum(amount) from public.supplier_moves where kind in ('payment', 'refund') and moved_on >= date_trunc('week', private.vn_today() - 70)::date));
+do $$ declare d json; begin
+  perform public.hh86_ncc_ghi(t.op(309), (select id from ncc3), 'payment', 700000, (select moved_on from public.supplier_moves where op_id = t.op(302)), 'transfer');
+  perform t.ok('212 Nghi trùng kèm chi tiết khoản cũ', false, 'không lỗi');
+exception when others then get stacked diagnostics d = pg_exception_detail;
+  perform t.ok('212 Nghi trùng kèm chi tiết khoản cũ: lúc ghi, số tiền dương, loại', sqlerrm = 'HH86_NGHI_TRUNG' and (d ->> 'at')::timestamptz is not null and (d ->> 'amount')::bigint = 700000 and d ->> 'kind' = 'payment', d::text); end $$;
+select t.as_user(:K);
+select t.ok('213 Kế toán xem được', (select supplier_transfer = 700000 from public.hh86_tien_tuan(:W)));
+select t.as_user(:A);
+select t.blocked_with('214 Bán hàng không xem được tiền tuần', 'HH86_FIELD_NOT_ALLOWED', $$select * from public.hh86_tien_tuan(current_date)$$);
+select t.as_admin();
+
 -- Kết quả -----------------------------------------------------------------------------------
 \pset pager off
 select n, case when ok then 'ĐẠT' else 'KHÔNG ĐẠT' end as ket_qua, name, detail from t.results order by n;
