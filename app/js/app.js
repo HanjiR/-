@@ -725,7 +725,8 @@
     return true;
   }
   const redone = w => { const x = lastSent.get(w.subject); return !!x && x.no > w.no && x.id !== w.id; };
-  const sentText = (w, msg) => !w || !redone(w) ? msg : w.status === "ok" ? t("late.past", { time: w.at, what: w.what }) : msg + " " + t("late.redone");
+  const pastOnly = w => !!w && w.status === "ok" && redone(w);   // câu "Lúc … đã ghi được": đã có giờ trong câu
+  const sentText = (w, msg) => !w || !redone(w) ? msg : pastOnly(w) ? t("late.past", { time: w.at, what: w.what }) : msg + " " + t("late.redone");
   // Hồ sơ và màn Hôm nay chỉ có một chỗ cho lời báo (slot.by: lời đang nằm đó là của lần gửi nào, về lúc nào). MỌI lần bỏ hay thay lời báo ở hai chỗ
   // đó phải qua đây: lời "chưa rõ" (trừ khi thay bằng kết quả của cùng mã), và lời về SAU lúc lần gửi w bắt đầu (người dùng chưa kịp thấy), chuyển
   // lên thanh, không mất. w: lần gửi sắp báo vào đó, nếu có.
@@ -736,7 +737,7 @@
   const older = (slot, w) => !!w && (redone(w) || !!(slot.notice && slot.by && (slot.by.w ? slot.by.w.no : slot.by.no) > w.no));
   function renderLate() {
     $("late").hidden = !lateList.length;
-    $("late").innerHTML = lateList.map((x, i) => `<div class="late-row"><p><span class="late-at">${esc(x.at)}</span> <b>${esc(t("late.who", { name: x.name }))}</b> ${esc(sentText(x.w, x.msg))}</p>
+    $("late").innerHTML = lateList.map((x, i) => `<div class="late-row"><p>${pastOnly(x.w) ? "" : `<span class="late-at">${esc(x.at)}</span> `}<b>${esc(t("late.who", { name: x.name }))}</b> ${esc(sentText(x.w, x.msg))}</p>
       <button type="button" class="secondary" data-late="${i}">${esc(t("late.seen"))}</button></div>`).join("");
   }
   // QUY TẮC (Codex 0ce183f..3f8d9da lỗi 2): thanh này ở lại tới khi bấm "Đã xem" và không vẽ lại theo số mới, nên KHÔNG BAO GIỜ nêu số nợ, tiền

@@ -335,11 +335,11 @@ async function muc6(browser) {
 const BAI = { 1: muc1, 2: muc2, 3: muc3, 4: muc4, 5: muc5, 6: muc6 };
 
 // ========== Codex soát 0ce183f..3f8d9da: 7 lỗi ==========
-// QUY TẮC LỜI BÁO (Codex e80de0e..8083164 lỗi 2, 22/12/2026; S5, T1, T2, T3 đổi kỳ vọng theo): mỗi lần gửi một dòng, có giờ, xếp theo lúc bắt đầu; chỉ
+// QUY TẮC LỜI BÁO (Codex e80de0e..8083164 lỗi 2, 22/12/2026; S5, T1, T2, T3 đổi kỳ vọng theo): mỗi lần gửi một dòng, có giờ (đúng một lần trong dòng), xếp theo lúc bắt đầu; chỉ
 // cùng mã lần ghi mới thay nhau. Lần cũ đã có lần làm sau: DA_LAM_SAU ở cuối dòng; "đã ghi" thì chỉ nói lúc mấy giờ, không nói trạng thái hiện tại.
 const DA_LAM_SAU = /Sau đó đã có lần làm khác, mời mở hồ sơ xem lại trạng thái hiện tại\.$/, GIO = /^\d\d:\d\d /, LUC = viec => new RegExp("Lúc \\d\\d:\\d\\d đã ghi được: " + viec);
 // d: các dòng trên thanh; can: từng dòng phải khớp mẫu nào, theo đúng thứ tự gửi. Chỉ dòng của lần gửi cuối (cuoi = true) được nói như trạng thái hiện tại.
-const dungThuTu = (d, can, cuoi) => d.length === can.length && d.every((x, i) => GIO.test(x) && can[i].test(x) && DA_LAM_SAU.test(x) === !(cuoi !== false && i === d.length - 1));
+const dungThuTu = (d, can, cuoi) => d.length === can.length && d.every((x, i) => GIO.test(x) !== /: Lúc \d\d:\d\d đã ghi được/.test(x) && can[i].test(x) && DA_LAM_SAU.test(x) === !(cuoi !== false && i === d.length - 1));
 const dong = pg => pg.$$eval("#late .late-row p", es => es.map(e => e.textContent.replace(/\s+/g, " ").trim()));
 // S1. Hai lần duyệt xen nhau: lượt tải lại của lần sau xong trước. Lời báo nào đúng khách nấy.
 const CHO_DUYET = [["p_an", "c3", 310000, TEN.c3], ["p_binh", "c4", 420000, "Bếp Thử Nghiệm"]];
