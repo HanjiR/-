@@ -2039,3 +2039,17 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
   - **Bài kiểm làm số đơn tự tăng nhảy:** bộ đếm không lùi khi hủy giao dịch. Số đơn (`order_no`) từ 179 lên 547, nên đơn thật đầu tiên sẽ là **#548**. Không ảnh hưởng tiền. **Đã đặt lại về #1 ngày 22/12/2026**, xem dòng dưới. Từ khi có dữ liệu thật thì không nên chạy bộ kiểm này trên bản chính nữa.
   - **Đặt lại bộ đếm số đơn (22/12/2026, chủ DUYỆT):** trong một lệnh: khóa bảng đơn, kiểm vẫn 0 đơn (có đơn thì tự dừng), rồi đặt `orders_order_no_seq` về 1. Kiểm sau khi đặt: bộ đếm ở 1 và chưa dùng, nên đơn thật đầu tiên là **#1**; 8 bộ đếm còn lại và 31/31 bảng giữ nguyên; vẫn 0 đơn.
   - **Điểm quay lại:** Version `0a905f4d` (`0a905f4d-dd91-4be6-a35d-64f8c13134e5`). Như bản thử: không quay lại riêng app để ghi tiền.
+
+### 22/12/2026, Giao diện máy tính (nhánh `claude/giao-dien-may-tinh`, tạo từ `5d9669c`; **chưa gộp, không triển khai, không đổi bảng, quyền, hàm máy chủ, `logic.js`**)
+
+- **Vì sao:** trên máy tính app chỉ là một cột hẹp như điện thoại. Chủ yêu cầu dùng tốt cả hai.
+- **Quyết định (22/12/2026):** chủ giao phiên soát xử lý các câu hỏi của bản đề xuất (`785524d`). Phiên soát đồng ý: làm theo bản nháp; thêm chữ tên cột vào `vi.js` (chỉ thêm); sửa lỗi hiển thị điện thoại bằng CSS, commit riêng. Thêm hai chỉnh: nút nhóm khách xuống dòng cho thấy đủ, danh sách đơn theo ngày ở Báo cáo canh cột, số canh phải.
+- **Đã làm:** từ 1200px trở lên có thanh mục bên trái, hồ sơ khách là cột bên phải cạnh danh sách, ô ghi tiền cạnh hồ sơ (vẫn khóa cả màn), Khách hàng dạng bảng, Nhập đơn và Hôm nay 2 cột, Báo cáo 2 đến 3 cột. Dưới 1200px giữ nguyên. Chi tiết và ảnh: `docs/giao-dien-may-tinh/README.md`.
+- **Lỗi tìm ra khi làm, đã sửa kèm bài thử trượt trên bản cũ:**
+  - Hồ sơ đang mở không vẽ lại khi dữ liệu tải lại, nên có thể còn số nợ cũ cạnh danh sách số mới.
+  - Máy chủ từ chối giao đơn trong lúc đã mở khách khác: lời báo nằm nhầm ở hồ sơ khách kia.
+  - Bấm "Khớp" mà không ghi được thì lời báo bị giấu (lỗi có sẵn, cả điện thoại). Chỉ sửa chỗ hiện lời báo, không đổi cách ghi.
+- **Lỗi hiển thị điện thoại đã sửa:** Nhập đơn tràn ngang 51px; khối "Lãi lỗ" ở Báo cáo dính chữ với số; Lịch sử thao tác tràn ngang 81px.
+- **Kiểm:** bài thử mới `scripts/thu_trinh_duyet_bo_cuc.cjs` 258/258 trên `0ce183f` (390, 1200, 1280, 1440, 1920px; 3 vai trò). Trên `9d47bce`: đủ 28 bộ trình duyệt và 14 bộ logic đều đạt, số mục các bộ cũ bằng bản gốc. Lượt chạy lại đủ bộ trên `0ce183f`: đang chạy. Điện thoại 390px so từng điểm ảnh cả trang với bản gốc (11 màn): 8 màn giống hệt, 3 màn khác chỉ do các lỗi hiển thị đã sửa (Nhập đơn, ô chọn khách mở trên màn Nhập đơn, Báo cáo).
+- **Chưa kiểm:** máy tính bảng và trình duyệt Safari thật (chỉ thử bằng Chromium); chưa thử trên bản thử vì chưa triển khai.
+- **Điểm quay lại:** `785524d` (app chưa đổi).
