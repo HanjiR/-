@@ -178,6 +178,18 @@ console.log("== E. Che khách");
   const T = `select json_build_object('no', (select sum(total_outstanding) from public.receivable_balances), 'hang', (select sum(goods_total) from public.orders), 'thu', (select sum(amount) from public.payments))::text`;
   ok("Bản che giữ nguyên số tiền", q(d, T) === q(d1, T)); ok("Bảng che ghi ngoài repo, đủ 3 khách", Object.keys(JSON.parse(fs.readFileSync(bc)).ma_kh).length === 3); }
 
+{ // Mục 6: nhiều khoản trả trước cùng ngày, rồi giao đơn không đủ dùng hết. Mã thu cố ý không theo thứ tự dòng.
+  const t = structuredClone(BASE), ma = ["Z9", "B2", "M5", "A1", "K3", "Y7", "C4", "X8"]; t.App_NoDauKy = t.App_NoDauKy.slice(0, 1); t.App_DonHang = [t.App_DonHang[0], "D1,KH-A,,22/11/2026,da_giao,CM-1,3,100000,50000,0,,,,,,GD-1"];
+  t.App_ThuTien = [t.App_ThuTien[0], ...ma.map((m, i) => `${m},thu,21/11/2026,KH-A,${100000 + i},${i % 2 ? "chuyen_khoan" : "tien_mat"},,,,,GD-5${i}`)];
+  const pt = { ...PT, tien_hang: 300000, gia_von: 150000, lai_gop: 150000, phai_thu: 0, da_thu: 800028, coc_con: 0, tra_truoc: 500028 };
+  const CAP = `select string_agg(p.amount || '>' || o.order_no || ':' || a.goods_part || '+' || a.surcharge_part, ' ' order by p.amount) from public.payment_allocations a join public.payments p on p.id = a.payment_id join public.receivables r on r.id = a.receivable_id join public.orders o on o.id = r.order_id`;
+  const kq = [[], ["--che"]].map(f => { const x = gen(t, pt, "--that", ...f), d = fresh(), z = psql(d, x.sql); return z.ok ? q(d, CAP) : x.out + z.err; });
+  ok("Trả trước cùng ngày: trừ theo thứ tự dòng sổ", kq[0] === "100000>1:100000+0 100001>1:100001+0 100002>1:99999+0", kq[0]);
+  ok("Bản che trừ đúng cùng các khoản như bản gốc", kq[1] === kq[0], kq[1]);
+  const x = gen(t, pt, "--that").sql, id = i => x.match(new RegExp(`insert into public.payments [^;]*?values \\('([^']+)'[^;]*, ${100000 + i}, `))[1];
+  sai("Máy chủ trừ khác khoản trả trước với mô hình (tổng vẫn đúng): không lưu", x.replaceAll(id(0), "ffffffff" + id(0).slice(8)).replace(/(insert into nhap_phan_bo values\n\(')ffffffff/, `$1${id(0).slice(0, 8)}`), "cặp khoản tiền");
+  sai("Đảo tiền giữa hai khoản trả trước, tổng nợ không đổi: không lưu", x.replace(new RegExp(`\\('${id(1)}', ('[^']+'), 100001, 0\\)`), `('${id(3)}', $1, 100001, 0)`), "cặp khoản tiền"); }
+
 console.log("== F. Xóa bản thử");
 { const xoa = fs.readFileSync(path.join(ROOT, "supabase/nhap-so/xoa_ban_thu.sql"), "utf8"), CO = "set hh86.xoa_ban_thu = 'DONG Y XOA BAN THU';\n";
   r = psql(d1, CO + xoa); ok("Không có tài khoản thử (như bản chính): dừng, không xóa", !r.ok && r.err.includes("HH86_XOA_KHONG_PHAI_BAN_THU") && q(d1, FP) === fp1, r.err);
@@ -215,7 +227,7 @@ console.log("== G. Sổ ngẫu nhiên: máy chủ so với mô hình, từng kho
     chay++; coc += T_count(t, "tru_coc"); if (B.final.tra_truoc > 0n) du++; if (B.final.thu_them > 0n) tt++;
     const x = psql(d, buildSql(B)); if (!x.err.includes("HH86_NHAP_THU_XONG_DA_HUY")) { hong++; if (hong < 3) console.log(x.err.slice(0, 500)); }
   }
-  ok(`${chay} sổ ngẫu nhiên khớp từng khoản (bỏ ${bo} sổ không hợp lệ; ${coc} lần trừ cọc, ${du} sổ có trả trước, ${tt} sổ có thu thêm)`, chay === N && !hong && coc > 0 && du > 0 && tt > 0, `hỏng ${hong}`);
+  ok(`${chay} sổ ngẫu nhiên khớp từng khoản nợ và từng cặp khoản tiền – khoản nợ (bỏ ${bo} sổ không hợp lệ; ${coc} lần trừ cọc, ${du} sổ có trả trước, ${tt} sổ có thu thêm)`, chay === N && !hong && coc > 0 && du > 0 && tt > 0, `hỏng ${hong}`);
   ok("Sau mọi lượt chạy thử: không để lại gì, bộ đếm không nhảy", q(d, FP) === fp0 && q(d, SEQ) === sq0); }
 function T_count(t, k) { return t.App_ThuTien.filter(x => x.includes("," + k + ",")).length; }
 console.log(`\nTỔNG: đạt ${dat}, trượt ${truot}`); process.exit(truot ? 1 : 0);

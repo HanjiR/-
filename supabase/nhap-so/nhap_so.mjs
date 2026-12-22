@@ -121,6 +121,9 @@ export function uid(kind, code) {
   const h = crypto.createHash("sha256").update(`hh86-nhap-so:${kind}:${code}`).digest("hex");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
+// Mã khoản tiền bắt đầu bằng số dòng trong tab: máy chủ trừ tiền trả trước theo paid_on, created_at, rồi id; nhập trong một giao dịch thì
+// created_at bằng nhau, nên id quyết định. Nhờ vậy cùng ngày thì theo thứ tự dòng sổ, ở bản gốc và bản che như nhau.
+const uidTien = r => r._d.toString(16).padStart(8, "0") + uid("thu", r.ma_thu).slice(8);
 
 // ---------------------------------------------------------------- Một giao dịch bị chép thành hai dòng
 // Nhập trùng một khoản thu không làm lệch tiền hàng, giá vốn, lãi, có khi không lệch cả phải thu (dư thành tiền trả trước).
@@ -232,7 +235,7 @@ export function buildBook(T, { today = vnToday(), checkDate = null, batDau = nul
       if (r.loai === "coc" && o && o.trang_thai === "da_giao" && r.ngay > o.ngay_giao) at(t, r, "cọc cho đơn đã giao trước đó: ghi là thu");
     }
     trongSo(t, r, "ngay");
-    events.push({ kind: r.loai, date: r.ngay, r, o, id: uid("thu", r.ma_thu), seq: r._d });
+    events.push({ kind: r.loai, date: r.ngay, r, o, id: uidTien(r), seq: r._d });
   });
   T.App_NoDauKy.forEach(r => {
     const t = "App_NoDauKy";
@@ -248,9 +251,9 @@ export function buildBook(T, { today = vnToday(), checkDate = null, batDau = nul
   events.sort((a, b) => cmp(a.date, b.date) || RANK[a.kind] - RANK[b.kind] || a.seq - b.seq);
 
   // Mô hình độc lập: cùng luật trừ tiền của máy chủ (đơn được chỉ định trước, rồi nợ cũ nhất).
-  const recs = [], payments = [], deposits = new Map(), luuY = [];
+  const recs = [], payments = [], deposits = new Map(), luuY = [], phanBo = new Map();   // phanBo: "khoản tiền|khoản nợ" -> đã trừ
   const openOf = c => recs.filter(x => x.cust === c && x.g + x.s > 0n);
-  const take = (cust, amount, orderId, row) => {
+  const take = (payId, cust, amount, orderId, row) => {
     let left = amount;
     while (left > 0n) {
       const list = openOf(cust);
@@ -265,12 +268,14 @@ export function buildBook(T, { today = vnToday(), checkDate = null, batDau = nul
       }
       const total = b.g + b.s, x = min(left, total), s = min((x * b.s) / total, b.s);
       b.g -= x - s; b.s -= s; left -= x;
+      const k = `${payId}|${b.ref}`, pb = phanBo.get(k) || { pay: payId, ref: b.ref, g: 0n, s: 0n };
+      pb.g += x - s; pb.s += s; phanBo.set(k, pb);
     }
     return left;
   };
   const credit = cust => {   // khoản nợ mới: tiền trả trước tự trừ, khoản thu cũ trước
-    payments.filter(p => p.cust === cust && p.left > 0n).sort((a, b) => cmp(a.date, b.date) || cmp(a.id, b.id))
-      .forEach(p => { p.left = take(cust, p.left, p.orderId, p.row); });
+    payments.filter(p => p.cust === cust && p.left > 0n).sort((a, b) => cmp(a.date, b.date) || a.row._d - b.row._d)
+      .forEach(p => { p.left = take(p.id, cust, p.left, p.orderId, p.row); });
   };
   const debtOf = c => openOf(c).reduce((n, x) => n + x.g + x.s, 0n);
   const totals = () => {
@@ -292,7 +297,7 @@ export function buildBook(T, { today = vnToday(), checkDate = null, batDau = nul
       const p = { id: e.id, cust: e.r.ma_kh, date: e.date, amount: e.r.so_tien, orderId: e.o && e.o.id, row: e.r };
       const no = e.o ? recs.find(x => x.orderId === e.o.id) : null;
       if (no && p.amount > no.g + no.s) luuY.push(`App_ThuTien dòng ${e.r._d}: ${e.r.so_tien} đ cho ${e.o.code} nhưng đơn này lúc đó chỉ còn nợ ${no.g + no.s} đ, phần dư trừ nợ khác hoặc thành tiền trả trước`);
-      p.left = take(p.cust, p.amount, p.orderId, e.r); payments.push(p);
+      p.left = take(p.id, p.cust, p.amount, p.orderId, e.r); payments.push(p);
     } else if (e.kind === "coc") deposits.set(e.r.ma_thu, { id: e.id, cust: e.r.ma_kh, amount: e.r.so_tien, left: e.r.so_tien, o: e.o });
     else {
       const d = deposits.get(e.r.ma_coc);
@@ -306,13 +311,13 @@ export function buildBook(T, { today = vnToday(), checkDate = null, batDau = nul
         }
       }
       e.dep = d; const oid = (e.o || d.o || {}).id;
-      take(d.cust, e.r.so_tien, oid, e.r); d.left -= e.r.so_tien;
+      take(d.id, d.cust, e.r.so_tien, oid, e.r); d.left -= e.r.so_tien;
     }
     if (checkDate && e.date <= checkDate) { checkAfter = i; atCheck = totals(); }
   });
   const sorted = [...orders.values()].sort((a, b) => cmp(a.day, b.day) || a.row._d - b.row._d);
   sorted.forEach((o, i) => { o.no = i + 1; });
-  return { T, groups, custs, prods, orders: sorted, events, recs, payments, deposits, final: totals(), checkDate, checkAfter, atCheck, today, luuY };
+  return { T, groups, custs, prods, orders: sorted, events, recs, payments, deposits, final: totals(), checkDate, checkAfter, atCheck, today, luuY, phanBo };
 }
 
 // ---------------------------------------------------------------- Che tên khách, số điện thoại, ghi chú (nhập thử lên bản thử)
@@ -435,13 +440,15 @@ end $nhap$;`);
   });
   p(`insert into nhap_so_lieu values ('cuoi', (${SO_MAY_CHU}));`);
 
-  p(`-- 6. Đối chiếu máy chủ với mô hình độc lập: từng khoản nợ, từng giá vốn, từng khoản cọc, rồi tổng`);
+  p(`-- 6. Đối chiếu máy chủ với mô hình độc lập: từng khoản nợ, từng giá vốn, từng khoản cọc, từng cặp khoản tiền – khoản nợ, rồi tổng`);
   p(`create temp table nhap_no (loai text, ref uuid, phat_sinh date, han date, hang bigint, thu_them bigint) on commit drop;`);
   if (B.recs.length) p(`insert into nhap_no values\n${B.recs.map(r => `(${lit(r.kind)}, ${lit(r.ref)}, ${lit(r.arisen)}, ${lit(r.due)}, ${r.g}, ${r.s})`).join(",\n")};`);
   p(`create temp table nhap_dong (id uuid, tien bigint, von bigint) on commit drop;`);
   if (B.orders.length) p(`insert into nhap_dong values\n${B.orders.flatMap(o => o.lines.map(l => `(${lit(l.id)}, ${l.amount}, ${l.cost})`)).join(",\n")};`);
   p(`create temp table nhap_coc (id uuid, con bigint) on commit drop;`);
   if (B.deposits.size) p(`insert into nhap_coc values\n${[...B.deposits.values()].map(d => `(${lit(d.id)}, ${d.left})`).join(",\n")};`);
+  p(`create temp table nhap_phan_bo (tien uuid, no uuid, hang bigint, thu_them bigint) on commit drop;`);
+  if (B.phanBo.size) p(`insert into nhap_phan_bo values\n${[...B.phanBo.values()].map(x => `(${lit(x.pay)}, ${lit(x.ref)}, ${x.g}, ${x.s})`).join(",\n")};`);
   p(`do $nhap$
 declare n int; m json; k text; mau json; moc_ text;
 begin
@@ -454,6 +461,10 @@ begin
   if n > 0 then raise exception 'HH86_NHAP_LECH: % dòng đơn khác tiền hàng hoặc giá vốn', n; end if;
   select count(*) into n from nhap_coc e left join public.deposits_held h on h.payment_id = e.id where coalesce(h.held, 0) <> e.con;
   if n > 0 then raise exception 'HH86_NHAP_LECH: % khoản cọc khác số còn giữ', n; end if;
+  select count(*) into n from nhap_phan_bo e full join (select a.payment_id, coalesce(r.order_id, r.req_id) as no, sum(a.goods_part)::bigint as hang, sum(a.surcharge_part)::bigint as thu_them
+      from public.payment_allocations a join public.receivables r on r.id = a.receivable_id group by 1, 2) a on a.payment_id = e.tien and a.no = e.no
+   where e.tien is null or a.payment_id is null or (a.hang, a.thu_them) is distinct from (e.hang, e.thu_them);
+  if n > 0 then raise exception 'HH86_NHAP_LECH: % cặp khoản tiền – khoản nợ khác mô hình', n; end if;
   foreach moc_ in array array[${B.checkDate ? "'chot', " : ""}'cuoi'] loop
     mau := case moc_ when 'cuoi' then ${jsonLit(B.final)}::json else ${B.atCheck ? jsonLit(B.atCheck) : "'{}'"}::json end;
     select so into m from nhap_so_lieu where moc = moc_;

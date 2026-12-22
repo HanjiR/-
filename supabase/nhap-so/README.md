@@ -61,7 +61,7 @@ Vì vậy `nguon` phải là mã giao dịch hoặc số dòng riêng của từ
 
 **Trừ cọc (`tru_coc`) ngày cũ cũng chưa nhập được:** máy chủ luôn ghi ngày trừ là ngày nhập, app sẽ hiện sai ngày. Chỉ nhận `tru_coc` có `ngay` là đúng ngày tạo và chạy tệp. Dòng cũ để riêng, chờ chủ quyết.
 
-Cùng một ngày, máy chủ ghi theo thứ tự: cọc, giao đơn, thu tiền, trừ cọc.
+Cùng một ngày, máy chủ ghi theo thứ tự: cọc, giao đơn, thu tiền, trừ cọc. Cùng ngày, cùng loại thì theo **thứ tự dòng trong tab**, ở bản gốc và bản che như nhau.
 
 ## Số PTKD chốt (tệp JSON ngoài repo, ví dụ số giả)
 
