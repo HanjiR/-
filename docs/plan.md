@@ -66,7 +66,7 @@ Sổ mới chỉ ghi được một phần nhỏ thực tế. Phần lớn thôn
 | Hướng công nghệ | **Phương án C** (chủ đồng ý hướng đi, 03/12/2026) |
 | Chỗ chạy app | **Chưa chốt.** Chủ tự mở trang chính thức để kiểm giá và điều khoản (mục 1.4). Chưa dùng Vercel Pro |
 | AI | Dùng API AI trả phí. **Trần chi phí: 100.000đ/tháng**, tăng sau nếu cần. Nhà cung cấp AI được chọn ở Bước 4, sau khi thử 20 đoạn chat mẫu. Che số điện thoại trước khi gửi cho AI |
-| Cách chuyển dữ liệu | **Cách (b): chuyển hẳn tại một ngày chốt.** Chủ tự lập danh sách công nợ đầu kỳ từ sao kê, Zalo và phiếu giao (mục 5) |
+| Cách chuyển dữ liệu | **Đổi 22/12/2026:** nhập cả lịch sử đơn và thu tiền từ đầu sổ, máy chủ tự tính, đối chiếu số PTKD chốt 18/12/2026; nợ trước khi có sổ vẫn là nợ đầu kỳ (mục 5). Trước đó: cách (b), chuyển hẳn tại một ngày chốt |
 | Mốc xem lại hướng đi | Sau Bước 2: nếu trong 2 tuần chủ không dùng app mỗi ngày thì **dừng và xem lại hướng** (mục 7) |
 | Tài khoản và khóa bí mật | Chủ tự tạo tài khoản Supabase (và Cloudflare) ở Bước 0, có hướng dẫn từng bước. **Không dán khóa bí mật (key) vào chat** (xem mục 1.6) |
 | Quyền của nhân viên | Thấy công nợ của khách mình phụ trách. Khoản thu do nhân viên ghi phải chờ chủ xác nhận. Không thấy giá vốn, không thấy tổng nợ của công ty |
@@ -448,58 +448,35 @@ Kết quả có nút **"Tạo đơn nháp"** để chuyển thẳng thành đơn
 
 ---
 
-## 5. Chạy song song và chuyển dữ liệu: hai cách để chủ chọn
+## 5. Chuyển dữ liệu: nhập cả lịch sử đơn và thu tiền từ đầu sổ, máy chủ tự tính, rồi đối chiếu
 
-**Thực tế cần tính đến:** Sổ cũ không còn được cập nhật đều (mới có 3 khách và 18 giao dịch). Vì vậy so app với Sổ **không chứng minh được app đúng**. Phải đối chiếu với **bằng chứng bên ngoài**:
-- Sao kê ngân hàng.
-- Tin nhắn Zalo có số tiền.
-- Phiếu giao hàng hoặc hóa đơn.
-- Xác nhận số dư nợ trực tiếp từ khách.
+**Quyết định mới (22/12/2026, chủ DUYỆT), thay cách (b) "chuyển hẳn tại ngày chốt" đã chọn 03/12/2026.** Nội dung cũ (cách (a), cách (b)) xem lịch sử git của file này trước ngày 22/12/2026.
 
-**Chủ đã chọn cách (b)** (03/12/2026). Cách (a) được giữ lại bên dưới chỉ để tham khảo.
+**Đổi gì:**
+- **Trước:** chỉ nhập công nợ đầu kỳ tại ngày chốt; lịch sử mua chỉ để tính chu kỳ tái mua, không tính nợ.
+- **Nay:** nhập **toàn bộ đơn và thu tiền từ đầu sổ (21–24/11/2026)** với ngày gốc. Máy chủ tự tính tiền hàng, giá vốn, lãi gộp, phải thu. Rồi đối chiếu với số PTKD chốt ngày 18/12/2026.
+- **Nợ có từ trước khi có sổ** vẫn nhập là **nợ đầu kỳ**, mỗi khoản có nguồn bằng chứng như cũ.
+- Số PTKD chốt là số thật: **không ghi vào repo**, chỉ nằm trong tệp đối chiếu ngoài repo.
 
-Dù với cách nào, **Sổ cũ chỉ được đọc**: app không ghi vào Sổ, không sửa, không xóa dòng nào.
+**Nguồn dữ liệu** (tab mới do Dot điền, xuất CSV, **không bao giờ đưa vào repo**): `App_NhomKhach`, `App_KhachHang`, `App_SanPham`, `App_NoDauKy`, `App_DonHang`, `App_ThuTien`. Cột, kiểu dữ liệu và cách chạy: `supabase/nhap-so/README.md`. Sổ cũ vẫn **chỉ đọc**.
 
-### Cách (a): Thí điểm 10–20 khách, ghi cả hai nơi trong 2 tuần
+**Quy tắc nhập:**
+1. **Chèn bằng quyền máy chủ, không tắt chốt nào của bảng đơn** (chủ chọn). Đơn đi đúng đường: nháp → xác nhận → đã giao; khoản nợ, phân bổ tiền, giá vốn do các quy tắc sẵn có của máy chủ tính. **Không đổi migration, không đổi app.**
+2. **Ngày giao, ngày thu, ngày phát sinh nợ là ngày gốc.** Riêng **giờ xác nhận giao là lúc nhập** (chủ chọn, vì không tắt chốt). Hệ quả: phiếu giao và mục "đã giao" trong dòng thời gian của đơn cũ hiện ngày nhập; công nợ, hạn trả, tháng tính lãi vẫn theo ngày giao gốc.
+3. **Thứ tự bắt buộc:** nợ đầu kỳ, rồi cọc / giao đơn / thu tiền / trừ cọc theo ngày. Máy chủ phân bổ tiền ngay lúc ghi và không xếp lại, nên sai thứ tự là sai đơn nào đã trả.
+4. **Giá vốn ghi theo từng dòng đơn.** Giá vốn khác mặc định (theo lô) ghi kèm tên lô và **không thành giá vốn riêng của khách**: đơn mới sau khi nhập dùng giá vốn mặc định của sản phẩm (chủ chọn).
+5. **Thu thêm ghi rõ từng đơn**, không thu thì ghi 0; để trống thì từ chối, không tự lấy 4,5%.
+6. **Tất cả trong một giao dịch.** Số máy chủ tính lệch số kịch bản tính độc lập, hoặc lệch số PTKD, thì hủy hết. Đã có dữ liệu thì không nhập lần hai.
+7. **Đơn nhập coi như chủ đã duyệt lãi**, như đơn chủ tự ghi, để không dồn vào Chờ duyệt.
 
-**Làm thế nào:**
-- Chọn 10–20 khách. Vì tổng số khách sỉ dưới 20, gần như là toàn bộ khách sỉ.
-- Mỗi đơn, mỗi khoản thu đều ghi cả vào app và vào Sổ.
-- Cuối mỗi tuần, so ba nguồn với nhau: app, Sổ, và bằng chứng ngoài (sao kê, Zalo).
+**Chờ kênh PTKD, chưa viết:** trả hàng, hoàn tiền, cước hoàn (máy chủ đang đặt ngày hôm nay cho các loại này; có thì phải bàn riêng); và phải thu PTKD chốt **đã gồm nợ đầu kỳ hay chưa** (chưa trả lời thì bài đối chiếu báo "chưa kết luận" và không cho nhập thật).
 
-**Ưu điểm:**
-- Có hai sổ độc lập để bắt lỗi của nhau.
-- Nếu app có lỗi thì vẫn còn Sổ.
-- Dễ tin số liệu của app hơn.
-
-**Nhược điểm:**
-- Phải nhập đôi suốt 2 tuần, đúng điều chủ muốn bỏ.
-- Chính việc nhập đôi lại sinh lỗi: quên ghi ở một bên, gây lệch giả.
-- Sổ đang không được cập nhật đều, nên phải bắt đầu ghi Sổ nghiêm túc trở lại.
-
-### Cách (b) — ĐÃ CHỌN: Chuyển hẳn tại một ngày chốt, rồi đối chiếu với bằng chứng ngoài
-
-**Làm thế nào:**
-1. Chọn một **ngày chốt**.
-2. Chủ lập **danh sách công nợ đầu kỳ** tại ngày chốt, cho từng khách, từ ba nguồn: **sao kê ngân hàng, tin nhắn Zalo và phiếu giao**. Khoản nào cũng ghi rõ đến từ nguồn nào. App có màn hình nhập danh sách này: mỗi khoản phải điền nguồn bằng chứng, để trống thì app không cho lưu.
-3. ~~Khoản nào không có bằng chứng thì nhập với trạng thái "cần kiểm tra" và **không cộng vào tổng**.~~ **Đổi 21/12/2026 (chủ DUYỆT bản gọn):** khoản chưa có bằng chứng thì **không nhập vào app**, giữ ở Sheet cho tới khi có bằng chứng. App không có trạng thái "cần kiểm tra"; khoản đã nhập tính và bị trừ tiền thu như khoản nợ thường.
-4. Nhập lịch sử mua (từ Sổ và trí nhớ của chủ) chỉ để tính chu kỳ tái mua, không dùng để tính nợ.
-5. Từ ngày chốt trở đi, **chỉ ghi vào app**.
-6. Mỗi tuần, đối chiếu "tiền đã thu" trong app với sao kê ngân hàng, và đối chiếu số dư nợ với khách khi nhắc nợ.
-
-**Ưu điểm:**
-- Ghi một lần, đúng mục tiêu ban đầu.
-- Đối chiếu với bằng chứng thật nên chắc chắn hơn đối chiếu với Sổ.
-- Ở quy mô dưới 20 khách, lập số dư đầu kỳ chỉ mất vài giờ.
-
-**Nhược điểm:**
-- Không có sổ dự phòng: nếu app lỗi ngay những ngày đầu, phải dựa vào sao kê và tin nhắn để dựng lại.
-- Cần dành vài giờ để lập số dư đầu kỳ.
-- Phụ thuộc vào việc sao lưu và khôi phục phải chạy tốt (xem mục 6).
-
-**Cách giảm rủi ro cho (b):** chỉ chốt sau khi Bước 0 đã qua phép thử khôi phục sao lưu. Trong 2 tuần đầu, giữ thêm một bản xuất hằng ngày sang file chỉ chủ xem được.
-
-**Chủ đã chốt: cách (b).** Ngày chốt cụ thể sẽ do chủ chọn khi Bước 1 sẵn sàng, sau khi phép thử khôi phục sao lưu ở Bước 0 đã đạt.
+**Thứ tự làm, mỗi bước chủ duyệt riêng:**
+1. Viết kịch bản nhập, bài đối chiếu, bài thử bằng dữ liệu giả trên cụm PostgreSQL tạm. Codex soát.
+2. **Bản thử:** sao lưu, xóa sạch dữ liệu giả (giữ tài khoản chủ, cài đặt, loại chi phí), tắt 2 tài khoản thử, nhập thử bằng **tên khách và số điện thoại đã che**, giữ nguyên số tiền. Chủ đồng ý 22/12/2026; **chưa làm**. Đây là ngoại lệ duy nhất của quy tắc "bản thử chỉ có dữ liệu giả": không có tên, số điện thoại, ghi chú thật.
+3. Đối chiếu với số PTKD chốt, sửa tab nếu lệch, làm lại bước 2 đến khi khớp.
+4. **Bản chính:** nhập thật khi chủ duyệt. Sao lưu trước và sau. Dữ liệu đã vào bản chính thì không xóa.
+5. Từ đó trở đi chỉ ghi vào app. Mỗi tuần đối chiếu tiền đã thu với sao kê, và số dư nợ với khách khi nhắc nợ. Khớp với Sổ **chưa chứng minh Sổ đúng**: vẫn cần sao kê, Zalo, phiếu giao.
 
 ---
 
@@ -671,12 +648,12 @@ Làm và kiểm từng điểm khi tạo project chính thức (việc tạo pro
 
 **Bước 1 — Nhắc công nợ và nhắc tái mua cho khách sỉ, với dữ liệu thật**
 
-- 1a. Chủ chọn **ngày chốt**.
+- 1a. ~~Chủ chọn **ngày chốt**.~~ **Đổi 22/12/2026:** nhập cả lịch sử đơn và thu tiền theo mục 5, đối chiếu với số PTKD chốt.
   - Nhập danh sách khách: ghép cột từ tab Khách hàng của Sổ sang app, chủ duyệt bảng ghép cột.
   - Nhập **danh sách công nợ đầu kỳ** do chủ lập. Mỗi khoản ghi rõ nguồn: sao kê, Zalo hoặc phiếu giao.
   - Từ ngày chốt trở đi, chỉ ghi vào app.
 - 1b. Màn hình Hôm nay phần nhắc nợ, với các nút Đã nhắc, Hẹn ngày trả, Ghi thu (trừ vào khoản cũ nhất trước).
-- 1c. Nhập lịch sử mua, tính chu kỳ, hiện danh sách khách đến kỳ tái mua và khách lâu chưa mua. Chủ sửa được chu kỳ của từng khách và mặc định của từng nhóm.
+- 1c. Từ lịch sử đơn đã nhập ở 1a (đổi 22/12/2026), tính chu kỳ, hiện danh sách khách đến kỳ tái mua và khách lâu chưa mua. Chủ sửa được chu kỳ của từng khách và mặc định của từng nhóm.
 - 1d. Hồ sơ khách bản gọn.
 - Đếm lại số khách sỉ và số đơn thật, cập nhật vào bảng quy mô ở mục 0.
 - Thử khôi phục sao lưu lần hai, lần này với dữ liệu thật.
@@ -852,7 +829,7 @@ Việc cần làm:
 
 **Đã chốt (03/12/2026):**
 - Đồng ý hướng phương án C. Bước 0 chỉ bắt đầu sau khi chủ duyệt lại bản kế hoạch này.
-- Cách chuyển dữ liệu: **(b)**, chuyển hẳn tại ngày chốt. Chủ tự lập công nợ đầu kỳ từ sao kê, Zalo và phiếu giao.
+- ~~Cách chuyển dữ liệu: **(b)**, chuyển hẳn tại ngày chốt. Chủ tự lập công nợ đầu kỳ từ sao kê, Zalo và phiếu giao.~~ **Đổi 22/12/2026:** nhập cả lịch sử từ đầu sổ (mục 5).
 - Mốc xem lại hướng đi sau Bước 2 (mục 7).
 - Trần chi phí AI **100.000đ/tháng**, báo động khi dùng tới 80%.
 - Bước 0 thử cả hai cách chạy app (mục 1.5), ưu tiên cách đơn giản, ít phần cần bảo trì.
@@ -1699,6 +1676,7 @@ Việc cần làm:
       - **Mục 1 (một lần gửi có cả bớt và thêm cùng dòng, cùng đơn giá):** hai yêu cầu Sửa ghi sai gửi trong cùng một giao dịch được coi là một lần gửi; duyệt chung một lệnh thì kết quả tùy thứ tự Postgres chọn (ví dụ Codex: 2 kg × 100.000, đã giảm 40.000, bớt 1 kg và thêm 1 kg: 180.000 hoặc 173.333). Máy chủ nay từ chối lệnh duyệt như vậy: `HH86_ADJUST_GROUP_ORDER` (có câu báo tiếng Việt). Chọn cách này vì gọn nhất: app không bao giờ gửi như vậy (Sửa ghi sai cùng giá chỉ tạo một bản ghi; đổi giá thì bớt ở giá cũ, thêm ở giá mới), nên app không bị chặn nhầm. Bài thử VD7a (mã cũ duyệt, ra 180.000) và VD7b (đổi giá cả dòng như app: vẫn duyệt được, nợ 180.000).
       - **Mục 2 (từ chối không khóa dòng đơn):** chỉ khi trạng thái mới là "đã duyệt" mới khóa dòng đơn và cấp giờ lớn hơn giờ duyệt đã lưu; từ chối dùng giờ thông thường, không chờ khóa. Bài thử đồng thời TC.01–02: chủ duyệt yêu cầu trả A và còn giữ giao dịch, kế toán từ chối yêu cầu trả B cùng đơn (chờ khóa tối đa 1 giây): mã cũ lỗi hết giờ chờ, nay chạy ngay.
 **Việc để làm sau:**
+- (ghi 22/12/2026, hệ quả của việc chủ chọn không tắt chốt khi nhập lịch sử) **Phiếu giao và dòng thời gian của đơn cũ hiện ngày nhập, không phải ngày giao gốc** (`delivered_at` là giờ máy chủ ghi). Tiền, hạn trả, tháng tính lãi vẫn đúng ngày gốc. Cách sửa sau, chỉ ở app: khi ngày của `delivered_at` khác `delivery_on` thì hiện `delivery_on`. Đến khi sửa: không gửi lại phiếu của đơn cũ cho khách.
 - (ghi 22/12/2026, chủ giao **làm sau**) **Bài kiểm chạy trên bản chính không được làm nhảy bộ đếm số đơn.** Hủy giao dịch không lùi bộ đếm (`orders_order_no_seq`), nên mỗi lượt 27 tệp SQL làm số đơn nhảy khoảng 180 số. **Đến khi sửa xong: không chạy bộ kiểm có tạo đơn trên bản chính**, chỉ chạy trên bản thử hoặc cụm tạm. Không dùng cách đặt lại bộ đếm sau khi kiểm khi đã có đơn thật: có thể trùng số với đơn vừa tạo.
 - (ghi 22/12/2026, chủ giao **làm sau**) **Sửa bài thử `supabase/tests/so_du_luc_mo_kiem_thu.sql` để trừ dữ liệu có sẵn thay vì giả định bảng trống.** Mục 06, 21 và 30 đếm cả bảng (`t.dem`), nên trượt trên project đã có khoản thu, trừ cọc hoặc hoàn tiền (bản thử: trượt 06 và 30). Cách sửa đã thử bằng bản sao tạm, đạt 45/45: ghi số dòng có sẵn lúc bắt đầu, `t.dem` trả số dòng tăng thêm.
 - (ghi 22/12/2026, chủ bảo **để sau**) **Bản thử chưa áp `20261221100000_thu_hoi_maintain.sql`** (bản chính đã có). Đến khi áp, `quyen_maintain_kiem_thu.sql` trượt 3/4 mục trên bản thử là đúng dự kiến.
@@ -1744,7 +1722,7 @@ Việc cần làm:
 - (ghi 15/12/2026, chủ bảo **chỉ ghi, không sửa**) Lệch 0,5 đồng ở giá vốn âm (làm tròn nửa đồng khi giá vốn của phần bớt là số âm). (Bổ sung 17/12/2026, Codex soát `3f471f7`: lệch làm tròn giá vốn phần trả hàng có thể cộng dồn theo số lần trả, ví dụ giá vốn 100.001 đ/kg, 2 kg, trả hai lần 0,5 kg: app 100.000, máy chủ 100.002, lệch 2 đ.)
 
 **Còn chờ chủ quyết:**
-1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
+1. ~~**Ngày chốt chuyển dữ liệu: chưa chốt.**~~ **Thay 22/12/2026** bằng nhập cả lịch sử (mục 5). Còn chờ kênh PTKD: sổ có trả hàng / hoàn tiền / cước hoàn không; phải thu chốt 18/12/2026 đã gồm nợ đầu kỳ chưa.
 2. Chỗ chạy app chính thức: chủ đã tự kiểm giá, điều khoản (báo 05/12/2026). Còn chờ chủ nói chốt chính thức Cloudflare Workers (cách 2) cho dữ liệu thật.
 3. Khoản thu thêm: chờ cơ quan thuế xác nhận tên gọi chính thức và cách kê khai; chờ xác nhận có tính vào doanh thu không (hiện N/A).
 4. File mẫu S1a-HKD chính thức, cần có trước Bước 5.
