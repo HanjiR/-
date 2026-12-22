@@ -1,0 +1,83 @@
+# Công nợ nhà cung cấp: thiết kế (CHỜ CHỦ DUYỆT, 22/12/2026)
+
+Chưa tạo bảng, chưa viết mã. Số trong ví dụ là số giả. "NCC" là xưởng giao hàng cho mình, sau này là nơi bán nguyên liệu.
+
+## 1. Việc gì làm đổi nợ NCC
+
+**Còn nợ NCC = nợ đầu kỳ + hàng đã nhận − hàng trả lại − tiền đã trả ± điều chỉnh.** Số âm là mình đang trả trước.
+
+| Việc | Nợ NCC |
+|---|---|
+| Nhập lô, chọn NCC | Tăng: số lượng × giá lô |
+| Giao thẳng từ xưởng cho khách (kho bước 2) | Tăng như nhập lô |
+| Nhận hàng của sản phẩm chưa bật kho | Tăng, ghi tay số tiền và ghi chú. **Sau này nguyên liệu cũng đi đường này** |
+| Trả hàng cho xưởng | Giảm: số lượng × giá đúng lô đó |
+| Sửa giá lô, bỏ lần nhập | Tự chỉnh theo phần chênh |
+| Trả tiền NCC; NCC hoàn tiền lại | Giảm; tăng |
+| NCC bớt tiền, tính thêm | Điều chỉnh, bắt buộc lý do |
+| Tồn đầu kho, đếm kho, chuyển loại, hỏng, biếu, mẫu, vay, trả hàng vay | **Không đổi** |
+| Khách trả hàng, hủy đơn, đưa về chưa giao | **Không đổi**, kể cả đơn giao thẳng; chỉ giảm khi mình thật sự trả hàng cho xưởng |
+
+Ví dụ: nhập 10 kg giá 400.000 đ, nợ 4.000.000 đ. Trả lại 2 kg lỗi, còn 3.200.000 đ. Trả tiền 2.000.000 đ, còn 1.200.000 đ.
+
+- **Lô chưa có giá** thì chưa tính được nợ. App hiện "1 lô chờ giá" cạnh số nợ, không coi là 0 đồng. Điền giá xong thì nợ tự tăng.
+- **Giá lô phải là giá xưởng tính cho mình.** Tiền xe trả cho người khác thì ghi chi phí như hiện nay, không cộng vào giá lô.
+- **Trả hết một lô thì nợ của lô đó về đúng 0**, không lệch đồng lẻ do làm tròn.
+
+## 2. Nợ đầu kỳ, không tính hai lần
+
+Mỗi NCC có một **ngày bắt đầu** và một số **nợ đầu kỳ**: số còn nợ tính đến hết ngày hôm trước, kèm ghi chú bằng chứng. Không nợ thì ghi 0; đang trả trước thì ghi số âm. Anh tự nhập, công cụ không tự chép từ Sheet.
+
+- **Tồn đầu kho không bao giờ tạo nợ.** Hàng cũ chưa trả tiền đã nằm trong nợ đầu kỳ.
+- Lô có ngày nhập **trước** ngày bắt đầu không tạo nợ; từ ngày đó trở đi thì có. Tiền trả cũng vậy: trước ngày bắt đầu thì app không nhận.
+- Trả xưởng hàng thuộc tồn đầu: app hỏi NCC nào rồi giảm nợ của NCC đó.
+
+## 3. Trả tiền NCC
+
+- **Trả một phần, trả trước đều được.** Trừ vào tổng nợ của NCC, không phải chọn từng lô. Trả dư thì lần nhập sau tự trừ.
+- **Bấm hai lần chỉ ghi một dòng**, như khoản thu của khách. Cùng NCC, cùng ngày, cùng số tiền thì app hỏi lại "có phải khoản khác không".
+- **Ghi sai thì "Bỏ dòng"**, có lý do; dòng cũ vẫn giữ. Không sửa, không xóa.
+
+**Tách hẳn khỏi khách hàng:** bảng riêng, không đụng khoản phải thu, khoản thu, cọc.
+
+**Không trừ lãi hai lần:** lãi đã trừ giá vốn khi bán, nên trả tiền NCC **không vào lãi**. App nhắc ngay ở ô trả tiền: đừng ghi khoản này vào Chi phí tháng. Tiền NCC bớt cho mình cũng không tự vào lãi; muốn lãi đúng thì sửa giá vốn.
+
+**Có vào tiền ra:** đối chiếu tiền tuần thêm dòng "Trả NCC" (tiền mặt, chuyển khoản). Không thêm thì số app và số ngân hàng lệch nhau.
+
+## 4. Bảng, quyền, nguyên liệu sau này
+
+**Hai bảng mới**, sao lưu từ 35 lên 37 bảng:
+- **Nhà cung cấp:** tên, số điện thoại (không bắt buộc), ngày bắt đầu, đang dùng hay ẩn.
+- **Sổ NCC:** mỗi việc ở mục 1 là một dòng: NCC, ngày, loại, số tiền cộng hoặc trừ, lô nếu có, tiền mặt hay chuyển khoản, ghi chú, người ghi.
+
+Bảng lô thêm một ô "NCC". Dòng nợ do máy chủ ghi **cùng lúc** với lần nhập, trả hàng hay sửa giá: được cả hai hoặc không gì cả.
+
+**Nguyên liệu:** sổ NCC chỉ cần biết nợ ai, bao nhiêu, vì sao; không bắt buộc có lô thành phẩm. Ngay bây giờ ghi tay được tiền mua thịt, gia vị. Sau này có kho nguyên liệu thì chỉ nối thêm một nguồn, không làm lại sổ. Lượt này **không** làm kho nguyên liệu và sản xuất. Lưu ý: tiền nguyên liệu ghi ở đây **chưa vào lãi** cho đến khi có giá vốn sản xuất.
+
+## 5. Màn hình (điện thoại trước)
+
+| Việc | Thao tác |
+|---|---|
+| Xem nợ | Mục **NCC**: tổng nợ, rồi từng NCC với số còn nợ; chạm vào xem các dòng và số dư sau mỗi dòng |
+| Nhập lô | Như thiết kế kho, thêm ô NCC, điền sẵn NCC lần trước |
+| Trả tiền | Chạm NCC, **Trả tiền**, số tiền (có nút "Trả hết"), tiền mặt hay chuyển khoản, Lưu |
+| Ghi nợ tay, điều chỉnh | Trong NCC, nút **Ghi thêm**, số tiền, lý do, Lưu |
+
+## 6. Chia bước
+
+| Bước | Làm | Bài thử chính |
+|---|---|---|
+| N1 | Hai bảng, quyền, sao lưu; nợ đầu kỳ, ghi tay, trả tiền, bỏ dòng | Nợ = tổng các dòng; bấm hai lần, hai người cùng ghi; bán hàng không xem được |
+| N2 | Nối với kho: nhập, giao thẳng, trả xưởng, sửa giá, bỏ lần ghi | Từng dòng của bảng mục 1; chuỗi ngẫu nhiên so với cách tính độc lập; **nợ khách, thu, lãi không đổi một đồng** |
+| N3 | Màn NCC; dòng "Trả NCC" ở đối chiếu tuần | Điện thoại 390px; tiền ra khớp tổng tiền đã trả |
+
+## Anh cần chọn
+
+1. **Làm lúc nào?** Đề xuất: **sau kho bước 2, trước màn hình kho**. Lúc đó giao thẳng từ xưởng đã có, và màn nhập lô có ô NCC ngay từ đầu.
+2. **Trả tiền trừ vào đâu?** Đề xuất: **trừ vào tổng nợ của NCC**. Cách kia là chọn từng lô để trả: chi tiết hơn nhưng nhiều thao tác.
+3. **Ai xem, ai ghi?** Đề xuất: **chỉ anh ghi; kế toán xem; bán hàng và marketing không thấy gì**, vì số nợ làm lộ giá vốn.
+4. **Nợ đầu kỳ ghi thế nào?** Đề xuất: **mỗi NCC một số tổng** kèm ghi chú bằng chứng. Cách kia là ghi từng lần nhập cũ.
+5. **Hạn trả tiền NCC?** Đề xuất: **chưa làm**. Nếu xưởng có hẹn ngày trả thì anh nói, em thêm phần nhắc.
+6. **Hàng vay mà sau đó trả bằng tiền?** Đề xuất: **thêm nút "Chuyển vay thành mua"** ở N2: hết nợ hàng, thành nợ tiền theo giá anh nhập.
+
+Nếu anh duyệt, em ghi thêm quy tắc "nợ NCC = tổng các dòng trong sổ NCC; không vào lãi, không lẫn với nợ khách" vào `docs/quy-tac-so-lieu.md`.
