@@ -535,7 +535,7 @@
   // ---------- Hồ sơ khách ----------
   const sheetState = { customerId: null, confirmDeliver: null, notice: "", busy: false };
   function openCustomer(id, notice) {
-    if (sheetState.customerId !== id) { sheetState.tlShown = 0; sheetState.profitOpen = null; }
+    if (sheetState.customerId !== id) { sheetState.tlShown = 0; sheetState.profitOpen = null; $("sheet-body").scrollTop = 0; }
     sheetState.customerId = id; sheetState.confirmDeliver = null; sheetState.notice = notice || "";
     renderSheet();
     $("sheet").hidden = false;
@@ -771,6 +771,18 @@
       <div class="block-title section">${t("profile.payments")}</div>
       <ul class="pay-list">${c.payments.length ? c.payments.map(p => p.release ? releaseRow(c, p) : p.refund ? refundRow(c, p) : `<li class="${p.status === "rejected" ? "rejected" : ""}"><span>${t("profile.paymentRow", { date: fmtDate(p.date), method: t("pay.method." + p.method) })}${p.deposit ? " · " + t("dep.label") + orderNoText(c, p.orderId) : ""}${p.status === "pending" ? ` · <i>${t("profile.paymentPending")}</i>` : p.status === "rejected" ? ` · <i>${t("profile.paymentRejected")}</i>` : ""}</span><b class="money">${money(p.amount)}</b></li>`).join("")
         : `<li class="muted small">${t("profile.paymentsEmpty")}</li>`}</ul>`;
+  }
+  // Dữ liệu vừa đổi: vẽ lại hồ sơ đang mở theo số mới (22/12/2026: ở máy tính hồ sơ mở cùng danh sách, không được để hai bên hai số).
+  // Giữ lời báo, chỗ đang cuộn và ghi chú "Lệch" đang gõ dở. Khách không còn trong dữ liệu mới thì đóng hồ sơ, không để số cũ.
+  function refreshSheet() {
+    if ($("sheet").hidden || !sheetState.customerId) return;
+    if (!findCustomer(sheetState.customerId)) { $("sheet").hidden = true; return; }
+    const body = $("sheet-body"), top = body.scrollTop, old = body.querySelector(".bcheck-note");
+    const typing = old && document.activeElement === old ? [old.selectionStart, old.selectionEnd] : null;
+    renderSheet();
+    const now = body.querySelector(".bcheck-note");
+    if (old && now) { now.value = old.value; if (typing) { now.focus(); now.setSelectionRange(typing[0], typing[1]); } }
+    body.scrollTop = top;
   }
   // Codex a4e581a mục 2 (17/12/2026): tải lại sau khi ghi mà thất bại (ví dụ dữ liệu chưa đủ) thì số trên màn hình là số CŨ,
   // trước lần ghi. Trả false; ẩn mọi số cũ (màn chính và các bảng mở lên, trừ thông báo "đã lưu"), báo "Đã ghi, nhưng chưa tải lại được
@@ -1150,7 +1162,7 @@
       D = N;
       if (staleData) { staleData = false; document.body.classList.remove("stale-data"); }
       $("data-error").hidden = true;
-      renderFilters(); renderCustomers();
+      renderFilters(); renderCustomers(); refreshSheet();
       if (state.screen === "today") renderToday();
       if (state.screen === "report") renderReport();
       if (state.screen === "recon") renderReconBalance();
@@ -1320,6 +1332,7 @@
       await addContact({ customer_id: id, task_group: group, action: "reminded", channel: "call" });
       todayState.open = null;
       todayState.notice = D.hideDays ? t("today.remindedDone", { name: c.name, d: D.hideDays }) : t("today.remindedDoneZero", { name: c.name });
+      if (sheetState.customerId === id) refreshSheet();   // hồ sơ khách này đang mở bên cạnh: phần liên hệ có dòng vừa ghi
     } catch (er) { todayState.notice = t("contact.failed", { reason: reason(er) }); }
     finally { state.busy = false; }
     renderToday();
@@ -1403,7 +1416,7 @@
     }
   }
   function afterContactSaved(id) {
-    if (!$("sheet").hidden && sheetState.customerId === id) renderSheet();
+    if (sheetState.customerId === id) refreshSheet();
     if (state.screen === "today") renderToday();
   }
   function contactHistory(c) {
@@ -1732,9 +1745,8 @@
         total: money(o2.total), due: fmtDate(o2.due) }) + depositDeliverNote(o.id));
     } catch (er) {
       sheetState.busy = false;
-      sheetState.confirmDeliver = null;
-      sheetState.notice = t("history.deliverFailed", { reason: reason(er) });
-      renderSheet();
+      // Báo đúng trên hồ sơ của khách có đơn đó: ở máy tính có thể đã mở khách khác trong lúc chờ (thành công cũng mở lại như vậy).
+      openCustomer(c.id, t("history.deliverFailed", { reason: reason(er) }));
     }
   }
 
