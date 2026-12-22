@@ -43,13 +43,13 @@ Kế hoạch và quyết định: `docs/plan.md` mục 5 (22/12/2026). **Chưa c
 |---|---|---|
 | `ma_thu`, `ma_kh` | mã | Có |
 | `loai` | `thu` / `coc` / `tru_coc` | Có |
-| `ngay` | ngày | Có |
+| `ngay` | ngày; `tru_coc` chỉ nhận ngày chạy tệp (xem dưới) | Có |
 | `so_tien` | số nguyên > 0 | Có |
 | `hinh_thuc` | `tien_mat` / `chuyen_khoan` | Có, trừ `tru_coc` để trống |
 | `ma_don` | mã; trống = trừ nợ cũ nhất. `thu`, `tru_coc`: đơn phải **đã giao** tính đến `ngay`; tiền nhận trước khi giao thì ghi `coc`. Phải ghi rõ khi: (1) khách có nhiều khoản nợ cùng ngày mà tiền không đủ trả hết; (2) `tru_coc` của khoản cọc **đã gắn đơn**: máy chủ hiểu trống là trừ vào đơn của khoản cọc, nên chỉ được để trống khi khách chỉ còn nợ đúng đơn đó | Tùy ca |
 | `ma_coc` | `ma_thu` của khoản cọc | Có nếu `tru_coc` |
 | `chung_tu`, `ghi_chu` | chữ | Không |
-| `nguon` | chữ | Có |
+| `nguon` | chữ: mã giao dịch hoặc số dòng trong Sổ, **riêng cho từng khoản** | Có |
 
 **Chép trùng một khoản tiền.** Hai dòng cùng khách và số tiền:
 - cùng cả ngày, loại, và trùng `chung_tu` hoặc `nguon`: từ chối;
@@ -76,6 +76,8 @@ Cùng một ngày, máy chủ ghi theo thứ tự: cọc, giao đơn, thu tiền
   - Ba số này phải lấy từ sao kê hoặc sổ, **không cộng lại từ chính tab App_ThuTien**, thì mới phát hiện được dòng chép trùng.
 - `sai_so`: số đồng được phép lệch (số PTKD làm tròn đến 10.000 đ thì ghi `5000`).
 - Phải thu của máy chủ **gồm cả khoản thu thêm** chưa thu.
+
+- Dòng **sau** `den_ngay` không có số PTKD để so, chỉ được so với mô hình. `den_ngay` càng sát ngày nhập càng tốt.
 
 ## Cách chạy
 
