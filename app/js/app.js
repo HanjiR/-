@@ -2353,8 +2353,12 @@
       }
       if (!done.length && st === "failed") {
         newOformIds();
-        of.error = t("oform.failed", { reason: reason(er) });
-        await reloadAll({ status: st, error: er }); renderOform(); return;
+        const msg = of.error = t("oform.failed", { reason: reason(er) }), mode = of.mode, no1 = o ? o.no : "";
+        await reloadAll({ status: st, error: er });
+        // Codex 0ce183f..3f8d9da lỗi 6: trong lúc tải đã đóng tấm (hoặc mở tấm của khách khác): không vẽ lại tấm đang mở, chỉ báo.
+        if (of.no !== no) return tell(cid, msg, { name, key: "tam:" + no, late: t("late.ofOrder", { no: no1, msg }) });
+        if (of.mode === mode) readOformInputs();   // nội dung gõ thêm trong lúc tải
+        of.error = msg; renderOform(); return;
       }
       // Codex 0514ca9..2316084 lỗi 4, 9 (18/12/2026): đã ghi một phần hoặc chưa rõ thì KHÔNG lưu lại trên ô cũ (ô cũ còn phần đã ghi,
       // lưu lại sẽ ghi lần nữa). Khóa ô, tải lại từ máy chủ, đóng ô; tải được thì mở lại ô bằng dữ liệu máy chủ (dòng đã thêm có ID

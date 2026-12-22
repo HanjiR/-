@@ -439,6 +439,23 @@ BAI.S4 = async browser => {
     ok("S4 ô đang mở: đang chờ đối chiếu thì khóa; tải lại được thì mở khóa, giữ nguyên khách, số đang gõ, mã, số dư lúc mở", khoa1 && o.luu && o.mo && o.kh === "c2" && o.so === "61000" && o.ma === t0.ma && o.soDu === t0.soDu, [khoa1, t0, o]); await pg.close();
   });
 };
+// S6. Sửa đơn của khách A không được, đang tải lại thì đóng tấm, mở tấm sửa đơn của khách B và gõ: tấm của B giữ nguyên.
+BAI.S6 = async browser => {
+  for (const [w, h] of [[1440, 900], [390, 844]]) await thu("S6 " + w, async () => {
+    const giu = khoa(); let hong = false; const pg = await mo(browser, PORT, w, h, { nut: async (bang, pt) => { if (bang === "orders" && pt === "PATCH") { hong = true; return TU_CHOI; } if (hong && bang === "contacts" && pt === "GET") await giu.p; } });
+    const moTam = async id => { await vaoKhach(pg, id); await pg.click("#sheet [data-oedit]"); };
+    const giao = () => pg.evaluate(() => ({ dau: document.getElementById("oform-body") ? document.getElementById("oform-body").innerText.slice(0, 160) : "", ck: (document.getElementById("oedit-discount") || {}).value, ngay: (document.getElementById("oedit-date") || {}).value, tro: document.activeElement.id, mo: !document.getElementById("oform").hidden, loi: (document.querySelector("#oform .error") || {}).textContent || "" }));
+    await moTam("c3"); await pg.fill("#oedit-discount", "50000"); await pg.click("#oform-save"); await pg.waitForTimeout(400); await pg.click("#oform [data-oclose]"); if (w < 1200) await pg.click("#sheet [data-close]");
+    await moTam("c6"); await pg.fill("#oedit-date", "2027-01-20"); await pg.fill("#oedit-discount", "12000"); const t0 = await giao(); giu.mo(); await pg.waitForTimeout(700); const t1 = await giao(), d = await dong(pg);
+    ok(`S6 ${w}: tấm của khách đang sửa giữ nguyên nội dung đang gõ và con trỏ`, t0.mo && JSON.stringify(t0) === JSON.stringify(t1), [t0, t1]);
+    ok(`S6 ${w}: lời báo hỏng nằm trên thanh, đúng khách, đúng đơn`, d.length === 1 && d[0].includes(TEN.c3) && /Đơn #205/.test(d[0]) && /Chưa lưu được/.test(d[0]), d);
+    ok(`S6 ${w}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+  await thu("S6 cùng tấm", async () => {   // vẫn ở tấm đó: báo ngay trong tấm, giữ nội dung đã gõ
+    const pg = await mo(browser, PORT, 1440, 900, { nut: (bang, pt) => bang === "orders" && pt === "PATCH" ? TU_CHOI : null }); await vaoKhach(pg, "c3"); await pg.click("#sheet [data-oedit]"); await pg.fill("#oedit-discount", "50000"); await pg.click("#oform-save"); await pg.waitForSelector("#oform .error");
+    ok("S6 cùng tấm: báo trong tấm, giữ số đã gõ, lưu lại được, không có thanh", /Chưa lưu được/.test(await pg.innerText("#oform .error")) && await pg.inputValue("#oedit-discount") === "50000" && await pg.isEnabled("#oform-save") && !(await dong(pg)).length); await pg.close();
+  });
+};
 // S5. Hai khoản của cùng một khách cùng hỏng: hai dòng, dòng nào nêu số tiền của khoản đó. Cùng một việc làm lại thì chỉ còn kết quả mới nhất.
 BAI.S5 = async browser => {
   for (const [w, h] of [[1440, 900], [390, 844]]) await thu("S5 " + w, async () => {
