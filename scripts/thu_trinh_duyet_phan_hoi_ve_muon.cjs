@@ -553,6 +553,32 @@ BAI.T2 = async browser => {
     ok(`T2 ${w} ${ten} ${roi}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
   });
 };
+// T3. Sửa đơn không được, đang tải lại: nút Lưu vẫn khóa khi tấm vẽ lại; đóng tấm rồi mở lại và lưu được thì lời báo hỏng cũ không thay "Đã sửa đơn".
+BAI.T3 = async browser => {
+  const dung = async (w, h, them) => { const g = [khoa(), khoa()], x = { g, gui: 0, doc: 0 }; x.pg = await mo(browser, PORT, w, h, { nut: async (bang, pt) => {
+    if (bang === "orders" && pt === "PATCH") return x.gui++ ? null : TU_CHOI; if (x.gui && pt === "GET" && bang === "contacts" && x.doc < 2) await g[x.doc++].p; if (them && x.gui && pt === "GET" && x.hong) return { status: 500 }; } }); return x; };
+  const moTam = async (pg, w) => { await pg.click("#sheet [data-oedit]"); await pg.waitForSelector("#oedit-discount"); };
+  for (const [w, h] of [[1440, 900], [390, 844]]) await thu("T3 còn trong tấm " + w, async () => {
+    const x = await dung(w, h), pg = x.pg; await vaoKhach(pg, "c3"); await moTam(pg); await pg.fill("#oedit-discount", "50000"); await pg.click("#oform-save"); await pg.waitForTimeout(400);
+    const sp = await pg.$eval("#oedit-add", e => [...e.options].map(o => o.value).filter(Boolean)[0]); await pg.selectOption("#oedit-add", sp); await pg.waitForTimeout(100);
+    const khoa1 = await pg.isDisabled("#oform-save"); await pg.evaluate(() => document.getElementById("oform-body").requestSubmit()); await pg.waitForTimeout(200); const gui1 = x.gui;
+    ok(`T3 ${w}: đang tải lại thì nút Lưu khóa, kể cả khi tấm vẽ lại và khi bấm Enter`, khoa1 && gui1 === 1, [khoa1, gui1]);
+    x.g[0].mo(); await pg.waitForTimeout(600); const loi = await pg.locator("#oform .error").allInnerTexts();
+    ok(`T3 ${w}: tải xong thì báo trong tấm, mở khóa, giữ số đang gõ và sản phẩm đang chọn`, /Chưa lưu được/.test(loi.join()) && await pg.isEnabled("#oform-save") && await pg.inputValue("#oedit-discount") === "50.000" && await pg.inputValue("#oedit-add") === sp, loi);
+    x.g[1].mo(); await pg.click("#oform-save"); await pg.waitForTimeout(700); const n = await pg.locator("#sheet .notice").allInnerTexts();
+    ok(`T3 ${w}: lưu lại được thì báo đã sửa đơn, không còn lời báo hỏng nào`, x.gui === 2 && /Đã sửa đơn #205/.test(n.join()) && !(await dong(pg)).length, [x.gui, n, await dong(pg)]); ok(`T3 ${w}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+  for (const [w, h] of [[1440, 900], [390, 844]]) for (const ve of [[1, 0], [0, 1]]) await thu(`T3 đóng rồi mở lại ${w} ${ve}`, async () => {
+    const x = await dung(w, h), pg = x.pg; await vaoKhach(pg, "c3"); await moTam(pg); await pg.fill("#oedit-discount", "50000"); await pg.click("#oform-save"); await pg.waitForTimeout(400); await pg.click("#oform [data-oclose]");
+    await moTam(pg); await pg.fill("#oedit-discount", "50000"); await pg.click("#oform-save"); await pg.waitForTimeout(400);
+    for (const i of ve) { x.g[i].mo(); await pg.waitForTimeout(600); } const n = (await pg.locator("#sheet .notice").allInnerTexts()).join(), d = await dong(pg);
+    ok(`T3 đóng rồi mở lại ${w}, thứ tự ${ve}: báo đã sửa đơn, không có dòng nào nói chưa lưu được`, x.gui === 2 && /Đã sửa đơn #205/.test(n) && !/Chưa/.test(n + d.join()), [x.gui, n, d]); await pg.close();
+  });
+  await thu("T3 tải lại hỏng", async () => {   // tải lại cũng hỏng: tấm không kẹt
+    const x = await dung(1440, 900, true), pg = x.pg; x.hong = true; await vaoKhach(pg, "c3"); await moTam(pg); await pg.fill("#oedit-discount", "50000"); await pg.click("#oform-save"); await pg.waitForTimeout(300); x.g[0].mo(); await cho(pg, () => !document.getElementById("data-error").hidden); await pg.waitForTimeout(300);
+    ok("T3 tải lại hỏng: nút Lưu mở khóa, tấm báo chưa lưu được", !(await pg.$eval("#oform-save", e => e.disabled)) && /Chưa lưu được/.test(await pg.locator("#oform .error").allTextContents().then(a => a.join()))); await pg.close();
+  });
+};
 
 (async () => {
   const may = taoMay(); await new Promise(r => may.listen(PORT, r));

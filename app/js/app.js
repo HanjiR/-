@@ -1994,7 +1994,7 @@
   function openOform(mode, c, o, from) {
     // Còn lần ghi chưa rõ của đơn này (hủy giao, trả hàng, chi phí đơn): hiện lại ô đã khóa với đúng nội dung đã gửi, không mở ô mới.
     pendDrop("oform");   // ô cũ đã đóng: bản chụp của nó không còn (không khôi phục)
-    Object.assign(of, { mode, orderId: o.id, customerId: c.id, busy: false, locked: false, error: "", from: null, pendKey: null, no: of.no + 1 });
+    Object.assign(of, { mode, orderId: o.id, customerId: c.id, busy: false, wait: false, locked: false, error: "", from: null, pendKey: null, no: of.no + 1 });
     if (mode === "edit") {
       of.deliveryOn = o.deliveryOn || "";
       of.lines = o.lines.map(l => ({ id: l.id, sku: l.sku, qty: l.qty, price: l.price, source: "keep", removed: false, orig: { qty: l.qty, price: l.price } }));
@@ -2028,11 +2028,15 @@
     $("oform").hidden = false;
   }
   function closeOform() { $("oform").hidden = true; of.mode = null; of.pendKey = null; of.no++; }
+  // of.wait: lưu không được, đang tải lại (Codex 3f8d9da..e80de0e lỗi 3): nút Lưu khóa tới khi báo xong, kể cả khi tấm vẽ lại; vẫn gõ và đóng được.
+  // Việc của tấm (begin): cùng đơn, cùng loại, cùng dòng hàng. Sửa đơn, ngày giao, phí giao: lần lưu sau thay lần trước; còn lại mỗi lần một dòng ghi.
+  const beginOform = (orderId, x) => begin(["tam", orderId, x.mode, x.mode === "adj" ? x.kind + ":" + x.lineId : x.mode === "rg" ? x.lineId : x.shipId || x.rgId || ""].join(":"),
+    ["edit", "redate", "shipcost"].includes(x.mode) ? "state" : "add");
   // Thất bại chắc chắn: mã lần ghi của ô được bỏ, lần lưu sau là lần ghi mới.
   function newOformIds() { if (of.reqId) of.reqId = newReqId(); if (of.expReqId) of.expReqId = newReqId(); }
   // Bản chụp của ô đơn: nội dung gửi + toàn bộ ô lúc bấm lưu (để hiện lại đúng như đã gửi). Một đơn chỉ có một lần ghi chưa rõ.
   function oformSnap(o, x) {
-    const keep = JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(of).filter(([k]) => !["busy", "error", "locked", "pendKey", "no"].includes(k)))));
+    const keep = JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(of).filter(([k]) => !["busy", "wait", "error", "locked", "pendKey", "no"].includes(k)))));
     const snap = Object.assign({ key: "oform:" + o.id, dlg: "oform", scope: { orderId: o.id }, ctx: { cid: of.customerId, orderId: o.id, no: o.no, mode: of.mode, of: keep, notices: x.notices || null } }, x);
     delete snap.notices;
     of.pendKey = snap.key;
@@ -2045,16 +2049,17 @@
     show(snap, msg) {
       const c = findCustomer(snap.ctx.cid), f = findOrder(snap.ctx.orderId);
       if (!c || !f) return false;
-      Object.assign(of, snap.ctx.of, { busy: false, locked: false, error: msg || snap.msg || t("pend.title"), pendKey: snap.key });
+      Object.assign(of, snap.ctx.of, { busy: false, wait: false, locked: false, error: msg || snap.msg || t("pend.title"), pendKey: snap.key });
       renderOform();
       $("oform").hidden = false;
       return true;
     },
     async run(snap, resend) {
       of.busy = true; of.error = ""; renderOform();
-      const no = of.no, cid = snap.ctx.cid, name = nameOf(cid);
+      const no = of.no, cid = snap.ctx.cid, name = nameOf(cid), lan = beginOform(snap.ctx.orderId, Object.assign({}, snap.ctx.of, { mode: snap.ctx.mode }));
       try {
         const res = await pendSend(snap, resend);
+        settle(lan, "ok");
         await reloadAll();   // tấm còn khóa (busy) tới khi tải xong: người dùng chưa đóng được
         of.busy = false; of.pendKey = null;
         const mine = of.no === no; if (mine) closeOform();
@@ -2063,8 +2068,8 @@
         if (mine && snap.ctx.mode === "cost" && f && isOwner()) { openOform("cost", f.c, f.o, snap.ctx.of.from); of.error = t("pend.costDone"); renderOform(); return; }
         const n = snap.ctx.notices || {};
         // Lần ghi trước (gửi lại, máy chủ trả kết quả cũ) đã bị từ chối: báo rõ là bị từ chối.
-        tell(cid, res && res.status === "rejected" ? (n.rejected || "")
-          : n.any || (res && res.status === "approved" ? n.approved : n.pending) || "", { name, own: mine, key: "tam:" + no });
+        if (settle(lan, "ok")) tell(cid, res && res.status === "rejected" ? (n.rejected || "")
+          : n.any || (res && res.status === "approved" ? n.approved : n.pending) || "", { name, own: mine, w: lan });
       } catch (er) {
         of.busy = false;
         if (er instanceof StaleSession) return;
@@ -2079,12 +2084,13 @@
           const msg = er && er.hh86DupNo ? (snap.ctx.costsDone ? t("cost.costOnlyNo", { msg: er.message }) : er.message)
             : (snap.ctx.costsDone ? t("cost.costOnly", { reason: reasonPartial(er) }) : t("oform.failed", { reason: reason(er) }));
           of.error = msg; renderOform();
+          const st = snap.ctx.costsDone ? "unknown" : "failed", keep = settle(lan, st);   // đã ghi một phần: lời báo không bị lần sau thay
           const fresh = await reloadAll({ text: msg });
-          if (of.no !== no) return tell(cid, msg, { name, key: "tam:" + no });   // đã đóng hoặc mở tấm khác trong lúc tải
+          if (of.no !== no) return void (keep && settle(lan, st) && tell(cid, msg, { name, w: lan }));   // đã đóng hoặc mở tấm khác trong lúc tải
           closeOform();
           const f = fresh && findOrder(snap.ctx.orderId);
           if (snap.ctx.mode === "cost" && f && isOwner()) { openOform("cost", f.c, f.o, snap.ctx.of.from); of.error = msg; renderOform(); return; }
-          tell(cid, msg, { name, own: true, key: "tam:" + no });
+          tell(cid, msg, { name, own: true, w: lan });
         } else {
           of.pendKey = null; newOformIds();
           of.error = t("oform.failed", { reason: reason(er) }); renderOform();
@@ -2094,15 +2100,16 @@
     async close(snap) {
       pendClear(snap.key);
       closeOform();
-      const name = nameOf(snap.ctx.cid), at = state.screen;
+      const name = nameOf(snap.ctx.cid), at = state.screen, lan = beginOform(snap.ctx.orderId, Object.assign({}, snap.ctx.of, { mode: snap.ctx.mode }));
+      settle(lan, "unknown");
       await reloadAll({ text: t("write.unknown") });
-      tell(snap.ctx.cid, t("pend.checkSheet"), { name, own: at, key: "tam-dong:" + snap.key });
+      tell(snap.ctx.cid, t("pend.checkSheet"), { name, own: at, w: lan });
     },
   };
   function oformOrder() { const f = findOrder(of.orderId); return f ? f.o : null; }
   function oformFoot(saveKey) {
     return `${of.error ? `<p class="error small" role="alert">${esc(of.error)}</p>` : ""}
-      <div class="stack"><button type="submit" class="primary big" id="oform-save"${of.busy || of.locked ? " disabled" : ""}>${t(of.busy ? "oform.saving" : saveKey)}</button>
+      <div class="stack"><button type="submit" class="primary big" id="oform-save"${of.busy || of.wait || of.locked ? " disabled" : ""}>${t(of.busy ? "oform.saving" : saveKey)}</button>
       <button type="button" class="secondary" data-oclose>${t("oform.close")}</button></div>`;
   }
   function renderOform() {
@@ -2376,12 +2383,12 @@
   }
   async function submitOform(e) {
     e.preventDefault();
-    if (of.busy || of.locked || pendOf(of.pendKey)) return;
+    if (of.busy || of.wait || of.locked || pendOf(of.pendKey)) return;
     readOformInputs();
     const o = oformOrder(), c = findCustomer(of.customerId);
     of.error = "";
     let notice;
-    const w = beginWrite(), no = of.no, cid = of.customerId, name = nameOf(cid);
+    const w = beginWrite(), no = of.no, cid = of.customerId, name = nameOf(cid), lan = beginOform(of.orderId, of);
     try {
       if (of.mode === "edit") notice = await saveOrderEdit(o, w);
       else if (of.mode === "cancel") notice = await saveCancel(o, w);
@@ -2404,8 +2411,9 @@
       if (er.hh86Changed) {
         const mode = of.mode, oid = of.orderId, kind = of.kind, lineId = of.lineId;
         of.locked = true; of.error = er.message; renderOform();
+        settle(lan, "failed");
         const fresh = await reloadAll({ text: er.message });
-        if (of.no !== no) return tell(cid, er.message, { name, key: "tam:" + no });
+        if (of.no !== no) return void (settle(lan, "failed") && tell(cid, er.message, { name, w: lan }));
         closeOform();
         const f = fresh && findOrder(oid);
         if (f) {
@@ -2419,8 +2427,9 @@
       // Codex 70a3fe3..ae40cd8 lỗi 8: chọn "Không ghi" khi chưa ghi gì: đóng ô, báo ở màn mở ô (không giữ ô để bấm lưu lại).
       if (er.hh86DupNo && !done.length) {
         const from = of.from; closeOform();
-        if (from === "approve") return approveNote(name, er.message);
-        tell(cid, er.message, { name, own: true, key: "tam:" + no });
+        settle(lan, "failed");
+        if (from === "approve") return approveNote(name, er.message, lan);
+        tell(cid, er.message, { name, own: true, w: lan });
         return;
       }
       if (er.hh86 && !done.length) { of.error = er.message; renderOform(); return; }
@@ -2440,9 +2449,12 @@
       if (!done.length && st === "failed") {
         newOformIds();
         const msg = of.error = t("oform.failed", { reason: reason(er) }), mode = of.mode, no1 = o ? o.no : "";
+        of.wait = true;
+        settle(lan, "failed");
         await reloadAll({ status: st, error: er });
         // Codex 0ce183f..3f8d9da lỗi 6: trong lúc tải đã đóng tấm (hoặc mở tấm của khách khác): không vẽ lại tấm đang mở, chỉ báo.
-        if (of.no !== no) return tell(cid, msg, { name, key: "tam:" + no, late: t("late.ofOrder", { no: no1, msg }) });
+        if (of.no !== no) return void (settle(lan, "failed") && tell(cid, msg, { name, w: lan, late: t("late.ofOrder", { no: no1, msg }) }));
+        of.wait = false;
         if (of.mode === mode) readOformInputs();   // nội dung gõ thêm trong lúc tải
         of.error = msg; renderOform(); return;
       }
@@ -2456,8 +2468,9 @@
       of.error = msg + " " + t("oform.partialLocked"); renderOform();
       const dupNoPartial = !!er.hh86DupNo;
       const mode = of.mode, oid = of.orderId, from = of.from;
+      settle(lan, "unknown");   // đã ghi một phần hoặc chưa rõ: lời báo không bị lần lưu sau thay
       const fresh = await reloadAll({ status: st, error: er, text: done.length ? msg : null });
-      if (of.no !== no) return tell(cid, msg, { name, key: "tam:" + no });   // người dùng đã đóng hoặc mở ô khác trong lúc tải
+      if (of.no !== no) return tell(cid, msg, { name, w: lan });   // người dùng đã đóng hoặc mở ô khác trong lúc tải
       closeOform();
       if (!fresh) return;
       const f = findOrder(oid);
@@ -2466,19 +2479,21 @@
         openOform(mode, f.c, f.o, mode === "cost" ? from : undefined);
         of.error = dupNoPartial ? msg : msg + " " + t("oform.reopened"); renderOform(); return;
       }
-      tell(cid, msg + " " + t("oform.reloadedCheck"), { name, own: true, key: "tam:" + no });
+      tell(cid, msg + " " + t("oform.reloadedCheck"), { name, own: true, w: lan });
       return;
     }
+    settle(lan, "ok");
     // Tải lại dữ liệu rồi mới đóng tấm, để hồ sơ khách hiện đúng số mới.
     const fromApprove = of.mode === "cost" && of.from === "approve";
     await reloadAll();
     closeOform();
-    if (fromApprove) return approveNote(name, notice);
+    if (!settle(lan, "ok")) return;
+    if (fromApprove) return approveNote(name, notice, lan);
     if (of.from === "report" && o) {
       renderReport();
       const f = findOrder(o.id); if (f) return void openSlip(f.c, f.o, null, { from: "report", notice });
     }
-    tell(cid, notice, { name, own: true, key: "tam:" + no });
+    tell(cid, notice, { name, own: true, w: lan });
   }
   const canDiscount = () => !!me && me.role !== "accountant";
   // Giá vốn, lãi, chi phí phát sinh: chỉ chủ thấy (máy chủ cũng chặn người khác).
