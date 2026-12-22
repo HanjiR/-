@@ -1,6 +1,7 @@
 # Cơ sở dữ liệu HH86 (Supabase)
 
 - `migrations/`: các file tạo và thay đổi bảng, chạy theo thứ tự số trong tên file. Đã chạy rồi thì **không sửa file cũ**; muốn thay đổi thì thêm file mới.
+- `nhap-so/`: kịch bản nhập lịch sử đơn và thu tiền từ sổ, đối chiếu, xóa bản thử (22/12/2026); bài thử `tests/nhap_so/chay.sh`.
 - `tests/buoc0_kiem_thu.sql`: bộ kiểm thử phân quyền và cách tính tiền.
 - `tests/phan2_kiem_thu.sql`: bộ kiểm thử phần 2 (sửa, bỏ sản phẩm, hủy có lý do, điều chỉnh trong và quá 30 ngày) theo từng vai trò.
 - `tests/phan3_kiem_thu.sql`: bộ kiểm thử phần 3 (chỉ định đơn khi ghi thu, tiền cọc, trừ cọc có duyệt, xác nhận khoản thu của bán hàng) theo từng vai trò; có nhóm thử khách có nợ đầu kỳ (mục 8, chặn lỗi trừ nợ đầu kỳ trước đơn được chọn quay lại).

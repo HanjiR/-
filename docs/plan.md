@@ -472,7 +472,7 @@ Kết quả có nút **"Tạo đơn nháp"** để chuyển thẳng thành đơn
 **Chờ kênh PTKD, chưa viết:** trả hàng, hoàn tiền, cước hoàn (máy chủ đang đặt ngày hôm nay cho các loại này; có thì phải bàn riêng); và phải thu PTKD chốt **đã gồm nợ đầu kỳ hay chưa** (chưa trả lời thì bài đối chiếu báo "chưa kết luận" và không cho nhập thật).
 
 **Thứ tự làm, mỗi bước chủ duyệt riêng:**
-1. Viết kịch bản nhập, bài đối chiếu, bài thử bằng dữ liệu giả trên cụm PostgreSQL tạm. Codex soát.
+1. Viết kịch bản nhập, bài đối chiếu, bài thử bằng dữ liệu giả trên cụm PostgreSQL tạm. **Đã viết 22/12/2026, chờ Codex soát:** `supabase/nhap-so/` (`nhap_so.mjs`, `xoa_ban_thu.sql`, `README.md`), bài thử `supabase/tests/nhap_so/chay.sh` **76/76 đạt** trên PostgreSQL 16 tạm, gồm sổ ngẫu nhiên so từng khoản nợ giữa máy chủ và mô hình tính độc lập (3 hạt giống, 720 sổ, 0 lệch). Chưa chạy trên PostgreSQL 17, chưa chạy trên bản thử hay bản chính, chưa xóa gì.
 2. **Bản thử:** sao lưu, xóa sạch dữ liệu giả (giữ tài khoản chủ, cài đặt, loại chi phí), tắt 2 tài khoản thử, nhập thử bằng **tên khách và số điện thoại đã che**, giữ nguyên số tiền. Chủ đồng ý 22/12/2026; **chưa làm**. Đây là ngoại lệ duy nhất của quy tắc "bản thử chỉ có dữ liệu giả": không có tên, số điện thoại, ghi chú thật.
 3. Đối chiếu với số PTKD chốt, sửa tab nếu lệch, làm lại bước 2 đến khi khớp.
 4. **Bản chính:** nhập thật khi chủ duyệt. Sao lưu trước và sau. Dữ liệu đã vào bản chính thì không xóa.
