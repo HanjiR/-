@@ -130,8 +130,8 @@ const uidTien = r => r._d.toString(16).padStart(8, "0") + uid("thu", r.ma_thu).s
 
 // ---------------------------------------------------------------- Một giao dịch bị chép thành hai dòng
 // Nhập trùng một khoản thu không làm lệch tiền hàng, giá vốn, lãi, có khi không lệch cả phải thu (dư thành tiền trả trước).
-// Cùng khách, cùng số tiền, và: cùng ngày + loại + (chứng từ hoặc nguồn) -> chắc là trùng, từ chối;
-// chỉ cùng ngày + loại, hoặc chỉ cùng chứng từ / nguồn -> dừng, trừ khi người chạy khai đó là các giao dịch khác nhau.
+// Cùng khách, cùng số tiền, và: cùng ngày + loại + (chứng từ hoặc nguồn) -> chắc là trùng, từ chối, trừ khi hai dòng ghi rõ hai đơn khác nhau;
+// các trường hợp còn lại (chỉ cùng ngày + loại, chỉ cùng chứng từ / nguồn, hoặc chia hai đơn) -> dừng, trừ khi người chạy khai đó là các giao dịch khác nhau.
 const gon = s => (s || "").trim().toLowerCase().replace(/\s+/g, " ");   // không xóa hết khoảng trắng: "CK 1 23" khác "CK 12 3"
 function kiemTrung(rows, giaoDichThat) {
   const err = [], codes = new Set(rows.map(r => r.ma_thu)), dung = new Set();
@@ -146,9 +146,11 @@ function kiemTrung(rows, giaoDichThat) {
     const giong = [gon(a.chung_tu) && gon(a.chung_tu) === gon(b.chung_tu) && "chung_tu", gon(a.nguon) === gon(b.nguon) && "nguon"].filter(Boolean).join(", ");
     if (!cung && !giong) return;
     const dau = `App_ThuTien dòng ${a._d} (${a.ma_thu}) và dòng ${b._d} (${b.ma_thu}): cùng ma_kh, so_tien${cung ? ", ngay, loai" : ""}${giong ? ", " + giong : ""}`;
-    if (cung && giong) { err.push(`${dau}. Một giao dịch bị chép hai lần: bỏ một dòng, hoặc ghi đúng chung_tu, nguon riêng của từng dòng`); return; }
+    // Một lần chuyển chia đều cho hai đơn: hai dòng chỉ khác ma_don. Chưa chắc là trùng, nên cho khai; một dòng để trống ma_don thì vẫn chặn.
+    const chiaDon = a.ma_don && b.ma_don && a.ma_don !== b.ma_don;
+    if (cung && giong && !chiaDon) { err.push(`${dau}. Một giao dịch bị chép hai lần: bỏ một dòng, hoặc ghi đúng chung_tu, nguon riêng của từng dòng`); return; }
     const khai = giaoDichThat.findIndex(g => g.includes(a.ma_thu) && g.includes(b.ma_thu));
-    if (khai < 0) err.push(`${dau}. Nghi chép trùng: bỏ một dòng, hoặc nếu đúng là hai giao dịch thật thì thêm --giao-dich-that ${a.ma_thu},${b.ma_thu}`);
+    if (khai < 0) err.push(`${dau}. Nghi chép trùng: bỏ một dòng, hoặc nếu đúng là hai khoản thật (hoặc một lần chuyển chia cho hai đơn) thì thêm --giao-dich-that ${a.ma_thu},${b.ma_thu}`);
     else [a.ma_thu, b.ma_thu].forEach(c => dung.add(`${khai} ${c}`));
   }));
   giaoDichThat.forEach((g, i) => g.filter(c => codes.has(c) && !dung.has(`${i} ${c}`)).forEach(c => err.push(`--giao-dich-that ${g.join(",")}: ${c} không bị nghi trùng với mã nào trong nhóm, bỏ khỏi khai báo`)));

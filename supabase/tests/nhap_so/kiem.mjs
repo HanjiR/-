@@ -139,6 +139,14 @@ bad("Thu cho đơn của khách khác", edit("App_ThuTien", "tien_mat,D2", "tien
     bad("Hai chứng từ khác nhau, chưa khai: vẫn dừng để hỏi", t, /T8\) và dòng 7 \(T9\): cùng ma_kh, so_tien, ngay, loai\. Nghi chép trùng/); }
   ok("Khai mã không bị nghi trùng: từ chối", /T3 không bị nghi trùng/.test(cli("kiem", "--vao", write(nghi), "--giao-dich-that", "T2,T9,T3").out));
   ok("Khai mã không có trong tab: từ chối", /không có ma_thu T77/.test(cli("kiem", "--vao", write(nghi), "--giao-dich-that", "T2,T77").out));
+  { // Codex 55992f8 lỗi 2: D0, D1, D2 mỗi đơn 100.000; một lần chuyển 200.000 chia đều cho D1 và D2
+    const t = structuredClone(BASE), don = (m, d) => `${m},KH-A,,${d}/11/2026,da_giao,CM-1,1,100000,50000,0,,,,,,GD-${m}`; t.App_NoDauKy = t.App_NoDauKy.slice(0, 1);
+    t.App_DonHang = [t.App_DonHang[0], don("D0", 21), don("D1", 22), don("D2", 23)]; const tien = (m, d) => `${m},thu,24/11/2026,KH-A,100000,chuyen_khoan,${d},,CK 77,,GD-77`; t.App_ThuTien = [t.App_ThuTien[0], tien("T1", "D1"), tien("T2", "D2")];
+    bad("Một lần chuyển chia đều cho hai đơn, chưa khai: dừng để hỏi", t, /T1\) và dòng 3 \(T2\).*Nghi chép trùng.*--giao-dich-that T1,T2/);
+    const pt = { ...PT, tien_hang: 300000, gia_von: 150000, lai_gop: 150000, phai_thu: 100000, da_thu: 200000, coc_con: 0, tra_truoc: 0 }, z = gen(t, pt, "--that", "--giao-dich-that", "T1,T2"), d = fresh(), y = psql(d, z.sql);
+    const no = z.ok && y.ok ? q(d, "select string_agg(split_part(o.note, ' ', 2) || ':' || b.total_outstanding::bigint, ' ' order by o.order_no) from public.receivable_balances b join public.orders o on o.id = b.order_id") : z.out + y.err;
+    ok("Khai rõ thì nhập được: D1, D2 hết nợ, D0 còn 100.000", no === "D0:100000 D1:0 D2:0", no);
+    for (const [ten, x] of [["cùng một đơn", "D1"], ["một dòng để trống đơn", ""]]) { const u = structuredClone(t); u.App_ThuTien[2] = tien("T2", x); const v = cli("kiem", "--vao", write(u), "--giao-dich-that", "T1,T2"); ok(`Cùng chứng từ, ${ten}: vẫn chặn dù đã khai`, !v.ok && /Một giao dịch bị chép hai lần/.test(v.out), v.out); } }
   ok("Khác số tiền, cùng ngày, cùng nguồn: không nghi (một lần chuyển chia nhiều đơn)", cli("kiem", "--vao", write(them("T9,thu,26/11/2026,KH-A,100000,tien_mat,,,,,GD-8"))).ok); }
 // Trừ cọc: không nhập, kể cả đúng ngày hôm nay (Codex 55992f8 lỗi 1)
 { const HN = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10), tc = (...l) => { const t = structuredClone(BASE); t.App_ThuTien.push(...l); return t; };

@@ -52,8 +52,8 @@ Kế hoạch và quyết định: `docs/plan.md` mục 5 (22/12/2026). **Chưa c
 | `nguon` | chữ: mã giao dịch hoặc số dòng trong Sổ, **riêng cho từng khoản** | Có |
 
 **Chép trùng một khoản tiền.** Hai dòng cùng khách và số tiền:
-- cùng cả ngày, loại, và trùng `chung_tu` hoặc `nguon`: từ chối;
-- chỉ cùng ngày và loại, hoặc chỉ cùng `chung_tu` hay `nguon`: dừng và liệt kê. Đúng là hai giao dịch thật thì thêm `--giao-dich-that T1,T2` (lặp lại cho từng nhóm).
+- cùng cả ngày, loại, và trùng `chung_tu` hoặc `nguon`: từ chối, **trừ khi** hai dòng ghi rõ hai `ma_don` khác nhau (một lần chuyển chia đều cho hai đơn), thì xử lý như dòng dưới;
+- chỉ cùng ngày và loại, hoặc chỉ cùng `chung_tu` hay `nguon`: dừng và liệt kê. Đúng là hai khoản thật thì thêm `--giao-dich-that T1,T2` (lặp lại cho từng nhóm).
 
 Vì vậy `nguon` phải là mã giao dịch hoặc số dòng riêng của từng khoản, không ghi chung chung một chữ cho mọi dòng.
 
