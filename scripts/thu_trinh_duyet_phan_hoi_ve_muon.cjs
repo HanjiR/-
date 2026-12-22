@@ -174,6 +174,17 @@ async function muc1b(browser) {
     if (kieu === "đi") ok("M1.bc đi: không mở hồ sơ, báo trên thanh kèm tên khách", !hs && chu.includes(TEN.c1) && VIEC.thu.duoc.test(chu), [hs, chu]);
     else ok("M1.bc ở lại: mở hồ sơ khách kèm lời báo, không có thanh", hs && !chu && VIEC.thu.duoc.test(await pg.innerText("#sheet .notice")), [hs, chu]); await pg.close();
   });
+  // Lời báo dài (chờ đối chiếu nợ đầu kỳ, lỗi máy chủ) không che đầu ô, nút Đóng của hồ sơ và nút của ô; bấm Đã xem thì ô về chỗ cũ.
+  for (const [w, h] of [[390, 844], [390, 667], [1200, 720], [1440, 900]]) await thu("M1.dai " + w + "x" + h, async () => {
+    const giu = khoa(), pg = await mo(browser, PORT, w, h, { nut: async (bang, pt, x) => { if (bang === "balance_checks" && pt === "POST") { await giu.p; return { status: 400, json: { code: "XX000", message: "Lỗi giả rất dài để thử thanh báo nhiều dòng. ".repeat(w < 1200 ? 6 : 12), details: null, hint: null } }; } } });
+    await vaoKhach(pg, "c1"); await pg.click("#sheet [data-bok]"); if (w < 1200) await pg.click("#sheet [data-close]"); await pg.click('li.card[data-id="c2"]'); await pg.click('#sheet [data-pay="c2"]');
+    const top0 = await pg.$eval("#pay .sheet-body", e => e.getBoundingClientRect().top); giu.mo(); await pg.waitForSelector("#late:not([hidden])"); await pg.waitForTimeout(200);
+    const thay = o => pg.evaluate(o => { const e = document.querySelector(o); const r = e.getBoundingClientRect(), x = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!x && (x === e || e.contains(x)); }, o);
+    if (w >= 1200) { await pg.evaluate(() => { document.querySelector("#late p").append(" Lời báo giả rất dài để thử thanh nhiều dòng.".repeat(12)); }); await pg.waitForTimeout(150); }
+    const cao = await pg.$eval("#late", e => e.offsetHeight); ok(`M1.dai ${w}x${h}: thanh cao mà vẫn thấy tên ô và tên khách trong ô`, cao > 70 && await thay("#pay .sheet-head strong") && await thay("#pay-name"), cao);
+    await pg.click("#pay-cancel"); ok(`M1.dai ${w}x${h}: vẫn thấy và bấm được nút Đóng của hồ sơ`, await thay("#sheet [data-close]"));
+    await pg.click('#sheet [data-pay="c2"]'); await pg.click("#late [data-late]"); await pg.waitForTimeout(200); ok(`M1.dai ${w}x${h}: bấm Đã xem thì ô về chỗ cũ`, Math.abs(await pg.$eval("#pay .sheet-body", e => e.getBoundingClientRect().top) - top0) < 1); await pg.close();
+  });
   // Mọi ô ghi tiền hiện tên khách.
   await thu("M1.ten", async () => {
     const pg = await mo(browser, PORT, 1440, 900, { truoc: T => { T.deposits_held = [{ payment_id: "pc", customer_id: "c1", order_id: null, paid_on: "2026-12-01", amount: 300000, used: 0, pending: 0, held: 300000, refunded: 0, refund_pending: 0 }]; } });

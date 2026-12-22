@@ -4826,14 +4826,14 @@
         else if (Number(b.goods_paid || 0) + Number(b.surcharge_paid || 0) > 0) { odUnmark(cid, id); touched.add(cid); paid.add(cid); }
       }
     }
-    // Hồ sơ khách đang mở là khách có khoản đã có tiền: báo ngay trong hồ sơ; khách khác: báo trên thanh báo, ghi tên khách.
+    // Hồ sơ khách đang mở là khách có khoản đã có tiền: báo ngay trong hồ sơ; khách khác: báo trên thanh #late, ghi tên khách, tới khi bấm
+    // "Đã xem" (22/12/2026: trước đây nằm chung chỗ với lỗi tải lại, #data-error, nên lượt tải lại kế tiếp ẩn mất lời báo).
     // Codex 6731abf..c065b3c lỗi 4: chỉ nói "Hết chờ đối chiếu" khi khách KHÔNG còn khoản nào đang chờ; còn khoản khác chờ thì nói rõ vẫn chờ.
     const shown = !$("sheet").hidden && sheetState.customerId && paid.has(sheetState.customerId) ? sheetState.customerId : null;
     if (shown) setNotice(t(odWaiting(shown) ? "od.waitPaidStill" : "od.waitPaid"));
-    const others = [...paid].filter(c => c !== shown && findCustomer(c));
-    const done = others.filter(c => !odWaiting(c)).map(c => findCustomer(c).name), still = others.filter(c => odWaiting(c)).map(c => findCustomer(c).name);
-    const bar = (done.length ? [t("od.waitPaidBar", { names: done.join(", ") })] : []).concat(still.length ? [t("od.waitPaidBarStill", { names: still.join(", ") })] : []);
-    if (bar.length) { $("data-error").textContent = bar.join(" "); $("data-error").hidden = false; }
+    // Khách đã hết khoản chờ: bỏ dòng "vẫn còn lệnh bỏ khoản khác đang chờ" của khách đó còn trên thanh, không để lời báo đã cũ.
+    lateList = lateList.filter(x => !(touched.has(x.cid) && !odWaiting(x.cid) && x.msg === t("od.waitPaidStill"))); renderLate();
+    for (const c of paid) if (c !== shown && findCustomer(c)) tellLate(c, t(odWaiting(c) ? "od.waitPaidStill" : "od.waitPaid"));
     odRefreshOpen();
     return { touched, paid };
   }
@@ -5304,6 +5304,7 @@
       state.group = b.dataset.group; renderFilters(); renderCustomers();
     });
     $("customer-list").addEventListener("click", e => { const li = e.target.closest("[data-id]"); if (li) openCustomer(li.dataset.id); });
+    if (window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty("--late-h", $("late").offsetHeight + "px")).observe($("late"));
     $("late").addEventListener("click", e => { const b = e.target.closest("[data-late]"); if (b) { lateList.splice(+b.dataset.late, 1); renderLate(); } });
     $("sheet").addEventListener("click", e => {
       if (e.target === $("sheet") || e.target.closest("[data-close]")) $("sheet").hidden = true;
