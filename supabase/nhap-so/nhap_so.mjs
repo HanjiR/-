@@ -51,6 +51,10 @@ export const vnToday = () => new Date(Date.now() + 7 * 3600e3).toISOString().sli
 const dmy = d => d.split("-").reverse().join("/");
 const addDays = (d, n) => new Date(Date.parse(d + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
 
+// Ngày trong mã chỉ có một dạng yyyy-mm-dd, vì mọi phép so ngày là so chuỗi.
+const laNgay = d => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d + "T00:00:00Z")) && new Date(d + "T00:00:00Z").toISOString().slice(0, 10) === d;
+const doiNgay = (ten, d) => { if (!laNgay(d)) throw new NhapLoi([`${ten} phải là ngày hợp lệ dạng yyyy-mm-dd, nhận được ${JSON.stringify(d)}`]); };
+
 // Trả về { v } hoặc { e }. dec: dấu thập phân của Sheet ("," hoặc "."); dấu còn lại trong số lẻ bị từ chối, không đoán.
 function readCell(raw, type, dec) {
   const s = raw.trim().normalize("NFC");
@@ -64,8 +68,7 @@ function readCell(raw, type, dec) {
   if (kind === "group") return /^[a-z_]+$/.test(s) ? { v: s } : { e: "chỉ gồm chữ thường không dấu và gạch dưới" };
   if (kind === "date") {
     const m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})$/), iso = m ? `${m[3]}-${m[2]}-${m[1]}` : s;
-    const t = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(iso + "T00:00:00Z") : null;
-    return t && !isNaN(t) && t.toISOString().slice(0, 10) === iso ? { v: iso } : { e: "ngày phải là dd/mm/yyyy hoặc yyyy-mm-dd" };
+    return laNgay(iso) ? { v: iso } : { e: "ngày phải là dd/mm/yyyy hoặc yyyy-mm-dd" };
   }
   if (kind === "int") return /^\d{1,5}$/.test(s) ? { v: Number(s) } : { e: "phải là số nguyên không âm" };
   if (kind === "money") {
@@ -156,6 +159,8 @@ function kiemTrung(rows, giaoDichThat) {
 const RANK = { coc: 0, giao: 1, thu: 2 };
 export function buildBook(T, { today = vnToday(), checkDate = null, batDau = null, giaoDichThat = [], daKiemTrung = false } = {}) {
   if (!batDau) throw new NhapLoi(["Phải khai ngày bắt đầu sổ (--bat-dau-so)."]);
+  doiNgay("batDau", batDau); doiNgay("today", today);
+  if (checkDate !== null) doiNgay("checkDate", checkDate);
   if (checkDate && batDau > checkDate) throw new NhapLoi([`Ngày bắt đầu sổ ${dmy(batDau)} sau ngày chốt ${dmy(checkDate)}.`]);
   const err = [], at = (tab, r, m) => err.push(`${tab} dòng ${r._d}: ${m}`);
   const index = (tab, key) => {
@@ -350,6 +355,7 @@ const chuaBiet = p => ["phai_thu_gom_no_dau_ky", ...PTKD_TIEN].filter(k => p[k] 
 export function buildSql(B, { real = false, ptkd = null } = {}) {
   if (real && !ptkd) throw new NhapLoi(["Nhập thật phải có số PTKD để đối chiếu trước khi lưu."]);
   if (real && chuaBiet(ptkd).length) throw new NhapLoi([`Tệp PTKD chưa có ${chuaBiet(ptkd).join(", ")}: chưa được nhập thật.`]);
+  if (ptkd) doiNgay("ptkd.den_ngay", ptkd.den_ngay);
   if (ptkd && B.checkDate !== ptkd.den_ngay) throw new NhapLoi([`Ngày chốt của sổ (${B.checkDate ? dmy(B.checkDate) : "chưa có"}) khác ngày PTKD chốt (${dmy(ptkd.den_ngay)}).`]);
   const S = [], p = s => S.push(s);
   p(`-- Sinh bởi supabase/nhap-so/nhap_so.mjs. CHỨA DỮ LIỆU THẬT (trừ khi --che): không đưa vào repo, không gửi qua chat.`);

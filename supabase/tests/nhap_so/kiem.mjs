@@ -98,6 +98,9 @@ sai("Đơn bị áp thu thêm 4,5%: không lưu", that.sql.replace("'draft', 0, 
   const T = readTabs(write(BASE)), pt = { ...PT, den_ngay: "2026-12-18" }, thu = o => { try { buildSql(buildBook(T, o.sach), o.sql); return "có SQL"; } catch (e) { if (!(e instanceof NhapLoi)) throw e; return e.message; } };
   ok("Hàm tạo SQL: có PTKD mà sổ không có ngày chốt thì từ chối", /khác ngày PTKD/.test(thu({ sach: { batDau: bd }, sql: { real: true, ptkd: { ...pt, tien_hang: 999999 } } })));
   ok("Hàm tạo SQL: ngày chốt khác ngày PTKD thì từ chối", /khác ngày PTKD/.test(thu({ sach: { batDau: bd, checkDate: "2026-12-17" }, sql: { ptkd: pt } })));
+  { const sai = [{ batDau: bd, checkDate: "25/11/2026" }, { batDau: BD }, { batDau: bd, checkDate: "2026-11-31" }, { batDau: bd, checkDate: "2026-11-25 " }, { batDau: bd, checkDate: "" }].map(s => thu({ sach: s, sql: {} }));
+    ok("Dựng sổ: ngày sai dạng (25/11/2026, 31/11, thừa khoảng trắng, rỗng) đều bị từ chối", sai.every(x => /yyyy-mm-dd/.test(x)), sai); }
+  ok("Hàm tạo SQL: ngày PTKD sai dạng, dù trùng nhau, bị từ chối", /yyyy-mm-dd/.test((() => { const B = buildBook(T, { batDau: bd, checkDate: "2026-12-18" }); B.checkDate = "18/12/2026"; try { buildSql(B, { ptkd: { ...pt, den_ngay: "18/12/2026" } }); return "có SQL"; } catch (e) { return e.message; } })()));
   ok("Hàm tạo SQL: nhập thật không có PTKD thì từ chối", /phải có số PTKD/.test(thu({ sach: { batDau: bd, checkDate: "2026-12-18" }, sql: { real: true } })));
   ok("Đối chứng: ngày chốt trùng ngày PTKD thì tạo được", thu({ sach: { batDau: bd, checkDate: "2026-12-18" }, sql: { real: true, ptkd: pt } }) === "có SQL"); }
 for (const k of ["da_thu", "coc_con", "tra_truoc"]) { const x = gen(BASE, { ...PT, [k]: null }, "--that"); ok(`Chưa có số ${k}: không cho nhập thật`, !x.ok && x.out.includes(`chưa có ${k}`), x.out); }
