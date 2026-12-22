@@ -4696,8 +4696,15 @@
   }
 
   // ---------- Màn 3: báo cáo tổng hợp (phần Giao; phần Nhập làm cùng kho thành phẩm) ----------
-  const rep = { period: "month", anchor: null, ofilter: "delivered" };
+  // period "range" (22/12/2026, chủ yêu cầu): khoảng tự chọn, rep.cf đến rep.ct, tính cả hai ngày; chỉ ở trong bộ nhớ.
+  const rep = { period: "month", anchor: null, ofilter: "delivered", cf: null, ct: null };
+  // Khoảng ngày đang xem [từ, đến]. Khoảng tự chọn chưa hợp lệ thì null: KHÔNG hiện số của khoảng nào khác.
+  const repRange = () => rep.period !== "range" ? L.rangeOf(rep.period, rep.anchor) : repRangeError() ? null : [rep.cf, rep.ct];
+  const repRangeError = () => !rep.cf || !rep.ct ? "report.range.needBoth" : [rep.cf, rep.ct].some(d => d < "2000" || d > "2100-12-31") ? "report.range.badYear" : rep.cf > rep.ct ? "report.range.order" : "";
+  // Kỳ ngắn (Ngày, Tuần, khoảng tới 7 ngày) hiện sẵn từng đơn; kỳ dài thì mỗi ngày một dòng.
+  const repShort = () => rep.period === "day" || rep.period === "week" || (rep.period === "range" && L.daysBetween(rep.cf, rep.ct) < 7);
   function periodLabel(period, a) {
+    if (period === "range") return repRange() ? t("report.range.label", { from: fmtDate(rep.cf), to: fmtDate(rep.ct), n: nf.format(L.daysBetween(rep.cf, rep.ct) + 1) }) : "";
     const [from, to] = L.rangeOf(period, a), [y, m] = a.split("-").map(Number);
     if (period === "day") return t("report.label.day", { d: fmtDate(a) });
     if (period === "week") return t("report.label.week", { from: fmtDate(from).slice(0, 5), to: fmtDate(to) });
@@ -4740,8 +4747,14 @@
   }
   function monthlyProfitHtml(from, to) {
     const na = t("common.na"), v = x => x === null ? na : money(x);
-    const rows = L.monthlyProfit(D, from, to);
-    return `<div class="block" id="report-profit"><div class="block-title">${t("pr.title")}</div>
+    // Khối này tính theo trọn tháng (chi phí chung, số đã chốt đều là của cả tháng). Khoảng tự chọn thì lấy trọn các tháng có trong khoảng;
+    // cắt giữa tháng thì ghi rõ là số cả tháng.
+    const cut = m => rep.period === "range" && (from > L.rangeOf("month", m + "-01")[0] || to < L.rangeOf("month", m + "-01")[1]);
+    const rows = rep.period === "range" ? L.monthlyProfit(D, L.rangeOf("month", from)[0], L.rangeOf("month", to)[1]) : L.monthlyProfit(D, from, to);
+    const mName = m => periodLabel("month", m + "-01"), m1 = from.slice(0, 7), m2 = to.slice(0, 7);
+    const whole = cut(m1) || cut(m2) ? `<p class="warning small" data-pwhole>${t(isOwner() ? "report.range.wholeMonth" : "report.range.wholeMonthAcc", { from: fmtDate(from), to: fmtDate(to),
+      months: m1 === m2 ? mName(m1) : t("report.range.months", { a: mName(m1), b: mName(m2) }) })}</p>` : "";
+    return `<div class="block" id="report-profit"><div class="block-title">${t("pr.title")}</div>${whole}
       ${rows.map(cur => { const [y, m] = cur.month.split("-").map(Number);
         // Tháng đã chốt: mọi dòng theo số đã chốt (cùng số với màn Chi phí tháng); số hiện tại ghi ở dòng vàng bên dưới.
         const lc = monthNet(cur).lc, n = k => lc[k] === null || lc[k] === undefined ? null : Number(lc[k]);
@@ -4751,7 +4764,7 @@
           totalCost: n("cost") === null ? null : n("cost") + n("order_expenses") + cur.discard, profit: n("profit_after"), missing: n("missing_cost_lines"),
           fee: n("profit_after") === null || n("cost") === null ? null : n("profit_after") + n("cost") + n("order_expenses") + cur.discard - n("revenue"),
           split: false }) : Object.assign({ split: true }, cur);
-        return `<div class="profit-month" data-pmonth="${r.month}"${lc ? " data-pclosed" : ""}><div class="row"><b>${t("report.label.month", { m, y })}</b><span class="small muted">${t("report.orders", { n: r.orders })}</span></div>
+        return `<div class="profit-month" data-pmonth="${r.month}"${lc ? " data-pclosed" : ""}><div class="row"><b>${t("report.label.month", { m, y })}${cut(cur.month) ? ` <span class="badge warn" data-pcut>${t("report.range.tag")}</span>` : ""}</b><span class="small muted">${t("report.orders", { n: r.orders })}</span></div>
           <dl class="kv">
             <dt>${t("pr.revenue")}</dt><dd class="money">${money(r.revenue)}</dd>
             <dt>${t("pr.shipFee")} <span class="badge warn">${t("pr.taxPending")}</span></dt><dd class="money" data-pfee>${v(r.fee)}</dd>
@@ -4851,7 +4864,7 @@
   }
   function repOrdersHtml(r) {
     const q = rep.dfilter || "";
-    const listAll = rep.period === "day" || rep.period === "week";
+    const listAll = repShort();
     const days = r.days.map(d => {
       const pq = L.parseQuery(q);
       const orders = pq.kind ? d.orders.filter(x => L.orderMatches(x.order, findCustomer(x.customerId), pq)) : d.orders;
@@ -4886,10 +4899,16 @@
       + (canSeeCost() ? `<button type="button" class="secondary" data-go="monthly">${t("mx.open")}</button><button type="button" class="secondary" data-go="history">${t("hist.open")}</button>` : "")
       + (isOwner() ? `<button type="button" class="secondary" data-go="opening">${t("od.open")}</button><button type="button" class="secondary" data-go="settings">${t("settings.open")}</button>` : "");
     $("report-tools").hidden = !$("report-tools").innerHTML;
-    $("report-periods").innerHTML = ["day", "week", "month", "quarter", "year"].map(p =>
+    $("report-periods").innerHTML = ["day", "week", "month", "quarter", "year", "range"].map(p =>
       `<button type="button" class="chip${rep.period === p ? " active" : ""}" data-period="${p}">${t("report.period." + p)}</button>`).join("");
     $("report-label").textContent = periodLabel(rep.period, rep.anchor);
-    const [from, to] = L.rangeOf(rep.period, rep.anchor);
+    const own = rep.period === "range", bad = own ? repRangeError() : "";
+    $("report-range").hidden = !own; $("report-prev").hidden = $("report-next").hidden = own;
+    $("report-label").parentElement.classList.toggle("range", own);
+    $("report-range-error").textContent = bad ? t(bad) : ""; $("report-range-error").hidden = !bad;
+    if (own) [["report-from", "cf"], ["report-to", "ct"]].forEach(([id, k]) => { if ($(id).value !== (rep[k] || "") && document.activeElement !== $(id)) $(id).value = rep[k] || ""; });
+    if (bad) { $("report-body").innerHTML = ""; return; }
+    const [from, to] = repRange();
     $("report-next").disabled = to >= D.today;
     const r = L.report(D, from, to);
     const kgFmt = v => nf.format(Math.round(v * 10) / 10) + " " + t("unit.kg");
@@ -4900,7 +4919,7 @@
         <div class="chips" role="group" aria-label="${esc(t("rdo.filterLabel"))}">${L.ORDER_FILTERS.filter(f => f !== "loss" || isOwner()).map(f =>
           `<button type="button" class="chip${rep.ofilter === f ? " active" : ""}" data-ofilter="${f}" aria-pressed="${rep.ofilter === f}">${t("rdo.filter." + f)}</button>`).join("")}</div>
         <input id="rep-dfilter" type="search" value="${esc(rep.dfilter || "")}" placeholder="${esc(t("rdo.filterPh"))}" aria-label="${esc(t("rdo.filterPh"))}">
-        <p class="muted small">${t(rep.period === "day" || rep.period === "week" ? "rdo.hintList" : "rdo.hintDays")} ${t("rdo.dayBasis." + rep.ofilter)}</p>
+        <p class="muted small">${t(repShort() ? "rdo.hintList" : "rdo.hintDays")} ${t("rdo.dayBasis." + rep.ofilter)}</p>
         <p class="small warn-text" id="rep-scope" data-rep-scope${repScopeText() ? "" : " hidden"}>${repScopeText()}</p>
         <div id="rep-orders-list">${repOrdersHtml(ol)}</div></div>`;
     const crBlock = canSeeCR() ? cancelReturnHtml(from, to) : "";
@@ -5475,6 +5494,7 @@
   // Lối tắt "Tìm đơn" ở tab Nhập đơn: mở Danh sách đơn trong Báo cáo, nút lọc "Tất cả", con trỏ ở ô tìm.
   function openOrderSearch() {
     rep.ofilter = "all"; rep.openDay = null;
+    if (rep.period === "range" && repRangeError()) { rep.period = "month"; rep.anchor = D.today; }   // khoảng tự chọn đang dở: chưa có ô tìm
     show("report");
     const inp = $("rep-dfilter");
     if (inp) { inp.scrollIntoView({ block: "center" }); inp.focus(); inp.select(); }
@@ -5806,7 +5826,12 @@
       }
       if (e.target === $("slip") || e.target.closest("[data-close-slip]")) $("slip").hidden = true;
     });
-    $("report-periods").addEventListener("click", e => { const b = e.target.closest("[data-period]"); if (!b) return; rep.period = b.dataset.period; rep.anchor = D.today; renderReport(); });
+    $("report-periods").addEventListener("click", e => { const b = e.target.closest("[data-period]"); if (!b) return;
+      // Lần đầu bấm "Chọn ngày": điền sẵn khoảng đang xem. Đã chọn khoảng rồi thì giữ khoảng đó khi quay lại.
+      if (b.dataset.period === "range" && !rep.cf && !rep.ct) [rep.cf, rep.ct] = repRange();
+      rep.period = b.dataset.period; rep.anchor = D.today; renderReport(); });
+    // Ô lịch chưa đủ ngày/tháng/năm thì .value là "": coi như chưa chọn.
+    [["report-from", "cf"], ["report-to", "ct"]].forEach(([id, k]) => $(id).addEventListener("input", e => { rep[k] = e.target.value || null; rep.openDay = null; renderReport(); }));
     $("report-prev").addEventListener("click", () => { rep.anchor = L.shiftAnchor(rep.period, rep.anchor, -1); renderReport(); });
     $("report-next").addEventListener("click", () => { rep.anchor = L.shiftAnchor(rep.period, rep.anchor, 1); renderReport(); });
     $("delivered-now").addEventListener("change", e => {

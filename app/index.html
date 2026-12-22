@@ -169,6 +169,11 @@
       <section id="screen-report" class="screen" hidden aria-labelledby="report-title">
         <h1 id="report-title" data-i18n="report.title"></h1>
         <div id="report-periods" class="chips" role="group"></div>
+        <div id="report-range" class="rep-range" hidden>
+          <label class="field"><span data-i18n="report.range.from"></span><input id="report-from" type="date" min="2000-01-01" max="2100-12-31"></label>
+          <label class="field"><span data-i18n="report.range.to"></span><input id="report-to" type="date" min="2000-01-01" max="2100-12-31"></label>
+          <p class="error small" id="report-range-error" role="alert" hidden></p>
+        </div>
         <div class="period-nav">
           <button type="button" class="link" id="report-prev" data-i18n="report.prev"></button>
           <b id="report-label"></b>

@@ -209,6 +209,13 @@ input[aria-invalid="true"] { border-color: var(--red) !important; box-shadow: 0 
 :root { --tab-h: 50px; }
 .tab { font-size: 14px; padding: 18px 2px 0; height: var(--tab-h); line-height: 20px; white-space: nowrap; }
 .period-nav { display: flex; justify-content: space-between; align-items: center; margin: 6px 0 10px; }
+/* Báo cáo, "Chọn ngày" (22/12/2026): hai ô lịch cạnh nhau; đủ 6 nút kỳ, không phải vuốt ngang */
+#report-periods { flex-wrap: wrap; overflow-x: visible; }
+.rep-range:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; }
+.rep-range .field { min-width: 0; }
+.rep-range input { width: 100%; min-width: 0; }
+.rep-range .error { grid-column: 1 / -1; margin: 2px 0 6px; }
+.period-nav.range { justify-content: flex-start; }
 .stat-row { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 10px; margin-bottom: 12px; }
 .stat { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
 .stat-num { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
@@ -580,6 +587,7 @@ body { padding-top: var(--late-h, 0px); }
   #report-periods { grid-column: 1; padding: 6px 0; flex-wrap: nowrap; }
   .period-nav { gap: 14px; }
   #screen-report .period-nav { grid-column: 2; margin: 6px 0; }
+  .rep-range:not([hidden]) { grid-column: 1 / 3; grid-row: 3; grid-template-columns: 190px 190px; justify-content: start; }
   #screen-recon .period-nav { justify-content: flex-start; }
   #report-body { grid-column: 1 / -1; margin-top: 8px; min-width: 0; }
   .rp-cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 0 16px; align-items: start; }
