@@ -2053,3 +2053,19 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 - **Kiểm:** bài thử mới `scripts/thu_trinh_duyet_bo_cuc.cjs` 258/258 trên `0ce183f` (390, 1200, 1280, 1440, 1920px; 3 vai trò). Đủ 28 bộ trình duyệt (gồm bài mới) và 14 bộ logic đều đạt trên `0ce183f`; 27 bộ trình duyệt và 14 bộ logic có từ trước giữ nguyên số mục đạt so với bản gốc `5d9669c`. Điện thoại 390px so từng điểm ảnh cả trang với bản gốc (11 màn): 8 màn giống hệt, 3 màn khác chỉ do các lỗi hiển thị đã sửa (Nhập đơn, ô chọn khách mở trên màn Nhập đơn, Báo cáo).
 - **Chưa kiểm:** máy tính bảng và trình duyệt Safari thật (chỉ thử bằng Chromium); chưa thử trên bản thử vì chưa triển khai.
 - **Điểm quay lại:** `785524d` (app chưa đổi).
+
+#### 22/12/2026, Sửa 6 lỗi Codex soát `785524d..0ce183f` (cùng nhánh; vẫn chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`, cách tính, cách ghi tiền)
+
+- **Gốc của lỗi 1, 3, 4, 5:** ở máy tính, trong lúc chờ máy chủ vẫn sang được khách khác. App cũ coi khách của phản hồi là khách đang xem.
+- **Quy tắc mới, giữ cho mọi việc sau này:** sau khi chờ máy chủ thì không gọi `openCustomer()` hay đóng, mở ô trực tiếp. Kết quả đi qua `tell()` (màn Hôm nay: `tellToday()`): khách đó đang ở trước mặt thì báo trong hồ sơ, không thì báo trên thanh `#late` kèm tên khách, tới khi bấm "Đã xem".
+- **Từng lỗi:**
+  1. (nặng) Phản hồi muộn của khách A không còn đổi hồ sơ hay ô đang mở của khách B, cả khi được lẫn khi không được. Đã rà: Khớp/Lệch, giao đơn (hồ sơ và Hôm nay), thu, cọc, trừ cọc, hoàn tiền, đối chiếu sau khi chưa rõ, tấm sửa/hủy/điều chỉnh đơn, hẹn gọi, ghi phản hồi, duyệt, nợ đầu kỳ, lưu đơn, thêm khách. Mọi ô ghi tiền hiện tên khách.
+  2. (nặng) Đăng xuất, khóa màn, mất phiên: `wipe()` ẩn và xóa ngay hồ sơ, mọi ô, mọi màn và dữ liệu trong bộ nhớ, trước khi chờ mạng.
+  3. Lời báo có nêu số còn nợ tự bỏ khi số dư đã đổi. Lời báo khác giữ nguyên.
+  4. Ô ghi tiền đang mở mà số dư đổi: báo trong ô đổi từ bao nhiêu sang bao nhiêu, khóa nút ghi, yêu cầu mở lại ô. Số đang gõ, `so_du_luc_mo`, `req_id` giữ nguyên. Ô khoản trả và trừ cọc so công nợ; ô ghi cọc và hoàn tiền so tiền trả trước (hoàn từ cọc: thêm số cọc còn lại), đúng những số máy chủ so khi ghi.
+  5. Ghi chú "Lệch" giữ riêng theo từng khách, chỉ trong bộ nhớ; bỏ khi ghi xong, bấm Quay lại hoặc rời phiên.
+  6. Kéo qua 1200px hoặc tải lại dữ liệu: giữ con trỏ và vùng chọn (`keepFocus()`).
+- **Hành vi đổi đáng biết:** lưu đơn mà đang mở hồ sơ hay ô khác thì không hiện bảng "Đã lưu đơn" che lên, chỉ báo trên thanh (kèm số đơn), đơn đã lưu được bỏ khỏi màn Nhập đơn; thu tiền xong mà khách không ở trước mặt thì thanh báo không nêu số còn nợ.
+- **Kiểm:** trên `186113d`, đủ 29 bộ trình duyệt và 14 bộ logic đều đạt. Bài mới `scripts/thu_trinh_duyet_phan_hoi_ve_muon.cjs` 192/192; cùng bài đó trên `0ce183f` chỉ đạt 79/152 mục chạy được, cả 6 mục đều có chỗ trượt. Hai bài A3, A4 của bộ bố cục trước đây đòi hồ sơ nhảy về khách của phản hồi, đã sửa theo quy tắc mới (260/260).
+- **Lỗi có sẵn, tìm ra khi chạy thử, CHƯA sửa (ngoài 6 lỗi):** thanh báo "khoản nợ đầu kỳ đã có tiền trừ vào, vẫn còn lệnh bỏ khác đang chờ" nằm chung chỗ với thanh lỗi tải lại (`#data-error`), nên một lượt tải lại ngay sau đó có thể ẩn mất. Chỉ mất lời báo, vẫn chặn ghi tiền. Chạy lặp bài `chuoi7` dưới tải nặng: bản gốc `5d9669c` trượt 11/40, bản mới 3/40; chạy một mình thì đạt. Hướng sửa: chuyển lời báo này sang thanh `#late`.
+- **Điểm quay lại:** `521d5e7`.

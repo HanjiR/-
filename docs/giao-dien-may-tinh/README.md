@@ -22,11 +22,14 @@
 
 Các màn phụ (Đối chiếu, Chi phí tháng, Lịch sử thao tác, Nợ đầu kỳ, Cài đặt) nằm trong khung mới, giữ nội dung và thứ tự.
 
-## Ba điểm an toàn
+## Các điểm an toàn
 
 1. **Ô ghi tiền vẫn khóa cả màn**: không đổi được khách giữa lúc đang ghi.
 2. **Hồ sơ đang mở vẽ lại mỗi khi dữ liệu tải lại** (`refreshSheet()`), giữ lời báo, chỗ cuộn và ghi chú "Lệch" đang gõ dở. Bài thử phần A trượt trên bản chưa sửa.
 3. Bấm sang mục khác ở cột trái thì hồ sơ đóng.
+4. **Phản hồi về muộn không đổi hồ sơ hay ô đang mở** (22/12/2026, Codex soát `785524d..0ce183f`). Kết quả của khách không ở trước mặt nằm trên thanh vàng trên cùng, ghi tên khách, tới khi bấm "Đã xem". Mọi ô ghi tiền hiện tên khách.
+5. **Ô ghi tiền đang mở mà số dư của khách đổi**: ô báo đổi từ bao nhiêu sang bao nhiêu, khóa nút ghi, yêu cầu mở lại ô. Không tự đổi số đang gõ.
+6. **Đăng xuất, khóa màn, mất phiên**: xóa ngay nội dung hồ sơ và mọi ô, trước khi chờ mạng.
 
 ## Lỗi hiển thị điện thoại đã sửa (chỉ CSS)
 
