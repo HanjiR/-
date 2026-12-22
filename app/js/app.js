@@ -551,9 +551,13 @@
   const sheetState = { customerId: null, confirmDeliver: null, notice: "" };
   const delivering = new Set();                                        // khách có lệnh "Đã giao" đang chờ máy chủ
   const sheetBusy = () => delivering.has(sheetState.customerId);       // chỉ khóa nút trên hồ sơ của đúng khách đó
+  // Lời báo có nêu số còn nợ, tiền trả trước, cọc còn giữ (vừa thu tiền, vừa trừ cọc) chỉ đúng với số lúc báo. Giữ kèm số đó (noticeBal);
+  // hồ sơ vẽ lại mà số đã khác thì bỏ lời báo (Codex 785524d..0ce183f lỗi 3). Lời báo không nêu số dư thì giữ nguyên.
+  const balKey = c => [c.debt, c.credit, depositsOf(c.id).reduce((x, d) => x + d.held, 0)].join("|");
+  function setNotice(msg, bal) { sheetState.notice = msg || ""; sheetState.noticeBal = bal ? balKey(findCustomer(sheetState.customerId)) : null; }
   function openCustomer(id, notice) {
     if (sheetState.customerId !== id) { sheetState.tlShown = 0; sheetState.profitOpen = null; $("sheet-body").scrollTop = 0; }
-    sheetState.customerId = id; sheetState.confirmDeliver = null; sheetState.notice = notice || "";
+    sheetState.customerId = id; sheetState.confirmDeliver = null; setNotice(notice);
     renderSheet();
     $("sheet").hidden = false;
     markSheet();
@@ -579,12 +583,13 @@
     lateList = lateList.filter(y => !(y.cid === cid && y.msg === msg)).concat(x);
     renderLate();
   }
+  // opt.bal: lời báo có nêu số dư, bỏ khi số dư đổi (setNotice).
   // opt.late: lời báo khi khách không ở trước mặt (không nêu số còn nợ, vì thanh báo không vẽ lại theo số mới).
   // opt.own: người dùng vẫn ở nguyên trong ô vừa đóng (ô khóa cả màn) nên không có hồ sơ nào mở thì mở hồ sơ của khách đó.
   function tell(cid, msg, opt) {
     if (!D) return;
     const o = opt || {};
-    if (inFront(cid) && findCustomer(cid)) { sheetState.notice = msg; refreshSheet(); return; }
+    if (inFront(cid) && findCustomer(cid)) { setNotice(msg, o.bal); refreshSheet(); return; }
     if (o.own && $("sheet").hidden && !boxOpen() && findCustomer(cid)) { openCustomer(cid, msg); return; }
     if (onProfile(cid)) refreshSheet();
     tellLate(cid, o.late || msg, o.name);
@@ -780,6 +785,7 @@
   }
   function renderSheet() {
     const c = findCustomer(sheetState.customerId);
+    if (sheetState.noticeBal && sheetState.noticeBal !== balKey(c)) setNotice("");
     const st = statusOf(c);
     const r = L.rateFor(D, c);
     const na = t("common.na");
@@ -1100,7 +1106,7 @@
             $(dlg).hidden = true;
           } else pendClearMine(snap);
           const x = cfg.doneText(snap, res);
-          if (await reloadAll()) tell(cid, x.msg(findCustomer(cid)), { late: x.late, name });
+          if (await reloadAll()) tell(cid, x.msg(findCustomer(cid)), { late: x.late, name, bal: x.bal });
           else if (left()) tellLate(cid, x.late, name);   // số cũ đã ẩn, thanh lỗi chung không nêu khách nào
         } catch (er) {
           if (er instanceof StaleSession) return;
@@ -1617,7 +1623,7 @@
         : snap.ctx.orderNo ? t("pend.orderPayDone", { amount: money(amount), no: snap.ctx.orderNo })
         : dep ? t(row.status === "pending" ? "dep.pending" : "dep.done", { amount: money(amount) })
         : row.status === "pending" ? t("pay.pending") : "";
-      return { late: same || t("late.payDone", { amount: money(amount) }),
+      return { bal: !same, late: same || t("late.payDone", { amount: money(amount) }),
         msg: c2 => same || (c2 && c2.debt <= 0 && c2.credit > 0 ? t("pay.doneCredit", { amount: money(amount), credit: money(c2.credit) })
           : t("pay.done", { amount: money(amount), left: money(c2 ? c2.debt : 0) })) };
     },
@@ -1711,7 +1717,7 @@
     doneText(snap, row) {
       const cid = snap.ctx.cid, amount = snap.ctx.amount;
       const same = row.status === "rejected" ? t("duse.rejectedOld", { amount: money(amount) }) : row.status === "approved" ? "" : t("duse.asked", { amount: money(amount) });
-      return { late: same || t("late.duseDone", { amount: money(amount) }),
+      return { bal: !same, late: same || t("late.duseDone", { amount: money(amount) }),
         msg: c2 => same || t("duse.done", { amount: money(amount), left: money(c2 ? c2.debt : 0), held: money(depositsOf(cid).reduce((x, d) => x + d.held, 0)) }) };
     },
   });
@@ -4777,7 +4783,7 @@
     // Hồ sơ khách đang mở là khách có khoản đã có tiền: báo ngay trong hồ sơ; khách khác: báo trên thanh báo, ghi tên khách.
     // Codex 6731abf..c065b3c lỗi 4: chỉ nói "Hết chờ đối chiếu" khi khách KHÔNG còn khoản nào đang chờ; còn khoản khác chờ thì nói rõ vẫn chờ.
     const shown = !$("sheet").hidden && sheetState.customerId && paid.has(sheetState.customerId) ? sheetState.customerId : null;
-    if (shown) sheetState.notice = t(odWaiting(shown) ? "od.waitPaidStill" : "od.waitPaid");
+    if (shown) setNotice(t(odWaiting(shown) ? "od.waitPaidStill" : "od.waitPaid"));
     const others = [...paid].filter(c => c !== shown && findCustomer(c));
     const done = others.filter(c => !odWaiting(c)).map(c => findCustomer(c).name), still = others.filter(c => odWaiting(c)).map(c => findCustomer(c).name);
     const bar = (done.length ? [t("od.waitPaidBar", { names: done.join(", ") })] : []).concat(still.length ? [t("od.waitPaidBarStill", { names: still.join(", ") })] : []);
@@ -5282,7 +5288,7 @@
       if (dv) {
         if (sheetBusy()) return;
         const o = c.orders.find(x => x.id === dv.dataset.deliver);
-        if (sheetState.confirmDeliver !== o.id) { sheetState.confirmDeliver = o.id; sheetState.notice = ""; renderSheet(); return; }
+        if (sheetState.confirmDeliver !== o.id) { sheetState.confirmDeliver = o.id; setNotice(""); renderSheet(); return; }
         markDelivered(c, o);
         return;
       }
