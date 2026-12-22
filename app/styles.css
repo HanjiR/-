@@ -291,7 +291,10 @@ div.kpi { cursor: default; }
 
 /* Phần 4: đối chiếu và cài đặt */
 .recon-line { border: 2px solid #f1b8b0; background: #fff5f4; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.report-tools { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 12px; }
+/* Điện thoại: các nút vào màn phụ thành một hàng nhỏ, chữ xuống hai dòng, để số liệu lên đầu. Mỗi nút vẫn cao 46px cho dễ bấm. */
+.report-tools:not([hidden]) { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; margin: 4px 0 10px; }
+.report-tools .secondary { position: relative; min-height: 46px; padding: 4px 3px; font-size: 13px; line-height: 1.25; border-radius: 10px; }
+.report-tools .count.bad { position: absolute; top: -6px; right: -3px; margin: 0; padding: 0 6px; }
 .count.bad { background: var(--red); color: #fff; border-radius: 999px; padding: 0 7px; font-size: 12px; margin-left: 4px; }
 .bcheck { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
 .bcheck.bad { border-left: 4px solid var(--red); padding-left: 10px; }
@@ -565,8 +568,9 @@ body { padding-top: var(--late-h, 0px); }
   /* 8. Báo cáo: đơn hàng bên trái; xếp hạng, sản phẩm, lãi bên phải */
   #screen-report:not([hidden]) { display: grid; grid-template-columns: auto auto 1fr; gap: 0 24px; align-items: center; }
   #screen-report h1 { grid-column: 1; white-space: nowrap; }
-  #report-tools { grid-column: 2 / -1; grid-row: 1; justify-content: flex-end; margin: 0; }
+  #report-tools:not([hidden]) { grid-column: 2 / -1; grid-row: 1; display: flex; gap: 8px; justify-content: flex-end; margin: 0; }
   #report-tools .secondary { width: auto; min-height: 38px; padding: 6px 14px; font-size: 14px; }
+  #report-tools .count.bad { position: static; margin-left: 4px; }
   #report-periods { grid-column: 1; padding: 6px 0; flex-wrap: nowrap; }
   .period-nav { gap: 14px; }
   #screen-report .period-nav { grid-column: 2; margin: 6px 0; }
