@@ -1153,6 +1153,7 @@
             if ($(dlg).hidden) tell(cid, cfg.failedText(snap, er), { name });   // ô đã đóng (Quay lại): báo trong hồ sơ
             errEl().textContent = cfg.failedText(snap, er); errEl().hidden = false;
             saveEl().disabled = false; cfg.idle && cfg.idle(snap);
+            checkMoved();   // số dư đổi trong lúc lần ghi này đang gửi
           }
         }
       },
@@ -1199,9 +1200,37 @@
       }
       if (dlgBusy(dlg)) continue;
       const cid = $(dlg).dataset.id;
-      if (cid !== doneCid) { $(dlg + "-save").disabled = false; if ($(dlg + "-error").textContent === t("write.reconciling")) $(dlg + "-error").hidden = true; continue; }
+      if (cid !== doneCid) { $(dlg + "-save").disabled = false; if ($(dlg + "-error").textContent === t("write.reconciling")) $(dlg + "-error").hidden = true; checkMoved(); continue; }
       $(dlg).hidden = true;
       tell(cid, t("write.reconciledClosed"));
+    }
+  }
+  // Codex 785524d..0ce183f lỗi 4: ô ghi tiền đang mở (chưa gửi gì) mà số dư của khách đã đổi so với lúc mở ô: báo trong ô đổi từ bao nhiêu
+  // sang bao nhiêu, khóa nút ghi, yêu cầu mở lại ô. KHÔNG đổi số đang gõ, số dư lúc mở ô (so_du_luc_mo) hay mã lần ghi. Máy chủ vẫn là nơi
+  // chặn cuối cùng (HH86_SO_DU_DOI). So đúng số mà máy chủ sẽ so: khoản trả, trừ cọc: công nợ; cọc, hoàn tiền: tiền trả trước; hoàn từ
+  // cọc: thêm số còn lại của khoản cọc đã chọn.
+  function movedText(dlg) {
+    const box = $(dlg), c = findCustomer(box.dataset.id);
+    if (!c) return t("write.balanceChanged");
+    const credit = dlg === "refund" || (dlg === "pay" && box.dataset.mode === "deposit"), now = credit ? c.credit : c.debt, was = Number(box.dataset.soDu);
+    if (now !== was) return t(credit ? "moved.credit" : "moved.debt", { name: c.name, from: money(was), to: money(now) });
+    if (dlg === "refund") {
+      const pid = $("refund-from").value, m = JSON.parse(box.dataset.coc || "{}");
+      if (Object.prototype.hasOwnProperty.call(m, pid)) {
+        const d = depositsOf(c.id).find(x => x.paymentId === pid), left = d ? Math.max(0, d.held - d.pending) : 0;
+        if (left !== Number(m[pid])) return t("moved.deposit", { name: c.name, from: money(Number(m[pid])), to: money(left) });
+      }
+    }
+    return "";
+  }
+  function setMoved(dlg, msg) { $(dlg + "-moved").textContent = msg; $(dlg + "-moved").hidden = !msg; $(dlg).dataset.moved = msg ? "1" : ""; }
+  function checkMoved() {
+    for (const dlg of ["pay", "duse", "refund"]) {
+      if ($(dlg).hidden || pendOf($(dlg).dataset.pendKey) || dlgBusy(dlg)) continue;   // có lần ghi đang gửi / chưa rõ: gửi lại đúng nội dung cũ
+      const had = !!$(dlg).dataset.moved, msg = movedText(dlg);
+      setMoved(dlg, msg);
+      if (msg) $(dlg + "-save").disabled = true;
+      else if (had && !reconciling) $(dlg + "-save").disabled = false;
     }
   }
   // Hai nút của thanh khóa (mọi ô). Bắt ở pha bắt sớm để các trình xử lý của từng ô không chạy (ô đang khóa).
@@ -1240,7 +1269,7 @@
       D = N;
       if (staleData) { staleData = false; document.body.classList.remove("stale-data"); }
       $("data-error").hidden = true;
-      renderFilters(); renderCustomers(); refreshSheet();
+      renderFilters(); renderCustomers(); refreshSheet(); checkMoved();
       if (state.screen === "today") renderToday();
       if (state.screen === "report") renderReport();
       if (state.screen === "recon") renderReconBalance();
@@ -1564,6 +1593,7 @@
     $("pay-date").dataset.def = today;
     $("pay-error").hidden = true;
     $("pay-extra").hidden = true;
+    setMoved("pay", "");
     $("pay-save").disabled = false;
     $("pay-save").textContent = t(dep ? "dep.save" : "pay.save");
     lockIfReconciling("pay-save", "pay-error");
@@ -1582,7 +1612,7 @@
   }
   async function submitPay(e) {
     e.preventDefault();
-    if (pendOf($("pay").dataset.pendKey)) return;
+    if (pendOf($("pay").dataset.pendKey) || $("pay").dataset.moved) return;
     const c = findCustomer($("pay").dataset.id), dep = $("pay").dataset.mode === "deposit";
     if (odWaiting(c.id)) return odBlockSave("pay");
     const amount = Math.round(Number($("pay-amount").value) || 0);
@@ -1680,6 +1710,7 @@
     $("duse-save").textContent = t(canDecideMoney() ? "duse.save" : "duse.ask");
     $("duse-save").disabled = false;
     $("duse-error").hidden = true;
+    setMoved("duse", "");
     duseFrom();
     lockIfReconciling("duse-save", "duse-error");
     return true;
@@ -1695,7 +1726,7 @@
   }
   async function submitDuse(e) {
     e.preventDefault();
-    if (pendOf($("duse").dataset.pendKey)) return;
+    if (pendOf($("duse").dataset.pendKey) || $("duse").dataset.moved) return;
     const cid = $("duse").dataset.id, amount = Math.round(Number($("duse-amount").value) || 0), max = duseMax();
     if (odWaiting(cid)) return odBlockSave("duse");
     const err = amount <= 0 ? t("pay.invalid") : amount > max ? t("duse.tooMuch", { amount: money(max) }) : "";
@@ -1770,6 +1801,7 @@
     $("refund-reason").value = ""; $("refund-note").value = "";
     $("refund-error").hidden = true;
     $("refund-save").disabled = false;
+    setMoved("refund", "");
     lockIfReconciling("refund-save", "refund-error");
     refundFrom();
     return true;
@@ -1792,7 +1824,7 @@
   }
   async function submitRefund(e) {
     e.preventDefault();
-    if (pendOf($("refund").dataset.pendKey)) return;
+    if (pendOf($("refund").dataset.pendKey) || $("refund").dataset.moved) return;
     const cid = $("refund").dataset.id, x = refundSrc(), amount = Math.round(Number($("refund-amount").value) || 0);
     if (odWaiting(cid)) return odBlockSave("refund");
     const why = $("refund-reason").value.trim(), note = $("refund-note").value.trim();
@@ -5497,7 +5529,7 @@
     $("duse-cancel").addEventListener("click", () => { $("duse").hidden = true; });
     $("refund-form").addEventListener("submit", submitRefund);
     $("refund-cancel").addEventListener("click", () => { $("refund").hidden = true; });
-    $("refund-from").addEventListener("change", refundFrom);
+    $("refund-from").addEventListener("change", () => { refundFrom(); checkMoved(); });
     $("refund-amount").addEventListener("input", refundHint);
     $("duse-from").addEventListener("change", duseFrom);
     $("pay-amount").addEventListener("input", () => {

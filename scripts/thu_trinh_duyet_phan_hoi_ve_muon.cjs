@@ -227,7 +227,51 @@ async function muc3(browser) {
     ok("M3 khac: lời báo không nêu số dư thì giữ", /số dư khớp/.test(await pg.innerText("#sheet .notice"))); await pg.close();
   });
 }
-const BAI = { 1: muc1, 2: muc2, 3: muc3, 5: muc5 };
+
+// ---------- Mục 4. Ô ghi tiền đang mở mà nợ của khách đổi ----------
+const coc = (free, id = "pc") => ({ payment_id: id, customer_id: "c1", order_id: null, paid_on: "2026-12-01", amount: 300000, used: 300000 - free, pending: 0, held: free, refunded: 0, refund_pending: 0 });
+const O4 = {   // ô, nút mở, gõ gì, số đổi, câu báo
+  pay: { o: "pay", nut: "data-pay", go: { "pay-amount": "345000" }, doi: pg => nguoiKhacThu(pg, "c1", 50000), bao: /Nợ của Quán Mẫu Sóng Biển vừa đổi từ 1\.567\.500 đ sang 1\.517\.500 đ/ },
+  duse: { o: "duse", nut: "data-duse", go: { "duse-amount": "120000" }, doi: pg => nguoiKhacThu(pg, "c1", 50000), bao: /Nợ của Quán Mẫu Sóng Biển vừa đổi từ 1\.567\.500 đ sang 1\.517\.500 đ/ },
+  coc: { o: "pay", nut: "data-deposit", go: { "pay-amount": "345000" }, doi: pg => { pg.T.customer_credits[0].credit = 20000; }, bao: /Tiền trả trước của .* vừa đổi từ 70\.000 đ sang 20\.000 đ/ },
+  refund: { o: "refund", nut: "data-refund", go: { "refund-amount": "60000", "refund-reason": "Khách xin lại (giả)" }, doi: pg => { pg.T.customer_credits[0].credit = 20000; }, bao: /Tiền trả trước của .* vừa đổi từ 70\.000 đ sang 20\.000 đ/ },
+  refundcoc: { o: "refund", nut: "data-refund", truoc: pg => pg.selectOption("#refund-from", "pc"), go: { "refund-amount": "60000" }, doi: pg => { pg.T.deposits_held = [coc(100000)]; }, bao: /Tiền cọc còn giữ của .* vừa đổi từ 300\.000 đ sang 100\.000 đ/ },
+};
+async function muc4(browser) {
+  for (const [ten, x] of Object.entries(O4)) await thu("M4 " + ten, async () => {
+    const giu = khoa(), gui = [], pg = await mo(browser, PORT, 1440, 900, { truoc: T => { T.deposits_held = [coc(300000)]; T.customer_credits = [{ customer_id: "c1", credit: 70000, refund_pending: 0 }]; },
+      nut: (bang, pt, than) => { if (["payments", "refunds", "deposit_uses"].includes(bang) && pt === "POST") gui.push(than); return bang === "orders" && pt === "PATCH" ? giu.p : null; } });
+    const nut = '[data-dcust="c3"] [data-ddeliver]'; await pg.click(nut); await pg.click(nut);
+    await vaoKhach(pg, "c1"); await pg.click(`#sheet [${x.nut}]`); if (x.truoc) await x.truoc(pg);
+    for (const [id, v] of Object.entries(x.go)) await pg.fill("#" + id, v);
+    const trang = () => pg.evaluate(([o, ids]) => { const e = document.getElementById(o); return JSON.stringify([e.dataset.reqId, e.dataset.soDu, e.dataset.coc || "", ids.map(i => document.getElementById(i).value)]); }, [x.o, Object.keys(x.go)]);
+    const truoc = await trang(); x.doi(pg); giu.mo(); await pg.waitForTimeout(900);
+    const p = pg.locator(`#${x.o}-moved`), chu = await p.count() && await p.isVisible() ? await p.innerText() : "";
+    ok(`M4 ${ten}: trong ô báo đổi từ bao nhiêu sang bao nhiêu, bảo mở lại ô`, x.bao.test(chu) && /mở lại ô/.test(chu), chu);
+    ok(`M4 ${ten}: số đang gõ, số dư lúc mở ô, mã lần ghi giữ nguyên`, await trang() === truoc && await pg.isVisible("#" + x.o), [truoc, await trang()]);
+    ok(`M4 ${ten}: nút ghi khóa, Enter cũng không gửi`, await pg.isDisabled(`#${x.o}-save`)); await pg.press(`#${x.o}-amount`, "Enter"); await pg.waitForTimeout(150); ok(`M4 ${ten}: không gửi gì lên máy chủ`, gui.length === 0, gui);
+    await pg.click(`#${x.o}-cancel`); await pg.click(`#sheet [${x.nut}]`);
+    ok(`M4 ${ten}: mở lại ô thì hết báo, nút ghi dùng được`, !(await p.count() && await p.isVisible()) && await pg.isEnabled(`#${x.o}-save`));
+    if (ten === "pay") { ok("M4 pay: mở lại ô thì tự điền số nợ mới", await pg.inputValue("#pay-amount") === "1517500"); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save"); await pg.waitForTimeout(500); ok("M4 pay: ghi được theo số mới", gui.length === 1 && gui[0].so_du_luc_mo === 1517500 && noCua(pg, "c1") === 0, gui); }
+    ok(`M4 ${ten}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+  // Nợ khách khác đổi thì ô không báo gì; nợ đổi rồi đổi lại như cũ thì ô dùng tiếp được.
+  await thu("M4 yên", async () => {
+    const g = [khoa(), khoa()]; let lan = 0; const pg = await mo(browser, PORT, 1440, 900, { nut: (bang, pt) => bang === "orders" && pt === "PATCH" ? g[lan++].p : null });
+    for (const id of ["c3", "c6"]) { const nut = `[data-dcust="${id}"] [data-ddeliver]`; await pg.click(nut); await pg.click(nut); }
+    await vaoKhach(pg, "c1"); await pg.click('#sheet [data-pay="c1"]'); await pg.fill("#pay-amount", "5000"); const r = pg.T.receivable_balances.find(b => b.customer_id === "c1" && b.total_outstanding > 0);
+    r.total_outstanding -= 1000; g[0].mo(); await pg.waitForTimeout(700); const co = await pg.isVisible("#pay-moved"); r.total_outstanding += 1000; g[1].mo(); await pg.waitForTimeout(700);
+    ok("M4 yên: nợ trở lại như lúc mở ô thì hết báo, ghi được, số đang gõ còn", co && !(await pg.isVisible("#pay-moved")) && await pg.isEnabled("#pay-save") && await pg.inputValue("#pay-amount") === "5000"); await pg.close();
+  });
+  // Nợ đổi trong lúc khoản thu đang gửi, rồi khoản thu đó bị từ chối: ô báo ngay, không mở nút ghi trên số cũ.
+  await thu("M4 đang gửi", async () => {
+    const giao = khoa(), t = khoa(), pg = await mo(browser, PORT, 1440, 900, { nut: async (bang, pt) => { if (bang === "orders" && pt === "PATCH") await giao.p; if (bang === "payments" && pt === "POST") { await t.p; return TU_CHOI; } } });
+    const nut = '[data-dcust="c3"] [data-ddeliver]'; await pg.click(nut); await pg.click(nut); await vaoKhach(pg, "c1"); await pg.click('#sheet [data-pay="c1"]'); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save");
+    nguoiKhacThu(pg, "c1", 50000); giao.mo(); await pg.waitForTimeout(700); t.mo(); await pg.waitForSelector("#pay-error:not([hidden])");
+    ok("M4 đang gửi: bị từ chối thì báo cả nợ đã đổi, nút ghi khóa", await pg.isVisible("#pay-moved") && await pg.isDisabled("#pay-save")); await pg.close();
+  });
+}
+const BAI = { 1: muc1, 2: muc2, 3: muc3, 4: muc4, 5: muc5 };
 
 (async () => {
   const may = taoMay(); await new Promise(r => may.listen(PORT, r));

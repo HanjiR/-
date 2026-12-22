@@ -274,6 +274,7 @@
         <div class="chips method-pick" id="pay-method" role="group"><button type="button" class="chip" data-pm="cash" data-i18n="pay.method.cash"></button><button type="button" class="chip" data-pm="transfer" data-i18n="pay.method.transfer"></button></div></div>
       <label class="field"><span data-i18n="pay.date"></span><input id="pay-date" type="date"></label>
       <p class="muted small" id="pay-fifo" data-i18n="pay.fifo"></p>
+      <p id="pay-moved" class="warning small" role="alert" hidden></p>
       <p id="pay-error" class="error small" role="alert" hidden></p>
       <div class="stack">
         <button type="submit" class="primary big" id="pay-save" data-i18n="pay.save"></button>
@@ -293,6 +294,7 @@
       <p class="muted small" id="duse-max"></p>
       <label class="field"><span data-i18n="duse.order"></span><select id="duse-order"></select></label>
       <p class="muted small" id="duse-hint"></p>
+      <p id="duse-moved" class="warning small" role="alert" hidden></p>
       <p id="duse-error" class="error small" role="alert" hidden></p>
       <div class="stack">
         <button type="submit" class="primary big" id="duse-save"></button>
@@ -316,6 +318,7 @@
       <label class="field"><span data-i18n="refund.reason"></span><textarea id="refund-reason" rows="2" maxlength="500" data-i18n-placeholder="refund.reasonPh"></textarea></label>
       <label class="field"><span data-i18n="refund.note"></span><input id="refund-note" type="text" maxlength="500" autocomplete="off" data-i18n-placeholder="refund.notePh"></label>
       <p class="small muted" id="refund-hint"></p>
+      <p id="refund-moved" class="warning small" role="alert" hidden></p>
       <p id="refund-error" class="error small" role="alert" hidden></p>
       <div class="stack">
         <button type="submit" class="primary big" id="refund-save"></button>
