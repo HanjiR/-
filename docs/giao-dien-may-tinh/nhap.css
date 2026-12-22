@@ -1,0 +1,116 @@
+/* BẢN NHÁP bố cục máy tính (22/12/2026), chờ chủ duyệt. Chưa nằm trong app: chỉ chup.cjs chèn vào lúc chụp ảnh.
+   Mọi quy tắc nằm trong @media từ 1200px trở lên, nên điện thoại giữ nguyên. */
+.sb-brand, .cells, .cells-head, .tel-wide { display: none; }
+@media (min-width: 1200px) {
+  :root { --side: 208px; --panel: 456px; }
+  @media (max-width: 1399px) { :root { --side: 176px; --panel: 412px; } }
+
+  /* 1. Thanh điều hướng bên trái, người dùng và Đăng xuất ở góc dưới */
+  .tabbar { top: 0; bottom: 0; right: auto; width: var(--side); display: flex; flex-direction: column; gap: 4px;
+    padding: 48px 12px 110px; border-top: 0; border-right: 1px solid var(--line); z-index: 4; }
+  .sb-brand { display: block; font-weight: 800; font-size: 18px; color: var(--brand); padding: 6px 12px 14px; }
+  .tab { text-align: left; padding: 12px; border-radius: 10px; font-size: 15px; color: var(--ink); }
+  .tab:hover { background: #f1f4f6; }
+  .tab.active { background: #e7f3f6; box-shadow: none; color: var(--brand); }
+  .topbar { position: fixed; left: 0; bottom: 0; width: var(--side); flex-direction: column; align-items: flex-start; gap: 0;
+    padding: 12px 18px 16px; margin: 0; border-top: 1px solid var(--line); z-index: 5; }
+  .topbar .link { padding: 6px 0; }
+  main { max-width: none; margin: 0 0 0 var(--side); padding: 4px 24px 40px; }
+  #data-error { margin-left: var(--side); }
+  h1 { font-size: 24px; }
+
+  /* 2. Hồ sơ khách: cột cố định bên phải, không che danh sách, không làm mờ màn hình */
+  #sheet { inset: 0 0 0 auto; width: var(--panel); background: none; z-index: 4; align-items: stretch; }
+  #sheet .sheet-body { max-width: none; max-height: none; border-radius: 0; border-left: 1px solid var(--line);
+    box-shadow: -6px 0 18px rgba(20,40,60,.07); padding: 48px 18px 24px; }
+  #sheet .sheet-head { position: sticky; top: -48px; background: #fff; padding: 8px 0; z-index: 1; font-size: 18px; }
+
+  /* 3. Ô ghi tiền: mở cạnh hồ sơ. Vẫn khóa cả màn như trước, để không đổi khách giữa lúc đang ghi */
+  #pay, #duse, #refund { align-items: flex-start; justify-content: flex-end; padding: 56px calc(var(--panel) + 16px) 16px 0;
+    background: linear-gradient(to left, rgba(0,0,0,.06) var(--panel), rgba(0,0,0,.32) var(--panel)); }
+  #pay .sheet-body, #duse .sheet-body, #refund .sheet-body { margin: 0; max-width: 420px; border-radius: 14px; max-height: calc(100vh - 72px); }
+  /* Các ô còn lại: hộp giữa màn hình */
+  #picker, #csched, #cresp, #oform, #tdetail, #slip, #saved { align-items: center; padding: 24px; }
+  #picker .sheet-body, #csched .sheet-body, #cresp .sheet-body, #oform .sheet-body, #tdetail .sheet-body, #slip .sheet-body, #saved .sheet-body { border-radius: 14px; }
+
+  /* 4. Hôm nay: việc cần gọi bên trái; chờ duyệt, đơn cần giao, cài đặt bên phải (hồ sơ mở ra đè đúng cột phải) */
+  #screen-today:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--panel) - 24px); gap: 0 24px; align-items: start; }
+  .td-head { display: flex; align-items: baseline; gap: 14px; }
+  .td-head h1 { margin: 14px 0 6px; white-space: nowrap; } .td-head p { margin: 0; }
+  .td-side { padding-top: 58px; }
+  #today-kpis { grid-template-columns: 1fr 1.35fr 1fr; }
+  #today-kpis .kpi-wide { grid-column: auto; } #today-kpis .kpi-num { white-space: nowrap; }
+  #today-list .task:not(.open), #today-list .task { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; align-items: center; padding: 9px 12px; }
+  #today-list .task-actions { margin: 0; flex-wrap: nowrap; }
+  #today-list .task-actions > * { flex: none; min-height: 38px; padding: 0 14px; width: auto; }
+  #today-list .task-more { grid-column: 1 / -1; }
+  #today-list .task-more > button.secondary { flex: none; width: auto; padding: 0 16px; }
+  #today-list .sect-head { grid-column: 1 / -1; }
+  .tel-wide { display: inline; color: var(--muted); font-weight: 400; font-size: 13px; margin-left: 8px; font-variant-numeric: tabular-nums; }
+  .td-side .task-actions .secondary { min-height: 36px; padding: 6px 12px; }
+
+  /* 5. Khách hàng: bảng nhiều cột */
+  .cu-tools { display: flex; align-items: center; gap: 16px; }
+  .cu-tools .search { flex: 0 1 380px; min-width: 160px; padding: 10px 14px; }
+  .cu-tools .chips { padding: 0; min-width: 0; } .cu-tools #customer-count { margin: 0 0 0 auto; white-space: nowrap; }
+  #customer-list { display: block; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); margin-top: 14px; overflow: hidden; }
+  .cells, .cells-head { display: grid; gap: 0 14px; align-items: center; padding: 9px 16px;
+    grid-template-columns: minmax(170px, 1fr) minmax(90px, 104px) 100px 118px 88px 88px 88px 196px; }
+  .cells-head { font-size: 13px; color: var(--muted); font-weight: 600; background: #f9fafb; border-bottom: 1px solid var(--line); }
+  .cells .n, .cells-head .n { text-align: right; }
+  .cells { font-size: 14px; font-variant-numeric: tabular-nums; min-height: 52px; }
+  .cells .nm b { display: block; font-size: 15px; font-weight: 600; } .cells .nm small { color: var(--muted); }
+  .cells .badges { margin: 0; }
+  #customer-list .card { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 0; }
+  #customer-list .card:last-child { border-bottom: 0; }
+  #customer-list .card > :not(.cells) { display: none; }
+  #customer-list .card:hover { background: #f4f9fa; }
+  #customer-list .card.sel { background: #e7f3f6; box-shadow: inset 4px 0 0 var(--brand); }
+  /* Mở hồ sơ: bảng thu lại còn các cột cần nhất */
+  body:has(#sheet:not([hidden])) #screen-customers { padding-right: var(--panel); }
+  @media (max-width: 1699px) {
+    body:has(#sheet:not([hidden])) .cells, body:has(#sheet:not([hidden])) .cells-head { grid-template-columns: minmax(150px, 1fr) 118px 88px 196px; }
+    body:has(#sheet:not([hidden])) .c-extra { display: none; }
+  }
+  @media (min-width: 1700px) {
+    body:has(#sheet:not([hidden])) .cells, body:has(#sheet:not([hidden])) .cells-head { grid-template-columns: minmax(170px, 1fr) minmax(90px, 104px) 100px 118px 88px 88px 88px 196px; }
+  }
+
+  /* 6. Nhập đơn: soạn đơn bên trái; tổng tiền và nút Lưu đứng yên bên phải */
+  #screen-order:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) 392px; gap: 0 24px; align-items: start; }
+  #screen-order .title-row { grid-column: 1 / -1; } #screen-order .title-row .secondary { width: auto; min-height: 40px; padding: 8px 16px; }
+  .or-side { position: sticky; top: 44px; max-height: calc(100vh - 100px); overflow-y: auto; }
+  .product-grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+  .or-extra { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; align-items: start; }
+  .or-extra > :first-child { grid-row: 1 / span 2; }
+  .exp-add { grid-template-columns: 1fr 1fr 1.6fr auto; } .exp-add .secondary { min-height: 0; }
+  #order-lines .line { display: grid; grid-template-columns: minmax(130px, 1.2fr) 168px 150px 130px 48px; gap: 8px 14px; align-items: center; padding: 10px 12px; }
+  #order-lines .line-head, #order-lines .line-grid { display: contents; }
+  #order-lines .line-head > span { order: 1; } #order-lines .line-grid > :nth-child(1) { order: 2; }
+  #order-lines .line-grid > :nth-child(2) { order: 3; } #order-lines .line-amount { order: 4; margin: 0; }
+  #order-lines .line-head > .link { order: 5; } #order-lines .cost-row { order: 6; grid-column: 1 / -1; margin: 0;
+    grid-template-columns: 170px 150px minmax(0, 1fr); align-items: center; gap: 4px 14px; }
+  #order-lines .cost-row > :nth-child(1) { grid-row: 1 / span 2; }
+  .lines { grid-template-columns: minmax(0, 1fr); }
+  .or-side #save-order { position: sticky; bottom: 0; }
+  @media (max-width: 1399px) {
+    #screen-order:not([hidden]) { grid-template-columns: minmax(0, 1fr) 344px; }
+    #order-lines .line { grid-template-columns: minmax(90px, 1fr) 136px 120px 104px 40px; gap: 8px 10px; }
+    #order-lines .cost-row { grid-template-columns: 130px 120px minmax(0, 1fr); gap: 4px 10px; }
+  }
+  .stepper button, .stepper input, .line input.price { height: 40px; }
+  /* 7. Báo cáo: đơn hàng bên trái; xếp hạng, sản phẩm, lãi bên phải */
+  #screen-report:not([hidden]) { display: grid; grid-template-columns: auto auto 1fr; gap: 0 24px; align-items: center; }
+  #screen-report h1 { grid-column: 1; } #report-tools { grid-column: 2 / -1; grid-row: 1; justify-content: flex-end; margin: 0; }
+  #report-tools .secondary { width: auto; min-height: 38px; padding: 6px 14px; font-size: 14px; }
+  #report-periods { grid-column: 1; padding: 6px 0; } .period-nav { grid-column: 2; gap: 14px; margin: 6px 0; }
+  #report-body { grid-column: 1 / -1; margin-top: 8px; }
+  .rp-cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 0 16px; align-items: start; }
+  .rdo-order { padding: 7px 0 7px 12px; }
+  #rep-orders .chips { flex-wrap: wrap; }
+  #report-pprofit > .row { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
+}
+@media (min-width: 1700px) {
+  .rp-cols { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); }
+  #screen-order:not([hidden]) { grid-template-columns: minmax(0, 1fr) 440px; }
+}
