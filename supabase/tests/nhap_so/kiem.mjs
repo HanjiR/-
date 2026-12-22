@@ -1,0 +1,176 @@
+// Bài thử nhap_so.mjs và xoa_ban_thu.sql. Chạy qua chay.sh. Mỗi ca dùng một cơ sở dữ liệu chép từ bản gốc trống.
+import fs from "node:fs"; import os from "node:os"; import path from "node:path";
+import { spawnSync } from "node:child_process"; import { fileURLToPath } from "node:url";
+import { readTabs, buildBook, buildSql, mask, NhapLoi, uid } from "../../nhap-so/nhap_so.mjs";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(HERE, "../../.."), CLI = path.join(ROOT, "supabase/nhap-so/nhap_so.mjs");
+const { PGH, PGPT } = process.env, TMP = fs.mkdtempSync(path.join(os.tmpdir(), "hh86-ns-"));
+process.on("exit", () => fs.rmSync(TMP, { recursive: true, force: true }));
+let dat = 0, truot = 0, n = 0;
+const ok = (name, c, d = "") => { n++; if (c) { dat++; console.log(`ĐẠT  ${n} ${name}`); } else { truot++; console.log(`TRƯỢT ${n} ${name} ${String(d).slice(0, 700)}`); } };
+const psql = (db, sql) => { const r = spawnSync("sudo", ["-u", "postgres", "psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-h", PGH, "-p", PGPT, "-d", db], { input: sql, encoding: "utf8", maxBuffer: 1 << 28 }); return { ok: r.status === 0, out: r.stdout.trim(), err: r.stderr }; };
+const q = (db, sql) => { const r = psql(db, sql); if (!r.ok) throw new Error(r.err); return r.out; };
+let dbn = 0;
+const fresh = () => { const d = "ca" + ++dbn; const r = spawnSync("sudo", ["-u", "postgres", "createdb", "-h", PGH, "-p", PGPT, "-T", "goc", d], { encoding: "utf8" }); if (r.status) throw new Error(r.stderr); return d; };
+const FP = `select md5(string_agg(t || ':' || h, '|' order by t)) from (select tablename t, (xpath('/row/h/text()', query_to_xml(format('select coalesce(md5(string_agg(x::text, ''|'' order by x::text)), '''') h from public.%I x', tablename), false, true, '')))[1]::text h from pg_tables where schemaname = 'public') z`;
+const SEQ = `select last_value || ',' || is_called from public.orders_order_no_seq`;
+
+// ------------------------------------------------ Sổ giả viết tay, số kỳ vọng tính tay
+const BASE = {
+  App_NhomKhach: ["ma_nhom,ten,so_ngay_no,chu_ky_ngay", "nha_hang,Nhà hàng,7,7", "dai_ly,Đại lý,14,"],
+  App_KhachHang: ["ma_kh,ten,ma_nhom,sdt,so_ngay_no,thu_them_phan_tram", `KH-A,"Quán ""O'Mẫu"", A",nha_hang,0900 000 001,,0`, "KH-B,Đại lý Mẫu B,dai_ly,0900 000 002,10,", "KH-C,Khách Mẫu C,nha_hang,,,"],
+  App_SanPham: ["sku,ten,don_vi,gia_von_mac_dinh", "CM-1,Chả mực (giả),kg,50.000", "HOP,Hộp quà (giả),cai,20000"],
+  App_NoDauKy: ["ma_no,ma_kh,so_tien,ngay_phat_sinh,han_tra,nguon_bang_chung,ghi_chu_bang_chung,ghi_chu", "NO-1,KH-A,300.000,01/11/2026,10/11/2026,zalo,Tin nhắn giả ngày 01/11,"],
+  App_DonHang: ["ma_don,ma_kh,ngay_dat,ngay_giao,trang_thai,sku,so_luong,don_gia,gia_von,thu_them_phan_tram,chiet_khau_don,han_tra,cuoc_hh86_chiu,lo_hang,ghi_chu,nguon",
+    'D1,KH-A,20/11/2026,21/11/2026,da_giao,CM-1,"2,5",100000,50000,0,,,,,,GD-1',                 // 250.000, vốn 125.000
+    "D2,KH-A,,25/11/2026,da_giao,CM-1,2,100.000,60.000,0,20000,30/12/2026,30000,Lô 60,,GD-2",      // 280.000 = 200.000 + 100.000 − 20.000
+    "D2,KH-A,,25/11/2026,da_giao,HOP,4,25000,20000,0,20000,30/12/2026,30000,,ghi chú riêng,GD-3",  // vốn 120.000 + 80.000
+    "D3,KH-B,,01/12/2026,da_giao,CM-1,10,100000,50000,\"4,5\",,,,,,GD-4",                          // 1.000.000 + 45.000, vốn 500.000
+    "D4,KH-B,19/12/2026,20/12/2026,da_giao,CM-1,1,100000,50000,0,,,,,,GD-5",                       // sau ngày chốt: 100.000
+    "D5,KH-C,20/12/2026,,chua_giao,CM-1,3,100000,60000,0,,,,Lô 60,,GD-6"],
+  App_ThuTien: ["ma_thu,loai,ngay,ma_kh,so_tien,hinh_thuc,ma_don,ma_coc,chung_tu,ghi_chu,nguon",
+    "T1,thu,22/11/2026,KH-A,400000,chuyen_khoan,,,CK giả 01,,GD-7",   // 300.000 nợ đầu kỳ + 100.000 vào D1 (còn 150.000)
+    "T2,thu,26/11/2026,KH-A,280000,tien_mat,D2,,,,GD-8",              // chỉ định D2: hết D2, D1 vẫn còn 150.000
+    "C1,coc,30/11/2026,KH-B,500000,chuyen_khoan,D3,,,,GD-9",
+    "TC1,tru_coc,05/12/2026,KH-B,209000,,,C1,,,GD-10",                // 209.000 = 1/5 của 1.045.000: hàng 200.000, thu thêm 9.000
+    "T3,thu,19/12/2026,KH-B,936000,tien_mat,,,,,GD-11"],              // 836.000 hết D3, dư 100.000 trả trước, D4 giao 20/12 tự trừ hết
+};
+// Đến 18/12: tiền hàng 250.000 + 280.000 + 1.000.000 = 1.530.000; vốn 125.000 + 200.000 + 500.000 = 825.000; nợ 150.000 + 836.000 = 986.000 (nợ đầu kỳ đã hết)
+const PT = { den_ngay: "18/12/2026", tien_hang: 1530000, gia_von: 825000, lai_gop: 705000, phai_thu: 986000, phai_thu_gom_no_dau_ky: true, sai_so: 0 };
+let dn = 0;
+const write = tabs => { const d = path.join(TMP, "so" + ++dn); fs.mkdirSync(d); for (const [k, v] of Object.entries(tabs)) fs.writeFileSync(path.join(d, k + ".csv"), v.join("\n") + "\n"); return d; };
+const edit = (tab, from, to) => { const t = structuredClone(BASE); const i = t[tab].findIndex(x => x.includes(from)); if (i < 0) throw new Error("không thấy " + from); t[tab][i] = t[tab][i].replace(from, to); return t; };
+const cli = (...a) => { const r = spawnSync("node", [CLI, ...a], { encoding: "utf8" }); return { ok: r.status === 0, out: r.stdout + r.stderr }; };
+const jf = o => { const f = path.join(TMP, `pt${++dn}.json`); fs.writeFileSync(f, JSON.stringify(o)); return f; };
+const gen = (tabs, pt, ...f) => { const ra = path.join(TMP, `s${++dn}.sql`); const r = cli("sql", "--vao", write(tabs), "--ptkd", jf(pt), "--ra", ra, ...f); return { ...r, sql: r.ok ? fs.readFileSync(ra, "utf8") : "", ra }; };
+
+console.log("== A. Chạy thử (luôn hủy)");
+const thu = gen(BASE, PT); ok("Sổ giả hợp lệ, viết được SQL chạy thử", thu.ok, thu.out);
+ok("Tệp SQL chỉ chủ máy đọc được (0600)", (fs.statSync(thu.ra).mode & 0o777) === 0o600);
+const d1 = fresh(), fp0 = q(d1, FP), sq0 = q(d1, SEQ);
+let r = psql(d1, thu.sql);
+ok("Chạy thử: đi hết mọi đối chiếu rồi tự hủy", !r.ok && r.err.includes("HH86_NHAP_THU_XONG_DA_HUY"), r.err);
+ok("Chạy thử báo khớp cả 4 số PTKD", (r.err.match(/"khop"\s*:\s*true/g) || []).length === 4 && !/"khop"\s*:\s*false/.test(r.err), r.err);
+ok("Chạy thử không để lại dòng nào", q(d1, FP) === fp0);
+ok("Chạy thử không làm nhảy bộ đếm số đơn", q(d1, SEQ) === sq0, q(d1, SEQ));
+
+console.log("== B. Nhập thật trên cụm tạm");
+const that = gen(BASE, PT, "--that"); r = psql(d1, that.sql); ok("Nhập thật: lưu được", r.ok, r.err);
+const g = (name, sql, want) => { const v = q(d1, sql); ok(name, v === want, `được ${v}, cần ${want}`); };
+g("Số đơn 1..5 theo ngày giao, đơn kế tiếp là 6", `select string_agg(order_no || '=' || split_part(note, ' ', 2), ',' order by order_no) || '|' || (select last_value || ',' || is_called from public.orders_order_no_seq) from public.orders`, "1=D1,2=D2,3=D3,4=D4,5=D5|5,true");
+g("Ngày giao gốc, ngày đặt gốc", `select string_agg(ordered_on || '/' || coalesce(delivery_on::text, '-'), ' ' order by order_no) from public.orders`, "2026-11-20/2026-11-21 2026-11-25/2026-11-25 2026-12-01/2026-12-01 2026-12-19/2026-12-20 2026-12-20/-");
+g("Giờ xác nhận giao là lúc nhập (chủ chọn, không tắt chốt)", `select bool_and(private.vn_today(delivered_at) = private.vn_today()) from public.orders where status = 'delivered'`, "t");
+g("Hạn trả: theo nhóm, ghi rõ, theo khách", `select string_agg(o.order_no || ':' || r.due_on, ' ' order by o.order_no) from public.receivables r join public.orders o on o.id = r.order_id`, "1:2026-11-28 2:2026-12-30 3:2026-12-11 4:2026-12-30");
+g("Nợ đầu kỳ được trừ trước, D1 còn 150.000, D2 hết, D3 và D4 hết", `select string_agg(coalesce(o.order_no::text, 'dauky') || ':' || b.total_outstanding::bigint, ' ' order by o.order_no nulls first) from public.receivable_balances b left join public.orders o on o.id = b.order_id`, "dauky:0 1:150000 2:0 3:0 4:0");
+g("Cọc còn giữ 291.000, không còn tiền trả trước", `select (select sum(held) from public.deposits_held) || '|' || (select count(*) from public.customer_credits)`, "291000|0");
+g("Ngày thu gốc", `select string_agg(paid_on::text, ' ' order by paid_on) from public.payments`, "2026-11-22 2026-11-26 2026-11-30 2026-12-19");
+g("Lãi gộp tháng 11 theo báo cáo của app: 530.000 − 325.000", `select (j->>'revenue') || '|' || (j->>'cost') from (select private.month_figures('2026-11-01') j) x`, "530000|325000");
+g("Báo cáo tháng 12: 1.100.000 − 550.000, không thiếu giá vốn, không chờ duyệt lãi", `select (j->>'revenue') || '|' || (j->>'cost') || '|' || coalesce(j->>'missing_cost_lines', '?') || '|' || (select count(*) from public.orders where profit_approved_at is null) from (select private.month_figures('2026-12-01') j) x`, "1100000|550000|0|0");
+g("Tên khách có dấu nháy vào đúng nguyên văn", `select name from public.customers where code = 'KH-A'`, `Quán "O'Mẫu", A`);
+g("Người ghi là chủ", `select count(*) from public.orders where created_by is distinct from '00000000-0000-0000-0000-00000000000a'`, "0");
+g("Mọi chốt vẫn bật, cả ở bảng đơn", `select count(*) from pg_trigger t join pg_class c on c.oid = t.tgrelid where c.relnamespace = 'public'::regnamespace and not t.tgisinternal and t.tgenabled <> 'O'`, "0");
+const NEW = (cust, oid) => `begin; select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', true); set local role authenticated;
+insert into public.orders (id, customer_id, status, delivery_on) values ('${oid}', '${uid("khach", cust)}', 'draft', private.vn_today());
+insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values ('${oid}', 'CM-1', 1, 100000, 'manual');
+select 'VON=' || unit_cost || '/' || source from public.order_line_costs c join public.order_lines l on l.id = c.order_line_id where l.order_id = '${oid}'; rollback;`;
+const von = (db, c) => (q(db, NEW(c, "99999999-0000-4000-8000-000000000001")).match(/VON=(\S+)/) || [])[1];
+ok("Đơn mới của khách từng lấy lô 60.000: giá vốn mặc định 50.000, không nhớ lô", von(d1, "KH-A") === "50000/product" && von(d1, "KH-C") === "50000/product", von(d1, "KH-A"));
+const d1b = fresh(); r = psql(d1b, that.sql.replaceAll("'product', 'change'", "'owner', 'change'"));
+ok("Đối chứng: ghi nguồn là chủ chỉnh thì đơn mới nhớ lô 60.000 (bài trên bắt được thật)", r.ok && von(d1b, "KH-A") === "60000/customer", r.err + von(d1b, "KH-A"));
+
+console.log("== C. Chặn nhập sai");
+const fp1 = q(d1, FP); r = psql(d1, that.sql);
+ok("Nhập lần hai bị từ chối", !r.ok && r.err.includes("HH86_NHAP_DA_CO_DU_LIEU"), r.err); ok("Lần hai không đổi gì", q(d1, FP) === fp1);
+const d2 = fresh(), sai = (name, sql, code) => { const x = psql(d2, sql); ok(name, !x.ok && x.err.includes(code) && q(d2, FP) === fp0 && q(d2, SEQ) === sq0, x.err); };
+for (const k of ["tien_hang", "gia_von", "phai_thu"]) sai(`Lệch PTKD 1 đồng ở ${k}: không lưu`, gen(BASE, { ...PT, [k]: PT[k] + 1, sai_so: k === "phai_thu" ? 0 : 0, lai_gop: PT.lai_gop + (k === "tien_hang" ? 1 : k === "gia_von" ? -1 : 0) }, "--that").sql, "HH86_NHAP_LECH_PTKD");
+sai("Đảo thứ tự (thu trước, giao sau): khác mô hình, không lưu", (() => { const L = that.sql.split("\n"), i = L.findIndex(x => x.includes("Sổ: T2")), x = L.splice(i, 1)[0].replace(`'${uid("don", "D2")}'`, "null"); L.splice(L.findIndex(y => y.startsWith("-- 5.")) + 1, 0, x); return L.join("\n"); })(), "HH86_NHAP_LECH");
+sai("Sửa giá vốn một dòng trong SQL: không lưu", that.sql.replace("60000, 'product'", "61000, 'product'"), "HH86_NHAP_LECH");
+sai("Thiếu một khoản cọc đã trừ: không lưu", that.sql.split("\n").filter(x => !x.includes("Sổ: TC1")).join("\n"), "HH86_NHAP_LECH");
+sai("Đơn bị áp thu thêm 4,5%: không lưu", that.sql.replace("'draft', 0, 0,", "'draft', 450, 0,"), "HH86_NHAP_LECH");
+{ const d = fresh(); q(d, "insert into public.customer_groups (code, name) values ('co_san', 'Có sẵn')"); r = psql(d, that.sql); ok("Máy chủ đã có nhóm khách: không nhập", !r.ok && r.err.includes("HH86_NHAP_DA_CO_DU_LIEU"), r.err); }
+{ const x = gen(BASE, { ...PT, phai_thu_gom_no_dau_ky: null }, "--that"); ok("Chưa biết phải thu gồm nợ đầu kỳ chưa: không cho nhập thật", !x.ok && x.out.includes("chưa được nhập thật"), x.out); }
+{ // Đầu kỳ 1.000.000 nên đến 18/12 còn nợ đầu kỳ: hai cách tính phải khác nhau
+  const x = gen(edit("App_NoDauKy", "300.000", "1.000.000"), { ...PT, phai_thu_gom_no_dau_ky: null }); r = psql(d2, x.sql);
+  ok("Chưa biết: chạy thử báo cả hai cách tính", /phai_thu_neu_da_gom_no_dau_ky/.test(r.err) && /phai_thu_neu_chua_gom_no_dau_ky/.test(r.err) && r.err.includes("DA_HUY"), r.err);
+  const v = k => Number((r.err.match(new RegExp(`${k}"[^}]*?"may_chu"\\s*:\\s*(\\d+)`)) || [])[1]);
+  ok("Hai cách tính: gồm nợ đầu kỳ 1.686.000, không gồm 1.086.000", v("phai_thu_neu_da_gom_no_dau_ky") === 1686000 && v("phai_thu_neu_chua_gom_no_dau_ky") === 1086000, r.err); }
+ok("Nhập thật mà không có số PTKD: từ chối", !cli("sql", "--vao", write(BASE), "--ra", path.join(TMP, "x.sql"), "--that").ok);
+ok("Thư mục CSV trong repo: từ chối", cli("kiem", "--vao", HERE).out.includes("NGOÀI repo"));
+ok("Tệp SQL trong repo: từ chối, không tạo tệp", cli("sql", "--vao", write(BASE), "--ra", path.join(ROOT, "x-nhap.sql")).out.includes("NGOÀI repo") && !fs.existsSync(path.join(ROOT, "x-nhap.sql")));
+
+console.log("== D. Kiểm từng ô");
+const bad = (name, tabs, re) => { const x = cli("kiem", "--vao", write(tabs)); ok(name, !x.ok && re.test(x.out), x.out); };
+bad("Thu thêm để trống", edit("App_DonHang", "50000,0,,,,,,GD-1", "50000,,,,,,,GD-1"), /App_DonHang dòng 2, cột thu_them_phan_tram: bắt buộc/);
+bad("Giá vốn để trống", edit("App_DonHang", "100000,50000,0,,,,,,GD-1", "100000,,0,,,,,,GD-1"), /dòng 2, cột gia_von: bắt buộc/);
+bad("Số lượng 1.200 (không rõ 1,2 hay 1200)", edit("App_DonHang", '"2,5"', "1.200"), /cột so_luong: số lẻ phải dùng dấu ","/);
+bad("Số lượng âm (trả hàng)", edit("App_DonHang", '"2,5"', "-1"), /cột so_luong/);
+bad("Số lượng 0", edit("App_DonHang", '"2,5"', "0"), /so_luong phải lớn hơn 0/);
+bad("Hộp lẻ 1,5 cái", edit("App_DonHang", "HOP,4,", 'HOP,"1,5",'), /số nguyên/);
+bad("Ngày 31/11", edit("App_DonHang", "20/11/2026,21/11/2026", "20/11/2026,31/11/2026"), /cột ngay_giao/);
+bad("Ngày giao tương lai", edit("App_DonHang", "20/11/2026,21/11/2026", "20/11/2026,21/11/2099"), /tương lai/);
+bad("Khách không có trong danh sách", edit("App_DonHang", "D1,KH-A", "D1,KH-Z"), /ma_kh không có/);
+bad("Sản phẩm không có trong danh sách", edit("App_DonHang", "da_giao,CM-1", "da_giao,CM-9"), /sku không có/);
+bad("Hai dòng cùng đơn khác ngày giao", edit("App_DonHang", "D2,KH-A,,25/11/2026,da_giao,HOP", "D2,KH-A,,26/11/2026,da_giao,HOP"), /ngay_giao khác dòng 3/);
+bad("Trùng mã thu", edit("App_ThuTien", "T2,thu", "T1,thu"), /ma_thu trùng/);
+bad("Thu cho đơn của khách khác", edit("App_ThuTien", "tien_mat,D2", "tien_mat,D3"), /đơn của khách khác/);
+bad("Tiền lẻ", edit("App_ThuTien", "400000", '"400000,5"'), /cột so_tien/);
+bad("Loại hoàn tiền chưa có", edit("App_ThuTien", "T2,thu", "T2,hoan"), /cột loai/);
+bad("Trừ quá số cọc", edit("App_ThuTien", "209000", "500001"), /nhiều hơn số cọc/);
+bad("Trừ cọc trước khi có nợ", edit("App_ThuTien", "tru_coc,05/12/2026", "tru_coc,30/11/2026"), /nhiều hơn số khách đang nợ/);
+bad("Cọc ghi sau khi đơn đã giao", edit("App_ThuTien", "coc,30/11/2026", "coc,02/12/2026"), /cọc cho đơn đã giao/);
+bad("Nợ đầu kỳ không trước đơn đầu tiên", edit("App_NoDauKy", "01/11/2026,10/11/2026", "21/11/2026,25/11/2026"), /ngay_phat_sinh phải trước/);
+bad("Cột lạ (ví dụ tra_hang)", edit("App_ThuTien", ",nguon", ",nguon,tra_hang"), /cột lạ tra_hang/);
+bad("Thiếu cột", edit("App_ThuTien", ",ma_coc", ""), /thiếu cột ma_coc/);
+{ const t = structuredClone(BASE); t.App_DonHang.push("D6,KH-A,,21/11/2026,da_giao,CM-1,1,100000,50000,0,,,,,,GD-12"); bad("Hai khoản nợ cùng ngày, tiền không đủ trả hết: đòi ma_don", t, /cùng ngày 21\/11\/2026.*ghi rõ ma_don/);
+  t.App_ThuTien[1] = t.App_ThuTien[1].replace("chuyen_khoan,,", "chuyen_khoan,D1,"); ok("Ghi rõ ma_don vẫn phải trừ hết nợ rõ ràng: hợp lệ", cli("kiem", "--vao", write(t)).ok); }
+
+console.log("== E. Che khách");
+{ const bc = path.join(TMP, "bc.json"), x = gen(BASE, PT, "--that", "--che", "--bang-che", bc);
+  const lo = ["O''Mẫu", "Mẫu B", "Mẫu C", "0900 000", "KH-A", "KH-B", "CK giả", "Tin nhắn", "ghi chú riêng", "Lô 60", "GD-", "NO-1,", "Sổ: D1", "Sổ: T1"].filter(s => x.sql.includes(s));
+  ok("SQL đã che không còn tên, điện thoại, mã, ghi chú, chứng từ", x.ok && !lo.length, x.out + lo);
+  ok("Đối chứng: SQL không che có các chữ đó", ["O''Mẫu", "0900 000", "CK giả", "Lô 60"].every(s => that.sql.includes(s)));
+  const d = fresh(); r = psql(d, x.sql); ok("Bản che vẫn khớp PTKD và lưu được", r.ok, r.err);
+  const T = `select json_build_object('no', (select sum(total_outstanding) from public.receivable_balances), 'hang', (select sum(goods_total) from public.orders), 'thu', (select sum(amount) from public.payments))::text`;
+  ok("Bản che giữ nguyên số tiền", q(d, T) === q(d1, T)); ok("Bảng che ghi ngoài repo, đủ 3 khách", Object.keys(JSON.parse(fs.readFileSync(bc)).ma_kh).length === 3); }
+
+console.log("== F. Xóa bản thử");
+{ const xoa = fs.readFileSync(path.join(ROOT, "supabase/nhap-so/xoa_ban_thu.sql"), "utf8"), CO = "set hh86.xoa_ban_thu = 'DONG Y XOA BAN THU';\n";
+  r = psql(d1, CO + xoa); ok("Không có tài khoản thử (như bản chính): dừng, không xóa", !r.ok && r.err.includes("HH86_XOA_KHONG_PHAI_BAN_THU") && q(d1, FP) === fp1, r.err);
+  q(d1, `insert into auth.users values ('00000000-0000-0000-0000-00000000000c', 'banhangthu@hh86.test'), ('00000000-0000-0000-0000-00000000000b', 'ketoan@vidu.test');
+insert into public.profiles (id, full_name, role) values ('00000000-0000-0000-0000-00000000000c', 'Bán hàng thử', 'sales'), ('00000000-0000-0000-0000-00000000000b', 'Kế toán thử', 'accountant');
+update public.settings set today_limit = 7; insert into public.backup_log (totals) values ('{}');`);
+  const f2 = q(d1, FP); r = psql(d1, xoa); ok("Thiếu cờ đồng ý: dừng, không xóa", !r.ok && r.err.includes("HH86_XOA_THIEU_CO") && q(d1, FP) === f2, r.err);
+  q(d1, "create table public.bang_moi (id int)"); r = psql(d1, CO + xoa); ok("Có bảng lạ: dừng, không xóa", !r.ok && r.err.includes("HH86_XOA_BANG_LA"), r.err); q(d1, "drop table public.bang_moi");
+  r = psql(d1, CO + xoa); ok("Có cờ, đúng bản thử: xóa được", r.ok, r.err);
+  g("Giữ 3 tài khoản, Cài đặt, 8 loại chi phí, nhật ký sao lưu", `select (select count(*) from public.profiles) || '|' || (select today_limit from public.settings) || '|' || (select count(*) from public.expense_categories) || '|' || (select count(*) from public.backup_log)`, "3|7|8|1");
+  g("Chỉ còn chủ đang bật", `select string_agg(role, ',') from public.profiles where is_active`, "owner");
+  g("Khách, đơn, tiền trống; chốt chặn xóa vẫn bật", `select (select count(*) from public.customers) + (select count(*) from public.orders) + (select count(*) from public.payments) + (select count(*) from public.receivables) + (select count(*) from pg_trigger where not tgisinternal and tgenabled <> 'O')`, "0");
+  ok("Sau khi xóa vẫn không xóa tay được", psql(d1, "insert into public.customer_groups (code, name) values ('x', 'x'); delete from public.customer_groups;").err.includes("HH86_NO_DELETE"));
+  const d = fresh(); q(d, `insert into auth.users values ('00000000-0000-0000-0000-00000000000c', 'banhangthu@hh86.test'); insert into public.profiles (id, full_name, role) values ('00000000-0000-0000-0000-00000000000c', 'Bán hàng thử', 'sales');`);
+  q(d, that.sql); q(d, CO + xoa); r = psql(d, that.sql); ok("Xóa rồi nhập lại từ đầu được, số đơn bắt đầu từ 1", r.ok && q(d, "select min(order_no) || '-' || max(order_no) from public.orders") === "1-5", r.err); }
+
+console.log("== G. Sổ ngẫu nhiên: máy chủ so với mô hình, từng khoản");
+{ const N = Number(process.env.HH86_NS_N || 120); let s = Number(process.env.HH86_NS_SEED || 20261222) >>> 0;
+  const R = () => { s = (s + 0x6D2B79F5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const I = (a, b) => a + Math.floor(R() * (b - a + 1)), pick = a => a[I(0, a.length - 1)], day = k => new Date(Date.UTC(2026, 10, 21 + k)).toISOString().slice(0, 10);
+  const d = fresh(); let chay = 0, bo = 0, hong = 0, coc = 0, du = 0, tt = 0;
+  while (chay < N && bo < N * 30) {
+    const t = { App_NhomKhach: BASE.App_NhomKhach, App_KhachHang: BASE.App_KhachHang, App_SanPham: BASE.App_SanPham, App_NoDauKy: BASE.App_NoDauKy.slice(0, 1), App_DonHang: BASE.App_DonHang.slice(0, 1), App_ThuTien: BASE.App_ThuTien.slice(0, 1) };
+    ["KH-A", "KH-B", "KH-C"].forEach((c, i) => { for (let k = 0; k < I(0, 2); k++) t.App_NoDauKy.push(`N${i}${k},${c},${I(1, 900) * 1000 + I(0, 9)},2026-10-0${k * 3 + 1},2026-11-01,sao_ke,giả,`); });
+    const ds = [];
+    for (let k = 0; k < I(2, 9); k++) { const c = pick(["KH-A", "KH-B", "KH-C"]), g = I(0, 27), giao = R() < 0.9; ds.push([`D${k}`, c, g, giao]);
+      const bp = pick(["0", "0", '"4,5"', '"3,33"']), ck = R() < 0.2 ? I(1, 5000) : "";
+      for (let l = 0; l < I(1, 3); l++) t.App_DonHang.push(`D${k},${c},,${day(g)},${giao ? "da_giao" : "chua_giao"},CM-1,"${I(0, 12)},${String(I(1, 999)).padStart(3, "0")}",${I(80, 160) * 1000 + I(0, 9)},${pick([50000, 60000, 50501])},${bp},${ck},,,,,g`); }
+    const cs = [];
+    for (let k = 0; k < I(1, 9); k++) { const x = R(), o = pick(ds), gan = R() < 0.4;
+      if (x < 0.65) t.App_ThuTien.push(`T${k},thu,${day(I(0, 28))},${o[1]},${I(1, 2500) * 1000 + I(0, 9)},tien_mat,${gan ? o[0] : ""},,,,g`);
+      else { const g = I(0, Math.max(0, o[2])); cs.push([`T${k}`, o[1], g]); t.App_ThuTien.push(`T${k},coc,${day(g)},${o[1]},${I(1, 900) * 1000},chuyen_khoan,${gan ? o[0] : ""},,,,g`); } }
+    cs.forEach(([m, c, g], k) => { if (R() < 0.6) t.App_ThuTien.push(`TC${k},tru_coc,${day(I(g, 28))},${c},${I(1, 300) * 1000},,,${m},,,g`); });
+    let B; try { B = buildBook(readTabs(write(t)), { checkDate: day(I(5, 27)) }); } catch (e) { if (!(e instanceof NhapLoi)) throw e; bo++; continue; }
+    chay++; coc += T_count(t, "tru_coc"); if (B.final.tra_truoc > 0n) du++; if (B.final.thu_them > 0n) tt++;
+    const x = psql(d, buildSql(B)); if (!x.err.includes("HH86_NHAP_THU_XONG_DA_HUY")) { hong++; if (hong < 3) console.log(x.err.slice(0, 500)); }
+  }
+  ok(`${chay} sổ ngẫu nhiên khớp từng khoản (bỏ ${bo} sổ không hợp lệ; ${coc} lần trừ cọc, ${du} sổ có trả trước, ${tt} sổ có thu thêm)`, chay === N && !hong && coc > 0 && du > 0 && tt > 0, `hỏng ${hong}`);
+  ok("Sau mọi lượt chạy thử: không để lại gì, bộ đếm không nhảy", q(d, FP) === fp0 && q(d, SEQ) === sq0); }
+function T_count(t, k) { return t.App_ThuTien.filter(x => x.includes("," + k + ",")).length; }
+console.log(`\nTỔNG: đạt ${dat}, trượt ${truot}`); process.exit(truot ? 1 : 0);
