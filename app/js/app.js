@@ -3132,16 +3132,18 @@
   async function saveBalanceCheck(cid, result, note) {
     const name = nameOf(cid), x = { bad: result === "mismatch", note, busy: true, error: "" };
     balDraft.set(cid, x); refreshSheet();
+    const w = begin("doi:" + cid, "state");   // Codex 3f8d9da..e80de0e lỗi 2: lần đối chiếu trước tải lại xong sau không thay kết quả mới nhất
     try {
       await mustW(sb.from("balance_checks").insert({ customer_id: cid, result, note: note.trim() || null }).select("id").single());
-      balDraft.delete(cid);
+      if (balDraft.get(cid) === x) balDraft.delete(cid);
+      settle(w, "ok");
       await reloadAll();
-      tell(cid, t(result === "ok" ? "bcheck.savedOk" : "bcheck.savedBad"), { name, key: "doi:" + cid });
+      if (settle(w, "ok")) tell(cid, t(result === "ok" ? "bcheck.savedOk" : "bcheck.savedBad"), { name, w });
     } catch (er) {
       if (er instanceof StaleSession) return;
       x.busy = false; x.error = t("bcheck.failed", { reason: reason(er) });
       // Lời báo nằm ở khối đối chiếu trong hồ sơ khách đó (còn nguyên khi mở lại); khách đó không ở trước mặt thì báo thêm trên thanh.
-      if (!inFront(cid)) tellLate(cid, t("bcheck.title") + ". " + x.error, name, "doi:" + cid);
+      if (settle(w, writeStatusOf(er)) && !inFront(cid)) tellLate(cid, t("bcheck.title") + ". " + x.error, name, w);
       if (onProfile(cid)) refreshSheet();
     }
   }

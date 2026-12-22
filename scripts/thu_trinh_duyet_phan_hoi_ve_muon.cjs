@@ -539,6 +539,20 @@ BAI.T1 = async browser => {
     ok(`T1 duyệt ${roi ? "đã rời màn" : "còn ở Hôm nay"}: chỉ báo đã xác nhận`, lan === 2 && /Đã xác nhận/.test(d) && !/Chưa/.test(d), [lan, d]); await pg.close();
   });
 };
+// T2. Đối chiếu số dư hai lần liền nhau: thanh báo và hồ sơ giữ kết quả của lần đối chiếu mới nhất, dù lần trước tải lại xong sau.
+BAI.T2 = async browser => {
+  for (const [w, h] of [[1440, 900], [390, 844]]) for (const [ten, ve] of [["lần trước xong sau", [1, 0]], ["lần trước xong trước", [0, 1]]]) for (const roi of [true, false]) await thu(`T2 ${w} ${ten} ${roi}`, async () => {
+    // Giữ một câu đọc của mỗi lượt tải lại: lượt i thuộc lần đối chiếu thứ i.
+    const g = [khoa(), khoa()]; let gui = 0, doc = 0; const pg = await mo(browser, PORT, w, h, { nut: async (bang, pt) => { if (bang === "balance_checks" && pt === "POST") gui++; if (gui && bang === "contacts" && pt === "GET" && doc < 2) await g[doc++].p; } });
+    await vaoKhach(pg, "c1"); await pg.click("#sheet [data-bok]"); await pg.waitForTimeout(400);
+    if (w < 1200) await pg.click("#sheet [data-close]"); else await pg.click('li.card[data-id="c2"]'); await pg.click('li.card[data-id="c1"]');   // rời đi rồi quay lại
+    await pg.click("#sheet [data-bbad]"); await pg.fill("#sheet .bcheck-note", "Lệch giả 20.000"); await pg.click("#sheet [data-bsave]"); await pg.waitForTimeout(400);
+    if (roi) { if (w < 1200) await pg.click("#sheet [data-close]"); await pg.click('li.card[data-id="c2"]'); }
+    for (const i of ve) { g[i].mo(); await pg.waitForTimeout(600); } const d = roi ? await dong(pg) : await pg.$$eval("#sheet .notice", es => es.map(e => e.textContent));
+    ok(`T2 ${w} ${ten}, ${roi ? "đã sang khách khác" : "còn ở hồ sơ"}: lời báo là của lần Lệch`, gui === 2 && doc === 2 && d.length === 1 && /Đã ghi lệch/.test(d[0]), [gui, doc, d]);
+    ok(`T2 ${w} ${ten} ${roi}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+};
 
 (async () => {
   const may = taoMay(); await new Promise(r => may.listen(PORT, r));
