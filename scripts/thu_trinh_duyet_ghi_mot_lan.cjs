@@ -415,7 +415,7 @@ async function run(browser, role) {
   await pg.click("#pay-save"); await pg.waitForTimeout(600);
   const pe = await txt("#pay-error");
   ok(`[${role}] ghi tiền thu gặp khóa chéo: báo bằng lời, không lộ mã lỗi`, !!pe && pe.includes("chưa lưu gì") && !/deadlock|40P01/i.test(pe), pe);
-  ok(`[${role}] form thu tiền còn mở, giữ số tiền, nút Lưu bấm được`, await has("#pay:not([hidden])") && (await pg.inputValue("#pay-amount")) === "100000" && await has("#pay-save:not([disabled])"));
+  ok(`[${role}] form thu tiền còn mở, giữ số tiền, nút Lưu bấm được`, await has("#pay:not([hidden])") && (await pg.inputValue("#pay-amount")) === "100.000" && await has("#pay-save:not([disabled])"));
   await look("Báo khóa chéo");
   await pg.click("#pay-save"); await pg.waitForTimeout(700);
   const pw = writes.filter(w => w.tbl === "payments");

@@ -290,7 +290,7 @@ async function muc4(browser) {
     ok(`M4 ${ten}: nút ghi khóa, Enter cũng không gửi`, await pg.isDisabled(`#${x.o}-save`)); await pg.press(`#${x.o}-amount`, "Enter"); await pg.waitForTimeout(150); ok(`M4 ${ten}: không gửi gì lên máy chủ`, gui.length === 0, gui);
     await pg.click(`#${x.o}-cancel`); await pg.click(`#sheet [${x.nut}]`);
     ok(`M4 ${ten}: mở lại ô thì hết báo, nút ghi dùng được`, !(await p.count() && await p.isVisible()) && await pg.isEnabled(`#${x.o}-save`));
-    if (ten === "pay") { ok("M4 pay: mở lại ô thì tự điền số nợ mới", await pg.inputValue("#pay-amount") === "1517500"); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save"); await pg.waitForTimeout(500); ok("M4 pay: ghi được theo số mới", gui.length === 1 && gui[0].so_du_luc_mo === 1517500 && noCua(pg, "c1") === 0, gui); }
+    if (ten === "pay") { ok("M4 pay: mở lại ô thì tự điền số nợ mới", await pg.inputValue("#pay-amount") === "1.517.500"); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save"); await pg.waitForTimeout(500); ok("M4 pay: ghi được theo số mới", gui.length === 1 && gui[0].so_du_luc_mo === 1517500 && noCua(pg, "c1") === 0, gui); }
     ok(`M4 ${ten}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
   });
   // Nợ khách khác đổi thì ô không báo gì; nợ đổi rồi đổi lại như cũ thì ô dùng tiếp được.

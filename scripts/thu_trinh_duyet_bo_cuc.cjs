@@ -173,7 +173,7 @@ async function mayTinh(browser, w, h) {
     ok(`${w}→390: thứ tự khối về đúng bản điện thoại`, (await conCua(pg, "screen-order")).join() === thuTuGoc.join() && await pg.locator(".w-col").count() === 0, await conCua(pg, "screen-order"));
     ok(`${w}→390: đang gõ ở ô nào vẫn ở ô đó`, await pg.evaluate(() => document.activeElement.id) === "order-discount");
     await pg.setViewportSize({ width: w, height: h }); await pg.waitForTimeout(100);
-    ok(`${w}→390→${w}: đơn đang nhập còn nguyên`, await pg.inputValue("#delivery-place") === "Nơi giao mẫu" && await pg.inputValue("#order-discount") === "5000" && await pg.innerText("#grand-total") === tong
+    ok(`${w}→390→${w}: đơn đang nhập còn nguyên`, await pg.inputValue("#delivery-place") === "Nơi giao mẫu" && await pg.inputValue("#order-discount") === "5.000" && await pg.innerText("#grand-total") === tong
       && await pg.locator("#order-lines .line").count() === 6 && await pg.isChecked("#paid-now")); await khong("Nhập đơn sau khi kéo cửa sổ");
 
     await tab(pg, "report"); await khong("Báo cáo");

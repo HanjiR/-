@@ -144,6 +144,40 @@
     location.reload();
   }
 
+  // ---------- ô tiền có dấu chấm hàng nghìn (22/12/2026) ----------
+  // Chỉ đổi cách HIỆN. Ô nhìn thấy "1.567.500"; mọi chỗ trong app đọc .value vẫn nhận "1567500" như khi ô còn là type="number", ghi .value = 1567500
+  // thì ô tự hiện dấu chấm. Vì vậy không chỗ nào tính tiền hay ghi tiền phải đổi. Chữ không đọc được thành số thì .value là "" (như type="number").
+  const nativeValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+  function moneyRaw(text) {
+    const s = text.trim();
+    if (/^-?\d+$/.test(s)) return s;
+    if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) return s.replace(/\./g, "");
+    return /^-?\d+\.\d+$/.test(s) ? s : "";   // số lẻ giữ nguyên để chỗ kiểm số nguyên từ chối như trước
+  }
+  const moneyDots = raw => /^-?\d+$/.test(raw) ? raw.replace(/^(-?)0+(?=\d)/, "$1").replace(/\B(?=(\d{3})+$)/g, ".") : raw;
+  function moneyField(el) {
+    if (!el || el.dataset.money) return;
+    const first = el.value;
+    el.dataset.money = "1"; el.type = "text"; el.autocomplete = "off";
+    const see = () => nativeValue.get.call(el), put = v => nativeValue.set.call(el, v);
+    Object.defineProperty(el, "value", { configurable: true, get: () => moneyRaw(see()), set: v => put(moneyDots(v === null || v === undefined ? "" : String(v).trim())) });
+    el.value = first;
+    // Gõ hoặc xóa: chỉ giữ chữ số (và dấu trừ ở đầu), chấm lại, con trỏ giữ theo số chữ số nằm bên phải nó. Dán cả đoạn (có thể có dấu chấm,
+    // chữ "đ") thì đọc đúng như đã dán, không đoán; dán chèn vào số đang có thì coi như gõ tiếp. Nghe ở pha bắt và gắn lúc mở app, nên chạy trước mọi chỗ đọc .value.
+    let whole = true;   // lần nhập này thay cả ô
+    el.addEventListener("beforeinput", () => { whole = el.selectionEnd - el.selectionStart === see().length; }, true);
+    el.addEventListener("input", e => {
+      const s = see(), pasted = whole && (!e.inputType || /Paste|Drop|Replacement/.test(e.inputType) || (e.data && e.data.length > 1 && e.data.includes(".")));
+      const raw = pasted ? moneyRaw(s.replace(/[\sđ₫]/gi, "")) : s.replace(/(?!^-)\D/g, "");
+      if (pasted && !raw) return;
+      const out = moneyDots(raw); if (out === s) return;
+      const right = s.slice(el.selectionEnd).replace(/\D/g, "").length;
+      put(out);
+      let i = out.length; for (let n = right; n > 0 && i > 0; i--) if (out[i - 1] !== ".") n--;
+      if (document.activeElement === el) el.setSelectionRange(i, i);
+    }, true);
+  }
+
   function applyStaticText() {
     document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
     document.querySelectorAll("[data-i18n-placeholder]").forEach(el => { el.placeholder = t(el.dataset.i18nPlaceholder); });
@@ -4092,6 +4126,7 @@
           <input type="text" class="cost-note" maxlength="500" value="${esc(l.costNote || "")}" data-cnote="${i}" placeholder="${esc(t("cost.notePh"))}" aria-label="${esc(t("cost.notePh"))}"></div></div>` : ""}
       </li>`;
     }).join("") : `<li class="muted small">${t("order.noLines")}</li>`;
+    $("order-lines").querySelectorAll("[data-price], [data-cost]").forEach(moneyField);
 
     $("delivered-now").checked = o.delivered;
     $("paid-now").checked = o.paidNow;
@@ -5342,6 +5377,7 @@
 
   // ---------- sự kiện ----------
   function bind() {
+    ["shipping-cost", "order-discount", "exp-amount", "paid-amount", "pay-amount", "duse-amount", "refund-amount"].forEach(id => moneyField($(id)));   // trước mọi chỗ nghe khác
     applyLayout();
     new MutationObserver(markSheet).observe($("sheet"), { attributes: true, attributeFilter: ["hidden"] });
     if (wideMq && wideMq.addEventListener) wideMq.addEventListener("change", onWideChange);
