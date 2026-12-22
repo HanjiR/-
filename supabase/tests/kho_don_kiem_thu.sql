@@ -294,6 +294,86 @@ select t.ok('150 Giao sau lần đếm thì cộng lại bình thường', t.ton
 select t.runs('151 Đơn 14: 2 kg B, giao thiếu 1, hủy vì giao không thành, rồi ghi về cả 2 kg', $$select t.don(14, '{T-B}', '{2}'), t.giao(14), t.dc(141, 'short', -1), t.huy(84, 14, 'cancel_order', 'failed_delivery'), t.ve(85, 14, 141, 2, 'resell', r => t.op(84))$$);
 select t.ok('152 Chỉ cộng lại đúng 1 kg đã xuất, tồn như trước đơn', t.ton('T-B') = 6.5 and t.giu(141) = '-' and t.bat_bien() = '', t.ton('T-B')::text);
 
+-- 7b. Hàng có về kho không? -------------------------------------------------------------------------------------------------------------------
+select t.as_admin();
+insert into public.products (sku, name, base_unit) values ('T-E', 'Chả giả E', 'kg');
+-- Câu hỏi của một đơn, dạng "loại/trạng thái/sản phẩm×số". tat = kèm câu đã trả lời Không.
+create function t.hoi(n integer, tat boolean default false) returns text language sql as $$
+  select coalesce(string_agg(kind || '/' || state || '/' || sku || '×' || trim_scale(qty), ' ' order by sku), '-') from public.hh86_kho_can_xem(tat) where order_id = t.d(n) $$;
+-- Trả lời mọi câu hỏi của đơn. lech: giả màn hình đang hiện lần đếm cũ.
+create function t.tl(i integer, n integer, a text, lech bigint default 0) returns json language sql as $$
+  select public.hh86_kho_tra_loi(t.op(i), t.d(n), (select jsonb_agg(jsonb_build_object('key', key, 'answer', a, 'seen', count_id - lech)) from public.hh86_kho_can_xem(true) where order_id = t.d(n))) $$;
+create function t.dem_kho(i integer, s text, c numeric) returns json language sql as $$
+  select public.hh86_kho_kiem_dem(t.op(i), jsonb_build_array(jsonb_build_object('sku', s, 'counted', c, 'seen', t.ton(s)))) $$;
+grant execute on all functions in schema t to authenticated, anon;
+select t.as_user(:O);
+select t.runs('200 Bật D: 10 kg giá 1.000, 10 kg giá 2.000; bật E: 10 kg', $$select public.hh86_kho_bat(t.op(200), 'T-D', '[{"qty":10,"cost":1000},{"qty":10,"cost":2000}]'), public.hh86_kho_bat(t.op(201), 'T-E', '[{"qty":10,"cost":3000}]')$$);
+select t.runs('201 Đơn 20: giao 12 kg D, đếm khớp 8', $$select t.don(20, '{T-D}', '{12}'), t.giao(20), t.dem_kho(202, 'T-D', 8)$$);
+select t.ok('202 Chưa đưa về thì chưa hỏi', t.hoi(20) = '-');
+select t.runs('203 Đưa về chưa giao', $$select t.huy(203, 20, 'undo_delivery')$$);
+select t.ok('204 Tồn giữ nguyên, có câu hỏi 12 kg, đúng ngày đếm', t.ton('T-D') = 8 and t.hoi(20) = 'undo/ask/T-D×12' and (select counted_on = private.vn_today() from public.hh86_kho_can_xem() where order_id = t.d(20)), t.hoi(20));
+select t.runs('205 Trả lời Có', $$select t.tl(204, 20, 'yes')$$);
+select t.ok('206 Cộng đúng 12 kg, đúng hai lô, đúng giá; hết câu hỏi', t.ton('T-D') = 20 and t.lo('T-D') = '1000×10 2000×10' and t.hoi(20, true) = '-' and t.giu(201) = '-' and t.bat_bien() = '', t.lo('T-D') || t.bat_bien());
+select t.ok('207 Gửi lại cùng lần ghi: không cộng thêm', (select (public.hh86_kho_tra_loi(op_id, order_id, jsonb_build_array(jsonb_build_object('key', 'undo:' || count_op, 'answer', 'yes', 'seen', (select max(id) from public.stock_moves where sku = 'T-D' and counted_qty is not null)))) ->> 'repeat')::boolean
+  from public.stock_reviews where answer = 'yes' and order_id = t.d(20)) and t.ton('T-D') = 20);
+select t.blocked_with('208 Trả lời lần nữa bằng lần ghi khác: từ chối', 'HH86_STOCK_REVIEW', $$select public.hh86_kho_tra_loi(t.op(205), t.d(20), jsonb_build_array(jsonb_build_object('key', (select 'undo:' || count_op from public.stock_reviews where answer = 'yes' and order_id = t.d(20)), 'answer', 'yes')))$$);
+
+select t.runs('210 Đơn 21: 3 kg D, đếm 17, đưa về, trả lời Không', $$select t.don(21, '{T-D}', '{3}'), t.giao(21), t.dem_kho(210, 'T-D', 17), t.huy(211, 21, 'undo_delivery')$$);
+select t.runs('211 …', $$select t.tl(212, 21, 'no')$$);
+select t.ok('212 Không: tồn giữ nguyên, ra khỏi danh sách chờ', t.ton('T-D') = 17 and t.hoi(21) = '-' and t.hoi(21, true) = 'undo/no/T-D×3', t.hoi(21, true));
+select t.blocked_with('213 Trả lời Không lần nữa: từ chối', 'HH86_STOCK_REVIEW', $$select t.tl(213, 21, 'no')$$);
+select t.runs('214 Đếm lần mới, vẫn 17', $$select t.dem_kho(214, 'T-D', 17)$$);
+select t.blocked_with('215 Màn hình còn hiện lần đếm cũ: từ chối, không cộng hai lần', 'HH86_STOCK_CHANGED', $$select t.tl(215, 21, 'yes', 1)$$);
+select t.runs('216 Hàng về sau lần đếm mới: đổi Không thành Có', $$select t.tl(215, 21, 'yes')$$);
+select t.ok('217 Cộng 3', t.ton('T-D') = 20 and t.lo('T-D') = '1000×10 2000×10' and t.hoi(21, true) = '-', t.lo('T-D'));
+
+select t.runs('220 Đơn 22: 4 kg D, đếm 16, đưa về, giao lại, chưa trả lời', $$select t.don(22, '{T-D}', '{4}'), t.giao(22), t.dem_kho(220, 'T-D', 16), t.huy(221, 22, 'undo_delivery'), t.giao(22)$$);
+select t.ok('221 Giao lại vẫn trừ, câu hỏi còn', t.ton('T-D') = 12 and t.hoi(22) = 'undo/ask/T-D×4' and t.giu(221) <> '-', t.ton('T-D') || t.hoi(22));
+select t.runs('222 Có', $$select t.tl(222, 22, 'yes')$$);
+select t.ok('223 Về rồi đi lại: còn 16, đơn vẫn giữ 4', t.ton('T-D') = 16 and t.gia_von(221) like 'T-D 4 %' and t.bat_bien() = '', t.ton('T-D') || t.gia_von(221) || t.bat_bien());
+select t.runs('224 Đưa về lần hai, chưa đếm lại', $$select t.huy(223, 22, 'undo_delivery')$$);
+select t.ok('225 Giao sau lần đếm: tự cộng, không hỏi', t.ton('T-D') = 20 and t.hoi(22, true) = '-');
+
+select t.runs('230 Đơn 23: 2 kg D giao thẳng, đếm, đưa về', $$select t.don(23, '{T-D}', '{2}'), public.hh86_kho_giao_thang(t.op(230), t.d(23), jsonb_build_array(jsonb_build_object('line_id', t.l(231), 'cost', 1500))), t.dem_kho(231, 'T-D', 20), t.huy(232, 23, 'undo_delivery')$$);
+select t.ok('231 Giao thẳng: hàng vào kho như cũ, không hỏi', t.ton('T-D') = 22 and t.hoi(23, true) = '-');
+select t.runs('232 Đơn 24: 1 kg D, đếm, hủy vì hàng chưa đi', $$select t.don(24, '{T-D}', '{1}'), t.giao(24), t.dem_kho(233, 'T-D', 21), t.huy(234, 24, 'cancel_order', 'before_delivery')$$);
+select t.ok('233 Hàng chưa đi: tồn giữ nguyên, không hỏi', t.ton('T-D') = 21 and t.hoi(24, true) = '-');
+select t.runs('234 Đơn 25: 5 kg D, đếm, đưa về; ghi hàng hoàn về 4 bán được, 1 hỏng', $$select t.don(25, '{T-D}', '{5}'), t.giao(25), t.dem_kho(235, 'T-D', 16), t.huy(236, 25, 'undo_delivery'),
+  t.ve(237, 25, 251, 4, 'resell', null, t.op(236)), t.ve(238, 25, 251, 1, 'discard', null, t.op(236), 'shop')$$);
+select t.ok('235 Hàng bán được chờ câu trả lời, hàng hỏng trừ ra', t.ton('T-D') = 15 and t.hoi(25) = 'undo/ask/T-D×5', t.ton('T-D') || t.hoi(25));
+select t.runs('236 Có', $$select t.tl(239, 25, 'yes')$$);
+select t.ok('237 Cộng đúng một lần: thêm 4 kg tốt so với lần đếm', t.ton('T-D') = 20 and t.bat_bien() = '', t.ton('T-D') || t.bat_bien());
+
+select t.runs('240 Đơn 26: 3 kg D, giao nhầm 1 kg là E; hủy vì giao không thành; E chưa đếm lần nào', $$select t.don(26, '{T-D}', '{3}'), t.giao(26)$$);
+select t.runs('241 …', $$insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values
+  (t.l(261), 'wrong_item', 'T-D', 500000, -1, 'Giả', 'approved'), (t.l(261), 'wrong_item', 'T-E', 450000, 1, 'Giả', 'approved')$$);
+select t.ok('242 Chưa hủy thì chưa hỏi', t.hoi(26) = '-' and t.ton('T-E') = 9);
+select t.runs('243 …', $$select t.huy(240, 26, 'cancel_order', 'failed_delivery'), t.ve(241, 26, 261, 2, 'resell', null, t.op(240))$$);
+select t.ok('244 D về theo "Hàng hoàn về"; hỏi về 1 kg E', t.ton('T-D') = 20 and t.ton('T-E') = 9 and t.hoi(26) = 'wrong_item/ask/T-E×1' and (select count_id is null from public.hh86_kho_can_xem() where order_id = t.d(26)), t.hoi(26));
+select t.runs('245 Không', $$select t.tl(242, 26, 'no')$$);
+select t.ok('246 Giữ nguyên', t.ton('T-E') = 9 and t.hoi(26) = '-' and t.hoi(26, true) = 'wrong_item/no/T-E×1');
+select t.runs('247 Đổi thành Có', $$select t.tl(243, 26, 'yes')$$);
+select t.ok('248 E về đúng lô, đúng giá; hết hỏi', t.ton('T-E') = 10 and t.lo('T-E') = '3000×10' and t.hoi(26, true) = '-' and t.giu(261, 'T-E') = '-', t.lo('T-E'));
+select t.runs('249 Bỏ dòng hàng hoàn về của D', $$select t.bo_ve(241)$$);
+select t.ok('250 E không bị trừ lại', t.ton('T-E') = 10 and t.ton('T-D') = 18, t.ton('T-D')::text);
+
+select t.runs('251 Đơn 27: hai sản phẩm, đếm cả hai, đưa về', $$select t.don(27, '{T-D,T-E}', '{2,2}'), t.giao(27), t.dem_kho(250, 'T-D', 16), t.dem_kho(251, 'T-E', 8), t.huy(252, 27, 'undo_delivery')$$);
+select t.runs('252 D có về, E không', $$select public.hh86_kho_tra_loi(t.op(253), t.d(27), (select jsonb_agg(jsonb_build_object('key', key, 'answer', case sku when 'T-D' then 'yes' else 'no' end, 'seen', count_id)) from public.hh86_kho_can_xem() where order_id = t.d(27)))$$);
+select t.ok('253 …', t.ton('T-D') = 18 and t.ton('T-E') = 8 and t.bat_bien() = '');
+select t.runs('253a Đơn 28: 1 kg D, hủy vì giao không thành, chưa ghi hàng về', $$select t.don(28, '{T-D}', '{1}'), t.giao(28), t.huy(257, 28, 'cancel_order', 'failed_delivery')$$);
+select t.ok('253b Sản phẩm gốc của dòng: app đã nhắc ở "Hàng hoàn về", không hỏi thêm', t.hoi(28, true) = '-' and t.ton('T-D') = 17, t.hoi(28, true));
+select t.blocked_with('254 Câu trả lời lạ', 'HH86_STOCK_ROWS', $$select t.tl(254, 27, 'chưa rõ')$$);
+select t.blocked_with('255 Câu hỏi của đơn khác', 'HH86_STOCK_REVIEW', $$select public.hh86_kho_tra_loi(t.op(254), t.d(26), (select jsonb_agg(jsonb_build_object('key', key, 'answer', 'yes', 'seen', count_id)) from public.hh86_kho_can_xem(true) where order_id = t.d(27)))$$);
+select t.blocked('256 Không ghi thẳng được vào bảng câu hỏi', $$insert into public.stock_reviews (op_id, op_hash, kind, answer, order_id, order_line_id, delivery_no, sku, qty) values (t.op(255), 'x', 'wrong_item', 'yes', t.d(27), t.l(271), 1, 'T-D', 1)$$);
+select t.as_user(:K);
+select t.ok('257 Kế toán xem được danh sách', t.hoi(27, true) = 'undo/no/T-E×2');
+select t.blocked_with('258 Kế toán không trả lời', 'HH86_NOT_ALLOWED', $$select t.tl(256, 27, 'yes')$$);
+select t.as_user(:A);
+select t.blocked_with('259 Bán hàng không xem danh sách', 'HH86_NOT_ALLOWED', $$select * from public.hh86_kho_can_xem()$$);
+select t.blocked_with('260 Bán hàng không trả lời', 'HH86_NOT_ALLOWED', $$select public.hh86_kho_tra_loi(t.op(256), t.d(27), '[]')$$);
+select t.ok('261 Bán hàng không đọc được bảng câu hỏi', (select count(*) = 0 from public.stock_reviews));
+select t.as_user(:O);
+
 -- 8. Quyền, nhật ký, khóa trùng -----------------------------------------------------------------------------------------------------------------
 select t.as_user(:K);
 select t.ok('160 Kế toán xem giá vốn theo lô của đơn', t.gia_von(11) <> '-');
@@ -307,8 +387,8 @@ select t.blocked_with('165 Chưa đăng nhập không gọi được', 'permissi
 select t.as_admin();
 select t.ok('166 Chạy lại phần đồng bộ mọi đơn: không thêm dòng nào', t.dong_bo_lai() = 0);
 select t.ok('167 Không dòng nào do đơn ghi mà thiếu dòng đơn, lần giao, nguồn', not exists (select 1 from public.stock_moves where kind in ('sale', 'sale_fix', 'sale_undo', 'sale_return', 'return_spoiled') and (order_line_id is null or delivery_no is null or source_id is null)));
-select t.ok('168 Mỗi dòng của bốn bảng kho có đúng một dòng nhật ký',
-  (select count(*) from public.audit_log where table_name like 'stock\_%') = t.dem('stock_products') + t.dem('stock_lots') + t.dem('stock_lot_costs') + t.dem('stock_moves'));
+select t.ok('168 Mỗi dòng của năm bảng kho có đúng một dòng nhật ký',
+  (select count(*) from public.audit_log where table_name like 'stock\_%') = t.dem('stock_products') + t.dem('stock_lots') + t.dem('stock_lot_costs') + t.dem('stock_moves') + t.dem('stock_reviews'));
 select t.ok('169 Chỉ thêm năm chốt vào ba bảng cũ, đều tên zz_stock', (select count(*) = 5 from pg_trigger where not tgisinternal and tgname like 'zz\_stock%'));
 
 -- Kết quả -----------------------------------------------------------------------------------

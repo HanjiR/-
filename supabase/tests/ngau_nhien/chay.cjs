@@ -633,6 +633,7 @@ async function genSeq(pg, seed) {
   for (let k = 1; k <= n || (queue.length && k <= n + 6); k++) {
     if (pg.kho) await pg.kho.xen(env.id("C"));
     const st = await pg.json(`select nn.trang_thai('${env.id("C")}')`);
+    if (pg.kho) await pg.kho.kichBan(st, env, queue, wrap);
     const op = gen(R, st, env, seed, k, queue); if (!op) continue;
     ops.push(op);
     const { r, v: pv } = await execOp(pg, env, base, op);
@@ -722,6 +723,8 @@ if (process.argv[2] === "worker") {
     if (all.kho) Object.entries(all.sigs).forEach(([k, s]) => console.log(`    ví dụ ${k}: hạt ${s.seed}: ${String(s.d).slice(0, 700)}`));
     Object.entries(all.sigs).forEach(([k, s]) => console.log(`- [${s.n} chuỗi] ${k}${s.min ? ` (tối thiểu ${s.min.ops.length} bước)` : " (chưa rút gọn được)"}`));
     Object.entries(all.errs).forEach(([k, e]) => console.log(`- LỖI LẠ [${e.n}] ${k} · ví dụ: ${e.op}`));
+    // Một luồng chết giữa chừng thì không được báo là sạch.
+    if (all.seqs !== Number(n) * dbs.length) { console.error(`KHÔNG ĐỦ CHUỖI: chạy được ${all.seqs}/${Number(n) * dbs.length}`); process.exit(1); }
     process.exit(0);
   });
 }

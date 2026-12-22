@@ -277,10 +277,10 @@ select t.runs('160 … đổi tên vẫn được', $$update public.products set
 select t.runs('161 … sản phẩm chưa theo dõi vẫn đổi đơn vị được', $$update public.products set base_unit = 'piece' where sku = 'T-AN'$$);
 
 -- 9. Nhật ký, sao lưu, bất biến ------------------------------------------------------------------------------------------------------
-select t.ok('170 Mỗi dòng của bốn bảng có đúng một dòng nhật ký',
-  (select count(*) from public.audit_log where table_name like 'stock\_%') = t.dem('stock_products') + t.dem('stock_lots') + t.dem('stock_lot_costs') + t.dem('stock_moves'));
-select t.ok('171 Sao lưu 35 bảng, đủ dòng bốn bảng kho', (select count(*) = 35 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
-  and (select count(*) = 4 and bool_and((f ->> 'so_dong')::bigint = t.dem(f ->> 'bang')) from json_array_elements(public.hh86_sao_luu_xuat() -> 'fingerprint') f where f ->> 'bang' like 'stock\_%'));
+select t.ok('170 Mỗi dòng của năm bảng có đúng một dòng nhật ký',
+  (select count(*) from public.audit_log where table_name like 'stock\_%') = t.dem('stock_products') + t.dem('stock_lots') + t.dem('stock_lot_costs') + t.dem('stock_moves') + t.dem('stock_reviews'));
+select t.ok('171 Sao lưu 36 bảng, đủ dòng năm bảng kho', (select count(*) = 36 from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json))
+  and (select count(*) = 5 and bool_and((f ->> 'so_dong')::bigint = t.dem(f ->> 'bang')) from json_array_elements(public.hh86_sao_luu_xuat() -> 'fingerprint') f where f ->> 'bang' like 'stock\_%'));
 select t.ok('172 Không lô nào âm', not exists (select 1 from public.stock_moves where lot_id is not null group by lot_id having sum(qty) < 0));
 select t.ok('173 Dòng gán lô luôn tổng 0', not exists (select 1 from public.stock_moves where kind = 'assign' group by op_id, for_op having sum(qty) <> 0));
 select t.ok('174 Kho không tạo đơn, khoản nợ, khoản thu, giá vốn đơn nào', t.dem('orders') + t.dem('receivables') + t.dem('payments') + t.dem('order_line_costs') + t.dem('monthly_expenses') = 0);

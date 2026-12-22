@@ -36,6 +36,7 @@ begin
   select x.op_hash into h from (
     select m.op_hash from public.stock_moves m where m.op_id = p_op
     union all select s.op_hash from public.stock_products s where s.op_id = p_op
+    union all select v.op_hash from public.stock_reviews v where v.op_id = p_op
     union all select c.op_hash from public.stock_lot_costs c where c.op_id = p_op) x limit 1;
   if h is null then
     return false;
@@ -197,6 +198,7 @@ create or replace function private.stock_result(p_op uuid, p_repeat boolean) ret
 language sql stable security definer set search_path = '' as $$
   with k as (select m.sku from public.stock_moves m where m.op_id = p_op
              union select s.sku from public.stock_products s where s.op_id = p_op
+             union select v.sku from public.stock_reviews v where v.op_id = p_op
              union select l.sku from public.stock_lot_costs c join public.stock_lots l on l.id = c.lot_id where c.op_id = p_op),
        b as (select k.sku, private.stock_balance(k.sku) as ton from k)
   select json_build_object('op', p_op, 'repeat', p_repeat,

@@ -4,7 +4,7 @@ Bước 1 và 2 đã viết và thử trên máy chủ tạm, **chưa chạy lê
 
 ## 1. Thêm gì, và vì sao không đụng tiền, công nợ
 
-**Bốn bảng mới, không thêm cột vào bảng nào đang có:** *sản phẩm theo dõi kho* (mã, ngày bắt đầu); *lô* (sản phẩm, ngày nhập, hạn dùng nếu có); *giá vốn lô* (để riêng, vì bán hàng không được xem); *biến động* (ngày, sản phẩm, lô, số cộng hoặc trừ, lý do, nguồn, người ghi). Tồn = cộng các dòng biến động. Không sửa, không xóa; ghi sai thì thêm dòng đối ứng.
+**Năm bảng mới, không thêm cột vào bảng nào đang có:** *sản phẩm theo dõi kho* (mã, ngày bắt đầu); *lô* (sản phẩm, ngày nhập, hạn dùng nếu có); *giá vốn lô* (để riêng, vì bán hàng không được xem); *biến động* (ngày, sản phẩm, lô, số cộng hoặc trừ, lý do, nguồn, người ghi); *câu hỏi hàng về* (thêm 22/12/2026, xem mục Bước 2). Tồn = cộng các dòng biến động. Không sửa, không xóa; ghi sai thì thêm dòng đối ứng.
 
 **Ba chỗ gắn, đều là đoạn mới chạy sau phần tiền.** Hàm `orders_after` (chỗ duy nhất tạo khoản nợ khi đơn sang Đã giao) giữ nguyên từng chữ.
 
@@ -72,7 +72,7 @@ Lúc nhập đơn và lúc bấm giao: một dòng vàng "Còn bán được 5 k
 
 | Bước | Làm | Bài thử chính |
 |---|---|---|
-| 1 | Bảng, quyền, sao lưu (31 lên 35 bảng); nhập lô, tồn đầu, kiểm đếm, xuất khác, vay và trả, trả xưởng, chuyển loại | Tồn = tổng biến động; không sửa, xóa được; thiếu lý do bị từ chối; bán hàng không thấy giá vốn |
+| 1 | Bảng, quyền, sao lưu (31 lên 36 bảng); nhập lô, tồn đầu, kiểm đếm, xuất khác, vay và trả, trả xưởng, chuyển loại | Tồn = tổng biến động; không sửa, xóa được; thiếu lý do bị từ chối; bán hàng không thấy giá vốn |
 | 2 | Ba chỗ gắn ở mục 1; giao thẳng từ xưởng | Từng dòng của bảng mục 1; bấm giao hai lần, hai người giao cùng lúc; đơn cũ không trừ; **chạy cùng một chuỗi việc có kho và không kho: nợ, thu, lãi giống từng đồng** |
 | 3 | Bản mẫu bấm thử, rồi màn Kho với ba số tồn; nhắc đơn chưa bấm giao trước khi đếm | Điện thoại 390px; bấm Lưu hai lần chỉ ghi một dòng |
 | 4 | Báo cáo, cảnh báo thiếu hàng theo số còn bán được | Tồn cuối kỳ này = tồn đầu kỳ sau; tổng các ngày = tháng |
@@ -114,11 +114,17 @@ Mỗi bước dừng cho anh kiểm, chỉ dùng dữ liệu giả trên máy ch
 ## Bước 2: những điểm rõ thêm so với thiết kế
 
 - **Sửa đơn sau khi đã đếm kho thì tồn không đổi** (mới). Ví dụ: giao 5 kg, thật ra chỉ đi 4 kg; đếm kho đã thấy dư 1 kg và bù rồi; hôm sau mới ghi "giao thiếu 1 kg". Cộng nữa là cộng hai lần. Kho ghi thêm một dòng bù ngược, tồn giữ nguyên, giá vốn của đơn vẫn đúng 4 kg. Áp dụng cho giao thiếu, giao nhầm, sửa ghi sai, đưa về chưa giao, hủy vì hàng chưa đi. Hàng khách trả về thì luôn cộng.
-- **Điểm cần nhớ của quy tắc trên:** đơn đã đếm kho sau khi giao, rồi "Đưa về chưa giao" vì hàng quay về thật, thì kho không tự cộng. Phải đếm lại. Bước 3 app sẽ nhắc.
+- **App hỏi thay vì bắt đếm lại** (chủ DUYỆT 22/12/2026). Đơn giao trước lần đếm rồi "Đưa về chưa giao": máy chủ không biết hàng về thật hay chỉ sửa sổ, nên hỏi "Hàng có về kho sau lần kiểm ngày … không?"
+  - **Có:** cộng lại đúng số, đúng lô, đúng giá vốn. **Không:** giữ nguyên. **Chưa rõ:** giữ nguyên, đơn nằm ở danh sách **"Cần xem lại kho"** tới khi trả lời.
+  - Đã trả lời Không mà hàng về muộn thì đổi sang Có được. Bấm nhầm Có thì không đổi lại được: đếm kho lại.
+  - Có lần đếm mới thì ngày trong câu hỏi đổi theo lần đếm đó. Hàng về trước lần đếm mới thì chọn Không, vì số đếm đã gồm hàng đó. Màn hình còn hiện lần đếm cũ thì máy chủ từ chối, yêu cầu xem lại.
+  - Đơn đã giao lại trước khi trả lời: câu hỏi vẫn còn, vì vẫn cần biết hàng có về rồi mới đi lại hay không.
+  - Không hỏi khi: hủy vì hàng chưa đi (hàng vẫn ở kho lúc đếm), giao thẳng từ xưởng, hoặc chưa đếm lần nào từ lúc giao.
+  - Phần máy chủ đã xong; màn hình làm ở bước 3.
 - **Giao thẳng mà xưởng giao thiếu, ghi sai:** sửa luôn số nhận của lô đó, tồn trong kho không đổi. Xưởng giao nhầm sang sản phẩm khác thì thành một lô riêng chưa có giá, chờ điền giá.
 - **Giao thẳng rồi "Đưa về chưa giao":** hàng thành hàng trong kho bình thường. Hàng chưa từng tới thì bỏ lần nhập đó.
 - **Giao thẳng tính cho cả dòng đơn.** Một dòng nửa lấy ở xưởng, nửa lấy trong kho thì tách thành hai dòng.
 - **Hàng về nhiều hơn số kho đã xuất** thì chỉ cộng lại bằng số đã xuất.
-- **Đơn giao nhầm sản phẩm rồi hủy vì giao không thành:** ô "Hàng hoàn về" hiện chỉ ghi được sản phẩm gốc của dòng, nên sản phẩm giao nhầm không tự về kho. Phải đếm lại.
+- **Đơn giao nhầm sản phẩm rồi hủy vì giao không thành:** ô "Hàng hoàn về" chỉ ghi được sản phẩm gốc của dòng, nên app hỏi cùng câu trên cho sản phẩm giao nhầm, kể cả khi chưa đếm kho lần nào.
 - **Dòng kho do đơn sinh ra thì sửa ở đơn**, không bỏ được ở kho.
 - **Tốc độ:** đo trên máy chủ tạm, đơn 5 sản phẩm đều bật kho, mỗi sản phẩm đã có hơn 4.000 dòng cũ: bấm Đã giao chậm thêm khoảng 0,02 đến 0,03 giây. Sản phẩm chưa bật kho: không chậm đáng kể.

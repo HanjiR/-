@@ -37,7 +37,8 @@ function noi(pg, k, so) {
     sk = sk.replace(UU, u => so.ma.get(u) || u);
     const [a, b] = await Promise.all([goc(sql), k.run(sk)]); so.lenh++;
     const ea = loi(a.err), eb = loi(b.err);
-    if (ea !== eb && !(thang && ea && /HH86_STOCK_ORDER/.test(eb))) so.lech.push(`lỗi khác nhau: không kho [${ea}], có kho [${eb}] · ${sach(sk).slice(-300)}`);
+    // Giao thẳng một đơn đang giao rồi: nút Đã giao không làm gì, giao thẳng thì từ chối. Từ chối nhầm thì trạng thái đơn sẽ lệch ở bước sau.
+    if (ea !== eb && !(thang && /HH86_STOCK_ORDER/.test(eb))) so.lech.push(`lỗi khác nhau: không kho [${ea}], có kho [${eb}] · ${sach(sk).slice(-300)}`);
     else if (!thang && chuan(a.out) !== chuan(b.out)) so.lech.push(`trả lời khác nhau: ${khac(a.out, b.out)} · ${sach(sql).slice(0, 160)}`);
     // Mã do máy chủ tự sinh (ví dụ khoản nợ) khác nhau ở hai bên: ghi lại từng cặp để lệnh sau gọi đúng dòng. Chỉ ghép khi hai câu trả lời
     // giống nhau cả thứ tự, và chỉ những mã có ở một bên (mã do bài thử đặt thì hai bên giống nhau, không bao giờ đổi).
@@ -52,9 +53,24 @@ class Kho {
   async goi(s) { const r = await this.k.run(`begin; select set_config('request.jwt.claim.sub', '${CHU}', true); set local role authenticated;\nselect ${s};\ncommit;`); return { ok: !/ERROR/.test(r.err), err: loi(r.err) }; }
   // Mỗi chuỗi bắt đầu với kho trống (xóa thẳng trên cơ sở dữ liệu TẠM), chưa bật sản phẩm nào.
   async dau(R) { this.R = R; this.ton = {}; this.base = {}; this.nhap = {}; this.so.batHet = false; this.nhieu = R() < 0.6;
-    await this.k.run(`set session_replication_role = replica; delete from public.stock_moves; delete from public.stock_lot_costs; delete from public.stock_lots; delete from public.stock_products; set session_replication_role = origin;`); }
+    await this.k.run(`set session_replication_role = replica; delete from public.stock_reviews; delete from public.stock_moves; delete from public.stock_lot_costs; delete from public.stock_lots; delete from public.stock_products; set session_replication_role = origin;`); }
   I(a, b) { return a + Math.floor(this.R() * (b - a + 1)); }
   ghi(v, r) { const k = v + (r.ok ? "" : " bị chặn"); this.dem[k] = (this.dem[k] || 0) + 1; }
+  // Kịch bản cho câu hỏi "Hàng có về kho không?": đếm kho rồi đưa một đơn về chưa giao; hoặc giao nhầm rồi hủy vì giao không thành.
+  // Bộ sinh chung ít khi ra đúng thứ tự đó. Chỉ chạy khi có kho; hai bên cùng nhận một lệnh.
+  async kichBan(st, env, queue, wrap) {
+    const d = st.orders.filter(o => o.st === "delivered" && env.tok(o.id)); if (queue.length || !d.length || this.R() > 0.3) return;
+    const o = d[this.I(0, d.length - 1)], T = env.tok(o.id), l = st.lines.find(x => x.o === o.id && env.tok(x.id)); if (!l) return;
+    const huy = (t, kind, ck) => k => ({ t, role: "owner", desc: `Chủ (kịch bản kho): ${kind} ${T}`, sql: wrap("owner", `select public.hh86_ghi_huy_giao('{{v${k}}}', '{{${T}}}', '${kind}', 'Giả', 'late', ${ck}, 'approved', null);`) });
+    if (this.R() < 0.6) { await this.demHet(); queue.push(huy("kho_dua_ve", "undo_delivery", "null"));
+      if (this.R() < 0.4) queue.push(k => ({ t: "kho_giao_lai", role: "owner", desc: `Chủ (kịch bản kho): giao lại ${T}`, sql: wrap("owner", `update public.orders set status = 'delivered' where id = '{{${T}}}';`) })); }
+    else { const b = SKU.find(s => s !== l.sku && s !== "T-3") , q = 1;
+      queue.push(k => ({ t: "kho_giao_nham", role: "owner", desc: `Chủ (kịch bản kho): giao nhầm dòng ${env.tok(l.id)} sang ${b}`, sql: wrap("owner", `insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values ('{{${env.tok(l.id)}}}', 'wrong_item', null, null, ${-q}, 'Giả', 'approved'), ('{{${env.tok(l.id)}}}', 'wrong_item', '${b}', 45000, ${q}, 'Giả', 'approved');`) }));
+      queue.push(huy("kho_huy_don", "cancel_order", "'failed_delivery'")); }
+  }
+  async demHet() { const c = SKU.filter(z => this.ton[z] !== undefined); if (!c.length) return;
+    const w = c.map(s => ({ sku: s, counted: Math.max(0, Math.floor(this.ton[s])) + this.I(0, 2), seen: this.ton[s] })), r = await this.goi(`public.hh86_kho_kiem_dem(gen_random_uuid(), '${JSON.stringify(w)}')`);
+    if (!r.ok) throw new Error(r.err); this.ghi("đếm trước khi đưa về", r); w.forEach(x => { this.base[x.sku] += x.counted - x.seen; this.ton[x.sku] = x.counted; }); }
   // 0–2 việc kho xen giữa hai việc của đơn. base = tổng việc kho; việc của đơn tính riêng ở kiem().
   async xen(cid) {
     // Khoảng 6 trên 10 chuỗi bật cả ba sản phẩm ngay đầu; số còn lại bật rải rác giữa các việc của đơn.
@@ -65,6 +81,12 @@ class Kho {
           this.base[s] = 2 * q + 1; this.so.batHet = SKU.every(z => this.base[z] !== undefined);
           // Đôi khi ngày bắt đầu là ngày mai: mọi lần giao đều thuộc "trước ngày bắt đầu".
           if (this.R() < 0.12) { await this.k.run(`set session_replication_role = replica; update public.stock_products set started_on = private.vn_today() + 1 where sku = '${s}'; set session_replication_role = origin;`); this.dem["bật từ ngày mai"] = (this.dem["bật từ ngày mai"] || 0) + 1; } } continue; }
+      // Trả lời câu hỏi "Hàng có về kho không?"; một phần gửi số lần đếm cũ để thử bị từ chối.
+      if (this.R() < 0.35) { const l = await this.k.json(`select coalesce(json_agg(json_build_object('k', key, 's', state, 'c', count_id, 'o', order_id) order by key), '[]') from private.stock_review_list() v join public.orders o on o.id = v.order_id where o.customer_id = '${cid}'`);
+        const y = l[this.I(0, Math.max(0, l.length - 1))]; if (y) { const cu = y.c && this.R() < 0.15, a = y.s === "no" || this.R() < 0.6 ? "yes" : "no";
+          const r = await this.goi(`public.hh86_kho_tra_loi(${op}, '${y.o}', '${JSON.stringify([{ key: y.k, answer: a, seen: cu ? y.c - 1 : y.c }])}')`);
+          this.ghi("trả lời " + (a === "yes" ? "Có " : "Không ") + y.k.split(":")[0], r); if (r.ok === !!cu || (cu && !/HH86_STOCK_CHANGED/.test(r.err))) throw new Error("trả lời: " + r.err); 
+          for (const z of SKU) if (this.base[z] !== undefined) this.ton[z] = Number(await this.k.json(`select private.stock_balance('${z}')`)); continue; } }
       if (x < 0.3) { const r = await this.goi(`public.hh86_kho_nhap_lo(${op}, '${s}', ${q}, ${this.I(4, 9) * 10000})`); this.ghi("nhập", r); if (r.ok) this.base[s] += q; }
       else if (x < 0.45) { const r = await this.goi(`public.hh86_kho_xuat_khac(${op}, 'gift', '${s}', ${q}, 'giả')`); this.ghi("xuất khác", r); if (r.ok) this.base[s] -= q; }
       else if (x < 0.75) { const c = this.I(0, 12), seen = this.ton[s]; if (seen === undefined) continue; const r = await this.goi(`public.hh86_kho_kiem_dem(${op}, '[{"sku":"${s}","counted":${c},"seen":${seen}}]')`); this.ghi("đếm", r); if (r.ok) { this.base[s] += c - seen; this.ton[s] = c; } else throw new Error(r.err); continue; }
@@ -76,7 +98,7 @@ class Kho {
   }
   // Mô hình: diễn lại sự kiện của các đơn. Trả về số từng dòng đơn đang giữ và ảnh hưởng tới tồn.
   mo(F) {
-    const giu = {}, ton = {}, T = {}; F.sp.forEach(s => T[s.sku] = s);
+    const giu = {}, ton = {}, hoi = {}, T = {}; F.sp.forEach(s => T[s.sku] = s);
     const dem = (s, a, b) => F.dem.some(c => c.sku === s && c.t > a && c.t < b), cong = (s, q) => { ton[s] = (ton[s] || 0) + q; };
     for (const o of F.o) {
       const L = F.l.filter(l => l.o === o.id), id = new Set(L.map(l => l.id)), ev = [], rv = F.r.filter(r => r.o === o.id).sort((a, b) => a.t - b.t);
@@ -84,11 +106,12 @@ class Kho {
       if (o.st === "delivered") ev.push({ t: o.gt, u: 0, giao: true, on: o.on });
       F.a.filter(a => id.has(a.l)).forEach(a => ev.push({ t: a.t, u: 1, a }));
       F.g.filter(g => g.o === o.id).forEach(g => { ev.push({ t: g.t, u: 3, g }); if (g.vt) ev.push({ t: g.vt, u: 4, bo: g }); });
+      F.v.filter(v => v.o === o.id).forEach(v => ev.push({ t: v.t, u: 5, tl: v }));
       ev.sort((x, y) => x.t - y.t || x.u - y.u);
       const S = {}, tung = {}, epTru = {}; let ep = 0, giao = null, huy = null; const lam = {};
       // Mỗi (dòng, sản phẩm): raw = số lẽ ra đã xuất của lần giao đang tính (có thể xuống dưới 0, khi đó kho giữ 0); them = các khoản khác.
       const o1 = (l, s) => S[l + "|" + s] = S[l + "|" + s] || { raw: 0, them: 0 }, so = z => Math.max(0, z.raw) + z.them;
-      const doi = (l, s, f, bu) => { const z = o1(l, s), a = so(z); f(z); if (!bu) cong(s, a - so(z)); };
+      const doi = (l, s, f, bu) => { const z = o1(l, s), a = so(z); f(z); if (!bu) cong(s, a - so(z)); return a - so(z); };
       const co = (l, s) => { const ln = L.find(x => x.id === l); if (s === ln.sku) return !!(epTru[ep] && epTru[ep].has(l)); const p = T[s]; return !!p && !!giao && p.t <= giao.t && giao.on >= p.on; };
       const thang = l => giao && F.d.some(x => x.l === l && x.no === ep);
       for (const e of ev) {
@@ -98,7 +121,10 @@ class Kho {
         else if (e.a) { const { l, s, q } = e.a; if (T[s] && co(l, s)) doi(l, s, z => z.raw += q, thang(l) || dem(s, giao.t, e.t)); }
         else if (e.rv) { const truoc = e.rv.k === "undo_delivery" || e.rv.ck === "before_delivery"; if (e.rv.k === "cancel_order") huy = e.rv;
           if (truoc) for (const key of Object.keys(S)) { const [l, s] = key.split("|"); const hong = e.rv.k === "undo_delivery" ? 0 : F.g.filter(g => g.l === l && g.s === s && g.a && g.c === "discard" && g.t <= e.t && !(g.vt && g.vt <= e.t)).reduce((t, g) => { lam[g.id] = ["them", g.q]; return t + g.q; }, 0);
-            doi(l, s, z => { z.raw = 0; if (epTru[ep].has(l)) z.them += hong; }, !thang(l) && dem(s, giao.t, e.t)); } }
+            const bu = !thang(l) && dem(s, giao.t, e.t), ve = doi(l, s, z => { z.raw = 0; if (epTru[ep].has(l)) z.them += hong; }, bu);
+            if (bu && ve > 0 && e.rv.k === "undo_delivery") hoi[`undo|${l}|${s}|${ep}`] = ve; } }
+        // Trả lời Có: undo thì cộng đúng số đã giữ lại; giao nhầm thì dòng đơn thôi giữ sản phẩm đó.
+        else if (e.tl) { const v = e.tl, k = `undo|${v.l}|${v.s}|${v.no}`; if (v.k === "undo") { cong(v.s, hoi[k] || 0); delete hoi[k]; } else { const z = o1(v.l, v.s), n = so(z); doi(v.l, v.s, y => { y.raw = 0; }); if (n !== v.q) hoi["sai số " + k] = n; } }
         else if (e.g) { const g = e.g, chuaDi = huy && huy.ck === "before_delivery", p = T[g.s]; if (!p) continue;
           const daDi = (g.a || (huy && g.r === huy.id)) && !chuaDi;
           if (g.c === "resell") { if (!daDi) continue; if (co(g.l, g.s)) { lam[g.id] = ["raw", -g.q]; doi(g.l, g.s, z => z.raw -= g.q); } else if (p.t <= g.t) { lam[g.id] = ["them", -g.q]; doi(g.l, g.s, z => z.them -= g.q); } }
@@ -106,9 +132,10 @@ class Kho {
             if (k > 0 ? epTru[k] && epTru[k].has(g.l) : chuaDi && (g.a || g.r === huy.id) ? epTru[ep].has(g.l) : !g.a && !g.r && p.t <= g.t) { lam[g.id] = ["them", g.q]; doi(g.l, g.s, z => z.them += g.q); } } }
         else { const g = e.bo, w = lam[g.id]; if (w) doi(g.l, g.s, z => z[w[0]] -= w[1]); }
       }
-      for (const key in S) giu[key] = so(S[key]);
+      for (const key in S) { giu[key] = so(S[key]); const [l, s] = key.split("|");
+        if (o.st === "cancelled" && huy && huy.ck !== "before_delivery" && s !== L.find(x => x.id === l).sku) { const q = giu[key] - F.g.filter(g => g.l === l && g.s === s && g.a && g.c === "discard" && !g.vt).reduce((t, g) => t + g.q, 0); if (q > 0) hoi[`wrong_item|${l}|${s}|${ep}`] = q; } }
     }
-    return { giu, ton };
+    return { giu, ton, hoi };
   }
   async kiem(cid) {
     const g = t => `(extract(epoch from ${t}) * 1000000)::bigint`, F = await this.k.json(`with o as (select * from public.orders where customer_id = '${cid}'), l as (select x.* from public.order_lines x join o on o.id = x.order_id) select json_build_object(
@@ -119,6 +146,8 @@ class Kho {
       'g', (select coalesce(json_agg(json_build_object('id', r.id, 'o', r.order_id, 'l', r.order_line_id, 's', coalesce(a.sku, r.sku), 'q', (r.qty * 1000)::bigint, 'c', condition, 'a', adjustment_id, 'r', reversal_id, 't', ${g("r.created_at")}, 'vt', ${g("voided_at")})), '[]') from public.returned_goods r join o on o.id = r.order_id left join public.order_adjustments a on a.id = r.adjustment_id),
       'sp', (select coalesce(json_agg(json_build_object('sku', sku, 't', ${g("created_at")}, 'on', started_on)), '[]') from public.stock_products),
       'dem', (select coalesce(json_agg(json_build_object('sku', sku, 't', ${g("created_at")})), '[]') from public.stock_moves where counted_qty is not null),
+      'v', (select coalesce(json_agg(json_build_object('o', v.order_id, 'l', v.order_line_id, 's', v.sku, 'no', v.delivery_no, 'k', v.kind, 'q', (v.qty * 1000)::bigint, 't', ${g("v.created_at")})), '[]') from public.stock_reviews v where v.answer = 'yes'),
+      'hoi', (select coalesce(json_object_agg(v.kind || '|' || v.order_line_id || '|' || v.sku || '|' || v.delivery_no, (v.qty * 1000)::bigint), '{}') from private.stock_review_list() v join o on o.id = v.order_id),
       'd', (select coalesce(json_agg(json_build_object('l', order_line_id, 'no', delivery_no)), '[]') from public.stock_lots where source = 'direct'),
       'ton', (select coalesce(json_object_agg(sku, (private.stock_balance(sku) * 1000)::bigint), '{}') from public.stock_products),
       'giu', (select coalesce(json_object_agg(k, q), '{}') from (select m.order_line_id || '|' || m.sku k, (-sum(m.qty) * 1000)::bigint q from public.stock_moves m where m.order_line_id is not null group by 1) z),
@@ -131,6 +160,7 @@ class Kho {
     for (const s of SKU) if (this.base[s] !== undefined) { const w = this.base[s] * 1000 + (M.ton[s] || 0); if (Number(F.ton[s]) !== Math.round(w)) bad("K1_ton", `tồn ${s} máy chủ ${F.ton[s]}, mô hình ${w}`); this.ton[s] = Number(F.ton[s]) / 1000; }
     for (const k of new Set([...Object.keys(F.giu), ...Object.keys(M.giu)])) { const a = Number(F.giu[k] || 0), b = M.giu[k] || 0; if (a !== b) bad("K2_dong_don", `dòng đơn ${k} máy chủ ghi đã xuất ${a}, mô hình ${b}`); if (Number(F.gv[k] || 0) !== a) bad("K3_gia_von", `giá vốn theo lô tính trên ${F.gv[k] || 0}, đã xuất ${a}`); }
     if (F.bb.some(x => Number(x))) bad("K4_bat_bien", `lô âm, thiếu mà còn lô, thiếu dương, gán lệch: ${F.bb}`);
+    for (const k of new Set([...Object.keys(F.hoi), ...Object.keys(M.hoi)])) if (Number(F.hoi[k] || 0) !== (M.hoi[k] || 0)) bad("K6_cau_hoi", `câu hỏi ${k}: máy chủ ${F.hoi[k]}, mô hình ${M.hoi[k]}`);
     this.so.lech.splice(0).forEach(d => bad("K5_tien_khac", d));
     return v;
   }

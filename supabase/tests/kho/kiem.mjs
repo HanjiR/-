@@ -105,6 +105,17 @@ console.log("== B2. Hai người cùng giao đơn");
   const U = N0 + 8; await goi(p1, `public.hh86_kho_giao_thang('${id(3016)}', '${D(U)}', jsonb_build_array(jsonb_build_object('line_id', '${L(U * 10 + 1)}', 'cost', 1234)))`); await giao(p1, U + 2);
   const anh = n => q(d, `select (select (to_jsonb(o) - array['id', 'order_no', 'created_at', 'delivered_at'])::text from public.orders o where o.id = '${D(n)}') || (select string_agg((to_jsonb(r) - array['id', 'order_id', 'created_at'])::text, '|') from public.receivables r where r.order_id = '${D(n)}') || (select string_agg(l.sku || l.qty_delivered || l.delivery_status, '|' order by l.id) from public.order_lines l where l.order_id = '${D(n)}')`);
   ok("Giao thẳng cho ra đơn, khoản nợ, dòng đơn giống hệt nút Đã giao", anh(U) === anh(U + 2) && anh(U).length > 200, anh(U) + "\n" + anh(U + 2));
+  // Câu hỏi "Hàng có về kho không?" (22/12/2026): hai người trả lời cùng lúc; trả lời cùng lúc với đếm kho.
+  const huy = (n, m) => `public.hh86_ghi_huy_giao('${id(m)}', '${D(n)}', 'undo_delivery', 'Giả', null, null, 'approved', null)`, soTon = s => Number(q(d, `select private.stock_balance('${s}')`));
+  const demHet = async m => goi(p1, `public.hh86_kho_kiem_dem('${id(m)}', (select jsonb_agg(jsonb_build_object('sku', sku, 'counted', greatest(ton, 0), 'seen', ton)) from public.hh86_kho_ton()))`);
+  const tra = (n, m, a) => `public.hh86_kho_tra_loi('${id(m)}', '${D(n)}', (select jsonb_agg(jsonb_build_object('key', key, 'answer', '${a}', 'seen', count_id)) from public.hh86_kho_can_xem() where order_id = '${D(n)}'))`;
+  const V = N0 + 10; await giao(p1, V); const v0 = await demHet(3020), v1 = await goi(p1, huy(V, 3021)), t1 = soTon("G-1");
+  await p1.chay("begin;"); const y1 = await goi(p1, tra(V, 3022, "yes")), hy = goi(p2, tra(V, 3023, "yes")); await new Promise(z => setTimeout(z, 150)); await p1.chay("commit;"); const y2 = await hy;
+  ok("Hai người cùng trả lời Có: chỉ cộng một lần", v0.ok && v1.ok && y1.ok && !y2.ok && y2.err === "HH86_STOCK_REVIEW" && soTon("G-1") === t1 + 1 && sach(), JSON.stringify([v0, v1, y1, y2]));
+  const W = N0 + 12; await giao(p1, W); await demHet(3030); await goi(p1, huy(W, 3031)); const t2 = soTon("G-1");
+  await p1.chay("begin;"); const z1 = await demHet(3032), hz = goi(p2, tra(W, 3033, "yes")); await new Promise(z => setTimeout(z, 150)); await p1.chay("commit;"); const z2 = await hz;
+  ok("Trả lời đúng lúc đang đếm kho lại: từ chối, không cộng", z1.ok && !z2.ok && z2.err === "HH86_STOCK_CHANGED" && soTon("G-1") === t2, JSON.stringify([z1, z2]));
+  ok("Giao, đếm, đưa về đồng thời xong: sổ kho vẫn sạch, câu hỏi còn đủ ba dòng", sach() && q(d, `select count(*) from private.stock_review_list('${D(W)}') where state = 'ask'`) === "3");
   p1.dong(); p2.dong(); }
 
 console.log("== C. Chuỗi ngẫu nhiên so với mô hình độc lập");
@@ -183,17 +194,19 @@ console.log("== C2. Bấm Đã giao chậm hơn bao nhiêu");
   ok("Đo được cả ba, và phần kho thêm dưới 100 ms mỗi lần giao", [k0, k1, k2].every(x => x > 0) && k2 - k0 < 100 && q("do_2", "select count(distinct op_id) from public.stock_moves where kind = 'sale'") === "600", JSON.stringify(kq)); }
 
 console.log("== D. Sao lưu rồi khôi phục");
-{ const T = mkdtempSync(join(tmpdir(), "hh86-kho-sl-")); try {
-    const xuat = JSON.parse(q(dbs[0], "select public.hh86_sao_luu_xuat()"));
+// Lượt 1: chuỗi ngẫu nhiên của kho. Lượt 2: có đơn, dòng kho gắn đơn, câu hỏi và câu trả lời.
+tao("khoi_phuc", "khoi_phuc_2");
+for (const [nguon, dich, soBang, sku] of [[dbs[0], "khoi_phuc", 4, "N-1"], ["giao_cung", "khoi_phuc_2", 5, "G-1"]]) { const T = mkdtempSync(join(tmpdir(), "hh86-kho-sl-")); try {
+    const xuat = JSON.parse(q(nguon, "select public.hh86_sao_luu_xuat()"));
     // sao_luu.py đọc mỗi bảng dưới dạng chữ JSON, như bản xuất tự động đã ghi.
     writeFileSync(join(T, "a.json"), JSON.stringify(xuat));
     const r = spawnSync("python3", [join(ROOT, "supabase/sao-luu/sao_luu.py"), "khoi_phuc", join(T, "a.json"), join(T, "b.sql")], { encoding: "utf8" }); ok("Sinh được tệp khôi phục", r.status === 0, r.stderr);
-    q("khoi_phuc", readFileSync(join(T, "b.sql"), "utf8"));
-    const van = d => q(d, `select string_agg((f ->> 'bang') || ' ' || (f ->> 'so_dong') || ' ' || (f ->> 'ma_bam'), E'\\n') from json_array_elements(public.hh86_sao_luu_xuat() -> 'fingerprint') f`), a = van(dbs[0]), b = van("khoi_phuc");
-    ok("Khôi phục khớp dấu vân tay cả 35 bảng", a === b && a.split("\n").length === 35, a.split("\n").filter((x, i) => x !== b.split("\n")[i]).join("; "));
-    ok("… trong đó bốn bảng kho đều có dòng", a.split("\n").filter(x => /^stock_\w+ [1-9]/.test(x)).length === 4, a);
-    q("khoi_phuc", BOC); const p = new Phien("khoi_phuc"); await p.chay(dangNhap);
-    const k = await goi(p, `public.hh86_kho_nhap_lo('${id(1)}', 'N-1', 1, 1000)`); p.dong(); ok("Sau khôi phục nhập lô tiếp được, số tự tăng không trùng", k.ok, JSON.stringify(k));
+    q(dich, readFileSync(join(T, "b.sql"), "utf8"));
+    const van = d => q(d, `select string_agg((f ->> 'bang') || ' ' || (f ->> 'so_dong') || ' ' || (f ->> 'ma_bam'), E'\\n') from json_array_elements(public.hh86_sao_luu_xuat() -> 'fingerprint') f`), a = van(nguon), b = van(dich);
+    ok("Khôi phục khớp dấu vân tay cả 36 bảng", a === b && a.split("\n").length === 36, a.split("\n").filter((x, i) => x !== b.split("\n")[i]).join("; "));
+    ok(`… trong đó ${soBang} bảng kho đều có dòng`, a.split("\n").filter(x => /^stock_\w+ [1-9]/.test(x)).length === soBang, a);
+    q(dich, BOC); const p = new Phien(dich); await p.chay(dangNhap);
+    const k = await goi(p, `public.hh86_kho_nhap_lo('${id(9001)}', '${sku}', 1, 1000)`); p.dong(); ok("Sau khôi phục nhập lô tiếp được, số tự tăng không trùng", k.ok, JSON.stringify(k));
   } finally { rmSync(T, { recursive: true, force: true }); } }
 
 console.log(`Đạt ${dat}, không đạt ${hong}`); process.exit(hong ? 1 : 0);

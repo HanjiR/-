@@ -1,4 +1,4 @@
--- Kho thành phẩm, bước 1a (chủ DUYỆT 22/12/2026, thiết kế docs/kho-thanh-pham.md): bốn bảng mới, quyền xem, sao lưu 31 lên 35 bảng.
+-- Kho thành phẩm, bước 1a (chủ DUYỆT 22/12/2026, thiết kế docs/kho-thanh-pham.md): năm bảng mới, quyền xem, sao lưu 31 lên 36 bảng.
 -- Gắn với đơn hàng ở file 20261222900000 (bước 2). Không đổi cột nào của bảng đang có, không đổi hàm tiền, công nợ, orders_after.
 -- Không bật sản phẩm nào thì kho không có dòng nào.
 --
@@ -6,6 +6,7 @@
 --   stock_lots       lô: sản phẩm, ngày nhập, hạn dùng, nguồn (tồn đầu, nhập, hàng vay, dư lúc đếm, chuyển loại), vay của ai.
 --   stock_lot_costs  giá vốn lô (đồng mỗi kg hoặc mỗi cái), để riêng. Dòng mới nhất là giá đang dùng.
 --   stock_moves      biến động. Tồn = tổng qty. Không có ô nào chứa số tồn để sửa tay.
+--   stock_reviews    câu hỏi "Hàng có về kho không?" và câu trả lời của chủ (chủ DUYỆT thêm 22/12/2026).
 --
 -- Mọi bảng: không ai thêm, sửa, xóa thẳng được; chỉ ghi qua các hàm hh86_kho_* (file 20261222800000), có nhật ký.
 -- Xem: chủ, kế toán. Bán hàng chỉ xem số tồn qua hh86_kho_ton().
@@ -129,6 +130,32 @@ create index stock_moves_borrow_idx on public.stock_moves (borrow_lot_id) where 
 create index stock_moves_day_idx on public.stock_moves (moved_on, sku);
 create index stock_moves_created_by_idx on public.stock_moves (created_by);
 
+create table public.stock_reviews (
+  id             uuid primary key default gen_random_uuid(),
+  op_id          uuid not null,
+  op_hash        text not null,
+  kind           text not null check (kind in ('undo', 'wrong_item')),
+  answer         text not null check (answer in ('ask', 'yes', 'no')),
+  order_id       uuid not null references public.orders (id),
+  order_line_id  uuid not null references public.order_lines (id),
+  delivery_no    smallint not null,
+  sku            text not null references public.stock_products (sku),
+  qty            numeric(12, 3) not null check (qty > 0),
+  count_op       uuid,
+  created_at     timestamptz not null default now(),
+  created_by     uuid default auth.uid(),
+  constraint stock_reviews_undo check ((kind = 'undo') = (count_op is not null)),
+  constraint stock_reviews_ask check (answer <> 'ask' or kind = 'undo')
+);
+comment on table public.stock_reviews is 'Hàng có về kho không? undo: đưa về chưa giao sau khi đã đếm kho; máy chủ ghi dòng ask lúc đó, count_op = lần bù tồn. wrong_item: sản phẩm giao nhầm của đơn hủy vì giao không thành; câu hỏi tự tính từ sổ kho, ở đây chỉ có câu trả lời. Chưa có yes hoặc no = chưa rõ.';
+create unique index stock_reviews_ask_idx on public.stock_reviews (count_op) where answer = 'ask';
+create unique index stock_reviews_yes_idx on public.stock_reviews (count_op) where answer = 'yes';
+create index stock_reviews_op_idx on public.stock_reviews (op_id);
+create index stock_reviews_order_idx on public.stock_reviews (order_id);
+create index stock_reviews_line_idx on public.stock_reviews (order_line_id);
+create index stock_reviews_sku_idx on public.stock_reviews (sku);
+create index stock_reviews_created_by_idx on public.stock_reviews (created_by);
+
 create or replace function private.stock_moves_guard() returns trigger
 language plpgsql security definer set search_path = '' as $$
 declare k record;
@@ -156,7 +183,7 @@ revoke all on function private.stock_moves_guard(), private.stock_locked() from 
 do $$
 declare t text;
 begin
-  foreach t in array array['stock_products', 'stock_lots', 'stock_lot_costs', 'stock_moves'] loop
+  foreach t in array array['stock_products', 'stock_lots', 'stock_lot_costs', 'stock_moves', 'stock_reviews'] loop
     execute format('create trigger a_block_delete before delete on public.%I for each row execute function private.block_delete()', t);
     execute format('create trigger a_block_truncate before truncate on public.%I for each statement execute function private.block_delete()', t);
     execute format('create trigger a_locked before update on public.%I for each row execute function private.stock_locked()', t);
@@ -183,7 +210,7 @@ revoke all on function private.stock_unit_guard() from public;
 create trigger c_stock_unit before update of base_unit on public.products
   for each row when (new.base_unit is distinct from old.base_unit) execute function private.stock_unit_guard();
 
--- Sao lưu: chép nguyên hàm ở 20261211100000, chỉ thêm 4 tên bảng kho (31 lên 35 bảng).
+-- Sao lưu: chép nguyên hàm ở 20261211100000, chỉ thêm 5 tên bảng kho (31 lên 36 bảng).
 create or replace function public.hh86_sao_luu_xuat() returns json
 language plpgsql stable security definer
 set search_path = '' set timezone to 'UTC' as $$
@@ -195,7 +222,7 @@ declare
     'expense_categories', 'monthly_expenses', 'month_closes',
     'receivables', 'delivery_reversals', 'return_shippings', 'returned_goods', 'payments', 'deposit_uses', 'credit_releases', 'refunds',
     'payment_allocations', 'contacts', 'balance_checks', 'cash_checks',
-    'stock_products', 'stock_lots', 'stock_lot_costs', 'stock_moves', 'backup_log', 'audit_log'];
+    'stock_products', 'stock_lots', 'stock_lot_costs', 'stock_moves', 'stock_reviews', 'backup_log', 'audit_log'];
   parts text[] := '{}';
   fparts text[] := '{}';
   cnt bigint; hash text;

@@ -11,6 +11,7 @@
 --
 -- Sửa đơn sau khi đã kiểm đếm (giao thiếu, giao nhầm, sửa ghi sai, đưa về chưa giao, hủy vì hàng chưa đi): số đếm đã gồm phần sai đó,
 -- nên kho ghi thêm một dòng 'count' ngược lại: tồn không đổi, giá vốn của đơn vẫn đúng. Hàng khách trả về thì luôn cộng.
+-- Riêng "đưa về chưa giao": hàng có thể đã về thật sau lần đếm, nên máy chủ ghi thêm một câu hỏi cho chủ (mục 7b).
 --
 -- Thứ tự khóa: đơn, dòng đơn, khách, rồi mới đến sản phẩm trong kho (theo mã). Kho luôn khóa sau cùng.
 
@@ -140,7 +141,11 @@ language sql stable security definer set search_path = '' as $$
      where g.condition = 'discard' and (
            exists (select 1 from undo u join sale x on x.delivery_no = u.no where u.id = g.reversal_id and x.order_line_id = ln.id)
         or (o.chua_di and ln.tru and (g.adjustment_id is not null or g.reversal_id = o.cancel_id))
-        or (g.adjustment_id is null and g.reversal_id is null and g.created_at >= s.created_at)))
+        or (g.adjustment_id is null and g.reversal_id is null and g.created_at >= s.created_at))
+    union all
+    -- Sản phẩm giao nhầm của đơn hủy vì giao không thành, chủ đã trả lời "Có, hàng về kho".
+    select v.order_line_id, v.sku, -v.qty, true from o join public.stock_reviews v on v.order_id = o.id
+     where o.da_di and v.kind = 'wrong_item' and v.answer = 'yes' and v.delivery_no = o.no)
   select k.line_id, k.sku, greatest(coalesce(sum(k.q) filter (where k.tru), 0), 0) + coalesce(sum(k.q) filter (where not k.tru), 0) from k group by 1, 2 $$;
 
 -- 4. Ghi phần chênh ---------------------------------------------------------------------------------------------------
@@ -231,6 +236,11 @@ begin
       elsif dem then
         op := gen_random_uuid();
         perform private.stock_take(op, h, 'count', r.sku, q, null, null, p_source);
+        -- Đưa về chưa giao: hỏi chủ hàng có về kho sau lần đếm không. Hủy vì hàng chưa đi thì hàng vẫn ở kho lúc đếm, không cần hỏi.
+        if p_mode = 'undo' and (select o.status <> 'cancelled' from public.orders o where o.id = p_order) then
+          insert into public.stock_reviews (op_id, op_hash, kind, answer, order_id, order_line_id, delivery_no, sku, qty, count_op)
+          values (op, h, 'undo', 'ask', p_order, r.line_id, no, r.sku, q, op);
+        end if;
       end if;
       perform private.stock_fill(gen_random_uuid(), h, r.sku);
     end if;
@@ -338,6 +348,91 @@ begin
     select g.line_id, g.sku, sum(g.q), round(coalesce(sum(g.q * c.unit_cost), 0))::bigint, coalesce(sum(g.q) filter (where c.unit_cost is null), 0)
       from g left join lateral (select x.unit_cost from public.stock_lot_costs x where x.lot_id = g.lot_id order by x.id desc limit 1) c on true
      group by 1, 2 having sum(g.q) <> 0 order by 1, 2;
+end $$;
+
+-- 7b. "Hàng có về kho không?" (chủ DUYỆT 22/12/2026) ------------------------------------------------------------------------------
+-- undo        đơn giao trước lần đếm, rồi đưa về chưa giao. Kho đang giữ nguyên tồn; "Có" thì gỡ đúng lần bù đó: đúng số, đúng lô, đúng giá.
+-- wrong_item  đơn hủy mà hàng đã đi, dòng đơn còn giữ một sản phẩm khác sản phẩm của dòng (giao nhầm, sửa sai sản phẩm). Mục "Hàng hoàn về"
+--             không ghi được sản phẩm đó.
+-- Câu hỏi luôn tính theo lần đếm GẦN NHẤT của sản phẩm (count_id, counted_on): có lần đếm mới thì ngày trong câu hỏi đổi theo.
+-- state: 'ask' chưa trả lời; 'no' đã trả lời Không (hàng về muộn thì vẫn đổi sang Có được). Trả lời Có rồi thì không còn trong danh sách.
+create or replace function private.stock_review_list(p_order uuid default null)
+returns table (key text, kind text, state text, order_id uuid, order_line_id uuid, delivery_no smallint, sku text, qty numeric,
+               count_id bigint, counted_on date, count_op uuid, since timestamptz)
+language sql stable security definer set search_path = '' as $$
+  with q as (
+    select 'undo:' || a.count_op as key, a.kind, exists (select 1 from public.stock_reviews n where n.count_op = a.count_op and n.answer = 'no') as da_khong,
+           a.order_id, a.order_line_id, a.delivery_no, a.sku, a.qty, a.count_op, a.created_at as since
+      from public.stock_reviews a
+     where a.answer = 'ask' and (p_order is null or a.order_id = p_order)
+       and not exists (select 1 from public.stock_reviews y where y.count_op = a.count_op and y.answer = 'yes')
+    union all
+    select 'wrong_item:' || g.line_id || ':' || g.sku, 'wrong_item',
+           coalesce((select n.qty >= g.q from public.stock_reviews n where n.kind = 'wrong_item' and n.answer = 'no' and n.order_line_id = g.line_id
+                        and n.sku = g.sku and n.delivery_no = g.no order by n.created_at desc, n.qty desc limit 1), false),
+           g.order_id, g.line_id, g.no, g.sku, g.q, null, g.decided_at
+      -- Trừ phần đã ghi về là hàng hỏng: đã biết, không hỏi nữa.
+      from (select l.order_id, m.order_line_id as line_id, m.sku,
+                   -sum(m.qty) - coalesce((select sum(x.qty) from public.returned_goods x join public.order_adjustments a on a.id = x.adjustment_id
+                                            where x.order_line_id = m.order_line_id and a.sku = m.sku and a.status = 'approved' and x.condition = 'discard' and x.voided_at is null), 0) as q, private.stock_delivery_no(l.order_id) as no, c.decided_at
+              from public.stock_moves m join public.order_lines l on l.id = m.order_line_id and l.sku <> m.sku
+              join public.delivery_reversals c on c.order_id = l.order_id and c.kind = 'cancel_order' and c.status = 'approved'
+                   and c.cancel_kind is distinct from 'before_delivery'
+             where p_order is null or l.order_id = p_order
+             group by l.order_id, m.order_line_id, m.sku, c.decided_at) g where g.q > 0)
+  select q.key, q.kind, case when q.da_khong then 'no' else 'ask' end, q.order_id, q.order_line_id, q.delivery_no, q.sku, q.qty,
+         d.id, d.moved_on, q.count_op, q.since
+    from q left join lateral (select m.id, m.moved_on from public.stock_moves m where m.sku = q.sku and m.counted_qty is not null order by m.id desc limit 1) d on true $$;
+
+-- Danh sách "Cần xem lại kho". p_all = true: kèm cả những câu đã trả lời Không.
+create or replace function public.hh86_kho_can_xem(p_all boolean default false)
+returns table (key text, kind text, state text, order_id uuid, order_no bigint, order_line_id uuid, sku text, qty numeric, count_id bigint, counted_on date, since timestamptz)
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not private.has_role('owner', 'accountant') then
+    raise exception 'HH86_NOT_ALLOWED' using errcode = '42501';
+  end if;
+  return query select v.key, v.kind, v.state, v.order_id, o.order_no::bigint, v.order_line_id, v.sku, v.qty, v.count_id, v.counted_on, v.since
+                 from private.stock_review_list() v join public.orders o on o.id = v.order_id
+                where p_all or v.state = 'ask' order by v.since, o.order_no, v.sku collate "C", v.key;
+end $$;
+
+-- Trả lời cho một đơn. p_rows: [{"key", "answer": "yes" hoặc "no", "seen": count_id màn hình đang hiện (trống nếu chưa đếm lần nào)}].
+-- "Chưa rõ" thì không gọi hàm này: câu hỏi vẫn nằm trong danh sách.
+-- Đã có lần đếm mới hơn lần màn hình đang hiện: từ chối, vì số đếm mới có thể đã gồm hàng đó.
+create or replace function public.hh86_kho_tra_loi(p_op uuid, p_order uuid, p_rows jsonb) returns json
+language plpgsql security definer set search_path = '' as $$
+declare h text := private.stock_hash('tra_loi', p_order::text, p_rows::text); r record; vid uuid;
+begin
+  if private.stock_begin(p_op, h) then return private.stock_result(p_op, true); end if;
+  if p_rows is null or jsonb_typeof(p_rows) <> 'array' or jsonb_array_length(p_rows) = 0
+     or (select count(distinct e ->> 'key') <> count(*) or bool_or(coalesce(e ->> 'answer', '') not in ('yes', 'no')) from jsonb_array_elements(p_rows) e) then
+    raise exception 'HH86_STOCK_ROWS';
+  end if;
+  perform 1 from public.orders o where o.id = p_order for update;
+  perform 1 from public.order_lines l where l.order_id = p_order order by l.id for update;
+  perform private.stock_order_lock(p_order);
+  for r in select e ->> 'key' as k, e ->> 'answer' as answer, (e ->> 'seen')::bigint as seen, v.* from jsonb_array_elements(p_rows) e
+             left join private.stock_review_list(p_order) v on v.key = e ->> 'key' order by v.sku collate "C", v.key loop
+    -- Không có câu hỏi này, đã trả lời Có, hoặc đã trả lời Không mà lại gửi Không.
+    if r.key is null or (r.state = 'no' and r.answer = 'no') then
+      raise exception 'HH86_STOCK_REVIEW';
+    end if;
+    if r.seen is distinct from r.count_id then
+      raise exception 'HH86_STOCK_CHANGED';
+    end if;
+    insert into public.stock_reviews (op_id, op_hash, kind, answer, order_id, order_line_id, delivery_no, sku, qty, count_op)
+    values (p_op, h, r.kind, r.answer, p_order, r.order_line_id, r.delivery_no, r.sku, r.qty, r.count_op) returning id into vid;
+    if r.answer = 'yes' and r.kind = 'undo' then
+      insert into public.stock_moves (op_id, op_hash, for_op, kind, moved_on, sku, lot_id, qty, source_id)
+      select p_op, h, r.count_op, 'count', private.vn_today(), r.sku, m.lot_id, -sum(m.qty), vid
+        from public.stock_moves m where coalesce(m.for_op, m.op_id) = r.count_op group by m.lot_id having sum(m.qty) <> 0;
+      perform private.stock_fill(p_op, h, r.sku);
+    elsif r.answer = 'yes' then
+      perform private.stock_order_sync(p_order, 'goods', vid);
+    end if;
+  end loop;
+  return private.stock_result(p_op, false);
 end $$;
 
 -- 8. Quyền gọi hàm ------------------------------------------------------------------------------------------------------
