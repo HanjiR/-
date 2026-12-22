@@ -2873,22 +2873,24 @@
     return `<div class="bcheck ${last && last.result === "mismatch" ? "bad" : ""}" data-bcust="${esc(c.id)}">
       <div class="small"><b>${t("bcheck.title")}:</b> ${esc(checkText(last))}</div>
       <p class="muted small">${t("bcheck.hint", { amount: money(c.debt) })}</p>
+      ${balState.error && balState.customerId === c.id ? `<p class="error small" role="alert">${esc(balState.error)}</p>` : ""}
       ${open ? `<label class="field"><span>${t("bcheck.badPrompt")}</span><input class="bcheck-note" type="text" maxlength="1000" autocomplete="off"></label>
-        ${balState.error ? `<p class="error small" role="alert">${esc(balState.error)}</p>` : ""}
         <div class="task-actions"><button type="button" class="primary" data-bsave${dis}>${t("bcheck.badSave")}</button>
         <button type="button" class="secondary" data-bcancel${dis}>${t("pay.cancel")}</button></div>`
       : `<div class="task-actions"><button type="button" class="secondary" data-bok${dis}>${t("bcheck.ok")}</button>
         <button type="button" class="secondary" data-bbad${dis}>${t("bcheck.bad")}</button></div>`}</div>`;
   }
   async function saveBalanceCheck(cid, result, note, after) {
-    balState.busy = true; balState.error = ""; after();
+    balState.busy = true; balState.error = ""; balState.customerId = cid; balState.bad = result === "mismatch"; after();
     try {
       await mustW(sb.from("balance_checks").insert({ customer_id: cid, result, note: note || null }).select("id").single());
       balState.customerId = null; balState.bad = false; balState.busy = false;
       await reloadAll();
       return t(result === "ok" ? "bcheck.savedOk" : "bcheck.savedBad");
     } catch (er) {
-      balState.busy = false; balState.error = t("bcheck.failed", { reason: reason(er) }); after();
+      balState.busy = false; balState.error = t("bcheck.failed", { reason: reason(er) });
+      // Lời báo không ghi được phải thấy ở đúng hồ sơ khách đó, kể cả khi đã mở khách khác trong lúc chờ (máy tính).
+      if (sheetState.customerId !== cid || $("sheet").hidden) openCustomer(cid); else after();
       return null;
     }
   }
@@ -5158,13 +5160,13 @@
       if (du) { openDuse(du.dataset.duse); return; }
       const rfb = e.target.closest("[data-refund]");
       if (rfb) { openRefund(rfb.dataset.refund); return; }
-      if (e.target.closest("[data-bok]")) { saveBalanceCheck(c.id, "ok", null, renderSheet).then(m => { if (m) openCustomer(c.id, m); }); return; }
+      if (e.target.closest("[data-bok]")) { saveBalanceCheck(c.id, "ok", null, refreshSheet).then(m => { if (m) openCustomer(c.id, m); }); return; }
       if (e.target.closest("[data-bbad]")) { balState.customerId = c.id; balState.bad = true; balState.error = ""; renderSheet(); const n = document.querySelector("#sheet-body .bcheck-note"); if (n) n.focus(); return; }
       if (e.target.closest("[data-bcancel]")) { balState.customerId = null; balState.bad = false; balState.error = ""; renderSheet(); return; }
       if (e.target.closest("[data-bsave]")) {
         const note = (document.querySelector("#sheet-body .bcheck-note") || {}).value || "";
         if (!note.trim()) { balState.error = t("bcheck.needNote"); renderSheet(); return; }
-        saveBalanceCheck(c.id, "mismatch", note.trim(), renderSheet).then(m => { if (m) openCustomer(c.id, m); });
+        saveBalanceCheck(c.id, "mismatch", note.trim(), refreshSheet).then(m => { if (m) openCustomer(c.id, m); });
         return;
       }
       const dv = e.target.closest("[data-deliver]");

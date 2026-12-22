@@ -3,7 +3,7 @@
 // Chạy: node scripts/thu_trinh_duyet_bo_cuc.cjs   (HH86_APP=thư mục app khác để thử trên bản cũ)
 const { chromium } = require("playwright");
 const { taoMay, mo } = require("./mock_bo_cuc.cjs");
-const PORT = 8799;
+const PORT = Number(process.env.HH86_PORT) || 8799;
 let pass = 0, fail = 0;
 const ok = (name, cond, detail) => { if (cond) pass++; else { fail++; console.log("KHÔNG ĐẠT:", name, detail !== undefined ? JSON.stringify(detail) : ""); } };
 const tab = (pg, s) => pg.click(`.tab[data-screen="${s}"]`);
@@ -53,6 +53,21 @@ async function phanA(browser) {
     await pg.waitForSelector("#sheet .notice", { timeout: 4000 });
     ok("A3: lời báo giao không được nằm ở hồ sơ đúng khách", (await pg.innerText("#sheet .sheet-head strong")) === "Chị Mẫu Một", await pg.innerText("#sheet .sheet-head strong"));
     ok("A3: không lỗi trang", !pg.loi.length, pg.loi); await pg.close();
+  });
+}
+
+// A4. Ghi "Khớp" / "Lệch" cho khách 1, đang chờ thì mở khách 2; máy chủ từ chối: phải thấy lời báo ở hồ sơ khách 1.
+async function phanA4(browser) {
+  for (const lech of [false, true]) await thu("A4" + (lech ? " Lệch" : " Khớp"), async () => {
+    const giu = khoa(), ten = "A4 " + (lech ? "Lệch" : "Khớp");
+    const pg = await mo(browser, PORT, 1440, 900, { nut: async (bang, pt) => { if (bang === "balance_checks" && pt === "POST") { await giu.p; return { status: 403 }; } } });
+    await tab(pg, "customers"); await pg.click('li.card[data-id="c1"]');
+    if (lech) { await pg.click("#sheet [data-bbad]"); await pg.fill("#sheet .bcheck-note", "Khách nói lệch 10 nghìn"); await pg.click("#sheet [data-bsave]"); } else await pg.click("#sheet [data-bok]");
+    await pg.click('li.card[data-id="c2"]'); giu.mo();
+    const thay = await pg.waitForSelector("#sheet .bcheck .error", { timeout: 4000 }).then(() => true, () => false);
+    ok(ten + ": không ghi được thì lời báo hiện ở hồ sơ đúng khách", thay && (await pg.innerText("#sheet .sheet-head strong")) === "Quán Mẫu Sóng Biển", await pg.innerText("#sheet .sheet-head strong"));
+    ok(ten + ": bấm lại được", await pg.isEnabled(lech ? "#sheet [data-bsave]" : "#sheet [data-bok]"));
+    ok(ten + ": không lỗi trang", !pg.loi.length, pg.loi); await pg.close();
   });
 }
 
@@ -182,7 +197,7 @@ async function vaiTro(browser, role) {
   const may = taoMay(); await new Promise(r => may.listen(PORT, r));
   const browser = await chromium.launch();
   try { await dienThoai(browser);   // trước, để có số của điện thoại mà so
-    await Promise.all([phanA(browser), mayTinh(browser, 1200, 720), mayTinh(browser, 1280, 720), mayTinh(browser, 1440, 900), mayTinh(browser, 1920, 1080), vaiTro(browser, "accountant"), vaiTro(browser, "sales")]); }
+    await Promise.all([phanA(browser), phanA4(browser), mayTinh(browser, 1200, 720), mayTinh(browser, 1280, 720), mayTinh(browser, 1440, 900), mayTinh(browser, 1920, 1080), vaiTro(browser, "accountant"), vaiTro(browser, "sales")]); }
   finally { await browser.close(); may.closeAllConnections(); may.close(); }
   console.log(`Bộ thử trình duyệt Bố cục máy tính và điện thoại: ${pass}/${pass + fail} đạt`);
   process.exit(fail ? 1 : 0);
