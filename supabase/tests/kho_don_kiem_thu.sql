@@ -340,7 +340,7 @@ select t.runs('232 Đơn 24: 1 kg D, đếm, hủy vì hàng chưa đi', $$selec
 select t.ok('233 Hàng chưa đi: tồn giữ nguyên, không hỏi', t.ton('T-D') = 21 and t.hoi(24, true) = '-');
 select t.runs('234 Đơn 25: 5 kg D, đếm, đưa về; ghi hàng hoàn về 4 bán được, 1 hỏng', $$select t.don(25, '{T-D}', '{5}'), t.giao(25), t.dem_kho(235, 'T-D', 16), t.huy(236, 25, 'undo_delivery'),
   t.ve(237, 25, 251, 4, 'resell', null, t.op(236)), t.ve(238, 25, 251, 1, 'discard', null, t.op(236), 'shop')$$);
-select t.ok('235 Hàng bán được chờ câu trả lời, hàng hỏng trừ ra', t.ton('T-D') = 15 and t.hoi(25) = 'undo/ask/T-D×5', t.ton('T-D') || t.hoi(25));
+select t.ok('235 Hàng bán được và hàng hỏng đều chờ câu trả lời', t.ton('T-D') = 16 and t.hoi(25) = 'undo/ask/T-D×5', t.ton('T-D') || t.hoi(25));
 select t.runs('236 Có', $$select t.tl(239, 25, 'yes')$$);
 select t.ok('237 Cộng đúng một lần: thêm 4 kg tốt so với lần đếm', t.ton('T-D') = 20 and t.bat_bien() = '', t.ton('T-D') || t.bat_bien());
 
@@ -362,6 +362,26 @@ select t.runs('252 D có về, E không', $$select public.hh86_kho_tra_loi(t.op(
 select t.ok('253 …', t.ton('T-D') = 18 and t.ton('T-E') = 8 and t.bat_bien() = '');
 select t.runs('253a Đơn 28: 1 kg D, hủy vì giao không thành, chưa ghi hàng về', $$select t.don(28, '{T-D}', '{1}'), t.giao(28), t.huy(257, 28, 'cancel_order', 'failed_delivery')$$);
 select t.ok('253b Sản phẩm gốc của dòng: app đã nhắc ở "Hàng hoàn về", không hỏi thêm', t.hoi(28, true) = '-' and t.ton('T-D') = 17, t.hoi(28, true));
+-- Hàng hỏng về sau khi đã đếm (phiên soát dựng lại 22/12/2026: trả lời Không mà kho bị trừ thêm phần hỏng).
+select t.runs('270 Nhập D cho đủ 21; đơn 30: 5 kg D, đếm khớp 16, đưa về, ghi cả 5 kg hỏng', $$select public.hh86_kho_nhap_lo(t.op(270), 'T-D', 21 - t.ton('T-D'), 4000), t.don(30, '{T-D}', '{5}'), t.giao(30), t.dem_kho(271, 'T-D', 16), t.huy(272, 30, 'undo_delivery'), t.ve(273, 30, 301, 5, 'discard', null, t.op(272), 'shop')$$);
+select t.ok('271 Chưa trả lời: tồn vẫn đúng số đếm 16', t.ton('T-D') = 16 and t.hoi(30) = 'undo/ask/T-D×5', t.ton('T-D') || t.hoi(30));
+select t.runs('272 Không', $$select t.tl(274, 30, 'no')$$);
+select t.ok('273 Vẫn 16', t.ton('T-D') = 16, t.ton('T-D')::text);
+select t.runs('274 Bỏ dòng hỏng', $$select t.bo_ve(273)$$);
+select t.ok('275 Vẫn 16', t.ton('T-D') = 16, t.ton('T-D')::text);
+select t.runs('276 Ghi hỏng 2 kg sau khi đã trả lời Không', $$select t.ve(275, 30, 301, 2, 'discard', null, t.op(272), 'shop')$$);
+select t.ok('277 Vẫn 16', t.ton('T-D') = 16, t.ton('T-D')::text);
+select t.runs('278 Đổi Không thành Có', $$select t.tl(276, 30, 'yes')$$);
+select t.ok('279 Về 5, hỏng 2: còn 19; đơn giữ 2 kg hỏng', t.ton('T-D') = 19 and t.gia_von(301) like 'T-D 2 %' and t.bat_bien() = '', t.ton('T-D') || t.gia_von(301) || t.bat_bien());
+select t.runs('280 Bỏ dòng hỏng 2 kg', $$select t.bo_ve(275)$$);
+select t.ok('281 Còn 21, đơn không giữ gì', t.ton('T-D') = 21 and t.giu(301) = '-' and t.bat_bien() = '', t.ton('T-D')::text);
+select t.runs('282 Ghi hỏng 1 kg sau khi đã trả lời Có', $$select t.ve(277, 30, 301, 1, 'discard', null, t.op(272), 'shop')$$);
+select t.ok('283 Trừ ngay: 20', t.ton('T-D') = 20, t.ton('T-D')::text);
+select t.runs('284 Đơn 31: 5 kg D, đếm 15, đưa về, hỏng 2, giao lại rồi mới trả lời Có', $$select t.don(31, '{T-D}', '{5}'), t.giao(31), t.dem_kho(278, 'T-D', 15), t.huy(279, 31, 'undo_delivery'), t.ve(280, 31, 311, 2, 'discard', null, t.op(279), 'shop'), t.giao(31)$$);
+select t.ok('285 Giao lại: 10', t.ton('T-D') = 10, t.ton('T-D')::text);
+select t.runs('286 Có', $$select t.tl(281, 31, 'yes')$$);
+select t.ok('287 Về 5, hỏng 2, đi 5: còn 13', t.ton('T-D') = 13 and t.gia_von(311) like 'T-D 7 %' and t.bat_bien() = '', t.ton('T-D') || t.gia_von(311) || t.bat_bien());
+select t.runs('288 Đếm lại cho khớp mục sau', $$select t.dem_kho(282, 'T-D', 17)$$);
 select t.blocked_with('254 Câu trả lời lạ', 'HH86_STOCK_ROWS', $$select t.tl(254, 27, 'chưa rõ')$$);
 select t.blocked_with('255 Câu hỏi của đơn khác', 'HH86_STOCK_REVIEW', $$select public.hh86_kho_tra_loi(t.op(254), t.d(26), (select jsonb_agg(jsonb_build_object('key', key, 'answer', 'yes', 'seen', count_id)) from public.hh86_kho_can_xem(true) where order_id = t.d(27)))$$);
 select t.blocked('256 Không ghi thẳng được vào bảng câu hỏi', $$insert into public.stock_reviews (op_id, op_hash, kind, answer, order_id, order_line_id, delivery_no, sku, qty) values (t.op(255), 'x', 'wrong_item', 'yes', t.d(27), t.l(271), 1, 'T-D', 1)$$);

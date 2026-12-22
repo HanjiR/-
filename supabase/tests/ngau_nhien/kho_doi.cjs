@@ -63,6 +63,7 @@ class Kho {
     const o = d[this.I(0, d.length - 1)], T = env.tok(o.id), l = st.lines.find(x => x.o === o.id && env.tok(x.id)); if (!l) return;
     const huy = (t, kind, ck) => k => ({ t, role: "owner", desc: `Chủ (kịch bản kho): ${kind} ${T}`, sql: wrap("owner", `select public.hh86_ghi_huy_giao('{{v${k}}}', '{{${T}}}', '${kind}', 'Giả', 'late', ${ck}, 'approved', null);`) });
     if (this.R() < 0.6) { await this.demHet(); queue.push(huy("kho_dua_ve", "undo_delivery", "null"));
+      if (this.R() < 0.5) queue.push(k => ({ t: "kho_hang_hong", role: "owner", desc: `Chủ (kịch bản kho): hàng hỏng về ${T}`, sql: wrap("owner", `insert into public.returned_goods (id, order_id, order_line_id, reversal_id, qty, condition, payer) select '{{kh${k}}}', d.order_id, '{{${env.tok(l.id)}}}', d.id, 1, 'discard', 'shop' from public.delivery_reversals d where d.order_id = '{{${T}}}' and d.kind = 'undo_delivery' and d.status = 'approved' order by d.created_at desc limit 1;`) }));
       if (this.R() < 0.4) queue.push(k => ({ t: "kho_giao_lai", role: "owner", desc: `Chủ (kịch bản kho): giao lại ${T}`, sql: wrap("owner", `update public.orders set status = 'delivered' where id = '{{${T}}}';`) })); }
     else { const b = SKU.find(s => s !== l.sku && s !== "T-3") , q = 1;
       queue.push(k => ({ t: "kho_giao_nham", role: "owner", desc: `Chủ (kịch bản kho): giao nhầm dòng ${env.tok(l.id)} sang ${b}`, sql: wrap("owner", `insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values ('{{${env.tok(l.id)}}}', 'wrong_item', null, null, ${-q}, 'Giả', 'approved'), ('{{${env.tok(l.id)}}}', 'wrong_item', '${b}', 45000, ${q}, 'Giả', 'approved');`) }));
@@ -108,7 +109,7 @@ class Kho {
       F.g.filter(g => g.o === o.id).forEach(g => { ev.push({ t: g.t, u: 3, g }); if (g.vt) ev.push({ t: g.vt, u: 4, bo: g }); });
       F.v.filter(v => v.o === o.id).forEach(v => ev.push({ t: v.t, u: 5, tl: v }));
       ev.sort((x, y) => x.t - y.t || x.u - y.u);
-      const S = {}, tung = {}, epTru = {}; let ep = 0, giao = null, huy = null; const lam = {};
+      const S = {}, tung = {}, epTru = {}, cho = {}; let ep = 0, giao = null, huy = null; const lam = {};
       // Mỗi (dòng, sản phẩm): raw = số lẽ ra đã xuất của lần giao đang tính (có thể xuống dưới 0, khi đó kho giữ 0); them = các khoản khác.
       const o1 = (l, s) => S[l + "|" + s] = S[l + "|" + s] || { raw: 0, them: 0 }, so = z => Math.max(0, z.raw) + z.them;
       const doi = (l, s, f, bu) => { const z = o1(l, s), a = so(z); f(z); if (!bu) cong(s, a - so(z)); return a - so(z); };
@@ -124,11 +125,13 @@ class Kho {
             const bu = !thang(l) && dem(s, giao.t, e.t), ve = doi(l, s, z => { z.raw = 0; if (epTru[ep].has(l)) z.them += hong; }, bu);
             if (bu && ve > 0 && e.rv.k === "undo_delivery") hoi[`undo|${l}|${s}|${ep}`] = ve; } }
         // Trả lời Có: undo thì cộng đúng số đã giữ lại; giao nhầm thì dòng đơn thôi giữ sản phẩm đó.
-        else if (e.tl) { const v = e.tl, k = `undo|${v.l}|${v.s}|${v.no}`; if (v.k === "undo") { cong(v.s, hoi[k] || 0); delete hoi[k]; } else { const z = o1(v.l, v.s), n = so(z); doi(v.l, v.s, y => { y.raw = 0; }); if (n !== v.q) hoi["sai số " + k] = n; } }
+        else if (e.tl) { const v = e.tl, k = `undo|${v.l}|${v.s}|${v.no}`; if (v.k === "undo") { cong(v.s, hoi[k] || 0); delete hoi[k]; for (const g of cho[k] || []) if (!(g.vt && g.vt <= e.t)) { lam[g.id] = ["them", g.q]; doi(g.l, g.s, z => z.them += g.q); } } else { const z = o1(v.l, v.s), n = so(z); doi(v.l, v.s, y => { y.raw = 0; }); if (n !== v.q) hoi["sai số " + k] = n; } }
         else if (e.g) { const g = e.g, chuaDi = huy && huy.ck === "before_delivery", p = T[g.s]; if (!p) continue;
           const daDi = (g.a || (huy && g.r === huy.id)) && !chuaDi;
           if (g.c === "resell") { if (!daDi) continue; if (co(g.l, g.s)) { lam[g.id] = ["raw", -g.q]; doi(g.l, g.s, z => z.raw -= g.q); } else if (p.t <= g.t) { lam[g.id] = ["them", -g.q]; doi(g.l, g.s, z => z.them -= g.q); } }
           else { const k = rv.filter(r => r.k === "undo_delivery").findIndex(r => r.id === g.r) + 1;
+            const h = `undo|${g.l}|${g.s}|${k}`;
+            if (k > 0 && epTru[k] && epTru[k].has(g.l) && hoi[h]) { (cho[h] = cho[h] || []).push(g); continue; }   // chờ câu trả lời Có mới trừ phần hỏng
             if (k > 0 ? epTru[k] && epTru[k].has(g.l) : chuaDi && (g.a || g.r === huy.id) ? epTru[ep].has(g.l) : !g.a && !g.r && p.t <= g.t) { lam[g.id] = ["them", g.q]; doi(g.l, g.s, z => z.them += g.q); } } }
         else { const g = e.bo, w = lam[g.id]; if (w) doi(g.l, g.s, z => z[w[0]] -= w[1]); }
       }

@@ -139,7 +139,10 @@ language sql stable security definer set search_path = '' as $$
     -- Hàng về hỏng: trừ ra khi hàng đã được cộng lại hết, hoặc đơn chưa từng trừ kho.
     select ln.id, g.sku, g.qty, true from o, ln join rg g on g.order_line_id = ln.id join public.stock_products s on s.sku = g.sku
      where g.condition = 'discard' and (
-           exists (select 1 from undo u join sale x on x.delivery_no = u.no where u.id = g.reversal_id and x.order_line_id = ln.id)
+           -- Đưa về chưa giao sau khi đã đếm kho: chỉ trừ khi chủ đã trả lời Có. Chưa trả lời hoặc Không thì hàng về chưa hề được cộng vào tồn.
+           exists (select 1 from undo u join sale x on x.delivery_no = u.no where u.id = g.reversal_id and x.order_line_id = ln.id
+                     and not exists (select 1 from public.stock_reviews h where h.answer = 'ask' and h.order_line_id = ln.id and h.sku = g.sku and h.delivery_no = u.no
+                                        and not exists (select 1 from public.stock_reviews y where y.count_op = h.count_op and y.answer = 'yes')))
         or (o.chua_di and ln.tru and (g.adjustment_id is not null or g.reversal_id = o.cancel_id))
         or (g.adjustment_id is null and g.reversal_id is null and g.created_at >= s.created_at))
     union all
@@ -428,6 +431,8 @@ begin
       select p_op, h, r.count_op, 'count', private.vn_today(), r.sku, m.lot_id, -sum(m.qty), vid
         from public.stock_moves m where coalesce(m.for_op, m.op_id) = r.count_op group by m.lot_id having sum(m.qty) <> 0;
       perform private.stock_fill(p_op, h, r.sku);
+      -- Phần đã ghi về là hàng hỏng: giờ mới trừ.
+      perform private.stock_order_sync(p_order, 'goods', vid);
     elsif r.answer = 'yes' then
       perform private.stock_order_sync(p_order, 'goods', vid);
     end if;

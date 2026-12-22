@@ -119,6 +119,7 @@ Mỗi bước dừng cho anh kiểm, chỉ dùng dữ liệu giả trên máy ch
   - Đã trả lời Không mà hàng về muộn thì đổi sang Có được. Bấm nhầm Có thì không đổi lại được: đếm kho lại.
   - Có lần đếm mới thì ngày trong câu hỏi đổi theo lần đếm đó. Hàng về trước lần đếm mới thì chọn Không, vì số đếm đã gồm hàng đó. Màn hình còn hiện lần đếm cũ thì máy chủ từ chối, yêu cầu xem lại.
   - Đơn đã giao lại trước khi trả lời: câu hỏi vẫn còn, vì vẫn cần biết hàng có về rồi mới đi lại hay không.
+  - **Hàng hỏng ghi cho lần đưa về đó** chỉ trừ khi trả lời Có (cộng hàng về, rồi trừ phần hỏng). Chưa trả lời hoặc Không thì tồn giữ đúng số đếm. Hàng đã ở trong kho lúc đếm, sau đó mới bỏ vì hỏng, thì ghi ở "Xuất khác: hỏng".
   - Không hỏi khi: hủy vì hàng chưa đi (hàng vẫn ở kho lúc đếm), giao thẳng từ xưởng, hoặc chưa đếm lần nào từ lúc giao.
   - Phần máy chủ đã xong; màn hình làm ở bước 3.
 - **Giao thẳng mà xưởng giao thiếu, ghi sai:** sửa luôn số nhận của lô đó, tồn trong kho không đổi. Xưởng giao nhầm sang sản phẩm khác thì thành một lô riêng chưa có giá, chờ điền giá.
