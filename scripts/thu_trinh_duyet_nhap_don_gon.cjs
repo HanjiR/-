@@ -83,6 +83,16 @@ async function goTien(browser) {
     await ca("chữ sai rồi tự xóa dấu phẩy: ra đúng số đang thấy", async () => { await pg.click(o); await dan2("200,000"); for (let i = 0; i < 3; i++) await phim("ArrowLeft"); await phim("Backspace"); }, "200.000", "200000");
     await ca("chữ sai rồi gõ thêm: vẫn là chữ sai, không tự bỏ dấu phẩy", async () => { await pg.click(o); await dan2("200,00"); await pg.keyboard.type("0"); }, "200,000", ""); ok("C chữ sai rồi gõ thêm: vẫn báo", await sai() === 1);
     await ca("để trống", async () => {}, "", "");
+    // Bôi đen riêng dấu chấm rồi cắt hoặc xóa: số không đổi (Codex 8083164..a073733 lỗi 1). Lượt hai: trình duyệt không báo beforeinput.
+    const boi = (a, b) => pg.evaluate(([c, x, y]) => document.querySelector(c).setSelectionRange(x, y), [o, a, b]), so = async () => { await pg.click(o); await pg.keyboard.type("1250000"); };
+    for (const cu of [false, true]) { const luot = cu ? " (không có beforeinput)" : "";
+      if (cu) await pg.evaluate(() => addEventListener("beforeinput", e => e.stopImmediatePropagation(), true));
+      for (const k of ["Control+X", "Backspace", "Delete"]) for (const v of [1, 5]) await ca(`bôi đen dấu chấm thứ ${v === 1 ? 1 : 2}, ${k}${luot}`, async () => { await so(); await boi(v, v + 1); await phim(k); }, "1.250.000", "1250000");
+      await ca("bôi đen dấu chấm rồi Backspace hai lần: lần hai mới xóa chữ số" + luot, async () => { await so(); await boi(5, 6); await phim("Backspace"); await phim("Backspace"); }, "125.000", "125000");
+      await ca("bôi đen dấu chấm và một chữ số, cắt" + luot, async () => { await so(); await boi(1, 3); await phim("Control+X"); }, "150.000", "150000");
+      await ca("bôi đen hết, cắt" + luot, async () => { await so(); await boi(0, 9); await phim("Control+X"); }, "", "");
+      await ca("không bôi đen, Backspace cạnh dấu chấm vẫn xóa chữ số" + luot, async () => { await so(); await toi(6); await phim("Backspace"); }, "125.000", "125000");
+    }
     ok("C: không lỗi trang", !pg.loi.length, pg.loi); await pg.close();
   });
 }

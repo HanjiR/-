@@ -215,21 +215,25 @@
     // Gõ hoặc xóa: chỉ giữ chữ số (và dấu trừ ở đầu), chấm lại, con trỏ giữ theo số chữ số nằm bên phải nó. Dán đoạn có ký tự khác chữ số thì đọc
     // đúng như đã dán (moneyPasted), không ra số thì để nguyên. Ô đang có chữ sai thì sửa tay từng ký tự, không tự bỏ ký tự nào.
     // Nghe ở pha bắt và gắn lúc mở app, nên chạy trước mọi chỗ đọc .value.
+    let sel = null;   // vùng chọn lúc bấm phím, cho trình duyệt không báo beforeinput
+    el.addEventListener("keydown", () => { sel = [el.selectionStart, el.selectionEnd]; }, true);
+    el.addEventListener("keyup", () => { sel = null; }, true);
     let was = null, last = see();   // was: chữ và vùng chọn ngay trước lần nhập này; last: chữ sau lần nhập hoặc điền gần nhất
     // Trình duyệt không báo beforeinput: chỉ coi là chèn thêm khi chữ cũ còn nguyên, là xóa khi đúng là lệnh xóa; còn lại là thay cả ô.
     const before = (s, type) => {
       const a = [...last].findIndex((c, i) => c !== s[i]), at = a < 0 ? last.length : a, cut = s.length - (last.length - at);
-      const keep = /^delete/.test(type || "") ? { a: 0, b: 0 } : cut > at && s.slice(cut) === last.slice(at) ? { a: at, b: at } : { a: 0, b: last.length };
+      const keep = /^delete/.test(type || "") ? { a: sel ? sel[0] : 0, b: sel ? sel[1] : 0, guess: !sel } : cut > at && s.slice(cut) === last.slice(at) ? { a: at, b: at } : { a: 0, b: last.length };
       return Object.assign({ text: last, bad: lastBad }, keep);
     };
     let lastBad = moneyBad(el);
     el.addEventListener("beforeinput", () => { was = { text: see(), a: el.selectionStart, b: el.selectionEnd, bad: moneyBad(el) }; }, true);
     el.addEventListener("input", e => {
-      const w = was || before(see(), e.inputType); was = null;
+      const w = was || before(see(), e.inputType); was = null; sel = null;
       let s = see(), i = el.selectionEnd, raw, strict = true;   // strict: chữ dán hoặc đang sai, không ra số nguyên thì để nguyên
       const ins = s.slice(w.a, Math.max(w.a, s.length - (w.text.length - w.b))), whole = w.a === 0 && w.b === w.text.length;
       // Xóa trúng dấu chấm (dấu chấm do app thêm): xóa luôn chữ số bên cạnh, nếu không thì chấm lại y như cũ, bấm hoài không xóa được (lỗi 3).
-      if (!w.bad && /^delete/.test(e.inputType || "") && w.text === s.slice(0, i) + "." + s.slice(i)) {
+      // CHỈ khi biết chắc trước đó không bôi đen gì (Codex 8083164..a073733 lỗi 1): bôi đen riêng dấu chấm rồi cắt, xóa thì chấm lại, số không đổi.
+      if (!w.bad && w.a === w.b && !w.guess && /^delete(?!ByCut|ByDrag)/.test(e.inputType || "") && w.text === s.slice(0, i) + "." + s.slice(i)) {
         if (/Forward/.test(e.inputType)) s = s.slice(0, i) + s.slice(i + 1); else { s = s.slice(0, i - 1) + s.slice(i); i--; }
       }
       if (/\D/.test(ins) && (!e.inputType || /Paste|Drop|Replacement/.test(e.inputType) || ins.length > 1)) {
