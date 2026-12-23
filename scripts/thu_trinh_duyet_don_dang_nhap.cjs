@@ -355,6 +355,31 @@ BAI.H1 = async browser => {
   await thu("H1 chữ sai", async () => { const pg = await moMay(browser, 1440, 900, {}); await nhap(pg); await traNgay(pg); await pg.fill("#exp-amount", "12000"); await pg.click("#save-order"); await pg.evaluate(() => { const e = document.getElementById("paid-amount"); e.focus(); e.select(); document.execCommand("insertText", false, "200000 VND"); }); await pg.waitForTimeout(650);
     if (await pg.isVisible("#exp-ask-yes")) await pg.click("#exp-ask-yes"); await pg.waitForTimeout(300); ok("H1 chữ sai: giữ nguyên chữ, báo tại ô, chưa gửi", !pg.gui.length && await hien(pg, "#paid-amount") === "200000 VND", [pg.gui.length, await hien(pg, "#paid-amount")]); await pg.close(); });
 };
+// Số liệu tháng do máy chủ giả tính: lãi các đơn 500.000 trừ chi phí tháng đang có trên máy chủ.
+const soThang = T => { const g = T.monthly_expenses.reduce((s, x) => s + x.amount, 0); return { status: 200, json: { revenue: 1000000, cost: 500000, gross: 500000, order_expenses: 0, profit_after: 500000, general_expenses: g, salary_total: 0, net: 500000 - g, missing_cost_lines: 0, unapproved_orders: 0, missing_list: [], unapproved_list: [], orders_count: 1 } }; };
+const moThang = async pg => { await sang(pg, "report"); await pg.click('[data-go="monthly"]'); await pg.waitForSelector("#mx-label"); }, laiThang = pg => pg.locator("#mx-figures [data-mx-net]").innerText({ timeout: 300 }).catch(() => "");
+BAI.H2 = async browser => {
+  // docHong: đọc số liệu hỏng từ sau lần ghi. Ghi chi phí xong lúc đang ở màn khác, quay lại mà đọc hỏng.
+  const mo2 = async (w, h, tt) => { const pg = await moMay(browser, w, h, { truoc: LOAI_CHI, nut: async (bang, pt, x) => {
+    if (bang === "hh86_so_lieu_thang") return tt.hong ? { status: 503, json: { message: "upstream" } } : soThang(pg.T);
+    if (bang === "month_closes" && pt === "POST") { pg.chot = (pg.chot || 0) + 1; return { status: 201, json: { id: 1 } }; }
+    if (bang === "monthly_expenses" && pt === "POST") { if (tt.cho) await tt.cho.p; pg.T.monthly_expenses.push(Object.assign({ id: "mx" + Date.now(), created_at: new Date().toISOString(), created_by: "u" }, x)); return tt.ma ? { status: tt.ma } : { status: 201, json: { id: "mx1" } }; } return null; } }); return pg; };
+  const them = async pg => { await pg.selectOption("#mx-cat", "1"); await pg.fill("#mx-amount", "200000"); await pg.click("[data-mx-add]"); await pg.waitForTimeout(100); };
+  for (const [w, h] of CO) for (const ma of [0, 504]) for (const roi of [true, false]) await thu(`H2 ${w} ${ma} ${roi}`, async () => {
+    const tt = { cho: khoa(), ma }, R = `H2 ${w} ${ma ? "ghi chưa rõ" : "ghi được"}, ${roi ? "rời màn" : "ở lại"}`, pg = await mo2(w, h, tt); await moThang(pg); await pg.waitForSelector("[data-mx-close]:not([disabled])"); ok(`${R}: ban đầu lãi 500.000`, /^500\.000/.test(await laiThang(pg)), await laiThang(pg));
+    await them(pg); if (roi) await sang(pg, "customers"); tt.hong = true; tt.cho.mo(); await pg.waitForTimeout(500); if (roi) await moThang(pg); await pg.waitForTimeout(3500); const d = await chuThang(pg);
+    ok(`${R}: đọc hỏng thì không hiện số cũ, không có nút Chốt bấm được, có báo`, await laiThang(pg) === "" && await pg.locator("[data-mx-close]:not([disabled])").count() === 0 && /Không tải được số liệu tháng/.test(d), [await laiThang(pg), d.slice(-300)]);
+    tt.hong = false; await moThang(pg); await pg.waitForSelector("[data-mx-close]:not([disabled])"); ok(`${R}: đọc lại được thì lãi 300.000, chốt được`, /^300\.000/.test(await laiThang(pg)), await laiThang(pg)); ok(`${R}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+  // Lần ghi ở nơi khác (đơn đang lưu) xong trong lúc đang mở màn Chi phí tháng: số tự đọc lại; đọc hỏng thì không cho chốt theo số cũ.
+  for (const hong of [false, true]) await thu("H2 lưu đơn xong muộn " + hong, async () => {
+    const g = khoa(), tt = {}; let lan = 0; const pg = await moMay(browser, 1440, 900, { truoc: LOAI_CHI, sauDong: async () => { await g.p; }, nut: async bang => bang === "hh86_so_lieu_thang" ? (lan++, tt.hong ? { status: 503, json: { message: "upstream" } } : soThang(pg.T)) : null });
+    await nhap(pg); await pg.click("#save-order"); await pg.waitForTimeout(150); await moThang(pg); await pg.waitForSelector("[data-mx-close]:not([disabled])"); await pg.click("[data-mx-close]"); ok("H2: đang hỏi bấm lần nữa để chốt", /Bấm lần nữa/.test(await pg.locator("[data-mx-close]").innerText()));
+    const l0 = lan; pg.T.monthly_expenses.push({ id: "k", month: THANG_TRUOC + "-01", category_id: 1, amount: 100000, created_at: new Date().toISOString(), created_by: "u" }); tt.hong = hong; g.mo(); await pg.waitForTimeout(hong ? 4500 : 1200);
+    if (hong) ok("H2 lưu đơn xong muộn, đọc hỏng: không chốt được theo số cũ", await laiThang(pg) === "" && await pg.locator("[data-mx-close]").count() === 0, await laiThang(pg));
+    else ok("H2 lưu đơn xong muộn: đọc lại số 400.000, hỏi lại từ đầu", lan > l0 && /^400\.000/.test(await laiThang(pg)) && !/Bấm lần nữa/.test(await pg.locator("[data-mx-close]").innerText()), [lan, l0, await laiThang(pg)]); await pg.close();
+  });
+};
 // Mỗi ca tự nhớ điều người dùng đã làm và điều máy chủ đã có, KHÔNG đọc trạng thái bên trong app, rồi so với những gì máy chủ giả nhận được.
 const ngauNhien = hat => () => { hat = (hat + 0x6D2B79F5) | 0; let x = Math.imul(hat ^ (hat >>> 15), 1 | hat); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
 async function motCa(browser, hat) {
