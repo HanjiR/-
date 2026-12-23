@@ -361,6 +361,19 @@ begin
      group by 1, 2 having sum(g.q) <> 0 order by 1, 2;
 end $$;
 
+-- Dòng đơn nào do xưởng nào giao thẳng ở lần giao này: để Sửa ghi sai tách riêng từng xưởng (chủ DUYỆT 23/12/2026). Chỉ đọc.
+create or replace function public.hh86_kho_dong_xuong(p_order uuid) returns table (order_line_id uuid, supplier_id uuid, supplier_name text)
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not private.has_role('owner', 'accountant') then
+    raise exception 'HH86_NOT_ALLOWED' using errcode = '42501';
+  end if;
+  return query
+    select l.id, s.id, s.name from public.order_lines l
+      join public.stock_lots d on d.order_line_id = l.id and d.source = 'direct' and d.sku = l.sku and d.delivery_no = private.stock_delivery_no(p_order)
+      join public.suppliers s on s.id = d.supplier_id where l.order_id = p_order order by l.created_at, l.id;
+end $$;
+
 -- 7b. "Hàng có về kho không?" (chủ DUYỆT 22/12/2026) ------------------------------------------------------------------------------
 -- undo        đơn giao trước lần đếm, rồi đưa về chưa giao. Kho đang giữ nguyên tồn; "Có" thì gỡ đúng lần bù đó: đúng số, đúng lô, đúng giá.
 -- wrong_item  đơn hủy mà hàng đã đi, dòng đơn còn giữ một sản phẩm khác sản phẩm của dòng (giao nhầm, sửa sai sản phẩm). Mục "Hàng hoàn về"

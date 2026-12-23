@@ -2125,7 +2125,7 @@
     if (mode === "shipcost") Object.assign(of, { shipCost: o.shippingCost === null ? "" : String(o.shippingCost) });
     if (mode === "redate") Object.assign(of, { date: o.deliveryOn || D.today, reason: o.deliveryDateReason || "" });
     if (mode === "adj") { Object.assign(of, { lineId: o.lines.length ? o.lines[0].id : "", kind: "short", qty: "", toSku: "", toPrice: "", dir: "down", amount: "", reason: "",
-      fixKey: "", fixSku: "", fixQty: "", fixPrice: "", reqId: crypto.randomUUID(),
+      fixKey: "", fixSku: "", fixQty: "", fixPrice: "", fixParts: null, xuong: null, reqId: crypto.randomUUID(),
       // Số gốc của từng dòng lúc MỞ ô (Codex 70a3fe3..ae40cd8 lỗi 4): gửi kèm, máy chủ so với số hiện tại; khác thì từ chối.
       base: Object.fromEntries(o.lines.concat(o.removedLines || []).map(l => [l.id, L.lineBase(o, l.id)])) }); initReasonShip(""); }
     if (mode === "cost") Object.assign(of, { from: from || "sheet",
@@ -2383,9 +2383,48 @@
   function fixSelect(o, key) {
     moneyHold(of.tok, "oadj-fixprice", "");   // đổi dòng: đơn giá điền lại theo dòng mới
     const r = key === "new" ? null : fixRows(o).find(x => x.key === key) || fixRows(o)[0] || null;
-    of.fixKey = key === "new" ? "new" : r ? r.key : "new";
+    of.fixKey = key === "new" ? "new" : r ? r.key : "new"; of.fixParts = null;
     if (r) Object.assign(of, { fixSku: r.sku, fixQty: String(r.qty), fixPrice: String(r.price) });
     else Object.assign(of, { fixSku: "", fixQty: "", fixPrice: "" });
+  }
+  // Dòng hiển thị gộp hàng của từ hai xưởng trở lên (chủ DUYỆT 23/12/2026): tách từng xưởng để chủ chọn sửa số lượng của xưởng nào.
+  // Chỉ hỏi máy chủ khi dòng gộp từ nhiều dòng đơn. Bán hàng không được xem xưởng nên vẫn một ô như trước.
+  const fixMerged = r => !!r && (me.role === "owner" || me.role === "accountant") && Object.values(r.fix || {}).filter(x => x > 0).length > 1;
+  // of.xuong: null chưa hỏi; { wait } đang hỏi; { fail } hỏi hỏng; { rows } các dòng đơn do xưởng giao thẳng.
+  function fixNccState(r) { return !fixMerged(r) ? "one" : of.xuong && of.xuong.rows ? "ready" : of.xuong && of.xuong.fail ? "fail" : "wait"; }
+  function fixGroups(r) {
+    if (fixNccState(r) !== "ready") return null;
+    const of1 = Object.fromEntries(of.xuong.rows.map(x => [x.order_line_id, x])), groups = [];
+    Object.keys(r.sources).forEach(id => {
+      const x = of1[id], key = x ? x.supplier_id : "kho", qty = r.sources[id];
+      let g = groups.find(y => y.key === key);
+      if (!g) groups.push(g = { key, name: x ? x.supplier_name : t("adj.fixPartKho"), lineId: id, qty: 0, fix: {} });
+      g.qty = Math.round((g.qty + qty) * 1000) / 1000;
+      if (r.fix[id]) g.fix[id] = r.fix[id];
+    });
+    const co = groups.filter(g => g.qty > 0);
+    return co.filter(g => g.key !== "kho").length > 1 ? co : null;
+  }
+  const fixPartOf = g => of.fixParts && of.fixParts[g.key] !== undefined ? of.fixParts[g.key] : String(g.qty);
+  function loadFixNcc(o) {
+    const no = of.no, tok = of.tok, mine = () => of.mode === "adj" && of.no === no && of.tok === tok && of.orderId === o.id;
+    of.xuong = { wait: true };
+    must(sb.rpc("hh86_kho_dong_xuong", { p_order: o.id })).then(rows => ({ rows: rows || [] }), er => ({ fail: reason(er), stale: er instanceof StaleSession })).then(x => {
+      if (x.stale || !mine()) return;
+      readOformInputs(); of.xuong = x; renderOform();
+    });
+  }
+  function fixQtyHtml(o) {
+    const r = fixRowOf(o), st = fixNccState(r), unit = unitText(of.fixSku ? productOf(of.fixSku).unit : "kg");
+    if (st === "wait") { if (!of.xuong) loadFixNcc(o); return `<p class="muted small" data-fix-wait>${t("adj.fixNccLoad")}</p>`; }
+    if (st === "fail") return `<p class="error" data-fix-fail>${esc(t("adj.fixNccFail", { reason: of.xuong.fail }))} <button type="button" class="link" data-fix-retry>${t("adj.fixNccRetry")}</button></p>`;
+    const gs = fixGroups(r);
+    if (gs) return `<div class="field" data-fix-parts><span>${t("adj.fixQtyNcc", { unit })}</span>${gs.map((g, i) => `<label class="field"><span>${esc(t("adj.fixPart", { name: g.name, qty: nf.format(g.qty), unit: unitText(r.unit) }))}</span>
+        <input id="oadj-fixpart-${i}" data-fixpart="${esc(g.key)}" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(fixPartOf(g))}"></label>`).join("")}</div>
+      <p class="muted small">${t("adj.fixNccHint")}</p>`;
+    return `<label class="field"><span>${t("adj.fixQty")} (${unit})</span>
+        <input id="oadj-fixqty" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(of.fixQty)}"></label>
+      ${of.fixKey === "new" ? "" : `<p class="muted small">${t("adj.fixQtyHint")}</p>`}`;
   }
   function fixFormHtml(o) {
     const rows = fixRows(o);
@@ -2394,9 +2433,7 @@
         <option value="new"${of.fixKey === "new" ? " selected" : ""}>${t("adj.fixNew")}</option></select></label>
       <label class="field"><span>${t("adj.fixSku")}</span><select id="oadj-fixsku"><option value="">${t("oedit.pickProduct")}</option>${D.products
         .map(p => `<option value="${esc(p.sku)}"${of.fixSku === p.sku ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
-      <label class="field"><span>${t("adj.fixQty")} (${unitText(of.fixSku ? productOf(of.fixSku).unit : "kg")})</span>
-        <input id="oadj-fixqty" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(of.fixQty)}"></label>
-      ${of.fixKey === "new" ? "" : `<p class="muted small">${t("adj.fixQtyHint")}</p>`}
+      ${fixQtyHtml(o)}
       <label class="field"><span>${t("adj.fixPrice")}</span><input id="oadj-fixprice" type="number" inputmode="numeric" min="0" step="1000" value="${esc(of.fixPrice)}"></label>`;
   }
   // Codex cb1b061 (16/12/2026): các bản ghi sẽ gửi tạo ra dòng có hai mức giá thì báo ngay (máy chủ cũng chặn khi gửi và khi duyệt).
@@ -2486,6 +2523,12 @@
       if (v("oadj-fixline") !== undefined) of.fixKey = v("oadj-fixline");
       if (v("oadj-fixsku") !== undefined) of.fixSku = v("oadj-fixsku");
       if (v("oadj-fixqty") !== undefined) of.fixQty = qty3(v("oadj-fixqty"));
+      const parts = [...document.querySelectorAll("#oform-body [data-fixpart]")];
+      if (parts.length) {
+        of.fixParts = Object.fromEntries(parts.map(el => [el.dataset.fixpart, qty3(el.value)]));
+        const ds = Object.values(of.fixParts);   // một ô trống hoặc sai thì cả số lượng coi như chưa nhập
+        of.fixQty = ds.every(x => x !== "" && Number(x) >= 0) ? String(L.qty3(ds.reduce((x, y) => x + Number(y), 0))) : "";
+      }
       if (v("oadj-fixprice") !== undefined) of.fixPrice = v("oadj-fixprice");
     }
   }
@@ -3044,11 +3087,13 @@
   async function saveEntryFix(o, w) {
     const r = fixRowOf(o), reason = of.reason.trim();
     const q = of.fixQty === "" ? 0 : L.qty3(of.fixQty), p = Math.round(Number(of.fixPrice));
+    if (["wait", "fail"].includes(fixNccState(r))) throw userErr("adj.fixNccWait");
+    const gs = fixGroups(r);
     if (!of.fixSku) throw userErr("adj.fixNeedSku");
     if (of.fixQty === "" || !(q >= 0) || (!r && !(q > 0))) throw userErr("adj.fixNeedQty");
-    if (productOf(of.fixSku).unit === "piece" && q !== Math.round(q)) throw userErr("adj.wholePieces");
+    if (productOf(of.fixSku).unit === "piece" && (gs ? gs.map(g => Number(fixPartOf(g))) : [q]).some(x => x !== Math.round(x))) throw userErr("adj.wholePieces");
     if (of.fixPrice === "" || !(p >= 0)) throw userErr("adj.fixNeedPrice");
-    if (r && r.sku === of.fixSku && r.qty === q && r.price === p) throw userErr("adj.fixNoChange");
+    if (r && r.sku === of.fixSku && r.price === p && (gs ? gs.every(g => Number(fixPartOf(g)) === g.qty) : r.qty === q)) throw userErr("adj.fixNoChange");
     if (!reason) throw userErr("adj.needReason");
     const st = me.role === "owner" || me.role === "accountant" ? { status: "approved" } : {};
     const rows = entryFixRows(o, { reason, ...st });
@@ -3059,7 +3104,15 @@
   // Các bản ghi Sửa ghi sai sẽ gửi (dùng chung cho lưu và xem trước). extra: lý do, trạng thái. Không có thay đổi thì null.
   function entryFixRows(o, extra) {
     const r = fixRowOf(o);
-    const q = of.fixQty === "" ? 0 : L.qty3(of.fixQty), p = Math.round(Number(of.fixPrice));
+    if (["wait", "fail"].includes(fixNccState(r))) return null;
+    const gs = fixGroups(r);
+    if (!gs) return fixRowsOf(o, r, of.fixQty === "" ? 0 : L.qty3(of.fixQty), extra);
+    // Mỗi xưởng tính riêng theo số chủ nhập cho xưởng đó; mọi phần bớt gửi trước mọi phần thêm.
+    const rows = gs.flatMap(g => fixRowsOf(o, Object.assign({}, r, { lineId: g.lineId, qty: g.qty, sources: g.fix, fix: g.fix }), L.qty3(fixPartOf(g)) || 0, extra) || []);
+    return rows.length ? rows.filter(x => x.qty_change < 0).concat(rows.filter(x => x.qty_change > 0)) : null;
+  }
+  function fixRowsOf(o, r, q, extra) {
+    const p = Math.round(Number(of.fixPrice));
     if (r && r.sku === of.fixSku && r.qty === q && r.price === p) return null;
     const anchor = r ? r.lineId : o.lines[0].id;
     const row = (sku, price, qty) => ({ order_line_id: anchor, kind: "entry_fix", sku, unit_price: price, qty_change: Math.round(qty * 1000) / 1000, ...extra });
@@ -6032,6 +6085,7 @@
         of.lines.push({ id: null, sku: of.addSku, qty: 1, price: pr.price, source: pr.source, removed: false });
         of.addSku = "";
       })) return;
+      if (pick("[data-fix-retry]", () => { of.xuong = null; })) return;
       if (pick("[data-okind]", b => {
         of.kind = b.dataset.okind;
         if (of.kind === "entry_fix" && !of.fixKey) { const o = oformOrder(); if (o) fixSelect(o, ""); }
