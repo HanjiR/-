@@ -17,6 +17,8 @@ const go = async (pg, chon, chu) => { await pg.click(chon); await pg.keyboard.pr
 async function guiDi(browser, w, h) {
   await thu("G " + w, async () => {
     const gui = []; const pg = await mo(browser, PORT, w, h, { nut: (bang, pt, x, q) => {
+      // Như máy chủ thật (private.order_lines_auto_cost): thêm dòng hàng là giá vốn sản phẩm được điền ngay cho dòng đó.
+      if (pt === "GET" && bang === "order_line_costs" && q.get("order_line_id")) return { status: 200, json: gui.filter(g => g[0] === "order_lines").flatMap(g => JSON.parse(g[1])).map((r, i) => { const c = pg.T.product_costs.find(k => k.sku === r.sku); return c && { id: i + 1, order_line_id: r.id, unit_cost: c.cost, note: null }; }).filter(Boolean) };
       if (pt === "GET") return bang === "receivable_balances" && q.get("customer_id") ? { status: 200, json: [{ total_outstanding: 2000000 }] } : null;
       if (pt !== "POST" && pt !== "PATCH") return null; if (!["orders", "order_lines", "order_line_costs", "order_expenses", "payments"].includes(bang)) return null;
       gui.push([bang, JSON.stringify(x)]);
