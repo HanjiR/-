@@ -4312,7 +4312,7 @@
     // Khóa "Lưu đơn" nằm trên chính đơn (o.locked, Codex 0514ca9..2316084 lỗi 7): đơn mới là đối tượng mới, không mang khóa của đơn cũ.
     state.order = { customerId: customerId || null, lines: [], deliveryDate: D.today,
       deliveryPlace: "", shippingPayer: "unknown", shippingCost: null, rateOverrideBp: null, delivered: true, paidNow: false,
-      paidAmount: null,     // null = bằng tổng đơn
+      paidAmount: null,     // null = bằng tổng đơn đang hiện
       paidMethod: "", discount: 0, expenses: [],
       // Ngày thu của khoản trả ngay (Codex 70a3fe3..ae40cd8 lỗi 5): CHƯA chốt lúc tạo đơn trống (đơn trống có sẵn từ lúc vào app);
       // chốt khi bắt đầu nhập đơn thật sự (thêm hàng) hoặc khi bật "trả ngay" lần đầu (markOrderStart), luôn gửi kèm.
@@ -4426,10 +4426,31 @@
     renderTotals();
   }
 
+  // Tỉ lệ thu thêm của đơn đang nhập đổi vì số liệu nền (Cài đặt, hồ sơ khách), không phải do người dùng sửa ô tỉ lệ hay đổi khách: nhớ tỉ lệ người
+  // dùng đã thấy (o.bpWas) để lúc Lưu báo tổng đã đổi (Codex a073733..dbd7a88 lỗi 1, SAI TIỀN). seenRate: tỉ lệ ở lần hiện gần nhất.
+  let seenRate = null;
+  function noteRate(o, tt) {
+    const now = { o, cid: o.customerId, own: o.rateOverrideBp !== null && o.rateOverrideBp !== undefined, bp: tt.bp, hang: o.lines.some(l => l.qty > 0) }, s = seenRate;
+    if (now.own || (s && s.o === o && s.cid !== now.cid)) delete o.bpWas;
+    else if (s && s.o === o && !s.own && s.hang && s.bp !== now.bp && o.bpWas === undefined) o.bpWas = s.bp;
+    seenRate = now;
+  }
+  // Trước khi lưu: tổng đã đổi so với số người dùng thấy lúc nhập thì vẽ lại, báo, chưa gửi gì; bấm Lưu lần nữa là đồng ý tổng mới. Trả true để dừng.
+  function totalMoved(o) {
+    const tt = L.totals(D, o); noteRate(o, tt);
+    if (o.bpWas === undefined) return false;
+    const bp = o.bpWas, was = L.totals(D, Object.assign({}, o, { rateOverrideBp: bp })).total; delete o.bpWas;
+    if (was === tt.total) return false;
+    renderOrder();
+    $("save-error").textContent = t("order.totalMoved", { from: pct(bp), to: pct(tt.bp), was: money(was), now: money(tt.total) }); $("save-error").hidden = false;
+    return true;
+  }
+
   function renderTotals() {
     if (!D || !state.order) return;   // đã rời phiên trong lúc đang lưu đơn
     const o = state.order, c = findCustomer(o.customerId);
     const tt = L.totals(D, o);
+    noteRate(o, tt);
     if (document.activeElement !== $("surcharge-rate")) $("surcharge-rate").value = tt.bp / 100;
     $("surcharge-source").textContent = t("order.surchargeRateSource." + tt.source);
     $("totals").innerHTML = `
@@ -4619,6 +4640,7 @@
     const live = state.order, c = findCustomer(live.customerId);
     if (!c || !live.lines.some(l => l.qty > 0) || state.busy || live.locked) return;
     if (moneyStop($("screen-order"))) return;   // ô tiền có chữ không ra số nguyên: báo tại ô, không ghi gì
+    if (totalMoved(live)) return;
     // Codex 27d793e..70a3fe3 lỗi 2: chụp TOÀN BỘ nội dung đơn lúc bấm Lưu (khách, dòng hàng, chiết khấu, khoản trả ngay, chi phí);
     // mọi bước sau chỉ dùng bản chụp này, sửa ô trong lúc chờ không lọt vào lần ghi. live chỉ dùng để biết người dùng còn ở đơn này
     // không và để khóa đúng đơn này.
@@ -4702,7 +4724,9 @@
       if (paidNow) {
         try {
           // Tiền trả ngay gắn với đơn này: máy chủ trừ vào đơn này trước, dư thì trừ nợ cũ, còn dư là tiền trả trước.
-          paidAmount = L.paidNowAmount(o.paidAmount, Number(saved.grand_total));
+          // Để nguyên số điền sẵn thì ghi đúng số ĐANG HIỆN trên màn (tổng app tính), không lấy tổng máy chủ: tổng máy chủ khác thì phần lệch để
+          // lại công nợ và báo lệch tổng, không bao giờ ghi thu số khách chưa đưa (Codex a073733..dbd7a88 lỗi 1).
+          paidAmount = L.paidNowAmount(o.paidAmount === null ? tt.total : o.paidAmount, Number(saved.grand_total));
           // Soát chéo mục 11: tổng phải trả bằng 0 thì không tạo khoản thu 0 đ.
           if (paidAmount > 0) {
             // Số dư lúc ghi (21/12/2026): không có ô ghi để lấy số lúc mở, nên đọc thẳng công nợ của khách từ máy chủ ngay trước khi ghi
