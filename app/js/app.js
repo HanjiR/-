@@ -4378,7 +4378,8 @@
       [".cost-head", ".cost-source"].forEach(k => { if (old.querySelector(k)) old.querySelector(k).replaceWith(n.querySelector(k)); });
       ["[data-cost]", "[data-cnote]"].forEach(k => {
         const x = old.querySelector(k), v = n.querySelector(k);
-        if (x && x.value === x.defaultValue) { x.defaultValue = v.defaultValue; x.value = v.defaultValue; }   // chưa gõ gì vào ô này
+        // Ô đang có con trỏ (kể cả đang bôi đen để thay) thì không thay chữ, rời ô mới điền số mới: xem focusout (Codex dbd7a88..06f4f03 lỗi 6).
+        if (x && x !== a && x.value === x.defaultValue) { x.defaultValue = v.defaultValue; x.value = v.defaultValue; }   // chưa gõ gì vào ô này
       });
     });
   }
@@ -6150,6 +6151,13 @@
         l.noteTouched = l.costNote.trim() !== (L.costFor(D, findCustomer(o.customerId), l.sku).costNote || "").trim(); return;
       }
       setTimeout(renderOrder, 0);
+    });
+    // Rời ô giá vốn, ghi chú mà không sửa gì: số liệu nền có thể đã đổi trong lúc con trỏ ở đó, nên điền lại theo đơn. Sửa rồi thì change chạy trước.
+    $("order-lines").addEventListener("focusout", e => {
+      const x = e.target, k = x.dataset.cost !== undefined ? "cost" : x.dataset.cnote !== undefined ? "cnote" : null, l = k && state.order && state.order.lines[+x.dataset[k]];
+      if (!l || !x.isConnected || (k === "cost" && moneyBad(x))) return;
+      const v = String((k === "cost" ? l.cost : l.costNote) ?? "");
+      if (x.value !== v) { x.defaultValue = v; x.value = v; }
     });
     $("delivery-date").addEventListener("change", e => { state.order.deliveryDate = e.target.value; renderTotals(); });
     $("delivery-place").addEventListener("input", e => { state.order.deliveryPlace = e.target.value; });

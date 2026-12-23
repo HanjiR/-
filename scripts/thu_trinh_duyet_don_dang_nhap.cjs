@@ -4,6 +4,7 @@
 // G1, G2 (Codex dbd7a88..06f4f03): giá vốn chủ sửa, ghi chú so với số máy chủ VỪA ĐIỀN cho đúng dòng, không so với số app đang có.
 // G3: số trả ngay gửi đi luôn bằng số đang hiện trong ô, kể cả khi thu thêm đổi đi đổi lại lúc con trỏ nằm trong ô.
 // G4: sửa giá vốn về số ban đầu thì coi như chưa sửa; đổi khách thì ghi chú của khách cũ không đi theo.
+// G6: tải lại số liệu không thay chữ, không làm mất vùng bôi đen của ô đang có con trỏ, ở mọi ô của màn Nhập đơn.
 // L3: đọc số liệu hỏng không xóa, không nối "thử lại" vào lời báo chưa rõ của lần ghi (Chi phí tháng, Đối chiếu tuần).
 // L4: đối chiếu số dư chưa rõ thì khóa nút tới khi tải lại xong.
 // L5: lần ghi khác xong thì nút Lưu đơn mở lại đúng trạng thái.
@@ -258,6 +259,22 @@ BAI.G4 = async browser => {
     let pg = await mo1(1440, 900); await go(pg, o2, "Ghi chú cho A"); await doiKhach(pg, "c4"); ok("G4: chỉ ghi chú, đổi khách thì theo khách mới", await hien(pg, o2) === "Nguyên liệu B"); await luuXong(pg); ok("G4: không ghi thêm gì cho B", !pg.cua("order_line_costs").length); await pg.close();
     pg = await mo1(1440, 900); await go(pg, o2, "Ghi chú cho A"); await doiKhach(pg, KH); ok("G4: chọn lại đúng khách đó thì ghi chú còn", await hien(pg, o2) === "Ghi chú cho A"); await go(pg, o2, "Nguyên liệu A"); await luuXong(pg); ok("G4: ghi chú sửa về như cũ thì không ghi thêm", !pg.cua("order_line_costs").length); await pg.close();
     pg = await moMay(browser, 1440, 900, HAI); await sang(pg, "order"); await pg.click(`[data-sku="${SKU}"]`); await pg.click('[data-ctoggle="0"]'); await go(pg, o2, "Ghi trước khi chọn khách"); await doiKhach(pg, KH); await luuXong(pg); ok("G4: ghi chú gõ trước khi chọn khách thì giữ, kèm giá vốn riêng của khách", String(vonLuu(pg)) === "60000,Ghi trước khi chọn khách", vonLuu(pg)); await pg.close();
+  });
+};
+BAI.G6 = async browser => {
+  const O = [['[data-cost="0"]', 0, 1], ['[data-cnote="0"]', 2, 5], ['[data-price="0"]', 1, 3], ["#paid-amount", 0, 1], ["#order-discount", 0, 1], ["#shipping-cost", 0, 2], ["#delivery-place", 1, 4], ["#exp-amount", 1, 3], ["#exp-note", 0, 3]];
+  for (const [w, h] of CO) for (const [o, a, b] of O) await thu(`G6 ${w} ${o}`, async () => {
+    const giu = khoa(), pg = await moMay(browser, w, h, { cd: "504", giu, truoc: T => { T.rieng = {}; } }); await nhap(pg); await pg.click('[data-ctoggle="0"]'); await go(pg, '[data-cnote="0"]', "Ghi chú mẫu"); await pg.check("#paid-now"); await pg.click('#paid-method [data-pm="cash"]');
+    await pg.selectOption("#shipping-payer", "shop"); await pg.fill("#shipping-cost", "25000"); await pg.fill("#order-discount", "5000"); await doiGiaVon(pg, 70000); await pg.waitForTimeout(300); await sang(pg, "order"); await pg.fill("#exp-amount", "12000"); await pg.fill("#exp-note", "Xăng xe");
+    await pg.evaluate(([o, a, b]) => { const e = document.querySelector(o); e.focus(); e.setSelectionRange(a, b, "backward"); }, [o, a, b]); const cu = await hien(pg, o); giu.mo(); await pg.waitForTimeout(700);
+    const s = await pg.evaluate(o => { const e = document.querySelector(o); return [document.activeElement === e, e.selectionStart, e.selectionEnd]; }, o); ok(`G6 ${w} ${o}: chữ và vùng chọn còn nguyên`, cu !== "" && await hien(pg, o) === cu && s.join() === `true,${a},${b}`, [cu, await hien(pg, o), s]);
+    ok(`G6 ${w} ${o}: giá vốn trong đơn đã theo số mới`, /70\.000/.test(await dauVon(pg)), await dauVon(pg));
+    if (o === '[data-cost="0"]') { await pg.keyboard.type("8"); await pg.keyboard.press("Tab"); await pg.waitForTimeout(150); ok(`G6 ${w}: gõ 8 thay chữ số đang bôi đen thì ra 80.000`, await hien(pg, o) === "80.000" && /80\.000/.test(await dauVon(pg)), await hien(pg, o)); }
+    ok(`G6 ${w}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+  await thu("G6 rời ô không sửa", async () => {
+    const giu = khoa(), pg = await moMay(browser, 1440, 900, { cd: "504", giu }); await nhap(pg); await doiGiaVon(pg, 70000); await pg.waitForTimeout(300); await sang(pg, "order"); await pg.click('[data-ctoggle="0"]'); await pg.click('[data-cost="0"]'); giu.mo(); await pg.waitForTimeout(600);
+    await pg.keyboard.press("Tab"); await pg.waitForTimeout(100); ok("G6: rời ô không sửa gì thì ô hiện số mới 70.000", await hien(pg, '[data-cost="0"]') === "70.000", await hien(pg, '[data-cost="0"]')); await luuXong(pg); ok("G6: và không tính là chủ tự sửa", !pg.cua("order_line_costs").length); await pg.close();
   });
 };
 const loiLuu = pg => pg.locator("#save-error").innerText().catch(() => "");
