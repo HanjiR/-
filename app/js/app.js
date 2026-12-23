@@ -745,7 +745,7 @@
   const older = (slot, w) => !!w && (redone(w) || !!(slot.notice && slot.by && (slot.by.w ? slot.by.w.no : slot.by.no) > w.no));
   function renderLate() {
     $("late").hidden = !lateList.length;
-    $("late").innerHTML = lateList.map((x, i) => `<div class="late-row"><p>${pastOnly(x.w) ? "" : `<span class="late-at">${esc(x.at)}</span> `}<b>${esc(t("late.who", { name: x.name }))}</b> ${esc(sentText(x.w, x.msg))}</p>
+    $("late").innerHTML = lateList.map((x, i) => `<div class="late-row"><p>${pastOnly(x.w) ? "" : `<span class="late-at">${esc(x.at)}</span> `}<b>${esc(x.w && x.w.who ? x.w.who : t("late.who", { name: x.name }))}</b> ${esc(sentText(x.w, x.msg))}</p>
       <button type="button" class="secondary" data-late="${i}">${esc(t("late.seen"))}</button></div>`).join("");
   }
   // QUY TẮC (Codex 0ce183f..3f8d9da lỗi 2): thanh này ở lại tới khi bấm "Đã xem" và không vẽ lại theo số mới, nên KHÔNG BAO GIỜ nêu số nợ, tiền
@@ -3370,20 +3370,40 @@
     el.hidden = !show;
     el.innerHTML = show ? `<span>${t("mx.todayLine", { month: monthLabel(prev) })}</span> <button type="button" class="link" data-mx-open="${prev}">${t("mx.open")}</button>` : "";
   }
+  // Lời báo của các lần ghi ở màn này (Codex dbd7a88..06f4f03 lỗi 5): còn đứng ở đúng tháng đó thì báo tại màn, không thì lên thanh #late, ghi rõ
+  // tháng. Lời "chưa rõ" đang nằm tại màn mà bị dọn (rời màn, đổi tháng, làm việc khác) thì chuyển lên thanh, không mất. mx.by: lời đó của lần gửi nào.
+  const mxSent = (month, what, id) => { const k = id || newReqId(); return Object.assign(sent("mx:" + k, what, k), { month, who: t("late.whoMx", { month: monthLower(month) }) }); };
+  function mxClear(w) {
+    const x = mx.by; mx.by = null; mx.error = ""; mx.notice = "";
+    if (x && x.w.status === "unknown" && !(w && x.w.id === w.id)) tellLate(null, x.late, "", x.w);
+  }
+  function mxSay(w, status, field, msg, late) {
+    if (!D || !ended(w, status)) return;
+    if (state.screen !== "monthly" || mx.month !== w.month) return tellLate(null, late || msg, "", w);
+    lateList = lateList.filter(x => x.key !== w.id); renderLate();
+    mxClear(w); mx[field] = msg; mx.by = { w, late: late || msg };
+  }
+  const mxFail = msg => { mxClear(); mx.error = msg; renderMonthly(); };   // lỗi nhập, chưa gửi gì
+  const mxBlank = cat => { mx.form = { cat, amount: "", note: "", reqId: newReqId() }; };
   function mxLeave() {
-    pendClear("mx");
-    mx.form = { cat: mx.form.cat, amount: "", note: "", reqId: newReqId() };
-    mx.error = ""; mx.notice = ""; mx.confirm = "";
+    mxClear(); mx.confirm = "";
+    // Lần thêm ĐANG GỬI thì giữ nguyên bản chụp, mã lần ghi và nội dung ô: phản hồi về muộn vẫn là của đúng lần đó, không cấp mã mới.
+    if (pend.mx && pend.mx.flying) return;
+    pendClear("mx"); mxBlank(mx.form.cat);
   }
   function openMonthly(month) {
     if (!canSeeCost()) return show("today");
-    // Mở lại màn hình chi phí tháng: lần thêm chưa rõ trước đó (nếu có) không còn (không khôi phục bản chụp).
-    pendDrop("mx");
-    const m0 = month || mx.month || L.monthShift(curMonth(), -1);
+    // Mở lại màn hình chi phí tháng: lần thêm chưa rõ mà người dùng đã thấy rồi rời đi thì không còn (như bấm Đóng). Lần đang gửi, hoặc thành chưa rõ
+    // lúc đang ở màn khác, thì ô thêm khóa lại đúng nội dung, đúng mã lần ghi đó.
+    const sn = pend.mx && (pend.mx.flying || pend.mx.away) ? pend.mx : null;
+    if (!sn) pendDrop("mx");
+    const m0 = (sn && sn.ctx.month) || month || mx.month || L.monthShift(curMonth(), -1);
     // Mã lần ghi của ô thêm chi phí tháng: mới khi mở màn hình hoặc đổi tháng; giữ khi bấm thêm lại trong ô này.
-    if (m0 !== mx.month || !mx.form.reqId) mx.form.reqId = newReqId();
+    if (!sn && (m0 !== mx.month || !mx.form.reqId)) mx.form.reqId = newReqId();
     mx.month = m0;
-    mx.error = ""; mx.notice = ""; mx.confirm = ""; mx.reason = ""; mx.showMissing = false; mx.showUnapproved = false;
+    mxClear();
+    if (sn && !sn.flying) { sn.away = false; mxSay(sn.w, "unknown", "error", t("pend.mxUnknown", mxOf(sn)), t("late.mxUnknown", mxOf(sn))); }
+    mx.confirm = ""; mx.reason = ""; mx.showMissing = false; mx.showUnapproved = false;
     renderMonthly();
     loadFigures();
   }
@@ -3506,32 +3526,39 @@
     if (pm) { const add = $("monthly-body").querySelector(".mx-add"); if (add) pendLock(add, pm, mx.busy, add.firstElementChild); }
   }
   // Thêm chi phí tháng (Codex 2316084..0785853 lỗi 1, 6): chưa rõ thì ô thêm khóa cứng ở đúng tháng, chỉ còn hai nút của thanh khóa.
+  const mxOf = snap => ({ cat: snap.ctx.catName, amount: money(snap.ctx.amount) });
   PEND.mx = {
     show() { show("monthly"); },
     async run(snap, resend) {
-      mx.busy = true; mx.error = ""; mx.notice = ""; renderMonthly();
+      const v = mxOf(snap), w = snap.w = mxSent(snap.ctx.month, t("late.what.mxAdd", v), snap.body.req_id), late = t("late.mxUnknown", v);
+      mx.busy = true; mxClear(w); renderMonthly();
       try {
         await pendSend(snap, resend);
-        mx.form = { cat: snap.ctx.cat, amount: "", note: "", reqId: newReqId() };
+        mxBlank(snap.ctx.cat);
         await reloadAll();
-        mx.notice = t("mx.added", { cat: snap.ctx.catName, amount: money(snap.ctx.amount) });
+        mxSay(w, "ok", "notice", t("mx.added", v));
       } catch (er) {
         if (er instanceof StaleSession) return;
-        if (pend.mx) {
-          mx.error = resend ? t("pend.stillUnknown") : t("pend.mxUnknown", { cat: snap.ctx.catName, amount: money(snap.ctx.amount) });
+        if (pend.mx === snap) {
+          snap.away = state.screen !== "monthly";
+          mxSay(w, "unknown", "error", resend ? t("pend.stillUnknown") : t("pend.mxUnknown", v), late);
           reloadAll({ status: "unknown", error: er }).then(() => { if (!$("screen-monthly").hidden) { renderMonthly(); loadFigures(); } });
         } else if (er && er.hh86DupNo) {
           // "Không ghi": dọn ô thêm (không giữ số để bấm thêm lại), báo rõ là người dùng đã chọn không ghi.
-          mx.form = { cat: snap.ctx.cat, amount: "", note: "", reqId: newReqId() };
-          mx.notice = er.message;
-        } else { mx.error = reason(er); mx.form.reqId = newReqId(); }
+          mxBlank(snap.ctx.cat);
+          mxSay(w, "failed", "notice", er.message);
+        } else if (unsure(er)) { mxBlank(snap.ctx.cat); mxSay(w, "unknown", "error", late); }   // bản chụp đã bị bỏ: không bao giờ bảo thử lại khi chưa rõ
+        else {
+          if (state.screen === "monthly") mx.form.reqId = newReqId(); else mxBlank(snap.ctx.cat);
+          mxSay(w, "failed", "error", reason(er), t("late.mxFailed", Object.assign({ reason: reason(er) }, v)));
+        }
       }
       mx.busy = false; mx.confirm = "";
-      renderMonthly(); loadFigures();
+      if (D && state.screen === "monthly") { renderMonthly(); loadFigures(); }
     },
     async close() {
-      pendClear("mx"); mx.form = { cat: mx.form.cat, amount: "", note: "", reqId: newReqId() };
-      mx.notice = ""; mx.error = "";
+      pendClear("mx"); mxBlank(mx.form.cat);
+      mx.by = null; mx.notice = ""; mx.error = "";
       if (await reloadAll({ text: t("write.unknown") })) mx.notice = t("pend.mxCheck"); else mx.error = t("write.unknown");
       renderMonthly(); loadFigures();
     },
@@ -3541,24 +3568,26 @@
     if (pend.mx && (b.dataset.mxMonth || b.hasAttribute("data-mx-add"))) return;   // ô thêm đang khóa: không đổi tháng, không thêm mới
     if (b.dataset.mxMonth) { mx.month = b.dataset.mxMonth; mx.form.reqId = newReqId(); mx.fig = null; mx.figMonth = null; return openMonthly(mx.month); }
     if (b.dataset.mxToggle) { const k = b.dataset.mxToggle === "missing" ? "showMissing" : "showUnapproved"; mx[k] = !mx[k]; return renderMonthly(); }
-    const run = async (fn, okText) => {
-      mx.busy = true; mx.error = ""; mx.notice = ""; renderMonthly();
-      try { await fn(); await reloadAll(); mx.notice = okText; }
+    const run = async (fn, okText, what) => {
+      const w = mxSent(mx.month, what);
+      mx.busy = true; mxClear(w); renderMonthly();
+      try { await fn(); await reloadAll(); mxSay(w, "ok", "notice", okText); }
       catch (er) {
         if (er instanceof StaleSession) return;
-        mx.error = unsure(er) ? t("write.unknown") : reason(er);
-        if (unsure(er)) { renderMonthly(); await reloadAll({ status: "unknown", error: er }); if (!D) return; }
+        const msg = unsure(er) ? t("write.unknown") : reason(er);
+        mxSay(w, unsure(er) ? "unknown" : "failed", "error", msg, t("late.mxDid", { what, msg }));
+        if (unsure(er)) { if (state.screen === "monthly") renderMonthly(); await reloadAll({ status: "unknown", error: er }); if (!D) return; }
       }
       mx.busy = false; mx.confirm = "";
-      renderMonthly(); loadFigures();
+      if (D && state.screen === "monthly") { renderMonthly(); loadFigures(); }
     };
     if (b.hasAttribute("data-mx-add")) {
       const cat = (D.expCats || []).find(c => String(c.id) === String(mx.form.cat));
       const amount = Number(mx.form.amount), note = mx.form.note.trim();
-      if (!cat) { mx.error = t("mx.needCat"); return renderMonthly(); }
-      if (!Number.isInteger(amount) || amount === 0) { mx.error = t("mx.needAmount"); return renderMonthly(); }
+      if (!cat) return mxFail(t("mx.needCat"));
+      if (!Number.isInteger(amount) || amount === 0) return mxFail(t("mx.needAmount"));
       if (moneyStop($("mx-amount"))) return;
-      if ((amount < 0 || cat.note_required) && !note) { mx.error = t(amount < 0 ? "mx.needNoteAdjust" : "mx.needNoteCat", { cat: cat.name }); return renderMonthly(); }
+      if ((amount < 0 || cat.note_required) && !note) return mxFail(t(amount < 0 ? "mx.needNoteAdjust" : "mx.needNoteCat", { cat: cat.name }));
       return PEND.mx.run({ key: "mx", dlg: "mx", kind: "insert", table: "monthly_expenses", sel: "id",
         body: { month: mx.month + "-01", category_id: cat.id, amount, note: note || null, req_id: mx.form.reqId },
         scope: { month: mx.month, cat: cat.id },
@@ -3568,14 +3597,14 @@
     if (b.hasAttribute("data-mx-close")) {
       if (mx.confirm !== "close") { mx.confirm = "close"; return renderMonthly(); }
       return run(() => mustW(sb.from("month_closes").insert({ month: mx.month + "-01", action: "close" }).select("id").single()),
-        t("mx.closed", { month: monthLower(mx.month) }));
+        t("mx.closed", { month: monthLower(mx.month) }), t("late.what.mxClose"));
     }
     if (b.hasAttribute("data-mx-reopen")) {
-      if (!mx.reason.trim()) { mx.error = t("mx.needReason"); return renderMonthly(); }
+      if (!mx.reason.trim()) return mxFail(t("mx.needReason"));
       if (mx.confirm !== "reopen") { mx.confirm = "reopen"; return renderMonthly(); }
       const r = mx.reason.trim();
       return run(async () => { await mustW(sb.from("month_closes").insert({ month: mx.month + "-01", action: "reopen", reason: r }).select("id").single()); mx.reason = ""; },
-        t("mx.reopened", { month: monthLower(mx.month) }));
+        t("mx.reopened", { month: monthLower(mx.month) }), t("late.what.mxReopen"));
     }
   }
 

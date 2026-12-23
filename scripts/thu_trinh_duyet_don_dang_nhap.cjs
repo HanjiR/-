@@ -5,6 +5,7 @@
 // G3: số trả ngay gửi đi luôn bằng số đang hiện trong ô, kể cả khi thu thêm đổi đi đổi lại lúc con trỏ nằm trong ô.
 // G4: sửa giá vốn về số ban đầu thì coi như chưa sửa; đổi khách thì ghi chú của khách cũ không đi theo.
 // G6: tải lại số liệu không thay chữ, không làm mất vùng bôi đen của ô đang có con trỏ, ở mọi ô của màn Nhập đơn.
+// G5: Chi phí tháng: rời màn lúc đang ghi thì lần ghi giữ nguyên mã, "chưa rõ" không thành "thử lại", không mất lời báo.
 // L3: đọc số liệu hỏng không xóa, không nối "thử lại" vào lời báo chưa rõ của lần ghi (Chi phí tháng, Đối chiếu tuần).
 // L4: đối chiếu số dư chưa rõ thì khóa nút tới khi tải lại xong.
 // L5: lần ghi khác xong thì nút Lưu đơn mở lại đúng trạng thái.
@@ -56,6 +57,9 @@ const luuXong = async pg => { await pg.click("#save-order"); await pg.waitForSel
 const doiGiaVon = async (pg, c) => { await caiDat(pg); await go(pg, `[data-scost="${SKU}"]`, String(c)); await pg.locator(`[data-scost="${SKU}"]`).locator('xpath=ancestor::*[contains(@class,"block")][1]').locator("button[data-sset]").first().click(); };
 const lai = pg => soCua(pg, "#totals [data-profit-total]"), dauVon = pg => pg.locator("#order-lines .cost-head").first().innerText();
 const doiTiLe = async (pg, c) => { await caiDat(pg); await pg.fill("#s-rate", String(c)); await pg.fill("#s-alert", "80"); await pg.fill("#s-threshold", "2500000000"); await pg.click("#set-money button.primary"); };
+// Tháng trước đã chốt (dữ liệu mẫu), để thử Mở lại tháng.
+const T0 = today.slice(0, 7), THANG_TRUOC = new Date(Date.UTC(+T0.slice(0, 4), +T0.slice(5) - 2, 1)).toISOString().slice(0, 7);
+const DA_CHOT = T => { T.month_closes = [{ id: "mc1", month: THANG_TRUOC + "-01", action: "close", reason: null, orders_count: 1, revenue: 1000000, cost: 500000, gross: 500000, order_expenses: 0, profit_after: 500000, general_expenses: 0, salary_total: 0, net: 500000, missing_cost_lines: 0, unapproved_orders: 0, created_at: THANG_TRUOC + "-28T02:00:00Z", created_by: "u" }]; };
 const BAI = {};
 
 BAI.L1 = async browser => {
@@ -139,8 +143,8 @@ BAI.L3 = async browser => {
   const HONG = { status: 503, json: { message: "upstream" } }, chu = async (pg, o) => (await pg.locator(o).innerText()).replace(/\s+/g, " ");
   // Mở lại tháng đã chốt: 504. Hai lượt đọc số liệu (một lượt chậm từ trước, một lượt sau khi ghi) cùng hỏng, về theo cả hai thứ tự.
   for (const [w, h] of CO) for (const dao of [false, true]) await thu(`L3 ${w} mở lại tháng ${dao}`, async () => {
-    const g1 = khoa(), g2 = khoa(); let lan = 0, ghi = false; const T0 = today.slice(0, 7), truoc = new Date(Date.UTC(+T0.slice(0, 4), +T0.slice(5) - 2, 1)).toISOString().slice(0, 7);
-    const pg = await moMay(browser, w, h, { truoc: T => { T.month_closes = [{ id: "mc1", month: truoc + "-01", action: "close", reason: null, orders_count: 1, revenue: 1000000, cost: 500000, gross: 500000, order_expenses: 0, profit_after: 500000, general_expenses: 0, salary_total: 0, net: 500000, missing_cost_lines: 0, unapproved_orders: 0, created_at: truoc + "-28T02:00:00Z", created_by: "u" }]; },
+    const g1 = khoa(), g2 = khoa(); let lan = 0, ghi = false;
+    const pg = await moMay(browser, w, h, { truoc: DA_CHOT,
       nut: async (bang, pt) => { if (bang === "month_closes" && pt === "POST") { ghi = true; return { status: 504 }; } if (bang === "hh86_so_lieu_thang") { await (lan++ ? g2 : g1).p; return HONG; } return null; } });
     await sang(pg, "report"); await pg.click('[data-go="monthly"]'); await pg.waitForSelector("#mx-reason"); await pg.fill("#mx-reason", "Lý do mẫu"); await pg.click("[data-mx-reopen]"); await pg.click("[data-mx-reopen]"); await pg.waitForTimeout(800);
     const xem = async khi => { const d = await chu(pg, "#monthly-body"); ok(`L3 ${w} ${dao} ${khi}: còn lời báo chưa rõ, không có chữ thử lại`, ghi && /Chưa rõ đã ghi hay chưa/.test(d) && !/thử lại/i.test(d), d.slice(0, 500)); };
@@ -275,6 +279,39 @@ BAI.G6 = async browser => {
   await thu("G6 rời ô không sửa", async () => {
     const giu = khoa(), pg = await moMay(browser, 1440, 900, { cd: "504", giu }); await nhap(pg); await doiGiaVon(pg, 70000); await pg.waitForTimeout(300); await sang(pg, "order"); await pg.click('[data-ctoggle="0"]'); await pg.click('[data-cost="0"]'); giu.mo(); await pg.waitForTimeout(600);
     await pg.keyboard.press("Tab"); await pg.waitForTimeout(100); ok("G6: rời ô không sửa gì thì ô hiện số mới 70.000", await hien(pg, '[data-cost="0"]') === "70.000", await hien(pg, '[data-cost="0"]')); await luuXong(pg); ok("G6: và không tính là chủ tự sửa", !pg.cua("order_line_costs").length); await pg.close();
+  });
+};
+const chuLate = pg => pg.evaluate(() => { const e = document.getElementById("late"); return e.hidden ? "" : e.innerText.replace(/\s+/g, " "); }), chuThang = async pg => (await pg.locator("#monthly-body").innerText()).replace(/\s+/g, " ");
+const LOAI_CHI = T => { T.expense_categories = [{ id: 1, name: "Điện nước", scope: "month", note_required: false, is_active: true, sort_order: 1 }]; T.monthly_expenses = []; };
+BAI.G5 = async browser => {
+  const denThang = async pg => { await sang(pg, "report"); await pg.click('[data-go="monthly"]'); await pg.waitForSelector("#mx-amount"); };
+  // Máy chủ giả có nhớ mã lần ghi: gửi lại cùng mã thì HH86_REQ_ID_DONE. kieu: cách lần ghi đầu trả lời.
+  const mo5 = async (w, h, kieu, cho) => { const gui = []; const pg = await moMay(browser, w, h, { truoc: LOAI_CHI, nut: async (bang, pt, x, g) => {
+      if (bang !== "monthly_expenses" || pt !== "POST") return null; gui.push(x); const cu = pg.T.monthly_expenses.find(r => r.req_id === x.req_id); if (cu) return { status: 409, json: { code: "P0001", message: "HH86_REQ_ID_DONE", details: null, hint: null } };
+      if (gui.length === 1) await cho.p; if (gui.length === 1 && kieu === "từ chối") return { status: 400, json: { code: "42501", message: "permission denied", details: null, hint: null } };
+      pg.T.monthly_expenses.push(Object.assign({ id: "mx" + gui.length, created_at: new Date().toISOString(), created_by: "u" }, x)); return gui.length === 1 && kieu !== "ghi được" ? { status: Number(kieu) || 599 } : { status: 201, json: { id: "mx" + gui.length } }; } });
+    if (kieu === "mất mạng") await pg.route("https://mock.supabase.co/rest/v1/monthly_expenses**", async rt => { if (rt.request().method() !== "POST" || gui.length) return rt.fallback(); const x = rt.request().postDataJSON(); gui.push(x); await cho.p; pg.T.monthly_expenses.push(Object.assign({ id: "mx1", created_at: new Date().toISOString(), created_by: "u" }, x)); return rt.abort("failed"); });
+    // đọc lại dòng theo mã (sau HH86_REQ_ID_DONE) trả đúng một đối tượng
+    await pg.route("https://mock.supabase.co/rest/v1/monthly_expenses?*req_id=eq.*", rt => rt.request().method() === "GET" ? rt.fulfill({ json: { id: "mx1" } }) : rt.fallback()); pg.mx = gui; return pg; };
+  const them = async pg => { await denThang(pg); await pg.selectOption("#mx-cat", "1"); await pg.fill("#mx-amount", "500000"); await pg.click("[data-mx-add]"); await pg.waitForTimeout(150); };
+  for (const [w, h] of CO) for (const kieu of ["502", "503", "504", "mất mạng"]) for (const quay of [true, false]) await thu(`G5 ${w} ${kieu} ${quay}`, async () => {
+    const cho = khoa(), pg = await mo5(w, h, kieu, cho), R = `G5 ${w} ${kieu} ${quay ? "đã quay lại" : "còn ở màn khác"}`; await them(pg); await sang(pg, "customers"); await pg.waitForTimeout(100); if (quay) { await denThang(pg); ok(`${R}: ô thêm còn khóa với đúng số đang gửi`, await pg.isDisabled("#mx-amount") && await hien(pg, "#mx-amount") === "500.000"); }
+    cho.mo(); await pg.waitForTimeout(kieu === "503" ? 4500 : 900); const late = await chuLate(pg);
+    if (!quay) { ok(`${R}: thanh báo chưa rõ, nêu tháng, khoản, số tiền, không bảo thử lại`, /Chi phí tháng \d+\/\d{4}: Chưa rõ khoản Điện nước 500\.000/.test(late) && !/thử lại/i.test(late), late); await denThang(pg); await pg.waitForTimeout(300); }
+    const d = await chuThang(pg); ok(`${R}: màn Chi phí tháng báo chưa rõ, ô thêm khóa, không bảo thử lại`, /Chưa rõ khoản Điện nước 500\.000/.test(d) && !/thử lại/i.test(d) && await pg.isDisabled("#mx-amount") && await pg.locator("[data-pend-resend]").count() === 1, d.slice(0, 500));
+    await pg.click("[data-pend-resend]"); await pg.waitForTimeout(900); ok(`${R}: gửi lại đúng mã cũ, máy chủ vẫn chỉ một khoản, hết lời báo chưa rõ`, pg.mx.length === 2 && pg.mx[0].req_id === pg.mx[1].req_id && pg.T.monthly_expenses.length === 1 && /Đã thêm Điện nước/.test(await chuThang(pg)) && !/Chưa rõ/.test(await chuThang(pg) + await chuLate(pg)), [pg.mx.map(x => x.req_id), await chuLate(pg)]);
+    ok(`${R}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+  for (const kieu of ["ghi được", "từ chối"]) await thu("G5 " + kieu, async () => {
+    const cho = khoa(), pg = await mo5(1440, 900, kieu, cho); await them(pg); await sang(pg, "customers"); cho.mo(); await pg.waitForTimeout(900); const late = await chuLate(pg);
+    ok(`G5 ${kieu} lúc ở màn khác: thanh báo đúng kết quả`, kieu === "ghi được" ? /Đã thêm Điện nước: 500\.000/.test(late) : /Chưa thêm được khoản Điện nước 500\.000/.test(late), late); await denThang(pg); ok(`G5 ${kieu}: ô thêm mở, trống`, await pg.isEnabled("#mx-amount") && await hien(pg, "#mx-amount") === ""); await pg.close();
+  });
+  await thu("G5 đã thấy chưa rõ rồi mới rời", async () => {   // như bấm Đóng (quyết định 19/12/2026): ô mở, nhưng lời báo chưa rõ lên thanh
+    const cho = khoa(), pg = await mo5(1440, 900, "504", cho); await them(pg); cho.mo(); await pg.waitForTimeout(700); ok("G5: đang ở màn thì chưa lên thanh", await chuLate(pg) === ""); await sang(pg, "customers"); ok("G5: rời đi thì lời chưa rõ lên thanh", /Chưa rõ khoản Điện nước 500\.000/.test(await chuLate(pg)), await chuLate(pg)); await denThang(pg); ok("G5: ô thêm mở, trống", await pg.isEnabled("#mx-amount") && await hien(pg, "#mx-amount") === ""); await pg.close();
+  });
+  await thu("G5 mở lại tháng", async () => {
+    const cho = khoa(), pg = await moMay(browser, 1440, 900, { truoc: DA_CHOT, nut: async (bang, pt) => { if (bang === "month_closes" && pt === "POST") { await cho.p; return { status: 504 }; } return null; } }); await sang(pg, "report"); await pg.click('[data-go="monthly"]'); await pg.fill("#mx-reason", "Lý do mẫu"); await pg.click("[data-mx-reopen]"); await pg.click("[data-mx-reopen]"); await pg.waitForTimeout(100); await sang(pg, "customers"); cho.mo(); await pg.waitForTimeout(900);
+    ok("G5 mở lại tháng 504 lúc ở màn khác: thanh báo chưa rõ", /Chi phí tháng \d+\/\d{4}: Mở lại tháng: Chưa rõ đã ghi hay chưa/.test(await chuLate(pg)), await chuLate(pg)); await pg.close();
   });
 };
 const loiLuu = pg => pg.locator("#save-error").innerText().catch(() => "");
