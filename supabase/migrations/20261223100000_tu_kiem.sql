@@ -241,7 +241,7 @@ begin
           select p.payment_id, p.receivable_id, sum(p.goods_part) hang, sum(p.surcharge_part) them
             from public.payment_allocations p group by p.payment_id, p.receivable_id),
         no as (
-          select r.id, r.voided_at,
+          select r.id, r.customer_id, r.voided_at,
                  r.goods_amount + case when r.source_kind = 'order' then coalesce(d.hang, 0) else 0 end hang,
                  r.surcharge_amount + case when r.source_kind = 'order' then coalesce(d.them, 0) else 0 end them,
                  coalesce(k.hang, 0) tra_hang, coalesce(k.them, 0) tra_them
@@ -281,6 +281,10 @@ begin
           -- trả trước: không âm; số app đọc đúng (view ẩn dòng bằng 0)
           + (select count(*) from khach k left join public.customer_credits c on c.customer_id = k.id
               where k.con - k.cho < 0 or coalesce(c.credit, 0) <> k.con - k.cho or coalesce(c.refund_pending, 0) <> k.cho)
+          -- khách còn nợ thì không thể vừa có trả trước chưa dùng: máy chủ trừ ngay lúc xác nhận thu, lúc phát sinh nợ, lúc điều chỉnh, lúc từ chối hoàn.
+          -- Phần đang chờ hoàn được giữ lại hợp lệ nên không tính (cho); trả trước của khách hết nợ cũng hợp lệ.
+          + (select count(*) from khach k where k.con - k.cho > 0
+              and exists (select 1 from no where no.customer_id = k.id and no.voided_at is null and no.hang + no.them - no.tra_hang - no.tra_them > 0))
           into n;
 
       -- ---------------------------------------------------------------- A4 số lượng và tiền hàng ròng không âm

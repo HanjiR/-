@@ -201,6 +201,21 @@ dung("6. đơn nháp mới có dòng đầu, chiết khấu của cả đơn", `
 for (const [ten, tt] of [["xác nhận", "confirmed"], ["giao", "delivered"]])
   trai(`6. đơn đã ${ten} mà chiết khấu lớn hơn tiền hàng`, "A4", `${CHU} ${DON20} update public.orders set status = '${tt}' where id = t.o(20); reset role; ${TAT} ${BOT20}`);
 
+const TTHU = (n, k, tien) => `insert into public.payments (id, customer_id, amount, method, status) values (t.x(${n}), t.k(${k}), ${tien}, 'cash', 'confirmed');`;
+const DON22 = `insert into public.orders (id, customer_id) values (t.o(22), t.k(3)); insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values (t.l(22), t.o(22), 'T-1', 2, 100000, 'manual');
+  update public.orders set status = 'delivered' where id = t.o(22);`;
+const KHACH3 = "insert into public.customers (id, code, name, group_code, owner_id, status, surcharge_bp) values (t.k(3), 'K3', 'Khách giả 3', 't_rest', '00000000-0000-0000-0000-00000000000a', 'active', 300);";
+const CHUA_TRU = "alter table public.payments disable trigger y_after;";
+trai("2. khoản thu đã xác nhận mà bước tự trừ nợ không chạy: khách còn nợ lại có trả trước", "A2", `${KHACH3} ${CHUA_TRU} ${CHU} ${DON22} ${TTHU(220, 3, 150000)} reset role;`);
+trai("2. khoản chờ xác nhận, lúc xác nhận bước tự trừ nợ không chạy", "A2", `${KHACH3} ${CHUA_TRU} ${CHU} ${DON22} reset role; insert into public.payments (id, customer_id, amount, method, status) values (t.x(221), t.k(3), 90000, 'cash', 'pending'); update public.payments set status = 'confirmed' where id = t.x(221);`);
+trai("2. nợ mới phát sinh mà trả trước có sẵn không được trừ", "A2", `${KHACH3} alter table public.receivables disable trigger y_after; ${CHU} ${TTHU(222, 3, 150000)} ${DON22} reset role;`);
+dung("2. khách chưa nợ gì, trả trước", `${KHACH3} ${CHU} ${TTHU(223, 3, 150000)} reset role;`);
+dung("2. trả trước rồi mới có nợ, trả thêm dư nợ", `${KHACH3} ${CHU} ${TTHU(224, 3, 50000)} ${DON22} ${TTHU(225, 3, 400000)} reset role;`);
+dung("2. trả trước đang chờ hoàn hết, rồi mới có nợ: tiền chờ hoàn được giữ lại", `${KHACH3} ${CHU} ${TTHU(226, 3, 50000)} reset role; insert into public.refunds (id, customer_id, kind, amount, method, reason, status) values (t.x(227), t.k(3), 'credit', 50000, 'cash', 'Chờ (giả)', 'pending'); ${CHU} ${DON22} reset role;`);
+dung("2. như trên rồi từ chối hoàn: tiền quay lại trừ nợ", `${KHACH3} ${CHU} ${TTHU(226, 3, 50000)} reset role; insert into public.refunds (id, customer_id, kind, amount, method, reason, status) values (t.x(227), t.k(3), 'credit', 50000, 'cash', 'Chờ (giả)', 'pending'); ${CHU} ${DON22}
+  update public.refunds set status = 'rejected', decision_note = 'Giả' where id = t.x(227); reset role;`);
+dung("2. khách còn nợ, có tiền cọc đang giữ: cọc không tự trừ", `${KHACH3} ${CHU} ${DON22} insert into public.payments (id, customer_id, amount, method, status, is_deposit) values (t.x(228), t.k(3), 80000, 'cash', 'confirmed', true); reset role;`);
+
 console.log("== Tự phá từng cột của từng dòng: bốn bảng tiền và mọi bảng lãi tháng đọc");
 { let tong = 0; const r = await Promise.all(["receivables", "payments", "payment_allocations", "return_shippings",
     "orders", "order_lines", "order_line_costs", "order_adjustments", "order_expenses", "monthly_expenses", "month_closes", "product_costs", "expense_categories", "returned_goods", "delivery_reversals"].map(b => new Promise(xong => {
