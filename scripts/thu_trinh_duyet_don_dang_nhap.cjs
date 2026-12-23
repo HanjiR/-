@@ -5,6 +5,7 @@
 // L4: đối chiếu số dư chưa rõ thì khóa nút tới khi tải lại xong.
 // L5: lần ghi khác xong thì nút Lưu đơn mở lại đúng trạng thái.
 // L7: số tiền vượt mức số nguyên giữ đúng được thì báo tại ô, không tính, không gửi.
+// L8: lời nhắc chi phí: 600 ms đầu nút đồng ý khóa thấy rõ rồi tự mở, không có lúc nào nút trông bấm được mà bấm không ăn.
 // Chạy: node scripts/thu_trinh_duyet_don_dang_nhap.cjs · chỉ một mục: HH86_MUC=L2 · chạy trên bản khác: HH86_APP=<thư mục app>
 const { chromium } = require("playwright");
 const { taoMay, mo, today } = require("./mock_bo_cuc.cjs");
@@ -189,6 +190,21 @@ BAI.L7 = async browser => {
   await thu("L7 khách trả", async () => {
     const pg = await moMay(browser, 1440, 900, {}); await sang(pg, "customers"); await pg.click('li.card[data-id="c1"]'); await pg.click('#sheet [data-pay="c1"]'); await dan(pg, "#pay-amount", LON); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save"); await pg.waitForTimeout(300);
     ok("L7 ô Khách đã trả: báo quá lớn, không gửi", /quá lớn/.test(await bao(pg, "#pay-amount")) && !pg.cua("payments").length, [await bao(pg, "#pay-amount"), pg.cua("payments")]); await pg.close();
+  });
+};
+
+BAI.L8 = async browser => {
+  for (const [w, h] of CO) await thu(`L8 ${w}`, async () => {
+    const pg = await moMay(browser, w, h, {}); await nhap(pg); await pg.fill("#exp-amount", "12000");
+    // Bấm bằng chuột theo tọa độ: một lần lúc vừa hỏi, một lần ngay khi nút mở (không chờ thêm).
+    const nut = "#exp-ask-yes"; await pg.click("#save-order"); await pg.waitForTimeout(60); const mau = () => pg.$eval(nut, e => [e.disabled, getComputedStyle(e).backgroundColor]), [k0, m0] = await mau();
+    const b = await pg.locator(nut).boundingBox(), bam = () => pg.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await bam(); await pg.waitForTimeout(80);
+    ok(`L8 ${w}: ngay sau khi hỏi thì nút đang khóa, bấm không gửi gì`, k0 === true && !pg.gui.length, [k0, pg.gui.length]); await pg.waitForFunction(s => !document.querySelector(s).disabled, nut, { timeout: 1500 }); const [, m1] = await mau();
+    ok(`L8 ${w}: nút khóa nhìn khác hẳn nút mở`, m0 !== m1, [m0, m1]); await bam(); await pg.waitForSelector("#saved:not([hidden])"); ok(`L8 ${w}: nút vừa mở là bấm được ngay: một đơn, một chi phí 12.000`, pg.cua("orders").length === 1 && pg.cua("order_expenses").map(x => x.amount).join() === "12000", pg.cua("order_expenses")); await pg.close();
+  });
+  await thu("L8 hỏi lại", async () => {   // quay lại rồi hỏi lại: lại khóa đủ thời gian, đồng hồ lần trước không mở sớm
+    const pg = await moMay(browser, 1440, 900, {}); await nhap(pg); await pg.fill("#exp-amount", "12000"); await pg.click("#save-order"); await pg.waitForTimeout(400); await pg.click("#exp-ask-no"); await pg.click("#save-order"); await pg.waitForTimeout(300);
+    ok("L8 hỏi lại: nút vẫn đang khóa", await pg.isDisabled("#exp-ask-yes")); await pg.waitForTimeout(500); ok("L8 hỏi lại: rồi tự mở", await pg.isEnabled("#exp-ask-yes")); await pg.close();
   });
 };
 

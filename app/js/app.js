@@ -4533,16 +4533,16 @@
   }
   // Lời nhắc trước khi lưu đơn (chủ, 22/12/2026: "có lời nhắc cho cẩn thận"): ô chi phí còn khoản chưa bấm Thêm thì nêu khoản đó, chờ xác nhận
   // rồi mới gửi. Đồng ý = bấm Thêm rồi Lưu: khoản đó vào danh sách của đơn, ô gõ trống, nên lưu lại sau một lần hỏng không ghi hai lần.
-  let expAskAt = 0;
-  function expAskHide() { $("exp-ask").hidden = true; $("save-order").hidden = false; }
+  // Nút đồng ý hiện đúng chỗ nút Lưu đơn: khóa thấy rõ 600 ms đầu để cú bấm đúp vào Lưu không thành đồng ý, rồi tự mở (Codex a073733..dbd7a88 lỗi 8).
+  let expAskTimer = 0;
+  function expAskHide() { clearTimeout(expAskTimer); $("exp-ask").hidden = true; $("save-order").hidden = false; }
   function expAskShow(x) {
     $("exp-ask-text").textContent = t("exp.ask", { item: expenseName(x.kind) + " " + money(x.amount) + (x.note ? " · " + x.note : "") });
     $("save-error").hidden = true; $("save-order").hidden = true; $("exp-ask").hidden = false; $("exp-ask").focus();
-    expAskAt = Date.now();
+    $("exp-ask-yes").disabled = true; clearTimeout(expAskTimer); expAskTimer = setTimeout(() => { $("exp-ask-yes").disabled = false; }, 600);
   }
   function expAskYes() {
-    // Nút này hiện đúng chỗ nút Lưu đơn: lần bấm thứ hai của một cú bấm đúp không được tính là đã xác nhận.
-    if ($("exp-ask").hidden || Date.now() - expAskAt < 600) return;
+    if ($("exp-ask").hidden || $("exp-ask-yes").disabled) return;
     expAskHide();
     const x = typedExpenseRead();
     if (x === false) return;
