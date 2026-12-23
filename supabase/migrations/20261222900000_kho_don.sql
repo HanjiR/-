@@ -305,8 +305,9 @@ declare h text := private.stock_hash('giao_thang', p_order::text, p_lines::text,
 begin
   if private.stock_begin(p_op, h) then return private.stock_result(p_op, true); end if;
   nt := private.stock_text(p_note, 500, null);
+  -- So theo mã uuid, không theo chữ: cùng một dòng viết hoa và viết thường vẫn là một dòng (Codex soát 7334225 mục 3).
   if p_lines is null or jsonb_typeof(p_lines) <> 'array' or jsonb_array_length(p_lines) = 0
-     or (select count(distinct e ->> 'line_id') <> count(*) from jsonb_array_elements(p_lines) e) then
+     or (select count(distinct (e ->> 'line_id')::uuid) <> count(*) from jsonb_array_elements(p_lines) e) then
     raise exception 'HH86_STOCK_ROWS';
   end if;
   select * into o from public.orders y where y.id = p_order for update;

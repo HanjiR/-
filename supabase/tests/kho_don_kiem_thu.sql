@@ -426,6 +426,14 @@ select t.runs('310 Hàng khách trả thật vẫn trả xưởng được 1,5 k
 select t.blocked_with('311 … và không quá 2 kg', 'HH86_STOCK_LOT_RECEIVED', $$select public.hh86_kho_tra_xuong(t.op(313), t.lo_ve(306), 0.6, 'Giả')$$);
 select t.ok('312 Bất biến', t.bat_bien() = '', t.bat_bien());
 
+-- 7d. Codex soát a378963..7334225 mục 3 (23/12/2026): cùng một dòng, mã viết hoa và viết thường ------------------------------------------------------------
+select t.runs('320 Đơn 56: 3 kg K', $$select t.don(56, '{T-K}', '{3}')$$);
+select t.as_admin(); insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values ('abcdefab-0000-4000-8000-000000000561', t.d(56), 'T-K', 2, 500000, 'manual'); select t.as_user(:O);
+select t.blocked_with('321 Gửi hai lần cùng dòng, một viết thường một viết hoa: từ chối', 'HH86_STOCK_ROWS', $$select public.hh86_kho_giao_thang(t.op(320), t.d(56),
+  '[{"line_id":"abcdefab-0000-4000-8000-000000000561","cost":100000},{"line_id":"ABCDEFAB-0000-4000-8000-000000000561","cost":100000}]')$$);
+select t.runs('322 Một dòng, viết hoa: vẫn giao', $$select public.hh86_kho_giao_thang(t.op(321), t.d(56), '[{"line_id":"ABCDEFAB-0000-4000-8000-000000000561","cost":100000}]')$$);
+select t.as_admin(); select t.ok('323 Đúng một lô 2 kg cho dòng đó', (select count(*) = 1 from public.stock_lots where order_line_id = 'abcdefab-0000-4000-8000-000000000561')); select t.as_user(:O);
+
 -- 8. Quyền, nhật ký, khóa trùng -----------------------------------------------------------------------------------------------------------------
 select t.as_user(:K);
 select t.ok('160 Kế toán xem giá vốn theo lô của đơn', t.gia_von(11) <> '-');
