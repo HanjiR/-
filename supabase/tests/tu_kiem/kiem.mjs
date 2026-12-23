@@ -254,6 +254,13 @@ trai("4. tổng chi phí tháng của một loại bị âm", "LAI", `${tat("mon
 dung("4. bớt chi phí đơn, chi phí tháng về đúng 0", `${CHU} ${CP(244, "ice", -15000)} ${CT(245, -3000000)} reset role;`);
 dung("4. bớt một phần rồi ghi thêm", `${CHU} ${CP(246, "ice", -9000)} ${CP(247, "ice", 4000)} ${CT(248, -1000000)} ${CT(249, 500000)} reset role;`);
 
+// Xóa dòng rồi tạo lại cùng id qua đường ghi thường: chỉ tắt chốt cấm xóa, nhật ký vẫn ghi đủ hai lần tạo.
+const taoLai = (b, dk, sua) => `alter table public.${b} disable trigger a_block_delete; create temp table cu on commit drop as select * from public.${b} where ${dk}; delete from public.${b} where ${dk}; ${sua || ""} insert into public.${b} overriding system value select * from cu;`;
+trai("7. giá vốn bị xóa rồi tạo lại cùng id, số khác", "LAI", taoLai("order_line_costs", "id = (select max(id) from public.order_line_costs where adjustment_id is null)", "update cu set unit_cost = 1;"));
+trai("7. giá vốn bị xóa rồi tạo lại cùng id, số giữ nguyên", "LAI", taoLai("order_line_costs", "id = (select max(id) from public.order_line_costs where adjustment_id is null)"));
+trai("7. chi phí đơn bị xóa rồi tạo lại cùng id", "LAI", taoLai("order_expenses", "id = t.x(68)", "update cu set amount = 1, req_id = null;"));
+trai("7. khoản hoàn bị xóa rồi tạo lại cùng id", "A2", `${TAT} delete from public.refunds where id = t.x(70); set local session_replication_role = origin; insert into public.refunds (id, customer_id, kind, amount, method, reason, status) values (t.x(70), t.k(2), 'credit', 6000, 'cash', 'Chờ (giả)', 'pending');`);
+
 console.log("== Tự phá từng cột của từng dòng: bốn bảng tiền và mọi bảng lãi tháng đọc");
 { let tong = 0; const r = await Promise.all(["receivables", "payments", "payment_allocations", "return_shippings",
     "orders", "order_lines", "order_line_costs", "order_adjustments", "order_expenses", "monthly_expenses", "month_closes", "product_costs", "expense_categories", "returned_goods", "delivery_reversals"].map(b => new Promise(xong => {

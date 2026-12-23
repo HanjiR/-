@@ -529,7 +529,9 @@ begin
                 where nk.action = 'update' and (nk.n ->> %2$L) %3$s
                   and ((not (%5$s) and (nk.o - case when case when $1 is null then nk.o ->> %4$L is not null else not nk.o ->> %4$L = any ($1) end then $3 else $2 end) <> (nk.n - case when case when $1 is null then nk.o ->> %4$L is not null else not nk.o ->> %4$L = any ($1) end then $3 else $2 end))
                        or (nk.truoc <> nk.o   -- khác chữ mới đổi kiểu để so (giờ có thể ghi ở múi giờ khác, cột có thể mới thêm)
-                           and jsonb_populate_record(jsonb_populate_record(null::public.%1$I, nk.o), nk.truoc) is distinct from jsonb_populate_record(null::public.%1$I, nk.o)))),
+                           and jsonb_populate_record(jsonb_populate_record(null::public.%1$I, nk.o), nk.truoc) is distinct from jsonb_populate_record(null::public.%1$I, nk.o))))
+            -- tạo hai lần cùng một mã: dòng cũ đã bị xóa rồi tạo lại (nhật ký không có lần xóa vì máy chủ không cho xóa)
+            + (select count(*) from nk where nk.action = 'insert' and nk.truoc is not null and (nk.n ->> %2$L) %3$s),
             -- dòng không có nhật ký lúc tạo: không biết số ban đầu
             (select count(*) from public.%1$I r where r.%2$I %3$s
                 and not exists (select 1 from nk where nk.row_key = r.id::text and nk.action = 'insert'))
