@@ -199,6 +199,9 @@ function tuKiemSauSaoLuu_(cfg) {
 function docTuKiem_(text) {
   var d = null;
   try { d = JSON.parse(text); } catch (e) { /* xử lý ở dưới */ }
+  // JSON có hai khóa trùng tên thì JSON.parse chỉ giữ khóa sau, mất lặng lẽ khóa trước (có thể là "không đạt"). Ghi lại thành chữ rồi so với
+  // bản gốc (bỏ khoảng trắng): khác một chữ là không tin. Kết quả đúng chỉ có tên điều, đạt / không đạt và số nguyên nên luôn khớp.
+  if (d && JSON.stringify(d).replace(/\s/g, '') !== String(text).replace(/\s/g, '')) d = null;
   if (!d || typeof d !== 'object' || !d.dieu || typeof d.dieu !== 'object') throw new Error('Kết quả tự kiểm không đọc được.');
   // Máy chủ đổi cách trả kết quả mà script chưa cập nhật: không đoán, không chép tên lạ ra email.
   if (d.phien_ban !== 1) throw new Error('Kết quả tự kiểm là phiên bản script này chưa biết.');

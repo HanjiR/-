@@ -130,6 +130,9 @@ const XONG = r => r.created.length === 1 && r.calls.includes("hh86_sao_luu_ghi_n
 const t1 = run(priv);
 ok("Tự kiểm đạt: gọi sau khi sao lưu xong hẳn, chỉ ghi nhật ký chạy, không gửi email", !t1.err && XONG(t1) && t1.calls.join() === "hh86_sao_luu_xuat,hh86_sao_luu_ghi_nhat_ky,hh86_tu_kiem"
   && !t1.mails.length && /Tự kiểm số liệu: đạt/.test(t1.logs.join("\n")), t1);
+// Dạng chữ máy chủ thật trả về (jsonb: có khoảng trắng, thứ tự khóa khác).
+const tJ = run(priv, tk(() => ({ code: 200, text: `{"dieu": {${["A1", "A2", "A4", "A5", "A8", "A11", "A12", "LAI"].map(m => `"${m}": {"so_loi": 0, "ket_qua": "dat"}`).join(", ")}}, "ket_qua": "dat", "phien_ban": 1}\n` })));
+ok("Tự kiểm đạt, đúng dạng chữ jsonb của máy chủ: đạt, không gửi email", !tJ.err && !tJ.mails.length && /Tự kiểm số liệu: đạt/.test(tJ.logs.join("\n")), tJ);
 const t2 = run(priv, tk(() => ({ code: 200, text: tuKiem({ A1: 3, A5: null }) })));
 ok("Tự kiểm không đạt: gửi đúng một email cho chính chủ, nêu điều và số lỗi", !t2.err && XONG(t2) && t2.mails.length === 1 && t2.mails[0].to === CHU
   && /A1 \(Công nợ\): 3 lỗi/.test(t2.mails[0].body) && /A5 \(.*\): không kiểm được/.test(t2.mails[0].body) && !/A2|A4|A8|A11|A12/.test(t2.mails[0].body), t2.mails);
@@ -150,6 +153,11 @@ const HONG = {
   "có thêm điều lạ không đạt, kết quả chung vẫn ghi đạt": () => { const j = JSON.parse(tuKiem()); j.dieu["A13 test@example.com 12500000"] = { ket_qua: "khong_dat", so_loi: 9 }; return { code: 200, text: JSON.stringify(j) }; },
   "có thêm điều lạ tên toString": () => { const j = JSON.parse(tuKiem()); j.dieu.toString = { ket_qua: "dat", so_loi: 0 }; return { code: 200, text: JSON.stringify(j) }; },
   "từng điều đạt nhưng kết quả chung không đạt": () => ({ code: 200, text: tuKiem({}, "khong_dat") }),
+  // Codex 041c01e..0bd9255 mục 8: khóa trùng tên, JSON.parse chỉ giữ khóa sau.
+  "hai khóa A1, không đạt rồi đạt": () => ({ code: 200, text: tuKiem().replace('"A1":', '"A1":{"ket_qua":"khong_dat","so_loi":3},"A1":') }),
+  "hai khóa A1, khóa đầu viết bằng mã ký tự": () => ({ code: 200, text: tuKiem().replace('"A1":', '"\\u00411":{"ket_qua":"khong_dat","so_loi":3},"A1":') }),
+  "hai kết quả chung, không đạt rồi đạt": () => ({ code: 200, text: tuKiem().replace('"ket_qua":"dat"}', '"ket_qua":"khong_dat","ket_qua":"dat"}') }),
+  "hai số lỗi trong một điều": () => ({ code: 200, text: tuKiem().replace('"so_loi":0', '"so_loi":3,"so_loi":0') }),
 };
 for (const [ten, f] of Object.entries(HONG)) {
   const r = run(priv, tk(f)), m = r.mails[0] || { body: "", sub: "" }, chu = m.sub + m.body + r.logs.join(" ");
