@@ -102,6 +102,25 @@ update public.orders set status = 'delivered' where id = t.o(9);
 select public.hh86_ghi_tra_hang(t.x(90), t.l(9), 2.5, 'Lý do giả', 'other', 'approved', null);
 insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition, payer) values (t.x(91), t.o(9), t.l(9), t.x(90), 0.7, 'discard', 'customer');
 insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition, payer) values (t.x(92), t.o(9), t.l(9), t.x(90), 1.1, 'discard', 'customer');
+-- Số gốc của lãi tháng: giá vốn sửa trước và sau khi giao, giao nhầm sản phẩm khác, cước, chi phí tháng, chốt và mở lại tháng, giá vốn sản phẩm mới.
+insert into public.orders (id, customer_id, shipping_payer) values (t.o(10), t.k(1), 'shop');
+insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values (t.l(10), t.o(10), 'T-1', 4, 100000, 'manual'), (t.l(11), t.o(10), 'T-2', 1, 90000, 'manual');
+insert into public.order_line_costs (order_line_id, unit_cost) values (t.l(10), 51000);
+update public.order_lines set removed_at = now() where id = t.l(11);
+update public.orders set shipping_cost = 20000 where id = t.o(10);
+update public.orders set status = 'delivered' where id = t.o(10);
+update public.orders set shipping_cost = 25000 where id = t.o(10);
+insert into public.order_line_costs (order_line_id, unit_cost, note) values (t.l(10), 52000, 'Giả');
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values (t.l(10), 'wrong_item', 'T-2', 95000, 0.5, 'Giao nhầm (giả)', 'approved');
+select public.hh86_ghi_tra_hang(t.x(100), t.l(10), 1, 'Lý do giả', 'defective', 'approved', null);
+insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition, payer) values (t.x(101), t.o(10), t.l(10), t.x(100), 1, 'discard', 'shop');
+insert into public.product_costs (sku, cost) values ('T-1', 53000);
+insert into public.expense_categories (name) values ('Loại giả');
+update public.expense_categories set is_salary = true where name = 'Loại giả';
+insert into public.monthly_expenses (id, month, category_id, amount, note, req_id) select t.x(110), date_trunc('month', private.vn_today())::date, id, 3000000, 'Giả', t.x(111) from public.expense_categories where name = 'Loại giả';
+insert into public.month_closes (month, action) values ((date_trunc('month', private.vn_today()) - interval '1 month')::date, 'close');
+insert into public.month_closes (month, action, reason) values ((date_trunc('month', private.vn_today()) - interval '1 month')::date, 'reopen', 'Giả');
+insert into public.month_closes (month, action) values ((date_trunc('month', private.vn_today()) - interval '1 month')::date, 'close');
 reset role;
 select set_config('request.jwt.claim.sub', '', false);
 insert into public.refunds (id, customer_id, kind, amount, method, reason, status) values (t.x(70), t.k(2), 'credit', 5000, 'cash', 'Chờ (giả)', 'pending');
@@ -112,10 +131,14 @@ update public.payments set status = 'rejected' where id = t.x(72);
 create function t.gia_nhat_ky() returns void language plpgsql as $$
 declare b text;
 begin
-  foreach b in array array['receivables', 'return_shippings', 'order_adjustments', 'payments', 'payment_allocations', 'credit_releases', 'deposit_uses', 'refunds', 'order_expenses', 'monthly_expenses'] loop
+  foreach b in array array['receivables', 'return_shippings', 'order_adjustments', 'payments', 'payment_allocations', 'credit_releases', 'deposit_uses', 'refunds', 'order_expenses', 'monthly_expenses',
+                           'orders', 'order_lines', 'returned_goods', 'delivery_reversals', 'order_line_costs', 'month_closes', 'product_costs', 'expense_categories'] loop
     execute format('delete from public.audit_log h where h.table_name = %1$L and not exists (select 1 from public.%1$I r where r.id::text = h.row_key)', b);
-    execute format('update public.audit_log h set new_data = to_jsonb(r), old_data = case when h.old_data is not null then to_jsonb(r) end from public.%1$I r
-      where h.table_name = %1$L and h.row_key = r.id::text and (select k.new_data from public.audit_log k where k.table_name = %1$L and k.row_key = h.row_key order by k.id desc limit 1) <> to_jsonb(r)', b);
+    -- chỉ các cột đã bị đổi: ghi số mới vào mọi lần ghi của dòng đó, các cột khác giữ lịch sử
+    execute format('with cuoi as (select distinct on (h.row_key) h.row_key, h.new_data n from public.audit_log h where h.table_name = %1$L order by h.row_key, h.id desc),
+        khac as (select c.row_key, (select jsonb_object_agg(e.key, e.value) from jsonb_each(to_jsonb(r)) e where c.n -> e.key is distinct from e.value) d
+                   from cuoi c join public.%1$I r on r.id::text = c.row_key where to_jsonb(r) <> c.n)
+      update public.audit_log h set new_data = h.new_data || k.d, old_data = h.old_data || k.d from khac k where h.table_name = %1$L and h.row_key = k.row_key', b);
     execute format('insert into public.audit_log (table_name, row_key, action, new_data) select %1$L, r.id::text, ''insert'', to_jsonb(r) from public.%1$I r
       where not exists (select 1 from public.audit_log h where h.table_name = %1$L and h.row_key = r.id::text)', b);
   end loop;
@@ -132,18 +155,22 @@ begin
       xong := false;
       foreach v in array case c.kieu
           when '' then array['']
+          when 'numeric' then array[format('coalesce(%I, 0) + 0.5', c.ten), format('coalesce(%I, 0) + 0.5, base_goods = 1', c.ten)]
+          when 'integer' then array[format('coalesce(%I, 0) + 1', c.ten)]
           when 'bigint' then array[format('coalesce(%I, 0) + 1', c.ten), format('coalesce(%I, 0) - 1', c.ten)]
           when 'boolean' then array[format('not %I', c.ten)]
-          when 'date' then array[format('coalesce(%I, current_date) + 1', c.ten)]
+          when 'date' then array[format('coalesce(%I, current_date) + 1', c.ten), format('(%I + interval ''1 month'')::date', c.ten)]
           when 'timestamp with time zone' then array[format('case when %I is null then now() end', c.ten),
                format('case when %1$I is null then now() end, void_reason = case when %1$I is null then ''giả'' end', c.ten), format('%I + interval ''1 second''', c.ten)]
-          when 'uuid' then array[format('case when %1$I = t.k(1) then t.k(2) when %1$I = t.k(2) then t.k(1) when %1$I = t.o(1) then t.o(2) when %1$I = any (select id from public.orders) then t.o(1) else gen_random_uuid() end', c.ten)]
-          else (select array_agg(quote_literal(x)) from unnest(array['x', 'confirmed', 'pending', 'rejected', 'cash', 'transfer', 'ok', 'check', 'order', 'opening', 'fee', 'damage', 'bank', 'zalo', 'shop_absorbed', 'shop_billed']) x) end loop
+          when 'uuid' then array[case when c.ten = 'id' then 'gen_random_uuid()' else format('case when %1$I = t.k(1) then t.k(2) when %1$I = t.k(2) then t.k(1) when %1$I = t.o(1) then t.o(2) when %1$I = any (select id from public.orders) then t.o(1) else gen_random_uuid() end', c.ten) end]
+          else (select array_agg(quote_literal(x)) from unnest(array['x', 'confirmed', 'pending', 'rejected', 'cash', 'transfer', 'ok', 'check', 'order', 'opening', 'fee', 'damage', 'bank', 'zalo', 'shop_absorbed', 'shop_billed',
+               'draft', 'delivered', 'cancelled', 'approved', 'short', 'return', 'entry_fix', 'price_change', 'resell', 'discard', 'shop', 'customer', 'undo_delivery', 'cancel_order',
+               'before_delivery', 'failed_delivery', 'late', 'other', 'foam', 'ice', 'close', 'reopen', 'initial', 'change', 'adjustment', 'product', 'owner', 'manual', 'default', 'list', 'group', 'promise', 'kg', 'piece']) x) end loop
         begin
           set local session_replication_role = replica;
           if c.kieu = '' then execute format('delete from public.%I where id::text = %L', b, k);
           else
-            execute format('update public.%1$I set %2$I = %3$s where id::text = %4$L and (%2$I is distinct from %5$s)', b, c.ten, v, k, split_part(v, ', void_reason', 1));
+            execute format('update public.%1$I set %2$I = %3$s where id::text = %4$L and (%2$I is distinct from %5$s)', b, c.ten, v, k, split_part(split_part(v, ', void_reason', 1), ', base_goods', 1));
             get diagnostics n = row_count; if n = 0 then raise exception 'không đổi'; end if;
           end if;
           kq := public.hh86_tu_kiem() ->> 'ket_qua';

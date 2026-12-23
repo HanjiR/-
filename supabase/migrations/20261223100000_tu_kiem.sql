@@ -2,6 +2,8 @@
 -- Không đổi bảng, không đổi công thức tiền, không đổi quyền của ai. Gỡ bằng: drop function public.hh86_tu_kiem();
 --
 -- Kiểm các bất biến ở mục A của docs/quy-tac-so-lieu.md: A1, A2, A4, A5, A8, A11, A12.
+-- Thêm LAI: SỐ GỐC của lãi tháng (mọi bảng private.month_figures đọc) có bị sửa hay mất sau khi ghi không. LAI KHÔNG phải A3: không so
+-- lãi app hiện với lãi máy chủ, cũng không tính lại lãi tháng.
 -- Cách kiểm: tính lại từ các DÒNG GỐC (dòng hàng, điều chỉnh, khoản thu, phân bổ, hoàn, cước, hàng hoàn về), viết riêng, không gọi
 -- hàm nào trong schema private hay hàm nào app đang dùng; rồi so với số đã lưu và với ba view app đang đọc
 -- (receivable_balances, customer_credits, deposits_held).
@@ -16,6 +18,7 @@
 --
 -- KHÔNG kiểm ở đây, và vì sao:
 --   A3  lãi tháng máy chủ = lãi tháng app: phép tính của app nằm trong app, cơ sở dữ liệu không chạy được. Bộ thử khop_lai_thang kiểm.
+--       Tính lại lãi tháng rồi so với private.month_figures cũng chưa làm: riêng hàm đó mất khoảng 6 giây cho một tháng 7.500 đơn.
 --   A6  không xóa, chỉ điều chỉnh: chỉ kiểm được ở các bảng tiền có so nhật ký (mất dòng thì A1, A2 hoặc A12 báo); bảng khác thì không.
 --       Chốt block_delete chặn; số dòng từng bảng so được giữa các bản sao lưu.
 --   A7  giờ Việt Nam: cột ngày không lưu múi giờ đã dùng, nhìn một ngày không biết nó tính theo giờ nào.
@@ -32,9 +35,10 @@ create function public.hh86_tu_kiem() returns jsonb
 language plpgsql stable security definer
 set search_path = ''
 set row_security = off   -- nếu quyền theo dòng che bớt dữ liệu thì báo lỗi ("không kiểm được"), không đếm thiếu rồi báo đạt
+set jit = off              -- biên dịch câu lệnh lâu hơn chạy câu lệnh: tắt thì nhanh hơn gấp đôi
 as $$
 declare
-  dieu text[] := array['A1', 'A2', 'A4', 'A5', 'A8', 'A11', 'A12'];
+  dieu text[] := array['A1', 'A2', 'A4', 'A5', 'A8', 'A11', 'A12', 'LAI'];
   loi  jsonb := '{}';
   ma   text;
   n    bigint;
@@ -43,6 +47,8 @@ declare
   n3   bigint;
   a    record;
   bg   record;
+  doi_roi text[] := array['status', 'delivered_at', 'delivered_by', 'delivery_date_reason', 'goods_total', 'surcharge_total', 'grand_total', 'shipping_cost',
+                          'cancel_reason', 'cancel_reason_code', 'cancel_kind', 'cancelled_at', 'cancelled_by'];
   no_doi text[] := array['due_on', 'promised_pay_on', 'reconcile_status', 'note', 'evidence_source', 'evidence_note'];
   khoa text := '';
   q    numeric; v bigint; bq numeric; bv bigint; gia bigint; mong bigint;
@@ -425,26 +431,74 @@ begin
                 or (r.voided_at is not null and (coalesce(btrim(r.void_reason), '') = ''
                                                  or exists (select 1 from public.payment_allocations p where p.receivable_id = r.id))))
           into n;
+
+      -- ---------------------------------------------------------------- LAI số gốc của lãi tháng: phần luật riêng (phần chung ở dưới)
+      when 'LAI' then
+        with roi as (   -- đơn đã giao đổi sang chưa giao hoặc đã hủy: chỉ qua Hủy việc giao đã duyệt
+          select h.row_key, h.new_data ->> 'status' den, count(*) c,
+                 bool_or((h.old_data - doi_roi) <> (h.new_data - doi_roi)) sai
+            from public.audit_log h
+           where h.table_name = 'orders' and h.action = 'update' and h.old_data ->> 'status' = 'delivered' and h.new_data ->> 'status' <> 'delivered' group by 1, 2),
+        huy as (
+          select d.order_id::text row_key, case d.kind when 'undo_delivery' then 'confirmed' else 'cancelled' end den, count(*) c
+            from public.delivery_reversals d
+           where d.status = 'approved' and exists (select 1 from public.audit_log h where h.table_name = 'orders' and h.row_key = d.order_id::text and h.action = 'insert') group by 1, 2)
+        select
+          (select count(*) from roi full join huy using (row_key, den) where roi.c is distinct from huy.c or roi.sai)
+          -- đơn: không đổi khách; giờ giao đã có thì không đổi khi đơn vẫn là đã giao, đã hủy
+          + (select count(*) from public.audit_log h where h.table_name = 'orders' and h.action = 'update'
+              and (h.old_data -> 'customer_id' <> h.new_data -> 'customer_id'
+                   or (h.old_data ->> 'status' in ('delivered', 'cancelled') and h.old_data ->> 'status' = h.new_data ->> 'status' and h.old_data ->> 'delivered_at' is not null
+                       and (h.old_data -> 'delivered_at', h.old_data -> 'delivered_by') is distinct from (h.new_data -> 'delivered_at', h.new_data -> 'delivered_by'))))
+          -- dòng hàng: chỉ sửa khi đơn còn nháp hoặc chưa giao, dòng đã bỏ thì thôi, không chuyển sang đơn khác
+          + (select count(*) from public.audit_log h where h.table_name = 'order_lines' and h.action = 'update'
+              and (h.old_data - array['qty_delivered', 'delivery_status']) <> (h.new_data - array['qty_delivered', 'delivery_status'])
+              and (h.old_data ->> 'removed_at' is not null or h.old_data -> 'order_id' <> h.new_data -> 'order_id'
+                   or (select k.new_data ->> 'status' from public.audit_log k where k.table_name = 'orders' and k.row_key = h.new_data ->> 'order_id' and k.id < h.id
+                        order by k.id desc limit 1) not in ('draft', 'confirmed')))
+          -- loại chi phí: đã có khoản chi thì không đổi dấu Lương
+          + (select count(*) from public.audit_log h where h.table_name = 'expense_categories' and h.action = 'update'
+              and h.old_data -> 'is_salary' <> h.new_data -> 'is_salary'
+              and exists (select 1 from public.audit_log k where k.table_name = 'monthly_expenses' and k.action = 'insert' and k.id < h.id and k.new_data ->> 'category_id' = h.row_key))
+          -- ngày giao (tháng tính lãi) phải đúng bằng ngày phát sinh của khoản nợ đơn đó
+          + (select count(*) from public.orders o join public.receivables r on r.order_id = o.id and r.source_kind = 'order' and r.voided_at is null
+              where o.status = 'delivered' and r.arisen_on <> coalesce(o.delivery_on, (o.delivered_at at time zone 'Asia/Ho_Chi_Minh')::date))
+          into n;
       end case;
 
       -- ---------------------------------------------------------------- từng dòng tiền so với nhật ký thay đổi
       for bg in
         select * from (values
-          -- điều, bảng, cột chốt, giá trị khi chưa chốt, cột được đổi khi chưa chốt, cột được đổi sau khi chốt (đúng theo chốt sửa của từng bảng), lọc
-          ('A1', 'receivables', 'voided_at', null, no_doi || array['voided_at', 'voided_by', 'voided_reversal_id'], no_doi, 'source_kind', '<> ''opening'''),
-          ('A12', 'receivables', 'voided_at', null, no_doi || array['voided_at', 'voided_by', 'void_reason'], no_doi, 'source_kind', '= ''opening'''),
-          ('A1', 'return_shippings', 'voided_at', null, array['voided_at', 'voided_by', 'void_reason'], '{}', 'id', 'is not null'),
-          ('A1', 'order_adjustments', 'status', 'pending', array['status', 'approved_by', 'approved_at', 'goods_change', 'surcharge_change'], '{}', 'kind', '= ''price_change'''),
-          ('A2', 'payments', 'status', 'pending', array['status', 'confirmed_by', 'confirmed_at', 'note'], '{}', 'id', 'is not null'),
-          ('A2', 'payment_allocations', 'id', null, '{}', '{}', 'id', 'is not null'),
-          ('A2', 'credit_releases', 'id', null, '{}', '{}', 'id', 'is not null'),
-          ('A2', 'deposit_uses', 'status', 'pending', array['status', 'decided_by', 'decided_at'], '{}', 'id', 'is not null'),
-          ('A2', 'refunds', 'status', 'pending', array['status', 'decision_note', 'decided_at', 'decided_by', 'refunded_on'], '{}', 'id', 'is not null')
-        ) x(dieu, bang, chot, mo, truoc_chot, sau_chot, cot_loc, loc) where x.dieu = ma
+          -- điều, bảng, cột chốt, giá trị khi chưa chốt, cột được đổi khi chưa chốt, cột được đổi sau khi chốt (đúng theo chốt sửa của từng bảng), lọc, trừ khi
+          -- "được đổi khi chưa chốt" để trống = lúc đó cột nào cũng có thể đổi hợp lệ; "trừ khi" = lần sửa có luật riêng (kiểm ở phần LAI)
+          ('A1', 'receivables', 'voided_at', null::text[], no_doi || array['voided_at', 'voided_by', 'voided_reversal_id'], no_doi, 'source_kind', '<> ''opening''', 'false'),
+          ('A12', 'receivables', 'voided_at', null, no_doi || array['voided_at', 'voided_by', 'void_reason'], no_doi, 'source_kind', '= ''opening''', 'false'),
+          ('A1', 'return_shippings', 'voided_at', null, array['voided_at', 'voided_by', 'void_reason'], '{}', 'id', 'is not null', 'false'),
+          ('A1', 'order_adjustments', 'status', array['pending'], array['status', 'approved_by', 'approved_at', 'goods_change', 'surcharge_change'], '{}', 'kind', '= ''price_change''', 'false'),
+          ('A2', 'payments', 'status', array['pending'], array['status', 'confirmed_by', 'confirmed_at', 'note'], '{}', 'id', 'is not null', 'false'),
+          ('A2', 'payment_allocations', 'id', null, '{}', '{}', 'id', 'is not null', 'false'),
+          ('A2', 'credit_releases', 'id', null, '{}', '{}', 'id', 'is not null', 'false'),
+          ('A2', 'deposit_uses', 'status', array['pending'], array['status', 'decided_by', 'decided_at'], '{}', 'id', 'is not null', 'false'),
+          ('A2', 'refunds', 'status', array['pending'], array['status', 'decision_note', 'decided_at', 'decided_by', 'refunded_on'], '{}', 'id', 'is not null', 'false'),
+          -- LAI: mọi bảng private.month_figures đọc (cước chiều về và khoản hàng hỏng đã kiểm ở A1). Bảng nào cũng có nhật ký và cấm xóa.
+          ('LAI', 'orders', 'status', array['draft', 'confirmed'], null, array['note', 'grand_total', 'shipping_cost', 'delivered_at', 'delivered_by', 'profit_approved_at', 'profit_approved_by'], 'id', 'is not null',
+             $l$nk.o ->> 'status' = 'delivered' and nk.n ->> 'status' in ('confirmed', 'cancelled')$l$),
+          ('LAI', 'order_lines', 'delivery_status', array['pending'], null, array['qty_delivered', 'delivery_status'], 'id', 'is not null', 'false'),
+          ('LAI', 'order_adjustments', 'status', array['pending'], array['status', 'approved_by', 'approved_at', 'goods_change', 'surcharge_change'], '{}', 'id', 'is not null', 'false'),
+          ('LAI', 'delivery_reversals', 'status', array['pending'], array['status', 'decision_note', 'decided_at', 'decided_by', 'receivable_id', 'old_shipping_cost', 'old_shipping_payer'], '{}', 'id', 'is not null', 'false'),
+          ('LAI', 'returned_goods', 'voided_at', null, array['voided_at', 'voided_by', 'void_reason'], '{}', 'id', 'is not null', 'false'),
+          ('LAI', 'order_line_costs', 'id', null, '{}', '{}', 'id', 'is not null', 'false'),
+          ('LAI', 'order_expenses', 'id', null, '{}', '{}', 'id', 'is not null', 'false'),
+          ('LAI', 'monthly_expenses', 'id', null, '{}', '{}', 'id', 'is not null', 'false'),
+          ('LAI', 'month_closes', 'id', null, '{}', '{}', 'id', 'is not null', 'false'),
+          -- giá vốn sản phẩm: người dùng chỉ thêm giá mới; chỉ quản trị cơ sở dữ liệu (không có người đăng nhập) sửa được
+          ('LAI', 'product_costs', 'id', null, '{}', '{}', 'id', 'is not null', 'nk.actor is null'),
+          ('LAI', 'expense_categories', 'id', null, '{}', array['name', 'is_salary', 'note_required', 'sort_order', 'is_active'], 'id', 'is not null', 'false')
+        ) x(dieu, bang, chot, mo, truoc_chot, sau_chot, cot_loc, loc, tru) where x.dieu = ma
       loop
         execute format($q$
           with nk as (
-            select h.id, h.row_key, h.action, h.old_data o, h.new_data n, lag(h.new_data) over w truoc, lead(h.id) over w sau
+            select h.id, h.row_key, h.action, h.actor, h.old_data o, h.new_data n, lag(h.new_data) over w truoc, lead(h.id) over w sau
               from public.audit_log h where h.table_name = %1$L window w as (partition by h.row_key order by h.id))
           select
             -- lần ghi cuối trong nhật ký phải đúng bằng dòng đang có; mất dòng là lỗi
@@ -453,13 +507,13 @@ begin
             -- lần sửa: nối tiếp lần ghi trước, chỉ đổi cột được phép
             + (select count(*) from nk
                 where nk.action = 'update' and (nk.n ->> %2$L) %3$s
-                  and ((nk.o - case when nk.o ->> %4$L is distinct from $1 then $3 else $2 end) <> (nk.n - case when nk.o ->> %4$L is distinct from $1 then $3 else $2 end)
-                       or (nk.truoc is not null
+                  and ((not (%5$s) and (nk.o - case when case when $1 is null then nk.o ->> %4$L is not null else not nk.o ->> %4$L = any ($1) end then $3 else $2 end) <> (nk.n - case when case when $1 is null then nk.o ->> %4$L is not null else not nk.o ->> %4$L = any ($1) end then $3 else $2 end))
+                       or (nk.truoc <> nk.o   -- khác chữ mới đổi kiểu để so (giờ có thể ghi ở múi giờ khác, cột có thể mới thêm)
                            and jsonb_populate_record(jsonb_populate_record(null::public.%1$I, nk.o), nk.truoc) is distinct from jsonb_populate_record(null::public.%1$I, nk.o)))),
             -- dòng không có nhật ký lúc tạo: không biết số ban đầu
             (select count(*) from public.%1$I r where r.%2$I %3$s
                 and not exists (select 1 from nk where nk.row_key = r.id::text and nk.action = 'insert'))
-          $q$, bg.bang, bg.cot_loc, bg.loc, bg.chot) into n2, n3 using bg.mo, bg.truoc_chot, bg.sau_chot;
+          $q$, bg.bang, bg.cot_loc, bg.loc, bg.chot, bg.tru) into n2, n3 using bg.mo, bg.truoc_chot, bg.sau_chot;
         n := n + n2; thieu := thieu + n3;
       end loop;
 
