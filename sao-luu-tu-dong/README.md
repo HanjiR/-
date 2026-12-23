@@ -8,14 +8,15 @@ Mỗi ngày khoảng 2–3 giờ sáng (giờ Việt Nam), đoạn chạy này l
 - Không bao giờ xóa file cũ. Mỗi file của dữ liệu giả khoảng 0,6 MB.
 - Chạy lỗi thì Google tự gửi email báo lỗi cho chủ.
 - Mỗi lần sao lưu xong, Supabase ghi một dòng vào bảng `backup_log`.
+- Từ phiên bản 4 (23/12/2026, **chưa dán**): sao lưu xong hẳn rồi mới nhờ máy chủ **tự kiểm số liệu** (hàm chỉ đọc `hh86_tu_kiem`). Đạt thì chỉ ghi nhật ký chạy. Không đạt hoặc không kiểm được thì gửi email cho chính tài khoản đang chạy script, chỉ nêu điều nào và số lỗi (không tên khách, số tiền, mã đơn). Tự kiểm hỏng kiểu gì cũng không ảnh hưởng bản sao lưu.
 - Khôi phục: tải file từ Drive rồi chạy `python3 supabase/sao-luu/sao_luu.py khoi_phuc <file.json> <file.sql>`. Hai cách sao lưu dùng chung một định dạng file.
 
 ## File
 
 | File | Nội dung |
 |---|---|
-| `Code.gs` | Đoạn chạy: `saoLuuHangNgay` (sao lưu), `caiLichHangNgay` (đặt lịch, chạy một lần) |
-| `appsscript.json` | Múi giờ Việt Nam; các quyền cần xin: Drive, gọi ra ngoài, đặt lịch |
+| `Code.gs` | Đoạn chạy: `saoLuuHangNgay` (sao lưu), `caiLichHangNgay` (đặt lịch, chạy một lần), `thuEmailTuKiem` (gửi email thử) |
+| `appsscript.json` | Múi giờ Việt Nam; các quyền cần xin: Drive, gọi ra ngoài, đặt lịch, xem địa chỉ email của mình, gửi email |
 
 ## Khóa
 
@@ -61,9 +62,28 @@ Không đổi khóa, không đổi lịch.
 4. Nhật ký thực thi phải có dòng dạng `Đã sao lưu: HH86-sao-luu-… · 31 bảng · … dòng · nhật ký dòng …`, **không** có số tiền.
 5. **Kiểm một lần chạy theo lịch:** sáng hôm sau mở Apps Script → **Lần thực thi** (biểu tượng danh sách bên trái): lần chạy lúc 2–3 giờ sáng của hàm `saoLuuHangNgay` phải ở trạng thái **Đã hoàn tất**, và thư mục sao lưu có thêm một file mới đúng giờ đó. Nếu báo lỗi quyền thì làm lại bước 3.
 
+## Cập nhật lên phiên bản 4: tự kiểm số liệu (23/12/2026, **chờ chủ duyệt triển khai**)
+
+**Quyền mới Google sẽ hỏi:** đúng một quyền, `https://www.googleapis.com/auth/script.send_mail`, trên màn hình ghi dạng "Gửi email thay mặt bạn". Script chỉ dùng nó để gửi email cho **chính tài khoản đang chạy script**. Quyền này không đọc được hộp thư.
+
+Không đổi khóa, không đổi lịch. Làm sau khi máy chủ đã có hàm `hh86_tu_kiem` (dán trước thì đêm nào cũng nhận email "máy chủ chưa có hàm", bản sao lưu vẫn bình thường).
+
+> ⚠️ Làm **liền một mạch từ bước 1 đến bước 4**, đừng để qua 2 giờ sáng giữa chừng. Đã dán `appsscript.json` mới mà chưa bấm Cho phép thì lần chạy theo lịch đêm đó bị Google chặn vì thiếu quyền, **đêm đó không có bản sao lưu**.
+
+1. Dán lại `Code.gs` như các bước 1–5 ở phần phiên bản 2.
+2. Dán lại `appsscript.json` như bước 2 ở phần phiên bản 3.1.
+3. Ở thanh trên cùng chọn hàm **thuEmailTuKiem**, bấm **Chạy**. Google hiện hộp cần cấp quyền: bấm **Xem lại quyền** → chọn đúng tài khoản đang chạy sao lưu → nếu có các ô tích thì **tích hết** → **Cho phép** (hoặc **Tiếp tục**).
+4. Mở hộp thư của tài khoản đó: phải có email "HH86: thử email tự kiểm" (không thấy thì xem mục Thư rác). Hàm này không gọi Supabase, không ghi file.
+5. Chọn hàm **saoLuuHangNgay**, bấm **Chạy** (tạo thêm một bản sao lưu, không sao). Nhật ký thực thi phải có **hai** dòng: `Đã sao lưu: …` và `Tự kiểm số liệu: đạt (A1, A2, A4, A5, A8, A11, A12).`
+6. Sáng hôm sau xem **Lần thực thi**: lần chạy 2–3 giờ sáng phải **Đã hoàn tất**.
+
+**Khi nhận email tự kiểm:** bản sao lưu đêm đó đã xong. Chưa sửa gì trên app, chuyển nguyên email cho trợ lý. Nếu tự kiểm có việc cần xem mà email không gửi được, lần chạy sẽ hiện lỗi "BẢN SAO LƯU ĐÃ LƯU XONG. Tự kiểm…" để Google tự gửi thư báo lỗi; bản sao lưu đêm đó vẫn đủ.
+
+**Quay lại phiên bản cũ:** dán lại `Code.gs` và `appsscript.json` của commit `222c56e`.
+
 ### Bài thử
 
-- Tự động (trong repo, không cần Google): `node scripts/kiem_sao_luu_rieng_tu.mjs`. Chạy `Code.gs` với Drive và Supabase giả: 8 kiểu thư mục bị chia sẻ (người xem, người sửa, công khai, ai có đường link, trong tổ chức, thư mục của người khác, Drive dùng chung, kết hợp) và một thư mục riêng tư; mỗi kiểu bị chia sẻ phải dừng, không ghi file, không ghi `backup_log`, báo lỗi không lộ email người được chia sẻ; nhật ký chạy không có số tiền; Supabase trả lỗi kèm số tiền hay email thì báo lỗi không chứa chúng; `appsscript.json` có quyền `userinfo.email`.
+- Tự động (trong repo, không cần Google): `node scripts/kiem_sao_luu_rieng_tu.mjs`. Chạy `Code.gs` với Drive và Supabase giả: 8 kiểu thư mục bị chia sẻ (người xem, người sửa, công khai, ai có đường link, trong tổ chức, thư mục của người khác, Drive dùng chung, kết hợp) và một thư mục riêng tư; mỗi kiểu bị chia sẻ phải dừng, không ghi file, không ghi `backup_log`, báo lỗi không lộ email người được chia sẻ; nhật ký chạy không có số tiền; Supabase trả lỗi kèm số tiền hay email thì báo lỗi không chứa chúng; `appsscript.json` có quyền `userinfo.email`. Từ 23/12/2026 thêm phần tự kiểm: đạt, không đạt, và 11 kiểu hỏng (chưa có hàm, lỗi 500, quá giờ, mất mạng, trả về sai dạng…): bản sao lưu luôn lưu đủ, không bao giờ ghi nhầm là đạt, không lọt số tiền hay email.
 - Kiểm tay chốt chia sẻ trên Google.
 
   > ⚠️ **Tuyệt đối không đổi quyền chia sẻ của thư mục "HH86 – Sao lưu (riêng tư)" đang chứa bản sao lưu thật**, kể cả "thử một chút rồi tắt": trong lúc bật, file sao lưu có thể bị mở hoặc bị lập chỉ mục. Chỉ thử trên **một dự án Apps Script thử riêng** và **một thư mục trống** như dưới đây. Dự án thử **không cần và không được dán khóa Supabase**.
