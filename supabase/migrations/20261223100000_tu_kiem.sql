@@ -486,7 +486,8 @@ begin
           ('A1', 'receivables', 'voided_at', null::text[], no_doi || array['voided_at', 'voided_by', 'voided_reversal_id'], no_doi, 'source_kind', '<> ''opening''', 'false'),
           ('A12', 'receivables', 'voided_at', null, no_doi || array['voided_at', 'voided_by', 'void_reason'], no_doi, 'source_kind', '= ''opening''', 'false'),
           ('A1', 'return_shippings', 'voided_at', null, array['voided_at', 'voided_by', 'void_reason'], '{}', 'id', 'is not null', 'false'),
-          ('A1', 'order_adjustments', 'status', array['pending'], array['status', 'approved_by', 'approved_at', 'goods_change', 'surcharge_change'], '{}', 'kind', '= ''price_change''', 'false'),
+          -- đổi giá: số tiền là số người nhập, lúc duyệt máy chủ giữ nguyên, chỉ tính lại thu thêm. Loại khác lúc duyệt tính lại cả tiền hàng (dòng LAI ở dưới).
+          ('A1', 'order_adjustments', 'status', array['pending'], array['status', 'approved_by', 'approved_at', 'surcharge_change'], '{}', 'kind', '= ''price_change''', 'false'),
           ('A2', 'payments', 'status', array['pending'], array['status', 'confirmed_by', 'confirmed_at', 'note'], '{}', 'id', 'is not null', 'false'),
           ('A2', 'payment_allocations', 'id', null, '{}', '{}', 'id', 'is not null', 'false'),
           ('A2', 'credit_releases', 'id', null, '{}', '{}', 'id', 'is not null', 'false'),

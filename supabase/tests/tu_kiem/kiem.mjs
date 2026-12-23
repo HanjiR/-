@@ -227,6 +227,17 @@ hong("5. dòng đã bỏ mà mất nối", "A1", "update public.returned_goods s
 dung("5. hàng hỏng khách chịu, HH86 chịu, bán lại được, bỏ dòng khách chịu, đều qua đúng đường", `${TRA2} ${CHU} insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition, payer) values (t.x(252), t.o(10), t.l(10), t.x(250), 0.1, 'discard', 'customer'), (t.x(253), t.o(10), t.l(10), t.x(250), 0.1, 'discard', 'shop'), (t.x(254), t.o(10), t.l(10), t.x(250), 0.1, 'discard', 'customer');
   insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition) values (t.x(255), t.o(10), t.l(10), t.x(250), 0.1, 'resell'); update public.returned_goods set void_reason = 'Ghi nhầm (giả)' where id = t.x(254); reset role;`);
 
+const DOI_GIA = `insert into public.order_adjustments (id, order_line_id, kind, goods_change, reason, status) values (t.x(230), t.l(10), 'price_change', -30000, 'Đổi giá (giả)', 'pending');`, DUYET = "update public.order_adjustments set status = 'approved' where id = t.x(230);";
+const SUA_CHO = "alter table public.order_adjustments disable trigger c_guard; update public.order_adjustments set goods_change = -5000 where id = t.x(230); alter table public.order_adjustments enable trigger c_guard;";
+trai("1. đổi giá đang chờ duyệt bị sửa số tiền, rồi duyệt", "A1", `${DOI_GIA} ${SUA_CHO} ${CHU} ${DUYET} reset role;`);
+trai("1. sửa số tiền ngay trong lần duyệt", "A1", `${DOI_GIA} alter table public.order_adjustments disable trigger c_guard; update public.order_adjustments set goods_change = -5000, status = 'approved', approved_at = now() where id = t.x(230);`);
+trai("1. đổi giá đang chờ duyệt bị sửa số tiền, chưa duyệt", "A1", `${DOI_GIA} ${SUA_CHO}`);
+dung("1. đổi giá chờ duyệt rồi duyệt, trong lúc chờ đơn có trả hàng (thu thêm tính lại)", `${DOI_GIA} ${CHU} select public.hh86_ghi_tra_hang(t.x(231), t.l(10), 0.3, 'Lý do giả', 'other', 'approved', null); ${DUYET} reset role;`);
+dung("1. trả hàng, ghi thêm, đổi giá tăng cùng chờ duyệt rồi duyệt lần lượt", `insert into public.order_adjustments (id, order_line_id, kind, goods_change, reason, status) values (t.x(230), t.l(10), 'price_change', 30000, 'Đổi giá (giả)', 'pending');
+  insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values (t.x(232), t.l(10), 'return', 'T-1', 100000, -0.3, 'Trả (giả)', 'pending'), (t.x(233), t.l(10), 'entry_fix', 'T-1', 100000, 0.7, 'Ghi thêm (giả)', 'pending');
+  ${CHU} update public.order_adjustments set status = 'approved' where id = t.x(232); ${DUYET} update public.order_adjustments set status = 'approved' where id = t.x(233); reset role;`);
+dung("1. đổi giá chờ duyệt rồi từ chối", `${DOI_GIA} ${CHU} update public.order_adjustments set status = 'rejected' where id = t.x(230); reset role;`);
+
 console.log("== Tự phá từng cột của từng dòng: bốn bảng tiền và mọi bảng lãi tháng đọc");
 { let tong = 0; const r = await Promise.all(["receivables", "payments", "payment_allocations", "return_shippings",
     "orders", "order_lines", "order_line_costs", "order_adjustments", "order_expenses", "monthly_expenses", "month_closes", "product_costs", "expense_categories", "returned_goods", "delivery_reversals"].map(b => new Promise(xong => {
