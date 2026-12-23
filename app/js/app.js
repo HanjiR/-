@@ -4357,7 +4357,7 @@
     $("expense-block").hidden = !isOwner();
     if (isOwner()) renderOrderExpenses();
     if (document.activeElement !== $("order-discount")) $("order-discount").value = o.discount ? o.discount : "";
-    if (o.delivered) o.deliveryDate = D.today;   // đơn mở từ hôm trước: giao ngay là giao hôm nay
+    orderDay();
     $("delivery-date").disabled = o.delivered;
     $("delivery-date").value = o.deliveryDate;
     $("delivery-place").value = o.deliveryPlace;
@@ -4367,8 +4367,17 @@
     renderTotals();
   }
 
+  // Đơn "đã giao ngay" mở từ hôm trước: ngày giao là hôm nay. Đổi luôn số đang giữ và ô đang hiện, để ngày giao, hạn trả trên màn đúng là số sẽ lưu
+  // (Codex 7334225 mục 8). Trả về true nếu vừa đổi. Đơn đang lưu hoặc đã khóa thì giữ nguyên như lúc bấm Lưu.
+  function orderDay() {
+    const o = state.order;
+    if (!o || !o.delivered || state.busy || o.locked || o.deliveryDate === D.today) return false;
+    o.deliveryDate = D.today; $("delivery-date").value = o.deliveryDate;
+    return true;
+  }
   function renderTotals() {
     if (!D || !state.order) return;   // đã rời phiên trong lúc đang lưu đơn
+    orderDay();
     const o = state.order, c = findCustomer(o.customerId);
     const tt = L.totals(D, o);
     if (document.activeElement !== $("surcharge-rate")) $("surcharge-rate").value = tt.bp / 100;
@@ -4515,6 +4524,11 @@
     const live = state.order, c = findCustomer(live.customerId);
     if (!c || !live.lines.some(l => l.qty > 0) || state.busy || live.locked) return;
     if (moneyStop($("screen-order"))) return;   // ô tiền có chữ không ra số nguyên: báo tại ô, không ghi gì
+    // Vừa sang ngày mới: màn còn hiện ngày giao, hạn trả của hôm trước. Hiện số mới, chưa lưu, để người dùng xem lại rồi bấm Lưu.
+    if (orderDay()) {
+      renderTotals();
+      $("save-error").textContent = t("order.dayMoved", { date: fmtDate(live.deliveryDate) }); $("save-error").hidden = false; return;
+    }
     // Codex 27d793e..70a3fe3 lỗi 2: chụp TOÀN BỘ nội dung đơn lúc bấm Lưu (khách, dòng hàng, chiết khấu, khoản trả ngay, chi phí);
     // mọi bước sau chỉ dùng bản chụp này, sửa ô trong lúc chờ không lọt vào lần ghi. live chỉ dùng để biết người dùng còn ở đơn này
     // không và để khóa đúng đơn này.
@@ -4546,7 +4560,7 @@
     let created = null, saved = null, payErr = null, payPending = false, paidAmount = 0;
     const w = beginWrite(), lan = sent("don:" + id, t("late.what.save"), o.reqId);
     try {
-      const head = { id, customer_id: c.id, req_id: o.reqId, delivery_on: (delivered ? D.today : o.deliveryDate) || null,
+      const head = { id, customer_id: c.id, req_id: o.reqId, delivery_on: o.deliveryDate || null,
         delivery_place: o.deliveryPlace || null, shipping_payer: o.shippingPayer };
       if (o.shippingPayer === "shop" && o.shippingCost !== null) head.shipping_cost = o.shippingCost;
       if (tt.source === "order") head.surcharge_bp = tt.bp;
@@ -6369,7 +6383,7 @@
     window.addEventListener("storage", onPendingChange);
     window.addEventListener("focus", () => { recheckSession(); recheckRole(); });
     window.addEventListener("pageshow", () => { recheckSession(); recheckRole(); });
-    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { recheckSession(); recheckRole(); } });
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { recheckSession(); recheckRole(); if (D && orderDay()) renderTotals(); } });
     // Hết phiên hoặc tab khác đăng nhập tài khoản khác: tải lại trang, không để dữ liệu của phiên cũ trên màn hình.
     sb.auth.onAuthStateChange((event, session) => {
       if (!entered) return;

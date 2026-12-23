@@ -264,6 +264,19 @@ async function moMan(browser, may, w = 390, h = 844) {
       ok(`… (${ten}): báo trên thanh, ghi rõ tuần nào`, thanh.includes(tuanA) && (hongLuu ? /Chưa lưu được/ : /Đã lưu/).test(thanh) && !XAU.test(thanh), thanh); ok(`… (${ten}): số đang nhập ở tuần đang mở còn nguyên, lưu được`, /123\.?456/.test(await p.inputValue("#rc-transfer")) && await p.isEnabled("#rc-save"));
       ok("Không lỗi trang (mục 7)", !p.loi.length, p.loi); await p.close(); }
 
+    // Mục 8: đơn nhập dở từ hôm trước. Ngày giao, hạn trả trên màn lúc bấm Lưu phải đúng là ngày gửi đi.
+    { const m = { role: "owner", han: 3 * 86400 }, p = await moMan(browser, m), gui = [], vn = d => d.split("-").reverse().join("/"), mai = ad(today, 1);
+      await p.route("**/rest/v1/orders*", rt => { if (rt.request().method() !== "POST") return rt.fallback(); gui.push(rt.request().postDataJSON()); return rt.fulfill({ status: 400, json: { message: "máy chủ giả từ chối" } }); });
+      const man = async () => [await p.inputValue("#delivery-date"), (await p.chu("#totals .due")).match(/\d\d\/\d\d\/\d{4}/)[0]];
+      await p.click('.tab[data-screen="order"]'); await p.click("#pick-customer"); await p.click('[data-pick="c1"]'); await p.click('[data-sku="SP01"]'); await p.check("#delivered-now"); const m0 = await man();
+      await p.clock.setFixedTime(new Date(`${mai}T01:00:00Z`)); const m1 = await man(); await p.click("#save-order"); await p.waitForTimeout(400);
+      ok("Mục 8: qua nửa đêm, bấm Lưu: không gửi ngày khác với ngày đang hiện", m0[0] === today && gui.every(x => x.delivery_on === m1[0]), [m0, m1, gui.map(x => x.delivery_on)]); const m2 = await man();
+      ok("… màn đổi sang ngày mới, hạn trả tính lại, báo rõ là chưa lưu", !gui.length && m2[0] === mai && m2[1] !== m0[1] && m2[1] === vn(ad(m0[1].split("/").reverse().join("-"), 1)) && /ngày mới/.test(await p.locator("#save-error").innerText()), [m2, await p.locator("#save-error").innerText()]);
+      const n8 = gui.length; await p.click("#save-order"); for (let i = 0; i < 60 && gui.length === n8; i++) await p.waitForTimeout(50); ok("… bấm Lưu lần nữa: gửi đúng ngày đang hiện", gui.length === 1 && gui[0].delivery_on === mai, gui.map(x => x.delivery_on));
+      const kia = ad(today, 2); await p.waitForFunction(() => !document.getElementById("save-order").disabled); await p.clock.setFixedTime(new Date(`${kia}T01:00:00Z`)); await p.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))); await p.waitForTimeout(200); ok("… mở lại app sau một đêm: ngày và hạn trả tự đổi", (await man())[0] === kia, await man());
+      await p.uncheck("#delivered-now"); const h8 = await p.inputValue("#delivery-date"); await p.clock.setFixedTime(new Date(`${ad(today, 3)}T01:00:00Z`)); await p.click("#save-order"); for (let i = 0; i < 60 && gui.length === 1; i++) await p.waitForTimeout(50); ok("… đơn hẹn ngày giao: giữ nguyên ngày đã chọn", gui.length === 2 && gui[1].delivery_on === h8, [h8, gui.map(x => x.delivery_on)]);
+      ok("Không lỗi trang (mục 8)", !p.loi.length, p.loi); await p.close(); }
+
     // ---------- 4. Vai khác, máy tính ----------
     { const m = { role: "accountant" }, p = await moMan(browser, m); await p.vao(); ok("Kế toán: xem được, không có nút ghi", await p.co("[data-nc-viewonly]") && await p.co("[data-nc-sel]") && !await p.co("[data-nc-open]")); await p.chon("Xưởng giả Hai");
       ok("Kế toán: trong sổ cũng không có nút ghi", !await p.co("[data-nc-open]") && !await p.co("[data-nc-void]") && await p.co("[data-nc-row]")); await p.khop("Kế toán xem"); ok("Không lỗi trang (kế toán)", !p.loi.length, p.loi); await p.close(); }
