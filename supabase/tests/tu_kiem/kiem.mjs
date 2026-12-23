@@ -238,6 +238,14 @@ dung("1. trả hàng, ghi thêm, đổi giá tăng cùng chờ duyệt rồi duy
   ${CHU} update public.order_adjustments set status = 'approved' where id = t.x(232); ${DUYET} update public.order_adjustments set status = 'approved' where id = t.x(233); reset role;`);
 dung("1. đổi giá chờ duyệt rồi từ chối", `${DOI_GIA} ${CHU} update public.order_adjustments set status = 'rejected' where id = t.x(230); reset role;`);
 
+const GV = "(select id from public.order_line_costs where adjustment_id is not null)";
+trai("3. giá vốn của điều chỉnh ghi vào dòng của đơn khác", "LAI", "insert into public.order_line_costs (order_line_id, sku, unit_cost, source, kind, adjustment_id) select t.l(1), sku, 1, 'owner', 'adjustment', adjustment_id from public.order_line_costs where adjustment_id is not null;");
+hong("3. giá vốn của điều chỉnh bị chuyển sang dòng của đơn khác", "LAI", `update public.order_line_costs set order_line_id = t.l(1) where id = ${GV};`);
+hong("3. giá vốn của điều chỉnh ghi sai sản phẩm", "LAI", `update public.order_line_costs set sku = 'T-1' where id = ${GV};`);
+hong("3. giá vốn gắn vào điều chỉnh không thêm hàng", "LAI", `update public.order_line_costs c set adjustment_id = a.id, order_line_id = a.order_line_id, sku = a.sku from public.order_adjustments a where a.id = t.x(100) and c.id = ${GV};`);
+dung("3. giao nhầm sang sản phẩm khác còn chờ duyệt (đã có giá vốn), và đã duyệt", `insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values (t.x(234), t.l(1), 'wrong_item', 'T-2', 95000, 0.2, 'Giao nhầm (giả)', 'pending');
+  ${CHU} insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values (t.x(235), t.l(3), 'wrong_item', 'T-2', 95000, 0.2, 'Giao nhầm (giả)', 'approved'); reset role;`);
+
 console.log("== Tự phá từng cột của từng dòng: bốn bảng tiền và mọi bảng lãi tháng đọc");
 { let tong = 0; const r = await Promise.all(["receivables", "payments", "payment_allocations", "return_shippings",
     "orders", "order_lines", "order_line_costs", "order_adjustments", "order_expenses", "monthly_expenses", "month_closes", "product_costs", "expense_categories", "returned_goods", "delivery_reversals"].map(b => new Promise(xong => {

@@ -475,6 +475,10 @@ begin
           -- ngày giao (tháng tính lãi) phải đúng bằng ngày phát sinh của khoản nợ đơn đó
           + (select count(*) from public.orders o join public.receivables r on r.order_id = o.id and r.source_kind = 'order' and r.voided_at is null
               where o.status = 'delivered' and r.arisen_on <> coalesce(o.delivery_on, (o.delivered_at at time zone 'Asia/Ho_Chi_Minh')::date))
+          -- giá vốn của dòng điều chỉnh: đúng dòng hàng, đúng sản phẩm của điều chỉnh thêm hàng đó
+          + (select count(*) from public.order_line_costs c left join public.order_adjustments x on x.id = c.adjustment_id
+              where c.adjustment_id is not null
+                and (x.id is null or (x.order_line_id, x.sku) is distinct from (c.order_line_id, c.sku) or x.kind not in ('entry_fix', 'wrong_item') or x.qty_change <= 0))
           into n;
       end case;
 
