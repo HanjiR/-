@@ -1484,6 +1484,7 @@
       D = N;
       if (staleData) { staleData = false; document.body.classList.remove("stale-data"); }
       $("data-error").hidden = true;
+      syncOrder();
       renderFilters(); renderCustomers(); refreshSheet(); endReconcile(); checkMoved(); renderTabCounts();
       keepFocus(() => {
         if (state.screen === "today") renderToday();
@@ -4327,14 +4328,42 @@
     o.rateOverrideBp = null;
     o.lines.forEach(l => {
       if (l.source !== "manual") Object.assign(l, L.priceFor(D, c, l.sku));
-      if (isOwner() && !l.costTouched) Object.assign(l, L.costFor(D, c, l.sku));
+      if (isOwner() && !l.costTouched) { Object.assign(l, L.costFor(D, c, l.sku)); l.noteTouched = false; }
     });
+  }
+  // Số liệu nền vừa tải lại mà đang có đơn nhập dở (Codex a073733..dbd7a88 lỗi 2, SAI LÃI): giá vốn chủ chưa tự sửa thì theo số mới, đúng như
+  // máy chủ sẽ tự điền khi lưu. Giá bán, chi phí, ghi chú chủ đã gõ và ô đang gõ dở giữ nguyên. Đơn đang lưu hoặc đã khóa thì không đụng.
+  let savingOrder = null;
+  function syncOrder() {
+    const o = state.order;
+    if (!o || o.locked || o === savingOrder) return;
+    const c = findCustomer(o.customerId);
+    if (isOwner()) o.lines.forEach(l => {
+      if (l.costTouched) return;
+      const note = l.costNote; Object.assign(l, L.costFor(D, c, l.sku)); if (l.noteTouched) l.costNote = note;
+    });
+    if (state.screen === "order") keepFocus(() => renderOrder(true));
   }
   const stepOf = sku => productOf(sku).unit === "piece" ? 1 : 0.5;
 
   // Giá vốn trong đơn thu gọn một dòng, bấm mới mở để sửa. Chỉ là cách hiện: giá vốn, ghi chú vẫn nằm trong dòng đơn và gửi đi như cũ.
   const costOpen = new WeakSet();   // các dòng đơn đang mở ô giá vốn
-  function renderOrder() {
+  // keep: vẽ lại do số liệu nền đổi, không phải do người dùng bấm: dòng hàng có ô đang gõ thì chỉ thay phần giá vốn, không thay ô đang gõ.
+  function setOrderLines(html, keep) {
+    const box = $("order-lines"), a = document.activeElement, li = keep && a && a.matches("input") ? a.closest("#order-lines > li") : null;
+    if (!li) { box.innerHTML = html; return; }
+    const tmp = document.createElement("ul"); tmp.innerHTML = html;
+    [...tmp.children].forEach((n, i) => {
+      const old = box.children[i];
+      if (old !== li) return void box.replaceChild(n, old);
+      [".cost-head", ".cost-source"].forEach(k => { if (old.querySelector(k)) old.querySelector(k).replaceWith(n.querySelector(k)); });
+      ["[data-cost]", "[data-cnote]"].forEach(k => {
+        const x = old.querySelector(k), v = n.querySelector(k);
+        if (x && x.value === x.defaultValue) { x.defaultValue = v.defaultValue; x.value = v.defaultValue; }   // chưa gõ gì vào ô này
+      });
+    });
+  }
+  function renderOrder(keep) {
     if (!state.order) newOrder(null);
     const o = state.order, c = findCustomer(o.customerId);
     o.lines.forEach(l => { if (heldText(l, "cost")) costOpen.add(l); });   // giá vốn đang sai thì không thu gọn được
@@ -4350,7 +4379,7 @@
       return `<button type="button" class="product-btn${inOrder ? " in-order" : ""}" data-sku="${esc(p.sku)}">${esc(p.name)}<small>${sub}</small></button>`;
     }).join("");
 
-    $("order-lines").innerHTML = o.lines.length ? o.lines.map((l, i) => {
+    setOrderLines(o.lines.length ? o.lines.map((l, i) => {
       const p = productOf(l.sku), step = stepOf(l.sku);
       const src = l.source === "promised" || l.source === "remembered" ? t("order.priceSource." + l.source, { date: l.date ? fmtDate(l.date) : t("common.na") })
         : l.source === "group" ? t(c && c.group === L.RETAIL_GROUP ? "order.priceSource.retail" : "order.priceSource.wholesale") : t("order.priceSource." + l.source);
@@ -4375,7 +4404,7 @@
           <div class="small cost-source${l.costSource === "customer" ? " promised" : ""}">${esc(costSourceText(l.costTouched ? "edited" : l.costSource, l.costDate))}</div>
           <input type="text" class="cost-note" maxlength="500" value="${esc(l.costNote || "")}" data-cnote="${i}" placeholder="${esc(t("cost.notePh"))}" aria-label="${esc(t("cost.notePh"))}"></div></div>` : ""}
       </li>`;
-    }).join("") : `<li class="muted small">${t("order.noLines")}</li>`;
+    }).join("") : `<li class="muted small">${t("order.noLines")}</li>`, keep === true);
     $("order-lines").querySelectorAll("[data-price], [data-cost]").forEach(moneyField);
 
     $("delivered-now").checked = o.delivered;
@@ -4389,7 +4418,7 @@
     if (isOwner()) renderOrderExpenses();
     if (document.activeElement !== $("order-discount")) $("order-discount").value = o.discount ? o.discount : "";
     $("delivery-date").disabled = o.delivered;
-    $("delivery-date").value = o.deliveryDate;
+    if (!(keep === true && document.activeElement === $("delivery-date"))) $("delivery-date").value = o.deliveryDate;
     $("delivery-place").value = o.deliveryPlace;
     $("shipping-payer").value = o.shippingPayer;
     $("shipping-cost-row").hidden = o.shippingPayer !== "shop";
@@ -4612,7 +4641,7 @@
     if (typed === false) return;
     if (typed) return expAskShow(typed);
     const creditBefore = c.credit || 0;
-    state.busy = true;
+    state.busy = true; savingOrder = live;
     orderFormLock(true);
     $("save-error").hidden = true;
     $("save-order").disabled = true;
@@ -4645,9 +4674,11 @@
         await step(w, t("step.dupOk"), sb.from("orders").update({ dup_ok: true }).eq("id", id).select("id").single());
         await step(w, t("step.orderLines"), sb.from("order_lines").insert(lineRows).select("id"));
       }
-      // Chủ: máy chủ đã tự điền giá vốn (riêng của khách hoặc của sản phẩm). Dòng nào chủ chỉnh khác đi (hoặc ghi chú nguyên liệu) thì ghi thêm.
+      // Chủ: máy chủ đã tự điền giá vốn (riêng của khách hoặc của sản phẩm). Chỉ dòng chủ TỰ SỬA giá vốn hoặc ghi chú mới ghi thêm. Không bao giờ ghi
+      // vì số app tự điền khác số vừa tải về: dòng ghi thêm thành giá vốn riêng của khách, sai cả các đơn sau (Codex a073733..dbd7a88 lỗi 2).
       if (isOwner()) {
         const costRows = lines.map((l, i) => {
+          if (!l.costTouched && !l.noteTouched) return null;
           const auto = L.costFor(D, c, l.sku), note = (l.costNote || "").trim();
           if (l.cost === null || l.cost === undefined) return null;
           if (l.cost === auto.cost && note === (auto.costNote || "")) return null;
@@ -4728,12 +4759,13 @@
       $("save-error").hidden = false;
     } finally {
       // Codex 3f471f7 mục 2: ghi được thì giữ khóa nút "Lưu đơn" đến khi tải lại xong (tránh bấm lưu lần nữa trên số cũ).
-      if (!saved && D) { state.busy = false; orderFormLock(false); $("save-order").textContent = t("order.save"); renderTotals(); }
+      if (!saved) savingOrder = null;
+      if (!saved && D) { state.busy = false; syncOrder(); orderFormLock(false); $("save-order").textContent = t("order.save"); renderTotals(); }
     }
     if (!saved) return;
     let fresh;
     try { fresh = await reloadAll(); }
-    finally { if (D) { state.busy = false; orderFormLock(false); $("save-order").textContent = t("order.save"); renderTotals(); } }
+    finally { savingOrder = null; if (D) { state.busy = false; orderFormLock(false); $("save-order").textContent = t("order.save"); renderTotals(); } }
     if (!D) return;   // đã rời phiên
     showSaved(saved, tt, { id, delivered, deliveryDate: o.deliveryDate, paidNow, payErr, payPending, paidAmount, creditBefore, customerId: c.id, name: c.name, live, fresh, lan });
   }
@@ -6037,7 +6069,7 @@
         const l = o.lines[+e.target.dataset.cost], v = e.target.value.trim();
         l.cost = v === "" ? null : Math.max(0, Math.round(Number(v) || 0)); l.costTouched = true;
       }
-      if (e.target.dataset.cnote !== undefined) { o.lines[+e.target.dataset.cnote].costNote = e.target.value; return; }
+      if (e.target.dataset.cnote !== undefined) { const l = o.lines[+e.target.dataset.cnote]; l.costNote = e.target.value; l.noteTouched = true; return; }
       setTimeout(renderOrder, 0);
     });
     $("delivery-date").addEventListener("change", e => { state.order.deliveryDate = e.target.value; renderTotals(); });
