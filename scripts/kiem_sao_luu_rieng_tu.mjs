@@ -144,6 +144,11 @@ const HONG = {
   "ghi đạt nhưng thiếu điều A11": () => { const j = JSON.parse(tuKiem()); delete j.dieu.A11; return { code: 200, text: JSON.stringify(j) }; },
   "ghi đạt nhưng số lỗi là chữ": () => { const j = JSON.parse(tuKiem()); j.dieu.A2.so_loi = "test@example.com 12500000"; return { code: 200, text: JSON.stringify(j) }; },
   "ghi đạt nhưng số lỗi khác 0": () => { const j = JSON.parse(tuKiem()); j.dieu.A2.so_loi = 4; return { code: 200, text: JSON.stringify(j) }; },
+  "phiên bản lạ, mọi điều đạt": () => ({ code: 200, text: tuKiem().replace('"phien_ban":1', '"phien_ban":2') }),
+  "phiên bản là chữ": () => ({ code: 200, text: tuKiem().replace('"phien_ban":1', '"phien_ban":"1"') }),
+  "không có phiên bản": () => ({ code: 200, text: tuKiem().replace('"phien_ban":1,', "") }),
+  "có thêm điều lạ không đạt, kết quả chung vẫn ghi đạt": () => { const j = JSON.parse(tuKiem()); j.dieu["A13 test@example.com 12500000"] = { ket_qua: "khong_dat", so_loi: 9 }; return { code: 200, text: JSON.stringify(j) }; },
+  "có thêm điều lạ tên toString": () => { const j = JSON.parse(tuKiem()); j.dieu.toString = { ket_qua: "dat", so_loi: 0 }; return { code: 200, text: JSON.stringify(j) }; },
   "từng điều đạt nhưng kết quả chung không đạt": () => ({ code: 200, text: tuKiem({}, "khong_dat") }),
 };
 for (const [ten, f] of Object.entries(HONG)) {
@@ -151,6 +156,11 @@ for (const [ten, f] of Object.entries(HONG)) {
   ok(`Tự kiểm hỏng (${ten}): bản sao lưu vẫn lưu đủ, không báo lỗi chạy`, !r.err && XONG(r), r);
   ok(`Tự kiểm hỏng (${ten}): email "không kiểm được", không bao giờ ghi đạt`, r.mails.length === 1 && /không kiểm được|Không kiểm được|Kết quả tự kiểm/.test(m.body) && !/Tự kiểm số liệu: đạt/.test(chu), r.mails);
   ok(`Tự kiểm hỏng (${ten}): không lọt số tiền, email lạ, địa chỉ máy chủ`, !LEAK.test(chu) && !/supabase\.co/.test(chu), chu);
+}
+for (const ma of ["HH86_KHACH_NGUYEN_VAN_GIA", "HH86_NOT_ALLOWED_KHACH_GIA", "HH86_NOT_ALLOWEDx12500000"]) {
+  const loi = () => ({ code: 400, text: JSON.stringify({ code: "P0001", message: ma }) });
+  const r1 = run(priv, tk(loi)), r2 = run(priv, url => /xuat$/.test(url) ? loi() : null);
+  ok(`Mã lạ ${ma}: không in ra email, nhật ký, báo lỗi; vẫn giữ P0001`, !/HH86_[A-Z]/.test(r1.mails.map(m => m.body).join() + r1.logs.join() + r2.err) && /P0001/.test(r1.mails[0]?.body || "") && /P0001/.test(r2.err || ""), [r1.mails, r2.err]);
 }
 ok("Chưa có hàm: email nói rõ", /máy chủ chưa có hàm hh86_tu_kiem/.test(run(priv, tk(HONG["máy chủ chưa có hàm"])).mails[0]?.body || ""));
 const t3 = run(priv, tk(() => ({ code: 200, text: tuKiem({ A2: 1 }) })), null, { noMail: true });

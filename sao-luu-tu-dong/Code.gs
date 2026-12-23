@@ -58,15 +58,18 @@ function goiHam_(cfg, ten, thamSo) {
   return r.getContentText();
 }
 
-/** Lấy mã lỗi từ phản hồi lỗi của Supabase, chỉ giữ những mã đúng dạng (ví dụ P0001, 42501, PGRST301, HH86_NOT_ALLOWED). */
+// Các mã HH86_ mà ba hàm script này gọi có thể trả về. Mã khác thì không chép ra báo lỗi hay email (23/12/2026, Codex soát 222c56e..041c01e).
+var MA_HH86 = ['HH86_NOT_ALLOWED', 'HH86_NO_DELETE'];
+
+/** Lấy mã lỗi từ phản hồi lỗi của Supabase, chỉ giữ mã đúng dạng (ví dụ P0001, 42501, PGRST301) và mã HH86_ có trong danh sách trên. */
 function maLoi_(text) {
   var out = [];
   try {
     var j = JSON.parse(text);
     var c = j && typeof j.code === 'string' ? j.code : '';
     if (/^(?:[0-9A-Z]{5}|PGRST[0-9]{3})$/.test(c)) out.push(c);
-    var m = j && typeof j.message === 'string' ? j.message.match(/HH86_[A-Z_]{1,40}/) : null;
-    if (m) out.push(m[0]);
+    var m = j && typeof j.message === 'string' ? j.message.match(/HH86_\w+/) : null;
+    if (m && MA_HH86.indexOf(m[0]) >= 0) out.push(m[0]);
   } catch (e) { /* không phải JSON: không lấy gì */ }
   return out.join(', ');
 }
@@ -191,11 +194,16 @@ function tuKiemSauSaoLuu_(cfg) {
   }
 }
 
-/** Đọc kết quả tự kiểm. Sai dạng, thiếu điều, hoặc kết quả chung không khớp từng điều thì báo lỗi (thành "không kiểm được"). */
+/** Đọc kết quả tự kiểm. Sai dạng, phiên bản lạ, có điều lạ, thiếu điều, hoặc kết quả chung không khớp từng điều thì báo lỗi (thành "không kiểm được"). */
 function docTuKiem_(text) {
   var d = null;
   try { d = JSON.parse(text); } catch (e) { /* xử lý ở dưới */ }
   if (!d || typeof d !== 'object' || !d.dieu || typeof d.dieu !== 'object') throw new Error('Kết quả tự kiểm không đọc được.');
+  // Máy chủ đổi cách trả kết quả mà script chưa cập nhật: không đoán, không chép tên lạ ra email.
+  if (d.phien_ban !== 1) throw new Error('Kết quả tự kiểm là phiên bản script này chưa biết.');
+  if (Object.keys(d.dieu).some(function (ma) { return !Object.prototype.hasOwnProperty.call(DIEU_TU_KIEM, ma); })) {
+    throw new Error('Kết quả tự kiểm có điều script này chưa biết.');
+  }
   var dong = [];
   Object.keys(DIEU_TU_KIEM).forEach(function (ma) {
     var x = d.dieu[ma], ten = ma + ' (' + DIEU_TU_KIEM[ma] + ')';
