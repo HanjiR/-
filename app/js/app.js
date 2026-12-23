@@ -744,7 +744,7 @@
   const older = (slot, w) => !!w && (redone(w) || !!(slot.notice && slot.by && (slot.by.w ? slot.by.w.no : slot.by.no) > w.no));
   function renderLate() {
     $("late").hidden = !lateList.length;
-    $("late").innerHTML = lateList.map((x, i) => `<div class="late-row"><p>${pastOnly(x.w) ? "" : `<span class="late-at">${esc(x.at)}</span> `}<b>${esc(t(x.w && x.w.ncc ? "late.whoNcc" : "late.who", { name: x.name }))}</b> ${esc(sentText(x.w, x.msg))}</p>
+    $("late").innerHTML = lateList.map((x, i) => `<div class="late-row"><p>${pastOnly(x.w) ? "" : `<span class="late-at">${esc(x.at)}</span> `}<b>${esc(t(x.w && x.w.recon ? "late.whoRecon" : x.w && x.w.ncc ? "late.whoNcc" : "late.who", { name: x.name }))}</b> ${esc(sentText(x.w, x.msg))}</p>
       <button type="button" class="secondary" data-late="${i}">${esc(t("late.seen"))}</button></div>`).join("");
   }
   // QUY TẮC (Codex 0ce183f..3f8d9da lỗi 2): thanh này ở lại tới khi bấm "Đã xem" và không vẽ lại theo số mới, nên KHÔNG BAO GIỜ nêu số nợ, tiền
@@ -3664,16 +3664,25 @@
     if (!d) { rc.error = t("recon.needBoth"); keep()(); return; }
     if ((d.t || d.c) && !note) { rc.error = t("recon.needNote"); keep()(); return; }
     rc.busy = true; rc.error = "";
+    // Lời báo là của tuần vừa lưu. Đã chuyển sang tuần khác trong lúc chờ thì báo trên thanh, ghi rõ tuần nào; không gắn vào tuần đang mở (Codex 7334225 mục 7).
+    const w = Object.assign(sent("rc:" + newReqId(), ""), { recon: true }), label = $("rc-label").textContent;
+    let msg = "", bad = "", st = "ok";
     try {
       // Codex mục 6: máy chủ tính lại số theo app lúc ghi, có thể khác số đang hiện (máy khác vừa ghi). Lời báo lấy theo dòng máy chủ vừa lưu.
       const kq = await mustW(sb.from("cash_checks").insert({ week_start: from, transfer_actual: Math.round(Number($("rc-transfer").value)),
         cash_actual: Math.round(Number($("rc-cash").value)), note: note || null })
         .select("id, transfer_actual, cash_actual, pay_transfer_app, pay_cash_app, deposit_transfer_app, deposit_cash_app, refund_transfer_app, refund_cash_app, ship_transfer_app, ship_cash_app, supplier_transfer_app, supplier_cash_app").single());
-      const s = checkDiff(kq), moved = s.t !== d.t || s.c !== d.c, bad = s.t || s.c;
+      const s = checkDiff(kq), moved = s.t !== d.t || s.c !== d.c, off = s.t || s.c;
+      msg = moved ? t(off ? "recon.savedMovedBad" : "recon.savedMoved", { diff: diffText(s) }) : t(off ? "recon.savedBad" : "recon.saved");
       await reloadAll();
-      rc.notice = moved ? t(bad ? "recon.savedMovedBad" : "recon.savedMoved", { diff: diffText(s) }) : t(bad ? "recon.savedBad" : "recon.saved");
-    } catch (er) { if (er instanceof StaleSession) return; rc.error = t("recon.failed", { reason: reason(er) }); }
+    } catch (er) { if (er instanceof StaleSession) return; if (!msg) { st = writeStatusOf(er); bad = t("recon.failed", { reason: reason(er) }); } }
     rc.busy = false;
+    if (!D) return;   // đã rời phiên
+    if (weekOf(rc.anchor)[0] !== from) {
+      if ($("rc-save")) $("rc-save").disabled = false;   // tuần đang mở đã tự tải; không vẽ lại để khỏi mất số đang nhập
+      ended(w, st); tellLate(null, msg || bad, label, w); return;
+    }
+    rc.notice = msg; rc.error = bad;
     await loadReconApp();
   }
 

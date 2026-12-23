@@ -35,7 +35,7 @@ function nut(may) {
       return mat === "sau" ? { status: 502 } : kq;
     }
     if (ten === "cash_checks" && pt === "GET") return goi(may.role, "select coalesce(json_agg(x order by created_at desc), '[]') from public.cash_checks x");
-    if (ten === "cash_checks" && pt === "POST") { const kq = goi(may.role, `with x as (insert into public.cash_checks (week_start, transfer_actual, cash_actual, note) values (${[than.week_start, than.transfer_actual, than.cash_actual, than.note].map(js).join(", ")}) returning *) select to_json(x) from x`);
+    if (ten === "cash_checks" && pt === "POST") { if (may.giuDoiChieu) await may.giuDoiChieu; if (may.hongDoiChieu) return { status: 400, json: { message: "máy chủ giả từ chối" } }; const kq = goi(may.role, `with x as (insert into public.cash_checks (week_start, transfer_actual, cash_actual, note) values (${[than.week_start, than.transfer_actual, than.cash_actual, than.note].map(js).join(", ")}) returning *) select to_json(x) from x`);
       return kq.status === 200 ? { status: 201, json: kq.json } : kq; }
     return null;
   };
@@ -254,6 +254,15 @@ async function moMan(browser, may, w = 390, h = 844) {
       const con = await p.co("[data-nc-price]"); ok("Mục 5: ghi giá 0 lần đầu: hết chờ giá, nợ không đổi, món vẫn còn với nút Sửa giá", con && !await p.co("[data-nc-items]") && no6() === 1200000 && /1 kg/.test(await p.chu("[data-nc-free]")), await p.chu("#ncc-body")); await p.xem("gia0");
       if (con) { await p.click("[data-nc-price]"); await p.fill("#nc-amount", "250000"); await p.fill("#nc-note", "Xưởng có tính tiền (giả)"); await p.luu(); ok("… sửa thành 250.000: nợ 1.450.000, chỉ còn nút Sửa giá ở dòng sổ", no6() === 1450000 && tien(await p.chu("[data-nc-debt]")) === 1450000 && !await p.co("[data-nc-free]") && await p.locator("[data-nc-price]").count() === 1, await p.chu("#ncc-body")); await p.khop("Sau khi sửa giá 0"); }
       ok("Không lỗi trang (mục 5)", !p.loi.length, p.loi); await p.close(); }
+
+    // Mục 7: bấm Lưu đối chiếu tuần này rồi chuyển sang tuần trước trong lúc chờ. Lời báo không được hiện ở tuần đang mở.
+    for (const hongLuu of [false, true]) { const m = { role: "owner" }, p = await moMan(browser, m), ten = hongLuu ? "lưu hỏng" : "lưu được"; await p.click('.tab[data-screen="report"]'); await p.click('#report-tools [data-go="recon"]'); await p.waitForSelector("#rc-save");
+      const tuanA = await p.chu("#rc-label"); await p.fill("#rc-transfer", String(tien(await p.chu("#rc-sum-t")))); await p.fill("#rc-cash", String(tien(await p.chu("#rc-sum-c")))); await p.fill("#rc-note", "Giả");
+      let mo7; m.giuDoiChieu = new Promise(r => { mo7 = r; }); m.hongDoiChieu = hongLuu; await p.click("#rc-save"); await p.click("#rc-prev"); await p.waitForFunction(x => document.getElementById("rc-label").textContent !== x && document.getElementById("rc-save"), tuanA); await p.fill("#rc-transfer", "123456"); mo7();
+      const loi7 = /Đã lưu|Chưa lưu được/; await p.waitForFunction(() => /Đã lưu|Chưa lưu được/.test(document.getElementById("rc-cash-body").innerText + document.getElementById("late").innerText)); await p.waitForTimeout(300);
+      const b7 = await p.$$eval("#rc-form .notice, #rc-form .error", es => es.map(e => e.innerText)), thanh = await p.locator("#late").innerText(); ok(`Mục 7 (${ten}): tuần đang mở không có lời báo của tuần khác`, !b7.some(x => loi7.test(x)), b7);
+      ok(`… (${ten}): báo trên thanh, ghi rõ tuần nào`, thanh.includes(tuanA) && (hongLuu ? /Chưa lưu được/ : /Đã lưu/).test(thanh) && !XAU.test(thanh), thanh); ok(`… (${ten}): số đang nhập ở tuần đang mở còn nguyên, lưu được`, /123\.?456/.test(await p.inputValue("#rc-transfer")) && await p.isEnabled("#rc-save"));
+      ok("Không lỗi trang (mục 7)", !p.loi.length, p.loi); await p.close(); }
 
     // ---------- 4. Vai khác, máy tính ----------
     { const m = { role: "accountant" }, p = await moMan(browser, m); await p.vao(); ok("Kế toán: xem được, không có nút ghi", await p.co("[data-nc-viewonly]") && await p.co("[data-nc-sel]") && !await p.co("[data-nc-open]")); await p.chon("Xưởng giả Hai");

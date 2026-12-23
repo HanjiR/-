@@ -780,6 +780,7 @@ window.HH86_MESSAGES = {
   "moved.credit": "Tiền trả trước của {name} vừa đổi từ {from} sang {to} sau khi mở ô này. Bấm \"Quay lại\" rồi mở lại ô để ghi theo số mới.",
   "moved.deposit": "Tiền cọc còn giữ của {name} (khoản đang chọn) vừa đổi từ {from} sang {to} sau khi mở ô này. Bấm \"Quay lại\" rồi mở lại ô để ghi theo số mới.",
   "late.who": "Khách {name}:",
+  "late.whoRecon": "Đối chiếu tiền · {name}:",
   "late.seen": "Đã xem",
   "late.payDone": "Đã ghi khoản trả {amount}.",
   "late.duseDone": "Đã trừ cọc {amount} vào nợ.",
