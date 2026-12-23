@@ -4442,12 +4442,14 @@
   }
 
   // Tỉ lệ thu thêm của đơn đang nhập đổi vì số liệu nền (Cài đặt, hồ sơ khách), không phải do người dùng sửa ô tỉ lệ hay đổi khách: nhớ tỉ lệ người
-  // dùng đã thấy (o.bpWas) để lúc Lưu báo tổng đã đổi (Codex a073733..dbd7a88 lỗi 1, SAI TIỀN). seenRate: tỉ lệ ở lần hiện gần nhất.
+  // dùng thấy NGAY TRƯỚC lần đổi gần nhất (o.bpWas) để lúc Lưu báo tổng đã đổi (Codex a073733..dbd7a88 lỗi 1, dbd7a88..06f4f03 lỗi 3, SAI TIỀN).
+  // seenRate: tỉ lệ ở lần hiện gần nhất; vẽ lúc màn Nhập đơn đang ẩn thì không tính là đã thấy.
   let seenRate = null;
   function noteRate(o, tt) {
+    if (state.screen !== "order") return;
     const now = { o, cid: o.customerId, own: o.rateOverrideBp !== null && o.rateOverrideBp !== undefined, bp: tt.bp, hang: o.lines.some(l => l.qty > 0) }, s = seenRate;
     if (now.own || (s && s.o === o && s.cid !== now.cid)) delete o.bpWas;
-    else if (s && s.o === o && !s.own && s.hang && s.bp !== now.bp && o.bpWas === undefined) o.bpWas = s.bp;
+    else if (s && s.o === o && !s.own && s.hang && s.bp !== now.bp) o.bpWas = s.bp;
     seenRate = now;
   }
   // Trước khi lưu: tổng đã đổi so với số người dùng thấy lúc nhập thì vẽ lại, báo, chưa gửi gì; bấm Lưu lần nữa là đồng ý tổng mới. Trả true để dừng.
@@ -4456,8 +4458,20 @@
     if (o.bpWas === undefined) return false;
     const bp = o.bpWas, was = L.totals(D, Object.assign({}, o, { rateOverrideBp: bp })).total; delete o.bpWas;
     if (was === tt.total) return false;
-    renderOrder();
+    renderOrder(); showPaid(o, tt);
     $("save-error").textContent = t("order.totalMoved", { from: pct(bp), to: pct(tt.bp), was: money(was), now: money(tt.total) }); $("save-error").hidden = false;
+    return true;
+  }
+
+  // Ô trả ngay: số gửi đi luôn là số ĐANG HIỆN trong ô lúc bấm Lưu. Ô có con trỏ thì không tự vẽ lại, nên có thể còn số cũ: lúc Lưu mà khác số sẽ
+  // gửi thì điền lại, báo, chưa gửi gì (Codex dbd7a88..06f4f03 lỗi 3).
+  const paidText = (o, tt) => String(o.paidAmount === null ? tt.total : o.paidAmount);
+  const showPaid = (o, tt) => { $("paid-amount").value = paidText(o, tt); };
+  function paidMoved(o) {
+    const tt = L.totals(D, o), was = $("paid-amount").value;
+    if (!(o.delivered && o.paidNow) || was === paidText(o, tt)) return false;
+    showPaid(o, tt);
+    $("save-error").textContent = t("order.paidMoved", { was: was === "" ? t("order.paidBlank") : money(Number(was)), now: money(Number(paidText(o, tt))) }); $("save-error").hidden = false;
     return true;
   }
 
@@ -4476,7 +4490,7 @@
       <div class="row grand"><span>${t("order.grandTotal")}</span><span class="money" id="grand-total">${money(tt.total)}</span></div>
       <div class="due">${t("order.dueDate")}: <b>${fmtDate(tt.due)}</b>${tt.payDays !== null ? " · " + t("order.dueDateHint", { n: tt.payDays }) : ""}</div>
       ${isOwner() && o.lines.some(l => l.qty > 0) ? profitHtml(newOrderProfit(o, tt)) : ""}`;
-    if (document.activeElement !== $("paid-amount")) $("paid-amount").value = o.paidAmount === null ? tt.total : o.paidAmount;
+    if (document.activeElement !== $("paid-amount")) showPaid(o, tt);
     $("save-total").hidden = !o.lines.length;
     $("save-total").innerHTML = `<span class="small muted">${t("order.grandTotal")}</span><b class="money">${money(tt.total)}</b>`;
     const ok = !!c && o.lines.some(l => l.qty > 0) && !state.busy && !o.locked;
@@ -4670,7 +4684,7 @@
     const live = state.order, c = findCustomer(live.customerId);
     if (!c || !live.lines.some(l => l.qty > 0) || state.busy || live.locked) return;
     if (moneyStop($("screen-order"))) return;   // ô tiền có chữ không ra số nguyên: báo tại ô, không ghi gì
-    if (totalMoved(live)) return;
+    if (totalMoved(live) || paidMoved(live)) return;
     // Codex 27d793e..70a3fe3 lỗi 2: chụp TOÀN BỘ nội dung đơn lúc bấm Lưu (khách, dòng hàng, chiết khấu, khoản trả ngay, chi phí);
     // mọi bước sau chỉ dùng bản chụp này, sửa ô trong lúc chờ không lọt vào lần ghi. live chỉ dùng để biết người dùng còn ở đơn này
     // không và để khóa đúng đơn này.

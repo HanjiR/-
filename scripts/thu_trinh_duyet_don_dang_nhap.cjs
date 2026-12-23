@@ -2,6 +2,7 @@
 // L1: khoản trả ngay gửi đi đúng số đang hiện; tổng đổi vì số liệu nền thì báo và chưa gửi.
 // L2: giá vốn trong đơn đang nhập theo số mới, chỉ dòng chủ tự sửa mới gửi giá vốn riêng.
 // G1, G2 (Codex dbd7a88..06f4f03): giá vốn chủ sửa, ghi chú so với số máy chủ VỪA ĐIỀN cho đúng dòng, không so với số app đang có.
+// G3: số trả ngay gửi đi luôn bằng số đang hiện trong ô, kể cả khi thu thêm đổi đi đổi lại lúc con trỏ nằm trong ô.
 // L3: đọc số liệu hỏng không xóa, không nối "thử lại" vào lời báo chưa rõ của lần ghi (Chi phí tháng, Đối chiếu tuần).
 // L4: đối chiếu số dư chưa rõ thì khóa nút tới khi tải lại xong.
 // L5: lần ghi khác xong thì nút Lưu đơn mở lại đúng trạng thái.
@@ -233,6 +234,29 @@ BAI.G2 = async browser => {
       nut: async (bang, pt) => { if (bang === "settings" && pt === "PATCH") { await cho.p; return { status: 200, json: { id: 1 } }; } return null; } });
     await nhap(pg); await pg.click('[data-ctoggle="0"]'); await go(pg, '[data-cost="0"]', "65000"); if (chu) await go(pg, '[data-cnote="0"]', "Ghi chú mẫu"); await doiTiLe(pg, 0); await pg.waitForTimeout(100); await sang(pg, "order"); await pg.click("#save-order");
     await pg.waitForSelector("#saved:not([hidden])"); ok(`G2 ${w} ${chu}: giá vốn chủ sửa 65.000 được ghi`, String(vonLuu(pg)) === "65000," + (chu ? "Ghi chú mẫu" : ""), vonLuu(pg)); await pg.close();
+  });
+};
+
+const loiLuu = pg => pg.locator("#save-error").innerText().catch(() => "");
+BAI.G3 = async browser => {
+  const traNgay = async pg => { await pg.check("#paid-now"); await pg.click('#paid-method [data-pm="cash"]'); };
+  for (const [w, h] of CO) for (const phim of [false, true]) await thu(`G3 ${w} ${phim}`, async () => {   // đúng ca Codex: 0% → 4,5% (thấy 104.500) → 0% trong lúc con trỏ ở ô trả ngay
+    const giu = khoa(); let lan = 0; const pg = await moMay(browser, w, h, { cd: "504", nut: async (bang, pt, x) => { if (bang === "settings" && pt === "PATCH") { lan++; Object.assign(pg.T.settings[0] || pg.T.settings, x); return { status: lan === 1 ? 200 : 504, json: { id: 1 } }; } return null; } });
+    await nhap(pg); await traNgay(pg); await doiTiLe(pg, 4.5); await pg.waitForTimeout(700); await sang(pg, "order"); ok(`G3 ${w}: thấy 104.500`, await hien(pg, "#paid-amount") === "104.500");
+    let cho = true; await pg.route("https://mock.supabase.co/rest/v1/contacts**", async rt => { if (cho && lan === 2 && rt.request().method() === "GET") { cho = false; await giu.p; } return rt.fallback(); });
+    await doiTiLe(pg, 0); await pg.waitForTimeout(300); await sang(pg, "order"); await pg.click("#paid-amount"); await pg.keyboard.press("Control+A"); giu.mo(); await pg.waitForTimeout(700);
+    ok(`G3 ${w}: tải lại không thay chữ, không mất vùng chọn trong ô trả ngay`, await hien(pg, "#paid-amount") === "104.500" && await pg.$eval("#paid-amount", e => e.selectionEnd - e.selectionStart) === 7);
+    const luu = () => phim ? pg.evaluate(() => document.getElementById("save-order").click()) : pg.click("#save-order"); await luu(); await pg.waitForTimeout(400); const d = await loiLuu(pg);
+    ok(`G3 ${w} ${phim}: lần Lưu đầu chưa gửi gì, ô thành 100.000, có báo`, !pg.gui.length && await hien(pg, "#paid-amount") === "100.000" && /104\.500/.test(d) && /100\.000/.test(d) && /Chưa lưu gì/.test(d), [pg.gui.length, await hien(pg, "#paid-amount"), d]);
+    await luu(); await pg.waitForSelector("#saved:not([hidden])"); ok(`G3 ${w} ${phim}: xem lại rồi lưu thì ghi thu 100.000`, pg.cua("payments").map(x => x.amount).join() === "100000", pg.cua("payments")); ok(`G3 ${w}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+  await thu("G3 xóa trống ô", async () => {   // ô trống mà gửi tổng đơn là gửi số không hiện trên màn
+    const pg = await moMay(browser, 1440, 900, {}); await nhap(pg); await traNgay(pg); await pg.fill("#paid-amount", ""); await pg.click("#save-order"); await pg.waitForTimeout(300); ok("G3 ô trống: chưa gửi, điền lại 100.000 và báo", !pg.gui.length && await hien(pg, "#paid-amount") === "100.000" && /ô trống/.test(await loiLuu(pg)), await loiLuu(pg));
+    await luuXong(pg); ok("G3 ô trống: lần sau ghi đúng số đang hiện", pg.cua("payments").map(x => x.amount).join() === "100000"); await pg.close();
+  });
+  await thu("G3 đổi rồi trả lại lúc ở màn khác", async () => {   // người dùng chưa hề thấy tỉ lệ giữa chừng thì không hỏi thừa
+    const pg = await moMay(browser, 1440, 900, {}); await nhap(pg); await traNgay(pg); await doiTiLe(pg, 4.5); await pg.waitForTimeout(700); await sang(pg, "today"); await pg.locator("#today-list [data-remind]").first().click(); await pg.waitForTimeout(700); await doiTiLe(pg, 0); await pg.waitForTimeout(700);
+    await sang(pg, "order"); await luuXong(pg); ok("G3: lưu thẳng, ghi 100.000", pg.cua("payments").map(x => x.amount).join() === "100000"); await pg.close();
   });
 };
 
