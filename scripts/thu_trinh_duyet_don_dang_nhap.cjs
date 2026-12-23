@@ -6,6 +6,8 @@
 // G4: sửa giá vốn về số ban đầu thì coi như chưa sửa; đổi khách thì ghi chú của khách cũ không đi theo.
 // G6: tải lại số liệu không thay chữ, không làm mất vùng bôi đen của ô đang có con trỏ, ở mọi ô của màn Nhập đơn.
 // G5: Chi phí tháng: rời màn lúc đang ghi thì lần ghi giữ nguyên mã, "chưa rõ" không thành "thử lại", không mất lời báo.
+// XT: xáo trộn ngẫu nhiên có hạt giống: đổi giá vốn, thu thêm, khách, ghi chú, trả ngay, phản hồi và lượt tải lại sớm hay muộn, 504, bấm Lưu.
+//     Chạy lại một ca: HH86_MUC=XT HH86_HAT=<số>; số ca: HH86_CA=<số>.
 // L3: đọc số liệu hỏng không xóa, không nối "thử lại" vào lời báo chưa rõ của lần ghi (Chi phí tháng, Đối chiếu tuần).
 // L4: đối chiếu số dư chưa rõ thì khóa nút tới khi tải lại xong.
 // L5: lần ghi khác xong thì nút Lưu đơn mở lại đúng trạng thái.
@@ -335,6 +337,61 @@ BAI.G3 = async browser => {
     const pg = await moMay(browser, 1440, 900, {}); await nhap(pg); await traNgay(pg); await doiTiLe(pg, 4.5); await pg.waitForTimeout(700); await sang(pg, "today"); await pg.locator("#today-list [data-remind]").first().click(); await pg.waitForTimeout(700); await doiTiLe(pg, 0); await pg.waitForTimeout(700);
     await sang(pg, "order"); await luuXong(pg); ok("G3: lưu thẳng, ghi 100.000", pg.cua("payments").map(x => x.amount).join() === "100000"); await pg.close();
   });
+};
+
+// Mỗi ca tự nhớ điều người dùng đã làm và điều máy chủ đã có, KHÔNG đọc trạng thái bên trong app, rồi so với những gì máy chủ giả nhận được.
+const ngauNhien = hat => () => { hat = (hat + 0x6D2B79F5) | 0; let x = Math.imul(hat ^ (hat >>> 15), 1 | hat); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+async function motCa(browser, hat) {
+  const r = ngauNhien(hat * 7919), chon = a => a[Math.floor(r() * a.length)], nk = [], SK2 = "SP02", dem = [];
+  let traLoi = null, taiLai = null, chanTai = false, pg = null, giua = 0;   // giua: giá vốn sản phẩm đổi đúng lúc máy chủ vừa điền xong dòng hàng; còn lại: khóa đang giữ phản hồi của lần ghi cài đặt / lượt tải lại sau nó
+  const rieng = { c3: null, c4: [83000, "Nguyên liệu B"] }, tuDien = new Set([60000, 83000]);   // mọi giá vốn tự điền từng có
+  pg = await moMay(browser, ...chon(CO), { sauDong: async pg => { if (giua) { pg.T.product_costs.push({ id: 990, sku: SKU, cost: giua, effective_from: today }); tha(); } await new Promise(res => setTimeout(res, giua || r() < 0.3 ? 700 : 0)); }, truoc: T => { datRieng(T, "c4", 83000, "Nguyên liệu B"); }, nut: async (bang, pt, x) => {
+    if (pt === "GET") return null; if (bang !== "settings" && bang !== "product_costs") return null;
+    if (bang === "settings") Object.assign(pg.T.settings[0] || pg.T.settings, x); else x.forEach(k => pg.T.product_costs.push(Object.assign({ id: 900 + pg.T.product_costs.length }, k)));
+    const cd = dem.shift(); if (traLoi) await traLoi.p; chanTai = !!taiLai; return cd ? { status: 504 } : { status: 201, json: bang === "settings" ? { id: 1 } : x.map((_, i) => ({ id: i + 1 })) }; } });
+  await pg.route("https://mock.supabase.co/rest/v1/contacts**", async rt => { if (chanTai && rt.request().method() === "GET") { chanTai = false; const k = taiLai; if (k) await k.p; } return rt.fallback(); });
+  const y = { khach: KH, von: null, note: null, tra: false, soTra: null, bp: 0, nhuCu: false }, tha = () => { if (traLoi) traLoi.mo(); if (taiLai) taiLai.mo(); traLoi = taiLai = null; };
+  const moVon = async () => { await sang(pg, "order"); if (await pg.isHidden('[data-cost="0"]')) await pg.click('[data-ctoggle="0"]'); };
+  const caiDatGhi = async (lam, giu) => { tha(); await pg.waitForTimeout(500); dem.push(r() < 0.5); const c = giu ? r() * 0.7 : r(); if (c < 0.35) traLoi = khoa(); else if (c < 0.7) taiLai = khoa(); await lam(); await pg.waitForTimeout(r() < 0.5 ? 60 : 400); await sang(pg, "order"); };
+  const buoc = {
+    giaVon: async () => { const v = chon([60000, 65000, 70000, 72000]); nk.push("giá vốn SP " + v); tuDien.add(v); await caiDatGhi(() => doiGiaVon(pg, v)); },
+    thuThem: async (v = chon([0, 4.5, 3]), giu) => { nk.push("thu thêm " + v); y.bp = v; await caiDatGhi(() => doiTiLe(pg, v), giu); },
+    khach: async () => { const k = chon(["c3", "c4"]); nk.push("khách " + k); await sang(pg, "order"); await pg.click("#pick-customer"); await pg.click(`[data-pick="${k}"]`); if (k !== y.khach) y.note = null; y.khach = k; },
+    suaVon: async () => { const v = chon([65000, 71000, 60000, 83000]); nk.push("sửa giá vốn " + v); await moVon(); const cu = so(await hien(pg, '[data-cost="0"]')); await go(pg, '[data-cost="0"]', String(v)); if (v !== cu) { y.von = v; y.nhuCu = tuDien.has(v); } else nk.push("(như đang hiện)"); },
+    ghiChu: async () => { const v = "Ghi chú " + Math.floor(r() * 90 + 10); nk.push(v); await moVon(); await go(pg, '[data-cnote="0"]', v); y.note = v; },
+    traNgay: async () => { await sang(pg, "order"); y.tra = !y.tra; y.soTra = null; nk.push("trả ngay " + y.tra); await pg.setChecked("#paid-now", y.tra); if (y.tra) await pg.click('#paid-method [data-pm="cash"]'); },
+    soTra: async () => { if (!y.tra) return; await sang(pg, "order"); y.soTra = chon([90000, 200000]); nk.push("gõ trả " + y.soTra); await go(pg, "#paid-amount", String(y.soTra)); },
+    conTro: async () => { if (!y.tra) return; nk.push("con trỏ ở ô trả"); await sang(pg, "order"); await pg.click("#paid-amount"); if (r() < 0.5) await pg.keyboard.press("Control+A"); },
+    // Thu thêm đổi rồi (thường) về lại mức cũ, con trỏ nằm trong ô trả ngay lúc số mới về.
+    doiLucTro: async () => { if (!y.tra) await buoc.traNgay(); const cu = y.bp, tro = async () => { nk.push("con trỏ ở ô trả lúc số mới về"); await pg.click("#paid-amount"); tha(); await pg.waitForTimeout(400); };
+      await buoc.thuThem(cu === 3 ? 4.5 : 3, true); await tro(); if (r() < 0.7) { await buoc.thuThem(cu, true); await tro(); } },
+    tha: async () => { nk.push("phản hồi, tải lại về"); tha(); await pg.waitForTimeout(400); },
+  };
+  await nhap(pg, [SKU, SK2]); const n = 3 + Math.floor(r() * 6); for (let i = 0; i < n; i++) await buoc[chon(Object.keys(buoc))]();
+  // Khoảng nửa số ca kết thúc bằng tình huống nhạy cảm, ngay trước khi bấm Lưu.
+  const cuoiCa = r(); if (cuoiCa < 0.25) await buoc.doiLucTro();
+  else if (cuoiCa < 0.5) { if (r() < 0.7) await buoc.suaVon(); tha(); await pg.waitForTimeout(500); traLoi = khoa(); dem.push(false); await doiTiLe(pg, y.bp); giua = y.von || 70000; nk.push("giá vốn SP thành " + giua + " giữa lúc lưu"); }
+  let thay = null, xong = false; if (await pg.isHidden("#screen-order")) await sang(pg, "order");   // đang ở màn Nhập đơn thì không bấm lại thẻ: bấm là vẽ lại, che mất ô còn số cũ
+  for (let i = 0; i < 6 && !xong; i++) {
+    thay = { tra: y.tra ? so(await hien(pg, "#paid-amount")) : null, tong: await soCua(pg, "#grand-total") }; const c = r(); nk.push("Lưu"); if (c < 0.3 && !giua) setTimeout(tha, 60 + r() * 250);
+    if (r() < 0.3) { thay = await pg.evaluate(tra => { const z = e => Number(e.replace(/[^\d]/g, "")), v = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").get, k = { tra: tra ? z(v.call(document.getElementById("paid-amount"))) : null, tong: z(document.getElementById("grand-total").textContent) }; document.getElementById("save-order").click(); return k; }, y.tra); } else {
+      thay = await pg.evaluate(tra => new Promise(res => { const b = document.getElementById("save-order"); b.addEventListener("click", () => { const z = e => Number(e.replace(/[^\d]/g, "")), v = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").get;
+        window.__thay = { tra: tra ? z(v.call(document.getElementById("paid-amount"))) : null, tong: z(document.getElementById("grand-total").textContent) }; }, { capture: true, once: true }); res(null); }), y.tra); await pg.click("#save-order"); thay = await pg.evaluate(() => window.__thay); }
+    await pg.waitForTimeout(500); if (pg.gui.length) { tha(); await pg.waitForSelector("#saved:not([hidden])", { timeout: 15000 }); xong = true; } else { const d = await pg.locator("#save-error").innerText().catch(() => ""); if (!/Chưa lưu gì/.test(d)) { ok(`XT ${hat}: không gửi thì phải báo`, false, [nk, d]); break; } }
+  }
+  const T = `XT ${hat}`, thu5 = pg.cua("payments"), dong = pg.cua("order_lines")[0] || [], them5 = pg.cua("order_line_costs").flat(), dau = dong[0] && pg.von.find(v => v.order_line_id === dong[0].id), cuoi = dong[0] && pg.von.filter(v => v.order_line_id === dong[0].id).pop();
+  ok(`${T}: lưu được đúng một đơn`, xong && pg.cua("orders").length === 1, nk); if (!xong) return pg.close();
+  ok(`${T}: số thu bằng số đang hiện lúc bấm Lưu`, y.tra ? thu5.length === 1 && thu5[0].amount === thay.tra && (y.soTra === null || thay.tra === y.soTra) : !thu5.length, [nk, thay, thu5]);
+  // Giá vốn: chủ gõ số khác mọi số tự điền thì phải đúng số đó. Gõ trùng một số tự điền nào đó thì có thể là "sửa về như cũ": được lấy số máy chủ điền.
+  ok(`${T}: giá vốn lưu đúng số chủ sửa hoặc số máy chủ điền`, y.von === null ? cuoi.unit_cost === dau.unit_cost : cuoi.unit_cost === y.von || (y.nhuCu && cuoi.unit_cost === dau.unit_cost), [nk, y, dau, cuoi]);
+  ok(`${T}: ghi chú đúng của khách này`, (cuoi.note || "") === (y.note !== null ? y.note : (rieng[y.khach] || [])[1] || ""), [nk, y, dau, cuoi]);
+  ok(`${T}: không ghi thêm dòng giá vốn nào ngoài ý chủ`, them5.length <= 1 && them5.every(v => v.order_line_id === dong[0].id && (y.von !== null || y.note !== null)), [nk, y, them5]);
+  const tongMay = (dong.reduce((s, d) => s + d.qty_ordered * d.unit_price, 0)), bp = (pg.T.settings[0] || pg.T.settings).default_surcharge_bp, tong = tongMay + Math.round(tongMay * bp / 10000);
+  ok(`${T}: tổng máy chủ khác tổng đã thấy thì có báo lệch tổng`, tong === thay.tong || /khác số trên màn hình/.test(await pg.locator("#saved").innerText()), [nk, tong, thay]); ok(`${T}: không lỗi trang`, !pg.loi.length, [nk, pg.loi]); await pg.close();
+}
+BAI.XT = async browser => {
+  const mot = Number(process.env.HH86_HAT), ds = mot ? [mot] : Array.from({ length: Number(process.env.HH86_CA) || 40 }, (_, i) => i + 1);
+  await Promise.all([0, 1, 2].map(async () => { while (ds.length) { const h = ds.shift(); await thu("XT " + h, () => motCa(browser, h)); } }));
 };
 
 (async () => {
