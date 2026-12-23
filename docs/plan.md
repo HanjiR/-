@@ -1686,6 +1686,9 @@ Việc cần làm:
       - **Mục 1 (một lần gửi có cả bớt và thêm cùng dòng, cùng đơn giá):** hai yêu cầu Sửa ghi sai gửi trong cùng một giao dịch được coi là một lần gửi; duyệt chung một lệnh thì kết quả tùy thứ tự Postgres chọn (ví dụ Codex: 2 kg × 100.000, đã giảm 40.000, bớt 1 kg và thêm 1 kg: 180.000 hoặc 173.333). Máy chủ nay từ chối lệnh duyệt như vậy: `HH86_ADJUST_GROUP_ORDER` (có câu báo tiếng Việt). Chọn cách này vì gọn nhất: app không bao giờ gửi như vậy (Sửa ghi sai cùng giá chỉ tạo một bản ghi; đổi giá thì bớt ở giá cũ, thêm ở giá mới), nên app không bị chặn nhầm. Bài thử VD7a (mã cũ duyệt, ra 180.000) và VD7b (đổi giá cả dòng như app: vẫn duyệt được, nợ 180.000).
       - **Mục 2 (từ chối không khóa dòng đơn):** chỉ khi trạng thái mới là "đã duyệt" mới khóa dòng đơn và cấp giờ lớn hơn giờ duyệt đã lưu; từ chối dùng giờ thông thường, không chờ khóa. Bài thử đồng thời TC.01–02: chủ duyệt yêu cầu trả A và còn giữ giao dịch, kế toán từ chối yêu cầu trả B cùng đơn (chờ khóa tối đa 1 giây): mã cũ lỗi hết giờ chờ, nay chạy ngay.
 **Việc để làm sau:**
+- (ghi 23/12/2026, **chưa sửa, làm cùng phần kho**) **Chốt hàng về `returned_goods_guard` so với số đang ghi trên đơn, không phải số đã giao của lần đó.** Giao 3, Đưa về chưa giao, sửa đơn thành 9, ghi hàng về 7: máy chủ cho ghi. Tự kiểm báo A5 khi gặp.
+- (ghi 23/12/2026, **chưa làm**) **Tính lại lãi tháng độc lập rồi so với hàm của máy chủ.** Không vừa giới hạn thời gian của `hh86_tu_kiem()`; cần hàm riêng, gọi riêng, mỗi đêm một tháng.
+- (ghi 23/12/2026, **chưa làm**) **Tự kiểm gần chạm giới hạn thời gian khi có khoảng 13.000 đơn.** Khi email báo quá giờ, tách hàm thành hai lần gọi.
 - (ghi 22/12/2026, **chưa sửa**) **Khôi phục từ bản sao lưu có ít hơn 8 dòng nhật ký thì dư vài dòng nhật ký.** Cơ sở dữ liệu mới có sẵn 8 dòng nhật ký do migrations sinh ra; `sao_luu.py` ghi đè theo số dòng nên dòng nào bản sao lưu không có thì còn lại. Chỉ gặp khi sao lưu ngay sau khi xóa sạch, trước khi nhập. Không ảnh hưởng tiền, đơn, khách. Lỗi nặng hơn cùng chỗ (khôi phục dừng hẳn vì trùng số nhật ký) đã sửa cùng ngày, chủ duyệt; bài thử `supabase/tests/sao_luu/khoi_phuc.sh`.
 - (ghi 22/12/2026, hệ quả của việc chủ chọn không tắt chốt khi nhập lịch sử) **Phiếu giao và dòng thời gian của đơn cũ hiện ngày nhập, không phải ngày giao gốc** (`delivered_at` là giờ máy chủ ghi). Tiền, hạn trả, tháng tính lãi vẫn đúng ngày gốc. Cách sửa sau, chỉ ở app: khi ngày của `delivered_at` khác `delivery_on` thì hiện `delivery_on`. Đến khi sửa: không gửi lại phiếu của đơn cũ cho khách.
 - (ghi 22/12/2026, chủ giao **làm sau**) **Bài kiểm chạy trên bản chính không được làm nhảy bộ đếm số đơn.** Hủy giao dịch không lùi bộ đếm (`orders_order_no_seq`), nên mỗi lượt 27 tệp SQL làm số đơn nhảy khoảng 180 số. **Đến khi sửa xong: không chạy bộ kiểm có tạo đơn trên bản chính**, chỉ chạy trên bản thử hoặc cụm tạm. Không dùng cách đặt lại bộ đếm sau khi kiểm khi đã có đơn thật: có thể trùng số với đơn vừa tạo.
@@ -2043,7 +2046,8 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 | A8 Số nguyên, làm tròn | Đủ, trừ giá vốn. Các ngoại lệ 1 đồng ở A3, A8 không nằm trong phép so nào, nên không bị tính là lỗi |
 | A11 Một lần ghi một dòng | Trùng mã lần ghi, ràng buộc và chốt còn bật, hai lần ghi giống nhau trong 30 phút chưa xác nhận. **Không kiểm được:** số dư lúc mở ô (không lưu số dư quá khứ). **Chưa kiểm:** nghi trùng của đơn mới |
 | A12 Nợ đầu kỳ | Đủ: số tiền, ngày, bằng chứng, mã lần ghi, lý do bỏ, không bỏ khoản đã có tiền trừ |
-| A3 Lãi tháng | **Không:** phép tính của app nằm trong app, máy chủ không chạy được. Bộ `khop_lai_thang` kiểm |
+| LAI Số gốc của lãi tháng (thêm 23/12/2026) | Mọi bảng mà hàm lãi tháng của máy chủ đọc có bị sửa hay mất dòng sau khi ghi không, và ngày giao có khớp khoản nợ không. **Không phải A3:** không so lãi app với lãi máy chủ, không tính lại lãi. Chi tiết ở "Thêm phần lãi" bên dưới |
+| A3 Lãi tháng (app và máy chủ ra cùng số) | **Không:** phép tính của app nằm trong app, máy chủ không chạy được. Bộ `khop_lai_thang` kiểm |
 | A6 Không xóa | **Một phần:** mất dòng ở các bảng tiền có so nhật ký thì A1, A2 hoặc A12 báo. Bảng khác thì không. Chốt cấm xóa chặn; so số dòng giữa các bản sao lưu |
 | A7 Giờ Việt Nam | **Không:** cột ngày không lưu múi giờ đã dùng |
 | A9 Dữ liệu bị cắt | **Không:** việc của app và cài đặt Max rows |
@@ -2078,3 +2082,35 @@ Cả 11 mục đều dựng lại được trên `041c01e` trước khi sửa. G
   - Sao lưu, khôi phục 4/4, thêm mục tự kiểm vẫn đạt sau khôi phục. `kiem_sao_luu_rieng_tu.mjs` **101/101**; `Code.gs` của `041c01e` trượt 8.
   - Tốc độ: khoảng 3,3 giây với 12.008 đơn, 24.016 khoản nợ, 214.665 dòng nhật ký (bản cũ 1,5 giây). Thêm 20.000 chi phí trùng nhóm, trùng số tiền: 3,7 giây.
 - **Thấy thêm, CHƯA SỬA (chốt ghi của máy chủ, cần chủ duyệt riêng):** giao 3, Đưa về chưa giao, sửa đơn thành 9, rồi ghi hàng về của lần giao cũ là 7: máy chủ cho ghi, vì chốt `returned_goods_guard` so với số đang ghi trên đơn, không phải số đã giao lần đó. Tự kiểm sẽ báo A5 khi gặp. Ngược lại, sửa đơn xuống ít hơn thì chốt chặn cả số đúng.
+
+### 23/12/2026, Thêm phần lãi vào máy chủ tự kiểm (chủ: "Làm thêm phần lãi"; điểm quay lại `180d48c`; chỉ mã, bài thử, tài liệu; **chưa áp, chưa dán**)
+
+- **Vì sao:** trên `180d48c`, sửa giá vốn, chi phí, ngày giao thẳng trong cơ sở dữ liệu làm lãi tháng sai mà tự kiểm vẫn báo đạt.
+- **Điều LAI** (`04fb16d`): so với nhật ký thay đổi bằng đoạn mã đã có, cho mọi bảng `private.month_figures` đọc. Đây là số gốc, **không phải A3**. `Code.gs` nhận thêm điều này (`308b68a`); `Code.gs` cũ gặp điều lạ thì báo "không kiểm được".
+
+| Bảng | Được đổi hợp lệ (đúng theo chốt của bảng), ngoài ra là lỗi |
+|---|---|
+| `orders` | Nháp, chưa giao: tự do, trừ khách. Đã giao, đã hủy: ghi chú, cước HH86 chịu, duyệt lãi. Đã giao đổi sang trạng thái khác: phải có đúng một Hủy việc giao đã duyệt |
+| `order_lines` | Chỉ khi đơn còn nháp hoặc chưa giao và dòng chưa bỏ. Không chuyển sang đơn khác |
+| `order_adjustments`, `delivery_reversals` | Đang chờ: chỉ cột duyệt và số máy chủ tính lại lúc duyệt. Duyệt rồi: không cột nào |
+| `returned_goods` | Chỉ bỏ một lần |
+| `order_line_costs`, `order_expenses`, `monthly_expenses`, `month_closes` | Không cột nào (sửa bằng dòng mới) |
+| `product_costs` | Chỉ quản trị cơ sở dữ liệu sửa được, đúng như chốt; có nhật ký thì không báo |
+| `expense_categories` | Tên, thứ tự, ẩn hiện. Dấu Lương khóa khi đã có khoản chi |
+
+- **Cước chiều về, khoản thu hàng hỏng** đã kiểm ở A1. Lần Đổi giá sai thì báo ở cả A1 và LAI.
+- **Bảng không có nhật ký, bảng cho xóa:** không có. Mọi bảng trên đều có nhật ký và chốt cấm xóa. Dòng nào thiếu nhật ký thì LAI là "không kiểm được".
+- **Bản thử sẽ báo LAI "không kiểm được":** `xoa_ban_thu.sql` xóa nhật ký nhưng giữ loại chi phí. Đúng dự kiến. Bản chính: chưa kiểm trực tiếp, sẽ biết khi gọi thử hàm.
+- **Tự phá từng cột:** nay 15 bảng, **1.930 chỗ, đều bị báo không đạt**. Không phá riêng được vì ràng buộc của bảng: `receivables.source_kind`, `return_shippings.void_reason`, `returned_goods.condition`, `orders.order_no` và cột `id` tự tăng của 5 bảng (phân bổ, giá vốn dòng, giá vốn sản phẩm, chốt tháng, loại chi phí).
+- **Vẫn không bắt được:**
+  - Sửa cả dòng lẫn nhật ký cho khớp nhau. Khi đó lộ được ngày giao (lệch khoản nợ); giá vốn, chi phí thì không.
+  - Quản trị sửa giá vốn sản phẩm mà nhật ký vẫn bật.
+  - Người nhập gõ sai số ngay từ đầu; đơn thiếu giá vốn (app đã có cảnh báo riêng).
+  - Công thức lãi của máy chủ hoặc của app sai: LAI không tính lại lãi.
+- **Tính lại lãi tháng một cách độc lập: chưa làm.** Chỉ riêng `private.month_figures` đã mất 5,9 giây với một tháng 7.505 đơn (máy tạm), nên không vừa trong hàm này. Đã ghi ở "Việc để làm sau".
+- **Kết quả (PostgreSQL 16 tạm, dữ liệu giả; chưa chạy trên PostgreSQL 17):**
+  - `tu_kiem/chay.sh` **446/446**; hàm của `180d48c` trượt 200.
+  - Bộ ngẫu nhiên trên bản cuối: 75 chuỗi, 1.047 bước, không báo nhầm (thêm 125 chuỗi, 1.678 bước trước lần sửa cuối). Bộ này **không** có thao tác chi phí tháng, chốt tháng, giá vốn; các thao tác đó thử bằng ca riêng.
+  - Nhập sổ 141/141. 27 tệp SQL cũ 1.592/1.592, giống hệt khi không có hàm. Khôi phục 4/4. Phiếu 186/186, mã lần ghi 86/86. `kiem_sao_luu_rieng_tu.mjs` **103/103**; `Code.gs` của `180d48c` trượt 6.
+  - Gọi tự kiểm ở cuối 27 tệp SQL cũ tìm ra một lỗi báo nhầm, đã sửa và có ca thử: duyệt yêu cầu hủy giao thì máy chủ chụp lại cước cũ. LAI còn báo ở 8 tệp, đều do bài thử tắt chốt rồi sửa thẳng dữ liệu, nên báo là đúng.
+- **Tốc độ (máy tạm):** 1,4–1,5 giây với 3.519 đơn; **4,8–7,3 giây với 13.509 đơn, 255.191 dòng nhật ký**, sát giới hạn khoảng 8 giây một lệnh (giới hạn này chưa đo trên bản chính). Dưới 100 đơn một tháng thì hơn 10 năm mới tới mức đó. Quá giờ thì chủ nhận email báo lỗi, không phải "đạt".
