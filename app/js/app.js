@@ -3080,7 +3080,15 @@
     let rows;
     if (!r) rows = [row(of.fixSku, p, q)];
     else if (r.sku === of.fixSku && r.price === p) rows = q < r.qty ? minus(r.sku, r.price, r.qty - q) : [row(r.sku, r.price, q - r.qty)];
-    else rows = minus(r.sku, r.price, r.qty).concat(q > 0 ? [row(of.fixSku, p, q)] : []);
+    else {
+      // Codex 7334225 mục 1 (23/12/2026): đổi giá bán hay sản phẩm thì phần thêm lại nằm ở ĐÚNG dòng nguồn của phần bớt, để hàng giao nhầm của
+      // hai xưởng gộp một dòng hiển thị vẫn giữ đúng kg, giá mua của từng xưởng. Số lượng đổi thì như trên: bớt từ dòng nguồn cuối, thêm vào dòng đầu.
+      const out = minus(r.sku, r.price, r.qty), giu = out.map(x => -x.qty_change);
+      let lech = Math.round((q - r.qty) * 1000) / 1000;
+      if (lech > 0) giu[0] = Math.round((giu[0] + lech) * 1000) / 1000;
+      for (let i = giu.length - 1; i >= 0 && lech < 0; i--) { const x = Math.min(giu[i], -lech); giu[i] = Math.round((giu[i] - x) * 1000) / 1000; lech = Math.round((lech + x) * 1000) / 1000; }
+      rows = out.concat(out.map((x, i) => Object.assign(row(of.fixSku, p, giu[i]), { order_line_id: x.order_line_id })).filter(x => x.qty_change > 0));
+    }
     return rows;
   }
 

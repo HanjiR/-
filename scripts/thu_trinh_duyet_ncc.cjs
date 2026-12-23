@@ -4,7 +4,7 @@ const { chromium } = require("playwright");
 const { spawnSync } = require("child_process");
 const { taoMay, mo, today, ad, U } = require("./mock_bo_cuc.cjs");
 if (!process.env.PG_PSQL) { console.log("BỎ QUA: chạy qua bash scripts/thu_trinh_duyet_ncc.sh"); process.exit(77); }
-const PSQL = JSON.parse(process.env.PG_PSQL), ANH = process.env.ANH || "", PORT = 8831;
+const PSQL = JSON.parse(process.env.PG_PSQL), ANH = process.env.ANH || "", PORT = Number(process.env.CONG) || 8831;
 const q = sql => { const r = spawnSync(PSQL[0], [...PSQL.slice(1), "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1"], { input: sql, encoding: "utf8" }); if (r.status) throw new Error(r.stderr + sql.slice(0, 300)); return r.stdout.trim(); };
 const js = v => v === null || v === undefined ? "null" : typeof v === "number" || typeof v === "boolean" ? String(v) : "'" + String(v).replace(/'/g, "''") + "'";
 const NGUOI = { owner: U, accountant: U.replace(/1$/, "2"), sales: U.replace(/1$/, "3"), marketing: U.replace(/1$/, "4") };
@@ -45,7 +45,7 @@ const tien = s => { const n = Number(s.replace(/[^\d]/g, "")); return /−|-|tr�
 const XAU = /\[object|undefined|\bnull\b|NaN|\b(?:ncc|pend|dup|error|common|recon|late)\.[A-Za-z_.]+/;
 
 async function moMan(browser, may, w = 390, h = 844) {
-  may.ghi = []; const pg = await mo(browser, PORT, w, h, { role: may.role, nut: nut(may), han: may.han, dpr: ANH ? 2 : 1 });
+  may.ghi = []; const pg = await mo(browser, PORT, w, h, { role: may.role, nut: nut(may), han: may.han, truoc: may.truoc, dpr: ANH ? 2 : 1 });
   pg.vao = async () => { await pg.click('.tab[data-screen="report"]'); await pg.click('#report-tools [data-go="ncc"]'); await pg.waitForSelector("#ncc-body [data-nc-total], #ncc-body [data-nc-debt]"); await pg.yen(); };
   pg.yen = () => pg.waitForFunction(() => !/Đang tải|Đang lưu|Đang gửi/.test(document.getElementById("ncc-body").innerText));
   pg.chon = async ten => { if (await pg.co("[data-nc-debt]") && await pg.chu("#ncc-body .card-name") === ten) return; await pg.click(`#ncc-body [data-nc-sel]:has-text("${ten}")`); await pg.waitForSelector("[data-nc-rows], [data-nc-empty]"); await pg.yen(); };
@@ -221,6 +221,29 @@ async function moMan(browser, may, w = 390, h = 844) {
     { const m = { role: "owner", han: 3 * 86400 }, p = await moMan(browser, m); await p.click('.tab[data-screen="order"]'); const nay = await p.inputValue("#delivery-date"), mai = ad(today, 1); await p.click('.tab[data-screen="customers"]'); await p.clock.setFixedTime(new Date(`${mai}T01:00:00Z`));
       await p.click('.tab[data-screen="order"]'); ok("Mục 7: đơn mới lấy ngày giao là ngày mới", nay === today && await p.inputValue("#delivery-date") === mai, [nay, await p.inputValue("#delivery-date"), mai]);
       await p.vao(); await p.chon("Xưởng giả Ba"); await p.click('[data-nc-open="pay"]'); ok("… ô ngày trả tiền: mặc định và ngày muộn nhất là ngày mới", await p.inputValue("#nc-on") === mai && await p.getAttribute("#nc-on", "max") === mai, [await p.inputValue("#nc-on"), await p.getAttribute("#nc-on", "max")]); await p.close(); }
+
+    // ---------- 3c. Codex soát a378963..7334225 (23/12/2026) ----------
+    // Mục 1: hai dòng đơn do hai xưởng giao thẳng, cùng giao nhầm sang một sản phẩm chưa theo dõi kho, cùng giá bán nên hồ sơ gộp một dòng. Chủ chỉ sửa giá bán.
+    // Đơn có thật trong cơ sở dữ liệu; app thấy đơn đó qua máy chủ giả; các dòng app gửi đi được ghi nguyên vào cơ sở dữ liệu.
+    { const id = n => `20000000-0000-0000-0000-0000000000${n}`, dc = (n, sku, gia, so) => ({ id: id(n) + sku + so, order_line_id: id(n), kind: "wrong_item", sku, unit_price: gia, qty_change: so, goods_change: gia * so, surcharge_change: 0, reason: "Giả", status: "approved", created_at: today + "T02:30:00Z", approved_at: today + "T02:30:00Z", created_by: U, approved_by: U });
+      const ncc = {}; for (const x of ["Bốn", "Năm"]) { kho(`select public.hh86_ncc_them(gen_random_uuid(), 'Xưởng giả ${x}', null, private.vn_today(), 0)`); ncc[x] = q(`select id from public.suppliers where name = 'Xưởng giả ${x}'`); }
+      ghi(`insert into public.orders (id, customer_id, status, delivery_on) values ('${id(41)}', '${DON}', 'confirmed', private.vn_today())`);
+      ghi(`insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values ('${id(41)}', '${id(41)}', 'N-1', 4, 500000, 'manual'), ('${id(42)}', '${id(41)}', 'N-1', 4, 500000, 'manual')`);
+      kho(`select public.hh86_kho_giao_thang(gen_random_uuid(), '${id(41)}', '[{"line_id":"${id(41)}","cost":400000,"supplier_id":"${ncc["Bốn"]}"},{"line_id":"${id(42)}","cost":400000,"supplier_id":"${ncc["Năm"]}"}]')`);
+      for (const n of [41, 42]) ghi(`insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values ('${id(n)}', 'wrong_item', 'N-1', 500000, -1, 'Giả', 'approved'), ('${id(n)}', 'wrong_item', 'N-9', 450000, 1, 'Giả', 'approved')`);
+      for (const [x, gia] of [["Bốn", 300000], ["Năm", 200000]]) kho(`select public.hh86_ncc_gia(gen_random_uuid(), (select id from public.supplier_items where supplier_id = '${ncc[x]}' and root_id is null), ${gia})`);
+      const xem = () => ["Bốn", "Năm"].map(x => q(`select private.supplier_balance('${ncc[x]}') || ' ' || (select string_agg(trim_scale(qty) || '×' || unit_cost, ',') from private.supplier_item_due('${ncc[x]}'))`)).join(" | "), truoc = xem();
+      const m = { role: "owner", truoc: T => { T.products.push({ sku: "N-1", name: "Hàng giả", slip_name: null, base_unit: "kg", is_active: true }, { sku: "N-9", name: "Hàng chưa theo dõi kho giả", slip_name: null, base_unit: "kg", is_active: true });
+        T.orders.push(Object.assign({}, T.orders.find(o => o.status === "delivered"), { id: id(41), order_no: 941, customer_id: "c1", delivery_on: today, delivered_at: today + "T02:00:00Z", surcharge_bp: 0, goods_total: 4000000, surcharge_total: 0, grand_total: 4000000, created_at: today + "T01:00:00Z" }));
+        for (const n of [41, 42]) T.order_lines.push({ id: id(n), order_id: id(41), sku: "N-1", unit: "kg", qty_ordered: 4, unit_price: 500000, line_amount: 2000000, removed_at: null, price_source: "manual", created_at: today + "T01:00:00Z" });
+        T.order_adjustments = [41, 42].flatMap(n => [dc(n, "N-1", 500000, -1), dc(n, "N-9", 450000, 1)]); } }, p = await moMan(browser, m); let gui = null;
+      await p.route("**/rest/v1/order_adjustments*", rt => { if (rt.request().method() !== "POST") return rt.fallback(); gui = [].concat(rt.request().postDataJSON()); return rt.fulfill({ status: 201, json: gui.map((x, i) => ({ id: "moi" + i, status: "approved" })) }); });
+      await p.click('.tab[data-screen="customers"]'); await p.click('#customer-list [data-id="c1"]'); await p.click(`[data-oadj="${id(41)}"]`); await p.click('[data-okind="entry_fix"]'); const chon = await p.$$eval("#oadj-fixline option", es => es.map(e => [e.value, e.textContent])), gop = chon.filter(x => /chưa theo dõi kho/.test(x[1]));
+      ok("Mục 1: hồ sơ gộp 2 kg của hai xưởng thành một dòng", gop.length === 1 && /· 2 kg/.test(gop[0][1]), chon); await p.selectOption("#oadj-fixline", gop[0][0]); await p.fill("#oadj-fixprice", "470000"); await p.fill("#oadj-reason", "Sửa giá bán (giả)"); await p.click("#oform-save");
+      for (let i = 0; i < 100 && !gui; i++) await p.waitForTimeout(50); ok("… app đã gửi", !!gui);
+      ghi(`insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values ${(gui || []).map(x => `(${[x.order_line_id, x.kind, x.sku, x.unit_price, x.qty_change, x.reason, x.status].map(js).join(", ")})`).join(", ")}`);
+      ok("… chỉ sửa giá bán: mỗi xưởng giữ đúng kg, giá mua, số nợ", truoc === "1500000 1×300000 | 1400000 1×200000" && xem() === truoc, [truoc, xem(), gui.map(x => [x.order_line_id.slice(-2), x.unit_price, x.qty_change])]);
+      ok("Không lỗi trang (mục 1)", !p.loi.length, p.loi); await p.close(); }
 
     // ---------- 4. Vai khác, máy tính ----------
     { const m = { role: "accountant" }, p = await moMan(browser, m); await p.vao(); ok("Kế toán: xem được, không có nút ghi", await p.co("[data-nc-viewonly]") && await p.co("[data-nc-sel]") && !await p.co("[data-nc-open]")); await p.chon("Xưởng giả Hai");
