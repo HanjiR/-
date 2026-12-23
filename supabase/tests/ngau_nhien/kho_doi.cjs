@@ -40,7 +40,15 @@ function noi(pg, k, so) {
       // chưa bật kho). Dòng đầu hoặc dòng cuối trước, tùy đơn. Không dòng nào theo dõi kho thì là nút Đã giao như thường.
       sk = sql.replace(DON, `select case when exists (select 1 from public.order_lines l join public.stock_products p on p.sku = l.sku where l.order_id = '${m[1]}' and l.removed_at is null) then public.hh86_kho_giao_thang(gen_random_uuid(), '${m[1]}', (select jsonb_agg(jsonb_build_object('line_id', x.id, 'cost', 55000, 'supplier_id', ${so.ncc[bam(m[1] + "c") % 4] ? `'${so.ncc[bam(m[1] + "c") % 4]}'` : "null"})) from (select l.id from public.order_lines l where l.order_id = '${m[1]}' and l.removed_at is null and l.sku in (select sku from public.stock_products) order by l.id${bam(m[1] + "h") % 2 ? " desc" : ""} limit ${sql.includes("/*thang*/") ? 1 : 1 + bam(m[1] + "n") % 3}) x), 'Giả') end;\n${m[0].replace(/;$/, " and status <> 'delivered';")}`); }
     sk = sk.replace(UU, u => so.ma.get(u) || u);
-    const [a, b] = await Promise.all([goc(sql), k.run(sk)]); so.lenh++;
+    // Hàng khách trả đã trả tiếp cho xưởng (chủ DUYỆT 23/12/2026): kho không cho bỏ dòng hàng về, không cho hủy vì hàng chưa đi. Hỏi bên có kho trước; bị chặn thì
+    // làm như chủ: bỏ các lần trả xưởng rồi làm lại, khi đó phải được. Lần trả xưởng không bỏ được nữa (đã đếm kho) thì cả hai bên đều không làm.
+    let kb = null;
+    if (/void_reason = |hh86_ghi_huy_giao/.test(sql)) {
+      kb = await k.run(sk);
+      if (/HH86_STOCK_GOODS_SENT/.test(kb.err)) { so.chanVe = (so.chanVe || 0) + 1; const con = await so.kho.boTraXuong(); kb = await k.run(sk);
+        if (/HH86_STOCK_GOODS_SENT/.test(kb.err)) { if (!con) so.lech.push("không còn lần trả xưởng nào mà vẫn bị chặn · " + sach(sk).slice(-300)); so.chanHan = (so.chanHan || 0) + 1; return kb; } }
+    }
+    const [a, b] = kb ? [await goc(sql), kb] : await Promise.all([goc(sql), k.run(sk)]); so.lenh++;
     const ea = loi(a.err), eb = loi(b.err);
     // Giao thẳng một đơn đang giao rồi: nút Đã giao không làm gì, giao thẳng thì từ chối. Từ chối nhầm thì trạng thái đơn sẽ lệch ở bước sau.
     if (ea !== eb && !(thang && /HH86_STOCK_ORDER/.test(eb))) so.lech.push(`lỗi khác nhau: không kho [${ea}], có kho [${eb}] · ${sach(sk).slice(-300)}`);
@@ -53,7 +61,7 @@ function noi(pg, k, so) {
 }
 
 class Kho {
-  constructor(k, so) { this.k = k; this.so = so; this.dem = {}; }
+  constructor(k, so) { this.k = k; this.so = so; so.kho = this; this.dem = {}; }
 // Đăng nhập là chủ chỉ trong một giao dịch, để không đổi người đang đăng nhập của phiên (chuỗi sau tạo khách với đúng người như bên không kho).
   async goi(s) { const r = await this.k.run(`begin; select set_config('request.jwt.claim.sub', '${CHU}', true); set local role authenticated;\nselect ${s};\ncommit;`); return { ok: !/ERROR/.test(r.err), err: loi(r.err) }; }
   // Mỗi chuỗi bắt đầu với kho trống (xóa thẳng trên cơ sở dữ liệu TẠM), chưa bật sản phẩm nào.
@@ -84,11 +92,28 @@ class Kho {
     else { const i = this.I(0, this.nccOp.length - 1), y = this.nccOp[i]; if (!y) return; const r = await this.goi(`public.hh86_kho_bo('${op}', '${y.op}', 'giả')`); this.ghi("bỏ lần ghi kho", r);
       if (r.ok) { this.nccOp.splice(i, 1); y.bo(); } else if (!/HH86_STOCK/.test(r.err)) throw new Error(r.err); }
     for (const z of SKU) if (this.base[z] !== undefined) this.ton[z] = Number(await this.k.json(`select private.stock_balance('${z}')`)); }
+  // Bỏ mọi lần trả xưởng còn hiệu lực. Trả về số lần không bỏ được.
+  async boTraXuong() { let con = 0;
+    for (const y of this.nccOp.filter(y => y.tra)) { const r = await this.goi(`public.hh86_kho_bo(gen_random_uuid(), '${y.op}', 'giả')`); this.ghi("bỏ trả xưởng để bỏ hàng về", r);
+      if (r.ok) { this.nccOp.splice(this.nccOp.indexOf(y), 1); y.bo(); } else if (/HH86_STOCK/.test(r.err)) con++; else throw new Error(r.err); }
+    for (const z of SKU) if (this.base[z] !== undefined) this.ton[z] = Number(await this.k.json(`select private.stock_balance('${z}')`));
+    return con; }
   I(a, b) { return a + Math.floor(this.R() * (b - a + 1)); }
   ghi(v, r) { const k = v + (r.ok ? "" : " bị chặn"); this.dem[k] = (this.dem[k] || 0) + 1; }
   // Kịch bản cho câu hỏi "Hàng có về kho không?": đếm kho rồi đưa một đơn về chưa giao; hoặc giao nhầm rồi hủy vì giao không thành.
   // Bộ sinh chung ít khi ra đúng thứ tự đó. Chỉ chạy khi có kho; hai bên cùng nhận một lệnh.
   async kichBan(st, env, queue, wrap) {
+    // Chủ DUYỆT 23/12/2026: hàng khách trả đã về một lô, trả tiếp cho xưởng, rồi bỏ dòng hàng về hoặc hủy đơn vì hàng chưa đi.
+    if (!queue.length && this.R() < 0.5) {
+      const ds = await this.k.json(`select coalesce(json_agg(x order by x.id), '[]') from (select r.id, r.order_id as o, l.id as lo, l.sku as s, l.supplier_id as n, sum(m.qty) as q from public.returned_goods r join public.stock_moves m on m.source_id = r.id and m.kind = 'sale_return' and m.qty > 0
+        join public.stock_lots l on l.id = m.lot_id where r.voided_at is null and l.source <> 'borrow' group by r.id, l.id) x`), co = ds.filter(x => env.tok(x.id) && env.tok(x.o) && this.base[x.s] !== undefined), g = co[this.I(0, co.length - 1)];
+      if (g) { const chon = g.n ? null : this.so.ncc[this.I(0, 3)], nc = g.n || chon, q = Number(g.q), id = await this.k.json("select to_json(gen_random_uuid())"), r = await this.goi(`public.hh86_kho_tra_xuong('${id}', '${g.lo}', ${q}, 'giả', ${chon ? `'${chon}'` : "null"})`); this.ghi("kịch bản trả tiếp hàng khách trả", r);
+        if (r.ok) { this.base[g.s] -= q; this.ton[g.s] = Number(await this.k.json(`select private.stock_balance('${g.s}')`)); const z = this.lo[g.lo] = this.lo[g.lo] || { nhan: 0, tra: {} }; if (nc) z.tra[nc] = (z.tra[nc] || 0) + q; this.nccOp.push({ op: id, tra: true, bo: () => { this.base[g.s] += q; if (nc) z.tra[nc] -= q; } }); }
+        else if (!/HH86_STOCK_LOT_(USED|RECEIVED)/.test(r.err)) throw new Error(r.err);
+        const don = st.orders.find(x => x.id === g.o), bo = !don || don.st !== "delivered" || this.R() < 0.7;
+        queue.push(k => bo ? { t: "kho_bo_hang_ve", role: "owner", desc: `Chủ (kịch bản kho): bỏ dòng hàng hoàn về ${env.tok(g.id)}`, sql: wrap("owner", `update public.returned_goods set void_reason = 'Ghi nhầm (giả)' where id = '{{${env.tok(g.id)}}}';`) }
+          : { t: "kho_huy_don", role: "owner", desc: `Chủ (kịch bản kho): hủy đơn ${env.tok(g.o)}, hàng chưa đi`, sql: wrap("owner", `select public.hh86_ghi_huy_giao('{{v${k}}}', '{{${env.tok(g.o)}}}', 'cancel_order', 'Giả', 'late', 'before_delivery', 'approved', null);`) });
+        return; } }
     // Codex a378963 mục 2, 3 (23/12/2026): đơn có hai dòng cùng sản phẩm, đúng một dòng xưởng giao thẳng, kho thường đã hết hàng; rồi giao nhầm một phần sang
     // sản phẩm khác, ưu tiên sản phẩm chưa theo dõi kho; hỏi giá, điền giá. Bộ sinh chung rất ít khi ra đủ các bước này.
     const co = SKU.slice(0, 2).filter(z => this.base[z] !== undefined);
@@ -138,7 +163,7 @@ update public.orders set status = 'confirmed' where id = '{{${o}}}';\nupdate pub
       else if (x < 0.75) { const c = this.I(0, 12), seen = this.ton[s]; if (seen === undefined) continue; const r = await this.goi(`public.hh86_kho_kiem_dem(${op}, '[{"sku":"${s}","counted":${c},"seen":${seen}}]')`); this.ghi("đếm", r); if (r.ok) { this.base[s] += c - seen; this.ton[s] = c; } else throw new Error(r.err); continue; }
       else if (x < 0.87) { const l = await this.k.json(`select coalesce((select json_build_object('id', l.id, 'n', l.supplier_id, 'q', (select sum(qty) from public.stock_moves where lot_id = l.id)) from public.stock_lots l where l.sku = '${s}' and l.source in ('opening', 'purchase', 'direct', 'order_return') order by random() limit 1), '{}')`); if (!l.id) continue;
         const chon = l.n ? null : this.so.ncc[this.I(0, 3)], nc = l.n || chon, id = await this.k.json("select to_json(gen_random_uuid())"), r = await this.goi(`public.hh86_kho_tra_xuong('${id}', '${l.id}', ${q}, 'giả', ${chon ? `'${chon}'` : "null"})`); this.ghi("trả xưởng", r);
-        if (r.ok) { this.base[s] -= q; const z = this.lo[l.id] = this.lo[l.id] || { nhan: 0, tra: {} }; if (nc) z.tra[nc] = (z.tra[nc] || 0) + q; this.nccOp.push({ op: id, bo: () => { this.base[s] += q; if (nc) z.tra[nc] -= q; } }); } else if (!/HH86_STOCK_LOT_(USED|RECEIVED)/.test(r.err)) throw new Error(r.err); }
+        if (r.ok) { this.base[s] -= q; const z = this.lo[l.id] = this.lo[l.id] || { nhan: 0, tra: {} }; if (nc) z.tra[nc] = (z.tra[nc] || 0) + q; this.nccOp.push({ op: id, tra: true, bo: () => { this.base[s] += q; if (nc) z.tra[nc] -= q; } }); } else if (!/HH86_STOCK_LOT_(USED|RECEIVED)/.test(r.err)) throw new Error(r.err); }
       else { if (this.base["T-1"] === undefined || this.base["T-2"] === undefined) continue; const r = await this.goi(`public.hh86_kho_chuyen_loai(${op}, 'T-1', 'T-2', ${q})`); this.ghi("chuyển loại", r); if (r.ok) { this.base["T-1"] -= q; this.base["T-2"] += q; } else if (!/HH86_STOCK_NOT_ENOUGH/.test(r.err)) throw new Error(r.err); }
       for (const z of SKU) if (this.base[z] !== undefined) this.ton[z] = Number(await this.k.json(`select private.stock_balance('${z}')`));
     }
@@ -206,7 +231,8 @@ update public.orders set status = 'confirmed' where id = '{{${o}}}';\nupdate pub
       'd', (select coalesce(json_agg(json_build_object('l', order_line_id, 'no', delivery_no)), '[]') from public.stock_lots where source = 'direct'),
       'lo', (select coalesce(json_agg(json_build_object('id', x.id, 's', x.sku, 'l', x.order_line_id, 'no', x.delivery_no, 'o', (select order_id from public.order_lines where id = x.order_line_id), 'c', (select c.unit_cost from public.stock_lot_costs c where c.lot_id = x.id order by c.id desc limit 1))), '[]') from public.stock_lots x),
       'mon', (select coalesce(json_agg(json_build_object('l', i.order_line_id, 's', i.sku, 'no', i.delivery_no, 'n', i.supplier_id, 'o', (select order_id from public.order_lines where id = i.order_line_id), 'c', (select d.unit_cost from private.supplier_item_due(i.supplier_id, i.id) d))), '[]') from public.supplier_items i where i.root_id is null),
-      'vuot', (select count(*) from (select lot_id from public.stock_moves where kind in ('opening', 'purchase', 'direct_in', 'direct_fix', 'supplier_return') and lot_id in (select id from public.stock_lots where source in ('opening', 'purchase', 'direct')) group by lot_id having sum(qty) < 0) x),
+      'vuot', (select count(*) from (select lot_id from public.stock_moves where kind in ('opening', 'purchase', 'direct_in', 'direct_fix', 'supplier_return') and lot_id in (select id from public.stock_lots where source in ('opening', 'purchase', 'direct')) group by lot_id having sum(qty) < 0) x)
+        + (select count(*) from public.stock_lots l where l.source = 'order_return' and private.stock_lot_returnable(l.id) < 0),
       'ncc', (select json_object_agg(s.id, json_build_array(private.supplier_balance(s.id), private.supplier_waiting(s.id), (select count(*) from public.supplier_moves m where m.supplier_id = s.id))) from public.suppliers s),
       'ton', (select coalesce(json_object_agg(sku, (private.stock_balance(sku) * 1000)::bigint), '{}') from public.stock_products),
       'giu', (select coalesce(json_object_agg(k, q), '{}') from (select m.order_line_id || '|' || m.sku k, (-sum(m.qty) * 1000)::bigint q from public.stock_moves m where m.order_line_id is not null group by 1) z),

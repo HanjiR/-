@@ -1345,6 +1345,7 @@ window.HH86_MESSAGES = {
   "hist.table.suppliers": "Nhà cung cấp",
   "hist.table.supplier_moves": "Sổ nhà cung cấp",
   "hist.table.supplier_items": "Hàng xưởng giao nhầm chờ giá",
+  "error.HH86_STOCK_GOODS_SENT": "Hàng khách trả này đã được trả tiếp cho xưởng. Bỏ lần trả xưởng trước, rồi làm lại việc này.",
   "error.HH86_NCC_REQ": "Thiếu mã lần ghi. Tải lại trang rồi ghi lại.",
   "error.HH86_NCC_NOT_FOUND": "Không tìm thấy nhà cung cấp này.",
   "error.HH86_NCC_NAME": "Nhập tên nhà cung cấp.",

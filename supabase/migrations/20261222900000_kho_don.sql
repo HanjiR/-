@@ -158,6 +158,26 @@ language sql stable security definer set search_path = '' as $$
      where o.da_di and v.kind = 'wrong_item' and v.answer = 'yes' and v.delivery_no = o.no)
   select k.line_id, k.sku, greatest(coalesce(sum(k.q) filter (where k.tru), 0), 0) + coalesce(sum(k.q) filter (where not k.tru), 0) from k group by 1, 2 $$;
 
+-- Hàng khách trả đã được trả tiếp cho xưởng thì không bỏ dòng hàng về, không hủy đơn vì "hàng chưa đi" được: phải bỏ lần trả xưởng trước
+-- (chủ DUYỆT 23/12/2026). Nếu không, số trả xưởng thành lớn hơn số đã nhận. p_source: dòng hàng về đang bỏ; null: hủy cả đơn.
+--   Lô tạo ra từ chính lần khách trả: cứ còn lần trả xưởng nào là chặn, vì bỏ rồi thì lô không còn số nhận.
+--   Hàng về lại lô xưởng đã giao: chặn khi lô không còn đủ số đang bỏ, và lô có lần trả xưởng ghi sau lúc hàng về.
+create or replace function private.stock_goods_guard(p_line uuid, p_sku text, p_source uuid) returns void
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if exists (
+    select 1 from (select m.lot_id, min(m.id) as id, sum(m.qty) as q from public.stock_moves m
+                    where m.order_line_id = p_line and m.sku = p_sku and m.kind = 'sale_return' and m.qty > 0 and m.lot_id is not null
+                      and (p_source is null or m.source_id = p_source) group by 1) v
+      join public.stock_lots l on l.id = v.lot_id
+     cross join lateral (select l.source = 'order_return' and v.id = (select min(f.id) from public.stock_moves f where f.lot_id = l.id) as rieng) z
+     where (z.rieng or (p_source is not null and (select sum(c.qty) from public.stock_moves c where c.lot_id = l.id) < v.q))
+       and exists (select 1 from public.stock_moves k where k.lot_id = l.id and k.kind = 'supplier_return' and k.for_op is null and k.id > v.id
+                      and not exists (select 1 from public.stock_moves b where b.for_op = k.op_id and b.kind = 'supplier_return'))) then
+    raise exception 'HH86_STOCK_GOODS_SENT';
+  end if;
+end $$;
+
 -- 4. Ghi phần chênh ---------------------------------------------------------------------------------------------------
 --   p_mode: 'fix'  điều chỉnh đơn (giao thiếu, giao nhầm, sửa ghi sai);  'undo'  đưa về chưa giao, hủy cả đơn;
 --           'goods' ghi hàng hoàn về;  'unvoid' bỏ dòng hàng hoàn về.
@@ -213,6 +233,9 @@ begin
           perform private.stock_fill(gen_random_uuid(), h, r.sku);
         end if;
         kd := case p_mode when 'fix' then 'sale_fix' when 'undo' then 'sale_undo' when 'goods' then 'return_spoiled' else 'sale_return' end;
+        if p_mode in ('unvoid', 'undo') then
+          perform private.stock_goods_guard(r.line_id, r.sku, case p_mode when 'unvoid' then p_source end);
+        end if;
         perform private.stock_order_take(kd, r.line_id, no, p_source, r.sku, q,
           coalesce((select array_agg(m.lot_id) from public.stock_moves m where m.source_id = p_source and m.order_line_id = r.line_id and m.lot_id is not null and m.qty > 0), '{}'),
           case when p_mode in ('goods', 'unvoid') then coalesce((select array_agg(m.lot_id) from public.stock_moves m where m.order_line_id = r.line_id and m.lot_id is not null), '{}') else '{}' end);
