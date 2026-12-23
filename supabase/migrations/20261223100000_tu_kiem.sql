@@ -1,0 +1,399 @@
+-- Máy chủ tự kiểm số liệu mỗi đêm (23/12/2026). Chỉ thêm MỘT hàm CHỈ ĐỌC: public.hh86_tu_kiem().
+-- Không đổi bảng, không đổi công thức tiền, không đổi quyền của ai. Gỡ bằng: drop function public.hh86_tu_kiem();
+--
+-- Kiểm các bất biến ở mục A của docs/quy-tac-so-lieu.md: A1, A2, A4, A5, A8, A11, A12.
+-- Cách kiểm: tính lại từ các DÒNG GỐC (dòng hàng, điều chỉnh, khoản thu, phân bổ, hoàn, cước, hàng hoàn về), viết riêng, không gọi
+-- hàm nào trong schema private hay hàm nào app đang dùng; rồi so với số đã lưu và với ba view app đang đọc
+-- (receivable_balances, customer_credits, deposits_held).
+-- Kết quả chỉ có đạt / không đạt và số lỗi từng điều. Không tên khách, không số tiền, không mã đơn:
+--   {"phien_ban": 1, "ket_qua": "dat" | "khong_dat" | "khong_kiem_duoc",
+--    "dieu": {"A1": {"ket_qua": "dat" | "khong_dat" | "khong_kiem_duoc", "so_loi": số hoặc null}, …}}
+-- Điều nào chạy lỗi giữa chừng thì điều đó là "khong_kiem_duoc", không bao giờ là "dat". Quá giờ (statement_timeout) thì cả hàm báo lỗi.
+--
+-- KHÔNG kiểm ở đây, và vì sao:
+--   A3  lãi tháng máy chủ = lãi tháng app: phép tính của app nằm trong app, cơ sở dữ liệu không chạy được. Bộ thử khop_lai_thang kiểm.
+--   A6  không xóa, chỉ điều chỉnh: dòng đã bị xóa (tắt chốt rồi xóa thẳng) thì không còn gì để đếm. Chốt block_delete chặn;
+--       số dòng từng bảng so được giữa các bản sao lưu.
+--   A7  giờ Việt Nam: cột ngày không lưu múi giờ đã dùng, nhìn một ngày không biết nó tính theo giờ nào.
+--   A9  app không tính từ dữ liệu bị cắt: việc của app và cài đặt Max rows, cơ sở dữ liệu không thấy.
+--   A10 phiếu và QR: là kết quả của hàm hh86_phieu tính lúc gọi, không lưu lại; gọi cho mọi đơn mỗi đêm sẽ quá giờ khi nhiều đơn.
+--       Bộ thử ngẫu nhiên kiểm (R10).
+-- Kiểm được một phần:
+--   A1  số tiền của một lần Đổi giá là số người nhập, không có gì để tính lại; chỉ kiểm nó đã vào đúng công nợ.
+--   A11 không kiểm lại số dư lúc mở ô (số dư quá khứ không lưu) và nghi trùng của đơn mới.
+
+create function public.hh86_tu_kiem() returns jsonb
+language plpgsql stable security definer
+set search_path = ''
+set row_security = off   -- nếu quyền theo dòng che bớt dữ liệu thì báo lỗi ("không kiểm được"), không đếm thiếu rồi báo đạt
+as $$
+declare
+  dieu text[] := array['A1', 'A2', 'A4', 'A5', 'A8', 'A11', 'A12'];
+  loi  jsonb := '{}';
+  ma   text;
+  n    bigint;
+  n2   bigint;
+  a    record;
+  khoa text := '';
+  q    numeric; v bigint; bq numeric; bv bigint; gia bigint; mong bigint;
+begin
+  foreach ma in array dieu loop
+    n := null;
+    begin
+      case ma
+
+      -- ---------------------------------------------------------------- A1 công nợ
+      when 'A1' then
+        with dong as (   -- tiền hàng gốc của đơn, tính lại từ số lượng × đơn giá
+          select l.order_id, sum(round(l.qty_ordered * l.unit_price)) hang
+            from public.order_lines l where l.removed_at is null group by l.order_id),
+        dc as (
+          select l.order_id, sum(x.goods_change) hang, sum(x.surcharge_change) them
+            from public.order_adjustments x join public.order_lines l on l.id = x.order_line_id
+           where x.status = 'approved' group by l.order_id),
+        tra as (
+          select p.receivable_id, sum(p.goods_part) hang, sum(p.surcharge_part) them from public.payment_allocations p group by p.receivable_id),
+        goc as (
+          select o.id, o.customer_id, o.status, o.surcharge_bp, coalesce(d.hang, 0) - o.discount_total hang
+            from public.orders o left join dong d on d.order_id = o.id),
+        phai as (   -- mỗi khoản phải thu: số đúng tính lại từ nguồn của nó
+          select r.id, r.customer_id,
+                 case when r.voided_at is not null then 0
+                      when r.source_kind = 'order' then g.hang + coalesce(dc.hang, 0)
+                      when r.source_kind = 'fee' then s.amount
+                      else r.goods_amount end hang,
+                 case when r.voided_at is not null then 0
+                      when r.source_kind = 'order' then round(greatest(g.hang, 0) * g.surcharge_bp / 10000) + coalesce(dc.them, 0)
+                      when r.source_kind = 'fee' then 0
+                      else r.surcharge_amount end them,
+                 coalesce(t.hang, 0) tra_hang, coalesce(t.them, 0) tra_them
+            from public.receivables r
+            left join goc g on g.id = r.order_id
+            left join dc on dc.order_id = r.order_id and r.source_kind = 'order'
+            left join public.return_shippings s on s.id = r.shipping_id
+            left join tra t on t.receivable_id = r.id),
+        song as (   -- số khoản còn hiệu lực theo từng nguồn
+          select r.source_kind, coalesce(r.shipping_id, r.returned_goods_id, r.order_id) nguon, count(*) c
+            from public.receivables r where r.voided_at is null and r.source_kind <> 'opening' group by 1, 2)
+        select
+          -- từng khoản: số app đọc phải đúng bằng số tính lại
+          (select count(*) from phai p full join public.receivable_balances b on b.id = p.id
+            where p.id is null or b.id is null or b.customer_id is distinct from p.customer_id
+               or b.goods_due is distinct from p.hang or b.surcharge_due is distinct from p.them
+               or b.goods_paid is distinct from p.tra_hang or b.surcharge_paid is distinct from p.tra_them
+               or b.goods_outstanding is distinct from p.hang - p.tra_hang
+               or b.surcharge_outstanding is distinct from p.them - p.tra_them
+               or b.total_outstanding is distinct from p.hang + p.them - p.tra_hang - p.tra_them)
+          -- đơn đã giao có đúng một khoản, đơn khác không có khoản nào
+          + (select count(*) from public.orders o left join song k on k.source_kind = 'order' and k.nguon = o.id
+              where coalesce(k.c, 0) <> case when o.status = 'delivered' then 1 else 0 end)
+          -- khoản nợ và đơn của nó cùng một khách
+          + (select count(*) from public.receivables r join public.orders o on o.id = r.order_id where o.customer_id <> r.customer_id)
+          -- cước khách chịu: chưa bỏ thì đúng một khoản, đã bỏ hoặc không tính cho khách thì không có
+          + (select count(*) from public.return_shippings s left join song k on k.source_kind = 'fee' and k.nguon = s.id
+              where coalesce(k.c, 0) <> case when s.payer_case = 'shop_billed' and s.voided_at is null then 1 else 0 end)
+          -- hàng hỏng khách chịu ghi thẳng (không qua lần trả): đúng một khoản; qua lần trả: chỉ có khoản riêng khi đơn đã hủy
+          + (select count(*) from public.returned_goods g join public.orders o on o.id = g.order_id
+              left join song k on k.source_kind = 'damage' and k.nguon = g.id
+              where case when g.voided_at is not null or g.payer is distinct from 'customer' then coalesce(k.c, 0) <> 0
+                         when g.adjustment_id is null then coalesce(k.c, 0) <> 1
+                         when o.status = 'cancelled' then coalesce(k.c, 0) > 1
+                         else coalesce(k.c, 0) <> 0 end)
+          -- số tiền khoản hàng hỏng ghi thẳng = số lượng × đơn giá, thu thêm theo tỉ lệ của đơn. Đơn đưa về chưa giao có thể đã được sửa giá
+          -- hay tỉ lệ sau đó, nên giá và tỉ lệ cũ đọc trong nhật ký thay đổi cũng là đúng.
+          + (select count(*) from public.receivables r join public.returned_goods g on g.id = r.returned_goods_id
+               join public.order_lines l on l.id = g.order_line_id join public.orders o on o.id = g.order_id
+              where g.adjustment_id is null
+                and not ((r.goods_amount = round(g.qty * l.unit_price)
+                          or exists (select 1 from public.audit_log h where h.table_name = 'order_lines' and h.row_key = l.id::text
+                                      and r.goods_amount = round(g.qty * (h.new_data ->> 'unit_price')::numeric)))
+                     and (r.surcharge_amount = round(r.goods_amount::numeric * o.surcharge_bp / 10000)
+                          or exists (select 1 from public.audit_log h where h.table_name = 'orders' and h.row_key = o.id::text
+                                      and r.surcharge_amount = round(r.goods_amount * (h.new_data ->> 'surcharge_bp')::numeric / 10000)))))
+          into n;
+
+        -- Tiền của từng điều chỉnh đã duyệt: dựng lại theo thứ tự có hiệu lực, từ số lượng, đơn giá và chiết khấu chia cho dòng.
+        -- Mỗi dòng chỉ được có một mức giá còn hàng; dòng có hai mức thì không dựng lại được, tính là một lỗi (máy chủ vốn chặn việc này).
+        n2 := 0;
+        for a in
+          with ck as (   -- chiết khấu chia cho từng dòng, phần dư dồn vào dòng cuối
+            select l.id, l.order_id, l.sku, l.unit_price, l.qty_ordered, l.tien, o.discount_total d,
+                   sum(l.tien) over w cong, sum(l.tien) over (partition by l.order_id) tong
+              from (select x.*, round(x.qty_ordered * x.unit_price) tien from public.order_lines x where x.removed_at is null) l
+              join public.orders o on o.id = l.order_id
+            window w as (partition by l.order_id order by l.created_at, l.id rows unbounded preceding))
+          select x.id, x.order_line_id::text || ':' || x.sku khoa, x.kind, x.unit_price, x.qty_change, x.goods_change,
+                 (ck.sku = x.sku) la_goc, ck.qty_ordered, ck.unit_price gia_goc, ck.tien,
+                 case when ck.tong > 0 then round(ck.d * ck.cong / ck.tong) - round(ck.d * (ck.cong - ck.tien) / ck.tong) else 0 end chia
+            from public.order_adjustments x left join ck on ck.id = x.order_line_id
+           where x.status = 'approved' and x.kind <> 'customer_bears'
+           order by x.order_line_id, x.sku, coalesce(x.approved_at, x.created_at), x.created_at, x.id
+        loop
+          if a.khoa <> khoa then
+            khoa := a.khoa;
+            q := case when a.la_goc then a.qty_ordered else 0 end;
+            v := case when a.la_goc then a.tien - a.chia else 0 end;
+            gia := case when a.la_goc then a.gia_goc end;
+            bq := q; bv := v;
+          end if;
+          if a.kind = 'price_change' then
+            mong := a.goods_change;
+          elsif a.qty_change > 0 then
+            mong := round(a.qty_change * a.unit_price);
+            if a.kind = 'entry_fix' and a.tien > 0 then
+              mong := mong - round(mong * a.chia / a.tien);
+            end if;
+            if q > 0 and gia is distinct from a.unit_price then n2 := n2 + 1; end if;
+            gia := a.unit_price;
+          else
+            mong := case when v <= 0 then 0
+                         when -a.qty_change >= q then -v
+                         else least(round(bv * (q + a.qty_change) / bq) - v, 0) end;
+          end if;
+          if mong is distinct from a.goods_change then n2 := n2 + 1; end if;
+          q := q + a.qty_change; v := v + a.goods_change;
+          if a.kind = 'price_change' or a.qty_change > 0 then bq := q; bv := v; end if;
+        end loop;
+        n := n + n2;
+
+        -- Hàng hỏng khách chịu qua lần trả: phần tính lại cho khách = đúng tỉ lệ của lần trả. Đơn đã hủy thì chuyển nguyên số đó sang khoản riêng.
+        with nguon as (
+          select x.id, x.order_line_id, x.sku, o.status, o.surcharge_bp,
+                 case when coalesce(h.con, 0) >= -x.qty_change then -x.goods_change else round(x.goods_change * coalesce(h.con, 0) / x.qty_change) end chiu
+            from public.order_adjustments x
+            join public.order_lines l on l.id = x.order_line_id join public.orders o on o.id = l.order_id
+            left join (select g.adjustment_id, sum(g.qty) con from public.returned_goods g join public.orders d on d.id = g.order_id
+                        where g.adjustment_id is not null and g.charge_adjustment_id is not null
+                          and (g.voided_at is null or (d.status = 'cancelled' and g.voided_at >= d.cancelled_at)) group by g.adjustment_id) h
+              on h.adjustment_id = x.id
+           where x.kind = 'return' and x.status = 'approved' and x.qty_change < 0),
+        ghi as (
+          select x.order_line_id, x.sku, sum(x.goods_change) tien from public.order_adjustments x
+           where x.kind = 'customer_bears' and x.status = 'approved' group by x.order_line_id, x.sku),
+        rieng as (
+          select g.adjustment_id, sum(r.goods_amount) hang, sum(r.surcharge_amount) them
+            from public.receivables r join public.returned_goods g on g.id = r.returned_goods_id where g.adjustment_id is not null group by g.adjustment_id)
+        select (select count(*) from (select order_line_id, sku, sum(chiu) chiu from nguon group by order_line_id, sku) s
+                  full join ghi using (order_line_id, sku) where coalesce(s.chiu, 0) <> coalesce(ghi.tien, 0))
+             + (select count(*) from nguon s left join rieng k on k.adjustment_id = s.id
+                 where case when s.status = 'cancelled'
+                            then coalesce(k.hang, 0) <> s.chiu or coalesce(k.them, 0) <> round(s.chiu * s.surcharge_bp / 10000)
+                            else k.adjustment_id is not null end)
+          into n2;
+        n := n + n2;
+
+      -- ---------------------------------------------------------------- A2 mỗi đồng thu nằm đúng một chỗ
+      when 'A2' then
+        with pb as (
+          select p.payment_id, sum(p.goods_part + p.surcharge_part) rong,
+                 sum(p.goods_part + p.surcharge_part) filter (where p.release_id is null) vao
+            from public.payment_allocations p group by p.payment_id),
+        hoan as (
+          select f.payment_id, f.customer_id, sum(f.amount) filter (where f.status = 'approved') da, sum(f.amount) filter (where f.status = 'pending') cho
+            from public.refunds f group by f.payment_id, f.customer_id),
+        tru as (
+          select u.payment_id, sum(u.amount) filter (where u.status = 'approved') da, sum(u.amount) filter (where u.status = 'pending') cho
+            from public.deposit_uses u group by u.payment_id),
+        thu as (
+          select p.*, coalesce(pb.rong, 0) rong, coalesce(pb.vao, 0) vao, coalesce(h.da, 0) da_hoan, coalesce(h.cho, 0) cho_hoan,
+                 coalesce(u.da, 0) da_tru, coalesce(u.cho, 0) cho_tru
+            from public.payments p left join pb on pb.payment_id = p.id left join tru u on u.payment_id = p.id
+            left join (select payment_id, sum(da) da, sum(cho) cho from hoan where payment_id is not null group by payment_id) h on h.payment_id = p.id),
+        khach as (   -- tiền trả trước của từng khách, tính lại
+          select c.id, coalesce(t.du, 0) - coalesce(h.da, 0) con, coalesce(h.cho, 0) cho
+            from public.customers c
+            left join (select customer_id, sum(amount - rong) du from thu where status = 'confirmed' and not is_deposit group by customer_id) t on t.customer_id = c.id
+            left join hoan h on h.customer_id = c.id and h.payment_id is null),
+        cap as (   -- từng cặp khoản thu – khoản nợ
+          select p.payment_id, p.receivable_id, sum(p.goods_part) hang, sum(p.surcharge_part) them
+            from public.payment_allocations p group by p.payment_id, p.receivable_id),
+        no as (
+          select r.id, r.voided_at,
+                 r.goods_amount + case when r.source_kind = 'order' then coalesce(d.hang, 0) else 0 end hang,
+                 r.surcharge_amount + case when r.source_kind = 'order' then coalesce(d.them, 0) else 0 end them,
+                 coalesce(k.hang, 0) tra_hang, coalesce(k.them, 0) tra_them
+            from public.receivables r
+            left join (select l.order_id, sum(x.goods_change) hang, sum(x.surcharge_change) them
+                         from public.order_adjustments x join public.order_lines l on l.id = x.order_line_id
+                        where x.status = 'approved' group by l.order_id) d on d.order_id = r.order_id
+            left join (select receivable_id, sum(hang) hang, sum(them) them from cap group by receivable_id) k on k.receivable_id = r.id)
+        select
+          -- khoản chưa xác nhận không trừ vào đâu; không trừ quá số tiền của khoản thu
+          (select count(*) from thu t where (t.status <> 'confirmed' and (t.rong <> 0 or t.vao <> 0)) or t.rong < 0 or t.rong > t.amount)
+          -- tiền của khách nào trừ nợ khách đó; phần hoàn ngược không quá phần đã trừ
+          + (select count(*) from cap join public.payments p on p.id = cap.payment_id join public.receivables r on r.id = cap.receivable_id
+              where p.customer_id <> r.customer_id or cap.hang < 0 or cap.them < 0)
+          -- khoản nợ đã bỏ không còn giữ đồng nào; khoản còn hiệu lực không giữ quá số phải thu
+          + (select count(*) from no where case when no.voided_at is not null then no.tra_hang <> 0 or no.tra_them <> 0
+                                                else no.tra_hang > no.hang or no.tra_them > no.them end)
+          -- mỗi lần giải phóng tiền có đúng một dòng hoàn ngược cùng số, cùng khoản thu, cùng khoản nợ
+          + (select count(*) from public.credit_releases c
+              left join (select release_id, count(*) c from public.payment_allocations where release_id is not null group by release_id) k on k.release_id = c.id
+              left join public.payment_allocations p on p.release_id = c.id and p.payment_id = c.payment_id
+                    and p.receivable_id = c.receivable_id and p.goods_part = -c.goods_part and p.surcharge_part = -c.surcharge_part
+              where coalesce(k.c, 0) <> 1 or p.id is null)
+          -- cọc: trừ vào nợ đúng bằng các lần Trừ cọc đã duyệt; còn lại không âm; số app đọc đúng
+          + (select count(*) from thu t left join public.deposits_held h on h.payment_id = t.id
+              where t.is_deposit and t.status = 'confirmed'
+                and (t.vao <> t.da_tru or t.amount - t.rong - t.da_hoan - t.cho_hoan - t.cho_tru < 0
+                     or coalesce(h.held, 0) <> t.amount - t.rong - t.da_hoan - t.cho_hoan or coalesce(h.refund_pending, 0) <> t.cho_hoan
+                     or (h.payment_id is not null and (h.pending <> t.cho_tru or h.used <> t.rong or h.refunded <> t.da_hoan or h.customer_id <> t.customer_id))))
+          + (select count(*) from public.deposits_held h left join thu t on t.id = h.payment_id and t.is_deposit and t.status = 'confirmed' where t.id is null)
+          -- hoàn từ cọc, trừ cọc: phải gắn khoản cọc đã xác nhận của chính khách đó
+          + (select count(*) from public.refunds f left join public.payments p on p.id = f.payment_id
+              where f.kind = 'deposit' and f.status in ('approved', 'pending')
+                and (p.id is null or not p.is_deposit or p.status <> 'confirmed' or p.customer_id <> f.customer_id))
+          + (select count(*) from public.deposit_uses u join public.payments p on p.id = u.payment_id
+              where u.status in ('approved', 'pending') and (not p.is_deposit or p.status <> 'confirmed' or p.customer_id <> u.customer_id))
+          -- trả trước: không âm; số app đọc đúng (view ẩn dòng bằng 0)
+          + (select count(*) from khach k left join public.customer_credits c on c.customer_id = k.id
+              where k.con - k.cho < 0 or coalesce(c.credit, 0) <> k.con - k.cho or coalesce(c.refund_pending, 0) <> k.cho)
+          into n;
+
+      -- ---------------------------------------------------------------- A4 số lượng và tiền hàng ròng không âm
+      when 'A4' then
+        with ck as (
+          select l.id, l.order_id, l.sku, l.qty_ordered, l.tien, o.status, o.discount_total d,
+                 sum(l.tien) over w cong, sum(l.tien) over (partition by l.order_id) tong
+            from (select x.*, round(x.qty_ordered * x.unit_price) tien from public.order_lines x where x.removed_at is null) l
+            join public.orders o on o.id = l.order_id
+          window w as (partition by l.order_id order by l.created_at, l.id rows unbounded preceding)),
+        gop as (
+          select id, order_id, sku, status, qty_ordered sl,
+                 tien - case when tong > 0 then round(d * cong / tong) - round(d * (cong - tien) / tong) else 0 end tien from ck
+          union all
+          select l.id, l.order_id, x.sku, o.status, x.qty_change, x.goods_change
+            from public.order_adjustments x join public.order_lines l on l.id = x.order_line_id join public.orders o on o.id = l.order_id
+           where x.status = 'approved' and x.kind <> 'customer_bears')
+        select
+          (select count(*) from (select 1 from gop where status = 'delivered' group by id, sku having sum(sl) < 0 or sum(tien) < 0) t)
+          + (select count(*) from (select 1 from gop where status <> 'delivered' group by id, sku having sum(sl) < 0) t)
+          -- cả đơn: tiền hàng ròng không âm (đơn nháp được tạm lệch lúc đang thêm dòng)
+          + (select count(*) from (select o.id from public.orders o join gop g on g.order_id = o.id
+                                    where o.status in ('confirmed', 'delivered') group by o.id having sum(g.tien) < 0) t)
+          into n;
+
+      -- ---------------------------------------------------------------- A5 hàng hoàn về không vượt số đã giao
+      when 'A5' then
+        with ve as (
+          select g.*, case when d.kind = 'undo_delivery' then d.id end lan   -- lần giao đã đưa về; trống = lần giao cuối
+            from public.returned_goods g left join public.delivery_reversals d on d.id = g.reversal_id where g.voided_at is null),
+        cong as (
+          select x.order_line_id, x.sku, x.unit_price,
+                 sum(x.qty_change) filter (where x.qty_change > 0) them, -sum(x.qty_change) filter (where x.kind = 'return' and x.qty_change < 0) tra
+            from public.order_adjustments x where x.status = 'approved' and x.kind <> 'customer_bears' group by x.order_line_id, x.sku, x.unit_price)
+        select
+          -- theo từng lần trả: không quá số của lần trả đó
+          (select count(*) from (select ve.adjustment_id, ve.order_line_id, sum(ve.qty) sl from ve where ve.adjustment_id is not null group by 1, 2) t
+             left join public.order_adjustments x on x.id = t.adjustment_id
+            where x.id is null or x.kind <> 'return' or x.status <> 'approved' or x.order_line_id <> t.order_line_id or t.sl > -x.qty_change)
+          -- theo từng lần giao của từng dòng: mọi nguồn cộng lại không quá số đã giao (đơn đưa về có thể đã sửa số sau đó: lấy số lớn nhất từng ghi)
+          + (select count(*) from (select ve.order_line_id, ve.lan, sum(ve.qty) sl from ve group by 1, 2) t
+               join public.order_lines l on l.id = t.order_line_id
+              where t.sl > l.qty_ordered + coalesce((select sum(x.qty_change) from public.order_adjustments x
+                                                      where x.order_line_id = l.id and x.sku = l.sku and x.kind = 'entry_fix' and x.status = 'approved'), 0)
+                and (t.lan is null
+                     or t.sl > coalesce((select max((h.new_data ->> 'qty_ordered')::numeric) from public.audit_log h
+                                          where h.table_name = 'order_lines' and h.row_key = l.id::text), 0)))
+          -- theo từng mức giá: số trả không quá số đã giao ở đơn giá đó
+          + (select count(*) from cong k left join public.order_lines l on l.id = k.order_line_id and l.sku = k.sku and l.unit_price = k.unit_price and l.removed_at is null
+              where coalesce(k.tra, 0) > coalesce(l.qty_ordered, 0) + coalesce(k.them, 0))
+          into n;
+
+      -- ---------------------------------------------------------------- A8 tiền là số nguyên, làm tròn một quy tắc
+      when 'A8' then
+        with cot as (
+          select c.ten, t.atttypid kieu from unnest(array[
+              'orders.goods_total', 'orders.surcharge_total', 'orders.grand_total', 'orders.discount_total', 'orders.shipping_cost',
+              'order_lines.unit_price', 'order_lines.line_amount', 'order_line_costs.unit_cost', 'order_expenses.amount', 'monthly_expenses.amount',
+              'order_adjustments.unit_price', 'order_adjustments.goods_change', 'order_adjustments.surcharge_change',
+              'receivables.goods_amount', 'receivables.surcharge_amount', 'receivables.total_amount',
+              'payments.amount', 'payment_allocations.goods_part', 'payment_allocations.surcharge_part', 'deposit_uses.amount', 'refunds.amount',
+              'credit_releases.goods_part', 'credit_releases.surcharge_part', 'return_shippings.amount', 'returned_goods.unit_cost',
+              'product_costs.cost', 'group_prices.price', 'promises.promised_price']) c(ten)
+            left join pg_catalog.pg_attribute t on t.attrelid = pg_catalog.to_regclass('public.' || split_part(c.ten, '.', 1))
+                                               and t.attname = split_part(c.ten, '.', 2) and not t.attisdropped)
+        select
+          -- mọi cột tiền phải là kiểu số nguyên; không thấy cột thì kết quả là null: không kiểm được
+          (select case when bool_and(kieu is not null) then count(*) filter (where kieu <> 'pg_catalog.int8'::pg_catalog.regtype) end from cot)
+          -- tiền một dòng = làm tròn(số lượng × đơn giá); dòng đã bỏ bằng 0
+          + (select count(*) from public.order_lines l
+              where l.line_amount <> case when l.removed_at is null then round(l.qty_ordered * l.unit_price) else 0 end)
+          -- tiền hàng của đơn = tổng dòng − chiết khấu (đơn nháp chưa có dòng nào thì chưa tính)
+          + (select count(*) from public.orders o left join (select order_id, sum(line_amount) tien, count(*) c from public.order_lines group by order_id) l on l.order_id = o.id
+              where o.goods_total <> coalesce(l.tien, 0) - o.discount_total and not (o.status in ('draft', 'cancelled') and l.c is null))
+          -- thu thêm = làm tròn(tiền hàng × tỉ lệ)
+          + (select count(*) from public.orders o where o.surcharge_total <> round(greatest(o.goods_total, 0)::numeric * o.surcharge_bp / 10000))
+          -- sau mọi điều chỉnh, thu thêm vẫn đúng bằng làm tròn(tiền hàng ròng × tỉ lệ): chia nhiều lần không lệch
+          + (select count(*) from (
+               select o.id from public.orders o join public.order_lines l on l.order_id = o.id join public.order_adjustments x on x.order_line_id = l.id
+                where o.status = 'delivered' and x.status = 'approved' group by o.id
+               having o.surcharge_total + sum(x.surcharge_change) <> round(greatest(o.goods_total + sum(x.goods_change), 0) * o.surcharge_bp / 10000)) t)
+          into n;
+
+      -- ---------------------------------------------------------------- A11 một lần ghi chỉ tạo một dòng
+      when 'A11' then
+        with bang(ten) as (select unnest(array['payments', 'order_expenses', 'monthly_expenses', 'deposit_uses', 'refunds', 'orders', 'receivables'])),
+        ma_ghi as (
+          select 'payments' b, req_id from public.payments union all select 'order_expenses', req_id from public.order_expenses
+          union all select 'monthly_expenses', req_id from public.monthly_expenses union all select 'deposit_uses', req_id from public.deposit_uses
+          union all select 'refunds', req_id from public.refunds union all select 'orders', req_id from public.orders
+          union all select 'receivables', req_id from public.receivables),
+        ghi as (   -- các lần ghi có mã: cùng nhóm, cùng số tiền là "giống nhau" theo chốt nghi trùng
+          select 'thu' loai, p.id, p.customer_id::text || p.is_deposit::text nhom, p.amount, p.created_at, p.dup_ok from public.payments p where p.req_id is not null
+          union all select 'chi_don', e.id, e.order_id::text || e.kind, e.amount, e.created_at, e.dup_ok from public.order_expenses e where e.req_id is not null
+          union all select 'chi_thang', e.id, e.month::text || ':' || e.category_id::text, e.amount, e.created_at, e.dup_ok from public.monthly_expenses e where e.req_id is not null
+          union all select 'tru_coc', u.id, p.customer_id::text, u.amount, u.created_at, u.dup_ok from public.deposit_uses u join public.payments p on p.id = u.payment_id where u.req_id is not null
+          union all select 'hoan', f.id, f.customer_id::text, f.amount, f.created_at, f.dup_ok from public.refunds f where f.req_id is not null)
+        select
+          -- hai dòng cùng mã lần ghi
+          (select coalesce(sum(c - 1), 0) from (select count(*) c from ma_ghi where req_id is not null group by b, req_id having count(*) > 1) t)::bigint
+          -- ràng buộc duy nhất của mã lần ghi còn đó và còn hiệu lực
+          + (select count(*) from bang where not exists (
+               select 1 from pg_catalog.pg_index i join pg_catalog.pg_attribute t on t.attrelid = i.indrelid and t.attnum = i.indkey[0]
+                where i.indrelid = pg_catalog.to_regclass('public.' || bang.ten) and i.indisunique and i.indisvalid and i.indisready and i.indnkeyatts = 1 and t.attname = 'req_id'
+                  and (i.indpred is null or pg_catalog.pg_get_expr(i.indpred, i.indrelid) = '(req_id IS NOT NULL)')))
+          -- chốt kiểm mã lần ghi đang bật
+          + (select count(*) from bang where bang.ten <> 'receivables' and not exists (
+               select 1 from pg_catalog.pg_trigger t where t.tgrelid = pg_catalog.to_regclass('public.' || bang.ten) and t.tgname = 'a0_req_id_first' and t.tgenabled in ('O', 'A')))
+          -- hai lần ghi giống nhau trong 30 phút mà không lần nào được xác nhận "Vẫn ghi"
+          + (select count(*) from ghi x where not x.dup_ok and exists (
+               select 1 from ghi y where y.loai = x.loai and y.nhom = x.nhom and y.amount = x.amount and y.id <> x.id and not y.dup_ok
+                  and (y.created_at, y.id) < (x.created_at, x.id) and y.created_at > x.created_at - interval '30 minutes'))
+          into n;
+
+      -- ---------------------------------------------------------------- A12 nợ đầu kỳ
+      when 'A12' then
+        select count(*) from public.receivables r
+         where r.source_kind = 'opening'
+           and (r.goods_amount <= 0 or r.surcharge_amount <> 0 or r.due_on < r.arisen_on
+                or r.arisen_on > (r.created_at at time zone 'Asia/Ho_Chi_Minh')::date
+                -- khoản có mã lần ghi hoặc đã có nguồn thì phải đủ nguồn và ghi chú bằng chứng (dòng cũ không nguồn được giữ nguyên)
+                or ((r.req_id is not null or r.evidence_source is not null)
+                    and (r.evidence_source is null or coalesce(btrim(r.evidence_note), '') = ''))
+                -- từ 22/12/2026 chỉ ghi qua hàm máy chủ, nên luôn có mã lần ghi
+                or (r.req_id is null and r.created_at >= timestamptz '2026-12-22 00:00:00+07')
+                -- bỏ khoản phải có lý do, và không bỏ khoản đã có tiền trừ vào
+                or (r.voided_at is not null and (coalesce(btrim(r.void_reason), '') = ''
+                                                 or exists (select 1 from public.payment_allocations p where p.receivable_id = r.id))))
+          into n;
+      end case;
+    exception when others then
+      n := null;   -- không kiểm được điều này; các điều khác vẫn kiểm tiếp
+    end;
+    loi := loi || jsonb_build_object(ma, n);
+  end loop;
+
+  return jsonb_build_object(
+    'phien_ban', 1,
+    'ket_qua', case when exists (select 1 from jsonb_each_text(loi) x where x.value::bigint <> 0) then 'khong_dat'
+                    when exists (select 1 from jsonb_each_text(loi) x where x.value is null) then 'khong_kiem_duoc'
+                    else 'dat' end,
+    'dieu', (select jsonb_object_agg(x.key, jsonb_build_object(
+               'ket_qua', case when x.value is null then 'khong_kiem_duoc' when x.value::bigint = 0 then 'dat' else 'khong_dat' end,
+               'so_loi', x.value::bigint)) from jsonb_each_text(loi) x));
+end $$;
+
+comment on function public.hh86_tu_kiem() is 'Tự kiểm bất biến về tiền (docs/quy-tac-so-lieu.md mục A). Chỉ đọc. Chỉ service_role gọi được.';
+revoke execute on function public.hh86_tu_kiem() from public, anon, authenticated;
+grant execute on function public.hh86_tu_kiem() to service_role;

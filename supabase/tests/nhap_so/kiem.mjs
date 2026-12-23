@@ -244,6 +244,9 @@ insert into public.profiles (id, full_name, role) values ('00000000-0000-0000-00
   const d = fresh(); q(d, TK);
   q(d, that.sql); q(d, CO + KT + xoa); r = psql(d, that.sql); ok("Xóa rồi nhập lại từ đầu được, số đơn bắt đầu từ 1", r.ok && q(d, "select min(order_no) || '-' || max(order_no) from public.orders") === "1-5", r.err); }
 
+// 23/12/2026: ngay trước khi hủy lần thử, hàm tự kiểm mỗi đêm phải báo đạt trên đúng sổ vừa nhập (dạng dữ liệu bản chính đang có).
+const TUKIEM = "do $tk$ begin if public.hh86_tu_kiem() ->> 'ket_qua' <> 'dat' then raise exception 'TU_KIEM_BAO_NHAM %', public.hh86_tu_kiem(); end if; end $tk$;\n$&";
+ok("Sổ mẫu đã nhập: hàm tự kiểm báo đạt", q(fresh(), that.sql + "\nselect 'tk:' || (public.hh86_tu_kiem() ->> 'ket_qua')").includes("tk:dat"));
 console.log("== G. Sổ ngẫu nhiên: máy chủ so với mô hình, từng khoản");
 { const N = Number(process.env.HH86_NS_N || 120); let s = Number(process.env.HH86_NS_SEED || 20261222) >>> 0;
   const R = () => { s = (s + 0x6D2B79F5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -261,7 +264,7 @@ console.log("== G. Sổ ngẫu nhiên: máy chủ so với mô hình, từng kho
       else { const g = I(0, Math.max(0, o[2])); t.App_ThuTien.push(`T${k},coc,${day(g)},${o[1]},${I(1, 900) * 1000},chuyen_khoan,${gan ? o[0] : ""},,,,g`); } }
     let B; try { B = buildBook(readTabs(write(t)), { batDau: bd, checkDate: day(I(5, 27)) }); } catch (e) { if (!(e instanceof NhapLoi)) throw e; bo++; continue; }
     chay++; if (B.deposits.length) coc++; if (B.final.tra_truoc > 0n) du++; if (B.final.thu_them > 0n) tt++;
-    const x = psql(d, buildSql(B)); if (!x.err.includes("HH86_NHAP_THU_XONG_DA_HUY")) { hong++; if (hong < 3) console.log(x.err.slice(0, 500)); }
+    const x = psql(d, buildSql(B).replace(/do \$nhap\$ begin raise exception 'HH86_NHAP_THU_XONG_DA_HUY/, TUKIEM)); if (!x.err.includes("HH86_NHAP_THU_XONG_DA_HUY")) { hong++; if (hong < 3) console.log(x.err.slice(0, 500)); }
   }
   ok(`${chay} sổ ngẫu nhiên khớp từng khoản nợ và từng cặp khoản tiền – khoản nợ (bỏ ${bo} sổ không hợp lệ; ${coc} sổ có cọc, ${du} sổ có trả trước, ${tt} sổ có thu thêm)`, chay === N && !hong && coc > 0 && du > 0 && tt > 0, `hỏng ${hong}`);
   ok("Sau mọi lượt chạy thử: không để lại gì, bộ đếm không nhảy", q(d, FP) === fp0 && q(d, SEQ) === sq0); }
