@@ -396,6 +396,36 @@ BAI.H6 = async browser => {
     await moThang(pg); await pg.selectOption("#mx-cat", "1"); await pg.fill("#mx-amount", "200000"); await pg.click("[data-mx-add]"); await pg.waitForSelector("[data-pend-close]"); await pg.click("[data-pend-close]"); await pg.waitForTimeout(800); const d = await chuThang(pg);
     ok("H6 chỉ lần thêm: hết báo chưa rõ, có câu nhắc kiểm danh sách", !/Chưa rõ khoản/.test(d) && await pg.locator("#monthly-body .notice").count() === 1, d.slice(0, 300)); await pg.close(); });
 };
+// Đăng xuất khi lần ghi, hoặc lần tải lại sau khi ghi, chưa về. Trang chưa kịp tải lại (máy chủ đăng xuất chậm) thì phản hồi về không được vẽ vào màn đã xóa.
+BAI.H7 = async browser => {
+  const moDc = async pg => { await sang(pg, "report"); await pg.click('[data-go="recon"]'); await pg.fill("#rc-transfer", "1000"); await pg.fill("#rc-cash", "0"); await pg.fill("#rc-note", "Lệch mẫu"); };
+  const hoSo = async pg => { await sang(pg, "customers"); await pg.click('li.card[data-id="c1"]'); };
+  const VIEC = {
+    "thêm chi phí tháng": ["monthly_expenses", async pg => { await moThang(pg); await pg.selectOption("#mx-cat", "1"); await pg.fill("#mx-amount", "200000"); await pg.click("[data-mx-add]"); }],
+    "chốt tháng": ["month_closes", async pg => { await moThang(pg); await pg.waitForSelector("[data-mx-close]:not([disabled])"); await pg.click("[data-mx-close]"); await pg.click("[data-mx-close]"); }],
+    "cài đặt tiền": ["settings", async pg => { await caiDat(pg); await pg.fill("#s-rate", "3"); await pg.fill("#s-alert", "80"); await pg.fill("#s-threshold", "2500000000"); await pg.click("#set-money button.primary"); }],
+    "ẩn sản phẩm": ["products", async pg => { await caiDat(pg); await pg.locator(`[data-stoggle="${SKU}"]`).first().click(); }],
+    "đối chiếu tuần": ["cash_checks", async pg => { await moDc(pg); await pg.click("#rc-save"); }],
+    "lưu đơn": ["orders", async pg => { await nhap(pg); await pg.click("#save-order"); }],
+    "khách trả": ["payments", async pg => { await hoSo(pg); await pg.click('#sheet [data-pay="c1"]'); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save"); }],
+    "nhắc khách": ["contacts", async pg => { await sang(pg, "today"); await pg.locator("#screen-today [data-remind]").first().click(); }],
+    "nợ đầu kỳ": ["hh86_ghi_no_dau_ky", async pg => { await sang(pg, "report"); await pg.click('[data-go="opening"]'); await pg.selectOption("#od-cid", KH); await pg.fill("#od-amount", "300000"); const d = THANG_TRUOC + "-10"; await pg.fill("#od-arisen", d); await pg.fill("#od-due", d); await pg.selectOption("#od-src", { index: 1 }); await pg.fill("#od-ev", "Sổ mẫu"); await pg.click("[data-od-add]"); }],
+  };
+  const ca = []; for (const v of Object.keys(VIEC)) for (const giu of ["ghi", "tải lại"]) for (const ma of [201, 504]) if (!(v === "lưu đơn" && giu === "tải lại" && ma === 504)) ca.push([v, giu, ma]);   // tạo đơn 504 thì app không tải lại
+  const mot = async ([v, giu, ma]) => thu(`H7 ${v}, ${giu}, ${ma}`, async () => {
+    const [bg, lam] = VIEC[v], g = khoa(), kt = khoa(); let da = false, toi = false;
+    const pg = await moMay(browser, 1440, 900, { truoc: LOAI_CHI, auth: async p2 => { if (/logout/.test(p2)) await kt.p; }, nut: async (bang, pt) => {
+      if (bang === "hh86_so_lieu_thang" && !da) return soThang(pg.T);
+      if (bang === bg && pt !== "GET") { da = true; if (giu === "ghi") { toi = true; await g.p; } if (bg === "orders" && ma !== 504) return null; return ma === 504 ? { status: 504 } : { status: 201, json: bg === "contacts" ? { id: "ct9", customer_id: "c1", contacted_at: new Date().toISOString(), created_by: "u", channel: "call", action: "reminded", task_group: "debt", response_code: null } : { id: "x1", sku: SKU, status: "confirmed", order_no: 999, repeat: false } }; }
+      if (bang === "hh86_so_lieu_thang") { toi = true; await g.p; return soThang(pg.T); } return null; } });
+    // giữ mọi lần đọc sau khi đã ghi
+    await pg.route("https://mock.supabase.co/rest/v1/**", async rt => { if (da && giu === "tải lại" && rt.request().method() === "GET") { toi = true; await g.p; } return rt.fallback(); });
+    await lam(pg); for (let i = 0; i < 60 && !toi; i++) await pg.waitForTimeout(50); ok(`H7 ${v}, giữ ${giu}, ${ma}: tới đúng chỗ giữ`, toi);
+    const l0 = pg.loi.length; await pg.$eval("#logout", e => e.click()); await pg.waitForTimeout(150); g.mo(); await pg.waitForTimeout(700); ok(`H7 ${v}, giữ ${giu}, ${ma}: đăng xuất rồi phản hồi về, không lỗi trang`, pg.loi.length === 0 && l0 === 0, pg.loi);
+    ok(`H7 ${v}, giữ ${giu}, ${ma}: không vẽ lại gì vào màn đã xóa`, await pg.$eval("#app-shell", e => e.hidden && !e.childElementCount)); kt.mo(); await pg.close();
+  });
+  await Promise.all([0, 1, 2, 3].map(async k => { for (let i = k; i < ca.length; i += 4) await mot(ca[i]); }));
+};
 // Mỗi ca tự nhớ điều người dùng đã làm và điều máy chủ đã có, KHÔNG đọc trạng thái bên trong app, rồi so với những gì máy chủ giả nhận được.
 const ngauNhien = hat => () => { hat = (hat + 0x6D2B79F5) | 0; let x = Math.imul(hat ^ (hat >>> 15), 1 | hat); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
 async function motCa(browser, hat) {

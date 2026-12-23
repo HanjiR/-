@@ -1475,14 +1475,18 @@
   }
   // write: kết quả của lần ghi ngay trước lượt tải này, để tải lại không được thì báo đúng (Codex 0ce183f..3f8d9da lỗi 3). Bỏ trống nghĩa là ĐÃ GHI
   // ĐƯỢC. Ghi hỏng, chưa rõ, hoặc không ghi gì thì PHẢI truyền: { status: "failed" | "unknown", error }, { status: "none" } hoặc { text } (câu báo đã có sẵn).
+  // Đã rời phiên (đăng xuất, khóa màn, mất phiên) trong lúc tải: màn hình và dữ liệu đã bị xóa, trang sắp tải lại. Trả lời hứa không bao giờ
+  // xong, nên mọi việc nối sau reloadAll (.then, await) dừng tại đó, không vẽ vào màn đã xóa (Codex 06f4f03..7b50231 lỗi 7).
+  const goneForever = () => new Promise(() => {});
   function reloadAll(write) {
-    const my = ++reloadSeq;
+    const my = ++reloadSeq, ep = epoch;
+    if (!D) return goneForever();
     const run = (async () => {
       let N;
       try { N = await loadData(); }
       catch (er) {
+        if (ep !== epoch || er instanceof StaleSession) return goneForever();
         if (my !== reloadSeq) return reloadLatest;
-        if (er instanceof StaleSession) return false;   // đã rời phiên: trang sắp tải lại, không đánh dấu gì
         staleData = true;
         document.body.classList.add("stale-data");
         $("data-error").innerHTML = `${esc(reloadFailedText(write))} <span class="small">(${esc(write && write.status === "unknown" ? reasonPartial(er) : reason(er))})</span> <button type="button" class="secondary" data-reload-page>${esc(t("app.reloadPage"))}</button>`;
@@ -1490,6 +1494,7 @@
         mxFresh();
         return false;
       }
+      if (ep !== epoch) return goneForever();
       if (my !== reloadSeq) return reloadLatest;
       D = N;
       if (staleData) { staleData = false; document.body.classList.remove("stale-data"); }
@@ -2163,7 +2168,7 @@
       initReasonShip("");
       // Tháng của lần giao đã chốt chưa: hỏi máy chủ (mọi vai trò hỏi được, chỉ trả có/không).
       sb.rpc("hh86_thang_da_chot", { p_day: o.deliveryOn || deliveredDateOf(o) }).then(r => {
-        if (of.mode === "reverse" && of.orderId === o.id && r && !r.error) { of.monthClosed = !!r.data; readOformInputs(); renderOform(); }
+        if (D && of.mode === "reverse" && of.orderId === o.id && r && !r.error) { of.monthClosed = !!r.data; readOformInputs(); renderOform(); }
       });
     }
     if (mode === "shipcost") Object.assign(of, { shipCost: o.shippingCost === null ? "" : String(o.shippingCost) });
@@ -3552,7 +3557,7 @@
         if (pend.mx === snap) {
           snap.away = state.screen !== "monthly";
           mxSay(w, "unknown", "error", resend ? t("pend.stillUnknown") : t("pend.mxUnknown", v), late);
-          reloadAll({ status: "unknown", error: er }).then(() => { if (!$("screen-monthly").hidden) { renderMonthly(); loadFigures(); } });
+          reloadAll({ status: "unknown", error: er }).then(() => { if (state.screen === "monthly") { renderMonthly(); loadFigures(); } });
         } else if (er && er.hh86DupNo) {
           // "Không ghi": dọn ô thêm (không giữ số để bấm thêm lại), báo rõ là người dùng đã chọn không ghi.
           mxBlank(snap.ctx.cat);
@@ -4604,7 +4609,7 @@
   function expAskShow(x) {
     $("exp-ask-text").textContent = t("exp.ask", { item: expenseName(x.kind) + " " + money(x.amount) + (x.note ? " · " + x.note : "") });
     $("save-error").hidden = true; $("save-order").hidden = true; $("exp-ask").hidden = false; $("exp-ask").focus();
-    $("exp-ask-yes").disabled = true; clearTimeout(expAskTimer); expAskTimer = setTimeout(() => { $("exp-ask-yes").disabled = false; }, 600);
+    $("exp-ask-yes").disabled = true; clearTimeout(expAskTimer); expAskTimer = setTimeout(() => { if (D) $("exp-ask-yes").disabled = false; }, 600);
   }
   function expAskYes() {
     if ($("exp-ask").hidden || $("exp-ask-yes").disabled) return;
