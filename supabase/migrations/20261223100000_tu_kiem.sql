@@ -120,6 +120,13 @@ begin
                          when g.adjustment_id is null then coalesce(k.c, 0) <> 1
                          when o.status = 'cancelled' then coalesce(k.c, 0) > 1
                          else coalesce(k.c, 0) <> 0 end)
+          -- hàng hỏng khách chịu qua lần trả (kể cả dòng đã bỏ): phải nối tới đúng dòng "khách chịu" của lần trả đó, cùng số lượng; thiếu là khách
+          -- được miễn khoản lẽ ra phải chịu. Cột nối có từ lúc tạo bảng và máy chủ luôn tự điền, nên dòng cũ cũng không được trống.
+          + (select count(*) from public.returned_goods g left join public.order_adjustments c on c.id = g.charge_adjustment_id
+              left join public.order_adjustments x on x.id = g.adjustment_id
+              where g.condition = 'discard' and g.payer = 'customer' and g.adjustment_id is not null
+                and (c.id is null or c.kind <> 'customer_bears' or c.status <> 'approved' or c.qty_change <> g.qty
+                     or (c.order_line_id, c.sku, c.unit_price) is distinct from (x.order_line_id, x.sku, x.unit_price)))
           into n;
 
         -- Khoản hàng hỏng ghi thẳng = số lượng × đơn giá, thu thêm theo tỉ lệ của đơn, ĐÚNG lúc ghi dòng hàng hỏng: đơn đưa về chưa giao có thể

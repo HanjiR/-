@@ -216,6 +216,17 @@ dung("2. như trên rồi từ chối hoàn: tiền quay lại trừ nợ", `${K
   update public.refunds set status = 'rejected', decision_note = 'Giả' where id = t.x(227); reset role;`);
 dung("2. khách còn nợ, có tiền cọc đang giữ: cọc không tự trừ", `${KHACH3} ${CHU} ${DON22} insert into public.payments (id, customer_id, amount, method, status, is_deposit) values (t.x(228), t.k(3), 80000, 'cash', 'confirmed', true); reset role;`);
 
+const KHONG_CHIU = "alter table public.returned_goods disable trigger c_guard;";
+const hh = (n, lan, dong, sl, noi) => `insert into public.returned_goods (id, order_id, customer_id, order_line_id, adjustment_id, sku, unit, qty, condition, payer, charge_adjustment_id) values (t.x(${n}), t.o(10), t.k(1), t.l(${dong}), t.x(${lan}), 'T-1', 'kg', ${sl}, 'discard', 'customer', ${noi});`;
+const TRA2 = `${CHU} select public.hh86_ghi_tra_hang(t.x(250), t.l(10), 0.4, 'Lý do giả', 'other', 'approved', null); reset role;`;
+trai("5. hàng hỏng khách chịu qua lần trả, thiếu dòng khách chịu", "A1", `${TRA2} ${KHONG_CHIU} ${hh(251, 250, 10, 0.4, "null")}`);
+hong("5. mất nối tới dòng khách chịu, dòng khách chịu còn", "A1", "update public.returned_goods set charge_adjustment_id = null where id = t.x(12);");
+hong("5. hai dòng hàng hỏng của một lần trả: một dòng mất nối", "A1", "update public.returned_goods set charge_adjustment_id = null where id = t.x(92);");
+hong("5. nối tới dòng điều chỉnh không phải khách chịu", "A1", "update public.returned_goods set charge_adjustment_id = adjustment_id where id = t.x(91);");
+hong("5. dòng đã bỏ mà mất nối", "A1", "update public.returned_goods set charge_adjustment_id = null where id = t.x(13);");
+dung("5. hàng hỏng khách chịu, HH86 chịu, bán lại được, bỏ dòng khách chịu, đều qua đúng đường", `${TRA2} ${CHU} insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition, payer) values (t.x(252), t.o(10), t.l(10), t.x(250), 0.1, 'discard', 'customer'), (t.x(253), t.o(10), t.l(10), t.x(250), 0.1, 'discard', 'shop'), (t.x(254), t.o(10), t.l(10), t.x(250), 0.1, 'discard', 'customer');
+  insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition) values (t.x(255), t.o(10), t.l(10), t.x(250), 0.1, 'resell'); update public.returned_goods set void_reason = 'Ghi nhầm (giả)' where id = t.x(254); reset role;`);
+
 console.log("== Tự phá từng cột của từng dòng: bốn bảng tiền và mọi bảng lãi tháng đọc");
 { let tong = 0; const r = await Promise.all(["receivables", "payments", "payment_allocations", "return_shippings",
     "orders", "order_lines", "order_line_costs", "order_adjustments", "order_expenses", "monthly_expenses", "month_closes", "product_costs", "expense_categories", "returned_goods", "delivery_reversals"].map(b => new Promise(xong => {
