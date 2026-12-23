@@ -123,6 +123,9 @@ begin
   if p_cost is null or p_cost < 0 or p_cost >= 1000000000 then
     raise exception 'HH86_NCC_AMOUNT';
   end if;
+  -- Dòng đơn trước, rồi NCC, rồi món: cùng thứ tự với lúc sửa đơn. Khóa món trước thì khóa chết với người đang khai giao nhầm trên dòng đơn đó, vì
+  -- dòng giá mới cũng cần dòng đơn (khóa ngoại) (Codex soát 7334225 mục 6).
+  perform 1 from public.order_lines x where x.id = i.order_line_id for key share;
   perform private.supplier_lock(i.supplier_id);
   perform 1 from public.supplier_items x where x.id = p_item for update;
   nt := private.supplier_text(p_note, 500, case when exists (select 1 from public.supplier_items x where x.root_id = p_item and x.unit_cost is not null) then 'HH86_NCC_REASON' end);

@@ -165,6 +165,11 @@ console.log("== B3. Hai người cùng ghi sổ NCC");
   const h4 = [], tr1 = [Number(no()), no3()]; for (let v = 1; v <= CAP; v++) { const r4 = await Promise.all([goi(p1, thangHai(5100 + 2 * v, 2 * v - 1, s1, s2)), goi(p2, thangHai(5101 + 2 * v, 2 * v, s2, s1))]); if (!r4[0].ok || !r4[1].ok) h4.push(r4); }
   ok(`${CAP} cặp đơn giao thẳng, hai NCC ngược thứ tự: không khóa chéo, nợ đủ`, !h4.length && Number(no()) === tr1[0] + CAP * 4000 && no3() === tr1[1] + CAP * 4000, JSON.stringify(h4[0]) + [tr1, no(), no3()]);
 
+  // Codex soát 7334225 mục 6: một người khai giao nhầm (giữ dòng đơn, đang chờ sản phẩm người thứ ba giữ), một người điền giá đúng món đó.
+  const p3 = new Phien(d); await p3.chay(dangNhap); n0 = no3();
+  await p3.chay("begin;"); await goi(p3, `public.hh86_kho_nhap_lo('${id(5070)}', 'G-1', 1, 1000)`);
+  hen = goi(p1, `public.t_nham('${LD}', 0.25)`); await ngu(400); const hen2 = goi(p2, gia(5071, 30000, "'Giả'")); await ngu(400); await p3.chay("commit;");
+  const [e1, e2] = await Promise.all([hen, hen2]); ok("Điền giá đúng lúc khai giao nhầm trên cùng dòng đơn: không khóa chết; cả 1 kg đã thành hàng nhầm, nợ = 1 × 30.000", e1.ok && e2.ok && no3() === n0 - 0.25 * 100000 - 0.75 * 20000 + 30000, JSON.stringify([e1, e2, n0, no3()])); p3.dong();
   p1.dong(); p2.dong(); }
 
 console.log("== C. Chuỗi ngẫu nhiên so với mô hình độc lập");
