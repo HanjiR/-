@@ -440,6 +440,18 @@ BAI.H3 = async browser => {
   });
   await thu("H3 không ghi chú", async () => { const pg = await moMay(browser, 1440, 900, { truoc: T => { T.product_costs = T.product_costs.filter(x => x.sku !== SKU); } }); await nhap(pg); await luuXong(pg); ok("H3: chưa có giá vốn, không gõ ghi chú thì lưu bình thường", !pg.cua("order_line_costs").length); await pg.close(); });
 };
+BAI.H4 = async browser => {
+  const doiNote = (T, n) => { T.rieng[KH + ":" + SKU][1] = n; T.order_line_costs.find(x => x.order_line_id === "rieng" + KH).note = n; };
+  for (const [w, h] of CO) for (const n of ["Ghi chú mới", null]) await thu(`H4 ${w} ${n}`, async () => {   // app chưa biết ghi chú đã đổi trên máy chủ
+    const pg = await moMay(browser, w, h, { truoc: T => datRieng(T, KH, 70000, "Ghi chú cũ") }); await nhap(pg); await pg.click('[data-ctoggle="0"]'); await go(pg, '[data-cost="0"]', "65000"); doiNote(pg.T, n); await luuXong(pg);
+    ok(`H4 ${w}: chỉ sửa giá vốn thì giữ ghi chú đang có trên máy chủ (${n})`, String(vonLuu(pg)) === "65000," + (n || ""), vonLuu(pg)); await pg.close();
+  });
+  for (const [w, h] of CO) await thu(`H4 ${w} tải lại`, async () => {
+    const pg = await moMay(browser, w, h, { truoc: T => datRieng(T, KH, 70000, "Ghi chú cũ") }); await nhap(pg); await pg.click('[data-ctoggle="0"]'); await go(pg, '[data-cost="0"]', "65000"); doiNote(pg.T, "Ghi chú mới"); await doiTiLe(pg, 0); await pg.waitForTimeout(700); await sang(pg, "order");
+    ok(`H4 ${w}: tải lại thì ô ghi chú theo ghi chú mới, giá vốn chủ sửa còn nguyên`, await hien(pg, '[data-cnote="0"]') === "Ghi chú mới" && await hien(pg, '[data-cost="0"]') === "65.000", [await hien(pg, '[data-cnote="0"]'), await hien(pg, '[data-cost="0"]')]);
+    await go(pg, '[data-cnote="0"]', "Ghi chú tự gõ"); doiNote(pg.T, "Ghi chú khác"); await luuXong(pg); ok(`H4 ${w}: đã tự gõ ghi chú thì ghi đúng chữ đã gõ`, String(vonLuu(pg)) === "65000,Ghi chú tự gõ", vonLuu(pg)); await pg.close();
+  });
+};
 // Mỗi ca tự nhớ điều người dùng đã làm và điều máy chủ đã có, KHÔNG đọc trạng thái bên trong app, rồi so với những gì máy chủ giả nhận được.
 const ngauNhien = hat => () => { hat = (hat + 0x6D2B79F5) | 0; let x = Math.imul(hat ^ (hat >>> 15), 1 | hat); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
 async function motCa(browser, hat) {

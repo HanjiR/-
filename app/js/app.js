@@ -4408,8 +4408,8 @@
     if (!o || o.locked || o === savingOrder) return;
     const c = findCustomer(o.customerId);
     if (isOwner()) o.lines.forEach(l => {
-      if (l.costTouched) return;
-      const note = l.costNote; Object.assign(l, L.costFor(D, c, l.sku)); if (l.noteTouched) l.costNote = note;
+      // Chủ sửa ô nào thì giữ ô đó, ô kia theo số mới: chỉ sửa giá vốn thì ghi chú vẫn theo ghi chú mới (Codex 06f4f03..7b50231 lỗi 4).
+      const { cost, costNote } = l; Object.assign(l, L.costFor(D, c, l.sku), l.costTouched ? { cost } : {}, l.noteTouched ? { costNote } : {});
     });
     if (state.screen === "order") keepFocus(() => renderOrder(true));
   }
@@ -4820,7 +4820,7 @@
         const auto = await costsFilled(mine);
         const costRows = mine.map(({ l, id: lid }) => {
           const a = auto.get(lid), note = (l.costNote || "").trim() || null;
-          if (l.costTouched && l.cost !== null && l.cost !== undefined && !(a && a.cost === l.cost)) return { order_line_id: lid, unit_cost: l.cost, note };
+          if (l.costTouched && l.cost !== null && l.cost !== undefined && !(a && a.cost === l.cost)) return { order_line_id: lid, unit_cost: l.cost, note: a && !l.noteTouched ? a.note : note };   // chỉ sửa giá vốn: giữ ghi chú máy chủ vừa điền
           return a && l.noteTouched && note !== a.note ? { order_line_id: lid, unit_cost: a.cost, note } : null;   // chỉ ghi chú: giữ đúng giá vốn máy chủ điền
         }).filter(Boolean);
         if (costRows.length) await step(w, t("step.costs"), sb.from("order_line_costs").insert(costRows).select("id"));
