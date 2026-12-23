@@ -452,6 +452,15 @@ BAI.H4 = async browser => {
     await go(pg, '[data-cnote="0"]', "Ghi chú tự gõ"); doiNote(pg.T, "Ghi chú khác"); await luuXong(pg); ok(`H4 ${w}: đã tự gõ ghi chú thì ghi đúng chữ đã gõ`, String(vonLuu(pg)) === "65000,Ghi chú tự gõ", vonLuu(pg)); await pg.close();
   });
 };
+BAI.H5 = async browser => {
+  const doiKhach = async (pg, id) => { await pg.click("#pick-customer"); await pg.click(`[data-pick="${id}"]`); await pg.waitForTimeout(100); };
+  for (const [w, h] of CO) for (const [id, von] of [["c1", 70000], ["c2", 60000]]) await thu(`H5 ${w} ${id}`, async () => {   // c1 có giá vốn riêng 70.000, c2 theo giá vốn sản phẩm
+    const pg = await moMay(browser, w, h, { truoc: T => datRieng(T, "c1", 70000, "Riêng mẫu") }); await nhap(pg); await pg.click('[data-ctoggle="0"]'); await pg.fill('[data-cost="0"]', ""); await pg.keyboard.press("Tab"); await pg.waitForTimeout(100); ok(`H5 ${w} ${id}: ô giá vốn đã trống, lãi N/A`, await hien(pg, '[data-cost="0"]') === "" && /N\/A/.test(await pg.locator("#totals").innerText())); await doiKhach(pg, id);
+    ok(`H5 ${w}: xóa trống giá vốn rồi đổi khách ${id} thì lấy giá vốn của khách đó`, so(await hien(pg, '[data-cost="0"]')) === von && !/N\/A/.test(await pg.locator("#totals").innerText()) && Number.isFinite(await lai(pg)) && await lai(pg) > 0, [await hien(pg, '[data-cost="0"]'), await pg.locator("#totals").innerText()]);
+    await luuXong(pg); ok(`H5 ${w}: không ghi thêm giá vốn riêng`, !pg.cua("order_line_costs").length, vonLuu(pg)); await pg.close();
+  });
+  await thu("H5 giá vốn đã sửa", async () => { const pg = await moMay(browser, 1440, 900, { truoc: T => datRieng(T, "c1", 70000, "Riêng mẫu") }); await nhap(pg); await pg.click('[data-ctoggle="0"]'); await go(pg, '[data-cost="0"]', "65000"); await doiKhach(pg, "c1"); ok("H5: giá vốn chủ gõ số thì vẫn đi theo như trước", await hien(pg, '[data-cost="0"]') === "65.000", await hien(pg, '[data-cost="0"]')); await pg.close(); });
+};
 // Mỗi ca tự nhớ điều người dùng đã làm và điều máy chủ đã có, KHÔNG đọc trạng thái bên trong app, rồi so với những gì máy chủ giả nhận được.
 const ngauNhien = hat => () => { hat = (hat + 0x6D2B79F5) | 0; let x = Math.imul(hat ^ (hat >>> 15), 1 | hat); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
 async function motCa(browser, hat) {

@@ -4396,6 +4396,8 @@
     o.lines.forEach(l => {
       if (l.source !== "manual") Object.assign(l, L.priceFor(D, c, l.sku));
       if (!isOwner()) return;
+      // Ô giá vốn bị xóa trống không phải giá vốn chủ sửa: không đi theo sang khách mới (Codex 06f4f03..7b50231 lỗi 5).
+      if (l.cost === null || l.cost === undefined) l.costTouched = false;
       const { cost, costNote } = l; l.noteTouched = !!l.noteTouched && (!prev || prev === o.customerId);
       Object.assign(l, L.costFor(D, c, l.sku), l.costTouched ? { cost } : {}, l.noteTouched ? { costNote } : {});
     });
