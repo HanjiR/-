@@ -1699,6 +1699,8 @@ Việc cần làm:
       - **Mục 1 (một lần gửi có cả bớt và thêm cùng dòng, cùng đơn giá):** hai yêu cầu Sửa ghi sai gửi trong cùng một giao dịch được coi là một lần gửi; duyệt chung một lệnh thì kết quả tùy thứ tự Postgres chọn (ví dụ Codex: 2 kg × 100.000, đã giảm 40.000, bớt 1 kg và thêm 1 kg: 180.000 hoặc 173.333). Máy chủ nay từ chối lệnh duyệt như vậy: `HH86_ADJUST_GROUP_ORDER` (có câu báo tiếng Việt). Chọn cách này vì gọn nhất: app không bao giờ gửi như vậy (Sửa ghi sai cùng giá chỉ tạo một bản ghi; đổi giá thì bớt ở giá cũ, thêm ở giá mới), nên app không bị chặn nhầm. Bài thử VD7a (mã cũ duyệt, ra 180.000) và VD7b (đổi giá cả dòng như app: vẫn duyệt được, nợ 180.000).
       - **Mục 2 (từ chối không khóa dòng đơn):** chỉ khi trạng thái mới là "đã duyệt" mới khóa dòng đơn và cấp giờ lớn hơn giờ duyệt đã lưu; từ chối dùng giờ thông thường, không chờ khóa. Bài thử đồng thời TC.01–02: chủ duyệt yêu cầu trả A và còn giữ giao dịch, kế toán từ chối yêu cầu trả B cùng đơn (chờ khóa tối đa 1 giây): mã cũ lỗi hết giờ chờ, nay chạy ngay.
 **Việc để làm sau:**
+- (ghi 23/12/2026, Codex soát `a073733..dbd7a88` lỗi 6; **chưa sửa, chờ thử trên điện thoại thật**) **Backspace có thể mắc ở dấu chấm trong ô tiền trên vài bàn phím điện thoại.** Ca tái hiện (mới mô phỏng): gõ `1.250.000`, đặt con trỏ ngay sau dấu chấm đầu, bấm Backspace; bàn phím chỉ phát `input`, thiếu cả `beforeinput` và `keydown` thì số không đổi, con trỏ về chỗ cũ. Không sai tiền. Không đoán là "xóa một chữ số" vì không phân biệt được với bôi đen riêng dấu chấm rồi xóa.
+- (ghi 23/12/2026, phiên giao diện thấy khi sửa lỗi 3; có từ trước; **chưa sửa, chờ chủ quyết**) **Rời màn trước khi máy chủ trả lời thì mất lời báo chưa rõ ở Đối chiếu tuần, Chi phí tháng, Cài đặt.** Ca tái hiện: Đối chiếu tuần bấm Lưu, sang màn Khách hàng, máy chủ trả 504: không màn nào báo, quay lại cũng không thấy. Đã thử được ở Đối chiếu tuần; Chi phí tháng và Cài đặt cùng cách viết (mở lại màn thì xóa lời báo). Hướng sửa: không còn đứng ở màn đó thì đưa lời báo lên thanh, như các lần ghi theo khách.
 - (ghi 22/12/2026, chủ giao **làm sau**) **Bài kiểm chạy trên bản chính không được làm nhảy bộ đếm số đơn.** Hủy giao dịch không lùi bộ đếm (`orders_order_no_seq`), nên mỗi lượt 27 tệp SQL làm số đơn nhảy khoảng 180 số. **Đến khi sửa xong: không chạy bộ kiểm có tạo đơn trên bản chính**, chỉ chạy trên bản thử hoặc cụm tạm. Không dùng cách đặt lại bộ đếm sau khi kiểm khi đã có đơn thật: có thể trùng số với đơn vừa tạo.
 - (ghi 22/12/2026, chủ giao **làm sau**) **Sửa bài thử `supabase/tests/so_du_luc_mo_kiem_thu.sql` để trừ dữ liệu có sẵn thay vì giả định bảng trống.** Mục 06, 21 và 30 đếm cả bảng (`t.dem`), nên trượt trên project đã có khoản thu, trừ cọc hoặc hoàn tiền (bản thử: trượt 06 và 30). Cách sửa đã thử bằng bản sao tạm, đạt 45/45: ghi số dòng có sẵn lúc bắt đầu, `t.dem` trả số dòng tăng thêm.
 - (ghi 22/12/2026, chủ bảo **để sau**) **Bản thử chưa áp `20261221100000_thu_hoi_maintain.sql`** (bản chính đã có). Đến khi áp, `quyen_maintain_kiem_thu.sql` trượt 3/4 mục trên bản thử là đúng dự kiến.
@@ -2178,3 +2180,19 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 - **Kiểm trên `ba1d214`:** đủ 49 bộ đạt. Bài mới là phần K trong `thu_trinh_duyet_nhap_don_gon.cjs` (190/190, trên `7da4dfa` trượt 24 mục). Lệnh gửi khi lưu đơn và ở các ô tiền giống hệt bản `8083164`. `vi.js` chỉ thêm 3 câu.
 - **Chưa kiểm:** iPhone, Android thật.
 - **Điểm quay lại:** `7da4dfa`.
+
+#### 23/12/2026, Sửa 7 lỗi Codex soát `a073733..dbd7a88` (cùng nhánh; chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`, cách ghi tiền ở máy chủ)
+
+- **Gốc chung của hai lỗi nặng:** đơn đang nhập giữ số cũ khi Cài đặt hay hồ sơ khách đã đổi. Có từ trước đợt giao diện, và không cần mất mạng cũng gặp.
+- **Lỗi 1 (nặng, sai tiền, `e026dbc`):** trả ngay để nguyên số điền sẵn thì ghi thu đúng số **đang hiện trên màn**, không lấy tổng máy chủ. Tổng máy chủ khác thì phần lệch để lại công nợ và báo lệch tổng như cũ. Tỉ lệ thu thêm đổi trong lúc nhập đơn thì lần bấm Lưu đầu chỉ báo tổng cũ, tổng mới, chưa gửi gì; bấm Lưu lần nữa là đồng ý.
+- **Lỗi 2 (nặng, sai lãi, `1a935e6`):** tải lại số liệu thì giá vốn trong đơn đang nhập theo số mới, trừ dòng chủ tự sửa. Ô đang gõ, giá bán, chi phí, ghi chú giữ nguyên. Khi lưu chỉ gửi giá vốn của dòng chủ tự sửa giá vốn hoặc ghi chú. Trước đây giá vốn cũ bị ghi thành giá vốn riêng của khách, sai cả đơn sau của khách đó.
+- **Lỗi 3 (`ca8dd8a`):** Chi phí tháng, Đối chiếu tuần: đọc số liệu hỏng có chỗ báo riêng, không xóa và không nối "thử lại" vào lời báo chưa rõ của lần ghi. Chỉ lượt đọc mới nhất được đổi số.
+- **Lỗi 4 (`07ce1a8`):** đối chiếu số dư chưa rõ thì khóa nút tới khi tải lại xong.
+- **Lỗi 5 (`7911227`):** nút Lưu đơn mở lại khi lần nhắc khách vừa xong.
+- **Lỗi 7 (`3832745`):** số quá 9.007.199.254.740.991 thì báo tại ô, không đọc lệch, không gửi; áp dụng cho mọi ô tiền.
+- **Lỗi 8 (`39d73a0`):** nút "Ghi kèm và lưu đơn" khóa thấy rõ 600 ms đầu rồi tự mở, vẫn chống bấm đúp.
+- **Lỗi 6:** chưa sửa, ghi ở "Việc để làm sau".
+- **Kiểm trên `39d73a0`:** đủ 50 bộ đạt. Bài mới `scripts/thu_trinh_duyet_don_dang_nhap.cjs` 153/153, mỗi lỗi một mục (L1 đến L8, không có L6), mục nào cũng trượt trên `dbd7a88`. Khi số liệu nền không đổi, 40 lệnh gửi khi lưu đơn và ở các ô tiền giống hệt `dbd7a88`. `vi.js` chỉ thêm 2 câu.
+- **Chưa kiểm:** iPhone, Android thật; các ca trên với máy chủ thật.
+- **Đơn đã lưu trước khi sửa:** nếu từng đổi giá vốn trong lúc đang nhập dở một đơn thì khách đó có thể đang có giá vốn riêng ngoài ý muốn. Chưa kiểm dữ liệu thật.
+- **Điểm quay lại:** `dbd7a88`.
