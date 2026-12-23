@@ -3566,11 +3566,16 @@
       mx.busy = false; mx.confirm = "";
       if (D && state.screen === "monthly") { renderMonthly(); loadFigures(); }
     },
-    async close() {
+    async close(snap) {
+      const w = snap.w, m = snap.ctx.month;
       pendClear("mx"); mxBlank(mx.form.cat);
-      mx.by = null; mx.notice = ""; mx.error = "";
-      if (await reloadAll({ text: t("write.unknown") })) mx.notice = t("pend.mxCheck"); else mx.error = t("write.unknown");
-      renderMonthly(); loadFigures();
+      // Chỉ bỏ lời báo của đúng lần thêm này; lời báo của việc khác (Chốt tháng, Mở lại tháng) còn nguyên (Codex 06f4f03..7b50231 lỗi 6).
+      if (!mx.by || (w && mx.by.w.id === w.id)) mxClear(w);
+      const fresh = await reloadAll({ text: t("write.unknown") }), here = state.screen === "monthly" && mx.month === m;
+      if (!fresh && w && (!here || mx.by)) tellLate(null, t("late.mxUnknown", mxOf(snap)), "", w);
+      else if (!fresh) mx.error = t("write.unknown");
+      else if (here && !mx.notice) mx.notice = t("pend.mxCheck");
+      if (state.screen === "monthly") { renderMonthly(); loadFigures(); }
     },
   };
   async function onMonthlyClick(e) {

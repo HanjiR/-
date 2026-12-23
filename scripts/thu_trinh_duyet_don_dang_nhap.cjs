@@ -380,6 +380,22 @@ BAI.H2 = async browser => {
     else ok("H2 lưu đơn xong muộn: đọc lại số 400.000, hỏi lại từ đầu", lan > l0 && /^400\.000/.test(await laiThang(pg)) && !/Bấm lần nữa/.test(await pg.locator("[data-mx-close]").innerText()), [lan, l0, await laiThang(pg)]); await pg.close();
   });
 };
+BAI.H6 = async browser => {
+  // Thêm chi phí 504 (ô khóa), rồi Chốt tháng 504, rồi bấm Đóng ở thanh khóa: lời báo chưa rõ của lần Chốt phải còn.
+  for (const [w, h] of CO) for (const hong of [false, true]) await thu(`H6 ${w} ${hong}`, async () => {
+    let doc = false; const pg = await moMay(browser, w, h, { truoc: LOAI_CHI, nut: async (bang, pt) => { if (bang === "hh86_so_lieu_thang") return soThang(pg.T); if (doc && pt === "GET" && bang === "orders") return { status: 500 }; return pt === "POST" && (bang === "month_closes" || bang === "monthly_expenses") ? { status: 504 } : null; } }), R = `H6 ${w} ${hong ? "tải lại hỏng" : "tải lại được"}`;
+    const chua = s => (s.match(/Chưa rõ đã ghi hay chưa/g) || []).length;
+    await moThang(pg); await pg.selectOption("#mx-cat", "1"); await pg.fill("#mx-amount", "200000"); await pg.click("[data-mx-add]"); await pg.waitForSelector("[data-pend-close]"); await pg.waitForTimeout(500);
+    await pg.click("[data-mx-close]"); await pg.click("[data-mx-close]"); await pg.waitForTimeout(700); ok(`${R}: Chốt tháng 504 thì báo chưa rõ`, chua(await pg.locator("#monthly-body [role=alert]").allInnerTexts().then(a => a.join(" "))) === 1);
+    doc = hong; await pg.click("[data-pend-close]"); await pg.waitForTimeout(hong ? 4500 : 900); const d = (await pg.locator("#monthly-body [role=alert]").allInnerTexts()).join(" ");
+    ok(`${R}: bấm Đóng ô thêm, lời báo chưa rõ của lần Chốt còn trên màn`, chua(d) >= 1 && await pg.locator("[data-pend-close]").count() === 0, d);
+    await sang(pg, "customers"); ok(`${R}: rời màn thì lời báo đó lên thanh, nêu đúng việc Chốt tháng`, /Chốt tháng: Chưa rõ đã ghi hay chưa/.test(await chuLate(pg)), await chuLate(pg)); ok(`${R}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+  // Chỉ có lần thêm chưa rõ: Đóng thì lời báo của nó hết như trước, có câu nhắc kiểm danh sách.
+  await thu("H6 chỉ lần thêm", async () => { const pg = await moMay(browser, 1440, 900, { truoc: LOAI_CHI, nut: async (bang, pt) => bang === "hh86_so_lieu_thang" ? soThang(pg.T) : pt === "POST" && bang === "monthly_expenses" ? { status: 504 } : null });
+    await moThang(pg); await pg.selectOption("#mx-cat", "1"); await pg.fill("#mx-amount", "200000"); await pg.click("[data-mx-add]"); await pg.waitForSelector("[data-pend-close]"); await pg.click("[data-pend-close]"); await pg.waitForTimeout(800); const d = await chuThang(pg);
+    ok("H6 chỉ lần thêm: hết báo chưa rõ, có câu nhắc kiểm danh sách", !/Chưa rõ khoản/.test(d) && await pg.locator("#monthly-body .notice").count() === 1, d.slice(0, 300)); await pg.close(); });
+};
 // Mỗi ca tự nhớ điều người dùng đã làm và điều máy chủ đã có, KHÔNG đọc trạng thái bên trong app, rồi so với những gì máy chủ giả nhận được.
 const ngauNhien = hat => () => { hat = (hat + 0x6D2B79F5) | 0; let x = Math.imul(hat ^ (hat >>> 15), 1 | hat); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
 async function motCa(browser, hat) {
