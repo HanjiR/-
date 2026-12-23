@@ -5550,7 +5550,8 @@
     if (!nc.list) body = nc.loading ? `<p class="muted small">${t("ncc.loading")}</p>` : `<button type="button" class="secondary" data-nc-reload>${t("ncc.reload")}</button>`;
     else if (nc.sel) {
       const rows = nc.rowsOf === nc.sel && nc.rows ? nc.rows.slice().reverse() : null;   // mới nhất lên đầu, số dư máy chủ tính theo ngày rồi thứ tự ghi
-      const wait = rows ? nc.items.filter(i => i.unit_cost === null) : [];
+      // Đã điền giá mà nợ vẫn 0 đồng (xưởng không tính tiền) thì sổ không có dòng nào: vẫn hiện ở đây để còn sửa giá được (Codex 7334225 mục 5).
+      const wait = rows ? nc.items.filter(i => i.unit_cost === null) : [], free = rows ? nc.items.filter(i => i.unit_cost !== null && !rows.some(r => r.item_id === i.id)) : [];
       body = s ? `<button type="button" class="link" data-nc-back>${t("ncc.back")}</button>
         <section class="block"><div class="card-top"><b class="card-name">${esc(s.name)}</b><b class="money nc-big" data-nc-debt>${nccDebt(Number(s.con_no))}</b></div>
           ${s.phone ? `<div class="small">${esc(s.phone)}</div>` : ""}
@@ -5560,6 +5561,8 @@
         ${showForm && nc.form.type !== "void" ? nccFormHtml(s) : ""}
         ${wait.length ? `<section class="block" data-nc-items><div class="block-title">${t("ncc.waitTitle")}</div><p class="muted small">${t("ncc.waitHint")}</p>
           <ul class="nc-rows">${wait.map(i => `<li class="nc-row" data-nc-item="${i.id}"><div>${esc(nccItemText(i))}</div>${own ? `<button type="button" class="link" data-nc-price="${i.id}"${dis}>${t("ncc.price")}</button>` : ""}</li>`).join("")}</ul></section>` : ""}
+        ${free.length ? `<section class="block" data-nc-free><div class="block-title">${t("ncc.freeTitle")}</div><p class="muted small">${t("ncc.freeHint")}</p>
+          <ul class="nc-rows">${free.map(i => `<li class="nc-row" data-nc-item="${i.id}"><div>${esc(t("ncc.freeItem", { what: nccItemText(i), amount: money(Number(i.unit_cost)) }))}</div>${own ? `<button type="button" class="link" data-nc-price="${i.id}"${dis}>${t("ncc.priceFix")}</button>` : ""}</li>`).join("")}</ul></section>` : ""}
         <section class="block"><div class="block-title">${t("ncc.ledger")}</div>
           ${!rows ? `<p class="muted small">${t("ncc.loading")}</p>` : rows.length ? `<ul class="nc-rows" data-nc-rows>${rows.map(nccRowHtml).join("")}</ul>` : `<p class="muted small" data-nc-empty>${t("ncc.ledgerEmpty")}</p>`}</section>` : "";
     } else {

@@ -245,6 +245,16 @@ async function moMan(browser, may, w = 390, h = 844) {
       ok("… chỉ sửa giá bán: mỗi xưởng giữ đúng kg, giá mua, số nợ", truoc === "1500000 1×300000 | 1400000 1×200000" && xem() === truoc, [truoc, xem(), gui.map(x => [x.order_line_id.slice(-2), x.unit_price, x.qty_change])]);
       ok("Không lỗi trang (mục 1)", !p.loi.length, p.loi); await p.close(); }
 
+    // Mục 5: điền giá lần đầu là 0 thì món vẫn còn trên màn, sửa giá lại được.
+    { const id = n => `20000000-0000-0000-0000-0000000000${n}`; kho(`select public.hh86_ncc_them(gen_random_uuid(), 'Xưởng giả Sáu', null, private.vn_today(), 0)`); const s6 = q("select id from public.suppliers where name = 'Xưởng giả Sáu'"), no6 = () => Number(q(`select private.supplier_balance('${s6}')`));
+      ghi(`insert into public.orders (id, customer_id, status, delivery_on) values ('${id(51)}', '${DON}', 'confirmed', private.vn_today())`); ghi(`insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values ('${id(51)}', '${id(51)}', 'N-1', 4, 500000, 'manual')`);
+      kho(`select public.hh86_kho_giao_thang(gen_random_uuid(), '${id(51)}', '[{"line_id":"${id(51)}","cost":400000,"supplier_id":"${s6}"}]')`);
+      ghi(`insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values ('${id(51)}', 'wrong_item', 'N-1', 500000, -1, 'Giả', 'approved'), ('${id(51)}', 'wrong_item', 'N-9', 450000, 1, 'Giả', 'approved')`);
+      const m = { role: "owner" }, p = await moMan(browser, m); await p.vao(); await p.chon("Xưởng giả Sáu"); await p.click("[data-nc-items] [data-nc-price]"); await p.fill("#nc-amount", "0"); await p.luu();
+      const con = await p.co("[data-nc-price]"); ok("Mục 5: ghi giá 0 lần đầu: hết chờ giá, nợ không đổi, món vẫn còn với nút Sửa giá", con && !await p.co("[data-nc-items]") && no6() === 1200000 && /1 kg/.test(await p.chu("[data-nc-free]")), await p.chu("#ncc-body")); await p.xem("gia0");
+      if (con) { await p.click("[data-nc-price]"); await p.fill("#nc-amount", "250000"); await p.fill("#nc-note", "Xưởng có tính tiền (giả)"); await p.luu(); ok("… sửa thành 250.000: nợ 1.450.000, chỉ còn nút Sửa giá ở dòng sổ", no6() === 1450000 && tien(await p.chu("[data-nc-debt]")) === 1450000 && !await p.co("[data-nc-free]") && await p.locator("[data-nc-price]").count() === 1, await p.chu("#ncc-body")); await p.khop("Sau khi sửa giá 0"); }
+      ok("Không lỗi trang (mục 5)", !p.loi.length, p.loi); await p.close(); }
+
     // ---------- 4. Vai khác, máy tính ----------
     { const m = { role: "accountant" }, p = await moMan(browser, m); await p.vao(); ok("Kế toán: xem được, không có nút ghi", await p.co("[data-nc-viewonly]") && await p.co("[data-nc-sel]") && !await p.co("[data-nc-open]")); await p.chon("Xưởng giả Hai");
       ok("Kế toán: trong sổ cũng không có nút ghi", !await p.co("[data-nc-open]") && !await p.co("[data-nc-void]") && await p.co("[data-nc-row]")); await p.khop("Kế toán xem"); ok("Không lỗi trang (kế toán)", !p.loi.length, p.loi); await p.close(); }
