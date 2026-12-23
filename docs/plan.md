@@ -1686,6 +1686,10 @@ Việc cần làm:
       - **Mục 1 (một lần gửi có cả bớt và thêm cùng dòng, cùng đơn giá):** hai yêu cầu Sửa ghi sai gửi trong cùng một giao dịch được coi là một lần gửi; duyệt chung một lệnh thì kết quả tùy thứ tự Postgres chọn (ví dụ Codex: 2 kg × 100.000, đã giảm 40.000, bớt 1 kg và thêm 1 kg: 180.000 hoặc 173.333). Máy chủ nay từ chối lệnh duyệt như vậy: `HH86_ADJUST_GROUP_ORDER` (có câu báo tiếng Việt). Chọn cách này vì gọn nhất: app không bao giờ gửi như vậy (Sửa ghi sai cùng giá chỉ tạo một bản ghi; đổi giá thì bớt ở giá cũ, thêm ở giá mới), nên app không bị chặn nhầm. Bài thử VD7a (mã cũ duyệt, ra 180.000) và VD7b (đổi giá cả dòng như app: vẫn duyệt được, nợ 180.000).
       - **Mục 2 (từ chối không khóa dòng đơn):** chỉ khi trạng thái mới là "đã duyệt" mới khóa dòng đơn và cấp giờ lớn hơn giờ duyệt đã lưu; từ chối dùng giờ thông thường, không chờ khóa. Bài thử đồng thời TC.01–02: chủ duyệt yêu cầu trả A và còn giữ giao dịch, kế toán từ chối yêu cầu trả B cùng đơn (chờ khóa tối đa 1 giây): mã cũ lỗi hết giờ chờ, nay chạy ngay.
 **Việc để làm sau:**
+- (ghi 23/12/2026, **chưa sửa**; chủ chốt đợt Codex `041c01e..0bd9255` là **đợt vá cuối** cho ca phải tắt chốt máy chủ mới sinh ra, ca tương tự chỉ ghi ở đây) **Ba ca tự kiểm vẫn báo đạt, đã thử bằng dữ liệu giả.** App không tạo ra được, phải có toàn quyền cơ sở dữ liệu:
+  - Khoản thu đã xác nhận mà bước tự trừ nợ không chạy, rồi phần trả trước đó bị hoàn hoặc đang chờ hoàn: khách vẫn nợ, không còn trả trước để đối chiếu. Nhìn số hiện tại thì giống hệt ca hợp lệ "chờ hoàn trước, phát sinh nợ sau".
+  - Giá vốn của dòng hàng hoàn hỏng sai ngay lúc ghi (tắt chốt rồi thêm dòng). Sửa sau khi ghi thì bắt được.
+  - Chi phí tháng ghi thẳng vào tháng đã chốt.
 - (ghi 23/12/2026, **chưa sửa, làm cùng phần kho**) **Chốt hàng về `returned_goods_guard` so với số đang ghi trên đơn, không phải số đã giao của lần đó.** Giao 3, Đưa về chưa giao, sửa đơn thành 9, ghi hàng về 7: máy chủ cho ghi. Tự kiểm báo A5 khi gặp.
 - (ghi 23/12/2026, **chưa làm**) **Tính lại lãi tháng độc lập rồi so với hàm của máy chủ.** Không vừa giới hạn thời gian của `hh86_tu_kiem()`; cần hàm riêng, gọi riêng, mỗi đêm một tháng.
 - (ghi 23/12/2026, **chưa làm**) **Tự kiểm gần chạm giới hạn thời gian khi có khoảng 13.000 đơn.** Khi email báo quá giờ, tách hàm thành hai lần gọi.
@@ -2115,3 +2119,28 @@ Cả 11 mục đều dựng lại được trên `041c01e` trước khi sửa. G
   - Gọi tự kiểm ở cuối 27 tệp SQL cũ tìm ra một lỗi báo nhầm, đã sửa và có ca thử: duyệt yêu cầu hủy giao thì máy chủ chụp lại cước cũ. LAI còn báo ở 8 tệp, đều do bài thử tắt chốt rồi sửa thẳng dữ liệu, nên báo là đúng.
   - Ba tệp khác bị A1, A4, A5, A12 báo cũng đúng: `hoi_quy_ngau_nhien` tắt chốt một dòng một mức giá (bật lại thì cả 8 điều đạt); `no_dau_ky`, `phan3` ghi thẳng nợ đầu kỳ không có mã lần ghi.
 - **Tốc độ (máy tạm):** 1,4–1,5 giây với 3.519 đơn; **4,8–7,3 giây với 13.509 đơn, 255.191 dòng nhật ký**, sát giới hạn khoảng 8 giây một lệnh (giới hạn này chưa đo trên bản chính). Dưới 100 đơn một tháng thì hơn 10 năm mới tới mức đó. Quá giờ thì chủ nhận email báo lỗi, không phải "đạt".
+
+### 23/12/2026, Codex soát `041c01e..0bd9255` (7 nặng, 2 nhẹ; chủ bảo sửa cả 9; điểm quay lại `860ca4d`; chỉ mã, bài thử, tài liệu; **chưa áp, chưa dán**)
+
+Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. Mỗi mục một commit.
+
+| Mục | Sửa | Commit |
+|---|---|---|
+| 6 (báo nhầm) | A4 không xét tiền của đơn **nháp**: đang sửa dở thì chiết khấu được tạm lớn hơn tiền hàng, đúng như chốt máy chủ. Đơn đã xác nhận, đã giao vẫn bị bắt | `2d87887` |
+| 2 | A2: khách còn nợ mà có trả trước chưa dùng là lỗi. Hợp lệ, không báo: khách hết nợ, tiền đang chờ hoàn, tiền cọc | `5e1b2eb` |
+| 5 | A1: hàng hỏng khách chịu qua lần trả phải nối tới đúng dòng "khách chịu", kể cả dòng đã bỏ | `38cba71` |
+| 1 | A1: số tiền của lần Đổi giá không được đổi khi đang chờ duyệt, cả ngay lúc duyệt | `d7367f5` |
+| 3 | LAI: giá vốn của điều chỉnh phải đúng dòng, đúng sản phẩm, và điều chỉnh đó phải là thêm hàng | `1e15b55` |
+| 4 | LAI: tổng chi phí theo loại của từng đơn, từng tháng không âm | `4fb08ef` |
+| 7 | Mọi bảng có so nhật ký: một mã có hai lần tạo là lỗi | `a81bbd7` |
+| 8 | `Code.gs`: kết quả có khóa trùng tên thì "không kiểm được" | `057bdd5` |
+| 9 | `Code.gs`: mã PostgreSQL chỉ chép khi có trong danh sách, vì mã 5 chữ số nhìn giống số tiền; lời báo chỉ chép khi do chính script viết | `e071e08` |
+
+- **Không phân biệt được, để nguyên:** mục 2 khi phần trả trước đã hoàn hoặc đang chờ hoàn. Ca này và hai ca tương tự ghi ở "Việc để làm sau".
+- **Bản thử có thể báo A2** nếu còn dữ liệu cũ từ trước khi máy chủ biết tự trừ trả trước vào nợ mới (14/12/2026). Chưa kiểm trên bản thử.
+- **Kết quả (PostgreSQL 16 tạm, dữ liệu giả; chưa chạy trên PostgreSQL 17, bản thử, bản chính):**
+  - `tu_kiem/chay.sh` **492/492**, gồm 1.930 chỗ tự phá; hàm của `0bd9255` trượt 24, đủ cả 7 mục.
+  - `kiem_sao_luu_rieng_tu.mjs` **127/127**; `Code.gs` của `0bd9255` trượt 11, đủ mục 8 và 9.
+  - Bộ ngẫu nhiên (R21, tự kiểm sau mỗi bước): **160 chuỗi, 2.223 bước, không báo nhầm**. Bộ này không có chi phí tháng, chốt tháng, giá vốn, đơn nháp chiết khấu lớn; các ca đó thử riêng.
+  - Nhập sổ 141/141. Khôi phục 4/4. Phiếu 186/186. Mã lần ghi 86/86. 27 tệp SQL cũ cho kết quả giống hệt với hàm cũ và mới, và tự kiểm ở cuối từng tệp cũng giống hệt.
+  - Tốc độ (máy tạm): 0,9 giây với 3.519 đơn; 4,3 giây với 13.509 đơn.
