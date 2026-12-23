@@ -1,6 +1,7 @@
 // Bộ thử "Đơn đang nhập khi số liệu nền đổi, và các lỗi Codex soát a073733..dbd7a88" (23/12/2026). App THẬT, máy chủ giả, dữ liệu giả (mock_bo_cuc.cjs).
 // L1: khoản trả ngay gửi đi đúng số đang hiện; tổng đổi vì số liệu nền thì báo và chưa gửi.
 // L2: giá vốn trong đơn đang nhập theo số mới, chỉ dòng chủ tự sửa mới gửi giá vốn riêng.
+// L3: đọc số liệu hỏng không xóa, không nối "thử lại" vào lời báo chưa rõ của lần ghi (Chi phí tháng, Đối chiếu tuần).
 // Chạy: node scripts/thu_trinh_duyet_don_dang_nhap.cjs · chỉ một mục: HH86_MUC=L2 · chạy trên bản khác: HH86_APP=<thư mục app>
 const { chromium } = require("playwright");
 const { taoMay, mo, today } = require("./mock_bo_cuc.cjs");
@@ -119,6 +120,31 @@ BAI.L2 = async browser => {
     const giu = khoa(), cho = khoa(); let lan = 0; const pg = await moMay(browser, 1440, 900, { cd: "504", giu, nut: async (bang, pt) => { if (bang === "orders" && pt === "POST" && !lan++) { await cho.p; return { status: 400, json: { code: "P0001", message: "HH86_MAU", details: null, hint: null } }; } } });
     await nhap(pg); await doiGiaVon(pg, 70000); await pg.waitForTimeout(300); await sang(pg, "order"); await pg.click("#save-order"); await pg.waitForTimeout(150); giu.mo(); await pg.waitForTimeout(500); cho.mo(); await pg.waitForTimeout(400);
     ok("L2: lưu bị từ chối thì đơn mở lại với giá vốn mới", await lai(pg) === 30000 && await pg.isEnabled("#save-order"), await lai(pg)); await pg.close();
+  });
+};
+
+BAI.L3 = async browser => {
+  const HONG = { status: 503, json: { message: "upstream" } }, chu = async (pg, o) => (await pg.locator(o).innerText()).replace(/\s+/g, " ");
+  // Mở lại tháng đã chốt: 504. Hai lượt đọc số liệu (một lượt chậm từ trước, một lượt sau khi ghi) cùng hỏng, về theo cả hai thứ tự.
+  for (const [w, h] of CO) for (const dao of [false, true]) await thu(`L3 ${w} mở lại tháng ${dao}`, async () => {
+    const g1 = khoa(), g2 = khoa(); let lan = 0, ghi = false; const T0 = today.slice(0, 7), truoc = new Date(Date.UTC(+T0.slice(0, 4), +T0.slice(5) - 2, 1)).toISOString().slice(0, 7);
+    const pg = await moMay(browser, w, h, { truoc: T => { T.month_closes = [{ id: "mc1", month: truoc + "-01", action: "close", reason: null, orders_count: 1, revenue: 1000000, cost: 500000, gross: 500000, order_expenses: 0, profit_after: 500000, general_expenses: 0, salary_total: 0, net: 500000, missing_cost_lines: 0, unapproved_orders: 0, created_at: truoc + "-28T02:00:00Z", created_by: "u" }]; },
+      nut: async (bang, pt) => { if (bang === "month_closes" && pt === "POST") { ghi = true; return { status: 504 }; } if (bang === "hh86_so_lieu_thang") { await (lan++ ? g2 : g1).p; return HONG; } return null; } });
+    await sang(pg, "report"); await pg.click('[data-go="monthly"]'); await pg.waitForSelector("#mx-reason"); await pg.fill("#mx-reason", "Lý do mẫu"); await pg.click("[data-mx-reopen]"); await pg.click("[data-mx-reopen]"); await pg.waitForTimeout(800);
+    const xem = async khi => { const d = await chu(pg, "#monthly-body"); ok(`L3 ${w} ${dao} ${khi}: còn lời báo chưa rõ, không có chữ thử lại`, ghi && /Chưa rõ đã ghi hay chưa/.test(d) && !/thử lại/i.test(d), d.slice(0, 500)); };
+    await xem("trước khi đọc hỏng"); const [a, b] = dao ? [g2, g1] : [g1, g2]; a.mo(); await pg.waitForTimeout(3500); await xem("một lượt hỏng"); b.mo(); await pg.waitForTimeout(3500); await xem("hai lượt hỏng");
+    ok(`L3 ${w} ${dao}: vẫn báo không tải được số liệu, đúng một lần`, ((await chu(pg, "#monthly-body")).match(/Không tải được số liệu tháng/g) || []).length === 1); ok(`L3 ${w}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+  // Đối chiếu tuần: lưu 504 rồi đọc lại số tuần cũng hỏng.
+  for (const [w, h] of CO) await thu(`L3 ${w} đối chiếu tuần`, async () => {
+    let ghi = false; const pg = await moMay(browser, w, h, { nut: async (bang, pt) => { if (bang === "cash_checks" && pt === "POST") { ghi = true; return { status: 504 }; } return bang === "hh86_tien_tuan" && ghi ? HONG : null; } });
+    await sang(pg, "report"); await pg.click('[data-go="recon"]'); await pg.fill("#rc-transfer", "1000"); await pg.fill("#rc-cash", "0"); await pg.fill("#rc-note", "Lệch mẫu"); await pg.click("#rc-save"); await pg.waitForTimeout(4500); const d = await chu(pg, "#rc-cash-body");
+    ok(`L3 ${w} đối chiếu tuần: còn lời báo chưa rõ, có báo đọc hỏng, không có chữ thử lại`, ghi && /Chưa rõ đã ghi hay chưa/.test(d) && /Chưa tính được/.test(d) && !/thử lại/i.test(d), d); await pg.close();
+  });
+  // Không có lần ghi nào: đọc hỏng vẫn báo như cũ, kèm "thử lại"; mở lại được thì hết báo.
+  await thu("L3 chỉ đọc hỏng", async () => {
+    let hong = true; const pg = await moMay(browser, 1440, 900, { nut: async bang => bang === "hh86_so_lieu_thang" ? hong ? HONG : { status: 200, json: {} } : null }); await sang(pg, "report"); await pg.click('[data-go="monthly"]'); await pg.waitForTimeout(3500);
+    ok("L3: chỉ đọc hỏng thì vẫn bảo thử lại", /Không tải được số liệu tháng.*thử lại/i.test(await chu(pg, "#monthly-body")), await chu(pg, "#monthly-body")); hong = false; await sang(pg, "report"); await pg.click('[data-go="monthly"]'); await pg.waitForTimeout(500); ok("L3: đọc lại được thì hết báo", !/Không tải được/.test(await chu(pg, "#monthly-body"))); await pg.close();
   });
 };
 

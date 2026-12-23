@@ -1056,7 +1056,9 @@
     if (!fresh && D) tellLate(cid, late, name, w);
     return fresh;
   }
-  const addErr = (old, msg) => old && !old.includes(msg) ? old + " " + msg : msg;   // tải lại hỏng không được đè lời báo của lần ghi
+  // Lượt ĐỌC số liệu hỏng có chỗ báo riêng, không nối vào, không đè lời báo của lần GHI. Đang có lời báo của lần ghi thì câu đọc hỏng không kèm
+  // "thử lại", để không bị hiểu là ghi lại (Codex a073733..dbd7a88 lỗi 3).
+  const readErrHtml = (key, er, writeMsg) => er ? `<p class="error small" role="alert" data-read-err>${esc(t(key, { reason: writeMsg ? reasonPartial(er) : reason(er) }))}</p>` : "";
   // Ghi nhiều bước (Codex d210c5c lỗi 4, 17/12/2026): mỗi bước ghi qua step(tên bước, câu ghi). Bước xong thì ghi tên vào danh sách
   // đã xong của lần ghi đang chạy (beginWrite); bước hỏng thì gắn tên bước vào lỗi. Khi lỗi, stepsErrorText báo đúng phần đã ghi,
   // bước hỏng, và bước đó thất bại hay chưa rõ (chưa rõ thì không bảo ghi lại).
@@ -3378,14 +3380,15 @@
     loadFigures();
   }
   async function loadFigures() {
-    const m = mx.month;
-    mx.loading = true; renderMonthly();
+    const m = mx.month, my = mx.seq = (mx.seq || 0) + 1;   // chỉ lượt đọc mới nhất được đổi số và lời báo
+    mx.loading = true; mx.readErr = null; renderMonthly();
     try {
       const f = await must(sb.rpc("hh86_so_lieu_thang", { p_month: m + "-01" }));
+      if (my !== mx.seq) return;
       if (mx.month === m) { mx.fig = f; mx.figMonth = m; }
     } catch (er) {
-      if (er instanceof StaleSession) return;
-      mx.error = addErr(mx.error, t("mx.figFailed", { reason: reason(er) }));
+      if (er instanceof StaleSession || my !== mx.seq) return;
+      mx.readErr = er;
     }
     mx.loading = false;
     if (state.screen === "monthly") renderMonthly();
@@ -3464,6 +3467,7 @@
         : t(cs.last ? "mx.statusReopened" : "mx.statusOpen")}</p>
       ${mx.notice ? `<p class="notice" role="status">${esc(mx.notice)}</p>` : ""}
       ${mx.error ? `<p class="error small" role="alert">${esc(mx.error)}</p>` : ""}
+      ${readErrHtml("mx.figFailed", mx.readErr, mx.error)}
       <section class="block" id="mx-general">
         <div class="block-title">${t("mx.generalTitle")}</div>
         <p class="muted small">${t(salaryHidden() ? "mx.generalHintNs" : "mx.generalHint")}</p>
@@ -3579,13 +3583,15 @@
     await loadReconApp();
   }
   async function loadReconApp() {
+    const my = rc.seq = (rc.seq || 0) + 1; rc.readErr = null;   // chỉ lượt đọc mới nhất được đổi số và lời báo
     try {
       const rows = await must(sb.rpc("hh86_tien_tuan", { ws: weekOf(rc.anchor)[0] }));
+      if (my !== rc.seq) return;
       const r = (Array.isArray(rows) ? rows[0] : rows) || {};
       rc.app = { payT: Number(r.pay_transfer) || 0, payC: Number(r.pay_cash) || 0, depT: Number(r.deposit_transfer) || 0, depC: Number(r.deposit_cash) || 0,
         refT: Number(r.refund_transfer) || 0, refC: Number(r.refund_cash) || 0,
         shipT: Number(r.ship_transfer) || 0, shipC: Number(r.ship_cash) || 0 };
-    } catch (er) { if (er instanceof StaleSession) return; rc.error = addErr(rc.error, t("recon.loadFailed", { reason: reason(er) })); }
+    } catch (er) { if (er instanceof StaleSession || my !== rc.seq) return; rc.readErr = er; }
     rc.loading = false;
     renderRecon();
   }
@@ -3612,7 +3618,7 @@
     const last = checks[0];
     let cash;
     if (rc.loading) cash = `<p class="muted">${t("recon.loading")}</p>`;
-    else if (!a) cash = `<p class="error small">${esc(rc.error)}</p>`;
+    else if (!a) cash = (rc.error ? `<p class="error small" role="alert">${esc(rc.error)}</p>` : "") + readErrHtml("recon.loadFailed", rc.readErr, rc.error);
     else {
       // Tiền hoàn cho khách và cước gửi/hoàn HH86 trả nhà xe (07/12/2026) là tiền ra: số theo app = tiền vào − tiền hoàn − cước.
       const sumT = a.payT + a.depT - a.refT - a.shipT, sumC = a.payC + a.depC - a.refC - a.shipC;
@@ -3665,6 +3671,7 @@
           <label class="field"><span>${t("recon.note")}</span><input id="rc-note" type="text" maxlength="1000" autocomplete="off"></label>
           <p class="muted small">${t("recon.hint")}</p>
           ${rc.error ? `<p class="error small" role="alert">${esc(rc.error)}</p>` : ""}
+          ${readErrHtml("recon.loadFailed", rc.readErr, rc.error)}
           ${rc.notice ? `<p class="notice" role="status">${esc(rc.notice)}</p>` : ""}
           <button type="submit" class="primary big" id="rc-save"${rc.busy ? " disabled" : ""}>${t("recon.save")}</button>
         </form>${lastTxt}`;
