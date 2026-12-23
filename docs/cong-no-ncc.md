@@ -130,7 +130,7 @@ Quy tắc "nợ NCC = tổng các dòng trong sổ NCC" đã ghi vào `docs/quy-
 
 ## Sửa sau lần Codex soát `7334225` (23/12/2026, chờ soát lại)
 
-1. **Sửa giá bán của dòng gộp:** hai xưởng cùng giao nhầm một sản phẩm, cùng giá bán thì hồ sơ gộp một dòng. Chỉ sửa giá bán (hoặc đổi sản phẩm) thì mỗi xưởng giữ đúng số kg và giá mua của mình. Sửa cả **số lượng** của dòng gộp thì app vẫn bớt từ dòng đơn sau cùng, thêm vào dòng đơn đầu; muốn chọn xưởng nào thì cần anh quyết.
+1. **Sửa giá bán của dòng gộp:** hai xưởng cùng giao nhầm một sản phẩm, cùng giá bán thì hồ sơ gộp một dòng. Chỉ sửa giá bán (hoặc đổi sản phẩm) thì mỗi xưởng giữ đúng số kg và giá mua của mình. Sửa **số lượng** thì chọn từng xưởng, xem mục dưới.
 2. **Lô "khách trả hàng" của lần trả ghi nhầm** (đã bỏ dòng hàng về, hoặc đơn hủy vì hàng chưa đi) không trả xưởng được nữa, kể cả khi lô đó đã bán hết.
 3. **Giao thẳng** so dòng trùng theo mã dòng, không phân biệt chữ hoa, chữ thường.
 4. **Trả tiền bắt buộc kèm số nợ đang hiện.** Thiếu thì máy chủ không ghi. Nợ do kho ghi và khoản trả tiền của cùng một NCC phải chờ nhau, nên số nợ lúc so luôn là số cuối cùng.
@@ -138,3 +138,8 @@ Quy tắc "nợ NCC = tổng các dòng trong sổ NCC" đã ghi vào `docs/quy-
 6. **Điền giá cùng lúc với sửa đơn** không còn khóa chết. Thứ tự khóa chung: dòng đơn, khách, sản phẩm, NCC (nhiều NCC thì theo mã), món giao nhầm.
 7. **Lưu đối chiếu rồi chuyển tuần khác:** lời báo hiện trên thanh, ghi rõ tuần nào, không hiện ở tuần đang mở.
 8. **Đơn "đã giao ngay" nhập dở qua nửa đêm:** bấm Lưu thì app đổi ngày giao, hạn trả sang ngày mới, chưa lưu, nhắc xem lại; bấm lần nữa mới lưu. Đơn hẹn ngày giao thì giữ ngày đã chọn.
+
+## Hai điểm chủ chốt sau khi sửa 8 lỗi (23/12/2026, chủ DUYỆT, chờ Codex soát)
+
+1. **Sửa số kg của dòng gộp hàng hai xưởng:** mỗi xưởng một ô, ghi rõ tên xưởng và số đang ghi. Sửa ô nào thì hàng và nợ của xưởng đó đổi. Ví dụ: Bảy 1 kg, Tám 1 kg; sửa Bảy còn 0,5 thì chỉ nợ Bảy giảm. Chuyển 1 kg từ Bảy sang Tám cũng ghi được dù tổng không đổi. Dòng chỉ có một xưởng vẫn một ô như trước, kể cả khi gộp thêm hàng lấy từ kho. App chưa xem được xưởng (mất mạng) thì không cho lưu, có nút Xem lại. Bán hàng không được xem xưởng nên vẫn một ô; đề nghị của bán hàng chờ duyệt.
+2. **Hàng khách trả đã trả tiếp cho xưởng** thì không bỏ dòng hàng về, không hủy đơn vì hàng chưa đi được: phải bỏ lần trả xưởng trước. Hàng về lại lô xưởng đã giao thì chỉ chặn khi lô không còn đủ số đang bỏ và lần trả xưởng ghi sau lúc hàng về. "Đưa về chưa giao" vốn đã không dùng được cho đơn có điều chỉnh. Lần trả xưởng ghi trước một lần đếm kho thì hiện không bỏ được, nên dòng hàng về đó cũng không bỏ được.
