@@ -186,7 +186,11 @@ begin
             join public.order_lines l on l.id = x.order_line_id join public.orders o on o.id = l.order_id
             left join (select g.adjustment_id, sum(g.qty) con from public.returned_goods g join public.orders d on d.id = g.order_id
                         where g.adjustment_id is not null and g.charge_adjustment_id is not null
-                          and (g.voided_at is null or (d.status = 'cancelled' and g.voided_at >= d.cancelled_at))
+                          -- đơn đã hủy: tính các dòng còn hiệu lực LÚC HỦY, tức dòng chưa bỏ hoặc bỏ sau lúc hủy theo thứ tự nhật ký
+                          and (g.voided_at is null or (d.status = 'cancelled'
+                               and coalesce((select min(h.id) from public.audit_log h where h.table_name = 'returned_goods' and h.row_key = g.id::text and h.new_data ->> 'voided_at' is not null)
+                                            > (select min(h.id) from public.audit_log h where h.table_name = 'orders' and h.row_key = d.id::text and h.new_data ->> 'status' = 'cancelled'),
+                                            g.voided_at >= d.cancelled_at)))   -- thiếu nhật ký thì đành so giờ
                         group by g.adjustment_id) h
               on h.adjustment_id = x.id
            where x.kind = 'return' and x.status = 'approved' and x.qty_change < 0),

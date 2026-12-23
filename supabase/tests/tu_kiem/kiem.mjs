@@ -120,6 +120,9 @@ hong("8. tiền của dòng âm giữa hai lần đổi giá, cuối cùng dươ
   select t.gia_nhat_ky();`);
 hong("8. thu thêm của hai điều chỉnh lệch bù nhau", "A8", "update public.order_adjustments set surcharge_change = surcharge_change + case when id = t.x(10) then 100 else -100 end where id in (t.x(10), t.x(11));");
 const CHU = "select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', true); set local role authenticated;";
+const HUY = "select public.hh86_ghi_huy_giao(t.x(94), t.o(9), 'cancel_order', 'Hủy (giả)', 'other', 'failed_delivery', 'approved', null);", BO = "update public.returned_goods set void_reason = 'Ghi nhầm (giả)' where id = t.x(91);";
+dung("9. bỏ dòng hàng hỏng rồi hủy đơn, cùng giao dịch", `${CHU} ${BO} ${HUY} reset role;`);
+dung("9. hủy đơn rồi bỏ dòng hàng hỏng, cùng giao dịch", `${CHU} ${HUY} ${BO} reset role;`);
 hong("tiền của một lần đổi giá bị sửa sau khi ghi", "A1", "update public.order_adjustments set goods_change = goods_change - 1000, surcharge_change = surcharge_change - 45 where kind = 'price_change' and id = (select id from public.order_adjustments where kind = 'price_change' order by approved_at desc limit 1);", ["A2", "A8"], true);
 hong("tiền hoàn khách bị sửa sau khi ghi", "A2", "update public.refunds set amount = amount - 1000 where id = t.x(65);", [], true);
 
