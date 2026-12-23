@@ -3,6 +3,7 @@
 // L2: giá vốn trong đơn đang nhập theo số mới, chỉ dòng chủ tự sửa mới gửi giá vốn riêng.
 // G1, G2 (Codex dbd7a88..06f4f03): giá vốn chủ sửa, ghi chú so với số máy chủ VỪA ĐIỀN cho đúng dòng, không so với số app đang có.
 // G3: số trả ngay gửi đi luôn bằng số đang hiện trong ô, kể cả khi thu thêm đổi đi đổi lại lúc con trỏ nằm trong ô.
+// G4: sửa giá vốn về số ban đầu thì coi như chưa sửa; đổi khách thì ghi chú của khách cũ không đi theo.
 // L3: đọc số liệu hỏng không xóa, không nối "thử lại" vào lời báo chưa rõ của lần ghi (Chi phí tháng, Đối chiếu tuần).
 // L4: đối chiếu số dư chưa rõ thì khóa nút tới khi tải lại xong.
 // L5: lần ghi khác xong thì nút Lưu đơn mở lại đúng trạng thái.
@@ -237,6 +238,28 @@ BAI.G2 = async browser => {
   });
 };
 
+// Khách có giá vốn riêng: ghi vào lịch sử đơn mẫu như máy chủ thật (app tự nhớ từ đó) và vào T.rieng cho máy chủ giả tự điền.
+const datRieng = (T, cid, von, note) => { const o = T.orders.find(x => x.customer_id === cid), id = "rieng" + cid;
+  T.order_lines.push({ id, order_id: o.id, sku: SKU, unit: "kg", qty_ordered: 1, unit_price: GIA, line_amount: GIA, removed_at: null, price_source: "group", created_at: today + "T01:00:00Z" });
+  T.order_line_costs.push({ id: 1e6 + Number(cid.slice(1)), order_line_id: id, sku: SKU, unit_cost: von, source: "owner", kind: "change", note, created_at: today + "T01:00:00Z", created_by: "u", adjustment_id: null }); (T.rieng = T.rieng || {})[cid + ":" + SKU] = [von, note]; };
+BAI.G4 = async browser => {
+  const HAI = { truoc: T => { datRieng(T, KH, 60000, "Nguyên liệu A"); datRieng(T, "c4", 83000, "Nguyên liệu B"); } }, doiKhach = async (pg, id) => { await pg.click("#pick-customer"); await pg.click(`[data-pick="${id}"]`); }, o1 = '[data-cost="0"]', o2 = '[data-cnote="0"]';
+  const mo1 = async (w, h, tuy) => { const pg = await moMay(browser, w, h, tuy || HAI); await nhap(pg); await pg.click('[data-ctoggle="0"]'); return pg; };
+  for (const [w, h] of CO) await thu(`G4 ${w}`, async () => {   // đúng ca Codex: 60.000 → 65.000 → 60.000, đổi sang khách B
+    const pg = await mo1(w, h); ok(`G4 ${w}: giá vốn riêng của khách A`, await hien(pg, o1) === "60.000" && await hien(pg, o2) === "Nguyên liệu A", [await hien(pg, o1), await hien(pg, o2)]);
+    await go(pg, o1, "65000"); await go(pg, o1, "60000"); await doiKhach(pg, "c4"); ok(`G4 ${w}: sang khách B thì giá vốn và ghi chú của B`, await hien(pg, o1) === "83.000" && await hien(pg, o2) === "Nguyên liệu B", [await hien(pg, o1), await hien(pg, o2)]);
+    await luuXong(pg); ok(`G4 ${w}: máy chủ giữ giá vốn của B, không ghi thêm`, String(vonLuu(pg)) === "83000,Nguyên liệu B" && !pg.cua("order_line_costs").length, vonLuu(pg)); ok(`G4 ${w}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+  await thu("G4 sửa thật", async () => {
+    const pg = await mo1(1440, 900); await go(pg, o1, "65000"); await go(pg, o2, "Ghi chú cho A"); await doiKhach(pg, "c4"); ok("G4: giá vốn chủ sửa thật đi theo dòng hàng, ghi chú của A thì không", await hien(pg, o1) === "65.000" && await hien(pg, o2) === "Nguyên liệu B", [await hien(pg, o1), await hien(pg, o2)]);
+    await luuXong(pg); ok("G4: ghi 65.000 cho B, không mang ghi chú của A", String(vonLuu(pg)) === "65000,Nguyên liệu B", vonLuu(pg)); await pg.close();
+  });
+  await thu("G4 ghi chú", async () => {
+    let pg = await mo1(1440, 900); await go(pg, o2, "Ghi chú cho A"); await doiKhach(pg, "c4"); ok("G4: chỉ ghi chú, đổi khách thì theo khách mới", await hien(pg, o2) === "Nguyên liệu B"); await luuXong(pg); ok("G4: không ghi thêm gì cho B", !pg.cua("order_line_costs").length); await pg.close();
+    pg = await mo1(1440, 900); await go(pg, o2, "Ghi chú cho A"); await doiKhach(pg, KH); ok("G4: chọn lại đúng khách đó thì ghi chú còn", await hien(pg, o2) === "Ghi chú cho A"); await go(pg, o2, "Nguyên liệu A"); await luuXong(pg); ok("G4: ghi chú sửa về như cũ thì không ghi thêm", !pg.cua("order_line_costs").length); await pg.close();
+    pg = await moMay(browser, 1440, 900, HAI); await sang(pg, "order"); await pg.click(`[data-sku="${SKU}"]`); await pg.click('[data-ctoggle="0"]'); await go(pg, o2, "Ghi trước khi chọn khách"); await doiKhach(pg, KH); await luuXong(pg); ok("G4: ghi chú gõ trước khi chọn khách thì giữ, kèm giá vốn riêng của khách", String(vonLuu(pg)) === "60000,Ghi trước khi chọn khách", vonLuu(pg)); await pg.close();
+  });
+};
 const loiLuu = pg => pg.locator("#save-error").innerText().catch(() => "");
 BAI.G3 = async browser => {
   const traNgay = async pg => { await pg.check("#paid-now"); await pg.click('#paid-method [data-pm="cash"]'); };

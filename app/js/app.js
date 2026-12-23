@@ -4337,13 +4337,17 @@
     if (customerId) applyCustomerToOrder();
   }
   function markOrderStart() { const o = state.order; if (o && !o.payOn) o.payOn = L.todayLocal(); }
-  function applyCustomerToOrder() {
+  // prev: khách của đơn ngay trước đó (chưa có thì trống). Giá vốn chủ tự sửa đi theo dòng hàng; ghi chú của khách cũ thì không sang khách mới
+  // (Codex dbd7a88..06f4f03 lỗi 4). Đơn chưa có khách, hoặc chọn lại đúng khách đó, thì ghi chú chủ gõ còn nguyên.
+  function applyCustomerToOrder(prev) {
     const o = state.order, c = findCustomer(o.customerId);
     if (c.deliveryPlace) o.deliveryPlace = c.deliveryPlace;
     o.rateOverrideBp = null;
     o.lines.forEach(l => {
       if (l.source !== "manual") Object.assign(l, L.priceFor(D, c, l.sku));
-      if (isOwner() && !l.costTouched) { Object.assign(l, L.costFor(D, c, l.sku)); l.noteTouched = false; }
+      if (!isOwner()) return;
+      const { cost, costNote } = l; l.noteTouched = !!l.noteTouched && (!prev || prev === o.customerId);
+      Object.assign(l, L.costFor(D, c, l.sku), l.costTouched ? { cost } : {}, l.noteTouched ? { costNote } : {});
     });
   }
   // Số liệu nền vừa tải lại mà đang có đơn nhập dở (Codex a073733..dbd7a88 lỗi 2, SAI LÃI): giá vốn chủ chưa tự sửa thì theo số mới, đúng như
@@ -4582,8 +4586,8 @@
   }
   function showPickerList() { $("picker-main").hidden = false; $("new-customer").hidden = true; }
   function selectCustomerForOrder(id) {
-    state.order.customerId = id;
-    applyCustomerToOrder();
+    const prev = state.order.customerId; state.order.customerId = id;
+    applyCustomerToOrder(prev);
     $("picker").hidden = true;
     showPickerList();
     renderOrder();
@@ -6136,9 +6140,15 @@
       if (e.target.dataset.price !== undefined && !moneyBad(e.target)) { const l = o.lines[+e.target.dataset.price]; l.price = Math.max(0, Math.round(Number(e.target.value) || 0)); l.source = "manual"; }
       if (e.target.dataset.cost !== undefined && !moneyBad(e.target)) {
         const l = o.lines[+e.target.dataset.cost], v = e.target.value.trim();
-        l.cost = v === "" ? null : Math.max(0, Math.round(Number(v) || 0)); l.costTouched = true;
+        l.cost = v === "" ? null : Math.max(0, Math.round(Number(v) || 0));
+        // Sửa về đúng số tự điền thì coi như chưa sửa, không thì giá vốn này đi theo sang khách khác (Codex dbd7a88..06f4f03 lỗi 4).
+        const auto = L.costFor(D, findCustomer(o.customerId), l.sku), note = l.costNote; l.costTouched = l.cost !== auto.cost;
+        if (!l.costTouched) Object.assign(l, auto, l.noteTouched ? { costNote: note } : {});
       }
-      if (e.target.dataset.cnote !== undefined) { const l = o.lines[+e.target.dataset.cnote]; l.costNote = e.target.value; l.noteTouched = true; return; }
+      if (e.target.dataset.cnote !== undefined) {
+        const l = o.lines[+e.target.dataset.cnote]; l.costNote = e.target.value;
+        l.noteTouched = l.costNote.trim() !== (L.costFor(D, findCustomer(o.customerId), l.sku).costNote || "").trim(); return;
+      }
       setTimeout(renderOrder, 0);
     });
     $("delivery-date").addEventListener("change", e => { state.order.deliveryDate = e.target.value; renderTotals(); });
