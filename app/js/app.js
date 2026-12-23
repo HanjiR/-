@@ -4725,7 +4725,9 @@
   }
   // Giá vốn máy chủ vừa tự điền cho các dòng đơn: Map mã dòng -> { cost, note }. Dòng của sản phẩm chưa có giá vốn thì không có. Đọc không được,
   // hoặc kết quả sai kiểu, thì dừng (chắc chắn chưa ghi gì ở bước này), không đoán.
-  async function costsFilled(ids) {
+  // Dòng của sản phẩm CÓ giá vốn (must) mà không thấy trong kết quả thì cũng là đọc hỏng (Codex 06f4f03..7b50231 lỗi 3): không lặng lẽ bỏ ghi chú.
+  async function costsFilled(want) {
+    const ids = want.map(x => x.id);
     const hong = () => Object.assign(new Error("HH86_COST_UNREAD"), { hh86Step: t("step.costs") });
     let rows;
     try { rows = await must(sb.from("order_line_costs").select("id, order_line_id, unit_cost, note").in("order_line_id", ids).order("id")); }
@@ -4736,6 +4738,7 @@
       if (!Number.isSafeInteger(r.unit_cost)) throw hong();
       out.set(r.order_line_id, { cost: r.unit_cost, note: (r.note || "").trim() || null });
     });
+    if (want.some(x => x.must && !out.has(x.id))) throw hong();
     return out;
   }
   async function saveOrder() {
@@ -4761,9 +4764,19 @@
     if (tt.discount && (tt.discount > tt.gross || !Number.isInteger(Number(o.discount)))) {
       $("save-error").textContent = t("order.discountInvalid"); $("save-error").hidden = false; return;
     }
+    // Gõ ghi chú giá vốn mà ô giá vốn trống (sản phẩm chưa có giá vốn): không có số để ghi kèm, báo trước khi tạo đơn, không tự điền số
+    // (Codex 06f4f03..7b50231 lỗi 3).
+    const noCost = isOwner() ? live.lines.findIndex(l => l.qty > 0 && l.noteTouched && (l.costNote || "").trim() && (l.cost === null || l.cost === undefined)) : -1;
+    if (noCost >= 0) {
+      costOpen.add(live.lines[noCost]); renderOrder();
+      $("save-error").textContent = productOf(live.lines[noCost].sku).name + ": " + t("cost.needCost"); $("save-error").hidden = false;
+      const x = document.querySelector(`#order-lines [data-cost="${noCost}"]`); if (x) x.focus();
+      return;
+    }
     const typed = typedExpenseRead();
     if (typed === false) return;
     if (typed) return expAskShow(typed);
+    const hasCost = lines.map(l => L.costFor(D, c, l.sku).costSource !== "none");   // lúc bấm Lưu: dòng nào máy chủ phải tự điền giá vốn
     const creditBefore = c.credit || 0;
     state.busy = true; savingOrder = live;
     orderFormLock(true);
@@ -4801,9 +4814,10 @@
       // Chủ: máy chủ đã tự điền giá vốn (riêng của khách hoặc của sản phẩm). Chỉ dòng chủ TỰ SỬA giá vốn hoặc ghi chú mới ghi thêm: dòng ghi thêm
       // thành giá vốn riêng của khách, sai cả các đơn sau (Codex a073733..dbd7a88 lỗi 2). So với số máy chủ VỪA ĐIỀN cho đúng dòng đó, đọc lại từ
       // máy chủ, không so với số app đang có: số đó có thể cũ hơn hoặc mới hơn (Codex dbd7a88..06f4f03 lỗi 1, 2).
-      const mine = isOwner() ? lines.map((l, i) => ({ l, id: lineIds[i] })).filter(x => x.l.costTouched || x.l.noteTouched) : [];
+      const mine = isOwner() ? lines.map((l, i) => ({ l, id: lineIds[i], must: hasCost[i] }))
+        .filter(x => (x.l.costTouched && x.l.cost !== null && x.l.cost !== undefined) || x.l.noteTouched) : [];
       if (mine.length) {
-        const auto = await costsFilled(mine.map(x => x.id));
+        const auto = await costsFilled(mine);
         const costRows = mine.map(({ l, id: lid }) => {
           const a = auto.get(lid), note = (l.costNote || "").trim() || null;
           if (l.costTouched && l.cost !== null && l.cost !== undefined && !(a && a.cost === l.cost)) return { order_line_id: lid, unit_cost: l.cost, note };

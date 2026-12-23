@@ -426,6 +426,20 @@ BAI.H7 = async browser => {
   });
   await Promise.all([0, 1, 2, 3].map(async k => { for (let i = k; i < ca.length; i += 4) await mot(ca[i]); }));
 };
+BAI.H3 = async browser => {
+  // Máy chủ trả 200 nhưng thiếu dòng giá vốn của sản phẩm có giá vốn: dừng ở bước giá vốn, không báo đã lưu.
+  for (const [w, h] of CO) for (const o of ["cnote", "cost"]) await thu(`H3 ${w} ${o}`, async () => {
+    const pg = await moMay(browser, w, h, { docVon: () => ({ status: 200, json: [] }) }); await nhap(pg); await pg.click('[data-ctoggle="0"]'); await go(pg, `[data-${o}="0"]`, o === "cost" ? "65000" : "Ghi chú mẫu"); await pg.click("#save-order"); await pg.waitForTimeout(900); const d = await loiLuu(pg);
+    ok(`H3 ${w} sửa ${o}, đọc về thiếu dòng: dừng ở bước giá vốn, đơn chưa xác nhận, có báo`, /Chưa ghi được bước "giá vốn": không đọc lại được giá vốn/.test(d) && !pg.cua("order_line_costs").length && !pg.gui.some(g => g[1] === "PATCH") && await pg.isHidden("#saved"), d); await pg.close();
+  });
+  // Sản phẩm chưa có giá vốn, chỉ gõ ghi chú: báo trước khi tạo đơn, không tự điền số; nhập giá vốn rồi thì lưu cả hai.
+  for (const [w, h] of CO) await thu(`H3 ${w} chưa có giá vốn`, async () => {
+    const pg = await moMay(browser, w, h, { truoc: T => { T.product_costs = T.product_costs.filter(x => x.sku !== SKU); } }); await nhap(pg); await pg.click('[data-ctoggle="0"]'); await go(pg, '[data-cnote="0"]', "Ghi chú mẫu"); await pg.click("#save-order"); await pg.waitForTimeout(500); const d = await loiLuu(pg);
+    ok(`H3 ${w} chưa có giá vốn: báo cần giá vốn, chưa gửi gì, ô giá vốn vẫn trống, ghi chú còn`, !pg.gui.length && /cần nhập giá vốn/.test(d) && await hien(pg, '[data-cost="0"]') === "" && await hien(pg, '[data-cnote="0"]') === "Ghi chú mẫu", [pg.gui.length, d]);
+    await go(pg, '[data-cost="0"]', "55000"); await luuXong(pg); ok(`H3 ${w}: nhập giá vốn rồi thì ghi cả giá vốn và ghi chú`, String(vonLuu(pg)) === "55000,Ghi chú mẫu", vonLuu(pg)); ok(`H3 ${w}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+  await thu("H3 không ghi chú", async () => { const pg = await moMay(browser, 1440, 900, { truoc: T => { T.product_costs = T.product_costs.filter(x => x.sku !== SKU); } }); await nhap(pg); await luuXong(pg); ok("H3: chưa có giá vốn, không gõ ghi chú thì lưu bình thường", !pg.cua("order_line_costs").length); await pg.close(); });
+};
 // Mỗi ca tự nhớ điều người dùng đã làm và điều máy chủ đã có, KHÔNG đọc trạng thái bên trong app, rồi so với những gì máy chủ giả nhận được.
 const ngauNhien = hat => () => { hat = (hat + 0x6D2B79F5) | 0; let x = Math.imul(hat ^ (hat >>> 15), 1 | hat); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
 async function motCa(browser, hat) {
