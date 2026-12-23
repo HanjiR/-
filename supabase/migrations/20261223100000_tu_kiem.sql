@@ -16,8 +16,8 @@
 --
 -- KHÔNG kiểm ở đây, và vì sao:
 --   A3  lãi tháng máy chủ = lãi tháng app: phép tính của app nằm trong app, cơ sở dữ liệu không chạy được. Bộ thử khop_lai_thang kiểm.
---   A6  không xóa, chỉ điều chỉnh: dòng đã bị xóa (tắt chốt rồi xóa thẳng) thì không còn gì để đếm. Chốt block_delete chặn;
---       số dòng từng bảng so được giữa các bản sao lưu.
+--   A6  không xóa, chỉ điều chỉnh: chỉ kiểm được ở các bảng tiền có so nhật ký (mất dòng thì A1, A2 hoặc A12 báo); bảng khác thì không.
+--       Chốt block_delete chặn; số dòng từng bảng so được giữa các bản sao lưu.
 --   A7  giờ Việt Nam: cột ngày không lưu múi giờ đã dùng, nhìn một ngày không biết nó tính theo giờ nào.
 --   A9  app không tính từ dữ liệu bị cắt: việc của app và cài đặt Max rows, cơ sở dữ liệu không thấy.
 --   A10 phiếu và QR: là kết quả của hàm hh86_phieu tính lúc gọi, không lưu lại; gọi cho mọi đơn mỗi đêm sẽ quá giờ khi nhiều đơn.

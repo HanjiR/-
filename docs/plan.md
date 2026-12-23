@@ -2036,20 +2036,20 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 
 | Điều | Máy chủ tự kiểm được gì |
 |---|---|
-| A1 Công nợ | Từng khoản nợ tính lại từ số lượng × giá, chiết khấu, thu thêm, điều chỉnh, phân bổ. Đủ các nguồn, không thiếu, không thừa. Tiền từng lần trả hàng, ghi thêm, khách chịu dựng lại tới từng đồng. **Không kiểm được:** số tiền của một lần Đổi giá có đúng ý người nhập không |
-| A2 Tiền thu | Đủ: trừ nợ, trả trước, cọc, hoàn, chờ duyệt; từng khoản thu, từng khách |
-| A4 Không âm | Đủ: số lượng, tiền hàng từng dòng và cả đơn |
-| A5 Hàng về | Đủ: theo lần trả, theo lần giao, theo mức giá |
+| A1 Công nợ | Từng khoản nợ tính lại từ số lượng × giá, chiết khấu, thu thêm, điều chỉnh, phân bổ. Đủ các nguồn, không thiếu, không thừa. Tiền từng lần trả hàng, ghi thêm, khách chịu dựng lại tới từng đồng. Khoản nợ, cước, đổi giá so từng cột với nhật ký thay đổi. **Không kiểm được:** số tiền của một lần Đổi giá có đúng ý người nhập không |
+| A2 Tiền thu | Đủ: trừ nợ, trả trước, cọc, hoàn, chờ duyệt; từng khoản thu, từng khách. Khoản thu, phân bổ, trừ cọc, hoàn, giải phóng tiền so từng cột với nhật ký |
+| A4 Không âm | Đủ: số lượng, tiền hàng từng dòng ở mọi thời điểm, và cả đơn |
+| A5 Hàng về | Đủ: theo lần trả, theo đúng số của từng lần giao, theo mức giá |
 | A8 Số nguyên, làm tròn | Đủ, trừ giá vốn. Các ngoại lệ 1 đồng ở A3, A8 không nằm trong phép so nào, nên không bị tính là lỗi |
 | A11 Một lần ghi một dòng | Trùng mã lần ghi, ràng buộc và chốt còn bật, hai lần ghi giống nhau trong 30 phút chưa xác nhận. **Không kiểm được:** số dư lúc mở ô (không lưu số dư quá khứ). **Chưa kiểm:** nghi trùng của đơn mới |
 | A12 Nợ đầu kỳ | Đủ: số tiền, ngày, bằng chứng, mã lần ghi, lý do bỏ, không bỏ khoản đã có tiền trừ |
 | A3 Lãi tháng | **Không:** phép tính của app nằm trong app, máy chủ không chạy được. Bộ `khop_lai_thang` kiểm |
-| A6 Không xóa | **Không:** dòng đã mất thì không còn gì để đếm. Chốt cấm xóa chặn; so số dòng giữa các bản sao lưu |
+| A6 Không xóa | **Một phần:** mất dòng ở các bảng tiền có so nhật ký thì A1, A2 hoặc A12 báo. Bảng khác thì không. Chốt cấm xóa chặn; so số dòng giữa các bản sao lưu |
 | A7 Giờ Việt Nam | **Không:** cột ngày không lưu múi giờ đã dùng |
 | A9 Dữ liệu bị cắt | **Không:** việc của app và cài đặt Max rows |
 | A10 Phiếu và QR | **Chưa:** phiếu tính lúc gọi, không lưu; gọi cho mọi đơn mỗi đêm dễ quá giờ. Bộ ngẫu nhiên kiểm (R10) |
 
-- **Bài thử (PostgreSQL 16 tạm, dữ liệu giả; chưa chạy trên PostgreSQL 17 của Supabase):**
+- **Bài thử của bản đầu `041c01e` (kết quả bản đã sửa ở đợt Codex dưới; PostgreSQL 16 tạm, dữ liệu giả; chưa chạy trên PostgreSQL 17 của Supabase):**
   - `supabase/tests/tu_kiem/chay.sh`: **70/70**. Hỏng một chỗ thì báo đúng điều đó; đổi tên cột, quyền che dữ liệu thì "không kiểm được"; quá giờ thì hàm báo lỗi; giao dịch không được cấp mã ghi (không ghi gì).
   - Bộ ngẫu nhiên thêm luật R21 (tự kiểm phải đạt sau mỗi bước): 160 chuỗi, 2.240 bước, rồi 75 chuỗi, 1.019 bước trên bản cuối: không báo nhầm lần nào. Cài lỗi giả vào view tiền trả trước thì R21 bắt được.
   - Bộ nhập sổ **141/141**: 120 sổ ngẫu nhiên đều tự kiểm đạt.
@@ -2058,3 +2058,23 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
   - Tốc độ: 1,5 giây với khoảng 12.000 đơn, 26.000 khoản nợ (máy tạm).
 - **Thứ tự triển khai khi chủ duyệt:** áp migration trước, gọi thử hàm (chỉ đọc), rồi chủ mới dán `Code.gs` và `appsscript.json`. Không chạy các bài thử có ghi trên bản chính (làm nhảy số đơn).
 - **Đề xuất, CHƯA LÀM: trợ lý đọc kết quả mỗi sáng mà không cầm khóa.** `Code.gs` ghi đè một tệp nhỏ "HH86 – Tự kiểm" trên Drive của chủ, **ngoài** thư mục sao lưu, chỉ có: ngày giờ, đạt / không đạt, số lỗi từng điều. Trợ lý đọc tệp đó qua kết nối Google Drive của chủ. Ngày trong tệp không phải đêm qua thì báo "đêm qua chưa chạy", nên bắt được cả khi script chết. Không cần khóa Supabase, không cần thêm quyền Google cho script. **Cần chủ cân nhắc:** kết nối Drive nhìn được cả Drive của tài khoản đó, gồm thư mục sao lưu có dữ liệu khách.
+
+### 23/12/2026, Codex soát `222c56e..041c01e` (máy chủ tự kiểm báo đạt khi dữ liệu sai; chủ bảo sửa; điểm quay lại `041c01e`; chỉ mã, bài thử, tài liệu; **chưa áp, chưa dán**)
+
+Cả 11 mục đều dựng lại được trên `041c01e` trước khi sửa. Gốc của mục 1–5: hàm lấy số đang lưu làm số đúng.
+
+- **So với nhật ký thay đổi** (`8cfef49`): `receivables`, `payments`, `payment_allocations`, `return_shippings`. Dòng có trong nhật ký phải còn trong bảng; mọi cột phải đúng bằng lần ghi cuối; mỗi lần sửa phải nối tiếp lần trước và chỉ đổi cột mà chốt của bảng cho đổi. Làm thêm ngoài yêu cầu, vì cùng gốc lỗi và dùng chung một đoạn mã: `deposit_uses`, `refunds`, `credit_releases`, và số tiền của lần Đổi giá.
+- **Thiếu nhật ký** thì điều đó là "không kiểm được": không đạt cũng không sai. Sổ nhập bằng bộ nhập có đủ nhật ký nên vẫn đạt.
+- **Mục 2, 6, 7, 8:** giá, tỉ lệ hàng hỏng lấy đúng lúc ghi; nghi trùng theo đúng chốt ghi và thứ tự ghi thật; hàng về so với đúng số của từng lần giao; số âm và thu thêm xét từng điều chỉnh.
+- **Mục 9** (`56ce334`): thứ tự trước sau lấy theo số thứ tự nhật ký, không theo `now()`.
+- **Mục 10, 11** (`792fd22`): phiên bản lạ hoặc có điều lạ là "không kiểm được"; chỉ in mã `HH86_NOT_ALLOWED`, `HH86_NO_DELETE`, mã HH86_ khác thì bỏ.
+- **Tự phá từng cột:** 580 chỗ, mọi cột ghi được của mọi dòng ở bốn bảng, cộng xóa từng dòng: **đều bị báo không đạt**. Ba cột không phá riêng được vì ràng buộc của bảng: `receivables.source_kind`, `payment_allocations.id`, `return_shippings.void_reason` (cột cuối được phá cùng `voided_at`). `receivables.total_amount` máy tự tính, không ghi được.
+- **Vẫn không bắt được:**
+  - Người có toàn quyền cơ sở dữ liệu sửa cả dòng tiền lẫn nhật ký cho khớp nhau. Khi đó chỉ còn các phép tính lại; chúng không thấy: giảm phân bổ tiền thường, đổi số nợ đầu kỳ, đổi số đã hoàn, đổi số của lần Đổi giá.
+  - Cột thêm sau này: dòng ghi trước khi có cột đó không so được cột đó.
+- **Kết quả (PostgreSQL 16 tạm, dữ liệu giả; chưa chạy trên PostgreSQL 17):**
+  - `tu_kiem/chay.sh` **230/230**; hàm của `041c01e` trượt 82, gồm đủ 9 mục về máy chủ. Hầu hết ca hỏng còn được thử lần hai với nhật ký cũng bị sửa, để các phép tính lại vẫn được kiểm riêng.
+  - Bộ ngẫu nhiên: 175 chuỗi, 2.528 bước, không báo nhầm. Nhập sổ 141/141. 27 tệp SQL cũ 1.592/1.592, giống hệt khi không có hàm. Phiếu 186/186, mã lần ghi 86/86.
+  - Sao lưu, khôi phục 4/4, thêm mục tự kiểm vẫn đạt sau khôi phục. `kiem_sao_luu_rieng_tu.mjs` **101/101**; `Code.gs` của `041c01e` trượt 8.
+  - Tốc độ: khoảng 3,3 giây với 12.008 đơn, 24.016 khoản nợ, 214.665 dòng nhật ký (bản cũ 1,5 giây). Thêm 20.000 chi phí trùng nhóm, trùng số tiền: 3,7 giây.
+- **Thấy thêm, CHƯA SỬA (chốt ghi của máy chủ, cần chủ duyệt riêng):** giao 3, Đưa về chưa giao, sửa đơn thành 9, rồi ghi hàng về của lần giao cũ là 7: máy chủ cho ghi, vì chốt `returned_goods_guard` so với số đang ghi trên đơn, không phải số đã giao lần đó. Tự kiểm sẽ báo A5 khi gặp. Ngược lại, sửa đơn xuống ít hơn thì chốt chặn cả số đúng.
