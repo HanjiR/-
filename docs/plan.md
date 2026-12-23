@@ -750,6 +750,7 @@ Việc cần làm:
 - Ghi đường link nguồn và ngày đọc. Câu nào không tìm được câu trả lời thì ghi N/A.
 - Nhà cung cấp nào dùng dữ liệu API để huấn luyện, hoặc không trả lời được câu 1, thì **bị loại**.
 - Trình chủ duyệt. Chưa duyệt thì không gửi bất kỳ dữ liệu nào cho AI, kể cả dữ liệu giả.
+  - **23/12/2026, chủ chốt cho riêng cửa Duet** (`docs/cua-duet.md` mục 7, câu 1 tới 3): được thử đường nối bằng số giả trước phần kho. Sau này Claude chỉ thấy mã khách hoặc tên gọi tắt, và chỉ tổng lãi tháng. Chưa đưa số thật qua cửa: còn phải đọc tận trang gốc về huấn luyện và thời gian lưu.
 
 **Vòng chọn nhà cung cấp AI** (chủ đã chốt cách làm):
 - Lấy **20 đoạn chat mẫu giả** từ bộ thử bên dưới, cho 2–3 nhà cung cấp AI chạy thử.
@@ -2149,3 +2150,11 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
 - **23/12/2026: chủ chọn tự dán, không đặt khóa mới** ("Soạn tệp đi em"). Tệp `supabase/dan-tay/tu_kiem_ban_thu.sql`, cách dán và lệnh gỡ ở `supabase/dan-tay/README.md`. Một giao dịch: đúng mã máy chủ bản thử mới chạy; đã có hàm, đã ghi sổ, thiếu migration trước, sai vai, hay lỗi giữa chừng đều tự dừng, không đổi gì. Có điều không đạt thì vẫn giữ hàm. **Chưa dán, chưa áp.**
   - Bài thử `supabase/tests/dan_tay/chay.sh`: **39/39** trên PostgreSQL 16.15 và **17.12** (đúng phiên bản của bản thử), `postgres` không phải superuser như Supabase. `scripts/kiem_dan_tay.mjs` **7/7**: báo khi tệp lệch migration.
   - Bộ tự kiểm 492 ca chạy thêm trên PostgreSQL 17.12: **492/492** (cụm tạm, dữ liệu giả).
+
+### 23/12/2026, Cửa Duet bước 1 "Thử đường nối" (chỉ mã, bài thử, tài liệu; **chưa đưa lên Cloudflare, chờ chủ duyệt riêng**)
+
+- **Chủ chốt 3 câu** ở `docs/cua-duet.md` mục 7: (1) Claude chỉ thấy mã khách hoặc tên gọi tắt; (2) thử bằng số giả trước phần kho; (3) chỉ đọc tổng lãi tháng. Còn câu 4 tới 8. Các bước sau của cửa Duet vẫn xếp sau phần kho.
+- **Đã viết `duet-thu/`:** Worker riêng `hh86-duet-thu`, 3 việc trả số giả cố định. Không nối Supabase, không dùng khóa của HH86, không lưu, không log. Phải có khóa `KHOA_CUA_THU`, chủ dán lúc đưa lên. Không thêm thư viện. Cách đưa lên, nối, thử 5 câu, gỡ: `duet-thu/README.md`.
+- **Bài thử `scripts/thu_cua_duet.mjs` 89/89**, chạy thẳng và chạy trên máy ảo Cloudflare tại chỗ. Tự phá 16 chỗ trong mã thì bài thử bắt đủ 16. Thư viện MCP chính thức đời 1.32 và 2.6 (chỉ cài ở thư mục nháp) nối được cả hai kiểu giao thức; khóa sai bị chặn.
+- **Chưa kiểm:** Claude và Duet thật, Cloudflare thật, giới hạn 10 mili giây. Các trang của Cloudflare, Supabase và quyền riêng tư của Claude vẫn không mở được từ máy làm việc.
+- **Việc lộ ra cho dòng tiền:** nhánh kho đã có nợ nhà cung cấp (chưa triển khai) nhưng chưa có hạn trả xưởng, nên tiền ra chưa chia được theo tuần.

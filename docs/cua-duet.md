@@ -1,13 +1,18 @@
 # Cửa Duet: bản thiết kế
 
-Ghi 23/12/2026. **Chỉ là thiết kế: chưa có mã, chưa đổi bảng, chưa triển khai.** Phần mã xếp sau phần kho (chủ chốt 23/12/2026).
+Ghi 23/12/2026. **Chưa đổi bảng, chưa triển khai.** Mới có mã của bước 1 "Thử đường nối", chỉ trả số giả: `duet-thu/`, chưa đưa lên Cloudflare. Các bước còn lại xếp sau phần kho.
+
+**Chủ đã chốt 23/12/2026 (3 trong 8 câu ở mục 7):**
+- Câu 1: Claude chỉ thấy **mã khách hoặc tên gọi tắt**.
+- Câu 2: thử đường nối bằng **số giả** trước phần kho.
+- Câu 3: chỉ đọc **tổng lãi tháng**.
 
 **Tóm tắt**
 - Claude Duet đọc cho anh các số máy chủ đã tính, và gửi **đơn nháp** vào app khi anh nhắn vài từ khóa.
 - Nháp không phải là đơn. Chưa có nợ, lãi, kho cho đến khi anh duyệt trong app.
 - Nối bằng một Worker Cloudflare riêng, quyền rất nhỏ, tắt được ngay trong app.
 - Không phát sinh phí mới, nếu giữ tắt phần "usage credits" của Claude.
-- Cuối tệp có **8 câu anh cần quyết**. Câu 1 (tên khách) và câu 2 (thử trước) quan trọng nhất.
+- Cuối tệp có 8 câu cần quyết: **đã chốt câu 1, 2, 3; còn câu 4 tới 8.**
 
 ---
 
@@ -24,7 +29,7 @@ Ghi 23/12/2026. **Chỉ là thiết kế: chưa có mã, chưa đổi bảng, ch
 - **Tiền thu trong ngày.** Máy chủ mới tính theo tuần, cần thêm theo ngày. Chỉ tính khoản đã xác nhận; khoản chờ xác nhận để riêng.
 - **Doanh thu và lãi tháng.** Có sẵn, dùng lại đúng hàm lãi tháng của app. Luôn đọc kèm số dòng thiếu giá vốn và số đơn chưa duyệt lãi.
 - **Kết quả tự kiểm đêm.** Hàm đã viết nhưng chưa áp lên máy chủ, và kết quả **chưa được lưu ở đâu**. Cần một chỗ lưu: ngày giờ, đạt / không đạt, số lỗi từng điều. Quá 26 giờ không có kết quả mới thì đọc "đêm qua chưa chạy", không đọc "đạt".
-- **Tồn kho và nợ xưởng.** Chưa có, chờ phần kho.
+- **Tồn kho và nợ xưởng.** Nhánh kho đã viết, **chưa triển khai**. Có trên máy chủ rồi thì cửa mới đọc được.
 
 **Quy tắc**
 - Duet chỉ đọc lại số máy chủ trả về, không tự cộng trừ. Mỗi câu trả lời kèm giờ lấy số.
@@ -74,7 +79,7 @@ Chỗ riêng này cũng khớp "Bản nháp do AI tạo" trong `docs/plan.md` m�
 - Đơn chưa giao để riêng một dòng "có thể có thêm", vì chưa thành nợ.
 
 **Tiền ra, phải chờ:**
-- **Nợ xưởng, nhà cung cấp:** app chưa có gì. Cần có nhà cung cấp, phiếu nhập, giá nhập, hạn trả, khoản đã trả. Kế hoạch kho hiện mới có số lượng, **chưa có nợ nhà cung cấp**, nên phải thêm vào phạm vi kho.
+- **Nợ xưởng, nhà cung cấp:** nhánh kho (`claude/friendly-volta-bpi61a`, `docs/cong-no-ncc.md`) **đã có phần nhà cung cấp**: nhập lô theo xưởng, nợ, tiền đã trả. **Chưa triển khai**, còn chờ Codex soát lại. Phần đó **chưa có hạn trả**, nên khi lên rồi vẫn chỉ đọc được tổng nợ xưởng, chưa chia được theo tuần.
 - **Lương, thuê xưởng, điện nước:** app ghi theo tháng sau khi chi, không có ngày phải trả. Muốn dự báo thì cần khai các khoản cố định.
 
 **Chưa có số dư ngân hàng** trong app, nên cửa không trả lời được câu "có đủ tiền không".
@@ -103,7 +108,7 @@ Duet dùng các bộ nối đã khai trong Claude [1]. Gói trả phí thêm đ�
 
 **Không chọn:** để Duet mở trình duyệt đăng nhập app bằng tài khoản chủ. Cách đó cho Duet mọi quyền của anh.
 
-**Cần thử trước khi viết thật (chỉ dữ liệu giả):**
+**Cần thử trước khi viết thật (chỉ dữ liệu giả).** Cách thử từng câu: `duet-thu/README.md`.
 1. Bộ nối tùy chỉnh có chạy trong Duet không. Tài liệu nói bộ nối web chạy được nhưng "một số bị giới hạn" [6], không nói riêng loại tùy chỉnh.
 2. Nói tiếng Việt lúc lái xe. Claude hỗ trợ giọng tiếng Việt ở dạng beta và có chế độ rảnh tay [7]. Chưa rõ trong Duet có giống vậy không, và nghe số lượng có đúng không.
 3. Routine sáng và tối có gọi được cửa mà không cần bấm đồng ý không.
@@ -141,7 +146,7 @@ Nếu Duet không chạy được bộ nối, vẫn thử cùng cửa này trong
 - Số điện thoại, địa chỉ, mã số thuế, ghi chú: không bao giờ ra khỏi máy chủ, ở mọi phương án.
 - Tên: máy chủ chỉ trả **mã khách**, ví dụ KH-012. Muốn dễ nghe thì anh đặt "tên gọi tắt" cho từng khách, chỉ tên tắt được gửi ra.
 - **Nói thẳng:** khi anh nói tên khách với Duet thì tên đó đã đến Anthropic. Mã khách chỉ giảm phần máy chủ gửi ra. Số nợ gắn với mã cũng vẫn là dữ liệu thật.
-- Vì vậy phần này **trái với quy tắc hiện nay** là không đưa dữ liệu khách thật cho AI bên ngoài. Kế hoạch (Bước 4) còn ghi: chưa duyệt thì không gửi cho AI cả dữ liệu giả. Phải có anh quyết (câu 1 và câu 2).
+- Vì vậy phần này **trái với quy tắc hiện nay** là không đưa dữ liệu khách thật cho AI bên ngoài. Kế hoạch (Bước 4) còn ghi: chưa duyệt thì không gửi cho AI cả dữ liệu giả. Chủ đã quyết 23/12/2026 (câu 1 và câu 2): cho gửi dữ liệu giả để thử; số thật thì chỉ theo mã khách hoặc tên gọi tắt.
 
 **Bốn câu về dữ liệu mà kế hoạch bắt phải trả lời**
 1. Có dùng để huấn luyện không? Nội dung lấy qua bộ nối: không, trừ khi chép thẳng vào chat. Nội dung chat: chỉ khi anh cho phép trong cài đặt [9]. **Phải tắt cài đặt này trước khi nối.**
@@ -178,24 +183,24 @@ Nếu Duet không chạy được bộ nối, vẫn thử cùng cửa này trong
 **Cách gỡ:** tắt công tắc, gỡ bộ nối, xóa Worker, khóa tài khoản trợ lý. Bảng nháp giữ lại, không xóa. App chạy như cũ.
 
 **Chia bước (mỗi bước dừng để anh kiểm)**
-1. **Thử đường nối:** một Worker nhỏ trả số giả, không chạm máy chủ. Trả lời 5 câu "cần thử" ở mục 4. Trượt câu 1 thì dừng.
+1. **Thử đường nối:** một Worker nhỏ trả số giả, không chạm máy chủ. **Đã viết mã ở `duet-thu/` (23/12/2026), chờ duyệt đưa lên.** Trả lời 5 câu "cần thử" ở mục 4. Trượt câu 1 thì dừng.
 2. Đọc số, trên bản thử.
 3. Đơn nháp, trên bản thử.
 4. Codex soát, rồi đọc số trên bản chính, 1 tuần.
 5. Đơn nháp trên bản chính.
-6. Dòng tiền, khi kho và nợ xưởng đã có.
+6. Dòng tiền, khi kho và nợ xưởng đã triển khai.
 
 ---
 
 ## 7. Các câu anh cần quyết
 
-1. **Cho số thật ra Claude tới mức nào?** (a) chỉ tổng, không theo khách; (b) theo mã khách hoặc tên gọi tắt; (c) tên thật. **Đề xuất: (b)**, sau khi đã tắt cài đặt huấn luyện. Chọn (b) hoặc (c) là đổi quy tắc hiện nay, em sẽ ghi vào kế hoạch.
-2. **Làm bước 1 (thử đường nối, số giả) trước phần kho không?** **Đề xuất: có.** Việc nhỏ, và biết sớm Duet có dùng được không. Các bước sau vẫn xếp sau kho.
-3. **Cho Duet đọc lãi không?** **Đề xuất: có tổng lãi tháng, không có giá vốn từng sản phẩm, không có lương.**
+1. **Cho số thật ra Claude tới mức nào?** (a) chỉ tổng, không theo khách; (b) theo mã khách hoặc tên gọi tắt; (c) tên thật. **ĐÃ CHỐT 23/12/2026: (b)**, sau khi đã tắt cài đặt huấn luyện. Đã ghi vào kế hoạch.
+2. **Làm bước 1 (thử đường nối, số giả) trước phần kho không?** **ĐÃ CHỐT 23/12/2026: có.** Việc nhỏ, và biết sớm Duet có dùng được không. Các bước sau vẫn xếp sau kho.
+3. **Cho Duet đọc lãi không?** **ĐÃ CHỐT 23/12/2026: chỉ tổng lãi tháng**, không có giá vốn từng sản phẩm, không có lương.
 4. **Gửi nháp có cần bấm đồng ý trong Duet không?** **Đề xuất: không**, vì anh đang lái xe và nháp nào cũng phải duyệt trong app.
 5. **Nháp hết hạn sau bao lâu?** **Đề xuất: 7 ngày.**
 6. **Giờ đọc số?** **Đề xuất: 7:00 và 20:00.** Bản sáng đọc nợ, đơn giao, tự kiểm; bản tối đọc tiền thu, đơn mai giao.
-7. **Thêm nợ xưởng vào phạm vi phần kho không?** **Đề xuất: có.** Không có thì dòng tiền chỉ thấy một nửa.
+7. **Thêm nợ xưởng vào phạm vi phần kho không?** Nhánh kho đã làm phần này, chưa triển khai. Còn câu phụ: có thêm **hạn trả xưởng** không? **Đề xuất: có**, làm sau khi kho chạy ổn. Không có thì dòng tiền ra không chia được theo tuần.
 8. **Ai dùng cửa này?** **Đề xuất: chỉ anh.** Nhân viên thì xét lại sau.
 
 ---
@@ -203,6 +208,8 @@ Nếu Duet không chạy được bộ nối, vẫn thử cùng cửa này trong
 ## Nguồn
 
 Kiểm ngày 23/12/2026. **Đọc thẳng trang:** 1, 2, 3, 6, 7. **Chỉ thấy qua công cụ tìm kiếm, vì máy làm việc không mở được trang:** 4, 5, 8, 9, 10. Phải mở lại trang chính thức trước khi viết mã.
+
+**Mở lại lúc viết bước 1 (23/12/2026):** 1, 2, 3, 6, 7 mở được. **Vẫn không mở được: 4, 5, 8, 9, 10** (mạng của máy làm việc chặn), nên các ý dựa vào chúng vẫn chưa đọc tận trang gốc: OAuth của Supabase, giới hạn Worker miễn phí, huấn luyện, thời gian lưu. Phải đọc trước khi cho số thật đi qua. Hai trang mới, mở được: 11, 12.
 
 1. Duet: [Get started with Claude Duet](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet) (Việt Nam có trong danh sách nước dùng được)
 2. Bộ nối tùy chỉnh: [Custom connectors using remote MCP](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
@@ -214,3 +221,5 @@ Kiểm ngày 23/12/2026. **Đọc thẳng trang:** 1, 2, 3, 6, 7. **Chỉ thấy
 8. Giới hạn Worker: [Workers limits](https://developers.cloudflare.com/workers/platform/limits/)
 9. Huấn luyện: [Is my data used for model training?](https://privacy.claude.com/en/articles/10023580-is-my-data-used-for-model-training)
 10. Thời gian lưu: [How long do you store my data?](https://privacy.claude.com/en/articles/10023548-how-long-do-you-store-my-data)
+11. Thêm bộ nối và dán khóa: [Add a connector that isn't in the directory](https://claude.com/docs/connectors/custom/add-unlisted)
+12. Giao thức của bộ nối (MCP), bản 2025-11-25 và 2026-07-28: [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http). Trang này bị chặn; đọc bản chữ gốc trong kho mã công khai của chính dự án MCP
