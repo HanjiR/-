@@ -1670,7 +1670,7 @@
       await addContact({ customer_id: id, task_group: group, action: "reminded", channel: "call" });
       contactDone(id, D.hideDays ? t("today.remindedDone", { name: c.name, d: D.hideDays }) : t("today.remindedDoneZero", { name: c.name }), w);
     } catch (er) { if (er instanceof StaleSession) return; await contactFailed(id, er, w); }
-    finally { state.busy = false; }
+    finally { state.busy = false; renderTotals(); }   // nút Lưu đơn khóa theo state.busy: mở lại đúng lúc (Codex a073733..dbd7a88 lỗi 5)
   }
   // Lần liên hệ không ghi được, hoặc chưa rõ (tải lại để xem trong hồ sơ đã có chưa). still: ô còn mở thì báo trong ô, trả false nếu ô đã đóng.
   async function contactFailed(id, er, w, still) {

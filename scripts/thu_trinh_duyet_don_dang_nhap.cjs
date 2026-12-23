@@ -3,6 +3,7 @@
 // L2: giá vốn trong đơn đang nhập theo số mới, chỉ dòng chủ tự sửa mới gửi giá vốn riêng.
 // L3: đọc số liệu hỏng không xóa, không nối "thử lại" vào lời báo chưa rõ của lần ghi (Chi phí tháng, Đối chiếu tuần).
 // L4: đối chiếu số dư chưa rõ thì khóa nút tới khi tải lại xong.
+// L5: lần ghi khác xong thì nút Lưu đơn mở lại đúng trạng thái.
 // Chạy: node scripts/thu_trinh_duyet_don_dang_nhap.cjs · chỉ một mục: HH86_MUC=L2 · chạy trên bản khác: HH86_APP=<thư mục app>
 const { chromium } = require("playwright");
 const { taoMay, mo, today } = require("./mock_bo_cuc.cjs");
@@ -160,6 +161,17 @@ BAI.L4 = async browser => {
     await pg.click(nut, { force: true }).catch(() => null); await pg.waitForTimeout(200); ok(`L4 ${w} ${kieu}: bấm lần nữa khi còn tải thì không ghi thêm`, ghi === 1, ghi);
     giu.mo(); await pg.waitForTimeout(700); ok(`L4 ${w} ${kieu}: tải xong thì nút mở lại, lời báo còn`, await pg.isEnabled(nut) && /Chưa rõ/.test(await pg.locator("#sheet .bcheck").innerText()) && ghi === 1); ok(`L4 ${w}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
   });
+};
+
+BAI.L5 = async browser => {
+  for (const [w, h] of CO) for (const kieu of ["504", "bị từ chối", "ghi được"]) await thu(`L5 ${w} ${kieu}`, async () => {
+    const giu = khoa(), cham = khoa(); let cho = false; const pg = await moMay(browser, w, h, { nut: async (bang, pt) => { if (bang === "contacts" && pt === "POST") { if (kieu !== "504") await cham.p; else cho = true;
+      return kieu === "504" ? { status: 504 } : kieu === "bị từ chối" ? { status: 400, json: { code: "P0001", message: "HH86_MAU", details: null, hint: null } } : null; } return null; } });
+    await pg.route("https://mock.supabase.co/rest/v1/orders**", async rt => { if (cho && rt.request().method() === "GET") { cho = false; await giu.p; } return rt.fallback(); });
+    await nhap(pg); await sang(pg, "today"); await pg.locator("#today-list [data-remind]").first().click(); await pg.waitForTimeout(250); await sang(pg, "order"); await pg.waitForTimeout(100); giu.mo(); cham.mo(); await pg.waitForTimeout(800);
+    ok(`L5 ${w} ${kieu}: xong lần nhắc thì nút Lưu đơn mở lại, không phải sửa ô nào`, await pg.isEnabled("#save-order")); await luuXong(pg); ok(`L5 ${w} ${kieu}: lưu được đơn`, pg.cua("orders").length === 1); await pg.close();
+  });
+  await thu("L5 đơn trống", async () => { const pg = await moMay(browser, 1440, 900, {}); await sang(pg, "order"); await sang(pg, "today"); await pg.locator("#today-list [data-remind]").first().click(); await pg.waitForTimeout(500); await sang(pg, "order"); ok("L5: đơn trống thì nút Lưu vẫn khóa", await pg.isDisabled("#save-order")); await pg.close(); });
 };
 
 (async () => {
