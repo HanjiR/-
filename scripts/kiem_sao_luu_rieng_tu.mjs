@@ -165,6 +165,18 @@ for (const [ten, f] of Object.entries(HONG)) {
   ok(`Tự kiểm hỏng (${ten}): email "không kiểm được", không bao giờ ghi đạt`, r.mails.length === 1 && /không kiểm được|Không kiểm được|Kết quả tự kiểm/.test(m.body) && !/Tự kiểm số liệu: đạt/.test(chu), r.mails);
   ok(`Tự kiểm hỏng (${ten}): không lọt số tiền, email lạ, địa chỉ máy chủ`, !LEAK.test(chu) && !/supabase\.co/.test(chu), chu);
 }
+// Codex 041c01e..0bd9255 mục 9: mã 5 ký tự có thể là số tiền; lời ngoại lệ lạ có thể mở đầu giống lời của script.
+for (const ma of ["75000", "12500", "10000", "KHACH"]) {
+  const loi = () => ({ code: 400, text: JSON.stringify({ code: ma, message: "x" }) });
+  const r1 = run(priv, tk(loi)), r2 = run(priv, url => /xuat$/.test(url) ? loi() : null);
+  ok(`Mã 5 ký tự lạ ${ma}: không in ra email, nhật ký, báo lỗi; vẫn có mã HTTP`, r1.mails.length === 1 && !(r1.mails[0].body + r1.logs.join() + r2.err).includes(ma) && /lỗi 400/.test(r1.mails[0].body) && /lỗi 400/.test(r2.err || ""), [r1.mails, r2.err]);
+}
+for (const ma of ["57014", "42501", "P0001", "PGRST301"])
+  ok(`Mã thật ${ma}: vẫn có trong email`, (run(priv, tk(() => ({ code: 500, text: JSON.stringify({ code: ma, message: "x" }) }))).mails[0]?.body || "").includes(`(mã ${ma})`));
+for (const dau of ["Kết quả tự kiểm", "Supabase trả lỗi 500 khi gọi hh86_tu_kiem", "PGRST202 (mã PGRST202)"]) {
+  const r = run(priv, tk(() => { throw new Error(dau + ": Khách Giả còn nợ 75000 test@example.com"); })), chu = r.mails.map(m => m.sub + m.body).join() + r.logs.join();
+  ok(`Lời ngoại lệ lạ mở đầu bằng "${dau}": không chép ra, email nói không gọi được máy chủ`, !r.err && XONG(r) && r.mails.length === 1 && !/Khách Giả|75000|test@example/.test(chu) && /không gọi được máy chủ hoặc quá giờ/.test(chu), r.mails);
+}
 for (const ma of ["HH86_KHACH_NGUYEN_VAN_GIA", "HH86_NOT_ALLOWED_KHACH_GIA", "HH86_NOT_ALLOWEDx12500000"]) {
   const loi = () => ({ code: 400, text: JSON.stringify({ code: "P0001", message: ma }) });
   const r1 = run(priv, tk(loi)), r2 = run(priv, url => /xuat$/.test(url) ? loi() : null);

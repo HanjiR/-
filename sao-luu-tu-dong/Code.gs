@@ -53,7 +53,7 @@ function goiHam_(cfg, ten, thamSo) {
   // KHÔNG đưa nội dung phản hồi thô vào báo lỗi (có thể chứa số tiền, email); Google gửi báo lỗi qua email.
   if (code !== 200) {
     var ma = maLoi_(r.getContentText());
-    throw new Error('Supabase trả lỗi ' + code + ' khi gọi ' + ten + (ma ? ' (mã ' + ma + ')' : '') + '.');
+    throw loiCuaMinh_('Supabase trả lỗi ' + code + ' khi gọi ' + ten + (ma ? ' (mã ' + ma + ')' : '') + '.');
   }
   return r.getContentText();
 }
@@ -61,13 +61,29 @@ function goiHam_(cfg, ten, thamSo) {
 // Các mã HH86_ mà ba hàm script này gọi có thể trả về. Mã khác thì không chép ra báo lỗi hay email (23/12/2026, Codex soát 222c56e..041c01e).
 var MA_HH86 = ['HH86_NOT_ALLOWED', 'HH86_NO_DELETE'];
 
-/** Lấy mã lỗi từ phản hồi lỗi của Supabase, chỉ giữ mã đúng dạng (ví dụ P0001, 42501, PGRST301) và mã HH86_ có trong danh sách trên. */
+// Mã lỗi PostgreSQL được chép ra. Phải liệt kê từng mã, vì nhiều mã chỉ gồm 5 chữ số, nhìn dạng thì không phân biệt được với một
+// số tiền như 75000 (23/12/2026, Codex soát 041c01e..0bd9255). Mã ngoài danh sách thì bỏ; báo lỗi vẫn có mã HTTP và tên hàm.
+var MA_POSTGRES = [
+  'P0001', '42501', '42883', '42P01', '42703', '28P01',   // máy chủ chặn, thiếu quyền, thiếu hàm, thiếu bảng, thiếu cột, sai mật khẩu
+  '57014', '55P03', '40001', '40P01',                     // quá giờ, chờ khóa quá lâu, hai giao dịch vướng nhau
+  '53100', '53200', '53300', '57P01', '57P03', '08006',   // hết đĩa, hết bộ nhớ, quá nhiều kết nối, máy chủ đang tắt hoặc đang bật, mất kết nối
+  '25006', '23505', '23514', 'XX000'                      // chỉ đọc, trùng, trái ràng buộc, lỗi trong máy chủ
+];
+
+/** Báo lỗi do chính script này viết (không có dữ liệu lạ). Chỉ lỗi có dấu này mới được chép lời ra email; nhìn lời thì không biết ai viết. */
+function loiCuaMinh_(loi) {
+  var e = new Error(loi);
+  e.hh86CuaMinh = true;
+  return e;
+}
+
+/** Lấy mã lỗi từ phản hồi lỗi của Supabase: chỉ mã PostgREST đúng dạng (PGRST202) và mã có trong hai danh sách trên. */
 function maLoi_(text) {
   var out = [];
   try {
     var j = JSON.parse(text);
     var c = j && typeof j.code === 'string' ? j.code : '';
-    if (/^(?:[0-9A-Z]{5}|PGRST[0-9]{3})$/.test(c)) out.push(c);
+    if (MA_POSTGRES.indexOf(c) >= 0 || /^PGRST[0-9]{3}$/.test(c)) out.push(c);
     var m = j && typeof j.message === 'string' ? j.message.match(/HH86_\w+/) : null;
     if (m && MA_HH86.indexOf(m[0]) >= 0) out.push(m[0]);
   } catch (e) { /* không phải JSON: không lấy gì */ }
@@ -173,10 +189,11 @@ function tuKiemSauSaoLuu_(cfg) {
     kq = docTuKiem_(goiHam_(cfg, 'hh86_tu_kiem'));
   } catch (e) {
     // Chưa có hàm, máy chủ lỗi, quá giờ, mất mạng, kết quả lạ: đều là "không kiểm được", không bao giờ coi là đạt.
-    // Chỉ giữ lời báo do script này tự viết; lời báo khác (của Google) có thể chứa địa chỉ, nên không chép ra.
-    var m = String(e && e.message || '');
-    kq = { dat: false, dong: ['Không kiểm được: ' + (/PGRST202/.test(m) ? 'máy chủ chưa có hàm hh86_tu_kiem.'
-      : /^(Supabase trả lỗi|Kết quả tự kiểm)/.test(m) ? m : 'không gọi được máy chủ hoặc quá giờ.')] };
+    // Chỉ giữ lời báo do script này tự viết (có dấu của loiCuaMinh_); lời báo khác có thể chứa địa chỉ, tên, số tiền, nên không chép ra,
+    // dù nó mở đầu giống lời của script.
+    var m = e && e.hh86CuaMinh === true ? String(e.message) : '';
+    kq = { dat: false, dong: ['Không kiểm được: ' + (/\(mã PGRST202\)/.test(m) ? 'máy chủ chưa có hàm hh86_tu_kiem.'
+      : m || 'không gọi được máy chủ hoặc quá giờ.')] };
   }
   if (kq.dat) {
     Logger.log('Tự kiểm số liệu: đạt (' + Object.keys(DIEU_TU_KIEM).join(', ') + ').');
@@ -202,11 +219,11 @@ function docTuKiem_(text) {
   // JSON có hai khóa trùng tên thì JSON.parse chỉ giữ khóa sau, mất lặng lẽ khóa trước (có thể là "không đạt"). Ghi lại thành chữ rồi so với
   // bản gốc (bỏ khoảng trắng): khác một chữ là không tin. Kết quả đúng chỉ có tên điều, đạt / không đạt và số nguyên nên luôn khớp.
   if (d && JSON.stringify(d).replace(/\s/g, '') !== String(text).replace(/\s/g, '')) d = null;
-  if (!d || typeof d !== 'object' || !d.dieu || typeof d.dieu !== 'object') throw new Error('Kết quả tự kiểm không đọc được.');
+  if (!d || typeof d !== 'object' || !d.dieu || typeof d.dieu !== 'object') throw loiCuaMinh_('Kết quả tự kiểm không đọc được.');
   // Máy chủ đổi cách trả kết quả mà script chưa cập nhật: không đoán, không chép tên lạ ra email.
-  if (d.phien_ban !== 1) throw new Error('Kết quả tự kiểm là phiên bản script này chưa biết.');
+  if (d.phien_ban !== 1) throw loiCuaMinh_('Kết quả tự kiểm là phiên bản script này chưa biết.');
   if (Object.keys(d.dieu).some(function (ma) { return !Object.prototype.hasOwnProperty.call(DIEU_TU_KIEM, ma); })) {
-    throw new Error('Kết quả tự kiểm có điều script này chưa biết.');
+    throw loiCuaMinh_('Kết quả tự kiểm có điều script này chưa biết.');
   }
   var dong = [];
   Object.keys(DIEU_TU_KIEM).forEach(function (ma) {
@@ -216,7 +233,7 @@ function docTuKiem_(text) {
     if (x && x.ket_qua === 'khong_dat' && so > 0) dong.push(ten + ': ' + so + ' lỗi');
     else dong.push(ten + ': không kiểm được');
   });
-  if (!dong.length && d.ket_qua !== 'dat') throw new Error('Kết quả tự kiểm không khớp với từng điều.');
+  if (!dong.length && d.ket_qua !== 'dat') throw loiCuaMinh_('Kết quả tự kiểm không khớp với từng điều.');
   return { dat: !dong.length, dong: dong };
 }
 
