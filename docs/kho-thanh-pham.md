@@ -105,7 +105,7 @@ Mỗi bước dừng cho anh kiểm, chỉ dùng dữ liệu giả trên máy ch
 - **Dư lúc đếm mà chưa có lô nào** thì thành một lô chưa có giá vốn.
 - **Giá lô sửa được**, có lý do, giữ lại giá cũ; không đụng giá vốn trên đơn.
 - **Đơn vị của sản phẩm đã bật kho thì khóa.** Đây là chốt duy nhất thêm vào bảng cũ (bảng sản phẩm).
-- **Trả xưởng:** chỉ lô tồn đầu hoặc lô nhập; không quá số xưởng đã giao trừ số đã trả (`HH86_STOCK_LOT_RECEIVED`). Hàng dư do đếm kho cộng vào lô để có giá vốn, nhưng không tính là hàng xưởng giao (sửa 23/12/2026). Lô đó sổ đang ghi đã xuất cho việc khác thì việc kia tự chuyển sang lô khác, vì hàng trả đi thật là của lô này. Hàng vay thì dùng "trả hàng vay".
+- **Trả xưởng:** chỉ lô tồn đầu hoặc lô nhập; không quá số xưởng đã giao trừ số đã trả (`HH86_STOCK_LOT_RECEIVED`). Hàng dư do đếm kho cộng vào lô để có giá vốn, nhưng không tính là hàng xưởng giao (sửa 23/12/2026). Lô có từ hàng khách trả mà lần trả đó đã bỏ thì không trả xưởng được. Lô đó sổ đang ghi đã xuất cho việc khác thì việc kia tự chuyển sang lô khác, vì hàng trả đi thật là của lô này. Hàng vay thì dùng "trả hàng vay".
 - **Chuyển loại:** hai loại phải cùng đơn vị (kg sang kg) và đều đã bật kho; không chuyển quá số đang có, vì phần thiếu không có giá vốn để đi theo.
 - **Lô nhập đã trả xưởng hoặc chuyển loại** thì muốn bỏ lần nhập phải bỏ lần kia trước, nếu số còn lại không đủ. Đã trả xưởng một phần thì luôn phải bỏ lần trả trước, kể cả khi đếm kho làm lô có dư.
 - **Danh sách lý do biến động nằm ở một chỗ** (`private.stock_kinds`). Thêm một loại xuất khác chỉ cần một dòng.

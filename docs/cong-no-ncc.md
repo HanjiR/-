@@ -127,3 +127,14 @@ Quy tắc "nợ NCC = tổng các dòng trong sổ NCC" đã ghi vào `docs/quy-
 7. **App mở qua nửa đêm** thì ngày mặc định và ngày muộn nhất là ngày mới, cả ở Nhập đơn.
 8. **`sao_luu.py xuat`** đọc mọi bảng trong một lần, như sao lưu tự động.
 9. Ô nhập của màn NCC không còn trùng mã với ô "Thêm khách mới".
+
+## Sửa sau lần Codex soát `7334225` (23/12/2026, chờ soát lại)
+
+1. **Sửa giá bán của dòng gộp:** hai xưởng cùng giao nhầm một sản phẩm, cùng giá bán thì hồ sơ gộp một dòng. Chỉ sửa giá bán (hoặc đổi sản phẩm) thì mỗi xưởng giữ đúng số kg và giá mua của mình. Sửa cả **số lượng** của dòng gộp thì app vẫn bớt từ dòng đơn sau cùng, thêm vào dòng đơn đầu; muốn chọn xưởng nào thì cần anh quyết.
+2. **Lô "khách trả hàng" của lần trả ghi nhầm** (đã bỏ dòng hàng về, hoặc đơn hủy vì hàng chưa đi) không trả xưởng được nữa, kể cả khi lô đó đã bán hết.
+3. **Giao thẳng** so dòng trùng theo mã dòng, không phân biệt chữ hoa, chữ thường.
+4. **Trả tiền bắt buộc kèm số nợ đang hiện.** Thiếu thì máy chủ không ghi. Nợ do kho ghi và khoản trả tiền của cùng một NCC phải chờ nhau, nên số nợ lúc so luôn là số cuối cùng.
+5. **Điền giá mua lần đầu là 0:** món chuyển sang mục "Hàng giao nhầm không tính tiền", vẫn có nút Sửa giá.
+6. **Điền giá cùng lúc với sửa đơn** không còn khóa chết. Thứ tự khóa chung: dòng đơn, khách, sản phẩm, NCC (nhiều NCC thì theo mã), món giao nhầm.
+7. **Lưu đối chiếu rồi chuyển tuần khác:** lời báo hiện trên thanh, ghi rõ tuần nào, không hiện ở tuần đang mở.
+8. **Đơn "đã giao ngay" nhập dở qua nửa đêm:** bấm Lưu thì app đổi ngày giao, hạn trả sang ngày mới, chưa lưu, nhắc xem lại; bấm lần nữa mới lưu. Đơn hẹn ngày giao thì giữ ngày đã chọn.
