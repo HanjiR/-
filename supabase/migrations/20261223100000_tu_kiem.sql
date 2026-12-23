@@ -299,10 +299,11 @@ begin
             from public.order_adjustments x join public.order_lines l on l.id = x.order_line_id join public.orders o on o.id = l.order_id
            where x.status = 'approved' and x.kind <> 'customer_bears')
         select
-          -- từng dòng, từng sản phẩm: không lúc nào âm, kể cả giữa hai điều chỉnh (cộng dồn theo thứ tự có hiệu lực)
-          (select count(*) from (select sum(sl) over w sl, sum(tien) over w tien from gop
+          -- từng dòng, từng sản phẩm: không lúc nào âm, kể cả giữa hai điều chỉnh (cộng dồn theo thứ tự có hiệu lực).
+          -- Đơn nháp được tạm có chiết khấu lớn hơn tiền hàng lúc đang sửa dòng (cùng luật với chốt của bảng đơn), nên không xét tiền.
+          (select count(*) from (select status, sum(sl) over w sl, sum(tien) over w tien from gop
                                  window w as (partition by id, sku order by luc nulls first, luc2, xep rows unbounded preceding)) t
-            where t.sl < 0 or t.tien < 0)
+            where t.sl < 0 or (t.tien < 0 and t.status <> 'draft'))
           -- cả đơn: tiền hàng ròng không âm (đơn nháp được tạm lệch lúc đang thêm dòng)
           + (select count(*) from (select o.id from public.orders o join gop g on g.order_id = o.id
                                     where o.status in ('confirmed', 'delivered') group by o.id having sum(g.tien) < 0) t)

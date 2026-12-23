@@ -188,6 +188,19 @@ thieu("chi phí đơn", "table_name = 'order_expenses'", ["A11", "LAI"]);
 thieu("giá cũ của dòng hàng", "table_name = 'order_lines' and row_key = t.l(3)::text", ["A1", "A5", "LAI"]);
 thieu("lần đưa về", "table_name = 'delivery_reversals'", ["A5", "LAI"]);
 
+console.log("== Codex soát 041c01e..0bd9255");
+// Đơn 20: hai dòng 100.000, chiết khấu 150.000, giảm dòng đầu còn 20.000 (chiết khấu tạm lớn hơn tiền hàng), qua đúng đường app ghi.
+const DON20 = `insert into public.orders (id, customer_id, discount_total) values (t.o(20), t.k(1), 150000);
+  insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values (t.l(20), t.o(20), 'T-1', 1, 100000, 'manual'), (t.l(21), t.o(20), 'T-2', 1, 100000, 'manual');`;
+const BOT20 = "update public.order_lines set unit_price = 20000 where id = t.l(20);";
+dung("6. đơn nháp đang sửa dở, chiết khấu tạm lớn hơn tiền hàng", `${CHU} ${DON20} ${BOT20} reset role;`);
+dung("6. đơn nháp mới có dòng đầu, chiết khấu của cả đơn", `${CHU} insert into public.orders (id, customer_id, discount_total) values (t.o(20), t.k(1), 150000);
+  insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values (t.l(20), t.o(20), 'T-1', 1, 100000, 'manual'); reset role;`);
+{ const r = psql(`begin; ${CHU} ${DON20} update public.orders set status = 'confirmed' where id = t.o(20); ${BOT20} rollback;`);
+  ok("6. đơn đã xác nhận: máy chủ vốn chặn chiết khấu lớn hơn tiền hàng", !r.ok && /HH86_DISCOUNT_TOO_BIG/.test(r.err), r); }
+for (const [ten, tt] of [["xác nhận", "confirmed"], ["giao", "delivered"]])
+  trai(`6. đơn đã ${ten} mà chiết khấu lớn hơn tiền hàng`, "A4", `${CHU} ${DON20} update public.orders set status = '${tt}' where id = t.o(20); reset role; ${TAT} ${BOT20}`);
+
 console.log("== Tự phá từng cột của từng dòng: bốn bảng tiền và mọi bảng lãi tháng đọc");
 { let tong = 0; const r = await Promise.all(["receivables", "payments", "payment_allocations", "return_shippings",
     "orders", "order_lines", "order_line_costs", "order_adjustments", "order_expenses", "monthly_expenses", "month_closes", "product_costs", "expense_categories", "returned_goods", "delivery_reversals"].map(b => new Promise(xong => {
