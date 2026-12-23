@@ -4499,13 +4499,14 @@
 
   // Ô trả ngay: số gửi đi luôn là số ĐANG HIỆN trong ô lúc bấm Lưu. Ô có con trỏ thì không tự vẽ lại, nên có thể còn số cũ: lúc Lưu mà khác số sẽ
   // gửi thì điền lại, báo, chưa gửi gì (Codex dbd7a88..06f4f03 lỗi 3).
-  const paidText = (o, tt) => String(o.paidAmount === null ? tt.total : o.paidAmount);
+  // Ô bị xóa trống (o.paidBlank) thì vẽ lại vẫn để trống, tới khi gõ số hoặc bấm Lưu: không tự điền lại sau lưng người dùng.
+  const paidFull = (o, tt) => String(o.paidAmount === null ? tt.total : o.paidAmount), paidText = (o, tt) => o.paidBlank ? "" : paidFull(o, tt);
   const showPaid = (o, tt) => { $("paid-amount").value = paidText(o, tt); };
   function paidMoved(o) {
     const tt = L.totals(D, o), was = $("paid-amount").value;
-    if (!(o.delivered && o.paidNow) || was === paidText(o, tt)) return false;
-    showPaid(o, tt);
-    $("save-error").textContent = t("order.paidMoved", { was: was === "" ? t("order.paidBlank") : money(Number(was)), now: money(Number(paidText(o, tt))) }); $("save-error").hidden = false;
+    if (!(o.delivered && o.paidNow) || was === paidFull(o, tt)) return false;
+    o.paidBlank = false; showPaid(o, tt);
+    $("save-error").textContent = t("order.paidMoved", { was: was === "" ? t("order.paidBlank") : money(Number(was)), now: money(Number(paidFull(o, tt))) }); $("save-error").hidden = false;
     return true;
   }
 
@@ -4592,10 +4593,12 @@
   function expAskYes() {
     if ($("exp-ask").hidden || $("exp-ask-yes").disabled) return;
     expAskHide();
-    const x = typedExpenseRead();
+    const x = typedExpenseRead(), o = state.order;
     if (x === false) return;
+    // Kiểm số đang hiện TRƯỚC khi đưa khoản đó vào đơn: vẽ lại đơn sẽ điền lại ô trả ngay, che mất chỗ cần báo (Codex 06f4f03..7b50231 lỗi 1).
+    const stop = moneyStop($("screen-order")) || totalMoved(o) || paidMoved(o);
     if (x) addTypedExpense(x);
-    saveOrder();
+    if (!stop) saveOrder();
   }
 
   // ---------- chọn khách ----------
@@ -6108,9 +6111,10 @@
       if (box.id === "pay-method") $("pay-error").hidden = true;
     });
     $("order-discount").addEventListener("input", e => { if (moneyBad(e.target)) return; state.order.discount = e.target.value === "" ? 0 : Number(e.target.value); renderTotals(); });
-    $("paid-now").addEventListener("change", e => { if (e.target.checked) markOrderStart(); moneyHold(state.order, "paid-amount", ""); state.order.paidNow = e.target.checked; state.order.paidAmount = null; renderOrder(); });
+    $("paid-now").addEventListener("change", e => { if (e.target.checked) markOrderStart(); moneyHold(state.order, "paid-amount", ""); state.order.paidNow = e.target.checked; state.order.paidAmount = null; state.order.paidBlank = false; renderOrder(); });
     $("paid-amount").addEventListener("input", e => {
       if (moneyBad(e.target)) return;   // chữ không ra số: KHÔNG hiểu thành trả đủ; saveOrder chặn
+      state.order.paidBlank = e.target.value === "";
       state.order.paidAmount = e.target.value === "" ? null : Math.max(0, Math.round(Number(e.target.value) || 0));
     });
     $("pay-target").addEventListener("change", payHint);

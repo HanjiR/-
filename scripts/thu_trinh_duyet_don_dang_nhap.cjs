@@ -6,6 +6,7 @@
 // G4: sửa giá vốn về số ban đầu thì coi như chưa sửa; đổi khách thì ghi chú của khách cũ không đi theo.
 // G6: tải lại số liệu không thay chữ, không làm mất vùng bôi đen của ô đang có con trỏ, ở mọi ô của màn Nhập đơn.
 // G5: Chi phí tháng: rời màn lúc đang ghi thì lần ghi giữ nguyên mã, "chưa rõ" không thành "thử lại", không mất lời báo.
+// H1 đến H7: bảy lỗi Codex soát 06f4f03..7b50231, mỗi mục đúng ca tái hiện của lỗi cùng số.
 // XT: xáo trộn ngẫu nhiên có hạt giống: đổi giá vốn, thu thêm, khách, ghi chú, trả ngay, phản hồi và lượt tải lại sớm hay muộn, 504, bấm Lưu.
 //     Chạy lại một ca: HH86_MUC=XT HH86_HAT=<số>; số ca: HH86_CA=<số>.
 // L3: đọc số liệu hỏng không xóa, không nối "thử lại" vào lời báo chưa rõ của lần ghi (Chi phí tháng, Đối chiếu tuần).
@@ -32,7 +33,7 @@ const CO = [[1440, 900], [390, 844]], KH = "c3", SKU = "SP01", GIA = 100000;
 const dien = (T, cid, sku) => { const m = T.rieng && T.rieng[cid + ":" + sku], pc = T.product_costs.filter(x => x.sku === sku).pop(); return m ? { unit_cost: m[0], note: m[1] } : pc ? { unit_cost: pc.cost, note: null } : {}; };
 async function moMay(browser, w, h, tuy = {}) {
   const gui = []; let chan = false, dong = [], don = null, von = [];
-  const pg = await mo(browser, PORT, w, h, { role: tuy.role, truoc: T => {
+  const pg = await mo(browser, PORT, w, h, { role: tuy.role, auth: tuy.auth, truoc: T => {
       Object.assign(T.settings[0] || T.settings, { default_surcharge_bp: tuy.bp === undefined ? 0 : tuy.bp }); T.customers.forEach(c => { c.surcharge_bp = null; });
       T.group_prices.forEach(x => { if (x.sku === SKU) x.price = GIA; }); T.product_costs.forEach(x => { if (x.sku === SKU) x.cost = 60000; });
       if (tuy.truoc) tuy.truoc(T); },
@@ -339,6 +340,21 @@ BAI.G3 = async browser => {
   });
 };
 
+BAI.H1 = async browser => {
+  const traNgay = async pg => { await pg.check("#paid-now"); await pg.click('#paid-method [data-pm="cash"]'); }, thu5 = pg => pg.cua("payments").map(x => x.amount).join();
+  for (const [w, h] of CO) await thu(`H1 ${w}`, async () => {
+    const pg = await moMay(browser, w, h, {}); await nhap(pg); await traNgay(pg); await pg.fill("#exp-amount", "12000"); await pg.click("#save-order"); await pg.waitForSelector("#exp-ask:not([hidden])"); await pg.fill("#paid-amount", ""); await pg.waitForTimeout(650); await pg.click("#exp-ask-yes"); await pg.waitForTimeout(500);
+    const d = await loiLuu(pg); ok(`H1 ${w}: chưa gửi gì, báo ô trống, điền lại 100.000`, !pg.gui.length && /ô trống/.test(d) && /Chưa lưu gì/.test(d) && await hien(pg, "#paid-amount") === "100.000", [pg.gui.length, d]);
+    ok(`H1 ${w}: khoản chi phí đã vào đơn đúng một lần`, await pg.locator("#expense-list [data-exprm]").count() === 1 && await hien(pg, "#exp-amount") === ""); await luuXong(pg); ok(`H1 ${w}: bấm Lưu lại thì ghi thu 100.000, một chi phí`, thu5(pg) === "100000" && pg.cua("order_expenses").length === 1); ok(`H1 ${w}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+  // Mọi cách vẽ lại đơn sau khi xóa trống: ô vẫn trống, bấm Lưu mới báo.
+  for (const [ten, lam] of [["Thêm chi phí", async pg => { await pg.fill("#exp-amount", "12000"); await pg.click("#exp-add"); }], ["tăng số lượng", pg => pg.click('[data-step="0"] >> nth=1')], ["sang màn khác", async pg => { await sang(pg, "today"); await sang(pg, "order"); }]]) await thu("H1 " + ten, async () => {
+    const pg = await moMay(browser, 1440, 900, {}); await nhap(pg); await traNgay(pg); await pg.fill("#paid-amount", ""); await lam(pg); await pg.waitForTimeout(100); ok(`H1 ${ten}: ô trả ngay vẫn trống`, await hien(pg, "#paid-amount") === "", await hien(pg, "#paid-amount")); await pg.click("#save-order"); await pg.waitForTimeout(300);
+    ok(`H1 ${ten}: bấm Lưu thì báo, chưa gửi`, !pg.gui.length && /ô trống/.test(await loiLuu(pg))); await pg.close();
+  });
+  await thu("H1 chữ sai", async () => { const pg = await moMay(browser, 1440, 900, {}); await nhap(pg); await traNgay(pg); await pg.fill("#exp-amount", "12000"); await pg.click("#save-order"); await pg.evaluate(() => { const e = document.getElementById("paid-amount"); e.focus(); e.select(); document.execCommand("insertText", false, "200000 VND"); }); await pg.waitForTimeout(650);
+    if (await pg.isVisible("#exp-ask-yes")) await pg.click("#exp-ask-yes"); await pg.waitForTimeout(300); ok("H1 chữ sai: giữ nguyên chữ, báo tại ô, chưa gửi", !pg.gui.length && await hien(pg, "#paid-amount") === "200000 VND", [pg.gui.length, await hien(pg, "#paid-amount")]); await pg.close(); });
+};
 // Mỗi ca tự nhớ điều người dùng đã làm và điều máy chủ đã có, KHÔNG đọc trạng thái bên trong app, rồi so với những gì máy chủ giả nhận được.
 const ngauNhien = hat => () => { hat = (hat + 0x6D2B79F5) | 0; let x = Math.imul(hat ^ (hat >>> 15), 1 | hat); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
 async function motCa(browser, hat) {
