@@ -529,6 +529,8 @@ begin
   foreach k in array sks loop
     perform private.stock_lock(k);
   end loop;
+  -- Một lần giao thẳng có thể gồm nhiều NCC: khóa cả nhóm theo mã.
+  perform private.supplier_lock_all(array(select coalesce(m.supplier_id, l.supplier_id) from public.stock_moves m left join public.stock_lots l on l.id = m.lot_id where m.op_id = p_target));
   if exists (select 1 from public.stock_moves m where m.for_op = p_target and m.kind not in ('assign', 'direct_fix')) then
     raise exception 'HH86_STOCK_VOIDED';
   end if;

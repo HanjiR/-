@@ -71,7 +71,7 @@ class Kho {
   async viecNcc() {
     const x = this.R(), N = this.so.ncc, op = await this.k.json("select to_json(gen_random_uuid())"), q = this.I(1, 6), ncc = N[this.I(1, 3)], c = this.I(1, 9) * 11111, L = s => (this.lo[s] = this.lo[s] || { nhan: 0, tra: {} });
     if (x < 0.25) { const k = ["payment", "refund", "goods", "adjust"][this.I(0, 3)], a = k === "adjust" && this.R() < 0.5 ? -c : c; if (ncc === N[3]) return;
-      const r = await this.goi(`public.hh86_ncc_ghi('${op}', '${ncc}', '${k}', ${a}, null, ${k === "payment" || k === "refund" ? "'cash'" : "null"}, 'giả', true)`); this.ghi("NCC " + k, r); if (!r.ok) throw new Error(r.err);
+      const r = await this.goi(`public.hh86_ncc_ghi('${op}', '${ncc}', '${k}', ${a}, null, ${k === "payment" || k === "refund" ? "'cash'" : "null"}, 'giả', true, ${k === "payment" ? `(select coalesce(sum(amount), 0)::bigint from public.supplier_moves where supplier_id = '${ncc}')` : "null"})`); this.ghi("NCC " + k, r); if (!r.ok) throw new Error(r.err);
       this.tien[ncc] += k === "payment" ? -a : a; if (this.R() < 0.3) { const b = await this.goi(`public.hh86_ncc_bo(gen_random_uuid(), (select id from public.supplier_moves where op_id = '${op}'), 'giả')`); this.ghi("NCC bỏ dòng", b); if (!b.ok) throw new Error(b.err); this.tien[ncc] -= k === "payment" ? -a : a; } }
     else if (x < 0.5) { const l = await this.k.json(`select coalesce((select to_json(id) from public.stock_lots order by random() limit 1), 'null')`); if (!l) return;
       const r = await this.goi(`public.hh86_kho_sua_gia_lo('${op}', '${l}', ${c}, 'giả')`); this.ghi("sửa giá lô", r); if (!r.ok) throw new Error(r.err); }

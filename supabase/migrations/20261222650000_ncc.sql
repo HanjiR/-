@@ -154,7 +154,8 @@ begin
   return v;
 end $$;
 
--- Khóa NCC khi ghi tay (để kiểm trùng, nợ đầu kỳ). Không chặn việc kho đang ghi nợ cho cùng NCC.
+-- Khóa NCC trước khi ghi nợ, cho cả ghi tay lẫn nợ do kho ghi: hai bên xếp hàng, nên số nợ so lúc trả tiền là số cuối cùng (Codex soát 7334225 mục 4).
+-- Thứ tự khóa của mọi hàm: dòng đơn, khách, sản phẩm, rồi NCC (nhiều NCC thì theo mã, private.supplier_lock_all), rồi supplier_items.
 create or replace function private.supplier_lock(p_supplier uuid) returns public.suppliers
 language plpgsql security definer set search_path = '' as $$
 declare s public.suppliers;
@@ -164,6 +165,12 @@ begin
     raise exception 'HH86_NCC_NOT_FOUND';
   end if;
   return s;
+end $$;
+
+create or replace function private.supplier_lock_all(p_ids uuid[]) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform 1 from public.suppliers x where x.id = any (p_ids) order by x.id for no key update;
 end $$;
 
 create or replace function private.supplier_balance(p_supplier uuid) returns bigint
@@ -245,7 +252,8 @@ end $$;
 --   payment  trả tiền NCC: giảm nợ.   refund  NCC hoàn tiền lại: tăng nợ.   Hai loại này bắt buộc cách trả; số tiền gửi lên luôn dương.
 --   adjust   NCC bớt (số âm), tính thêm (số dương); bắt buộc lý do.
 -- Cùng NCC, cùng loại, cùng ngày, cùng số tiền (cùng dấu) với một dòng còn hiệu lực: HH86_NGHI_TRUNG, app hỏi lại rồi gửi cùng mã với p_dup_ok = true.
--- p_seen: số còn nợ app đang hiện lúc chủ bấm trả tiền. Khác số trong sổ thì không ghi (HH86_NCC_CHANGED kèm số mới), app hiện số mới rồi hỏi lại.
+-- p_seen: số còn nợ app đang hiện lúc chủ bấm trả tiền; trả tiền thì bắt buộc có. Thiếu hoặc khác số trong sổ thì không ghi (HH86_NCC_CHANGED kèm
+-- số mới), app hiện số mới rồi hỏi lại.
 create or replace function public.hh86_ncc_ghi(p_op uuid, p_supplier uuid, p_kind text, p_amount bigint, p_on date default null, p_method text default null,
                                                p_note text default null, p_dup_ok boolean default false, p_seen bigint default null) returns json
 language plpgsql security definer set search_path = '' as $$
@@ -268,9 +276,9 @@ begin
   end if;
   nt := private.supplier_text(p_note, 500, case when p_kind in ('goods', 'adjust') then 'HH86_NCC_REASON' end);
   a := case when p_kind = 'payment' then -p_amount else p_amount end;
-  if p_kind = 'payment' and p_seen is not null then
+  if p_kind = 'payment' then
     bal := private.supplier_balance(p_supplier);
-    if bal <> p_seen then
+    if p_seen is distinct from bal then
       raise exception 'HH86_NCC_CHANGED' using detail = json_build_object('con_no', bal)::text;
     end if;
   end if;

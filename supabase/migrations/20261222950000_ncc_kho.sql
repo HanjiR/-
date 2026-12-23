@@ -27,6 +27,7 @@ language sql stable security definer set search_path = '' as $$
 create or replace function private.supplier_lot_sync(p_lot uuid, p_op uuid, p_hash text, p_kind text, p_day date, p_note text) returns void
 language plpgsql security definer set search_path = '' as $$
 begin
+  perform private.supplier_lock_all(array(select d.supplier_id from private.supplier_lot_due(p_lot) d));
   insert into public.supplier_moves (op_id, op_hash, supplier_id, moved_on, kind, amount, lot_id, note)
   select p_op, p_hash, x.supplier_id, p_day, p_kind, x.lech, p_lot, p_note
     from (select d.supplier_id, coalesce(round(d.qty * d.unit_cost), 0)::bigint
@@ -96,6 +97,7 @@ begin
               and not exists (select 1 from public.supplier_items i where i.adjustment_id = n.id)
             order by n.order_line_id, n.sku collate "C", n.id loop
     op := gen_random_uuid(); h := private.supplier_hash('don', x.id::text);
+    perform private.supplier_lock_all(array[x.supplier_id]);   -- chốt kho của cùng lệnh đã khóa mọi NCC của đơn, theo mã
     select i.id into root from public.supplier_items i where i.order_line_id = x.order_line_id and i.delivery_no = x.delivery_no and i.sku = x.sku and i.root_id is null for update;
     insert into public.supplier_items (op_id, op_hash, root_id, supplier_id, order_line_id, delivery_no, sku, adjustment_id, qty)
     values (op, h, root, x.supplier_id, x.order_line_id, x.delivery_no, x.sku, x.id, x.qty_change) returning coalesce(root_id, id) into root;

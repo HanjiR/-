@@ -122,9 +122,9 @@ console.log("== B3. Hai người cùng ghi sổ NCC");
 { const d = "giao_cung", p1 = new Phien(d), p2 = new Phien(d); await p1.chay(dangNhap); await p2.chay(dangNhap);
   const n1 = await goi(p1, `public.hh86_ncc_them('${id(5001)}', 'Xưởng giả', null, private.vn_today(), 1000000, 'Giả')`), N = n1.v.supplier_id, no = () => q(d, `select private.supplier_balance('${N}')`);
   const cung = async (a, b) => { await p1.chay("begin;"); const x = await goi(p1, a), h = goi(p2, b); await new Promise(z => setTimeout(z, 150)); await p1.chay("commit;"); return [x, await h]; };
-  const tra = (m, a) => `public.hh86_ncc_ghi('${id(m)}', '${N}', 'payment', ${a}, null, 'cash')`;
-  let r = await cung(tra(5010, 100000), tra(5010, 100000)); ok("Trả tiền NCC, gửi hai lần cùng lúc cùng mã: một dòng", r[0].ok && r[1].ok && r[1].v.repeat && no() === "900000", JSON.stringify(r));
-  r = await cung(tra(5011, 200000), tra(5012, 200000)); ok("Hai người cùng ghi một khoản trả: người sau được hỏi lại", r[0].ok && !r[1].ok && r[1].err === "HH86_NGHI_TRUNG" && no() === "700000", JSON.stringify(r));
+  const tra = (m, a, thay) => `public.hh86_ncc_ghi('${id(m)}', '${N}', 'payment', ${a}, null, 'cash', p_seen => ${thay})`;
+  let r = await cung(tra(5010, 100000, 1000000), tra(5010, 100000, 1000000)); ok("Trả tiền NCC, gửi hai lần cùng lúc cùng mã: một dòng", r[0].ok && r[1].ok && r[1].v.repeat && no() === "900000", JSON.stringify(r));
+  r = await cung(tra(5011, 200000, 900000), tra(5012, 200000, 700000)); ok("Hai người cùng ghi một khoản trả: người sau được hỏi lại", r[0].ok && !r[1].ok && r[1].err === "HH86_NGHI_TRUNG" && no() === "700000", JSON.stringify(r));
   const D = r[0].v.dong[0]; r = await cung(`public.hh86_ncc_bo('${id(5013)}', ${D}, 'Giả')`, `public.hh86_ncc_bo('${id(5014)}', ${D}, 'Giả')`); ok("Hai người cùng bỏ một dòng: bỏ một lần", r[0].ok && !r[1].ok && r[1].err === "HH86_NCC_VOIDED" && no() === "900000", JSON.stringify(r));
   const D0 = q(d, `select id from public.supplier_moves where op_id = '${id(5001)}'`); await goi(p1, `public.hh86_ncc_bo('${id(5015)}', ${D0}, 'Giả')`);
   r = await cung(`public.hh86_ncc_dau_ky('${id(5016)}', '${N}', 300000, 'Giả')`, `public.hh86_ncc_dau_ky('${id(5017)}', '${N}', 300000, 'Giả')`); ok("Hai người cùng ghi nợ đầu kỳ: chỉ một", r[0].ok && !r[1].ok && r[1].err === "HH86_NCC_OPENING_EXISTS" && no() === "200000", JSON.stringify(r));
@@ -136,7 +136,7 @@ console.log("== B3. Hai người cùng ghi sổ NCC");
   const A = lo(5030);
   r = await cung(`public.hh86_kho_tra_xuong('${id(5031)}', '${A}', 4, 'Giả')`, `public.hh86_kho_sua_gia_lo('${id(5032)}', '${A}', 90000, 'Giả')`); ok("Người trả xưởng, người sửa giá cùng một lô: nợ 6 × 90.000", r[0].ok && r[1].ok && no2() === "540000", JSON.stringify(r) + no2());
   r = await cung(`public.hh86_kho_sua_gia_lo('${id(5033)}', '${A}', 80000, 'Giả')`, `public.hh86_kho_bo('${id(5034)}', '${id(5031)}', 'Giả')`); ok("Người sửa giá, người bỏ lần trả: nợ 10 × 80.000", r[0].ok && r[1].ok && no2() === "800000", JSON.stringify(r) + no2());
-  r = await cung(nhap(5035, 1), `public.hh86_ncc_ghi('${id(5036)}', '${N2}', 'payment', 100000, null, 'cash')`); ok("Người nhập hàng, người trả tiền cùng một NCC: không mất dòng nào", r[0].ok && r[1].ok && no2() === "800000", JSON.stringify(r) + no2());
+  r = await cung(nhap(5035, 1), `public.hh86_ncc_ghi('${id(5036)}', '${N2}', 'payment', 100000, null, 'cash', p_seen => 900000)`); ok("Người nhập hàng, người trả tiền cùng một NCC: không mất dòng nào", r[0].ok && r[1].ok && no2() === "800000", JSON.stringify(r) + no2());
   await goi(p1, `public.hh86_kho_vay('${id(5037)}', 'G-1', 3, 'Quán giả')`); const V = lo(5037), mua = m => `public.hh86_kho_chuyen_mua('${id(m)}', '${V}', '${N2}', 50000)`;
   r = await cung(mua(5038), mua(5039)); ok("Hai người cùng chuyển một lần vay thành mua: chỉ một", r[0].ok && !r[1].ok && r[1].err === "HH86_STOCK_BORROW_OVER" && no2() === "950000", JSON.stringify(r) + no2());
   r = await cung(`public.hh86_kho_bo('${id(5040)}', '${id(5038)}', 'Giả')`, `public.hh86_kho_bo('${id(5041)}', '${id(5038)}', 'Giả')`); ok("Hai người cùng bỏ lần chuyển đó: bỏ một lần", r[0].ok && !r[1].ok && r[1].err === "HH86_STOCK_VOIDED" && no2() === "800000", JSON.stringify(r) + no2());
@@ -147,6 +147,24 @@ console.log("== B3. Hai người cùng ghi sổ NCC");
   r = await cung(gia(5051, 40000, "null"), `public.t_nham('${LD}', 0.25)`); ok("Người điền giá, người khai giao nhầm thêm: nợ = 0,5 × 100.000 + 0,5 × 40.000", g0.every(x => x.ok) && r[0].ok && r[1].ok && Number(no2()) === no0 + 70000, JSON.stringify([g0, r]) + no2());
   r = await cung(`public.t_nham('${LD}', 0.25)`, gia(5052, 60000, "'Giả'")); ok("… ngược thứ tự: nợ = 0,25 × 100.000 + 0,75 × 60.000", r[0].ok && r[1].ok && Number(no2()) === no0 + 70000, JSON.stringify(r) + no2());
   r = await cung(gia(5053, 20000, "'Giả'"), gia(5053, 20000, "'Giả'")); ok("… điền giá gửi hai lần cùng mã: một lần", r[0].ok && r[1].ok && r[1].v.repeat && Number(no2()) === no0 + 40000, JSON.stringify(r) + no2());
+
+  // Codex soát 7334225 mục 4 (23/12/2026): trả tiền và nợ do kho ghi phải xếp hàng trên cùng một NCC; thiếu số app đang hiện thì không ghi.
+  const s2 = N2, het = (m, a, thay) => `public.hh86_ncc_ghi('${id(m)}', '${s2}', 'payment', ${a}, null, 'cash', p_seen => ${thay})`, no3 = () => Number(no2()), ngu = ms => new Promise(z => setTimeout(z, ms));
+  const thieu = await goi(p1, `public.hh86_ncc_ghi('${id(5060)}', '${s2}', 'payment', 1000, null, 'cash')`); ok("Trả tiền thiếu số app đang hiện: không ghi, trả về số máy chủ", !thieu.ok && thieu.err === "HH86_NCC_CHANGED", JSON.stringify(thieu));
+  let n0 = no3(), xong = false; await p1.chay("begin;"); let kq = await goi(p1, nhap(5061, 3)), hen = goi(p2, het(5062, n0, n0)).then(x => (xong = true, x)); await ngu(300); let doi = !xong; await p1.chay("commit;"); let b2 = await hen;
+  ok("Kho đang ghi thêm nợ, người khác bấm Trả hết: phải chờ, rồi báo nợ đã đổi, không ghi", kq.ok && doi && !b2.ok && b2.err === "HH86_NCC_CHANGED" && no3() === n0 + 300000, JSON.stringify([kq, doi, b2, no3()]));
+  n0 = no3(); xong = false; await p1.chay("begin;"); kq = await goi(p1, het(5063, n0, n0)); hen = goi(p2, nhap(5064, 2)).then(x => (xong = true, x)); await ngu(300); doi = !xong; await p1.chay("commit;"); b2 = await hen;
+  ok("Đang Trả hết, kho nhận hàng: kho chờ khoản trả xong rồi mới ghi nợ; còn nợ đúng phần mới", kq.ok && kq.v.con_no === 0 && doi && b2.ok && no3() === 200000, JSON.stringify([kq, doi, b2, no3()]));
+  // Nhiều NCC trong một đơn, hai đơn ngược thứ tự, cùng lúc với trả tiền: khóa NCC theo một thứ tự nên không khóa chéo.
+  const s1 = N, CAP = 40, oid = n => "84000000-0000-0000-0000-" + String(n).padStart(12, "0"), lid = n => "85000000-0000-0000-0000-" + String(n).padStart(12, "0");
+  q(d, "insert into public.products (sku, name, base_unit) values ('G-91', 'Giả 91', 'kg'), ('G-92', 'Giả 92', 'kg');");
+  await goi(p1, `public.hh86_kho_bat('${id(5065)}', 'G-91', '[]')`); await goi(p1, `public.hh86_kho_bat('${id(5066)}', 'G-92', '[]')`);
+  q(d, `insert into public.orders (id, customer_id, status, delivery_on) select ('84000000-0000-0000-0000-' || lpad(i::text, 12, '0'))::uuid, ('81000000-0000-0000-0000-' || lpad((1 + i % 2)::text, 12, '0'))::uuid, 'confirmed', private.vn_today() from generate_series(1, ${2 * CAP}) i;
+    insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) select ('85000000-0000-0000-0000-' || lpad((i * 10 + j)::text, 12, '0'))::uuid, ('84000000-0000-0000-0000-' || lpad(i::text, 12, '0'))::uuid, case when i % 2 = 0 then 'G-' || j else 'G-9' || j end, 2, 100000, 'manual' from generate_series(1, ${2 * CAP}) i, generate_series(1, 2) j;`);
+  const thangHai = (m, n, a, b) => `public.hh86_kho_giao_thang('${id(m)}', '${oid(n)}', '[{"line_id":"${lid(n * 10 + 1)}","cost":1000,"supplier_id":"${a}"},{"line_id":"${lid(n * 10 + 2)}","cost":1000,"supplier_id":"${b}"}]')`;
+  const h4 = [], tr1 = [Number(no()), no3()]; for (let v = 1; v <= CAP; v++) { const r4 = await Promise.all([goi(p1, thangHai(5100 + 2 * v, 2 * v - 1, s1, s2)), goi(p2, thangHai(5101 + 2 * v, 2 * v, s2, s1))]); if (!r4[0].ok || !r4[1].ok) h4.push(r4); }
+  ok(`${CAP} cặp đơn giao thẳng, hai NCC ngược thứ tự: không khóa chéo, nợ đủ`, !h4.length && Number(no()) === tr1[0] + CAP * 4000 && no3() === tr1[1] + CAP * 4000, JSON.stringify(h4[0]) + [tr1, no(), no3()]);
+
   p1.dong(); p2.dong(); }
 
 console.log("== C. Chuỗi ngẫu nhiên so với mô hình độc lập");

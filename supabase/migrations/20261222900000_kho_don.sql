@@ -17,7 +17,7 @@
 
 -- 1. Hàm dùng chung ------------------------------------------------------------------------------------------------
 -- Khóa mọi sản phẩm có kho liên quan đến đơn. Trả về false nếu không có sản phẩm nào: không làm gì.
-create or replace function private.stock_order_lock(p_order uuid) returns boolean
+create or replace function private.stock_order_lock(p_order uuid, p_ncc uuid[] default '{}') returns boolean
 language plpgsql security definer set search_path = '' as $$
 declare k text[];
 begin
@@ -31,6 +31,8 @@ begin
   end if;
   perform 1 from public.customers c where c.id = (select o.customer_id from public.orders o where o.id = p_order) for update;
   perform 1 from public.stock_products s where s.sku = any (k) order by s.sku collate "C" for update;
+  -- NCC của các lô giao thẳng trong đơn (và p_ncc: NCC sắp giao): khóa sau sản phẩm, cả nhóm một lần theo mã, để hai đơn nhiều NCC không khóa chéo.
+  perform private.supplier_lock_all(array(select d.supplier_id from public.stock_lots d join public.order_lines l on l.id = d.order_line_id where l.order_id = p_order and d.supplier_id is not null) || p_ncc);
   return true;
 end $$;
 
@@ -315,7 +317,7 @@ begin
     raise exception 'HH86_STOCK_ORDER';
   end if;
   perform 1 from public.order_lines l where l.order_id = p_order order by l.id for update;
-  perform private.stock_order_lock(p_order);
+  perform private.stock_order_lock(p_order, array(select (e ->> 'supplier_id')::uuid from jsonb_array_elements(p_lines) e));
   no := private.stock_delivery_no(p_order);
   for x in select (e ->> 'line_id')::uuid as line_id, (e ->> 'cost')::bigint as cost, (e ->> 'expires_on')::date as exp, (e ->> 'supplier_id')::uuid as ncc, l.sku, l.qty_ordered,
                   s.sku as co_kho from jsonb_array_elements(p_lines) e

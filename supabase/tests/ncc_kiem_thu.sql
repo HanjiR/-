@@ -84,6 +84,10 @@ create function t.n(n integer) returns uuid language sql security definer set se
 create function t.no(n integer) returns bigint language sql as $$ select con_no from public.hh86_ncc_xem() where id = t.n(n) $$;
 create function t.dong(i integer) returns bigint language sql security definer set search_path = '' as $$ select max(id) from public.supplier_moves where op_id = t.op(i) $$;
 create function t.dem(text) returns bigint language plpgsql security definer set search_path = '' as $$ declare n bigint; begin execute 'select count(*) from public.' || $1 into n; return n; end $$;
+-- Trả tiền như app: kèm số còn nợ đang có trong sổ (Codex soát 7334225 mục 4).
+create function t.pay(p_op uuid, p_supplier uuid, p_kind text, p_amount bigint, p_on date default null, p_method text default null, p_note text default null, p_dup_ok boolean default false) returns json
+language plpgsql as $$ declare b bigint; begin select coalesce(sum(amount), 0) into b from public.supplier_moves where supplier_id = p_supplier;
+  return public.hh86_ncc_ghi(p_op, p_supplier, p_kind, p_amount, p_on, p_method, p_note, p_dup_ok, b); end $$;
 grant execute on all functions in schema t to authenticated, anon;
 
 -- 1. NCC và nợ đầu kỳ ------------------------------------------------------------------------------------------------------------------
@@ -112,41 +116,41 @@ select t.blocked_with('21 Đổi sang tên đã có', 'HH86_NCC_NAME_EXISTS', $$
 
 -- 2. Ghi tay, trả tiền --------------------------------------------------------------------------------------------------------------------
 select t.runs('30 Nhận hàng ngoài kho 1.200.000', $$select public.hh86_ncc_ghi(t.op(30), t.n(2), 'goods', 1200000, null, null, 'Thịt giả 10 kg')$$);
-select t.runs('31 Trả một phần 500.000, tiền mặt', $$select public.hh86_ncc_ghi(t.op(31), t.n(2), 'payment', 500000, null, 'cash')$$);
+select t.runs('31 Trả một phần 500.000, tiền mặt', $$select t.pay(t.op(31), t.n(2), 'payment', 500000, null, 'cash')$$);
 select t.ok('32 Còn 700.000', t.no(2) = 700000);
-select t.ok('33 Bấm hai lần: không ghi thêm', (public.hh86_ncc_ghi(t.op(31), t.n(2), 'payment', 500000, null, 'cash') ->> 'repeat')::boolean and t.no(2) = 700000);
-select t.blocked_with('34 Cùng mã, khác số tiền', 'HH86_REQUEST_CONFLICT', $$select public.hh86_ncc_ghi(t.op(31), t.n(2), 'payment', 600000, null, 'cash')$$);
-select t.blocked_with('35 Khoản khác, cùng ngày cùng số tiền: hỏi lại', 'HH86_NGHI_TRUNG', $$select public.hh86_ncc_ghi(t.op(32), t.n(2), 'payment', 500000, null, 'transfer')$$);
-select t.runs('36 … xác nhận là khoản khác', $$select public.hh86_ncc_ghi(t.op(32), t.n(2), 'payment', 500000, null, 'transfer', null, true)$$);
-select t.runs('37 Trả dư: thành trả trước', $$select public.hh86_ncc_ghi(t.op(33), t.n(2), 'payment', 300000, null, 'transfer')$$);
+select t.ok('33 Bấm hai lần: không ghi thêm', (t.pay(t.op(31), t.n(2), 'payment', 500000, null, 'cash') ->> 'repeat')::boolean and t.no(2) = 700000);
+select t.blocked_with('34 Cùng mã, khác số tiền', 'HH86_REQUEST_CONFLICT', $$select t.pay(t.op(31), t.n(2), 'payment', 600000, null, 'cash')$$);
+select t.blocked_with('35 Khoản khác, cùng ngày cùng số tiền: hỏi lại', 'HH86_NGHI_TRUNG', $$select t.pay(t.op(32), t.n(2), 'payment', 500000, null, 'transfer')$$);
+select t.runs('36 … xác nhận là khoản khác', $$select t.pay(t.op(32), t.n(2), 'payment', 500000, null, 'transfer', null, true)$$);
+select t.runs('37 Trả dư: thành trả trước', $$select t.pay(t.op(33), t.n(2), 'payment', 300000, null, 'transfer')$$);
 select t.ok('38 Còn nợ -100.000', t.no(2) = -100000);
 select t.runs('39 NCC hoàn lại 100.000', $$select public.hh86_ncc_ghi(t.op(34), t.n(2), 'refund', 100000, null, 'cash')$$);
 select t.runs('40 NCC bớt 50.000, rồi tính thêm 20.000', $$select public.hh86_ncc_ghi(t.op(35), t.n(2), 'adjust', -50000, null, null, 'Bớt (giả)'), public.hh86_ncc_ghi(t.op(36), t.n(2), 'adjust', 20000, null, null, 'Tiền đá (giả)')$$);
 select t.ok('41 Còn -30.000', t.no(2) = -30000);
 select t.blocked_with('42 Điều chỉnh thiếu lý do', 'HH86_NCC_REASON', $$select public.hh86_ncc_ghi(t.op(37), t.n(2), 'adjust', -1, null, null, ' ')$$);
 select t.blocked_with('43 Hàng ngoài kho thiếu ghi chú', 'HH86_NCC_REASON', $$select public.hh86_ncc_ghi(t.op(37), t.n(2), 'goods', 1)$$);
-select t.blocked_with('44 Trả tiền thiếu cách trả', 'HH86_NCC_METHOD', $$select public.hh86_ncc_ghi(t.op(37), t.n(2), 'payment', 1)$$);
-select t.blocked_with('45 Số tiền 0', 'HH86_NCC_AMOUNT', $$select public.hh86_ncc_ghi(t.op(37), t.n(2), 'payment', 0, null, 'cash')$$);
-select t.blocked_with('46 Trả tiền số âm', 'HH86_NCC_AMOUNT', $$select public.hh86_ncc_ghi(t.op(37), t.n(2), 'payment', -5, null, 'cash')$$);
-select t.blocked_with('47 Trước ngày bắt đầu', 'HH86_NCC_DATE', $$select public.hh86_ncc_ghi(t.op(37), t.n(1), 'payment', 5, private.vn_today() - 11, 'cash')$$);
-select t.blocked_with('48 Ngày mai', 'HH86_NCC_DATE', $$select public.hh86_ncc_ghi(t.op(37), t.n(1), 'payment', 5, private.vn_today() + 1, 'cash')$$);
+select t.blocked_with('44 Trả tiền thiếu cách trả', 'HH86_NCC_METHOD', $$select t.pay(t.op(37), t.n(2), 'payment', 1)$$);
+select t.blocked_with('45 Số tiền 0', 'HH86_NCC_AMOUNT', $$select t.pay(t.op(37), t.n(2), 'payment', 0, null, 'cash')$$);
+select t.blocked_with('46 Trả tiền số âm', 'HH86_NCC_AMOUNT', $$select t.pay(t.op(37), t.n(2), 'payment', -5, null, 'cash')$$);
+select t.blocked_with('47 Trước ngày bắt đầu', 'HH86_NCC_DATE', $$select t.pay(t.op(37), t.n(1), 'payment', 5, private.vn_today() - 11, 'cash')$$);
+select t.blocked_with('48 Ngày mai', 'HH86_NCC_DATE', $$select t.pay(t.op(37), t.n(1), 'payment', 5, private.vn_today() + 1, 'cash')$$);
 select t.blocked_with('49 Loại lạ (dòng theo lô chỉ máy chủ ghi)', 'HH86_NCC_KIND', $$select public.hh86_ncc_ghi(t.op(37), t.n(1), 'lot_in', 5, null, null, 'Giả')$$);
-select t.blocked_with('50 NCC không có', 'HH86_NCC_NOT_FOUND', $$select public.hh86_ncc_ghi(t.op(37), t.op(37), 'payment', 5, null, 'cash')$$);
+select t.blocked_with('50 NCC không có', 'HH86_NCC_NOT_FOUND', $$select t.pay(t.op(37), t.op(37), 'payment', 5, null, 'cash')$$);
 
 -- 3. Bỏ dòng ------------------------------------------------------------------------------------------------------------------------------
-select t.runs('60 Trả 400.000 ghi lùi 3 ngày, rồi bỏ', $$select public.hh86_ncc_ghi(t.op(60), t.n(1), 'payment', 400000, private.vn_today() - 3, 'cash'), public.hh86_ncc_bo(t.op(61), t.dong(60), 'Ghi nhầm (giả)')$$);
+select t.runs('60 Trả 400.000 ghi lùi 3 ngày, rồi bỏ', $$select t.pay(t.op(60), t.n(1), 'payment', 400000, private.vn_today() - 3, 'cash'), public.hh86_ncc_bo(t.op(61), t.dong(60), 'Ghi nhầm (giả)')$$);
 select t.ok('61 Nợ về như cũ; dòng đối ứng cùng ngày, cùng cách trả', t.no(1) = 2800000 and (select v.moved_on = private.vn_today() - 3 and v.method = 'cash' and v.amount = 400000 from public.supplier_moves v where v.op_id = t.op(61)));
 select t.ok('62 Bỏ lại cùng mã: không thêm', (public.hh86_ncc_bo(t.op(61), t.dong(60), 'Ghi nhầm (giả)') ->> 'repeat')::boolean and t.no(1) = 2800000);
 select t.blocked_with('63 Bỏ lần nữa', 'HH86_NCC_VOIDED', $$select public.hh86_ncc_bo(t.op(62), t.dong(60), 'Giả')$$);
 select t.blocked_with('64 Bỏ dòng đối ứng', 'HH86_NCC_MOVE', $$select public.hh86_ncc_bo(t.op(62), t.dong(61), 'Giả')$$);
 select t.blocked_with('65 Thiếu lý do', 'HH86_NCC_REASON', $$select public.hh86_ncc_bo(t.op(62), t.dong(30), '')$$);
-select t.runs('66 Dòng đã bỏ thì không tính là trùng', $$select public.hh86_ncc_ghi(t.op(63), t.n(1), 'payment', 400000, private.vn_today() - 3, 'cash')$$);
+select t.runs('66 Dòng đã bỏ thì không tính là trùng', $$select t.pay(t.op(63), t.n(1), 'payment', 400000, private.vn_today() - 3, 'cash')$$);
 select t.ok('67 Số dư sau mỗi dòng: dòng cuối = số còn nợ', (select so_du from public.hh86_ncc_so(t.n(1)) order by moved_on desc, id desc limit 1) = t.no(1) and t.no(1) = 2400000);
 
 -- 4. Quyền --------------------------------------------------------------------------------------------------------------------------------
 select t.as_user(:K);
 select t.ok('70 Kế toán xem được số nợ và sổ', t.no(1) = 2400000 and (select count(*) > 0 from public.hh86_ncc_so(t.n(1))) and (select count(*) > 0 from public.supplier_moves));
-select t.blocked_with('71 Kế toán không ghi', 'HH86_NOT_ALLOWED', $$select public.hh86_ncc_ghi(t.op(70), t.n(1), 'payment', 5, null, 'cash')$$);
+select t.blocked_with('71 Kế toán không ghi', 'HH86_NOT_ALLOWED', $$select t.pay(t.op(70), t.n(1), 'payment', 5, null, 'cash')$$);
 select t.blocked_with('72 Kế toán không thêm NCC', 'HH86_NOT_ALLOWED', $$select public.hh86_ncc_them(t.op(70), 'X', null, private.vn_today(), 0)$$);
 select t.blocked_with('73 Kế toán không bỏ dòng', 'HH86_NOT_ALLOWED', $$select public.hh86_ncc_bo(t.op(70), t.dong(30), 'Giả')$$);
 select t.blocked_with('74 Kế toán không sửa NCC', 'HH86_NOT_ALLOWED', $$select public.hh86_ncc_sua(t.n(1), 'X', null, true)$$);
@@ -156,7 +160,7 @@ select t.blocked_with('76 Bán hàng không xem sổ', 'HH86_NOT_ALLOWED', $$sel
 select t.ok('77 Bán hàng đọc thẳng bảng: không thấy dòng nào', (select count(*) from public.suppliers) + (select count(*) from public.supplier_moves) = 0);
 select t.as_user(:M);
 select t.ok('78 Marketing cũng không', (select count(*) from public.suppliers) + (select count(*) from public.supplier_moves) = 0);
-select t.blocked_with('79 Marketing không ghi', 'HH86_NOT_ALLOWED', $$select public.hh86_ncc_ghi(t.op(70), t.op(1), 'payment', 5, null, 'cash')$$);
+select t.blocked_with('79 Marketing không ghi', 'HH86_NOT_ALLOWED', $$select t.pay(t.op(70), t.op(1), 'payment', 5, null, 'cash')$$);
 select t.as_user(null);
 select t.blocked_with('80 Chưa đăng nhập không gọi được', 'permission denied', $$select * from public.hh86_ncc_xem()$$);
 select t.as_user(:O);
@@ -197,7 +201,7 @@ select t.ok('105 Gửi lại cùng lần nhập: nợ không đổi', (public.hh
 select t.blocked_with('106 Cùng mã, đổi NCC', 'HH86_REQUEST_CONFLICT', $$select public.hh86_kho_nhap_lo(t.op(110), 'T-A', 10, 400000, null, null, null, t.n(101))$$);
 select t.runs('107 Trả lại 2 kg lỗi', $$select public.hh86_kho_tra_xuong(t.op(111), t.lo(110), 2, 'Lỗi (giả)')$$);
 select t.ok('108 Còn 3.200.000', t.no(100) = 3200000);
-select t.runs('109 Trả tiền 2.000.000', $$select public.hh86_ncc_ghi(t.op(112), t.n(100), 'payment', 2000000, null, 'transfer')$$);
+select t.runs('109 Trả tiền 2.000.000', $$select t.pay(t.op(112), t.n(100), 'payment', 2000000, null, 'transfer')$$);
 select t.ok('110 Còn 1.200.000 (đúng ví dụ trong thiết kế)', t.no(100) = 1200000);
 select t.runs('111 Sửa giá lô thành 390.000', $$select public.hh86_kho_sua_gia_lo(t.op(113), t.lo(110), 390000, 'Giá đúng (giả)')$$);
 select t.ok('112 Giảm 8 × 10.000', t.no(100) = 1120000);
@@ -299,9 +303,9 @@ insert into ncc3 select 'a', (public.hh86_ncc_them(t.op(300), 'Xưởng tuần g
 create temp table tuan0 as select w.* from public.hh86_tien_tuan(:W) w;
 create temp table tuan0s as select w.* from public.hh86_tien_tuan(:W + 7) w;
 select t.ok('200 Tuần chưa trả NCC: hai số bằng 0', (select supplier_transfer = 0 and supplier_cash = 0 from tuan0));
-create temp table lan3 as select public.hh86_ncc_ghi(t.op(301), id, 'payment', 1500000, :W, 'transfer') as r from ncc3;
-select t.runs('201 Trả thêm chuyển khoản, tiền mặt, NCC hoàn lại', format($$select public.hh86_ncc_ghi(t.op(302), %1$L, 'payment', 700000, %2$L::date + 6, 'transfer'), public.hh86_ncc_ghi(t.op(303), %1$L, 'payment', 400000, %2$L::date + 3, 'cash'),
-  public.hh86_ncc_ghi(t.op(304), %1$L, 'refund', 100000, %2$L::date + 3, 'cash'), public.hh86_ncc_ghi(t.op(305), %1$L, 'payment', 250000, %2$L::date + 7, 'cash'),
+create temp table lan3 as select t.pay(t.op(301), id, 'payment', 1500000, :W, 'transfer') as r from ncc3;
+select t.runs('201 Trả thêm chuyển khoản, tiền mặt, NCC hoàn lại', format($$select t.pay(t.op(302), %1$L, 'payment', 700000, %2$L::date + 6, 'transfer'), t.pay(t.op(303), %1$L, 'payment', 400000, %2$L::date + 3, 'cash'),
+  public.hh86_ncc_ghi(t.op(304), %1$L, 'refund', 100000, %2$L::date + 3, 'cash'), t.pay(t.op(305), %1$L, 'payment', 250000, %2$L::date + 7, 'cash'),
   public.hh86_ncc_ghi(t.op(306), %1$L, 'goods', 5000000, %2$L::date + 2, null, 'Gia vị giả'), public.hh86_ncc_ghi(t.op(307), %1$L, 'adjust', -30000, %2$L::date + 2, null, 'Bớt giả')$$, (select id from ncc3), :W));
 select t.ok('202 Chuyển khoản ra 2.200.000 (cả thứ Hai và Chủ nhật), tiền mặt ra 400.000 − 100.000', (select supplier_transfer = 2200000 and supplier_cash = 300000 from public.hh86_tien_tuan(:W)));
 select t.ok('203 Thứ Hai tuần sau thuộc tuần sau', (select supplier_transfer = 0 and supplier_cash = 250000 from public.hh86_tien_tuan(:W + 7)));
@@ -315,7 +319,7 @@ select t.ok('210 Lần đối chiếu đã lưu giữ số cũ', (select supplie
 select t.ok('211 Cộng mọi tuần khớp tổng tiền đã trả trong sổ', (select sum(w.supplier_transfer + w.supplier_cash) from generate_series(date_trunc('week', private.vn_today() - 70)::date, private.vn_today(), interval '7 days') g, lateral public.hh86_tien_tuan(g::date) w)
   = (select -sum(amount) from public.supplier_moves where kind in ('payment', 'refund') and moved_on >= date_trunc('week', private.vn_today() - 70)::date));
 do $$ declare d json; begin
-  perform public.hh86_ncc_ghi(t.op(309), (select id from ncc3), 'payment', 700000, (select moved_on from public.supplier_moves where op_id = t.op(302)), 'transfer');
+  perform t.pay(t.op(309), (select id from ncc3), 'payment', 700000, (select moved_on from public.supplier_moves where op_id = t.op(302)), 'transfer');
   perform t.ok('212 Nghi trùng kèm chi tiết khoản cũ', false, 'không lỗi');
 exception when others then get stacked diagnostics d = pg_exception_detail;
   perform t.ok('212 Nghi trùng kèm chi tiết khoản cũ: lúc ghi, số tiền dương, loại', sqlerrm = 'HH86_NGHI_TRUNG' and (d ->> 'at')::timestamptz is not null and (d ->> 'amount')::bigint = 700000 and d ->> 'kind' = 'payment', d::text); end $$;
@@ -404,6 +408,7 @@ select t.chk('360 Số còn nợ và sổ trong cùng một lần đọc', $$sel
 select t.blocked_with('361 Trả theo số nợ cũ: không ghi', 'HH86_NCC_CHANGED', $$select t.tra(450, 430, 5000000, t.no(430) + 300000)$$);
 select t.chk('362 Trả theo số đang đúng: ghi', $$(t.tra(450, 430, 100000, t.no(430)) ->> 'repeat')::boolean = false$$);
 select t.chk('363 Gửi lại cùng mã sau khi nợ đã giảm: nhận ra, không báo đổi', $$(t.tra(450, 430, 100000, t.no(430) + 100000) ->> 'repeat')::boolean$$);
+select t.blocked_with('364 Trả tiền mà không gửi số app đang hiện: không ghi', 'HH86_NCC_CHANGED', $$select public.hh86_ncc_ghi(t.op(451), t.n(430), 'payment', 100001, null, 'cash')$$);
 
 -- Mục 6: tổng và danh sách Trả NCC trong một lần đọc.
 select t.chk('370 Mọi tuần: cộng danh sách = tổng', $$select bool_and(x.t = w.supplier_transfer + w.supplier_cash) and sum(json_array_length(w.supplier_rows)) > 3 from generate_series(date_trunc('week', private.vn_today() - 70)::date, private.vn_today(), interval '7 days') g, lateral public.hh86_tien_tuan(g::date) w,
