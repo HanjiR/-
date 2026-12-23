@@ -7,6 +7,7 @@
 // G6: tải lại số liệu không thay chữ, không làm mất vùng bôi đen của ô đang có con trỏ, ở mọi ô của màn Nhập đơn.
 // G5: Chi phí tháng: rời màn lúc đang ghi thì lần ghi giữ nguyên mã, "chưa rõ" không thành "thử lại", không mất lời báo.
 // H1 đến H7: bảy lỗi Codex soát 06f4f03..7b50231, mỗi mục đúng ca tái hiện của lỗi cùng số.
+// R1: chỗ tự rà thấy, cùng gốc với lỗi 2 (màn Đối chiếu tuần, Nợ đầu kỳ giữ số đọc trước lần ghi về muộn).
 // XT: xáo trộn ngẫu nhiên có hạt giống: đổi giá vốn, thu thêm, khách, ghi chú, trả ngay, phản hồi và lượt tải lại sớm hay muộn, 504, bấm Lưu.
 //     Chạy lại một ca: HH86_MUC=XT HH86_HAT=<số>; số ca: HH86_CA=<số>.
 // L3: đọc số liệu hỏng không xóa, không nối "thử lại" vào lời báo chưa rõ của lần ghi (Chi phí tháng, Đối chiếu tuần).
@@ -460,6 +461,30 @@ BAI.H5 = async browser => {
     await luuXong(pg); ok(`H5 ${w}: không ghi thêm giá vốn riêng`, !pg.cua("order_line_costs").length, vonLuu(pg)); await pg.close();
   });
   await thu("H5 giá vốn đã sửa", async () => { const pg = await moMay(browser, 1440, 900, { truoc: T => datRieng(T, "c1", 70000, "Riêng mẫu") }); await nhap(pg); await pg.click('[data-ctoggle="0"]'); await go(pg, '[data-cost="0"]', "65000"); await doiKhach(pg, "c1"); ok("H5: giá vốn chủ gõ số thì vẫn đi theo như trước", await hien(pg, '[data-cost="0"]') === "65.000", await hien(pg, '[data-cost="0"]')); await pg.close(); });
+};
+// R1 (tự rà cùng gốc với lỗi 2): khoản thu gửi từ hồ sơ khách, về muộn lúc đang mở màn Đối chiếu tuần hoặc Nợ đầu kỳ: số trên màn tự đọc lại, đang gõ dở không mất.
+BAI.R1 = async browser => {
+  const NO = { id: "nd1", customer_id: "c1", source_kind: "opening", goods_amount: 900000, arisen_on: THANG_TRUOC + "-01", due_on: THANG_TRUOC + "-20", evidence_source: "notebook", evidence_note: "Sổ mẫu", note: null, created_at: THANG_TRUOC + "-02T01:00:00Z", created_by: "u", voided_at: null, void_reason: null };
+  const moR = async (w, h, tt) => { const pg = await moMay(browser, w, h, { truoc: T => { T.receivables = [NO]; T.receivable_balances.push({ id: "nd1", order_id: null, customer_id: "c1", source_kind: "opening", arisen_on: NO.arisen_on, due_on: NO.due_on, goods_due: 900000, surcharge_due: 0, total_outstanding: 900000, goods_paid: 0, surcharge_paid: 0, voided_at: null }); },
+    nut: async (bang, pt) => {
+      if (bang === "hh86_tien_tuan") return tt.hong ? { status: 503, json: { message: "upstream" } } : { status: 200, json: [{ pay_cash: tt.xong ? 250000 : 0 }] };
+      if (bang === "payments" && pt === "POST") { await tt.g.p; tt.xong = true; Object.assign(pg.T.receivable_balances.find(x => x.id === "nd1"), { total_outstanding: 650000, goods_paid: 250000 }); return tt.ma ? { status: tt.ma } : { status: 201, json: { status: "confirmed" } }; } return null; } });
+    await sang(pg, "customers"); await pg.click('li.card[data-id="c1"]'); await pg.click('#sheet [data-pay="c1"]'); await pg.fill("#pay-amount", "250000"); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save"); await pg.waitForTimeout(200); await pg.click("#pay-cancel"); await pg.waitForTimeout(100);
+    if (!await pg.isHidden("#sheet")) await pg.evaluate(() => { document.getElementById("sheet").hidden = true; }); await sang(pg, "report"); return pg; };
+  const tong = pg => pg.locator("#rc-sum-c").innerText({ timeout: 300 }).then(so).catch(() => null);
+  for (const [w, h] of CO) for (const ma of [0, 504]) await thu(`R1 ${w} đối chiếu tuần ${ma}`, async () => {
+    const tt = { g: khoa(), ma }, R = `R1 ${w} đối chiếu tuần, khoản thu về muộn ${ma || 201}`, pg = await moR(w, h, tt); await pg.click('[data-go="recon"]'); await pg.waitForSelector("#rc-form"); ok(`${R}: ban đầu 0`, await tong(pg) === 0); await pg.fill("#rc-transfer", "0"); await pg.fill("#rc-cash", "250000"); await pg.fill("#rc-note", "đang gõ"); await pg.focus("#rc-note");
+    tt.g.mo(); await pg.waitForTimeout(ma ? 2500 : 1200); ok(`${R}: số theo app là số mới 250.000`, await tong(pg) === 250000, await tong(pg)); ok(`${R}: đang gõ gì còn nguyên, con trỏ còn ở ghi chú, chênh lệch tính lại`, await hien(pg, "#rc-cash") === "250.000" && await hien(pg, "#rc-note") === "đang gõ" && await pg.evaluate(() => document.activeElement.id) === "rc-note" && !/250/.test(await pg.locator("#rc-diff").innerText()), [await hien(pg, "#rc-cash"), await pg.locator("#rc-diff").innerText()]); ok(`${R}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+  await thu("R1 đối chiếu tuần đọc hỏng", async () => {
+    const tt = { g: khoa() }, pg = await moR(1440, 900, tt); await pg.click('[data-go="recon"]'); await pg.waitForSelector("#rc-form"); await pg.fill("#rc-cash", "250000"); tt.hong = true; tt.g.mo(); await pg.waitForTimeout(4500);
+    ok("R1 đối chiếu tuần, đọc lại hỏng: không hiện số cũ, không lưu được theo số cũ, có báo", await tong(pg) === null && await pg.locator("#rc-save").count() === 0 && /Chưa tính được/.test(await pg.locator("#rc-cash-body").innerText())); tt.hong = false; await sang(pg, "report"); await pg.click('[data-go="recon"]'); await pg.waitForSelector("#rc-form"); ok("R1: mở lại đọc được thì số đang gõ còn", await tong(pg) === 250000 && await hien(pg, "#rc-cash") === "250.000", await hien(pg, "#rc-cash")); await pg.close();
+  });
+  for (const [w, h] of CO) await thu(`R1 ${w} nợ đầu kỳ`, async () => {
+    const tt = { g: khoa() }, R = `R1 ${w} nợ đầu kỳ`, pg = await moR(w, h, tt); await pg.click('[data-go="opening"]'); await pg.waitForSelector('[data-od-void="nd1"]'); await pg.fill("#od-amount", "123000"); await pg.fill("#od-note", "đang gõ"); tt.g.mo(); await pg.waitForTimeout(1500);
+    ok(`${R}: khoản vừa có tiền trừ vào thì hiện còn nợ mới, hết nút Bỏ khoản`, await pg.locator('[data-od-void="nd1"]').count() === 0 && /650\.000/.test(await pg.locator("[data-od-out]").innerText()), await pg.locator('[data-od-row="nd1"]').innerText());
+    ok(`${R}: ô đang gõ còn nguyên`, await hien(pg, "#od-amount") === "123.000" && await hien(pg, "#od-note") === "đang gõ"); ok(`${R}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
 };
 // Mỗi ca tự nhớ điều người dùng đã làm và điều máy chủ đã có, KHÔNG đọc trạng thái bên trong app, rồi so với những gì máy chủ giả nhận được.
 const ngauNhien = hat => () => { hat = (hat + 0x6D2B79F5) | 0; let x = Math.imul(hat ^ (hat >>> 15), 1 | hat); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };

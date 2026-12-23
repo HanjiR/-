@@ -99,12 +99,14 @@
     if (ONE_RPC.includes(table)) return true;
     try { const h = q && q.headers, a = h ? (typeof h.get === "function" ? h.get("Accept") : (h.Accept || h.accept)) : ""; return /pgrst\.object/.test(a || ""); } catch (_) { return false; }
   }
-  // Số lần ghi đã trả lời (được, hỏng hay chưa rõ): số liệu máy chủ tính (Chi phí tháng) đọc trước lần ghi gần nhất thì là số cũ.
+  // Số lần ghi đã trả lời (được, hỏng hay chưa rõ): số liệu máy chủ tính riêng cho từng màn (Chi phí tháng, Đối chiếu tuần, Nợ đầu kỳ) mà đọc
+  // trước lần ghi gần nhất thì là số cũ. Đang mở một màn đó thì đọc lại ngay (lần ghi có thể của màn khác, về muộn).
   let wrote = 0;
+  function figsFresh() { if (D) { mxFresh(); rcFresh(); odFresh(); } }
   async function mustW(promise, need) {
     const cols = need || selectedCols(promise), table = tableOf(promise);
     let data;
-    try { data = await must(promise); } finally { wrote++; }
+    try { data = await must(promise); } finally { wrote++; setTimeout(figsFresh, 0); }
     if (data === null || data === undefined || (Array.isArray(data) && !data.length))
       throw Object.assign(new Error("HH86_NO_RESULT"), { hh86Unreadable: true });
     const miss = L.missingFields(data, cols, table, wantsOne(promise, table));
@@ -1491,7 +1493,6 @@
         document.body.classList.add("stale-data");
         $("data-error").innerHTML = `${esc(reloadFailedText(write))} <span class="small">(${esc(write && write.status === "unknown" ? reasonPartial(er) : reason(er))})</span> <button type="button" class="secondary" data-reload-page>${esc(t("app.reloadPage"))}</button>`;
         $("data-error").hidden = false;
-        mxFresh();
         return false;
       }
       if (ep !== epoch) return goneForever();
@@ -1506,7 +1507,6 @@
         if (state.screen === "report") renderReport();
         if (state.screen === "recon") renderReconBalance();
       });
-      mxFresh();
       return true;
     })();
     reloadLatest = run;
@@ -3615,7 +3615,7 @@
         view: [["pend.v.month", monthLabel(mx.month)], ["pend.v.cat", cat.name], ["pend.v.amount", money(amount)]].concat(note ? [["pend.v.note", note]] : []) }, false);
     }
     if (b.hasAttribute("data-mx-close")) {
-      if (!mxFig()) return loadFigures();   // có lần ghi vừa xong, số trên màn đã cũ: đọc lại, không chốt theo số đó
+      if (!mxFig() || staleData) return loadFigures();   // có lần ghi vừa xong, số trên màn đã cũ: đọc lại, không chốt theo số đó
       if (mx.confirm !== "close") { mx.confirm = "close"; return renderMonthly(); }
       return run(() => mustW(sb.from("month_closes").insert({ month: mx.month + "-01", action: "close" }).select("id").single()),
         t("mx.closed", { month: monthLower(mx.month) }), t("late.what.mxClose"));
@@ -3640,8 +3640,10 @@
     renderRecon();
     await loadReconApp();
   }
-  async function loadReconApp() {
-    const my = rc.seq = (rc.seq || 0) + 1; rc.readErr = null;   // chỉ lượt đọc mới nhất được đổi số và lời báo
+  // Số tuần của app cũ hơn lần ghi vừa xong: đọc lại, giữ nguyên những gì đang gõ (rc.draft, theo tuần).
+  function rcFresh() { if (state.screen === "recon" && !rc.busy && rc.readAt !== wrote) loadReconApp(true); }
+  async function loadReconApp(keep) {
+    const my = rc.seq = (rc.seq || 0) + 1, at = rc.readAt = wrote; rc.readErr = null;   // chỉ lượt đọc mới nhất được đổi số và lời báo
     try {
       const rows = await must(sb.rpc("hh86_tien_tuan", { ws: weekOf(rc.anchor)[0] }));
       if (my !== rc.seq) return;
@@ -3649,9 +3651,11 @@
       rc.app = { payT: Number(r.pay_transfer) || 0, payC: Number(r.pay_cash) || 0, depT: Number(r.deposit_transfer) || 0, depC: Number(r.deposit_cash) || 0,
         refT: Number(r.refund_transfer) || 0, refC: Number(r.refund_cash) || 0,
         shipT: Number(r.ship_transfer) || 0, shipC: Number(r.ship_cash) || 0 };
-    } catch (er) { if (er instanceof StaleSession || my !== rc.seq) return; rc.readErr = er; }
+      rc.appAt = at;
+    } catch (er) { if (er instanceof StaleSession || my !== rc.seq) return; rc.readErr = er; rc.app = null; }   // chưa đọc lại được thì không giữ số lần trước
     rc.loading = false;
-    renderRecon();
+    if (keep && $("rc-form")) rc.draft = { ws: weekOf(rc.anchor)[0], v: ["rc-transfer", "rc-cash", "rc-note"].map(k => moneyBad($(k)) ? nativeValue.get.call($(k)) : $(k).value) };
+    keepFocus(renderRecon);
   }
   function weekPayments(from, to) {
     return (D.payments || []).filter(p => p.status === "confirmed" && p.paid_on >= from && p.paid_on <= to)
@@ -3735,6 +3739,10 @@
         </form>${lastTxt}`;
     }
     $("rc-cash-body").innerHTML = cash; moneyIn("rc-cash-body");
+    if (rc.draft && rc.draft.ws === from && $("rc-form")) {
+      [$("rc-transfer").value, $("rc-cash").value, $("rc-note").value] = rc.draft.v; rc.draft = null;
+      $("rc-diff").textContent = diffText(reconDiff());
+    }
     renderReconBalance();
   }
   function renderReconBalance() {
@@ -3755,6 +3763,7 @@
   async function submitRecon(e) {
     e.preventDefault();
     if (moneyStop($("rc-form"))) return;
+    if (rc.appAt !== wrote) return loadReconApp(true);   // chênh lệch đang hiện tính theo số cũ: đọc lại, chờ bấm lại
     const [from] = weekOf(rc.anchor), d = reconDiff(), note = $("rc-note").value.trim();
     const keep = () => { const v = [$("rc-transfer").value, $("rc-cash").value, $("rc-note").value]; return () => { renderRecon(); if ($("rc-transfer")) { [$("rc-transfer").value, $("rc-cash").value, $("rc-note").value] = v; $("rc-diff").textContent = diffText(reconDiff()); } }; };
     rc.notice = "";
@@ -5315,10 +5324,11 @@
     loadOpening();
   }
   // Codex 5f69f6f..0905f78 mục 6: đánh số lượt tải (như reloadAll); kết quả của lượt cũ về muộn thì bỏ, chỉ nhận lượt mới nhất.
+  function odFresh() { if (state.screen === "opening" && !od.busy && od.readAt !== wrote) loadOpening(); }
   async function loadOpening() {
     const my = ++od.seq;
-    od.loading = true;
-    if (state.screen === "opening") renderOpening();
+    od.loading = true; od.readAt = wrote;
+    if (state.screen === "opening") keepFocus(renderOpening);
     // Codex 5f69f6f..0905f78 mục 4: số đã trả / còn nợ đọc CÙNG LÚC với danh sách (không dùng số dư tải từ trước), nên nút "Bỏ khoản"
     // chỉ hiện theo số mới nhất của máy chủ.
     try {
@@ -5352,7 +5362,7 @@
       od.rows = null; od.bal = null; od.error = t("od.loadFailed", { reason: reason(er) });
     }
     od.loading = false;
-    if (state.screen === "opening") renderOpening();
+    if (state.screen === "opening") keepFocus(renderOpening);
   }
   // Số dư của các khoản nợ đầu kỳ vừa đọc có khác số dư dùng chung không (đã bỏ, còn nợ, đã trả).
   function odBalDiff(bal) {
