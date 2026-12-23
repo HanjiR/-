@@ -1,0 +1,28 @@
+# Tệp SQL để chủ tự dán
+
+Dùng khi phiên làm việc không có khóa quản lý Supabase. **Chỉ dán khi chủ đã duyệt đúng tệp đó cho đúng máy chủ đó.**
+
+## `tu_kiem_ban_thu.sql`: thêm hàm máy chủ tự kiểm lên **bản thử** (chủ duyệt 23/12/2026)
+
+1. Mở Supabase, chọn project **bản thử** (mã `dvqauolygeecxtdzzcqy`, xem trên địa chỉ trang), vào **SQL Editor**, mở một tab mới còn trống.
+2. Chép **nguyên** tệp, dán vào, vai để là `postgres`, bấm **Run** một lần.
+3. Hiện bảng 14 dòng là đã xong. Chụp màn hình gửi trợ lý.
+
+**Đọc bảng:** "Đạt" là tốt. "KHÔNG ĐẠT" là có số liệu cần xem. "KHÔNG KIỂM ĐƯỢC" là thiếu nhật ký nên chưa kết luận được. Hai trường hợp sau hàm vẫn được giữ, chưa sửa gì vội. Bản thử đã từng xóa dữ liệu giả thì dòng LAI "KHÔNG KIỂM ĐƯỢC" là đúng dự kiến.
+
+**Hiện chữ đỏ:** tệp đã tự dừng, không đổi gì. Chụp dòng chữ đỏ gửi trợ lý. Nhầm máy chủ, chạy lần hai, sai vai, hay lỗi giữa chừng đều dừng như vậy.
+
+**Sửa migration `20261223100000_tu_kiem.sql` thì phải chép lại vào tệp này.** `node scripts/kiem_dan_tay.mjs` báo khi hai bên lệch.
+
+**Bài thử:** `bash supabase/tests/dan_tay/chay.sh` (cụm PostgreSQL tạm, dữ liệu giả).
+
+### Gỡ hàm (chỉ khi chủ duyệt)
+
+Chỉ gỡ hàm và dòng sổ, không đụng dữ liệu nào khác. Dán vào SQL Editor của đúng máy chủ cần gỡ:
+
+```sql
+begin;
+drop function public.hh86_tu_kiem();
+delete from supabase_migrations.schema_migrations where version = '20261223100000' and name = 'tu_kiem';
+commit;
+```

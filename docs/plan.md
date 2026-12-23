@@ -2145,4 +2145,7 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
   - Bộ ngẫu nhiên (R21, tự kiểm sau mỗi bước): **160 chuỗi, 2.223 bước, không báo nhầm**. Bộ này không có chi phí tháng, chốt tháng, giá vốn, đơn nháp chiết khấu lớn; các ca đó thử riêng.
   - Nhập sổ 141/141. Khôi phục 4/4. Phiếu 186/186. Mã lần ghi 86/86. 27 tệp SQL cũ cho kết quả giống hệt với hàm cũ và mới, và tự kiểm ở cuối từng tệp cũng giống hệt.
   - Tốc độ (máy tạm): 0,9 giây với 3.519 đơn; 4,3 giây với 13.509 đơn.
-- **23/12/2026: chủ duyệt lên bản thử** ("Duyệt lên bản thử"), chỉ `20261223100000_tu_kiem.sql` ở `41b0671`. **Chưa áp:** khóa quản lý Supabase đang lưu trong ô bí mật là khóa bản chính, bản thử trả 403. Chờ chủ đặt khóa bản thử. Bản chính xin duyệt riêng.
+- **23/12/2026: chủ duyệt lên bản thử** ("Duyệt lên bản thử"), chỉ `20261223100000_tu_kiem.sql` ở `41b0671`. **Chưa áp:** khóa quản lý Supabase đang lưu trong ô bí mật là khóa bản chính, bản thử trả 403. Bản chính xin duyệt riêng.
+- **23/12/2026: chủ chọn tự dán, không đặt khóa mới** ("Soạn tệp đi em"). Tệp `supabase/dan-tay/tu_kiem_ban_thu.sql`, cách dán và lệnh gỡ ở `supabase/dan-tay/README.md`. Một giao dịch: đúng mã máy chủ bản thử mới chạy; đã có hàm, đã ghi sổ, thiếu migration trước, sai vai, hay lỗi giữa chừng đều tự dừng, không đổi gì. Có điều không đạt thì vẫn giữ hàm. **Chưa dán, chưa áp.**
+  - Bài thử `supabase/tests/dan_tay/chay.sh`: **39/39** trên PostgreSQL 16.15 và **17.12** (đúng phiên bản của bản thử), `postgres` không phải superuser như Supabase. `scripts/kiem_dan_tay.mjs` **7/7**: báo khi tệp lệch migration.
+  - Bộ tự kiểm 492 ca chạy thêm trên PostgreSQL 17.12: **492/492** (cụm tạm, dữ liệu giả).
