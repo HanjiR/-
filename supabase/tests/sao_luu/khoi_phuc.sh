@@ -54,5 +54,6 @@ for n in goc; do
   lech=$(diff "$DATA/so/a" "$DATA/so/b" | grep '^[<>]' | cut -d'|' -f1,2 | tr '\n' ' ' || true)
   [ "$(wc -l < "$DATA/so/a")" = 31 ] && [ -z "$lech" ] && r=1 || r=0; ok "$n: 31 bảng khớp số dòng và mã băm" $r "$lech"
   a=$(P "$n" -c "$NO"); b=$(P "kp_$n" -c "$NO"); [ "$a" = "$b" ] && r=1 || r=0; ok "$n: tổng nợ khớp ($a)" $r "khôi phục ra $b"
+  a=$(P "$n" -c "select public.hh86_tu_kiem() ->> 'ket_qua'"); b=$(P "kp_$n" -c "select public.hh86_tu_kiem() ->> 'ket_qua'"); [ "$a$b" = datdat ] && r=1 || r=0; ok "$n: tự kiểm đạt cả trước và sau khôi phục" $r "$a / $b"
 done
 echo "TỔNG: đạt $DAT, trượt $TRUOT"; [ "$TRUOT" = 0 ]

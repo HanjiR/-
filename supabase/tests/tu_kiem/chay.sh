@@ -16,6 +16,7 @@ STARTED=1
 sudo -u postgres createdb -h "$DATA" -p "$PORT" goc
 P="sudo -u postgres psql -X -q -h $DATA -p $PORT -d goc -v ON_ERROR_STOP=1"
 $P < "$ROOT/supabase/tests/dong_thoi/stub_supabase.sql" >/dev/null 2>&1
-for f in "$ROOT"/supabase/migrations/*.sql; do $P < "$f" >/dev/null 2>&1 || { echo "LỖI dựng: $(basename "$f")"; exit 2; }; done
+# HH86_TK_SQL=<file.sql>: chỉ để đối chứng, dựng hàm tự kiểm bản cũ thay cho bản trong thư mục migrations.
+for f in "$ROOT"/supabase/migrations/*.sql; do case "$f" in *_tu_kiem.sql) f=${HH86_TK_SQL:-$f};; esac; $P < "$f" >/dev/null 2>&1 || { echo "LỖI dựng: $(basename "$f")"; exit 2; }; done
 $P < "$ROOT/supabase/tests/tu_kiem/du_lieu.sql" >/dev/null || { echo "LỖI nạp dữ liệu giả"; exit 2; }
 PGH="$DATA" PGPT="$PORT" node "$ROOT/supabase/tests/tu_kiem/kiem.mjs"

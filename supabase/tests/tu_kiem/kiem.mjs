@@ -1,6 +1,6 @@
 // Bài thử public.hh86_tu_kiem(): dữ liệu đúng thì đạt; mỗi điều bị làm hỏng một chỗ thì báo đúng điều đó; lỗi giữa chừng thì "không kiểm được".
 // Mỗi ca chạy trong một giao dịch rồi hủy. Chỉ chạy qua chay.sh (cụm PostgreSQL tạm).
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 const { PGH, PGPT } = process.env;
 let dat = 0, truot = 0;
 const ok = (ten, dung, them) => { dung ? dat++ : (truot++, console.log("TRƯỢT", ten, them === undefined ? "" : JSON.stringify(them).slice(0, 500))); };
@@ -25,8 +25,14 @@ ok("Không ghi gì: giao dịch không được cấp mã ghi", /\nkhong_ghi$/.t
 console.log("== Làm hỏng từng chỗ: phải báo đúng điều đó");
 const TAT = "set local session_replication_role = replica;";
 // hong(tên, điều phải báo, SQL làm hỏng, các điều khác được phép báo theo vì cùng một số bị sai)
-const hong = (ten, dieu, sql, kem = []) => { const r = psql(`begin; ${TAT} ${sql}\n${GOI} rollback;`), d = doc(r), ra = loc(d, "khong_dat");
-  ok(`${dieu} · ${ten}`, d && d.ket_qua === "khong_dat" && ra.includes(dieu) && ra.every(m => m === dieu || kem.includes(m)) && loc(d, "khong_kiem_duoc").length === 0, d ? ra : r); };
+// Mỗi ca thử hai lần: (1) hỏng dòng, nhật ký còn nguyên; (2) nhật ký cũng bị sửa cho khớp, chỉ còn các phép tính lại bắt.
+// chiNhatKy: ca mà không phép tính lại nào thấy được, chỉ nhật ký thấy.
+const NK = { receivables: ["A1", "A12"], return_shippings: ["A1"], order_adjustments: ["A1"], payments: ["A2"], payment_allocations: ["A2"], credit_releases: ["A2"], deposit_uses: ["A2"], refunds: ["A2"] };
+const hong = (ten, dieu, sql, kem = [], chiNhatKy = false) => {
+  const nk = [...sql.matchAll(/public\.(\w+)/g)].flatMap(m => NK[m[1]] || []);
+  for (const [cach, them, phep] of [["", "", [...kem, ...nk]], ...(chiNhatKy ? [] : [[" (nhật ký cũng bị sửa)", "select t.gia_nhat_ky();", kem]])]) {
+    const r = psql(`begin; ${TAT} ${sql}\n${them} ${GOI} rollback;`), d = doc(r), ra = loc(d, "khong_dat");
+    ok(`${dieu} · ${ten}${cach}`, d && d.ket_qua === "khong_dat" && ra.includes(dieu) && ra.every(m => m === dieu || phep.includes(m)) && loc(d, "khong_kiem_duoc").length === 0, d || r); } };
 const no = (dk, dat) => `update public.receivables set ${dat} where ${dk};`;
 hong("khoản nợ của đơn lệch 1 đồng", "A1", no("order_id = t.o(2) and source_kind = 'order' and voided_at is null", "goods_amount = goods_amount + 1"));
 hong("thu thêm của khoản nợ lệch 1 đồng", "A1", no("order_id = t.o(2) and source_kind = 'order' and voided_at is null", "surcharge_amount = surcharge_amount + 1"));
@@ -91,6 +97,59 @@ hong("có thu thêm", "A12", no(DB, "surcharge_amount = 1"));
 hong("ghi thẳng vào bảng, không qua hàm", "A12", no(DK, "req_id = null"));
 hong("bỏ khoản không có lý do", "A12", no(DB, "void_reason = null"));
 hong("bỏ khoản đã có tiền trừ vào", "A12", no(DK, "voided_at = now(), void_reason = 'giả'"), ["A2"]);
+
+console.log("== Codex soát 222c56e..041c01e: từng ca đã báo đạt nhầm hoặc báo nhầm");
+hong("1. khoản hàng hỏng đánh dấu bỏ, dòng hàng hỏng còn", "A1", no("returned_goods_id = t.x(43)", "voided_at = now()"), ["A2"]);
+hong("2. khoản hàng hỏng ghi trước đổi sang giá, tỉ lệ của lần giao sau", "A1", no("returned_goods_id = t.x(31)", "goods_amount = 380000, surcharge_amount = 38000"));
+hong("3. khoản cước đổi cả khách lẫn đơn", "A1", no("source_kind = 'fee' and shipping_id = (select id from public.return_shippings where adjustment_id = t.x(11))", "customer_id = t.k(2), order_id = t.o(5)"), ["A2"]);
+hong("4. phân bổ tiền thường bị giảm", "A2", `update public.payment_allocations set goods_part = goods_part - 1000 where id = ${PB};`, [], true);
+hong("5. nợ đầu kỳ đổi số tiền", "A12", no(DK, "goods_amount = 1500003"), [], true);
+const chi3 = (d1, d2, d3, phut = 20) => [d1, d2, d3].map((d, i) => `insert into public.order_expenses (id, order_id, kind, amount, req_id, dup_ok, created_at) values (t.x(${200 + i}), t.o(1), 'foam', 7000, t.x(${210 + i}), ${d}, now() - interval '${(2 - i) * phut} minutes');`
+  + ` insert into public.audit_log (table_name, row_key, action, new_data) select 'order_expenses', id::text, 'insert', to_jsonb(e) from public.order_expenses e where id = t.x(${200 + i});`).join("\n");
+const dung = (ten, sql) => { const r = psql(`begin; ${sql}\n${GOI} rollback;`), d = doc(r); ok(`Không báo nhầm · ${ten}`, d && d.ket_qua === "dat", d || r); };
+hong("6. ba chi phí giống nhau cách 20 phút, xác nhận không/có/không", "A11", chi3(false, true, false), [], true);
+dung("6. ba chi phí giống nhau cách 20 phút, xác nhận không/có/có", `${TAT} ${chi3(false, true, true)}`);
+dung("6. ba chi phí giống nhau cách 40 phút, không cần xác nhận", `${TAT} ${chi3(false, false, false, 40)}`);
+dung("6. lần có xác nhận bắt đầu trước nhưng ghi xong sau (chờ khóa): lần không xác nhận ghi trước nó là đúng", `${TAT} ${chi3(false, false, false, 40).split("\n")[2]}
+  insert into public.order_expenses (id, order_id, kind, amount, req_id, dup_ok, created_at) values (t.x(203), t.o(1), 'foam', 7000, t.x(213), true, now() - interval '1 second');
+  insert into public.audit_log (table_name, row_key, action, new_data) select 'order_expenses', id::text, 'insert', to_jsonb(e) from public.order_expenses e where id = t.x(203);`);
+hong("7. hàng về quá số của đúng lần giao (5), dù từng gõ 10", "A5", "update public.returned_goods set qty = 7 where id = t.x(81);");
+dung("7. hàng về bằng đúng số của lần giao trước, nhiều hơn số giao lại", `${TAT} update public.returned_goods set qty = 5 where id = t.x(81);`);
+hong("8. tiền của dòng âm giữa hai lần đổi giá, cuối cùng dương", "A4", `insert into public.order_adjustments (order_line_id, sku, kind, qty_change, unit_price, goods_change, surcharge_change, reason, status, approved_at, created_at) values
+  (t.l(3), 'T-1', 'price_change', 0, 95000, -400000, -40000, 'giả', 'approved', now() + interval '1 minute', now()), (t.l(3), 'T-1', 'price_change', 0, 95000, 400000, 40000, 'giả', 'approved', now() + interval '2 minutes', now());
+  select t.gia_nhat_ky();`);
+hong("8. thu thêm của hai điều chỉnh lệch bù nhau", "A8", "update public.order_adjustments set surcharge_change = surcharge_change + case when id = t.x(10) then 100 else -100 end where id in (t.x(10), t.x(11));");
+const CHU = "select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', true); set local role authenticated;";
+hong("tiền của một lần đổi giá bị sửa sau khi ghi", "A1", "update public.order_adjustments set goods_change = goods_change - 1000, surcharge_change = surcharge_change - 45 where kind = 'price_change' and id = (select id from public.order_adjustments where kind = 'price_change' order by approved_at desc limit 1);", ["A2", "A8"], true);
+hong("tiền hoàn khách bị sửa sau khi ghi", "A2", "update public.refunds set amount = amount - 1000 where id = t.x(65);", [], true);
+
+console.log("== Sửa có nhật ký nhưng trái luật của bảng; thiếu nhật ký");
+const trai = (ten, dieu, sql) => { const r = psql(`begin; ${sql}\n${GOI} rollback;`), d = doc(r); ok(`${dieu} · ${ten}`, d && loc(d, "khong_dat").includes(dieu), d || r); };
+trai("tắt chốt rồi sửa số tiền khoản thu, nhật ký có ghi", "A2", "alter table public.payments disable trigger c_guard; update public.payments set amount = amount + 1 where id = t.x(20);");
+trai("tắt chốt rồi đổi khoản đã xác nhận về chờ rồi xác nhận lại", "A2", "alter table public.payments disable trigger c_guard; alter table public.payments disable trigger y_after; update public.payments set status = 'pending' where id = t.x(20); update public.payments set status = 'confirmed' where id = t.x(20);");
+trai("tắt chốt rồi bỏ dấu bỏ của khoản nợ", "A1", "alter table public.receivables disable trigger c_guard; update public.receivables set voided_at = null where returned_goods_id = t.x(42);");
+trai("sửa ngầm hạn trả rồi app sửa tiếp: nhật ký không nối nhau", "A1", `${TAT} ${no("returned_goods_id = t.x(31)", "due_on = due_on + 9")} set local session_replication_role = origin; ${no("returned_goods_id = t.x(31)", "due_on = due_on + 1")}`);
+dung("chủ sửa hạn trả, ghi chú qua app", `${CHU} ${no("returned_goods_id = t.x(31)", "due_on = due_on + 1")} ${no("returned_goods_id = t.x(31)", "note = 'Giả'")} reset role;`);
+dung("nhật ký ghi ở múi giờ khác", `set local timezone = 'Asia/Ho_Chi_Minh'; ${CHU} ${no("returned_goods_id = t.x(31)", "due_on = due_on + 1")} reset role; set local timezone = 'UTC'; ${CHU} ${no("returned_goods_id = t.x(31)", "due_on = due_on + 1")} reset role;`);
+dung("thêm cột mới có giá trị mặc định sau này", "alter table public.payments add column cot_moi int not null default 7;");
+const thieu = (ten, dk, mat) => { const r = psql(`begin; ${TAT} delete from public.audit_log where ${dk}; ${GOI} rollback;`), d = doc(r);
+  ok(`Thiếu nhật ký · ${ten}: không kiểm được, không báo đạt, không báo sai`, d && d.ket_qua === "khong_kiem_duoc" && giong(loc(d, "khong_kiem_duoc"), mat) && loc(d, "khong_dat").length === 0, d || r); };
+thieu("khoản nợ", "table_name = 'receivables' and row_key = (select id::text from public.receivables where returned_goods_id = t.x(31))", ["A1"]);
+thieu("nợ đầu kỳ", "table_name = 'receivables' and row_key = (select id::text from public.receivables where req_id = t.x(1))", ["A12"]);
+thieu("phân bổ", "table_name = 'payment_allocations'", ["A2"]);
+thieu("cước chiều về", "table_name = 'return_shippings'", ["A1"]);
+thieu("khoản thu", "table_name = 'payments'", ["A2", "A11"]);
+thieu("chi phí", "table_name = 'order_expenses'", ["A11"]);
+thieu("giá cũ của dòng hàng", "table_name = 'order_lines' and row_key = t.l(3)::text", ["A1", "A5"]);
+thieu("lần đưa về", "table_name = 'delivery_reversals'", ["A5"]);
+
+console.log("== Tự phá từng cột của từng dòng ở bốn bảng tiền");
+{ let tong = 0; const r = await Promise.all(["receivables", "payments", "payment_allocations", "return_shippings"].map(b => new Promise(xong => {
+    const c = spawn("sudo", ["-u", "postgres", "psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-h", PGH, "-p", PGPT, "-d", "goc", "-c", `select * from t.pha('${b}')`]); let out = "", err = "";
+    c.stdout.on("data", x => out += x); c.stderr.on("data", x => err += x); c.on("close", m => xong({ b, m, out: out.trim(), err })); })));
+  for (const { b, m, out, err } of r) { const d = out.split("\n").map(x => x.split("|")); ok(`${b}: chạy được`, m === 0 && d.length > 5, err);
+    for (const [cot, pha, lot] of d) { tong += +pha; if (+pha) ok(`${b}.${cot}: phá ${pha} dòng, đều bị báo không đạt`, lot === "0", { cot, pha, lot }); else console.log(`(không phá được vì ràng buộc của bảng: ${b}.${cot})`); } }
+  ok("Tổng số lần phá đủ nhiều", tong > 500, tong); console.log(`(đã phá ${tong} chỗ)`); }
 
 console.log("== Lỗi giữa chừng: không bao giờ báo đạt");
 const gay = (ten, sql, mat) => { const r = psql(`begin; ${sql}\n${GOI} rollback;`), d = doc(r);

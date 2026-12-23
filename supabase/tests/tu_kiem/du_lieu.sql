@@ -86,8 +86,75 @@ set role authenticated;
 insert into public.payments (id, customer_id, amount, method, status, req_id, so_du_luc_mo, dup_ok) values (t.x(66), t.k(2), 900000, 'cash', 'confirmed', t.x(67), :sd, true);
 insert into public.order_expenses (id, order_id, kind, amount, req_id) select t.x(68), t.o(5), 'ice', 15000, t.x(69);
 insert into public.orders (id, customer_id) values (t.o(6), t.k(2));   -- đơn nháp chưa có dòng
+-- Đơn 8: gõ 10, sửa còn 5 rồi giao, đưa về chưa giao có 2 hàng về, sửa còn 3 rồi giao lại.
+insert into public.orders (id, customer_id) values (t.o(8), t.k(2));
+insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values (t.l(8), t.o(8), 'T-1', 10, 110000, 'manual');
+update public.order_lines set qty_ordered = 5 where id = t.l(8);
+update public.orders set status = 'delivered' where id = t.o(8);
+select public.hh86_ghi_huy_giao(t.x(80), t.o(8), 'undo_delivery', 'Giao lại (giả)', 'other', null, 'approved', null);
+insert into public.returned_goods (id, order_id, order_line_id, reversal_id, qty, condition) values (t.x(81), t.o(8), t.l(8), t.x(80), 2, 'resell');
+update public.order_lines set qty_ordered = 3 where id = t.l(8);
+update public.orders set status = 'delivered' where id = t.o(8);
+-- Đơn 9: để thử bỏ hàng hỏng và hủy đơn trong cùng một giao dịch.
+insert into public.orders (id, customer_id, surcharge_bp) values (t.o(9), t.k(2), 300);
+insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values (t.l(9), t.o(9), 'T-2', 4, 120007, 'manual');
+update public.orders set status = 'delivered' where id = t.o(9);
+select public.hh86_ghi_tra_hang(t.x(90), t.l(9), 2.5, 'Lý do giả', 'other', 'approved', null);
+insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition, payer) values (t.x(91), t.o(9), t.l(9), t.x(90), 0.7, 'discard', 'customer');
+insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition, payer) values (t.x(92), t.o(9), t.l(9), t.x(90), 1.1, 'discard', 'customer');
 reset role;
 select set_config('request.jwt.claim.sub', '', false);
 insert into public.refunds (id, customer_id, kind, amount, method, reason, status) values (t.x(70), t.k(2), 'credit', 5000, 'cash', 'Chờ (giả)', 'pending');
 insert into public.payments (id, customer_id, amount, method, status) values (t.x(71), t.k(2), 11000, 'cash', 'pending'), (t.x(72), t.k(2), 12000, 'cash', 'pending');
 update public.payments set status = 'rejected' where id = t.x(72);
+
+-- Chỉ cho bài thử: sửa cả nhật ký cho khớp với bảng đã bị làm hỏng, để thử riêng các phép TÍNH LẠI (không nhờ phần so nhật ký).
+create function t.gia_nhat_ky() returns void language plpgsql as $$
+declare b text;
+begin
+  foreach b in array array['receivables', 'return_shippings', 'order_adjustments', 'payments', 'payment_allocations', 'credit_releases', 'deposit_uses', 'refunds', 'order_expenses', 'monthly_expenses'] loop
+    execute format('delete from public.audit_log h where h.table_name = %1$L and not exists (select 1 from public.%1$I r where r.id::text = h.row_key)', b);
+    execute format('update public.audit_log h set new_data = to_jsonb(r), old_data = case when h.old_data is not null then to_jsonb(r) end from public.%1$I r
+      where h.table_name = %1$L and h.row_key = r.id::text and (select k.new_data from public.audit_log k where k.table_name = %1$L and k.row_key = h.row_key order by k.id desc limit 1) <> to_jsonb(r)', b);
+    execute format('insert into public.audit_log (table_name, row_key, action, new_data) select %1$L, r.id::text, ''insert'', to_jsonb(r) from public.%1$I r
+      where not exists (select 1 from public.audit_log h where h.table_name = %1$L and h.row_key = r.id::text)', b);
+  end loop;
+end $$;
+
+-- Chỉ cho bài thử: tự phá TỪNG cột của TỪNG dòng (hoặc xóa cả dòng) ở một bảng, gọi tự kiểm sau mỗi lần, rồi hủy. Trả: cột, số lần phá được, số lần tự kiểm vẫn báo đạt.
+create function t.pha(b text) returns table (cot text, pha int, lot int) language plpgsql as $$
+declare c record; n int; k text; v text; kq text; xong boolean;
+begin
+  for c in select x.column_name::text ten, x.data_type::text kieu from information_schema.columns x where x.table_schema = 'public' and x.table_name = b and x.is_generated = 'NEVER'
+           union all select '(xóa dòng)', '' order by 1 loop
+    cot := c.ten; pha := 0; lot := 0;
+    for k in execute format('select id::text from public.%I order by 1', b) loop
+      xong := false;
+      foreach v in array case c.kieu
+          when '' then array['']
+          when 'bigint' then array[format('coalesce(%I, 0) + 1', c.ten), format('coalesce(%I, 0) - 1', c.ten)]
+          when 'boolean' then array[format('not %I', c.ten)]
+          when 'date' then array[format('coalesce(%I, current_date) + 1', c.ten)]
+          when 'timestamp with time zone' then array[format('case when %I is null then now() end', c.ten),
+               format('case when %1$I is null then now() end, void_reason = case when %1$I is null then ''giả'' end', c.ten), format('%I + interval ''1 second''', c.ten)]
+          when 'uuid' then array[format('case when %1$I = t.k(1) then t.k(2) when %1$I = t.k(2) then t.k(1) when %1$I = t.o(1) then t.o(2) when %1$I = any (select id from public.orders) then t.o(1) else gen_random_uuid() end', c.ten)]
+          else (select array_agg(quote_literal(x)) from unnest(array['x', 'confirmed', 'pending', 'rejected', 'cash', 'transfer', 'ok', 'check', 'order', 'opening', 'fee', 'damage', 'bank', 'zalo', 'shop_absorbed', 'shop_billed']) x) end loop
+        begin
+          set local session_replication_role = replica;
+          if c.kieu = '' then execute format('delete from public.%I where id::text = %L', b, k);
+          else
+            execute format('update public.%1$I set %2$I = %3$s where id::text = %4$L and (%2$I is distinct from %5$s)', b, c.ten, v, k, split_part(v, ', void_reason', 1));
+            get diagnostics n = row_count; if n = 0 then raise exception 'không đổi'; end if;
+          end if;
+          kq := public.hh86_tu_kiem() ->> 'ket_qua';
+          raise exception using errcode = 'ZZ001';
+        exception when sqlstate 'ZZ001' then xong := true;
+                  when others then null;   -- ràng buộc của bảng không cho giá trị này: thử giá trị khác
+        end;
+        exit when xong;
+      end loop;
+      if xong then pha := pha + 1; if kq is distinct from 'khong_dat' then lot := lot + 1; end if; end if;
+    end loop;
+    return next;
+  end loop;
+end $$;
