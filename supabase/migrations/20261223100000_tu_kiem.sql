@@ -479,6 +479,9 @@ begin
           + (select count(*) from public.order_line_costs c left join public.order_adjustments x on x.id = c.adjustment_id
               where c.adjustment_id is not null
                 and (x.id is null or (x.order_line_id, x.sku) is distinct from (c.order_line_id, c.sku) or x.kind not in ('entry_fix', 'wrong_item') or x.qty_change <= 0))
+          -- dòng chi phí âm chỉ để bớt khoản đã ghi: tổng theo loại của một đơn, của một tháng không âm
+          + (select count(*) from (select e.order_id, e.kind from public.order_expenses e group by e.order_id, e.kind having sum(e.amount) < 0) t)
+          + (select count(*) from (select e.month, e.category_id from public.monthly_expenses e group by e.month, e.category_id having sum(e.amount) < 0) t)
           into n;
       end case;
 

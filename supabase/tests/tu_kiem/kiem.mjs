@@ -246,6 +246,14 @@ hong("3. giá vốn gắn vào điều chỉnh không thêm hàng", "LAI", `upda
 dung("3. giao nhầm sang sản phẩm khác còn chờ duyệt (đã có giá vốn), và đã duyệt", `insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values (t.x(234), t.l(1), 'wrong_item', 'T-2', 95000, 0.2, 'Giao nhầm (giả)', 'pending');
   ${CHU} insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values (t.x(235), t.l(3), 'wrong_item', 'T-2', 95000, 0.2, 'Giao nhầm (giả)', 'approved'); reset role;`);
 
+const CP = (n, loai, tien) => `insert into public.order_expenses (id, order_id, kind, amount, note, dup_ok) values (t.x(${n}), t.o(5), '${loai}', ${tien}, 'Giả', true);`;
+const CT = (n, tien, thang = "0 month") => `insert into public.monthly_expenses (id, month, category_id, amount, note, dup_ok) select t.x(${n}), (date_trunc('month', private.vn_today()) - interval '${thang}')::date, id, ${tien}, 'Giả', true from public.expense_categories where name = 'Loại giả';`;
+trai("4. tổng chi phí một loại của đơn bị âm", "LAI", `${tat("order_expenses")} ${CP(240, "ice", -15001)}`);
+trai("4. loại này âm, loại khác của cùng đơn dương nhiều hơn", "LAI", `${tat("order_expenses")} ${CP(241, "bag", 900000)} ${CP(242, "foam", -1)}`);
+trai("4. tổng chi phí tháng của một loại bị âm", "LAI", `${tat("monthly_expenses")} ${CT(243, -3000001)}`);
+dung("4. bớt chi phí đơn, chi phí tháng về đúng 0", `${CHU} ${CP(244, "ice", -15000)} ${CT(245, -3000000)} reset role;`);
+dung("4. bớt một phần rồi ghi thêm", `${CHU} ${CP(246, "ice", -9000)} ${CP(247, "ice", 4000)} ${CT(248, -1000000)} ${CT(249, 500000)} reset role;`);
+
 console.log("== Tự phá từng cột của từng dòng: bốn bảng tiền và mọi bảng lãi tháng đọc");
 { let tong = 0; const r = await Promise.all(["receivables", "payments", "payment_allocations", "return_shippings",
     "orders", "order_lines", "order_line_costs", "order_adjustments", "order_expenses", "monthly_expenses", "month_closes", "product_costs", "expense_categories", "returned_goods", "delivery_reversals"].map(b => new Promise(xong => {
