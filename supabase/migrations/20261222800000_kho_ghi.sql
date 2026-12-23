@@ -171,14 +171,19 @@ begin
 end $$;
 
 -- Số của một lô còn trả được cho xưởng = số đã nhận thật − số đã trả (Codex soát a378963 mục 1). Hàng dư lúc kiểm đếm được cộng vào lô để có
--- giá vốn, nhưng không phải hàng xưởng đã giao, nên không tính ở đây. Lô "khách trả hàng": số nhận là phần đã cộng lúc khách trả.
+-- giá vốn, nhưng không phải hàng xưởng đã giao, nên không tính ở đây. Lô "khách trả hàng": số nhận là phần đã cộng lúc khách trả (dòng đầu của lô).
+-- Codex soát 7334225 mục 2 (23/12/2026): bỏ dòng hàng hoàn, hoặc hủy đơn vì hàng chưa đi, thì khách chưa hề trả hàng, nên lô đó không còn
+-- số nhận nào. Phải xem theo việc đã bỏ, không theo dòng trừ: lô đã xuất hết thì kho trừ phần bỏ vào lô khác.
 create or replace function private.stock_lot_returnable(p_lot uuid) returns numeric
 language sql stable security definer set search_path = '' as $$
+  with d as (select f.id, f.sku, f.order_line_id, f.source_id from public.stock_moves f join public.stock_lots l on l.id = f.lot_id
+              where f.lot_id = p_lot and l.source = 'order_return' order by f.id limit 1)
   select coalesce(sum(m.qty), 0) from public.stock_moves m
-    left join lateral (select f.kind, f.order_line_id from public.stock_moves f join public.stock_lots l on l.id = f.lot_id
-                        where f.lot_id = p_lot and l.source = 'order_return' order by f.id limit 1) d on true
    where m.lot_id = p_lot and (m.kind in ('opening', 'purchase', 'direct_in', 'direct_fix', 'supplier_return')
-                               or (m.for_op is null and m.kind = d.kind and m.order_line_id = d.order_line_id)) $$;
+     or m.id = (select d.id from d
+                 where not exists (select 1 from public.returned_goods g where g.id = d.source_id and g.voided_at is not null)
+                   and not exists (select 1 from public.stock_moves u where u.order_line_id = d.order_line_id and u.sku = d.sku and u.id > d.id
+                                      and u.kind = 'sale_undo' and u.for_op is null and u.qty < 0))) $$;
 
 -- Tạo lô và dòng cộng của lô đó (tồn đầu, nhập, vay).
 create or replace function private.stock_new_lot(p_op uuid, p_hash text, p_source text, p_kind text, p_sku text, p_qty numeric, p_cost bigint,

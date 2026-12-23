@@ -403,6 +403,29 @@ select t.blocked_with('260 Bán hàng không trả lời', 'HH86_NOT_ALLOWED', $
 select t.ok('261 Bán hàng không đọc được bảng câu hỏi', (select count(*) = 0 from public.stock_reviews));
 select t.as_user(:O);
 
+-- 7c. Codex soát a378963..7334225 mục 2 (23/12/2026): lô "khách trả hàng" của lần trả đã bỏ thì không trả xưởng được nữa -----------------------------------
+-- Đơn cũ (chưa từng trừ kho) có khách trả 2 kg: thành lô L. Lô L bán hết, nhập lô P, rồi mới bỏ dòng hàng về: kho trừ sang P.
+select t.as_admin();
+insert into public.products (sku, name, base_unit) values ('T-K', 'Chả giả K', 'kg');
+create function t.lo_ve(i integer) returns uuid language sql security definer set search_path = '' as $$ select m.lot_id from public.stock_moves m join public.stock_lots l on l.id = m.lot_id and l.source = 'order_return' where m.source_id = t.op(i) order by m.id limit 1 $$;
+create function t.don_cu(n integer) returns void language sql security definer set search_path = '' as $$ select t.don(n, '{T-K}', '{6}'); update public.orders set status = 'delivered', delivery_on = private.vn_today() - 10 where id = t.d(n) $$;
+grant execute on function t.lo_ve(integer), t.don_cu(integer) to authenticated;
+select t.as_user(:O);
+select t.runs('300 Bật K, chưa có hàng', $$select public.hh86_kho_bat(t.op(300), 'T-K', '[]')$$);
+select t.as_admin(); select t.runs('301 Ba đơn cũ, mỗi đơn 6 kg', $$select t.don_cu(51), t.don_cu(52), t.don_cu(53)$$); select t.as_user(:O);
+select t.runs('302 Khách trả 2 kg của đơn 51, bán lại được: lô L', $$select t.dc(511, 'return', -2, i => t.op(301)), t.ve(302, 51, 511, 2, 'resell', t.op(301))$$);
+select t.runs('303 Bán hết lô L, rồi nhập lô P 5 kg', $$select t.don(54, '{T-K}', '{2}'), t.giao(54), public.hh86_kho_nhap_lo(t.op(303), 'T-K', 5, 100000)$$);
+select t.runs('304 Dòng hàng về là ghi nhầm: bỏ', $$select t.bo_ve(302)$$);
+select t.ok('305 Lô L đã hết nên kho trừ sang lô P', t.con_lo(t.lo_ve(302)) = 0 and t.ton('T-K') = 3 and t.bat_bien() = '', t.lo('T-K') || ' ' || t.bat_bien());
+select t.blocked_with('306 Khách chưa hề trả: không trả xưởng từ lô L được', 'HH86_STOCK_LOT_RECEIVED', $$select public.hh86_kho_tra_xuong(t.op(304), t.lo_ve(302), 2, 'Giả')$$);
+select t.runs('307 Đơn 52: khách trả 2 kg thật, bán hết; đơn 53: khách trả 2 kg, bán hết', $$select t.dc(521, 'return', -2, i => t.op(305)), t.ve(306, 52, 521, 2, 'resell', t.op(305)), t.dc(531, 'return', -2, i => t.op(307)), t.ve(308, 53, 531, 2, 'resell', t.op(307)),
+  t.don(55, '{T-K}', '{7}'), t.giao(55), public.hh86_kho_nhap_lo(t.op(309), 'T-K', 6, 110000)$$);
+select t.runs('308 Hủy đơn 53 vì hàng chưa đi', $$select t.huy(310, 53, 'cancel_order', 'before_delivery')$$);
+select t.blocked_with('309 … khách chưa nhận hàng nên cũng không có gì để trả xưởng', 'HH86_STOCK_LOT_RECEIVED', $$select public.hh86_kho_tra_xuong(t.op(311), t.lo_ve(308), 1, 'Giả')$$);
+select t.runs('310 Hàng khách trả thật vẫn trả xưởng được 1,5 kg', $$select public.hh86_kho_tra_xuong(t.op(312), t.lo_ve(306), 1.5, 'Giả')$$);
+select t.blocked_with('311 … và không quá 2 kg', 'HH86_STOCK_LOT_RECEIVED', $$select public.hh86_kho_tra_xuong(t.op(313), t.lo_ve(306), 0.6, 'Giả')$$);
+select t.ok('312 Bất biến', t.bat_bien() = '', t.bat_bien());
+
 -- 8. Quyền, nhật ký, khóa trùng -----------------------------------------------------------------------------------------------------------------
 select t.as_user(:K);
 select t.ok('160 Kế toán xem giá vốn theo lô của đơn', t.gia_von(11) <> '-');
