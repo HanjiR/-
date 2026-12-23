@@ -3324,12 +3324,16 @@
       if (ended(w, "ok")) tell(cid, t(result === "ok" ? "bcheck.savedOk" : "bcheck.savedBad"), { name, w });
     } catch (er) {
       if (er instanceof StaleSession) return;
-      x.busy = false; x.error = failText("bcheck.failed", er); if (unsure(er)) x.unk = w;
+      // Chưa rõ: máy chủ có thể đã ghi, nút còn khóa tới khi tải lại xong để không ghi thêm một dòng (Codex a073733..dbd7a88 lỗi 4).
+      x.busy = unsure(er); x.error = failText("bcheck.failed", er); if (unsure(er)) x.unk = w;
       // Lời báo nằm ở khối đối chiếu trong hồ sơ khách đó (còn nguyên khi mở lại); khách đó không ở trước mặt thì báo thêm trên thanh.
       ended(w, writeStatusOf(er));
       if (!inFront(cid) || balDraft.get(cid) !== x) tellLate(cid, t("bcheck.title") + ". " + x.error, name, w);
       if (onProfile(cid)) refreshSheet();
-      if (x.unk) await unsureReload(cid, t("bcheck.title") + ". " + x.error, name, w, er);
+      if (x.unk) {
+        await unsureReload(cid, t("bcheck.title") + ". " + x.error, name, w, er);
+        x.busy = false; if (D && onProfile(cid)) refreshSheet();
+      }
     }
   }
   // Khách có lần đối chiếu gần nhất là "lệch": danh sách Cần xử lý (chủ, kế toán). Tự hết khi lần sau ghi "khớp".

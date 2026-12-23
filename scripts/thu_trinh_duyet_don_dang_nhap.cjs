@@ -2,6 +2,7 @@
 // L1: khoản trả ngay gửi đi đúng số đang hiện; tổng đổi vì số liệu nền thì báo và chưa gửi.
 // L2: giá vốn trong đơn đang nhập theo số mới, chỉ dòng chủ tự sửa mới gửi giá vốn riêng.
 // L3: đọc số liệu hỏng không xóa, không nối "thử lại" vào lời báo chưa rõ của lần ghi (Chi phí tháng, Đối chiếu tuần).
+// L4: đối chiếu số dư chưa rõ thì khóa nút tới khi tải lại xong.
 // Chạy: node scripts/thu_trinh_duyet_don_dang_nhap.cjs · chỉ một mục: HH86_MUC=L2 · chạy trên bản khác: HH86_APP=<thư mục app>
 const { chromium } = require("playwright");
 const { taoMay, mo, today } = require("./mock_bo_cuc.cjs");
@@ -145,6 +146,19 @@ BAI.L3 = async browser => {
   await thu("L3 chỉ đọc hỏng", async () => {
     let hong = true; const pg = await moMay(browser, 1440, 900, { nut: async bang => bang === "hh86_so_lieu_thang" ? hong ? HONG : { status: 200, json: {} } : null }); await sang(pg, "report"); await pg.click('[data-go="monthly"]'); await pg.waitForTimeout(3500);
     ok("L3: chỉ đọc hỏng thì vẫn bảo thử lại", /Không tải được số liệu tháng.*thử lại/i.test(await chu(pg, "#monthly-body")), await chu(pg, "#monthly-body")); hong = false; await sang(pg, "report"); await pg.click('[data-go="monthly"]'); await pg.waitForTimeout(500); ok("L3: đọc lại được thì hết báo", !/Không tải được/.test(await chu(pg, "#monthly-body"))); await pg.close();
+  });
+};
+
+BAI.L4 = async browser => {
+  for (const [w, h] of CO) for (const kieu of ["khớp", "lệch"]) await thu(`L4 ${w} ${kieu}`, async () => {
+    const giu = khoa(); let ghi = 0, cho = false; const pg = await moMay(browser, w, h, { nut: async (bang, pt, x) => { if (bang === "balance_checks" && pt === "POST") { ghi++; cho = true;
+      pg.T.balance_checks.unshift(Object.assign({ id: "bc" + ghi, balance_app: 500000, created_at: new Date().toISOString(), created_by: "u" }, x)); return { status: 504 }; } return null; } });
+    await pg.route("https://mock.supabase.co/rest/v1/contacts**", async rt => { if (cho && rt.request().method() === "GET") { cho = false; await giu.p; } return rt.fallback(); });
+    await sang(pg, "customers"); await pg.click('li.card[data-id="c1"]'); const nut = kieu === "khớp" ? "#sheet [data-bok]" : "#sheet [data-bsave]";
+    if (kieu === "lệch") { await pg.click("#sheet [data-bbad]"); await pg.fill("#sheet .bcheck-note", "Lệch mẫu"); } await pg.click(nut); await pg.waitForTimeout(400);
+    const bao = (await pg.locator("#sheet .bcheck").innerText()).replace(/\s+/g, " "); ok(`L4 ${w} ${kieu}: báo chưa rõ ngay, nút đang khóa`, /Chưa rõ/.test(bao) && await pg.isDisabled(nut), bao);
+    await pg.click(nut, { force: true }).catch(() => null); await pg.waitForTimeout(200); ok(`L4 ${w} ${kieu}: bấm lần nữa khi còn tải thì không ghi thêm`, ghi === 1, ghi);
+    giu.mo(); await pg.waitForTimeout(700); ok(`L4 ${w} ${kieu}: tải xong thì nút mở lại, lời báo còn`, await pg.isEnabled(nut) && /Chưa rõ/.test(await pg.locator("#sheet .bcheck").innerText()) && ghi === 1); ok(`L4 ${w}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
   });
 };
 
