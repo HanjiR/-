@@ -482,9 +482,9 @@ Kết quả có nút **"Tạo đơn nháp"** để chuyển thẳng thành đơn
 
 **Thứ tự làm, mỗi bước chủ duyệt riêng:**
 1. Viết kịch bản nhập, bài đối chiếu, bài thử bằng dữ liệu giả trên cụm PostgreSQL tạm. **Đã viết 22/12/2026** (`supabase/nhap-so/`, bài thử `supabase/tests/nhap_so/chay.sh`). Codex soát `5d9669c..6dd7d23` (8 mục) rồi `6dd7d23..55992f8` (7 mục), **đã sửa cùng ngày, chờ soát lại**: **140/140 đạt** trên PostgreSQL 16 tạm; mỗi mục sửa ở lượt sau đều có bài trượt trên `55992f8`. Sổ ngẫu nhiên (3 hạt giống, 720 sổ) khớp từng khoản nợ và từng cặp khoản tiền – khoản nợ. Chưa chạy trên PostgreSQL 17, chưa chạy trên bản thử hay bản chính, chưa xóa gì.
-2. **Bản thử:** (Script xóa `xoa_ban_thu.sql` chỉ chạy khi trùng mã máy chủ của bản thử và danh sách tài khoản đúng bằng 1 chủ + 2 tài khoản thử. Hai mã đã khai 22/12/2026 sau khi chủ duyệt đọc: **khác nhau**, và cụm bản thử chỉ có một cơ sở dữ liệu `postgres`. Mã chỉ dùng để phân biệt bản thử với bản chính, không coi là duy nhất cho mọi project; đọc lại trước khi chạy. Mỗi lần chạy lại vẫn phải chủ duyệt.) Sao lưu, xóa sạch dữ liệu giả (giữ tài khoản chủ, cài đặt, loại chi phí), tắt 2 tài khoản thử, nhập thử bằng **tên khách và số điện thoại đã che**, giữ nguyên số tiền. Chủ đồng ý 22/12/2026. **Đã làm 22/12/2026, chủ tự chạy trong SQL Editor:** đã sao lưu, xóa sạch, nhập thử sổ che tên (20 đơn, 13 khoản thu), máy chủ **khớp số PTKD**. Kết quả do kênh check-hh86-app báo theo ảnh chủ chụp; phiên này không vào được bản thử nên không tự kiểm. **Đang chờ:** đối chiếu báo cáo và từng khách trên app. Bản chính chưa nhập gì. Đây là ngoại lệ duy nhất của quy tắc "bản thử chỉ có dữ liệu giả": không có tên, số điện thoại, ghi chú thật.
+2. **Bản thử:** (Script xóa `xoa_ban_thu.sql` chỉ chạy khi trùng mã máy chủ của bản thử và danh sách tài khoản đúng bằng 1 chủ + 2 tài khoản thử. Hai mã đã khai 22/12/2026 sau khi chủ duyệt đọc: **khác nhau**, và cụm bản thử chỉ có một cơ sở dữ liệu `postgres`. Mã chỉ dùng để phân biệt bản thử với bản chính, không coi là duy nhất cho mọi project; đọc lại trước khi chạy. Mỗi lần chạy lại vẫn phải chủ duyệt.) Sao lưu, xóa sạch dữ liệu giả (giữ tài khoản chủ, cài đặt, loại chi phí), tắt 2 tài khoản thử, nhập thử bằng **tên khách và số điện thoại đã che**, giữ nguyên số tiền. Chủ đồng ý 22/12/2026. **Đã làm 22/12/2026, chủ tự chạy trong SQL Editor:** đã sao lưu, xóa sạch, nhập thử sổ che tên (20 đơn, 13 khoản thu), máy chủ **khớp số PTKD**. Kết quả do kênh check-hh86-app báo theo ảnh chủ chụp; phiên này không vào được bản thử nên không tự kiểm. Đây là ngoại lệ duy nhất của quy tắc "bản thử chỉ có dữ liệu giả": không có tên, số điện thoại, ghi chú thật.
 3. Đối chiếu với số PTKD chốt, sửa tab nếu lệch, làm lại bước 2 đến khi khớp.
-4. **Bản chính:** nhập thật khi chủ duyệt. Sao lưu trước và sau. Dữ liệu đã vào bản chính thì không xóa.
+4. **Bản chính:** nhập thật khi chủ duyệt. Sao lưu trước và sau. Dữ liệu đã vào bản chính thì không xóa. **Đã nhập sổ thật ngày 23/12/2026, khớp** (theo kênh của chủ báo; phiên này không tự kiểm). **Không chạy lại phần nhập.**
 5. Từ đó trở đi chỉ ghi vào app. Mỗi tuần đối chiếu tiền đã thu với sao kê, và số dư nợ với khách khi nhắc nợ. Khớp với Sổ **chưa chứng minh Sổ đúng**: vẫn cần sao kê, Zalo, phiếu giao.
 
 ---
@@ -504,6 +504,7 @@ Kết quả có nút **"Tạo đơn nháp"** để chuyển thẳng thành đơn
   - Không xóa file cũ. Lỗi thì Google gửi email cho chủ.
   - Hàm xuất chỉ khóa bí mật gọi được.
   - Định dạng file giống `sao_luu.py`, nên khôi phục bằng cùng một lệnh.
+  - **23/12/2026 (Code.gs phiên bản 4, chủ bảo làm; chưa dán, chưa áp):** sao lưu xong thì máy chủ tự kiểm số liệu, có việc thì gửi email cho chủ. Chi tiết ở mục 8, "23/12/2026, Máy chủ tự kiểm mỗi đêm".
   - **17/12/2026 (Code.gs phiên bản 3.1, Codex soát `a4e581a`):** báo lỗi chỉ có mã HTTP, tên hàm và mã lỗi đã lọc (không lọt số tiền, email); thêm quyền `userinfo.email` vào `appsscript.json` (**chủ phải dán lại cả `appsscript.json` và cấp lại quyền**, xem README); kiểm tay chốt chia sẻ chỉ trên dự án thử riêng và thư mục trống.
   - **17/12/2026 (Code.gs phiên bản 3, theo Codex soát `4764d5f`):** trước khi ghi file, đoạn chạy kiểm thư mục còn riêng tư (thuộc tài khoản đang chạy, không chia sẻ chung, không có ai khác trong danh sách chia sẻ); sai thì dừng, báo lỗi, không ghi file. Nhật ký chạy của Apps Script chỉ ghi tên file, số bảng, số dòng, **bỏ tổng nợ và tổng đã thu**. Tổng vẫn gửi lên `backup_log` như cũ (không đổi hàm máy chủ). Không đổi cách lưu khóa. Bài thử `scripts/kiem_sao_luu_rieng_tu.mjs`; cách kiểm tay trong `sao-luu-tu-dong/README.md`. **Chủ phải tự dán lại Code.gs** vào Apps Script thì mới có hiệu lực.
 
@@ -2027,3 +2028,33 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
   - **Bài kiểm làm số đơn tự tăng nhảy:** bộ đếm không lùi khi hủy giao dịch. Số đơn (`order_no`) từ 179 lên 547, nên đơn thật đầu tiên sẽ là **#548**. Không ảnh hưởng tiền. **Đã đặt lại về #1 ngày 22/12/2026**, xem dòng dưới. Từ khi có dữ liệu thật thì không nên chạy bộ kiểm này trên bản chính nữa.
   - **Đặt lại bộ đếm số đơn (22/12/2026, chủ DUYỆT):** trong một lệnh: khóa bảng đơn, kiểm vẫn 0 đơn (có đơn thì tự dừng), rồi đặt `orders_order_no_seq` về 1. Kiểm sau khi đặt: bộ đếm ở 1 và chưa dùng, nên đơn thật đầu tiên là **#1**; 8 bộ đếm còn lại và 31/31 bảng giữ nguyên; vẫn 0 đơn.
   - **Điểm quay lại:** Version `0a905f4d` (`0a905f4d-dd91-4be6-a35d-64f8c13134e5`). Như bản thử: không quay lại riêng app để ghi tiền.
+
+### 23/12/2026, Máy chủ tự kiểm mỗi đêm (chủ bảo làm "tự kiểm"; điểm quay lại `222c56e`; chỉ mã, bài thử, tài liệu; **chưa áp, chưa dán, chờ chủ "duyệt" để triển khai**)
+
+- **Việc:** thêm một hàm chỉ đọc `hh86_tu_kiem()` (migration `20261223100000_tu_kiem.sql`, `14ee954`). Hàm tính lại từ các dòng gốc, viết riêng, không gọi hàm nào app đang dùng, rồi so với số đã lưu và ba view app đọc. Kết quả chỉ có đạt / không đạt / không kiểm được và số lỗi từng điều. Chỉ `service_role` gọi được. Không đổi bảng, công thức tiền, app.
+- **Kịch bản sao lưu phiên bản 4** (`8dd28c1`): sao lưu xong hẳn mới gọi hàm. Đạt thì chỉ ghi nhật ký chạy; không đạt hoặc không kiểm được thì gửi email cho chính tài khoản đang chạy script. Cần thêm quyền gửi email; các bước chủ bấm ở `sao-luu-tu-dong/README.md`.
+
+| Điều | Máy chủ tự kiểm được gì |
+|---|---|
+| A1 Công nợ | Từng khoản nợ tính lại từ số lượng × giá, chiết khấu, thu thêm, điều chỉnh, phân bổ. Đủ các nguồn, không thiếu, không thừa. Tiền từng lần trả hàng, ghi thêm, khách chịu dựng lại tới từng đồng. **Không kiểm được:** số tiền của một lần Đổi giá có đúng ý người nhập không |
+| A2 Tiền thu | Đủ: trừ nợ, trả trước, cọc, hoàn, chờ duyệt; từng khoản thu, từng khách |
+| A4 Không âm | Đủ: số lượng, tiền hàng từng dòng và cả đơn |
+| A5 Hàng về | Đủ: theo lần trả, theo lần giao, theo mức giá |
+| A8 Số nguyên, làm tròn | Đủ, trừ giá vốn. Các ngoại lệ 1 đồng ở A3, A8 không nằm trong phép so nào, nên không bị tính là lỗi |
+| A11 Một lần ghi một dòng | Trùng mã lần ghi, ràng buộc và chốt còn bật, hai lần ghi giống nhau trong 30 phút chưa xác nhận. **Không kiểm được:** số dư lúc mở ô (không lưu số dư quá khứ). **Chưa kiểm:** nghi trùng của đơn mới |
+| A12 Nợ đầu kỳ | Đủ: số tiền, ngày, bằng chứng, mã lần ghi, lý do bỏ, không bỏ khoản đã có tiền trừ |
+| A3 Lãi tháng | **Không:** phép tính của app nằm trong app, máy chủ không chạy được. Bộ `khop_lai_thang` kiểm |
+| A6 Không xóa | **Không:** dòng đã mất thì không còn gì để đếm. Chốt cấm xóa chặn; so số dòng giữa các bản sao lưu |
+| A7 Giờ Việt Nam | **Không:** cột ngày không lưu múi giờ đã dùng |
+| A9 Dữ liệu bị cắt | **Không:** việc của app và cài đặt Max rows |
+| A10 Phiếu và QR | **Chưa:** phiếu tính lúc gọi, không lưu; gọi cho mọi đơn mỗi đêm dễ quá giờ. Bộ ngẫu nhiên kiểm (R10) |
+
+- **Bài thử (PostgreSQL 16 tạm, dữ liệu giả; chưa chạy trên PostgreSQL 17 của Supabase):**
+  - `supabase/tests/tu_kiem/chay.sh`: **70/70**. Hỏng một chỗ thì báo đúng điều đó; đổi tên cột, quyền che dữ liệu thì "không kiểm được"; quá giờ thì hàm báo lỗi; giao dịch không được cấp mã ghi (không ghi gì).
+  - Bộ ngẫu nhiên thêm luật R21 (tự kiểm phải đạt sau mỗi bước): 160 chuỗi, 2.240 bước, rồi 75 chuỗi, 1.019 bước trên bản cuối: không báo nhầm lần nào. Cài lỗi giả vào view tiền trả trước thì R21 bắt được.
+  - Bộ nhập sổ **141/141**: 120 sổ ngẫu nhiên đều tự kiểm đạt.
+  - 27 tệp SQL cũ: **1.592/1.592**, giống hệt trước khi có hàm. Phiếu 186/186, mã lần ghi 86/86.
+  - `node scripts/kiem_sao_luu_rieng_tu.mjs`: **83/83**; với `Code.gs` cũ trượt 16.
+  - Tốc độ: 1,5 giây với khoảng 12.000 đơn, 26.000 khoản nợ (máy tạm).
+- **Thứ tự triển khai khi chủ duyệt:** áp migration trước, gọi thử hàm (chỉ đọc), rồi chủ mới dán `Code.gs` và `appsscript.json`. Không chạy các bài thử có ghi trên bản chính (làm nhảy số đơn).
+- **Đề xuất, CHƯA LÀM: trợ lý đọc kết quả mỗi sáng mà không cầm khóa.** `Code.gs` ghi đè một tệp nhỏ "HH86 – Tự kiểm" trên Drive của chủ, **ngoài** thư mục sao lưu, chỉ có: ngày giờ, đạt / không đạt, số lỗi từng điều. Trợ lý đọc tệp đó qua kết nối Google Drive của chủ. Ngày trong tệp không phải đêm qua thì báo "đêm qua chưa chạy", nên bắt được cả khi script chết. Không cần khóa Supabase, không cần thêm quyền Google cho script. **Cần chủ cân nhắc:** kết nối Drive nhìn được cả Drive của tài khoản đó, gồm thư mục sao lưu có dữ liệu khách.
