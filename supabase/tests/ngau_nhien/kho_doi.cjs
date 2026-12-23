@@ -35,10 +35,10 @@ function noi(pg, k, so) {
     // Bộ sinh chỉ dùng "giao không thành"; ở đây đổi một phần sang "hàng chưa đi", giống nhau cho cả hai bên.
     sql = sql.replace(/(hh86_ghi_huy_giao\('([0-9a-f-]{36})'.*?)'failed_delivery'/g, (m, a, id) => bam(id) % 3 === 0 ? a + "'before_delivery'" : m);
     let sk = sql, thang = false; const m = sql.match(DON);
-    if (m && sql.includes(CHU) && so.bat && bam(m[1]) % 2 === 0) { thang = true; so.thang++; so.nccDon[m[1]] = so.ncc[bam(m[1] + "c") % 4] || null;
+    if (m && sql.includes(CHU) && so.bat && (bam(m[1]) % 2 === 0 || sql.includes("/*thang*/"))) { thang = true; so.thang++; so.nccDon[m[1]] = so.ncc[bam(m[1] + "c") % 4] || null;
       // Giao thẳng một phần các dòng có theo dõi kho (22/12/2026, Codex mục 2, 3: đủ cảnh cùng sản phẩm vừa lấy kho vừa giao thẳng, và đơn có sản phẩm
       // chưa bật kho). Dòng đầu hoặc dòng cuối trước, tùy đơn. Không dòng nào theo dõi kho thì là nút Đã giao như thường.
-      sk = sql.replace(DON, `select case when exists (select 1 from public.order_lines l join public.stock_products p on p.sku = l.sku where l.order_id = '${m[1]}' and l.removed_at is null) then public.hh86_kho_giao_thang(gen_random_uuid(), '${m[1]}', (select jsonb_agg(jsonb_build_object('line_id', x.id, 'cost', 55000, 'supplier_id', ${so.ncc[bam(m[1] + "c") % 4] ? `'${so.ncc[bam(m[1] + "c") % 4]}'` : "null"})) from (select l.id from public.order_lines l where l.order_id = '${m[1]}' and l.removed_at is null and l.sku in (select sku from public.stock_products) order by l.id${bam(m[1] + "h") % 2 ? " desc" : ""} limit ${1 + bam(m[1] + "n") % 3}) x), 'Giả') end;\n${m[0].replace(/;$/, " and status <> 'delivered';")}`); }
+      sk = sql.replace(DON, `select case when exists (select 1 from public.order_lines l join public.stock_products p on p.sku = l.sku where l.order_id = '${m[1]}' and l.removed_at is null) then public.hh86_kho_giao_thang(gen_random_uuid(), '${m[1]}', (select jsonb_agg(jsonb_build_object('line_id', x.id, 'cost', 55000, 'supplier_id', ${so.ncc[bam(m[1] + "c") % 4] ? `'${so.ncc[bam(m[1] + "c") % 4]}'` : "null"})) from (select l.id from public.order_lines l where l.order_id = '${m[1]}' and l.removed_at is null and l.sku in (select sku from public.stock_products) order by l.id${bam(m[1] + "h") % 2 ? " desc" : ""} limit ${sql.includes("/*thang*/") ? 1 : 1 + bam(m[1] + "n") % 3}) x), 'Giả') end;\n${m[0].replace(/;$/, " and status <> 'delivered';")}`); }
     sk = sk.replace(UU, u => so.ma.get(u) || u);
     const [a, b] = await Promise.all([goc(sql), k.run(sk)]); so.lenh++;
     const ea = loi(a.err), eb = loi(b.err);
@@ -64,11 +64,12 @@ class Kho {
     for (const i of [1, 2, 3]) { const no = [0, 250000, -90000][i - 1], r = await this.goi(`public.hh86_ncc_them('00000000-0000-0000-0000-0000000001a${i}', 'Xưởng ${i}', null, private.vn_today(), ${no}, 'giả')`); if (!r.ok) throw new Error(r.err);
       const id = await this.k.json(`select to_json(id) from public.suppliers where name = 'Xưởng ${i}'`); this.so.ncc.push(id); this.tien[id] = no; }
     await this.k.run(`set session_replication_role = replica; update public.suppliers set started_on = started_on + 1 where name = 'Xưởng 3'; set session_replication_role = origin;`); }
+  // Chủ điền (hoặc sửa) giá phần hàng xưởng giao nhầm sang sản phẩm chưa theo dõi kho.
+  async dienGia() { const i = await this.k.json(`select coalesce((select to_json(id) from public.supplier_items where root_id is null order by random() limit 1), 'null')`); if (!i) return;
+    const r = await this.goi(`public.hh86_ncc_gia(gen_random_uuid(), ${i}, ${this.R() < 0.15 ? 0 : this.I(1, 9) * 11111}, 'giả')`); this.ghi("điền giá hàng giao nhầm", r); if (!r.ok) throw new Error(r.err); }
   // Một việc với NCC. lo[mã lô] = { ncc, nhan (số đã nhận), tra: { ncc: số đã trả } }; lô giao thẳng thì số nhận tính ở mo().
   async viecNcc() {
     const x = this.R(), N = this.so.ncc, op = await this.k.json("select to_json(gen_random_uuid())"), q = this.I(1, 6), ncc = N[this.I(1, 3)], c = this.I(1, 9) * 11111, L = s => (this.lo[s] = this.lo[s] || { nhan: 0, tra: {} });
-    if (x < 0.12) { const i = await this.k.json(`select coalesce((select to_json(id) from public.supplier_items where root_id is null order by random() limit 1), 'null')`);   // điền (lại) giá hàng giao nhầm chưa theo dõi kho
-      if (i) { const r = await this.goi(`public.hh86_ncc_gia('${op}', ${i}, ${this.R() < 0.15 ? 0 : c}, 'giả')`); this.ghi("điền giá hàng giao nhầm", r); if (!r.ok) throw new Error(r.err); return; } }
     if (x < 0.25) { const k = ["payment", "refund", "goods", "adjust"][this.I(0, 3)], a = k === "adjust" && this.R() < 0.5 ? -c : c; if (ncc === N[3]) return;
       const r = await this.goi(`public.hh86_ncc_ghi('${op}', '${ncc}', '${k}', ${a}, null, ${k === "payment" || k === "refund" ? "'cash'" : "null"}, 'giả', true)`); this.ghi("NCC " + k, r); if (!r.ok) throw new Error(r.err);
       this.tien[ncc] += k === "payment" ? -a : a; if (this.R() < 0.3) { const b = await this.goi(`public.hh86_ncc_bo(gen_random_uuid(), (select id from public.supplier_moves where op_id = '${op}'), 'giả')`); this.ghi("NCC bỏ dòng", b); if (!b.ok) throw new Error(b.err); this.tien[ncc] -= k === "payment" ? -a : a; } }
@@ -88,6 +89,17 @@ class Kho {
   // Kịch bản cho câu hỏi "Hàng có về kho không?": đếm kho rồi đưa một đơn về chưa giao; hoặc giao nhầm rồi hủy vì giao không thành.
   // Bộ sinh chung ít khi ra đúng thứ tự đó. Chỉ chạy khi có kho; hai bên cùng nhận một lệnh.
   async kichBan(st, env, queue, wrap) {
+    // Codex a378963 mục 2, 3 (23/12/2026): đơn có hai dòng cùng sản phẩm, đúng một dòng xưởng giao thẳng, kho thường đã hết hàng; rồi giao nhầm một phần sang
+    // sản phẩm khác, ưu tiên sản phẩm chưa theo dõi kho; hỏi giá, điền giá. Bộ sinh chung rất ít khi ra đủ các bước này.
+    const co = SKU.slice(0, 2).filter(z => this.base[z] !== undefined);
+    if (!queue.length && co.length && this.R() < 0.15) { const s = co[this.I(0, co.length - 1)], la = SKU.filter(z => z !== s), chua = la.filter(z => this.base[z] === undefined), b = (chua.length ? chua : la)[0];
+      if (this.R() < 0.7 && this.ton[s] > 0) { const r = await this.goi(`public.hh86_kho_xuat_khac(gen_random_uuid(), 'gift', '${s}', ${this.ton[s]}, 'giả')`); if (!r.ok) throw new Error(r.err); this.base[s] -= this.ton[s]; this.ton[s] = 0; }
+      this.ghi("kịch bản hai dòng cùng sản phẩm" + (chua.length ? ", nhầm sang hàng chưa theo dõi" : ""), { ok: true }); let o;
+      queue.push(k => { o = `kb${k}`; return { t: "kho_hai_dong", role: "owner", desc: `Chủ (kịch bản kho): đơn ${o} hai dòng ${s} 2 kg và 3 kg, một dòng giao thẳng`, sql: wrap("owner", `/*thang*/ insert into public.orders (id, customer_id, delivery_on, shipping_payer) values ('{{${o}}}', '{{C}}', private.vn_today(), 'unknown');
+insert into public.order_lines (id, order_id, sku, unit, qty_ordered, unit_price, price_source) values ('{{${o}l1}}', '{{${o}}}', '${s}', 'kg', 2, 90000, 'manual'), ('{{${o}l2}}', '{{${o}}}', '${s}', 'kg', 3, 95000, 'manual');
+update public.orders set status = 'confirmed' where id = '{{${o}}}';\nupdate public.orders set status = 'delivered' where id = '{{${o}}}';`) }; });
+      if (this.R() < 0.8) for (const i of [1, 2]) queue.push(k => ({ t: "kho_giao_nham", role: "owner", desc: `Chủ (kịch bản kho): giao nhầm 1 ở dòng ${o}l${i} sang ${b}`, sql: wrap("owner", `insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values ('{{kn${k}x0}}', '{{${o}l${i}}}', 'wrong_item', null, null, -1, 'Giả', 'approved'), ('{{kn${k}x1}}', '{{${o}l${i}}}', 'wrong_item', '${b}', 45000, 1, 'Giả', 'approved');`) }));
+      return; }
     const d = st.orders.filter(o => o.st === "delivered" && env.tok(o.id)); if (queue.length || !d.length || this.R() > 0.3) return;
     const o = d[this.I(0, d.length - 1)], T = env.tok(o.id), l = st.lines.find(x => x.o === o.id && env.tok(x.id)); if (!l) return;
     const huy = (t, kind, ck) => k => ({ t, role: "owner", desc: `Chủ (kịch bản kho): ${kind} ${T}`, sql: wrap("owner", `select public.hh86_ghi_huy_giao('{{v${k}}}', '{{${T}}}', '${kind}', 'Giả', 'late', ${ck}, 'approved', null);`) });
@@ -104,6 +116,7 @@ class Kho {
     if (!r.ok) throw new Error(r.err); this.ghi("đếm trước khi đưa về", r); w.forEach(x => { this.base[x.sku] += x.counted - x.seen; this.ton[x.sku] = x.counted; }); }
   // 0–2 việc kho xen giữa hai việc của đơn. base = tổng việc kho; việc của đơn tính riêng ở kiem().
   async xen(cid) {
+    if (this.R() < 0.3) await this.dienGia();
     // Khoảng 6 trên 10 chuỗi bật cả ba sản phẩm ngay đầu; số còn lại bật rải rác giữa các việc của đơn.
     const con = this.nhieu ? SKU.filter(z => this.base[z] === undefined) : [];
     for (let i = con.length || this.I(0, 2); i > 0; i--) {
@@ -158,6 +171,8 @@ class Kho {
           // Hàng xưởng đưa mà kho không tính: vào sổ NCC, chờ điền giá.
           else if (thang(l) && s !== L.find(y => y.id === l).sku) { const k = `${l}|${s}|${ep}`; mon[k] = (mon[k] || 0) + q; } }
         else if (e.rv) { const truoc = e.rv.k === "undo_delivery" || e.rv.ck === "before_delivery"; if (e.rv.k === "cancel_order") huy = e.rv;
+          // Hàng đã cộng lại hết: dòng "bán lại được" ghi trước đó không còn tác dụng, nên sau này bỏ dòng đó cũng không đổi gì (hạt 3700024, 23/12/2026).
+          if (truoc) for (const id in lam) { const [w, q, l, z] = lam[id]; if (w === "them" && q < 0) doi(l, z, y => { y.them -= q; }, !thang(l) && dem(z, giao.t, e.t)); if (w === "raw" || q < 0) delete lam[id]; }
           if (truoc) for (const key of Object.keys(S)) { const [l, s] = key.split("|"); const hong = e.rv.k === "undo_delivery" ? 0 : F.g.filter(g => g.l === l && g.s === s && g.a && g.c === "discard" && g.t <= e.t && !(g.vt && g.vt <= e.t)).reduce((t, g) => { lam[g.id] = ["them", g.q]; return t + g.q; }, 0);
             const bu = !thang(l) && dem(s, giao.t, e.t), ve = doi(l, s, z => { z.raw = 0; if (epTru[ep].has(l)) z.them += hong; }, bu);
             if (bu && ve > 0 && e.rv.k === "undo_delivery") hoi[`undo|${l}|${s}|${ep}`] = ve; } }
@@ -165,7 +180,7 @@ class Kho {
         else if (e.tl) { const v = e.tl, k = `undo|${v.l}|${v.s}|${v.no}`; if (v.k === "undo") { cong(v.s, hoi[k] || 0); delete hoi[k]; for (const g of cho[k] || []) if (!(g.vt && g.vt <= e.t)) { lam[g.id] = ["them", g.q]; doi(g.l, g.s, z => z.them += g.q); } } else { const z = o1(v.l, v.s), n = so(z); doi(v.l, v.s, y => { y.raw = 0; }); if (n !== v.q) hoi["sai số " + k] = n; } }
         else if (e.g) { const g = e.g, chuaDi = huy && huy.ck === "before_delivery", p = T[g.s]; if (!p) continue;
           const daDi = (g.a || (huy && g.r === huy.id)) && !chuaDi;
-          if (g.c === "resell") { if (!daDi) continue; if (co(g.l, g.s)) { lam[g.id] = ["raw", -g.q]; doi(g.l, g.s, z => z.raw -= g.q); } else if (p.t <= g.t) { lam[g.id] = ["them", -g.q]; doi(g.l, g.s, z => z.them -= g.q); } }
+          if (g.c === "resell") { if (!daDi) continue; if (co(g.l, g.s)) { lam[g.id] = ["raw", -g.q]; doi(g.l, g.s, z => z.raw -= g.q); } else if (p.t <= g.t) { lam[g.id] = ["them", -g.q, g.l, g.s]; doi(g.l, g.s, z => z.them -= g.q); } }
           else { const k = rv.filter(r => r.k === "undo_delivery").findIndex(r => r.id === g.r) + 1;
             const h = `undo|${g.l}|${g.s}|${k}`;
             if (k > 0 && epTru[k] && epTru[k].has(g.l) && hoi[h]) { (cho[h] = cho[h] || []).push(g); continue; }   // chờ câu trả lời Có mới trừ phần hỏng

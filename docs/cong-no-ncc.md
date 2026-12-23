@@ -1,6 +1,6 @@
 # Công nợ nhà cung cấp: thiết kế (chủ DUYỆT 22/12/2026)
 
-**N1, N2 và N3 đã viết và thử trên máy chủ tạm, chưa chạy lên bản thử hay bản chính.** N3 (màn hình, đối chiếu tuần) chờ Codex soát. Số trong ví dụ là số giả. "NCC" là xưởng giao hàng cho mình, sau này là nơi bán nguyên liệu.
+**N1, N2 và N3 đã viết và thử trên máy chủ tạm, chưa chạy lên bản thử hay bản chính.** N3 (màn hình, đối chiếu tuần) chờ Codex soát. Codex soát lần 1 (22/12/2026) nêu 9 lỗi; đã sửa 23/12/2026 (mục cuối), chờ soát lại. Số trong ví dụ là số giả. "NCC" là xưởng giao hàng cho mình, sau này là nơi bán nguyên liệu.
 
 ## 1. Việc gì làm đổi nợ NCC
 
@@ -11,7 +11,8 @@
 | Nhập lô, chọn NCC | Tăng: số lượng × giá lô |
 | Giao thẳng từ xưởng cho khách (kho bước 2) | Tăng như nhập lô |
 | Nhận hàng của sản phẩm chưa bật kho | Tăng, ghi tay số tiền và ghi chú. **Sau này nguyên liệu cũng đi đường này** |
-| Trả hàng cho xưởng | Giảm: số lượng × giá đúng lô đó |
+| Trả hàng cho xưởng | Giảm: số lượng × giá đúng lô đó. Không trả quá số xưởng đã giao |
+| Xưởng giao thẳng nhầm sang sản phẩm chưa theo dõi kho | Hiện "chờ giá"; chủ điền giá thì tăng: số lượng × giá đó |
 | Sửa giá lô, bỏ lần nhập | Tự chỉnh theo phần chênh |
 | Trả tiền NCC; NCC hoàn tiền lại | Giảm; tăng |
 | NCC bớt tiền, tính thêm | Điều chỉnh, bắt buộc lý do |
@@ -46,9 +47,10 @@ Mỗi NCC có một **ngày bắt đầu** và một số **nợ đầu kỳ**: 
 
 ## 4. Bảng, quyền, nguyên liệu sau này
 
-**Hai bảng mới**, sao lưu từ 36 lên 38 bảng:
+**Ba bảng mới**, sao lưu từ 36 lên 39 bảng:
 - **Nhà cung cấp:** tên, số điện thoại (không bắt buộc), ngày bắt đầu, đang dùng hay ẩn.
 - **Sổ NCC:** mỗi việc ở mục 1 là một dòng: NCC, ngày, loại, số tiền cộng hoặc trừ, lô nếu có, tiền mặt hay chuyển khoản, ghi chú, người ghi.
+- **Hàng giao nhầm chờ giá** (23/12/2026): hàng xưởng giao thẳng nhưng là sản phẩm chưa theo dõi kho: dòng đơn, sản phẩm, số lượng, các lần điền giá.
 
 Bảng lô thêm một ô "NCC". Dòng nợ do máy chủ ghi **cùng lúc** với lần nhập, trả hàng hay sửa giá: được cả hai hoặc không gì cả.
 
@@ -109,7 +111,19 @@ Quy tắc "nợ NCC = tổng các dòng trong sổ NCC" đã ghi vào `docs/quy-
 - **Sổ của từng NCC** xếp mới nhất ở trên; số dư sau mỗi dòng do máy chủ cộng theo ngày, rồi theo thứ tự ghi. Dòng bỏ và dòng gốc đều còn, gạch ngang.
 - **Ghi thêm** có sáu việc: mua hàng không qua kho, tăng nợ, giảm nợ, NCC trả lại tiền, nợ đầu kỳ, đầu kỳ đang trả trước. Hai việc cuối chỉ hiện khi NCC chưa có nợ đầu kỳ còn hiệu lực.
 - **Trả nhiều hơn số nợ** vẫn ghi được; app báo trước phần dư thành tiền trả trước.
-- **Nghi trùng:** cùng NCC, cùng ngày, cùng số tiền thì máy chủ hỏi lại.
+- **Nghi trùng:** cùng NCC, cùng loại, cùng ngày, cùng số tiền thì máy chủ hỏi lại, kể cả mua hàng không qua kho và điều chỉnh.
 - **Đối chiếu tuần:** "Trả NCC" đã trừ tiền NCC trả lại, nên có thể là tiền vào. Bỏ một dòng trả tiền của tuần đã đối chiếu thì app báo số tuần đó đã thay đổi.
 - **Chưa có ở N3:** ô chọn NCC khi nhập lô (đi cùng màn hình kho); đổi tên, số điện thoại, ẩn NCC (máy chủ làm được, chưa có nút).
 - **Khi đưa lên:** chạy migration trước, app sau.
+
+## Sửa sau khi Codex soát (23/12/2026, chờ soát lại)
+
+1. **Trả xưởng không quá số đã nhận.** Hàng dư do đếm kho không phải hàng xưởng giao, nên không trả cho xưởng được. Ví dụ: nhập 10, đếm được 12 thì chỉ trả tối đa 10. Muốn bỏ lần nhập mà đã trả một phần thì bỏ lần trả trước.
+2. **Lô giao thẳng chỉ dùng cho đúng dòng đơn của nó**, kể cả khi đơn có dòng khác cùng sản phẩm lấy từ kho.
+3. **Giao nhầm sang sản phẩm chưa theo dõi kho** không còn mất nợ. Ví dụ: giao thẳng 4 kg giá 400.000, thật ra 1 kg là hàng khác. Nợ hiện 1.200.000 và "1 kg chờ giá"; điền 300.000 thì nợ thành 1.500.000. Xưởng không tính tiền thì điền 0. Sửa giá phải có lý do. Sản phẩm **đang** theo dõi kho thì vẫn là lô chờ giá như cũ.
+4. **Mua hàng không qua kho, tăng nợ, giảm nợ** cũng qua chốt nghi trùng.
+5. **Trả tiền theo số nợ đã cũ thì không ghi.** Màn hình đọc số nợ và sổ trong một lần. App gửi kèm số nợ đang hiện; máy chủ thấy khác thì từ chối, app hiện số mới, giữ nội dung đang nhập, anh xem lại rồi bấm Lưu lần nữa.
+6. **Đối chiếu tuần** báo khớp hay lệch theo số máy chủ vừa lưu. Danh sách các lần trả và hai tổng "Trả NCC" cùng một lần đọc.
+7. **App mở qua nửa đêm** thì ngày mặc định và ngày muộn nhất là ngày mới, cả ở Nhập đơn.
+8. **`sao_luu.py xuat`** đọc mọi bảng trong một lần, như sao lưu tự động.
+9. Ô nhập của màn NCC không còn trùng mã với ô "Thêm khách mới".

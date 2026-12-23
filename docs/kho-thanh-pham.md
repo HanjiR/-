@@ -72,7 +72,7 @@ Lúc nhập đơn và lúc bấm giao: một dòng vàng "Còn bán được 5 k
 
 | Bước | Làm | Bài thử chính |
 |---|---|---|
-| 1 | Bảng, quyền, sao lưu (31 lên 36 bảng, thêm 2 bảng NCC là 38); nhập lô, tồn đầu, kiểm đếm, xuất khác, vay và trả, trả xưởng, chuyển loại | Tồn = tổng biến động; không sửa, xóa được; thiếu lý do bị từ chối; bán hàng không thấy giá vốn |
+| 1 | Bảng, quyền, sao lưu (31 lên 36 bảng, thêm 3 bảng NCC là 39); nhập lô, tồn đầu, kiểm đếm, xuất khác, vay và trả, trả xưởng, chuyển loại | Tồn = tổng biến động; không sửa, xóa được; thiếu lý do bị từ chối; bán hàng không thấy giá vốn |
 | 2 | Ba chỗ gắn ở mục 1; giao thẳng từ xưởng | Từng dòng của bảng mục 1; bấm giao hai lần, hai người giao cùng lúc; đơn cũ không trừ; **chạy cùng một chuỗi việc có kho và không kho: nợ, thu, lãi giống từng đồng** |
 | 3 | Bản mẫu bấm thử, rồi màn Kho với ba số tồn; nhắc đơn chưa bấm giao trước khi đếm | Điện thoại 390px; bấm Lưu hai lần chỉ ghi một dòng |
 | 4 | Báo cáo, cảnh báo thiếu hàng theo số còn bán được | Tồn cuối kỳ này = tồn đầu kỳ sau; tổng các ngày = tháng |
@@ -105,9 +105,9 @@ Mỗi bước dừng cho anh kiểm, chỉ dùng dữ liệu giả trên máy ch
 - **Dư lúc đếm mà chưa có lô nào** thì thành một lô chưa có giá vốn.
 - **Giá lô sửa được**, có lý do, giữ lại giá cũ; không đụng giá vốn trên đơn.
 - **Đơn vị của sản phẩm đã bật kho thì khóa.** Đây là chốt duy nhất thêm vào bảng cũ (bảng sản phẩm).
-- **Trả xưởng:** chỉ lô tồn đầu hoặc lô nhập; không quá số đã nhận còn lại của lô. Lô đó sổ đang ghi đã xuất cho việc khác thì việc kia tự chuyển sang lô khác, vì hàng trả đi thật là của lô này. Hàng vay thì dùng "trả hàng vay".
+- **Trả xưởng:** chỉ lô tồn đầu hoặc lô nhập; không quá số xưởng đã giao trừ số đã trả (`HH86_STOCK_LOT_RECEIVED`). Hàng dư do đếm kho cộng vào lô để có giá vốn, nhưng không tính là hàng xưởng giao (sửa 23/12/2026). Lô đó sổ đang ghi đã xuất cho việc khác thì việc kia tự chuyển sang lô khác, vì hàng trả đi thật là của lô này. Hàng vay thì dùng "trả hàng vay".
 - **Chuyển loại:** hai loại phải cùng đơn vị (kg sang kg) và đều đã bật kho; không chuyển quá số đang có, vì phần thiếu không có giá vốn để đi theo.
-- **Lô nhập đã trả xưởng hoặc chuyển loại** thì muốn bỏ lần nhập phải bỏ lần kia trước, nếu số còn lại không đủ.
+- **Lô nhập đã trả xưởng hoặc chuyển loại** thì muốn bỏ lần nhập phải bỏ lần kia trước, nếu số còn lại không đủ. Đã trả xưởng một phần thì luôn phải bỏ lần trả trước, kể cả khi đếm kho làm lô có dư.
 - **Danh sách lý do biến động nằm ở một chỗ** (`private.stock_kinds`). Thêm một loại xuất khác chỉ cần một dòng.
 - **`xoa_ban_thu.sql` giữ nguyên bản chủ đã duyệt.** Trên bản đã có bảng kho nó tự dừng, không xóa gì. Vì vậy trên bản thử phải xóa và nhập thử sổ **trước** khi thêm bảng kho.
 
@@ -122,7 +122,8 @@ Mỗi bước dừng cho anh kiểm, chỉ dùng dữ liệu giả trên máy ch
   - **Hàng hỏng ghi cho lần đưa về đó** chỉ trừ khi trả lời Có (cộng hàng về, rồi trừ phần hỏng). Chưa trả lời hoặc Không thì tồn giữ đúng số đếm. Hàng đã ở trong kho lúc đếm, sau đó mới bỏ vì hỏng, thì ghi ở "Xuất khác: hỏng".
   - Không hỏi khi: hủy vì hàng chưa đi (hàng vẫn ở kho lúc đếm), giao thẳng từ xưởng, hoặc chưa đếm lần nào từ lúc giao.
   - Phần máy chủ đã xong; màn hình làm ở bước 3.
-- **Giao thẳng mà xưởng giao thiếu, ghi sai:** sửa luôn số nhận của lô đó, tồn trong kho không đổi. Xưởng giao nhầm sang sản phẩm khác thì thành một lô riêng chưa có giá, chờ điền giá.
+- **Giao thẳng mà xưởng giao thiếu, ghi sai:** sửa luôn số nhận của lô đó, tồn trong kho không đổi. Xưởng giao nhầm sang sản phẩm khác thì thành một lô riêng chưa có giá, chờ điền giá. Sản phẩm kia **chưa theo dõi kho** thì kho không ghi, nhưng sổ NCC hiện "chờ giá" để không mất nợ (23/12/2026, `docs/cong-no-ncc.md`).
+- **Đơn có hai dòng cùng sản phẩm, một dòng giao thẳng, một dòng lấy kho:** lô giao thẳng chỉ cho đúng dòng của nó. Kho hết hàng thì dòng kia ghi thiếu, chờ nhập bù (sửa 23/12/2026).
 - **Giao thẳng rồi "Đưa về chưa giao":** hàng thành hàng trong kho bình thường. Hàng chưa từng tới thì bỏ lần nhập đó.
 - **Giao thẳng tính cho cả dòng đơn.** Một dòng nửa lấy ở xưởng, nửa lấy trong kho thì tách thành hai dòng.
 - **Hàng về nhiều hơn số kho đã xuất** thì chỉ cộng lại bằng số đã xuất.

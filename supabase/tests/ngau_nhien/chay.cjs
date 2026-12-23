@@ -725,6 +725,7 @@ if (process.argv[2] === "worker") {
     Object.entries(all.errs).forEach(([k, e]) => console.log(`- LỖI LẠ [${e.n}] ${k} · ví dụ: ${e.op}`));
     // Một luồng chết giữa chừng thì không được báo là sạch.
     if (all.seqs !== Number(n) * dbs.length) { console.error(`KHÔNG ĐỦ CHUỖI: chạy được ${all.seqs}/${Number(n) * dbs.length}`); process.exit(1); }
-    process.exit(0);
+    // 23/12/2026: có vi phạm hoặc lỗi lạ thì mã thoát khác 0, để vòng lặp chạy nhiều lượt không tưởng nhầm là sạch.
+    process.exit(Object.keys(all.sigs).length || Object.keys(all.errs).length ? 3 : 0);
   });
 }
