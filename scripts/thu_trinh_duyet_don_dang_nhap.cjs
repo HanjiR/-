@@ -1,6 +1,7 @@
 // Bộ thử "Đơn đang nhập khi số liệu nền đổi, và các lỗi Codex soát a073733..dbd7a88" (23/12/2026). App THẬT, máy chủ giả, dữ liệu giả (mock_bo_cuc.cjs).
 // L1: khoản trả ngay gửi đi đúng số đang hiện; tổng đổi vì số liệu nền thì báo và chưa gửi.
 // L2: giá vốn trong đơn đang nhập theo số mới, chỉ dòng chủ tự sửa mới gửi giá vốn riêng.
+// G1, G2 (Codex dbd7a88..06f4f03): giá vốn chủ sửa, ghi chú so với số máy chủ VỪA ĐIỀN cho đúng dòng, không so với số app đang có.
 // L3: đọc số liệu hỏng không xóa, không nối "thử lại" vào lời báo chưa rõ của lần ghi (Chi phí tháng, Đối chiếu tuần).
 // L4: đối chiếu số dư chưa rõ thì khóa nút tới khi tải lại xong.
 // L5: lần ghi khác xong thì nút Lưu đơn mở lại đúng trạng thái.
@@ -21,13 +22,16 @@ const caiDat = async pg => { await sang(pg, "report"); await pg.click('[data-go=
 const CO = [[1440, 900], [390, 844]], KH = "c3", SKU = "SP01", GIA = 100000;
 // Máy chủ giả có nhớ: đổi cài đặt, giá vốn thì ghi thật vào T rồi mới trả lời (cd: "504" là mất phản hồi sau khi đã ghi). Đơn mới: máy chủ tự tính
 // tổng theo tỉ lệ đang có trên máy chủ, như bản thật. tuy.giu: giữ lượt tải lại đầu tiên sau lần ghi cài đặt tới khi mở khóa.
+// Giá vốn máy chủ tự điền cho dòng mới: giá vốn riêng của khách (T.rieng, mẫu) trước, rồi giá vốn sản phẩm mới nhất.
+const dien = (T, cid, sku) => { const m = T.rieng && T.rieng[cid + ":" + sku], pc = T.product_costs.filter(x => x.sku === sku).pop(); return m ? { unit_cost: m[0], note: m[1] } : pc ? { unit_cost: pc.cost, note: null } : {}; };
 async function moMay(browser, w, h, tuy = {}) {
-  const gui = []; let chan = false, dong = [], don = null;
+  const gui = []; let chan = false, dong = [], don = null, von = [];
   const pg = await mo(browser, PORT, w, h, { role: tuy.role, truoc: T => {
       Object.assign(T.settings[0] || T.settings, { default_surcharge_bp: tuy.bp === undefined ? 0 : tuy.bp }); T.customers.forEach(c => { c.surcharge_bp = null; });
       T.group_prices.forEach(x => { if (x.sku === SKU) x.price = GIA; }); T.product_costs.forEach(x => { if (x.sku === SKU) x.cost = 60000; });
       if (tuy.truoc) tuy.truoc(T); },
-    nut: async (bang, pt, x) => {
+    nut: async (bang, pt, x, q) => {
+      if (pt === "GET" && bang === "order_line_costs" && q.get("order_line_id")) { if (tuy.docVon) { const r = await tuy.docVon(); if (r) return r; } return { status: 200, json: von.filter(r => q.get("order_line_id").includes(r.order_line_id)) }; }
       if (pt === "GET") { if (chan && bang === "contacts") { chan = false; await tuy.giu.p; } return null; }
       if (tuy.nut) { const r = await tuy.nut(bang, pt, x, gui); if (r) return r; }
       if (bang === "settings" && pt === "PATCH") { Object.assign(pg.T.settings[0] || pg.T.settings, x); chan = !!tuy.giu; return tuy.cd === "504" ? { status: 504 } : { status: 200, json: { id: 1 } }; }
@@ -35,9 +39,10 @@ async function moMay(browser, w, h, tuy = {}) {
       if (!/^(orders|order_lines|order_line_costs|order_expenses|payments)$/.test(bang) || (pt !== "POST" && pt !== "PATCH")) return null;
       gui.push([bang, pt, x]);
       if (bang === "orders" && pt === "POST") { don = x; return { status: 201, json: { order_no: 999 } }; }
-      if (bang === "order_lines") { dong = x; return { status: 201, json: x.map(r => ({ id: r.id })) }; }
+      if (bang === "order_lines") { dong = x; von = x.map((r, i) => Object.assign({ id: i + 1, order_line_id: r.id }, dien(pg.T, don.customer_id, r.sku))).filter(r => r.unit_cost !== undefined); pg.von = von; if (tuy.sauDong) await tuy.sauDong(pg); return { status: 201, json: x.map(r => ({ id: r.id })) }; }
       if (bang === "orders") { const hang = dong.reduce((s, r) => s + r.qty_ordered * r.unit_price, 0) - (don.discount_total || 0), bp = don.surcharge_bp !== undefined ? don.surcharge_bp : (pg.T.settings[0] || pg.T.settings).default_surcharge_bp;
         return { status: 200, json: { order_no: 999, grand_total: hang + Math.round(hang * bp / 10000) } }; }
+      if (bang === "order_line_costs") x.forEach(r => von.push(Object.assign({ id: von.length + 1 }, r)));
       if (bang === "payments") return { status: 201, json: { status: "confirmed" } };
       return { status: 201, json: Array.isArray(x) ? x.map((r, i) => ({ id: i + 1 })) : { id: "mau-1" } };
     } });
@@ -205,6 +210,29 @@ BAI.L8 = async browser => {
   await thu("L8 hỏi lại", async () => {   // quay lại rồi hỏi lại: lại khóa đủ thời gian, đồng hồ lần trước không mở sớm
     const pg = await moMay(browser, 1440, 900, {}); await nhap(pg); await pg.fill("#exp-amount", "12000"); await pg.click("#save-order"); await pg.waitForTimeout(400); await pg.click("#exp-ask-no"); await pg.click("#save-order"); await pg.waitForTimeout(300);
     ok("L8 hỏi lại: nút vẫn đang khóa", await pg.isDisabled("#exp-ask-yes")); await pg.waitForTimeout(500); ok("L8 hỏi lại: rồi tự mở", await pg.isEnabled("#exp-ask-yes")); await pg.close();
+  });
+};
+
+const vonLuu = pg => { const r = pg.von.filter(x => x.order_line_id === pg.cua("order_lines")[0][0].id).pop(); return r && [r.unit_cost, r.note]; };   // giá vốn cuối cùng của dòng đầu trên máy chủ giả
+BAI.G1 = async browser => {
+  for (const [w, h] of CO) await thu(`G1 ${w}`, async () => {   // đúng ca Codex: chỉ sửa ghi chú, đổi giá vốn 70.000 (504), lưu trước khi tải lại xong
+    const giu = khoa(), pg = await moMay(browser, w, h, { cd: "504", giu }); await nhap(pg); await pg.click('[data-ctoggle="0"]'); await go(pg, '[data-cnote="0"]', "Nguyên liệu mẫu"); await doiGiaVon(pg, 70000); await pg.waitForTimeout(300); await sang(pg, "order");
+    await pg.click("#save-order"); await pg.waitForTimeout(500); giu.mo(); await pg.waitForSelector("#saved:not([hidden])"); ok(`G1 ${w}: ghi chú được lưu với giá vốn máy chủ điền 70.000`, String(vonLuu(pg)) === "70000,Nguyên liệu mẫu", vonLuu(pg)); ok(`G1 ${w}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+  await thu("G1 đọc lại hỏng", async () => {
+    for (const [ten, r] of [["504", { status: 504 }], ["403", { status: 403, json: { code: "42501", message: "permission denied", details: null, hint: null } }], ["sai kiểu", { status: 200, json: null }]]) {
+      const pg = await moMay(browser, 1440, 900, { docVon: () => r.json === null ? { status: 200, json: { a: 1 } } : r }); await nhap(pg); await pg.click('[data-ctoggle="0"]'); await go(pg, '[data-cost="0"]', "65000"); await pg.click("#save-order"); await pg.waitForSelector("#save-error:not([hidden])", { timeout: 20000 }); const d = await pg.locator("#save-error").innerText();
+      ok(`G1 đọc lại hỏng ${ten}: dừng ở bước giá vốn, đơn chưa xác nhận, nói rõ đã ghi gì`, !pg.cua("order_line_costs").length && !pg.gui.some(g => g[1] === "PATCH") && /Đã ghi: tạo đơn; dòng đơn/.test(d) && /Chưa ghi được bước "giá vốn": không đọc lại được giá vốn/.test(d) && !/thử lại|Chưa rõ/i.test(d) && await pg.isDisabled("#save-order"), d); await pg.close(); }
+  });
+  await thu("G1 không sửa gì", async () => { let doc = 0; const pg = await moMay(browser, 1440, 900, { docVon: () => { doc++; return null; } }); await nhap(pg); await luuXong(pg); ok("G1: không sửa giá vốn thì không đọc thêm, không ghi thêm", !doc && !pg.cua("order_line_costs").length, doc); await pg.close(); });
+};
+BAI.G2 = async browser => {
+  for (const [w, h] of CO) for (const chu of [false, true]) await thu(`G2 ${w} ${chu}`, async () => {   // đúng ca Codex: chủ sửa 65.000, máy chủ điền 60.000, trong lúc chờ giá vốn mặc định thành 65.000 và app tải được số mới
+    // Lần ghi cài đặt trước đó còn treo: phản hồi về lúc đơn vừa thêm dòng nên app tải lại đúng giữa hai bước lưu.
+    const cho = khoa(), pg = await moMay(browser, w, h, { sauDong: async pg => { pg.T.product_costs.push({ id: 990, sku: SKU, cost: 65000, effective_from: today }); cho.mo(); await pg.waitForTimeout(900); },
+      nut: async (bang, pt) => { if (bang === "settings" && pt === "PATCH") { await cho.p; return { status: 200, json: { id: 1 } }; } return null; } });
+    await nhap(pg); await pg.click('[data-ctoggle="0"]'); await go(pg, '[data-cost="0"]', "65000"); if (chu) await go(pg, '[data-cnote="0"]', "Ghi chú mẫu"); await doiTiLe(pg, 0); await pg.waitForTimeout(100); await sang(pg, "order"); await pg.click("#save-order");
+    await pg.waitForSelector("#saved:not([hidden])"); ok(`G2 ${w} ${chu}: giá vốn chủ sửa 65.000 được ghi`, String(vonLuu(pg)) === "65000," + (chu ? "Ghi chú mẫu" : ""), vonLuu(pg)); await pg.close();
   });
 };
 

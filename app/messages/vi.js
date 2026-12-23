@@ -122,6 +122,7 @@ window.HH86_MESSAGES = {
   "order.saved.newOrder": "Nhập đơn khác",
   "order.saved.backToCustomers": "Về danh sách khách",
   "order.saveFailed": "Chưa lưu được đơn: {reason}",
+  "error.HH86_COST_UNREAD": "không đọc lại được giá vốn máy chủ vừa điền, nên chưa ghi giá vốn hay ghi chú bạn sửa.",
   "order.totalMoved": "Tỉ lệ khoản thu thêm vừa đổi từ {from}% thành {to}% trong lúc đang nhập đơn: tổng phải thu từ {was} thành {now}. Chưa lưu gì. Xem lại rồi bấm Lưu đơn lần nữa.",
   "order.partialNo": "Đơn #{no}:",
   "order.partialDraft": "Đơn chưa xác nhận xong thì vẫn ở trạng thái Nháp; báo chủ kiểm tra.",

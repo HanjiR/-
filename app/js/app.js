@@ -4651,6 +4651,21 @@
   function orderFormLock(on) {
     document.querySelectorAll("#screen-order .block").forEach(b => { if (on) b.setAttribute("inert", ""); else b.removeAttribute("inert"); });
   }
+  // Giá vốn máy chủ vừa tự điền cho các dòng đơn: Map mã dòng -> { cost, note }. Dòng của sản phẩm chưa có giá vốn thì không có. Đọc không được,
+  // hoặc kết quả sai kiểu, thì dừng (chắc chắn chưa ghi gì ở bước này), không đoán.
+  async function costsFilled(ids) {
+    const hong = () => Object.assign(new Error("HH86_COST_UNREAD"), { hh86Step: t("step.costs") });
+    let rows;
+    try { rows = await must(sb.from("order_line_costs").select("id, order_line_id, unit_cost, note").in("order_line_id", ids).order("id")); }
+    catch (er) { if (er instanceof StaleSession) throw er; throw hong(); }
+    const out = new Map();
+    if (!Array.isArray(rows)) throw hong();
+    rows.filter(r => r && ids.includes(r.order_line_id)).forEach(r => {
+      if (!Number.isSafeInteger(r.unit_cost)) throw hong();
+      out.set(r.order_line_id, { cost: r.unit_cost, note: (r.note || "").trim() || null });
+    });
+    return out;
+  }
   async function saveOrder() {
     const live = state.order, c = findCustomer(live.customerId);
     if (!c || !live.lines.some(l => l.qty > 0) || state.busy || live.locked) return;
@@ -4711,15 +4726,16 @@
         await step(w, t("step.dupOk"), sb.from("orders").update({ dup_ok: true }).eq("id", id).select("id").single());
         await step(w, t("step.orderLines"), sb.from("order_lines").insert(lineRows).select("id"));
       }
-      // Chủ: máy chủ đã tự điền giá vốn (riêng của khách hoặc của sản phẩm). Chỉ dòng chủ TỰ SỬA giá vốn hoặc ghi chú mới ghi thêm. Không bao giờ ghi
-      // vì số app tự điền khác số vừa tải về: dòng ghi thêm thành giá vốn riêng của khách, sai cả các đơn sau (Codex a073733..dbd7a88 lỗi 2).
-      if (isOwner()) {
-        const costRows = lines.map((l, i) => {
-          if (!l.costTouched && !l.noteTouched) return null;
-          const auto = L.costFor(D, c, l.sku), note = (l.costNote || "").trim();
-          if (l.cost === null || l.cost === undefined) return null;
-          if (l.cost === auto.cost && note === (auto.costNote || "")) return null;
-          return { order_line_id: lineIds[i], unit_cost: l.cost, note: note || null };
+      // Chủ: máy chủ đã tự điền giá vốn (riêng của khách hoặc của sản phẩm). Chỉ dòng chủ TỰ SỬA giá vốn hoặc ghi chú mới ghi thêm: dòng ghi thêm
+      // thành giá vốn riêng của khách, sai cả các đơn sau (Codex a073733..dbd7a88 lỗi 2). So với số máy chủ VỪA ĐIỀN cho đúng dòng đó, đọc lại từ
+      // máy chủ, không so với số app đang có: số đó có thể cũ hơn hoặc mới hơn (Codex dbd7a88..06f4f03 lỗi 1, 2).
+      const mine = isOwner() ? lines.map((l, i) => ({ l, id: lineIds[i] })).filter(x => x.l.costTouched || x.l.noteTouched) : [];
+      if (mine.length) {
+        const auto = await costsFilled(mine.map(x => x.id));
+        const costRows = mine.map(({ l, id: lid }) => {
+          const a = auto.get(lid), note = (l.costNote || "").trim() || null;
+          if (l.costTouched && l.cost !== null && l.cost !== undefined && !(a && a.cost === l.cost)) return { order_line_id: lid, unit_cost: l.cost, note };
+          return a && l.noteTouched && note !== a.note ? { order_line_id: lid, unit_cost: a.cost, note } : null;   // chỉ ghi chú: giữ đúng giá vốn máy chủ điền
         }).filter(Boolean);
         if (costRows.length) await step(w, t("step.costs"), sb.from("order_line_costs").insert(costRows).select("id"));
       }
