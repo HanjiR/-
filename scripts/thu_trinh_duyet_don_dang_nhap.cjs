@@ -4,6 +4,7 @@
 // L3: đọc số liệu hỏng không xóa, không nối "thử lại" vào lời báo chưa rõ của lần ghi (Chi phí tháng, Đối chiếu tuần).
 // L4: đối chiếu số dư chưa rõ thì khóa nút tới khi tải lại xong.
 // L5: lần ghi khác xong thì nút Lưu đơn mở lại đúng trạng thái.
+// L7: số tiền vượt mức số nguyên giữ đúng được thì báo tại ô, không tính, không gửi.
 // Chạy: node scripts/thu_trinh_duyet_don_dang_nhap.cjs · chỉ một mục: HH86_MUC=L2 · chạy trên bản khác: HH86_APP=<thư mục app>
 const { chromium } = require("playwright");
 const { taoMay, mo, today } = require("./mock_bo_cuc.cjs");
@@ -172,6 +173,23 @@ BAI.L5 = async browser => {
     ok(`L5 ${w} ${kieu}: xong lần nhắc thì nút Lưu đơn mở lại, không phải sửa ô nào`, await pg.isEnabled("#save-order")); await luuXong(pg); ok(`L5 ${w} ${kieu}: lưu được đơn`, pg.cua("orders").length === 1); await pg.close();
   });
   await thu("L5 đơn trống", async () => { const pg = await moMay(browser, 1440, 900, {}); await sang(pg, "order"); await sang(pg, "today"); await pg.locator("#today-list [data-remind]").first().click(); await pg.waitForTimeout(500); await sang(pg, "order"); ok("L5: đơn trống thì nút Lưu vẫn khóa", await pg.isDisabled("#save-order")); await pg.close(); });
+};
+
+BAI.L7 = async browser => {
+  const LON = "9007199254740993", CHAM = "9.007.199.254.740.993", dan = (pg, o, c) => pg.evaluate(([x, y]) => { const e = document.querySelector(x); e.focus(); e.select(); document.execCommand("insertText", false, y); }, [o, c]);
+  const bao = (pg, o) => pg.$eval(o, e => { const n = e.nextElementSibling; return n && n.hasAttribute("data-money-err") ? n.textContent : ""; });
+  for (const [w, h] of CO) await thu(`L7 ${w} nhập đơn`, async () => {
+    const pg = await moMay(browser, w, h, {}); await nhap(pg); await pg.click('[data-ctoggle="0"]'); await pg.check("#paid-now"); await pg.click('#paid-method [data-pm="cash"]'); await pg.selectOption("#shipping-payer", "shop");
+    for (const o of ["#exp-amount", '[data-price="0"]', '[data-cost="0"]', "#order-discount", "#paid-amount", "#shipping-cost"]) { const l0 = await lai(pg), cu = await hien(pg, o); await dan(pg, o, LON); await pg.waitForTimeout(100);
+      ok(`L7 ${w} ${o}: giữ nguyên số đã dán, báo quá lớn, không tính vào lãi`, await hien(pg, o) === CHAM && /quá lớn/.test(await bao(pg, o)) && await lai(pg) === l0, [await hien(pg, o), await bao(pg, o), await lai(pg)]);
+      await pg.click("#save-order"); await pg.waitForTimeout(150); ok(`L7 ${w} ${o}: bấm Lưu thì không hỏi, không gửi gì`, !pg.gui.length && await pg.isHidden("#exp-ask")); await dan(pg, o, cu.replace(/\./g, "") || "0"); if (!cu) await pg.fill(o, ""); await pg.keyboard.press("Tab"); await pg.waitForTimeout(100); }
+    await dan(pg, "#exp-amount", LON); await pg.keyboard.press("End"); await pg.keyboard.press("Backspace"); ok(`L7 ${w}: xóa bớt một chữ số thì chấm lại, hết báo`, await hien(pg, "#exp-amount") === "900.719.925.474.099" && await bao(pg, "#exp-amount") === "", await hien(pg, "#exp-amount"));
+    await dan(pg, "#exp-amount", "9007199254740991"); ok(`L7 ${w}: số lớn nhất còn đúng thì vẫn nhận`, await bao(pg, "#exp-amount") === "" && await pg.$eval("#exp-amount", e => e.value) === "9007199254740991"); ok(`L7 ${w}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+  await thu("L7 khách trả", async () => {
+    const pg = await moMay(browser, 1440, 900, {}); await sang(pg, "customers"); await pg.click('li.card[data-id="c1"]'); await pg.click('#sheet [data-pay="c1"]'); await dan(pg, "#pay-amount", LON); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save"); await pg.waitForTimeout(300);
+    ok("L7 ô Khách đã trả: báo quá lớn, không gửi", /quá lớn/.test(await bao(pg, "#pay-amount")) && !pg.cua("payments").length, [await bao(pg, "#pay-amount"), pg.cua("payments")]); await pg.close();
+  });
 };
 
 (async () => {

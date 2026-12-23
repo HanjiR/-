@@ -152,6 +152,8 @@
   // Mọi chỗ GHI tiền phải gọi moneyStop(khung chứa ô) trước; mọi chỗ đọc ô tiền vào bộ nhớ phải bỏ qua ô đang sai (moneyBad).
   const nativeValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
   const soNguyen = raw => /^-?\d+$/.test(raw);
+  // Quá số nguyên máy tính giữ đúng được (khoảng 9 triệu tỉ): đọc ra sẽ lệch, nên coi là ô sai, .value là "" (Codex a073733..dbd7a88 lỗi 7).
+  const moneyBig = raw => soNguyen(raw) && !Number.isSafeInteger(Number(raw));
   function moneyRaw(text) {
     const s = text.trim();
     if (soNguyen(s)) return s;
@@ -168,7 +170,7 @@
   function moneyBad(el) {
     if (!el || !el.dataset.money) return false;
     const text = nativeValue.get.call(el).trim(), raw = moneyRaw(text);
-    return text !== "" && (!soNguyen(raw) || (el.min !== "" && Number(el.min) >= 0 && Number(raw) < 0));
+    return text !== "" && (!soNguyen(raw) || moneyBig(raw) || (el.min !== "" && Number(el.min) >= 0 && Number(raw) < 0));
   }
   // Màn vẽ lại thì chữ sai vẫn phải còn: nhớ theo đối tượng đang nhập (đơn, dòng hàng, lần mở tấm, ô thêm); đối tượng mới thì ô mới.
   const badText = new WeakMap();   // đối tượng -> { khóa ô: chữ đã dán }
@@ -193,7 +195,8 @@
     if (!bad) { el.removeAttribute("aria-invalid"); return; }
     el.setAttribute("aria-invalid", "true");
     const p = document.createElement("p"); p.className = "error small money-err"; p.setAttribute("role", "alert"); p.dataset.moneyErr = "";
-    p.textContent = t("money.unreadable", { text: nativeValue.get.call(el).trim().slice(0, 40) });
+    const text = nativeValue.get.call(el).trim();
+    p.textContent = t(moneyBig(moneyRaw(text)) ? "money.tooBig" : "money.unreadable", { text: text.slice(0, 40) });
     el.insertAdjacentElement("afterend", p);
   }
   // Trước khi ghi: còn ô tiền sai trong khung này (không tính ô đang ẩn, ô khóa) thì báo tại ô, đưa tới ô đó, trả true để nơi gọi dừng.
@@ -208,7 +211,7 @@
     const first = el.value;
     el.dataset.money = "1"; el.type = "text"; el.autocomplete = "off";
     const see = () => nativeValue.get.call(el), put = v => nativeValue.set.call(el, v);
-    Object.defineProperty(el, "value", { configurable: true, get: () => moneyRaw(see()), set: v => {
+    Object.defineProperty(el, "value", { configurable: true, get: () => { const raw = moneyRaw(see()); return moneyBig(raw) ? "" : raw; }, set: v => {
       put(heldText(...moneyOwner(el)) || moneyDots(v === null || v === undefined ? "" : String(v).trim())); moneyMark(el);
     } });
     el.value = first;
@@ -225,8 +228,9 @@
       const keep = /^delete/.test(type || "") ? { a: sel ? sel[0] : 0, b: sel ? sel[1] : 0, guess: !sel } : cut > at && s.slice(cut) === last.slice(at) ? { a: at, b: at } : { a: 0, b: last.length };
       return Object.assign({ text: last, bad: lastBad }, keep);
     };
-    let lastBad = moneyBad(el);
-    el.addEventListener("beforeinput", () => { was = { text: see(), a: el.selectionStart, b: el.selectionEnd, bad: moneyBad(el) }; }, true);
+    const odd = () => moneyBad(el) && !moneyBig(moneyRaw(see()));   // chữ sai phải sửa tay; số quá lớn thì vẫn gõ, xóa, chấm lại như thường
+    let lastBad = odd();
+    el.addEventListener("beforeinput", () => { was = { text: see(), a: el.selectionStart, b: el.selectionEnd, bad: odd() }; }, true);
     el.addEventListener("input", e => {
       const w = was || before(see(), e.inputType); was = null; sel = null;
       let s = see(), i = el.selectionEnd, raw, strict = true;   // strict: chữ dán hoặc đang sai, không ra số nguyên thì để nguyên
@@ -252,11 +256,11 @@
           if (document.activeElement === el) el.setSelectionRange(j, j);
         }
       }
-      last = see(); lastBad = moneyBad(el);
-      moneyHold(...moneyOwner(el), lastBad ? last : "");
+      last = see(); lastBad = odd();
+      moneyHold(...moneyOwner(el), moneyBad(el) ? last : "");
       moneyMark(el);
     }, true);
-    el.addEventListener("focus", () => { last = see(); lastBad = moneyBad(el); }, true);   // app vừa điền số khác vào ô
+    el.addEventListener("focus", () => { last = see(); lastBad = odd(); }, true);   // app vừa điền số khác vào ô
   }
 
   // Mọi ô tiền trong các màn, tấm vẽ lại bằng innerHTML: gọi ngay sau khi vẽ, trước khi khóa ô hay điền lại số. Ô số lượng, phần trăm, số ngày không nằm ở đây.

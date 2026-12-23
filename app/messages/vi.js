@@ -731,6 +731,7 @@ window.HH86_MESSAGES = {
   "late.what.order": "yêu cầu của đơn #{no}",
   "late.what.approve": "duyệt {what}",
   "late.what.reject": "từ chối {what}",
+  "money.tooBig": "Số \"{text}\" quá lớn, có thể dán nhầm. Kiểm tra lại số tiền.",
   "money.unreadable": "Không đọc được \"{text}\" thành số tiền. Nhập số nguyên đồng, ví dụ 200.000.",
   "adj.dataChangedOnly": "Đơn đã được người khác sửa sau lúc bạn mở ô này. Lần lưu này chưa ghi gì: xem lại đơn theo số mới rồi làm lại.",
   "adj.dataChanged": "Đơn đã được người khác sửa sau lúc bạn mở ô này. App đã tải lại số mới từ máy chủ: hãy xem lại rồi làm lại.",
