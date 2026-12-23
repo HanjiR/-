@@ -1690,6 +1690,7 @@ Việc cần làm:
   - Khoản thu đã xác nhận mà bước tự trừ nợ không chạy, rồi phần trả trước đó bị hoàn hoặc đang chờ hoàn: khách vẫn nợ, không còn trả trước để đối chiếu. Nhìn số hiện tại thì giống hệt ca hợp lệ "chờ hoàn trước, phát sinh nợ sau".
   - Giá vốn của dòng hàng hoàn hỏng sai ngay lúc ghi (tắt chốt rồi thêm dòng). Sửa sau khi ghi thì bắt được.
   - Chi phí tháng ghi thẳng vào tháng đã chốt.
+  - Codex soát `860ca4d..41b0671` (không thấy lỗi mới nặng) nêu thêm ba ca, cũng cần toàn quyền cơ sở dữ liệu, **chưa dựng lại để kiểm**: (a) LAI: giá vốn thứ hai cho cùng một điều chỉnh, đúng dòng và sản phẩm nhưng khác giá; (b) A2: khoản thu chỉ định đơn này bị phân bổ sang đơn khác của cùng khách, tổng vẫn đúng; (c) A1: hai lần trả giống hệt nhau bị nối nhầm vào cùng một dòng khách chịu.
 - (ghi 23/12/2026, **chưa sửa, làm cùng phần kho**) **Chốt hàng về `returned_goods_guard` so với số đang ghi trên đơn, không phải số đã giao của lần đó.** Giao 3, Đưa về chưa giao, sửa đơn thành 9, ghi hàng về 7: máy chủ cho ghi. Tự kiểm báo A5 khi gặp.
 - (ghi 23/12/2026, **chưa làm**) **Tính lại lãi tháng độc lập rồi so với hàm của máy chủ.** Không vừa giới hạn thời gian của `hh86_tu_kiem()`; cần hàm riêng, gọi riêng, mỗi đêm một tháng.
 - (ghi 23/12/2026, **chưa làm**) **Tự kiểm gần chạm giới hạn thời gian khi có khoảng 13.000 đơn.** Khi email báo quá giờ, tách hàm thành hai lần gọi.
@@ -2144,3 +2145,4 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
   - Bộ ngẫu nhiên (R21, tự kiểm sau mỗi bước): **160 chuỗi, 2.223 bước, không báo nhầm**. Bộ này không có chi phí tháng, chốt tháng, giá vốn, đơn nháp chiết khấu lớn; các ca đó thử riêng.
   - Nhập sổ 141/141. Khôi phục 4/4. Phiếu 186/186. Mã lần ghi 86/86. 27 tệp SQL cũ cho kết quả giống hệt với hàm cũ và mới, và tự kiểm ở cuối từng tệp cũng giống hệt.
   - Tốc độ (máy tạm): 0,9 giây với 3.519 đơn; 4,3 giây với 13.509 đơn.
+- **23/12/2026: chủ duyệt lên bản thử** ("Duyệt lên bản thử"), chỉ `20261223100000_tu_kiem.sql` ở `41b0671`. **Chưa áp:** khóa quản lý Supabase đang lưu trong ô bí mật là khóa bản chính, bản thử trả 403. Chờ chủ đặt khóa bản thử. Bản chính xin duyệt riêng.
