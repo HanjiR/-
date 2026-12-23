@@ -23,7 +23,7 @@ const BODY = JSON.stringify({
   totals: TOTALS,
 });
 
-const MA_TK = ["A1", "A2", "A4", "A5", "A8", "A11", "A12"];
+const MA_TK = ["A1", "A2", "A4", "A5", "A8", "A11", "A12", "LAI"];
 // Kết quả tự kiểm giả: sua = { A1: 3 } là A1 có 3 lỗi, { A5: null } là A5 không kiểm được.
 const tuKiem = (sua = {}, chung) => { const dieu = Object.fromEntries(MA_TK.map(m => { const n = m in sua ? sua[m] : 0;
   return [m, { ket_qua: n === null ? "khong_kiem_duoc" : n ? "khong_dat" : "dat", so_loi: n }]; }));
@@ -162,6 +162,9 @@ for (const ma of ["HH86_KHACH_NGUYEN_VAN_GIA", "HH86_NOT_ALLOWED_KHACH_GIA", "HH
   const r1 = run(priv, tk(loi)), r2 = run(priv, url => /xuat$/.test(url) ? loi() : null);
   ok(`Mã lạ ${ma}: không in ra email, nhật ký, báo lỗi; vẫn giữ P0001`, !/HH86_[A-Z]/.test(r1.mails.map(m => m.body).join() + r1.logs.join() + r2.err) && /P0001/.test(r1.mails[0]?.body || "") && /P0001/.test(r2.err || ""), [r1.mails, r2.err]);
 }
+{ const r = run(priv, tk(() => ({ code: 200, text: tuKiem({ LAI: 2 }) })));
+  ok("Số gốc của lãi sai: email nêu đúng tên điều và số lỗi, không gọi là A3", r.mails.length === 1 && /LAI \(Số gốc của lãi tháng\): 2 lỗi/.test(r.mails[0].body) && !/A3/.test(r.mails[0].body), r.mails); }
+ok("Kết quả của máy chủ bản trước (chưa có LAI): không kiểm được, không báo đạt", (r => r.mails.length === 1 && /LAI \(.*\): không kiểm được/.test(r.mails[0].body))(run(priv, tk(() => { const j = JSON.parse(tuKiem()); delete j.dieu.LAI; return { code: 200, text: JSON.stringify(j) }; }))));
 ok("Chưa có hàm: email nói rõ", /máy chủ chưa có hàm hh86_tu_kiem/.test(run(priv, tk(HONG["máy chủ chưa có hàm"])).mails[0]?.body || ""));
 const t3 = run(priv, tk(() => ({ code: 200, text: tuKiem({ A2: 1 }) })), null, { noMail: true });
 ok("Không gửi được email: bản sao lưu vẫn lưu đủ; lỗi chạy nói rõ bản sao lưu đã xong và điều nào sai", XONG(t3) && /BẢN SAO LƯU ĐÃ LƯU XONG/.test(t3.err || "") && /A2 .*: 1 lỗi/.test(t3.err || ""), t3.err);

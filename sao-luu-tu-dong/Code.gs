@@ -160,10 +160,11 @@ function saoLuuHangNgay() {
 }
 
 // ---------- Tự kiểm sau khi sao lưu (phiên bản 4, 23/12/2026) ----------
-// Tên các điều theo docs/quy-tac-so-lieu.md mục A. Phải đủ đúng các điều này thì kết quả mới được tin.
+// Tên các điều theo docs/quy-tac-so-lieu.md mục A, thêm LAI. Phải đủ đúng các điều này thì kết quả mới được tin.
 var DIEU_TU_KIEM = {
   A1: 'Công nợ', A2: 'Mỗi đồng thu nằm đúng một chỗ', A4: 'Số lượng, tiền hàng không âm', A5: 'Hàng hoàn về không vượt số đã giao',
-  A8: 'Tiền số nguyên, làm tròn', A11: 'Một lần ghi chỉ một dòng', A12: 'Nợ đầu kỳ'
+  A8: 'Tiền số nguyên, làm tròn', A11: 'Một lần ghi chỉ một dòng', A12: 'Nợ đầu kỳ',
+  LAI: 'Số gốc của lãi tháng'   // số gốc có bị sửa, bị mất không; KHÔNG phải so lãi app với lãi máy chủ (A3)
 };
 
 function tuKiemSauSaoLuu_(cfg) {

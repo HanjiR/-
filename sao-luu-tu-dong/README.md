@@ -74,7 +74,7 @@ Không đổi khóa, không đổi lịch. Làm sau khi máy chủ đã có hàm
 2. Dán lại `appsscript.json` như bước 2 ở phần phiên bản 3.1.
 3. Ở thanh trên cùng chọn hàm **thuEmailTuKiem**, bấm **Chạy**. Google hiện hộp cần cấp quyền: bấm **Xem lại quyền** → chọn đúng tài khoản đang chạy sao lưu → nếu có các ô tích thì **tích hết** → **Cho phép** (hoặc **Tiếp tục**).
 4. Mở hộp thư của tài khoản đó: phải có email "HH86: thử email tự kiểm" (không thấy thì xem mục Thư rác). Hàm này không gọi Supabase, không ghi file.
-5. Chọn hàm **saoLuuHangNgay**, bấm **Chạy** (tạo thêm một bản sao lưu, không sao). Nhật ký thực thi phải có **hai** dòng: `Đã sao lưu: …` và `Tự kiểm số liệu: đạt (A1, A2, A4, A5, A8, A11, A12).`
+5. Chọn hàm **saoLuuHangNgay**, bấm **Chạy** (tạo thêm một bản sao lưu, không sao). Nhật ký thực thi phải có **hai** dòng: `Đã sao lưu: …` và `Tự kiểm số liệu: đạt (A1, A2, A4, A5, A8, A11, A12, LAI).` (LAI là số gốc của lãi tháng: giá vốn, chi phí, ngày giao… có bị sửa hay mất không)
 6. Sáng hôm sau xem **Lần thực thi**: lần chạy 2–3 giờ sáng phải **Đã hoàn tất**.
 
 **Khi nhận email tự kiểm:** bản sao lưu đêm đó đã xong. Chưa sửa gì trên app, chuyển nguyên email cho trợ lý. Nếu tự kiểm có việc cần xem mà email không gửi được, lần chạy sẽ hiện lỗi "BẢN SAO LƯU ĐÃ LƯU XONG. Tự kiểm…" để Google tự gửi thư báo lỗi; bản sao lưu đêm đó vẫn đủ.
