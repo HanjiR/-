@@ -6,7 +6,7 @@
 # Chạy: bash supabase/tests/kho/chay.sh      (HH86_KHO_N=<số thao tác mỗi hạt giống, mặc định 400> HH86_KHO_SEED=<hạt giống đầu>)
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
-PGBIN=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)
+PGBIN=${HH86_PGBIN:-$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)}
 [ -x "$PGBIN/initdb" ] || { echo "BỎ QUA: không có initdb."; exit 77; }
 DATA=$(mktemp -d /tmp/hh86-kho-XXXXXX); STARTED=0
 don() { [ "$STARTED" = 1 ] && sudo -u postgres "$PGBIN/pg_ctl" -D "$DATA/pg" -m immediate stop >/dev/null 2>&1 || true; sudo rm -rf "$DATA"; }
