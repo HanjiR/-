@@ -1,6 +1,6 @@
 # Cơ sở dữ liệu HH86 (Supabase)
 
-- `migrations/`: các file tạo và thay đổi bảng, chạy theo thứ tự số trong tên file. Đã chạy rồi thì **không sửa file cũ**; muốn thay đổi thì thêm file mới.
+- `migrations/`: các file tạo và thay đổi bảng, chạy theo thứ tự số trong tên file. Đã chạy rồi thì **không sửa file cũ**; muốn thay đổi thì thêm file mới. Trước khi đặt số cho file mới, xem số đang có ở **cả ba nhánh** `claude/eloquent-hamilton-aedpf3`, `claude/giao-dien-may-tinh`, `claude/friendly-volta-bpi61a` (đã trùng một lần ngày 24/12/2026: `20261224100000` là của mẫu khách tiềm năng).
 - `nhap-so/`: kịch bản nhập lịch sử đơn và thu tiền từ sổ, đối chiếu, xóa bản thử (22/12/2026); bài thử `tests/nhap_so/chay.sh`.
 - `tests/buoc0_kiem_thu.sql`: bộ kiểm thử phân quyền và cách tính tiền.
 - `tests/phan2_kiem_thu.sql`: bộ kiểm thử phần 2 (sửa, bỏ sản phẩm, hủy có lý do, điều chỉnh trong và quá 30 ngày) theo từng vai trò.

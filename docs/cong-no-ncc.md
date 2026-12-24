@@ -180,7 +180,7 @@ Thử bằng mô phỏng 200.000 ca ngẫu nhiên (một đoạn mã riêng, ch�
 
 ### Đã viết cách 1 (24/12/2026, chờ soát, chưa đưa lên bản thử hay bản chính)
 
-Migration `20261224100000_gia_thuc_sua_ghi_sai.sql`: chỉ sửa hàm, không thêm bảng, cột, quyền. **Đưa lên riêng được, không phải chờ kho:** file chỉ dùng các hàm có trước phần kho; đã dựng một máy chủ tạm chưa có kho, chạy file này, thử đạt, rồi chạy tiếp các file kho lên trên cũng được. Nếu lên trước kho thì sau này các file kho có số nhỏ hơn file này, phải cho phép chạy file có số nhỏ hơn. App và máy chủ phải lên cùng đợt: app cũ vẫn ghi đúng tiền (máy chủ tính), chỉ số xem trước là số cũ.
+Migration `20261224200000_gia_thuc_sua_ghi_sai.sql`: chỉ sửa hàm, không thêm bảng, cột, quyền. **Đưa lên riêng được, không phải chờ kho:** file chỉ dùng các hàm có trước phần kho; đã dựng một máy chủ tạm chưa có kho, chạy file này, thử đạt, rồi chạy tiếp các file kho lên trên cũng được. Nếu lên trước kho thì sau này các file kho có số nhỏ hơn file này, phải cho phép chạy file có số nhỏ hơn. App và máy chủ phải lên cùng đợt: app cũ vẫn ghi đúng tiền (máy chủ tính), chỉ số xem trước là số cũ.
 
 **Đã giảm giá rồi mới thêm kg: phần thêm có được giảm theo.** Ví dụ 10 kg × 100.000 = 1.000.000, giảm giá 50.000 còn 950.000, tức 95.000 một kg:
 
