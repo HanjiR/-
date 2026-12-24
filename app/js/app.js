@@ -4254,7 +4254,8 @@
   }
   // Mỗi lúc chỉ một lần ghi ở màn Cài đặt: khóa mọi nút của màn tới khi có kết quả. Giá, giá vốn mỗi lần gửi là các dòng mới nên bấm đúp sẽ ghi hai lần
   // (cùng kiểu với Antigravity 9cd7d82 lỗi 3).
-  const stLock = () => $("settings-body").querySelectorAll("button").forEach(b => { b.disabled = !!st.busy; });
+  // Đã đăng xuất trong lúc chờ thì màn đã bị xóa, không còn nút nào để khóa hay mở.
+  const stLock = () => document.querySelectorAll("#settings-body button").forEach(b => { b.disabled = !!st.busy; });
   async function stOnce(f) {
     if (st.busy) return;
     st.busy = true; stLock();
