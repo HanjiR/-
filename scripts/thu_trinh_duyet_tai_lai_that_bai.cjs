@@ -89,7 +89,7 @@ async function run(browser, mode) {
   await pg.waitForSelector("#app-shell:not([hidden]), #load-error:not([hidden])", { timeout: 20000 });
   const txt = sel => pg.$eval(sel, e => e.textContent.replace(/\s+/g, " ").trim()).catch(() => null);
   const visible = sel => pg.$eval(sel, el => { for (let e = el; e; e = e.parentElement) { if (e.hidden || getComputedStyle(e).display === "none") return false; } return true; }).catch(() => false);
-  await pg.click('[data-screen="customers"]');
+  await pg.click('[data-screen="customers"]'); await pg.click('[data-ctab="lead"]');   // khách giả chưa có đơn nên nằm ở Tiềm năng (24/12/2026)
   await pg.click('li.card[data-id="c1"]'); await pg.waitForSelector('#sheet:not([hidden]) [data-order="c1"]');
   await pg.click('[data-order="c1"]'); await pg.waitForSelector("#screen-order:not([hidden])");
   await pg.click('[data-sku="SP01"]'); await pg.waitForSelector('[data-qty="0"]');
