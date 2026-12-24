@@ -1,11 +1,25 @@
-// Tệp chủ dán tay (supabase/dan-tay/tu_kiem_ban_thu.sql) phải chép giống từng chữ migration 20261223100000_tu_kiem.sql, trừ ghi chú đầu tệp,
-// và không có lệnh nào ngoài những lệnh đã duyệt. Không cần cơ sở dữ liệu. Chạy: node scripts/kiem_dan_tay.mjs
+// Hai tệp chủ dán tay (supabase/dan-tay/tu_kiem_ban_thu.sql, tu_kiem_ban_chinh.sql) phải chép giống từng chữ migration 20261223100000_tu_kiem.sql,
+// trừ ghi chú đầu tệp, và không có lệnh nào ngoài những lệnh đã duyệt. Tệp bản chính chỉ được khác tệp bản thử đúng ở các chỗ trong KHAC. Không cần cơ sở dữ liệu. Chạy: node scripts/kiem_dan_tay.mjs
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const doc = f => readFileSync(join(ROOT, f), "utf8");
 export const MO = "KHÔNG sửa tay.\n", DONG = "-- <<< Hết phần chép.\n";
+
+// Những chỗ DUY NHẤT tệp bản chính được khác tệp bản thử: [chữ ở bản thử, chữ ở bản chính], mỗi chỗ đúng một lần.
+export const KHAC = [
+  ["-- CHỈ DÀNH CHO BẢN THỬ. Thêm hàm máy chủ tự kiểm số liệu (chủ duyệt lên bản thử 23/12/2026).", "-- CHỈ DÀNH CHO BẢN CHÍNH (project \"HH86 chính thức\", dữ liệu thật). Thêm hàm máy chủ tự kiểm số liệu (chủ duyệt lên bản chính 23/12/2026)."],
+  ["dán vào SQL Editor của bản thử (", "dán vào SQL Editor của project \"HH86 chính thức\" ("],
+  ["if ma_day is distinct from ma_ban_thu then", "if ma_day is distinct from ma_ban_chinh then"],
+  ["'HH86_DAN_KHONG_PHAI_BAN_THU: máy chủ này không phải bản thử%.", "'HH86_DAN_KHONG_PHAI_BAN_CHINH: máy chủ này không phải BẢN CHÍNH%."],
+  ["case when ma_day = ma_ban_chinh then ', ĐÂY LÀ BẢN CHÍNH' else", "case when ma_day = ma_ban_thu then ', ĐÂY LÀ BẢN THỬ' else"],
+  ["select 1 tt, 'KẾT QUẢ CHUNG' muc", "select 1 tt, 'KẾT QUẢ CHUNG, BẢN CHÍNH' muc"],
+];
+export function thanhBanChinh(thu) {
+  for (const [a, b] of KHAC) { if (thu.split(a).length !== 2) throw new Error("tệp bản thử không có đúng một chỗ: " + a); thu = thu.replace(a, () => b); }
+  return thu;
+}
 
 // Trả danh sách chỗ sai; rỗng là đúng.
 export function kiem(tep, mig, xoa) {
@@ -26,8 +40,15 @@ export function kiem(tep, mig, xoa) {
 if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
   const tep = doc("supabase/dan-tay/tu_kiem_ban_thu.sql"), mig = doc("supabase/migrations/20261223100000_tu_kiem.sql"), xoa = doc("supabase/nhap-so/xoa_ban_thu.sql");
   let dat = 0, truot = 0;
+  const chinh = doc("supabase/dan-tay/tu_kiem_ban_chinh.sql");
   const ok = (ten, dung, them) => { dung ? dat++ : (truot++, console.log("TRƯỢT", ten, them ?? "")); };
-  const l = kiem(tep, mig, xoa); ok("Tệp dán tay giống migration", !l.length, l);
+  const l = kiem(tep, mig, xoa); ok("Tệp bản thử giống migration", !l.length, l);
+  const lc = kiem(chinh, mig, xoa); ok("Tệp bản chính giống migration", !lc.length, lc);
+  const khacDung = c => c === thanhBanChinh(tep);
+  ok("Hai tệp chỉ khác nhau ở các chỗ cho phép", khacDung(chinh));
+  ok("Tệp bản chính chỉ chạy ở mã máy chủ bản chính", /if ma_day is distinct from ma_ban_chinh then/.test(chinh) && !/distinct from ma_ban_thu/.test(chinh) && /ma_ban_chinh constant text := '7720368535670470033'/.test(chinh));
+  for (const [ten, a, b] of [["bản chính cho chạy ở bản thử", "from ma_ban_chinh then", "from ma_ban_thu then"], ["bỏ kiểm vai", "current_user <> 'postgres'", "false"], ["sửa hàm chỉ ở tệp bản chính", "t.sl < 0", "t.sl < 1"], ["bỏ thời hạn chờ khóa", "set local lock_timeout = '10s';\n", ""]])
+    ok(`Bắt được: ${ten}`, chinh.includes(a) && !khacDung(chinh.replace(a, b)));
   // Bộ kiểm phải bắt được khi hai bên lệch.
   for (const [ten, t, m] of [["tệp dán tay lệch một chữ trong hàm", tep.replace("t.sl < 0", "t.sl < 1"), mig], ["migration sửa sau mà quên tệp dán tay", tep, mig.replace("t.sl < 0", "t.sl < 1")],
     ["tệp thiếu lệnh thu quyền", tep.replace(/revoke execute[^\n]*\n/, ""), mig], ["sai mã máy chủ", tep.replace("7709921036448056681", "7720368535670470033"), mig],

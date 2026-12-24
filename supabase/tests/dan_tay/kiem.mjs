@@ -1,4 +1,4 @@
-// Chỉ chạy qua chay.sh. Mỗi ca một cơ sở dữ liệu chép từ "mau" (dữ liệu giả, đủ migration trừ hàm tự kiểm).
+// Chỉ chạy qua chay.sh, một lần cho mỗi tệp (HH86_DAN=thu hoặc chinh). Mỗi ca một cơ sở dữ liệu chép từ "mau" (dữ liệu giả, đủ migration trừ hàm tự kiểm).
 import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 const { PGH, PGPT } = process.env, ROOT = new URL("../../../", import.meta.url), doc = f => readFileSync(new URL(f, ROOT), "utf8");
@@ -9,10 +9,12 @@ const loiSql = r => { if (!r.ok && !/^ERROR:  permission denied for function/.te
 const gon = r => ({ ok: r.status === 0, out: (r.stdout || "").trim(), err: (r.stderr || "").trim() });
 const sql = (db, q, u = "supabase_admin") => loiSql(gon(spawnSync("sudo", [...doi(u, db), "-c", q], { encoding: "utf8" })));
 const dan = (db, tep, u = "postgres", opt = "") => gon(spawnSync("sudo", [...doi(u, db, opt), "-c", tep], { encoding: "utf8" }));   // -c: cả tệp gửi trong MỘT lần, như SQL Editor
-const GOC = doc("supabase/dan-tay/tu_kiem_ban_thu.sql"), MIG = doc("supabase/migrations/20261223100000_tu_kiem.sql");
+const CHINH = process.env.HH86_DAN === "chinh", GOC = doc(`supabase/dan-tay/tu_kiem_ban_${CHINH ? "chinh" : "thu"}.sql`);
+const [MA_DUNG, MA_KIA] = CHINH ? ["7720368535670470033", "7709921036448056681"] : ["7709921036448056681", "7720368535670470033"], CHUNG = CHINH ? "KẾT QUẢ CHUNG, BẢN CHÍNH" : "KẾT QUẢ CHUNG";
+const MIG = doc("supabase/migrations/20261223100000_tu_kiem.sql");
 const MA = sql("mau", "select system_identifier::text from pg_control_system()").out;
-const TEP = GOC.replace("7709921036448056681", MA);   // chỉ để thử: coi cụm tạm là bản thử
-const moi = (tt = "select 1") => { const db = "ca" + ++so, r = sql("postgres", `create database ${db} template mau owner postgres`); const s = sql(db, tt); if (!r.ok || !s.ok) throw new Error(r.err + s.err); return db; };
+const TEP = GOC.replace(MA_DUNG, MA);   // chỉ để thử: coi cụm tạm là đúng máy chủ của tệp
+const moi = (tt = "select 1", mau = "mau") => { const db = "ca_" + (CHINH ? "c" : "t") + ++so, r = sql("postgres", `create database ${db} template ${mau} owner postgres`); const s = sql(db, tt); if (!r.ok || !s.ok) throw new Error(r.err + s.err); return db; };
 // Mọi thứ của cơ sở dữ liệu: số dòng và vân tay từng bảng, danh sách hàm kèm quyền và nội dung, sổ migration.
 const chiTiet = db => sql(db, `select replace(x, chr(10), ' ') from (
   select c.oid::regclass::text || query_to_xml('select count(*), md5(string_agg(t::text, ''|'' order by t::text)) from ' || c.oid::regclass || ' t', false, true, '')::text x from pg_class c where c.relkind = 'r' and c.relnamespace in ('public'::regnamespace, 'auth'::regnamespace, 'supabase_migrations'::regnamespace)
@@ -25,7 +27,7 @@ console.log(sql("mau", "select version()").out.split(" on ")[0], "· postgres l�
 const a = moi(), truoc = chup(a), r1 = dan(a, TEP), b1 = bang(r1);
 console.log(r1.out);
 ok("Chạy đúng: không lỗi, bảng 14 dòng", r1.ok && Object.keys(b1).length === 14, r1);
-ok("Chạy đúng: kết quả chung và 8 điều đều Đạt, 0 lỗi", b1["KẾT QUẢ CHUNG"] === "Đạt" && Object.entries(b1).filter(([k, v]) => /^(A\d+|LAI)\. /.test(k) && v === "Đạt / 0").length === 8, b1);
+ok("Chạy đúng: kết quả chung và 8 điều đều Đạt, 0 lỗi", b1[CHUNG] === "Đạt" && Object.entries(b1).filter(([k, v]) => /^(A\d+|LAI)\. /.test(k) && v === "Đạt / 0").length === 8, b1);
 ok("Chạy đúng: anon, authenticated bị chặn; service_role gọi được", /^Bị chặn/.test(b1["Người lạ gọi hàm (anon)"]) && /^Bị chặn/.test(b1["Người dùng app gọi hàm (authenticated)"]) && /^Gọi được/.test(b1["Máy sao lưu gọi hàm (service_role)"]), b1);
 ok("Chạy đúng: có thời gian chạy và đã ghi sổ", /^\d+ mili giây$/.test(b1["Thời gian chạy hàm"]) && b1["Sổ migration 20261223100000"] === "Đã ghi", b1);
 for (const v of ["anon", "authenticated"]) { const r = sql(a, `set role ${v}; select public.hh86_tu_kiem()`); ok(`Gọi thật bằng ${v}: bị chặn`, !r.ok && /permission denied for function/.test(r.err), r); }
@@ -38,8 +40,8 @@ ok("Sổ migration: đúng một dòng mới, dạng như các lần trước (c
 
 const dung = (ten, db, tep, dau, u, opt) => { const t = chup(db), r = dan(db, tep, u, opt); ok(`${ten}: tự dừng, báo rõ`, !r.ok && dau.test(r.err) && !r.out, r); ok(`${ten}: không đổi gì`, chup(db) === t); return r; };
 dung("Chạy lần hai", a, TEP, /HH86_DAN_DA_CO/);
-dung("Máy chủ khác", moi(), GOC, /HH86_DAN_KHONG_PHAI_BAN_THU: máy chủ này không phải bản thử\. Đã dừng/);
-dung("Bản chính", moi(), GOC.replace("7720368535670470033", MA), /không phải bản thử, ĐÂY LÀ BẢN CHÍNH/);
+dung("Máy chủ khác", moi(), GOC, CHINH ? /HH86_DAN_KHONG_PHAI_BAN_CHINH: máy chủ này không phải BẢN CHÍNH\. Đã dừng/ : /HH86_DAN_KHONG_PHAI_BAN_THU: máy chủ này không phải bản thử\. Đã dừng/);
+dung(CHINH ? "Dán nhầm vào bản thử" : "Dán nhầm vào bản chính", moi(), GOC.replace(MA_KIA, MA), CHINH ? /không phải BẢN CHÍNH, ĐÂY LÀ BẢN THỬ/ : /không phải bản thử, ĐÂY LÀ BẢN CHÍNH/);
 dung("Có hàm, chưa ghi sổ", moi("create function public.hh86_tu_kiem() returns int language sql as 'select 1'"), TEP, /HH86_DAN_DA_CO/);
 dung("Đã ghi sổ, chưa có hàm", moi("insert into supabase_migrations.schema_migrations (version, name) values ('20261223100000', 'tu_kiem')"), TEP, /HH86_DAN_SO_DA_GHI/);
 dung("Thiếu migration ngay trước", moi("update supabase_migrations.schema_migrations set version = '1' where version = '20261222600000'"), TEP, /HH86_DAN_THIEU_BAN_TRUOC/);
@@ -57,11 +59,15 @@ dung("Quyền gọi sai", moi(), TEP.replace(/revoke execute[^\n]*\n/, ""), /HH8
   await new Promise(x => giu.on("close", x)); ok("Hàm quá giờ khi chạy: hủy hết, không đổi gì", chup(db) === t); }
 
 { const db = moi("set session_replication_role = replica; update public.payments set amount = 1000 where id = t.x(20)"), r = dan(db, TEP), b = bang(r);
-  ok("Dữ liệu có lỗi: vẫn giữ hàm, bảng báo KHÔNG ĐẠT đúng điều kèm số lỗi", r.ok && b["KẾT QUẢ CHUNG"] === "KHÔNG ĐẠT" && /^KHÔNG ĐẠT \/ [1-9]/.test(b["A2. Mỗi đồng thu nằm đúng một chỗ"]) && b["A12. Nợ đầu kỳ"] === "Đạt / 0" && b["Sổ migration 20261223100000"] === "Đã ghi", r);
+  ok("Dữ liệu có lỗi: vẫn giữ hàm, bảng báo KHÔNG ĐẠT đúng điều kèm số lỗi", r.ok && b[CHUNG] === "KHÔNG ĐẠT" && /^KHÔNG ĐẠT \/ [1-9]/.test(b["A2. Mỗi đồng thu nằm đúng một chỗ"]) && b["A12. Nợ đầu kỳ"] === "Đạt / 0" && b["Sổ migration 20261223100000"] === "Đã ghi", r);
   ok("Bảng kết quả không có tên khách, số tiền", !/Khách giả|\bK[12]\b|\b1000\b|700007|900000/.test(r.out)); }
 { const db = moi("set session_replication_role = replica; delete from public.audit_log where table_name = 'expense_categories'"), r = dan(db, TEP), b = bang(r);
-  ok("Thiếu nhật ký loại chi phí (như sau khi xóa dữ liệu bản thử): LAI là KHÔNG KIỂM ĐƯỢC, vẫn giữ hàm", r.ok && b["KẾT QUẢ CHUNG"] === "KHÔNG KIỂM ĐƯỢC" && b["LAI. Số gốc của lãi tháng"] === "KHÔNG KIỂM ĐƯỢC / ?" && b["Sổ migration 20261223100000"] === "Đã ghi", r); }
+  ok("Thiếu nhật ký loại chi phí (như sau khi xóa dữ liệu bản thử): LAI là KHÔNG KIỂM ĐƯỢC, vẫn giữ hàm", r.ok && b[CHUNG] === "KHÔNG KIỂM ĐƯỢC" && b["LAI. Số gốc của lãi tháng"] === "KHÔNG KIỂM ĐƯỢC / ?" && b["Sổ migration 20261223100000"] === "Đã ghi", r); }
+for (const [ten, mau] of [["Trống, chỉ có tài khoản chủ", "trong"], ["Đã nhập sổ giả bằng bộ nhập sổ", "so"]]) {   // giống bản chính: chưa từng xóa nhật ký
+  const db = moi("select 1", mau), don = sql(db, "select count(*) from public.orders").out, dem = sql(db, "select last_value, is_called from public.orders_order_no_seq").out, r = dan(db, TEP), b = bang(r);
+  ok(`${ten}: 8 điều đều Đạt, gồm LAI`, don === (mau === "so" ? "2" : "0") && r.ok && b[CHUNG] === "Đạt" && b["LAI. Số gốc của lãi tháng"] === "Đạt / 0" && Object.entries(b).filter(([k, v]) => /^(A\d+|LAI)\. /.test(k) && v === "Đạt / 0").length === 8, [don, r]);
+  ok(`${ten}: số đơn và bộ đếm số đơn giữ nguyên`, sql(db, "select count(*) from public.orders").out === don && sql(db, "select last_value, is_called from public.orders_order_no_seq").out === dem); }
 { const db = moi(); dan(db, TEP); const g = dan(db, doc("supabase/dan-tay/README.md").match(/```sql\n([\s\S]*?)```/)[1]);
   ok("Lệnh gỡ trong README: hàm hết, dòng sổ hết, mọi thứ khác như trước", g.ok && chup(db) === truoc, g);
   ok("Gỡ xong dán lại được", dan(db, TEP).ok); }
-console.log(`\nTỔNG: đạt ${dat}, trượt ${truot}`); process.exit(truot ? 1 : 0);
+console.log(`\nTỔNG (tệp ${CHINH ? "BẢN CHÍNH" : "bản thử"}): đạt ${dat}, trượt ${truot}`); process.exit(truot ? 1 : 0);
