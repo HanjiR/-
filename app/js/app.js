@@ -5929,8 +5929,11 @@
   }
   // Codex 5f69f6f..0905f78 mục 6: đánh số lượt tải (như reloadAll); kết quả của lượt cũ về muộn thì bỏ, chỉ nhận lượt mới nhất.
   function odFresh() { if (state.screen === "opening" && !od.busy && od.readAt !== wrote) loadOpening(); }
-  async function loadOpening() {
+  // Trả true khi danh sách (và số dư dùng chung, nếu phải đọc lại) đã là số mới; false khi đọc hỏng. Có lượt mới hơn thì trả kết quả của lượt đó.
+  function loadOpening() { return od.last = readOpening(); }
+  async function readOpening() {
     const my = ++od.seq;
+    let ok = true;
     od.loading = true; od.readAt = wrote;
     if (state.screen === "opening") keepFocus(renderOpening);
     // Codex 5f69f6f..0905f78 mục 4: số đã trả / còn nợ đọc CÙNG LÚC với danh sách (không dùng số dư tải từ trước), nên nút "Bỏ khoản"
@@ -5941,7 +5944,7 @@
         tbl("receivables", OD_COLS, { where: q => q.eq("source_kind", "opening"), order: [["created_at", { ascending: false }], "id"] }),
         tbl("receivable_balances", "id, total_outstanding, goods_paid, surcharge_paid, voided_at", { where: q => q.eq("source_kind", "opening") }),
       ]);
-      if (my !== od.seq) return;
+      if (my !== od.seq) return od.last;
       od.rows = rows; od.bal = bal;
       // Codex 0905f78..13d6053 mục 5: ô xác nhận bỏ khoản đang mở mà số vừa đọc cho thấy đã có tiền trừ vào (hoặc khoản đã bỏ): đóng ô, báo lý do.
       if (od.voidId && !od.busy) {
@@ -5957,16 +5960,19 @@
       // hoặc còn lệnh bỏ khoản đã xong / chưa rõ: tải lại số dư dùng chung SAU danh sách (nên thấy ít nhất những gì danh sách thấy).
       if (od.wait.size || odBalDiff(bal)) {
         const fresh = await reloadAll({ status: "none" });
-        if (my !== od.seq) return;
+        if (my !== od.seq) return od.last;
+        ok = fresh;
         if (fresh) odSettle(bal, t0);
         else od.error = t("od.syncFailed", { reason: t("app.reloadFailedTail") });
       }
     } catch (er) {
-      if (er instanceof StaleSession || my !== od.seq) return;
-      od.rows = null; od.bal = null; od.error = t("od.loadFailed", { reason: reason(er) });
+      if (er instanceof StaleSession) return false;
+      if (my !== od.seq) return od.last;
+      ok = false; od.rows = null; od.bal = null; od.error = t("od.loadFailed", { reason: reason(er) });
     }
     od.loading = false;
     if (state.screen === "opening") keepFocus(renderOpening);
+    return ok;
   }
   // Số dư của các khoản nợ đầu kỳ vừa đọc có khác số dư dùng chung không (đã bỏ, còn nợ, đã trả).
   function odBalDiff(bal) {
@@ -6244,6 +6250,8 @@
     if (evChanged) { patch.evidence_source = e.src; patch.evidence_note = txt0(e.ev); }
     if (!Object.keys(patch).length) { od.edit = null; od.ef = null; od.error = ""; od.notice = t("od.editNone"); return renderOpening(); }
     od.busy = true; od.error = ""; renderOpening();
+    let all = null;   // lượt tải lại số liệu chung sau một lần sửa chưa rõ kết quả
+    const wait = t("od.editUnknownWait");
     try {
       await mustW(sb.from("receivables").update(patch).eq("id", id).select("id, due_on, evidence_source, evidence_note").single(),
         ["id", "due_on", "evidence_source?", "evidence_note?"]);
@@ -6252,10 +6260,16 @@
       await reloadAll();
     } catch (er) {
       if (er instanceof StaleSession) return;
-      od.error = certainFail(er) ? t("od.editFailed", { reason: reason(er) }) : t("od.editUnknown");
-      if (!certainFail(er)) { od.edit = null; od.ef = null; reloadAll({ status: "unknown", error: er }); }
+      od.error = certainFail(er) ? t("od.editFailed", { reason: reason(er) }) : wait;
+      if (!certainFail(er)) { od.edit = null; od.ef = null; all = reloadAll({ status: "unknown", error: er }); }
     } finally { od.busy = false; }
-    await loadOpening();
+    const read = await loadOpening();
+    if (!all) return;
+    // Chỉ nói "Đã tải lại" khi cả hai lượt đọc đều được (Antigravity 9cd7d82 lỗi 4). Đọc hỏng thì vẫn nói chưa rõ, kèm lý do đọc hỏng nếu có.
+    const fresh = await all;
+    if (!D || !od.error) return;   // đã bắt đầu việc khác ở màn này: lời báo đó đã được bỏ
+    od.error = [t(read && fresh ? "od.editUnknown" : "od.editUnknownStale"), od.error === wait ? "" : od.error].filter(Boolean).join(" ");
+    if (state.screen === "opening") keepFocus(renderOpening);
   }
   // Bỏ khoản ghi nhầm: hàm máy chủ, bắt buộc lý do. Gửi lại cùng lý do không bỏ hai lần (máy chủ trả "đã bỏ"), nên chưa rõ thì giữ ô
   // với đúng lý do để bấm lại.

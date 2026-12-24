@@ -1380,6 +1380,8 @@ window.HH86_MESSAGES = {
   "od.editNone": "Không có gì thay đổi.",
   "od.edited": "Đã lưu sửa. Nhật ký đã ghi lần sửa này.",
   "od.editFailed": "Không lưu được: {reason}",
+  "od.editUnknownWait": "Chưa rõ máy chủ đã lưu lần sửa hay chưa. Đang tải lại để kiểm…",
+  "od.editUnknownStale": "Chưa rõ máy chủ đã lưu lần sửa hay chưa, và chưa tải lại được. Tải lại trang, xem khoản đó rồi mới sửa tiếp.",
   "od.editUnknown": "Chưa rõ máy chủ đã lưu lần sửa hay chưa. Đã tải lại: xem khoản bên dưới, cần thì sửa lại.",
   "od.void": "Bỏ khoản ghi nhầm",
   "od.paidNoVoid": "Đã có tiền trừ vào khoản này nên không bỏ được.",
