@@ -2519,3 +2519,23 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
   - Nhánh kho cũng sửa hàm sao lưu: lúc gộp phải giữ bảng của cả hai bên.
 - **Bài thử:** `supabase/tests/cham_khach/chay.sh`; `scripts/thu_trinh_duyet_cham_khach.cjs` 75/75 (trượt trên mã cũ). Cố tình phá 12 chỗ của app: bắt 11; chỗ còn lại (bấm đúp) còn hai chốt khác giữ (nút tự khóa, máy chủ chỉ ghi một lần).
 
+
+### 24/12/2026, Gộp nhánh kho vào nhánh chăm khách thành một bản chung (chủ duyệt trong ứng dụng; điểm quay lại `054414a`; **chỉ trên nhánh, chưa áp lên đâu**)
+
+- **Gộp** `claude/friendly-volta-bpi61a` đúng `599e024` (`2c0a1d4`). Giữ đủ hai bên, không bỏ bài thử nào. Sao lưu 42 bảng. Chưa gộp bản mới hơn của nhánh giao diện.
+- **Lỗi gặp lúc gộp, sửa ở commit riêng (không đổi cách tính tiền, không đổi quy tắc đã duyệt):**
+  1. **Tự kiểm báo nhầm A1** (`229cd8a`, `20261225300000_tu_kiem_gia_thuc.sql`): `20261223100000` tính lại tiền Sửa ghi sai theo công thức cũ, còn `20261224200000` đã đổi sang giá thực. Nay tự kiểm theo giá thực, vẫn nhận số ghi từ trước khi đổi; từ lần đầu dùng công thức mới, số theo công thức cũ là lỗi. Bỏ bản sửa thì bài thử trượt 132, có thì 511/511.
+     - **Không bắt được:** một số bị sửa thành đúng số của công thức cũ (thường lệch 1 đồng), nhật ký cũng bị sửa theo, và trước đó chưa có số nào chỉ khớp công thức mới.
+  2. **Phiếu in chiết khấu không có thật** (`411e242`, `20261225400000_phieu_khong_chiet_khau.sql`): lỗi có sẵn ở nhánh kho. Đơn không chiết khấu, giá lẻ, ghi thêm nhiều lần thì phiếu ra "Chiết khấu 4 đ" và "Làm tròn 4 đ". Tổng tiền, công nợ, QR vẫn đúng. Nay cả hai về 0.
+  3. Bài thử: tệp dán tay dựng máy chủ như lúc chủ dán (chưa có kho); bài `kho_don` 364 so nội dung thay vì thứ tự của các dòng cùng đơn cùng sản phẩm; quy tắc R10 của bộ ngẫu nhiên theo giá thực.
+- **Sao lưu, khôi phục:** thêm sổ giả có kho, NCC, chăm khách, cả 42 bảng đều có dòng. Khôi phục khớp từng bảng; đọc tồn, lô, sổ NCC như nhau; nhập và bán tiếp vẫn đúng lô, đúng số thứ tự: 13/13.
+- **Quyền từng vai** (`supabase/tests/gop_kho/quyen.sql`): quét mọi bảng, cột, hàm bằng tham số thật, với quyền mặc định như Supabase. Trợ lý: mọi hàm kho, NCC từ chối, chỉ đọc được hồ sơ của mình. Bán hàng: chỉ `hh86_kho_ton`, `hh86_kho_con_ban`, không dấu vết giá vốn, lô, NCC ở đâu. Cố tình làm lộ thì bài thử bắt được.
+  - **Để ý, chưa đổi:** bộ đếm số tự tăng (sequence) của các bảng cũ và bảng kho, NCC vẫn có quyền mặc định của Supabase cho `anon`, `authenticated`. Data API không gọi được bộ đếm. Muốn thu hồi thì chủ duyệt riêng.
+- **Thứ tự migration** (`supabase/tests/gop_kho/chay.sh`): chạy từ số 0; có sẵn tới `20261224100000` rồi thêm 13 file; như bản thử thiếu `20261221100000`, `20261223100000` rồi thêm 15 file. Ba cách ra cùng cấu trúc, ràng buộc, hàm, quyền, dữ liệu gốc, trên PostgreSQL 16 và 17.12.
+- **Thứ tự khi đưa lên thật (chưa duyệt):** `20261225300000` cần có `20261223100000` trước; máy chủ nào chưa có hàm tự kiểm thì áp tệp đó trước.
+- **Chưa làm:** tự kiểm mỗi đêm chưa kiểm tồn kho và nợ NCC (A13, B1), chỉ kiểm tiền khách và số gốc của lãi.
+- **Kết quả trên bản gộp:**
+  - 72 bộ thử app và kịch bản: 6.807 mục đạt. Một bộ (`phan_hoi_ve_muon`) lần đầu 398/400 vì máy quá tải khi chạy song song, chạy lại riêng 400/400.
+  - 33 tệp SQL: 2.337 mục đạt. Tự kiểm 511/511, kho 61/61, nhập sổ 143/143, khôi phục 13/13, bản gộp 11/11 (năm bộ này trên PostgreSQL 16 và 17.12), chăm khách 141/141 (cả hai bản).
+  - **1.000 chuỗi ngẫu nhiên có kho và không kho song song** (10 đợt × 100, hạt giống 26001000 đến 26010000): 13.495 bước, 0 lỗi; sau mỗi bước đều chạy tự kiểm.
+  - **Chưa thử:** ba bài nối PostgREST (máy thử không có PostgREST), Claude thật, dữ liệu thật, bản thử, bản chính.
