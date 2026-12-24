@@ -467,7 +467,7 @@
     return all(q, name);
   };
   // Hàm trả danh sách: không sắp xếp, không lọc, không phân trang (có hàm trả json không có cột, ví dụ hh86_lan_chot_thang).
-  const rpcAll = fn => all(sb.rpc(fn, {}, { count: "exact" }), fn);
+  const rpcAll = (fn, x) => all(sb.rpc(fn, x || {}, { count: "exact" }), fn);
   async function loadData() {
     const today = L.todayLocal();
     const [settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles] = await Promise.all([
@@ -1126,6 +1126,37 @@
       ${o.released ? `<div class="small release-note" data-hist-released>${t("release.onOrder", { amount: money(o.released) })}</div>` : ""}
       ${actions ? `<div class="hist-actions">${actions}</div>` : ""}${profitOpen ? orderCostViewHtml(o) : ""}</li>`;
   }
+  // ---------- Giá vốn theo lô (chủ DUYỆT 24/12/2026): cạnh giá vốn của đơn, chỉ chủ và kế toán (máy chủ cũng chặn). CHỈ hiển thị, không vào cách tính lãi. ----------
+  // Đọc hh86_kho_don của đúng đơn đang mở, chỉ thay phần này trên màn nên không đụng ô đang gõ. Tải lại số liệu xong thì đọc lại.
+  const lotc = { oid: null, rows: null, bad: "", seq: 0 };
+  const lotCostBox = o => canSeeCost() && o.status === "delivered" ? `<div class="lot-cost" data-lot-cost="${esc(o.id)}">${lotCostHtml(o)}</div>` : "";
+  function lotCostHtml(o) {
+    const head = `<div class="block-title small">${t("lotc.title")}</div>`;
+    if (lotc.oid !== o.id || (!lotc.rows && !lotc.bad)) return head + `<p class="muted small">${t("kho.loading")}</p>`;
+    if (lotc.bad) return head + `<p class="small warn-text">${esc(t("lotc.failed", { reason: lotc.bad }))} <button type="button" class="link" data-lot-reread>${t("gt.reread")}</button></p>`;
+    const seen = new Set(), li = (name, body, warn) => `<li class="small"><div>${esc(name)}</div><div class="${warn ? "warn-text" : "muted"}">${body}</div></li>`;
+    const rows = lotc.rows.map(r => {
+      const l = o.lines.find(x => x.id === r.order_line_id), u = unitText(productOf(r.sku).unit), q = Number(r.qty), miss = Number(r.qty_no_cost), sum = money(Number(r.lot_cost)), same = l && l.sku === r.sku;
+      seen.add(r.order_line_id);
+      return li(`${productOf(r.sku).name} · ${nf.format(q)} ${u}`, miss >= q ? t("lotc.none") : miss > 0 ? t("lotc.part", { amount: sum, have: nf.format(L.qty3(q - miss)), miss: nf.format(miss), unit: u })
+        : t("lotc.full", { amount: sum }) + (same && l.cost ? " · " + t("lotc.order", { amount: money(Math.round(q * l.cost.cost)) }) : ""), miss > 0);
+    }).concat(o.lines.filter(l => !seen.has(l.id)).map(l => li(`${productOf(l.sku).name} · ${nf.format(l.qty)} ${unitText(l.unit)}`, t("lotc.noLot"))));
+    return head + `<ul class="lines">${rows.join("")}</ul><p class="muted small">${t("lotc.hint")}</p>`;
+  }
+  async function lotLoad(oid) {
+    const f = findOrder(oid); if (!canSeeCost() || !f || f.o.status !== "delivered") return;
+    const my = ++lotc.seq;
+    if (lotc.oid !== oid || lotc.bad) Object.assign(lotc, { oid, rows: null, bad: "" });
+    lotDraw();
+    try {
+      const rows = await rpcAll("hh86_kho_don", { p_order: oid }); if (my !== lotc.seq) return;
+      if (!rows.every(r => [r.qty, r.lot_cost, r.qty_no_cost].every(x => x !== null && x !== undefined && Number.isFinite(Number(x))))) throw new Incomplete("hh86_kho_don");
+      Object.assign(lotc, { rows, bad: "" });
+    } catch (er) { if (er instanceof StaleSession || my !== lotc.seq) return; Object.assign(lotc, { rows: null, bad: reason(er) }); }
+    lotDraw();
+  }
+  function lotDraw() { const f = D && findOrder(lotc.oid); if (f) document.querySelectorAll("[data-lot-cost]").forEach(el => { if (el.dataset.lotCost === lotc.oid) el.innerHTML = lotCostHtml(f.o); }); }
+  const lotFresh = () => { const el = [...document.querySelectorAll("[data-lot-cost]")].find(x => x.checkVisibility()); if (el) lotLoad(el.dataset.lotCost); };
   // Giá vốn từng dòng, chi phí phát sinh và lãi của một đơn, chỉ xem (kế toán).
   function orderCostViewHtml(o) {
     const lines = o.lines.map(l => {
@@ -1137,7 +1168,7 @@
     }).join("");
     const exps = (o.expenses || []).map(e => `<li class="row small"><span>${esc(expenseName(e.kind))}${e.note ? " · " + esc(e.note) : ""} · ${fmtDate(L.dateOf(e.at))}</span><b class="money">${money(e.amount)}</b></li>`).join("")
       + (o.shippingCost ? `<li class="row small"><span>${t("exp.shipping")}</span><b class="money">${money(o.shippingCost)}</b></li>` : "");
-    return `<div class="cost-view" data-cost-view="${esc(o.id)}"><ul class="lines">${lines}</ul>
+    return `<div class="cost-view" data-cost-view="${esc(o.id)}"><ul class="lines">${lines}</ul>${lotCostBox(o)}
       <div class="block-title small">${t("exp.title")}</div><ul class="exp-list">${exps || `<li class="muted small">${t("exp.none")}</li>`}</ul>
       ${profitHtml(L.orderProfit(D, o))}<p class="muted small">${t("cost.viewOnly")}</p></div>`;
   }
@@ -1739,7 +1770,7 @@
       if (staleData) { staleData = false; document.body.classList.remove("stale-data"); }
       $("data-error").hidden = true;
       syncOrder();
-      renderFilters(); renderCustomers(); refreshSheet(); endReconcile(); checkMoved(); renderTabCounts();
+      renderFilters(); renderCustomers(); refreshSheet(); endReconcile(); checkMoved(); renderTabCounts(); lotFresh();
       keepFocus(() => {
         if (state.screen === "today") renderToday();
         if (state.screen === "report") renderReport();
@@ -2517,6 +2548,7 @@
       expKind: "foam", expAmount: "", expNote: "", expReqId: newReqId() });
     renderOform();
     $("oform").hidden = false;
+    if (mode === "cost") lotLoad(o.id);
   }
   function closeOform() { $("oform").hidden = true; of.mode = null; of.pendKey = null; of.no++; }
   // of.wait: lưu không được, đang tải lại (Codex 3f8d9da..e80de0e lỗi 3): nút Lưu khóa tới khi báo xong, kể cả khi tấm vẽ lại; vẫn gõ và đóng được.
@@ -2666,7 +2698,7 @@
                 : t("cost.missing")}</div>
               <input type="text" class="cost-note" maxlength="500" value="${esc(x.note)}" data-ccnote="${esc(l.id)}" placeholder="${esc(t(delivered ? "cost.reasonPh" : "cost.notePh"))}">
               ${marginHtml(l.price, cur, l.unit)}</div></li>`;
-        }).join("")}</ul>
+        }).join("")}</ul>${lotCostBox(o)}
         <div class="block"><div class="block-title small">${t("exp.title")}</div>
           <ul class="exp-list">${exps || `<li class="muted small">${t("exp.none")}</li>`}</ul>
           <div class="exp-add"><select id="ocost-kind" aria-label="${esc(t("exp.kind"))}">${EXPENSE_KINDS.map(k => `<option value="${k}"${of.expKind === k ? " selected" : ""}>${esc(expenseName(k))}</option>`).join("")}</select>
@@ -7046,7 +7078,8 @@
       if (org) { const o = c.orders.find(x => x.id === org.dataset.org); if (o) openOform("rg", c, o); return; }
       if (orv2) { const o = c.orders.find(x => (x.returned || []).some(g => g.id === orv2.dataset.orgvoid)); if (o) openOform("rgvoid", c, o, orv2.dataset.orgvoid); return; }
       const opf = e.target.closest("[data-oprofit]");
-      if (opf) { sheetState.profitOpen = sheetState.profitOpen === opf.dataset.oprofit ? null : opf.dataset.oprofit; renderSheet(); return; }
+      if (opf) { sheetState.profitOpen = sheetState.profitOpen === opf.dataset.oprofit ? null : opf.dataset.oprofit; renderSheet(); if (sheetState.profitOpen) lotLoad(sheetState.profitOpen); return; }
+      if (e.target.closest("[data-lot-reread]")) return void lotLoad(lotc.oid);
       const ocost = e.target.closest("[data-ocost]");
       if (ocost) { const o = c.orders.find(x => x.id === ocost.dataset.ocost); if (o) openOform("cost", c, o); return; }
       const osc = e.target.closest("[data-oshipcost]");
@@ -7119,6 +7152,7 @@
         of.addSku = "";
       })) return;
       if (e.target.closest("[data-gt-load]")) { directLoad(); return void renderOform(); }
+      if (e.target.closest("[data-lot-reread]")) return void lotLoad(lotc.oid);
       if (pick("[data-gt-back]", () => { of.step = "fill"; })) return;
       if (pick("[data-fix-retry]", () => { of.xuong = null; })) return;
       if (pick("[data-okind]", b => {

@@ -15,14 +15,14 @@ function goi(role, sql) {
   return o.ok ? { status: 200, json: o.v } : { status: o.code === "42501" ? 403 : 400, json: { code: o.code, message: o.message, details: o.details || null, hint: null } };
 }
 const chu = s => { const r = goi("owner", s); if (r.status !== 200) throw new Error(JSON.stringify(r.json) + s.slice(0, 200)); return r.json; };
-const DOC = ["hh86_kho_xem", "hh86_kho_mo", "hh86_kho_ton"];
+const DOC = ["hh86_kho_xem", "hh86_kho_mo", "hh86_kho_ton", "hh86_kho_don"], BANG = ["hh86_kho_ton", "hh86_kho_don"];
 // may: { role, ghi: [lệnh ghi đã gửi], mat: "truoc" | "sau", cho: ms, hongDoc, chen(): một máy khác ghi ngay trước lệnh ghi kế tiếp }
 const nut = may => async (ten, pt, than) => {
   if (!ten.startsWith("hh86_kho_")) return null;
   const goiHam = `public.${ten}(${Object.entries(than || {}).map(([k, v]) => `${k} => ${js(v)}`).join(", ")})`;
   if (DOC.includes(ten)) { may.doc = (may.doc || 0) + 1; if (may.hongDoc) return { status: 503 };
     if (may.chenDoc && ten === "hh86_kho_mo") { const f = may.chenDoc; may.chenDoc = null; f(); }
-    return goi(may.role, ten === "hh86_kho_ton" ? `select coalesce(json_agg(x), '[]') from ${goiHam} x` : `select ${goiHam}`); }
+    return goi(may.role, BANG.includes(ten) ? `select coalesce(json_agg(x), '[]') from ${goiHam} x` : `select ${goiHam}`); }
   may.ghi.push({ ten, than }); const mat = may.mat; may.mat = null; if (may.chen) { const f = may.chen; may.chen = null; f(); }
   if (may.cho) await new Promise(r => setTimeout(r, may.cho));
   if (mat === "truoc") return { status: 502 };
@@ -222,6 +222,20 @@ const huyGiao = (d, viec, loai) => chu(`with x as (insert into public.delivery_r
       for (const role of ["accountant", "sales"]) { const y = await moHoSo({ role }); ok(`${role}: không có nút Giao thẳng`, !await y.co("[data-odirect]") && await y.co(".hist")); await y.close();
         const k = goi(role, `select public.hh86_kho_giao_thang(gen_random_uuid(), '${dg}', '[]')`); ok(`${role}: máy chủ chặn giao thẳng`, k.status !== 200 && k.json.message === "HH86_NOT_ALLOWED", k); }
       for (const [w, h] of [[320, 640], [360, 780], [768, 1024], [1280, 800]]) { const y = await moHoSo({ role: "owner" }, w, h); await y.dep("hoso"); await y.gt(dg); await y.dep("giaothang"); await y.fill("#gt-c-0", "400000"); await y.gui(); await y.dep("xemlai"); await y.close(); }
+    }
+
+    // ---------- 12. Giá vốn theo lô trong hồ sơ đơn (chủ duyệt 24/12/2026): chỉ hiển thị, chủ và kế toán ----------
+    { q(`insert into public.product_costs (sku, cost, effective_from) values ('K-1', 390000, current_date - 60)`);
+      q(`begin; select set_config('request.jwt.claim.sub', '${U}', true); select public.hh86_kho_bat(gen_random_uuid(), 'K-4', '[{"qty":2,"cost":200000}]'); commit;`); q("insert into public.products (sku, name, base_unit) values ('K-5', 'Cá giả', 'kg')");
+      const da = don([["K-1", 3], ["K-4", 5], ["K-5", 1]], today), dl = don([["K-1", 2]], today); giao(da); giao(dl); const r = JSON.parse(q(`begin; select set_config('request.jwt.claim.sub', '${U}', true) \\g /dev/null
+        select json_agg(x) from public.hh86_kho_don('${da}') x; commit;`)), r1 = r.find(x => x.sku === "K-1"), vnd = n => String(n).replace(/\B(?=(\d{3})+$)/g, "."), hop = "[data-lot-cost]";
+      const lai = p => p.locator("[data-profit]").first().innerText(), L0 = { role: "accountant" }, x = await moHoSo(L0); await x.click(`[data-oprofit="${da}"]`); await x.waitForSelector(hop + " li"); const c = await x.chu(hop);
+      ok("Kế toán: giá theo lô cạnh giá vốn của đơn, đúng số máy chủ", r1 && Number(r1.lot_cost) > 0 && c.includes("Theo lô: " + vnd(r1.lot_cost)) && c.includes("theo giá vốn của đơn: 1.170.000"), [c, r]);
+      ok("Hàng chưa có giá lô: ghi rõ bao nhiêu; sản phẩm chưa theo dõi cũng ghi rõ", /Theo lô: 400\.000 đ cho 2 kg, còn 3 kg chưa có giá lô/.test(c) && /1 kg\s+Chưa có giá lô: không có hàng nào lấy từ kho/.test(c), c); await x.dep("gialo_ketoan"); const l1 = await lai(x);
+      await x.click(`[data-oprofit="${dl}"]`); await x.waitForSelector(hop + " li"); const l2 = await lai(x), c2 = await x.chu(hop); ok("Lãi của đơn vẫn tính theo giá vốn của đơn (1.000.000 − 780.000), không theo giá lô", /220\.000/.test(l2) && /theo giá vốn của đơn: 780\.000/.test(c2) && !c2.includes("Theo lô: 780.000"), [l2, c2]); await x.click(`[data-oprofit="${da}"]`); await x.waitForSelector(hop + " li");
+      L0.hongDoc = true; await x.click(`[data-oprofit="${da}"]`); await x.click(`[data-oprofit="${da}"]`); await x.waitForSelector("[data-lot-reread]"); ok("Không đọc được giá lô: nói rõ, giá vốn và lãi của đơn vẫn hiện", /Chưa đọc được giá vốn theo lô/.test(await x.chu(hop)) && await lai(x) === l1); L0.hongDoc = false; await x.click("[data-lot-reread]"); await x.waitForSelector(hop + " li"); ok("Kế toán: không lỗi trang", !x.loi.length, x.loi); await x.close();
+      const y = await moHoSo({ role: "owner" }); await y.click(`[data-ocost="${da}"]`); await y.waitForSelector(hop + " li"); ok("Chủ: thấy giá lô trong ô Giá vốn & lãi của đơn", (await y.chu(hop)) === c); await y.dep("gialo_chu"); await y.close();
+      const z = await moHoSo({ role: "sales" }); ok("Bán hàng: không thấy giá lô, giá vốn", !await z.co("[data-oprofit], [data-ocost], [data-lot-cost]")); await z.close(); const k = goi("sales", `select json_agg(x) from public.hh86_kho_don('${da}') x`); ok("Bán hàng: máy chủ chặn giá vốn theo lô", k.status === 403 && k.json.message === "HH86_NOT_ALLOWED", k);
     }
   } catch (er) { hong++; console.log("LỖI bài thử: " + er.stack); }
   await browser.close(); srv.close();
