@@ -2330,3 +2330,15 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 - **Máy chủ thử: CHƯA chạy migration cột màu.** Khóa quản trị Supabase của phiên này không đủ quyền (403). Vì vậy phần tích màu đang ẩn trên bản thử, các phần khác dùng được.
 - **Chủ tự dán** `supabase/ban-chay-thu/o_mau_khach_20261224.sql` vào SQL Editor của project chạy thử. Tệp tự so `customers_guard` với bản trong repo, dừng nếu khác, nếu đã chạy rồi, hoặc nếu dán nhầm vào bản chính (nhận ra nhờ migration `20261221100000` chỉ có ở bản chính). Đã thử cả bốn tình huống trên PostgreSQL 16 tạm. Bản chính không dùng tệp này.
 - **Chưa kiểm sau khi đăng nhập:** phiên này không có tài khoản thử, nên tích màu, hai danh sách, Facebook, Lịch sử trao đổi, Dán phiếu trên bản thử chờ chủ bấm thử.
+
+#### 24/12/2026, Sửa 6 lỗi nhẹ do Antigravity soát `2a2a7d6..73679ae` (chỉ trên nhánh, CHƯA đưa lên đâu)
+
+1. `163c2a4`: bốn nút trên thẻ khách tiềm năng chia đều. Trước đó máy 360px lòi 7px, 320px lòi 47px.
+2. `6ba9bdc`: ô Facebook, khu vực, ghi chú. Bấm Hủy lúc còn đọc lại thì không báo gì; máy chủ trả thiếu thì báo chưa lưu, giữ chữ đang nhập và thông tin cũ.
+3. `6793733`: lần lưu cũ về muộn không đè nội dung mới, app đọc lại từ máy chủ; lời báo muộn nói đủ đã ghi việc gì.
+4. `1a17549`: ô không sửa đang là chuỗi rỗng thì vẫn báo Đã lưu. Luật thiếu trường chung không đổi.
+5. `5e7a7bf`: nút Facebook trong ghi chú cao 32px trên điện thoại; cột nút rộng 264px khi hồ sơ mở bên cạnh.
+6. `60cdf11`: lần liên hệ gần nhất ở danh sách Tiềm năng xếp theo thời gian thật. `logic.js` không đổi, nên màn Hôm nay và Lịch sử trao đổi trong hồ sơ vẫn so theo chữ; chờ chủ cho phép mới sửa.
+
+- **Kết quả thử trên `60cdf11`:** 55/55 bộ, 5935/5935 mục. Bài thử mới của từng mục đều trượt trên mã `4e8adef`.
+- **Bản thử** vẫn chạy mã `42b3002`, chưa có 6 sửa này. **Điểm quay lại:** `4e8adef`.
