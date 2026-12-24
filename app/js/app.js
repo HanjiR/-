@@ -758,6 +758,8 @@
     $("cinfo-error").hidden = true; $("cinfo-save").disabled = false; $("cinfo-save").textContent = t("contact.save");
     $("cinfo").hidden = false;
   }
+  // Máy chủ trả về phải có đủ mã khách và ba ô (chữ hoặc trống). Thiếu thì không được coi là khách trống thông tin.
+  const infoWhole = x => !!x && typeof x === "object" && !!x.id && INFO.every(([col]) => x[col] === null || typeof x[col] === "string");
   async function submitInfo(e) {
     e.preventDefault();
     const id = $("cinfo").dataset.id, no = $("cinfo").dataset.no, name = nameOf(id), still = () => boxStill("cinfo", no);
@@ -775,23 +777,26 @@
       renderCustomers();
     };
     let cur;
-    try { cur = await must(sb.from("customers").select("id, other_contact, area, note").eq("id", id).single()); }
+    try {
+      cur = await must(sb.from("customers").select("id, other_contact, area, note").eq("id", id).single());
+      if (!infoWhole(cur)) throw new Error("HH86_NO_RESULT");
+    }
     catch (er) {   // mới chỉ đọc, chưa gửi lần ghi nào: chắc chắn chưa lưu
       if (er instanceof StaleSession) return;
-      const msg = t("cinfo.readFailed", { reason: reason(er) });
-      ended(w, "failed"); if (still()) unlock(msg); else tellLate(id, msg, name, w);
+      if (!still()) { unsent(w); return; }
+      ended(w, "failed"); unlock(t("cinfo.readFailed", { reason: reason(er) }));
       return;
     }
+    // Đã bấm Hủy trong lúc còn đọc: chưa gửi gì, coi như bỏ lần sửa này. Phải xét trước mọi nhánh báo kết quả bên dưới.
+    if (!still()) { unsent(w); return; }
     if (chg.every(([col]) => (cur[col] || "") === (row[col] || ""))) return done(cur);   // lần trước chưa rõ, thật ra đã lưu
     const moved = chg.filter(([col]) => (cur[col] || "") !== infoState.base[col]);
-    if (still() && moved.length) {
+    if (moved.length) {
       const msg = moved.map(([col, , , key]) => t("cinfo.moved", { field: t(key), now: cur[col] || t("cinfo.empty") })).join(" ");
       moved.forEach(([col]) => { infoState.base[col] = cur[col] || ""; });
       ended(w, "failed"); unlock(msg);
       return;
     }
-    // Đã đóng ô trong lúc còn đọc: chưa gửi gì, coi như bỏ lần sửa này.
-    if (!still()) { ended(w, "failed"); return; }
     try {
       done(await mustW(sb.from("customers").update(row).eq("id", id).select("id, other_contact, area, note").single(), ["id", "other_contact?", "area?", "note?"]));
     } catch (er) {

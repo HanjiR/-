@@ -80,6 +80,19 @@ const tran = pg => pg.evaluate(() => { const w = document.documentElement.client
     ok(`${w}: đóng ô khi đang gửi thì kết quả vẫn báo trên thanh, có tên khách`, /Mẫu Khách b/.test(await chu(p2, "#late")) && /Đã lưu thông tin khách/.test(await chu(p2, "#late")) && /Khu Mẫu Nam/.test(await chu(p2, 'li[data-id="b"]'))); ok(`${w}: không lỗi trang khi máy chủ lỗi`, !p2.loi.length, p2.loi); await p2.close();
   });
 
+  // Antigravity 2a2a7d6..73679ae mục 2: Hủy lúc còn đọc lại, và lượt đọc trả về thiếu.
+  for (const [w, h] of [CO[0], CO[2]]) await thu(`hủy và đọc thiếu ${w}`, async () => {
+    let doc = null, cham = 0; const p = await mo(w, h, { nut: async (b, pt, than, q) => { if (b !== "customers" || pt !== "GET" || !q.get("id")) return null; const d = doc; if (cham) await new Promise(z => setTimeout(z, cham)); return d; } });
+    const yen = async () => !await p.isVisible("#late") && !/Đã lưu thông tin khách/.test(await chu(p, "#sheet"));
+    for (const [ten, chuMoi] of [["máy chủ đã có đúng nội dung đó", "Nơi khác ghi"], ["nội dung khác", "Chữ khác"]]) { cham = 0; p.T.customers.find(c => c.id === "b").note = "Nơi khác ghi"; await sua(p, "b"); await p.fill("#cinfo-note", chuMoi); cham = 500; await p.click("#cinfo-save"); await p.waitForTimeout(100); await p.click("#cinfo-cancel"); await p.waitForTimeout(800);
+      ok(`${w}: bấm Hủy lúc còn đọc lại (${ten}) thì không báo Đã lưu, không gửi gì`, await yen() && !p.gui.length, [await chu(p, "#late"), p.gui.length]); await p.click("#sheet [data-close]"); }
+    cham = 500; doc = { status: 500, json: { code: "XX000", message: "lỗi giả" } }; await sua(p, "b"); await p.fill("#cinfo-note", "Chữ khác"); await p.click("#cinfo-save"); await p.waitForTimeout(100); await p.click("#cinfo-cancel"); await p.waitForTimeout(800); ok(`${w}: đã Hủy mà lượt đọc hỏng thì không báo "nội dung đang nhập vẫn còn"`, await yen(), await chu(p, "#late")); await p.click("#sheet [data-close]"); cham = 0;
+    for (const [ten, json] of [["{}", {}], ["null", null], ["thiếu một ô", { id: "a", other_contact: FB, area: "Khu Mẫu Đông" }]]) { doc = null; await sua(p, "a"); await p.fill("#cinfo-note", ""); doc = { status: 200, json }; await luu(p, 400); const e = await chu(p, "#cinfo-error");
+      ok(`${w}: đọc lại trả ${ten} thì báo chưa lưu gì, nút Lưu bấm lại được, không gửi`, /Chưa lưu gì/.test(e) && await p.isVisible("#cinfo") && !await p.isDisabled("#cinfo-save") && !p.gui.length, e); await p.click("#cinfo-cancel").catch(() => {});
+      ok(`${w}: đọc lại trả ${ten} thì thông tin cũ của khách còn nguyên`, /Khu Mẫu Đông[\s\S]*Bước tiếp: gửi mẫu/.test(await chu(p, "#sheet-body")) && await p.locator("#sheet .card-sub .fb-btn").count() === 1); await p.click("#sheet [data-close]"); }
+    ok(`${w}: hủy, đọc thiếu: không lỗi trang`, !p.loi.length, p.loi); await p.close();
+  });
+
   await thu("quyền", async () => {
     for (const [role, co] of [["owner", true], ["sales", true], ["accountant", false]]) { const p = await mo(1440, 900, { role }); await hoSo(p, "a"); ok(`${role}: ${co ? "có" : "không có"} nút sửa, vẫn xem được`, await p.locator("#sheet [data-cinfo]").count() === (co ? 1 : 0) && /Khu Mẫu Đông/.test(await chu(p, "#sheet .cinfo"))); await p.close(); }
   });
