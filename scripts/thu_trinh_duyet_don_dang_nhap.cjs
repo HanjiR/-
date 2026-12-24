@@ -14,6 +14,7 @@
 // N3: Cài đặt lưu nhiều lệnh mà chỉ ghi được một phần.
 // N4: danh sách khoản thu ở Đối chiếu tuần theo kịp tổng; đã lưu mà đọc lại hỏng thì vẫn báo đã lưu.
 // N5: phản hồi giá vốn thiếu trường ghi chú.
+// N6: chốt tháng, số vừa đổi mà tải lại hỏng thì vẫn nói chưa chốt.
 // XT: xáo trộn ngẫu nhiên có hạt giống: đổi giá vốn, thu thêm, khách, ghi chú, trả ngay, phản hồi và lượt tải lại sớm hay muộn, 504, bấm Lưu.
 //     Chạy lại một ca: HH86_MUC=XT HH86_HAT=<số>; số ca: HH86_CA=<số>.
 // L3: đọc số liệu hỏng không xóa, không nối "thử lại" vào lời báo chưa rõ của lần ghi (Chi phí tháng, Đối chiếu tuần).
@@ -599,6 +600,16 @@ BAI.N5 = async browser => {
     const pg = await moMay(browser, w, h, { docVon: () => ({ status: 200, json: pg.von.map(r => { const y = Object.assign({}, r); if (kieu === "thiếu") delete y.note; else y.note = kieu === "null" ? null : 5; return y; }) }) }); await nhap(pg); await pg.click('[data-ctoggle="0"]'); await go(pg, '[data-cost="0"]', "65000"); await pg.click("#save-order"); await pg.waitForTimeout(900); const d = await loiLuu(pg);
     if (kieu === "null") ok(`N5 ${w}: ghi chú trống thật thì lưu bình thường`, pg.cua("order_line_costs").length === 1 && await pg.isVisible("#saved"), d);
     else ok(`N5 ${w} ghi chú ${kieu}: dừng ở bước giá vốn, không ghi giá vốn, đơn chưa xác nhận`, /Chưa ghi được bước "giá vốn": không đọc lại được giá vốn/.test(d) && !pg.cua("order_line_costs").length && !pg.gui.some(x => x[1] === "PATCH") && await pg.isHidden("#saved"), d); await pg.close();
+  });
+};
+// N6 (soát 438455e..2a2a7d6, lỗi 1): bấm chốt, số vừa đổi, rồi tải lại dữ liệu cũng hỏng: vẫn phải nói chưa chốt, không nói đã ghi.
+BAI.N6 = async browser => {
+  for (const [w, h] of CO) for (const roi of [false, true]) await thu(`N6 ${w} ${roi}`, async () => {
+    let doi = false, hong = false, chot = 0; const g = khoa(), pg = await moMay(browser, w, h, { truoc: LOAI_CHI, nut: async (bang, pt) => {
+      if (bang === "hh86_so_lieu_thang") { if (doi && roi) await g.p; const r = soThang(pg.T); if (doi) { r.json.net -= 200000; hong = true; } return r; } if (bang === "month_closes" && pt === "POST") { chot++; return { status: 201, json: { id: 1 } }; } return null; } });
+    await pg.route("**/rest/v1/contacts*", r => hong ? r.fulfill({ status: 503, contentType: "application/json", body: '{"message":"upstream"}' }) : r.fallback());
+    await moThang(pg); await pg.waitForSelector("[data-mx-close]:not([disabled])"); await pg.click("[data-mx-close]"); doi = true; await pg.click("[data-mx-close]"); if (roi) { await sang(pg, "customers"); g.mo(); } await pg.waitForSelector("#data-error:not([hidden])", { timeout: 15000 }); await pg.waitForTimeout(300);
+    const d = await pg.locator("#data-error").innerText(); ok(`N6 ${w} ${roi ? "đã rời màn" : "ở màn"}: tải lại hỏng: báo chưa chốt, không báo đã ghi, chưa gửi lệnh chốt`, !chot && /Chưa chốt: số liệu tháng vừa đổi, lãi\/lỗ thực từ .* thành /.test(d) && /Chưa tải lại được/.test(d) && !/Đã ghi/.test(d), [chot, d]); ok(`N6 ${w} ${roi}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
   });
 };
 // Mỗi ca tự nhớ điều người dùng đã làm và điều máy chủ đã có, KHÔNG đọc trạng thái bên trong app, rồi so với những gì máy chủ giả nhận được.

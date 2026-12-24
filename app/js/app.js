@@ -3595,8 +3595,9 @@
     catch (er) { if (er instanceof StaleSession) throw er; f = null; }
     if (!f || typeof f !== "object") throw userErr("mx.closeUnread");
     if (wrote === at && figKey(f) === figKey(shown)) return;
-    await reloadAll();
-    throw userErr(f.net === shown.net ? "mx.closeMoved" : "mx.closeMovedNet", { was: moneyNa(shown.net), now: moneyNa(f.net) });
+    const moved = userErr(f.net === shown.net ? "mx.closeMoved" : "mx.closeMovedNet", { was: moneyNa(shown.net), now: moneyNa(f.net) });
+    await reloadAll({ text: moved.message });   // chưa gửi lệnh chốt nào: tải lại hỏng thì vẫn phải nói "Chưa chốt", không nói "Đã ghi" (soát 438455e..2a2a7d6 lỗi 1)
+    throw moved;
   }
   async function onMonthlyClick(e) {
     const b = e.target.closest("button"); if (!b || b.disabled) return;
