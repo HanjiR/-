@@ -1,0 +1,51 @@
+# Bộ câu GIẢ thứ ba, viết sau khi bộ lọc đã xong hai bộ trước. Có thêm khách tên dễ nhầm: "Cô Ba", "Chị Mai", "Quán Bò".
+dt|chị dùng số này nè 0567 89 0123|0567890123|
+dt|số: 0567_890_123 hoặc 0567890124|0567890123;0567890124|
+dt|ĐT 0567.890.123 (Mai)|0567890123|
+dt|không năm sáu bảy, tám chín không, một hai ba|năm sáu bảy tám|
+dt|05 67 89 01 23 nhe e|0567890123|
+dt|thẻ 4111 1111 1111 1111|4111111111111111|
+dt|cccd 001099012345|001099012345|
+tien|bên đó để 435 bao ship|435|
+tien|435 mà ngon thì chị chuyển hẳn qua em|435|
+tien|em để chị bốn ba năm đi|bốn ba năm|
+tien|bốn trăm ba lăm được không|bốn trăm ba lăm|
+tien|1 kg có 435 thôi hả|435|1 kg
+tien|chênh nhau có 20 nghìn|20 nghìn|
+tien|tiền hàng tháng trước 14 triệu mấy|14 triệu|
+tien|14tr3 tháng trước|14tr3|
+tien|chị trả trước 5tr, còn lại cuối tháng|5tr|
+tien|xin bớt 5 nghìn mỗi ký|5 nghìn|
+tien|loại này mà 3 lít 9 thì ok|3 lít 9|
+tien|mỗi ký lời có dăm chục|dăm chục|
+tien|giá 435-450 tùy loại|435;450|
+tien|435 nghìn/kg giao tận nơi|435 nghìn|
+tien|nó bán rẻ hơn em tới 45|45|
+ten|cô Ba nói thôi khỏi|Ba|
+ten|chị Mai đi vắng rồi|Mai|
+ten|gọi chị mai xem sao|mai|
+ten|c Mai với cô Ba đều khen|Mai;Ba|
+ten|đại lý Biển Xanh lấy trước rồi|Biển Xanh|
+ten|bà chủ Gió Đồng Nội là bạn chị|Gió Đồng Nội|
+ten|Hương bảo chờ|Hương|
+ten|tuần trước Đức ghé|Đức|
+ten|anh đức ghé tuần trước|đức|
+la|mẹ chồng chị tên Nguyệt quản tiền||
+la|đầu bếp Hậu nghỉ rồi||
+la|quán ngay chợ Cây Gòn Giả||
+la|chị Thắm bên cung ứng quyết||
+la|nhà số 9 kiệt 12||
+sach|lấy ba ký loại nhỏ nhé||ba ký
+sach|ba tuần nữa chị gọi||ba tuần
+sach|bò bên em dai quá||bò
+sach|mua ba lần đều ngon||ba lần
+sach|mỗi ngày bán 25 suất||25 suất
+sach|cần 2,5 ký thôi||2,5 ký
+sach|chị thử rồi, hơi khô||
+sach|để chị tính lại đã||
+sach|giao trễ 30 phút là không kịp||30 phút
+sach|quán nghỉ từ 25/12 tới 2/1||25/12;2/1
+sach|thứ 7 với chủ nhật đông nhất||thứ 7
+sach|nướng lên ra nước nhiều||
+sach|khách tây thích loại này||
+sach|hợp để nấu lẩu hơn là nướng||

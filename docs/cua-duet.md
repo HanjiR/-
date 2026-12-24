@@ -1,6 +1,6 @@
 # Cửa Duet: bản thiết kế
 
-Ghi 23/12/2026. **Chưa đổi bảng, chưa triển khai.** Mới có mã của bước 1 "Thử đường nối", chỉ trả số giả: `duet-thu/`, đã lên Cloudflare 24/12/2026, chưa đặt khóa. Các bước còn lại xếp sau phần kho. Riêng **phần chăm khách** có thiết kế ở mục 8 (24/12/2026), đề xuất làm trước kho, chờ chủ xác nhận.
+Ghi 23/12/2026. **Chưa đổi bảng, chưa triển khai.** Mới có mã của bước 1 "Thử đường nối", chỉ trả số giả: `duet-thu/`, đã lên Cloudflare 24/12/2026, chưa đặt khóa. Các bước còn lại xếp sau phần kho. Riêng **phần chăm khách** có thiết kế ở mục 8 (24/12/2026), chủ đã chốt 5 điểm và cho viết trên nhánh, làm song song với kho.
 
 **Chủ đã chốt 23/12/2026 (3 trong 8 câu ở mục 7):**
 - Câu 1: Claude chỉ thấy **mã khách hoặc tên gọi tắt**.
@@ -140,7 +140,7 @@ Nếu Duet không chạy được bộ nối, vẫn thử cùng cửa này trong
 
 **Giới hạn:** 100 lần gọi và 20 nháp mỗi ngày, máy chủ đếm. Vượt thì từ chối và báo trong app.
 
-**Bị dụ:** Duet đọc cả email và trang web, trong đó có thể có câu lừa AI. Anthropic cũng nói không cách chống nào hoàn hảo [1]. Vì vậy cửa chỉ tạo được nháp, và ô ghi chú của khách không bao giờ được gửi ra. (Lời khách phản hồi: xem mục 8, đang chờ chủ quyết.)
+**Bị dụ:** Duet đọc cả email và trang web, trong đó có thể có câu lừa AI. Anthropic cũng nói không cách chống nào hoàn hảo [1]. Vì vậy cửa chỉ tạo được nháp, và ô ghi chú của khách không bao giờ được gửi ra. (Riêng lời khách phản hồi: chủ cho gửi sau khi lọc, từ 24/12/2026, xem mục 8.6.)
 
 **Tên và số điện thoại khách**
 - Số điện thoại, địa chỉ, mã số thuế, ghi chú: không bao giờ ra khỏi máy chủ, ở mọi phương án.
@@ -207,9 +207,7 @@ Nếu Duet không chạy được bộ nối, vẫn thử cùng cửa này trong
 
 ## 8. Phần chăm khách (thiết kế 24/12/2026)
 
-**Chủ yêu cầu 24/12/2026:** nối phần chăm khách với app để trao đổi và đưa thông tin lên app luôn, không chờ sau. **Chỉ là thiết kế: chưa có mã, chưa đổi bảng, chưa nối dữ liệu thật.**
-
-**Chờ chủ xác nhận:** (a) làm phần này trước phần kho; (b) cho Claude đọc lời khách phản hồi (câu 1 dưới). Chốt rồi mới ghi thành quy tắc.
+**Chủ yêu cầu 24/12/2026:** nối phần chăm khách với app để trao đổi và đưa thông tin lên app luôn, không chờ sau. **Chủ cho viết mã trên nhánh, dữ liệu giả (24/12/2026).** Chưa chạy lên bản thử, bản chính, chưa nối dữ liệu thật: mỗi việc đó chủ duyệt riêng.
 
 Phần này không đụng đơn, tiền, kho, nên tách ra làm trước được. Dùng chung cửa, vai trò "trợ lý", nhật ký và cách thu hồi ở mục 4 và 5.
 
@@ -220,7 +218,8 @@ Phần này không đụng đơn, tiền, kho, nên tách ra làm trước đư�
 | Gửi | Lấy ở đâu |
 |---|---|
 | Mã khách, tên gọi tắt | Bảng khách. Tên gọi tắt là cột mới, anh tự đặt, để trống thì chỉ có mã |
-| Màu: Hot A, Hot B, Khó mua | Phiên giao diện đang làm. Phải lưu trên máy chủ thì cửa mới đọc được |
+| Màu: Hot A, Hot B, Khó mua | Cột `lead_color` của bảng khách (phiên giao diện, 24/12/2026) |
+| Nhóm khách, tối đa 3 món hay lấy | Bảng nhóm khách; đơn 180 ngày gần nhất. Chỉ tên món, không số lượng, không giá |
 | Ngày hẹn gọi, ngày liên hệ gần nhất, kênh | Bảng lần liên hệ, đã có |
 | Loại câu trả lời (ví dụ "Chê giá cao"), kết quả | Bảng lần liên hệ, đã có |
 | **Lời khách phản hồi** | Bảng lần liên hệ, **sau khi lọc** (8.2) |
@@ -289,14 +288,13 @@ Trên bản thử, dữ liệu giả, trước khi xin nối thật:
 
 **Chưa kiểm:** quy định của Việt Nam về việc gửi thông tin khách hàng ra máy chủ nước ngoài. Nên hỏi người có chuyên môn trước bước 5.
 
-### 8.6 Các câu anh cần quyết
+### 8.6 Chủ đã chốt 24/12/2026
 
-1. **Cho Claude đọc lời khách phản hồi, sau khi lọc?** **Đề xuất: có.** Không có thì Claude chỉ biết loại câu trả lời, kịch bản sẽ chung chung. Chọn "có" là đổi quy tắc cũ "ghi chú của khách không bao giờ gửi ra" ở mục 5, riêng cho phần phản hồi; ô ghi chú riêng của khách vẫn không gửi.
-2. **Lời nào được gửi?** (a) lọc xong, không nghi ngờ thì tự gửi; (b) dòng nào cũng chờ anh bấm. **Đề xuất: (b) trong 2 tuần đầu**, thấy lọc tốt thì chuyển sang (a).
-3. **Gửi cả phản hồi cũ không?** **Đề xuất: không.** Chỉ gửi những lần ghi từ ngày bật.
-4. **Gửi thêm nhóm khách và món hay lấy không?** Giúp kịch bản sát hơn, không lộ tên hay tiền. **Đề xuất: có.** Chưa duyệt thì không gửi.
-5. **Khách nào được gửi?** **Đề xuất: chỉ khách anh đã tích màu.** Khách chưa tích màu thì Claude không thấy.
-6. **Ai duyệt nháp?** **Đề xuất: chỉ anh.**
+1. **Khách nào được gửi:** Claude chỉ thấy khách chủ đã tích màu.
+2. **Lời khách phản hồi:** Claude được đọc, sau khi lọc. **2 tuần đầu, từng dòng chờ chủ bấm mới gửi**, kể cả dòng lọc sạch. Đây là đổi quy tắc cũ "ghi chú của khách không bao giờ gửi ra" ở mục 5, riêng cho phần phản hồi; ô ghi chú riêng của khách vẫn không gửi. Hết 2 tuần **không** tự chuyển sang gửi thẳng: muốn đổi thì chủ duyệt và sửa mã.
+3. **Phản hồi cũ:** không gửi. Chỉ những lần ghi từ lúc bật công tắc.
+4. **Gửi thêm:** nhóm khách và món hay lấy.
+5. **Duyệt nháp:** chỉ chủ.
 
 ---
 

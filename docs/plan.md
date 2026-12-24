@@ -2173,7 +2173,7 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
 
 - **Chủ yêu cầu 24/12/2026:** nối phần chăm khách với app để trao đổi và đưa thông tin lên app luôn. Thiết kế ở `docs/cua-duet.md` mục 8.
 - **Hướng đề xuất:** App ra Claude: màu khách, ngày hẹn gọi, lời khách đã lọc; không gửi tên thật, số điện thoại, địa chỉ, công nợ. Claude vào app: chỉ nháp, chủ duyệt mới lưu.
-- **Chờ chủ xác nhận:** làm trước phần kho; cho Claude đọc lời khách phản hồi (đổi quy tắc cũ). Còn 6 câu ở mục 8.6.
+- **Đã chốt sau đó, xem mục kế tiếp.** Lúc viết còn chờ chủ xác nhận: làm trước phần kho; cho Claude đọc lời khách phản hồi (đổi quy tắc cũ). Còn 6 câu ở mục 8.6.
 - **Phát hiện khi đọc nhánh giao diện (`73679ae`, chỉ đọc):** nút "Ghi trao đổi" tự xếp khách đang nợ vào nhóm "công nợ", nên chuyện mua hàng của họ lẫn với chuyện nợ. Cần sửa ở nhánh đó trước khi nối.
 - **Cửa thử số giả: ĐÃ LÊN Cloudflare 24/12/2026** (chủ duyệt "Đưa lên Cloudflare"). Worker mới `hh86-duet-thu`, Version `fbe8db0b` (`fbe8db0b-0c58-4d05-b12e-d802a2d1f039`), mã ở `55d37d4`.
   - Kiểm qua API Cloudflare: mã đang chạy giống hệt mã trong repo; không nối dịch vụ nào, không log. `hh86-app` và `hh86-chinh-thuc` không đổi (cùng mã nhận dạng và giờ sửa cuối trước, sau).
@@ -2491,3 +2491,14 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
 - **`910b12d` Giờ liên hệ:** Lịch sử trao đổi và màn Hôm nay xếp theo thời gian thật (quy tắc A7 trong `docs/quy-tac-so-lieu.md`), không lấy nhầm ngày hẹn của lần cũ.
 - **Bài thử mới:** `scripts/kiem_can_thu_hom_nay.mjs`, `scripts/thu_trinh_duyet_can_thu_hom_nay.cjs`, `scripts/kiem_gio_lien_he.mjs`; đều trượt trên mã `e7177cd`.
 - **Kết quả trên `910b12d`:** 58/58 bộ, 5984/5984 mục. **Bản thử** vẫn chạy `60cdf11`. **Điểm quay lại:** `e7177cd`.
+
+### 24/12/2026, Chăm khách nối với Claude: chủ chốt 5 điểm, cho viết trên nhánh (điểm quay lại `6a75f7a`)
+
+- **Chủ chốt 5 điểm:** chỉ khách đã tích màu; đọc lời khách sau khi lọc, 2 tuần đầu từng dòng chờ chủ bấm; không gửi phản hồi cũ; gửi thêm nhóm khách và món hay lấy; chỉ chủ duyệt nháp. Chi tiết: `docs/cua-duet.md` mục 8.6.
+- **Phạm vi:** chỉ nhánh `claude/eloquent-hamilton-aedpf3`, dữ liệu giả. Không triển khai, không chạm bản thử, bản chính, không sửa Worker `hh86-duet-thu`. Nối thật là một lần duyệt riêng.
+- **Gộp nhánh giao diện** `claude/giao-dien-may-tinh` đến `920ee7b` (`5729dd4`): cần ô màu khách và Lịch sử trao đổi. Không đẩy sang nhánh khác.
+- **Bộ lọc lời khách** (`20261225100000_cham_khach_bo_loc.sql`, chỉ hàm, không đổi bảng): che số điện thoại, dãy số, tiền, email, link, tên và địa chỉ của mọi khách trong app; còn nghi thì ghi lý do.
+  - Thử bằng 336 câu giả viết tay, ba bộ, và 800 câu sinh ngẫu nhiên. **Bộ thứ hai, thứ ba viết sau khi bộ lọc đã xong bộ trước:** lần chạy đầu của bộ hai lọt 5 trong 83 câu mà không bị giữ; bộ ba (50 câu) không câu nào. Đã sửa hết.
+  - Giữ nhầm: 8 trong 64 câu thường bị giữ lại chờ xem. 500 khách: khoảng 50 mili giây mỗi câu.
+  - **Vẫn lọt được:** tên người chưa có trong app, viết thường, giữa câu, không có chữ xưng hô đứng trước.
+
