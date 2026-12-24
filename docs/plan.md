@@ -1699,6 +1699,7 @@ Việc cần làm:
       - **Mục 1 (một lần gửi có cả bớt và thêm cùng dòng, cùng đơn giá):** hai yêu cầu Sửa ghi sai gửi trong cùng một giao dịch được coi là một lần gửi; duyệt chung một lệnh thì kết quả tùy thứ tự Postgres chọn (ví dụ Codex: 2 kg × 100.000, đã giảm 40.000, bớt 1 kg và thêm 1 kg: 180.000 hoặc 173.333). Máy chủ nay từ chối lệnh duyệt như vậy: `HH86_ADJUST_GROUP_ORDER` (có câu báo tiếng Việt). Chọn cách này vì gọn nhất: app không bao giờ gửi như vậy (Sửa ghi sai cùng giá chỉ tạo một bản ghi; đổi giá thì bớt ở giá cũ, thêm ở giá mới), nên app không bị chặn nhầm. Bài thử VD7a (mã cũ duyệt, ra 180.000) và VD7b (đổi giá cả dòng như app: vẫn duyệt được, nợ 180.000).
       - **Mục 2 (từ chối không khóa dòng đơn):** chỉ khi trạng thái mới là "đã duyệt" mới khóa dòng đơn và cấp giờ lớn hơn giờ duyệt đã lưu; từ chối dùng giờ thông thường, không chờ khóa. Bài thử đồng thời TC.01–02: chủ duyệt yêu cầu trả A và còn giữ giao dịch, kế toán từ chối yêu cầu trả B cùng đơn (chờ khóa tối đa 1 giây): mã cũ lỗi hết giờ chờ, nay chạy ngay.
 **Việc để làm sau:**
+- (ghi 24/12/2026, Codex `7b50231..5c95a8b` lỗi L2; **chưa sửa, để sau**) **Nợ đầu kỳ có thể hiện số cũ sau khi một khoản thu báo chưa rõ:** máy chủ ghi xong khoản thu SAU lượt đọc riêng của màn Nợ đầu kỳ thì màn đó vẫn hiện số nợ cũ và nút Bỏ khoản tới khi mở lại màn. Không sai sổ: máy chủ vẫn chặn bỏ khoản đã có tiền trừ. Hướng sửa: dữ liệu chung tải lại xong thì màn Nợ đầu kỳ đọc lại.
 - (ghi 23/12/2026, Codex soát `a073733..dbd7a88` lỗi 6; **chưa sửa, chờ thử trên điện thoại thật**) **Backspace có thể mắc ở dấu chấm trong ô tiền trên vài bàn phím điện thoại.** Ca tái hiện (mới mô phỏng): gõ `1.250.000`, đặt con trỏ ngay sau dấu chấm đầu, bấm Backspace; bàn phím chỉ phát `input`, thiếu cả `beforeinput` và `keydown` thì số không đổi, con trỏ về chỗ cũ. Không sai tiền. Không đoán là "xóa một chữ số" vì không phân biệt được với bôi đen riêng dấu chấm rồi xóa.
 - (ghi 23/12/2026, có từ trước; **đã sửa 24/12/2026, commit `b73688d`**) **Rời màn trước khi máy chủ trả lời thì mất lời báo chưa rõ ở Đối chiếu tuần, Cài đặt.** Ca tái hiện: Đối chiếu tuần bấm Lưu, sang màn Khách hàng, máy chủ trả 504: không màn nào báo, quay lại cũng không thấy. Đã thử được ở Đối chiếu tuần; Cài đặt cùng cách viết. Chi phí tháng đã sửa 23/12/2026 (`0a7f13c`); hai màn này sửa theo cùng cách.
 - (ghi 23/12/2026, Codex soát `dbd7a88..06f4f03` lỗi 7; **chỉ ghi, chưa sửa**) **Tiền cỡ hàng triệu tỉ có thể lệch 1 đồng khi nhân số lượng.** Ví dụ 1 kg × 4.503.599.627.370.496 đ ra ...497 đ, vì phép nhân trung gian trong `logic.js` vượt mức số nguyên giữ đúng được. Rất xa mức tiền thật của HH86.
@@ -2241,3 +2242,14 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 - **Mẫu phiếu và ba ví dụ:** `docs/mau-phieu.md` (dữ liệu giả). Bài thử dán đúng ba ví dụ này.
 - **Bài thử:** `scripts/thu_trinh_duyet_dan_phieu.cjs`, có các ca cố tình ghi sai và ca so lệnh gửi của gõ tay với dán phiếu.
 - **Điểm quay lại:** `5c95a8b`.
+
+#### 24/12/2026, Sửa lỗi Codex soát `7b50231..5c95a8b` (cùng nhánh; chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`)
+
+- **N1 (`d86d0d1`):** bấm chốt tháng lần cuối thì app đọc lại số liệu ngay trước lệnh chốt. Số khác số đang hiện, hoặc không đọc được, thì chưa chốt, báo rõ và hỏi lại từ đầu. Số đổi đúng lúc lệnh chốt chạy (app không chặn được nếu không đổi máy chủ) thì báo số đã lưu khác số vừa xem.
+- **N2 (`c2e46f5`):** lời báo sau khi lưu đối chiếu tuần tính từ chính dòng máy chủ vừa ghi. Trả về thiếu cột thì không nói "khớp".
+- **N3 (`7afc421`):** Cài đặt, lần Lưu có nhiều lệnh ghi (giá vốn và lãi tối thiểu, nhóm khách, tên sản phẩm, loại chi phí chung) mà hỏng giữa chừng thì nêu phần đã ghi, phần chưa hoặc chưa rõ, phần chưa làm, và tải lại số.
+- **L1, L3 (`3f5c53b`):** dữ liệu chung tải xong thì danh sách khoản thu ở Đối chiếu tuần vẽ lại, chữ đang gõ còn nguyên; đã lưu mà lượt đọc lại hỏng thì vẫn hiện lời đã lưu.
+- **Điểm mù H3, H4 (`95f5871`):** phản hồi giá vốn thiếu trường ghi chú thì coi là chưa đọc được.
+- **L2:** để sau, ghi ở "Việc để làm sau".
+- **Bài thử:** `scripts/thu_trinh_duyet_don_dang_nhap.cjs` thêm N1 đến N5, có ca máy chủ ghi xong sau khi app đã nhận 504 và đã đọc lại, và ca chỉ ghi được một phần; mục nào cũng trượt trên bản trước.
+- **Điểm quay lại:** `438455e`.
