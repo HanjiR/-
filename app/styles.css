@@ -275,7 +275,10 @@ input[aria-invalid="true"] { border-color: var(--red) !important; box-shadow: 0 
 .chip.active .count { background: rgba(255,255,255,.22) !important; }
 .chip .count { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 999px; background: rgba(0,0,0,.08); font-size: 12px; text-align: center; }
 .contact-list { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.contact-list li { border-left: 3px solid var(--line); padding: 4px 8px; }
+.contact-list li { border-left: 3px solid var(--line); padding: 4px 8px; overflow-wrap: anywhere; }
+.talk-said { white-space: pre-line; }
+.talk-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.talk-head .secondary { width: auto; min-height: 40px; padding: 6px 14px; font-size: 14px; }
 textarea { width: 100%; font: inherit; padding: 10px; border: 1px solid var(--line); border-radius: 10px; box-sizing: border-box; }
 
 /* Phần 2: sửa, hủy, điều chỉnh đơn; chờ duyệt */
@@ -587,10 +590,12 @@ body { padding-top: var(--late-h, 0px); }
   .cu-tabs button { flex: none; padding: 0 18px; min-height: 36px; }
   #customer-notice { margin: 14px 0 0; }
   #customer-list .cu-sect { padding: 10px 16px; background: #eef2f6; border-bottom: 1px solid var(--line); }
-  .cells.lead, .cells-head.lead { grid-template-columns: minmax(160px, 1fr) minmax(90px, 104px) 110px 128px 100px 268px; }
+  .cells.lead, .cells-head.lead { grid-template-columns: minmax(160px, 1fr) minmax(90px, 104px) 110px minmax(128px, .9fr) 100px 268px; }
   .cells .lead-act > * { min-height: 36px; padding: 4px 8px; }
   .cells.lead .fb-btn { margin-left: 0; min-height: 26px; }
   .cells .lead-note { font-size: 13px; }
+  .cells.lead .badge { display: inline-block; white-space: nowrap; }
+  .cells .lead-said { color: var(--muted); margin-top: 2px; }
   .has-sheet #screen-customers { padding-right: var(--panel); }
 
   /* 7. Nhập đơn: soạn đơn bên trái; tổng tiền và nút Lưu đứng yên bên phải */

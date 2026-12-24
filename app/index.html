@@ -374,7 +374,7 @@
       <div class="sheet-head"><strong data-i18n="contact.scheduleTitle"></strong></div>
       <p><span class="muted" data-i18n="contact.customer"></span>: <b id="csched-name"></b> · <span id="csched-group"></span></p>
       <label class="field"><span data-i18n="contact.callBack"></span><input id="csched-date" type="date"></label>
-      <label class="field"><span data-i18n="contact.next"></span><input id="csched-next" type="text" maxlength="500" autocomplete="off" data-i18n-placeholder="contact.nextPh"></label>
+      <label class="field"><span data-i18n="contact.next"></span><input id="csched-next" type="text" autocomplete="off" data-i18n-placeholder="contact.nextPh"></label>
       <p id="csched-error" class="error small" role="alert" hidden></p>
       <div class="stack">
         <button type="submit" class="primary big" id="csched-save" data-i18n="contact.save"></button>
@@ -408,12 +408,13 @@
       <label class="field"><span data-i18n="contact.group"></span><select id="cresp-group"></select></label>
       <div class="field"><span data-i18n="contact.channel"></span><div id="cresp-channels" class="chips" role="group"></div></div>
       <label class="field"><span data-i18n="contact.response"></span><select id="cresp-code"></select></label>
-      <label class="field"><span data-i18n="contact.said"></span><textarea id="cresp-said" rows="3" maxlength="1000" data-i18n-placeholder="contact.saidPh"></textarea></label>
-      <label class="field"><span data-i18n="contact.next"></span><input id="cresp-next" type="text" maxlength="500" autocomplete="off" data-i18n-placeholder="contact.nextPh"></label>
+      <label class="field"><span data-i18n="contact.said"></span><textarea id="cresp-said" rows="4" data-i18n-placeholder="contact.saidPh"></textarea></label>
+      <p id="cresp-count" class="muted small" hidden></p>
+      <label class="field"><span data-i18n="contact.next"></span><input id="cresp-next" type="text" autocomplete="off" data-i18n-placeholder="contact.nextPh"></label>
       <label class="field" id="cresp-promise-row"><span data-i18n="contact.promise"></span><input id="cresp-promise" type="date"></label>
       <label class="field"><span data-i18n="contact.callBack"></span><input id="cresp-callback" type="date"></label>
       <div class="field" id="cresp-outcome-row"><span data-i18n="contact.outcome"></span><div id="cresp-outcomes" class="chips" role="group"></div></div>
-      <label class="field" id="cresp-lost-row" hidden><span data-i18n="contact.lostReason"></span><input id="cresp-lost" type="text" maxlength="500" autocomplete="off"></label>
+      <label class="field" id="cresp-lost-row" hidden><span data-i18n="contact.lostReason"></span><input id="cresp-lost" type="text" autocomplete="off"></label>
       <p id="cresp-bought" class="muted small" data-i18n="contact.boughtHint" hidden></p>
       <p id="cresp-error" class="error small" role="alert" hidden></p>
       <div class="stack">

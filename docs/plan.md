@@ -2285,3 +2285,21 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 - **Hồ sơ khách chưa mua** bỏ các dòng về mua hàng.
 - Đang nhập dở đơn khác mà bấm Tạo đơn trong danh sách thì mở hồ sơ, không để mất đơn đang nhập.
 - **Bài thử:** `scripts/thu_trinh_duyet_khach_tiem_nang.cjs`. **Điểm quay lại:** `31c2d72`.
+
+#### 24/12/2026, Link Facebook, khu vực, ghi chú của khách (chủ yêu cầu)
+
+- **Chủ nói (24/12/2026):** trong bảng khách của chủ có link Facebook để tìm hiểu khách khi cần; app cũng cần có, trình bày dễ nhìn.
+- **Cách làm:** đọc từ cột đã có sẵn ở bảng khách (`other_contact`, `area`, `note`), không thêm cột, không đổi quyền. Danh sách Tiềm năng và hồ sơ mọi khách có nút "Facebook" cạnh số điện thoại, mở tab mới; không hiện nguyên đường link. Thẻ Tiềm năng có thêm khu vực và một dòng ghi chú; hồ sơ hiện đủ.
+- **Chỉ thành nút** khi là địa chỉ https của facebook.com, fb.com, m.me (kể cả tên miền con). Chữ khác hiện dạng chữ, không bấm được.
+- **Sửa trong hồ sơ:** chủ và bán hàng (theo quyền máy chủ đang có). Chỉ gửi ô đã đổi. Nơi khác vừa sửa thì báo nội dung mới, không đè.
+- **Chưa làm, chờ chủ duyệt:** đưa link, khu vực, ghi chú thật từ bảng của chủ vào app.
+- **Bài thử:** `scripts/thu_trinh_duyet_thong_tin_khach.cjs`. **Điểm quay lại:** `95c07f1`.
+
+#### 24/12/2026, Lịch sử trao đổi với khách (chủ yêu cầu)
+
+- **Chủ nói (24/12/2026):** mỗi khách cần có phần ghi lịch sử chat; khách phản hồi ra sao phải được lưu lại hết để tiện trao đổi sau này. Dữ liệu năm 2025 chủ không lưu, cứ để vậy.
+- **Cách làm:** dùng bảng lần liên hệ đã có (đã ghi thì không sửa, không xóa), không đổi máy chủ. Hồ sơ mọi khách có mục riêng "Lịch sử trao đổi" thay mục "Lịch sử liên hệ": mới nhất trên cùng, đủ ngày giờ, kênh, lời khách (giữ chỗ xuống dòng), bước tiếp theo, hẹn gọi, hẹn trả, kết quả, lý do, người ghi; hiện 10 lần, bấm xem thêm. Khách tiềm năng thì mục này nằm ngay đầu hồ sơ.
+- **Nút "Ghi trao đổi"** trong hồ sơ mở ô Ghi phản hồi có sẵn; chỉ cần chọn kênh và gõ hoặc dán nội dung.
+- **Mỗi lần ghi tối đa 1.000 chữ cái** (giới hạn của máy chủ). Trước đây dán dài hơn bị cắt mà không báo; nay báo rõ và giữ nguyên chữ để tách thành hai lần.
+- **Dòng thời gian** cũng hiện bước tiếp theo, hẹn gọi, kết quả, lý do, trước đây bị thiếu.
+- **Bài thử:** `scripts/thu_trinh_duyet_lich_su_trao_doi.cjs`. **Điểm quay lại:** `9c98609`.

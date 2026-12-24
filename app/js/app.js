@@ -770,16 +770,18 @@
     return head + rows.map(({ c, ci, cb, off, due }) => {
       const tel = c.phone ? `<a href="tel:${esc(L.digits(c.phone))}" class="lead-tel">${esc(c.phone)}</a>` : `<span class="muted">${t("today.noPhone")}</span>`;
       const last = ci.last ? fmtDate(ci.lastDate) : t("lead.never"), mark = off ? `<span class="badge longAgo">${t(ci.lost ? "contact.outcome.lost" : "lead.stopped")}</span>` : due ? `<span class="badge dueSoon">${t("lead.due")}</span>` : "";
+      const talk = ci.last ? oneLine(ci.last.customer_said || (ci.last.response_code ? t("resp." + ci.last.response_code) : "") || ci.last.next_step) : "", said = talk ? `<span class="lead-note lead-said">${esc(talk)}</span>` : "";   // một dòng tóm lần gần nhất
       const fb = fbBtn(c), note = c.note ? `<span class="lead-note">${esc(oneLine(c.note))}</span>` : "", area = c.area ? " · " + esc(c.area) : "";   // ghi chú một dòng; bấm vào khách để xem hết
       const btns = `${can ? `<button type="button" class="secondary" data-lresp>${t("lead.respond")}</button><button type="button" class="secondary" data-lsched>${t("lead.schedule")}</button>` : ""}<button type="button" class="secondary" data-lorder>${t("lead.order")}</button>`;
       if (wide) return `<li class="card" data-id="${esc(c.id)}" data-lead tabindex="0"><div class="cells lead">
         <span class="nm"><b>${esc(c.name)}</b><small>${esc(c.code)}${area}</small> ${mark}${note}</span><span class="c-extra">${esc(groupOf(c).name)}</span><span>${tel}${fb}</span>
-        <span class="c-extra${ci.last ? "" : " muted"}">${last}</span><span class="c-extra">${cb ? fmtDate(cb) : ""}</span><span class="lead-act">${btns}</span></div></li>`;
+        <span class="c-extra${ci.last ? "" : " muted"}">${last}${said}</span><span class="c-extra">${cb ? fmtDate(cb) : ""}</span><span class="lead-act">${btns}</span></div></li>`;
       return `<li class="card" data-id="${esc(c.id)}" data-lead tabindex="0">
         <div class="card-top"><span class="card-name">${esc(c.name)}</span>${mark}</div>
         <div class="card-sub lead-who"><span>${esc(groupOf(c).name)}${area}</span><span class="lead-reach">${tel}${fb}</span></div>
         ${note}
         <div class="card-sub lead-when"><span>${ci.last ? t("lead.last") + ": " + last : last}</span>${cb ? `<span>${t("lead.callback")}: <b>${fmtDate(cb)}</b></span>` : ""}</div>
+        ${said}
         <div class="lead-act">${c.phone ? `<a class="btn-call" href="tel:${esc(L.digits(c.phone))}">${t("today.call")}</a>` : ""}${btns}</div></li>`;
     }).join("");
   }
@@ -827,7 +829,7 @@
     sheetState.by = msg ? { w: o.w, no: ++sentNo, cid: sheetState.customerId, late: o.late || msg, name: o.name } : null;
   }
   function openCustomer(id, notice, x) {
-    if (sheetState.customerId !== id) { sheetState.tlShown = 0; sheetState.profitOpen = null; $("sheet-body").scrollTop = 0; }
+    if (sheetState.customerId !== id) { sheetState.tlShown = sheetState.talkShown = 0; sheetState.profitOpen = null; $("sheet-body").scrollTop = 0; }
     sheetState.customerId = id; sheetState.confirmDeliver = null; setNotice(notice, x);
     renderSheet();
     $("sheet").hidden = false;
@@ -1082,7 +1084,7 @@
         const x = e.x;
         label = t("tl.contact", { action: t("action." + x.action), channel: t("channel." + x.channel), group: t("group." + x.task_group) });
         body = [x.response_code ? "“" + t("resp." + x.response_code) + "”" : "", x.customer_said || "",
-          x.promised_pay_on ? t("profile.contactPromise", { date: fmtDate(x.promised_pay_on) }) : "", t("tl.by", { who: whoName(x.created_by) })].filter(Boolean).join(" · ");
+          ...talkParts(x), t("tl.by", { who: whoName(x.created_by) })].filter(Boolean).join(" · ");
         break;
       }
       case "balanceCheck": label = t("tl.balanceCheck"); body = checkText(e.x); break;
@@ -1115,7 +1117,7 @@
       <div class="card-sub">${esc(c.code)} · ${esc(groupOf(c).name)} · ${c.phone ? `<a href="tel:${esc(L.digits(c.phone))}">${esc(c.phone)}</a>` : lead ? t("today.noPhone") : na}${fbBtn(c)}</div>
       ${badgeHtml(badgesOf(c, st, lead))}
       ${sheetState.notice ? `<p class="notice" role="status">${esc(sheetState.notice)}</p>` : ""}
-      ${lead ? infoBlock(c) : ""}
+      ${lead ? infoBlock(c) + talkHtml(c) : ""}
       <div class="debt-box">
         <div><div class="small muted">${t("customers.debt")}</div>
           <div class="debt-big">${c.debt > 0 ? `<span class="money debt">${money(c.debt)}</span>` : t("customers.noDebt")}</div>
@@ -1147,12 +1149,11 @@
         ${lead && !c.owner ? "" : `<dt>${t("customers.owner")}</dt><dd>${esc(c.owner || na)}</dd>`}
       </dl>
       <button type="button" class="primary big" data-order="${esc(c.id)}">${t("customers.createOrder")}</button>
+      ${lead ? "" : talkHtml(c)}
       ${timelineHtml(c)}
       <div class="block-title section">${t("profile.history")}</div>
       ${c.orders.some(o => o.status === "delivered") ? `<p class="muted small">${t("history.tapForSlip")}</p>` : ""}
       <ul class="hist-list">${c.orders.length ? c.orders.map(historyRow).join("") : `<li class="muted small">${t("profile.historyEmpty")}</li>`}</ul>
-      <div class="block-title section">${t("profile.contacts")}</div>
-      <ul class="contact-list">${contactHistory(c)}</ul>
       <div class="block-title section">${t("profile.payments")}</div>
       <ul class="pay-list">${c.payments.length ? c.payments.map(p => p.release ? releaseRow(c, p) : p.refund ? refundRow(c, p) : `<li class="${p.status === "rejected" ? "rejected" : ""}"><span>${t("profile.paymentRow", { date: fmtDate(p.date), method: t("pay.method." + p.method) })}${p.deposit ? " · " + t("dep.label") + orderNoText(c, p.orderId) : ""}${p.status === "pending" ? ` · <i>${t("profile.paymentPending")}</i>` : p.status === "rejected" ? ` · <i>${t("profile.paymentRejected")}</i>` : ""}</span><b class="money">${money(p.amount)}</b></li>`).join("")
         : `<li class="muted small">${t("profile.paymentsEmpty")}</li>`}</ul>`;
@@ -1856,7 +1857,7 @@
   async function submitSchedule(e) {
     e.preventDefault();
     const id = $("csched").dataset.id, g = $("csched").dataset.g, date = $("csched-date").value;
-    const err = !date ? t("contact.needDate") : date < D.today ? t("contact.pastDate") : "";
+    const err = !date ? t("contact.needDate") : date < D.today ? t("contact.pastDate") : tooLong([["csched-next", "contact.next", 500]]);
     if (err) { $("csched-error").textContent = err; $("csched-error").hidden = false; return; }
     $("csched-save").disabled = true; $("csched-save").textContent = t("contact.saving");
     const no = $("csched").dataset.no, w = Object.assign(sent("lh:" + newReqId(), ""), { from: state.screen });
@@ -1897,6 +1898,7 @@
     $("cresp-group").innerHTML = groups.map(g => `<option value="${g}"${g === group ? " selected" : ""}>${t("group." + g)}</option>`).join("");
     fillRespCodes();
     ["cresp-said", "cresp-next", "cresp-promise", "cresp-callback", "cresp-lost"].forEach(k => { $(k).value = ""; });
+    saidCount();
     $("cresp-promise").min = D.today; $("cresp-callback").min = D.today;
     respState.channel = "call"; respState.outcome = null;
     $("cresp-outcome-row").hidden = c.status !== "prospect";
@@ -1911,7 +1913,8 @@
       callback = $("cresp-callback").value || null, lost = $("cresp-lost").value.trim(), outcome = c.status === "prospect" ? respState.outcome : null;
     const err = (promise && promise < D.today) || (callback && callback < D.today) ? t("contact.pastDate")
       : outcome === "lost" && !lost ? t("contact.needLostReason")
-      : !code && !said && !outcome ? t("contact.needSomething") : "";
+      : !code && !said && !outcome ? t("contact.needSomething")
+      : tooLong([["cresp-said", "contact.said", 1000], ["cresp-next", "contact.next", 500]].concat(outcome === "lost" ? [["cresp-lost", "contact.lostReason", 500]] : []));
     if (err) { $("cresp-error").textContent = err; $("cresp-error").hidden = false; return; }
     $("cresp-save").disabled = true; $("cresp-save").textContent = t("contact.saving");
     const no = $("cresp").dataset.no, w = Object.assign(sent("lh:" + newReqId(), ""), { from: state.screen });
@@ -1933,20 +1936,32 @@
       if (boxStill("cresp", no)) { $("cresp-save").disabled = false; $("cresp-save").textContent = t("contact.save"); }
     }
   }
-  function contactHistory(c) {
-    const list = L.customerContacts(D.contacts || [], c.id);
-    if (!list.length) return `<li class="muted small">${t("profile.contactsEmpty")}</li>`;
-    return list.map(x => {
-      const p = vnParts(x.contacted_at), extra = [];
-      if (x.response_code) extra.push("<i>“" + esc(t("resp." + x.response_code)) + "”</i>");
-      if (x.customer_said) extra.push(esc(x.customer_said));
-      if (x.next_step) extra.push(t("contact.next") + ": " + esc(x.next_step));
-      if (x.promised_pay_on) extra.push(t("profile.contactPromise", { date: fmtDate(x.promised_pay_on) }));
-      if (x.call_back_on) extra.push(t("profile.contactCallBack", { date: fmtDate(x.call_back_on) }));
-      if (x.outcome) extra.push(x.outcome === "lost" ? t("profile.contactLost", { reason: esc(x.lost_reason || "") }) : t("contact.outcome." + x.outcome));
-      return `<li><div class="small"><b>${t("profile.contactRow", { date: fmtDate(p.date), hm: p.hm, action: t("action." + x.action), channel: t("channel." + x.channel), who: esc(whoName(x.created_by)) })}</b> · ${t("group." + x.task_group)}</div>
-        ${extra.length ? `<div class="small">${extra.join(" · ")}</div>` : ""}</li>`;
-    }).join("");
+  // Các phần của một lần trao đổi ngoài lời khách (chữ thường, chưa thoát HTML): dùng chung cho Lịch sử trao đổi và Dòng thời gian, để không nơi nào thiếu.
+  function talkParts(x) {
+    return [x.next_step ? t("contact.next") + ": " + x.next_step : "", x.promised_pay_on ? t("profile.contactPromise", { date: fmtDate(x.promised_pay_on) }) : "",
+      x.call_back_on ? t("profile.contactCallBack", { date: fmtDate(x.call_back_on) }) : "",
+      x.outcome === "lost" ? t("profile.contactLost", { reason: x.lost_reason || "" }) : x.outcome ? t("contact.outcome") + ": " + t("contact.outcome." + x.outcome) : ""].filter(Boolean);
+  }
+  // Lịch sử trao đổi (chủ yêu cầu 24/12/2026): mục riêng trong hồ sơ, mới nhất ở trên, đủ mọi điều đã lưu, không cắt chữ, giữ chỗ xuống dòng.
+  const TALK_STEP = 10;
+  function talkHtml(c) {
+    const list = L.customerContacts(D.contacts || [], c.id), n = sheetState.talkShown || TALK_STEP, left = list.length - n;
+    const li = x => {
+      const p = vnParts(x.contacted_at);
+      return `<li><div class="small"><b>${t("profile.contactRow", { date: fmtDate(p.date), hm: p.hm, action: t("action." + x.action), channel: t("channel." + x.channel), who: esc(whoName(x.created_by)) })}</b> · ${t("group." + x.task_group)}</div>${
+        x.response_code ? `<div><i>“${esc(t("resp." + x.response_code))}”</i></div>` : ""}${x.customer_said ? `<div class="talk-said">${esc(x.customer_said)}</div>` : ""}${
+        talkParts(x).map(s => `<div class="small">${esc(s)}</div>`).join("")}</li>`;
+    };
+    return `<div class="block-title section talk-head" data-talks><span>${t("talk.title")}</span>${GROUPS.some(canWriteGroup) ? `<button type="button" class="secondary" data-talk>${t("talk.add")}</button>` : ""}</div>
+      <ul class="contact-list">${list.slice(0, n).map(li).join("") || `<li class="muted small">${t("talk.empty")}</li>`}</ul>
+      ${left > 0 ? `<button type="button" class="link" data-talkmore>${t("talk.more", { n: Math.min(TALK_STEP, left), left })}</button>` : ""}`;
+  }
+  // Quá số chữ cái máy chủ nhận thì báo và giữ nguyên chữ, không tự cắt (ô nhập không đặt maxlength: dán dài sẽ bị cắt mà không ai biết).
+  const letters = s => [...s].length;
+  const tooLong = rows => { const x = rows.find(([el, , max]) => letters($(el).value.trim()) > max); return x ? t("talk.tooLong", { field: t(x[1]), n: nf.format(letters($(x[0]).value.trim())), max: nf.format(x[2]) }) : ""; };
+  function saidCount() {
+    const n = letters($("cresp-said").value.trim());
+    $("cresp-count").hidden = n < 800; $("cresp-count").textContent = t("talk.count", { n: nf.format(n), max: nf.format(1000) }); $("cresp-count").classList.toggle("error", n > 1000);
   }
 
   // ---------- Khách đã trả / Ghi tiền cọc (phần 3) ----------
@@ -6447,6 +6462,8 @@
       if (e.target.closest("[data-tlmore]")) { sheetState.tlShown = (sheetState.tlShown || TL_STEP) + TL_STEP; renderSheet(); return; }
       const chk = e.target.closest("[data-od-check]");
       if (chk) { if (!chk.disabled) odCheckWait(chk.dataset.odCheck, false); return; }
+      if (e.target.closest("[data-talkmore]")) { sheetState.talkShown = (sheetState.talkShown || TALK_STEP) + TALK_STEP; renderSheet(); return; }
+      if (e.target.closest("[data-talk]")) { openRespond(c.id, isLead(c) ? "care" : c.debt > 0 ? "debt" : "buy"); return; }
       if (e.target.closest("[data-cinfo]")) { openInfo(c.id); return; }
       const pay = e.target.closest("[data-pay]");
       if (pay) { openPay(pay.dataset.pay, "pay"); return; }
@@ -6636,6 +6653,7 @@
     });
     $("csched-form").addEventListener("submit", submitSchedule);
     $("csched-cancel").addEventListener("click", () => { $("csched").hidden = true; });
+    $("cresp-said").addEventListener("input", saidCount);
     $("cinfo-form").addEventListener("submit", submitInfo);
     $("cinfo-cancel").addEventListener("click", () => { $("cinfo").hidden = true; });
     $("cinfo-other").addEventListener("input", infoHint);
