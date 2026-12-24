@@ -40,6 +40,11 @@ const LEAD = ["t1", "t7", "t0", "t4", "t2", "t3", "t6", "t5"];
     const y = Object.assign({ id: "ctm" + pg.T.contacts.length, contacted_at: new Date().toISOString(), created_by: M.U, channel: "call", response_code: null, customer_said: null, next_step: null, call_back_on: null, promised_pay_on: null, outcome: null, lost_reason: null }, than); if (tuy.cham) await new Promise(z => setTimeout(z, tuy.cham)); pg.T.contacts.unshift(y); return { status: 201, json: y }; } return x; }, truoc: T => { duLieu(T); if (tuy.them) tuy.them(T); } })); await pg.click('.tab[data-screen="customers"]'); await pg.waitForSelector("#customer-list li[data-id]"); return pg; };
   const tn = pg => pg.click('[data-ctab="lead"]');
 
+  // Antigravity 2a2a7d6..73679ae mục 1: lề của .secondary đè lề hẹp của hàng nút, nút Gọi bị ép nhỏ, nút Tạo đơn lòi khỏi hàng ở máy hẹp.
+  for (const [w, h] of [[320, 640], [360, 780], [390, 844], [430, 932], [1280, 800]]) await thu(`hàng nút ${w}`, async () => {
+    const pg = await moKH(w, h); await tn(pg); const x = await pg.$eval('li[data-id="t1"] .lead-act', a => ({ n: a.children.length, du: a.scrollWidth - a.clientWidth, rong: [...a.children].map(e => e.getBoundingClientRect().width), cao: [...a.children].map(e => e.offsetHeight), chu: [...a.children].every(e => e.scrollWidth <= e.clientWidth) }));
+    ok(`${w}: hàng nút nằm gọn trong thẻ, không cắt chữ`, x.n === (w < 1200 ? 4 : 3) && x.du <= 0 && x.chu, x); if (w > 320) ok(`${w}: các nút chia đều`, Math.max(...x.rong) - Math.min(...x.rong) <= 1, x.rong); ok(`${w}: các nút cao bằng nhau, đủ bấm`, new Set(x.cao).size === 1 && x.cao[0] >= (w < 1200 ? 40 : 36), x.cao); await pg.close();
+  });
   for (const [w, h] of CO) await thu(`hai danh sách ${w}`, async () => {
     const pg = await moKH(w, h), mua = await ds(pg);
     ok(`${w}: mở màn thì ở Đã mua, có số đếm hai bên`, await pg.getAttribute('[data-ctab="bought"]', "aria-pressed") === "true" && JSON.stringify(await so(pg)) === "[29,10]" && mua.length === 29, await so(pg));
