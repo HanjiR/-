@@ -70,7 +70,7 @@ for (const name of readdirSync(here)) {
   list.forEach(rel => { h.update(rel + "\0"); h.update(readFileSync(join(out, rel))); h.update("\0"); });
   h.update(readFileSync(join(out, "sw.js")));
   const build = h.digest("hex").slice(0, 16);
-  const stamped = ["index.html", "js/app.js", "js/logic.js", "messages/vi.js", "sw.js"];
+  const stamped = ["index.html", "js/app.js", "js/logic.js", "js/cham_khach.js", "messages/vi.js", "sw.js"];
   for (const rel of stamped) {
     const p = join(out, rel), text = readFileSync(p, "utf8");
     if (!text.includes(TOKEN)) fail("Thiếu chỗ gắn mã phiên bản trong " + rel);

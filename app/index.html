@@ -48,6 +48,7 @@
         <h1 id="today-title" data-i18n="today.title"></h1>
         <p id="today-date" class="muted"></p>
         <div id="today-approve" class="block approve" hidden></div>
+        <div id="today-care" class="block approve" hidden></div>
         <div id="today-recon" class="block recon-line" hidden></div>
         <div id="today-monthly" class="block recon-line" hidden></div>
         <div id="today-kpis" class="kpis"></div>
@@ -401,12 +402,28 @@
     </form>
   </div>
 
+  <!-- Tên gọi tắt cho Claude (js/cham_khach.js) -->
+  <div id="cnick" class="sheet" hidden role="dialog" aria-modal="true">
+    <form class="sheet-body" id="cnick-form" novalidate>
+      <div class="sheet-head"><strong data-i18n="care.nick"></strong></div>
+      <p><span class="muted" data-i18n="contact.customer"></span>: <b id="cnick-name"></b></p>
+      <label class="field"><span data-i18n="care.nick"></span><input id="cnick-input" type="text" autocomplete="off" data-i18n-placeholder="care.nickPh"></label>
+      <p class="muted small" data-i18n="care.nickHint"></p>
+      <p id="cnick-error" class="error small" role="alert" hidden></p>
+      <div class="stack">
+        <button type="submit" class="primary big" id="cnick-save" data-i18n="contact.save"></button>
+        <button type="button" class="secondary" id="cnick-cancel" data-i18n="contact.cancel"></button>
+      </div>
+    </form>
+  </div>
+
   <!-- Ghi phản hồi -->
   <div id="cresp" class="sheet" hidden role="dialog" aria-modal="true">
     <form class="sheet-body" id="cresp-form" novalidate>
       <div class="sheet-head"><strong data-i18n="contact.respondTitle"></strong></div>
       <p><span class="muted" data-i18n="contact.customer"></span>: <b id="cresp-name"></b></p>
-      <label class="field"><span data-i18n="contact.group"></span><select id="cresp-group"></select></label>
+      <div class="field" id="cresp-kind-row" hidden><span data-i18n="talk.kind"></span><div id="cresp-kinds" class="chips" role="group"></div></div>
+      <label class="field" id="cresp-group-row"><span data-i18n="contact.group"></span><select id="cresp-group"></select></label>
       <div class="field"><span data-i18n="contact.channel"></span><div id="cresp-channels" class="chips" role="group"></div></div>
       <label class="field"><span data-i18n="contact.response"></span><select id="cresp-code"></select></label>
       <label class="field"><span data-i18n="contact.said"></span><textarea id="cresp-said" rows="4" data-i18n-placeholder="contact.saidPh"></textarea></label>
@@ -453,6 +470,7 @@
   <script src="vendor/supabase-js-2.120.0.js"></script>
   <script src="vendor/qrcode-generator-2.0.4.js"></script>
   <script src="js/logic.js"></script>
+  <script src="js/cham_khach.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

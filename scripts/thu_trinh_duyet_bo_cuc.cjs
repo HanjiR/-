@@ -102,7 +102,7 @@ async function dienThoai(browser) {
     const tb = await hop(pg, ".tabbar"); ok("390: thanh mục nằm ngang dưới đáy", tb.b === 844 && tb.l === 0 && tb.r === 390, tb);
     ok("390: không hiện tên thương hiệu của cột trái", !(await pg.isVisible(".sb-brand")));
     ok("390 Hôm nay: không tràn", !(await tran(pg)).length, await tran(pg));
-    ok("390 Hôm nay: thứ tự khối giữ nguyên", (await conCua(pg, "screen-today")).slice(0, 10).join() === "today-title,today-date,today-approve,today-recon,today-monthly,today-kpis,today-deliver,today-groups,today-notice,today-list", await conCua(pg, "screen-today"));
+    ok("390 Hôm nay: thứ tự khối giữ nguyên", (await conCua(pg, "screen-today")).slice(0, 11).join() === "today-title,today-date,today-approve,today-care,today-recon,today-monthly,today-kpis,today-deliver,today-groups,today-notice,today-list", await conCua(pg, "screen-today"));
     await tab(pg, "customers");
     ok("390 Khách hàng: vẫn là thẻ, không phải bảng", await pg.locator("#customer-list .card-top").count() === 22 && await pg.locator(".cells, .cells-head").count() === 0);
     ok("390 Khách hàng: không tràn", !(await tran(pg)).length, await tran(pg));

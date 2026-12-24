@@ -2501,4 +2501,14 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
   - Thử bằng 336 câu giả viết tay, ba bộ, và 800 câu sinh ngẫu nhiên. **Bộ thứ hai, thứ ba viết sau khi bộ lọc đã xong bộ trước:** lần chạy đầu của bộ hai lọt 5 trong 83 câu mà không bị giữ; bộ ba (50 câu) không câu nào. Đã sửa hết.
   - Giữ nhầm: 8 trong 64 câu thường bị giữ lại chờ xem. 500 khách: khoảng 50 mili giây mỗi câu.
   - **Vẫn lọt được:** tên người chưa có trong app, viết thường, giữa câu, không có chữ xưng hô đứng trước.
+- **Máy chủ** (`20261225200000_cham_khach.sql`, **chưa áp lên đâu**): vai trò "trợ lý" chỉ dùng được 2 hàm; tên gọi tắt; công tắc mặc định tắt; 3 bảng mới, đều vào sao lưu (34 bảng); 100 lần gọi, 50 nháp mỗi ngày.
+  - Thử: 141 bước đạt trên PostgreSQL 16 và 17.12, có 100 nháp ngẫu nhiên, duyệt hai lần, ba máy cùng duyệt, tắt công tắc giữa chừng, từng bảng từng hàm. Cố tình phá 20 chỗ an toàn: lần đầu bài thử sót 3, đã siết bài thử, nay bắt đủ 20.
+- **App** (`app/js/cham_khach.js`): Hôm nay có lời khách chờ gửi và nháp chờ duyệt; hồ sơ có tên gọi tắt và kịch bản "Claude soạn, anh duyệt"; Cài đặt có công tắc, thu lại lời đã gửi, nhật ký gọi. Chỉ chủ thấy. Máy chủ chưa có phần này thì app tự ẩn.
+- **Đổi quy tắc nút "Ghi trao đổi" (24/12/2026, thay quy tắc cũ cùng ngày):** hỏi rõ "Chuyện mua hàng" hay "Chuyện nợ", chưa chọn thì chưa lưu, không tự xếp khách đang nợ vào nhóm công nợ. Kế toán chỉ ghi được chuyện nợ nên chọn sẵn.
+- **Nên biết trước khi nối thật:**
+  - Duyệt nháp có ngày gọi thì tính là đã liên hệ hôm nay, giống bấm "Hẹn ngày" bằng tay, nên khách đó tạm ẩn khỏi danh sách nhắc theo số ngày trong Cài đặt.
+  - Kế toán xem được lời đã gửi và nháp trong Lịch sử thay đổi. Bán hàng không thấy kịch bản đã duyệt.
+  - `xoa_ban_thu.sql` tự dừng khi thấy 3 bảng mới; muốn xóa cả 3 bảng đó thì chủ duyệt riêng.
+  - Nhánh kho cũng sửa hàm sao lưu: lúc gộp phải giữ bảng của cả hai bên.
+- **Bài thử:** `supabase/tests/cham_khach/chay.sh`; `scripts/thu_trinh_duyet_cham_khach.cjs` 75/75 (trượt trên mã cũ). Cố tình phá 12 chỗ của app: bắt 11; chỗ còn lại (bấm đúp) còn hai chốt khác giữ (nút tự khóa, máy chủ chỉ ghi một lần).
 

@@ -523,8 +523,9 @@
       productCosts, lineCosts, expenses, shippings, feeLinks, returned, damageLinks, rgCosts }, today);
     // Liên hệ khác (link Facebook), ghi chú của khách: chỉ để hiện và sửa, không dùng để tính (24/12/2026).
     const info = Object.fromEntries(customers.map(x => [x.id, x]));
-    N.customers.forEach(c => { c.other = info[c.id].other_contact || ""; c.note = info[c.id].note || ""; c.color = c.sortColor = info[c.id].lead_color || ""; });
+    N.customers.forEach(c => { c.other = info[c.id].other_contact || ""; c.note = info[c.id].note || ""; c.color = c.sortColor = info[c.id].lead_color || ""; c.nick = info[c.id].nickname || ""; });
     N.hasColor = customers.some(x => x.lead_color !== undefined);
+    N.hasNick = customers.some(x => x.nickname !== undefined);
     N.shippings = shippings;
     N.longAgoPct = settings.long_ago_factor_pct;
     N.hideDays = settings.hide_days;
@@ -583,6 +584,7 @@
     newOrder(null);
     todayState.shown = todayLimit();
     show("today");
+    care.load();
   }
 
   // ---------- điều hướng ----------
@@ -597,6 +599,7 @@
     if (state.screen === "opening" && screen !== "opening") odLeave();
     // Máy tính: thanh mục bên trái bấm được cả khi hồ sơ khách đang mở, nên chuyển mục thì đóng hồ sơ (điện thoại: hồ sơ che thanh mục).
     if (isWide()) $("sheet").hidden = true;
+    if (state.screen !== screen) care.leave();
     state.screen = screen;
     $("screen-today").hidden = screen !== "today";
     $("screen-customers").hidden = screen !== "customers";
@@ -1179,7 +1182,8 @@
       ${badgeHtml(badgesOf(c, st, lead))}
       ${lead ? colorChips(c) : ""}
       ${sheetState.notice ? `<p class="notice" role="status">${esc(sheetState.notice)}</p>` : ""}
-      ${lead ? infoBlock(c) + talkHtml(c) : ""}
+      ${care.nickHtml(c)}
+      ${lead ? infoBlock(c) + care.profileHtml(c) + talkHtml(c) : ""}
       <div class="debt-box">
         <div><div class="small muted">${t("customers.debt")}</div>
           <div class="debt-big">${c.debt > 0 ? `<span class="money debt">${money(c.debt)}</span>` : t("customers.noDebt")}</div>
@@ -1211,7 +1215,7 @@
         ${lead && !c.owner ? "" : `<dt>${t("customers.owner")}</dt><dd>${esc(c.owner || na)}</dd>`}
       </dl>
       <button type="button" class="primary big" data-order="${esc(c.id)}">${t("customers.createOrder")}</button>
-      ${lead ? "" : talkHtml(c)}
+      ${lead ? "" : care.profileHtml(c) + talkHtml(c)}
       ${timelineHtml(c)}
       <div class="block-title section">${t("profile.history")}</div>
       ${c.orders.some(o => o.status === "delivered") ? `<p class="muted small">${t("history.tapForSlip")}</p>` : ""}
@@ -1710,6 +1714,7 @@
         if (state.screen === "report") renderReport();
         if (state.screen === "recon") reconAgain();
       });
+      care.load();
       return true;
     })();
     reloadLatest = run;
@@ -1941,7 +1946,8 @@
   const respState = { channel: "call", outcome: null };
   function fillRespCodes() {
     const g = $("cresp-group").value;
-    $("cresp-code").innerHTML = `<option value="">${t("contact.responsePick")}</option>` + RESP[g].map(k => `<option value="${k}">${esc(t("resp." + k))}</option>`).join("");
+    $("cresp-code").innerHTML = `<option value="">${t("contact.responsePick")}</option>` + (RESP[g] || []).map(k => `<option value="${k}">${esc(t("resp." + k))}</option>`).join("");
+    $("cresp-code").disabled = !g;
     $("cresp-promise-row").hidden = g !== "debt";
     if (g !== "debt") $("cresp-promise").value = "";
   }
@@ -1951,14 +1957,24 @@
     $("cresp-lost-row").hidden = respState.outcome !== "lost";
     $("cresp-bought").hidden = respState.outcome !== "bought";
   }
-  function openRespond(id, group) {
-    const c = findCustomer(id);
+  // "Ghi trao đổi" (chủ chốt 24/12/2026): hỏi rõ "chuyện mua hàng" hay "chuyện nợ", KHÔNG tự xếp khách đang nợ vào nhóm công nợ. Chưa chọn thì chưa lưu.
+  // Chỉ có một loại để chọn (kế toán chỉ ghi chuyện nợ) thì chọn sẵn.
+  const talkKinds = c => [[isLead(c) ? "care" : "buy", "talk.kindBuy"], ["debt", "talk.kindDebt"]].filter(([g]) => canWriteGroup(g));
+  function renderKinds() {
+    const g = $("cresp-group").value;
+    $("cresp-kinds").innerHTML = talkKinds(findCustomer($("cresp").dataset.id)).map(([k, key]) => `<button type="button" class="chip${g === k ? " active" : ""}" data-kind="${k}" aria-pressed="${g === k}">${t(key)}</button>`).join("");
+  }
+  // ask: mở từ "Ghi trao đổi", chưa biết chuyện gì. Mở từ một việc ở Hôm nay hay Tiềm năng thì nhóm đã rõ (group).
+  function openRespond(id, group, ask) {
+    const c = findCustomer(id), kinds = ask ? talkKinds(c) : [];
+    if (kinds.length === 1) group = kinds[0][0];
     $("cresp").dataset.id = id;
     $("cresp").dataset.no = String(++boxSeq);
     $("cresp-name").textContent = c.name;
     const groups = GROUPS.filter(canWriteGroup);
-    $("cresp-group").innerHTML = groups.map(g => `<option value="${g}"${g === group ? " selected" : ""}>${t("group." + g)}</option>`).join("");
-    fillRespCodes();
+    $("cresp-kind-row").hidden = !ask; $("cresp-group-row").hidden = !!ask;
+    $("cresp-group").innerHTML = (ask && !group ? `<option value="" selected></option>` : "") + groups.map(g => `<option value="${g}"${g === group ? " selected" : ""}>${t("group." + g)}</option>`).join("");
+    fillRespCodes(); if (ask) renderKinds();
     ["cresp-said", "cresp-next", "cresp-promise", "cresp-callback", "cresp-lost"].forEach(k => { $(k).value = ""; });
     saidCount();
     $("cresp-promise").min = D.today; $("cresp-callback").min = D.today;
@@ -1973,7 +1989,7 @@
     const id = $("cresp").dataset.id, c = findCustomer(id), g = $("cresp-group").value;
     const code = $("cresp-code").value || null, said = $("cresp-said").value.trim(), promise = $("cresp-promise").value || null,
       callback = $("cresp-callback").value || null, lost = $("cresp-lost").value.trim(), outcome = c.status === "prospect" ? respState.outcome : null;
-    const err = (promise && promise < D.today) || (callback && callback < D.today) ? t("contact.pastDate")
+    const err = !g ? t("talk.needKind") : (promise && promise < D.today) || (callback && callback < D.today) ? t("contact.pastDate")
       : outcome === "lost" && !lost ? t("contact.needLostReason")
       : !code && !said && !outcome ? t("contact.needSomething")
       : tooLong([["cresp-said", "contact.said", 1000], ["cresp-next", "contact.next", 500]].concat(outcome === "lost" ? [["cresp-lost", "contact.lostReason", 500]] : []));
@@ -4186,7 +4202,8 @@
         </div>
         ${msgHtml("ecats")}
       </section>
-`; moneyIn("settings-body");
+      <section class="block" id="set-care" hidden></section>
+`; moneyIn("settings-body"); care.drawSettings();
   }
   // Thông tin cửa hàng (07/12/2026): in trên Phiếu giao hàng; chỉ chủ sửa, nhật ký ghi ở máy chủ. Không ghi cứng trong code.
   const SHOP_FIELDS = [["shop_name", "settings.shopName", 120], ["shop_address", "settings.shopAddress", 300], ["shop_phone", "settings.shopPhone", 60],
@@ -5861,7 +5878,7 @@
   // Đọc qua hàm máy chủ hh86_nhat_ky: chủ thấy hết; kế toán đã bỏ phần chỉ chủ xem (chi phí nhóm Lương, sao lưu, ô Lương của lần chốt).
   const HIST_LIMIT = 500;
   const HIST_TABLES = ["orders", "order_lines", "order_adjustments", "delivery_reversals", "payments", "payment_allocations", "receivables", "credit_releases",
-    "deposit_uses", "refunds", "return_shippings", "returned_goods", "customers", "contacts", "promises", "balance_checks", "cash_checks", "products",
+    "deposit_uses", "refunds", "return_shippings", "returned_goods", "customers", "contacts", "contact_shares", "assistant_drafts", "promises", "balance_checks", "cash_checks", "products",
     "group_prices", "customer_groups", "product_costs", "order_line_costs", "order_expenses", "expense_categories", "monthly_expenses", "month_closes",
     "settings", "profiles", "roles", "backup_log"];
   // ---------- Nợ đầu kỳ (chủ DUYỆT bản gọn 21/12/2026): chỉ chủ thấy và dùng ----------
@@ -6282,6 +6299,9 @@
 
   const hs = { from: null, to: null, table: "", actor: "", rows: null, loading: false, error: "", open: null };
   const has = key => M[key] !== undefined;
+  // Chăm khách nối với Claude: tệp riêng js/cham_khach.js. Thiếu tệp hoặc lẫn bản thì start() dừng app, không chạy tới đây.
+  const care = window.HH86ChamKhach && window.HH86ChamKhach.tao({ $, t, has, esc, must, mustW, reason, unsure, failText, fmtDate, vnParts, keepFocus, refreshSheet, reloadAll, tellLate,
+    Stale: StaleSession, sb: () => sb, me: () => me, D: () => D });
   const histTable = n => has("hist.table." + n) ? t("hist.table." + n) : n;
   function openHistory() {
     if (!canSeeCost()) return show("report");
@@ -6429,7 +6449,7 @@
     $("sheet").setAttribute("aria-modal", wide ? "false" : "true");
     // Hôm nay: việc cần gọi bên trái; chờ duyệt, đối chiếu, chi phí tháng, đơn cần giao, cài đặt bên phải.
     arrange("screen-today", wide, (home, box) => {
-      const side = ["today-approve", "today-recon", "today-monthly", "today-deliver", "today-settings"].map($);
+      const side = ["today-approve", "today-care", "today-recon", "today-monthly", "today-deliver", "today-settings"].map($);
       const main = home.filter(x => !side.includes(x));
       return [box("td-main", [box("td-head", main.slice(0, 2)), ...main.slice(2)]), box("td-side", side)];
     });
@@ -6533,7 +6553,8 @@
       if (chk) { if (!chk.disabled) odCheckWait(chk.dataset.odCheck, false); return; }
       const mau = e.target.closest("[data-color]"); if (mau) { tickColor(c.id, mau.dataset.color, "sheet"); return; }
       if (e.target.closest("[data-talkmore]")) { sheetState.talkShown = (sheetState.talkShown || TALK_STEP) + TALK_STEP; renderSheet(); return; }
-      if (e.target.closest("[data-talk]")) { openRespond(c.id, isLead(c) ? "care" : c.debt > 0 ? "debt" : "buy"); return; }
+      if (e.target.closest("[data-talk]")) { openRespond(c.id, "", true); return; }
+      if (care.sheetClick(e, c)) return;
       if (e.target.closest("[data-cinfo]")) { openInfo(c.id); return; }
       const pay = e.target.closest("[data-pay]");
       if (pay) { openPay(pay.dataset.pay, "pay"); return; }
@@ -6728,6 +6749,8 @@
     $("cinfo-cancel").addEventListener("click", () => { $("cinfo").hidden = true; });
     $("cinfo-other").addEventListener("input", infoHint);
     $("cresp-form").addEventListener("submit", submitRespond);
+    $("cresp-kinds").addEventListener("click", e => { const b = e.target.closest("[data-kind]"); if (b) { $("cresp-group").value = b.dataset.kind; fillRespCodes(); renderKinds(); } });
+    care.wire();
     $("cresp-cancel").addEventListener("click", () => { $("cresp").hidden = true; });
     $("cresp-group").addEventListener("change", fillRespCodes);
     $("cresp-channels").addEventListener("click", e => { const b = e.target.closest("[data-ch]"); if (!b) return; respState.channel = b.dataset.ch; renderRespChips(); });
@@ -6922,7 +6945,7 @@
     // Codex 5ebca6e mục 2: trang chính, app.js, logic.js, vi.js phải cùng một bản đóng gói. Lẫn bản thì không chạy (không tính gì),
     // nhờ Service Worker cập nhật rồi tải lại trang một lần; vẫn lẫn thì báo rõ.
     const meta = document.querySelector('meta[name="hh86-build"]');
-    const builds = [L.BUILD, window.HH86_MESSAGES_BUILD, meta && meta.getAttribute("content")];
+    const builds = [L.BUILD, window.HH86ChamKhach && window.HH86ChamKhach.BUILD, window.HH86_MESSAGES_BUILD, meta && meta.getAttribute("content")];
     if (builds.some(b => b !== BUILD)) {
       $("boot").hidden = true;
       $("load-error").textContent = M["app.mixedVersion"] || M["app.loadError"] || "⚠";

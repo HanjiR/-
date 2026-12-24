@@ -692,3 +692,11 @@ body { padding-top: var(--late-h, 0px); }
   .rp-cols { grid-template-columns: minmax(0, 1.2fr) minmax(0, 2fr); }
   .rp-side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; align-items: start; }
 }
+
+/* Chăm khách nối với Claude (js/cham_khach.js, 24/12/2026) */
+#today-care .talk-said, #set-care .talk-said { margin: 2px 0 6px; }
+#today-care .block-title + .tasks { margin-top: 0; }
+.care-flags { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.care-flags .badge { margin: 0; }
+#set-care details { margin-top: 10px; border-top: 1px solid var(--line); }
+#set-care summary { padding: 10px 0; cursor: pointer; font-weight: 600; }
