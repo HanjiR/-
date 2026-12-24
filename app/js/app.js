@@ -3678,6 +3678,7 @@
   function rcFresh() { if (state.screen === "recon" && !rc.busy && rc.readAt !== wrote) loadReconApp(true); }
   async function loadReconApp(keep) {
     const my = rc.seq = (rc.seq || 0) + 1, at = rc.readAt = wrote; rc.readErr = null;   // chỉ lượt đọc mới nhất được đổi số và lời báo
+    rc.reading = true; if ($("rc-save")) $("rc-save").disabled = true;   // đang đọc lại tổng: chưa cho lưu theo tổng cũ
     try {
       const rows = await must(sb.rpc("hh86_tien_tuan", { ws: weekOf(rc.anchor)[0] }));
       if (my !== rc.seq) return;
@@ -3687,7 +3688,7 @@
         shipT: Number(r.ship_transfer) || 0, shipC: Number(r.ship_cash) || 0 };
       rc.appAt = at;
     } catch (er) { if (er instanceof StaleSession || my !== rc.seq) return; rc.readErr = er; rc.app = null; }   // chưa đọc lại được thì không giữ số lần trước
-    rc.loading = false;
+    rc.loading = rc.reading = false;
     if (keep) reconDraft();
     keepFocus(renderRecon);
   }
@@ -3696,7 +3697,9 @@
     if ($("rc-form")) rc.draft = { ws: weekOf(rc.anchor)[0], v: ["rc-transfer", "rc-cash", "rc-note"].map(k => moneyBad($(k)) ? nativeValue.get.call($(k)) : $(k).value) };
   }
   // Dữ liệu chung vừa tải lại: danh sách khoản thu, lần đối chiếu gần nhất phải theo số mới (Codex 7b50231..5c95a8b lỗi L1), không chỉ phần số dư khách.
-  function reconAgain() { if (rc.loading) return renderReconBalance(); reconDraft(); renderRecon(); }
+  // Tổng tiền theo app cũng đọc lại: khoản thu hoàn tất muộn sau 504 mà chỉ danh sách có số mới thì tổng và chênh lệch là số cũ (soát 438455e..2a2a7d6 lỗi 3).
+  // Đang lưu đối chiếu thì không: lần lưu tự đọc lại một lần khi xong.
+  function reconAgain() { reconDraft(); renderRecon(); if (!rc.busy) loadReconApp(true); }
   function weekPayments(from, to) {
     return (D.payments || []).filter(p => p.status === "confirmed" && p.paid_on >= from && p.paid_on <= to)
       .sort((a, b) => a.paid_on.localeCompare(b.paid_on));
@@ -3776,7 +3779,7 @@
           ${rc.error ? `<p class="error small" role="alert">${esc(rc.error)}</p>` : ""}
           ${readErrHtml("recon.loadFailed", rc.readErr, rc.error)}
           ${rc.notice ? `<p class="notice" role="status">${esc(rc.notice)}</p>` : ""}
-          <button type="submit" class="primary big" id="rc-save"${rc.busy ? " disabled" : ""}>${t("recon.save")}</button>
+          <button type="submit" class="primary big" id="rc-save"${rc.busy || rc.reading ? " disabled" : ""}>${t("recon.save")}</button>
         </form>${lastTxt}`;
     }
     const open = [...$("rc-cash-body").querySelectorAll("details[open]")].map(x => x.dataset.rcList);   // danh sách đang mở thì vẽ lại vẫn mở
@@ -3816,6 +3819,7 @@
   async function submitRecon(e) {
     e.preventDefault();
     if (moneyStop($("rc-form"))) return;
+    if (rc.reading) return;
     if (rc.appAt !== wrote) return loadReconApp(true);   // chênh lệch đang hiện tính theo số cũ: đọc lại, chờ bấm lại
     const [from] = weekOf(rc.anchor), d = reconDiff(), note = $("rc-note").value.trim();
     const keep = () => { const v = [$("rc-transfer").value, $("rc-cash").value, $("rc-note").value]; return () => { renderRecon(); if ($("rc-transfer")) { [$("rc-transfer").value, $("rc-cash").value, $("rc-note").value] = v; $("rc-diff").textContent = diffText(reconDiff()); } }; };
