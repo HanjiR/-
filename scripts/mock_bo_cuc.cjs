@@ -57,7 +57,7 @@ function taoDuLieu() {
     product_costs: SP.map((s, i) => ({ id: i + 1, sku: s[0], cost: s[3], effective_from: "2026-01-01" })) });
   return T;
 }
-const RPC = { hh86_cai_dat_rieng: { min_margin_per_kg: null, refund_approval_threshold: null, revenue_threshold: null }, hh86_hang_hoan_tu: null, hh86_gia_von_hang_hoan: [], hh86_lan_chot_thang: [], hh86_nghi_trung: [] };
+const RPC = { hh86_cai_dat_rieng: { min_margin_per_kg: null, refund_approval_threshold: null, revenue_threshold: null }, hh86_hang_hoan_tu: null, hh86_gia_von_hang_hoan: [], hh86_lan_chot_thang: [], hh86_nghi_trung: [], hh86_kho_ton: [] };
 
 // Ghi một khoản thu như máy chủ: so số dư lúc mở ô, trừ nợ cũ nhất trước, dư thì thành tiền trả trước. Trả { status, json }.
 function ghiThu(T, x) {

@@ -272,7 +272,7 @@
   }
 
   // Mọi ô tiền trong các màn, tấm vẽ lại bằng innerHTML: gọi ngay sau khi vẽ, trước khi khóa ô hay điền lại số. Ô số lượng, phần trăm, số ngày không nằm ở đây.
-  const MONEY_INPUTS = "[data-oprice], [data-ccost], #oedit-discount, #ocost-amount, #of-shipcost, #of-shipamount, #oadj-toprice, #oadj-amount, #oadj-fixprice, "
+  const MONEY_INPUTS = "[data-gt-cost], [data-oprice], [data-ccost], #oedit-discount, #ocost-amount, #of-shipcost, #of-shipamount, #oadj-toprice, #oadj-amount, #oadj-fixprice, "
     + "#mx-amount, #od-amount, #nc-amount, #rc-transfer, #rc-cash, [data-swholesale], [data-sretail], [data-scost], #s-threshold, #s-refund, #s-minmargin";
   const moneyIn = id => $(id).querySelectorAll(MONEY_INPUTS).forEach(moneyField);
 
@@ -923,6 +923,7 @@
     renderSheet();
     $("sheet").hidden = false;
     markSheet();
+    stockRead();
   }
   // ---------- Kết quả về sau khi chờ máy chủ (Codex 785524d..0ce183f lỗi 1, 22/12/2026) ----------
   // Ở máy tính, trong lúc chờ máy chủ người dùng vẫn sang khách khác hoặc mở ô khác được. Vì vậy kết quả của một lần chờ (thành công
@@ -1070,7 +1071,7 @@
     } else if (o.status !== "delivered") {
       const confirm = sheetState.confirmDeliver === o.id;
       status = `${t("history.pending", { date: fmtDate(o.deliveryOn) })}
-        <button type="button" class="${confirm ? "primary" : "secondary"} deliver-btn" data-deliver="${esc(o.id)}"${sheetBusy() ? " disabled" : ""}>${t(confirm ? "history.deliverConfirm" : "history.deliver")}</button>`;
+        <button type="button" class="${confirm ? "primary" : "secondary"} deliver-btn" data-deliver="${esc(o.id)}"${sheetBusy() ? " disabled" : ""}>${t(confirm ? "history.deliverConfirm" : "history.deliver")}</button>${directBtn(o)}`;
       cls = "pending";
       if (depositOfOrder(o.id) > 0) status += `<div class="small">${t("dep.onOrder", { amount: money(depositOfOrder(o.id)) })}</div>`;
       if (o.cancelRequestedAt) status += `<div class="small warn-text">${t("ocancel.requested", { who: esc(whoName(o.cancelRequestedBy)), reason: esc(reasonText(o.cancelReasonCode, o.cancelReason)) })}${o.cancelKind ? " · " + t("ckind." + o.cancelKind) : ""}</div>`;
@@ -1463,6 +1464,7 @@
     if (scope.orderId) {
       const f = findOrder(scope.orderId);
       if (f) {
+        if (scope.direct && f.o.status === "delivered") out.push({ at: f.o.deliveredAt, amount: f.o.total, kind: "deliver", status: null });
         (f.o.expenses || []).forEach(e => out.push({ at: e.at, amount: e.amount, kind: "order_expense", status: null }));
         (f.o.adjustments || []).forEach(a => out.push({ at: a.at, amount: a.goods, kind: "adj:" + a.kind, status: a.status }));
         (f.o.reversals || []).forEach(r => out.push({ at: r.at, amount: null, kind: "rev:" + r.kind, status: r.status }));
@@ -1476,7 +1478,7 @@
       .forEach(e => out.push({ at: e.created_at, amount: Number(e.amount), kind: "monthly_expense", status: null }));
     return out.sort((a, b) => String(b.at || "").localeCompare(String(a.at || ""))).slice(0, 5);
   }
-  const recentKind = k => k.startsWith("ncc:") ? t("ncc.k." + k.slice(4)) : k.startsWith("nccbo:") ? t("ncc.voidPrefix") + " " + t("ncc.k." + k.slice(6)) : k.startsWith("adj:") ? t("adj.kind." + k.slice(4)) : k.startsWith("rev:") ? t("rev.kind." + k.slice(4)) : dupKind(k);
+  const recentKind = k => k === "deliver" ? t("history.deliver") : k.startsWith("ncc:") ? t("ncc.k." + k.slice(4)) : k.startsWith("nccbo:") ? t("ncc.voidPrefix") + " " + t("ncc.k." + k.slice(6)) : k.startsWith("adj:") ? t("adj.kind." + k.slice(4)) : k.startsWith("rev:") ? t("rev.kind." + k.slice(4)) : dupKind(k);
   function recentHtml(scope) {
     const rows = recentRows(scope);
     return `<p class="small"><b>${esc(t("pend.recentHead"))}</b></p>${rows.length ? `<ul class="small pend-recent">${rows.map(r =>
@@ -2370,6 +2372,87 @@
     return t("history.delivered", { no: o2.no, time: o2.deliveredAt ? vnParts(o2.deliveredAt).hm : t("common.na"), total: money(o2.total), due: fmtDate(o2.due) }) + depositDeliverNote(oid); };
   const deliveredLate = (oid, o) => { const f = findOrder(oid), o2 = f ? f.o : o;
     return t("late.delivered", { no: o2.no, time: o2.deliveredAt ? vnParts(o2.deliveredAt).hm : t("common.na") }) + (depositOfOrder(oid) > 0 ? " " + t("late.deliverDeposit") : ""); };
+  // ---------- Giao thẳng từ xưởng (chủ DUYỆT 24/12/2026, docs/kho-thanh-pham.md): nút cạnh Đã giao, chỉ chủ, chỉ khi đơn có sản phẩm đã bật kho ----------
+  // Một lần ghi hh86_kho_giao_thang: nhập lô ở xưởng, xuất đúng lô đó cho đơn, chuyển đơn sang Đã giao (tạo nợ khách). Điền giá, NCC → Xem lại → Xác nhận.
+  // Mã lần ghi là of.reqId của ô: bấm hai lần chỉ có một lệnh; chưa rõ thì ô khóa cứng, gửi lại y nguyên cùng mã (máy chủ không ghi thêm).
+  const stk = { skus: null, busy: false, bad: false };   // sản phẩm đã bật kho, đọc lại mỗi lần mở hồ sơ
+  async function stockRead() {
+    if (!isOwner() || stk.busy) return;
+    const ep = epoch, was = stk.skus && [...stk.skus].join(), wasBad = stk.bad;
+    stk.busy = true;
+    try { const rows = await rpcAll("hh86_kho_ton"); if (ep === epoch) { stk.skus = new Set(rows.map(r => r.sku)); stk.bad = false; } }
+    catch (er) { if (er instanceof StaleSession) return; stk.skus = null; stk.bad = true; }
+    finally { stk.busy = false; }
+    if (ep === epoch && D && (stk.bad !== wasBad || (stk.skus ? [...stk.skus].join() : null) !== was)) refreshSheet();
+  }
+  function directBtn(o) {
+    if (!isOwner()) return "";
+    if (stk.bad) return `<div class="small warn-text" data-gt-bad>${t("gt.readBad")} <button type="button" class="link" data-gt-reread>${t("gt.reread")}</button></div>`;
+    return stk.skus && o.lines.some(l => stk.skus.has(l.sku)) ? `<button type="button" class="secondary deliver-btn" data-odirect="${esc(o.id)}"${sheetBusy() ? " disabled" : ""}>${t("gt.open")}</button>` : "";
+  }
+  async function directLoad() {
+    const no = of.no, mine = () => of.no === no && of.mode === "direct";
+    of.kx = null; of.error = "";
+    try {
+      const d = await must(sb.rpc("hh86_kho_xem"));
+      if (!mine()) return;
+      if (!d || !Array.isArray(d.san_pham) || !Array.isArray(d.ncc)) throw new Incomplete("hh86_kho_xem");
+      const o = oformOrder(); if (!o) return closeOform();
+      of.kx = { ncc: d.ncc.filter(n => n.is_active).map(n => [n.id, n.name]), skus: d.san_pham.map(p => p.sku) };
+      o.lines.forEach(l => { const p = d.san_pham.find(x => x.sku === l.sku); if (p) of.rows[l.id] = { on: true, cost: p.gia === null || p.gia === undefined ? "" : String(p.gia), ncc: of.kx.ncc.some(n => n[0] === p.ncc) ? p.ncc : "", exp: "" }; });
+    } catch (er) {
+      if (er instanceof StaleSession || !mine()) return;
+      of.error = t("gt.loadFailed", { reason: reason(er) });
+    }
+    renderOform();
+  }
+  const directLines = o => o.lines.filter(l => of.rows[l.id]);
+  const directSig = o => JSON.stringify([o.total, o.lines.map(l => [l.id, l.sku, l.qty, l.price])]);
+  const directLineText = l => `${productOf(l.sku).name} · ${nf.format(l.qty)} ${unitText(l.unit)}`;
+  function directBody(o) {
+    if (!of.kx) return of.error ? `<button type="button" class="secondary" data-gt-load>${t("gt.reread")}</button>` : `<p class="muted small">${t("kho.loading")}</p>`;
+    const ls = directLines(o);
+    if (!ls.length) return `<p class="muted small">${t("gt.none")}</p>`;
+    if (of.step === "review") {
+      const dep = depositOfOrder(o.id);
+      return `<div data-gt-review><p><b>${t("gt.reviewHead")}</b></p><ul class="kh-rows">${o.lines.map(l => { const r = of.rows[l.id]; return `<li class="kh-row"><div><b>${esc(directLineText(l))}</b></div>
+          <div class="small">${r && r.on ? esc(t("gt.reviewLine", { cost: money(Number(r.cost)), unit: unitText(l.unit), ncc: r.ncc ? of.kx.ncc.find(n => n[0] === r.ncc)[1] : t("gt.noNcc") }) + (r.exp ? " · " + t("gt.expIs", { date: fmtDate(r.exp) }) : "")) : t(r ? "gt.fromStock" : "gt.notTracked")}</div></li>`; }).join("")}</ul>
+        <p class="warning small" data-gt-debt>${esc(t("gt.debt", { no: o.no, name: nameOf(of.customerId), amount: money(o.total) }))}${dep > 0 ? " " + esc(t("dep.onOrder", { amount: money(dep) })) : ""}</p>
+        <button type="button" class="link" data-gt-back>${t("gt.back")}</button></div>`;
+    }
+    return `<p class="small">${t("gt.hint")}</p><ul class="kh-rows">${ls.map((l, i) => { const r = of.rows[l.id]; return `<li class="kh-row" data-gt-line="${esc(l.id)}">
+        <label class="kh-check"><input type="checkbox" id="gt-on-${i}" data-gt-on="${esc(l.id)}"${r.on ? " checked" : ""}> <span><b>${esc(directLineText(l))}</b></span></label>
+        ${!r.on ? `<p class="small muted">${t("gt.fromStock")}</p>` : `<label class="field"><span>${t("kho.ncc")}</span><select id="gt-n-${i}" data-gt-ncc="${esc(l.id)}"><option value="">${t("kho.nccNone")}</option>${of.kx.ncc.map(([id, n]) => `<option value="${esc(id)}"${id === r.ncc ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
+        <div class="kh-two"><label class="field"><span>${t("kho.cost", { unit: unitText(l.unit) })}</span><input id="gt-c-${i}" data-gt-cost="${esc(l.id)}" type="number" inputmode="numeric" min="0" step="1000" value="${esc(r.cost)}"></label>
+        <label class="field"><span>${t("kho.exp")}</span><input id="gt-e-${i}" data-gt-exp="${esc(l.id)}" type="date" min="${esc(D.today)}" value="${esc(r.exp)}"></label></div>`}</li>`; }).join("")}</ul>`;
+  }
+  function directRead() {
+    if (!of.rows || of.step === "review") return;
+    const each = (k, fn) => document.querySelectorAll(`#oform-body [data-gt-${k}]`).forEach(el => fn(of.rows[el.getAttribute("data-gt-" + k)], el));
+    each("on", (r, el) => { r.on = el.checked; }); each("ncc", (r, el) => { r.ncc = el.value; }); each("exp", (r, el) => { r.exp = el.value; });
+    each("cost", (r, el) => { if (!moneyBad(el)) r.cost = el.value.trim(); });
+  }
+  // Bước 1: kiểm rồi sang màn xem lại, chưa gửi gì.
+  function directReview(o) {
+    const on = directLines(o).filter(l => of.rows[l.id].on), bad = k => { of.error = t(k); renderOform(); };
+    if (!of.kx) return;
+    if (!on.length) return bad("gt.needLine");
+    if (on.some(l => !/^\d+$/.test(of.rows[l.id].cost) || Number(of.rows[l.id].cost) >= 1e9)) return bad("kho.need.cost");
+    if (on.some(l => of.rows[l.id].exp && of.rows[l.id].exp < D.today)) return bad("error.HH86_STOCK_EXPIRY");
+    Object.assign(of, { step: "review", sig: directSig(o), since: Date.now(), error: "" }); renderOform();
+  }
+  async function saveDirect(o, w) {
+    if (of.sig !== directSig(o)) { of.step = "fill"; throw userErr("gt.changed"); }
+    of.busy = true; renderOform();
+    const on = directLines(o).filter(l => of.rows[l.id].on);
+    const snap = oformSnap(o, { scope: { orderId: o.id, direct: true }, kind: "rpc", fn: "hh86_kho_giao_thang", need: ["op", "repeat", "ton", "thieu"],
+      body: { p_op: of.reqId, p_order: o.id, p_lines: on.map(l => { const r = of.rows[l.id]; return { line_id: l.id, cost: Number(r.cost), supplier_id: r.ncc || null, expires_on: r.exp || null }; }) },
+      view: [["pend.v.kind", t("gt.open")]].concat(on.map(l => ["gt.v.line", directLineText(l) + " · " + money(Number(of.rows[l.id].cost)) + "/" + unitText(l.unit)])) });
+    const res = await pendSend(snap);
+    w.direct = { neg: !!res.thieu };
+    return "";
+  }
+  const directDone = (oid, o, neg) => deliveredText(oid, o) + " " + t("gt.done") + (neg ? " " + t("kho.savedNeg") : "");
   async function markDelivered(c, o) {
     sheetState.confirmDeliver = null;
     delivering.add(c.id); refreshSheet();
@@ -2422,6 +2505,7 @@
         if (D && of.mode === "reverse" && of.orderId === o.id && r && !r.error) { of.monthClosed = !!r.data; readOformInputs(); renderOform(); }
       });
     }
+    if (mode === "direct") { Object.assign(of, { reqId: crypto.randomUUID(), step: "fill", rows: {}, kx: null, sig: "", since: 0 }); directLoad(); }
     if (mode === "shipcost") Object.assign(of, { shipCost: o.shippingCost === null ? "" : String(o.shippingCost) });
     if (mode === "redate") Object.assign(of, { date: o.deliveryOn || D.today, reason: o.deliveryDateReason || "" });
     if (mode === "adj") { Object.assign(of, { lineId: o.lines.length ? o.lines[0].id : "", kind: "short", qty: "", toSku: "", toPrice: "", dir: "down", amount: "", reason: "",
@@ -2473,6 +2557,7 @@
         // Chi phí đơn: bước sau (duyệt lãi) chưa chạy; mở lại ô giá vốn từ số máy chủ để lưu tiếp phần còn lại.
         if (mine && snap.ctx.mode === "cost" && f && isOwner()) { openOform("cost", f.c, f.o, snap.ctx.of.from); of.error = t("pend.costDone"); renderOform(); return; }
         // Lần ghi trước (gửi lại, máy chủ trả kết quả cũ) đã bị từ chối: báo rõ là bị từ chối.
+        if (snap.ctx.mode === "direct") { if (ended(lan, "ok")) tell(cid, directDone(snap.ctx.orderId, { no: snap.ctx.no }, res.thieu), { name, own: mine, w: lan, late: t("late.ofOrder", { no: snap.ctx.no, msg: t("gt.late") }) }); return; }
         if (ended(lan, rejected ? "failed" : "ok")) tell(cid, rejected ? (n.rejected || "")
           : n.any || (res && res.status === "approved" ? n.approved : n.pending) || "", { name, own: mine, w: lan });
       } catch (er) {
@@ -2532,6 +2617,11 @@
     const head = `<div class="sheet-head"><strong>${t("oform.title." + of.mode, { no: o.no })}</strong></div>
       <p class="card-sub">${esc(c.name)} · ${esc(c.code)}</p>`;
     let body = "";
+    if (of.mode === "direct") {
+      const rv = of.step === "review", can = of.kx && directLines(o).length;
+      return void ($("oform-body").innerHTML = head + directBody(o) + (can ? oformFoot(rv ? "gt.confirm" : "gt.review")
+        : `${of.error ? `<p class="error small" role="alert">${esc(of.error)}</p>` : ""}<div class="stack"><button type="button" class="secondary" data-oclose>${t("oform.close")}</button></div>`));
+    }
     if (of.mode === "edit") {
       const goods = of.lines.filter(l => !l.removed).reduce((x, l) => x + L.lineAmount(l.qty, l.price), 0);
       body = `<ul class="lines">${of.lines.map((l, i) => {
@@ -2806,6 +2896,7 @@
       if (v("of-rgqty") !== undefined) of.qty = qty3(v("of-rgqty"));
       if (v("of-rgnote") !== undefined) of.rgNote = v("of-rgnote");
     }
+    if (of.mode === "direct") directRead();
     if (of.mode === "shipcost" && v("of-shipcost") !== undefined) of.shipCost = v("of-shipcost");
     if (of.mode === "redate") { if (v("oredate-date") !== undefined) of.date = v("oredate-date"); if (v("oredate-reason") !== undefined) of.reason = v("oredate-reason"); }
     if (of.mode === "cost") {
@@ -2841,6 +2932,11 @@
     readOformInputs();
     const o = oformOrder(), c = findCustomer(of.customerId);
     of.error = "";
+    if (of.mode === "direct") {
+      if (!o || !of.kx) return;
+      if (of.step !== "review") return directReview(o);
+      if (Date.now() - of.since < 600) return;   // cú bấm thứ hai của một lần bấm đúp vào "Xem lại" không phải là xác nhận
+    }
     let notice;
     const w = beginWrite(), no = of.no, cid = of.customerId, name = nameOf(cid), lan = sentOform(of.orderId, of, o ? o.no : "");
     // Câu cho thanh báo: đơn nào, và khoản chi phí nào (hai chi phí của cùng một đơn là hai dòng khác nhau).
@@ -2853,6 +2949,7 @@
       else if (of.mode === "redate") notice = await saveRedate(o);
       else if (of.mode === "shipcost") notice = await saveShipCost(o);
       else if (of.mode === "cost") notice = await saveCostForm(o, w);
+      else if (of.mode === "direct") notice = await saveDirect(o, w);
       else if (of.mode === "ship") notice = await saveShip(o, w);
       else if (of.mode === "shipvoid") notice = await saveShipVoid(o);
       else if (of.mode === "rg") notice = await saveReturned(o);
@@ -2943,6 +3040,7 @@
     // Tải lại dữ liệu rồi mới đóng tấm, để hồ sơ khách hiện đúng số mới.
     const fromApprove = of.mode === "cost" && of.from === "approve";
     await reloadAll(w.rejected ? { text: notice } : undefined);
+    if (w.direct && D) notice = directDone(o.id, o, w.direct.neg);   // giờ giao, hạn trả lấy từ số máy chủ vừa tải
     closeOform();
     ended(lan, w.rejected ? "failed" : "ok");
     if (fromApprove) return approveNote(cid, name, notice, lan);
@@ -6938,6 +7036,9 @@
         markDelivered(c, o);
         return;
       }
+      if (e.target.closest("[data-gt-reread]")) return void stockRead();
+      const odr = e.target.closest("[data-odirect]");
+      if (odr) { const o = c.orders.find(x => x.id === odr.dataset.odirect); if (o && !sheetBusy()) openOform("direct", c, o); return; }
       const osh = e.target.closest("[data-oship]"), osv = e.target.closest("[data-oshipvoid]");
       if (osh) { const o = c.orders.find(x => x.id === osh.dataset.oship); if (o) openOform("ship", c, o); return; }
       if (osv) { const o = c.orders.find(x => (x.shippings || []).some(s => s.id === osv.dataset.oshipvoid)); if (o) openOform("shipvoid", c, o, osv.dataset.oshipvoid); return; }
@@ -7017,6 +7118,8 @@
         of.lines.push({ id: null, sku: of.addSku, qty: 1, price: pr.price, source: pr.source, removed: false });
         of.addSku = "";
       })) return;
+      if (e.target.closest("[data-gt-load]")) { directLoad(); return void renderOform(); }
+      if (pick("[data-gt-back]", () => { of.step = "fill"; })) return;
       if (pick("[data-fix-retry]", () => { of.xuong = null; })) return;
       if (pick("[data-okind]", b => {
         of.kind = b.dataset.okind;
@@ -7052,7 +7155,7 @@
       }
     });
     $("oform").addEventListener("change", e => {
-      if (of.busy || !e.target.matches("select")) return;
+      if (of.busy || !e.target.matches("select, [data-gt-on]")) return;
       readOformInputs();
       if (e.target.id === "oadj-tosku" && of.toSku && of.toPrice === "") of.toPrice = String(L.priceFor(D, findCustomer(of.customerId), of.toSku).price || "");
       if (e.target.id === "oadj-fixline") { const o = oformOrder(); if (o) fixSelect(o, of.fixKey); }
