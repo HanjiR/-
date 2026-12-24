@@ -127,6 +127,7 @@ window.HH86_MESSAGES = {
   "care.flag.day_so": "Có dãy số",
   "care.flag.dia_chi": "Có thể có địa chỉ",
   "care.flag.lien_ket": "Có thể có đường link",
+  "care.flag.rieng_tu": "Có thể là chuyện riêng, sức khỏe",
   "care.flag.ten": "Có thể có tên người",
   "care.flag.tien": "Có thể có số tiền",
   "care.flag.loi_loc": "Bộ lọc lỗi, không gửi được",

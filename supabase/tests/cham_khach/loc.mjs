@@ -1,4 +1,5 @@
 // Bài thử bộ lọc lời khách private.cs_loc (docs/cua-duet.md mục 8.4). Chỉ chạy qua chay.sh, trên cơ sở dữ liệu tạm có khách giả của du_lieu_ten.sql.
+// Loại câu: dt, tien, ten, link, lua = phải che; la = phải bị giữ; sach, thuong = câu thường; ntien, nrieng = xem cau_gia_4.txt.
 // TRƯỢT nếu: thứ phải che còn trong bản lọc; câu có tên lạ, địa chỉ lạ mà không bị giữ lại; mất thứ phải giữ; lọc lần hai ra kết quả khác lần một.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -22,6 +23,8 @@ cau.forEach((x, i) => { const k = kq[i], d = dem[x.loai] = dem[x.loai] || { cau:
   ok(`${x.loai}: ${x.c}`, !lot.length, { lot, ra: k.loc, nghi: k.nghi });
   if (x.giu.length) ok(`giữ lại: ${x.c}`, !mat.length, { mat, ra: k.loc });
   if (x.loai === "la") ok(`phải bị giữ chờ xem: ${x.c}`, k.nghi.length > 0, k);
+  if (/^n(tien|rieng)$/.test(x.loai)) ok(`phải nghi đúng lý do, không che chữ: ${x.c}`, k.nghi.includes(x.loai === "ntien" ? "tien" : "rieng_tu") ? k.loc === x.c || x.loai === "ntien" : x.loai === "ntien" && !/(mốt|mot|ba tám|ba lăm|bốn hai|ba chín|ba bảy|ba sáu|bốn lăm|41|38|ba tư)/.test(k.loc), k);
+  if (x.loai === "thuong" || x.loai === "sach") ok(`không nghi oan tiền, chuyện riêng: ${x.c}`, !k.nghi.includes("tien") && !k.nghi.includes("rieng_tu"), k);
   if (k.lai !== k.loc) ok(`lọc hai lần như một: ${x.c}`, false, k);
   if (HH86_XEM) console.log(x.loai.padEnd(5), k.nghi.join(",").padEnd(12), k.loc); });
 ok("lọc hai lần như một, mọi câu", kq.every(k => k.lai === k.loc));

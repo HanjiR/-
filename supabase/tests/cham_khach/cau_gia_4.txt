@@ -1,0 +1,110 @@
+# Bộ 4 (24/12/2026, sau khi soát độc lập): giá nói tắt và chuyện riêng. ntien = giá nói tắt phải được che, không thì phải bị đánh dấu nghi "tien". nrieng = không che, phải bị đánh dấu nghi "rieng_tu". thuong = không được mang hai lý do đó.
+ntien|giá em đang lấy bốn mốt||
+ntien|gia em dang lay bon mot||
+ntien|bên kia nó để giá có ba tám thôi||
+ntien|giá bên đó ba lăm em ơi||
+ntien|chỗ khác bán có bốn hai||
+ntien|bên kia báo ba chín rưỡi||
+ntien|trả ba bảy thì lấy||
+ntien|đang nhập ba sáu||
+ntien|giá cũ là hai tám, giờ lên ba mốt||
+ntien|bốn lăm là giá cuối chưa em||
+ntien|giá em đang lấy 41||
+ntien|chỗ kia để 38 thôi||
+ntien|bớt còn ba tư được không||
+nrieng|chị đang ốm nằm viện, khi khác gọi||
+nrieng|chi dang om nam vien, khi khac goi||
+nrieng|mẹ chị mới mổ xong, tháng sau tính||
+nrieng|con anh bị sốt cao mấy hôm nay||
+nrieng|chị có bầu nên nghỉ bán ít tháng||
+nrieng|nhà đang có tang, đừng gọi||
+nrieng|bố chị vừa mất tuần trước||
+nrieng|vợ chồng anh đang ly hôn||
+nrieng|đang chữa bệnh trên viện||
+nrieng|ông xã đi cấp cứu hôm qua||
+nrieng|chị sắp sinh, đợi ra tháng||
+nrieng|dạo này huyết áp cao, nghỉ bán||
+nrieng|chồng chị bị tai nạn||
+nrieng|đang vỡ nợ, không làm ăn gì được||
+nrieng|benh tieu duong nen an it||
+nrieng|chị bị đau lưng, để con chị gọi lại||
+thuong|giá cao quá, để hai ba hôm nữa tính||
+thuong|giá tốt thì lấy hai ba ký||
+thuong|giá ổn, mỗi tuần lấy 15 ký||
+thuong|lấy bốn năm ký ăn thử||
+thuong|bán được hai mươi suất một ngày||
+thuong|giá này lấy 20 thùng luôn||
+thuong|chỗ kia giao 7h sáng||
+thuong|giá giảm 10% thì lấy||
+thuong|giao ngày 25 giúp chị||
+thuong|hai lăm tháng chạp giao cho chị||
+thuong|chị bán ba bốn món thôi||
+thuong|giá bên em ổn, mốt gọi lại||
+thuong|để ngày mốt anh trả lời||
+thuong|chị xem giá rồi, ngày 15 gọi lại||
+thuong|đang bán hai loại, một cay một không||
+thuong|nước sốt bên em ngon||
+thuong|mất điện nên chưa mở tủ||
+thuong|mất công quá, thôi em||
+thuong|bầu không khí quán vui||
+thuong|cá mổ sẵn thì tiện hơn||
+thuong|để đám giỗ chị gọi||
+thuong|đặt cho đám cưới 40 mâm||
+thuong|hàng này om dưa được không||
+thuong|canh bầu nấu tôm||
+thuong|gà đẻ trứng||
+thuong|mổ bụng sạch sẽ giúp chị||
+thuong|quán chị bán đồ sốt cay||
+thuong|đau đầu chọn loại nào đây||
+thuong|sinh viên hay ăn món này||
+thuong|sinh nhật con chị đặt thêm||
+thuong|khách tăng, cần thêm hàng||
+thuong|để chị hỏi mẹ đã||
+thuong|đợi chồng về rồi tính||
+thuong|giá bên này hợp lý hơn||
+thuong|gia ben nay hop ly hon||
+thuong|lấy năm viên ăn thử||
+thuong|lay nam vien an thu||
+thuong|chị ưng thử loại này||
+thuong|mua lớn có tặng không||
+thuong|mua lon co tang khong||
+thuong|lấy bên em ba năm nay rồi||
+thuong|thứ ba mốt gì đó chị gọi||
+thuong|mua 10 tặng 1 không em||
+thuong|bán từ 16h tới 22h||
+thuong|để sau 20 tháng 2 gọi lại||
+thuong|giá này trước Tết giữ được không||
+thuong|để mùng 10 gọi||
+thuong|còn hai ba gói trong tủ||
+thuong|chị em bán chung hai ba quán||
+# 26 câu dưới viết sau khi bộ lọc đã xong bộ trên: lần chạy đầu bắt 7/7 giá nói tắt, 3/8 chuyện riêng.
+ntien|bên đó họ bỏ giá cho chị có ba hai||
+ntien|giá em tính cho chị hồi trước là năm sáu||
+ntien|gia ben kia chi lay co ba tam||
+ntien|chị toàn mua bốn ba thôi||
+ntien|chỗ quen để cho chị 45 à||
+ntien|bán ra được có sáu lăm||
+ntien|năm hai thì chị lấy đều||
+nrieng|mới ra viện nên còn yếu||
+nrieng|bà nội mất, về quê mấy bữa||
+nrieng|chị đang bầu bí nên mệt||
+nrieng|anh bị thoát vị nằm nhà||
+nrieng|con nhỏ nhập viện rồi em||
+nrieng|hai vợ chồng cãi nhau, quán tạm đóng||
+nrieng|chi moi sinh xong, chua ban lai||
+nrieng|ông ấy bị ung thư, chị lo thuốc men||
+thuong|giá ngoài chợ rẻ hơn hai ba lần||
+thuong|để chị cân lại rồi báo sau||
+thuong|còn 12 suất trong tủ||
+thuong|hàng mất nhãn, đổi giúp chị||
+thuong|chị đi chợ mới về||
+thuong|lên đơn ngày 27 nhé||
+thuong|trả hàng được không em||
+thuong|nhập thử hai loại||
+thuong|quán chị mới mở, đang thử món||
+thuong|em bé nhà chị thích món này||
+thuong|thịt bị khô quá||
+thuong|quán tạm đóng cửa, tháng sau mở lại||tạm đóng cửa
+thuong|Quán Tạm đóng, tạm đóng thôi||Tạm đóng, tạm đóng
+thuong|đang bầu chọn quán ngon||
+thuong|bà chị mất hứng rồi||

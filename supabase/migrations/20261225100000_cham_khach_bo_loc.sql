@@ -105,6 +105,8 @@ declare
   sotu constant text := '(?:khong|mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin|muoi|linh|le|tram|chuc|vai|may|dam|nua|ruoi|hon|gan|muot)';
   chuso constant text := '(?:khong|mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin|muoi|linh|[0-9]{1,3})';
   dvtien constant text := '(?:k|ka|nghin|ngan|ngin|tr|trieu|ty|ti|d|dong|vnd|vnđ|usd|do)';
+  haiso constant text := '(?:một|hai|ba|bốn|năm|sáu|bảy|bẩy|tám|chín)\s+(?:mốt|ba|bốn|tư|lăm|nhăm|sáu|bảy|bẩy|tám|chín|hai)\M(?:\s+rưỡi\M)?';   -- bốn mốt, ba tám rưỡi
+  dvdau constant text := '(?:kg|ký|kí|cân|lạng|g|gam|gói|hộp|con|thùng|bịch|bì|túi|khay|phần|người|khách|bạn|bàn|mâm|suất|xuất|đĩa|tô|ngày|hôm|bữa|tháng|tuần|năm|giờ|tiếng|phút|cái|chai|lon|lít|miếng|trái|quả|bộ|cặp|lần|lượt|loại|món|mẫu|chỗ|chiếc|cây|xâu|xiên|xe|đơn|quán|nhà|nơi|nhánh|chị|em|đứa|tết|đợt|chuyến|kiện|vỉ|lô|bát|chén|tầng|cục|viên|khúc|size|tuổi)';
   xung constant text[] := array['chi','anh','co','chu','bac','ong','ba','em','thim','di','cau','mo','be','c','a','e','ban','sep','me','bo'];
   chung constant text[] := array['quan','nha','hang','com','pho','bun','tiem','cua','lau','nuong','cong','ty','tnhh','shop','dai','ly','cho','bep','bo','ga','heo',
     'lon','ca','tom','vit','chao','oc','hai','san','muc','cua','de','trau','ngan','ngong','food','foods','bia','nhau','an','uong','cafe','ca','phe','khach','le','moi','cu','online','sieu','thi','tap','hoa',
@@ -151,6 +153,11 @@ begin
     || '(?:[0-9]{1,3}(?![0-9])|\s+(?:ruoi|' || sotu || '(?:\s+' || sotu || ')*|[0-9]{1,3}(?:k|\s*(?:nghin|ngan))?)(?!\s*' || dv || '\M))?(?![a-z0-9])(?:\s*(?:nghin|ngan|dong|d|vnd)(?![a-z0-9]))?', k_tien);
   select * into s, f from private.cs_che(s, f, '(?<![a-z0-9])(?:[0-9]+|' || sotu || ')\s+cu\s+(?:ruoi|' || sotu || ')\M(?!\s*' || dvhang || '\M)', k_tien);
   select * into s, f from private.cs_che(s, f, '(?:[$€]\s*[0-9][0-9.,]*|[0-9][0-9.,]*\s*[$€])', k_tien);
+  -- "tạm đóng" (cửa) không phải "tám đồng".
+  loop
+    i := position('tạm đóng' in private.cs_thuong(s)); exit when i = 0 or substr(f, i + 3, 1) = '_';
+    f := overlay(f placing repeat('_', 8) from i for 8); s := overlay(s placing U&'\E01B' from i + 3 for 1);
+  end loop;
   -- Viết bằng chữ: hai triệu, năm trăm nghìn, nửa triệu, trăm rưởi, chục triệu.
   select * into s, f from private.cs_che(s, f, '\m(?:' || sotu || '\s+)+(?:nghin|ngan|ngin|trieu|ty|dong|k)\M(?:\s+(?:' || sotu || '|nghin|ngan|dong|[0-9]{1,3})(?!\s*' || dv || '\M))*(?:\s+(?:nghin|ngan|dong)\M)?', k_tien);
   select * into s, f from private.cs_che(s, f, '\m(?:(?:' || sotu || '|[0-9]+)\s+)+tram\M(?:\s+(?:' || sotu || '|[0-9]{1,3})\M(?!\s*' || dv || '\M))*(?!\s*(?:' || sotu || '\s+)*' || dv || '\M)', k_tien);
@@ -241,6 +248,24 @@ begin
      or f ~ '\m(?:stk|so tai khoan|tai khoan|so dt|sdt|so dien thoai|duoi so)\M' then nghi := nghi || 'day_so'::text; end if;
   if f ~ ('(?<![0-9a-z])[0-9]{3}(?![0-9a-z])') or f ~ '\m(?:trieu|nghin|ty dong)\M' or f ~ '[0-9]\s*(?:cu|chai|loet|xi|lit|ve)\M' or a ~ '\m(?:hai|ba|bốn|năm|sáu|bảy|tám|chín|mười|vài|mấy)\s+(?:củ|chai|lốp|vé|xị|lít|loét)\M'
      or a ~ '\m(?:trăm|ngàn|chục)\M' then nghi := nghi || 'tien'::text; end if;
+  -- Giá nói tắt bằng hai chữ số, cách chữ "giá", "bán"... vài chữ: "giá em đang lấy bốn mốt", "chỗ kia để 38". Chỉ đánh dấu, không che.
+  -- a = f nghĩa là cả câu viết không dấu; chữ không dấu dễ nhầm nên chỉ xét riêng loại câu đó.
+  if a ~ ('(?:\m(?:giá|bán|báo|trả|lấy|nhập|mua|để|bớt|còn|lên|xuống)\M[^.,;?!\n]{0,40}(?<!ngày|mùng|mồng|thứ)\s)' || haiso || '(?!\s*' || dvdau || '\M)')
+     or private.cs_bo_dau(a) ~ ('\m(?:gia|ban|bao|nhap|de|bot|len|xuong)\M[^.,;?!\n]{0,40}(?<!ngay|mung|mong|thu|luc|truoc)\s[1-9][0-9](?![0-9%]|[.,:/-][0-9]|\s*(?:phan tram|tang)|\s*' || dv || '\M)')
+     or a ~ (haiso || '\s+là\s+giá\M')
+     or (a = f and f ~ ('\m(?:gia|ban|bao|tra|lay|nhap|mua|de|bot|con|len|xuong)\M[^.,;?!\n]{0,40}(?<!ngay|mung|mong|thu)\s(?:hai|ba|bon|nam|sau|bay|tam|chin)\s+(?:mot|hai|ba|bon|tu|lam|nham|sau|bay|tam|chin)\M(?!\s*' || dv || '\M)'))
+     then nghi := nghi || 'tien'::text; end if;
+  -- Sức khỏe, tang gia, chuyện riêng: không che, chỉ nhắc người duyệt đọc kỹ.
+  if a ~ ('\m(?:ốm|bệnh|nằm viện|nhập viện|trên viện|vào viện|ra viện|xuất viện|cấp cứu|phẫu thuật|ung thư|tiểu đường|huyết áp|tai biến|đột quỵ|tim mạch|tai nạn|ngộ độc|hóa trị|hoá trị|xạ trị|covid'
+       || '|mang thai|mang bầu|có bầu|đang bầu(?! chọn)|bầu bí|có thai|sảy thai|ở cữ|sinh em bé|sinh con|ly hôn|ly dị|ly thân|li hôn|li dị|ngoại tình|đám tang|có tang|chịu tang|tang lễ|đám ma|qua đời|vỡ nợ|phá sản|cờ bạc|đi tù|ở tù'
+       || '|trầm cảm|thoát vị|cãi nhau|đánh nhau|uống thuốc|đơn thuốc|đi khám|sốt cao|sốt xuất huyết|bị (?:mổ|sốt|đau)|(?:mới|vừa|phải|đi|sắp|ca) mổ|đau (?:bụng|lưng|chân|tay|dạ dày|răng|mắt|họng|khớp|tim))\M')
+     or a ~ '\m(?:mới|vừa|sắp|đi)\s+(?:đẻ|sinh)\M(?!\s+(?:nhật|viên))'
+     or a ~ '\m(?:bố|mẹ|ba|má|cha|chồng|vợ|ông|bà|con|anh|chị|em|cháu|bác|chú|cô|dì|người)\M(?:\s+[^\s.,;?!]+){0,3}\s+(?:mới|vừa)\s+mất\M(?!\s+(?:điện|công|nước|tiền|hàng|mạng|sóng|máy|xe|khách))'
+     or a ~ '\m(?:bố|mẹ|ba|má|cha|chồng|vợ|ông|bà|cụ)\M(?:\s+(?:nội|ngoại|chị|anh|em|cô|chú|bác|chồng|vợ))?\s+mất\M(?=\s*(?:[.,;!?\n]|$|rồi|hôm|tuần|tháng|năm|nên))'
+     or f ~ '\m(?:benh|nhap vien|cap cuu|phau thuat|tieu duong|huyet ap|tai nan|mang thai)\M'
+     or (a = f and f ~ '\m(?:(?:dang|bi|moi) om|(?:dang|phai|om|dau) nam vien|ung thu|tai bien|dot quy|co bau|mang bau|co thai|ly di|ly than|dam tang|dam ma|qua doi|pha san|uong thuoc|di kham|sot cao|(?:moi|vua|sap) sinh(?!\s+(?:nhat|vien)))\M')
+     or (a = f and f ~ '(?<!hop )\mly hon\M')
+     then nghi := nghi || 'rieng_tu'::text; end if;
   if a ~ '\m(?:số nhà|đường|ngõ|ngách|hẻm|phường|quận|huyện|xã|thôn|ấp|tổ dân phố|khu phố|khu đô thị|kđt|chung cư|tòa|toà|căn hộ|block|lầu|tầng|thành phố|tp|phố|địa chỉ|đ/c)\M'
      or f ~ '\m(?:so nha|dia chi|phuong [0-9a-z]|quan [0-9]|q\.?\s?[0-9]|p\.?\s?[0-9]+|hem|ngach|chung cu|thanh pho|to dan pho|khu pho|d/c)\M'
      or a ~ '\m(?:duong|ngo|huyen|thon)\M' then nghi := nghi || 'dia_chi'::text; end if;
@@ -280,6 +305,7 @@ begin
   nghi := array(select distinct x from unnest(nghi) x order by x);
 
   -- 9. Đổi ký tự riêng về chữ.
+  s := replace(s, U&'\E01B', ' ');
   s := translate(s, U&'\E010\E011\E012\E013\E014\E015\E016\E017\E018\E019\E01A', '0123456789/');
   s := replace(replace(replace(replace(s, k_dt, '[số điện thoại]'), k_so, '[dãy số]'), k_tien, '[số tiền]'), k_mail, '[email]');
   loc := btrim(replace(replace(replace(s, k_link, '[liên kết]'), k_khach, '[khách]'), k_dc, '[địa chỉ]'));

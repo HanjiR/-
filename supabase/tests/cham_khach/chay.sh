@@ -23,6 +23,7 @@ KQ=0; pids=()
 PGDB=loc node "$H/loc.mjs" & pids+=($!)
 PGDB=loc node "$H/loc.mjs" cau_gia_2.txt & pids+=($!)
 PGDB=loc node "$H/loc.mjs" cau_gia_3.txt & pids+=($!)
+PGDB=loc node "$H/loc.mjs" cau_gia_4.txt & pids+=($!)
 [ "${1:-}" = loc ] || { PGDB=mc node "$H/may_chu.mjs" & pids+=($!); }
 for p in "${pids[@]}"; do wait "$p" || KQ=1; done
 exit $KQ

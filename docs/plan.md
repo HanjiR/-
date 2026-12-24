@@ -2500,6 +2500,7 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
 - **Bộ lọc lời khách** (`20261225100000_cham_khach_bo_loc.sql`, chỉ hàm, không đổi bảng): che số điện thoại, dãy số, tiền, email, link, tên và địa chỉ của mọi khách trong app; còn nghi thì ghi lý do.
   - Thử bằng 336 câu giả viết tay, ba bộ, và 800 câu sinh ngẫu nhiên. **Bộ thứ hai, thứ ba viết sau khi bộ lọc đã xong bộ trước:** lần chạy đầu của bộ hai lọt 5 trong 83 câu mà không bị giữ; bộ ba (50 câu) không câu nào. Đã sửa hết.
   - Giữ nhầm: 8 trong 64 câu thường bị giữ lại chờ xem. 500 khách: khoảng 50 mili giây mỗi câu.
+  - **Sau soát độc lập (24/12/2026):** thêm cảnh báo "tiền" cho giá nói tắt ("giá em đang lấy bốn mốt") và "chuyện riêng, sức khỏe" ("chị đang ốm nằm viện"); hai cảnh báo này không che chữ. Thôi nhầm "tạm đóng" với "tám đồng". Bộ câu thử thứ tư (`cau_gia_4.txt`); số câu thường bị giữ nhầm không tăng. Cảnh báo chuyện riêng dựa vào danh sách từ, nên cách nói lạ vẫn lọt: lần đầu gặp 8 câu mới chỉ bắt được 3.
   - **Vẫn lọt được:** tên người chưa có trong app, viết thường, giữa câu, không có chữ xưng hô đứng trước.
 - **Máy chủ** (`20261225200000_cham_khach.sql`, **chưa áp lên đâu**): vai trò "trợ lý" chỉ dùng được 2 hàm; tên gọi tắt; công tắc mặc định tắt; 3 bảng mới, đều vào sao lưu (34 bảng); 100 lần gọi, 50 nháp mỗi ngày.
   - Thử: 141 bước đạt trên PostgreSQL 16 và 17.12, có 100 nháp ngẫu nhiên, duyệt hai lần, ba máy cùng duyệt, tắt công tắc giữa chừng, từng bảng từng hàm. Cố tình phá 20 chỗ an toàn: lần đầu bài thử sót 3, đã siết bài thử, nay bắt đủ 20.
