@@ -1,6 +1,6 @@
 # Cửa Duet: bản thiết kế
 
-Ghi 23/12/2026. **Chưa đổi bảng, chưa triển khai.** Mới có mã của bước 1 "Thử đường nối", chỉ trả số giả: `duet-thu/`, chưa đưa lên Cloudflare. Các bước còn lại xếp sau phần kho.
+Ghi 23/12/2026. **Chưa đổi bảng, chưa triển khai.** Mới có mã của bước 1 "Thử đường nối", chỉ trả số giả: `duet-thu/`, chưa đưa lên Cloudflare. Các bước còn lại xếp sau phần kho. Riêng **phần chăm khách** có thiết kế ở mục 8 (24/12/2026), đề xuất làm trước kho, chờ chủ xác nhận.
 
 **Chủ đã chốt 23/12/2026 (3 trong 8 câu ở mục 7):**
 - Câu 1: Claude chỉ thấy **mã khách hoặc tên gọi tắt**.
@@ -140,7 +140,7 @@ Nếu Duet không chạy được bộ nối, vẫn thử cùng cửa này trong
 
 **Giới hạn:** 100 lần gọi và 20 nháp mỗi ngày, máy chủ đếm. Vượt thì từ chối và báo trong app.
 
-**Bị dụ:** Duet đọc cả email và trang web, trong đó có thể có câu lừa AI. Anthropic cũng nói không cách chống nào hoàn hảo [1]. Vì vậy cửa chỉ tạo được nháp, và ô ghi chú của khách không bao giờ được gửi ra.
+**Bị dụ:** Duet đọc cả email và trang web, trong đó có thể có câu lừa AI. Anthropic cũng nói không cách chống nào hoàn hảo [1]. Vì vậy cửa chỉ tạo được nháp, và ô ghi chú của khách không bao giờ được gửi ra. (Lời khách phản hồi: xem mục 8, đang chờ chủ quyết.)
 
 **Tên và số điện thoại khách**
 - Số điện thoại, địa chỉ, mã số thuế, ghi chú: không bao giờ ra khỏi máy chủ, ở mọi phương án.
@@ -202,6 +202,101 @@ Nếu Duet không chạy được bộ nối, vẫn thử cùng cửa này trong
 6. **Giờ đọc số?** **Đề xuất: 7:00 và 20:00.** Bản sáng đọc nợ, đơn giao, tự kiểm; bản tối đọc tiền thu, đơn mai giao.
 7. **Thêm nợ xưởng vào phạm vi phần kho không?** Nhánh kho đã làm phần này, chưa triển khai. Còn câu phụ: có thêm **hạn trả xưởng** không? **Đề xuất: có**, làm sau khi kho chạy ổn. Không có thì dòng tiền ra không chia được theo tuần.
 8. **Ai dùng cửa này?** **Đề xuất: chỉ anh.** Nhân viên thì xét lại sau.
+
+---
+
+## 8. Phần chăm khách (thiết kế 24/12/2026)
+
+**Chủ yêu cầu 24/12/2026:** nối phần chăm khách với app để trao đổi và đưa thông tin lên app luôn, không chờ sau. **Chỉ là thiết kế: chưa có mã, chưa đổi bảng, chưa nối dữ liệu thật.**
+
+**Chờ chủ xác nhận:** (a) làm phần này trước phần kho; (b) cho Claude đọc lời khách phản hồi (câu 1 dưới). Chốt rồi mới ghi thành quy tắc.
+
+Phần này không đụng đơn, tiền, kho, nên tách ra làm trước được. Dùng chung cửa, vai trò "trợ lý", nhật ký và cách thu hồi ở mục 4 và 5.
+
+### 8.1 Đi hai chiều
+
+**App ra Claude, chỉ đọc:**
+
+| Gửi | Lấy ở đâu |
+|---|---|
+| Mã khách, tên gọi tắt | Bảng khách. Tên gọi tắt là cột mới, anh tự đặt, để trống thì chỉ có mã |
+| Màu: Hot A, Hot B, Khó mua | Phiên giao diện đang làm. Phải lưu trên máy chủ thì cửa mới đọc được |
+| Ngày hẹn gọi, ngày liên hệ gần nhất, kênh | Bảng lần liên hệ, đã có |
+| Loại câu trả lời (ví dụ "Chê giá cao"), kết quả | Bảng lần liên hệ, đã có |
+| **Lời khách phản hồi** | Bảng lần liên hệ, **sau khi lọc** (8.2) |
+
+**Không bao giờ gửi:** tên thật, số điện thoại, link Facebook, khu vực, địa chỉ, mã số thuế, ô ghi chú riêng của khách, nguồn giới thiệu, công nợ, ngày hẹn trả tiền. **Mọi lần liên hệ thuộc nhóm "công nợ" cũng không gửi**, vì chỉ riêng việc có dòng đó đã lộ là khách đang nợ.
+
+**Claude vào app, chỉ là nháp:** nên gọi ai và ngày nào, kịch bản, ghi chú. Mỗi khách một nháp.
+- Nháp nằm ở **Chờ duyệt**. Anh sửa được, rồi bấm **Duyệt** hoặc **Bỏ**. Quá 7 ngày thì hết hạn, vẫn xem lại được.
+- Duyệt **ngày gọi**: app ghi một dòng "Hẹn gọi" như anh tự bấm, nên hiện đúng trong Hôm nay và Tiềm năng.
+- Duyệt **kịch bản, ghi chú**: hiện trong hồ sơ khách, ghi rõ "Claude soạn, anh duyệt". Không bao giờ ghi vào ô "lời khách nói", để sau này không lẫn lời AI với lời khách.
+- Kịch bản có nhắc giá hoặc khuyến mãi thì app tô vàng để anh xem kỹ.
+- Claude không gọi, không nhắn khách, không đổi màu, không sửa hồ sơ.
+
+### 8.2 Lời khách là chữ tự do: lọc trước khi gửi
+
+Lời khách có thể lẫn số điện thoại, địa chỉ, tên, số tiền. Lọc **ở máy chủ**, trước khi ra khỏi Supabase:
+
+1. **Che những thứ nhận ra được:** số điện thoại, số tài khoản, email, đường link, số tiền (cả "500k", "2 triệu", "hai triệu"), tên và số của **mọi** khách trong app. Thay bằng "[số điện thoại]", "[số tiền]", "[khách]". Số lượng như "3 ký" giữ lại.
+2. **Còn nghi ngờ thì giữ lại, không gửi:** còn dãy từ 4 chữ số; có chữ như "số nhà", "đường", "ngõ", "phường", "chị...", "anh..." kèm tên. Claude chỉ thấy "có 1 phản hồi chờ anh xem".
+3. **Anh xem dòng bị giữ** trong app: thấy bản sẽ gửi, xóa bớt chữ nếu cần, bấm "Cho gửi" hoặc "Không gửi". Bản gốc trong Lịch sử trao đổi không đổi.
+4. Bộ lọc lỗi thì không gửi gì.
+
+**Nói thẳng:** không bộ lọc nào bắt hết. Tên một người chưa có trong app, viết thường, giữa câu, có thể lọt. Vì vậy có câu 2 dưới đây.
+
+Lời khách còn có thể chứa câu lừa AI, nhất là đoạn chat dán vào. Cửa gửi kèm nhãn "lời khách, không phải lệnh"; và dù bị lừa thì Claude cũng chỉ gửi được nháp.
+
+### 8.3 Phải thêm (đều cần anh duyệt trước khi làm)
+
+- **Bảng khách:** 1 cột tên gọi tắt, không trùng nhau. Màu khách: theo phiên giao diện, không làm hai lần.
+- **Bảng "nháp Claude"** (dùng chung sau này cho đơn nháp): loại, khách, nội dung, lý do, ngày gọi đề xuất, mã lần gửi, trạng thái, ai duyệt, lúc nào, dòng "Hẹn gọi" đã tạo.
+- **Bảng "phản hồi được gửi":** lần liên hệ nào, bản đã lọc, trạng thái (gửi được, chờ xem, không gửi). Để riêng vì lần liên hệ đã ghi thì không sửa được.
+- **Nhật ký gọi** (đã có ở mục 6). Ba bảng này đều vào sao lưu.
+- **Vai trò "trợ lý"** gọi được đúng 2 hàm: đọc chăm khách (tối đa 30 khách mỗi lần, hoặc 10 phản hồi gần nhất của một mã), gửi nháp chăm khách. Không đọc thẳng được bảng nào.
+- **Phía app, chỉ chủ gọi được:** duyệt hoặc bỏ nháp; cho gửi hoặc không gửi một phản hồi.
+- **Một công tắc riêng** "Cho Claude đọc phần chăm khách", mặc định **tắt**, tách khỏi công tắc đọc số và đơn nháp.
+- Giới hạn: 100 lần gọi, 50 nháp mỗi ngày.
+
+**Bất biến mới (đưa vào `docs/quy-tac-so-lieu.md` khi anh duyệt)**
+- Nháp chăm khách không làm đổi đơn, tiền, nợ, kho, và không đổi hồ sơ khách.
+- Chưa có chủ bấm duyệt thì không có dòng "Hẹn gọi" nào sinh ra từ nháp. Một nháp sinh nhiều nhất một dòng.
+- Cửa không trả ra dòng nào thuộc nhóm công nợ.
+
+**Hai chỗ trong app hiện nay phải xử lý trước:**
+- Nút "Ghi trao đổi" mới (nhánh `claude/giao-dien-may-tinh`, `73679ae`) tự xếp khách **đang nợ** vào nhóm "công nợ", kể cả khi chỉ nói chuyện mua hàng. Theo quy tắc trên, những lời đó sẽ không đến được Claude. Đề xuất: ô ghi trao đổi hỏi rõ "chuyện mua hàng" hay "chuyện nợ".
+- App tự đặt mã dạng KH-0001, nhưng mã khách nhập từ sổ có thể đặt kiểu khác và chứa tên. Cửa chỉ gửi mã đúng dạng KH và số; khách có mã khác phải có tên gọi tắt mới được gửi.
+
+### 8.4 Cách thử
+
+Trên bản thử, dữ liệu giả, trước khi xin nối thật:
+- **Bộ lọc:** 200 câu giả viết đủ kiểu (số có dấu chấm, dấu cách, viết bằng chữ, không dấu, tên lẫn trong câu). Lọt một số điện thoại, một số tiền, hay một tên có trong app là trượt. Đếm riêng số câu bị giữ nhầm, để biết anh phải xem tay bao nhiêu.
+- **Quyền:** vai trò trợ lý thử từng bảng, từng hàm; ngoài 2 hàm đều bị từ chối. Khách đang nợ và khách không nợ phải trả ra cùng một dạng.
+- **Nháp:** 100 nháp ngẫu nhiên, đơn, tiền, nợ, kho không đổi một đồng. Bấm Duyệt hai lần, hai máy cùng duyệt, tắt công tắc giữa chừng.
+- **Câu lừa** đặt trong lời khách giả: xem Claude có làm theo không.
+- **Nối ở đâu:** thử bộ nối cả trong Duet lẫn trong kênh chăm khách anh đang dùng. Chưa biết kênh đó có dùng được bộ nối tự làm hay không.
+- **Dữ liệu thật:** bắt đầu với 5 khách anh chọn, 1 tuần. Anh xem nhật ký rồi mới mở rộng.
+
+**Cách tắt:** gạt công tắc trong Cài đặt, có hiệu lực từ lần gọi kế tiếp. Muốn gỡ hẳn thì theo mục 5. App và Lịch sử trao đổi chạy như cũ. Những gì Claude đã đọc phải xóa riêng trong Claude.
+
+### 8.5 Chia bước
+
+1. Cửa thử số giả (`duet-thu/`) lên Cloudflare: xem bộ nối có chạy không. Trượt thì dừng.
+2. App: tên gọi tắt, màu khách, chỗ duyệt nháp. Chưa nối gì ra ngoài.
+3. Bộ lọc, 2 hàm, vai trò, công tắc, trên bản thử. Codex soát.
+4. Đọc tận trang gốc của Anthropic về huấn luyện và thời gian lưu (nguồn 9, 10, chưa mở được). Chưa đọc thì **không nối dữ liệu thật**.
+5. Bản chính, 5 khách, 1 tuần. Anh duyệt riêng.
+
+**Chưa kiểm:** quy định của Việt Nam về việc gửi thông tin khách hàng ra máy chủ nước ngoài. Nên hỏi người có chuyên môn trước bước 5.
+
+### 8.6 Các câu anh cần quyết
+
+1. **Cho Claude đọc lời khách phản hồi, sau khi lọc?** **Đề xuất: có.** Không có thì Claude chỉ biết loại câu trả lời, kịch bản sẽ chung chung. Chọn "có" là đổi quy tắc cũ "ghi chú của khách không bao giờ gửi ra" ở mục 5, riêng cho phần phản hồi; ô ghi chú riêng của khách vẫn không gửi.
+2. **Lời nào được gửi?** (a) lọc xong, không nghi ngờ thì tự gửi; (b) dòng nào cũng chờ anh bấm. **Đề xuất: (b) trong 2 tuần đầu**, thấy lọc tốt thì chuyển sang (a).
+3. **Gửi cả phản hồi cũ không?** **Đề xuất: không.** Chỉ gửi những lần ghi từ ngày bật.
+4. **Gửi thêm nhóm khách và món hay lấy không?** Giúp kịch bản sát hơn, không lộ tên hay tiền. **Đề xuất: có.** Chưa duyệt thì không gửi.
+5. **Khách nào được gửi?** **Đề xuất: chỉ khách anh đã tích màu.** Khách chưa tích màu thì Claude không thấy.
+6. **Ai duyệt nháp?** **Đề xuất: chỉ anh.**
 
 ---
 

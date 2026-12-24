@@ -2162,3 +2162,10 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
 - **Bài thử `scripts/thu_cua_duet.mjs` 89/89**, chạy thẳng và chạy trên máy ảo Cloudflare tại chỗ. Tự phá 16 chỗ trong mã thì bài thử bắt đủ 16. Thư viện MCP chính thức đời 1.32 và 2.6 (chỉ cài ở thư mục nháp) nối được cả hai kiểu giao thức; khóa sai bị chặn.
 - **Chưa kiểm:** Claude và Duet thật, Cloudflare thật, giới hạn 10 mili giây. Các trang của Cloudflare, Supabase và quyền riêng tư của Claude vẫn không mở được từ máy làm việc.
 - **Việc lộ ra cho dòng tiền:** nhánh kho đã có nợ nhà cung cấp (chưa triển khai) nhưng chưa có hạn trả xưởng, nên tiền ra chưa chia được theo tuần.
+
+### 24/12/2026, Cửa Duet: thiết kế phần chăm khách (chỉ tài liệu; **chưa có mã, chưa đổi bảng, chưa nối dữ liệu thật**)
+
+- **Chủ yêu cầu 24/12/2026:** nối phần chăm khách với app để trao đổi và đưa thông tin lên app luôn. Thiết kế ở `docs/cua-duet.md` mục 8.
+- **Hướng đề xuất:** App ra Claude: màu khách, ngày hẹn gọi, lời khách đã lọc; không gửi tên thật, số điện thoại, địa chỉ, công nợ. Claude vào app: chỉ nháp, chủ duyệt mới lưu.
+- **Chờ chủ xác nhận:** làm trước phần kho; cho Claude đọc lời khách phản hồi (đổi quy tắc cũ); đưa cửa thử số giả `hh86-duet-thu` lên Cloudflare. Còn 6 câu ở mục 8.6.
+- **Phát hiện khi đọc nhánh giao diện (`73679ae`, chỉ đọc):** nút "Ghi trao đổi" tự xếp khách đang nợ vào nhóm "công nợ", nên chuyện mua hàng của họ lẫn với chuyện nợ. Cần sửa ở nhánh đó trước khi nối.
