@@ -698,21 +698,37 @@
     const now = [...document.querySelectorAll(li ? "#customer-list li[data-id]" : "#sheet-body")].find(x => !li || x.dataset.id === li.dataset.id), b = now && now.querySelector(`[data-color="${k}"]`);
     if (b) b.focus({ preventScroll: true });
   }
+  // Màu của khách trên máy chủ ngay lúc này: { color } ("" là chưa tích), hoặc null khi không đọc được.
+  async function colorNow(id) {
+    try {
+      const x = await must(sb.from("customers").select("id, lead_color").eq("id", id).single());
+      return x && x.id === id && (x.lead_color === null || LEAD_COLORS.includes(x.lead_color)) ? { color: x.lead_color || "" } : null;
+    } catch (_) { return null; }
+  }
+  // Chỉ ghi khi màu trên máy chủ còn đúng là màu đang thấy (Antigravity 910b12d mục 2): tab hay máy khác vừa đổi thì máy chủ không sửa dòng nào (PGRST116),
+  // app đọc màu mới, hiện ra và báo. Màu mới đúng là màu vừa chọn thì coi như xong.
   async function tickColor(id, k, from) {
     const c = findCustomer(id);
     if (!c || colorBusy.has(id)) return;
-    const ep = epoch, name = c.name, want = c.color === k ? null : k, w = Object.assign(sent("mau:" + id, want ? t("late.what.color", { color: t("color." + want) }) : t("late.what.colorOff")), { from });
+    const ep = epoch, name = c.name, seen = c.color, want = seen === k ? null : k, w = Object.assign(sent("mau:" + id, want ? t("late.what.color", { color: t("color." + want) }) : t("late.what.colorOff")), { from });
     colorBusy.add(id); drawColors();
     try {
-      const saved = await mustW(sb.from("customers").update({ lead_color: want }).eq("id", id).select("id, lead_color").single(), ["id", "lead_color?"]);
+      const q = sb.from("customers").update({ lead_color: want }).eq("id", id);
+      const saved = await mustW((seen ? q.eq("lead_color", seen) : q.is("lead_color", null)).select("id, lead_color").single(), ["id", "lead_color?"]);
       ended(w, "ok");
       const now = findCustomer(id); if (now) now.color = saved.lead_color || "";
       colorBusy.delete(id); drawColors();
     } catch (er) {
       if (er instanceof StaleSession || ep !== epoch) return;
+      const none = er && er.code === "PGRST116", x = none ? await colorNow(id) : null;   // PGRST116: không dòng nào khớp, chắc chắn chưa ghi
+      if (ep !== epoch) return;
+      const now = x && findCustomer(id), done = !!x && x.color === (want || "");
+      if (now) now.color = x.color;
       if (!unsure(er)) { colorBusy.delete(id); drawColors(); }
-      const msg = unsure(er) ? t("write.unknown") : t("color.failed", { name, reason: reason(er) });
-      ended(w, writeStatusOf(er));
+      ended(w, done ? "ok" : writeStatusOf(er));
+      if (done) return;
+      const msg = unsure(er) ? t("write.unknown") : none && !x ? t("color.movedUnread", { name }) : x && x.color !== seen ? t("color.moved", { name, color: t("color." + (x.color || "none")) })
+        : t("color.failed", { name, reason: reason(er) });
       if (from === "customers") tellToday(id, (unsure(er) ? t("late.who", { name }) + " " : "") + msg, { w, late: msg }); else tell(id, msg, { name, w });
       // Chưa rõ: màu đang hiện có thể sai, nên khóa nút màu của khách này tới khi đọc lại xong (đọc lại không được thì cũng mở).
       if (unsure(er)) { try { await softReload(er); } finally { if (ep === epoch) { colorBusy.delete(id); drawColors(); } } }
