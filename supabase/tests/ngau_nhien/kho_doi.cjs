@@ -150,25 +150,37 @@ insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, q
 insert into public.order_lines (id, order_id, sku, unit, qty_ordered, unit_price, price_source) values ('{{${o}l1}}', '{{${o}}}', '${s}', 'kg', 3, 90000, 'manual'), ('{{${o}l2}}', '{{${o}}}', '${s}', 'kg', 3, 95000, 'manual');
 update public.orders set status = 'confirmed' where id = '{{${o}}}';\nupdate public.orders set status = 'delivered' where id = '{{${o}}}';`) }; });
     for (const i of [1, 2]) queue.push(k => ({ t: "kho_giao_nham", role: "owner", desc: `Chủ (kịch bản kho): giao nhầm 1 ở dòng ${o}l${i} sang ${b}`, sql: wrap("owner", `insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values ('{{kn${k}x0}}', '{{${o}l${i}}}', 'wrong_item', null, null, -1, 'Giả', 'approved'), ('{{kn${k}x1}}', '{{${o}l${i}}}', 'wrong_item', '${b}', 45000, 1, 'Giả', 'approved');`) }));
-    this.tiep = async (st, env, queue, wrap) => {
+    // Mỗi vòng một lần Sửa ghi sai, tối đa 4 vòng liền nhau (Codex 7fe4cc7 mục 1, 2; 24/12/2026): chuyển kg qua lại, một xưởng về 0 rồi sửa tiếp.
+    let hang = { sku: b, gia: 45000 }, truocXuong = null; const vong = n => async (st, env, queue, wrap) => {
       const oid = env.id(o); ids = [env.id(o + "l1"), env.id(o + "l2")];
       const raw = await this.app.json(`select x from (select set_config('request.jwt.claim.sub', '${CHU}', true)) c cross join lateral nn.xuat() x`), D = LOGIC.buildModel(raw, raw.today), don = D.customers.flatMap(c => c.orders).find(x => x.id === oid);
       const xuong = await this.k.json(`select coalesce(json_agg(x), '[]') from (select set_config('request.jwt.claim.sub', '${CHU}', true)) c cross join lateral public.hh86_kho_dong_xuong('${oid}') x`);
-      const A = maApp(D), r = don && A.fixRows(don).find(x => x.sku === b && ids.every(i => (x.fix[i] || 0) > 0));
-      if (!r || xuong.length !== 2) { this.ghi("kịch bản hai xưởng: không dựng được", { ok: true }); return false; }
+      const A = maApp(D), r = don && A.fixRows(don).find(x => x.sku === hang.sku && x.price === hang.gia && ids.some(i => (x.fix[i] || 0) > 0));
+      if (!r || xuong.length !== 2 || (!n && !ids.every(i => r.fix[i] > 0))) { this.ghi("kịch bản hai xưởng: " + (n ? "hết hàng để sửa tiếp" : "không dựng được"), { ok: true }); return false; }
+      const co = {}; xuong.forEach(x => { co[x.supplier_id] = (co[x.supplier_id] || 0) + (r.sources[x.order_line_id] || 0); }); const ten = Object.keys(co), con = ten.filter(k => co[k] > 0);
       A.dat({ fixKey: r.key, fixSku: r.sku, fixPrice: String(r.price), fixParts: null, xuong: { rows: xuong } });
-      const gs = A.fixGroups(r); if (!gs || gs.length !== 2) { this.so.lech.push(`app không tách dòng gộp của hai xưởng (${JSON.stringify(gs)})`); return false; }
-      const ba = SKU.find(z => z !== s && z !== b), y = this.R(), sku = y < 0.15 ? ba : b, gia = y > 0.6 ? 47000 : r.price, muon = {}; gs.forEach(g => { muon[g.key] = this.I(0, 4) / 2; });
-      A.dat({ fixKey: r.key, fixSku: sku, fixPrice: String(gia), fixQty: String(Object.values(muon).reduce((p, q) => p + q, 0)), fixParts: Object.fromEntries(Object.entries(muon).map(([k, v]) => [k, String(v)])), xuong: { rows: xuong } });
-      const rows = A.entryFixRows(don, {}); if (!rows) { this.ghi("kịch bản hai xưởng: số như cũ", { ok: true }); return false; }
-      const tok = i => `{{${o}l${ids.indexOf(i) + 1}}}`, truoc = await this.daGiao(oid); let kt;
-      queue.push(k => { kt = `kt${k}`; return { t: "kho_sua_tung_xuong", role: "owner", desc: `Chủ (kịch bản kho): sửa ghi sai ${o} theo từng xưởng ${JSON.stringify(Object.values(muon))}, ${b} sang ${sku} giá ${gia}`, sql: wrap("owner", `insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values ${rows.map((x, i) => `('{{${kt}x${i}}}', '${tok(x.order_line_id)}', '${x.kind}', '${x.sku}', ${x.unit_price}, ${x.qty_change}, 'Giả', 'approved')`).join(", ")};`) }; });
+      const gs = A.fixGroups(r); if (con.length > 1 ? !gs || gs.length !== 2 : gs) { this.so.lech.push(`app tách dòng gộp của hai xưởng sai (${JSON.stringify([co, gs])})`); return false; }
+      const chuyen = con.length > 1 && this.R() < 0.5, ba = SKU.find(z => z !== s && z !== b), y = chuyen ? 0.5 : this.R(), sku = y < 0.1 ? ba : r.sku, gia = y > 0.7 ? (r.price === 47000 ? 45000 : 47000) : r.price, muon = Object.fromEntries(ten.map(k => [k, 0]));
+      if (chuyen) { const [k1, k2] = this.R() < 0.5 ? ten : ten.slice().reverse(); muon[k1] = this.R() < 0.35 ? 0 : this.I(0, r.qty * 2) / 2; muon[k2] = r.qty - muon[k1]; }
+      else if (con.length > 1) ten.forEach(k => { muon[k] = this.I(0, 4) / 2; }); else muon[con[0]] = this.I(1, r.qty * 2 + 3) / 2;
+      const tong = ten.reduce((p, k) => p + muon[k], 0);
+      A.dat({ fixKey: r.key, fixSku: sku, fixPrice: String(gia), fixQty: String(tong), fixParts: gs ? Object.fromEntries(ten.map(k => [k, String(muon[k])])) : null, xuong: { rows: xuong } });
+      const rows = A.entryFixRows(don, {}); if (!rows) { this.ghi("kịch bản hai xưởng: số như cũ", { ok: true }); if (n < 3) { this.tiep = vong(n + 1); } return false; }
+      const tok = i => `{{${o}l${ids.indexOf(i) + 1}}}`, truoc = await this.daGiao(oid), tien = () => this.k.json(`select coalesce(sum(a.goods_change), 0) from public.order_adjustments a join public.order_lines l on l.id = a.order_line_id where l.order_id = '${oid}' and a.status = 'approved'`), tien0 = await tien(), cu = hang; let kt;
+      queue.push(k => { kt = `kt${k}`; return { t: "kho_sua_tung_xuong", role: "owner", desc: `Chủ (kịch bản kho): sửa ghi sai ${o} lần ${n + 1}, từng xưởng ${JSON.stringify(Object.values(co))} thành ${JSON.stringify(Object.values(muon))}, ${r.sku} sang ${sku} giá ${gia}`, sql: wrap("owner", `insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values ${rows.map((x, i) => `('{{${kt}x${i}}}', '${tok(x.order_line_id)}', '${x.kind}', '${x.sku}', ${x.unit_price}, ${x.qty_change}, 'Giả', 'approved')`).join(", ")};`) }; });
       this.tiep = async (st, env) => {
-        if (!await this.k.json(`select count(*) from public.order_adjustments where id = '${env.id(kt + "x0")}'`)) { this.ghi("CHẠM tách kg từng xưởng", { ok: false }); return false; }
-        const sau = await this.daGiao(oid), so = (m, n, z) => m[n + "|" + z] || 0; this.ghi("CHẠM tách kg từng xưởng", { ok: true });
-        for (const g of gs) for (const z of SKU) { const cho = so(truoc, g.key, z) + (z === b ? -g.qty : 0) + (z === sku ? muon[g.key] : 0), co = so(sau, g.key, z); if (Math.abs(co - cho) > 1e-9) this.so.lech.push(`xưởng ${this.so.ncc.indexOf(g.key)}, ${z}: chủ nhập ra ${cho} kg, máy chủ ghi ${co} kg`); }
+        const cham = ["CHẠM tách kg từng xưởng"]; if (chuyen) cham.push(truocXuong && truocXuong !== (muon[ten[0]] > co[ten[0]] ? ten[0] : ten[1]) ? "CHẠM chuyển kg ngược lại giữa hai xưởng" : "chuyển kg giữa hai xưởng");
+        if (con.length === 1 && tong > r.qty) cham.push("CHẠM một xưởng về 0 rồi thêm kg");
+        if (!await this.k.json(`select count(*) from public.order_adjustments where id = '${env.id(kt + "x0")}'`)) { cham.forEach(c => this.ghi(c, { ok: false })); return false; }
+        const sau = await this.daGiao(oid), so = (m, k, z) => m[k + "|" + z] || 0; cham.forEach(c => this.ghi(c, { ok: true }));
+        for (const k of ten) for (const z of SKU) { const cho = so(truoc, k, z) + (z === cu.sku ? -co[k] : 0) + (z === sku ? muon[k] : 0), ra = so(sau, k, z); if (Math.abs(ra - cho) > 1e-9) this.so.lech.push(`xưởng ${this.so.ncc.indexOf(k)}, ${z}: chủ nhập ra ${cho} kg, máy chủ ghi ${ra} kg`); }
+        // Đơn này không chiết khấu: chỉ chuyển kg thì tiền khách không đổi. Đơn có chiết khấu còn lệch (Codex 7fe4cc7 mục 1), chờ chủ chọn cách sửa.
+        if (chuyen && await tien() !== tien0) this.so.lech.push(`chuyển kg giữa hai xưởng mà tiền khách đổi từ ${tien0} thành ${await tien()}`);
+        if (chuyen) truocXuong = muon[ten[0]] > co[ten[0]] ? ten[0] : ten[1];
+        hang = { sku, gia }; if (n < 3 && this.R() < 0.85) this.tiep = vong(n + 1);
         return false; };
       return true; };
+    this.tiep = vong(0);
   }
   // Số từng xưởng đã giao cho một đơn, theo sản phẩm: lô giao thẳng và phần hàng chưa theo dõi kho.
   async daGiao(oid) { return this.k.json(`select coalesce(json_object_agg(k, q), '{}') from (select n || '|' || sku as k, sum(q)::float8 as q from (
@@ -178,7 +190,7 @@ update public.orders set status = 'confirmed' where id = '{{${o}}}';\nupdate pub
   // Bộ sinh chung ít khi ra đúng thứ tự đó. Chỉ chạy khi có kho; hai bên cùng nhận một lệnh.
   async kichBan(st, env, queue, wrap) {
     if (queue.length) return;
-    if (this.tiep) { const f = this.tiep; this.tiep = null; if (await f(st, env, queue, wrap)) return; }
+    while (this.tiep) { const f = this.tiep; this.tiep = null; if (await f(st, env, queue, wrap)) return; }
     { const x = this.R(), c2 = SKU.slice(0, 2).filter(z => this.base[z] !== undefined);
       if (c2.length && x < 0.12) return this.kbTraTiep(c2[this.I(0, c2.length - 1)], queue, wrap);
       if (c2.length && x < 0.24) return this.kbHaiXuong(c2[this.I(0, c2.length - 1)], queue, wrap); }

@@ -474,6 +474,26 @@ select t.runs('350 Đơn 71: dòng 1 lấy kho, dòng 2 giao thẳng chưa chọ
 select t.ok('351 Sửa ghi sai thấy dòng 2 là giao thẳng, xưởng để trống; không có dòng 1', (select count(*) = 1 and bool_and(order_line_id = t.l(712) and supplier_id is null and supplier_name is null) from public.hh86_kho_dong_xuong(t.d(71))),
   (select string_agg(x::text, ' ') from public.hh86_kho_dong_xuong(t.d(71)) x));
 
+-- 7g. Codex soát 7334225..7fe4cc7 mục 3 (24/12/2026): hàng về lại lô xưởng, trả tiếp xưởng, rồi hủy đơn vì hàng chưa đi. Không chặn, vì mọi con số vẫn khớp ----------
+select t.as_admin();
+insert into public.products (sku, name, base_unit) values ('T-M', 'Chả giả M', 'kg');
+create function t.no_m() returns bigint language sql security definer set search_path = '' as $$ select private.supplier_balance((select id from public.suppliers where name = 'Xưởng giả M')) $$;
+create function t.no_khach() returns bigint language sql security definer set search_path = '' as $$ select private.so_du_khach('10000000-0000-0000-0000-000000000001', true) $$;
+create function t.thang() returns jsonb language sql security definer set search_path = '' as $$ select private.month_figures(date_trunc('month', private.vn_today())::date)::jsonb $$;
+create table t.m0 (khach bigint, thang jsonb);
+grant select, insert on t.m0 to authenticated; grant execute on function t.no_m(), t.no_khach(), t.thang() to authenticated;
+select t.as_user(:O);
+select t.runs('360 Nhập 10 kg × 100.000 của xưởng, giao hết; khách trả 2 kg, trả tiếp xưởng 2 kg', $$select public.hh86_ncc_them(t.op(370), 'Xưởng giả M', null, private.vn_today(), 0), public.hh86_kho_bat(t.op(371), 'T-M', '[]');
+  select public.hh86_kho_nhap_lo(t.op(372), 'T-M', 10, 100000, null, null, null, (select id from public.suppliers where name = 'Xưởng giả M')); insert into t.m0 select t.no_khach(), t.thang();
+  select t.don(73, '{T-M}', '{10}'), t.giao(73); select t.dc(731, 'return', -2, i => t.op(373)), t.ve(374, 73, 731, 2, 'resell', t.op(373)); select public.hh86_kho_tra_xuong(t.op(375), t.lo_nhap(372), 2, 'Giả')$$);
+select t.ok('361 Tồn 0, nợ xưởng 800.000, khách có nợ thêm', t.ton('T-M') = 0 and t.no_m() = 800000 and t.no_khach() > (select khach from t.m0), t.ton('T-M') || ' ' || t.no_m());
+select t.runs('362 Hủy đơn vì hàng chưa đi: được', $$select t.huy(376, 73, 'cancel_order', 'before_delivery')$$);
+select t.ok('363 Tồn 8 kg = nhập 10 − trả xưởng 2; nợ xưởng vẫn 800.000 = 8 × 100.000', t.ton('T-M') = 8 and t.lo('T-M') = '100000×8' and t.no_m() = 800000, t.lo('T-M') || ' ' || t.no_m());
+select t.ok('364 Nợ khách và số liệu lãi của tháng y như trước khi có đơn, chỉ thêm một đơn hủy', t.no_khach() = (select khach from t.m0)
+  and t.thang() = (select jsonb_set(thang, '{cancelled_orders}', to_jsonb((thang->>'cancelled_orders')::int + 1)) from t.m0),
+  t.no_khach() || ' ' || (select string_agg(a.key || ': ' || left(b.value::text, 60) || ' → ' || left(a.value::text, 60), '; ') from jsonb_each(t.thang()) a join t.m0 on true join jsonb_each(m0.thang) b using (key) where a.value <> b.value));
+select t.ok('365 Bất biến; không lô nào trả xưởng quá số nhận', t.bat_bien() = '' and t.tra_qua() = 0, t.bat_bien() || t.tra_qua());
+
 -- 8. Quyền, nhật ký, khóa trùng -----------------------------------------------------------------------------------------------------------------
 select t.as_user(:K);
 select t.ok('160 Kế toán xem giá vốn theo lô của đơn', t.gia_von(11) <> '-');
