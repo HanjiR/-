@@ -12,6 +12,7 @@
 // N1: chốt tháng đọc lại số ngay trước lệnh chốt (Codex 7b50231..5c95a8b).
 // N2: lời báo sau khi lưu đối chiếu theo dòng máy chủ vừa ghi.
 // N3: Cài đặt lưu nhiều lệnh mà chỉ ghi được một phần.
+// N4: danh sách khoản thu ở Đối chiếu tuần theo kịp tổng; đã lưu mà đọc lại hỏng thì vẫn báo đã lưu.
 // XT: xáo trộn ngẫu nhiên có hạt giống: đổi giá vốn, thu thêm, khách, ghi chú, trả ngay, phản hồi và lượt tải lại sớm hay muộn, 504, bấm Lưu.
 //     Chạy lại một ca: HH86_MUC=XT HH86_HAT=<số>; số ca: HH86_CA=<số>.
 // L3: đọc số liệu hỏng không xóa, không nối "thử lại" vào lời báo chưa rõ của lần ghi (Chi phí tháng, Đối chiếu tuần).
@@ -573,6 +574,23 @@ BAI.N3 = async browser => {
   };
   const ca = Object.keys(PHAN).flatMap(t2 => ["40P01", "504"].flatMap(l => [1, 2].flatMap(n => [true, false].map((roi, i) => [t2, ...CO[(i + n) % 2], l, n, roi])))).concat([["giá vốn và lãi tối thiểu", 390, 844, "40P01", 2, true], ["giá vốn và lãi tối thiểu", 1440, 900, "40P01", 2, true]]);
   await Promise.all([0, 1, 2].map(async k => { for (let i = k; i < ca.length; i += 3) await thu("N3 " + ca[i].join(" "), () => mot(...ca[i])); }));
+};
+// N4 (Codex 7b50231..5c95a8b L1, L3): danh sách khoản thu ở Đối chiếu tuần theo kịp tổng tiền; đã lưu mà lượt đọc lại hỏng thì vẫn báo đã lưu.
+BAI.N4 = async browser => {
+  const thu4 = { id: "pmoi", customer_id: "c1", order_id: null, paid_on: today, amount: 250000, method: "cash", status: "confirmed", is_deposit: false, created_at: today + "T01:00:00Z", created_by: "u" }, moRc = async pg => { await sang(pg, "report"); await pg.click('[data-go="recon"]'); await pg.waitForSelector("#rc-form"); };
+  for (const [w, h] of CO) await thu(`N4 ${w} danh sách`, async () => {   // tiền tuần đọc xong trước, dữ liệu chung về sau
+    const g = khoa(), gd = khoa(); let xong = false, giuDoc = false; const pg = await moMay(browser, w, h, { truoc: T => { T.payments = []; }, nut: async (bang, pt) => { if (bang === "hh86_tien_tuan") return { status: 200, json: [{ pay_cash: xong ? 250000 : 0 }] }; if (bang === "payments" && pt === "POST") { await g.p; xong = true; pg.T.payments.push(thu4); giuDoc = true; return { status: 201, json: { status: "confirmed" } }; } return null; } });
+    await pg.route("**/rest/v1/contacts*", async r => { if (giuDoc) await gd.p; await r.fallback(); });
+    await sang(pg, "customers"); await pg.click('li.card[data-id="c1"]'); await pg.click('#sheet [data-pay="c1"]'); await pg.fill("#pay-amount", "250000"); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save"); await pg.waitForTimeout(200); await pg.click("#pay-cancel"); await pg.evaluate(() => { document.getElementById("sheet").hidden = true; });
+    await moRc(pg); await pg.click('#rc-cash-body details summary'); await pg.fill("#rc-transfer", "0"); await pg.fill("#rc-cash", "123456"); await pg.fill("#rc-note", "đang gõ"); await pg.focus("#rc-note"); g.mo(); await pg.waitForTimeout(700); const tong = async () => soCua(pg, "#rc-sum-c"), ds = () => pg.locator("#rc-cash-body details").first().innerText(); ok(`N4 ${w}: tổng đã là số mới trong lúc dữ liệu chung chưa về`, await tong() === 250000, await tong());
+    gd.mo(); await pg.waitForTimeout(1200); ok(`N4 ${w}: dữ liệu chung về thì danh sách có khoản thu, vẫn đang mở`, /250\.000/.test(await ds()) && await pg.$eval("#rc-cash-body details", e => e.open), await ds());
+    ok(`N4 ${w}: đang gõ gì còn nguyên, con trỏ còn ở ghi chú`, await hien(pg, "#rc-cash") === "123.456" && await hien(pg, "#rc-note") === "đang gõ" && await pg.evaluate(() => document.activeElement.id) === "rc-note", await hien(pg, "#rc-cash")); ok(`N4 ${w}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+  for (const [w, h] of CO) await thu(`N4 ${w} đã lưu, đọc lại hỏng`, async () => {
+    let hong = false; const pg = await moMay(browser, w, h, { nut: async (bang, pt, x) => { if (bang === "hh86_tien_tuan") return hong ? { status: 503, json: { message: "upstream" } } : { status: 200, json: [{ pay_cash: 250000 }] };
+      if (bang === "cash_checks" && pt === "POST") { hong = true; return { status: 201, json: Object.assign({ id: "33333333-3333-4333-8333-333333333333", pay_transfer_app: 0, pay_cash_app: 250000, deposit_transfer_app: 0, deposit_cash_app: 0, refund_transfer_app: 0, refund_cash_app: 0, ship_transfer_app: 0, ship_cash_app: 0 }, x) }; } return null; } });
+    await moRc(pg); await pg.fill("#rc-transfer", "0"); await pg.fill("#rc-cash", "250000"); await pg.click("#rc-save"); await pg.waitForTimeout(4000); const d = await pg.locator("#rc-cash-body").innerText(); ok(`N4 ${w}: vẫn báo đã lưu, kèm báo chưa đọc lại được`, /Đã lưu: tiền tuần này khớp/.test(d) && /Chưa tính được/.test(d), d); await pg.close();
+  });
 };
 // Mỗi ca tự nhớ điều người dùng đã làm và điều máy chủ đã có, KHÔNG đọc trạng thái bên trong app, rồi so với những gì máy chủ giả nhận được.
 const ngauNhien = hat => () => { hat = (hat + 0x6D2B79F5) | 0; let x = Math.imul(hat ^ (hat >>> 15), 1 | hat); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };

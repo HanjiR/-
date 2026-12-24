@@ -1507,7 +1507,7 @@
       keepFocus(() => {
         if (state.screen === "today") renderToday();
         if (state.screen === "report") renderReport();
-        if (state.screen === "recon") renderReconBalance();
+        if (state.screen === "recon") reconAgain();
       });
       return true;
     })();
@@ -3687,9 +3687,15 @@
       rc.appAt = at;
     } catch (er) { if (er instanceof StaleSession || my !== rc.seq) return; rc.readErr = er; rc.app = null; }   // chưa đọc lại được thì không giữ số lần trước
     rc.loading = false;
-    if (keep && $("rc-form")) rc.draft = { ws: weekOf(rc.anchor)[0], v: ["rc-transfer", "rc-cash", "rc-note"].map(k => moneyBad($(k)) ? nativeValue.get.call($(k)) : $(k).value) };
+    if (keep) reconDraft();
     keepFocus(renderRecon);
   }
+  // Chữ đang gõ ở ô đối chiếu: vẽ lại màn thì điền lại y nguyên.
+  function reconDraft() {
+    if ($("rc-form")) rc.draft = { ws: weekOf(rc.anchor)[0], v: ["rc-transfer", "rc-cash", "rc-note"].map(k => moneyBad($(k)) ? nativeValue.get.call($(k)) : $(k).value) };
+  }
+  // Dữ liệu chung vừa tải lại: danh sách khoản thu, lần đối chiếu gần nhất phải theo số mới (Codex 7b50231..5c95a8b lỗi L1), không chỉ phần số dư khách.
+  function reconAgain() { if (rc.loading) return renderReconBalance(); reconDraft(); renderRecon(); }
   function weekPayments(from, to) {
     return (D.payments || []).filter(p => p.status === "confirmed" && p.paid_on >= from && p.paid_on <= to)
       .sort((a, b) => a.paid_on.localeCompare(b.paid_on));
@@ -3713,7 +3719,8 @@
     const last = checks[0];
     let cash;
     if (rc.loading) cash = `<p class="muted">${t("recon.loading")}</p>`;
-    else if (!a) cash = (rc.error ? `<p class="error small" role="alert">${esc(rc.error)}</p>` : "") + readErrHtml("recon.loadFailed", rc.readErr, rc.error);
+    else if (!a) cash = (rc.error ? `<p class="error small" role="alert">${esc(rc.error)}</p>` : "") + readErrHtml("recon.loadFailed", rc.readErr, rc.error)
+      + (rc.notice ? `<p class="notice" role="status">${esc(rc.notice)}</p>` : "");   // đã lưu mà lượt đọc lại hỏng: vẫn báo đã lưu (lỗi L3)
     else {
       // Tiền hoàn cho khách và cước gửi/hoàn HH86 trả nhà xe (07/12/2026) là tiền ra: số theo app = tiền vào − tiền hoàn − cước.
       const sumT = a.payT + a.depT - a.refT - a.shipT, sumC = a.payC + a.depC - a.refC - a.shipC;
@@ -3749,14 +3756,14 @@
           <dt>${t("recon.shipCash")}</dt><dd class="money" data-rc-shipc>−${money(a.shipC)}</dd>
           <dt><b>${t("recon.cashApp")}</b></dt><dd class="money" id="rc-sum-c"><b>${money(sumC)}</b></dd>
         </dl>
-        <details class="rc-list"><summary>${t("recon.listTitle", { n: list.length })}</summary>
+        <details class="rc-list" data-rc-list="pay"><summary>${t("recon.listTitle", { n: list.length })}</summary>
           <ul class="pay-list">${list.length ? list.map(p => { const c = findCustomer(p.customer_id);
             return `<li><span>${fmtDate(p.paid_on)} · ${esc(c ? c.name : t("common.na"))} · ${t("pay.method." + p.method)}${p.is_deposit ? " · " + t("dep.label") : ""}</span><b class="money">${money(Number(p.amount))}</b></li>`; }).join("")
             : `<li class="muted small">${t("recon.listEmpty")}</li>`}</ul></details>
-        ${refs.length ? `<details class="rc-list" data-rc-refunds><summary>${t("recon.refundListTitle", { n: refs.length })}</summary>
+        ${refs.length ? `<details class="rc-list" data-rc-list="ref" data-rc-refunds><summary>${t("recon.refundListTitle", { n: refs.length })}</summary>
           <ul class="pay-list">${refs.map(f => { const c = findCustomer(f.customer_id);
             return `<li class="refund"><span>${fmtDate(f.refunded_on)} · ${esc(c ? c.name : t("common.na"))} · ${t("pay.method." + f.method)} · ${esc(f.kind === "deposit" ? t("refund.fromDepositShort") : t("refund.fromCredit"))}</span><b class="money">−${money(Number(f.amount))}</b></li>`; }).join("")}</ul></details>` : ""}
-        ${ships.length ? `<details class="rc-list" data-rc-ships><summary>${t("recon.shipListTitle", { n: ships.length })}</summary>
+        ${ships.length ? `<details class="rc-list" data-rc-list="ship" data-rc-ships><summary>${t("recon.shipListTitle", { n: ships.length })}</summary>
           <ul class="pay-list">${ships.map(x => { const c = findCustomer(x.customer_id), no = orderNoOf(x.order_id);
             return `<li class="refund"><span>${fmtDate(x.recorded_on)} · ${esc(c ? c.name : t("common.na"))} · ${t("history.order", { no: no === null ? t("common.na") : no })} · ${t("ship.case." + x.payer_case)} · ${t("pay.method." + x.method)}</span><b class="money">−${money(Number(x.amount))}</b></li>`; }).join("")}</ul></details>` : ""}
         <form id="rc-form" novalidate>
@@ -3771,7 +3778,9 @@
           <button type="submit" class="primary big" id="rc-save"${rc.busy ? " disabled" : ""}>${t("recon.save")}</button>
         </form>${lastTxt}`;
     }
+    const open = [...$("rc-cash-body").querySelectorAll("details[open]")].map(x => x.dataset.rcList);   // danh sách đang mở thì vẽ lại vẫn mở
     $("rc-cash-body").innerHTML = cash; moneyIn("rc-cash-body");
+    $("rc-cash-body").querySelectorAll("details").forEach(x => { x.open = open.includes(x.dataset.rcList); });
     if (rc.draft && rc.draft.ws === from && $("rc-form")) {
       [$("rc-transfer").value, $("rc-cash").value, $("rc-note").value] = rc.draft.v; rc.draft = null;
       $("rc-diff").textContent = diffText(reconDiff());
