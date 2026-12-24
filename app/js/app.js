@@ -103,6 +103,9 @@
   // trước lần ghi gần nhất thì là số cũ. Đang mở một màn đó thì đọc lại ngay (lần ghi có thể của màn khác, về muộn).
   let wrote = 0;
   function figsFresh() { if (D) { mxFresh(); rcFresh(); odFresh(); } }
+  // Vừa ĐỌC riêng một dòng từ máy chủ rồi đưa thẳng vào D (không qua mustW): lượt tải đang chạy có thể đã đọc bảng đó trước, nên cũng phải biết để đọc lại,
+  // không thì nó đè lại số cũ (Antigravity 9cd7d82 lỗi 1).
+  function readIn() { wrote++; setTimeout(figsFresh, 0); }
   async function mustW(promise, need) {
     const cols = need || selectedCols(promise), table = tableOf(promise);
     let data;
@@ -723,7 +726,7 @@
       const none = er && er.code === "PGRST116", x = none ? await colorNow(id) : null;   // PGRST116: không dòng nào khớp, chắc chắn chưa ghi
       if (ep !== epoch) return;
       const now = x && findCustomer(id), done = !!x && x.color === (want || "");
-      if (now) now.color = x.color;
+      if (now) { now.color = x.color; readIn(); }
       if (!unsure(er)) { colorBusy.delete(id); drawColors(); }
       ended(w, done ? "ok" : writeStatusOf(er));
       if (done) return;
@@ -811,7 +814,7 @@
     }
     // Đã bấm Hủy trong lúc còn đọc: chưa gửi gì, coi như bỏ lần sửa này. Phải xét trước mọi nhánh báo kết quả bên dưới.
     if (!still()) { unsent(w); return; }
-    if (chg.every(([col]) => (cur[col] || "") === (row[col] || ""))) return done(cur);   // lần trước chưa rõ, thật ra đã lưu
+    if (chg.every(([col]) => (cur[col] || "") === (row[col] || ""))) { readIn(); return done(cur); }   // lần trước chưa rõ, thật ra đã lưu
     const moved = chg.filter(([col]) => (cur[col] || "") !== infoState.base[col]);
     if (moved.length) {
       const msg = moved.map(([col, , , key]) => t("cinfo.moved", { field: t(key), now: cur[col] || t("cinfo.empty") })).join(" ");
