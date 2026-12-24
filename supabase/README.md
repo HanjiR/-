@@ -79,6 +79,7 @@
 | `20261224400000_kho_con_ban.sql` | Kho (chủ duyệt 24/12/2026): `hh86_kho_con_ban`, chỉ đọc, cho bán hàng xem trong kho, khách đã đặt, còn bán được. Không trả giá vốn, lô, nhà cung cấp, khách. |
 | `20261225100000_cham_khach_bo_loc.sql` | Chăm khách: bộ lọc lời khách `private.cs_loc`. Chỉ thêm hàm. **Chưa áp lên đâu** |
 | `20261225200000_cham_khach.sql` | Chăm khách: vai trò trợ lý, tên gọi tắt, công tắc (mặc định tắt), 3 bảng, 6 hàm, thêm 3 bảng vào sao lưu. **Chưa áp lên đâu.** Áp lên bản thử rồi thì `nhap-so/xoa_ban_thu.sql` sẽ tự dừng vì có bảng lạ: phải có chủ duyệt mới thêm 3 bảng vào danh sách xóa |
+| `20261225300000_tu_kiem_gia_thuc.sql` | Tự kiểm mỗi đêm tính lại tiền Sửa ghi sai theo giá thực (quy tắc của `20261224200000`), vẫn nhận số đã ghi theo cách cũ. Chỉ sửa hàm chỉ đọc `hh86_tu_kiem()`. **Chưa áp lên đâu.** |
 | `ban-chay-thu/chep_bu_gia_von_20261206.sql` | CHỈ bản chạy thử: chép bù giá vốn cho dòng đơn cũ theo giá vốn tại ngày đặt; đơn cũ đã giao coi như đã duyệt lãi. Không chạy trên dự án chính thức. |
 
 ## Dữ liệu giả (chỉ cho project chạy thử)

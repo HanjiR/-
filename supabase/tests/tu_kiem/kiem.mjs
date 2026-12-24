@@ -4,7 +4,7 @@ import { spawn, spawnSync } from "node:child_process";
 const { PGH, PGPT } = process.env;
 let dat = 0, truot = 0;
 const ok = (ten, dung, them) => { dung ? dat++ : (truot++, console.log("TRƯỢT", ten, them === undefined ? "" : JSON.stringify(them).slice(0, 500))); };
-const psql = sql => { const r = spawnSync("sudo", ["-u", "postgres", "psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-h", PGH, "-p", PGPT, "-d", "goc"], { input: sql, encoding: "utf8" });
+const psql = (sql, db = "goc") => { const r = spawnSync("sudo", ["-u", "postgres", "psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-h", PGH, "-p", PGPT, "-d", db], { input: sql, encoding: "utf8" });
   return { ok: r.status === 0, out: r.stdout.trim(), err: r.stderr.trim() }; };
 const MA = ["A1", "A2", "A4", "A5", "A8", "A11", "A12", "LAI"], GOI = "select public.hh86_tu_kiem();";
 const doc = r => { const d = r.ok && r.out.split("\n").reverse().find(x => x.startsWith("{")); return d ? JSON.parse(d) : null; };
@@ -269,6 +269,36 @@ console.log("== Tự phá từng cột của từng dòng: bốn bảng tiền v
   for (const { b, m, out, err } of r) { const d = out.split("\n").map(x => x.split("|")); ok(`${b}: chạy được`, m === 0 && d.length > 5 && d.some(x => +x[1] > 0), err);
     for (const [cot, pha, lot] of d) { tong += +pha; if (+pha) ok(`${b}.${cot}: phá ${pha} dòng, đều bị báo không đạt`, lot === "0", { cot, pha, lot }); else console.log(`(không phá được vì ràng buộc của bảng: ${b}.${cot})`); } }
   ok("Tổng số lần phá đủ nhiều", tong > 1500, tong); console.log(`(đã phá ${tong} chỗ)`); }
+
+console.log("== Cùng kho (gộp 24/12/2026): giao thẳng, trả NCC, chiết khấu, giao nhầm, Sửa ghi sai theo giá thực");
+const dem = (db, cau) => +psql(`select count(*) from ${cau}`, db).out;
+for (const [db, ten] of [["kho", "Dữ liệu đúng có kho, NCC, giao thẳng, đơn chiết khấu + giao nhầm"], ["cu", "Sửa ghi sai ghi theo cách cũ, sau đó mới áp giá thực và kho"]]) {
+  const d = doc(psql(GOI, db)); ok(`${ten}: đạt cả 8 điều, không báo nhầm`, d && d.ket_qua === "dat" && giong(loc(d, "dat"), MA), d); }
+ok("Dữ liệu kho có đủ loại dòng cần thử", ["sale", "sale_fix", "sale_return", "sale_undo", "direct_in", "direct_fix", "supplier_return", "borrow_in"].every(k => dem("kho", `public.stock_moves where kind = '${k}'`) > 0)
+  && ["payment", "lot_return", "lot_price", "item"].every(k => dem("kho", `public.supplier_moves where kind = '${k}'`) > 0));
+// Dữ liệu cũ phải thật sự khác công thức mới, không thì ca trên không chứng minh gì: chuyển kg giữa hai dòng, tiền thêm khác tiền bớt.
+ok("Dữ liệu cũ khác công thức mới", dem("cu", "(select 1 from public.order_adjustments where order_line_id in (t.l(23), t.l(24)) and abs(qty_change) = 1.1 having abs(sum(goods_change)) > 1000) x") === 1);
+{ // Sau khi máy chủ đã dùng công thức mới: ghi mới đúng thì đạt; một số theo công thức cũ ghi SAU đó là lỗi, dù nhật ký khớp.
+  const CHU = "select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', true); set local role authenticated;";
+  const them = `${CHU} insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values (t.x(300), t.l(23), 'entry_fix', 'T-1', 95001, 0.5, 'Giả', 'approved'); reset role;`;
+  const d1 = doc(psql(`begin; ${them} ${GOI} rollback;`, "cu")); ok("Số cũ rồi ghi thêm theo giá thực: đạt", d1 && d1.ket_qua === "dat", d1);
+  const d2 = doc(psql(`begin; ${them} ${CHU} insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values (t.x(301), t.l(23), 'entry_fix', 'T-1', 95001, 0.2, 'Giả', 'approved'); reset role;
+    ${TAT} update public.order_adjustments a set goods_change = round(0.2 * 95001) - round(round(0.2 * 95001) * private.line_discount(t.l(23)) / (select line_amount from public.order_lines where id = t.l(23))) where id = t.x(301); select t.gia_nhat_ky(); ${GOI} rollback;`, "cu"));
+  ok("Số theo công thức cũ ghi sau khi đã đổi quy tắc: A1 báo", d2 && d2.dieu.A1.ket_qua === "khong_dat", d2); }
+// Lệch 1 đồng ở TỪNG điều chỉnh có số lượng, nhật ký cũng bị sửa cho khớp: chỉ còn phép tính lại của A1 bắt.
+// Trừ đúng một ca không phân biệt được (ghi trong 20261225300000): dòng này là chỗ ĐẦU TIÊN hai công thức lệch nhau, bớt 1 đồng thì ra đúng số của công thức cũ.
+const boQua = (db, them, id) => db === "kho" && them === -1 && id === "f0000000-0000-0000-0000-000000000015";
+for (const db of ["kho", "cu"]) { const ids = psql("select id from public.order_adjustments where status = 'approved' and kind not in ('price_change') order by created_at, id", db).out.split("\n");
+  ok(`${db}: đủ điều chỉnh để phá`, ids.length >= (db === "kho" ? 25 : 15), ids.length);
+  for (const them of [1, -1, 1000]) { const lot = ids.filter(id => { const d = doc(psql(`begin; ${TAT} update public.order_adjustments set goods_change = goods_change + ${them} where id = '${id}'; select t.gia_nhat_ky(); ${GOI} rollback;`, db));
+    return !(d && d.dieu.A1.ket_qua === "khong_dat"); }); ok(`${db}: sửa ${them} đồng ở từng điều chỉnh, kể cả nhật ký: A1 đều báo`, lot.filter(id => !boQua(db, them, id)).length === 0, lot); } }
+{ // Các chỗ hỏng khác trên dữ liệu có kho, nhật ký còn nguyên.
+  const h = (ten, dieu, sql) => { const d = doc(psql(`begin; ${TAT} ${sql} ${GOI} rollback;`, "kho")); ok(`Có kho · ${ten}`, d && d.ket_qua === "khong_dat" && d.dieu[dieu].ket_qua === "khong_dat", d); };
+  h("số lượng Sửa ghi sai bị sửa", "A1", "update public.order_adjustments set qty_change = qty_change + 0.1 where order_line_id = t.l(33) and qty_change = 1.337;");
+  h("chiết khấu của đơn bị sửa", "A1", "update public.orders set discount_total = discount_total + 1000 where id = t.o(31);");
+  h("mất một điều chỉnh giao nhầm", "LAI", "delete from public.order_adjustments where order_line_id = t.l(32) and kind = 'wrong_item' and qty_change < 0;");
+  h("khoản nợ của đơn giao thẳng lệch 1 đồng", "A1", no("order_id = t.o(31)", "goods_amount = goods_amount + 1"));
+  h("giá vốn chụp lúc giao bị sửa", "LAI", "update public.order_line_costs set unit_cost = unit_cost + 1 where order_line_id = t.l(30);"); }
 
 console.log("== Lỗi giữa chừng: không bao giờ báo đạt");
 const gay = (ten, sql, mat) => { const r = psql(`begin; ${sql}\n${GOI} rollback;`), d = doc(r);
