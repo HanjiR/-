@@ -6677,7 +6677,7 @@
       const o = oformOrder(); if (!o) return;
       if (of.mode === "edit") {
         document.querySelectorAll("[data-lamt]").forEach(el => { const l = of.lines[+el.dataset.lamt]; el.textContent = money(L.lineAmount(l.qty, l.price)); });
-        $("oedit-goods").textContent = money(of.lines.filter(l => !l.removed).reduce((x, l) => x + L.lineAmount(l.qty, l.price), 0));
+        $("oedit-goods").textContent = money(of.lines.filter(l => !l.removed).reduce((x, l) => x + L.lineAmount(l.qty, l.price), 0) - (of.discount || 0));
       }
       if (of.mode === "rg" && $("rg-pv")) $("rg-pv").textContent = rgPreview(o);
       if (of.mode === "adj" && $("oadj-pv")) { const pv = adjPreview(o, o.lines.find(l => l.id === of.lineId)); $("oadj-pv").textContent = pv === null ? t("common.na") : money(pv);
