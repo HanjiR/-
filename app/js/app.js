@@ -4706,24 +4706,25 @@
     const bare = L.normalize(k) === k;
     return names.some(n => n && (phKey(n) === k || (bare && L.normalize(phKey(n)) === k)));
   }
-  const phPhone = s => L.digits(s).replace(/^84(?=\d{9}$)/, "0");
-  // Khách: mã, tên, số điện thoại có trong phiếu đều phải khớp CÙNG một khách, và chỉ một.
+  const phPhone = s => L.digits(s).replace(/^84(?=\d{9}$)/, "0"), phIsPhone = s => /^[+\d][\d .()-]*$/.test(s.trim());
+  const phonesOf = c => String(c.phone || "").split(/[/,;]/).map(phPhone).filter(Boolean);
+  // Khách: mỗi mã, tên, số điện thoại trong phiếu có thể chỉ ai (xét cả mã, tên lẫn số điện thoại của mọi khách), rồi lấy người khớp TẤT CẢ. Phải còn đúng
+  // một người. Mâu thuẫn, hay còn hơn một người, thì không chọn thay (Codex 5c95a8b..438455e lỗi 3).
   function phCustomer(clues) {
-    let set = D.customers, phone = null, note = "";
+    let set = D.customers, note = "", clash = false;
+    const strangers = [];
     for (const raw of clues) {
-      const code = /^kh[- ]?(\d+)$/i.exec(raw.trim());
-      if (/^[+\d][\d .()-]*$/.test(raw.trim())) {
-        const p = phPhone(raw); if (p.length < 9) return { bad: t("phieu.bad.phone") };
-        if (phone && phone !== p) return { bad: t("phieu.bad.customer0") };
-        phone = p;
-      } else {
-        set = set.filter(c => phName(raw, [c.name, c.code, c.code + " " + c.name, c.name + " " + c.code]) || (code && phKey(c.code) === "kh " + code[1]));
-      }
+      const code = /^kh[- ]?(\d+)$/i.exec(raw.trim()), phone = phIsPhone(raw) ? phPhone(raw) : "";
+      const hit = D.customers.filter(c => phName(raw, [c.name, c.code, c.code + " " + c.name, c.name + " " + c.code]) || (code && phKey(c.code) === "kh " + code[1])
+        || (phone.length >= 9 && (phonesOf(c).includes(phone) || (phIsPhone(c.name) && phPhone(c.name) === phone))));
+      if (!hit.length && phone) { if (phone.length < 9) return { bad: t("phieu.bad.phone") }; strangers.push(phone); continue; }   // số không của khách nào
+      if (hit.length && set.length && !set.some(c => hit.includes(c))) clash = true;
+      set = set.filter(c => hit.includes(c));
     }
-    if (phone) {
-      const same = set.filter(c => phPhone(c.phone) === phone);
-      if (same.length || set === D.customers) set = same;
-      else { if (set.length) note = t("phieu.phoneNew"); set = set.filter(c => !phPhone(c.phone)); }   // app chưa có số của khách này
+    if (clash) return { bad: t("phieu.bad.customerClash") };
+    if (strangers.length) {   // số lạ: chỉ chấp nhận khi khách đã khớp theo mã, tên và hồ sơ chưa có số nào
+      if (set === D.customers || new Set(strangers).size > 1) return { bad: t("phieu.bad.customer0") };
+      if (set.length === 1) { if (phonesOf(set[0]).length) return { bad: t("phieu.bad.phoneOther") }; note = t("phieu.phoneNew"); }
     }
     return set.length === 1 ? { c: set[0], note } : { bad: set.length ? t("phieu.bad.customerN", { n: set.length }) : t("phieu.bad.customer0") };
   }

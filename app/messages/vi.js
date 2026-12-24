@@ -120,6 +120,8 @@ window.HH86_MESSAGES = {
   "phieu.bad.paid": "App không điền tiền thu từ phiếu. Tự ghi ở phần trả ngay.",
   "phieu.bad.noCustomer": "Phiếu không ghi khách. Bấm chọn khách.",
   "phieu.bad.customer0": "Không có khách nào khớp đủ những gì phiếu ghi. Bấm chọn khách.",
+  "phieu.bad.customerClash": "Mã, tên, số điện thoại trong phiếu là của các khách khác nhau. Bấm chọn khách.",
+  "phieu.bad.phoneOther": "Số điện thoại trong phiếu khác số ở hồ sơ khách này. Bấm chọn khách.",
   "phieu.bad.customerN": "Có {n} khách khớp. Bấm chọn khách.",
   "phieu.bad.phone": "Số điện thoại không đủ số. Bấm chọn khách.",
   "phieu.bad.product0": "Không có sản phẩm đang bán nào đúng tên này.",
