@@ -250,10 +250,10 @@ begin
      or a ~ '\m(?:trăm|ngàn|chục)\M' then nghi := nghi || 'tien'::text; end if;
   -- Giá nói tắt bằng hai chữ số, cách chữ "giá", "bán"... vài chữ: "giá em đang lấy bốn mốt", "chỗ kia để 38". Chỉ đánh dấu, không che.
   -- a = f nghĩa là cả câu viết không dấu; chữ không dấu dễ nhầm nên chỉ xét riêng loại câu đó.
-  if a ~ ('(?:\m(?:giá|bán|báo|trả|lấy|nhập|mua|để|bớt|còn|lên|xuống)\M[^.,;?!\n]{0,40}(?<!ngày|mùng|mồng|thứ)\s)' || haiso || '(?!\s*' || dvdau || '\M)')
-     or private.cs_bo_dau(a) ~ ('\m(?:gia|ban|bao|nhap|de|bot|len|xuong)\M[^.,;?!\n]{0,40}(?<!ngay|mung|mong|thu|luc|truoc)\s[1-9][0-9](?![0-9%]|[.,:/-][0-9]|\s*(?:phan tram|tang)|\s*' || dv || '\M)')
+  if a ~ ('(?:\m(?:giá|bán|báo|trả|lấy|nhập|mua|để|bớt|còn|lên|xuống)\M[^.,;?!\n]*(?<!ngày|mùng|mồng|thứ)\s)' || haiso || '(?!\s*' || dvdau || '\M)')
+     or private.cs_bo_dau(a) ~ ('\m(?:gia|ban|bao|nhap|de|bot|len|xuong)\M[^.,;?!\n]*(?<!ngay|mung|mong|thu|luc|truoc)\s[1-9][0-9](?![0-9%]|[.,:/-][0-9]|\s*(?:phan tram|tang)|\s*' || dv || '\M)')
      or a ~ (haiso || '\s+là\s+giá\M')
-     or (a = f and f ~ ('\m(?:gia|ban|bao|tra|lay|nhap|mua|de|bot|con|len|xuong)\M[^.,;?!\n]{0,40}(?<!ngay|mung|mong|thu)\s(?:hai|ba|bon|nam|sau|bay|tam|chin)\s+(?:mot|hai|ba|bon|tu|lam|nham|sau|bay|tam|chin)\M(?!\s*' || dv || '\M)'))
+     or (a = f and f ~ ('\m(?:gia|ban|bao|tra|lay|nhap|mua|de|bot|con|len|xuong)\M[^.,;?!\n]*(?<!ngay|mung|mong|thu)\s(?:hai|ba|bon|nam|sau|bay|tam|chin)\s+(?:mot|hai|ba|bon|tu|lam|nham|sau|bay|tam|chin)\M(?!\s*' || dv || '\M)'))
      then nghi := nghi || 'tien'::text; end if;
   -- Sức khỏe, tang gia, chuyện riêng: không che, chỉ nhắc người duyệt đọc kỹ.
   if a ~ ('\m(?:ốm|bệnh|nằm viện|nhập viện|trên viện|vào viện|ra viện|xuất viện|cấp cứu|phẫu thuật|ung thư|tiểu đường|huyết áp|tai biến|đột quỵ|tim mạch|tai nạn|ngộ độc|hóa trị|hoá trị|xạ trị|covid'
