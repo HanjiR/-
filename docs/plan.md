@@ -2371,3 +2371,10 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 - **Bài thử mới:** `scripts/thu_trinh_duyet_ghi_giua_luot_tai.cjs`, `scripts/thu_trinh_duyet_xem_truoc_sua_don.cjs`; thêm mục vào `thu_trinh_duyet_tich_mau.cjs`, `kiem_gio_lien_he.mjs`. Mỗi mục đều trượt trên `910b12d`.
 - **Kết quả trên `9cd7d82`:** 60/60 bộ, 6065/6065 mục. **Chưa thử** với PostgREST thật (máy không có), nên cách máy chủ trả lời khi màu đã đổi (406, `PGRST116`) mới thử bằng máy giả.
 - **Điểm quay lại:** `920ee7b`. **Bản thử** vẫn chạy `60cdf11`.
+
+#### 24/12/2026, Đưa `9cd7d82` lên BẢN THỬ (chủ: "nếu đủ rồi thì duyệt giao diện"; bên soát xem lại, báo đủ ổn)
+
+- **App: ĐÃ LÊN** lúc 20:18 giờ Việt Nam, Worker `hh86-app`: **Version `b4db98a5`** (`b4db98a5-c79a-4968-a1fa-80d687b8f40d`), mã phiên bản `4fbe0b094848d7e4`, **16/16 tệp khớp**, `env: thu`, dải vàng, màn đăng nhập mở được. Không chạy migration, không đổi dữ liệu. Bản chính vẫn Version `0814ba2e`, không đụng.
+- **Quay lại app trước:** Version `9cb62278` (`9cb62278-7a40-4994-a448-95be73f79a69`, mã `60cdf11`).
+- **Bước sau (chưa làm):** chủ báo bản thử ổn, rồi mới sao lưu bản chính, thêm ô màu, đưa app lên bản chính.
+- **Chưa kiểm sau khi đăng nhập:** chờ chủ bấm thử, nhất là tích màu trên hai tab.
