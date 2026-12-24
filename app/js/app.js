@@ -4849,7 +4849,9 @@
     r.items.forEach(x => {
       const l = Object.assign({ sku: x.sku, qty: x.qty, phPrice: x.price }, L.priceFor(D, c, x.sku), isOwner() ? Object.assign(L.costFor(D, c, x.sku), { costTouched: false }) : {});
       phieuPrice(l, c);
-      if (x.cost !== undefined && isOwner() && (!c || l.cost !== x.cost)) { l.cost = x.cost; l.costTouched = true; }
+      // Giá vốn ghi trong phiếu là giá vốn chủ đã định cho đơn này, kể cả khi bằng số app đang có: số nền đổi sau đó không được thay lặng lẽ.
+      // Lúc lưu vẫn so với số máy chủ vừa điền, bằng nhau thì không ghi thêm dòng (Codex 5c95a8b..438455e lỗi 2).
+      if (x.cost !== undefined && isOwner()) { l.cost = x.cost; l.costTouched = true; }
       o.lines.push(l);
     });
     o.phieu = { n: r.items.length, place: r.place, bp: r.bp, due: r.due, total: r.total, issues: r.issues, notes: r.notes, info: r.info,

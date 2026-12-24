@@ -25,6 +25,8 @@ Mỗi mục một dòng, dạng `Tên mục: nội dung`. Mục nào không có 
 
 **Cách ghi số:** `380.000`, `380000`, `380k`, `1,5tr` cho tiền; `10 kg`, `1,5 kg`, `1.5 kg`, `5 miếng` cho số lượng. App hỏi lại, không tự đoán, khi gặp `380`, `380,000`, `1.250k`, `1.500 kg`, hoặc số lượng không có đơn vị.
 
+**Giá vốn ghi trong phiếu** là giá vốn của đơn này: sau đó giá vốn sản phẩm trong Cài đặt đổi thì đơn đang nhập vẫn giữ số của phiếu.
+
 ## App hiện chưa có ô cho các mục này
 
 - **Ghi chú của đơn:** app hiện ghi chú ra cho anh đọc, **không lưu**.
