@@ -3793,6 +3793,16 @@
           <div class="task-top"><span class="card-name">${esc(c.name)}</span><b class="money">${money(c.debt)}</b></div>
           <div class="small">${esc(checkText(D.lastCheck[c.id]))}</div></div></li>`).join("") || `<li class="muted small">${t("recon.noDebt")}</li>`}</ul>`;
   }
+  // Lời báo sau khi lưu tính từ chính dòng máy chủ vừa ghi (máy chủ tự tính lại tiền theo app lúc ghi), không theo chênh lệch app tính trước khi gửi
+  // (Codex 7b50231..5c95a8b lỗi N2). d: chênh lệch người dùng thấy lúc bấm Lưu.
+  const CHECK_COLS = ["transfer_actual", "cash_actual"].concat(...["pay", "deposit", "refund", "ship"].map(k => [k + "_transfer_app", k + "_cash_app"]));
+  function savedText(r, d) {
+    if (CHECK_COLS.some(k => !Number.isSafeInteger(r[k]))) return t("recon.savedUnread");
+    const of = k => r[k === "transfer" ? "transfer_actual" : "cash_actual"] - (r[`pay_${k}_app`] + r[`deposit_${k}_app`] - r[`refund_${k}_app`] - r[`ship_${k}_app`]);
+    const s = { t: of("transfer"), c: of("cash") };
+    if (s.t !== d.t || s.c !== d.c) return t("recon.savedMoved", { diff: diffText(s) });
+    return t(s.t || s.c ? "recon.savedBad" : "recon.saved");
+  }
   async function submitRecon(e) {
     e.preventDefault();
     if (moneyStop($("rc-form"))) return;
@@ -3806,10 +3816,10 @@
     const w = Object.assign(sent("rc:" + newReqId(), ""), { week: from, who: t("late.whoRecon", { name: $("rc-label").textContent }) });
     const opens = rc.opens, still = () => state.screen === "recon" && rc.opens === opens;   // còn ở đúng lần mở đó: chưa rời màn, chưa đổi tuần
     try {
-      await mustW(sb.from("cash_checks").insert({ week_start: from, transfer_actual: Math.round(Number($("rc-transfer").value)),
-        cash_actual: Math.round(Number($("rc-cash").value)), note: note || null }).select("id").single());
+      const r = await mustW(sb.from("cash_checks").insert({ week_start: from, transfer_actual: Math.round(Number($("rc-transfer").value)),
+        cash_actual: Math.round(Number($("rc-cash").value)), note: note || null }).select("id, " + CHECK_COLS.join(", ")).single(), ["id"]);
       await reloadAll();
-      rcSay(w, "ok", t(d.t || d.c ? "recon.savedBad" : "recon.saved"));
+      rcSay(w, "ok", savedText(r, d));
     } catch (er) {
       if (er instanceof StaleSession) return;
       rcSay(w, unsure(er) ? "unknown" : "failed", failText("recon.failed", er));

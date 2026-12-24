@@ -1264,6 +1264,8 @@ window.HH86_MESSAGES = {
   "recon.save": "Lưu đối chiếu tuần",
   "recon.saved": "Đã lưu: tiền tuần này khớp.",
   "recon.savedBad": "Đã lưu đối chiếu có lệch. Sửa khoản thu bằng các nút sẵn có nếu cần.",
+  "recon.savedMoved": "Đã lưu, nhưng tiền theo app vừa đổi trong lúc lưu. Kết quả máy chủ ghi: {diff}. Xem lại, cần thì đối chiếu lại.",
+  "recon.savedUnread": "Đã lưu, nhưng chưa đọc được kết quả so. Tải lại trang rồi xem lần đối chiếu gần nhất.",
   "recon.failed": "Chưa lưu được: {reason}",
   "recon.needBoth": "Nhập cả số chuyển khoản và tiền mặt thực nhận (không có thì nhập 0).",
   "recon.needNote": "Có lệch: cần ghi chú lệch vì sao.",
