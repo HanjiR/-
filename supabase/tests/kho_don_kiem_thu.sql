@@ -479,7 +479,9 @@ select t.as_admin();
 insert into public.products (sku, name, base_unit) values ('T-M', 'Chả giả M', 'kg');
 create function t.no_m() returns bigint language sql security definer set search_path = '' as $$ select private.supplier_balance((select id from public.suppliers where name = 'Xưởng giả M')) $$;
 create function t.no_khach() returns bigint language sql security definer set search_path = '' as $$ select private.so_du_khach('10000000-0000-0000-0000-000000000001', true) $$;
-create function t.thang() returns jsonb language sql security definer set search_path = '' as $$ select private.month_figures(date_trunc('month', private.vn_today())::date)::jsonb $$;
+-- missing_list xếp theo đơn rồi sản phẩm; các dòng cùng đơn cùng sản phẩm (dòng gốc, điều chỉnh, hàng về) không có thứ tự cố định, nên so nội dung, không so chỗ đứng.
+create function t.thang() returns jsonb language sql security definer set search_path = '' as $$ select jsonb_set(f, '{missing_list}', (select coalesce(jsonb_agg(x order by x::text), '[]') from jsonb_array_elements(f->'missing_list') x))
+  from (select private.month_figures(date_trunc('month', private.vn_today())::date)::jsonb f) y $$;
 create table t.m0 (khach bigint, thang jsonb);
 grant select, insert on t.m0 to authenticated; grant execute on function t.no_m(), t.no_khach(), t.thang() to authenticated;
 select t.as_user(:O);
