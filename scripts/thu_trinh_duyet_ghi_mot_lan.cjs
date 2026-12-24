@@ -401,8 +401,8 @@ async function run(browser, role) {
     // Mục 12A và 16 trên màn Cài đặt.
     await home(); await pg.click('[data-screen="report"]'); await pg.click('[data-go="settings"]'); await pg.waitForSelector("#s-minmargin");
     await look("Cài đặt");
-    ok("[owner] Cài đặt hiện lãi tối thiểu lấy từ hàm riêng (65.000)", (await pg.inputValue("#s-minmargin")) === "65000");
-    ok("[owner] Cài đặt hiện ngưỡng hoàn tiền, mốc doanh thu từ hàm riêng", (await pg.inputValue("#s-refund")) === "200000" && (await pg.inputValue("#s-threshold")) === "1500000000");
+    ok("[owner] Cài đặt hiện lãi tối thiểu lấy từ hàm riêng (65.000)", (await pg.inputValue("#s-minmargin")) === "65.000");
+    ok("[owner] Cài đặt hiện ngưỡng hoàn tiền, mốc doanh thu từ hàm riêng", (await pg.inputValue("#s-refund")) === "200.000" && (await pg.$eval("#s-threshold", e => e.value)) === "1500000000");
     const dis = await pg.$$eval("[data-ecsal]", els => Object.fromEntries(els.map(e => [e.dataset.ecsal, e.disabled])));
     ok("[owner] Nhóm Lương khóa với loại đã có khoản chi, mở với loại trống", dis["1"] === true && dis["2"] === true && dis["3"] === false, dis);
     ok("[owner] có dòng giải thích vì sao khóa", ((await txt("[data-ecat-locked]")) || "").includes("đã có khoản chi"));
@@ -415,7 +415,7 @@ async function run(browser, role) {
   await pg.click("#pay-save"); await pg.waitForTimeout(600);
   const pe = await txt("#pay-error");
   ok(`[${role}] ghi tiền thu gặp khóa chéo: báo bằng lời, không lộ mã lỗi`, !!pe && pe.includes("chưa lưu gì") && !/deadlock|40P01/i.test(pe), pe);
-  ok(`[${role}] form thu tiền còn mở, giữ số tiền, nút Lưu bấm được`, await has("#pay:not([hidden])") && (await pg.inputValue("#pay-amount")) === "100000" && await has("#pay-save:not([disabled])"));
+  ok(`[${role}] form thu tiền còn mở, giữ số tiền, nút Lưu bấm được`, await has("#pay:not([hidden])") && (await pg.inputValue("#pay-amount")) === "100.000" && await has("#pay-save:not([disabled])"));
   await look("Báo khóa chéo");
   await pg.click("#pay-save"); await pg.waitForTimeout(700);
   const pw = writes.filter(w => w.tbl === "payments");

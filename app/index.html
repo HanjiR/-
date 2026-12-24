@@ -4,11 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex">
-  <meta name="theme-color" content="#0b6e8a">
+  <meta name="theme-color" content="#414042">
   <title data-i18n="app.title">HH86</title>
   <meta name="hh86-build" content="__HH86_BUILD__">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icons/icon-192.png">
+  <link rel="icon" type="image/png" sizes="64x64" href="icons/favicon-64.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -20,6 +21,7 @@
 
   <!-- Màn đăng nhập. Không có nút đăng ký: tài khoản do chủ cấp. -->
   <section id="screen-login" class="screen login" hidden aria-labelledby="login-title">
+    <div class="login-logo" role="img" data-i18n-aria="nav.brand"></div>
     <h1 id="login-title" data-i18n="login.title"></h1>
     <p class="muted small" data-i18n="login.subtitle"></p>
     <form id="login-form" novalidate>
@@ -71,13 +73,19 @@
         <input id="search" class="search" type="search" autocomplete="off" data-i18n-placeholder="customers.searchPlaceholder">
         <div id="group-filters" class="chips" role="group"></div>
         <p id="customer-count" class="muted"></p>
+        <div id="customer-tabs" class="cu-tabs" role="group"></div>
+        <div id="lead-colors" class="chips" role="group" data-i18n-aria="color.filter" hidden></div>
+        <p id="customer-notice" class="notice" role="status" hidden></p>
         <ul id="customer-list" class="cards"></ul>
       </section>
 
       <!-- Màn 2: Nhập đơn -->
       <section id="screen-order" class="screen" hidden aria-labelledby="order-title">
         <div class="title-row"><h1 id="order-title" data-i18n="order.title"></h1>
-          <button type="button" class="secondary" id="order-find" data-i18n="rdo.findShortcut"></button></div>
+          <div class="title-tools"><button type="button" class="secondary" id="order-phieu" data-i18n="phieu.open"></button>
+          <button type="button" class="secondary" id="order-find" data-i18n="rdo.findShortcut"></button></div></div>
+        <!-- Kết quả dán phiếu: chỗ chưa điền, chỗ khác số app tính -->
+        <div id="phieu-result" class="notice" role="status" tabindex="-1" hidden></div>
 
         <div class="block">
           <div class="block-title" data-i18n="order.customer"></div>
@@ -154,15 +162,31 @@
 
         <div class="totals" id="totals"></div>
 
-        <p id="save-error" class="error small" role="alert" hidden></p>
-        <button id="save-order" class="primary big" type="button" data-i18n="order.save"></button>
-        <p id="save-hint" class="muted small center"></p>
+        <!-- Điện thoại: dính ngay trên menu. Lời báo lỗi nằm trong thanh này để bấm Lưu ở giữa màn vẫn thấy. -->
+        <div id="save-bar" class="save-bar">
+          <p id="phieu-left" class="small" hidden><button type="button" class="link"></button></p>
+          <p id="save-error" class="error small" role="alert" hidden></p>
+          <!-- Lưu đơn khi ô chi phí còn khoản chưa bấm Thêm: hỏi lại tại đây, chưa gửi gì -->
+          <div id="exp-ask" class="warning exp-ask" role="alertdialog" aria-labelledby="exp-ask-text" tabindex="-1" hidden>
+            <p id="exp-ask-text"></p>
+            <button type="button" class="primary big" id="exp-ask-yes" data-i18n="exp.askYes"></button>
+            <button type="button" class="secondary" id="exp-ask-no" data-i18n="exp.askNo"></button>
+          </div>
+          <div id="save-total" class="save-total" hidden></div>
+          <button id="save-order" class="primary big" type="button" data-i18n="order.save"></button>
+          <p id="save-hint" class="muted small center"></p>
+        </div>
       </section>
 
       <!-- Màn 3: Báo cáo tổng hợp (phần Giao; phần Nhập làm cùng kho thành phẩm) -->
       <section id="screen-report" class="screen" hidden aria-labelledby="report-title">
         <h1 id="report-title" data-i18n="report.title"></h1>
         <div id="report-periods" class="chips" role="group"></div>
+        <div id="report-range" class="rep-range" hidden>
+          <label class="field"><span data-i18n="report.range.from"></span><input id="report-from" type="date" min="2000-01-01" max="2100-12-31"></label>
+          <label class="field"><span data-i18n="report.range.to"></span><input id="report-to" type="date" min="2000-01-01" max="2100-12-31"></label>
+          <p class="error small" id="report-range-error" role="alert" hidden></p>
+        </div>
         <div class="period-nav">
           <button type="button" class="link" id="report-prev" data-i18n="report.prev"></button>
           <b id="report-label"></b>
@@ -219,7 +243,8 @@
     </main>
 
     <nav class="tabbar">
-      <button type="button" class="tab active" data-screen="today" data-i18n="nav.today"></button>
+      <div class="sb-brand" role="img" data-i18n-aria="nav.brand"></div>
+      <button type="button" class="tab active" data-screen="today"><span data-i18n="nav.today"></span><span id="tab-counts" class="tab-counts"></span></button>
       <button type="button" class="tab" data-screen="customers" data-i18n="nav.customers"></button>
       <button type="button" class="tab" data-screen="order" data-i18n="nav.newOrder"></button>
       <button type="button" class="tab" data-screen="report" data-i18n="nav.report"></button>
@@ -229,6 +254,24 @@
   <!-- Tấm chi tiết khách -->
   <div id="sheet" class="sheet" hidden role="dialog" aria-modal="true">
     <div class="sheet-body" id="sheet-body"></div>
+  </div>
+
+  <!-- Dán phiếu: chỉ điền ô ở màn Nhập đơn, không lưu, không gửi -->
+  <div id="phieu" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="phieu-title">
+    <div class="sheet-body">
+      <div class="sheet-head"><strong id="phieu-title" data-i18n="phieu.open"></strong>
+        <button type="button" class="link" data-ph-close data-i18n="picker.close"></button></div>
+      <p class="muted small" id="phieu-hint" data-i18n="phieu.hint"></p>
+      <textarea id="phieu-text" rows="9" autocomplete="off" spellcheck="false" data-i18n-placeholder="phieu.ph" aria-labelledby="phieu-title" aria-describedby="phieu-hint"></textarea>
+      <div id="phieu-error" class="error small" role="alert" hidden></div>
+      <button type="button" class="primary big" id="phieu-fill" data-i18n="phieu.fill"></button>
+      <div id="phieu-ask" class="warning" role="alertdialog" aria-labelledby="phieu-ask-text" hidden>
+        <p id="phieu-ask-text" data-i18n="phieu.ask"></p>
+        <div class="stack"><button type="button" class="primary big" id="phieu-yes" data-i18n="phieu.askYes"></button>
+          <button type="button" class="secondary" id="phieu-no" data-i18n="phieu.askNo"></button></div>
+      </div>
+      <details class="small"><summary data-i18n="phieu.sampleTitle"></summary><pre id="phieu-sample" data-i18n="phieu.sample"></pre><p class="muted" data-i18n="phieu.sampleHint"></p></details>
+    </div>
   </div>
 
   <!-- Chọn khách -->
@@ -262,6 +305,7 @@
   <div id="pay" class="sheet" hidden role="dialog" aria-modal="true">
     <form class="sheet-body" id="pay-form" novalidate>
       <div class="sheet-head"><strong id="pay-title" data-i18n="pay.title"></strong></div>
+      <p><span class="muted" data-i18n="refund.customer"></span>: <b id="pay-name"></b></p>
       <p id="pay-owing-row"><span class="muted" data-i18n="pay.owing"></span>: <b class="money debt" id="pay-owing"></b></p>
       <label class="field"><span data-i18n="pay.amount"></span><input id="pay-amount" type="number" inputmode="numeric" min="0" step="1000"></label>
       <p class="muted small" id="pay-amount-hint" data-i18n="pay.amountHint"></p>
@@ -272,6 +316,7 @@
         <div class="chips method-pick" id="pay-method" role="group"><button type="button" class="chip" data-pm="cash" data-i18n="pay.method.cash"></button><button type="button" class="chip" data-pm="transfer" data-i18n="pay.method.transfer"></button></div></div>
       <label class="field"><span data-i18n="pay.date"></span><input id="pay-date" type="date"></label>
       <p class="muted small" id="pay-fifo" data-i18n="pay.fifo"></p>
+      <p id="pay-moved" class="warning small" role="alert" hidden></p>
       <p id="pay-error" class="error small" role="alert" hidden></p>
       <div class="stack">
         <button type="submit" class="primary big" id="pay-save" data-i18n="pay.save"></button>
@@ -284,12 +329,14 @@
   <div id="duse" class="sheet" hidden role="dialog" aria-modal="true">
     <form class="sheet-body" id="duse-form" novalidate>
       <div class="sheet-head"><strong data-i18n="duse.title"></strong></div>
+      <p><span class="muted" data-i18n="refund.customer"></span>: <b id="duse-name"></b></p>
       <p><span class="muted" data-i18n="pay.owing"></span>: <b class="money debt" id="duse-owing"></b></p>
       <label class="field" id="duse-from-wrap"><span data-i18n="duse.from"></span><select id="duse-from"></select></label>
       <label class="field"><span data-i18n="duse.amount"></span><input id="duse-amount" type="number" inputmode="numeric" min="0" step="1000"></label>
       <p class="muted small" id="duse-max"></p>
       <label class="field"><span data-i18n="duse.order"></span><select id="duse-order"></select></label>
       <p class="muted small" id="duse-hint"></p>
+      <p id="duse-moved" class="warning small" role="alert" hidden></p>
       <p id="duse-error" class="error small" role="alert" hidden></p>
       <div class="stack">
         <button type="submit" class="primary big" id="duse-save"></button>
@@ -313,6 +360,7 @@
       <label class="field"><span data-i18n="refund.reason"></span><textarea id="refund-reason" rows="2" maxlength="500" data-i18n-placeholder="refund.reasonPh"></textarea></label>
       <label class="field"><span data-i18n="refund.note"></span><input id="refund-note" type="text" maxlength="500" autocomplete="off" data-i18n-placeholder="refund.notePh"></label>
       <p class="small muted" id="refund-hint"></p>
+      <p id="refund-moved" class="warning small" role="alert" hidden></p>
       <p id="refund-error" class="error small" role="alert" hidden></p>
       <div class="stack">
         <button type="submit" class="primary big" id="refund-save"></button>
@@ -327,11 +375,28 @@
       <div class="sheet-head"><strong data-i18n="contact.scheduleTitle"></strong></div>
       <p><span class="muted" data-i18n="contact.customer"></span>: <b id="csched-name"></b> · <span id="csched-group"></span></p>
       <label class="field"><span data-i18n="contact.callBack"></span><input id="csched-date" type="date"></label>
-      <label class="field"><span data-i18n="contact.next"></span><input id="csched-next" type="text" maxlength="500" autocomplete="off" data-i18n-placeholder="contact.nextPh"></label>
+      <label class="field"><span data-i18n="contact.next"></span><input id="csched-next" type="text" autocomplete="off" data-i18n-placeholder="contact.nextPh"></label>
       <p id="csched-error" class="error small" role="alert" hidden></p>
       <div class="stack">
         <button type="submit" class="primary big" id="csched-save" data-i18n="contact.save"></button>
         <button type="button" class="secondary" id="csched-cancel" data-i18n="contact.cancel"></button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Link Facebook, khu vực, ghi chú của khách (24/12/2026) -->
+  <div id="cinfo" class="sheet" hidden role="dialog" aria-modal="true">
+    <form class="sheet-body" id="cinfo-form" novalidate>
+      <div class="sheet-head"><strong data-i18n="cinfo.title"></strong></div>
+      <p><span class="muted" data-i18n="contact.customer"></span>: <b id="cinfo-name"></b></p>
+      <label class="field"><span data-i18n="cinfo.other"></span><input id="cinfo-other" type="text" inputmode="url" autocomplete="off" data-i18n-placeholder="cinfo.otherPh"></label>
+      <p id="cinfo-hint" class="muted small" data-i18n="cinfo.notLink" hidden></p>
+      <label class="field"><span data-i18n="cinfo.area"></span><input id="cinfo-area" type="text" autocomplete="off" data-i18n-placeholder="cinfo.areaPh"></label>
+      <label class="field"><span data-i18n="cinfo.note"></span><textarea id="cinfo-note" rows="6" data-i18n-placeholder="cinfo.notePh"></textarea></label>
+      <p id="cinfo-error" class="error small" role="alert" hidden></p>
+      <div class="stack">
+        <button type="submit" class="primary big" id="cinfo-save" data-i18n="contact.save"></button>
+        <button type="button" class="secondary" id="cinfo-cancel" data-i18n="contact.cancel"></button>
       </div>
     </form>
   </div>
@@ -344,12 +409,13 @@
       <label class="field"><span data-i18n="contact.group"></span><select id="cresp-group"></select></label>
       <div class="field"><span data-i18n="contact.channel"></span><div id="cresp-channels" class="chips" role="group"></div></div>
       <label class="field"><span data-i18n="contact.response"></span><select id="cresp-code"></select></label>
-      <label class="field"><span data-i18n="contact.said"></span><textarea id="cresp-said" rows="3" maxlength="1000" data-i18n-placeholder="contact.saidPh"></textarea></label>
-      <label class="field"><span data-i18n="contact.next"></span><input id="cresp-next" type="text" maxlength="500" autocomplete="off" data-i18n-placeholder="contact.nextPh"></label>
+      <label class="field"><span data-i18n="contact.said"></span><textarea id="cresp-said" rows="4" data-i18n-placeholder="contact.saidPh"></textarea></label>
+      <p id="cresp-count" class="muted small" hidden></p>
+      <label class="field"><span data-i18n="contact.next"></span><input id="cresp-next" type="text" autocomplete="off" data-i18n-placeholder="contact.nextPh"></label>
       <label class="field" id="cresp-promise-row"><span data-i18n="contact.promise"></span><input id="cresp-promise" type="date"></label>
       <label class="field"><span data-i18n="contact.callBack"></span><input id="cresp-callback" type="date"></label>
       <div class="field" id="cresp-outcome-row"><span data-i18n="contact.outcome"></span><div id="cresp-outcomes" class="chips" role="group"></div></div>
-      <label class="field" id="cresp-lost-row" hidden><span data-i18n="contact.lostReason"></span><input id="cresp-lost" type="text" maxlength="500" autocomplete="off"></label>
+      <label class="field" id="cresp-lost-row" hidden><span data-i18n="contact.lostReason"></span><input id="cresp-lost" type="text" autocomplete="off"></label>
       <p id="cresp-bought" class="muted small" data-i18n="contact.boughtHint" hidden></p>
       <p id="cresp-error" class="error small" role="alert" hidden></p>
       <div class="stack">
@@ -378,6 +444,9 @@
   <div id="saved" class="sheet" hidden role="dialog" aria-modal="true">
     <div class="sheet-body" id="saved-body"></div>
   </div>
+
+  <!-- Kết quả của việc làm cho một khách mà người dùng không còn đứng ở hồ sơ khách đó (22/12/2026): luôn thấy, trên mọi ô -->
+  <div id="late" class="late" role="status" hidden></div>
 
   <script src="messages/vi.js"></script>
   <script src="config.js"></script>

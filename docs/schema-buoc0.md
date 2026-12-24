@@ -61,6 +61,7 @@ Chỉ chủ được sửa.
 | Nhóm khách | Một nhóm ở bảng 4 |
 | Người phụ trách | Một nhân viên bán hàng, hoặc chủ |
 | Trạng thái | Tiềm năng / Đang mua / Ngừng |
+| Màu tích (`lead_color`) | Cho khách tiềm năng: Khách hot A (xanh lá) / Khách hot B (vàng) / Khách khó mua (đỏ). Để trống là chưa tích. Thêm 24/12/2026, chưa chạy lên máy chủ |
 | Số điện thoại, Liên hệ khác | |
 | Khu vực, Điểm giao | |
 | Chu kỳ chủ sửa tay (ngày) | Để trống thì app tự tính |

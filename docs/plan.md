@@ -402,7 +402,7 @@ Viết bằng lời. Mỗi "bảng" giống một tab trong Sheet.
      - Khách vừa nhắc tạm ẩn 2 ngày (chỉnh được trong Cài đặt). Có dòng "Đang ẩn N khách đã nhắc" để mở xem, khỏi sót.
      - Việc đã làm trong ngày chuyển xuống cuối.
    - **Hai con số đầu màn Hôm nay (chốt 05/12/2026)**, bấm vào số thì xem danh sách tạo nên nó:
-     - "Cần thu hôm nay" = phần nợ đã quá hạn của mọi khách + toàn bộ nợ của khách hẹn trả đúng hôm nay. Mỗi khách chỉ tính một lần. Khoản chờ xác nhận và khoản cần kiểm tra không tính. Khách đã hẹn trả vào ngày sau nhưng có nợ quá hạn vẫn được tính, và danh sách có ghi ngày hẹn.
+     - "Cần thu hôm nay" (**đổi 24/12/2026, chủ duyệt**) = khoản đã quá hạn của mọi khách + **khoản đến hạn đúng hôm nay** + toàn bộ nợ của khách hẹn trả đúng hôm nay. Trước 24/12/2026 không tính khoản đến hạn đúng hôm nay. Khoản đến hạn hôm nay ghi chữ riêng, không gọi là quá hạn; khoản đến hạn ngày mai không tính; khách hẹn trả ngày sau thì chỉ tính phần đã quá hạn. Mỗi khách chỉ tính một lần. Khoản chờ xác nhận và khoản cần kiểm tra không tính. Khách đã hẹn trả vào ngày sau nhưng có nợ quá hạn vẫn được tính, và danh sách có ghi ngày hẹn.
      - "Khách cần gọi hôm nay" = số khách trong các nhóm nợ cần nhắc, đến kỳ mua lại, lâu chưa mua. Tính cả khách đã nhắc hôm nay, không tính khách đang ẩn, không tính đơn cần giao. Mỗi khách chỉ tính một lần.
      - "Tổng công nợ" (thêm 05/12/2026) = tổng nợ của mọi khách đang nợ (không tính khoản chờ xác nhận và khoản cần kiểm tra), kèm số tiền đến hạn trong 7 ngày tới. Bấm vào thì thấy từng khách với ngày dự kiến trả, xếp ngày sớm nhất trước. Ngày dự kiến trả là ngày khách hẹn nếu có, nếu không là hạn trả của đơn nợ cũ nhất. Mỗi dòng ghi đã quá bao nhiêu ngày hoặc còn bao nhiêu ngày.
 2. **Danh sách khách**: tìm kiếm và lọc.
@@ -1161,7 +1161,7 @@ Việc cần làm:
 - 05/12/2026: **Phần 3 (tiền cọc, chọn đơn khi ghi thu): đã giải thích, CHƯA LÀM**, chờ chủ chọn. Điểm lưu trước phần 3: commit `a9ef5f2`.
 - 05/12/2026: **Đã bù phần thiếu của phần 1 (chủ chọn A), chỉ đổi giao diện, không đổi bảng dữ liệu.** Điểm lưu trước khi làm: commit `dd338b7`.
   - Đầu màn Hôm nay có 3 ô:
-    - **Cần thu hôm nay**: nợ đã quá hạn của mọi khách, cộng toàn bộ nợ của khách hẹn trả đúng hôm nay (không cộng trùng). Bấm vào thì ra danh sách khách.
+    - **Cần thu hôm nay** (cách tính đổi 24/12/2026, xem mục "Hai con số đầu màn Hôm nay"): nợ đã quá hạn của mọi khách, cộng toàn bộ nợ của khách hẹn trả đúng hôm nay (không cộng trùng). Bấm vào thì ra danh sách khách.
     - **Khách cần gọi hôm nay**: số việc còn phải làm, chia theo 3 nhóm. Bấm vào một nhóm thì lọc danh sách. Dòng phụ ghi số khách đã liên hệ hôm nay và số khách đang ẩn. Bản mẫu cũ cộng cả khách đã liên hệ; AI chọn chỉ đếm việc còn lại cho dễ hiểu, chủ có thể đổi.
     - **Tổng công nợ**: tổng nợ còn lại, kèm số đến hạn trong 7 ngày tới. Bấm vào thì ra danh sách khách xếp theo ngày dự kiến trả (ngày khách hẹn, nếu không có thì ngày đến hạn).
   - Khối **Đơn cần giao**: mọi đơn chờ giao, xếp theo ngày hẹn giao; đơn trễ ghi "trễ". Nút "Đã giao" phải bấm 2 lần.
@@ -1697,6 +1697,12 @@ Việc cần làm:
 - (ghi 23/12/2026, **chưa làm**) **Tự kiểm gần chạm giới hạn thời gian khi có khoảng 13.000 đơn.** Khi email báo quá giờ, tách hàm thành hai lần gọi.
 - (ghi 22/12/2026, **chưa sửa**) **Khôi phục từ bản sao lưu có ít hơn 8 dòng nhật ký thì dư vài dòng nhật ký.** Cơ sở dữ liệu mới có sẵn 8 dòng nhật ký do migrations sinh ra; `sao_luu.py` ghi đè theo số dòng nên dòng nào bản sao lưu không có thì còn lại. Chỉ gặp khi sao lưu ngay sau khi xóa sạch, trước khi nhập. Không ảnh hưởng tiền, đơn, khách. Lỗi nặng hơn cùng chỗ (khôi phục dừng hẳn vì trùng số nhật ký) đã sửa cùng ngày, chủ duyệt; bài thử `supabase/tests/sao_luu/khoi_phuc.sh`.
 - (ghi 22/12/2026, hệ quả của việc chủ chọn không tắt chốt khi nhập lịch sử) **Phiếu giao và dòng thời gian của đơn cũ hiện ngày nhập, không phải ngày giao gốc** (`delivered_at` là giờ máy chủ ghi). Tiền, hạn trả, tháng tính lãi vẫn đúng ngày gốc. Cách sửa sau, chỉ ở app: khi ngày của `delivered_at` khác `delivery_on` thì hiện `delivery_on`. Đến khi sửa: không gửi lại phiếu của đơn cũ cho khách.
+- (ghi 24/12/2026, soát `438455e..2a2a7d6` lỗi 4; **chưa sửa, để sau**) **Chốt tháng, số đổi đúng lúc lệnh chốt đang chạy:** app chỉ so lãi/lỗ thực. Các số khác đổi mà lãi/lỗ thực không đổi hoặc còn trống thì app không báo. Máy chủ vẫn lưu số thật lúc chốt.
+- (ghi 24/12/2026, soát `438455e..2a2a7d6` lỗi 5; **chưa sửa, để sau**) **Chốt tháng, máy chủ trả số liệu rỗng (`[]` hoặc `{}`):** app báo "số liệu tháng vừa đổi" thay vì "không đọc lại được". Vẫn không chốt.
+- (ghi 24/12/2026, Codex `7b50231..5c95a8b` lỗi L2; **chưa sửa, để sau**) **Nợ đầu kỳ có thể hiện số cũ sau khi một khoản thu báo chưa rõ:** máy chủ ghi xong khoản thu SAU lượt đọc riêng của màn Nợ đầu kỳ thì màn đó vẫn hiện số nợ cũ và nút Bỏ khoản tới khi mở lại màn. Không sai sổ: máy chủ vẫn chặn bỏ khoản đã có tiền trừ. Hướng sửa: dữ liệu chung tải lại xong thì màn Nợ đầu kỳ đọc lại.
+- (ghi 23/12/2026, Codex soát `a073733..dbd7a88` lỗi 6; **chưa sửa, chờ thử trên điện thoại thật**) **Backspace có thể mắc ở dấu chấm trong ô tiền trên vài bàn phím điện thoại.** Ca tái hiện (mới mô phỏng): gõ `1.250.000`, đặt con trỏ ngay sau dấu chấm đầu, bấm Backspace; bàn phím chỉ phát `input`, thiếu cả `beforeinput` và `keydown` thì số không đổi, con trỏ về chỗ cũ. Không sai tiền. Không đoán là "xóa một chữ số" vì không phân biệt được với bôi đen riêng dấu chấm rồi xóa.
+- (ghi 23/12/2026, có từ trước; **đã sửa 24/12/2026, commit `b73688d`**) **Rời màn trước khi máy chủ trả lời thì mất lời báo chưa rõ ở Đối chiếu tuần, Cài đặt.** Ca tái hiện: Đối chiếu tuần bấm Lưu, sang màn Khách hàng, máy chủ trả 504: không màn nào báo, quay lại cũng không thấy. Đã thử được ở Đối chiếu tuần; Cài đặt cùng cách viết. Chi phí tháng đã sửa 23/12/2026 (`0a7f13c`); hai màn này sửa theo cùng cách.
+- (ghi 23/12/2026, Codex soát `dbd7a88..06f4f03` lỗi 7; **chỉ ghi, chưa sửa**) **Tiền cỡ hàng triệu tỉ có thể lệch 1 đồng khi nhân số lượng.** Ví dụ 1 kg × 4.503.599.627.370.496 đ ra ...497 đ, vì phép nhân trung gian trong `logic.js` vượt mức số nguyên giữ đúng được. Rất xa mức tiền thật của HH86.
 - (ghi 22/12/2026, chủ giao **làm sau**) **Bài kiểm chạy trên bản chính không được làm nhảy bộ đếm số đơn.** Hủy giao dịch không lùi bộ đếm (`orders_order_no_seq`), nên mỗi lượt 27 tệp SQL làm số đơn nhảy khoảng 180 số. **Đến khi sửa xong: không chạy bộ kiểm có tạo đơn trên bản chính**, chỉ chạy trên bản thử hoặc cụm tạm. Không dùng cách đặt lại bộ đếm sau khi kiểm khi đã có đơn thật: có thể trùng số với đơn vừa tạo.
 - (ghi 22/12/2026, chủ giao **làm sau**) **Sửa bài thử `supabase/tests/so_du_luc_mo_kiem_thu.sql` để trừ dữ liệu có sẵn thay vì giả định bảng trống.** Mục 06, 21 và 30 đếm cả bảng (`t.dem`), nên trượt trên project đã có khoản thu, trừ cọc hoặc hoàn tiền (bản thử: trượt 06 và 30). Cách sửa đã thử bằng bản sao tạm, đạt 45/45: ghi số dòng có sẵn lúc bắt đầu, `t.dem` trả số dòng tăng thêm.
 - (ghi 22/12/2026, chủ bảo **để sau**) **Bản thử chưa áp `20261221100000_thu_hoi_maintain.sql`** (bản chính đã có). Đến khi áp, `quyen_maintain_kiem_thu.sql` trượt 3/4 mục trên bản thử là đúng dự kiến.
@@ -1728,7 +1734,7 @@ Việc cần làm:
 - (ghi 20/12/2026, Codex soát `70a3fe3..ae40cd8` lỗi 11; **chỉ ghi, chưa làm**) **Thứ tự lấy khóa khi một giao dịch ghi cho nhiều khách:** chốt nghi trùng khóa theo khách (`pg_advisory_xact_lock`). Hiện mỗi lần ghi chỉ chạm một khách nên không có khóa chéo. Nếu sau này có thao tác ghi nhiều khách trong một giao dịch (ví dụ chuyển cọc giữa hai khách, nhập hàng loạt), phải lấy khóa theo thứ tự cố định (sắp theo mã khách) trước khi ghi, để hai giao dịch không chờ nhau vòng tròn.
 - (ghi 20/12/2026, Codex soát `70a3fe3..ae40cd8` lỗi 5; **chỉ ghi, chưa làm**) **Ngày thu theo ngày máy chủ:** ngày thu của khoản trả ngay (và các ô ghi tiền) hiện chốt theo đồng hồ máy người dùng (giờ Việt Nam) lúc bắt đầu nhập. Máy có giờ sai thì ngày thu sai. Cách làm sau: máy chủ điền ngày thu (ngày Việt Nam của máy chủ lúc ghi) khi app không gửi, hoặc kiểm ngày gửi lên không quá xa ngày máy chủ; cần thêm hàm hoặc chốt nên phải chờ chủ duyệt.
 - (ghi 18/12/2026, Codex soát `0514ca9..2316084` mục 6) Chuyển nốt các bộ thử trình duyệt chỉ kiểm màn hình đọc (danh_sach_don, lich_su, lai_tung_don, ke_toan_gia_von, tai_du_dong, doi_tai_khoan, hang_hoan_ve, ghi_mot_lan, tai_lai_chong, tai_lai_that_bai, buoc_rieng, doi_chieu_chua_ro) sang máy chủ giả có lưu `may_chu_gia.cjs`.
-- (ghi 17/12/2026, Codex soát `d210c5c..0514ca9` lỗi 10; **chỉ ghi, chưa làm**) **Phần Cài đặt ghi nhiều bước chưa tách từng bước:** lưu Cài đặt (thu thêm, ngưỡng, giới hạn, lãi tối thiểu, chu kỳ nhóm khách, sản phẩm, loại chi phí) gọi máy chủ nhiều lần liên tiếp nhưng chưa đi qua cách ghi từng bước có tên; một lần giữa chừng hỏng thì thông báo chưa nói rõ phần nào đã lưu. Không chạm tiền phải thu hay khoản thu; làm khi sửa màn Cài đặt.
+- (ghi 17/12/2026, Codex soát `d210c5c..0514ca9` lỗi 10; **lời báo từng bước đã sửa 24/12/2026, commit `7afc421`; các lệnh vẫn ghi lần lượt, chưa gộp thành một lần**) **Phần Cài đặt ghi nhiều bước chưa tách từng bước:** lưu Cài đặt (thu thêm, ngưỡng, giới hạn, lãi tối thiểu, chu kỳ nhóm khách, sản phẩm, loại chi phí) gọi máy chủ nhiều lần liên tiếp nhưng chưa đi qua cách ghi từng bước có tên; một lần giữa chừng hỏng thì thông báo chưa nói rõ phần nào đã lưu. Không chạm tiền phải thu hay khoản thu; làm khi sửa màn Cài đặt.
 - (ghi 17/12/2026, Codex soát `3f471f7..d210c5c` lỗi 6; **chủ bảo chỉ ghi, chưa sửa**) **Thông báo thu tiền cũ đè thông báo mới:** ghi hai khoản thu liền nhau, lần ghi thứ nhất xong muộn hơn thì thông báo của nó ("Đã ghi khoản trả …, còn nợ …") có thể hiện đè lên thông báo của lần sau. Số liệu đúng (chỉ lần tải mới nhất được thay dữ liệu), chỉ dòng thông báo sai. Cách sửa dự kiến: mỗi lần ghi có số thứ tự như lần tải lại, chỉ lần mới nhất được đặt thông báo.
 - (ghi 17/12/2026, Codex soát `3f471f7..d210c5c` lỗi 10; **chủ bảo chỉ ghi, chưa sửa**) **`config.js` treo không có thời hạn:** nếu máy chủ nhận yêu cầu `config.js` mà không trả lời (không lỗi, không xong), app đứng ở màn chờ mãi, không hiện nút "Thử lại". Cách sửa dự kiến: đặt thời hạn (ví dụ 15 giây) cho lần tải `config.js`; quá hạn thì coi như lỗi, hiện thông báo và nút "Thử lại".
 - (ghi 17/12/2026, Codex soát `3f471f7..d210c5c`; **chủ bảo chỉ ghi, chưa làm**) **Bài SQL hồi quy cho lệch làm tròn giá vốn:** thêm một bài thử SQL tái hiện ví dụ của Codex (giá vốn 100.001 đ/kg, đơn 2 kg, trả hai lần 0,5 kg: app 100.000, máy chủ 100.002) và kiểm mức lệch không vượt số dòng điều chỉnh số lượng âm trong kỳ (mỗi dòng tối đa 1 đồng), công nợ không đổi. Ví dụ hiện mới chép theo Codex, chưa kiểm bằng SQL. Xem `docs/quy-tac-so-lieu.md` A3.
@@ -2173,3 +2179,315 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
   - Kiểm qua API Cloudflare: mã đang chạy giống hệt mã trong repo; không nối dịch vụ nào, không log. `hh86-app` và `hh86-chinh-thuc` không đổi (cùng mã nhận dạng và giờ sửa cuối trước, sau).
   - **Chưa đặt khóa nên cửa từ chối tất cả.** Lấy đúng mã đang chạy, thử tại máy: không khóa và khóa bịa đều bị từ chối (503). Chưa gọi được địa chỉ thật vì mạng máy làm việc chặn.
   - Chờ chủ: tạo khóa, dán vào Cloudflare và Claude, thử 5 câu (`duet-thu/README.md`). Gỡ: xóa Worker này, không ảnh hưởng app.
+### 22/12/2026, Giao diện máy tính (nhánh `claude/giao-dien-may-tinh`, tạo từ `5d9669c`; **chưa gộp, không triển khai, không đổi bảng, quyền, hàm máy chủ, `logic.js`**)
+
+- **Vì sao:** trên máy tính app chỉ là một cột hẹp như điện thoại. Chủ yêu cầu dùng tốt cả hai.
+- **Quyết định (22/12/2026):** chủ giao phiên soát xử lý các câu hỏi của bản đề xuất (`785524d`). Phiên soát đồng ý: làm theo bản nháp; thêm chữ tên cột vào `vi.js` (chỉ thêm); sửa lỗi hiển thị điện thoại bằng CSS, commit riêng. Thêm hai chỉnh: nút nhóm khách xuống dòng cho thấy đủ, danh sách đơn theo ngày ở Báo cáo canh cột, số canh phải.
+- **Đã làm:** từ 1200px trở lên có thanh mục bên trái, hồ sơ khách là cột bên phải cạnh danh sách, ô ghi tiền cạnh hồ sơ (vẫn khóa cả màn), Khách hàng dạng bảng, Nhập đơn và Hôm nay 2 cột, Báo cáo 2 đến 3 cột. Dưới 1200px giữ nguyên. Chi tiết và ảnh: `docs/giao-dien-may-tinh/README.md`.
+- **Lỗi tìm ra khi làm, đã sửa kèm bài thử trượt trên bản cũ:**
+  - Hồ sơ đang mở không vẽ lại khi dữ liệu tải lại, nên có thể còn số nợ cũ cạnh danh sách số mới.
+  - Máy chủ từ chối giao đơn trong lúc đã mở khách khác: lời báo nằm nhầm ở hồ sơ khách kia.
+  - Bấm "Khớp" mà không ghi được thì lời báo bị giấu (lỗi có sẵn, cả điện thoại). Chỉ sửa chỗ hiện lời báo, không đổi cách ghi.
+- **Lỗi hiển thị điện thoại đã sửa:** Nhập đơn tràn ngang 51px; khối "Lãi lỗ" ở Báo cáo dính chữ với số; Lịch sử thao tác tràn ngang 81px.
+- **Kiểm:** bài thử mới `scripts/thu_trinh_duyet_bo_cuc.cjs` 258/258 trên `0ce183f` (390, 1200, 1280, 1440, 1920px; 3 vai trò). Đủ 28 bộ trình duyệt (gồm bài mới) và 14 bộ logic đều đạt trên `0ce183f`; 27 bộ trình duyệt và 14 bộ logic có từ trước giữ nguyên số mục đạt so với bản gốc `5d9669c`. Điện thoại 390px so từng điểm ảnh cả trang với bản gốc (11 màn): 8 màn giống hệt, 3 màn khác chỉ do các lỗi hiển thị đã sửa (Nhập đơn, ô chọn khách mở trên màn Nhập đơn, Báo cáo).
+- **Chưa kiểm:** máy tính bảng và trình duyệt Safari thật (chỉ thử bằng Chromium); chưa thử trên bản thử vì chưa triển khai.
+- **Điểm quay lại:** `785524d` (app chưa đổi).
+
+#### 22/12/2026, Sửa 6 lỗi Codex soát `785524d..0ce183f` (cùng nhánh; vẫn chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`, cách tính, cách ghi tiền)
+
+- **Gốc của lỗi 1, 3, 4, 5:** ở máy tính, trong lúc chờ máy chủ vẫn sang được khách khác. App cũ coi khách của phản hồi là khách đang xem.
+- **Quy tắc mới, giữ cho mọi việc sau này:** sau khi chờ máy chủ thì không gọi `openCustomer()` hay đóng, mở ô trực tiếp. Kết quả đi qua `tell()` (màn Hôm nay: `tellToday()`): khách đó đang ở trước mặt thì báo trong hồ sơ, không thì báo trên thanh `#late` kèm tên khách, tới khi bấm "Đã xem".
+- **Từng lỗi:**
+  1. (nặng) Phản hồi muộn của khách A không còn đổi hồ sơ hay ô đang mở của khách B, cả khi được lẫn khi không được. Đã rà: Khớp/Lệch, giao đơn (hồ sơ và Hôm nay), thu, cọc, trừ cọc, hoàn tiền, đối chiếu sau khi chưa rõ, tấm sửa/hủy/điều chỉnh đơn, hẹn gọi, ghi phản hồi, duyệt, nợ đầu kỳ, lưu đơn, thêm khách. Mọi ô ghi tiền hiện tên khách.
+  2. (nặng) Đăng xuất, khóa màn, mất phiên: `wipe()` ẩn và xóa ngay hồ sơ, mọi ô, mọi màn và dữ liệu trong bộ nhớ, trước khi chờ mạng.
+  3. Lời báo có nêu số còn nợ tự bỏ khi số dư đã đổi. Lời báo khác giữ nguyên.
+  4. Ô ghi tiền đang mở mà số dư đổi: báo trong ô đổi từ bao nhiêu sang bao nhiêu, khóa nút ghi, yêu cầu mở lại ô. Số đang gõ, `so_du_luc_mo`, `req_id` giữ nguyên. Ô khoản trả và trừ cọc so công nợ; ô ghi cọc và hoàn tiền so tiền trả trước (hoàn từ cọc: thêm số cọc còn lại), đúng những số máy chủ so khi ghi.
+  5. Ghi chú "Lệch" giữ riêng theo từng khách, chỉ trong bộ nhớ; bỏ khi ghi xong, bấm Quay lại hoặc rời phiên.
+  6. Kéo qua 1200px hoặc tải lại dữ liệu: giữ con trỏ và vùng chọn (`keepFocus()`).
+- **Hành vi đổi đáng biết:** lưu đơn mà đang mở hồ sơ hay ô khác thì không hiện bảng "Đã lưu đơn" che lên, chỉ báo trên thanh (kèm số đơn), đơn đã lưu được bỏ khỏi màn Nhập đơn; thu tiền xong mà khách không ở trước mặt thì thanh báo không nêu số còn nợ.
+- **Kiểm:** trên `186113d`, đủ 29 bộ trình duyệt và 14 bộ logic đều đạt. Bài mới `scripts/thu_trinh_duyet_phan_hoi_ve_muon.cjs` 192/192; cùng bài đó trên `0ce183f` chỉ đạt 79/152 mục chạy được, cả 6 mục đều có chỗ trượt. Hai bài A3, A4 của bộ bố cục trước đây đòi hồ sơ nhảy về khách của phản hồi, đã sửa theo quy tắc mới (260/260).
+- **Sửa thêm 2 lỗi nhỏ (22/12/2026, chủ DUYỆT: "Sửa luôn cả hai"):**
+  - `b11f2b2`: ghi thu từ Báo cáo xong, lời báo "Còn nợ …" trong hồ sơ cũng tự bỏ khi nợ đã đổi (sót của lỗi 3, phiên soát tìm ra).
+  - `6256c14`: lời báo "khoản nợ đầu kỳ chờ bỏ đã có tiền trừ vào" chuyển từ `#data-error` sang thanh `#late`, nên lượt tải lại kế tiếp không ẩn mất (lỗi có sẵn). Dòng "vẫn còn lệnh khác chờ" tự bỏ khi khách hết khoản chờ. Thanh cao thì hồ sơ và ô tự lùi xuống dưới, không che nút Đóng.
+  - Kiểm trên `6256c14`: đủ 29 bộ trình duyệt và 14 bộ logic đạt; phản hồi về muộn 212/212, bố cục 260/260, nợ đầu kỳ 205/205 (thêm 2 mục, 2 mục cũ đổi chỗ đọc lời báo). Bài mới của mỗi lỗi trượt trên bản ngay trước khi sửa. Chuỗi 7 chạy lặp dưới tải nặng 40/40 đạt; bản gốc `5d9669c` trượt 11/40.
+- **Điểm quay lại:** `521d5e7`.
+
+#### 22/12/2026, Sửa 7 lỗi Codex soát `0ce183f..3f8d9da` (cùng nhánh; vẫn chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`, cách tính, cách ghi tiền)
+
+- **Quy tắc mới, giữ cho mọi việc sau này:** thanh `#late` ở lại tới khi bấm "Đã xem" và không vẽ lại theo số mới, nên **không bao giờ nêu số nợ, tiền trả trước, cọc còn giữ**. Chỉ nêu việc đã xảy ra: số đơn, tổng tiền đơn, số tiền của lần ghi. Lời báo có số dư thì phải có câu riêng cho thanh (`opt.late`).
+- **Từng lỗi (mỗi lỗi một commit, bài thử trượt trên `3f8d9da`):**
+  1. (nặng, `9c07e07`) Lời báo duyệt riêng từng lần duyệt: hai lần duyệt xen nhau không còn hiện kết quả của khách này dưới tên khách kia. Nhiều lời báo cùng lúc thì mỗi dòng ghi tên khách; duyệt không được thì nêu khoản nào, đơn nào.
+  2. (nặng, `5ae292c`) Quy tắc trên. Câu mới cho thanh: lưu đơn, giao đơn (hồ sơ và Hôm nay), ghi cọc. Đã rà mọi chỗ gọi `tellLate`, `tell`, `tellToday`.
+  3. (`bfde977`) Ghi không được, chưa rõ hoặc không ghi gì mà tải lại cũng hỏng thì không báo "Đã ghi". Sửa cả các đường cùng loại: số dư đổi, nghi trùng, đóng ô chưa rõ, tấm đơn, chi phí tháng, nợ đầu kỳ.
+  4. (`d69ee95`) Lượt đối chiếu hỏng mà việc khác tải lại được thì hết đối chiếu, nút ghi mở lại. Ô có lần ghi chưa rõ vẫn khóa.
+  5. (`1a008b6`) Thanh lọc trùng theo mã lần ghi, không theo câu chữ. Khoản hỏng nêu số tiền.
+  6. (`35803aa`) Sửa đơn hỏng, trong lúc tải lại đã mở tấm khác thì tấm đó giữ nguyên, lời báo lên thanh.
+  7. (`6680d1f`) Thanh không che nút đầu màn. Điện thoại: cả màn lùi xuống. Máy tính: chỉ phần nội dung ở giữa lùi, thanh mục và hồ sơ đứng yên. Đang cuộn thì nội dung dưới tay không nhảy.
+- **Kiểm trên `6680d1f`:** đủ 29 bộ trình duyệt và 14 bộ logic đạt. `scripts/thu_trinh_duyet_phan_hoi_ve_muon.cjs` 323/323 (thêm mục S1 đến S7); các mục S đó trên `3f8d9da` đều có chỗ trượt. `logic.js`, `supabase/` không đổi, `vi.js` chỉ thêm dòng.
+- **Chưa kiểm:** Safari thật, bản thử (chưa triển khai).
+- **Điểm quay lại:** `3f8d9da`.
+
+#### 22/12/2026, Màu thương hiệu, logo, Nhập đơn gọn (cùng nhánh; **chủ đã duyệt phần nhìn 22/12/2026**; chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`, cách tính, cách ghi tiền)
+
+- **Quyết định (22/12/2026, chủ đồng ý ở phiên soát và gửi file logo gốc):** khung than, chỗ làm việc nền sáng; chủ xem ảnh trước khi làm các màn còn lại.
+- **Màu lấy từ file logo:** than `#414042` (thanh mục, đăng nhập, nút lọc đang chọn), vàng `#FFF200` (nút chính, chữ than), xanh `#1A95FF` đến `#37DFFF`. Chữ và liên kết trên nền sáng dùng xanh đậm `#0A5FA8`. Không viết chữ vàng trên nền sáng. Cảnh báo dùng cam và đỏ.
+- **Nút "Gọi" ở từng dòng để màu xanh, không vàng:** một màn có hơn 10 nút này, để vàng thì nút chính không còn nổi.
+- **Logo:** dựng từ file gốc, giữ nguyên hình và màu, đặt trên nền than ở đầu thanh mục, màn đăng nhập. Biểu tượng app và tab chỉ dùng phần hình, bỏ hai dòng chữ vì cỡ nhỏ không đọc được.
+- **Số nhỏ cạnh mục Hôm nay:** cam là việc chờ duyệt, xám là khách cần gọi. Cùng nguồn với màn Hôm nay.
+- **Nhập đơn:** điện thoại có tổng tiền và nút Lưu dính ngay trên menu, lời báo lỗi hiện trên nút. Giá vốn thu một dòng, bấm mới mở; thiếu giá vốn và bán lỗ vẫn báo khi thu gọn.
+- **Ô tiền có dấu chấm hàng nghìn:** Nhập đơn, Khách đã trả, Ghi tiền cọc, Trừ cọc, Hoàn tiền. Chỉ đổi cách hiện; chỗ đọc giá trị vẫn nhận số nguyên như cũ (`moneyField()`).
+- **Kiểm trên `7b25673`:** đủ 30 bộ trình duyệt và 14 bộ logic, một mục trượt vì bài thử cũ đọc chữ "5000" thay vì "5.000"; sửa bài thử rồi thì bộ đó đạt 323/323. Bài mới `scripts/thu_trinh_duyet_nhap_don_gon.cjs` 67/67; 12 lệnh gửi máy chủ khi lưu đơn giống hệt bản `e80de0e` từng ký tự (trừ mã ngẫu nhiên).
+- **Duyệt (22/12/2026):** chủ xem ảnh 3 màn và trả lời "Duyệt giao diện" (gõ ở phiên soát). Chỉ duyệt phần nhìn, chưa duyệt gộp nhánh hay triển khai.
+- **Làm nốt sau khi duyệt (22/12/2026, `b320e06` đến `1481792`):**
+  - Báo cáo ở điện thoại: 5 nút vào màn phụ thành một hàng nhỏ, cao 46px, thấy đủ cùng lúc. Ẩn thẻ "Nhập thành phẩm N/A" đến khi có kho; cột "Nhập" trong bảng sản phẩm vẫn giữ.
+  - Màn phụ: chữ xám, xanh lá đậm hơn; ô chọn, ô số lượng cùng một kiểu, không thò khỏi tấm. Mọi chữ trên 14 màn, tấm đã đo đạt tương phản 4,5 (chữ to 3).
+  - Dấu chấm hàng nghìn ở mọi ô tiền còn lại: sửa đơn, điều chỉnh, cước, giá vốn, chi phí đơn, chi phí tháng, đối chiếu, nợ đầu kỳ, cài đặt.
+  - Kiểm trên `1481792`: đủ 48 bộ (trình duyệt và logic) đạt. Hai bài mới: `scripts/thu_trinh_duyet_o_tien.cjs` 150/150 (17 loại ghi, có trừ cọc và hoàn tiền; 40 lệnh gửi máy chủ giống hệt bản `e80de0e` từng ký tự, trừ mã và giờ), `scripts/thu_trinh_duyet_mau_chu.cjs` 74/74.
+- **Chưa làm:** chế độ tối, chấm màu nhóm, nhãn Im lặng.
+- **Điểm quay lại:** `e80de0e`.
+
+#### 22/12/2026, Sửa 6 lỗi Codex soát `3f8d9da..e80de0e` (cùng nhánh; vẫn chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`, cách tính, cách ghi tiền)
+
+- **Quy tắc mới, giữ cho mọi việc sau này:** phản hồi có thể về ngược thứ tự. Mỗi lần gửi xin số lúc bắt đầu (`begin()`), trước khi báo thì hỏi `settle()`. Kết quả của lần làm trước không bao giờ thay lời báo của lần làm sau. Hai ngoại lệ cố ý:
+  - Việc chỉ xong được một lần (giao đơn, duyệt): lần nào ghi được thì báo ghi được, dù lần kia bắt đầu sau và bị từ chối vì việc đã xong.
+  - Lời "chưa rõ" của lần đối chiếu, sửa đơn, điều chỉnh trước vẫn ở lại, vì máy chủ có thể đã ghi cả hai lần.
+- **Từng lỗi (mỗi lỗi một commit, bài thử trượt trên `56b7bb4`):**
+  1. (nặng, `4e15589`) Giao đơn, duyệt: lần đầu hỏng về muộn không còn xóa lời báo thành công của lần sau. Áp dụng luôn cho ô ghi tiền, liên hệ, lưu đơn. Việc khác của cùng khách về muộn thì báo thêm trên thanh, không đè lời báo mới trong hồ sơ.
+  2. (nặng, `61fdfbb`) Đối chiếu số dư: báo theo lần mới nhất. Bản cũ sai ở cả hai thứ tự tải xong.
+  3. (nặng, `08d3e56`) Sửa đơn không được: nút Lưu khóa tới khi tải lại xong (được hay hỏng), trong lúc đó vẫn gõ và đóng tấm được.
+  4. (nặng, `9f4d9a3`) Lần ghi cũ đã bị từ chối mà tải lại hỏng: báo "đã bị từ chối", không báo "Đã ghi". Gồm khoản trả, cọc, trừ cọc, hoàn tiền, trả hàng, hủy giao. Giao thiếu, giao nhầm, đổi giá, sửa ghi sai: thêm câu riêng cùng quy tắc.
+  5. (`967a9c6`) Chỉ nói "đã tải lại" khi tải lại được thật; không được thì nhắc đúng khoản chưa rõ. Gồm ô tiền, tấm đơn, chi phí tháng, nợ đầu kỳ, đơn bị người khác sửa.
+  6. (`cd40d7a`) Mới cuộn một chút thì thanh báo đẩy cả màn xuống, không che nút đầu trang. Máy tính, Nhập đơn: thanh chỉ nằm trên cột soạn đơn; đang cuộn giữa màn thì cột tổng tiền và nút Lưu đứng yên.
+- **Còn lại của lỗi 6:** ở ngay đầu trang (cuộn ít hơn chiều cao thanh), cả màn vẫn lùi xuống theo thanh, gồm cột phải của Nhập đơn. Chọn như vậy vì nếu không lùi thì thanh che nút đầu trang.
+- **Kiểm trên `cd40d7a`:** đủ 48 bộ (trình duyệt và logic) đạt. `scripts/thu_trinh_duyet_phan_hoi_ve_muon.cjs` 467/467 (thêm mục T1 đến T6). 52 lệnh gửi máy chủ của các loại ghi giống hệt bản `56b7bb4` từng ký tự (trừ mã và giờ). `vi.js` chỉ thêm 2 câu.
+- **Chưa kiểm:** điều chỉnh khác (giao thiếu, giao nhầm, đổi giá, sửa ghi sai) đọc lại lần ghi cũ bị từ chối chưa có bài thử riêng; iPhone thật; bản thử (chưa triển khai).
+- **Điểm quay lại:** `56b7bb4`.
+
+#### 22/12/2026, Sửa lỗi Codex soát `e80de0e..8083164` (4 nặng, 2 nhẹ; cùng nhánh; chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`, cách tính, cách ghi tiền)
+
+- **Quy tắc ô tiền, giữ cho mọi việc sau này:** ô có chữ mà không ra số nguyên đồng thì không bao giờ được hiểu là ô trống hay số 0. Chữ giữ nguyên trong ô, báo ngay dưới ô, chặn lưu tới khi sửa. Mọi chỗ ghi tiền mới phải gọi `moneyStop()` trước khi gửi; mọi chỗ đọc ô tiền vào bộ nhớ phải bỏ qua ô đang sai (`moneyBad()`). Ô trống thật giữ nghĩa cũ (trả ngay để trống là trả đủ).
+- **Quy tắc lời báo, THAY quy tắc `begin()`/`settle()` ở mục trên:** không so lần nào thắng lần nào nữa. Mỗi lần gửi (`sent()`) có đúng một lời báo, ghi giờ gửi, xếp theo lúc bắt đầu.
+  - Chỉ kết quả của cùng mã lần ghi mới thay nhau (gửi lại y nguyên). Khác mã, hoặc loại ghi không có mã, thì luôn là dòng riêng.
+  - Lần cũ mà đơn đó (hoặc số dư khách đó) đã có lần gửi sau: "đã ghi" chỉ còn nói lúc mấy giờ đã ghi việc gì và mời xem lại hồ sơ; "chưa ghi được", "chưa rõ" giữ nguyên câu và thêm lời mời xem lại.
+  - Hồ sơ và màn Hôm nay chỉ có một chỗ báo: lời "chưa rõ", hoặc lời người dùng chưa kịp thấy, khi phải nhường chỗ thì chuyển lên thanh, không mất.
+- **Hệ quả đã biết:** làm hỏng rồi làm lại được thì trên thanh có thể còn dòng "chưa ghi được" của lần đầu, kèm câu "Sau đó đã có lần làm khác". Trước đây dòng đó bị xóa. Kỳ vọng của bài thử S5, T1, T2, T3 đổi theo.
+- **Từng lỗi (mỗi lỗi một commit, bài thử đều trượt trên `8083164`):**
+  1. (nặng, sai tiền, `f758c81`) Dán "200,000", "200.000,00", "200000 VND", "200.00", "1.5" vào ô trả ngay thì app ghi trả đủ cả đơn; đơn giá thành 0; cước thành trống. Nay chặn ở mọi ô tiền của mọi màn.
+  2. (nặng, 3 ca, `6829474`) Giao, đưa về, giao lại bị từ chối; Khớp, Lệch, Khớp bị từ chối; hai chi phí khác nhau cùng đơn. Lời chi phí trên thanh nêu thêm số tiền của khoản.
+  3. (nhẹ, `4e46e67`) Backspace, Delete ngay cạnh dấu chấm xóa được chữ số.
+  4. (nhẹ, `90e6df9`) Đóng thanh báo chỉ cuộn trả phần app đã tự cuộn bù.
+- **Kiểm trên `90e6df9`:** đủ 48 bộ (trình duyệt và logic) đạt, trong đó `scripts/thu_trinh_duyet_o_tien.cjs` 668/668, `scripts/thu_trinh_duyet_phan_hoi_ve_muon.cjs` 557/557. 52 lệnh gửi máy chủ với số hợp lệ giống hệt `8083164` từng ký tự (trừ mã và giờ). `vi.js` chỉ thêm 10 câu.
+- **Sau đó** sửa thêm một chỗ hiển thị (giờ bị in hai lần trong một dòng), chạy lại ba bộ có thanh báo.
+- **Chưa kiểm:** iPhone, Android thật (dán bằng menu của máy, bàn phím gợi ý số).
+- **Để ý, có từ trước, chưa sửa:** giao đơn mà mất kết nối giữa chừng thì câu báo là "Chưa ghi được đã giao: Có lỗi chưa rõ nguyên nhân", trong khi máy chủ có thể đã ghi.
+- **Điểm quay lại:** `8083164`.
+
+#### 22/12/2026, Báo cáo: "Chọn ngày" (cùng nhánh; chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`, cách tính, cách ghi tiền)
+
+- **Chủ yêu cầu (22/12/2026, gõ ở phiên soát):** "phần báo cáo cho tôi check cả ngày/tháng/năm nữa nhé", "có phần để tìm", "hiện lịch từ ngày/tháng năm nào đến ngày tháng năm nào".
+- **Đã làm (`46083cd`):** thêm nút thứ sáu "Chọn ngày" với hai ô lịch "Từ ngày", "Đến ngày". Tính cả ngày đầu và ngày cuối. Mọi khối (đã giao, danh sách đơn, xếp hạng, cước, lãi lỗ các đơn, đơn hủy và hoàn, giá vốn điều chỉnh) theo đúng khoảng, dùng lại các hàm đang có. Năm nút cũ giữ nguyên.
+- **Ngày trống, năm ngoài 2000–2100, hoặc từ ngày sau đến ngày:** báo rõ và không hiện số nào.
+- **"Lãi theo tháng" khi tự chọn khoảng:** luôn lấy trọn các tháng có trong khoảng (chi phí chung và số đã chốt đều là của cả tháng). Tháng bị cắt ghi "số cả tháng", đầu khối có câu nói rõ không phải số của riêng khoảng đã chọn.
+- **Hiển thị:** khoảng tới 7 ngày hiện sẵn từng đơn như nút Tuần; dài hơn thì mỗi ngày một dòng, bấm mới mở. Khoảng đã chọn chỉ nhớ tới khi tải lại trang.
+- **Kiểm trên `46083cd`:** đủ 49 bộ (trình duyệt và logic) đạt. Bài mới `scripts/thu_trinh_duyet_bao_cao_khoang_ngay.cjs` 56/56: số đơn, tiền hàng, cước, lãi của khoảng cắt giữa hai tháng bằng tổng các ngày xem bằng nút Ngày và bằng tổng tính thẳng từ dữ liệu gốc; khoảng đúng một tháng ra y như nút Tháng. `vi.js` chỉ thêm 11 câu.
+- **Chưa kiểm:** ô lịch trên iPhone, Android thật.
+- **Để ý, có từ trước (đã sửa, xem dòng dưới):** ở nút Ngày và Tuần, khối "Lãi theo tháng" ghi tên tháng nhưng chỉ cộng đơn của ngày hoặc tuần đó, rồi vẫn trừ chi phí chung của cả tháng, nên "Lãi/lỗ thực" có thể ra âm sai lệch. Tháng đã chốt thì không bị (hiện số đã chốt).
+- **Quyết định (22/12/2026, chủ: "Đồng ý sửa", gõ ở phiên soát), làm ở `e28b5c3`:** khối "Lãi theo tháng" luôn hiện số trọn tháng ở mọi kỳ. Nút Ngày, Tuần ghi "số cả tháng" và có câu nói rõ; tuần vắt qua hai tháng thì hiện cả hai. Tháng, Quý, Năm, Chọn ngày giữ nguyên số. Bài thử thêm 48 mục (104/104); cùng bài đó trên `bcb0696` trượt 30 mục. Đủ 49 bộ đạt trên `e28b5c3`. `vi.js` thêm 2 câu.
+- **Điểm quay lại:** `7b58081` (trước Chọn ngày), `bcb0696` (trước khi sửa nút Ngày, Tuần).
+
+#### 22/12/2026, Sửa 6 lỗi Codex soát `8083164..a073733` (cùng nhánh; chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`, cách tính, cách ghi tiền)
+
+- **Lỗi 1 (`0bafc20`):** bôi đen riêng dấu chấm trong ô tiền rồi cắt hoặc xóa thì số không đổi. Chỉ xóa chữ số bên cạnh khi con trỏ không bôi đen gì.
+- **Lỗi 2 (`c0466c0`), thành quy tắc chung:** lần ghi **chưa rõ** (mất mạng, 502, 503, 504) thì máy chủ có thể đã ghi, nên không nơi nào được báo "Chưa lưu được", "Chưa ghi được", "Thử lại". App báo ngay "Chưa rõ… kiểm tra lại trước khi ghi lại" rồi tải lại số liệu. Áp dụng cho duyệt và từ chối, nút Đã giao (Hôm nay và hồ sơ), đối chiếu số dư, nhắc, hẹn ngày, phản hồi, chốt và mở lại tháng, đối chiếu tuần, cài đặt, thêm khách. Trong code: chỗ bắt lỗi của một lần ghi lấy câu báo qua `failText`. Máy chủ từ chối chắc chắn thì vẫn báo câu cũ. Các ô ghi tiền, lưu đơn, sửa đơn, nợ đầu kỳ đã đúng từ trước, không đổi.
+- **Lỗi 3 (`5f66ef4`):** ô chi phí đang khóa hiện đúng số đã gửi.
+- **Lỗi 4 (`d41fc56`):** đơn mới thì ô thêm chi phí trống, không mang chữ của đơn trước và không bị chữ đó chặn lưu.
+- **Lỗi 5 (`f5fd324`):** xóa cả hai ngày rồi bấm lại "Chọn ngày": không lỗi, vẫn nhắc chọn đủ ngày.
+- **Lỗi 6 (`64cbab7`):** thanh báo hiện lúc ở đầu trang, cuộn xuống rồi bấm Đã xem thì nội dung đang xem đứng yên.
+- **Kiểm trên `c0466c0`:** đủ 49 bộ đạt. Mỗi lỗi có bài thử trượt trên mã cũ (app như `a073733`), đạt trên mã mới: lỗi 1 và 4 ở `thu_trinh_duyet_nhap_don_gon.cjs` (138/138), lỗi 5 ở `thu_trinh_duyet_bao_cao_khoang_ngay.cjs` (108/108), lỗi 2, 3, 6 là X2, X3, X6 ở `thu_trinh_duyet_phan_hoi_ve_muon.cjs` (867/867; riêng X2 222/222, mã cũ 115/222). `vi.js` không đổi. Lệnh gửi lên máy chủ khi lưu đơn và ở các ô tiền giống hệt bản `8083164` (40 lệnh).
+- **Chưa kiểm:** iPhone, Android thật.
+- **Để ý, có từ trước (đã làm, xem mục dưới):** gõ chi phí ở màn Nhập đơn mà chưa bấm Thêm rồi lưu đơn thì khoản đó không được ghi và app không nhắc.
+- **Điểm quay lại:** `a073733`.
+
+#### 22/12/2026, Nhập đơn: gõ chi phí là lãi đổi ngay, có lời nhắc trước khi lưu (cùng nhánh; chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`, cách ghi tiền)
+
+- **Quyết định (22/12/2026, chủ gõ ở phiên soát):** "Khi A điền chi phí thì phần tính sẽ tự động update lãi lỗ luôn chứ em", rồi "Ok đơn mới để như em nói đi, có lời nhắc cho cẩn thận em ạ".
+- **Đã làm (`ba1d214`):** ở đơn mới, số tiền đang gõ ở ô chi phí được trừ vào lãi ngay, chưa cần bấm "Thêm chi phí" (giống đơn đã lưu). Bấm "Thêm chi phí" thì khoản vào danh sách, không trừ hai lần. Số sai, số 0, số âm thì không tính vào lãi.
+- **Lời nhắc:** bấm Lưu mà còn khoản chưa bấm Thêm thì app nêu loại, số tiền, ghi chú và hỏi, chưa gửi gì lên máy chủ. "Ghi kèm và lưu đơn" thì thêm khoản đó vào danh sách của đơn rồi lưu; "Quay lại sửa" thì về ô chi phí. Không muốn ghi khoản đó thì quay lại xóa ô. Số sai hoặc loại "Khác" thiếu ghi chú thì báo như khi bấm Thêm và chưa lưu.
+- **Không ghi trùng:** bấm đúp nút Lưu không tính là đồng ý; bấm đúp nút đồng ý chỉ ra một đơn. Lần lưu bị từ chối thì khoản đã nằm trong danh sách, lưu lại chỉ ghi một lần. Lần lưu chưa rõ thì nút Lưu khóa như cũ.
+- **Kiểm trên `ba1d214`:** đủ 49 bộ đạt. Bài mới là phần K trong `thu_trinh_duyet_nhap_don_gon.cjs` (190/190, trên `7da4dfa` trượt 24 mục). Lệnh gửi khi lưu đơn và ở các ô tiền giống hệt bản `8083164`. `vi.js` chỉ thêm 3 câu.
+- **Chưa kiểm:** iPhone, Android thật.
+- **Điểm quay lại:** `7da4dfa`.
+
+#### 23/12/2026, Sửa 7 lỗi Codex soát `a073733..dbd7a88` (cùng nhánh; chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`, cách ghi tiền ở máy chủ)
+
+- **Gốc chung của hai lỗi nặng:** đơn đang nhập giữ số cũ khi Cài đặt hay hồ sơ khách đã đổi. Có từ trước đợt giao diện, và không cần mất mạng cũng gặp.
+- **Lỗi 1 (nặng, sai tiền, `e026dbc`):** trả ngay để nguyên số điền sẵn thì ghi thu đúng số **đang hiện trên màn**, không lấy tổng máy chủ. Tổng máy chủ khác thì phần lệch để lại công nợ và báo lệch tổng như cũ. Tỉ lệ thu thêm đổi trong lúc nhập đơn thì lần bấm Lưu đầu chỉ báo tổng cũ, tổng mới, chưa gửi gì; bấm Lưu lần nữa là đồng ý.
+- **Lỗi 2 (nặng, sai lãi, `1a935e6`):** tải lại số liệu thì giá vốn trong đơn đang nhập theo số mới, trừ dòng chủ tự sửa. Ô đang gõ, giá bán, chi phí, ghi chú giữ nguyên. Khi lưu chỉ gửi giá vốn của dòng chủ tự sửa giá vốn hoặc ghi chú. Trước đây giá vốn cũ bị ghi thành giá vốn riêng của khách, sai cả đơn sau của khách đó.
+- **Lỗi 3 (`ca8dd8a`):** Chi phí tháng, Đối chiếu tuần: đọc số liệu hỏng có chỗ báo riêng, không xóa và không nối "thử lại" vào lời báo chưa rõ của lần ghi. Chỉ lượt đọc mới nhất được đổi số.
+- **Lỗi 4 (`07ce1a8`):** đối chiếu số dư chưa rõ thì khóa nút tới khi tải lại xong.
+- **Lỗi 5 (`7911227`):** nút Lưu đơn mở lại khi lần nhắc khách vừa xong.
+- **Lỗi 7 (`3832745`):** số quá 9.007.199.254.740.991 thì báo tại ô, không đọc lệch, không gửi; áp dụng cho mọi ô tiền.
+- **Lỗi 8 (`39d73a0`):** nút "Ghi kèm và lưu đơn" khóa thấy rõ 600 ms đầu rồi tự mở, vẫn chống bấm đúp.
+- **Lỗi 6:** chưa sửa, ghi ở "Việc để làm sau".
+- **Kiểm trên `39d73a0`:** đủ 50 bộ đạt. Bài mới `scripts/thu_trinh_duyet_don_dang_nhap.cjs` 153/153, mỗi lỗi một mục (L1 đến L8, không có L6), mục nào cũng trượt trên `dbd7a88`. Khi số liệu nền không đổi, 40 lệnh gửi khi lưu đơn và ở các ô tiền giống hệt `dbd7a88`. `vi.js` chỉ thêm 2 câu.
+- **Chưa kiểm:** iPhone, Android thật; các ca trên với máy chủ thật.
+- **Đơn đã lưu trước khi sửa:** nếu từng đổi giá vốn trong lúc đang nhập dở một đơn thì khách đó có thể đang có giá vốn riêng ngoài ý muốn. Chưa kiểm dữ liệu thật.
+- **Điểm quay lại:** `dbd7a88`.
+
+#### 23/12/2026, Sửa 6 lỗi Codex soát `dbd7a88..06f4f03` (cùng nhánh; chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`, cách ghi tiền ở máy chủ)
+
+- **Lỗi 1 và 2 (nặng, sai lãi, chung gốc, `882b20a`):** giá vốn chủ sửa và ghi chú nay so với số máy chủ **vừa điền cho đúng dòng đó** (app đọc lại ngay sau khi thêm dòng hàng), không so với số app đang có. Chỉ sửa ghi chú thì giữ đúng giá vốn máy chủ điền. Đọc lại không được thì dừng ở bước giá vốn, đơn còn là nháp, báo rõ đã ghi gì; không đoán. Đơn không sửa giá vốn, ghi chú thì không đọc thêm.
+- **Lỗi 3 (nặng, sai tiền, `262fdbc`):** số trả ngay gửi đi luôn bằng số đang hiện trong ô lúc bấm Lưu. Ô còn số cũ (con trỏ đang nằm trong ô), hoặc bị xóa trống, thì lần bấm Lưu đó chỉ điền lại và báo, chưa gửi. Báo tổng đổi thì so với lần hiện gần nhất.
+- **Lỗi 4 (nặng, `c28cb9c`):** sửa giá vốn về đúng số tự điền thì coi như chưa sửa. Đổi khách thì ghi chú của khách cũ không đi theo; giá vốn chủ sửa khác thật thì vẫn đi theo dòng hàng.
+- **Lỗi 5 (nặng, `0a7f13c`):** Chi phí tháng: rời màn lúc đang gửi thì lần thêm giữ nguyên mã lần ghi; 502, 503, 504, mất mạng luôn là "chưa rõ", không bảo thử lại. Kết quả về lúc ở màn khác thì lên thanh báo, ghi rõ tháng; quay lại thì ô thêm khóa với đúng nội dung đó để gửi lại. Áp dụng cả cho Chốt tháng, Mở lại tháng. Quyết định 19/12/2026 (rời màn như bấm Đóng) nay chỉ còn áp dụng khi người dùng **đã thấy** lời chưa rõ rồi mới rời; lời đó chuyển lên thanh, không mất.
+- **Lỗi 6 (nhẹ, `706246f`):** tải lại số liệu không thay chữ, không mất vùng bôi đen của ô đang có con trỏ; rời ô mà không sửa thì ô mới hiện số mới.
+- **Lỗi 7:** chưa sửa, ghi ở "Việc để làm sau".
+- **Bài thử:** `scripts/thu_trinh_duyet_don_dang_nhap.cjs` thêm G1 đến G6 (mục nào cũng trượt trên `06f4f03`) và XT: 40 ca xáo trộn có hạt giống, bài thử tự nhớ việc người dùng đã làm rồi so với những gì máy chủ giả nhận được. Trên `06f4f03` XT trượt 13 mục (số thu, giá vốn, ghi chú); bản mới đạt.
+- **Kiểm trên `9ba51d4`:** đủ 50 bộ đạt, 0 trượt (bộ đơn đang nhập 613/613, phản hồi về muộn 867/867). `logic.js`, `supabase/` không đổi; `vi.js` chỉ thêm câu. Khi số liệu nền không đổi, lệnh gửi khi lưu đơn và ở các ô tiền giống hệt `06f4f03`.
+- **Chưa kiểm:** iPhone, Android thật; máy chủ thật. Còn một khe rất hẹp chưa chặn được ở app: chủ chỉ sửa ghi chú, và giá vốn sản phẩm đổi đúng trong khoảnh khắc giữa lúc máy chủ điền giá vốn và lúc app ghi ghi chú, thì giá vốn vừa điền thành giá vốn riêng của khách. Chặn hẳn phải sửa ở máy chủ.
+- **Điểm quay lại:** `06f4f03`.
+
+#### 23/12/2026, Sửa 7 lỗi Codex soát `06f4f03..7b50231` (cùng nhánh; chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`, cách ghi tiền ở máy chủ)
+
+- **Lỗi 1 (`2f564ef`):** đang hiện lời nhắc chi phí mà xóa trống ô trả ngay rồi bấm "Ghi kèm và lưu đơn": chưa gửi gì, báo, chờ bấm lại. Ô trả ngay bị xóa trống thì mọi lần vẽ lại đơn (thêm chi phí, đổi số lượng, sang màn khác) đều để trống, chỉ khi bấm Lưu mới báo và điền lại.
+- **Lỗi 2 (`b57578e`):** số liệu Chi phí tháng đọc trước lần ghi gần nhất thì coi là cũ: không hiện, không cho chốt tới khi đọc lại được. Đang hỏi "Bấm lần nữa để chốt" mà số vừa cũ đi thì hỏi lại từ đầu.
+- **Lỗi 3 (`6fc220f`):** sản phẩm có giá vốn mà app đọc về thiếu dòng thì dừng ở bước giá vốn và báo. Sản phẩm chưa có giá vốn (hoặc ô giá vốn đang trống) mà gõ ghi chú thì báo cần giá vốn trước khi tạo đơn, không tự điền số.
+- **Lỗi 4 (`fc68e4d`):** chỉ sửa giá vốn thì giữ ghi chú đang có trên máy chủ; ô ghi chú trên màn cũng theo ghi chú mới khi tải lại.
+- **Lỗi 5 (`a00f860`):** xóa trống giá vốn rồi đổi khách thì lấy giá vốn của khách mới.
+- **Lỗi 6 (`91a5808`):** đóng ô thêm chi phí tháng chỉ bỏ lời báo của đúng lần thêm đó; lời báo chưa rõ của Chốt tháng, Mở lại tháng còn nguyên.
+- **Lỗi 7 (`d8b2fe1`):** đã rời phiên thì `reloadAll` không trả kết quả nữa, mọi việc nối sau dừng tại đó. Rà cùng kiểu thấy thêm ẩn sản phẩm, đối chiếu tuần, nợ đầu kỳ cũng lỗi như vậy, đã hết.
+- **Tự rà cùng gốc lỗi 2 (`295db9f`):** khoản thu về muộn lúc đang mở Đối chiếu tuần hoặc Nợ đầu kỳ thì hai màn này giữ số cũ (chênh lệch sai, nút Bỏ khoản vẫn hiện). Nay tự đọc lại, giữ những gì đang gõ.
+- **Bài thử:** `scripts/thu_trinh_duyet_don_dang_nhap.cjs` thêm H1 đến H7 và R1; mục nào cũng trượt trên `7b50231`, đạt trên bản mới.
+- **Điểm quay lại:** `7b50231`.
+
+#### 24/12/2026, Giữ lời báo của lần lưu ở Đối chiếu tuần và Cài đặt khi rời màn (cùng nhánh; chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`, cách ghi tiền)
+
+- **Quyết định (23/12/2026, chủ gõ ở phiên soát):** "Sửa luôn", trả lời câu có sửa luôn hai màn này trong đợt này không.
+- **Đã làm (`b73688d`):** lần lưu chưa rõ mà rời màn, đổi tuần, hoặc lưu phần khác trong Cài đặt thì lời báo lên thanh, ghi rõ tuần nào hoặc phần nào, ở đó tới khi bấm "Đã xem". "Đã lưu", "Chưa lưu được" về lúc đã rời màn cũng báo trên thanh. Đổi tuần lúc đang lưu thì số đang nhập ở tuần đang mở còn nguyên. Làm cùng cách với commit `ad426fc` của nhánh kho (cùng câu `late.whoRecon`); khi gộp hai nhánh thì `submitRecon` vẫn cần ghép tay.
+- **Bài thử:** mục M8 trong `scripts/thu_trinh_duyet_don_dang_nhap.cjs` 94/94, trên bản trước trượt 38 mục.
+- **Điểm quay lại:** `1f53d7d`.
+
+#### 24/12/2026, Ô "Dán phiếu" ở màn Nhập đơn (cùng nhánh; chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`, cách ghi tiền)
+
+- **Quyết định (23/12/2026, chủ gõ ở phiên soát):** "ok cách 1 rồi đến cách 2 đúng không em". Anh báo đơn qua Claude, Claude soạn phiếu chữ, anh chép và dán vào app, app điền sẵn, anh xem rồi tự bấm Lưu đơn.
+- **Đã làm:** nút "Dán phiếu" cạnh "Tìm đơn"; dán, bấm "Điền vào đơn". App chỉ điền ô như gõ tay, không gửi gì, không tự lưu; lưu vẫn qua nút Lưu đơn với mọi chốt cũ, kể cả nghi trùng.
+- **Không đoán:** khách không khớp đúng một người thì để trống; sản phẩm, đơn vị, số không rõ thì không điền dòng đó. Chữ app không hiểu đều hiện nguyên dòng. Hạn trả, tổng tiền khác số app tính thì báo cả hai số. Còn chỗ chưa xong thì có nhắc cạnh nút Lưu đơn, nhưng không chặn lưu.
+- **Đang nhập dở thì hỏi trước khi thay.** Trả ngay, tiền thu, chi phí của đơn không nhận từ phiếu.
+- **App chưa có ô, không tự thêm:** ghi chú của đơn (chỉ hiện, không lưu), hạn trả (app tự tính), số cước khi khách chịu.
+- **Mẫu phiếu và ba ví dụ:** `docs/mau-phieu.md` (dữ liệu giả). Bài thử dán đúng ba ví dụ này.
+- **Bài thử:** `scripts/thu_trinh_duyet_dan_phieu.cjs`, có các ca cố tình ghi sai và ca so lệnh gửi của gõ tay với dán phiếu.
+- **Điểm quay lại:** `5c95a8b`.
+
+#### 24/12/2026, Sửa lỗi Codex soát `7b50231..5c95a8b` (cùng nhánh; chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`)
+
+- **N1 (`d86d0d1`):** bấm chốt tháng lần cuối thì app đọc lại số liệu ngay trước lệnh chốt. Số khác số đang hiện, hoặc không đọc được, thì chưa chốt, báo rõ và hỏi lại từ đầu. Số đổi đúng lúc lệnh chốt chạy (app không chặn được nếu không đổi máy chủ) thì báo số đã lưu khác số vừa xem.
+- **N2 (`c2e46f5`):** lời báo sau khi lưu đối chiếu tuần tính từ chính dòng máy chủ vừa ghi. Trả về thiếu cột thì không nói "khớp".
+- **N3 (`7afc421`):** Cài đặt, lần Lưu có nhiều lệnh ghi (giá vốn và lãi tối thiểu, nhóm khách, tên sản phẩm, loại chi phí chung) mà hỏng giữa chừng thì nêu phần đã ghi, phần chưa hoặc chưa rõ, phần chưa làm, và tải lại số.
+- **L1, L3 (`3f5c53b`):** dữ liệu chung tải xong thì danh sách khoản thu ở Đối chiếu tuần vẽ lại, chữ đang gõ còn nguyên; đã lưu mà lượt đọc lại hỏng thì vẫn hiện lời đã lưu.
+- **Điểm mù H3, H4 (`95f5871`):** phản hồi giá vốn thiếu trường ghi chú thì coi là chưa đọc được.
+- **L2:** để sau, ghi ở "Việc để làm sau".
+- **Bài thử:** `scripts/thu_trinh_duyet_don_dang_nhap.cjs` thêm N1 đến N5, có ca máy chủ ghi xong sau khi app đã nhận 504 và đã đọc lại, và ca chỉ ghi được một phần; mục nào cũng trượt trên bản trước.
+- **Điểm quay lại:** `438455e`.
+
+#### 24/12/2026, Sửa lỗi Codex soát Dán phiếu `5c95a8b..438455e` (cùng nhánh; chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`)
+
+- **Lỗi 1, 7 (`9d0f82a`):** giá bán của phiếu nằm trên chính dòng hàng đó. Xóa dòng rồi thêm lại bằng tay là dòng mới, không dính giá, giá vốn của phiếu. Ô nào chủ đã sửa tay thì thôi theo phiếu. Chọn khách trước hay sau khi dán đều ra cùng nguồn giá. Hai lỗi nằm cùng một hàm nên chung một commit.
+- **Lỗi 2 (`55d718a`):** giá vốn ghi trong phiếu được giữ, kể cả khi lúc dán nó bằng số app đang có rồi số nền đổi. Lúc lưu vẫn so với số máy chủ vừa điền, bằng nhau thì không ghi thêm dòng giá vốn.
+- **Lỗi 3 (`de6fd46`):** mã, tên, số điện thoại được xét trên mọi khách. Mâu thuẫn, hoặc khớp hơn một khách, thì không tự chọn.
+- **Lỗi 4 (`2c13e9e`):** có mục nằm trên tiêu đề, có hai tiêu đề, hoặc dòng khách nằm giữa hai dòng hàng thì dừng, không điền gì. Trường hợp khách nằm giữa hai dòng hàng là em thêm, vì hai phiếu không tiêu đề cũng bị gộp y như vậy.
+- **Lỗi 5 (`82402dc`):** đơn đã gửi mà chưa rõ kết quả thì khối phiếu không ghi "chưa lưu", không bảo bấm Lưu đơn. Dán phiếu khác lúc đó thì câu hỏi nói rõ đơn trước chưa rõ kết quả.
+- **Lỗi 6 (`596e682`):** "Đã xem, ẩn đi" chỉ ẩn những điều đang hiện, có lệch mới thì hiện lại.
+- **Bài thử:** `scripts/thu_trinh_duyet_dan_phieu.cjs` thêm L1 đến L7, mục nào cũng trượt trên bản trước. L7 so lệnh lưu của hai đường nhập (phiếu có sẵn khách, chọn khách sau khi dán), phải giống hệt trừ mã ngẫu nhiên. `docs/mau-phieu.md` cập nhật cách ghi.
+- **Điểm quay lại:** `6a36bf8`.
+
+#### 24/12/2026, Sửa lỗi soát `438455e..2a2a7d6` (Antigravity; cùng nhánh; chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`)
+
+- **Lỗi 1 (`40bcd84`):** bấm chốt, số vừa đổi mà tải lại dữ liệu cũng hỏng thì vẫn báo "Chưa chốt", không báo "Đã ghi".
+- **Lỗi 2 (`43171fd`):** Cài đặt lưu nhiều lệnh, chưa rõ giữa chừng mà tải lại cũng hỏng thì thanh lỗi vẫn nêu phần đã ghi, phần chưa rõ, phần chưa làm.
+- **Lỗi 3 (`d5986fe`):** Đối chiếu tuần, dữ liệu chung tải lại thì tổng tiền theo app cũng đọc lại. Trong lúc đọc, nút Lưu khóa, chữ đang gõ còn nguyên.
+- **Lỗi 4, 5:** để sau, ghi ở "Việc để làm sau".
+- **Bài thử:** `scripts/thu_trinh_duyet_don_dang_nhap.cjs` thêm N6, N7, N8, mục nào cũng trượt trên bản trước.
+- **Điểm quay lại:** `2a2a7d6`.
+
+#### 24/12/2026, Màn Khách hàng tách hai danh sách "Đã mua" và "Tiềm năng" (chủ yêu cầu)
+
+- **Chủ nói (24/12/2026):** khách tiềm năng đang nằm lẫn trong phần khách mua hàng, hiện nhiều ký tự rối mắt. Gom họ vào một danh sách riêng, mục tiêu chỉ để gọi điện chăm sóc và bán hàng; khi nào họ mua, tạo đơn mới thì hiện ở phần khách đã mua.
+- **Cách xếp:** theo dữ liệu, không sửa dữ liệu, không đổi trạng thái khách, không đổi máy chủ. Có đơn chưa hủy là "Đã mua". Chưa có đơn mà có nợ, nợ đầu kỳ, tiền trả trước, cọc hay khoản thu cũng ở "Đã mua", để không giấu tiền. Còn lại là "Tiềm năng". Tạo đơn đầu tiên xong thì tự sang; đơn duy nhất bị hủy mà không còn tiền nào thì về lại.
+- **Danh sách Tiềm năng:** tên, nhóm, số điện thoại bấm gọi được, lần liên hệ gần nhất, ngày hẹn gọi lại; nút Phản hồi, Hẹn gọi, Tạo đơn. Đến hẹn gọi đứng trước, rồi chưa gọi lần nào, rồi hẹn ngày sau, rồi đã gọi lâu nhất; báo không mua và đã ngừng ở cuối. Lời báo sau khi lưu nằm ngay trên danh sách.
+- **Tìm kiếm** hiện cả hai bên, mỗi bên một tiêu đề. Ô chọn khách khi nhập đơn, dán phiếu, kiểm trùng vẫn đủ mọi khách. Màn Hôm nay không đổi.
+- **Hồ sơ khách chưa mua** bỏ các dòng về mua hàng.
+- Đang nhập dở đơn khác mà bấm Tạo đơn trong danh sách thì mở hồ sơ, không để mất đơn đang nhập.
+- **Bài thử:** `scripts/thu_trinh_duyet_khach_tiem_nang.cjs`. **Điểm quay lại:** `31c2d72`.
+
+#### 24/12/2026, Link Facebook, khu vực, ghi chú của khách (chủ yêu cầu)
+
+- **Chủ nói (24/12/2026):** trong bảng khách của chủ có link Facebook để tìm hiểu khách khi cần; app cũng cần có, trình bày dễ nhìn.
+- **Cách làm:** đọc từ cột đã có sẵn ở bảng khách (`other_contact`, `area`, `note`), không thêm cột, không đổi quyền. Danh sách Tiềm năng và hồ sơ mọi khách có nút "Facebook" cạnh số điện thoại, mở tab mới; không hiện nguyên đường link. Thẻ Tiềm năng có thêm khu vực và một dòng ghi chú; hồ sơ hiện đủ.
+- **Chỉ thành nút** khi là địa chỉ https của facebook.com, fb.com, m.me (kể cả tên miền con). Chữ khác hiện dạng chữ, không bấm được.
+- **Sửa trong hồ sơ:** chủ và bán hàng (theo quyền máy chủ đang có). Chỉ gửi ô đã đổi. Nơi khác vừa sửa thì báo nội dung mới, không đè.
+- **Chưa làm, chờ chủ duyệt:** đưa link, khu vực, ghi chú thật từ bảng của chủ vào app.
+- **Bài thử:** `scripts/thu_trinh_duyet_thong_tin_khach.cjs`. **Điểm quay lại:** `95c07f1`.
+
+#### 24/12/2026, Lịch sử trao đổi với khách (chủ yêu cầu)
+
+- **Chủ nói (24/12/2026):** mỗi khách cần có phần ghi lịch sử chat; khách phản hồi ra sao phải được lưu lại hết để tiện trao đổi sau này. Dữ liệu năm 2025 chủ không lưu, cứ để vậy.
+- **Cách làm:** dùng bảng lần liên hệ đã có (đã ghi thì không sửa, không xóa), không đổi máy chủ. Hồ sơ mọi khách có mục riêng "Lịch sử trao đổi" thay mục "Lịch sử liên hệ": mới nhất trên cùng, đủ ngày giờ, kênh, lời khách (giữ chỗ xuống dòng), bước tiếp theo, hẹn gọi, hẹn trả, kết quả, lý do, người ghi; hiện 10 lần, bấm xem thêm. Khách tiềm năng thì mục này nằm ngay đầu hồ sơ.
+- **Nút "Ghi trao đổi"** trong hồ sơ mở ô Ghi phản hồi có sẵn; chỉ cần chọn kênh và gõ hoặc dán nội dung.
+- **Mỗi lần ghi tối đa 1.000 chữ cái** (giới hạn của máy chủ). Trước đây dán dài hơn bị cắt mà không báo; nay báo rõ và giữ nguyên chữ để tách thành hai lần.
+- **Dòng thời gian** cũng hiện bước tiếp theo, hẹn gọi, kết quả, lý do, trước đây bị thiếu.
+- **Bài thử:** `scripts/thu_trinh_duyet_lich_su_trao_doi.cjs`. **Điểm quay lại:** `9c98609`.
+
+#### 24/12/2026, Tích màu khách tiềm năng, phần máy chủ (chủ duyệt viết, CHƯA chạy lên máy chủ)
+
+- **Chủ nói (24/12/2026):** trong phần khách tiềm năng có phần tích màu: xanh lá là Khách hot A, vàng là Khách hot B, đỏ là Khách khó mua. Chủ duyệt "viết ô màu" sau khi em trình cách làm.
+- **Điều luôn phải đúng:** tích màu không đổi trạng thái khách, đơn, tiền, nhóm Đã mua hay Tiềm năng. Chỉ có ba màu hoặc trống. Mọi lần đổi có nhật ký: màu cũ, màu mới, ai đổi.
+- **Quyền:** chủ tích được mọi khách; bán hàng tích khách mình phụ trách; kế toán chỉ xem; marketing không thấy bảng khách.
+- **Cách lưu:** migration `20261224100000_mau_khach_tiem_nang.sql`, cột `customers.lead_color`. Hàm `customers_guard` chỉ có một bản trong các migration; chép nguyên bản đó, chỉ thêm cột màu vào danh sách ô bán hàng được sửa.
+- **Sao lưu:** hàm xuất chép nguyên dòng khách, tệp khôi phục lấy tên cột từ bản sao lưu, `Code.gs` không ghi tên cột nào của bảng khách. Không phải sửa gì. Bản sao lưu cũ vẫn nạp được, màu để trống. Bản sao lưu mới phải nạp vào cơ sở dữ liệu đã chạy migration này. Số so khớp của bảng khách sẽ khác bản cũ vì có thêm cột.
+- **Bài thử:** `supabase/tests/mau_khach_tiem_nang_kiem_thu.sql`, 28/28; mọi bài thử máy chủ cũ vẫn đạt. Không thêm vào bộ ngẫu nhiên vì cột này không dính tiền, kho.
+- **Điểm quay lại:** `73679ae`.
+
+#### 24/12/2026, Tích màu khách tiềm năng, phần app
+
+- **Tích:** ba nút Hot A (xanh lá), Hot B (vàng), Khó mua (đỏ) ngay trên dòng khách và trong hồ sơ khách tiềm năng. Bấm lại màu đang chọn thì bỏ tích. Kế toán chỉ thấy tên màu. Khách đã mua không hiện màu, màu cũ vẫn lưu.
+- **Lọc:** bốn nút Hot A, Hot B, Khó mua, Chưa tích, kèm số khách. Khi tìm kiếm thì bỏ qua lọc màu.
+- **Thứ tự gọi:** đến hẹn, hot A, hot B, chưa tích, khó mua; đã báo không mua và đã ngừng ở cuối. Vừa tích xong thì dòng khách đứng yên, đổi tab, lọc, tìm hoặc vào lại màn mới xếp lại, để không bấm nhầm khách khác.
+- **Máy chủ chưa có cột màu** thì app vẫn chạy như cũ và ẩn hết phần này, nên đưa app lên trước hay sau migration đều được. Muốn vậy app đọc cả dòng khách thay vì kể tên từng cột.
+- **Ba màu này thay cho** gợi ý nhãn Nóng, Ấm, Lạnh. Không tự đổi nhãn cũ trong ghi chú sang màu.
+- **Bài thử:** `scripts/thu_trinh_duyet_tich_mau.cjs`. **Điểm quay lại:** `47d1829`.
+
+#### 24/12/2026, Đưa giao diện mới lên BẢN THỬ (chủ DUYỆT)
+
+- **App: ĐÃ LÊN** lúc 18:08 giờ Việt Nam, Worker `hh86-app`, dựng từ `42b3002`: **Version `c7cd1db3`** (`c7cd1db3-ba6d-4c41-89c6-e408c3c2c56e`), mã phiên bản `dc69033d445b6148`, **16/16 tệp khớp**; `config.js` báo `env: thu`, trỏ project chạy thử; màn đăng nhập mở được, dải vàng. Bản chính `hh86-chinh-thuc` vẫn ở Version `0814ba2e`, không đụng.
+- **Quay lại app cũ:** Version `8e08bf72` (`8e08bf72-9c9b-4531-a2f8-7b77a25e4999`). Quay lại được riêng app, vì không migration nào chạy kèm.
+- **Máy chủ thử: CHƯA chạy migration cột màu.** Khóa quản trị Supabase của phiên này không đủ quyền (403). Vì vậy phần tích màu đang ẩn trên bản thử, các phần khác dùng được.
+- **Chủ tự dán** `supabase/ban-chay-thu/o_mau_khach_20261224.sql` vào SQL Editor của project chạy thử. Tệp tự so `customers_guard` với bản trong repo, dừng nếu khác, nếu đã chạy rồi, hoặc nếu dán nhầm vào bản chính (nhận ra nhờ migration `20261221100000` chỉ có ở bản chính). Đã thử cả bốn tình huống trên PostgreSQL 16 tạm. Bản chính không dùng tệp này.
+- **Chưa kiểm sau khi đăng nhập:** phiên này không có tài khoản thử, nên tích màu, hai danh sách, Facebook, Lịch sử trao đổi, Dán phiếu trên bản thử chờ chủ bấm thử.
+
+#### 24/12/2026, Sửa 6 lỗi nhẹ do Antigravity soát `2a2a7d6..73679ae` (chỉ trên nhánh, CHƯA đưa lên đâu)
+
+1. `163c2a4`: bốn nút trên thẻ khách tiềm năng chia đều. Trước đó máy 360px lòi 7px, 320px lòi 47px.
+2. `6ba9bdc`: ô Facebook, khu vực, ghi chú. Bấm Hủy lúc còn đọc lại thì không báo gì; máy chủ trả thiếu thì báo chưa lưu, giữ chữ đang nhập và thông tin cũ.
+3. `6793733`: lần lưu cũ về muộn không đè nội dung mới, app đọc lại từ máy chủ; lời báo muộn nói đủ đã ghi việc gì.
+4. `1a17549`: ô không sửa đang là chuỗi rỗng thì vẫn báo Đã lưu. Luật thiếu trường chung không đổi.
+5. `5e7a7bf`: nút Facebook trong ghi chú cao 32px trên điện thoại; cột nút rộng 264px khi hồ sơ mở bên cạnh.
+6. `60cdf11`: lần liên hệ gần nhất ở danh sách Tiềm năng xếp theo thời gian thật. `logic.js` không đổi, nên màn Hôm nay và Lịch sử trao đổi trong hồ sơ vẫn so theo chữ; chờ chủ cho phép mới sửa.
+
+- **Kết quả thử trên `60cdf11`:** 55/55 bộ, 5935/5935 mục. Bài thử mới của từng mục đều trượt trên mã `4e8adef`.
+- **Bản thử** vẫn chạy mã `42b3002`, chưa có 6 sửa này. **Điểm quay lại:** `4e8adef`.
+
+#### 24/12/2026, Đưa 6 chỗ sửa lên BẢN THỬ (chủ DUYỆT "Duyệt lên bản thử")
+
+- **App: ĐÃ LÊN** lúc 18:48 giờ Việt Nam, Worker `hh86-app`, dựng từ `60cdf11`: **Version `9cb62278`** (`9cb62278-7a40-4994-a448-95be73f79a69`), mã phiên bản `3d050deb0d6ddd16`, **16/16 tệp khớp**, `env: thu`, dải vàng, màn đăng nhập mở được. Bản chính vẫn Version `0814ba2e`, không đụng.
+- **Quay lại app trước:** Version `c7cd1db3` (`c7cd1db3-ba6d-4c41-89c6-e408c3c2c56e`, mã `42b3002`).
+- **Ô màu trên máy chủ thử: ĐÃ CÓ.** Theo phiên soát, chủ tự dán tệp SQL lúc 18:47, 145 khách, chưa khách nào được tích. Gọi thử API không còn báo thiếu cột `lead_color`. Không chạy lại migration `20261224100000` trên bản thử.
+- **Theo phiên soát:** số tiền trên bản thử chép từ sổ thật (tên khách đã che), nên không đưa bản thử cho người ngoài xem.
+- **Chưa kiểm sau khi đăng nhập:** chờ chủ bấm thử.
+- **Đã làm sau đó (`910b12d`, xem mục dưới):** `customerContacts` và `todayTasks` xếp `contacted_at` bằng `tsKey` thay cho so chữ.
+
+#### 24/12/2026, Cần thu hôm nay và giờ liên hệ (chủ DUYỆT sửa `logic.js`, chỉ trên nhánh, CHƯA đưa lên đâu)
+
+- **`749e8e8` Cần thu hôm nay:** cộng thêm khoản đến hạn đúng hôm nay (trước đây chỉ cộng khoản đã quá hạn, trong khi app vẫn nhắc gọi vì "Nợ đến hạn hôm nay"). Bảng chi tiết ghi "N khoản đến hạn hôm nay", không gọi là quá hạn. Khách hẹn trả ngày sau thì khoản đến hạn hôm nay không tính, khớp với danh sách gọi. Nợ từng khách và tổng công nợ không đổi.
+- **`910b12d` Giờ liên hệ:** Lịch sử trao đổi và màn Hôm nay xếp theo thời gian thật (quy tắc A7 trong `docs/quy-tac-so-lieu.md`), không lấy nhầm ngày hẹn của lần cũ.
+- **Bài thử mới:** `scripts/kiem_can_thu_hom_nay.mjs`, `scripts/thu_trinh_duyet_can_thu_hom_nay.cjs`, `scripts/kiem_gio_lien_he.mjs`; đều trượt trên mã `e7177cd`.
+- **Kết quả trên `910b12d`:** 58/58 bộ, 5984/5984 mục. **Bản thử** vẫn chạy `60cdf11`. **Điểm quay lại:** `e7177cd`.
