@@ -4056,15 +4056,16 @@
   }
   async function submitRecon(e) {
     e.preventDefault();
+    if (rc.busy || rc.reading) return;   // lần lưu trước chưa xong thì không gửi thêm: mỗi lần gửi là một dòng mới (Antigravity 9cd7d82 lỗi 3)
     if (moneyStop($("rc-form"))) return;
-    if (rc.reading) return;
     if (rc.appAt !== wrote) return loadReconApp(true);   // chênh lệch đang hiện tính theo số cũ: đọc lại, chờ bấm lại
     const [from] = weekOf(rc.anchor), d = reconDiff(), note = $("rc-note").value.trim();
     const keep = () => { const v = [$("rc-transfer").value, $("rc-cash").value, $("rc-note").value]; return () => { renderRecon(); if ($("rc-transfer")) { [$("rc-transfer").value, $("rc-cash").value, $("rc-note").value] = v; $("rc-diff").textContent = diffText(reconDiff()); } }; };
     rcClear();
     if (!d) { rc.error = t("recon.needBoth"); keep()(); return; }
     if ((d.t || d.c) && !note) { rc.error = t("recon.needNote"); keep()(); return; }
-    rc.busy = true;
+    rc.busy = true; $("rc-save").disabled = true;
+    let kept = false;   // chưa ghi được, hoặc chưa rõ: giữ nguyên chữ đang gõ để xem lại, lưu lại
     const w = Object.assign(sent("rc:" + newReqId(), ""), { week: from, who: t("late.whoRecon", { name: $("rc-label").textContent }) });
     const opens = rc.opens, still = () => state.screen === "recon" && rc.opens === opens;   // còn ở đúng lần mở đó: chưa rời màn, chưa đổi tuần
     try {
@@ -4074,11 +4075,12 @@
       rcSay(w, "ok", savedText(r, d));
     } catch (er) {
       if (er instanceof StaleSession) return;
+      kept = true;
       rcSay(w, unsure(er) ? "unknown" : "failed", failText("recon.failed", er));
-      if (unsure(er)) { if (still()) renderRecon(); await reloadAll({ status: "unknown", error: er }); if (!D) return; }
+      if (unsure(er)) { if (still()) { reconDraft(); renderRecon(); } await reloadAll({ status: "unknown", error: er }); if (!D) return; }
     }
     rc.busy = false;
-    if (state.screen === "recon") await loadReconApp(!still());   // đã đổi tuần, hoặc rời rồi quay lại: giữ những gì đang gõ
+    if (state.screen === "recon") await loadReconApp(kept || !still());   // chưa lưu được, đã đổi tuần, hoặc rời rồi quay lại: giữ những gì đang gõ
   }
 
   // ---------- Phần 4: màn Cài đặt (chỉ chủ; máy chủ cũng chặn) ----------
