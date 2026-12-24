@@ -41,6 +41,13 @@ const LEAD = ["t1", "t7", "t0", "t4", "t2", "t3", "t6", "t5"];
   const tn = pg => pg.click('[data-ctab="lead"]');
 
   // Antigravity 2a2a7d6..73679ae mục 1: lề của .secondary đè lề hẹp của hàng nút, nút Gọi bị ép nhỏ, nút Tạo đơn lòi khỏi hàng ở máy hẹp.
+  // Antigravity 2a2a7d6..73679ae mục 6: lần liên hệ gần nhất phải theo thời gian thật, không theo thứ tự chữ.
+  await thu("giờ liên hệ", async () => {
+    const G = [["có và không có phần lẻ giây", "T07:00:00+00:00", "T07:00:00.250000+00:00"], ["khác múi giờ", "T08:00:00+07:00", "T02:30:00+00:00"]];
+    const pg = await M.mo(browser, PORT, 1440, 900, { truoc: T => G.forEach(([, cu, moi], i) => { T.customers.push({ id: "g" + i, code: "KH-030" + i, name: "Mẫu Giờ " + i, group_code: "HST", owner_id: null, status: "active", phone: null, area: null, delivery_place: null, manual_cycle_days: null, pay_days: null, surcharge_bp: null });
+      [[cu, "Lần cũ", ngay(-1)], [moi, "Lần mới", ngay(4)]].forEach(([gio, noi, hen], k) => T.contacts.push({ id: `g${i}${k}`, customer_id: "g" + i, contacted_at: ngay(-2) + gio, task_group: "care", action: "response", channel: "call", response_code: null, customer_said: noi, next_step: null, call_back_on: hen, promised_pay_on: null, outcome: null, lost_reason: null, created_by: M.U })); }) });
+    await pg.click('.tab[data-screen="customers"]'); await tn(pg); for (let i = 0; i < G.length; i++) { const c = await chu(pg, `li[data-id="g${i}"]`); ok(`giờ ${G[i][0]}: hiện lần mới và ngày hẹn của lần mới`, /Lần mới/.test(c) && c.includes(vn(ngay(4))) && !/Đến hẹn gọi/.test(c), c); } await pg.close();
+  });
   for (const [w, h] of [[320, 640], [360, 780], [390, 844], [430, 932], [1280, 800]]) await thu(`hàng nút ${w}`, async () => {
     const pg = await moKH(w, h); await tn(pg); const x = await pg.$eval('li[data-id="t1"] .lead-act', a => ({ n: a.children.length, du: a.scrollWidth - a.clientWidth, rong: [...a.children].map(e => e.getBoundingClientRect().width), cao: [...a.children].map(e => e.offsetHeight), chu: [...a.children].every(e => e.scrollWidth <= e.clientWidth) }));
     ok(`${w}: hàng nút nằm gọn trong thẻ, không cắt chữ`, x.n === (w < 1200 ? 4 : 3) && x.du <= 0 && x.chu, x); if (w > 320) ok(`${w}: các nút chia đều`, Math.max(...x.rong) - Math.min(...x.rong) <= 1, x.rong); ok(`${w}: các nút cao bằng nhau, đủ bấm`, new Set(x.cao).size === 1 && x.cao[0] >= (w < 1200 ? 40 : 36), x.cao); await pg.close();

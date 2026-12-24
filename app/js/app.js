@@ -819,8 +819,10 @@
   // Tiềm năng: chỉ những gì cần để gọi. Đến hẹn gọi trước, rồi theo màu (hot A, hot B, chưa tích, khó mua); cùng màu thì chưa gọi lần nào, rồi hẹn ngày sau, rồi đã gọi lâu nhất; báo không mua, đã ngừng ở cuối.
   function leadHtml(list) {
     const by = {}; (D.contacts || []).forEach(x => (by[x.customer_id] = by[x.customer_id] || []).push(x));
+    // So theo thời gian thật (L.tsKey): giờ có hay không có phần lẻ giây, múi giờ khác nhau mà so chữ thì lộn thứ tự.
+    const moiTruoc = (a, b) => { const x = L.tsKey(a.contacted_at), y = L.tsKey(b.contacted_at); return x < y ? 1 : x > y ? -1 : 0; };
     const rows = list.map(c => {
-      const ci = L.contactInfo((by[c.id] || []).sort((a, b) => b.contacted_at.localeCompare(a.contacted_at))), cb = ci.callback && ci.callback.date, off = ci.lost || c.status === "stopped";
+      const ci = L.contactInfo((by[c.id] || []).sort(moiTruoc)), cb = ci.callback && ci.callback.date, off = ci.lost || c.status === "stopped";
       return { c, ci, cb, off, due: !!cb && cb <= D.today, rank: off ? 4 : cb && cb <= D.today ? 0 : !ci.count ? 1 : cb ? 2 : 3 };
     }).sort((a, b) => (a.rank === 4) - (b.rank === 4) || (b.rank === 0) - (a.rank === 0) || colorRank(a.c) - colorRank(b.c) || a.rank - b.rank || (a.rank === 3 || a.rank === 4 ? (a.ci.lastDate || "").localeCompare(b.ci.lastDate || "") : (a.cb || "").localeCompare(b.cb || "")) || a.c.name.localeCompare(b.c.name, "vi"));
     const wide = isWide(), can = canWriteGroup("care");
