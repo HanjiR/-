@@ -287,7 +287,11 @@ begin
     --    một dòng phiếu nhưng lệch thật 4 đ; mỗi lần máy chủ làm tròn tiền riêng nên lệch cộng dồn theo số lần, không theo số dòng);
     --  * chiết khấu không vượt chiết khấu gốc + phần chiết khấu của hàng ghi thêm bằng Sửa ghi sai;
     --  * đơn chưa có lần bớt nào được duyệt (trả, thiếu, giao nhầm, Sửa ghi sai bớt) và không ghi thêm: chiết khấu đúng bằng chiết khấu gốc.
-    select coalesce(sum(round(a.qty_change * a.unit_price)::bigint - a.goods_change) filter (where a.kind = 'entry_fix' and a.qty_change > 0), 0),
+    --    Từ 24/12/2026 (giá thực, chủ duyệt cách 1) tiền ghi thêm có cả phần đổi giá của mức, nên phần chiết khấu không suy từ chênh lệch tiền nữa:
+    --    tính theo tỷ lệ chiết khấu gốc của đơn, cộng 1 đồng làm tròn mỗi lần ghi thêm.
+    select coalesce(sum(case when o.discount_total > 0 then ceil(a.qty_change * a.unit_price * o.discount_total
+                              / (select sum(y.line_amount) from public.order_lines y where y.order_id = o.id and y.removed_at is null)) + 1 end)
+                      filter (where a.kind = 'entry_fix' and a.qty_change > 0), 0)::bigint,
            count(*) filter (where a.qty_change <> 0 and a.kind <> 'customer_bears'),
            count(*)
       into dx, nq, na
