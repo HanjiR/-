@@ -8,6 +8,7 @@
 // G5: Chi phí tháng: rời màn lúc đang ghi thì lần ghi giữ nguyên mã, "chưa rõ" không thành "thử lại", không mất lời báo.
 // H1 đến H7: bảy lỗi Codex soát 06f4f03..7b50231, mỗi mục đúng ca tái hiện của lỗi cùng số.
 // R1: chỗ tự rà thấy, cùng gốc với lỗi 2 (màn Đối chiếu tuần, Nợ đầu kỳ giữ số đọc trước lần ghi về muộn).
+// M8: lời báo của lần ghi ở Đối chiếu tuần, Cài đặt khi rời màn, đổi tuần, làm phần khác.
 // XT: xáo trộn ngẫu nhiên có hạt giống: đổi giá vốn, thu thêm, khách, ghi chú, trả ngay, phản hồi và lượt tải lại sớm hay muộn, 504, bấm Lưu.
 //     Chạy lại một ca: HH86_MUC=XT HH86_HAT=<số>; số ca: HH86_CA=<số>.
 // L3: đọc số liệu hỏng không xóa, không nối "thử lại" vào lời báo chưa rõ của lần ghi (Chi phí tháng, Đối chiếu tuần).
@@ -484,6 +485,40 @@ BAI.R1 = async browser => {
     const tt = { g: khoa() }, R = `R1 ${w} nợ đầu kỳ`, pg = await moR(w, h, tt); await pg.click('[data-go="opening"]'); await pg.waitForSelector('[data-od-void="nd1"]'); await pg.fill("#od-amount", "123000"); await pg.fill("#od-note", "đang gõ"); tt.g.mo(); await pg.waitForTimeout(1500);
     ok(`${R}: khoản vừa có tiền trừ vào thì hiện còn nợ mới, hết nút Bỏ khoản`, await pg.locator('[data-od-void="nd1"]').count() === 0 && /650\.000/.test(await pg.locator("[data-od-out]").innerText()), await pg.locator('[data-od-row="nd1"]').innerText());
     ok(`${R}: ô đang gõ còn nguyên`, await hien(pg, "#od-amount") === "123.000" && await hien(pg, "#od-note") === "đang gõ"); ok(`${R}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+};
+// M8 (chủ: "Sửa luôn", 23/12/2026): Đối chiếu tuần và Cài đặt, lần ghi chưa rõ mà rời màn thì lời báo vẫn còn trên thanh, nêu đúng tuần, đúng phần.
+BAI.M8 = async browser => {
+  const nhan = pg => pg.locator("#rc-label").innerText(), dem = (s, r) => (s.match(new RegExp(r.source, "g")) || []).length, CHUA = /Chưa rõ đã ghi hay chưa/;
+  const denDc = async pg => { await sang(pg, "report"); await pg.click('[data-go="recon"]'); await pg.waitForSelector("#rc-form"); };
+  const VIEC = {
+    "đối chiếu tuần": ["cash_checks", async pg => { await denDc(pg); const n = await nhan(pg); await pg.fill("#rc-transfer", "1000"); await pg.fill("#rc-cash", "0"); await pg.fill("#rc-note", "Lệch mẫu"); await pg.click("#rc-save"); return n; }, /Đã lưu/],
+    "Tiền và nhắc việc": ["settings", async pg => { await caiDat(pg); await pg.fill("#s-rate", "3"); await pg.fill("#s-alert", "80"); await pg.fill("#s-threshold", "2500000000"); await pg.click("#set-money button.primary"); return "Tiền và nhắc việc"; }, /Đã lưu/],
+    "Giá vốn": ["product_costs", async pg => { await caiDat(pg); await go(pg, `[data-scost="${SKU}"]`, "65000"); await pg.click('[data-sset="costs"]'); return "Giá vốn"; }, /Đã lưu 1 giá vốn/],
+    "Sản phẩm": ["products", async pg => { await caiDat(pg); await pg.click(`[data-stoggle="${SKU}"]`); return "Sản phẩm"; }, /Đã ẩn/],
+  };
+  const may8 = (w, h, bg, g, ma) => moMay(browser, w, h, { truoc: LOAI_CHI, nut: async (bang, pt) => { if (bang !== bg || pt === "GET") return null; if (g) await g.p; return ma === 201 ? { status: 201, json: { id: bg === "cash_checks" ? "22222222-2222-4222-8222-222222222222" : 1, sku: SKU } } : ma === 400 ? { status: 400, json: { code: "23514", message: "check", details: null, hint: null } } : { status: 504 }; } });
+  for (const [w, h] of CO) for (const v of Object.keys(VIEC)) {
+    const [bg, lam, XONG] = VIEC[v], R = `M8 ${w} ${v}`;
+    // Rời màn trước khi máy chủ trả lời.
+    for (const ma of [504, 201, 400]) await thu(`${R} ${ma} về muộn`, async () => {
+      const g = khoa(), pg = await may8(w, h, bg, g, ma), ten = await lam(pg); await pg.waitForTimeout(150); await sang(pg, "customers"); g.mo(); await pg.waitForTimeout(900); const d = await chuLate(pg);
+      ok(`${R}: rời màn rồi ${ma} về: thanh báo đúng kết quả, nêu đúng chỗ`, d.includes(ten) && (ma === 504 ? CHUA : ma === 201 ? XONG : /Chưa lưu được/).test(d) && (ma === 504 || !CHUA.test(d)) && !/Khách/.test(d), d);
+      await sang(pg, "report"); await pg.click(`[data-go="${bg === "cash_checks" ? "recon" : "settings"}"]`); await pg.waitForTimeout(300); ok(`${R} ${ma}: quay lại màn thì lời báo còn trên thanh, không lặp ở màn`, (await chuLate(pg)) === d && !CHUA.test(await pg.locator(bg === "cash_checks" ? "#rc-cash-body" : "#settings-body").innerText())); ok(`${R} ${ma}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+    });
+    // Đã thấy lời báo tại màn rồi mới rời; và làm việc khác ngay tại màn.
+    await thu(`${R} đã thấy rồi rời`, async () => {
+      const pg = await may8(w, h, bg, null, 504), ten = await lam(pg); await pg.waitForTimeout(900); const o = bg === "cash_checks" ? "#rc-cash-body" : "#settings-body"; ok(`${R}: đang ở màn thì báo tại màn, chưa lên thanh`, dem(await pg.locator(o).innerText(), CHUA) === 1 && await chuLate(pg) === "", await chuLate(pg));
+      await sang(pg, "customers"); const d = await chuLate(pg); ok(`${R}: rời màn thì lời chưa rõ lên thanh, đúng một dòng`, d.includes(ten) && dem(d, CHUA) === 1, d); await pg.close();
+    });
+  }
+  await thu("M8 đổi tuần", async () => {   // như nhánh kho ad426fc: đổi tuần trong lúc chờ thì báo trên thanh, số đang nhập ở tuần đang mở còn nguyên
+    for (const ma of [504, 201]) { const g = khoa(), pg = await may8(1440, 900, "cash_checks", g, ma), n = await VIEC["đối chiếu tuần"][1](pg); await pg.waitForTimeout(100); await pg.click("#rc-prev"); await pg.waitForSelector("#rc-form"); await pg.fill("#rc-transfer", "123456"); g.mo(); await pg.waitForTimeout(1200); const d = await chuLate(pg), m = await pg.locator("#rc-cash-body").innerText();
+      ok(`M8 đổi tuần ${ma}: báo trên thanh, ghi rõ tuần đã lưu, tuần đang mở không có lời báo đó`, d.includes(n) && (ma === 504 ? CHUA : /Đã lưu/).test(d) && !/Đã lưu đối chiếu|Chưa rõ/.test(m) && await nhan(pg) !== n, [d, n]); ok(`M8 đổi tuần ${ma}: số đang nhập còn nguyên, lưu được`, await hien(pg, "#rc-transfer") === "123.456" && await pg.isEnabled("#rc-save"), await hien(pg, "#rc-transfer")); await pg.close(); }
+    const pg = await may8(1440, 900, "cash_checks", null, 504), n = await VIEC["đối chiếu tuần"][1](pg); await pg.waitForTimeout(900); await pg.click("#rc-prev"); await pg.waitForTimeout(300); ok("M8: đã thấy chưa rõ rồi đổi tuần thì lời báo lên thanh", (await chuLate(pg)).includes(n) && CHUA.test(await chuLate(pg)), await chuLate(pg)); await pg.close();
+  });
+  await thu("M8 phần khác", async () => {   // Giá vốn chưa rõ, rồi lưu phần khác ngay tại màn: lời chưa rõ không được mất
+    const pg = await may8(1440, 900, "product_costs", null, 504); await VIEC["Giá vốn"][1](pg); await pg.waitForTimeout(900); await pg.click(`[data-stoggle="${SKU}"]`); await pg.waitForTimeout(700); const d = await chuLate(pg); ok("M8: lưu phần khác thì lời chưa rõ của Giá vốn lên thanh", d.includes("Giá vốn") && CHUA.test(d), d); await pg.close();
   });
 };
 // Mỗi ca tự nhớ điều người dùng đã làm và điều máy chủ đã có, KHÔNG đọc trạng thái bên trong app, rồi so với những gì máy chủ giả nhận được.

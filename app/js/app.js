@@ -586,6 +586,8 @@
     // Codex 27d793e..70a3fe3 lỗi 7: rời màn chi phí tháng xử lý như bấm Đóng: bỏ lần thêm đang dở (kể cả chưa rõ), xóa nội dung ô thêm,
     // lần mở sau cấp mã lần ghi mới.
     if (state.screen === "monthly" && screen !== "monthly") mxLeave();
+    if (state.screen === "recon") rcClear();
+    if (state.screen === "settings") stClear();
     // Rời màn Nợ đầu kỳ như bấm Đóng: bỏ lần thêm chưa rõ (nếu có), lần mở sau là lần ghi mới.
     if (state.screen === "opening" && screen !== "opening") odLeave();
     // Máy tính: thanh mục bên trái bấm được cả khi hồ sơ khách đang mở, nên chuyển mục thì đóng hồ sơ (điện thoại: hồ sơ che thanh mục).
@@ -604,8 +606,8 @@
     document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.screen === tab));
     if (screen === "today") renderToday();
     if (["today", "customers", "report", "recon"].includes(screen)) odCheckWait(null, true);
-    if (screen === "recon") { rc.notice = ""; rc.error = ""; openRecon(); }
-    if (screen === "settings") { st.notice = {}; st.error = {}; st.shopDraft = null; renderSettings(); }
+    if (screen === "recon") openRecon();
+    if (screen === "settings") { st.shopDraft = null; renderSettings(); }
     if (screen === "monthly") openMonthly();
     if (screen === "history") openHistory();
     if (screen === "opening") openOpening();
@@ -3633,10 +3635,22 @@
   // Tuần: thứ Hai đến Chủ nhật. Tiền theo app: khoản thu đã xác nhận, tách trả nợ và tiền cọc (máy chủ tính).
   const rc = { anchor: null, app: null, error: "", notice: "", busy: false, loading: false };
   const weekOf = a => L.rangeOf("week", a);
+  // Lời báo của lần lưu nằm tại màn khi đang mở đúng tuần đó; đã rời màn hoặc đổi tuần thì lên thanh, ghi rõ tuần nào. Bỏ hay thay lời báo tại màn
+  // phải qua rcClear: lời "chưa rõ" chuyển lên thanh, không mất (chủ: "Sửa luôn", 23/12/2026; cùng cách với Chi phí tháng).
+  function rcClear() {
+    const x = rc.by; rc.by = null; rc.error = ""; rc.notice = "";
+    if (x && x.w.status === "unknown") tellLate(null, x.msg, "", x.w);
+  }
+  function rcSay(w, status, msg) {
+    if (!D || !ended(w, status)) return;
+    if (state.screen !== "recon" || weekOf(rc.anchor)[0] !== w.week) return tellLate(null, msg, "", w);
+    rcClear(); rc[status === "ok" ? "notice" : "error"] = msg; rc.by = { w, msg };
+  }
   async function openRecon() {
     if (!canRecon()) { show("report"); return; }
     if (!rc.anchor) rc.anchor = D.today;
-    rc.app = null; rc.error = ""; rc.loading = true;
+    rcClear(); rc.opens = (rc.opens || 0) + 1;
+    rc.app = null; rc.loading = true;
     renderRecon();
     await loadReconApp();
   }
@@ -3766,28 +3780,46 @@
     if (rc.appAt !== wrote) return loadReconApp(true);   // chênh lệch đang hiện tính theo số cũ: đọc lại, chờ bấm lại
     const [from] = weekOf(rc.anchor), d = reconDiff(), note = $("rc-note").value.trim();
     const keep = () => { const v = [$("rc-transfer").value, $("rc-cash").value, $("rc-note").value]; return () => { renderRecon(); if ($("rc-transfer")) { [$("rc-transfer").value, $("rc-cash").value, $("rc-note").value] = v; $("rc-diff").textContent = diffText(reconDiff()); } }; };
-    rc.notice = "";
+    rcClear();
     if (!d) { rc.error = t("recon.needBoth"); keep()(); return; }
     if ((d.t || d.c) && !note) { rc.error = t("recon.needNote"); keep()(); return; }
-    rc.busy = true; rc.error = "";
+    rc.busy = true;
+    const w = Object.assign(sent("rc:" + newReqId(), ""), { week: from, who: t("late.whoRecon", { name: $("rc-label").textContent }) });
+    const opens = rc.opens, still = () => state.screen === "recon" && rc.opens === opens;   // còn ở đúng lần mở đó: chưa rời màn, chưa đổi tuần
     try {
       await mustW(sb.from("cash_checks").insert({ week_start: from, transfer_actual: Math.round(Number($("rc-transfer").value)),
         cash_actual: Math.round(Number($("rc-cash").value)), note: note || null }).select("id").single());
       await reloadAll();
-      rc.notice = t(d.t || d.c ? "recon.savedBad" : "recon.saved");
+      rcSay(w, "ok", t(d.t || d.c ? "recon.savedBad" : "recon.saved"));
     } catch (er) {
       if (er instanceof StaleSession) return;
-      rc.error = failText("recon.failed", er);
-      if (unsure(er)) { renderRecon(); await reloadAll({ status: "unknown", error: er }); if (!D) return; }
+      rcSay(w, unsure(er) ? "unknown" : "failed", failText("recon.failed", er));
+      if (unsure(er)) { if (still()) renderRecon(); await reloadAll({ status: "unknown", error: er }); if (!D) return; }
     }
     rc.busy = false;
-    await loadReconApp();
+    if (state.screen === "recon") await loadReconApp(!still());   // đã đổi tuần, hoặc rời rồi quay lại: giữ những gì đang gõ
   }
 
   // ---------- Phần 4: màn Cài đặt (chỉ chủ; máy chủ cũng chặn) ----------
   // Đổi giá là thêm dòng giá mới, dùng ngay từ lúc lưu; đơn cũ giữ giá đã lưu. Mọi thay đổi có nhật ký.
-  const st = { notice: {}, error: {} };
-  function setMsg(sec, ok, text) { st.notice[sec] = ok ? text : ""; st.error[sec] = ok ? "" : text; }
+  const st = { notice: {}, error: {}, by: {} };
+  // Lời báo nằm ở đúng phần của màn; đã rời màn thì lên thanh, ghi rõ phần nào. Bỏ lời báo tại màn phải qua stClear: lời "chưa rõ" chuyển lên thanh.
+  const ST_NAME = { money: "settings.money", shop: "settings.shop", prices: "settings.prices", costs: "settings.costs", groups: "settings.groups", products: "settings.products", ecats: "ecat.title" };
+  const stSent = sec => Object.assign(sent("cd:" + newReqId(), ""), { who: t("late.whoSet", { name: t(ST_NAME[sec]) }) });
+  function stClear() {
+    const by = st.by; st.by = {}; st.notice = {}; st.error = {};
+    Object.values(by).forEach(x => { if (x && x.w.status === "unknown") tellLate(null, x.msg, "", x.w); });
+  }
+  // w: lần gửi (stSent) và kết quả của nó; không có w là lỗi nhập, chưa gửi gì.
+  function setMsg(sec, ok, text, w, status) {
+    if (w) {
+      if (!D || !ended(w, status || (ok ? "ok" : "failed"))) return;
+      if (state.screen !== "settings") return tellLate(null, text, "", w);
+      const x = st.by[sec]; if (x && x.w !== w && x.w.status === "unknown") tellLate(null, x.msg, "", x.w);
+      st.by[sec] = { w, msg: text };
+    }
+    st.notice[sec] = ok ? text : ""; st.error[sec] = ok ? "" : text;
+  }
   function msgHtml(sec) {
     return (st.error[sec] ? `<p class="error small" role="alert">${esc(st.error[sec])}</p>` : "")
       + (st.notice[sec] ? `<p class="notice" role="status">${esc(st.notice[sec])}</p>` : "");
@@ -3915,20 +3947,20 @@
     }).join("");
   }
   // Lưu cài đặt không được. Chưa rõ thì tải lại để ô hiện đúng giá trị máy chủ đang có. Trả false nếu đã rời phiên.
-  async function settingsFailed(sec, er, dup) {   // dup: câu cho lỗi trùng (23505) khi lưu cả phần
-    setMsg(sec, false, dup && er && er.code === "23505" ? t("settings.failed", { reason: dup }) : failText("settings.failed", er));
+  async function settingsFailed(sec, er, w, dup) {   // dup: câu cho lỗi trùng (23505) khi lưu cả phần
+    setMsg(sec, false, dup && er && er.code === "23505" ? t("settings.failed", { reason: dup }) : failText("settings.failed", er), w, unsure(er) ? "unknown" : "failed");
     if (unsure(er)) { renderSettings(); await reloadAll({ status: "unknown", error: er }); }
     return !!D;
   }
   async function saveSettings(sec) {
     if (moneyStop(document.querySelector(`#settings-body [data-sset="${sec}"]`).closest(".block"))) return;   // không vẽ lại màn: giữ mọi thứ đang nhập
-    st.notice = {}; st.error = {};
+    stClear();
     if (sec !== "shop") st.shopDraft = null;
     const sec2 = sec === "names" || sec === "add" ? "products" : sec === "ecadd" ? "ecats" : sec;
     const shopVals = () => Object.fromEntries(SHOP_FIELDS.map(([k]) => {
       const el = document.querySelector(`[data-shop="${k}"]`); return [k, el ? el.value : ""]; }));
     if (sec === "shop") st.shopDraft = shopVals();
-    const bad = key => { setMsg(sec2, false, t(key)); renderSettings(); };
+    const w = stSent(sec2), bad = key => { unsent(w); setMsg(sec2, false, t(key)); renderSettings(); };
     try {
       if (sec === "money") {
         const v = id => $(id).value.trim() === "" ? NaN : Number($(id).value);
@@ -3940,7 +3972,7 @@
         await mustW(sb.from("settings").update({ default_surcharge_bp: rate, revenue_threshold: th, revenue_alert_bp: al, today_limit: lim,
           hide_days: hide, long_ago_factor_pct: la, refund_approval_threshold: rl, return_days: rd }).eq("id", 1).select("id").single());
         await reloadAll(); todayState.shown = todayLimit();
-        setMsg(sec2, true, t("settings.moneySaved"));
+        setMsg(sec2, true, t("settings.moneySaved"), w);
       } else if (sec === "shop") {
         const raw = st.shopDraft, upd = {};
         const clean = (k, v) => k === "shop_tax_code" ? v.replace(/\s/g, "") : k === "bank_account_no" ? v.replace(/[\s.]/g, "") : v.replace(/\s+/g, " ").trim();
@@ -3952,7 +3984,7 @@
         await mustW(sb.from("settings").update(upd).eq("id", 1).select("id").single());
         st.shopDraft = null;
         await reloadAll();
-        setMsg(sec2, true, t("settings.shopSaved"));
+        setMsg(sec2, true, t("settings.shopSaved"), w);
       } else if (sec === "prices") {
         // Giá sỉ mới ghi cho mọi nhóm đang dùng trừ Khách lẻ; giá lẻ mới ghi cho nhóm Khách lẻ. Mỗi giá là một dòng mới, dùng ngay.
         const wGroups = D.raw.groups.filter(g => g.is_active && g.code !== L.RETAIL_GROUP).map(g => g.code);
@@ -3965,7 +3997,7 @@
           .concat(rs.map(i => ({ group_code: L.RETAIL_GROUP, sku: i.dataset.sretail, price: Number(i.value), effective_from: D.today })));
         await mustW(sb.from("group_prices").insert(rows).select("id"));
         await reloadAll();
-        setMsg(sec2, true, t("settings.pricesSaved", { n: ws.length + rs.length }));
+        setMsg(sec2, true, t("settings.pricesSaved", { n: ws.length + rs.length }), w);
       } else if (sec === "costs") {
         // Giá vốn mới: mỗi lần đổi là một dòng mới, dùng ngay; giá vốn cũ giữ nguyên để tính lời lãi các đơn trước.
         const cs = [...document.querySelectorAll("[data-scost]")].filter(i => i.value.trim() !== "");
@@ -3977,7 +4009,7 @@
         if (cs.length) await mustW(sb.from("product_costs").insert(cs.map(i => ({ sku: i.dataset.scost, cost: Number(i.value), effective_from: D.today }))).select("id"));
         if (mmChanged) await mustW(sb.from("settings").update({ min_margin_per_kg: mm }).eq("id", 1).select("id").single());
         await reloadAll();
-        setMsg(sec2, true, cs.length ? t("settings.costsSaved", { n: cs.length }) : t("settings.minMarginSaved"));
+        setMsg(sec2, true, cs.length ? t("settings.costsSaved", { n: cs.length }) : t("settings.minMarginSaved"), w);
       } else if (sec === "groups") {
         const changes = D.raw.groups.map(g => {
           const cy = document.querySelector(`[data-scycle="${g.code}"]`).value.trim(), pd = document.querySelector(`[data-spay="${g.code}"]`).value.trim();
@@ -3987,7 +4019,7 @@
         if (changes.some(x => (x.cycle !== null && (!Number.isInteger(x.cycle) || x.cycle < 1)) || !Number.isInteger(x.pay) || x.pay < 0)) return bad("settings.groupsInvalid");
         for (const x of changes) await mustW(sb.from("customer_groups").update({ default_cycle_days: x.cycle, default_pay_days: x.pay }).eq("code", x.g.code).select("code").single());
         await reloadAll();
-        setMsg(sec2, true, t("settings.groupsSaved", { n: changes.length }));
+        setMsg(sec2, true, t("settings.groupsSaved", { n: changes.length }), w);
       } else if (sec === "names") {
         // Tên in trên phiếu (phần 2, 06/12/2026): tên chung đúng với hàng, chỉ in trên bản gửi khách sỉ. Trống = in tên đầy đủ.
         const changes = D.raw.products.map(p => ({ p, name: document.querySelector(`[data-sname="${p.sku}"]`).value.trim(),
@@ -4002,7 +4034,7 @@
           await mustW(sb.from("products").update(upd).eq("sku", x.p.sku).select("sku").single());
         }
         await reloadAll();
-        setMsg(sec2, true, t("settings.namesSaved", { n: changes.length }));
+        setMsg(sec2, true, t("settings.namesSaved", { n: changes.length }), w);
       } else if (sec === "add") {
         const sku = $("s-new-sku").value.trim().toUpperCase(), name = $("s-new-name").value.trim();
         if (!sku || !name) return bad("settings.newRequired");
@@ -4010,7 +4042,7 @@
         if (D.raw.products.some(p => p.sku === sku)) return bad("settings.skuTaken");
         await mustW(sb.from("products").insert({ sku, name, base_unit: $("s-new-unit").value }).select("sku").single());
         await reloadAll();
-        setMsg(sec2, true, t("settings.added", { name }));
+        setMsg(sec2, true, t("settings.added", { name }), w);
       } else if (sec === "ecats") {
         // Loại chi phí chung (phần 3): đổi tên, nhóm Lương, bắt buộc ghi chú.
         const changes = (D.expCats || []).map(c => ({ c, name: document.querySelector(`[data-ecname="${c.id}"]`).value.trim(),
@@ -4029,7 +4061,7 @@
           await mustW(sb.from("expense_categories").update(upd).eq("id", x.c.id).select("id").single());
         }
         await reloadAll();
-        setMsg(sec2, true, t("ecat.saved", { n: changes.length }));
+        setMsg(sec2, true, t("ecat.saved", { n: changes.length }), w);
       } else if (sec === "ecadd") {
         const name = $("s-ec-name").value.trim();
         if (!name) return bad("ecat.nameRequired");
@@ -4037,29 +4069,29 @@
         const order = Math.max(0, ...(D.expCats || []).map(c => Number(c.sort_order) || 0)) + 10;
         await mustW(sb.from("expense_categories").insert({ name, is_salary: $("s-ec-sal").checked, note_required: $("s-ec-note").checked, sort_order: order }).select("id").single());
         await reloadAll();
-        setMsg(sec2, true, t("ecat.added", { name }));
+        setMsg(sec2, true, t("ecat.added", { name }), w);
       }
-    } catch (er) { if (er instanceof StaleSession) return; if (!await settingsFailed(sec2, er, t("ecat.nameTaken"))) return; }
+    } catch (er) { if (er instanceof StaleSession) return; if (!await settingsFailed(sec2, er, w, t("ecat.nameTaken"))) return; }
     renderSettings();
   }
   async function toggleCategory(id) {
     const c = (D.expCats || []).find(x => String(x.id) === String(id)); if (!c) return;
-    st.notice = {}; st.error = {};
+    stClear(); const w = stSent("ecats");
     try {
       await mustW(sb.from("expense_categories").update({ is_active: !c.is_active }).eq("id", c.id).select("id").single());
       await reloadAll();
-      setMsg("ecats", true, t(c.is_active ? "settings.hidden" : "settings.shown", { name: c.name }));
-    } catch (er) { if (er instanceof StaleSession) return; if (!await settingsFailed("ecats", er)) return; }
+      setMsg("ecats", true, t(c.is_active ? "settings.hidden" : "settings.shown", { name: c.name }), w);
+    } catch (er) { if (er instanceof StaleSession) return; if (!await settingsFailed("ecats", er, w)) return; }
     renderSettings();
   }
   async function toggleProduct(sku) {
     const p = D.raw.products.find(x => x.sku === sku); if (!p) return;
-    st.notice = {}; st.error = {};
+    stClear(); const w = stSent("products");
     try {
       await mustW(sb.from("products").update({ is_active: !p.is_active }).eq("sku", sku).select("sku").single());
       await reloadAll();
-      setMsg("products", true, t(p.is_active ? "settings.hidden" : "settings.shown", { name: p.name }));
-    } catch (er) { if (er instanceof StaleSession) return; if (!await settingsFailed("products", er)) return; }
+      setMsg("products", true, t(p.is_active ? "settings.hidden" : "settings.shown", { name: p.name }), w);
+    } catch (er) { if (er instanceof StaleSession) return; if (!await settingsFailed("products", er, w)) return; }
     renderSettings();
   }
 
@@ -6107,8 +6139,8 @@
       if (e.target.id === "mx-reason") mx.reason = e.target.value;
     });
     $("monthly-body").addEventListener("change", e => { if (e.target.id === "mx-cat") { mx.form.cat = e.target.value; renderMonthly(); } });
-    $("rc-prev").addEventListener("click", () => { rc.anchor = L.shiftAnchor("week", rc.anchor, -1); rc.notice = ""; openRecon(); });
-    $("rc-next").addEventListener("click", () => { rc.anchor = L.shiftAnchor("week", rc.anchor, 1); rc.notice = ""; openRecon(); });
+    $("rc-prev").addEventListener("click", () => { rc.anchor = L.shiftAnchor("week", rc.anchor, -1); openRecon(); });
+    $("rc-next").addEventListener("click", () => { rc.anchor = L.shiftAnchor("week", rc.anchor, 1); openRecon(); });
     $("rc-cash-body").addEventListener("submit", e => { if (e.target.id === "rc-form") submitRecon(e); });
     $("rc-cash-body").addEventListener("input", e => { if (e.target.id === "rc-transfer" || e.target.id === "rc-cash") $("rc-diff").textContent = diffText(reconDiff()); });
     $("rc-balance-body").addEventListener("click", e => { const r = e.target.closest("[data-rcust]"); if (r) openCustomer(r.dataset.rcust); });

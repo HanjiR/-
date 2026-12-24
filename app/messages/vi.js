@@ -792,6 +792,8 @@ window.HH86_MESSAGES = {
   "late.mxUnknown": "Chưa rõ khoản {cat} {amount} đã được thêm hay chưa (mất kết nối hoặc máy chủ không trả lời kịp). Xem danh sách chi phí của tháng đó trước khi thêm lại.",
   "late.mxFailed": "Chưa thêm được khoản {cat} {amount}: {reason}",
   "late.who": "Khách {name}:",
+  "late.whoRecon": "Đối chiếu tiền · {name}:",
+  "late.whoSet": "Cài đặt · {name}:",
   "late.seen": "Đã xem",
   "late.payDone": "Đã ghi khoản trả {amount}.",
   "late.duseDone": "Đã trừ cọc {amount} vào nợ.",
