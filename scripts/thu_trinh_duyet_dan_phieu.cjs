@@ -166,6 +166,11 @@ const doiKhach = async (pg, id) => { await pg.click("#pick-customer"); await pg.
       await dan(pg, dongPhieu("Hàng: SP01 | 1 kg"), false); ok(`${R}: dán lại thì hỏi rõ là đơn trước chưa rõ kết quả`, /chưa rõ kết quả.*hai đơn/.test(await chu(pg, "#phieu-ask")), await chu(pg, "#phieu-ask")); await pg.click("#phieu-no"); await pg.close(); }
     const may = mayLuu(), pg = await moNhap(browser, 1440, 900, { nut: async (bang, pt, than, q) => bang === "orders" && pt === "POST" ? { status: 400, json: { code: "P0001", message: "HH86_MAU" } } : may.nut(bang, pt, than, q) }); await dan(pg, dongPhieu("Hàng: SP01 | 1 kg")); await pg.click("#save-order"); await pg.waitForTimeout(900); ok("L5: máy chủ từ chối rõ, chưa ghi gì: vẫn ghi chưa lưu, lưu lại được", /chưa lưu/.test(await chu(pg, "#phieu-result")) && await pg.isEnabled("#save-order"), await chu(pg, "#phieu-result")); await pg.close();
   });
+  thu("L6 ẩn rồi lệch mới", async () => {   // lỗi 6
+    for (const [w, h] of [[1440, 900], [390, 844]]) { const pg = await moNhap(browser, w, h, { truoc: giaRieng }), an = () => pg.click('[data-ph="hide"]'), thay = () => pg.isVisible("#phieu-result"), R = `L6 ${w}`; await dan(pg, "Khách: KH-0001\nHàng: SP01 | 1 kg\nThu thêm: 0%\nTổng tiền: 100.000"); ok(`${R}: ban đầu khớp`, /Khớp với phiếu: Tổng tiền/.test(await chu(pg, "#phieu-result"))); await an(); ok(`${R}: ẩn được`, !await thay());
+      await doiKhach(pg, "c2"); ok(`${R}: đổi khách làm tổng lệch thì hiện lại, nhắc cả cạnh nút Lưu`, await thay() && /trong phiếu là 100\.000.*đang tính 130\.000/.test(await chu(pg, "#phieu-result")) && await pg.isVisible("#phieu-left"), await chu(pg, "#phieu-result")); await an(); await pg.fill("#delivery-place", "Chỗ khác"); await pg.click('[data-step="0"][data-d="0.5"]'); ok(`${R}: ẩn lệch cũ, lệch thành số khác thì hiện lại`, await thay()); await an();
+      await pg.click('#delivered-now'); ok(`${R}: đổi thứ không gây lệch mới thì vẫn ẩn`, !await thay() && !await pg.isVisible("#phieu-left")); await pg.close(); }
+  });
   const chay = viec.slice(), CHI = process.env.HH86_MUC;
   await Promise.all([0, 1, 2].map(async () => { for (let v; (v = chay.shift());) { if (CHI && !v[0].includes(CHI)) continue; try { await v[1](); } catch (e) { ok(v[0] + ": chạy hết bài", false, String(e.message).slice(0, 300)); } } }));
   await browser.close(); may.close();

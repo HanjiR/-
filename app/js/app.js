@@ -4883,13 +4883,16 @@
   function renderPhieu(tt) {
     const box = $("phieu-result"), o = state.order, p = o && o.phieu;
     let html = "", left = 0;
-    if (p && !p.hidden) {
+    if (p) {
       const issues = p.issues.filter(x => !(x.kind === "customer" && o.customerId)), cmp = [];
       if (p.due && o.customerId) cmp.push([p.due === tt.due, t("phieu.due"), fmtDate(p.due), tt.due ? fmtDate(tt.due) : t("common.na")]);
       if (p.total !== undefined) cmp.push([p.total === tt.total, t("phieu.total"), money(p.total), money(tt.total)]);
       const off = cmp.filter(x => !x[0]), same = cmp.filter(x => x[0]);
       const free = o.customerId ? o.lines.filter(l => l.qty > 0 && l.source === "none").map(l => productOf(l.sku).name) : [];   // phiếu không ghi giá, app cũng chưa có
       left = issues.length + off.length + free.length;
+      // "Đã xem, ẩn đi" chỉ ẩn những điều đang hiện (p.seen). Đơn đổi mà có điều mới cần xem thì hiện lại (Codex 5c95a8b..438455e lỗi 6).
+      p.now = [...issues.map(x => x.line + "|" + x.why), ...off.map(x => x.slice(1).join("|")), ...free];
+      if (p.seen) { if (p.now.some(x => !p.seen.includes(x))) p.seen = null; else p.seen = p.now; }
       // Đơn đã gửi mà chưa rõ kết quả (o.locked): không được nói "chưa lưu" hay bảo bấm Lưu đơn (Codex 5c95a8b..438455e lỗi 5).
       html = `<p><b>${esc(t(o.locked ? "phieu.doneSent" : "phieu.done", { n: p.n }))}</b> ${esc(t(o.locked ? "phieu.checkSent" : "phieu.check"))}</p>
         ${issues.length ? `<p><b>${esc(t("phieu.left", { n: issues.length }))}</b></p><ul class="ph-bad">${issues.map(phIssueHtml).join("")}</ul>` : ""}
@@ -4902,6 +4905,7 @@
         ${p.notes.length ? `<p class="small">${esc(t("phieu.note", { note: p.notes.join(" / ") }))}</p>` : ""}
         ${p.missing.length ? `<p class="small">${esc(t("phieu.missing", { what: p.missing.map(k => t("phieu.m." + k)).join(", ") }))}</p>` : ""}
         <button type="button" class="link" data-ph="hide">${t("phieu.hide")}</button>`;
+      if (p.seen) { html = ""; left = 0; }
     }
     box.className = left ? "warning" : "notice"; box.hidden = !html;
     if (ph.html !== html) { ph.html = html; box.innerHTML = html; }   // số không đổi thì không vẽ lại (giữ con trỏ, máy đọc màn hình không đọc lặp)
@@ -6245,7 +6249,7 @@
     $("phieu-result").addEventListener("click", e => {
       const b = e.target.closest("[data-ph]"); if (!b) return;
       if (b.dataset.ph === "pick") return openPicker();
-      state.order.phieu.hidden = true; renderTotals();
+      state.order.phieu.seen = state.order.phieu.now; renderTotals();
     });
     $("phieu-left").addEventListener("click", () => { window.scrollTo(0, 0); $("phieu-result").focus({ preventScroll: true }); });
     $("logout").addEventListener("click", logout);
