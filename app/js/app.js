@@ -97,7 +97,7 @@
   const ONE_RPC = ["rpc:hh86_ghi_tra_hang", "rpc:hh86_ghi_huy_giao", "rpc:hh86_ghi_no_dau_ky", "rpc:hh86_bo_no_dau_ky",
     "rpc:hh86_ncc_them", "rpc:hh86_ncc_dau_ky", "rpc:hh86_ncc_ghi", "rpc:hh86_ncc_bo", "rpc:hh86_ncc_gia"];
   function wantsOne(q, table) {
-    if (ONE_RPC.includes(table)) return true;
+    if (ONE_RPC.includes(table) || /^rpc:hh86_kho_/.test(table || "")) return true;   // mọi hàm ghi kho trả một đối tượng
     try { const h = q && q.headers, a = h ? (typeof h.get === "function" ? h.get("Accept") : (h.Accept || h.accept)) : ""; return /pgrst\.object/.test(a || ""); } catch (_) { return false; }
   }
   async function mustW(promise, need) {
@@ -181,6 +181,7 @@
     if (el.id === "mx-amount") return [mx.form, el.id];
     if (el.id === "od-amount") return [od.form, el.id];
     if (el.id === "nc-amount") return [nc.form, el.id];
+    if (el.closest("#kho-body")) return [kho.owner(), el.id];
     return [null, ""];
   }
   const heldText = (owner, key) => (owner && (badText.get(owner) || {})[key]) || "";
@@ -593,7 +594,8 @@
     $("screen-history").hidden = screen !== "history";
     $("screen-opening").hidden = screen !== "opening";
     $("screen-ncc").hidden = screen !== "ncc";
-    const tab = screen === "recon" || screen === "settings" || screen === "monthly" || screen === "history" || screen === "opening" || screen === "ncc" ? "report" : screen;
+    $("screen-kho").hidden = screen !== "kho";
+    const tab = screen === "recon" || screen === "settings" || screen === "monthly" || screen === "history" || screen === "opening" || screen === "ncc" || screen === "kho" ? "report" : screen;
     document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.screen === tab));
     if (screen === "today") renderToday();
     if (["today", "customers", "report", "recon"].includes(screen)) odCheckWait(null, true);
@@ -603,6 +605,7 @@
     if (screen === "history") openHistory();
     if (screen === "opening") openOpening();
     if (screen === "ncc") openNcc();
+    if (screen === "kho") kho.open();
     if (screen === "order") renderOrder();
     if (screen === "report") renderReport();
     window.scrollTo(0, 0);
@@ -744,7 +747,7 @@
   const older = (slot, w) => !!w && (redone(w) || !!(slot.notice && slot.by && (slot.by.w ? slot.by.w.no : slot.by.no) > w.no));
   function renderLate() {
     $("late").hidden = !lateList.length;
-    $("late").innerHTML = lateList.map((x, i) => `<div class="late-row"><p>${pastOnly(x.w) ? "" : `<span class="late-at">${esc(x.at)}</span> `}<b>${esc(t(x.w && x.w.recon ? "late.whoRecon" : x.w && x.w.ncc ? "late.whoNcc" : "late.who", { name: x.name }))}</b> ${esc(sentText(x.w, x.msg))}</p>
+    $("late").innerHTML = lateList.map((x, i) => `<div class="late-row"><p>${pastOnly(x.w) ? "" : `<span class="late-at">${esc(x.at)}</span> `}<b>${esc(t(x.w && x.w.recon ? "late.whoRecon" : x.w && x.w.ncc ? "late.whoNcc" : x.w && x.w.kho ? "late.whoKho" : "late.who", { name: x.name }))}</b> ${esc(sentText(x.w, x.msg))}</p>
       <button type="button" class="secondary" data-late="${i}">${esc(t("late.seen"))}</button></div>`).join("");
   }
   // QUY TẮC (Codex 0ce183f..3f8d9da lỗi 2): thanh này ở lại tới khi bấm "Đã xem" và không vẽ lại theo số mới, nên KHÔNG BAO GIỜ nêu số nợ, tiền
@@ -5011,6 +5014,7 @@
     const nBad = mismatchList().length;
     $("report-tools").innerHTML = (canRecon() ? `<button type="button" class="secondary" data-go="recon">${t("recon.open")}${nBad ? ` <span class="count bad">${nBad}</span>` : ""}</button>` : "")
       + (canSeeCost() ? `<button type="button" class="secondary" data-go="monthly">${t("mx.open")}</button><button type="button" class="secondary" data-go="history">${t("hist.open")}</button><button type="button" class="secondary" data-go="ncc">${t("ncc.open")}</button>` : "")
+      + (canStock() ? `<button type="button" class="secondary" data-go="kho">${t("kho.open")}</button>` : "")
       + (isOwner() ? `<button type="button" class="secondary" data-go="opening">${t("od.open")}</button><button type="button" class="secondary" data-go="settings">${t("settings.open")}</button>` : "");
     $("report-tools").hidden = !$("report-tools").innerHTML;
     $("report-periods").innerHTML = ["day", "week", "month", "quarter", "year", "range"].map(p =>
@@ -5102,7 +5106,7 @@
   const HIST_TABLES = ["orders", "order_lines", "order_adjustments", "delivery_reversals", "payments", "payment_allocations", "receivables", "credit_releases",
     "deposit_uses", "refunds", "return_shippings", "returned_goods", "customers", "contacts", "promises", "balance_checks", "cash_checks", "products",
     "group_prices", "customer_groups", "product_costs", "order_line_costs", "order_expenses", "expense_categories", "monthly_expenses", "month_closes",
-    "settings", "profiles", "roles", "backup_log", "suppliers", "supplier_moves", "supplier_items"];
+    "settings", "profiles", "roles", "backup_log", "suppliers", "supplier_moves", "supplier_items", "stock_products", "stock_lots", "stock_lot_costs", "stock_moves", "stock_reviews"];
   // ---------- Nợ đầu kỳ (chủ DUYỆT bản gọn 21/12/2026): chỉ chủ thấy và dùng ----------
   // Mỗi khoản: khách, số tiền (số nguyên đồng), ngày phát sinh, hạn trả, nguồn bằng chứng (sao kê / Zalo / phiếu giao) và ghi chú
   // bằng chứng. Thiếu nguồn hoặc ghi chú thì không lưu (máy chủ cũng từ chối). Khoản chưa có bằng chứng thì không nhập, giữ ở Sheet.
@@ -5767,6 +5771,13 @@
     if (k === "amount" && $("nc-over")) $("nc-over").textContent = nccOverText(nccOf(nc.sel), f.amount);
   }
 
+  // ---------- Bước 3 (chủ DUYỆT 22/12/2026, docs/kho-thanh-pham.md): Kho. Cả màn nằm ở js/kho.js; ở đây chỉ nối. ----------
+  const canStock = () => !!me && ["owner", "accountant", "sales"].includes(me.role);
+  const kho = window.HH86Kho && window.HH86Kho({ $, t, esc, money, fmtDate, tsText, who: mxWho, unit: unitText, product: productOf, ready: () => !!D, today: () => D.today, screen: () => state.screen, show,
+    owner: isOwner, canCost: canSeeCost, canStock, must, rpcAll, rpc: (fn, x) => sb.rpc(fn, x), incomplete: n => new Incomplete(n), StaleSession, reason, errCodeOf, keepFocus, moneyField, moneyStop, newId: newReqId,
+    pend: () => pend.kho, pendClear: () => pendClear("kho"), pendSend, sent, ended, tellLate });
+  if (kho) PEND.kho = { run: kho.run, close: kho.close };
+
   const hs = { from: null, to: null, table: "", actor: "", rows: null, loading: false, error: "", open: null };
   const has = key => M[key] !== undefined;
   const histTable = n => has("hist.table." + n) ? t("hist.table." + n) : n;
@@ -6151,6 +6162,10 @@
     $("ncc-body").addEventListener("click", onNccClick);
     $("ncc-body").addEventListener("input", onNccInput);
     $("ncc-body").addEventListener("change", onNccInput);
+    $("kho-back").addEventListener("click", () => show("report"));
+    $("kho-body").addEventListener("click", kho.click);
+    $("kho-body").addEventListener("input", kho.input);
+    $("kho-body").addEventListener("change", kho.input);
     $("opening-body").addEventListener("click", onOpeningClick);
     $("opening-body").addEventListener("input", onOpeningInput);
     $("opening-body").addEventListener("change", onOpeningInput);
@@ -6346,7 +6361,7 @@
   async function init() {
     M = window.HH86_MESSAGES || {};
     const cfg = window.HH86_CONFIG;
-    if (!window.HH86_MESSAGES || !L || !window.supabase) {
+    if (!window.HH86_MESSAGES || !L || !kho || !window.supabase) {
       $("boot").hidden = true;
       $("load-error").textContent = M["app.loadError"] || "⚠";
       $("load-error").hidden = false;
@@ -6355,7 +6370,7 @@
     // Codex 5ebca6e mục 2: trang chính, app.js, logic.js, vi.js phải cùng một bản đóng gói. Lẫn bản thì không chạy (không tính gì),
     // nhờ Service Worker cập nhật rồi tải lại trang một lần; vẫn lẫn thì báo rõ.
     const meta = document.querySelector('meta[name="hh86-build"]');
-    const builds = [L.BUILD, window.HH86_MESSAGES_BUILD, meta && meta.getAttribute("content")];
+    const builds = [L.BUILD, window.HH86_MESSAGES_BUILD, window.HH86Kho.BUILD, window.HH86_MESSAGES_KHO_BUILD, meta && meta.getAttribute("content")];
     if (builds.some(b => b !== BUILD)) {
       $("boot").hidden = true;
       $("load-error").textContent = M["app.mixedVersion"] || M["app.loadError"] || "⚠";

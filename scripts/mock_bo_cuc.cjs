@@ -109,4 +109,4 @@ async function mo(browser, cong, w, h, tuy = {}) {
   await pg.waitForSelector("#app-shell:not([hidden])", { timeout: 15000 });
   pg.setDefaultTimeout(6000); pg.loi = loi; pg.T = T; return pg;
 }
-module.exports = { taoMay, mo, ghiThu, today, ad, U };
+module.exports = { taoMay, mo, ghiThu, today, ad, U, taoDuLieu, RPC };

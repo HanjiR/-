@@ -1,6 +1,6 @@
 # Kho thành phẩm: thiết kế (chủ DUYỆT 22/12/2026)
 
-Bước 1 và 2 đã viết và thử trên máy chủ tạm, **chưa chạy lên bản thử hay bản chính**. Chưa có màn hình (bước 3 trở đi chưa làm). Số trong ví dụ là số giả.
+Bước 1, 2 và màn Kho (bước 3, 24/12/2026) đã viết và thử trên máy chủ tạm, **chưa chạy lên bản thử hay bản chính**. Bước 4 trở đi chưa làm. Số trong ví dụ là số giả.
 
 ## 1. Thêm gì, và vì sao không đụng tiền, công nợ
 
@@ -130,3 +130,24 @@ Mỗi bước dừng cho anh kiểm, chỉ dùng dữ liệu giả trên máy ch
 - **Đơn giao nhầm sản phẩm rồi hủy vì giao không thành:** ô "Hàng hoàn về" chỉ ghi được sản phẩm gốc của dòng, nên app hỏi cùng câu trên cho sản phẩm giao nhầm, kể cả khi chưa đếm kho lần nào.
 - **Dòng kho do đơn sinh ra thì sửa ở đơn**, không bỏ được ở kho.
 - **Tốc độ:** đo trên máy chủ tạm, đơn 5 sản phẩm đều bật kho, mỗi sản phẩm đã có hơn 4.000 dòng cũ: bấm Đã giao chậm thêm khoảng 0,02 đến 0,03 giây. Sản phẩm chưa bật kho: không chậm đáng kể.
+
+## Bước 3: những điểm rõ thêm so với thiết kế
+
+Viết ngày 24/12/2026, chờ soát. Chưa triển khai.
+
+- **Tệp:** `app/js/kho.js`, `app/kho.css`, `app/messages/kho.vi.js`, migration `20261224300000_kho_xem.sql` (hai hàm chỉ đọc, không thêm bảng). Nhánh giao diện đã gộp vào nhánh này ở N3, nên đã nối vài dòng vào `app.js` và `index.html`.
+- **Chỗ mở:** Báo cáo → Kho, cạnh nút Nhà cung cấp. Chủ thấy hết; kế toán thấy hết nhưng không có nút ghi; bán hàng chỉ thấy số tồn; marketing không có nút.
+- **"Khách đã đặt"** đếm đơn đã xác nhận mà chưa bấm giao, kể cả đơn hẹn ngày sau. Không đếm đơn nháp.
+- **Nhắc trước khi đếm:** đơn đến ngày giao, quá ngày, hoặc chưa ghi ngày, mà có sản phẩm sắp đếm. Áp dụng cả lúc Kiểm đếm và lúc Thêm sản phẩm. Trong lúc đếm mà có thêm đơn như vậy thì nhắc lại.
+- **Kiểm đếm:** để trống là chưa đếm; hết sạch thì gõ 0. Có người ghi kho giữa chừng thì không lưu số nào, hiện số mới, giữ các số đã gõ để xem lại.
+- **Cần xem lại kho:** "Có" cần bấm xác nhận thêm một lần vì không đổi lại được. "Không" lưu ngay, sau này đổi sang "Có" được. "Chưa rõ" không ghi gì.
+- **Số lượng:** số lẻ dùng dấu phẩy. "1.250" bị từ chối vì không rõ là 1.250 hay 1,25.
+- **Mất mạng lúc Lưu:** ô khóa, chỉ gửi lại y nguyên hoặc đóng; gửi lại không ghi thêm dòng.
+- **Bản bấm thử:** `node prototype/kho/dong_goi.cjs` ra một tệp HTML, là app thật với máy chủ giả trong trang.
+
+**Chưa làm, vì thiết kế chưa ghi rõ là đã duyệt (chờ chủ chọn):**
+
+1. Nút **Giao thẳng từ xưởng** đặt ở đâu. Hàm máy chủ đã có, nhưng nút này chuyển đơn sang Đã giao, tạo nợ khách.
+2. **Giá vốn theo lô cạnh giá vốn trên đơn** (chặng A): hiện ở hồ sơ đơn hay ở báo cáo kho.
+3. **Bán hàng** có được xem thêm "Khách đã đặt" và "Còn bán được" không. Hiện giữ đúng chữ đã duyệt: chỉ số tồn.
+4. **Kho** có cần tab riêng ở thanh dưới không. Hiện nằm trong Báo cáo.

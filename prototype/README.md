@@ -13,3 +13,7 @@ Hoặc mở cửa sổ dòng lệnh trong thư mục `prototype`, chạy lệnh 
 ```bash
 python3 -m http.server 8765
 ```
+
+# Bản bấm thử màn Kho (24/12/2026)
+
+`node prototype/kho/dong_goi.cjs` tạo `dist/kho-bam-thu.html`: một tệp, mở là chạy, dữ liệu giả, không lưu gì, không gọi mạng. App là mã thật ở `app/`; chỉ máy chủ là giả.
