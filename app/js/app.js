@@ -710,11 +710,12 @@
       colorBusy.delete(id); drawColors();
     } catch (er) {
       if (er instanceof StaleSession || ep !== epoch) return;
-      colorBusy.delete(id); drawColors();
+      if (!unsure(er)) { colorBusy.delete(id); drawColors(); }
       const msg = unsure(er) ? t("write.unknown") : t("color.failed", { name, reason: reason(er) });
       ended(w, writeStatusOf(er));
       if (from === "customers") tellToday(id, (unsure(er) ? t("late.who", { name }) + " " : "") + msg, { w, late: msg }); else tell(id, msg, { name, w });
-      if (unsure(er)) await softReload(er);
+      // Chưa rõ: màu đang hiện có thể sai, nên khóa nút màu của khách này tới khi đọc lại xong (đọc lại không được thì cũng mở).
+      if (unsure(er)) { try { await softReload(er); } finally { if (ep === epoch) { colorBusy.delete(id); drawColors(); } } }
     }
   }
   // Link Facebook của khách (chủ yêu cầu 24/12/2026): chỉ thành nút khi là địa chỉ https của facebook.com, fb.com, m.me (kể cả tên miền con).
@@ -1683,12 +1684,14 @@
   // Đã rời phiên (đăng xuất, khóa màn, mất phiên) trong lúc tải: màn hình và dữ liệu đã bị xóa, trang sắp tải lại. Trả lời hứa không bao giờ
   // xong, nên mọi việc nối sau reloadAll (.then, await) dừng tại đó, không vẽ vào màn đã xóa (Codex 06f4f03..7b50231 lỗi 7).
   const goneForever = () => new Promise(() => {});
+  // Các bảng được đọc lần lượt, nên một lần ghi xong GIỮA lượt tải có thể không nằm trong bảng đã đọc trước đó; gán D = N lúc đó là đè lại số cũ mà không
+  // ai biết. Vì vậy (Antigravity 910b12d mục 1, 24/12/2026): có lần ghi nào vừa trả lời trong lúc tải (wrote đổi) thì ĐỌC LẠI rồi mới gán.
   function reloadAll(write) {
     const my = ++reloadSeq, ep = epoch;
     if (!D) return goneForever();
     const run = (async () => {
-      let N;
-      try { N = await loadData(); }
+      let N, at;
+      try { do { at = wrote; N = await loadData(); } while (at !== wrote && ep === epoch && my === reloadSeq); }
       catch (er) {
         if (ep !== epoch || er instanceof StaleSession) return goneForever();
         if (my !== reloadSeq) return reloadLatest;
@@ -1875,7 +1878,8 @@
     // Codex 2316084..0785853 lỗi 5: chỉ đòi các cột NOT NULL của bảng contacts (migration phan1_lan_lien_he); cột được phép trống
     // (lời khách, bước tiếp, ngày hẹn…) phải có trong kết quả nhưng null là bình thường, không phải "chưa rõ".
     const saved = await mustW(sb.from("contacts").insert(row).select(CONTACT_COLS).single(), CONTACT_NEED);
-    D.contacts.unshift(saved);
+    // Lượt tải vừa xong có thể đã đọc thấy dòng này trước khi phản hồi về: không thêm lần hai.
+    if (!D.contacts.some(x => x.id === saved.id)) D.contacts.unshift(saved);
     return saved;
   }
   async function remindNow(id, group) {
@@ -5277,7 +5281,7 @@
         status: row.status, owner: me.full_name, debt: 0, debtDue: null, lastBuy: null, orderCount: 0, medianCycle: null,
         manualCycle: null, surchargeBp: row.surcharge_bp, payDays: row.pay_days, usual: null, deliveryPlace: row.delivery_place,
         promised: {}, orders: [], payments: [], credit: 0, kgPerMonth: null, payAfter: null, isNew: true };
-      D.customers.push(c);
+      if (!findCustomer(c.id)) D.customers.push(c);   // lượt tải vừa xong có thể đã đọc thấy khách này
       renderCustomers();
       if (still()) selectCustomerForOrder(c.id); else tellLate(c.id, t("late.customerAdded"), c.name);
     } catch (er) {
