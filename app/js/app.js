@@ -472,7 +472,7 @@
       tbl("customer_groups", "code, name, default_cycle_days, default_pay_days, is_active", { order: ["name"] }),
       tbl("products", "sku, name, slip_name, base_unit, is_active"),
       tbl("group_prices", "id, group_code, sku, price, effective_from"),
-      tbl("customers", "id, code, name, group_code, owner_id, status, phone, area, delivery_place, manual_cycle_days, pay_days, surcharge_bp"),
+      tbl("customers", "id, code, name, group_code, owner_id, status, phone, other_contact, area, note, delivery_place, manual_cycle_days, pay_days, surcharge_bp"),
       tbl("promises", "id, customer_id, kind, sku, promised_price, promised_on, status, created_at", { where: q => q.eq("kind", "price").eq("status", "open") }),
       tbl("orders", "id, order_no, customer_id, status, delivery_on, delivery_place, delivered_at, delivered_by, shipping_payer, shipping_cost, surcharge_bp, goods_total, surcharge_total, grand_total, discount_total, cancel_requested_at, cancel_requested_by, cancel_reason, cancel_reason_code, cancel_kind, cancelled_at, cancelled_by, proposed_surcharge_bp, profit_approved_at, profit_approved_by, created_by, created_at, ordered_on, delivery_date_reason"),
       tbl("order_lines", "id, order_id, sku, unit, qty_ordered, unit_price, line_amount, removed_at, price_source, created_at", { order: ["created_at"] }),
@@ -521,6 +521,9 @@
     Object.assign(settings, { min_margin_per_kg: null, refund_approval_threshold: null, revenue_threshold: null }, secret || {});
     const N = L.buildModel({ settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles, payments, allocations, credits, adjustments, releases, reversals, refunds,
       productCosts, lineCosts, expenses, shippings, feeLinks, returned, damageLinks, rgCosts }, today);
+    // Liên hệ khác (link Facebook), ghi chú của khách: chỉ để hiện và sửa, không dùng để tính (24/12/2026).
+    const info = Object.fromEntries(customers.map(x => [x.id, x]));
+    N.customers.forEach(c => { c.other = info[c.id].other_contact || ""; c.note = info[c.id].note || ""; });
     N.shippings = shippings;
     N.longAgoPct = settings.long_ago_factor_pct;
     N.hideDays = settings.hide_days;
@@ -669,6 +672,91 @@
     $("customer-list").innerHTML = parts.map(([k, xs, html]) => (finding ? `<li class="cu-sect" data-csect="${k}"><b>${esc(t("customers.tab." + k))}</b> <span class="count">${xs.length}</span></li>` : "") + html(xs)).join("");
     markSheet();
   }
+  // Link Facebook của khách (chủ yêu cầu 24/12/2026): chỉ thành nút khi là địa chỉ https của facebook.com, fb.com, m.me (kể cả tên miền con).
+  // Chữ khác hiện nguyên dạng chữ, không bấm được. Mở tab mới, không gửi kèm địa chỉ trang đang xem.
+  function fbUrl(s) {
+    const x = String(s || "").trim();
+    if (!/^https:\/\//i.test(x) || /[\s\\]/.test(x)) return "";
+    try {
+      const u = new URL(x);
+      return u.protocol === "https:" && !u.username && !u.password && !u.port && /(^|\.)(facebook\.com|fb\.com|m\.me)$/.test(u.hostname) ? u.href : "";
+    } catch (_) { return ""; }
+  }
+  // Dán thiếu "https://" (facebook.com/…, http://…) thì thêm giúp; không ra link Facebook thì giữ nguyên chữ đã gõ.
+  function fbFix(s) {
+    const x = String(s || "").trim(), y = "https://" + x.replace(/^http:\/\//i, "");
+    return !fbUrl(x) && fbUrl(y) ? y : x;
+  }
+  const fbLink = (url, name) => `<a class="fb-btn" href="${esc(url)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" aria-label="${esc(t("fb.aria", { name }))}">${t("fb.open")}</a>`;
+  const fbBtn = c => { const u = fbUrl(c.other); return u ? fbLink(u, c.name) : ""; };
+  const noteHtml = c => c.note.split(/(\s+)/).map(w => { const m = /^(.*?)([.,;:!?)]*)$/.exec(w), u = m && fbUrl(m[1]); return u ? fbLink(u, c.name) + esc(m[2]) : esc(w); }).join("");
+  const oneLine = s => String(s || "").replace(/\s+/g, " ").trim();
+  // Trong hồ sơ: khu vực, liên hệ khác (khi không phải link Facebook), ghi chú đủ chữ, nút sửa. Máy chủ chỉ cho chủ và bán hàng sửa các ô này.
+  const canEditInfo = () => !!me && (me.role === "owner" || me.role === "sales");
+  function infoBlock(c) {
+    const plain = c.other && !fbUrl(c.other) ? c.other : "", any = c.area || c.other || c.note;
+    if (!any && !canEditInfo()) return "";
+    return `<div class="cinfo">${c.area ? `<div class="small"><span class="muted">${t("cinfo.area")}:</span> ${esc(c.area)}</div>` : ""}${
+      plain ? `<div class="small"><span class="muted">${t("cinfo.otherLabel")}:</span> ${esc(plain)}</div>` : ""}${
+      c.note ? `<div class="small"><span class="muted">${t("cinfo.note")}:</span><div class="cinfo-note">${noteHtml(c)}</div></div>` : ""}${
+      canEditInfo() ? `<button type="button" class="link" data-cinfo>${t(any ? "cinfo.edit" : "cinfo.add")}</button>` : ""}</div>`;
+  }
+  const INFO = [["other_contact", "cinfo-other", "other", "cinfo.other"], ["area", "cinfo-area", "area", "cinfo.area"], ["note", "cinfo-note", "note", "cinfo.note"]];
+  const infoState = { base: {}, shown: {} };   // base: giá trị máy chủ lúc mở ô (để biết nơi khác vừa sửa); shown: chữ trong ô lúc mở (để chỉ gửi ô đã đổi)
+  const infoHint = () => { const v = $("cinfo-other").value.trim(); $("cinfo-hint").hidden = !v || !!fbUrl(fbFix(v)); };
+  function openInfo(id) {
+    const c = findCustomer(id);
+    $("cinfo").dataset.id = id; $("cinfo").dataset.no = String(++boxSeq);
+    $("cinfo-name").textContent = c.name;
+    INFO.forEach(([col, el, k]) => { $(el).value = c[k] || ""; infoState.base[col] = c[k] || ""; infoState.shown[col] = $(el).value; });
+    infoHint();
+    $("cinfo-error").hidden = true; $("cinfo-save").disabled = false; $("cinfo-save").textContent = t("contact.save");
+    $("cinfo").hidden = false;
+  }
+  async function submitInfo(e) {
+    e.preventDefault();
+    const id = $("cinfo").dataset.id, no = $("cinfo").dataset.no, name = nameOf(id), still = () => boxStill("cinfo", no);
+    const chg = INFO.filter(([col, el]) => $(el).value !== infoState.shown[col]);
+    if (!chg.length) { $("cinfo").hidden = true; return; }
+    const row = Object.fromEntries(chg.map(([col, el]) => [col, (col === "other_contact" ? fbFix($(el).value) : $(el).value.trim()) || null]));
+    const unlock = msg => { $("cinfo-error").textContent = msg; $("cinfo-error").hidden = false; $("cinfo-save").disabled = false; $("cinfo-save").textContent = t("contact.save"); };
+    $("cinfo-error").hidden = true; $("cinfo-save").disabled = true; $("cinfo-save").textContent = t("contact.saving");
+    const w = sent("tt:" + id, "");
+    const done = saved => {
+      const c = findCustomer(id);
+      if (c) INFO.forEach(([col, , k]) => { c[k] = saved[col] || ""; });
+      if (still()) $("cinfo").hidden = true;
+      if (ended(w, "ok")) tell(id, t("cinfo.saved"), { name, w });
+      renderCustomers();
+    };
+    let cur;
+    try { cur = await must(sb.from("customers").select("id, other_contact, area, note").eq("id", id).single()); }
+    catch (er) {   // mới chỉ đọc, chưa gửi lần ghi nào: chắc chắn chưa lưu
+      if (er instanceof StaleSession) return;
+      const msg = t("cinfo.readFailed", { reason: reason(er) });
+      ended(w, "failed"); if (still()) unlock(msg); else tellLate(id, msg, name, w);
+      return;
+    }
+    if (chg.every(([col]) => (cur[col] || "") === (row[col] || ""))) return done(cur);   // lần trước chưa rõ, thật ra đã lưu
+    const moved = chg.filter(([col]) => (cur[col] || "") !== infoState.base[col]);
+    if (still() && moved.length) {
+      const msg = moved.map(([col, , , key]) => t("cinfo.moved", { field: t(key), now: cur[col] || t("cinfo.empty") })).join(" ");
+      moved.forEach(([col]) => { infoState.base[col] = cur[col] || ""; });
+      ended(w, "failed"); unlock(msg);
+      return;
+    }
+    // Đã đóng ô trong lúc còn đọc: chưa gửi gì, coi như bỏ lần sửa này.
+    if (!still()) { ended(w, "failed"); return; }
+    try {
+      done(await mustW(sb.from("customers").update(row).eq("id", id).select("id, other_contact, area, note").single(), ["id", "other_contact?", "area?", "note?"]));
+    } catch (er) {
+      if (er instanceof StaleSession) return;
+      const msg = failText("contact.failed", er);
+      ended(w, writeStatusOf(er));
+      if (still()) unlock(msg); else tellLate(id, msg, name, w);
+      if (unsure(er)) await softReload(er);
+    }
+  }
   const colHead = (key, cls) => `<span class="${cls || ""}">${t(key)}</span>`;
   // Tiềm năng: chỉ những gì cần để gọi. Đến hẹn gọi trước, rồi chưa gọi lần nào, rồi hẹn ngày sau, rồi đã gọi lâu nhất; báo không mua, đã ngừng ở cuối.
   function leadHtml(list) {
@@ -682,13 +770,15 @@
     return head + rows.map(({ c, ci, cb, off, due }) => {
       const tel = c.phone ? `<a href="tel:${esc(L.digits(c.phone))}" class="lead-tel">${esc(c.phone)}</a>` : `<span class="muted">${t("today.noPhone")}</span>`;
       const last = ci.last ? fmtDate(ci.lastDate) : t("lead.never"), mark = off ? `<span class="badge longAgo">${t(ci.lost ? "contact.outcome.lost" : "lead.stopped")}</span>` : due ? `<span class="badge dueSoon">${t("lead.due")}</span>` : "";
+      const fb = fbBtn(c), note = c.note ? `<span class="lead-note">${esc(oneLine(c.note))}</span>` : "", area = c.area ? " · " + esc(c.area) : "";   // ghi chú một dòng; bấm vào khách để xem hết
       const btns = `${can ? `<button type="button" class="secondary" data-lresp>${t("lead.respond")}</button><button type="button" class="secondary" data-lsched>${t("lead.schedule")}</button>` : ""}<button type="button" class="secondary" data-lorder>${t("lead.order")}</button>`;
       if (wide) return `<li class="card" data-id="${esc(c.id)}" data-lead tabindex="0"><div class="cells lead">
-        <span class="nm"><b>${esc(c.name)}</b><small>${esc(c.code)}</small> ${mark}</span><span class="c-extra">${esc(groupOf(c).name)}</span><span>${tel}</span>
+        <span class="nm"><b>${esc(c.name)}</b><small>${esc(c.code)}${area}</small> ${mark}${note}</span><span class="c-extra">${esc(groupOf(c).name)}</span><span>${tel}${fb}</span>
         <span class="c-extra${ci.last ? "" : " muted"}">${last}</span><span class="c-extra">${cb ? fmtDate(cb) : ""}</span><span class="lead-act">${btns}</span></div></li>`;
       return `<li class="card" data-id="${esc(c.id)}" data-lead tabindex="0">
         <div class="card-top"><span class="card-name">${esc(c.name)}</span>${mark}</div>
-        <div class="card-sub">${esc(groupOf(c).name)} · ${tel}</div>
+        <div class="card-sub lead-who"><span>${esc(groupOf(c).name)}${area}</span><span class="lead-reach">${tel}${fb}</span></div>
+        ${note}
         <div class="card-sub lead-when"><span>${ci.last ? t("lead.last") + ": " + last : last}</span>${cb ? `<span>${t("lead.callback")}: <b>${fmtDate(cb)}</b></span>` : ""}</div>
         <div class="lead-act">${c.phone ? `<a class="btn-call" href="tel:${esc(L.digits(c.phone))}">${t("today.call")}</a>` : ""}${btns}</div></li>`;
     }).join("");
@@ -1022,9 +1112,10 @@
     const na = t("common.na"), lead = isLead(c);   // khách chưa mua: bỏ các dòng về mua hàng, chưa có gì để hiện
     $("sheet-body").innerHTML = `
       <div class="sheet-head"><strong>${esc(c.name)}</strong><button type="button" class="link" data-close>${t("customers.close")}</button></div>
-      <div class="card-sub">${esc(c.code)} · ${esc(groupOf(c).name)} · ${c.phone ? `<a href="tel:${esc(L.digits(c.phone))}">${esc(c.phone)}</a>` : lead ? t("today.noPhone") : na}</div>
+      <div class="card-sub">${esc(c.code)} · ${esc(groupOf(c).name)} · ${c.phone ? `<a href="tel:${esc(L.digits(c.phone))}">${esc(c.phone)}</a>` : lead ? t("today.noPhone") : na}${fbBtn(c)}</div>
       ${badgeHtml(badgesOf(c, st, lead))}
       ${sheetState.notice ? `<p class="notice" role="status">${esc(sheetState.notice)}</p>` : ""}
+      ${lead ? infoBlock(c) : ""}
       <div class="debt-box">
         <div><div class="small muted">${t("customers.debt")}</div>
           <div class="debt-big">${c.debt > 0 ? `<span class="money debt">${money(c.debt)}</span>` : t("customers.noDebt")}</div>
@@ -1042,6 +1133,7 @@
       </div>
       ${depositList(c)}
       ${balanceCheckBlock(c)}
+      ${lead ? "" : infoBlock(c)}
       <div class="block-title">${t("profile.stats")}</div>
       <dl class="kv">${lead ? "" : `
         <dt>${t("profile.kgPerMonth")}</dt><dd>${c.kgPerMonth === null ? na : t("profile.kgPerMonthValue", { n: nf.format(c.kgPerMonth) })}</dd>
@@ -6355,6 +6447,7 @@
       if (e.target.closest("[data-tlmore]")) { sheetState.tlShown = (sheetState.tlShown || TL_STEP) + TL_STEP; renderSheet(); return; }
       const chk = e.target.closest("[data-od-check]");
       if (chk) { if (!chk.disabled) odCheckWait(chk.dataset.odCheck, false); return; }
+      if (e.target.closest("[data-cinfo]")) { openInfo(c.id); return; }
       const pay = e.target.closest("[data-pay]");
       if (pay) { openPay(pay.dataset.pay, "pay"); return; }
       const depo = e.target.closest("[data-deposit]");
@@ -6543,6 +6636,9 @@
     });
     $("csched-form").addEventListener("submit", submitSchedule);
     $("csched-cancel").addEventListener("click", () => { $("csched").hidden = true; });
+    $("cinfo-form").addEventListener("submit", submitInfo);
+    $("cinfo-cancel").addEventListener("click", () => { $("cinfo").hidden = true; });
+    $("cinfo-other").addEventListener("input", infoHint);
     $("cresp-form").addEventListener("submit", submitRespond);
     $("cresp-cancel").addEventListener("click", () => { $("cresp").hidden = true; });
     $("cresp-group").addEventListener("change", fillRespCodes);

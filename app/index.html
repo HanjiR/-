@@ -383,6 +383,23 @@
     </form>
   </div>
 
+  <!-- Link Facebook, khu vực, ghi chú của khách (24/12/2026) -->
+  <div id="cinfo" class="sheet" hidden role="dialog" aria-modal="true">
+    <form class="sheet-body" id="cinfo-form" novalidate>
+      <div class="sheet-head"><strong data-i18n="cinfo.title"></strong></div>
+      <p><span class="muted" data-i18n="contact.customer"></span>: <b id="cinfo-name"></b></p>
+      <label class="field"><span data-i18n="cinfo.other"></span><input id="cinfo-other" type="text" inputmode="url" autocomplete="off" data-i18n-placeholder="cinfo.otherPh"></label>
+      <p id="cinfo-hint" class="muted small" data-i18n="cinfo.notLink" hidden></p>
+      <label class="field"><span data-i18n="cinfo.area"></span><input id="cinfo-area" type="text" autocomplete="off" data-i18n-placeholder="cinfo.areaPh"></label>
+      <label class="field"><span data-i18n="cinfo.note"></span><textarea id="cinfo-note" rows="6" data-i18n-placeholder="cinfo.notePh"></textarea></label>
+      <p id="cinfo-error" class="error small" role="alert" hidden></p>
+      <div class="stack">
+        <button type="submit" class="primary big" id="cinfo-save" data-i18n="contact.save"></button>
+        <button type="button" class="secondary" id="cinfo-cancel" data-i18n="contact.cancel"></button>
+      </div>
+    </form>
+  </div>
+
   <!-- Ghi phản hồi -->
   <div id="cresp" class="sheet" hidden role="dialog" aria-modal="true">
     <form class="sheet-body" id="cresp-form" novalidate>
