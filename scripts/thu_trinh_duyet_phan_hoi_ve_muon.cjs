@@ -6,7 +6,7 @@
 const { chromium } = require("playwright");
 const { taoMay, mo, ghiThu, today, ad } = require("./mock_bo_cuc.cjs");
 const PORT = Number(process.env.HH86_PORT) || 8798;
-const MUC = (process.env.HH86_MUC || "1,2,3,4,5,6,S1,S2,S3,S4,S5,S6,S7,T1,T2,T3,T4,T5,T6,U1,U2,U3").split(",");
+const MUC = (process.env.HH86_MUC || "1,2,3,4,5,6,S1,S2,S3,S4,S5,S6,S7,T1,T2,T3,T4,T5,T6,U1,U2,U3,X2,X3,X6").split(",");
 const kq = {};
 const ok = (ten, dung, them) => { const m = ten.slice(0, 2); kq[m] = kq[m] || [0, 0]; kq[m][dung ? 0 : 1]++;
   if (!dung) console.log("KHÔNG ĐẠT:", ten, them !== undefined ? JSON.stringify(them) : ""); };
@@ -743,6 +743,94 @@ BAI.U3 = async browser => {
     await pg.click('#sheet [data-pay="c1"]'); await pg.fill("#pay-amount", "100000"); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save"); await pg.click("#pay-cancel"); await pg.click('.tab[data-screen="report"]');
     const cuon = async v => { await pg.evaluate(x => window.scrollTo(0, x), v); await pg.waitForTimeout(150); }; await cuon(400); giu.mo(); await pg.waitForTimeout(500); const b = await pg.evaluate(() => window.scrollY); await cuon(0); await cuon(30);
     await pg.click("#late [data-late]"); await pg.waitForTimeout(150); const c = await pg.evaluate(() => window.scrollY); ok("U3 về đầu trang rồi cuộn lại: đóng thanh không làm mất chỗ đang cuộn", b > 400 && c === 30, [b, c]); await pg.close();
+  });
+};
+
+// ========== Codex soát 8083164..a073733 (22/12/2026): X2 lời báo khi chưa rõ, X3 ô khóa hiện đúng số đã gửi, X6 cuộn sau khi thanh hiện ==========
+// X2. MỌI chỗ ghi: phản hồi mất (502, 504, đứt mạng) thì máy chủ có thể đã ghi: phải báo chưa rõ và bảo kiểm lại, không nói "chưa ghi được", "thử lại".
+const mo2 = async (pg, s) => { await pg.click('.tab[data-screen="report"]'); await pg.click(`[data-go="${s}"]`); await pg.waitForTimeout(250); };
+const viecDau = (pg, nut) => pg.locator(`#today-list ${nut}`).first().click();
+const GHI = {
+  "duyệt khoản thu": { bang: "payments", pt: "PATCH", lam: pg => pg.locator("#today-approve [data-approve]").first().click(), ghi: (T, x) => { T.payments.find(p => p.id === "pcho").status = x.status; }, neu: /1\.000\.000/ },
+  "từ chối khoản thu": { bang: "payments", pt: "PATCH", lam: pg => pg.locator("#today-approve [data-reject]").first().click(), ghi: (T, x) => { T.payments.find(p => p.id === "pcho").status = x.status; }, neu: /1\.000\.000/ },
+  "giao từ Hôm nay": { bang: "orders", pt: "PATCH", lam: async pg => { const n = '[data-dcust="c3"] [data-ddeliver]'; await pg.click(n); await pg.click(n); }, ghi: T => { const o = T.orders.find(x => x.id === "o2_0"); o.status = "delivered"; o.delivered_at = new Date().toISOString(); }, neu: /Đơn #\d+/ },
+  "giao từ hồ sơ": { bang: "orders", pt: "PATCH", lam: async pg => { await vaoKhach(pg, "c3"); await VIEC.giao.lam(pg); }, ghi: T => { const o = T.orders.find(x => x.id === "o2_0"); o.status = "delivered"; o.delivered_at = new Date().toISOString(); }, neu: /Đơn #\d+/ },
+  "số dư khớp": { bang: "balance_checks", pt: "POST", lam: async pg => { await vaoKhach(pg, "c1"); await VIEC.khop.lam(pg); } },
+  "số dư lệch": { bang: "balance_checks", pt: "POST", lam: async pg => { await vaoKhach(pg, "c1"); await VIEC.lech.lam(pg); } },
+  "đã nhắc": { bang: "contacts", pt: "POST", mem: true, lam: pg => viecDau(pg, "[data-remind]") },
+  "hẹn ngày": { bang: "contacts", pt: "POST", mem: true, lam: async pg => { await viecDau(pg, "[data-toggle]"); await viecDau(pg, "[data-schedule]"); await pg.click("#csched-save"); } },
+  "phản hồi": { bang: "contacts", pt: "POST", mem: true, lam: async pg => { await viecDau(pg, "[data-toggle]"); await viecDau(pg, "[data-respond]"); await pg.fill("#cresp-said", "Lời khách mẫu"); await pg.click("#cresp-save"); } },
+  "chốt tháng": { bang: "month_closes", pt: "POST", lam: async pg => { await mo2(pg, "monthly"); await pg.locator("[data-mx-month]").first().click(); await pg.waitForTimeout(250); await pg.click("[data-mx-close]"); await pg.click("[data-mx-close]"); } },
+  "đối chiếu tuần": { bang: "cash_checks", pt: "POST", lam: async pg => { await mo2(pg, "recon"); await pg.fill("#rc-transfer", "1000"); await pg.fill("#rc-cash", "0"); await pg.fill("#rc-note", "Lệch mẫu"); await pg.click("#rc-save"); } },
+  "cài đặt": { bang: "settings", pt: "PATCH", lam: async pg => { await mo2(pg, "settings"); await pg.fill("#s-alert", "80"); await pg.fill("#s-threshold", "2500000000"); await pg.click("#set-money button.primary"); } },
+  "ẩn sản phẩm": { bang: "products", pt: "PATCH", lam: async pg => { await mo2(pg, "settings"); await pg.locator("#set-products [data-stoggle]").first().click(); } },
+  "thêm khách": { bang: "customers", pt: "POST", mem: true, lam: async pg => { await pg.click('.tab[data-screen="order"]'); await pg.click("#pick-customer"); await pg.click("#new-customer-open"); await pg.fill("#nc-name", "Khách Mẫu Mới Tinh"); await pg.fill("#nc-phone", "0900111222"); await pg.selectOption("#nc-group", { index: 1 }); await pg.click("#nc-save"); if (!(await pg.locator("#nc-warning").isHidden())) await pg.click("#nc-save"); } },
+};
+const loiBao = async pg => (await pg.evaluate(() => [...document.querySelectorAll(".error, .notice, #late p, #data-error, #today-notice")].filter(e => !e.closest("[hidden]") && e.getClientRects().length).map(e => e.textContent.replace(/\s+/g, " ").trim()).filter(Boolean)));
+const BAO_SAI = /Chưa (ghi|lưu|thêm) được|[Tt]hử lại|Bấm lưu lại/;
+BAI.X2 = async browser => {
+  for (const [w, h] of [[1440, 900], [390, 844]]) for (const ten in GHI) for (const kieu of w < 1200 ? ["504 đã ghi"] : ["504 đã ghi", "502 chưa ghi", "đứt mạng", "mất mạng hẳn", "bị từ chối"]) await thu(`X2 ${w} ${ten} ${kieu}`, async () => {
+    const v = GHI[ten]; let gui = 0; const pg = await mo(browser, PORT, w, h, { nut: (bang, pt, x) => { if (bang === "hh86_so_lieu_thang") return { status: 200, json: {} }; if (bang !== v.bang || pt !== v.pt) return null; gui++;
+      if (kieu === "bị từ chối") return TU_CHOI; if (kieu === "504 đã ghi" && v.ghi) v.ghi(pg.T, x); return { status: kieu === "502 chưa ghi" ? 502 : 504 }; } });
+    if (/mạng/.test(kieu)) await pg.route("https://mock.supabase.co/rest/**", rt => { const u = new URL(rt.request().url()); if (u.pathname.endsWith("/" + v.bang) && rt.request().method() === v.pt) { gui++; return rt.abort(); } return gui && kieu === "mất mạng hẳn" ? rt.abort() : rt.fallback(); });
+    await v.lam(pg); await pg.waitForTimeout(kieu === "mất mạng hẳn" ? 1000 : 700); const d = await loiBao(pg), noi = d.join(" | ");
+    // Mất mạng hẳn: báo ngay, không đợi lượt tải lại (thử lại nhiều giây); tải thua rồi thì lời báo vẫn còn (số cũ ẩn thì lên thanh).
+    let d2 = d; if (kieu === "mất mạng hẳn") { await pg.waitForFunction(m => m || document.body.classList.contains("stale-data"), !!v.mem, { timeout: 25000 }).catch(() => null); await pg.waitForTimeout(v.mem ? 9000 : 400); d2 = await loiBao(pg);
+      ok(`X2 ${w} ${ten} ${kieu}: tải lại thua rồi lời báo vẫn còn`, /Chưa rõ/.test(d2.join(" ")) && !BAO_SAI.test(d2.filter(x => /Chưa rõ/.test(x)).join(" ")), d2); }
+    if (kieu === "bị từ chối") ok(`X2 ${w} ${ten} ${kieu}: vẫn báo chắc chắn là không được, không nói chưa rõ`, gui === 1 && d.length > 0 && !/Chưa rõ/.test(noi) && (ten === "chốt tháng" || /Chưa (ghi|lưu|thêm) được/.test(noi)), [gui, d]);
+    else { ok(`X2 ${w} ${ten} ${kieu}: báo chưa rõ, bảo kiểm lại, không nói chưa ghi hay thử lại`, gui === 1 && /Chưa rõ/.test(noi) && /kiểm tra/i.test(noi) && !BAO_SAI.test(noi), [gui, d]);
+      if (v.neu) ok(`X2 ${w} ${ten} ${kieu}: nêu đúng khoản, đơn nào`, v.neu.test(noi), d);
+      if (kieu === "mất mạng hẳn") ok(`X2 ${w} ${ten} ${kieu}: ${v.mem ? "không ẩn màn đang làm" : "ẩn số cũ"}`, await pg.evaluate(() => document.body.classList.contains("stale-data")) === !v.mem); }
+    ok(`X2 ${w} ${ten} ${kieu}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+  // Đúng ca Codex: duyệt An 100.000 (504, đã ghi), tải lại, duyệt Bình 200.000: lời của An lên thanh, vẫn là chưa rõ.
+  await thu("X2 An rồi Bình", async () => {
+    const dong2 = [["p_an", "c3", 100000], ["p_binh", "c4", 200000]]; let lan = 0; const pg = await mo(browser, PORT, 1440, 900, { truoc: T => { T.payments = T.payments.filter(p => p.id !== "pcho").concat(dong2.map(([id, c, so]) => (
+      { id, customer_id: c, order_id: null, paid_on: today, amount: so, method: "transfer", status: "pending", is_deposit: false, created_at: today + "T01:00:00Z", created_by: "u" }))); },
+      nut: (bang, pt, x) => { if (bang === "payments" && pt === "PATCH") { const i = lan++; pg.T.payments.find(p => p.id === dong2[i][0]).status = x.status; return i ? { status: 200, json: { id: "p_binh" } } : { status: 504 }; } } });
+    const duyet = so => pg.locator("#today-approve .approve-item", { hasText: so }).locator("[data-approve]").click();
+    await duyet("100.000"); await pg.waitForTimeout(600); const con = await pg.locator("#today-approve .approve-item").count(); await duyet("200.000"); await pg.waitForTimeout(600); const d = await dong(pg);
+    ok("X2 An rồi Bình: đã tải lại, khoản của An không còn chờ duyệt", con === 1, con); ok("X2 An rồi Bình: thanh nói khoản 100.000 của An chưa rõ, không nói chưa lưu được", d.length === 1 && d[0].includes(TEN.c3) && /Khoản 100\.000 đ\. Chưa rõ/.test(d[0]) && !BAO_SAI.test(d[0]), d); await pg.close();
+  });
+  // Đối chiếu chưa rõ rồi bấm lại: lời chưa rõ lên thanh, không mất.
+  for (const nut of ["[data-bok]", "[data-bbad]"]) await thu("X2 đối chiếu lại " + nut, async () => {
+    let lan = 0; const pg = await mo(browser, PORT, 1440, 900, { nut: (bang, pt) => bang === "balance_checks" && pt === "POST" && !lan++ ? { status: 504 } : null });
+    await vaoKhach(pg, "c1"); await pg.click("#sheet [data-bok]"); await pg.waitForTimeout(600); await pg.click("#sheet " + nut); await pg.waitForTimeout(600); const d = await dong(pg);
+    ok(`X2 đối chiếu lại ${nut}: lời chưa rõ của lần đầu còn trên thanh`, d.length === 1 && /Chưa rõ/.test(d[0]), d); ok("X2 đối chiếu lại: không lỗi trang", !pg.loi.length, pg.loi); await pg.close();
+  });
+};
+BAI.X3 = async browser => {
+  const chu = (pg, c) => pg.locator(c).evaluate(e => Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").get.call(e));
+  const dan = (pg, x) => pg.evaluate(c => { document.activeElement.select(); document.execCommand("insertText", false, c); }, x);
+  // Ô nào, mở ra sao, ô tiền nào, bấm lưu ở đâu, bảng nào. Đang chờ thì dán thêm vào ô (chữ sai, hoặc số khác), rồi máy chủ báo 504.
+  const O = {
+    "chi phí đơn": ["order_expenses", "#ocost-amount", "#oform-body", async pg => { await vaoKhach(pg, "c1"); await pg.click("#sheet [data-ocost]"); await pg.selectOption("#ocost-kind", { index: 1 }); await pg.fill("#ocost-note", "Ghi chú mẫu"); }, "#oform-save"],
+    "khoản thu": ["payments", "#pay-amount", "#pay", async pg => { await vaoKhach(pg, "c1"); await pg.click('#sheet [data-pay="c1"]'); await pg.click('#pay-method [data-pm="cash"]'); }, "#pay-save"],
+    "chi phí tháng": ["monthly_expenses", "#mx-amount", "#monthly-body", async pg => { await pg.click('.tab[data-screen="report"]'); await pg.click('[data-go="monthly"]'); await pg.selectOption("#mx-cat", "1"); await pg.fill("#mx-note", "Tháng mẫu"); }, "[data-mx-add]"],
+    "nợ đầu kỳ": ["hh86_ghi_no_dau_ky", "#od-amount", "#od-add", async pg => { await pg.click('.tab[data-screen="report"]'); await pg.click('[data-go="opening"]'); await pg.waitForSelector("#od-cid"); await pg.selectOption("#od-cid", "c2"); await pg.fill("#od-arisen", ad(today, -30)); await pg.fill("#od-due", ad(today, -10)); await pg.selectOption("#od-src", "bank"); await pg.fill("#od-ev", "Sao kê mẫu"); }, "[data-od-add]"],
+  };
+  for (const [w, h] of [[1440, 900], [390, 844]]) for (const ten in O) for (const them of ["200,000", "40000"]) await thu(`X3 ${w} ${ten} ${them}`, async () => {
+    const [bang, o, khung, moO, luu] = O[ten], g = khoa(), gui = [], pg = await mo(browser, PORT, w, h, { truoc: T => { T.expense_categories = [{ id: 1, name: "Điện mẫu", is_salary: false, note_required: false, sort_order: 1, is_active: true }]; },
+      nut: async (b, pt, x) => { if (b === bang && pt === "POST") { gui.push(x.amount || x.p_amount); if (gui.length === 1) await g.p; return { status: 504 }; } } });
+    await moO(pg); await pg.fill(o, "35000"); await pg.click(luu); await pg.waitForTimeout(150);
+    const dan1 = await pg.locator(o).isEnabled(); if (dan1) { await pg.click(o); await dan(pg, them); } g.mo(); await pg.waitForSelector(`${khung} [data-pend-bar]`); await pg.waitForTimeout(500);
+    const x = [await chu(pg, o), await pg.locator(o).isDisabled(), await pg.locator(`${khung} [data-money-err]`).count(), (await pg.innerText(`${khung} .pend-view`)).replace(/\s+/g, " ")];
+    ok(`X3 ${w} ${ten}, dán ${them}: ô khóa hiện đúng số đã gửi, không còn báo sai`, x[0] === "35.000" && x[1] && x[2] === 0 && /35\.000/.test(x[3]), [dan1, x]);
+    await pg.click(`${khung} [data-pend-resend]`); await pg.waitForTimeout(500); ok(`X3 ${w} ${ten}, dán ${them}: gửi lại đúng số cũ`, JSON.stringify(gui) === "[35000,35000]", gui); ok(`X3 ${w} ${ten}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+};
+// X6. Thanh hiện lúc ở đầu trang, người dùng cuộn xuống rồi mới bấm Đã xem: nội dung đang xem đứng yên.
+BAI.X6 = async browser => {
+  for (const [w, h] of [[390, 844], [1440, 900]]) for (const so of [1, 2]) for (const [dau, sau] of [[0, 400], [30, 260], [0, 1500], [400, 900], [400, 250]]) await thu(`X6 ${w} ${so} ${dau} ${sau}`, async () => {
+    const giu = [khoa(), khoa()]; let lan = 0; const pg = await mo(browser, PORT, w, h, { nut: async (bang, pt) => { if (bang === "payments" && pt === "POST") { await giu[lan++].p; return TU_CHOI; } } });
+    await pg.addStyleTag({ content: "main { min-height: 3000px; }" }); await vaoKhach(pg, "c1");
+    for (let i = 0; i < so; i++) { await pg.click('#sheet [data-pay="c1"]'); await pg.fill("#pay-amount", String(100000 * (i + 1))); await pg.click('#pay-method [data-pm="cash"]'); await pg.click("#pay-save"); await pg.click("#pay-cancel"); }
+    await pg.click("#sheet [data-close]"); await pg.click('.tab[data-screen="report"]'); const cuon = async v => { await pg.evaluate(x => window.scrollTo(0, x), v); await pg.waitForTimeout(120); }; await cuon(dau);
+    for (let i = 0; i < so; i++) { giu[i].mo(); await pg.waitForTimeout(350); } const cao = await pg.$eval("#late", e => e.offsetHeight);
+    for (let y = dau; y !== sau; ) { y = y < sau ? Math.min(sau, y + 90) : Math.max(sau, y - 90); await cuon(y); }   // cuộn từng đoạn như người dùng
+    const cho1 = () => pg.evaluate(() => Math.round(document.querySelector("main").getBoundingClientRect().top)), t = [await cho1()];
+    for (let i = 0; i < so; i++) { await pg.click("#late [data-late]"); await pg.waitForTimeout(150); t.push(await cho1()); }
+    ok(`X6 ${w} ${so} dòng, thanh hiện ở ${dau}, cuộn tới ${sau}: đóng thanh thì nội dung đứng yên`, cao > 30 && t.every(x => Math.abs(x - t[0]) <= 1), [cao, t]); ok(`X6 ${w}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
   });
 };
 
