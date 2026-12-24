@@ -605,7 +605,7 @@ CASES.bo_xong_sau_mat_phan_hoi = async browser => {
   // Sang màn Hôm nay (không mở lại danh sách): số phải theo máy chủ.
   await pg.click('[data-screen="today"]'); await pg.waitForTimeout(800);
   ok(`${R} Hôm nay: tổng nợ, cần thu hôm nay không còn 300.000`, !/300\.000/.test(await kpi(b, "debt")) && !/300\.000/.test(await kpi(b, "collect")), [await kpi(b, "debt"), await kpi(b, "collect")]);
-  await pg.click('[data-screen="customers"]'); await pg.click('li.card[data-id="c1"]'); await pg.waitForSelector("#sheet:not([hidden])"); await pg.waitForTimeout(200);
+  await pg.click('[data-screen="customers"]'); await pg.click('[data-ctab="lead"]'); await pg.click('li.card[data-id="c1"]'); await pg.waitForSelector("#sheet:not([hidden])"); await pg.waitForTimeout(200);
   ok(`${R} hồ sơ khách: không còn nút "Khách đã trả" (hết nợ)`, !(await pg.$('#sheet:not([hidden]) [data-pay="c1"]')));
   ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
   await pg.close();
@@ -1091,11 +1091,12 @@ CASES.chuoi7_het_cho_khi_het_khoan = async browser => {
   ok(`${R} (2) thanh báo không nói "Hết chờ đối chiếu"`, !/Hết chờ/i.test(bar), bar);
   // Lời báo từng nằm chung chỗ với lỗi tải lại nên lượt tải lại kế tiếp ẩn mất. Ghi "Khớp" cho khách khác để app tải lại dữ liệu: lời báo còn nguyên.
   const lanTai = () => b2.gets.filter(g => g.tbl === "customers").length, tai0 = lanTai();
+  await b2.pg.click('[data-ctab="lead"]');   // c2 chưa có đơn nên nằm ở Tiềm năng (24/12/2026)
   await b2.pg.click('li.card[data-id="c2"]'); await b2.pg.click("#sheet [data-bok]"); await b2.pg.waitForSelector("#sheet .notice"); await b2.pg.waitForTimeout(300);
   const thanhBao = () => b2.pg.evaluate(() => { const e = document.getElementById("late"); return e && !e.hidden ? e.innerText : ""; });
   const bar2 = await thanhBao();
   ok(`${R} (2) app tải lại ngay sau đó: lời báo vẫn còn, chỉ một dòng`, lanTai() > tai0 && bar2 === bar && !!bar && await b2.pg.locator("#late .late-row").count() === 1, { tai: lanTai() - tai0, bar2 });
-  await b2.pg.click("#sheet [data-close]");
+  await b2.pg.click("#sheet [data-close]"); await b2.pg.click('[data-ctab="bought"]');
   await b2.pg.click('li.card[data-id="c1"]'); await b2.pg.waitForSelector("#sheet:not([hidden])"); await b2.pg.waitForTimeout(300);
   const s2 = await sheetBtns(b2.pg);
   ok(`${R} (2) hồ sơ khách vẫn chờ, chưa có nút ghi tiền`, s2.check && !s2.money.length, s2);
