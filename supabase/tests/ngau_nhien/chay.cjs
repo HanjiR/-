@@ -16,6 +16,7 @@ class PG {
   constructor(db) {
     this.p = spawn("sudo", ["-u", "postgres", "psql", "-X", "-q", "-At", "-d", db, "-v", "ON_ERROR_STOP=0", "-P", "pager=off"], { stdio: ["pipe", "pipe", "pipe"] });
     this.out = ""; this.err = ""; this.n = 0; this.wait = null;
+    this.p.stdout.setEncoding("utf8"); this.p.stderr.setEncoding("utf8");   // chữ có dấu không bị cắt đôi giữa hai gói
     this.p.stdout.on("data", d => { this.out += d; this.poke(); });
     this.p.stderr.on("data", d => { this.err += d; this.poke(); });
   }
@@ -399,7 +400,8 @@ async function check(pg, env, base) {
   // R21 (23/12/2026): hàm tự kiểm mỗi đêm không được báo nhầm: sau mỗi bước ghi qua máy chủ, mọi điều phải "đạt" (cả cơ sở dữ liệu tạm).
   const tk = await pg.json("select public.hh86_tu_kiem()");
   if (tk.ket_qua !== "dat") Object.entries(tk.dieu).filter(([, d]) => d.ket_qua !== "dat").forEach(([k, d]) => v.push({ r: "R21_tu_kiem", d: `điều A-${"abcdefghijklmn"[k.slice(1)]} (${k}): ${d.ket_qua} (${d.so_loi})` }));
-  const raw = await pg.json(`select nn.xuat()`);
+  // Đọc với vai chủ: hàng sửa sang sản phẩm chưa ghi giá vốn thì số liệu tháng đọc giá hiện tại, việc đó máy chủ chỉ cho chủ và kế toán.
+  const raw = await pg.json(`select x from (select set_config('request.jwt.claim.sub', '${ROLE.owner}', true)) c cross join lateral nn.xuat() x`);
   let D; try { D = L.buildModel(raw, raw.today); } catch (err) { v.push({ r: "R9_phieu", d: `lỗi khi dựng dữ liệu app: ${err.message}` }); return v; }
   D.shippings = raw.shippings; base.D = D;
   const c = D.customers.find(x => x.id === cid);
@@ -459,6 +461,10 @@ async function execOp(pg, env, base, op) {
   const pre = [];
   if (op.pv && base.D) {
     const c = base.D.customers.find(x => x.id === env.id("C"));
+    // op.lo: cả lần gửi có thể chuyển kg giữa hai dòng (cách 1, 24/12/2026): app xem trước tính cả lần gửi, như ô Sửa ghi sai.
+    if (op.lo) { const o = c && c.orders.find(oo => oo.lines.some(l => l.id === env.id(op.pv[0].line)));
+      if (o) L.adjustBatch(o, op.pv.map(x => ({ order_line_id: env.id(x.line), kind: x.kind, sku: x.sku, unit_price: x.price, qty_change: x.qty }))).forEach((want, i) => pre.push({ x: op.pv[i], want })); }
+    else
     op.pv.forEach(x => {
       const lid = env.id(x.line), o = c && c.orders.find(oo => oo.lines.some(l => l.id === lid));
       if (o) pre.push({ x, want: L.adjustGoods(o, { lineId: lid, kind: x.kind, sku: x.sku, price: x.price, qty: x.qty }) });
@@ -625,6 +631,7 @@ async function runOps(pg, ops, opts) {
   return { found, errs, env };
 }
 async function genSeq(pg, seed) {
+  if (pg.kho) await pg.kho.dau(rng(seed ^ 0x5bd1e995));
   const R = rng(seed), env = new Env(), base = {}, bp = pick(R, [0, 450, 1000, 333]);
   await pg.run(`select nn.khach('${env.id("C")}', ${bp});`);
   await check(pg, env, base);
@@ -632,7 +639,9 @@ async function genSeq(pg, seed) {
   // 21/12/2026: khoảng một nửa số khách có 1–2 khoản nợ đầu kỳ ngay đầu chuỗi (ngày phát sinh trước mọi đơn).
   if (R() < 0.5) { const m = R() < 0.6 ? 1 : 2; for (let i = 0; i < m; i++) queue.push(k => odNew(R, k, queue)); }
   for (let k = 1; k <= n || (queue.length && k <= n + 6); k++) {
+    if (pg.kho) await pg.kho.xen(env.id("C"));
     const st = await pg.json(`select nn.trang_thai('${env.id("C")}')`);
+    if (pg.kho) await pg.kho.kichBan(st, env, queue, wrap);
     const op = gen(R, st, env, seed, k, queue); if (!op) continue;
     ops.push(op);
     const { r, v: pv } = await execOp(pg, env, base, op);
@@ -642,6 +651,7 @@ async function genSeq(pg, seed) {
     // Giao dịch nhiều lệnh: lệnh đầu bị từ chối (HH86_) thì các lệnh sau báo "giao dịch đã hủy": không phải lỗi lạ.
     em.filter(m => !/^HH86_/.test(m) && !/^current transaction is aborted/.test(m)).forEach(m => errs.push({ i: ops.length - 1, m }));
     (await check(pg, env, base)).forEach(x => found.push(Object.assign({ i: ops.length - 1, s: sig(x) }, x)));
+    if (pg.kho) (await pg.kho.kiem(env.id("C"))).forEach(x => found.push(Object.assign({ i: ops.length - 1, s: x.r }, x)));
   }
   return { ops, found, errs, bp };
 }
@@ -665,6 +675,10 @@ async function shrink(pg, ops, s, bp) {
 async function worker(db, n, seed0, outFile) {
   const pg = new PG(db), res = { seqs: 0, steps: 0, rejected: 0, sigs: {}, errs: {}, ops: {} };
   pg.pg2 = new PG(db);          // phiên thứ hai cho thao tác đồng thời
+  // Bước 2 kho (22/12/2026): thêm cơ sở dữ liệu song song có kho (tên thêm "_k"), xem kho_doi.cjs.
+  const kk = [], so = { lech: [], lenh: 0, thang: 0, ma: new Map(), batHet: false, ncc: [null], nccDon: {} };
+  if (process.env.HH86_NN_KHO) { const { noi, Kho } = require("./kho_doi.cjs"); kk.push(new PG(db + "_k"), new PG(db + "_k"));
+    noi(pg, kk[0], so); noi(pg.pg2, kk[1], so); pg.kho = new Kho(kk[0], so); pg.kho.app = pg; }
   for (let i = 0; i < n; i++) {
     const seed = seed0 + i, g = await genSeq(pg, seed);
     g.ops.forEach(o => { const k = o.t + "/" + o.role, x = (res.ops[k] = res.ops[k] || [0, 0, {}]); x[0]++;
@@ -676,7 +690,8 @@ async function worker(db, n, seed0, outFile) {
       if (seen.has(x.s)) continue; seen.add(x.s);
       const S = (res.sigs[x.s] = res.sigs[x.s] || { n: 0, r: x.r, d: x.d, seed, min: null });
       S.n++;
-      if (!S.min && (S.tries || 0) < 2) {
+      if (pg.kho && !S.vd) S.vd = g.ops.slice(0, x.i + 1).map(o => o.desc);   // có kho thì không rút gọn, ghi cả chuỗi
+      if (!pg.kho && !S.min && (S.tries || 0) < 2) {
         S.tries = (S.tries || 0) + 1;
         const m = await shrink(pg, g.ops.slice(0, x.i + 1), x.s, g.bp);
         if (m.ok) S.min = { bp: g.bp, ops: m.ops.map(o => o.desc), sql: m.ops.map(o => o.sql || JSON.stringify(o.conc)), d: m.hit.d, at: m.hit.i + 1 };
@@ -684,8 +699,9 @@ async function worker(db, n, seed0, outFile) {
     }
     if ((i + 1) % 25 === 0) fs.writeFileSync(outFile, JSON.stringify(res));
   }
+  if (pg.kho) res.kho = Object.assign({ "câu trả lời đã so": so.lenh, "giao thẳng": so.thang }, pg.kho.dem);
   fs.writeFileSync(outFile, JSON.stringify(res));
-  pg.pg2.end(); pg.end();
+  kk.forEach(x => x.end()); pg.pg2.end(); pg.end();
 }
 
 if (process.argv[2] === "worker") {
@@ -701,6 +717,7 @@ if (process.argv[2] === "worker") {
   }))).then(files => {
     const all = { seqs: 0, steps: 0, rejected: 0, sigs: {}, errs: {}, ops: {} };
     files.forEach(f => { if (!fs.existsSync(f)) return; const r = JSON.parse(fs.readFileSync(f, "utf8"));
+      if (r.kho) { all.kho = all.kho || {}; Object.entries(r.kho).forEach(([k, x]) => { all.kho[k] = (all.kho[k] || 0) + x; }); }
       all.seqs += r.seqs; all.steps += r.steps; all.rejected += r.rejected;
       Object.entries(r.sigs).forEach(([k, s]) => { const A = all.sigs[k]; if (!A) all.sigs[k] = s; else { A.n += s.n; if (!A.min || (s.min && s.min.ops.length < A.min.ops.length)) A.min = s.min || A.min; } });
       Object.entries(r.ops || {}).forEach(([k, x]) => { const A = (all.ops[k] = all.ops[k] || [0, 0, {}]); A[0] += x[0]; A[1] += x[1];
@@ -710,8 +727,16 @@ if (process.argv[2] === "worker") {
     console.log(`Chuỗi: ${all.seqs}, bước: ${all.steps}, bước bị máy chủ từ chối đúng quy tắc: ${all.rejected}`);
     console.log(`Kiểu vỡ quy tắc: ${Object.keys(all.sigs).length}; lỗi lạ (không phải HH86_): ${Object.keys(all.errs).length}`);
     Object.entries(all.ops).sort().forEach(([k, x]) => console.log(`  thao tác ${k}: ${x[0]} lần, bị từ chối ${x[1]} ${JSON.stringify(x[2])}`));
+    if (all.kho) { console.log("  có kho và không kho: " + JSON.stringify(all.kho));
+      const cham = c => Object.entries(all.kho).filter(([k]) => k.startsWith(c) && !k.endsWith("bị chặn")).reduce((x, [, n]) => x + n, 0), a = cham("CHẠM tách kg từng xưởng"), b = cham("CHẠM chốt hàng đã trả xưởng"), c = cham("CHẠM chuyển kg ngược lại giữa hai xưởng"), d = cham("CHẠM một xưởng về 0 rồi thêm kg"), g = cham("CHẠM chuyển kg ở đơn có chiết khấu");
+      console.log(`  Số lần chạm: tách kg từng xưởng ${a}; chốt hàng đã trả xưởng ${b}; chuyển kg ngược lại ${c}; một xưởng về 0 rồi thêm kg ${d}; chuyển kg ở đơn có chiết khấu ${g}`);
+      if (all.seqs >= 100 && !(a && b && c && d && g)) { console.log("KHÔNG ĐẠT: có chỗ không chuỗi nào chạm tới, kết quả không chứng minh được gì cho chỗ đó"); process.exitCode = 4; } }
+    if (all.kho) Object.entries(all.sigs).forEach(([k, s]) => console.log(`    ví dụ ${k}: hạt ${s.seed}: ${String(s.d).slice(0, 700)}`));
     Object.entries(all.sigs).forEach(([k, s]) => console.log(`- [${s.n} chuỗi] ${k}${s.min ? ` (tối thiểu ${s.min.ops.length} bước)` : " (chưa rút gọn được)"}`));
     Object.entries(all.errs).forEach(([k, e]) => console.log(`- LỖI LẠ [${e.n}] ${k} · ví dụ: ${e.op}`));
-    process.exit(0);
+    // Một luồng chết giữa chừng thì không được báo là sạch.
+    if (all.seqs !== Number(n) * dbs.length) { console.error(`KHÔNG ĐỦ CHUỖI: chạy được ${all.seqs}/${Number(n) * dbs.length}`); process.exit(1); }
+    // 23/12/2026: có vi phạm hoặc lỗi lạ thì mã thoát khác 0, để vòng lặp chạy nhiều lượt không tưởng nhầm là sạch.
+    process.exit(Object.keys(all.sigs).length || Object.keys(all.errs).length ? 3 : 0);
   });
 }

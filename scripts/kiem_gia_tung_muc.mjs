@@ -291,5 +291,36 @@ ok("9C.03 Tổng các dòng − chiết khấu = tiền hàng = tổng dự ki�
   }
 }
 
+// ===== Cách 1 (chủ DUYỆT 24/12/2026; lỗi 1 Codex 7334225..7fe4cc7): Sửa ghi sai theo giá thực, chuyển kg không đổi tiền =====
+// Số mong đợi giống supabase/tests/gia_thuc_sua_ghi_sai_kiem_thu.sql (máy chủ thật).
+{
+  let gio = 0;
+  // Mã cũ chưa có adjustBatch: cộng từng dòng riêng như ô xem trước cũ, để thấy đúng số tiền lệch.
+  const lo = L.adjustBatch || ((o, rows) => rows.map(r => L.adjustGoods(o, { lineId: r.order_line_id, kind: r.kind, sku: r.sku, price: r.unit_price, qty: r.qty_change })));
+  const don = (lines, discount) => { const o = { goods: 0, surcharge: 0, discount, adjustments: [], lines: lines.map(([qty, price], i) => ({ id: "l" + (i + 1), sku: "A", unit: "kg", qty, price, amount: Math.round(qty * price) })) };
+    o.goods = o.lines.reduce((x, l) => x + l.amount, 0) - discount; return o; };
+  // Một lần gửi: tính bằng L.adjustBatch (như ô xem trước) rồi ghi vào đơn như máy chủ ghi.
+  const gui = (o, rows) => { const at = `2026-12-24T01:00:${String(++gio).padStart(2, "0")}Z`;
+    const g = lo(o, rows.map(([line, kind, sku, price, qty]) => ({ order_line_id: line, kind, sku, unit_price: price, qty_change: qty })));
+    rows.forEach(([lineId, kind, sku, price, qty], i) => o.adjustments.push({ id: `g${gio}-${i}`, lineId, kind, sku, price, qty, goods: g[i], surcharge: 0, status: "approved", at, by: "chu", approvedAt: at.replace("Z", `.00000${i + 1}Z`) }));
+    return g; };
+  const giam = (o, goods) => { const at = `2026-12-24T01:00:${String(++gio).padStart(2, "0")}Z`; o.adjustments.push({ id: "p" + gio, lineId: "l1", kind: "price_change", sku: "A", price: 100000, qty: 0, goods, surcharge: 0, status: "approved", at, by: "chu", approvedAt: at }); };
+  const tien = o => L.effectiveLines(o).goods, khop = o => { const e = L.effectiveLines(o); return e.rows.reduce((x, r) => x + r.amount, 0) - e.discount === e.goods && e.discount >= 0; };
+  const thu = (ten, f) => { let r; try { r = f(); } catch (e) { r = [false, e.message]; } ok(ten, r[0], r[1]); };
+  thu("C1.01 Hàng giao nhầm ở đơn có chiết khấu: +0,5 rồi −0,5 về đúng số cũ", () => { const o = don([[5, 400000]], 200000);
+    gui(o, [["l1", "wrong_item", "A", 400000, -1], ["l1", "wrong_item", "B", 450000, 1]]); const t0 = tien(o), a = gui(o, [["l1", "entry_fix", "B", 450000, 0.5]]), b = gui(o, [["l1", "entry_fix", "B", 450000, -0.5]]);
+    return [a[0] === 225000 && b[0] === -225000 && tien(o) === t0 && khop(o), [a, b, tien(o), t0]]; });
+  thu("C1.02 Chuyển qua lại giữa hai dòng, kể cả hết cả dòng: tiền đơn không đổi", () => { const o = don([[4, 100000], [4, 100000]], 80000); giam(o, -60001); const t0 = tien(o), ra = [];
+    for (const [x, y, q] of [["l1", "l2", 1.5], ["l2", "l1", 1.5], ["l1", "l2", 4], ["l2", "l1", 3.333]]) { gui(o, [[x, "entry_fix", "A", 100000, -q], [y, "entry_fix", "A", 100000, q]]); ra.push(tien(o), khop(o)); }
+    return [ra.every(x => x === t0 || x === true), [t0, ra]]; });
+  thu("C1.03 10 kg × 100.000 đã giảm 50.000: thêm 2 kg là 190.000, bớt lại về đúng 950.000", () => { const o = don([[10, 100000]], 0); giam(o, -50000);
+    const a = gui(o, [["l1", "entry_fix", "A", 100000, 2]]), t1 = tien(o); gui(o, [["l1", "entry_fix", "A", 100000, -2]]); return [a[0] === 190000 && t1 === 1140000 && tien(o) === 950000 && khop(o), [a, t1, tien(o)]]; });
+  thu("C1.04 Mức về 0 rồi thêm lại số lẻ: về đúng số cũ", () => { const o = don([[3.333, 100001], [2, 77777]], 33333), t0 = tien(o); gui(o, [["l1", "entry_fix", "A", 100001, -3.333]]); gui(o, [["l1", "entry_fix", "A", 100001, 3.333]]);
+    return [tien(o) === t0 && khop(o), [tien(o), t0]]; });
+  thu("C1.05 Dòng ghi theo cách cũ (lệch sẵn) giữ nguyên tiền, thêm rồi bớt không lệch thêm", () => { const o = don([[5, 400000]], 200000); gui(o, [["l1", "wrong_item", "A", 400000, -1], ["l1", "wrong_item", "B", 450000, 1]]);
+    gui(o, [["l1", "entry_fix", "B", 450000, 0.5]]); o.adjustments[2].goods = 202500; const t0 = tien(o); gui(o, [["l1", "entry_fix", "B", 450000, 0.7]]); gui(o, [["l1", "entry_fix", "B", 450000, -0.7]]);
+    return [tien(o) === t0 && o.adjustments[2].goods === 202500 && khop(o), [tien(o), t0]]; });
+}
+
 console.log(`Giá từng mức, phiếu, thứ tự (logic): ${pass} đạt, ${fail} không đạt`);
 process.exit(fail ? 1 : 0);

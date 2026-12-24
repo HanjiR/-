@@ -37,24 +37,24 @@ const uid = p => `${p}${String(++seq).padStart(7, "0")}-0000-4000-8000-000000000
 // Một ca: đơn đã giao (dòng, chiết khấu), các điều chỉnh đã duyệt lần lượt, rồi điều chỉnh thử. Trả tiền hàng từng điều chỉnh ở PG và máy chủ giả.
 async function goodsCase(c) {
   const cid = uid("c"), oid = uid("d"), lids = c.lines.map(() => uid("e"));
-  const adjRows = c.adj.map(a => Object.assign({ id: uid("f"), order_line_id: lids[a.line || 0], status: "approved", reason: "Điều chỉnh (giả)" }, a.row));
+  const mk = a => Object.assign({ id: uid("f"), order_line_id: lids[a.line || 0], status: "approved", reason: "Điều chỉnh (giả)" }, a.row), tung = c.adj.map(mk), gui = (c.gui || []).map(mk), adjRows = tung.concat(gui);
+  const cot = "insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, goods_change, reason, status) values ", gt = a => `('${a.id}', '${a.order_line_id}', '${a.kind}', ${lit(a.sku)}, ${lit(a.unit_price)}, ${lit(a.qty_change)}, ${lit(a.goods_change)}, ${lit(a.reason)}, 'approved')`;
   // Máy chủ thật.
   sql(`select nn.khach('${cid}', 0);
 insert into public.orders (id, customer_id, status, delivery_on${c.discount ? ", discount_total" : ""}) values ('${oid}', '${cid}', 'draft', private.vn_today()${c.discount ? ", " + c.discount : ""});
 ${c.lines.map((l, i) => `insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values ('${lids[i]}', '${oid}', '${l.sku || "T-1"}', ${l.qty}, ${l.price}, 'manual');`).join("\n")}
 update public.orders set status = 'confirmed' where id = '${oid}';
 update public.orders set status = 'delivered' where id = '${oid}';
-${adjRows.map(a => `insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, goods_change, reason, status) values ('${a.id}', '${a.order_line_id}', '${a.kind}', ${lit(a.sku)}, ${lit(a.unit_price)}, ${lit(a.qty_change)}, ${lit(a.goods_change)}, ${lit(a.reason)}, 'approved');`).join("\n")}`);
+${tung.map(a => cot + gt(a) + ";").join("\n")}${gui.length ? cot + gui.map(gt).join(", ") + ";" : ""}`);
   const pgMap = JSON.parse(sql(`select coalesce(json_object_agg(id, goods_change), '{}') from public.order_adjustments where id in (${adjRows.map(a => `'${a.id}'`).join(",")});`));
   const o = JSON.parse(sql(`select row_to_json(o) from public.orders o where id = '${oid}';`));
   const ls = JSON.parse(sql(`select json_agg(row_to_json(l)) from public.order_lines l where order_id = '${oid}';`));
   // Máy chủ giả: cùng đơn, dòng như máy chủ thật trả; các điều chỉnh gửi lần lượt qua máy chủ giả.
   const m = gia({ settings: [{ id: 1 }], products: [{ sku: "T-1", name: "T-1", base_unit: "kg", is_active: true }, { sku: "T-2", name: "T-2", base_unit: "kg", is_active: true }],
     orders: [o], order_lines: ls, order_adjustments: [] });
-  for (const a of adjRows) {
-    const body = Object.assign({}, a); Object.keys(body).forEach(k => body[k] === undefined && delete body[k]);
-    await call(m, "POST", "order_adjustments?select=id", body);
-  }
+  const sach = a => { const body = Object.assign({}, a); Object.keys(body).forEach(k => body[k] === undefined && delete body[k]); return body; };
+  for (const a of tung) await call(m, "POST", "order_adjustments?select=id", sach(a));
+  if (gui.length) await call(m, "POST", "order_adjustments?select=id", gui.map(sach));
   const mock = Object.fromEntries(m.db.order_adjustments.map(a => [a.id, Number(a.goods_change)]));
   return adjRows.map(a => ({ id: a.id, kind: a.kind, qty: a.qty_change, pg: Number(pgMap[a.id]), mock: mock[a.id] }));
 }
@@ -83,6 +83,19 @@ async function r06() {
       adj: [{ row: { kind: "wrong_item", sku: null, unit_price: null, qty_change: -1 } }, { row: { kind: "wrong_item", sku: "T-2", unit_price: 120000, qty_change: 1 } }] },
     { name: "hai dòng, chiết khấu phân bổ: 1 kg × 99.999 và 3 kg × 33.333, chiết khấu 12.345; +0,5 kg dòng 2", lines: [{ qty: 1, price: 99999 }, { qty: 3, price: 33333 }], discount: 12345,
       adj: [{ line: 1, row: { kind: "entry_fix", sku: "T-1", unit_price: 33333, qty_change: 0.5 } }] },
+    // Cách 1 (chủ DUYỆT 24/12/2026): thêm rồi bớt về đúng số cũ; gui: cả lần gửi trong một lệnh, chuyển kg giữa hai dòng thì tiền thêm = tiền bớt.
+    { name: "hàng giao nhầm, chiết khấu 200.000: +0,5 rồi −0,5", lines: [{ qty: 5, price: 400000 }], discount: 200000,
+      adj: [{ row: { kind: "wrong_item", sku: null, unit_price: null, qty_change: -1 } }, { row: { kind: "wrong_item", sku: "T-2", unit_price: 450000, qty_change: 1 } },
+            { row: { kind: "entry_fix", sku: "T-2", unit_price: 450000, qty_change: 0.5 } }, { row: { kind: "entry_fix", sku: "T-2", unit_price: 450000, qty_change: -0.5 } }],
+      want: [-360000, 450000, 225000, -225000] },
+    { name: "giảm giá 50.000 rồi thêm 2 kg, bớt hết, thêm lại", lines: [{ qty: 10, price: 100000 }],
+      adj: [{ row: { kind: "price_change", goods_change: -50000 } }, { row: { kind: "entry_fix", sku: "T-1", unit_price: 100000, qty_change: 2 } },
+            { row: { kind: "entry_fix", sku: "T-1", unit_price: 100000, qty_change: -12 } }, { row: { kind: "entry_fix", sku: "T-1", unit_price: 100000, qty_change: 10 } }],
+      want: [-50000, 190000, -1140000, 950000] },
+    { name: "chuyển 1,5 kg sang dòng khác cùng giá, giá thực khác nhau, thêm 0,333 kg", lines: [{ qty: 4, price: 100000 }, { qty: 4, price: 100000 }], discount: 80000,
+      adj: [{ row: { kind: "price_change", goods_change: -60001 } }],
+      gui: [{ row: { kind: "entry_fix", sku: "T-1", unit_price: 100000, qty_change: -1.5 } }, { line: 1, row: { kind: "entry_fix", sku: "T-1", unit_price: 100000, qty_change: 1.833 } }],
+      want: [-60001, -112500, 112500 + 29970] },
   ];
   for (const c of CASES) {
     const r = await goodsCase(c);

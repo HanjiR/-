@@ -57,7 +57,7 @@ function taoDuLieu() {
     product_costs: SP.map((s, i) => ({ id: i + 1, sku: s[0], cost: s[3], effective_from: "2026-01-01" })) });
   return T;
 }
-const RPC = { hh86_cai_dat_rieng: { min_margin_per_kg: null, refund_approval_threshold: null, revenue_threshold: null }, hh86_hang_hoan_tu: null, hh86_gia_von_hang_hoan: [], hh86_lan_chot_thang: [], hh86_nghi_trung: [] };
+const RPC = { hh86_cai_dat_rieng: { min_margin_per_kg: null, refund_approval_threshold: null, revenue_threshold: null }, hh86_hang_hoan_tu: null, hh86_gia_von_hang_hoan: [], hh86_lan_chot_thang: [], hh86_nghi_trung: [], hh86_kho_ton: [], hh86_kho_don: [] };
 
 // Ghi một khoản thu như máy chủ: so số dư lúc mở ô, trừ nợ cũ nhất trước, dư thì thành tiền trả trước. Trả { status, json }.
 function ghiThu(T, x) {
@@ -103,10 +103,10 @@ async function mo(browser, cong, w, h, tuy = {}) {
     if (ten === "profiles") { const p = { id: U, full_name: role === "owner" ? "Chủ (mẫu)" : "Nhân viên (mẫu)", role, is_active: true }; return rt.fulfill({ json: /pgrst\.object/.test(rt.request().headers().accept || "") ? p : [p] }); }
     return rt.fulfill({ json: T[ten] !== undefined ? T[ten] : [] });
   });
-  await pg.addInitScript(U => { const n = Math.floor(Date.now() / 1000);
-    localStorage.setItem("sb-mock-auth-token", JSON.stringify({ access_token: "x.eyJzdWIiOiIxIn0.x", token_type: "bearer", expires_in: 3600, expires_at: n + 3600, refresh_token: "r", user: { id: U } })); }, U);
+  await pg.addInitScript(([U, han]) => { const n = Math.floor(Date.now() / 1000);
+    localStorage.setItem("sb-mock-auth-token", JSON.stringify({ access_token: "x.eyJzdWIiOiIxIn0.x", token_type: "bearer", expires_in: han, expires_at: n + han, refresh_token: "r", user: { id: U } })); }, [U, tuy.han || 3600]);   // han: phiên sống bao lâu (giây)
   await pg.goto(`http://localhost:${cong}/`);
   await pg.waitForSelector("#app-shell:not([hidden])", { timeout: 15000 });
   pg.setDefaultTimeout(6000); pg.loi = loi; pg.T = T; return pg;
 }
-module.exports = { taoMay, mo, ghiThu, today, ad, U };
+module.exports = { taoMay, mo, ghiThu, today, ad, U, taoDuLieu, RPC };

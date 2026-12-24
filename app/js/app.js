@@ -94,9 +94,10 @@
     } catch (_) { return null; }
   }
   // Thao tác cần MỘT đối tượng (Codex 0785853..27d793e lỗi 8): .single() (Accept: pgrst.object) hoặc hàm ghi một lần trả đối tượng.
-  const ONE_RPC = ["rpc:hh86_ghi_tra_hang", "rpc:hh86_ghi_huy_giao", "rpc:hh86_ghi_no_dau_ky", "rpc:hh86_bo_no_dau_ky"];
+  const ONE_RPC = ["rpc:hh86_ghi_tra_hang", "rpc:hh86_ghi_huy_giao", "rpc:hh86_ghi_no_dau_ky", "rpc:hh86_bo_no_dau_ky",
+    "rpc:hh86_ncc_them", "rpc:hh86_ncc_dau_ky", "rpc:hh86_ncc_ghi", "rpc:hh86_ncc_bo", "rpc:hh86_ncc_gia"];
   function wantsOne(q, table) {
-    if (ONE_RPC.includes(table)) return true;
+    if (ONE_RPC.includes(table) || /^rpc:hh86_kho_/.test(table || "")) return true;   // mọi hàm ghi kho trả một đối tượng
     try { const h = q && q.headers, a = h ? (typeof h.get === "function" ? h.get("Accept") : (h.Accept || h.accept)) : ""; return /pgrst\.object/.test(a || ""); } catch (_) { return false; }
   }
   // Số lần ghi đã trả lời (được, hỏng hay chưa rõ): số liệu máy chủ tính riêng cho từng màn (Chi phí tháng, Đối chiếu tuần, Nợ đầu kỳ) mà đọc
@@ -186,6 +187,8 @@
     if (el.closest("#oform-body")) return [of.tok, el.id || (el.dataset.oprice !== undefined ? "oprice:" + el.dataset.oprice : "ccost:" + el.dataset.ccost)];
     if (el.id === "mx-amount") return [mx.form, el.id];
     if (el.id === "od-amount") return [od.form, el.id];
+    if (el.id === "nc-amount") return [nc.form, el.id];
+    if (el.closest("#kho-body")) return [kho.owner(), el.id];
     return [null, ""];
   }
   const heldText = (owner, key) => (owner && (badText.get(owner) || {})[key]) || "";
@@ -269,8 +272,8 @@
   }
 
   // Mọi ô tiền trong các màn, tấm vẽ lại bằng innerHTML: gọi ngay sau khi vẽ, trước khi khóa ô hay điền lại số. Ô số lượng, phần trăm, số ngày không nằm ở đây.
-  const MONEY_INPUTS = "[data-oprice], [data-ccost], #oedit-discount, #ocost-amount, #of-shipcost, #of-shipamount, #oadj-toprice, #oadj-amount, #oadj-fixprice, "
-    + "#mx-amount, #od-amount, #rc-transfer, #rc-cash, [data-swholesale], [data-sretail], [data-scost], #s-threshold, #s-refund, #s-minmargin";
+  const MONEY_INPUTS = "[data-gt-cost], [data-oprice], [data-ccost], #oedit-discount, #ocost-amount, #of-shipcost, #of-shipamount, #oadj-toprice, #oadj-amount, #oadj-fixprice, "
+    + "#mx-amount, #od-amount, #nc-amount, #rc-transfer, #rc-cash, [data-swholesale], [data-sretail], [data-scost], #s-threshold, #s-refund, #s-minmargin";
   const moneyIn = id => $(id).querySelectorAll(MONEY_INPUTS).forEach(moneyField);
 
   function applyStaticText() {
@@ -464,7 +467,7 @@
     return all(q, name);
   };
   // Hàm trả danh sách: không sắp xếp, không lọc, không phân trang (có hàm trả json không có cột, ví dụ hh86_lan_chot_thang).
-  const rpcAll = fn => all(sb.rpc(fn, {}, { count: "exact" }), fn);
+  const rpcAll = (fn, x) => all(sb.rpc(fn, x || {}, { count: "exact" }), fn);
   async function loadData() {
     const today = L.todayLocal();
     const [settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles] = await Promise.all([
@@ -489,7 +492,7 @@
       tbl("deposit_uses", "id, customer_id, payment_id, order_id, amount, status, created_at, created_by, decided_by"),
       tbl("deposits_held", "payment_id, customer_id, order_id, paid_on, amount, used, pending, held, refunded, refund_pending"),
       tbl("balance_checks", "id, customer_id, balance_app, result, note, created_at, created_by", { order: [["created_at", { ascending: false }]] }),
-      tbl("cash_checks", "id, week_start, pay_transfer_app, pay_cash_app, deposit_transfer_app, deposit_cash_app, refund_transfer_app, refund_cash_app, ship_transfer_app, ship_cash_app, transfer_actual, cash_actual, note, created_at, created_by", { order: [["created_at", { ascending: false }]] }),
+      tbl("cash_checks", "id, week_start, pay_transfer_app, pay_cash_app, deposit_transfer_app, deposit_cash_app, refund_transfer_app, refund_cash_app, ship_transfer_app, ship_cash_app, supplier_transfer_app, supplier_cash_app, transfer_actual, cash_actual, note, created_at, created_by", { order: [["created_at", { ascending: false }]] }),
       tbl("credit_releases", "id, customer_id, receivable_id, order_id, payment_id, goods_part, surcharge_part, to_deposit, source, reason, created_at, created_by"),
       tbl("delivery_reversals", "id, order_id, customer_id, kind, reason, reason_code, cancel_kind, status, decision_note, month_closed, old_delivered_at, old_delivery_on, old_amount, old_shipping_cost, old_shipping_payer, created_at, created_by, decided_at, decided_by"),
       tbl("refunds", "id, customer_id, kind, payment_id, amount, method, reason, note, status, decision_note, refunded_on, decided_at, decided_by, created_at, created_by"),
@@ -548,6 +551,9 @@
     N.lastCheck = L.latestBalanceChecks(balanceChecks);
     N.cashChecks = cashChecks;
     N.todayLimit = settings.today_limit || 10;
+    // Codex soát a378963 mục 7: app để mở qua nửa đêm thì "hôm nay" phải là ngày hiện tại, không phải ngày tải trang (ngày giao của đơn mới, ngày
+    // mặc định và ngày tối đa của mọi ô đều đọc D.today).
+    Object.defineProperty(N, "today", { get: () => L.todayLocal(), enumerable: true });
     N.raw = { settings, groups, products, groupPrices, costs: productCosts };
     N.expCats = expCats;
     N.monthlyExp = monthlyExp;
@@ -577,6 +583,7 @@
     }
     $("boot").hidden = true;
     $("load-error").hidden = true;
+    $("tab-kho").hidden = !canStock();   // mục Kho ở thanh chính (chủ chọn 24/12/2026): vai không xem kho vẫn bốn mục như cũ
     $("who").textContent = me.full_name === t("role." + me.role) ? me.full_name : me.full_name + " · " + t("role." + me.role);
     $("app-shell").hidden = false;
     renderFilters();
@@ -610,7 +617,9 @@
     $("screen-monthly").hidden = screen !== "monthly";
     $("screen-history").hidden = screen !== "history";
     $("screen-opening").hidden = screen !== "opening";
-    const tab = screen === "recon" || screen === "settings" || screen === "monthly" || screen === "history" || screen === "opening" ? "report" : screen;
+    $("screen-ncc").hidden = screen !== "ncc";
+    $("screen-kho").hidden = screen !== "kho";
+    const tab = screen === "recon" || screen === "settings" || screen === "monthly" || screen === "history" || screen === "opening" || screen === "ncc" ? "report" : screen;
     document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.screen === tab));
     if (screen === "today") renderToday();
     if (screen === "customers") { settleColors(); renderCustomers(); }
@@ -620,6 +629,8 @@
     if (screen === "monthly") openMonthly();
     if (screen === "history") openHistory();
     if (screen === "opening") openOpening();
+    if (screen === "ncc") openNcc();
+    if (screen === "kho") kho.open();
     if (screen === "order") renderOrder();
     if (screen === "report") renderReport();
     window.scrollTo(0, 0);
@@ -915,6 +926,7 @@
     renderSheet();
     $("sheet").hidden = false;
     markSheet();
+    stockRead();
   }
   // ---------- Kết quả về sau khi chờ máy chủ (Codex 785524d..0ce183f lỗi 1, 22/12/2026) ----------
   // Ở máy tính, trong lúc chờ máy chủ người dùng vẫn sang khách khác hoặc mở ô khác được. Vì vậy kết quả của một lần chờ (thành công
@@ -969,7 +981,7 @@
   const older = (slot, w) => !!w && (redone(w) || !!(slot.notice && slot.by && (slot.by.w ? slot.by.w.no : slot.by.no) > w.no));
   function renderLate() {
     $("late").hidden = !lateList.length;
-    $("late").innerHTML = lateList.map((x, i) => `<div class="late-row"><p>${pastOnly(x.w) ? "" : `<span class="late-at">${esc(x.at)}</span> `}<b>${esc(x.w && x.w.who ? x.w.who : t("late.who", { name: x.name }))}</b> ${esc(sentText(x.w, x.msg))}</p>
+    $("late").innerHTML = lateList.map((x, i) => `<div class="late-row"><p>${pastOnly(x.w) ? "" : `<span class="late-at">${esc(x.at)}</span> `}<b>${esc(x.w && x.w.who ? x.w.who : t(x.w && x.w.ncc ? "late.whoNcc" : x.w && x.w.kho ? "late.whoKho" : "late.who", { name: x.name }))}</b> ${esc(sentText(x.w, x.msg))}</p>
       <button type="button" class="secondary" data-late="${i}">${esc(t("late.seen"))}</button></div>`).join("");
   }
   // QUY TẮC (Codex 0ce183f..3f8d9da lỗi 2): thanh này ở lại tới khi bấm "Đã xem" và không vẽ lại theo số mới, nên KHÔNG BAO GIỜ nêu số nợ, tiền
@@ -1062,7 +1074,7 @@
     } else if (o.status !== "delivered") {
       const confirm = sheetState.confirmDeliver === o.id;
       status = `${t("history.pending", { date: fmtDate(o.deliveryOn) })}
-        <button type="button" class="${confirm ? "primary" : "secondary"} deliver-btn" data-deliver="${esc(o.id)}"${sheetBusy() ? " disabled" : ""}>${t(confirm ? "history.deliverConfirm" : "history.deliver")}</button>`;
+        <button type="button" class="${confirm ? "primary" : "secondary"} deliver-btn" data-deliver="${esc(o.id)}"${sheetBusy() ? " disabled" : ""}>${t(confirm ? "history.deliverConfirm" : "history.deliver")}</button>${directBtn(o)}`;
       cls = "pending";
       if (depositOfOrder(o.id) > 0) status += `<div class="small">${t("dep.onOrder", { amount: money(depositOfOrder(o.id)) })}</div>`;
       if (o.cancelRequestedAt) status += `<div class="small warn-text">${t("ocancel.requested", { who: esc(whoName(o.cancelRequestedBy)), reason: esc(reasonText(o.cancelReasonCode, o.cancelReason)) })}${o.cancelKind ? " · " + t("ckind." + o.cancelKind) : ""}</div>`;
@@ -1117,6 +1129,37 @@
       ${o.released ? `<div class="small release-note" data-hist-released>${t("release.onOrder", { amount: money(o.released) })}</div>` : ""}
       ${actions ? `<div class="hist-actions">${actions}</div>` : ""}${profitOpen ? orderCostViewHtml(o) : ""}</li>`;
   }
+  // ---------- Giá vốn theo lô (chủ DUYỆT 24/12/2026): cạnh giá vốn của đơn, chỉ chủ và kế toán (máy chủ cũng chặn). CHỈ hiển thị, không vào cách tính lãi. ----------
+  // Đọc hh86_kho_don của đúng đơn đang mở, chỉ thay phần này trên màn nên không đụng ô đang gõ. Tải lại số liệu xong thì đọc lại.
+  const lotc = { oid: null, rows: null, bad: "", seq: 0 };
+  const lotCostBox = o => canSeeCost() && o.status === "delivered" ? `<div class="lot-cost" data-lot-cost="${esc(o.id)}">${lotCostHtml(o)}</div>` : "";
+  function lotCostHtml(o) {
+    const head = `<div class="block-title small">${t("lotc.title")}</div>`;
+    if (lotc.oid !== o.id || (!lotc.rows && !lotc.bad)) return head + `<p class="muted small">${t("kho.loading")}</p>`;
+    if (lotc.bad) return head + `<p class="small warn-text">${esc(t("lotc.failed", { reason: lotc.bad }))} <button type="button" class="link" data-lot-reread>${t("gt.reread")}</button></p>`;
+    const seen = new Set(), li = (name, body, warn) => `<li class="small"><div>${esc(name)}</div><div class="${warn ? "warn-text" : "muted"}">${body}</div></li>`;
+    const rows = lotc.rows.map(r => {
+      const l = o.lines.find(x => x.id === r.order_line_id), u = unitText(productOf(r.sku).unit), q = Number(r.qty), miss = Number(r.qty_no_cost), sum = money(Number(r.lot_cost)), same = l && l.sku === r.sku;
+      seen.add(r.order_line_id);
+      return li(`${productOf(r.sku).name} · ${nf.format(q)} ${u}`, miss >= q ? t("lotc.none") : miss > 0 ? t("lotc.part", { amount: sum, have: nf.format(L.qty3(q - miss)), miss: nf.format(miss), unit: u })
+        : t("lotc.full", { amount: sum }) + (same && l.cost ? " · " + t("lotc.order", { amount: money(Math.round(q * l.cost.cost)) }) : ""), miss > 0);
+    }).concat(o.lines.filter(l => !seen.has(l.id)).map(l => li(`${productOf(l.sku).name} · ${nf.format(l.qty)} ${unitText(l.unit)}`, t("lotc.noLot"))));
+    return head + `<ul class="lines">${rows.join("")}</ul><p class="muted small">${t("lotc.hint")}</p>`;
+  }
+  async function lotLoad(oid) {
+    const f = findOrder(oid); if (!canSeeCost() || !f || f.o.status !== "delivered") return;
+    const my = ++lotc.seq;
+    if (lotc.oid !== oid || lotc.bad) Object.assign(lotc, { oid, rows: null, bad: "" });
+    lotDraw();
+    try {
+      const rows = await rpcAll("hh86_kho_don", { p_order: oid }); if (my !== lotc.seq) return;
+      if (!rows.every(r => [r.qty, r.lot_cost, r.qty_no_cost].every(x => x !== null && x !== undefined && Number.isFinite(Number(x))))) throw new Incomplete("hh86_kho_don");
+      Object.assign(lotc, { rows, bad: "" });
+    } catch (er) { if (er instanceof StaleSession || my !== lotc.seq) return; Object.assign(lotc, { rows: null, bad: reason(er) }); }
+    lotDraw();
+  }
+  function lotDraw() { const f = D && findOrder(lotc.oid); if (f) document.querySelectorAll("[data-lot-cost]").forEach(el => { if (el.dataset.lotCost === lotc.oid) el.innerHTML = lotCostHtml(f.o); }); }
+  const lotFresh = () => { const el = [...document.querySelectorAll("[data-lot-cost]")].find(x => x.checkVisibility()); if (el) lotLoad(el.dataset.lotCost); };
   // Giá vốn từng dòng, chi phí phát sinh và lãi của một đơn, chỉ xem (kế toán).
   function orderCostViewHtml(o) {
     const lines = o.lines.map(l => {
@@ -1128,7 +1171,7 @@
     }).join("");
     const exps = (o.expenses || []).map(e => `<li class="row small"><span>${esc(expenseName(e.kind))}${e.note ? " · " + esc(e.note) : ""} · ${fmtDate(L.dateOf(e.at))}</span><b class="money">${money(e.amount)}</b></li>`).join("")
       + (o.shippingCost ? `<li class="row small"><span>${t("exp.shipping")}</span><b class="money">${money(o.shippingCost)}</b></li>` : "");
-    return `<div class="cost-view" data-cost-view="${esc(o.id)}"><ul class="lines">${lines}</ul>
+    return `<div class="cost-view" data-cost-view="${esc(o.id)}"><ul class="lines">${lines}</ul>${lotCostBox(o)}
       <div class="block-title small">${t("exp.title")}</div><ul class="exp-list">${exps || `<li class="muted small">${t("exp.none")}</li>`}</ul>
       ${profitHtml(L.orderProfit(D, o))}<p class="muted small">${t("cost.viewOnly")}</p></div>`;
   }
@@ -1343,7 +1386,7 @@
   const pendClear = key => { delete pend[key]; };
   // Codex e033447..079417e mục 1: khóa pend theo khách + loại thao tác, nên phản hồi muộn của lần ghi TRƯỚC (ô đã đóng, mở ô mới) không
   // được xóa bản chụp của lần ghi SAU đang chờ: chỉ xóa khi bản chụp đang giữ đúng là của lần ghi này (cùng đối tượng / cùng mã lần ghi).
-  const snapReq = sn => sn && sn.body ? (sn.body.req_id || sn.body.p_req || null) : null;
+  const snapReq = sn => sn && sn.body ? (sn.body.req_id || sn.body.p_req || sn.body.p_op || null) : null;
   const pendMine = sn => { const cur = pend[sn.key]; return !!cur && (cur === sn || (snapReq(cur) !== null && snapReq(cur) === snapReq(sn))); };
   const pendClearMine = sn => { if (pendMine(sn)) delete pend[sn.key]; };
   // Codex 079417e..aa5488b mục 1: mở ô mới chỉ bỏ bản chụp của lần ghi ĐÃ XONG lượt gửi (chưa rõ, ô cũ đã đóng). Lần ghi đang gửi
@@ -1367,19 +1410,19 @@
   // Codex 70a3fe3..ae40cd8 lỗi 8: người dùng chọn "Không ghi" là hủy chủ động: lời báo nói rõ khoản nào không ghi, không hướng dẫn ghi lại.
   // Nơi bắt lỗi thấy cờ hh86DupNo thì đóng ô (không giữ ô cũ để bấm lưu lại) và hiện lời báo ở màn đang đứng.
   const dupNo = (kind, amount) => Object.assign(userErr("dup.cancelled", { kind: dupKind(kind).toLowerCase(), amount: money(Number(amount)) }), { hh86DupNo: true });
-  const dupKind = k => t("dup.kind." + (["payment", "deposit", "deposit_use", "refund", "order_expense", "monthly_expense", "order", "opening"].includes(k) ? k : "other"));
+  const dupKind = k => t("dup.kind." + (["payment", "deposit", "deposit_use", "refund", "order_expense", "monthly_expense", "order", "opening", "ncc_payment", "ncc_refund", "ncc_goods", "ncc_adjust"].includes(k) ? k : "other"));
   const dupStatus = st => st && ["confirmed", "pending", "approved", "rejected", "draft", "delivered", "cancelled"].includes(st) ? t("dup.status." + st) : "";
   const clockText = at => { const d = at ? new Date(at) : null; return d && !isNaN(d) ? tsText(at) : t("common.na"); };
   // list: các khoản nghi trùng; null: không đọc được chi tiết (server: máy chủ báo nghi trùng nhưng chi tiết hỏng; còn lại: chưa kiểm được).
   // name: tên khách của khoản đang ghi (Codex aa5488b..6731abf lỗi 5: cảnh báo ghi rõ khách nào).
-  function askDup(list, server, name) {
+  function askDup(list, server, name, who) {
     return new Promise(res => {
       const old = $("dup-ask"); if (old) old.remove();
       const box = document.createElement("div");
       box.id = "dup-ask"; box.className = "dup-ask"; box.setAttribute("role", "alertdialog"); box.setAttribute("aria-modal", "true");
       const first = list && list[0];
-      box.innerHTML = `<div class="dup-card">${name ? `<p class="small" data-dup-who><b>${esc(t("dup.who", { name }))}</b></p>` : ""}<p class="warning"><b>${esc(first ? t("dup.ask", { amount: money(first.amount), time: clockText(first.at) }) : t(server ? "dup.serverNoDetail" : "dup.unchecked"))}</b></p>
-        ${first ? `<ul class="small">${list.map(r => `<li>${esc(t("dup.row", { time: clockText(r.at), kind: dupKind(r.kind), amount: money(r.amount), status: dupStatus(r.status) }))}</li>`).join("")}</ul>` : ""}
+      box.innerHTML = `<div class="dup-card">${name ? `<p class="small" data-dup-who><b>${esc(t(who || "dup.who", { name, v: name }))}</b></p>` : ""}<p class="warning"><b>${esc(first ? t("dup.ask", { amount: money(first.amount), time: clockText(first.at) }) : t(server ? "dup.serverNoDetail" : "dup.unchecked"))}</b></p>
+        ${first ? `<ul class="small">${list.map(r => `<li>${esc(t("dup.row", { time: clockText(r.at), kind: dupKind(r.kind), amount: money(r.amount), status: dupStatus(r.status) }).replace(/ · $/, ""))}</li>`).join("")}</ul>` : ""}
         <div class="stack"><button type="button" class="primary" data-dup-yes>${esc(t("dup.yes"))}</button>
         <button type="button" class="secondary" data-dup-no>${esc(t("dup.no"))}</button></div></div>`;
       document.body.appendChild(box);
@@ -1413,15 +1456,17 @@
         pendClearMine(snap);
         return r;
       } catch (er) {
-        if (snap.kind !== "rpc" && errCodeOf(er) === "HH86_NGHI_TRUNG" && !snap.body.dup_ok) {
+        // N3 (22/12/2026): hàm máy chủ có chốt nghi trùng thì bản chụp có snap.dup { ok: tên ô "vẫn ghi", kind, amount, who, name }.
+        const dq = snap.dup || null, okKey = dq ? dq.ok : "dup_ok";
+        if ((dq || snap.kind !== "rpc") && errCodeOf(er) === "HH86_NGHI_TRUNG" && !snap.body[okKey]) {
           // Codex 079417e..aa5488b mục 3: cảnh báo nghi trùng của lần ghi mà ô đã đóng (ô đang mở là lần ghi khác) đến muộn: không hiện cảnh
           // báo, không ghi pend[snap.key]; nơi gọi chỉ tải lại số. Kiểm cả trước khi hỏi và sau khi người dùng trả lời.
           if (!own()) { pendClearMine(snap); throw er; }
           const row = dupRowOf(er), cust = snap.ctx && findCustomer(snap.ctx.cid);
-          const yes = await askDup(row ? [row] : null, true, cust ? cust.name : null);
+          const yes = await askDup(row ? [dq ? Object.assign({}, row, { kind: dq.kind }) : row] : null, true, dq ? dq.name : cust ? cust.name : null, dq && dq.who);
           if (!own()) { pendClearMine(snap); throw er; }
-          if (!yes) { pendClearMine(snap); throw dupNo(snap.table === "payments" && snap.body.is_deposit ? "deposit" : snap.table.replace(/s$/, ""), snap.body.amount); }
-          snap.body = Object.assign({}, snap.body, { dup_ok: true });
+          if (!yes) { pendClearMine(snap); throw dq ? dupNo(dq.kind, dq.amount) : dupNo(snap.table === "payments" && snap.body.is_deposit ? "deposit" : snap.table.replace(/s$/, ""), snap.body.amount); }
+          snap.body = Object.assign({}, snap.body, { [okKey]: true });
           pend[snap.key] = snap;
           continue;
         }
@@ -1454,6 +1499,7 @@
     if (scope.orderId) {
       const f = findOrder(scope.orderId);
       if (f) {
+        if (scope.direct && f.o.status === "delivered") out.push({ at: f.o.deliveredAt, amount: f.o.total, kind: "deliver", status: null });
         (f.o.expenses || []).forEach(e => out.push({ at: e.at, amount: e.amount, kind: "order_expense", status: null }));
         (f.o.adjustments || []).forEach(a => out.push({ at: a.at, amount: a.goods, kind: "adj:" + a.kind, status: a.status }));
         (f.o.reversals || []).forEach(r => out.push({ at: r.at, amount: null, kind: "rev:" + r.kind, status: r.status }));
@@ -1462,15 +1508,16 @@
     // Nợ đầu kỳ (21/12/2026): các khoản nợ đầu kỳ đã tải của khách đó (chỉ chủ thấy màn này).
     if (scope.opening) (od.rows || []).filter(r => r.customer_id === scope.opening)
       .forEach(r => out.push({ at: r.created_at, amount: Number(r.goods_amount), kind: "opening", status: null }));
+    if (scope.ncc && nc.rowsOf === scope.ncc) (nc.rows || []).forEach(r => out.push({ at: r.created_at, amount: Math.abs(Number(r.amount)), kind: (r.for_id ? "nccbo:" : "ncc:") + r.kind, status: null }));
     if (scope.month) (D.monthlyExp || []).filter(e => String(e.month || "").slice(0, 7) === scope.month && String(e.category_id) === String(scope.cat))
       .forEach(e => out.push({ at: e.created_at, amount: Number(e.amount), kind: "monthly_expense", status: null }));
     return out.sort((a, b) => String(b.at || "").localeCompare(String(a.at || ""))).slice(0, 5);
   }
-  const recentKind = k => k.startsWith("adj:") ? t("adj.kind." + k.slice(4)) : k.startsWith("rev:") ? t("rev.kind." + k.slice(4)) : dupKind(k);
+  const recentKind = k => k === "deliver" ? t("history.deliver") : k.startsWith("ncc:") ? t("ncc.k." + k.slice(4)) : k.startsWith("nccbo:") ? t("ncc.voidPrefix") + " " + t("ncc.k." + k.slice(6)) : k.startsWith("adj:") ? t("adj.kind." + k.slice(4)) : k.startsWith("rev:") ? t("rev.kind." + k.slice(4)) : dupKind(k);
   function recentHtml(scope) {
     const rows = recentRows(scope);
     return `<p class="small"><b>${esc(t("pend.recentHead"))}</b></p>${rows.length ? `<ul class="small pend-recent">${rows.map(r =>
-      `<li>${esc(t("pend.recentRow", { time: clockText(r.at), kind: recentKind(r.kind), amount: r.amount === null ? "" : money(r.amount), status: dupStatus(r.status) }))}</li>`).join("")}</ul>`
+      `<li>${esc(t("pend.recentRow", { time: clockText(r.at), kind: recentKind(r.kind), amount: r.amount === null ? "" : money(r.amount), status: dupStatus(r.status) }).replace(/ · $/, ""))}</li>`).join("")}</ul>`
       : `<p class="small muted">${esc(t("pend.recentNone"))}</p>`}`;
   }
   // Thanh khóa: lời báo, nội dung đã gửi (bản chụp), hai nút. Mọi ô nhập, nút khác trong vùng bị khóa (đánh dấu để mở lại đúng ô đó).
@@ -1727,7 +1774,7 @@
       if (staleData) { staleData = false; document.body.classList.remove("stale-data"); }
       $("data-error").hidden = true;
       syncOrder();
-      renderFilters(); renderCustomers(); refreshSheet(); endReconcile(); checkMoved(); renderTabCounts();
+      renderFilters(); renderCustomers(); refreshSheet(); endReconcile(); checkMoved(); renderTabCounts(); lotFresh();
       keepFocus(() => {
         if (state.screen === "today") renderToday();
         if (state.screen === "report") renderReport();
@@ -2372,6 +2419,87 @@
     return t("history.delivered", { no: o2.no, time: o2.deliveredAt ? vnParts(o2.deliveredAt).hm : t("common.na"), total: money(o2.total), due: fmtDate(o2.due) }) + depositDeliverNote(oid); };
   const deliveredLate = (oid, o) => { const f = findOrder(oid), o2 = f ? f.o : o;
     return t("late.delivered", { no: o2.no, time: o2.deliveredAt ? vnParts(o2.deliveredAt).hm : t("common.na") }) + (depositOfOrder(oid) > 0 ? " " + t("late.deliverDeposit") : ""); };
+  // ---------- Giao thẳng từ xưởng (chủ DUYỆT 24/12/2026, docs/kho-thanh-pham.md): nút cạnh Đã giao, chỉ chủ, chỉ khi đơn có sản phẩm đã bật kho ----------
+  // Một lần ghi hh86_kho_giao_thang: nhập lô ở xưởng, xuất đúng lô đó cho đơn, chuyển đơn sang Đã giao (tạo nợ khách). Điền giá, NCC → Xem lại → Xác nhận.
+  // Mã lần ghi là of.reqId của ô: bấm hai lần chỉ có một lệnh; chưa rõ thì ô khóa cứng, gửi lại y nguyên cùng mã (máy chủ không ghi thêm).
+  const stk = { skus: null, busy: false, bad: false };   // sản phẩm đã bật kho, đọc lại mỗi lần mở hồ sơ
+  async function stockRead() {
+    if (!isOwner() || stk.busy) return;
+    const ep = epoch, was = stk.skus && [...stk.skus].join(), wasBad = stk.bad;
+    stk.busy = true;
+    try { const rows = await rpcAll("hh86_kho_ton"); if (ep === epoch) { stk.skus = new Set(rows.map(r => r.sku)); stk.bad = false; } }
+    catch (er) { if (er instanceof StaleSession) return; stk.skus = null; stk.bad = true; }
+    finally { stk.busy = false; }
+    if (ep === epoch && D && (stk.bad !== wasBad || (stk.skus ? [...stk.skus].join() : null) !== was)) refreshSheet();
+  }
+  function directBtn(o) {
+    if (!isOwner()) return "";
+    if (stk.bad) return `<div class="small warn-text" data-gt-bad>${t("gt.readBad")} <button type="button" class="link" data-gt-reread>${t("gt.reread")}</button></div>`;
+    return stk.skus && o.lines.some(l => stk.skus.has(l.sku)) ? `<button type="button" class="secondary deliver-btn" data-odirect="${esc(o.id)}"${sheetBusy() ? " disabled" : ""}>${t("gt.open")}</button>` : "";
+  }
+  async function directLoad() {
+    const no = of.no, mine = () => of.no === no && of.mode === "direct";
+    of.kx = null; of.error = "";
+    try {
+      const d = await must(sb.rpc("hh86_kho_xem"));
+      if (!mine()) return;
+      if (!d || !Array.isArray(d.san_pham) || !Array.isArray(d.ncc)) throw new Incomplete("hh86_kho_xem");
+      const o = oformOrder(); if (!o) return closeOform();
+      of.kx = { ncc: d.ncc.filter(n => n.is_active).map(n => [n.id, n.name]), skus: d.san_pham.map(p => p.sku) };
+      o.lines.forEach(l => { const p = d.san_pham.find(x => x.sku === l.sku); if (p) of.rows[l.id] = { on: true, cost: p.gia === null || p.gia === undefined ? "" : String(p.gia), ncc: of.kx.ncc.some(n => n[0] === p.ncc) ? p.ncc : "", exp: "" }; });
+    } catch (er) {
+      if (er instanceof StaleSession || !mine()) return;
+      of.error = t("gt.loadFailed", { reason: reason(er) });
+    }
+    renderOform();
+  }
+  const directLines = o => o.lines.filter(l => of.rows[l.id]);
+  const directSig = o => JSON.stringify([o.total, o.lines.map(l => [l.id, l.sku, l.qty, l.price])]);
+  const directLineText = l => `${productOf(l.sku).name} · ${nf.format(l.qty)} ${unitText(l.unit)}`;
+  function directBody(o) {
+    if (!of.kx) return of.error ? `<button type="button" class="secondary" data-gt-load>${t("gt.reread")}</button>` : `<p class="muted small">${t("kho.loading")}</p>`;
+    const ls = directLines(o);
+    if (!ls.length) return `<p class="muted small">${t("gt.none")}</p>`;
+    if (of.step === "review") {
+      const dep = depositOfOrder(o.id);
+      return `<div data-gt-review><p><b>${t("gt.reviewHead")}</b></p><ul class="kh-rows">${o.lines.map(l => { const r = of.rows[l.id]; return `<li class="kh-row"><div><b>${esc(directLineText(l))}</b></div>
+          <div class="small">${r && r.on ? esc(t("gt.reviewLine", { cost: money(Number(r.cost)), unit: unitText(l.unit), ncc: r.ncc ? of.kx.ncc.find(n => n[0] === r.ncc)[1] : t("gt.noNcc") }) + (r.exp ? " · " + t("gt.expIs", { date: fmtDate(r.exp) }) : "")) : t(r ? "gt.fromStock" : "gt.notTracked")}</div></li>`; }).join("")}</ul>
+        <p class="warning small" data-gt-debt>${esc(t("gt.debt", { no: o.no, name: nameOf(of.customerId), amount: money(o.total) }))}${dep > 0 ? " " + esc(t("dep.onOrder", { amount: money(dep) })) : ""}</p>
+        <button type="button" class="link" data-gt-back>${t("gt.back")}</button></div>`;
+    }
+    return `<p class="small">${t("gt.hint")}</p><ul class="kh-rows">${ls.map((l, i) => { const r = of.rows[l.id]; return `<li class="kh-row" data-gt-line="${esc(l.id)}">
+        <label class="kh-check"><input type="checkbox" id="gt-on-${i}" data-gt-on="${esc(l.id)}"${r.on ? " checked" : ""}> <span><b>${esc(directLineText(l))}</b></span></label>
+        ${!r.on ? `<p class="small muted">${t("gt.fromStock")}</p>` : `<label class="field"><span>${t("kho.ncc")}</span><select id="gt-n-${i}" data-gt-ncc="${esc(l.id)}"><option value="">${t("kho.nccNone")}</option>${of.kx.ncc.map(([id, n]) => `<option value="${esc(id)}"${id === r.ncc ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
+        <div class="kh-two"><label class="field"><span>${t("kho.cost", { unit: unitText(l.unit) })}</span><input id="gt-c-${i}" data-gt-cost="${esc(l.id)}" type="number" inputmode="numeric" min="0" step="1000" value="${esc(r.cost)}"></label>
+        <label class="field"><span>${t("kho.exp")}</span><input id="gt-e-${i}" data-gt-exp="${esc(l.id)}" type="date" min="${esc(D.today)}" value="${esc(r.exp)}"></label></div>`}</li>`; }).join("")}</ul>`;
+  }
+  function directRead() {
+    if (!of.rows || of.step === "review") return;
+    const each = (k, fn) => document.querySelectorAll(`#oform-body [data-gt-${k}]`).forEach(el => fn(of.rows[el.getAttribute("data-gt-" + k)], el));
+    each("on", (r, el) => { r.on = el.checked; }); each("ncc", (r, el) => { r.ncc = el.value; }); each("exp", (r, el) => { r.exp = el.value; });
+    each("cost", (r, el) => { if (!moneyBad(el)) r.cost = el.value.trim(); });
+  }
+  // Bước 1: kiểm rồi sang màn xem lại, chưa gửi gì.
+  function directReview(o) {
+    const on = directLines(o).filter(l => of.rows[l.id].on), bad = k => { of.error = t(k); renderOform(); };
+    if (!of.kx) return;
+    if (!on.length) return bad("gt.needLine");
+    if (on.some(l => !/^\d+$/.test(of.rows[l.id].cost) || Number(of.rows[l.id].cost) >= 1e9)) return bad("kho.need.cost");
+    if (on.some(l => of.rows[l.id].exp && of.rows[l.id].exp < D.today)) return bad("error.HH86_STOCK_EXPIRY");
+    Object.assign(of, { step: "review", sig: directSig(o), since: Date.now(), error: "" }); renderOform();
+  }
+  async function saveDirect(o, w) {
+    if (of.sig !== directSig(o)) { of.step = "fill"; throw userErr("gt.changed"); }
+    of.busy = true; renderOform();
+    const on = directLines(o).filter(l => of.rows[l.id].on);
+    const snap = oformSnap(o, { scope: { orderId: o.id, direct: true }, kind: "rpc", fn: "hh86_kho_giao_thang", need: ["op", "repeat", "ton", "thieu"],
+      body: { p_op: of.reqId, p_order: o.id, p_lines: on.map(l => { const r = of.rows[l.id]; return { line_id: l.id, cost: Number(r.cost), supplier_id: r.ncc || null, expires_on: r.exp || null }; }) },
+      view: [["pend.v.kind", t("gt.open")]].concat(on.map(l => ["gt.v.line", directLineText(l) + " · " + money(Number(of.rows[l.id].cost)) + "/" + unitText(l.unit)])) });
+    const res = await pendSend(snap);
+    w.direct = { neg: !!res.thieu };
+    return "";
+  }
+  const directDone = (oid, o, neg) => deliveredText(oid, o) + " " + t("gt.done") + (neg ? " " + t("kho.savedNeg") : "");
   async function markDelivered(c, o) {
     sheetState.confirmDeliver = null;
     delivering.add(c.id); refreshSheet();
@@ -2424,10 +2552,11 @@
         if (D && of.mode === "reverse" && of.orderId === o.id && r && !r.error) { of.monthClosed = !!r.data; readOformInputs(); renderOform(); }
       });
     }
+    if (mode === "direct") { Object.assign(of, { reqId: crypto.randomUUID(), step: "fill", rows: {}, kx: null, sig: "", since: 0 }); directLoad(); }
     if (mode === "shipcost") Object.assign(of, { shipCost: o.shippingCost === null ? "" : String(o.shippingCost) });
     if (mode === "redate") Object.assign(of, { date: o.deliveryOn || D.today, reason: o.deliveryDateReason || "" });
     if (mode === "adj") { Object.assign(of, { lineId: o.lines.length ? o.lines[0].id : "", kind: "short", qty: "", toSku: "", toPrice: "", dir: "down", amount: "", reason: "",
-      fixKey: "", fixSku: "", fixQty: "", fixPrice: "", reqId: crypto.randomUUID(),
+      fixKey: "", fixSku: "", fixQty: "", fixPrice: "", fixParts: null, xuong: null, reqId: crypto.randomUUID(),
       // Số gốc của từng dòng lúc MỞ ô (Codex 70a3fe3..ae40cd8 lỗi 4): gửi kèm, máy chủ so với số hiện tại; khác thì từ chối.
       base: Object.fromEntries(o.lines.concat(o.removedLines || []).map(l => [l.id, L.lineBase(o, l.id)])) }); initReasonShip(""); }
     if (mode === "cost") Object.assign(of, { from: from || "sheet",
@@ -2435,6 +2564,7 @@
       expKind: "foam", expAmount: "", expNote: "", expReqId: newReqId() });
     renderOform();
     $("oform").hidden = false;
+    if (mode === "cost") lotLoad(o.id);
   }
   function closeOform() { $("oform").hidden = true; of.mode = null; of.pendKey = null; of.no++; }
   // of.wait: lưu không được, đang tải lại (Codex 3f8d9da..e80de0e lỗi 3): nút Lưu khóa tới khi báo xong, kể cả khi tấm vẽ lại; vẫn gõ và đóng được.
@@ -2475,6 +2605,7 @@
         // Chi phí đơn: bước sau (duyệt lãi) chưa chạy; mở lại ô giá vốn từ số máy chủ để lưu tiếp phần còn lại.
         if (mine && snap.ctx.mode === "cost" && f && isOwner()) { openOform("cost", f.c, f.o, snap.ctx.of.from); of.error = t("pend.costDone"); renderOform(); return; }
         // Lần ghi trước (gửi lại, máy chủ trả kết quả cũ) đã bị từ chối: báo rõ là bị từ chối.
+        if (snap.ctx.mode === "direct") { if (ended(lan, "ok")) tell(cid, directDone(snap.ctx.orderId, { no: snap.ctx.no }, res.thieu), { name, own: mine, w: lan, late: t("late.ofOrder", { no: snap.ctx.no, msg: t("gt.late") }) }); return; }
         if (ended(lan, rejected ? "failed" : "ok")) tell(cid, rejected ? (n.rejected || "")
           : n.any || (res && res.status === "approved" ? n.approved : n.pending) || "", { name, own: mine, w: lan });
       } catch (er) {
@@ -2534,6 +2665,11 @@
     const head = `<div class="sheet-head"><strong>${t("oform.title." + of.mode, { no: o.no })}</strong></div>
       <p class="card-sub">${esc(c.name)} · ${esc(c.code)}</p>`;
     let body = "";
+    if (of.mode === "direct") {
+      const rv = of.step === "review", can = of.kx && directLines(o).length;
+      return void ($("oform-body").innerHTML = head + directBody(o) + (can ? oformFoot(rv ? "gt.confirm" : "gt.review")
+        : `${of.error ? `<p class="error small" role="alert">${esc(of.error)}</p>` : ""}<div class="stack"><button type="button" class="secondary" data-oclose>${t("oform.close")}</button></div>`));
+    }
     if (of.mode === "edit") {
       const goods = of.lines.filter(l => !l.removed).reduce((x, l) => x + L.lineAmount(l.qty, l.price), 0);
       body = `<ul class="lines">${of.lines.map((l, i) => {
@@ -2578,7 +2714,7 @@
                 : t("cost.missing")}</div>
               <input type="text" class="cost-note" maxlength="500" value="${esc(x.note)}" data-ccnote="${esc(l.id)}" placeholder="${esc(t(delivered ? "cost.reasonPh" : "cost.notePh"))}">
               ${marginHtml(l.price, cur, l.unit)}</div></li>`;
-        }).join("")}</ul>
+        }).join("")}</ul>${lotCostBox(o)}
         <div class="block"><div class="block-title small">${t("exp.title")}</div>
           <ul class="exp-list">${exps || `<li class="muted small">${t("exp.none")}</li>`}</ul>
           <div class="exp-add"><select id="ocost-kind" aria-label="${esc(t("exp.kind"))}">${EXPENSE_KINDS.map(k => `<option value="${k}"${of.expKind === k ? " selected" : ""}>${esc(expenseName(k))}</option>`).join("")}</select>
@@ -2687,9 +2823,48 @@
   function fixSelect(o, key) {
     moneyHold(of.tok, "oadj-fixprice", "");   // đổi dòng: đơn giá điền lại theo dòng mới
     const r = key === "new" ? null : fixRows(o).find(x => x.key === key) || fixRows(o)[0] || null;
-    of.fixKey = key === "new" ? "new" : r ? r.key : "new";
+    of.fixKey = key === "new" ? "new" : r ? r.key : "new"; of.fixParts = null;
     if (r) Object.assign(of, { fixSku: r.sku, fixQty: String(r.qty), fixPrice: String(r.price) });
     else Object.assign(of, { fixSku: "", fixQty: "", fixPrice: "" });
+  }
+  // Dòng hiển thị gộp hàng của từ hai xưởng trở lên (chủ DUYỆT 23/12/2026): tách từng xưởng để chủ chọn sửa số lượng của xưởng nào.
+  // Chỉ hỏi máy chủ khi dòng gộp từ nhiều dòng đơn. Bán hàng không được xem xưởng nên vẫn một ô như trước.
+  const fixMerged = r => !!r && (me.role === "owner" || me.role === "accountant") && Object.values(r.fix || {}).filter(x => x > 0).length > 1;
+  // of.xuong: null chưa hỏi; { wait } đang hỏi; { fail } hỏi hỏng; { rows } các dòng đơn do xưởng giao thẳng.
+  function fixNccState(r) { return !fixMerged(r) ? "one" : of.xuong && of.xuong.rows ? "ready" : of.xuong && of.xuong.fail ? "fail" : "wait"; }
+  function fixGroups(r) {
+    if (fixNccState(r) !== "ready") return null;
+    const of1 = Object.fromEntries(of.xuong.rows.map(x => [x.order_line_id, x])), groups = [];
+    Object.keys(r.sources).forEach(id => {
+      const x = of1[id], key = !x ? "kho" : x.supplier_id || "chua", qty = r.sources[id];   // "chua": giao thẳng, chưa chọn nhà cung cấp
+      let g = groups.find(y => y.key === key);
+      if (!g) groups.push(g = { key, name: key === "kho" ? t("adj.fixPartKho") : key === "chua" ? t("adj.fixPartNone") : x.supplier_name, lineId: id, qty: 0, sources: {}, fix: {} });
+      g.qty = Math.round((g.qty + qty) * 1000) / 1000; g.sources[id] = qty;
+      if (r.fix[id]) g.fix[id] = r.fix[id];
+    });
+    const co = groups.filter(g => g.qty > 0);
+    return co.filter(g => g.key !== "kho").length > 1 ? co : null;
+  }
+  const fixPartOf = g => of.fixParts && of.fixParts[g.key] !== undefined ? of.fixParts[g.key] : String(g.qty);
+  function loadFixNcc(o) {
+    const no = of.no, tok = of.tok, mine = () => of.mode === "adj" && of.no === no && of.tok === tok && of.orderId === o.id;
+    of.xuong = { wait: true };
+    must(sb.rpc("hh86_kho_dong_xuong", { p_order: o.id })).then(rows => ({ rows: rows || [] }), er => ({ fail: reason(er), stale: er instanceof StaleSession })).then(x => {
+      if (x.stale || !mine()) return;
+      readOformInputs(); of.xuong = x; renderOform();
+    });
+  }
+  function fixQtyHtml(o) {
+    const r = fixRowOf(o), st = fixNccState(r), unit = unitText(of.fixSku ? productOf(of.fixSku).unit : "kg");
+    if (st === "wait") { if (!of.xuong) loadFixNcc(o); return `<p class="muted small" data-fix-wait>${t("adj.fixNccLoad")}</p>`; }
+    if (st === "fail") return `<p class="error" data-fix-fail>${esc(t("adj.fixNccFail", { reason: of.xuong.fail }))} <button type="button" class="link" data-fix-retry>${t("adj.fixNccRetry")}</button></p>`;
+    const gs = fixGroups(r);
+    if (gs) return `<div class="field" data-fix-parts><span>${t("adj.fixQtyNcc", { unit })}</span>${gs.map((g, i) => `<label class="field"><span>${esc(t("adj.fixPart", { name: g.name, qty: nf.format(g.qty), unit: unitText(r.unit) }))}</span>
+        <input id="oadj-fixpart-${i}" data-fixpart="${esc(g.key)}" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(fixPartOf(g))}"></label>`).join("")}</div>
+      <p class="muted small">${t("adj.fixNccHint")}</p>`;
+    return `<label class="field"><span>${t("adj.fixQty")} (${unit})</span>
+        <input id="oadj-fixqty" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(of.fixQty)}"></label>
+      ${of.fixKey === "new" ? "" : `<p class="muted small">${t("adj.fixQtyHint")}</p>`}`;
   }
   function fixFormHtml(o) {
     const rows = fixRows(o);
@@ -2698,9 +2873,7 @@
         <option value="new"${of.fixKey === "new" ? " selected" : ""}>${t("adj.fixNew")}</option></select></label>
       <label class="field"><span>${t("adj.fixSku")}</span><select id="oadj-fixsku"><option value="">${t("oedit.pickProduct")}</option>${D.products
         .map(p => `<option value="${esc(p.sku)}"${of.fixSku === p.sku ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
-      <label class="field"><span>${t("adj.fixQty")} (${unitText(of.fixSku ? productOf(of.fixSku).unit : "kg")})</span>
-        <input id="oadj-fixqty" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(of.fixQty)}"></label>
-      ${of.fixKey === "new" ? "" : `<p class="muted small">${t("adj.fixQtyHint")}</p>`}
+      ${fixQtyHtml(o)}
       <label class="field"><span>${t("adj.fixPrice")}</span><input id="oadj-fixprice" type="number" inputmode="numeric" min="0" step="1000" value="${esc(of.fixPrice)}"></label>`;
   }
   // Codex cb1b061 (16/12/2026): các bản ghi sẽ gửi tạo ra dòng có hai mức giá thì báo ngay (máy chủ cũng chặn khi gửi và khi duyệt).
@@ -2725,7 +2898,7 @@
       const q = Number(of.fixQty), p = Math.round(Number(of.fixPrice));
       if (!of.fixSku || of.fixQty === "" || !(q >= 0) || of.fixPrice === "" || !(p >= 0)) return null;
       const rows = entryFixRows(o, {});
-      return rows ? sum(rows) : null;
+      return rows ? L.adjustBatch(o, rows).reduce((x, g) => x + g, 0) : null;   // cả lần gửi, để phần chuyển giữa hai dòng đúng như máy chủ
     }
     if (!line) return null;
     const q = Number(of.qty);
@@ -2771,6 +2944,7 @@
       if (v("of-rgqty") !== undefined) of.qty = qty3(v("of-rgqty"));
       if (v("of-rgnote") !== undefined) of.rgNote = v("of-rgnote");
     }
+    if (of.mode === "direct") directRead();
     if (of.mode === "shipcost" && v("of-shipcost") !== undefined) of.shipCost = v("of-shipcost");
     if (of.mode === "redate") { if (v("oredate-date") !== undefined) of.date = v("oredate-date"); if (v("oredate-reason") !== undefined) of.reason = v("oredate-reason"); }
     if (of.mode === "cost") {
@@ -2790,6 +2964,12 @@
       if (v("oadj-fixline") !== undefined) of.fixKey = v("oadj-fixline");
       if (v("oadj-fixsku") !== undefined) of.fixSku = v("oadj-fixsku");
       if (v("oadj-fixqty") !== undefined) of.fixQty = qty3(v("oadj-fixqty"));
+      const parts = [...document.querySelectorAll("#oform-body [data-fixpart]")];
+      if (parts.length) {
+        of.fixParts = Object.fromEntries(parts.map(el => [el.dataset.fixpart, qty3(el.value)]));
+        const ds = Object.values(of.fixParts);   // một ô trống hoặc sai thì cả số lượng coi như chưa nhập
+        of.fixQty = ds.every(x => x !== "" && Number(x) >= 0) ? String(L.qty3(ds.reduce((x, y) => x + Number(y), 0))) : "";
+      }
       if (v("oadj-fixprice") !== undefined) of.fixPrice = v("oadj-fixprice");
     }
   }
@@ -2800,6 +2980,11 @@
     readOformInputs();
     const o = oformOrder(), c = findCustomer(of.customerId);
     of.error = "";
+    if (of.mode === "direct") {
+      if (!o || !of.kx) return;
+      if (of.step !== "review") return directReview(o);
+      if (Date.now() - of.since < 600) return;   // cú bấm thứ hai của một lần bấm đúp vào "Xem lại" không phải là xác nhận
+    }
     let notice;
     const w = beginWrite(), no = of.no, cid = of.customerId, name = nameOf(cid), lan = sentOform(of.orderId, of, o ? o.no : "");
     // Câu cho thanh báo: đơn nào, và khoản chi phí nào (hai chi phí của cùng một đơn là hai dòng khác nhau).
@@ -2812,6 +2997,7 @@
       else if (of.mode === "redate") notice = await saveRedate(o);
       else if (of.mode === "shipcost") notice = await saveShipCost(o);
       else if (of.mode === "cost") notice = await saveCostForm(o, w);
+      else if (of.mode === "direct") notice = await saveDirect(o, w);
       else if (of.mode === "ship") notice = await saveShip(o, w);
       else if (of.mode === "shipvoid") notice = await saveShipVoid(o);
       else if (of.mode === "rg") notice = await saveReturned(o);
@@ -2902,6 +3088,7 @@
     // Tải lại dữ liệu rồi mới đóng tấm, để hồ sơ khách hiện đúng số mới.
     const fromApprove = of.mode === "cost" && of.from === "approve";
     await reloadAll(w.rejected ? { text: notice } : undefined);
+    if (w.direct && D) notice = directDone(o.id, o, w.direct.neg);   // giờ giao, hạn trả lấy từ số máy chủ vừa tải
     closeOform();
     ended(lan, w.rejected ? "failed" : "ok");
     if (fromApprove) return approveNote(cid, name, notice, lan);
@@ -3348,11 +3535,13 @@
   async function saveEntryFix(o, w) {
     const r = fixRowOf(o), reason = of.reason.trim();
     const q = of.fixQty === "" ? 0 : L.qty3(of.fixQty), p = Math.round(Number(of.fixPrice));
+    if (["wait", "fail"].includes(fixNccState(r))) throw userErr("adj.fixNccWait");
+    const gs = fixGroups(r);
     if (!of.fixSku) throw userErr("adj.fixNeedSku");
     if (of.fixQty === "" || !(q >= 0) || (!r && !(q > 0))) throw userErr("adj.fixNeedQty");
-    if (productOf(of.fixSku).unit === "piece" && q !== Math.round(q)) throw userErr("adj.wholePieces");
+    if (productOf(of.fixSku).unit === "piece" && (gs ? gs.map(g => Number(fixPartOf(g))) : [q]).some(x => x !== Math.round(x))) throw userErr("adj.wholePieces");
     if (of.fixPrice === "" || !(p >= 0)) throw userErr("adj.fixNeedPrice");
-    if (r && r.sku === of.fixSku && r.qty === q && r.price === p) throw userErr("adj.fixNoChange");
+    if (r && r.sku === of.fixSku && r.price === p && (gs ? gs.every(g => Number(fixPartOf(g)) === g.qty) : r.qty === q)) throw userErr("adj.fixNoChange");
     if (!reason) throw userErr("adj.needReason");
     const st = me.role === "owner" || me.role === "accountant" ? { status: "approved" } : {};
     const rows = entryFixRows(o, { reason, ...st });
@@ -3363,9 +3552,19 @@
   // Các bản ghi Sửa ghi sai sẽ gửi (dùng chung cho lưu và xem trước). extra: lý do, trạng thái. Không có thay đổi thì null.
   function entryFixRows(o, extra) {
     const r = fixRowOf(o);
-    const q = of.fixQty === "" ? 0 : L.qty3(of.fixQty), p = Math.round(Number(of.fixPrice));
+    if (["wait", "fail"].includes(fixNccState(r))) return null;
+    const gs = fixGroups(r);
+    if (!gs) return fixRowsOf(o, r, of.fixQty === "" ? 0 : L.qty3(of.fixQty), extra);
+    // Mỗi xưởng tính riêng theo số chủ nhập cho xưởng đó; mọi phần bớt gửi trước mọi phần thêm.
+    const rows = gs.flatMap(g => fixRowsOf(o, Object.assign({}, r, { lineId: g.lineId, qty: g.qty, sources: g.sources, fix: g.fix }), L.qty3(fixPartOf(g)) || 0, extra) || []);
+    return rows.length ? rows.filter(x => x.qty_change < 0).concat(rows.filter(x => x.qty_change > 0)) : null;
+  }
+  function fixRowsOf(o, r, q, extra) {
+    const p = Math.round(Number(of.fixPrice));
     if (r && r.sku === of.fixSku && r.qty === q && r.price === p) return null;
-    const anchor = r ? r.lineId : o.lines[0].id;
+    // Codex 7fe4cc7 mục 2 (24/12/2026): phần thêm vào dòng nguồn CÒN hàng. r.lineId là nguồn đầu tiên, có thể đã về 0 (hàng của xưởng khác).
+    const con = r ? Object.entries(r.sources || {}).filter(([, x]) => x > 0).map(([id]) => id) : [];
+    const anchor = !r ? o.lines[0].id : con.length && !con.includes(r.lineId) ? con[0] : r.lineId;
     const row = (sku, price, qty) => ({ order_line_id: anchor, kind: "entry_fix", sku, unit_price: price, qty_change: Math.round(qty * 1000) / 1000, ...extra });
     // Việc để làm sau 2 (14/12/2026): dòng hiển thị có thể gộp từ nhiều dòng gốc (cùng sản phẩm, cùng giá). Phần giảm chia theo
     // từng dòng nguồn, mỗi phần không quá số của dòng đó (máy chủ kiểm trần theo từng dòng); phần thêm ghi vào dòng nguồn đầu.
@@ -3384,7 +3583,15 @@
     let rows;
     if (!r) rows = [row(of.fixSku, p, q)];
     else if (r.sku === of.fixSku && r.price === p) rows = q < r.qty ? minus(r.sku, r.price, r.qty - q) : [row(r.sku, r.price, q - r.qty)];
-    else rows = minus(r.sku, r.price, r.qty).concat(q > 0 ? [row(of.fixSku, p, q)] : []);
+    else {
+      // Codex 7334225 mục 1 (23/12/2026): đổi giá bán hay sản phẩm thì phần thêm lại nằm ở ĐÚNG dòng nguồn của phần bớt, để hàng giao nhầm của
+      // hai xưởng gộp một dòng hiển thị vẫn giữ đúng kg, giá mua của từng xưởng. Số lượng đổi thì như trên: bớt từ dòng nguồn cuối, thêm vào dòng đầu.
+      const out = minus(r.sku, r.price, r.qty), giu = out.map(x => -x.qty_change);
+      let lech = Math.round((q - r.qty) * 1000) / 1000;
+      if (lech > 0) giu[0] = Math.round((giu[0] + lech) * 1000) / 1000;
+      for (let i = giu.length - 1; i >= 0 && lech < 0; i--) { const x = Math.min(giu[i], -lech); giu[i] = Math.round((giu[i] - x) * 1000) / 1000; lech = Math.round((lech + x) * 1000) / 1000; }
+      rows = out.concat(out.map((x, i) => Object.assign(row(of.fixSku, p, giu[i]), { order_line_id: x.order_line_id })).filter(x => x.qty_change > 0));
+    }
     return rows;
   }
 
@@ -3904,7 +4111,7 @@
 
   // ---------- Phần 4: màn Đối chiếu theo tuần (chủ, kế toán) ----------
   // Tuần: thứ Hai đến Chủ nhật. Tiền theo app: khoản thu đã xác nhận, tách trả nợ và tiền cọc (máy chủ tính).
-  const rc = { anchor: null, app: null, error: "", notice: "", busy: false, loading: false };
+  const rc = { anchor: null, app: null, ncc: [], error: "", notice: "", busy: false, loading: false };
   const weekOf = a => L.rangeOf("week", a);
   // Lời báo của lần lưu nằm tại màn khi đang mở đúng tuần đó; đã rời màn hoặc đổi tuần thì lên thanh, ghi rõ tuần nào. Bỏ hay thay lời báo tại màn
   // phải qua rcClear: lời "chưa rõ" chuyển lên thanh, không mất (chủ: "Sửa luôn", 23/12/2026; cùng cách với Chi phí tháng).
@@ -3934,9 +4141,11 @@
       const rows = await must(sb.rpc("hh86_tien_tuan", { ws: weekOf(rc.anchor)[0] }));
       if (my !== rc.seq) return;
       const r = (Array.isArray(rows) ? rows[0] : rows) || {};
+      rc.ncc = r.supplier_rows || [];   // các lần trả NCC trong tuần: cùng một lần đọc với hai tổng, nên luôn cộng khớp (Codex mục 6)
       rc.app = { payT: Number(r.pay_transfer) || 0, payC: Number(r.pay_cash) || 0, depT: Number(r.deposit_transfer) || 0, depC: Number(r.deposit_cash) || 0,
         refT: Number(r.refund_transfer) || 0, refC: Number(r.refund_cash) || 0,
-        shipT: Number(r.ship_transfer) || 0, shipC: Number(r.ship_cash) || 0 };
+        shipT: Number(r.ship_transfer) || 0, shipC: Number(r.ship_cash) || 0,
+        nccT: Number(r.supplier_transfer) || 0, nccC: Number(r.supplier_cash) || 0 };
       rc.appAt = at;
     } catch (er) { if (er instanceof StaleSession || my !== rc.seq) return; rc.readErr = er; rc.app = null; }   // chưa đọc lại được thì không giữ số lần trước
     rc.loading = rc.reading = false;
@@ -3955,11 +4164,15 @@
     return (D.payments || []).filter(p => p.status === "confirmed" && p.paid_on >= from && p.paid_on <= to)
       .sort((a, b) => a.paid_on.localeCompare(b.paid_on));
   }
+  // Lệch của một lần đối chiếu đã lưu: theo số máy chủ chụp lúc ghi, không theo số app đang hiện.
+  const checkDiff = x => { const n = k => Number(x[k] || 0);
+    return { t: n("transfer_actual") - (n("pay_transfer_app") + n("deposit_transfer_app") - n("refund_transfer_app") - n("ship_transfer_app") - n("supplier_transfer_app")),
+      c: n("cash_actual") - (n("pay_cash_app") + n("deposit_cash_app") - n("refund_cash_app") - n("ship_cash_app") - n("supplier_cash_app")) }; };
   function reconDiff() {
     const a = rc.app; if (!a || !$("rc-transfer")) return null;
     const tr = $("rc-transfer").value, ca = $("rc-cash").value;
     if (tr === "" || ca === "") return null;
-    return { t: Math.round(Number(tr)) - (a.payT + a.depT - a.refT - a.shipT), c: Math.round(Number(ca)) - (a.payC + a.depC - a.refC - a.shipC) };
+    return { t: Math.round(Number(tr)) - (a.payT + a.depT - a.refT - a.shipT - a.nccT), c: Math.round(Number(ca)) - (a.payC + a.depC - a.refC - a.shipC - a.nccC) };
   }
   function diffText(d) {
     if (!d) return "";
@@ -3978,15 +4191,16 @@
       + (rc.notice ? `<p class="notice" role="status">${esc(rc.notice)}</p>` : "");   // đã lưu mà lượt đọc lại hỏng: vẫn báo đã lưu (lỗi L3)
     else {
       // Tiền hoàn cho khách và cước gửi/hoàn HH86 trả nhà xe (07/12/2026) là tiền ra: số theo app = tiền vào − tiền hoàn − cước.
-      const sumT = a.payT + a.depT - a.refT - a.shipT, sumC = a.payC + a.depC - a.refC - a.shipC;
+      // Trả NCC (22/12/2026, N3) cũng là tiền ra, đã trừ tiền NCC trả lại nên có thể âm (tiền vào).
+      const sumT = a.payT + a.depT - a.refT - a.shipT - a.nccT, sumC = a.payC + a.depC - a.refC - a.shipC - a.nccC;
       let lastTxt = `<p class="muted small">${t("recon.notYet")}</p>`;
       if (last) {
-        const dT = Number(last.transfer_actual) - (Number(last.pay_transfer_app) + Number(last.deposit_transfer_app) - Number(last.refund_transfer_app || 0) - Number(last.ship_transfer_app || 0));
-        const dC = Number(last.cash_actual) - (Number(last.pay_cash_app) + Number(last.deposit_cash_app) - Number(last.refund_cash_app || 0) - Number(last.ship_cash_app || 0));
+        const { t: dT, c: dC } = checkDiff(last);
         const changed = Number(last.pay_transfer_app) !== a.payT || Number(last.pay_cash_app) !== a.payC
           || Number(last.deposit_transfer_app) !== a.depT || Number(last.deposit_cash_app) !== a.depC
           || Number(last.refund_transfer_app || 0) !== a.refT || Number(last.refund_cash_app || 0) !== a.refC
-          || Number(last.ship_transfer_app || 0) !== a.shipT || Number(last.ship_cash_app || 0) !== a.shipC;
+          || Number(last.ship_transfer_app || 0) !== a.shipT || Number(last.ship_cash_app || 0) !== a.shipC
+          || Number(last.supplier_transfer_app || 0) !== a.nccT || Number(last.supplier_cash_app || 0) !== a.nccC;
         const at = vnParts(last.created_at);
         lastTxt = `<div class="rc-last ${dT || dC ? "bad" : "ok"}"><div class="small"><b>${t("recon.lastTitle")}</b> · ${t("recon.savedAt", { at: at.hm + " " + fmtDate(at.date), by: whoName(last.created_by) })}</div>
           <div class="small">${t("recon.lastActual", { tr: money(Number(last.transfer_actual)), ca: money(Number(last.cash_actual)) })}</div>
@@ -4004,11 +4218,13 @@
           <dt>${t("recon.depTransfer")}</dt><dd class="money">${money(a.depT)}</dd>
           <dt>${t("recon.refTransfer")}</dt><dd class="money" data-rc-reft>−${money(a.refT)}</dd>
           <dt>${t("recon.shipTransfer")}</dt><dd class="money" data-rc-shipt>−${money(a.shipT)}</dd>
+          <dt>${t("recon.nccTransfer")}</dt><dd class="money" data-rc-ncct>${nccSigned(-a.nccT)}</dd>
           <dt><b>${t("recon.transferApp")}</b></dt><dd class="money" id="rc-sum-t"><b>${money(sumT)}</b></dd>
           <dt>${t("recon.payCash")}</dt><dd class="money">${money(a.payC)}</dd>
           <dt>${t("recon.depCash")}</dt><dd class="money">${money(a.depC)}</dd>
           <dt>${t("recon.refCash")}</dt><dd class="money" data-rc-refc>−${money(a.refC)}</dd>
           <dt>${t("recon.shipCash")}</dt><dd class="money" data-rc-shipc>−${money(a.shipC)}</dd>
+          <dt>${t("recon.nccCash")}</dt><dd class="money" data-rc-nccc>${nccSigned(-a.nccC)}</dd>
           <dt><b>${t("recon.cashApp")}</b></dt><dd class="money" id="rc-sum-c"><b>${money(sumC)}</b></dd>
         </dl>
         <details class="rc-list" data-rc-list="pay"><summary>${t("recon.listTitle", { n: list.length })}</summary>
@@ -4021,6 +4237,8 @@
         ${ships.length ? `<details class="rc-list" data-rc-list="ship" data-rc-ships><summary>${t("recon.shipListTitle", { n: ships.length })}</summary>
           <ul class="pay-list">${ships.map(x => { const c = findCustomer(x.customer_id), no = orderNoOf(x.order_id);
             return `<li class="refund"><span>${fmtDate(x.recorded_on)} · ${esc(c ? c.name : t("common.na"))} · ${t("history.order", { no: no === null ? t("common.na") : no })} · ${t("ship.case." + x.payer_case)} · ${t("pay.method." + x.method)}</span><b class="money">−${money(Number(x.amount))}</b></li>`; }).join("")}</ul></details>` : ""}
+        ${rc.ncc.length ? `<details class="rc-list" data-rc-list="ncc" data-rc-ncc><summary>${t("recon.nccListTitle", { n: rc.ncc.length })}</summary>
+          <ul class="pay-list">${rc.ncc.map(m => `<li class="refund"><span>${fmtDate(m.moved_on)} · ${esc(m.name || t("common.na"))} · ${t("ncc.k." + m.kind)} · ${t("pay.method." + m.method)}</span><b class="money">${nccSigned(Number(m.amount))}</b></li>`).join("")}</ul></details>` : ""}
         <form id="rc-form" novalidate>
           <label class="field"><span>${t("recon.bank")}</span><input id="rc-transfer" type="number" inputmode="numeric" step="1000"></label>
           <label class="field"><span>${t("recon.cashReal")}</span><input id="rc-cash" type="number" inputmode="numeric" step="1000"></label>
@@ -4059,12 +4277,11 @@
   }
   // Lời báo sau khi lưu tính từ chính dòng máy chủ vừa ghi (máy chủ tự tính lại tiền theo app lúc ghi), không theo chênh lệch app tính trước khi gửi
   // (Codex 7b50231..5c95a8b lỗi N2). d: chênh lệch người dùng thấy lúc bấm Lưu.
-  const CHECK_COLS = ["transfer_actual", "cash_actual"].concat(...["pay", "deposit", "refund", "ship"].map(k => [k + "_transfer_app", k + "_cash_app"]));
+  const CHECK_COLS = ["transfer_actual", "cash_actual"].concat(...["pay", "deposit", "refund", "ship", "supplier"].map(k => [k + "_transfer_app", k + "_cash_app"]));
   function savedText(r, d) {
     if (CHECK_COLS.some(k => !Number.isSafeInteger(r[k]))) return t("recon.savedUnread");
-    const of = k => r[k === "transfer" ? "transfer_actual" : "cash_actual"] - (r[`pay_${k}_app`] + r[`deposit_${k}_app`] - r[`refund_${k}_app`] - r[`ship_${k}_app`]);
-    const s = { t: of("transfer"), c: of("cash") };
-    if (s.t !== d.t || s.c !== d.c) return t("recon.savedMoved", { diff: diffText(s) });
+    const s = checkDiff(r);   // gồm cả Trả NCC (N3)
+    if (s.t !== d.t || s.c !== d.c) return t(s.t || s.c ? "recon.savedMovedBad" : "recon.savedMoved", { diff: diffText(s) });
     return t(s.t || s.c ? "recon.savedBad" : "recon.saved");
   }
   async function submitRecon(e) {
@@ -4841,6 +5058,7 @@
     $("expense-block").hidden = !isOwner();
     if (isOwner()) renderOrderExpenses();
     if (document.activeElement !== $("order-discount")) $("order-discount").value = o.discount ? o.discount : "";
+    orderDay();
     $("delivery-date").disabled = o.delivered;
     if (!(keep === true && document.activeElement === $("delivery-date"))) $("delivery-date").value = o.deliveryDate;
     $("delivery-place").value = o.deliveryPlace;
@@ -4850,6 +5068,14 @@
     renderTotals();
   }
 
+  // Đơn "đã giao ngay" mở từ hôm trước: ngày giao là hôm nay. Đổi luôn số đang giữ và ô đang hiện, để ngày giao, hạn trả trên màn đúng là số sẽ lưu
+  // (Codex 7334225 mục 8). Trả về true nếu vừa đổi. Đơn đang lưu hoặc đã khóa thì giữ nguyên như lúc bấm Lưu.
+  function orderDay() {
+    const o = state.order;
+    if (!o || !o.delivered || state.busy || o.locked || o.deliveryDate === D.today) return false;
+    o.deliveryDate = D.today; $("delivery-date").value = o.deliveryDate;
+    return true;
+  }
   // Tỉ lệ thu thêm của đơn đang nhập đổi vì số liệu nền (Cài đặt, hồ sơ khách), không phải do người dùng sửa ô tỉ lệ hay đổi khách: nhớ tỉ lệ người
   // dùng thấy NGAY TRƯỚC lần đổi gần nhất (o.bpWas) để lúc Lưu báo tổng đã đổi (Codex a073733..dbd7a88 lỗi 1, dbd7a88..06f4f03 lỗi 3, SAI TIỀN).
   // seenRate: tỉ lệ ở lần hiện gần nhất; vẽ lúc màn Nhập đơn đang ẩn thì không tính là đã thấy.
@@ -4887,6 +5113,7 @@
 
   function renderTotals() {
     if (!D || !state.order) return;   // đã rời phiên trong lúc đang lưu đơn
+    orderDay();
     const o = state.order, c = findCustomer(o.customerId);
     const tt = L.totals(D, o);
     noteRate(o, tt);
@@ -5360,6 +5587,11 @@
     const live = state.order, c = findCustomer(live.customerId);
     if (!c || !live.lines.some(l => l.qty > 0) || state.busy || live.locked) return;
     if (moneyStop($("screen-order"))) return;   // ô tiền có chữ không ra số nguyên: báo tại ô, không ghi gì
+    // Vừa sang ngày mới: màn còn hiện ngày giao, hạn trả của hôm trước. Hiện số mới, chưa lưu, để người dùng xem lại rồi bấm Lưu.
+    if (orderDay()) {
+      renderTotals();
+      $("save-error").textContent = t("order.dayMoved", { date: fmtDate(live.deliveryDate) }); $("save-error").hidden = false; return;
+    }
     if (totalMoved(live) || paidMoved(live)) return;
     // Codex 27d793e..70a3fe3 lỗi 2: chụp TOÀN BỘ nội dung đơn lúc bấm Lưu (khách, dòng hàng, chiết khấu, khoản trả ngay, chi phí);
     // mọi bước sau chỉ dùng bản chụp này, sửa ô trong lúc chờ không lọt vào lần ghi. live chỉ dùng để biết người dùng còn ở đơn này
@@ -5405,7 +5637,7 @@
     let created = null, saved = null, payErr = null, payPending = false, paidAmount = 0;
     const w = beginWrite(), lan = sent("don:" + id, t("late.what.save"), o.reqId);
     try {
-      const head = { id, customer_id: c.id, req_id: o.reqId, delivery_on: (delivered ? D.today : o.deliveryDate) || null,
+      const head = { id, customer_id: c.id, req_id: o.reqId, delivery_on: o.deliveryDate || null,
         delivery_place: o.deliveryPlace || null, shipping_payer: o.shippingPayer };
       if (o.shippingPayer === "shop" && o.shippingCost !== null) head.shipping_cost = o.shippingCost;
       if (tt.source === "order") head.surcharge_bp = tt.bp;
@@ -5808,7 +6040,7 @@
     if (!rep.anchor) rep.anchor = D.today;
     const nBad = mismatchList().length;
     $("report-tools").innerHTML = (canRecon() ? `<button type="button" class="secondary" data-go="recon">${t("recon.open")}${nBad ? ` <span class="count bad">${nBad}</span>` : ""}</button>` : "")
-      + (canSeeCost() ? `<button type="button" class="secondary" data-go="monthly">${t("mx.open")}</button><button type="button" class="secondary" data-go="history">${t("hist.open")}</button>` : "")
+      + (canSeeCost() ? `<button type="button" class="secondary" data-go="monthly">${t("mx.open")}</button><button type="button" class="secondary" data-go="history">${t("hist.open")}</button><button type="button" class="secondary" data-go="ncc">${t("ncc.open")}</button>` : "")
       + (isOwner() ? `<button type="button" class="secondary" data-go="opening">${t("od.open")}</button><button type="button" class="secondary" data-go="settings">${t("settings.open")}</button>` : "");
     $("report-tools").hidden = !$("report-tools").innerHTML;
     $("report-periods").innerHTML = ["day", "week", "month", "quarter", "year", "range"].map(p =>
@@ -5900,7 +6132,7 @@
   const HIST_TABLES = ["orders", "order_lines", "order_adjustments", "delivery_reversals", "payments", "payment_allocations", "receivables", "credit_releases",
     "deposit_uses", "refunds", "return_shippings", "returned_goods", "customers", "contacts", "contact_shares", "assistant_drafts", "promises", "balance_checks", "cash_checks", "products",
     "group_prices", "customer_groups", "product_costs", "order_line_costs", "order_expenses", "expense_categories", "monthly_expenses", "month_closes",
-    "settings", "profiles", "roles", "backup_log"];
+    "settings", "profiles", "roles", "backup_log", "suppliers", "supplier_moves", "supplier_items", "stock_products", "stock_lots", "stock_lot_costs", "stock_moves", "stock_reviews"];
   // ---------- Nợ đầu kỳ (chủ DUYỆT bản gọn 21/12/2026): chỉ chủ thấy và dùng ----------
   // Mỗi khoản: khách, số tiền (số nguyên đồng), ngày phát sinh, hạn trả, nguồn bằng chứng (sao kê / Zalo / phiếu giao) và ghi chú
   // bằng chứng. Thiếu nguồn hoặc ghi chú thì không lưu (máy chủ cũng từ chối). Khoản chưa có bằng chứng thì không nhập, giữ ở Sheet.
@@ -6317,6 +6549,262 @@
     if (id === "od-v-reason") od.voidReason = v;
   }
 
+  // ---------- N3 (chủ DUYỆT 22/12/2026, docs/cong-no-ncc.md): Nhà cung cấp ----------
+  // Chủ xem và ghi; kế toán chỉ xem; bán hàng, marketing không vào được (máy chủ cũng chặn). Tổng nợ, nợ từng NCC và số dư sau mỗi dòng đều do
+  // máy chủ tính (hh86_ncc_xem, hh86_ncc_mo); màn này chỉ cộng tổng nợ của các NCC.
+  // Mỗi lần mở một ô ghi là một mã lần ghi (form.op). Gửi qua pendSend: mất phản hồi thì hiện thanh khóa với đúng nội dung đã gửi, gửi lại đúng mã
+  // đó; máy chủ báo nghi trùng thì hỏi, "Vẫn ghi" gửi lại CÙNG mã với p_dup_ok. Cả màn chỉ có một lần ghi chờ: chưa xong thì chưa mở ô khác.
+  const NCC_NEED = ["op", "repeat", "supplier_id", "con_no"];
+  const NCC_KINDS = ["goods", "up", "down", "refund", "opening", "prepaid"];   // các việc của "Ghi thêm"
+  const nc = { list: null, rows: null, items: [], rowsOf: null, sel: null, form: null, error: "", loadErr: "", notice: "", busy: false, loading: false, carry: false, seq: 0 };
+  const nccOf = id => (nc.list || []).find(s => s.id === id) || null;
+  const nccSigned = n => (n > 0 ? "+" : "−") + money(Math.abs(n));
+  const nccDebt = n => n < 0 ? t("ncc.ahead", { amount: money(-n) }) : money(n);
+  const nccForm = (type, x) => Object.assign({ type, sid: nc.sel, op: newReqId(), amount: "", on: D.today, method: "", note: "", kind: "", name: "", phone: "", reason: "" }, x);
+  // Bản chụp đang "chưa rõ" (lần gửi đầu chưa có trả lời thì chưa khóa, chỉ hiện "Đang lưu…").
+  const nccPend = () => pend.ncc && pend.ncc.unk ? pend.ncc : null;
+  const nccLocked = () => nc.busy || !!pend.ncc;
+  function openNcc() {
+    if (!canSeeCost()) return show("today");
+    if (!nc.carry && !nccLocked()) { nc.sel = null; nc.form = null; nc.error = ""; nc.notice = ""; }
+    nc.carry = false;
+    renderNcc();
+    loadNcc();
+  }
+  // after: kết quả lần ghi ngay trước lượt tải ("ok", "unknown"): số cũ ẩn ngay, chờ số mới; tải không được thì nói rõ là đã ghi. Không đọc được số
+  // mới thì không giữ số cũ trên màn.
+  async function loadNcc(after) {
+    const my = ++nc.seq, sel = nc.sel;
+    if (after) { nc.list = null; nc.rows = null; nc.rowsOf = null; }
+    nc.loading = true; nc.loadErr = "";
+    if (state.screen === "ncc") keepFocus(renderNcc);
+    try {
+      const [list, one] = await Promise.all([rpcAll("hh86_ncc_xem"), sel ? must(sb.rpc("hh86_ncc_mo", { p_supplier: sel })) : null]);
+      if (my !== nc.seq) return;
+      if (one && (one.id !== sel || !Array.isArray(one.rows) || !Number.isSafeInteger(one.con_no))) throw new Incomplete("hh86_ncc_mo");
+      nc.list = list; nc.rows = one && one.rows; nc.items = one ? one.items || [] : []; nc.rowsOf = sel;
+      // Codex mục 5: số nợ ở đầu màn, nút Trả hết, lời báo trả dư đều lấy từ đúng lần đọc sổ này, không lấy từ danh sách (đọc lúc khác).
+      if (one && nccOf(sel)) Object.assign(nccOf(sel), { con_no: one.con_no, cho_gia: one.cho_gia });
+      if (sel && !nccOf(sel)) nc.sel = null;
+    } catch (er) {
+      if (er instanceof StaleSession || my !== nc.seq) return;
+      nc.list = null; nc.rows = null; nc.rowsOf = null;
+      nc.loadErr = t(after === "ok" ? "ncc.reloadFailed" : "ncc.loadFailed", { reason: reason(er) });
+    }
+    nc.loading = false;
+    if (state.screen === "ncc") keepFocus(renderNcc);
+  }
+  const nccMoney = (id, key) => `<label class="field"><span>${t(key)}</span><input id="${id}" type="number" inputmode="numeric" min="0" step="1000" value="${esc(nc.form.amount)}"></label>`;
+  const nccText = (id, key, k, max, ph) => `<label class="field"><span>${t(key)}</span><input id="${id}" type="text" maxlength="${max}" autocomplete="off" value="${esc(nc.form[k])}"${ph ? ` placeholder="${esc(t(ph))}"` : ""}></label>`;
+  const nccMethod = () => `<div class="field"><span>${t("ncc.method")}</span><div class="chips method-pick" role="group">${["cash", "transfer"].map(m =>
+    `<button type="button" class="chip${nc.form.method === m ? " active" : ""}" data-nc-method="${m}" aria-pressed="${nc.form.method === m}">${t("pay.method." + m)}</button>`).join("")}</div></div>`;
+  const nccDate = s => `<label class="field"><span>${t("ncc.date")}</span><input id="nc-on" type="date" min="${esc(s.started_on)}" max="${esc(D.today)}" value="${esc(nc.form.on)}"></label>`;
+  const nccSave = key => `<div class="stack"><button type="button" class="primary big" data-nc-save${nccLocked() ? " disabled" : ""}>${t(nc.busy ? "ncc.saving" : key)}</button>
+    <button type="button" class="link" data-nc-cancel${nc.busy ? " disabled" : ""}>${t("ncc.cancel")}</button></div>`;
+  const nccOverText = (s, amount) => Number(amount) > 0 && Number(amount) > Number(s.con_no) ? t(Number(s.con_no) > 0 ? "ncc.over" : "ncc.overNone", { debt: money(Math.max(0, Number(s.con_no))) }) : "";
+  // Nợ đầu kỳ còn hiệu lực thì không cho ghi thêm khoản đầu kỳ nữa (máy chủ cũng chặn): bỏ dòng cũ rồi mới nhập lại.
+  const nccHasOpening = () => (nc.rows || []).some(r => r.kind === "opening" && !r.for_id && !r.da_bo);
+  // Hàng xưởng giao thẳng nhầm sang sản phẩm chưa theo dõi kho (Codex mục 3): chờ chủ điền giá mới tính vào nợ.
+  const nccItem = id => nc.items.find(i => i.id === id) || null;
+  const nccItemText = i => t("ncc.item", { qty: String(Number(i.qty)).replace(".", ","), unit: t("ncc.unit." + (i.unit === "piece" ? "piece" : "kg")), name: i.name, no: i.order_no });
+  function nccFormHtml(s) {
+    const f = nc.form;
+    if (f.type === "new") return `<section class="block" data-nc-form="new"><div class="block-title">${t("ncc.addTitle")}</div>
+        ${nccText("ncc-name", "ncc.name", "name", 200)}${nccText("ncc-phone", "ncc.phone", "phone", 50)}
+        <label class="field"><span>${t("ncc.startedOn")}</span><input id="nc-on" type="date" max="${esc(D.today)}" value="${esc(f.on)}"></label>
+        ${nccMoney("nc-amount", "ncc.opening")}${nccText("nc-note", "ncc.evidence", "note", 500, "ncc.evidencePh")}
+        <p class="muted small">${t("ncc.addHint")}</p>${nccSave("ncc.save")}</section>`;
+    if (f.type === "pay") return `<section class="block" data-nc-form="pay"><div class="block-title">${t("ncc.payTitle", { name: esc(s.name) })}</div>
+        <p class="small">${t(Number(s.con_no) < 0 ? "ncc.aheadNow" : "ncc.debtNow", { amount: money(Math.abs(Number(s.con_no))) })}${Number(s.cho_gia) ? " · " + t("ncc.waiting", { n: s.cho_gia }) : ""}</p>
+        ${nccMoney("nc-amount", "ncc.amount")}
+        ${Number(s.con_no) > 0 ? `<button type="button" class="secondary" data-nc-all>${t("ncc.payAll", { amount: money(Number(s.con_no)) })}</button>` : ""}
+        <p class="small warn-text" id="nc-over">${esc(nccOverText(s, f.amount))}</p>
+        ${nccMethod()}${nccDate(s)}${nccText("nc-note", "ncc.note", "note", 500)}
+        <p class="warning small" data-nc-remind>${t("ncc.remind")}</p>${nccSave("ncc.paySave")}</section>`;
+    if (f.type === "price") { const i = nccItem(f.item); return !i ? "" : `<section class="block" data-nc-form="price"><div class="block-title">${t("ncc.priceTitle", { what: esc(nccItemText(i)) })}</div>
+        <p class="muted small">${t("ncc.priceHint")}</p>
+        ${nccMoney("nc-amount", i.unit === "piece" ? "ncc.pricePiece" : "ncc.priceKg")}
+        ${nccText("nc-note", i.unit_cost === null ? "ncc.note" : "ncc.reason", "note", 500)}${nccSave("ncc.save")}</section>`; }
+    const has = nccHasOpening(), atStart = f.kind === "opening" || f.kind === "prepaid";
+    return `<section class="block" data-nc-form="add"><div class="block-title">${t("ncc.moreTitle", { name: esc(s.name) })}</div>
+        <label class="field"><span>${t("ncc.kind")}</span><select id="nc-kind"><option value="">${t("ncc.pickKind")}</option>${NCC_KINDS.filter(k => !has || (k !== "opening" && k !== "prepaid")).map(k =>
+          `<option value="${k}"${k === f.kind ? " selected" : ""}>${t("ncc.do." + k)}</option>`).join("")}</select></label>
+        ${f.kind ? `<p class="muted small" data-nc-hint>${t("ncc.hint." + f.kind)}</p>` : ""}
+        ${nccMoney("nc-amount", "ncc.amount")}${f.kind === "refund" ? nccMethod() : ""}
+        ${atStart ? `<p class="small">${t("ncc.startDay", { date: fmtDate(s.started_on) })}</p>` : nccDate(s)}
+        ${nccText("nc-note", atStart ? "ncc.evidence" : f.kind === "refund" ? "ncc.note" : "ncc.reason", "note", 500, atStart ? "ncc.evidencePh" : "")}${nccSave("ncc.save")}</section>`;
+  }
+  function nccRowHtml(r) {
+    const n = Number(r.amount), f = nc.form, voiding = f && f.type === "void" && f.move === r.id && !nccPend(), bal = Number(r.so_du);
+    const can = isOwner() && !r.for_id && !r.da_bo;
+    return `<li class="nc-row${r.da_bo || r.for_id ? " voided" : ""}" data-nc-row="${r.id}">
+        <div class="card-top"><span><b>${esc((r.for_id ? t("ncc.voidPrefix") + " " : "") + t("ncc.k." + r.kind))}</b>${r.method ? " · " + t("pay.method." + r.method) : ""}${r.da_bo ? ` <span class="badge longAgo">${t("ncc.voided")}</span>` : ""}</span>
+          <b class="money${n < 0 ? " nc-minus" : ""}" data-nc-amount>${nccSigned(n)}</b></div>
+        <div class="card-top small"><span class="muted">${fmtDate(r.moved_on)}</span><span data-nc-after>${t(bal < 0 ? "ncc.afterAhead" : "ncc.after", { amount: money(Math.abs(bal)) })}</span></div>
+        ${r.note ? `<div class="small">${esc(r.note)}</div>` : ""}
+        <div class="small muted">${t("ncc.by", { at: tsText(r.created_at), who: esc(mxWho(r.created_by)) })}</div>
+        ${voiding ? `<div data-nc-form="void">${nccText("nc-reason", "ncc.voidReason", "reason", 500, "ncc.voidReasonPh")}<p class="muted small">${t("ncc.voidHint")}</p>
+            ${nccSave("ncc.voidSave")}</div>`
+          : can && r.item_id ? (nccItem(r.item_id) ? `<button type="button" class="link" data-nc-price="${r.item_id}"${nccLocked() || nc.loading ? " disabled" : ""}>${t("ncc.priceFix")}</button>` : "")
+          : can && r.lot_id ? `<div class="small muted">${t("ncc.fromStock")}</div>`
+          : can ? `<button type="button" class="link" data-nc-void="${r.id}"${nccLocked() || nc.loading ? " disabled" : ""}>${t("ncc.void")}</button>` : ""}</li>`;
+  }
+  function renderNcc() {
+    if (!D) return;   // đã rời phiên
+    const pm = nccPend(), s = nc.sel ? nccOf(nc.sel) : null, list = nc.list || [], own = isOwner(), dis = nccLocked() || nc.loading ? " disabled" : "";
+    const head = `${nc.notice ? `<p class="notice" role="status" data-nc-notice>${esc(nc.notice)}</p>` : ""}${nc.error ? `<p class="error small" role="alert" data-nc-error>${esc(nc.error)}</p>` : ""}${nc.loadErr ? `<p class="error small" role="alert" data-nc-loaderr>${esc(nc.loadErr)}</p>` : ""}
+      ${pm && (nc.list || !nc.loading) ? pendBarHtml(pm.scope && nc.rowsOf !== pm.scope.ncc ? Object.assign({}, pm, { scope: null }) : pm, nc.busy) : ""}`;
+    const showForm = nc.form && nc.form.sid === nc.sel && !pm && own;
+    let body;
+    if (!nc.list) body = nc.loading ? `<p class="muted small">${t("ncc.loading")}</p>` : `<button type="button" class="secondary" data-nc-reload>${t("ncc.reload")}</button>`;
+    else if (nc.sel) {
+      const rows = nc.rowsOf === nc.sel && nc.rows ? nc.rows.slice().reverse() : null;   // mới nhất lên đầu, số dư máy chủ tính theo ngày rồi thứ tự ghi
+      // Đã điền giá mà nợ vẫn 0 đồng (xưởng không tính tiền) thì sổ không có dòng nào: vẫn hiện ở đây để còn sửa giá được (Codex 7334225 mục 5).
+      const wait = rows ? nc.items.filter(i => i.unit_cost === null) : [], free = rows ? nc.items.filter(i => i.unit_cost !== null && !rows.some(r => r.item_id === i.id)) : [];
+      body = s ? `<button type="button" class="link" data-nc-back>${t("ncc.back")}</button>
+        <section class="block"><div class="card-top"><b class="card-name">${esc(s.name)}</b><b class="money nc-big" data-nc-debt>${nccDebt(Number(s.con_no))}</b></div>
+          ${s.phone ? `<div class="small">${esc(s.phone)}</div>` : ""}
+          <div class="small muted">${t("ncc.since", { date: fmtDate(s.started_on) })}${s.is_active ? "" : " · " + t("ncc.hidden")}</div>
+          ${Number(s.cho_gia) ? `<p class="small warn-text" data-nc-wait>${t("ncc.waitingLong", { n: s.cho_gia })}</p>` : ""}
+          ${own && !(showForm && nc.form.type !== "void") ? `<div class="nc-actions"><button type="button" class="primary" data-nc-open="pay"${dis}>${t("ncc.pay")}</button><button type="button" class="secondary" data-nc-open="add"${dis}>${t("ncc.more")}</button></div>` : ""}</section>
+        ${showForm && nc.form.type !== "void" ? nccFormHtml(s) : ""}
+        ${wait.length ? `<section class="block" data-nc-items><div class="block-title">${t("ncc.waitTitle")}</div><p class="muted small">${t("ncc.waitHint")}</p>
+          <ul class="nc-rows">${wait.map(i => `<li class="nc-row" data-nc-item="${i.id}"><div>${esc(nccItemText(i))}</div>${own ? `<button type="button" class="link" data-nc-price="${i.id}"${dis}>${t("ncc.price")}</button>` : ""}</li>`).join("")}</ul></section>` : ""}
+        ${free.length ? `<section class="block" data-nc-free><div class="block-title">${t("ncc.freeTitle")}</div><p class="muted small">${t("ncc.freeHint")}</p>
+          <ul class="nc-rows">${free.map(i => `<li class="nc-row" data-nc-item="${i.id}"><div>${esc(t("ncc.freeItem", { what: nccItemText(i), amount: money(Number(i.unit_cost)) }))}</div>${own ? `<button type="button" class="link" data-nc-price="${i.id}"${dis}>${t("ncc.priceFix")}</button>` : ""}</li>`).join("")}</ul></section>` : ""}
+        <section class="block"><div class="block-title">${t("ncc.ledger")}</div>
+          ${!rows ? `<p class="muted small">${t("ncc.loading")}</p>` : rows.length ? `<ul class="nc-rows" data-nc-rows>${rows.map(nccRowHtml).join("")}</ul>` : `<p class="muted small" data-nc-empty>${t("ncc.ledgerEmpty")}</p>`}</section>` : "";
+    } else {
+      const owe = list.reduce((x, y) => x + Math.max(0, Number(y.con_no)), 0), ahead = list.reduce((x, y) => x + Math.max(0, -Number(y.con_no)), 0), wait = list.reduce((x, y) => x + Number(y.cho_gia), 0);
+      body = `<section class="block"><div class="card-top"><span>${t("ncc.total")}</span><b class="money nc-big" data-nc-total>${money(owe)}</b></div>
+          ${ahead ? `<div class="small" data-nc-ahead>${t("ncc.totalAhead", { amount: money(ahead) })}</div>` : ""}
+          ${wait ? `<div class="small warn-text" data-nc-wait>${t("ncc.waitingLong", { n: wait })}</div>` : ""}</section>
+        ${showForm && nc.form.type === "new" ? nccFormHtml(null) : own ? `<button type="button" class="secondary nc-new" data-nc-open="new"${dis}>${t("ncc.addOpen")}</button>` : `<p class="muted small" data-nc-viewonly>${t("ncc.viewOnly")}</p>`}
+        ${list.length ? `<ul class="cards" data-nc-list>${list.map(x => `<li class="card"><button type="button" class="nc-item" data-nc-sel="${esc(x.id)}"><span class="card-top"><span class="card-name">${esc(x.name)}</span>
+            <b class="money">${nccDebt(Number(x.con_no))}</b></span>${Number(x.cho_gia) ? `<span class="small warn-text">${t("ncc.waiting", { n: x.cho_gia })}</span>` : ""}${x.is_active ? "" : `<span class="small muted">${t("ncc.hidden")}</span>`}</button></li>`).join("")}</ul>`
+          : `<p class="muted small" data-nc-empty>${t("ncc.empty")}</p>`}`;
+    }
+    $("ncc-body").innerHTML = head + body;
+    moneyIn("ncc-body");
+    if (nc.busy) $("ncc-body").querySelectorAll("[data-nc-form] input, [data-nc-form] select, [data-nc-form] button").forEach(el => { el.disabled = true; });
+  }
+  // Kiểm ô trước khi gửi (máy chủ kiểm lại y như vậy). Trả tên lời báo của ô sai đầu tiên, hoặc "".
+  function nccBad(f, s) {
+    const n = Number(f.amount), good = /^\d+$/.test(String(f.amount).trim()) && Number.isSafeInteger(n) && n < 1e12, note = f.note.trim();
+    if (f.type === "void") return f.reason.trim() ? "" : "reason";
+    if (f.type === "new") return !f.name.trim() ? "name" : !f.on || f.on > D.today ? "date" : f.amount !== "" && !good ? "amount0" : n > 0 && !note ? "evidence" : "";
+    if (f.type === "price") return !good || n >= 1e9 ? "price" : nccItem(f.item).unit_cost !== null && !note ? "reason" : "";
+    if (f.type === "add" && !f.kind) return "kind";
+    if (!good || n <= 0) return "amount";
+    const atStart = f.kind === "opening" || f.kind === "prepaid", cash = f.type === "pay" || f.kind === "refund";
+    if (cash && !f.method) return "method";
+    if (!atStart && (!f.on || f.on > D.today || f.on < s.started_on)) return "date";
+    if (atStart && !note) return "evidence";
+    if (!cash && !note) return "reason";
+    return "";
+  }
+  function nccSubmit() {
+    const f = nc.form, s = nc.sel ? nccOf(nc.sel) : null;
+    if (!f || nccLocked() || nc.loading || f.sid !== nc.sel || (f.type !== "new" && !s) || (f.type === "price" && !nccItem(f.item))) return;
+    nc.notice = ""; nc.error = "";
+    if ($("nc-amount") && moneyStop($("nc-amount"))) return;
+    const bad = nccBad(f, s);
+    if (bad) { nc.error = t("ncc.need." + bad); renderNcc(); $("ncc-body").scrollIntoView({ block: "start" }); return; }
+    const note = f.note.trim() || null, n = Number(f.amount || 0), name = f.type === "new" ? f.name.trim() : s.name;
+    let fn, body, what, dup = null, view;
+    if (f.type === "new") {
+      fn = "hh86_ncc_them"; body = { p_op: f.op, p_name: name, p_phone: f.phone.trim() || null, p_started_on: f.on, p_opening: n, p_note: note };
+      what = t("ncc.done.new"); view = [["pend.v.amount", money(n)], ["pend.v.date", fmtDate(f.on)]];
+    } else if (f.type === "void") {
+      const r = (nc.rows || []).find(x => x.id === f.move); if (!r) return;
+      fn = "hh86_ncc_bo"; body = { p_op: f.op, p_move: r.id, p_reason: f.reason.trim() };
+      what = t("ncc.done.void", { what: t("ncc.k." + r.kind), amount: money(Math.abs(Number(r.amount))) }); view = [["pend.v.date", fmtDate(r.moved_on)], ["pend.v.reason", body.p_reason]];
+    } else if (f.type === "price") {
+      const i = nccItem(f.item);
+      fn = "hh86_ncc_gia"; body = { p_op: f.op, p_item: i.id, p_cost: n, p_note: note }; what = t("ncc.done.price", { what: nccItemText(i), amount: money(n) }); view = [];
+    } else if (f.kind === "opening" || f.kind === "prepaid") {
+      fn = "hh86_ncc_dau_ky"; body = { p_op: f.op, p_supplier: s.id, p_amount: f.kind === "opening" ? n : -n, p_note: note };
+      what = t("ncc.done." + f.kind, { amount: money(n) }); view = [];
+    } else {
+      const kind = f.type === "pay" ? "payment" : f.kind === "up" || f.kind === "down" ? "adjust" : f.kind, cash = kind === "payment" || kind === "refund";
+      fn = "hh86_ncc_ghi"; body = { p_op: f.op, p_supplier: s.id, p_kind: kind, p_amount: f.kind === "down" ? -n : n, p_on: f.on, p_method: cash ? f.method : null, p_note: note, p_dup_ok: false };
+      what = t("ncc.done." + (f.type === "pay" ? "pay" : f.kind), { amount: money(n) }); view = [["pend.v.date", fmtDate(f.on)]].concat(cash ? [["pend.v.method", t("pay.method." + f.method)]] : []);
+      if (kind === "payment") body.p_seen = Number(s.con_no);   // máy chủ so với sổ: nợ đã đổi thì không ghi, app hiện số mới (Codex mục 5)
+      dup = { ok: "p_dup_ok", kind: "ncc_" + kind, amount: n, who: "ncc.who", name };
+    }
+    return PEND.ncc.run({ key: "ncc", dlg: "ncc", kind: "rpc", fn, body, need: NCC_NEED, dup, ctx: { name, what, sid: s ? s.id : null }, scope: s ? { ncc: s.id } : null,
+      view: [["ncc.who", name], ["pend.v.kind", what]].concat(view, note && f.type !== "void" ? [["pend.v.note", note]] : []) }, false);
+  }
+  PEND.ncc = {
+    async run(snap, resend) {
+      nc.busy = true; nc.error = ""; nc.notice = "";
+      const w = Object.assign(sent("ncc:" + snap.body.p_op, "", snap.body.p_op), { ncc: true }), mine = () => !!nc.form && nc.form.op === snap.body.p_op;
+      const ctx = snap.ctx, x = { name: ctx.name, what: ctx.what };
+      let status = "ok", msg = "", soft = true;   // soft: báo bằng ô xanh (đã ghi, hoặc người dùng tự chọn không ghi)
+      renderNcc();
+      try {
+        const res = await pendSend(snap, resend, () => state.screen === "ncc");
+        msg = t(res.repeat ? "ncc.savedRepeat" : "ncc.saved", x);
+        if (mine()) { nc.form = null; if (!ctx.sid && !nc.sel) nc.sel = res.supplier_id; }
+      } catch (er) {
+        if (er instanceof StaleSession) return;
+        const code = errCodeOf(er);
+        if (pend.ncc) { status = "unknown"; soft = false; msg = resend ? t("pend.stillUnknown") : t("ncc.unknown", x); }
+        else {
+          status = "failed"; soft = !!(er && er.hh86DupNo);
+          msg = er && er.hh86DupNo ? er.message : t(code === "HH86_NGHI_TRUNG" ? "ncc.dupClosed" : code === "HH86_REQUEST_CONFLICT" ? "ncc.conflict" : "ncc.failed", Object.assign({ reason: reason(er) }, x));
+          // Thất bại chắc chắn: giữ nội dung đã nhập, lần bấm sau là lần ghi mới. Chọn "Không ghi" hoặc mã đã ghi rồi thì đóng ô.
+          if (mine()) { if ((er && er.hh86DupNo) || code === "HH86_REQUEST_CONFLICT") nc.form = null; else nc.form = Object.assign(nc.form, { op: newReqId() }); }
+        }
+      } finally { nc.busy = false; }
+      const here = state.screen === "ncc", news = ended(w, status);
+      if (soft) nc.notice = msg; else nc.error = msg;
+      if (!here) { nc.carry = true; if (news) tellLate(null, msg, ctx.name, w); }
+      await loadNcc(status === "failed" ? "" : status);
+    },
+    async close() {
+      pendClear("ncc"); nc.form = null; nc.error = ""; nc.notice = "";
+      await loadNcc();
+      if (nc.list && !nccLocked() && !nc.notice) nc.notice = t("ncc.checkList");
+      if (state.screen === "ncc") renderNcc();
+    },
+  };
+  function onNccClick(e) {
+    const b = e.target.closest("button"); if (!b || b.disabled) return;
+    const go = sel => { nc.sel = sel; if (!nccLocked()) { nc.form = null; nc.notice = ""; nc.error = ""; } loadNcc(); window.scrollTo(0, 0); };
+    if (b.dataset.ncSel) return go(b.dataset.ncSel);
+    if (b.hasAttribute("data-nc-back")) return go(null);
+    if (b.hasAttribute("data-nc-reload")) return loadNcc();
+    if (nccLocked()) return;
+    if (b.hasAttribute("data-nc-save")) return nccSubmit();
+    const f = nc.form;
+    if (b.dataset.ncMethod && f) f.method = b.dataset.ncMethod;
+    else if (b.hasAttribute("data-nc-all") && f) { f.amount = String(nccOf(nc.sel).con_no); moneyHold(f, "nc-amount", ""); }
+    else {
+      nc.error = ""; nc.notice = "";
+      if (b.hasAttribute("data-nc-cancel")) nc.form = null;
+      else if (b.dataset.ncOpen) nc.form = nccForm(b.dataset.ncOpen);
+      else if (b.dataset.ncPrice) nc.form = nccForm("price", { item: Number(b.dataset.ncPrice) });
+      else if (b.dataset.ncVoid) nc.form = nccForm("void", { move: Number(b.dataset.ncVoid) });
+    }
+    keepFocus(renderNcc);
+    if (b.dataset.ncOpen || b.dataset.ncPrice) { const el = $("ncc-body").querySelector("[data-nc-form] input, [data-nc-form] select"); if (el) el.focus(); }
+  }
+  function onNccInput(e) {
+    const f = nc.form, k = { "ncc-name": "name", "ncc-phone": "phone", "nc-on": "on", "nc-amount": "amount", "nc-note": "note", "nc-reason": "reason", "nc-kind": "kind" }[e.target.id];
+    if (!f || !k || nc.busy) return;
+    f[k] = e.target.value;
+    if (k === "kind" && e.type === "change") { f.method = ""; keepFocus(renderNcc); }
+    if (k === "amount" && $("nc-over")) $("nc-over").textContent = nccOverText(nccOf(nc.sel), f.amount);
+  }
+
+  // ---------- Bước 3 (chủ DUYỆT 22/12/2026, docs/kho-thanh-pham.md): Kho. Cả màn nằm ở js/kho.js; ở đây chỉ nối. ----------
+  const canStock = () => !!me && ["owner", "accountant", "sales"].includes(me.role);
+  const kho = window.HH86Kho && window.HH86Kho({ $, t, esc, money, fmtDate, tsText, who: mxWho, unit: unitText, product: productOf, ready: () => !!D, today: () => D.today, screen: () => state.screen, show,
+    owner: isOwner, canCost: canSeeCost, canStock, must, rpcAll, rpc: (fn, x) => sb.rpc(fn, x), incomplete: n => new Incomplete(n), StaleSession, reason, errCodeOf, keepFocus, moneyField, moneyStop, newId: newReqId,
+    pend: () => pend.kho, pendClear: () => pendClear("kho"), pendSend, sent, ended, tellLate });
+  if (kho) PEND.kho = { run: kho.run, close: kho.close };
+
   const hs = { from: null, to: null, table: "", actor: "", rows: null, loading: false, error: "", open: null };
   const has = key => M[key] !== undefined;
   // Chăm khách nối với Claude: tệp riêng js/cham_khach.js. Thiếu tệp hoặc lẫn bản thì start() dừng app, không chạy tới đây.
@@ -6601,6 +7089,9 @@
         markDelivered(c, o);
         return;
       }
+      if (e.target.closest("[data-gt-reread]")) return void stockRead();
+      const odr = e.target.closest("[data-odirect]");
+      if (odr) { const o = c.orders.find(x => x.id === odr.dataset.odirect); if (o && !sheetBusy()) openOform("direct", c, o); return; }
       const osh = e.target.closest("[data-oship]"), osv = e.target.closest("[data-oshipvoid]");
       if (osh) { const o = c.orders.find(x => x.id === osh.dataset.oship); if (o) openOform("ship", c, o); return; }
       if (osv) { const o = c.orders.find(x => (x.shippings || []).some(s => s.id === osv.dataset.oshipvoid)); if (o) openOform("shipvoid", c, o, osv.dataset.oshipvoid); return; }
@@ -6608,7 +7099,8 @@
       if (org) { const o = c.orders.find(x => x.id === org.dataset.org); if (o) openOform("rg", c, o); return; }
       if (orv2) { const o = c.orders.find(x => (x.returned || []).some(g => g.id === orv2.dataset.orgvoid)); if (o) openOform("rgvoid", c, o, orv2.dataset.orgvoid); return; }
       const opf = e.target.closest("[data-oprofit]");
-      if (opf) { sheetState.profitOpen = sheetState.profitOpen === opf.dataset.oprofit ? null : opf.dataset.oprofit; renderSheet(); return; }
+      if (opf) { sheetState.profitOpen = sheetState.profitOpen === opf.dataset.oprofit ? null : opf.dataset.oprofit; renderSheet(); if (sheetState.profitOpen) lotLoad(sheetState.profitOpen); return; }
+      if (e.target.closest("[data-lot-reread]")) return void lotLoad(lotc.oid);
       const ocost = e.target.closest("[data-ocost]");
       if (ocost) { const o = c.orders.find(x => x.id === ocost.dataset.ocost); if (o) openOform("cost", c, o); return; }
       const osc = e.target.closest("[data-oshipcost]");
@@ -6680,6 +7172,10 @@
         of.lines.push({ id: null, sku: of.addSku, qty: 1, price: pr.price, source: pr.source, removed: false });
         of.addSku = "";
       })) return;
+      if (e.target.closest("[data-gt-load]")) { directLoad(); return void renderOform(); }
+      if (e.target.closest("[data-lot-reread]")) return void lotLoad(lotc.oid);
+      if (pick("[data-gt-back]", () => { of.step = "fill"; })) return;
+      if (pick("[data-fix-retry]", () => { of.xuong = null; })) return;
       if (pick("[data-okind]", b => {
         of.kind = b.dataset.okind;
         if (of.kind === "entry_fix" && !of.fixKey) { const o = oformOrder(); if (o) fixSelect(o, ""); }
@@ -6714,7 +7210,7 @@
       }
     });
     $("oform").addEventListener("change", e => {
-      if (of.busy || !e.target.matches("select")) return;
+      if (of.busy || !e.target.matches("select, [data-gt-on]")) return;
       readOformInputs();
       if (e.target.id === "oadj-tosku" && of.toSku && of.toPrice === "") of.toPrice = String(L.priceFor(D, findCustomer(of.customerId), of.toSku).price || "");
       if (e.target.id === "oadj-fixline") { const o = oformOrder(); if (o) fixSelect(o, of.fixKey); }
@@ -6739,6 +7235,13 @@
     $("monthly-back").addEventListener("click", () => show("report"));
     $("history-back").addEventListener("click", () => show("report"));
     $("opening-back").addEventListener("click", () => show("report"));
+    $("ncc-back").addEventListener("click", () => show("report"));
+    $("ncc-body").addEventListener("click", onNccClick);
+    $("ncc-body").addEventListener("input", onNccInput);
+    $("ncc-body").addEventListener("change", onNccInput);
+    $("kho-body").addEventListener("click", kho.click);
+    $("kho-body").addEventListener("input", kho.input);
+    $("kho-body").addEventListener("change", kho.input);
     $("opening-body").addEventListener("click", onOpeningClick);
     $("opening-body").addEventListener("input", onOpeningInput);
     $("opening-body").addEventListener("change", onOpeningInput);
@@ -6956,7 +7459,7 @@
   async function init() {
     M = window.HH86_MESSAGES || {};
     const cfg = window.HH86_CONFIG;
-    if (!window.HH86_MESSAGES || !L || !window.supabase) {
+    if (!window.HH86_MESSAGES || !L || !kho || !window.supabase) {
       $("boot").hidden = true;
       $("load-error").textContent = M["app.loadError"] || "⚠";
       $("load-error").hidden = false;
@@ -6965,7 +7468,7 @@
     // Codex 5ebca6e mục 2: trang chính, app.js, logic.js, vi.js phải cùng một bản đóng gói. Lẫn bản thì không chạy (không tính gì),
     // nhờ Service Worker cập nhật rồi tải lại trang một lần; vẫn lẫn thì báo rõ.
     const meta = document.querySelector('meta[name="hh86-build"]');
-    const builds = [L.BUILD, window.HH86ChamKhach && window.HH86ChamKhach.BUILD, window.HH86_MESSAGES_BUILD, meta && meta.getAttribute("content")];
+    const builds = [L.BUILD, window.HH86ChamKhach && window.HH86ChamKhach.BUILD, window.HH86_MESSAGES_BUILD, window.HH86Kho.BUILD, window.HH86_MESSAGES_KHO_BUILD, meta && meta.getAttribute("content")];
     if (builds.some(b => b !== BUILD)) {
       $("boot").hidden = true;
       $("load-error").textContent = M["app.mixedVersion"] || M["app.loadError"] || "⚠";
@@ -7049,7 +7552,7 @@
     window.addEventListener("storage", onPendingChange);
     window.addEventListener("focus", () => { recheckSession(); recheckRole(); });
     window.addEventListener("pageshow", () => { recheckSession(); recheckRole(); });
-    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { recheckSession(); recheckRole(); } });
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { recheckSession(); recheckRole(); if (D && orderDay()) renderTotals(); } });
     // Hết phiên hoặc tab khác đăng nhập tài khoản khác: tải lại trang, không để dữ liệu của phiên cũ trên màn hình.
     sb.auth.onAuthStateChange((event, session) => {
       if (!entered) return;

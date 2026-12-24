@@ -11,7 +11,7 @@ const ok = (name, c, d = "") => { n++; if (c) { dat++; console.log(`ĐẠT  ${n}
 const psql = (db, sql) => { const r = spawnSync("sudo", ["-u", "postgres", "psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-h", PGH, "-p", PGPT, "-d", db], { input: sql, encoding: "utf8", maxBuffer: 1 << 28 }); return { ok: r.status === 0, out: r.stdout.trim(), err: r.stderr }; };
 const q = (db, sql) => { const r = psql(db, sql); if (!r.ok) throw new Error(r.err); return r.out; };
 let dbn = 0;
-const fresh = () => { const d = "ca" + ++dbn; const r = spawnSync("sudo", ["-u", "postgres", "createdb", "-h", PGH, "-p", PGPT, "-T", "goc", d], { encoding: "utf8" }); if (r.status) throw new Error(r.stderr); return d; };
+const fresh = (mau = "goc") => { const d = "ca" + ++dbn; const r = spawnSync("sudo", ["-u", "postgres", "createdb", "-h", PGH, "-p", PGPT, "-T", mau, d], { encoding: "utf8" }); if (r.status) throw new Error(r.stderr); return d; };
 const FP = `select md5(string_agg(t || ':' || h, '|' order by t)) from (select tablename t, (xpath('/row/h/text()', query_to_xml(format('select coalesce(md5(string_agg(x::text, ''|'' order by x::text)), '''') h from public.%I x', tablename), false, true, '')))[1]::text h from pg_tables where schemaname = 'public') z`;
 const SEQ = `select last_value || ',' || is_called from public.orders_order_no_seq`;
 
@@ -209,7 +209,9 @@ console.log("== E. Che khách");
   sai("Đảo tiền giữa hai khoản trả trước, tổng nợ không đổi: không lưu", x.replace(new RegExp(`\\('${id(1)}', ('[^']+'), 100001, 0\\)`), `('${id(3)}', $1, 100001, 0)`), "cặp khoản tiền"); }
 
 console.log("== F. Xóa bản thử");
-{ const goc = fs.readFileSync(path.join(ROOT, "supabase/nhap-so/xoa_ban_thu.sql"), "utf8"), CO = "set hh86.xoa_ban_thu = 'DONG Y XOA BAN THU';\n", KT = "set hh86.ke_toan_thu = 'ketoan@vidu.test';\n";
+const coKho = d1;   // bản đã có bảng kho (22/12/2026)
+{ const d1 = fresh("goc_chua_kho"); q(d1, that.sql); const g = (name, sql, want) => { const v = q(d1, sql); ok(name, v === want, `được ${v}, cần ${want}`); };
+  const goc = fs.readFileSync(path.join(ROOT, "supabase/nhap-so/xoa_ban_thu.sql"), "utf8"), CO = "set hh86.xoa_ban_thu = 'DONG Y XOA BAN THU';\n", KT = "set hh86.ke_toan_thu = 'ketoan@vidu.test';\n";
   const MA = q(d1, "select system_identifier from pg_control_system()"), khai = (thu, chinh) => goc.replace(/(ma_ban_thu   constant text := ')[^']*/, `$1${thu}`).replace(/(ma_ban_chinh constant text := ')[^']*/, `$1${chinh}`);
   const KHAC = "1234567890123456789", xoa = khai(MA, KHAC);
   const chan = (name, sql, code) => { const f = q(d1, FP), x = psql(d1, sql); ok(name, !x.ok && x.err.includes(code) && q(d1, FP) === f, x.err); };
@@ -230,10 +232,11 @@ insert into public.profiles (id, full_name, role) values ('00000000-0000-0000-00
   chan("Không khai email kế toán thử: dừng, không xóa", CO + xoa, "HH86_XOA_TAI_KHOAN");
   { const f = q(d1, FP), x = psql(d1, CO + KT + xoa.replace("begin;", `begin; insert into auth.users values ('00000000-0000-0000-0000-00000000000d', 'khac@vidu.test'); insert into public.profiles (id, full_name, role) values ('00000000-0000-0000-0000-00000000000d', 'Người khác', 'marketing');`)); ok("Có hồ sơ khác ngoài 2 tài khoản thử: dừng, không tắt ai", !x.ok && x.err.includes("có tài khoản ngoài 1 chủ") && q(d1, FP) === f, x.err); }
   { const f = q(d1, FP), x = psql(d1, CO + KT + xoa.replace("begin;", `begin; insert into auth.users values ('00000000-0000-0000-0000-00000000000d', 'khac@vidu.test');`)); ok("Có tài khoản đăng nhập lạ chưa có hồ sơ: dừng", !x.ok && x.err.includes("có tài khoản ngoài 1 chủ") && q(d1, FP) === f, x.err); }
+  { q(coKho, TK); const f = q(coKho, FP), x = psql(coKho, CO + KT + xoa); ok("Bản đã có bảng kho: script dừng, không xóa", !x.ok && x.err.includes("HH86_XOA_BANG_LA") && q(coKho, FP) === f, x.err); }
   q(d1, "create table public.bang_moi (id int)"); chan("Có bảng lạ: dừng, không xóa", CO + KT + xoa, "HH86_XOA_BANG_LA"); q(d1, "drop table public.bang_moi");
   { const x = psql("goc", "create role nguoi_thuong; set role nguoi_thuong; select system_identifier from pg_control_system();"); ok("Đọc mã máy chủ không cần quyền quản trị cao nhất", x.ok && x.out === MA, x.err); }
   { // Người thứ tư được thêm hồ sơ đúng lúc giữa bước kiểm và bước tắt (Codex 55992f8 lỗi 7)
-    const d = fresh(); chuaCS(d); q(d, TK); const kiem = "end $xoa$;\n"; const cham = xoa.replace(kiem, kiem + "select pg_sleep(2);\n");
+    const d = fresh("goc_chua_kho"); chuaCS(d); q(d, TK); const kiem = "end $xoa$;\n"; const cham = xoa.replace(kiem, kiem + "select pg_sleep(2);\n");
     const p1 = spawn("sudo", ["-u", "postgres", "psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-h", PGH, "-p", PGPT, "-d", d]); let e1 = ""; p1.stderr.on("data", c => e1 += c); const xong = new Promise(z => p1.on("close", z)); p1.stdin.end(CO + KT + cham);
     for (let i = 0; i < 60 && q("goc", `select count(*) from pg_stat_activity where datname = '${d}' and wait_event = 'PgSleep'`) !== "1"; i++) await new Promise(z => setTimeout(z, 50));
     const them = psql(d, `insert into auth.users values ('00000000-0000-0000-0000-00000000000d', 'thutu@vidu.test'); insert into public.profiles (id, full_name, role) values ('00000000-0000-0000-0000-00000000000d', 'Người thứ tư', 'marketing');`);
@@ -244,7 +247,7 @@ insert into public.profiles (id, full_name, role) values ('00000000-0000-0000-00
   g("Chỉ còn chủ đang bật", `select string_agg(role, ',') from public.profiles where is_active`, "owner");
   g("Khách, đơn, tiền trống; chốt chặn xóa vẫn bật", `select (select count(*) from public.customers) + (select count(*) from public.orders) + (select count(*) from public.payments) + (select count(*) from public.receivables) + (select count(*) from pg_trigger where not tgisinternal and tgenabled <> 'O')`, "0");
   ok("Sau khi xóa vẫn không xóa tay được", psql(d1, "insert into public.customer_groups (code, name) values ('x', 'x'); delete from public.customer_groups;").err.includes("HH86_NO_DELETE"));
-  const d = fresh(); chuaCS(d); q(d, TK);
+  const d = fresh("goc_chua_kho"); chuaCS(d); q(d, TK);
   q(d, that.sql); q(d, CO + KT + xoa); r = psql(d, that.sql); ok("Xóa rồi nhập lại từ đầu được, số đơn bắt đầu từ 1", r.ok && q(d, "select min(order_no) || '-' || max(order_no) from public.orders") === "1-5", r.err); }
 
 // 23/12/2026: ngay trước khi hủy lần thử, hàm tự kiểm mỗi đêm phải báo đạt trên đúng sổ vừa nhập (dạng dữ liệu bản chính đang có).

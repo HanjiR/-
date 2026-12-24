@@ -93,7 +93,9 @@ async function motViec(browser, w, h, ten, kieu) {
     if (thay) ok(`${R}: thanh báo nằm trên cùng, không che số tiền và nút ghi`, await pg.evaluate(() => { const g = (e, w) => { const r = e.getBoundingClientRect(), x = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!x && !!x.closest(w); };
       return g(document.querySelector("#late p"), "#late") && g(document.getElementById("pay-amount"), "#pay") && g(document.getElementById("pay-save"), "#pay"); }));
     // Bấm lưu: khoản thu phải vào đúng khách đang hiện trên ô, và chỉ một khoản.
-    await pg.click("#pay-save"); await pg.waitForTimeout(500);
+    // 24/12/2026: trước đây chờ cứng 0,5 giây; máy bận thì lời báo hiện sau mốc đó và bài trượt oan. Giờ chờ tới khi hiện, rồi nửa giây sau kiểm lại:
+    // lời báo phải CÒN đó (không bị phản hồi muộn xóa) và vẫn chỉ có một khoản.
+    await pg.click("#pay-save"); await cho(pg, () => /Đã ghi khoản trả 123\.000/.test(document.getElementById("sheet").innerText), null, 15000); await pg.waitForTimeout(500);
     const cua = pg.T.payments.filter(p => p.amount === 123000).map(p => p.customer_id);
     ok(`${R}: lưu tiếp thì ghi đúng khách trên ô`, cua.join() === "c2" && /Đã ghi khoản trả 123\.000/.test(await pg.innerText("#sheet")), cua);
     if (thay) { await pg.click("#late [data-late]"); ok(`${R}: bấm Đã xem thì thanh mất`, !(await thanh(pg))); }
