@@ -2,7 +2,7 @@
 
 Dùng khi phiên làm việc không có khóa quản lý Supabase. **Chỉ dán khi chủ đã duyệt đúng tệp đó cho đúng máy chủ đó.**
 
-## `tu_kiem_ban_thu.sql`: thêm hàm máy chủ tự kiểm lên **bản thử** (chủ duyệt 23/12/2026)
+## `tu_kiem_ban_thu.sql`: thêm hàm máy chủ tự kiểm lên **bản thử** (chủ duyệt 23/12/2026; **đã dán 23/12/2026**)
 
 1. Mở Supabase, chọn project **bản thử** (mã `dvqauolygeecxtdzzcqy`, xem trên địa chỉ trang), vào **SQL Editor**, mở một tab mới còn trống.
 2. Chép **nguyên** tệp, dán vào, vai để là `postgres`, bấm **Run** một lần.
@@ -12,7 +12,17 @@ Dùng khi phiên làm việc không có khóa quản lý Supabase. **Chỉ dán 
 
 **Hiện chữ đỏ:** tệp đã tự dừng, không đổi gì. Chụp dòng chữ đỏ gửi trợ lý. Nhầm máy chủ, chạy lần hai, sai vai, hay lỗi giữa chừng đều dừng như vậy.
 
-**Sửa migration `20261223100000_tu_kiem.sql` thì phải chép lại vào tệp này.** `node scripts/kiem_dan_tay.mjs` báo khi hai bên lệch.
+## `tu_kiem_ban_chinh.sql`: cùng hàm đó lên **bản chính** (chủ duyệt 23/12/2026; **chưa dán**)
+
+1. Mở Supabase, chọn project **HH86 chính thức** (mã `gxzivzfmajnqfpwasiuf`, xem trên địa chỉ trang), vào **SQL Editor**, mở một tab mới còn trống.
+2. Chép **nguyên** tệp, dán vào, vai để là `postgres`, bấm **Run** một lần.
+3. Hiện bảng 14 dòng, dòng đầu ghi "KẾT QUẢ CHUNG, BẢN CHÍNH" là đã xong. Chụp màn hình gửi trợ lý.
+
+Cách đọc bảng và chữ đỏ như trên, chỉ khác một điểm: bản chính chưa từng xóa nhật ký, nên dòng LAI phải là **Đạt**. Không phải thì gửi trợ lý xem, chưa sửa gì vội. Dán nhầm vào bản thử thì tệp tự dừng, chưa đổi gì.
+
+## Chung cho hai tệp
+
+**Sửa migration `20261223100000_tu_kiem.sql` thì phải chép lại vào cả hai tệp.** `node scripts/kiem_dan_tay.mjs` báo khi lệch, và báo khi hai tệp khác nhau ngoài các chỗ cho phép (mã máy chủ, chữ BẢN THỬ / BẢN CHÍNH).
 
 **Bài thử:** `bash supabase/tests/dan_tay/chay.sh` (cụm PostgreSQL tạm, dữ liệu giả).
 
