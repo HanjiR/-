@@ -4824,7 +4824,7 @@
     phieuAsk(false); $("phieu-error").hidden = true;
     $("phieu").hidden = false; $("phieu-text").focus();
   }
-  function phieuAsk(on) { $("phieu-ask").hidden = !on; $("phieu-fill").hidden = on; if (on) $("phieu-yes").focus(); }
+  function phieuAsk(on) { $("phieu-ask-text").textContent = t(state.order && state.order.locked ? "phieu.askSent" : "phieu.ask"); $("phieu-ask").hidden = !on; $("phieu-fill").hidden = on; if (on) $("phieu-yes").focus(); }
   function phieuStop(html) { phieuAsk(false); $("phieu-error").innerHTML = html; $("phieu-error").hidden = false; }
   const phIssueHtml = x => `<li>${x.line ? `<b>${esc(x.line)}</b><br>` : ""}${esc(x.why)}</li>`;
   function fillPhieu(sure) {
@@ -4890,7 +4890,8 @@
       const off = cmp.filter(x => !x[0]), same = cmp.filter(x => x[0]);
       const free = o.customerId ? o.lines.filter(l => l.qty > 0 && l.source === "none").map(l => productOf(l.sku).name) : [];   // phiếu không ghi giá, app cũng chưa có
       left = issues.length + off.length + free.length;
-      html = `<p><b>${esc(t("phieu.done", { n: p.n }))}</b> ${esc(t("phieu.check"))}</p>
+      // Đơn đã gửi mà chưa rõ kết quả (o.locked): không được nói "chưa lưu" hay bảo bấm Lưu đơn (Codex 5c95a8b..438455e lỗi 5).
+      html = `<p><b>${esc(t(o.locked ? "phieu.doneSent" : "phieu.done", { n: p.n }))}</b> ${esc(t(o.locked ? "phieu.checkSent" : "phieu.check"))}</p>
         ${issues.length ? `<p><b>${esc(t("phieu.left", { n: issues.length }))}</b></p><ul class="ph-bad">${issues.map(phIssueHtml).join("")}</ul>` : ""}
         ${issues.some(x => x.kind === "customer") ? `<button type="button" class="secondary" data-ph="pick">${t("order.pickCustomer")}</button>` : ""}
         ${free.length ? `<p class="ph-off">${esc(t("phieu.noPrice", { names: free.join("; ") }))}</p>` : ""}
@@ -4904,6 +4905,7 @@
     }
     box.className = left ? "warning" : "notice"; box.hidden = !html;
     if (ph.html !== html) { ph.html = html; box.innerHTML = html; }   // số không đổi thì không vẽ lại (giữ con trỏ, máy đọc màn hình không đọc lặp)
+    if (o && o.locked) left = 0;   // nút Lưu đang khóa: cạnh nút chỉ còn lời báo của lần lưu
     $("phieu-left").hidden = !left;
     $("phieu-left").firstElementChild.textContent = left ? t("phieu.leftBar", { n: left }) : "";
   }

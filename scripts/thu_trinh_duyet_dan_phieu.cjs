@@ -160,6 +160,12 @@ const doiKhach = async (pg, id) => { await pg.click("#pick-customer"); await pg.
     await dan(pg, "Phiếu của anh đây:\n" + H + A); ok("L4: lời chào trước tiêu đề không phải mục: vẫn điền, hiện dòng đó", (await dong(pg)).length === 1 && /Phiếu của anh đây/.test(await chu(pg, "#phieu-result")));
     await dan(pg, H + "Hàng: SP02 | 2 kg\nHàng: SP01 | 1 kg\nKhách: KH-0002\nSĐT: 0900000011"); ok("L4: một phiếu ghi khách ở cuối vẫn điền được", (await dong(pg)).length === 2 && /KH-0002/.test(await chu(pg, "#order-customer"))); await pg.close();
   });
+  thu("L5 sau 504", async () => {   // lỗi 5: mất phản hồi ở bước xác nhận giao, và ở bước tạo đơn
+    for (const [w, h] of [[1440, 900], [390, 844]]) for (const buoc of ["PATCH", "POST"]) { const may = mayLuu(), pg = await moNhap(browser, w, h, { nut: async (bang, pt, than, q) => bang === "orders" && pt === buoc ? { status: 504 } : may.nut(bang, pt, than, q) }); await dan(pg, dongPhieu("Hàng: SP01 | 1 kg\nTổng tiền: 1.000")); await pg.click("#save-order"); await pg.waitForTimeout(1200);
+      const k = await chu(pg, "#phieu-result"), R = `L5 ${w} ${buoc}`; ok(`${R}: khối phiếu không nói "chưa lưu", không bảo bấm Lưu đơn`, await pg.isDisabled("#save-order") && /đã gửi, chưa rõ kết quả/.test(k) && !/chưa lưu|rồi bấm Lưu đơn/.test(k) && !await pg.isVisible("#phieu-left"), k);
+      await dan(pg, dongPhieu("Hàng: SP01 | 1 kg"), false); ok(`${R}: dán lại thì hỏi rõ là đơn trước chưa rõ kết quả`, /chưa rõ kết quả.*hai đơn/.test(await chu(pg, "#phieu-ask")), await chu(pg, "#phieu-ask")); await pg.click("#phieu-no"); await pg.close(); }
+    const may = mayLuu(), pg = await moNhap(browser, 1440, 900, { nut: async (bang, pt, than, q) => bang === "orders" && pt === "POST" ? { status: 400, json: { code: "P0001", message: "HH86_MAU" } } : may.nut(bang, pt, than, q) }); await dan(pg, dongPhieu("Hàng: SP01 | 1 kg")); await pg.click("#save-order"); await pg.waitForTimeout(900); ok("L5: máy chủ từ chối rõ, chưa ghi gì: vẫn ghi chưa lưu, lưu lại được", /chưa lưu/.test(await chu(pg, "#phieu-result")) && await pg.isEnabled("#save-order"), await chu(pg, "#phieu-result")); await pg.close();
+  });
   const chay = viec.slice(), CHI = process.env.HH86_MUC;
   await Promise.all([0, 1, 2].map(async () => { for (let v; (v = chay.shift());) { if (CHI && !v[0].includes(CHI)) continue; try { await v[1](); } catch (e) { ok(v[0] + ": chạy hết bài", false, String(e.message).slice(0, 300)); } } }));
   await browser.close(); may.close();
