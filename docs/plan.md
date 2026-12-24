@@ -2253,3 +2253,14 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 - **L2:** để sau, ghi ở "Việc để làm sau".
 - **Bài thử:** `scripts/thu_trinh_duyet_don_dang_nhap.cjs` thêm N1 đến N5, có ca máy chủ ghi xong sau khi app đã nhận 504 và đã đọc lại, và ca chỉ ghi được một phần; mục nào cũng trượt trên bản trước.
 - **Điểm quay lại:** `438455e`.
+
+#### 24/12/2026, Sửa lỗi Codex soát Dán phiếu `5c95a8b..438455e` (cùng nhánh; chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`)
+
+- **Lỗi 1, 7 (`9d0f82a`):** giá bán của phiếu nằm trên chính dòng hàng đó. Xóa dòng rồi thêm lại bằng tay là dòng mới, không dính giá, giá vốn của phiếu. Ô nào chủ đã sửa tay thì thôi theo phiếu. Chọn khách trước hay sau khi dán đều ra cùng nguồn giá. Hai lỗi nằm cùng một hàm nên chung một commit.
+- **Lỗi 2 (`55d718a`):** giá vốn ghi trong phiếu được giữ, kể cả khi lúc dán nó bằng số app đang có rồi số nền đổi. Lúc lưu vẫn so với số máy chủ vừa điền, bằng nhau thì không ghi thêm dòng giá vốn.
+- **Lỗi 3 (`de6fd46`):** mã, tên, số điện thoại được xét trên mọi khách. Mâu thuẫn, hoặc khớp hơn một khách, thì không tự chọn.
+- **Lỗi 4 (`2c13e9e`):** có mục nằm trên tiêu đề, có hai tiêu đề, hoặc dòng khách nằm giữa hai dòng hàng thì dừng, không điền gì. Trường hợp khách nằm giữa hai dòng hàng là em thêm, vì hai phiếu không tiêu đề cũng bị gộp y như vậy.
+- **Lỗi 5 (`82402dc`):** đơn đã gửi mà chưa rõ kết quả thì khối phiếu không ghi "chưa lưu", không bảo bấm Lưu đơn. Dán phiếu khác lúc đó thì câu hỏi nói rõ đơn trước chưa rõ kết quả.
+- **Lỗi 6 (`596e682`):** "Đã xem, ẩn đi" chỉ ẩn những điều đang hiện, có lệch mới thì hiện lại.
+- **Bài thử:** `scripts/thu_trinh_duyet_dan_phieu.cjs` thêm L1 đến L7, mục nào cũng trượt trên bản trước. L7 so lệnh lưu của hai đường nhập (phiếu có sẵn khách, chọn khách sau khi dán), phải giống hệt trừ mã ngẫu nhiên. `docs/mau-phieu.md` cập nhật cách ghi.
+- **Điểm quay lại:** `6a36bf8`.
