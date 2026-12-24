@@ -11,6 +11,7 @@
 // M8: lời báo của lần ghi ở Đối chiếu tuần, Cài đặt khi rời màn, đổi tuần, làm phần khác.
 // N1: chốt tháng đọc lại số ngay trước lệnh chốt (Codex 7b50231..5c95a8b).
 // N2: lời báo sau khi lưu đối chiếu theo dòng máy chủ vừa ghi.
+// N3: Cài đặt lưu nhiều lệnh mà chỉ ghi được một phần.
 // XT: xáo trộn ngẫu nhiên có hạt giống: đổi giá vốn, thu thêm, khách, ghi chú, trả ngay, phản hồi và lượt tải lại sớm hay muộn, 504, bấm Lưu.
 //     Chạy lại một ca: HH86_MUC=XT HH86_HAT=<số>; số ca: HH86_CA=<số>.
 // L3: đọc số liệu hỏng không xóa, không nối "thử lại" vào lời báo chưa rõ của lần ghi (Chi phí tháng, Đối chiếu tuần).
@@ -551,6 +552,27 @@ BAI.N2 = async browser => {
     await thu(`N2 ${w} ${ten} ${roi}`, async () => { const tt = { app, that, giu: roi ? khoa() : null }, pg = await mo4(w, h, tt); await luu(pg, tien); if (roi) { await sang(pg, "customers"); tt.giu.mo(); } await pg.waitForTimeout(700); const d = roi ? await chuLate(pg) : await chu(pg);
       ok(`N2 ${w} ${ten}, ${roi ? "đã rời màn" : "ở màn"}: báo theo số máy chủ ghi`, mau.test(d) && (/khớp thật/.test(ten) || !/tiền tuần này khớp/.test(d)), d.slice(-500)); ok(`N2 ${w} ${ten}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close(); });
   for (const thieu of ["pay_cash_app", "ship_transfer_app", "cash_actual"]) await thu("N2 thiếu " + thieu, async () => { const pg = await mo4(1440, 900, { app: 0, that: 0, thieu }); await luu(pg, "0"); await pg.waitForTimeout(700); const d = await chu(pg); ok(`N2: trả về thiếu ${thieu} thì không nói khớp`, /Đã lưu, nhưng chưa đọc được kết quả so/.test(d) && !/tiền tuần này khớp/.test(d), d.slice(-400)); await pg.close(); });
+};
+// N3 (Codex 7b50231..5c95a8b): một lần Lưu trong Cài đặt có nhiều lệnh ghi, chỉ ghi được một phần: nói đúng phần nào đã ghi, phần nào chưa hoặc chưa rõ, số tải lại.
+BAI.N3 = async browser => {
+  const LOI = { "40P01": { status: 409, json: { code: "40P01", message: "deadlock detected", details: null, hint: null } }, 504: { status: 504 } };
+  const PHAN = {
+    "giá vốn và lãi tối thiểu": { bang: ["product_costs", "settings"], nhap: async pg => { await go(pg, `[data-scost="${SKU}"]`, "65000"); await pg.fill("#s-minmargin", "20000"); }, nut: "costs", ten: "Giá vốn", b: ["giá vốn", "lãi tối thiểu"], doc: pg => pg.locator("#set-costs").innerText(), moi: /65\.000/ },
+    "nhóm khách": { bang: ["customer_groups"], nhap: async pg => { for (const g of ["HST", "NH", "LE"]) await pg.fill(`[data-scycle="${g}"]`, "21"); }, nut: "groups", ten: "Nhóm", b: ["Hải sản tươi", "Khách lẻ", "Nhà hàng"], doc: async pg => pg.$$eval("[data-scycle]", xs => xs.map(x => x.value).join()), moi: /^21,/ },
+    "tên sản phẩm": { bang: ["products"], nhap: async pg => { await pg.fill('[data-sname="SP01"]', "Tên mới A"); await pg.fill('[data-sname="SP02"]', "Tên mới B"); }, nut: "names", ten: "Sản phẩm", b: ["SP01 · Tên mới A", "SP02 · Tên mới B"], doc: async pg => pg.$$eval("[data-sname]", xs => xs.map(x => x.value).join()), moi: /^Tên mới A,/ },
+    "loại chi phí": { bang: ["expense_categories"], truoc: T => { T.expense_categories = [1, 2].map(i => ({ id: i, name: "Loại " + i, is_salary: false, note_required: false, is_active: true, sort_order: i })); }, nhap: async pg => { await pg.fill('[data-ecname="1"]', "Loại A"); await pg.fill('[data-ecname="2"]', "Loại B"); }, nut: "ecats", ten: "Loại chi phí chung", b: ["Loại A", "Loại B"], doc: async pg => pg.$$eval("[data-ecname]", xs => xs.map(x => x.value).join()), moi: /^Loại A,/ } };
+  const mot = async (ten, w, h, loi, hongLan, roi) => {
+    const P = PHAN[ten], g = roi ? khoa() : null; let lan = 0; const R = `N3 ${w} ${ten}, lệnh ${hongLan} ${loi}, ${roi ? "rời màn" : "ở màn"}`;
+    const pg = await moMay(browser, w, h, { truoc: T => { LOAI_CHI(T); if (P.truoc) P.truoc(T); }, nut: async (bang, pt, x) => { if (pt === "GET" || !P.bang.includes(bang)) return null; lan++; if (lan === hongLan) { if (g) await g.p; return LOI[loi]; }
+      if (bang === "customer_groups") pg.T.customer_groups.forEach(y => { if (lan === 1 && y.code === pg.dau) Object.assign(y, x); }); if (bang === "products") Object.assign(pg.T.products[0], x); if (bang === "expense_categories") Object.assign(pg.T.expense_categories[0], x); if (bang === "product_costs") x.forEach(r => pg.T.product_costs.push(Object.assign({ id: 900 }, r)));
+      return { status: pt === "POST" ? 201 : 200, json: Array.isArray(x) ? [{ id: 900 }] : { id: 1, code: "HST", sku: "SP01" } }; } });
+    pg.dau = "HST"; await caiDat(pg); await P.nhap(pg); await pg.click(`#settings-body [data-sset="${P.nut}"]`); if (roi) { await pg.waitForTimeout(200); await sang(pg, "customers"); g.mo(); } await pg.waitForTimeout(900);
+    const d = roi ? await chuLate(pg) : await pg.locator("#settings-body .error").allInnerTexts().then(x => x.join(" ")), da = P.b.slice(0, hongLan - 1), hong = P.b[hongLan - 1], con = P.b.slice(hongLan);
+    ok(`${R}: nói đúng phần đã ghi, phần hỏng, phần chưa làm`, (da.length ? d.includes(`Đã ghi: ${da.join("; ")}.`) : !/Đã ghi/.test(d)) && d.includes(loi === "504" ? `Chưa rõ bước "${hong}"` : `Chưa ghi được bước "${hong}"`) && (con.length ? d.includes(`Chưa làm: ${con.join("; ")}.`) : !/Chưa làm/.test(d)) && (!da.length || !/chưa lưu gì/.test(d)) && (!roi || d.includes(P.ten)), d);
+    if (roi) await caiDat(pg); if (da.length) ok(`${R}: màn hiện số máy chủ đang có`, P.moi.test(await P.doc(pg)), (await P.doc(pg)).slice(0, 200)); ok(`${R}: dừng ở lệnh hỏng, không lỗi trang`, lan === hongLan && !pg.loi.length, [lan, pg.loi]); await pg.close();
+  };
+  const ca = Object.keys(PHAN).flatMap(t2 => ["40P01", "504"].flatMap(l => [1, 2].flatMap(n => [true, false].map((roi, i) => [t2, ...CO[(i + n) % 2], l, n, roi])))).concat([["giá vốn và lãi tối thiểu", 390, 844, "40P01", 2, true], ["giá vốn và lãi tối thiểu", 1440, 900, "40P01", 2, true]]);
+  await Promise.all([0, 1, 2].map(async k => { for (let i = k; i < ca.length; i += 3) await thu("N3 " + ca[i].join(" "), () => mot(...ca[i])); }));
 };
 // Mỗi ca tự nhớ điều người dùng đã làm và điều máy chủ đã có, KHÔNG đọc trạng thái bên trong app, rồi so với những gì máy chủ giả nhận được.
 const ngauNhien = hat => () => { hat = (hat + 0x6D2B79F5) | 0; let x = Math.imul(hat ^ (hat >>> 15), 1 | hat); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };

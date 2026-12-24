@@ -3976,9 +3976,23 @@
     }).join("");
   }
   // Lưu cài đặt không được. Chưa rõ thì tải lại để ô hiện đúng giá trị máy chủ đang có. Trả false nếu đã rời phiên.
+  // Một lần Lưu có từ hai lệnh ghi trở lên: đi từng bước có tên, để lúc hỏng nói đúng phần nào đã ghi, phần nào chưa hoặc chưa rõ
+  // (Codex 7b50231..5c95a8b lỗi N3). items: [tên, hàm trả lệnh ghi]. Chỉ một lệnh thì như trước.
+  async function putAll(w, items) {
+    if (items.length === 1) return mustW(items[0][1]());
+    w.plan = items.map(x => x[0]); w.done = [];
+    for (const [name, q] of items) await step(w, name, q());
+  }
+  function partText(w, er, dup) {
+    const done = w.done.length, name = w.plan[done], rest = w.plan.slice(done + 1);
+    return [done ? t("write.done", { steps: w.done.join("; ") }) : "", unsure(er) ? t("write.stepUnknown", { step: name })
+      : t("write.stepFailed", { step: name, reason: dup || (done ? reasonPartial(er) : reason(er)) }), rest.length ? t("write.restNames", { steps: rest.join("; ") }) : ""].filter(Boolean).join(" ");
+  }
   async function settingsFailed(sec, er, w, dup) {   // dup: câu cho lỗi trùng (23505) khi lưu cả phần
-    setMsg(sec, false, dup && er && er.code === "23505" ? t("settings.failed", { reason: dup }) : failText("settings.failed", er), w, unsure(er) ? "unknown" : "failed");
+    const dupText = dup && er && er.code === "23505" ? dup : "", part = w.plan && w.done.length < w.plan.length;
+    setMsg(sec, false, part ? partText(w, er, dupText) : dupText ? t("settings.failed", { reason: dupText }) : failText("settings.failed", er), w, unsure(er) ? "unknown" : "failed");
     if (unsure(er)) { renderSettings(); await reloadAll({ status: "unknown", error: er }); }
+    else if (part && w.done.length) await reloadAll({ text: partText(w, er, dupText) });   // phần đầu đã ghi: tải lại để màn hiện số mới
     return !!D;
   }
   async function saveSettings(sec) {
@@ -4035,8 +4049,9 @@
         if (!cs.length && !mmChanged) return bad("settings.costsNone");
         if (cs.some(i => !(Number(i.value) >= 0) || Math.round(Number(i.value)) !== Number(i.value))) return bad("settings.priceInvalid");
         if (mmChanged && (!Number.isInteger(mm) || mm < 0)) return bad("settings.minMarginInvalid");
-        if (cs.length) await mustW(sb.from("product_costs").insert(cs.map(i => ({ sku: i.dataset.scost, cost: Number(i.value), effective_from: D.today }))).select("id"));
-        if (mmChanged) await mustW(sb.from("settings").update({ min_margin_per_kg: mm }).eq("id", 1).select("id").single());
+        const rows = cs.map(i => ({ sku: i.dataset.scost, cost: Number(i.value), effective_from: D.today }));
+        await putAll(w, [cs.length && [t("step.costs"), () => sb.from("product_costs").insert(rows).select("id")],
+          mmChanged && [t("step.minMargin"), () => sb.from("settings").update({ min_margin_per_kg: mm }).eq("id", 1).select("id").single()]].filter(Boolean));
         await reloadAll();
         setMsg(sec2, true, cs.length ? t("settings.costsSaved", { n: cs.length }) : t("settings.minMarginSaved"), w);
       } else if (sec === "groups") {
@@ -4046,7 +4061,7 @@
         }).filter(x => x.cycle !== x.g.default_cycle_days || x.pay !== x.g.default_pay_days);
         if (!changes.length) return bad("settings.nothing");
         if (changes.some(x => (x.cycle !== null && (!Number.isInteger(x.cycle) || x.cycle < 1)) || !Number.isInteger(x.pay) || x.pay < 0)) return bad("settings.groupsInvalid");
-        for (const x of changes) await mustW(sb.from("customer_groups").update({ default_cycle_days: x.cycle, default_pay_days: x.pay }).eq("code", x.g.code).select("code").single());
+        await putAll(w, changes.map(x => [x.g.name, () => sb.from("customer_groups").update({ default_cycle_days: x.cycle, default_pay_days: x.pay }).eq("code", x.g.code).select("code").single()]));
         await reloadAll();
         setMsg(sec2, true, t("settings.groupsSaved", { n: changes.length }), w);
       } else if (sec === "names") {
@@ -4056,12 +4071,12 @@
           .filter(x => x.name !== x.p.name || x.slip !== (x.p.slip_name || null));
         if (!changes.length) return bad("settings.nothing");
         if (changes.some(x => !x.name)) return bad("settings.newRequired");
-        for (const x of changes) {
+        await putAll(w, changes.map(x => {
           const upd = {};
           if (x.name !== x.p.name) upd.name = x.name;
           if (x.slip !== (x.p.slip_name || null)) upd.slip_name = x.slip;
-          await mustW(sb.from("products").update(upd).eq("sku", x.p.sku).select("sku").single());
-        }
+          return [x.p.sku + " · " + x.name, () => sb.from("products").update(upd).eq("sku", x.p.sku).select("sku").single()];
+        }));
         await reloadAll();
         setMsg(sec2, true, t("settings.namesSaved", { n: changes.length }), w);
       } else if (sec === "add") {
@@ -4082,13 +4097,13 @@
         const lower = x => x.trim().toLowerCase();
         const finalNames = (D.expCats || []).map(c => { const ch = changes.find(x => x.c.id === c.id); return lower(ch ? ch.name : c.name); });
         if (new Set(finalNames).size !== finalNames.length) return bad("ecat.nameTaken");
-        for (const x of changes) {
+        await putAll(w, changes.map(x => {
           const upd = {};
           if (x.name !== x.c.name) upd.name = x.name;
           if (x.sal !== x.c.is_salary) upd.is_salary = x.sal;
           if (x.note !== x.c.note_required) upd.note_required = x.note;
-          await mustW(sb.from("expense_categories").update(upd).eq("id", x.c.id).select("id").single());
-        }
+          return [x.name, () => sb.from("expense_categories").update(upd).eq("id", x.c.id).select("id").single()];
+        }));
         await reloadAll();
         setMsg(sec2, true, t("ecat.saved", { n: changes.length }), w);
       } else if (sec === "ecadd") {
