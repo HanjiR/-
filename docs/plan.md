@@ -1699,6 +1699,8 @@ Việc cần làm:
       - **Mục 1 (một lần gửi có cả bớt và thêm cùng dòng, cùng đơn giá):** hai yêu cầu Sửa ghi sai gửi trong cùng một giao dịch được coi là một lần gửi; duyệt chung một lệnh thì kết quả tùy thứ tự Postgres chọn (ví dụ Codex: 2 kg × 100.000, đã giảm 40.000, bớt 1 kg và thêm 1 kg: 180.000 hoặc 173.333). Máy chủ nay từ chối lệnh duyệt như vậy: `HH86_ADJUST_GROUP_ORDER` (có câu báo tiếng Việt). Chọn cách này vì gọn nhất: app không bao giờ gửi như vậy (Sửa ghi sai cùng giá chỉ tạo một bản ghi; đổi giá thì bớt ở giá cũ, thêm ở giá mới), nên app không bị chặn nhầm. Bài thử VD7a (mã cũ duyệt, ra 180.000) và VD7b (đổi giá cả dòng như app: vẫn duyệt được, nợ 180.000).
       - **Mục 2 (từ chối không khóa dòng đơn):** chỉ khi trạng thái mới là "đã duyệt" mới khóa dòng đơn và cấp giờ lớn hơn giờ duyệt đã lưu; từ chối dùng giờ thông thường, không chờ khóa. Bài thử đồng thời TC.01–02: chủ duyệt yêu cầu trả A và còn giữ giao dịch, kế toán từ chối yêu cầu trả B cùng đơn (chờ khóa tối đa 1 giây): mã cũ lỗi hết giờ chờ, nay chạy ngay.
 **Việc để làm sau:**
+- (ghi 24/12/2026, soát `438455e..2a2a7d6` lỗi 4; **chưa sửa, để sau**) **Chốt tháng, số đổi đúng lúc lệnh chốt đang chạy:** app chỉ so lãi/lỗ thực. Các số khác đổi mà lãi/lỗ thực không đổi hoặc còn trống thì app không báo. Máy chủ vẫn lưu số thật lúc chốt.
+- (ghi 24/12/2026, soát `438455e..2a2a7d6` lỗi 5; **chưa sửa, để sau**) **Chốt tháng, máy chủ trả số liệu rỗng (`[]` hoặc `{}`):** app báo "số liệu tháng vừa đổi" thay vì "không đọc lại được". Vẫn không chốt.
 - (ghi 24/12/2026, Codex `7b50231..5c95a8b` lỗi L2; **chưa sửa, để sau**) **Nợ đầu kỳ có thể hiện số cũ sau khi một khoản thu báo chưa rõ:** máy chủ ghi xong khoản thu SAU lượt đọc riêng của màn Nợ đầu kỳ thì màn đó vẫn hiện số nợ cũ và nút Bỏ khoản tới khi mở lại màn. Không sai sổ: máy chủ vẫn chặn bỏ khoản đã có tiền trừ. Hướng sửa: dữ liệu chung tải lại xong thì màn Nợ đầu kỳ đọc lại.
 - (ghi 23/12/2026, Codex soát `a073733..dbd7a88` lỗi 6; **chưa sửa, chờ thử trên điện thoại thật**) **Backspace có thể mắc ở dấu chấm trong ô tiền trên vài bàn phím điện thoại.** Ca tái hiện (mới mô phỏng): gõ `1.250.000`, đặt con trỏ ngay sau dấu chấm đầu, bấm Backspace; bàn phím chỉ phát `input`, thiếu cả `beforeinput` và `keydown` thì số không đổi, con trỏ về chỗ cũ. Không sai tiền. Không đoán là "xóa một chữ số" vì không phân biệt được với bôi đen riêng dấu chấm rồi xóa.
 - (ghi 23/12/2026, có từ trước; **đã sửa 24/12/2026, commit `b73688d`**) **Rời màn trước khi máy chủ trả lời thì mất lời báo chưa rõ ở Đối chiếu tuần, Cài đặt.** Ca tái hiện: Đối chiếu tuần bấm Lưu, sang màn Khách hàng, máy chủ trả 504: không màn nào báo, quay lại cũng không thấy. Đã thử được ở Đối chiếu tuần; Cài đặt cùng cách viết. Chi phí tháng đã sửa 23/12/2026 (`0a7f13c`); hai màn này sửa theo cùng cách.
@@ -2264,3 +2266,12 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 - **Lỗi 6 (`596e682`):** "Đã xem, ẩn đi" chỉ ẩn những điều đang hiện, có lệch mới thì hiện lại.
 - **Bài thử:** `scripts/thu_trinh_duyet_dan_phieu.cjs` thêm L1 đến L7, mục nào cũng trượt trên bản trước. L7 so lệnh lưu của hai đường nhập (phiếu có sẵn khách, chọn khách sau khi dán), phải giống hệt trừ mã ngẫu nhiên. `docs/mau-phieu.md` cập nhật cách ghi.
 - **Điểm quay lại:** `6a36bf8`.
+
+#### 24/12/2026, Sửa lỗi soát `438455e..2a2a7d6` (Antigravity; cùng nhánh; chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`)
+
+- **Lỗi 1 (`40bcd84`):** bấm chốt, số vừa đổi mà tải lại dữ liệu cũng hỏng thì vẫn báo "Chưa chốt", không báo "Đã ghi".
+- **Lỗi 2 (`43171fd`):** Cài đặt lưu nhiều lệnh, chưa rõ giữa chừng mà tải lại cũng hỏng thì thanh lỗi vẫn nêu phần đã ghi, phần chưa rõ, phần chưa làm.
+- **Lỗi 3 (`d5986fe`):** Đối chiếu tuần, dữ liệu chung tải lại thì tổng tiền theo app cũng đọc lại. Trong lúc đọc, nút Lưu khóa, chữ đang gõ còn nguyên.
+- **Lỗi 4, 5:** để sau, ghi ở "Việc để làm sau".
+- **Bài thử:** `scripts/thu_trinh_duyet_don_dang_nhap.cjs` thêm N6, N7, N8, mục nào cũng trượt trên bản trước.
+- **Điểm quay lại:** `2a2a7d6`.
