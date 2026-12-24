@@ -2303,3 +2303,13 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 - **Mỗi lần ghi tối đa 1.000 chữ cái** (giới hạn của máy chủ). Trước đây dán dài hơn bị cắt mà không báo; nay báo rõ và giữ nguyên chữ để tách thành hai lần.
 - **Dòng thời gian** cũng hiện bước tiếp theo, hẹn gọi, kết quả, lý do, trước đây bị thiếu.
 - **Bài thử:** `scripts/thu_trinh_duyet_lich_su_trao_doi.cjs`. **Điểm quay lại:** `9c98609`.
+
+#### 24/12/2026, Tích màu khách tiềm năng, phần máy chủ (chủ duyệt viết, CHƯA chạy lên máy chủ)
+
+- **Chủ nói (24/12/2026):** trong phần khách tiềm năng có phần tích màu: xanh lá là Khách hot A, vàng là Khách hot B, đỏ là Khách khó mua. Chủ duyệt "viết ô màu" sau khi em trình cách làm.
+- **Điều luôn phải đúng:** tích màu không đổi trạng thái khách, đơn, tiền, nhóm Đã mua hay Tiềm năng. Chỉ có ba màu hoặc trống. Mọi lần đổi có nhật ký: màu cũ, màu mới, ai đổi.
+- **Quyền:** chủ tích được mọi khách; bán hàng tích khách mình phụ trách; kế toán chỉ xem; marketing không thấy bảng khách.
+- **Cách lưu:** migration `20261224100000_mau_khach_tiem_nang.sql`, cột `customers.lead_color`. Hàm `customers_guard` chỉ có một bản trong các migration; chép nguyên bản đó, chỉ thêm cột màu vào danh sách ô bán hàng được sửa.
+- **Sao lưu:** hàm xuất chép nguyên dòng khách, tệp khôi phục lấy tên cột từ bản sao lưu, `Code.gs` không ghi tên cột nào của bảng khách. Không phải sửa gì. Bản sao lưu cũ vẫn nạp được, màu để trống. Bản sao lưu mới phải nạp vào cơ sở dữ liệu đã chạy migration này. Số so khớp của bảng khách sẽ khác bản cũ vì có thêm cột.
+- **Bài thử:** `supabase/tests/mau_khach_tiem_nang_kiem_thu.sql`, 28/28; mọi bài thử máy chủ cũ vẫn đạt. Không thêm vào bộ ngẫu nhiên vì cột này không dính tiền, kho.
+- **Điểm quay lại:** `73679ae`.
