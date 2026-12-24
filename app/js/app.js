@@ -803,7 +803,10 @@
       return;
     }
     try {
-      done(await mustW(sb.from("customers").update(row).eq("id", id).select("id, other_contact, area, note").single(), ["id", "other_contact?", "area?", "note?"]));
+      // Ba ô chữ này được phép là chuỗi rỗng trên máy chủ (dữ liệu cũ), nên kiểm riêng bằng infoWhole; luật "thiếu trường" chung giữ nguyên.
+      const saved = await mustW(sb.from("customers").update(row).eq("id", id).select("id, other_contact, area, note").single(), ["id"]);
+      if (!infoWhole(saved)) throw Object.assign(new Error("HH86_NO_RESULT"), { hh86Unreadable: true });
+      done(saved);
     } catch (er) {
       if (er instanceof StaleSession) return;
       const msg = failText("contact.failed", er);

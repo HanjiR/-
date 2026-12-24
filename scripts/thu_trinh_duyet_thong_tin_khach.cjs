@@ -104,6 +104,14 @@ const tran = pg => pg.evaluate(() => { const w = document.documentElement.client
     const m = await chu(p, "#late"); ok(`${w} ${kieu}: lời báo muộn nói đủ đã ghi việc gì`, /đã ghi được: lưu thông tin khách\. Sau đó đã có lần làm khác/.test(m) && !/được: \./.test(m), m); ok(`${w} ${kieu}: không lỗi trang`, !p.loi.length, p.loi); await p.close();
   });
 
+  // Antigravity 2a2a7d6..73679ae mục 4: ô không sửa đang là chuỗi rỗng trên máy chủ.
+  await thu("ô rỗng", async () => {
+    let tra = null; const p = await mo(1440, 900, { nut: async (b, pt) => b === "customers" && pt === "PATCH" ? tra : null }); Object.assign(p.T.customers.find(c => c.id === "b"), { other_contact: "", area: "" });
+    await sua(p, "b"); await p.fill("#cinfo-note", "Ghi chú mới"); await luu(p, 600); ok("ô khác là chuỗi rỗng: lưu xong thì báo Đã lưu, không báo chưa rõ", !await p.isVisible("#cinfo") && /Đã lưu thông tin khách/.test(await chu(p, "#sheet .notice")) && p.gui.length === 1, await chu(p, "#cinfo-error")); if (await p.isVisible("#cinfo")) await p.click("#cinfo-cancel");
+    for (const [ten, json] of [["thiếu ô", { id: "b", other_contact: "", note: "x" }], ["ô sai kiểu", { id: "b", other_contact: "", area: 5, note: "x" }], ["thiếu mã khách", { other_contact: "", area: "", note: "x" }]]) { await p.click("#sheet [data-cinfo]"); await p.fill("#cinfo-note", "Thử " + ten); tra = { status: 200, json }; await luu(p, 900); ok(`lưu mà máy chủ trả ${ten}: vẫn báo chưa rõ`, /Chưa rõ/.test(await chu(p, "#cinfo-error")), await chu(p, "#cinfo-error")); await p.click("#cinfo-cancel"); tra = null; }
+    ok("ô rỗng: không lỗi trang", !p.loi.length, p.loi); await p.close();
+  });
+
   await thu("quyền", async () => {
     for (const [role, co] of [["owner", true], ["sales", true], ["accountant", false]]) { const p = await mo(1440, 900, { role }); await hoSo(p, "a"); ok(`${role}: ${co ? "có" : "không có"} nút sửa, vẫn xem được`, await p.locator("#sheet [data-cinfo]").count() === (co ? 1 : 0) && /Khu Mẫu Đông/.test(await chu(p, "#sheet .cinfo"))); await p.close(); }
   });
