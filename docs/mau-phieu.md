@@ -6,7 +6,7 @@ Mọi tên, mã, số điện thoại, số tiền trong file này là giả.
 
 ## Mẫu
 
-Mỗi mục một dòng, dạng `Tên mục: nội dung`. Mục nào không có thì bỏ cả dòng. Một phiếu là một đơn.
+Mỗi mục một dòng, dạng `Tên mục: nội dung`. Mục nào không có thì bỏ cả dòng. Một phiếu là một đơn, dán từng phiếu một. Có dòng tiêu đề `PHIẾU ĐƠN HH86` thì tiêu đề nằm trên cùng, các mục ở dưới. Có mục nằm trên tiêu đề, có hai tiêu đề, hoặc dòng khách nằm giữa hai dòng hàng thì app coi là hai phiếu dán liền: dừng lại, không điền gì.
 
 | Mục | Cách ghi | Không ghi thì |
 | --- | --- | --- |

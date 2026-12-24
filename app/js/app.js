@@ -4763,13 +4763,18 @@
   function readPhieu(text) {
     const r = { items: [], issues: [], notes: [], info: [], seen: new Set() }, clues = [], cusLines = [], one = {};
     const bad = (line, why, kind) => r.issues.push({ line, why, kind });
-    let heads = 0;
+    let heads = 0, any = false, mid = false;
     const lines = text.normalize("NFC").replace(/[\u200b-\u200d\u2060\ufeff]/g, "").replace(/[\u00a0\u202f\u2009]/g, " ").split(/\r\n?|\n/)
       .map(x => x.replace(/\*\*/g, "").replace(/^\s*[-•*]\s+/, "").trim()).filter(x => /[\p{L}\p{N}]/u.test(x));
     for (const line of lines) {
-      if (/^phieu (don|don hang|nhap don)( hh86)?$/.test(phPlain(line).replace(/[^a-z0-9 ]/g, "").trim())) { heads++; continue; }
+      const head = /^phieu (?:nhap )?don(?: hang)?(?: hh86)?( .*)?$/.exec(phPlain(line).replace(/[^a-z0-9 ]+/g, " ").replace(/ +/g, " ").trim());
+      // Tiêu đề phải đứng trước mọi mục. Có mục nào ở trên nó thì phía trên là một phiếu khác (Codex 5c95a8b..438455e lỗi 4).
+      if (head) { if (heads++) return { stop: t("phieu.stop.two") }; if (any) return { stop: t("phieu.stop.above") }; if (head[1]) bad(line, t("phieu.bad.unknown")); continue; }
       const m = /^([^:：]{1,40})[:：](.*)$/.exec(line), k = m && Object.keys(PH_KEYS).find(x => PH_KEYS[x].includes(phPlain(m[1]))), v = m ? m[2].trim() : "";
       if (!k) { bad(line, t("phieu.bad.unknown")); continue; }
+      any = true;
+      // Không có tiêu đề mà khách nằm giữa hai dòng hàng (hàng, khách, hàng): cũng là hai phiếu dán liền. Khách ở cuối phiếu thì vẫn nhận.
+      if (r.seen.has("line")) { if (k === "customer" || k === "phone") mid = true; else if (k === "line" && mid) return { stop: t("phieu.stop.middle") }; }
       if (!v) continue;   // để trống: coi như không ghi
       r.seen.add(k);
       if (k === "customer" || k === "phone") { if (cusLines.some(x => x.k === k)) return { stop: t("phieu.stop.two") }; cusLines.push({ k, line }); clues.push(...v.split("|").map(x => x.trim()).filter(Boolean)); }
@@ -4778,7 +4783,6 @@
       else if (k === "paid") bad(line, t("phieu.bad.paid"));
       else (one[k] = one[k] || []).push({ line, v });
     }
-    if (heads > 1) return { stop: t("phieu.stop.two") };
     if (!r.seen.has("line")) return { stop: t("phieu.stop.noLine") };
     if (clues.length) { const x = phCustomer(clues); if (x.bad) bad(cusLines.map(y => y.line).join(" · "), x.bad, "customer"); else { r.customerId = x.c.id; if (x.note) r.info.push(x.note); } }
     else bad("", t("phieu.bad.noCustomer"), "customer");

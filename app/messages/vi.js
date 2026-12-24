@@ -113,6 +113,8 @@ window.HH86_MESSAGES = {
   "phieu.stop.long": "Chữ dán vào quá dài, không phải một phiếu đơn.",
   "phieu.stop.busy": "Đang lưu đơn, chờ xong rồi điền.",
   "phieu.stop.two": "Có vẻ là nhiều phiếu (hai lần ghi khách hoặc hai tiêu đề). Dán từng phiếu một.",
+  "phieu.stop.above": "Có mục nằm trên tiêu đề phiếu, có vẻ là hai phiếu dán liền nhau. Chưa điền gì. Dán từng phiếu một.",
+  "phieu.stop.middle": "Dòng khách nằm giữa các dòng hàng, có vẻ là hai phiếu dán liền nhau. Chưa điền gì. Dán từng phiếu một.",
   "phieu.stop.noLine": "Không thấy dòng \"Hàng:\" nào. Chưa điền gì, đơn đang nhập còn nguyên.",
   "phieu.stop.noGood": "Không điền được dòng hàng nào. Đơn đang nhập còn nguyên.",
   "phieu.bad.unknown": "App không hiểu dòng này, chưa dùng.",
