@@ -1395,10 +1395,12 @@
     if (r.why === "callback") return r.group;
     return "buy";
   }
+  // Lần liên hệ mới nhất trước, theo THỜI GIAN THẬT (tsKey): giờ có hay không có phần lẻ giây, khác múi giờ mà so chữ thì lộn thứ tự, lấy nhầm ngày hẹn của lần cũ.
+  const newestContact = (a, b) => { const x = tsKey(a.contacted_at), y = tsKey(b.contacted_at); return x < y ? 1 : x > y ? -1 : 0; };
   // contacts: các dòng bảng lần liên hệ. Trả về { active, hidden, doneToday }.
   function todayTasks(D, contacts, hideDays, longAgoPct) {
     const today = D.today, by = {};
-    contacts.slice().sort((a, b) => b.contacted_at.localeCompare(a.contacted_at))
+    contacts.slice().sort(newestContact)
       .forEach(x => (by[x.customer_id] = by[x.customer_id] || []).push(x));
     const active = [], hidden = [];
     let doneToday = 0;
@@ -1435,7 +1437,7 @@
     return { active, hidden, doneToday };
   }
   function customerContacts(contacts, cid) {
-    return contacts.filter(x => x.customer_id === cid).sort((a, b) => b.contacted_at.localeCompare(a.contacted_at));
+    return contacts.filter(x => x.customer_id === cid).sort(newestContact);
   }
 
   // Mã QR chuyển khoản theo chuẩn chung VietQR (EMVCo, Napas 247), tạo ngay trong app, không gọi dịch vụ ngoài (07/12/2026).
