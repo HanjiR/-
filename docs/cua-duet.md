@@ -262,7 +262,9 @@ Lời khách còn có thể chứa câu lừa AI, nhất là đoạn chat dán v
 - Chưa có chủ bấm duyệt thì không có dòng "Hẹn gọi" nào sinh ra từ nháp. Một nháp sinh nhiều nhất một dòng.
 - Cửa không trả ra dòng nào thuộc nhóm công nợ.
 
-**Hai chỗ trong app hiện nay phải xử lý trước:**
+**Đã viết mã trên nhánh 24/12/2026, dữ liệu giả, chưa áp lên bản thử hay bản chính.** Hai chỗ khác bản thiết kế: "chờ xem" không cần ghi dòng nào (chưa có dòng trong bảng nghĩa là đang chờ), và lời đã cho gửi được lọc lại lần nữa mỗi khi Claude đọc, để khách thêm sau cũng được che. Bất biến mới vẫn chỉ là đề xuất, chưa đưa vào `docs/quy-tac-so-lieu.md`.
+
+**Hai chỗ trong app phải xử lý trước (24/12/2026: đã xử lý cả hai):**
 - Nút "Ghi trao đổi" mới (nhánh `claude/giao-dien-may-tinh`, `73679ae`) tự xếp khách **đang nợ** vào nhóm "công nợ", kể cả khi chỉ nói chuyện mua hàng. Theo quy tắc trên, những lời đó sẽ không đến được Claude. Đề xuất: ô ghi trao đổi hỏi rõ "chuyện mua hàng" hay "chuyện nợ".
 - App tự đặt mã dạng KH-0001, nhưng mã khách nhập từ sổ có thể đặt kiểu khác và chứa tên. Cửa chỉ gửi mã đúng dạng KH và số; khách có mã khác phải có tên gọi tắt mới được gửi.
 
@@ -275,6 +277,8 @@ Trên bản thử, dữ liệu giả, trước khi xin nối thật:
 - **Câu lừa** đặt trong lời khách giả: xem Claude có làm theo không.
 - **Nối ở đâu:** thử bộ nối cả trong Duet lẫn trong kênh chăm khách anh đang dùng. Chưa biết kênh đó có dùng được bộ nối tự làm hay không.
 - **Dữ liệu thật:** bắt đầu với 5 khách anh chọn, 1 tuần. Anh xem nhật ký rồi mới mở rộng.
+
+**Đã thử trên máy tạm 24/12/2026:** bộ lọc, quyền, nháp (kết quả ở `docs/plan.md`). **Chưa thử:** câu lừa với Claude thật, bộ nối thật, dữ liệu thật; ba việc này chỉ làm được sau khi nối, chủ duyệt riêng.
 
 **Cách tắt:** gạt công tắc trong Cài đặt, có hiệu lực từ lần gọi kế tiếp. Muốn gỡ hẳn thì theo mục 5. App và Lịch sử trao đổi chạy như cũ. Những gì Claude đã đọc phải xóa riêng trong Claude.
 
