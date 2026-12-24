@@ -277,6 +277,10 @@ async function moMan(browser, may, w = 390, h = 844) {
       await ca("Thêm 1 kg cho Xưởng Tám", 63, { "Bảy": 1, "Tám": 2 }, null, 0, 200000);
       await ca("Bỏ hết của Bảy, thêm 0,5 kg cho Tám, đổi giá bán", 65, { "Bảy": 0, "Tám": 1.5 }, 470000, -300000, 100000);
       await ca("Chuyển 1 kg từ Bảy sang Tám, tổng không đổi", 67, { "Bảy": 0, "Tám": 2 }, null, -300000, 200000);
+      // Codex 7fe4cc7 mục 2 (24/12/2026): Bảy vừa về 0 kg (ca 67), sửa tiếp: phần thêm là của Tám.
+      { const p = await mo9(67, ["Bảy", "Tám"], { lai: true, sua: [[67, -1], [68, 1]].map(([n, so]) => Object.assign(dc(n, "N-9", 450000, so), { id: `sua${n}`, kind: "entry_fix", created_at: today + "T02:40:00Z", approved_at: today + "T02:40:00Z" })) }), b0 = no("Bảy"), t0 = no("Tám");
+        ok("Một xưởng về 0 kg rồi mở lại: một ô, đang ghi 2 kg", await p.co("#oadj-fixqty") && await p.inputValue("#oadj-fixqty") === "2"); await p.fill("#oadj-fixqty", "2.5"); await gui9(p);
+        ok("… thêm 0,5 kg: chỉ nợ Xưởng Tám tăng", no("Bảy") === b0 && no("Tám") - t0 === 100000, [no("Bảy") - b0, no("Tám") - t0, gon(p)]); await p.close(); }
       // Codex 7fe4cc7 mục 4 (24/12/2026): Bảy, Tám, một dòng lấy kho, một dòng giao thẳng chưa chọn xưởng. Bớt hàng lấy kho thì không được đụng dòng giao thẳng.
       { const p = await mo9(71, ["Bảy", "Tám", "kho", null]), oo = c => p.locator(`[data-fix-parts] label:has-text("${c}") input`), CK = "Hàng không do xưởng giao thẳng", CC = "Hàng giao thẳng, chưa chọn nhà cung cấp";
         ok("Giao thẳng chưa chọn nhà cung cấp: ô riêng, không lẫn với hàng lấy kho", await oo(CK).count() === 1 && await oo(CC).count() === 1 && await oo(CK).inputValue() === "1" && await oo(CC).inputValue() === "1", await p.chu("[data-fix-parts]"));

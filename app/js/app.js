@@ -2398,8 +2398,8 @@
     Object.keys(r.sources).forEach(id => {
       const x = of1[id], key = !x ? "kho" : x.supplier_id || "chua", qty = r.sources[id];   // "chua": giao thẳng, chưa chọn nhà cung cấp
       let g = groups.find(y => y.key === key);
-      if (!g) groups.push(g = { key, name: key === "kho" ? t("adj.fixPartKho") : key === "chua" ? t("adj.fixPartNone") : x.supplier_name, lineId: id, qty: 0, fix: {} });
-      g.qty = Math.round((g.qty + qty) * 1000) / 1000;
+      if (!g) groups.push(g = { key, name: key === "kho" ? t("adj.fixPartKho") : key === "chua" ? t("adj.fixPartNone") : x.supplier_name, lineId: id, qty: 0, sources: {}, fix: {} });
+      g.qty = Math.round((g.qty + qty) * 1000) / 1000; g.sources[id] = qty;
       if (r.fix[id]) g.fix[id] = r.fix[id];
     });
     const co = groups.filter(g => g.qty > 0);
@@ -3108,13 +3108,15 @@
     const gs = fixGroups(r);
     if (!gs) return fixRowsOf(o, r, of.fixQty === "" ? 0 : L.qty3(of.fixQty), extra);
     // Mỗi xưởng tính riêng theo số chủ nhập cho xưởng đó; mọi phần bớt gửi trước mọi phần thêm.
-    const rows = gs.flatMap(g => fixRowsOf(o, Object.assign({}, r, { lineId: g.lineId, qty: g.qty, sources: g.fix, fix: g.fix }), L.qty3(fixPartOf(g)) || 0, extra) || []);
+    const rows = gs.flatMap(g => fixRowsOf(o, Object.assign({}, r, { lineId: g.lineId, qty: g.qty, sources: g.sources, fix: g.fix }), L.qty3(fixPartOf(g)) || 0, extra) || []);
     return rows.length ? rows.filter(x => x.qty_change < 0).concat(rows.filter(x => x.qty_change > 0)) : null;
   }
   function fixRowsOf(o, r, q, extra) {
     const p = Math.round(Number(of.fixPrice));
     if (r && r.sku === of.fixSku && r.qty === q && r.price === p) return null;
-    const anchor = r ? r.lineId : o.lines[0].id;
+    // Codex 7fe4cc7 mục 2 (24/12/2026): phần thêm vào dòng nguồn CÒN hàng. r.lineId là nguồn đầu tiên, có thể đã về 0 (hàng của xưởng khác).
+    const con = r ? Object.entries(r.sources || {}).filter(([, x]) => x > 0).map(([id]) => id) : [];
+    const anchor = !r ? o.lines[0].id : con.length && !con.includes(r.lineId) ? con[0] : r.lineId;
     const row = (sku, price, qty) => ({ order_line_id: anchor, kind: "entry_fix", sku, unit_price: price, qty_change: Math.round(qty * 1000) / 1000, ...extra });
     // Việc để làm sau 2 (14/12/2026): dòng hiển thị có thể gộp từ nhiều dòng gốc (cùng sản phẩm, cùng giá). Phần giảm chia theo
     // từng dòng nguồn, mỗi phần không quá số của dòng đó (máy chủ kiểm trần theo từng dòng); phần thêm ghi vào dòng nguồn đầu.
