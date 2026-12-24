@@ -2275,3 +2275,13 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 - **Lỗi 4, 5:** để sau, ghi ở "Việc để làm sau".
 - **Bài thử:** `scripts/thu_trinh_duyet_don_dang_nhap.cjs` thêm N6, N7, N8, mục nào cũng trượt trên bản trước.
 - **Điểm quay lại:** `2a2a7d6`.
+
+#### 24/12/2026, Màn Khách hàng tách hai danh sách "Đã mua" và "Tiềm năng" (chủ yêu cầu)
+
+- **Chủ nói (24/12/2026):** khách tiềm năng đang nằm lẫn trong phần khách mua hàng, hiện nhiều ký tự rối mắt. Gom họ vào một danh sách riêng, mục tiêu chỉ để gọi điện chăm sóc và bán hàng; khi nào họ mua, tạo đơn mới thì hiện ở phần khách đã mua.
+- **Cách xếp:** theo dữ liệu, không sửa dữ liệu, không đổi trạng thái khách, không đổi máy chủ. Có đơn chưa hủy là "Đã mua". Chưa có đơn mà có nợ, nợ đầu kỳ, tiền trả trước, cọc hay khoản thu cũng ở "Đã mua", để không giấu tiền. Còn lại là "Tiềm năng". Tạo đơn đầu tiên xong thì tự sang; đơn duy nhất bị hủy mà không còn tiền nào thì về lại.
+- **Danh sách Tiềm năng:** tên, nhóm, số điện thoại bấm gọi được, lần liên hệ gần nhất, ngày hẹn gọi lại; nút Phản hồi, Hẹn gọi, Tạo đơn. Đến hẹn gọi đứng trước, rồi chưa gọi lần nào, rồi hẹn ngày sau, rồi đã gọi lâu nhất; báo không mua và đã ngừng ở cuối. Lời báo sau khi lưu nằm ngay trên danh sách.
+- **Tìm kiếm** hiện cả hai bên, mỗi bên một tiêu đề. Ô chọn khách khi nhập đơn, dán phiếu, kiểm trùng vẫn đủ mọi khách. Màn Hôm nay không đổi.
+- **Hồ sơ khách chưa mua** bỏ các dòng về mua hàng.
+- Đang nhập dở đơn khác mà bấm Tạo đơn trong danh sách thì mở hồ sơ, không để mất đơn đang nhập.
+- **Bài thử:** `scripts/thu_trinh_duyet_khach_tiem_nang.cjs`. **Điểm quay lại:** `31c2d72`.

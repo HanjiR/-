@@ -140,7 +140,7 @@
     const dup = $("dup-ask"); if (dup) dup.remove();
     document.querySelectorAll("#app-shell, .sheet").forEach(el => { el.hidden = true; el.replaceChildren(); });
     document.body.classList.remove("has-sheet");
-    lateList = []; lastSent.clear(); okIds.clear(); sheetState.by = todayState.by = null; renderLate();
+    lateList = []; lastSent.clear(); okIds.clear(); sheetState.by = todayState.by = custState.by = null; renderLate();
     balDraft.clear();
   }
   function restart(msgKey) {
@@ -588,6 +588,7 @@
     if (state.screen === "monthly" && screen !== "monthly") mxLeave();
     if (state.screen === "recon") rcClear();
     if (state.screen === "settings") stClear();
+    if (state.screen === "customers" && screen !== "customers") { clearPlace(custState); $("customer-notice").hidden = true; }
     // Rời màn Nợ đầu kỳ như bấm Đóng: bỏ lần thêm chưa rõ (nếu có), lần mở sau là lần ghi mới.
     if (state.screen === "opening" && screen !== "opening") odLeave();
     // Máy tính: thanh mục bên trái bấm được cả khi hồ sơ khách đang mở, nên chuyển mục thì đóng hồ sơ (điện thoại: hồ sơ che thanh mục).
@@ -645,17 +646,61 @@
     return t("customers.usualValue", { name: p.name, qty: nf.format(c.usual.qty), unit: unitText(p.unit) });
   }
 
+  // Màn Khách hàng có hai danh sách (chủ yêu cầu 24/12/2026): "Đã mua" và "Tiềm năng" (để gọi chăm sóc, bán hàng). Xếp theo dữ liệu, không theo
+  // customers.status: có đơn chưa hủy là Đã mua; chưa có đơn mà có nợ, nợ đầu kỳ, trả trước, cọc hay khoản thu cũng là Đã mua, để không giấu tiền.
+  function isLead(c) {
+    return !(c.orders.some(o => o.status !== "cancelled") || c.debt > 0 || c.credit > 0 || c.refundPending > 0 || c.payments.some(p => p.status !== "rejected")
+      || depositsOf(c.id).length > 0 || (D.balances || []).some(b => b.customer_id === c.id && b.source_kind === "opening" && !b.voided_at));
+  }
+  // Nhãn "Tiềm năng" theo đúng danh sách khách đang nằm.
+  const badgesOf = (c, st, lead) => (lead ? ["prospect"] : []).concat(st.badges.filter(b => b !== "prospect"));
+  const custState = { tab: "bought", notice: "", by: null };   // notice, by: như todayState (clearPlace)
   function renderCustomers() {
-    const list = D.customers.filter(c => (state.group === "all" || c.group === state.group) && matches(c, state.search));
+    const all = D.customers.filter(c => (state.group === "all" || c.group === state.group) && matches(c, state.search));
+    const leads = all.filter(isLead), bought = all.filter(c => !leads.includes(c)), finding = !!state.search.trim();
+    // Đang tìm thì hiện cả hai danh sách, mỗi bên một tiêu đề; không tìm thì hiện danh sách đang chọn.
+    const parts = [["bought", bought, boughtHtml], ["lead", leads, leadHtml]].filter(x => finding ? x[1].length : x[0] === custState.tab), n = parts.reduce((s, x) => s + x[1].length, 0);
+    $("customer-count").textContent = t("customers.count", { n });
+    $("customer-tabs").hidden = finding;
+    $("customer-tabs").innerHTML = [["bought", bought], ["lead", leads]].map(([k, xs]) =>
+      `<button type="button" data-ctab="${k}" aria-pressed="${k === custState.tab}">${esc(t("customers.tab." + k))} <span class="count">${xs.length}</span></button>`).join("");
+    $("customer-notice").hidden = !custState.notice; $("customer-notice").textContent = custState.notice;
+    if (!n) { $("customer-list").innerHTML = `<li class="muted">${t("customers.empty")}</li>`; return; }
+    $("customer-list").innerHTML = parts.map(([k, xs, html]) => (finding ? `<li class="cu-sect" data-csect="${k}"><b>${esc(t("customers.tab." + k))}</b> <span class="count">${xs.length}</span></li>` : "") + html(xs)).join("");
+    markSheet();
+  }
+  const colHead = (key, cls) => `<span class="${cls || ""}">${t(key)}</span>`;
+  // Tiềm năng: chỉ những gì cần để gọi. Đến hẹn gọi trước, rồi chưa gọi lần nào, rồi hẹn ngày sau, rồi đã gọi lâu nhất; báo không mua, đã ngừng ở cuối.
+  function leadHtml(list) {
+    const by = {}; (D.contacts || []).forEach(x => (by[x.customer_id] = by[x.customer_id] || []).push(x));
+    const rows = list.map(c => {
+      const ci = L.contactInfo((by[c.id] || []).sort((a, b) => b.contacted_at.localeCompare(a.contacted_at))), cb = ci.callback && ci.callback.date, off = ci.lost || c.status === "stopped";
+      return { c, ci, cb, off, due: !!cb && cb <= D.today, rank: off ? 4 : cb && cb <= D.today ? 0 : !ci.count ? 1 : cb ? 2 : 3 };
+    }).sort((a, b) => a.rank - b.rank || (a.rank === 3 || a.rank === 4 ? (a.ci.lastDate || "").localeCompare(b.ci.lastDate || "") : (a.cb || "").localeCompare(b.cb || "")) || a.c.name.localeCompare(b.c.name, "vi"));
+    const wide = isWide(), can = canWriteGroup("care");
+    const head = !wide ? "" : `<li class="cells-head lead">${colHead("order.customer")}${colHead("customers.colGroup", "c-extra")}${colHead("customers.phone")}${colHead("lead.last", "c-extra")}${colHead("lead.callback", "c-extra")}<span></span></li>`;
+    return head + rows.map(({ c, ci, cb, off, due }) => {
+      const tel = c.phone ? `<a href="tel:${esc(L.digits(c.phone))}" class="lead-tel">${esc(c.phone)}</a>` : `<span class="muted">${t("today.noPhone")}</span>`;
+      const last = ci.last ? fmtDate(ci.lastDate) : t("lead.never"), mark = off ? `<span class="badge longAgo">${t(ci.lost ? "contact.outcome.lost" : "lead.stopped")}</span>` : due ? `<span class="badge dueSoon">${t("lead.due")}</span>` : "";
+      const btns = `${can ? `<button type="button" class="secondary" data-lresp>${t("lead.respond")}</button><button type="button" class="secondary" data-lsched>${t("lead.schedule")}</button>` : ""}<button type="button" class="secondary" data-lorder>${t("lead.order")}</button>`;
+      if (wide) return `<li class="card" data-id="${esc(c.id)}" data-lead tabindex="0"><div class="cells lead">
+        <span class="nm"><b>${esc(c.name)}</b><small>${esc(c.code)}</small> ${mark}</span><span class="c-extra">${esc(groupOf(c).name)}</span><span>${tel}</span>
+        <span class="c-extra${ci.last ? "" : " muted"}">${last}</span><span class="c-extra">${cb ? fmtDate(cb) : ""}</span><span class="lead-act">${btns}</span></div></li>`;
+      return `<li class="card" data-id="${esc(c.id)}" data-lead tabindex="0">
+        <div class="card-top"><span class="card-name">${esc(c.name)}</span>${mark}</div>
+        <div class="card-sub">${esc(groupOf(c).name)} · ${tel}</div>
+        <div class="card-sub lead-when"><span>${ci.last ? t("lead.last") + ": " + last : last}</span>${cb ? `<span>${t("lead.callback")}: <b>${fmtDate(cb)}</b></span>` : ""}</div>
+        <div class="lead-act">${c.phone ? `<a class="btn-call" href="tel:${esc(L.digits(c.phone))}">${t("today.call")}</a>` : ""}${btns}</div></li>`;
+    }).join("");
+  }
+  function boughtHtml(list) {
     const rank = c => { const b = statusOf(c).badges; return b.includes("overdue") ? 0 : b.includes("longAgo") ? 1 : b.includes("dueSoon") ? 2 : 3; };
     list.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, "vi"));
-    $("customer-count").textContent = t("customers.count", { n: list.length });
-    if (!list.length) { $("customer-list").innerHTML = `<li class="muted">${t("customers.empty")}</li>`; return; }
     // Máy tính: mỗi khách một hàng của bảng nhiều cột (cùng số liệu với thẻ ở điện thoại). Cột c-extra ẩn khi hồ sơ mở bên cạnh.
-    const wide = isWide(), col = (key, cls) => `<span class="${cls || ""}">${t(key)}</span>`;
-    const head = !wide ? "" : `<li class="cells-head">${col("order.customer")}${col("customers.colGroup", "c-extra")}${col("customers.phone", "c-extra")}${col("customers.debt", "n")}${col("customers.colDue", "n")}${
-      col("customers.lastBuy", "n c-extra")}${col("customers.nextBuy", "n c-extra")}${col("customers.colStatus")}</li>`;
-    $("customer-list").innerHTML = head + list.map(c => {
+    const wide = isWide();
+    const head = !wide ? "" : `<li class="cells-head">${colHead("order.customer")}${colHead("customers.colGroup", "c-extra")}${colHead("customers.phone", "c-extra")}${colHead("customers.debt", "n")}${colHead("customers.colDue", "n")}${
+      colHead("customers.lastBuy", "n c-extra")}${colHead("customers.nextBuy", "n c-extra")}${colHead("customers.colStatus")}</li>`;
+    return head + list.map(c => {
       const st = statusOf(c);
       const debt = c.debt > 0 ? `<span class="money debt">${money(c.debt)}</span>`
         : c.credit > 0 ? `<span class="small">${t("customers.credit", { amount: money(c.credit) })}</span>` : `<span class="muted small">${t("customers.noDebt")}</span>`;
@@ -664,7 +709,7 @@
         <span class="nm"><b>${esc(c.name)}</b><small>${esc(c.code)} · ${esc(c.owner || t("common.na"))}</small></span>
         <span class="c-extra">${esc(groupOf(c).name)}</span><span class="c-extra">${esc(c.phone || t("common.na"))}</span>
         <span class="n">${debt}</span><span class="n">${c.debt > 0 ? fmtDate(c.debtDue) : "–"}</span>
-        <span class="n c-extra">${fmtDate(c.lastBuy)}</span><span class="n c-extra">${next}</span><span>${badgeHtml(st.badges)}</span></div></li>`;
+        <span class="n c-extra">${fmtDate(c.lastBuy)}</span><span class="n c-extra">${next}</span><span>${badgeHtml(badgesOf(c, st))}</span></div></li>`;
       return `<li class="card" data-id="${esc(c.id)}" tabindex="0">
         <div class="card-top"><span class="card-name">${esc(c.name)}</span>${debt}</div>
         <div class="card-sub">${esc(c.code)} · ${esc(groupOf(c).name)} · ${esc(c.owner || t("common.na"))}</div>
@@ -672,10 +717,9 @@
           <span>${t("customers.lastBuy")}: <b>${fmtDate(c.lastBuy)}</b></span>
           <span>${t("customers.nextBuy")}: <b>${next}</b></span>
         </div>
-        ${badgeHtml(st.badges)}
+        ${badgeHtml(badgesOf(c, st))}
       </li>`;
     }).join("");
-    markSheet();
   }
 
   // ---------- Hồ sơ khách ----------
@@ -724,7 +768,7 @@
     const no = ++sentNo, w = { subject, what, id: id || "lan:" + no, no, at: nowHm(), status: "", prev: lastSent.get(subject) };
     lastSent.set(subject, w);
     // Lời báo của lần trước cho cùng việc đang nằm tại màn: người dùng đã thấy rồi mới làm lại, nên bỏ; riêng "chưa rõ" thì chuyển lên thanh.
-    [sheetState, todayState].forEach(slot => { if (slot.by && slot.by.w && slot.by.w.subject === subject && slot.by.w.id !== w.id) clearPlace(slot, w); });
+    [sheetState, todayState, custState].forEach(slot => { if (slot.by && slot.by.w && slot.by.w.subject === subject && slot.by.w.id !== w.id) clearPlace(slot, w); });
     if (lateList.some(x => x.w && x.w.subject === subject)) renderLate();
     return w;
   }
@@ -781,10 +825,12 @@
   }
   // Kết quả của việc làm ở màn Hôm nay: màn đó đang ở trước mặt thì báo ở đó, không thì báo trên thanh.
   function tellToday(cid, msg, opt) {
-    const o = opt || {}, late = o.late || msg, here = state.screen === "today" && !boxOpen() && ($("sheet").hidden || (isWide() && onProfile(cid)));
-    if (here && !older(todayState, o.w)) { clearPlace(todayState, o.w); todayState.notice = msg; todayState.by = { w: o.w, no: ++sentNo, cid, late }; }
+    // Gửi từ danh sách Tiềm năng (w.from) thì báo ngay trên danh sách đó; ở máy tính danh sách luôn thấy cạnh hồ sơ.
+    const cust = !!(opt && opt.w) && opt.w.from === "customers", slot = cust ? custState : todayState;
+    const o = opt || {}, late = o.late || msg, here = state.screen === (cust ? "customers" : "today") && !boxOpen() && ($("sheet").hidden || (isWide() && (cust || onProfile(cid))));
+    if (here && !older(slot, o.w)) { clearPlace(slot, o.w); slot.notice = msg; slot.by = { w: o.w, no: ++sentNo, cid, late }; }
     else tellLate(cid, late, null, o.w || o.key);
-    renderToday();
+    renderToday(); renderCustomers();
   }
   // Số kg của đơn theo số đã sửa (dòng đơn + điều chỉnh đã duyệt), cùng số với báo cáo và phiếu giao (06/12/2026).
   const kgOf = o => L.effKg(o);
@@ -973,11 +1019,11 @@
     if (sheetState.noticeBal && sheetState.noticeBal !== balKey(c)) setNotice("");
     const st = statusOf(c);
     const r = L.rateFor(D, c);
-    const na = t("common.na");
+    const na = t("common.na"), lead = isLead(c);   // khách chưa mua: bỏ các dòng về mua hàng, chưa có gì để hiện
     $("sheet-body").innerHTML = `
       <div class="sheet-head"><strong>${esc(c.name)}</strong><button type="button" class="link" data-close>${t("customers.close")}</button></div>
-      <div class="card-sub">${esc(c.code)} · ${esc(groupOf(c).name)} · ${c.phone ? `<a href="tel:${esc(L.digits(c.phone))}">${esc(c.phone)}</a>` : na}</div>
-      ${badgeHtml(st.badges)}
+      <div class="card-sub">${esc(c.code)} · ${esc(groupOf(c).name)} · ${c.phone ? `<a href="tel:${esc(L.digits(c.phone))}">${esc(c.phone)}</a>` : lead ? t("today.noPhone") : na}</div>
+      ${badgeHtml(badgesOf(c, st, lead))}
       ${sheetState.notice ? `<p class="notice" role="status">${esc(sheetState.notice)}</p>` : ""}
       <div class="debt-box">
         <div><div class="small muted">${t("customers.debt")}</div>
@@ -997,16 +1043,16 @@
       ${depositList(c)}
       ${balanceCheckBlock(c)}
       <div class="block-title">${t("profile.stats")}</div>
-      <dl class="kv">
+      <dl class="kv">${lead ? "" : `
         <dt>${t("profile.kgPerMonth")}</dt><dd>${c.kgPerMonth === null ? na : t("profile.kgPerMonthValue", { n: nf.format(c.kgPerMonth) })}</dd>
         <dt>${t("profile.payAfter")}</dt><dd>${c.payAfter ? t("profile.payAfterValue", { n: c.payAfter.n, k: c.payAfter.k }) : na}</dd>
         <dt>${t("profile.orderCount")}</dt><dd>${c.orderCount}</dd>
         <dt>${t("customers.lastBuy")}</dt><dd>${fmtDate(c.lastBuy)}</dd>
         <dt>${t("customers.cycle")}</dt><dd>${cycleText(st.cycle)}</dd>
         <dt>${t("customers.nextBuy")}</dt><dd>${st.cycle.source === "event" ? t("customers.eventOnly") : fmtDate(st.next)}</dd>
-        <dt>${t("customers.usualProducts")}</dt><dd>${esc(usualText(c))}</dd>
+        <dt>${t("customers.usualProducts")}</dt><dd>${esc(usualText(c))}</dd>`}
         <dt>${t("customers.surchargeRate")}</dt><dd>${pct(r.bp)}% · ${t(r.source === "customer" ? "customers.surchargeCustom" : "customers.surchargeDefault")}</dd>
-        <dt>${t("customers.owner")}</dt><dd>${esc(c.owner || na)}</dd>
+        ${lead && !c.owner ? "" : `<dt>${t("customers.owner")}</dt><dd>${esc(c.owner || na)}</dd>`}
       </dl>
       <button type="button" class="primary big" data-order="${esc(c.id)}">${t("customers.createOrder")}</button>
       ${timelineHtml(c)}
@@ -1721,7 +1767,7 @@
     const err = !date ? t("contact.needDate") : date < D.today ? t("contact.pastDate") : "";
     if (err) { $("csched-error").textContent = err; $("csched-error").hidden = false; return; }
     $("csched-save").disabled = true; $("csched-save").textContent = t("contact.saving");
-    const no = $("csched").dataset.no, w = sent("lh:" + newReqId(), "");
+    const no = $("csched").dataset.no, w = Object.assign(sent("lh:" + newReqId(), ""), { from: state.screen });
     try {
       await addContact({ customer_id: id, task_group: g, action: "scheduled", call_back_on: date, next_step: $("csched-next").value.trim() || null });
       if (boxStill("csched", no)) $("csched").hidden = true;
@@ -1776,7 +1822,7 @@
       : !code && !said && !outcome ? t("contact.needSomething") : "";
     if (err) { $("cresp-error").textContent = err; $("cresp-error").hidden = false; return; }
     $("cresp-save").disabled = true; $("cresp-save").textContent = t("contact.saving");
-    const no = $("cresp").dataset.no, w = sent("lh:" + newReqId(), "");
+    const no = $("cresp").dataset.no, w = Object.assign(sent("lh:" + newReqId(), ""), { from: state.screen });
     try {
       await addContact({ customer_id: id, task_group: g, action: "response", channel: respState.channel, response_code: code,
         customer_said: said || null, next_step: $("cresp-next").value.trim() || null, call_back_on: callback,
@@ -6265,7 +6311,20 @@
       const b = e.target.closest("[data-group]"); if (!b) return;
       state.group = b.dataset.group; renderFilters(); renderCustomers();
     });
-    $("customer-list").addEventListener("click", e => { const li = e.target.closest("[data-id]"); if (li) openCustomer(li.dataset.id); });
+    $("customer-tabs").addEventListener("click", e => {
+      const b = e.target.closest("[data-ctab]"); if (!b) return;
+      clearPlace(custState); custState.tab = b.dataset.ctab; renderCustomers();
+      $("customer-tabs").querySelector(`[data-ctab="${custState.tab}"]`).focus({ preventScroll: true });
+    });
+    $("customer-list").addEventListener("click", e => {
+      const li = e.target.closest("[data-id]"); if (!li || e.target.closest("a")) return;   // bấm số điện thoại: chỉ gọi, không mở hồ sơ
+      const id = li.dataset.id;
+      if (e.target.closest("[data-lresp]")) return openRespond(id, "care");
+      if (e.target.closest("[data-lsched]")) return openSchedule(id, "care");
+      // Đang nhập dở đơn khác thì mở hồ sơ, không để một lần bấm trong danh sách làm mất đơn đó.
+      if (e.target.closest("[data-lorder]") && !orderDirty(state.order)) { $("sheet").hidden = true; newOrder(id); show("order"); return; }
+      openCustomer(id);
+    });
     // --late-cut: phần thanh báo đang đẩy cột phải của Nhập đơn xuống (chỉ khi ở gần đầu trang), để cột ngắn lại và nút Lưu vẫn trong màn hình.
     const lateCut = () => document.documentElement.style.setProperty("--late-cut", Math.max(0, $("late").offsetHeight - window.scrollY) + "px");
     // lateMade: số px phải cuộn trả khi thanh mất. Thanh hiện lúc đang cuộn giữa màn: phần app đã tự cuộn bù. Người dùng tự cuộn trong lúc có thanh:
