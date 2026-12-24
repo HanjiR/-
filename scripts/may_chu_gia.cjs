@@ -88,7 +88,8 @@ module.exports = function mayChuGia(tables, opts) {
   }
   const fail = r => ({ err: r });
   // Tiền hàng của một điều chỉnh như máy chủ thật: dựng đơn (dòng, chiết khấu, các điều chỉnh đã có) bằng L.buildModel rồi gọi L.adjustGoods.
-  function serverGoods(l, r) {
+  // truoc: các bản ghi đứng trước trong cùng lần gửi (chuyển kg giữa hai dòng thì phần thêm lấy đúng tiền phần bớt).
+  function serverGoods(l, r, truoc) {
     require("../app/js/logic.js"); const L = globalThis.HH86Logic;
     const o = (db.orders || []).find(x => x.id === l.order_id); if (!o) return Math.round(Number(r.qty_change) * Number(r.unit_price));
     const lines = (db.order_lines || []).filter(x => x.order_id === o.id), ids = new Set(lines.map(x => x.id));
@@ -98,19 +99,22 @@ module.exports = function mayChuGia(tables, opts) {
     const raw = { settings: Object.assign({ default_surcharge_bp: 0, long_ago_factor_pct: 100, hide_days: 0 }, st || {}), groups: [], products: prods, groupPrices: [],
       customers: [{ id: o.customer_id, code: "X", name: "X", group_code: null, owner_id: null, status: "active" }], promises: [],
       orders: [Object.assign({ discount_total: 0, surcharge_bp: 0, goods_total: 0, surcharge_total: 0, grand_total: 0 }, o)], lines, balances: [], profiles: [],
-      payments: [], allocations: [], credits: [], adjustments: (db.order_adjustments || []).filter(a => ids.has(a.order_line_id)), releases: [], reversals: [], refunds: [],
+      payments: [], allocations: [], credits: [], adjustments: (db.order_adjustments || []).concat(truoc || []).filter(a => ids.has(a.order_line_id)), releases: [], reversals: [], refunds: [],
       productCosts: [], lineCosts: [], expenses: [], shippings: [], feeLinks: [], returned: [], damageLinks: [], rgCosts: {} };
     const D = L.buildModel(raw, new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10));
     const m = D.customers.flatMap(c => c.orders).find(x => x.id === o.id);
-    const g = m && L.adjustGoods(m, { lineId: l.id, kind: r.kind, sku: r.sku, price: Number(r.unit_price), qty: Number(r.qty_change), goods: r.goods_change });
+    const g = m && L.adjustGoods(m, { lineId: l.id, kind: r.kind, sku: r.sku, price: Number(r.unit_price), qty: Number(r.qty_change), goods: r.goods_change, id: r.id, at: r.created_at, by: r.created_by, status: r.status });
     return g === null || g === undefined ? Math.round(Number(r.qty_change) * Number(r.unit_price)) : g;
   }
   // Ghi (POST) một lần: kiểm như các chốt của máy chủ thật rồi áp vào db. Trả { out } (các dòng vừa ghi) hoặc { err } (câu trả lời lỗi,
   // không ghi gì). Dùng chung cho đường thường và đường ghi muộn sau 504 (R07).
+  let gioCuoi = 0;
   function applyPost(tbl, body) {
       if (!db[tbl]) db[tbl] = [];
       const rows = Array.isArray(body) ? body : [body];
-      let out = rows.map(r => Object.assign({ id: newId(tbl), created_at: new Date().toISOString() }, defaults[tbl] ? defaults[tbl]() : {}, r));
+      // Một lần gửi: một giờ ghi, như now() của một giao dịch; hai lần gửi không bao giờ trùng giờ.
+      gioCuoi = Math.max(Date.now(), gioCuoi + 1); const gioGui = new Date(gioCuoi).toISOString();
+      let out = rows.map(r => Object.assign({ id: newId(tbl), created_at: gioGui }, defaults[tbl] ? defaults[tbl]() : {}, r));
       // Như chốt deposit_uses_guard: không gửi đơn đích thì máy chủ điền đơn của khoản cọc (Codex 27d793e mục III);
       // hàm kiểm mã chuẩn hóa như vậy TRƯỚC khi so (migration 20261218800000_ma_lan_ghi_chuan_hoa_coc.sql).
       if (tbl === "deposit_uses") out.forEach(r => { if (!r.order_id) { const p = (db.payments || []).find(x => x.id === r.payment_id); r.order_id = p && p.order_id || null; } });
@@ -183,7 +187,7 @@ module.exports = function mayChuGia(tables, opts) {
           const l = (db.order_lines || []).find(x => x.id === r.order_line_id); if (!l) continue;
           if (r.sku === undefined || r.sku === null) r.sku = l.sku;
           if (r.unit_price === undefined || r.unit_price === null) r.unit_price = l.unit_price;
-          if (["short", "return", "wrong_item", "entry_fix"].includes(r.kind)) r.goods_change = serverGoods(l, r);
+          if (["short", "return", "wrong_item", "entry_fix"].includes(r.kind)) r.goods_change = serverGoods(l, r, out.slice(0, out.indexOf(r)));
           else if (r.goods_change === undefined || r.goods_change === null) r.goods_change = 0;
         }
       }

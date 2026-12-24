@@ -458,6 +458,10 @@ async function execOp(pg, env, base, op) {
   const pre = [];
   if (op.pv && base.D) {
     const c = base.D.customers.find(x => x.id === env.id("C"));
+    // op.lo: cả lần gửi có thể chuyển kg giữa hai dòng (cách 1, 24/12/2026): app xem trước tính cả lần gửi, như ô Sửa ghi sai.
+    if (op.lo) { const o = c && c.orders.find(oo => oo.lines.some(l => l.id === env.id(op.pv[0].line)));
+      if (o) L.adjustBatch(o, op.pv.map(x => ({ order_line_id: env.id(x.line), kind: x.kind, sku: x.sku, unit_price: x.price, qty_change: x.qty }))).forEach((want, i) => pre.push({ x: op.pv[i], want })); }
+    else
     op.pv.forEach(x => {
       const lid = env.id(x.line), o = c && c.orders.find(oo => oo.lines.some(l => l.id === lid));
       if (o) pre.push({ x, want: L.adjustGoods(o, { lineId: lid, kind: x.kind, sku: x.sku, price: x.price, qty: x.qty }) });
@@ -721,9 +725,9 @@ if (process.argv[2] === "worker") {
     console.log(`Kiểu vỡ quy tắc: ${Object.keys(all.sigs).length}; lỗi lạ (không phải HH86_): ${Object.keys(all.errs).length}`);
     Object.entries(all.ops).sort().forEach(([k, x]) => console.log(`  thao tác ${k}: ${x[0]} lần, bị từ chối ${x[1]} ${JSON.stringify(x[2])}`));
     if (all.kho) { console.log("  có kho và không kho: " + JSON.stringify(all.kho));
-      const cham = c => Object.entries(all.kho).filter(([k]) => k.startsWith(c) && !k.endsWith("bị chặn")).reduce((x, [, n]) => x + n, 0), a = cham("CHẠM tách kg từng xưởng"), b = cham("CHẠM chốt hàng đã trả xưởng"), c = cham("CHẠM chuyển kg ngược lại giữa hai xưởng"), d = cham("CHẠM một xưởng về 0 rồi thêm kg");
-      console.log(`  Số lần chạm: tách kg từng xưởng ${a}; chốt hàng đã trả xưởng ${b}; chuyển kg ngược lại ${c}; một xưởng về 0 rồi thêm kg ${d}`);
-      if (all.seqs >= 100 && !(a && b && c && d)) { console.log("KHÔNG ĐẠT: có chỗ không chuỗi nào chạm tới, kết quả không chứng minh được gì cho chỗ đó"); process.exitCode = 4; } }
+      const cham = c => Object.entries(all.kho).filter(([k]) => k.startsWith(c) && !k.endsWith("bị chặn")).reduce((x, [, n]) => x + n, 0), a = cham("CHẠM tách kg từng xưởng"), b = cham("CHẠM chốt hàng đã trả xưởng"), c = cham("CHẠM chuyển kg ngược lại giữa hai xưởng"), d = cham("CHẠM một xưởng về 0 rồi thêm kg"), g = cham("CHẠM chuyển kg ở đơn có chiết khấu");
+      console.log(`  Số lần chạm: tách kg từng xưởng ${a}; chốt hàng đã trả xưởng ${b}; chuyển kg ngược lại ${c}; một xưởng về 0 rồi thêm kg ${d}; chuyển kg ở đơn có chiết khấu ${g}`);
+      if (all.seqs >= 100 && !(a && b && c && d && g)) { console.log("KHÔNG ĐẠT: có chỗ không chuỗi nào chạm tới, kết quả không chứng minh được gì cho chỗ đó"); process.exitCode = 4; } }
     if (all.kho) Object.entries(all.sigs).forEach(([k, s]) => console.log(`    ví dụ ${k}: hạt ${s.seed}: ${String(s.d).slice(0, 700)}`));
     Object.entries(all.sigs).forEach(([k, s]) => console.log(`- [${s.n} chuỗi] ${k}${s.min ? ` (tối thiểu ${s.min.ops.length} bước)` : " (chưa rút gọn được)"}`));
     Object.entries(all.errs).forEach(([k, e]) => console.log(`- LỖI LẠ [${e.n}] ${k} · ví dụ: ${e.op}`));

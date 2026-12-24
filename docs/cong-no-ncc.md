@@ -146,13 +146,13 @@ Quy tắc "nợ NCC = tổng các dòng trong sổ NCC" đã ghi vào `docs/quy-
 
 ## Sau lần Codex soát `7334225..7fe4cc7` (24/12/2026, chờ soát lại)
 
-1. **Lỗi 1, tiền khách lệch khi sửa lên rồi sửa về trên đơn có chiết khấu:** chưa sửa, xem đề xuất bên dưới.
+1. **Lỗi 1, tiền khách lệch khi sửa lên rồi sửa về trên đơn có chiết khấu:** đã sửa theo **cách 1** (chủ DUYỆT 24/12/2026), xem cuối mục này.
 2. **Lỗi 2, đã sửa:** một xưởng về 0 kg rồi sửa tiếp thì phần thêm là của xưởng còn hàng. Khi chỉ còn một xưởng thì vẫn là một ô, nên muốn ghi hàng trở lại cho xưởng đã về 0 thì chưa làm được từ ô này.
 3. **Lỗi 3, giữ nguyên, thêm bài thử:** hàng về lại lô xưởng, trả tiếp cho xưởng, rồi hủy đơn vì hàng chưa đi. Nhập 10 kg × 100.000, trả xưởng 2: sau khi hủy, tồn 8 kg, nợ xưởng 800.000, nợ khách và lãi tháng về đúng như trước khi có đơn. Chốt hủy đơn chỉ dành cho **lô riêng** của hàng khách trả, vì ở đó hủy đơn làm số trả xưởng lớn hơn số đã nhận.
 4. **Lỗi 4, đã sửa:** hàng giao thẳng chưa chọn nhà cung cấp là ô riêng "Hàng giao thẳng, chưa chọn nhà cung cấp", không lẫn với hàng lấy kho.
 5. **Lỗi 5:** ghi ở "Việc để làm sau" trong `docs/plan.md`.
 
-### Đề xuất cho lỗi 1 (chờ chủ chọn, chưa viết mã)
+### Đề xuất cho lỗi 1 (chủ DUYỆT cách 1 ngày 24/12/2026)
 
 **Lỗi:** Sửa ghi sai thêm hàng thì phần thêm bị trừ chiết khấu của dòng gốc; bớt hàng thì bớt theo giá bình quân đang ghi. Hàng giao nhầm vốn không được trừ chiết khấu, nên thêm vào rẻ, bớt ra đắt. Lỗi có từ trước phần kho. Đã đo trên máy chủ tạm:
 
@@ -177,3 +177,27 @@ Thử bằng mô phỏng 200.000 ca ngẫu nhiên (một đoạn mã riêng, ch�
 - Đề nghị của bán hàng: phần thêm phải tính lại lúc duyệt, như phần bớt hiện nay.
 
 **Phải sửa cùng lúc:** các hàm tính tiền điều chỉnh, hàm phiếu và phần xem trước của app. Không thêm bảng, cột, quyền. Vì là hàm đang chạy ở app thật nên phải là migration mới, và chỉ đưa lên khi chủ đồng ý.
+
+### Đã viết cách 1 (24/12/2026, chờ soát, chưa đưa lên bản thử hay bản chính)
+
+Migration `20261224100000_gia_thuc_sua_ghi_sai.sql`: chỉ sửa hàm, không thêm bảng, cột, quyền. **Đưa lên riêng được, không phải chờ kho:** file chỉ dùng các hàm có trước phần kho; đã dựng một máy chủ tạm chưa có kho, chạy file này, thử đạt, rồi chạy tiếp các file kho lên trên cũng được. Nếu lên trước kho thì sau này các file kho có số nhỏ hơn file này, phải cho phép chạy file có số nhỏ hơn. App và máy chủ phải lên cùng đợt: app cũ vẫn ghi đúng tiền (máy chủ tính), chỉ số xem trước là số cũ.
+
+**Đã giảm giá rồi mới thêm kg: phần thêm có được giảm theo.** Ví dụ 10 kg × 100.000 = 1.000.000, giảm giá 50.000 còn 950.000, tức 95.000 một kg:
+
+| Việc | Cách mới | Trước đây |
+|---|---:|---:|
+| Thêm 2 kg | thêm 190.000, thành 1.140.000 | thêm 200.000, thành 1.150.000 |
+| Bớt lại 2 kg | về đúng 950.000 | còn 958.333 |
+
+Muốn 2 kg thêm tính đủ giá thì sau khi thêm ghi một dòng Đổi giá cộng 10.000.
+
+**Kiểm (24/12/2026):** bài thử mới 56/56 (mã `cae0be4` trượt 35); 31 bộ SQL, kho 61/61, máy chủ giả so với thật 53/53 và 44/44, chín bộ nhiều phiên, màn NCC 162/162, 47 bộ trình duyệt và logic đều đạt; 280 chuỗi có kho (đã bật chiết khấu, 62 lần chuyển kg ở đơn có chiết khấu) và 120 chuỗi thường không vỡ quy tắc nào. Cùng bộ chuỗi trên máy chủ cũ báo tiền khách đổi ở 11/60 chuỗi. Chưa thử trên Supabase thật và điện thoại thật.
+
+**Các điểm cần biết:**
+- Đơn cũ: thử trên 136 đơn có sửa ghi sai dày đặc và 375 đơn ngẫu nhiên ghi bằng mã cũ, chạy migration rồi so: tiền, từng dòng điều chỉnh và phiếu giữ nguyên từng đồng, cả ở máy chủ lẫn app.
+- Đề nghị của bán hàng đang chờ lúc đưa lên: tính theo cách mới khi chủ duyệt.
+- Duyệt muộn một lần chuyển kg: tiền chuyển là số của dòng cho đi **lúc duyệt**, nên vẫn không đổi tổng tiền.
+- Vừa chuyển vừa tăng tổng trong một lần gửi: phần chuyển bằng đúng tiền bớt, phần dư theo giá thực của dòng nhận.
+- Hai lần gửi riêng (bớt ở dòng này, lần khác thêm ở dòng kia) không coi là chuyển: mỗi lần theo giá thực của dòng mình.
+- Đơn không chiết khấu trước đây cũng có thể lệch 1 đồng khi số kg lẻ; nay hết.
+- Mức giá chỉ còn vài gam thì giá thực suy từ số tiền đã làm tròn, nên thêm nhiều kg vào có thể chênh vài đồng so với đơn giá; bớt lại vẫn về đúng số cũ.

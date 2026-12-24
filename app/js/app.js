@@ -2458,7 +2458,7 @@
       const q = Number(of.fixQty), p = Math.round(Number(of.fixPrice));
       if (!of.fixSku || of.fixQty === "" || !(q >= 0) || of.fixPrice === "" || !(p >= 0)) return null;
       const rows = entryFixRows(o, {});
-      return rows ? sum(rows) : null;
+      return rows ? L.adjustBatch(o, rows).reduce((x, g) => x + g, 0) : null;   // cả lần gửi, để phần chuyển giữa hai dòng đúng như máy chủ
     }
     if (!line) return null;
     const q = Number(of.qty);
