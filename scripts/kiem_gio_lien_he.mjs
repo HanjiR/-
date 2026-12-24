@@ -22,4 +22,12 @@ for (const dao of [false, true]) {
   for (const i of [0, 1]) ok(`Hôm nay, ngày hẹn trả, ${CAP[i][0]}: lấy lời hẹn mới${ten}`, L.contactInfo(L.customerContacts(C, "n" + i)).promise === "2026-12-31" && !viec.some(x => x.c.id === "n" + i));
   ok("không sửa dữ liệu vào" + ten, JSON.stringify(C) === giu);
 }
+// Dòng thời gian (Antigravity 910b12d mục 3): các việc cùng ngày xếp theo thời gian thật; ngày vẫn là tiêu chí đầu.
+{
+  const c = { id: "k", orders: [{ id: "o1", no: 1, status: "delivered", createdAt: "2026-12-20T01:00:00+00:00", deliveredAt: "2026-12-23T07:00:00.500000+00:00", adjustments: [], reversals: [], returned: [], shippings: [] }], payments: [] };
+  const D3 = { contacts: [lh("a", "k", "2026-12-23T07:00:00+00:00"), lh("b", "k", "2026-12-23T07:00:00.250000+00:00"), lh("c", "k", "2026-12-23T15:30:00+07:00"), lh("d", "k", "2026-12-23T09:00:00+00:00"), lh("e", "k", "2026-12-22T20:00:00+00:00")],
+    payments: [{ id: "p", customer_id: "k", paid_on: "2026-12-21", created_at: "2026-12-23T10:00:00+00:00", order_id: null }], depositUses: [], balanceChecks: [] };
+  for (const dao of [false, true]) { if (dao) D3.contacts.reverse(); const e = L.customerEvents(D3, c).map(x => x.x ? x.x.id : x.type).join(); ok("Dòng thời gian: cùng ngày xếp theo giờ thật" + (dao ? " (máy chủ trả ngược)" : ""), e === "d,c,delivered,b,a,e,payment,order", e); }
+  const d = L.timelineDays(L.customerEvents(D3, c), 99).days.map(x => x.date).join(); ok("Dòng thời gian: mỗi ngày một nhóm, ngày mới trước", d === "2026-12-23,2026-12-21,2026-12-20", d);
+}
 console.log(`Bộ thử logic giờ liên hệ: ${pass} đạt, ${fail} không đạt.`); process.exit(fail ? 1 : 0);

@@ -93,6 +93,8 @@ window.HH86_MESSAGES = {
   "color.full.hot_a": "Khách hot A",
   "color.full.hot_b": "Khách hot B",
   "color.full.kho_mua": "Khách khó mua",
+  "color.moved": "Chưa đổi màu của {name}: màu vừa được đổi ở nơi khác, nay là {color}. Muốn đổi tiếp thì bấm lại.",
+  "color.movedUnread": "Chưa đổi màu của {name}: màu có thể vừa được đổi ở nơi khác, nhưng chưa đọc được màu mới. Tải lại trang rồi bấm lại.",
   "color.failed": "Chưa lưu được màu của {name}: {reason}",
   "talk.kind": "Trao đổi về chuyện gì?",
   "talk.kindBuy": "Chuyện mua hàng",
