@@ -136,7 +136,7 @@ Mỗi bước dừng cho anh kiểm, chỉ dùng dữ liệu giả trên máy ch
 Viết ngày 24/12/2026, chờ soát. Chưa triển khai.
 
 - **Tệp:** `app/js/kho.js`, `app/kho.css`, `app/messages/kho.vi.js`, migration `20261224300000_kho_xem.sql` (hai hàm chỉ đọc, không thêm bảng). Nhánh giao diện đã gộp vào nhánh này ở N3, nên đã nối vài dòng vào `app.js` và `index.html`.
-- **Chỗ mở:** Báo cáo → Kho, cạnh nút Nhà cung cấp. Chủ thấy hết; kế toán thấy hết nhưng không có nút ghi; bán hàng chỉ thấy số tồn; marketing không có nút.
+- **Chỗ mở:** mục Kho ở thanh chính (từ 24/12/2026). Chủ thấy hết; kế toán thấy hết nhưng không có nút ghi; bán hàng chỉ thấy số tồn; marketing không có nút.
 - **"Khách đã đặt"** đếm đơn đã xác nhận mà chưa bấm giao, kể cả đơn hẹn ngày sau. Không đếm đơn nháp.
 - **Nhắc trước khi đếm:** đơn đến ngày giao, quá ngày, hoặc chưa ghi ngày, mà có sản phẩm sắp đếm. Áp dụng cả lúc Kiểm đếm và lúc Thêm sản phẩm. Trong lúc đếm mà có thêm đơn như vậy thì nhắc lại.
 - **Kiểm đếm:** để trống là chưa đếm; hết sạch thì gõ 0. Có người ghi kho giữa chừng thì không lưu số nào, hiện số mới, giữ các số đã gõ để xem lại.
@@ -150,4 +150,5 @@ Viết ngày 24/12/2026, chờ soát. Chưa triển khai.
 1. Nút **Giao thẳng từ xưởng** đặt ở đâu. Hàm máy chủ đã có, nhưng nút này chuyển đơn sang Đã giao, tạo nợ khách.
 2. **Giá vốn theo lô cạnh giá vốn trên đơn** (chặng A): hiện ở hồ sơ đơn hay ở báo cáo kho.
 3. **Bán hàng** có được xem thêm "Khách đã đặt" và "Còn bán được" không. Hiện giữ đúng chữ đã duyệt: chỉ số tồn.
-4. **Kho** có cần tab riêng ở thanh dưới không. Hiện nằm trong Báo cáo.
+
+**Đã chọn 24/12/2026:** Kho là mục riêng ở thanh chính ("dùng nhiều đó, đưa ra thanh ngoài"), giữa Nhập đơn và Báo cáo; nút Kho trong Báo cáo đã bỏ. Chủ, kế toán, bán hàng thấy năm mục; marketing vẫn bốn mục.

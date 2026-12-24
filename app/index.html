@@ -244,7 +244,6 @@
 
       <!-- Bước 3 (24/12/2026): Kho thành phẩm (chủ ghi, kế toán xem, bán hàng xem số tồn) -->
       <section id="screen-kho" class="screen" hidden aria-labelledby="kho-title">
-        <button type="button" class="link" id="kho-back" data-i18n="recon.back"></button>
         <h1 id="kho-title" data-i18n="kho.title"></h1>
         <div id="kho-body"></div>
       </section>
@@ -262,6 +261,7 @@
       <button type="button" class="tab active" data-screen="today"><span data-i18n="nav.today"></span><span id="tab-counts" class="tab-counts"></span></button>
       <button type="button" class="tab" data-screen="customers" data-i18n="nav.customers"></button>
       <button type="button" class="tab" data-screen="order" data-i18n="nav.newOrder"></button>
+      <button type="button" class="tab" id="tab-kho" data-screen="kho" data-i18n="kho.open" hidden></button>
       <button type="button" class="tab" data-screen="report" data-i18n="nav.report"></button>
     </nav>
   </div>

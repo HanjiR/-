@@ -100,5 +100,5 @@
   function ve() { const b = document.getElementById("thu-thanh"); b.innerHTML = `<b>${M("tieuDe")}</b> <label>${M("vai")} <select id="thu-vai">${["owner", "accountant", "sales"].map(r => `<option value="${r}"${r === role ? " selected" : ""}>${M(r)}</option>`).join("")}</select></label> <label><input type="checkbox" id="thu-mat"${mat ? " checked" : ""}> ${M("mat")}</label>`; }
   document.addEventListener("DOMContentLoaded", () => { const b = document.createElement("div"); b.id = "thu-thanh"; document.body.prepend(b); ve();
     b.addEventListener("change", e => { if (e.target.id === "thu-mat") mat = e.target.checked ? "sau" : ""; else if (e.target.id === "thu-vai") { location.hash = e.target.value; location.reload(); } });
-    const cho = setInterval(() => { const n = document.querySelector('.tab[data-screen="report"]'); if (!n || document.getElementById("app-shell").hidden) return; const k = document.querySelector('#report-tools [data-go="kho"]'); if (k) { clearInterval(cho); k.click(); } else n.click(); }, 100); });
+    const cho = setInterval(() => { const n = document.getElementById("tab-kho"); if (n.hidden || document.getElementById("app-shell").hidden) return; clearInterval(cho); n.click(); }, 100); });
 })();

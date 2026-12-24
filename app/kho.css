@@ -1,10 +1,12 @@
 /* Màn Kho (bước 3, 24/12/2026). Tệp riêng, xem app/js/kho.js. Điện thoại trước. */
-/* Bảy nút Báo cáo vẫn một hàng (chủ duyệt 22/12/2026: số liệu nằm nửa trên màn), chia đều, chữ nhỏ hơn một chút. Chỉ ở điện thoại. */
-@media (max-width: 700px) {
-  .report-tools:has([data-go="kho"]):not([hidden]) { gap: 4px; }
-  .report-tools:has([data-go="kho"]) .secondary { font-size: 12px; padding: 4px 0; }
+/* Mục Kho ở thanh chính (chủ chọn 24/12/2026): có quyền xem kho thì năm mục, không thì bốn mục như cũ. Máy tính: cột trái, không cần gì thêm. */
+.tab[hidden] { display: none; }
+@media (max-width: 1199.98px) {
+  .tabbar:has(#tab-kho:not([hidden])) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
-@media (max-width: 380px) { .report-tools:has([data-go="kho"]) .secondary { font-size: 11px; } }
+@media (max-width: 430px) { .tabbar:has(#tab-kho:not([hidden])) .tab { font-size: 13px; padding-left: 0; padding-right: 0; } }
+@media (max-width: 374px) { .tabbar:has(#tab-kho:not([hidden])) .tab { font-size: 12px; } }
+@media (max-width: 340px) { .tabbar:has(#tab-kho:not([hidden])) .tab { font-size: 11px; } }
 .kh-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 12px; }
 .kh-actions button { min-height: 52px; padding: 6px 4px; font-size: 14px; line-height: 1.25; }
 .kh-item { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }

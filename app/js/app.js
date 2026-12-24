@@ -582,6 +582,7 @@
     }
     $("boot").hidden = true;
     $("load-error").hidden = true;
+    $("tab-kho").hidden = !canStock();   // mục Kho ở thanh chính (chủ chọn 24/12/2026): vai không xem kho vẫn bốn mục như cũ
     $("who").textContent = me.full_name === t("role." + me.role) ? me.full_name : me.full_name + " · " + t("role." + me.role);
     $("app-shell").hidden = false;
     renderFilters();
@@ -615,7 +616,7 @@
     $("screen-opening").hidden = screen !== "opening";
     $("screen-ncc").hidden = screen !== "ncc";
     $("screen-kho").hidden = screen !== "kho";
-    const tab = screen === "recon" || screen === "settings" || screen === "monthly" || screen === "history" || screen === "opening" || screen === "ncc" || screen === "kho" ? "report" : screen;
+    const tab = screen === "recon" || screen === "settings" || screen === "monthly" || screen === "history" || screen === "opening" || screen === "ncc" ? "report" : screen;
     document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.screen === tab));
     if (screen === "today") renderToday();
     if (screen === "customers") { settleColors(); renderCustomers(); }
@@ -5873,7 +5874,6 @@
     const nBad = mismatchList().length;
     $("report-tools").innerHTML = (canRecon() ? `<button type="button" class="secondary" data-go="recon">${t("recon.open")}${nBad ? ` <span class="count bad">${nBad}</span>` : ""}</button>` : "")
       + (canSeeCost() ? `<button type="button" class="secondary" data-go="monthly">${t("mx.open")}</button><button type="button" class="secondary" data-go="history">${t("hist.open")}</button><button type="button" class="secondary" data-go="ncc">${t("ncc.open")}</button>` : "")
-      + (canStock() ? `<button type="button" class="secondary" data-go="kho">${t("kho.open")}</button>` : "")
       + (isOwner() ? `<button type="button" class="secondary" data-go="opening">${t("od.open")}</button><button type="button" class="secondary" data-go="settings">${t("settings.open")}</button>` : "");
     $("report-tools").hidden = !$("report-tools").innerHTML;
     $("report-periods").innerHTML = ["day", "week", "month", "quarter", "year", "range"].map(p =>
@@ -7061,7 +7061,6 @@
     $("ncc-body").addEventListener("click", onNccClick);
     $("ncc-body").addEventListener("input", onNccInput);
     $("ncc-body").addEventListener("change", onNccInput);
-    $("kho-back").addEventListener("click", () => show("report"));
     $("kho-body").addEventListener("click", kho.click);
     $("kho-body").addEventListener("input", kho.input);
     $("kho-body").addEventListener("change", kho.input);
