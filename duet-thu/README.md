@@ -2,7 +2,7 @@
 
 Bước 1 "Thử đường nối" của `docs/cua-duet.md`. Một Worker nhỏ, đứng riêng, chỉ để biết Duet có dùng được bộ nối tự làm hay không.
 
-**Tình trạng 23/12/2026: đã viết mã, đã thử tại máy. CHƯA đưa lên Cloudflare. Đưa lên phải có chủ duyệt riêng.**
+**Tình trạng 24/12/2026: ĐÃ LÊN Cloudflare** (chủ duyệt "Đưa lên Cloudflare"), Version `fbe8db0b`. **Chưa đặt khóa nên cửa đang từ chối tất cả.** Bước kế tiếp là 4 bước "Anh làm" bên dưới. Đưa bản khác lên thì phải duyệt lại.
 
 - Có 3 việc: `doc_so` (đọc số giả), `tim_khach` (4 khách bịa, KH-901 tới KH-904), `gui_don_nhap` (trả lại đúng nội dung vừa nhận).
 - Câu trả lời nào cũng ghi "SỐ GIẢ". Số cố định, chỉ giờ gọi là thật, để biết Duet có gọi thật hay đọc lại số cũ.
@@ -11,9 +11,9 @@ Bước 1 "Thử đường nối" của `docs/cua-duet.md`. Một Worker nhỏ, 
 
 > **Khi thử, chỉ nói tên khách giả.** Cửa không lưu, nhưng câu anh nói vẫn đến Claude.
 
-## Đưa lên và nối (sau khi chủ duyệt)
+## Đưa lên và nối
 
-**Trợ lý làm:** chạy lệnh dưới rồi đưa anh địa chỉ, dạng `https://hh86-duet-thu.….workers.dev/mcp`.
+**Trợ lý làm (đã xong 24/12/2026):** chạy lệnh dưới rồi đưa anh địa chỉ, dạng `https://hh86-duet-thu.….workers.dev/mcp`.
 
 ```bash
 cd duet-thu && npx wrangler@4.171.0 deploy
@@ -26,6 +26,8 @@ cd duet-thu && npx wrangler@4.171.0 deploy
 3. **Tắt cho phép huấn luyện** trong cài đặt quyền riêng tư của Claude, nếu đang bật.
 4. **Dán vào Claude** (trên máy tính, trang [claude.ai/customize/connectors](https://claude.ai/customize/connectors)): Add → Add custom connector → dán địa chỉ ở trên → Continue → chọn **API key** → dán khóa → **Send as** chọn **Authorization: Bearer** → Add.
    - Không thấy "API key" thì chọn **No sign-in**, mở **Request headers**, chọn `authorization`, gõ `Bearer`, một dấu cách, rồi dán khóa.
+
+**Kiểm nhanh:** mở địa chỉ đó bằng trình duyệt. Trước bước 2 hiện "Cửa chưa được đặt khóa"; sau bước 2 đổi thành "thiếu khóa hoặc sai khóa". Cả hai đều là từ chối, đúng như mong đợi.
 
 Claude không cho sửa khóa của bộ nối đã thêm. Dán sai thì gỡ bộ nối rồi thêm lại.
 
@@ -78,7 +80,7 @@ Không thêm thư viện nào. Cửa hiểu hai kiểu giao thức của Claude:
 
 ## Chưa chắc
 
-- **Chưa thử với Claude hay Duet thật**, chưa chạy trên Cloudflare thật.
+- **Chưa thử với Claude hay Duet thật.** Chưa gọi thử được địa chỉ thật từ máy làm việc, vì mạng ở đó chặn. Đã đọc lại mã đang nằm trên Cloudflare: giống hệt mã trong repo.
 - Trang của Cloudflare (giới hạn, cách đặt Secret) không mở được từ máy làm việc. Các bước Cloudflare ở trên theo cách đã làm với hai Worker của app; tên nút có thể khác chút.
 - Số 10 mili giây ở câu 5 lấy từ kết quả tìm kiếm trước đây, chưa đọc lại trang gốc.
 - Yêu cầu có Origin mà không phải `claude.ai` hay `claude.com` thì bị chặn. Nếu Claude báo lỗi 403 thì xem chỗ này trước.

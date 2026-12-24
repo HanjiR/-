@@ -2167,5 +2167,9 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
 
 - **Chủ yêu cầu 24/12/2026:** nối phần chăm khách với app để trao đổi và đưa thông tin lên app luôn. Thiết kế ở `docs/cua-duet.md` mục 8.
 - **Hướng đề xuất:** App ra Claude: màu khách, ngày hẹn gọi, lời khách đã lọc; không gửi tên thật, số điện thoại, địa chỉ, công nợ. Claude vào app: chỉ nháp, chủ duyệt mới lưu.
-- **Chờ chủ xác nhận:** làm trước phần kho; cho Claude đọc lời khách phản hồi (đổi quy tắc cũ); đưa cửa thử số giả `hh86-duet-thu` lên Cloudflare. Còn 6 câu ở mục 8.6.
+- **Chờ chủ xác nhận:** làm trước phần kho; cho Claude đọc lời khách phản hồi (đổi quy tắc cũ). Còn 6 câu ở mục 8.6.
 - **Phát hiện khi đọc nhánh giao diện (`73679ae`, chỉ đọc):** nút "Ghi trao đổi" tự xếp khách đang nợ vào nhóm "công nợ", nên chuyện mua hàng của họ lẫn với chuyện nợ. Cần sửa ở nhánh đó trước khi nối.
+- **Cửa thử số giả: ĐÃ LÊN Cloudflare 24/12/2026** (chủ duyệt "Đưa lên Cloudflare"). Worker mới `hh86-duet-thu`, Version `fbe8db0b` (`fbe8db0b-0c58-4d05-b12e-d802a2d1f039`), mã ở `55d37d4`.
+  - Kiểm qua API Cloudflare: mã đang chạy giống hệt mã trong repo; không nối dịch vụ nào, không log. `hh86-app` và `hh86-chinh-thuc` không đổi (cùng mã nhận dạng và giờ sửa cuối trước, sau).
+  - **Chưa đặt khóa nên cửa từ chối tất cả.** Lấy đúng mã đang chạy, thử tại máy: không khóa và khóa bịa đều bị từ chối (503). Chưa gọi được địa chỉ thật vì mạng máy làm việc chặn.
+  - Chờ chủ: tạo khóa, dán vào Cloudflare và Claude, thử 5 câu (`duet-thu/README.md`). Gỡ: xóa Worker này, không ảnh hưởng app.

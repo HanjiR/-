@@ -1,6 +1,6 @@
 # Cửa Duet: bản thiết kế
 
-Ghi 23/12/2026. **Chưa đổi bảng, chưa triển khai.** Mới có mã của bước 1 "Thử đường nối", chỉ trả số giả: `duet-thu/`, chưa đưa lên Cloudflare. Các bước còn lại xếp sau phần kho. Riêng **phần chăm khách** có thiết kế ở mục 8 (24/12/2026), đề xuất làm trước kho, chờ chủ xác nhận.
+Ghi 23/12/2026. **Chưa đổi bảng, chưa triển khai.** Mới có mã của bước 1 "Thử đường nối", chỉ trả số giả: `duet-thu/`, đã lên Cloudflare 24/12/2026, chưa đặt khóa. Các bước còn lại xếp sau phần kho. Riêng **phần chăm khách** có thiết kế ở mục 8 (24/12/2026), đề xuất làm trước kho, chờ chủ xác nhận.
 
 **Chủ đã chốt 23/12/2026 (3 trong 8 câu ở mục 7):**
 - Câu 1: Claude chỉ thấy **mã khách hoặc tên gọi tắt**.
@@ -183,7 +183,7 @@ Nếu Duet không chạy được bộ nối, vẫn thử cùng cửa này trong
 **Cách gỡ:** tắt công tắc, gỡ bộ nối, xóa Worker, khóa tài khoản trợ lý. Bảng nháp giữ lại, không xóa. App chạy như cũ.
 
 **Chia bước (mỗi bước dừng để anh kiểm)**
-1. **Thử đường nối:** một Worker nhỏ trả số giả, không chạm máy chủ. **Đã viết mã ở `duet-thu/` (23/12/2026), chờ duyệt đưa lên.** Trả lời 5 câu "cần thử" ở mục 4. Trượt câu 1 thì dừng.
+1. **Thử đường nối:** một Worker nhỏ trả số giả, không chạm máy chủ. **Đã lên Cloudflare 24/12/2026 (`duet-thu/`), chờ chủ đặt khóa và thử.** Trả lời 5 câu "cần thử" ở mục 4. Trượt câu 1 thì dừng.
 2. Đọc số, trên bản thử.
 3. Đơn nháp, trên bản thử.
 4. Codex soát, rồi đọc số trên bản chính, 1 tuần.
@@ -281,7 +281,7 @@ Trên bản thử, dữ liệu giả, trước khi xin nối thật:
 
 ### 8.5 Chia bước
 
-1. Cửa thử số giả (`duet-thu/`) lên Cloudflare: xem bộ nối có chạy không. Trượt thì dừng.
+1. Cửa thử số giả (`duet-thu/`): đã lên Cloudflare 24/12/2026. Chờ thử xem bộ nối có chạy không. Trượt thì dừng.
 2. App: tên gọi tắt, màu khách, chỗ duyệt nháp. Chưa nối gì ra ngoài.
 3. Bộ lọc, 2 hàm, vai trò, công tắc, trên bản thử. Codex soát.
 4. Đọc tận trang gốc của Anthropic về huấn luyện và thời gian lưu (nguồn 9, 10, chưa mở được). Chưa đọc thì **không nối dữ liệu thật**.
