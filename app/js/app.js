@@ -1804,14 +1804,15 @@
         return `<li class="task" data-dorder="${esc(o.id)}" data-dcust="${esc(c.id)}">
           <div class="task-main" data-dprofile tabindex="0"><div class="task-top"><span class="card-name">${esc(c.name)}</span><b class="money">${money(o.total)}</b></div>
           <div class="small${late ? " warn-text" : ""}">${t("history.order", { no: o.no })} · ${when}${o.cancelRequestedAt ? " · " + t("today.cancelAsked") : ""}${depositOfOrder(o.id) > 0 ? " · " + t("dep.onOrderShort", { amount: money(depositOfOrder(o.id)) }) : ""}</div></div>
-          <div class="task-actions"><button type="button" class="${confirm ? "primary" : "secondary"}" data-ddeliver>${t(confirm ? "history.deliverConfirm" : "history.deliver")}</button></div></li>`;
+          <div class="task-actions"><button type="button" class="${confirm ? "primary" : "secondary"}" data-ddeliver${todayDelivering.has(o.id) ? " disabled" : ""}>${t(confirm ? "history.deliverConfirm" : "history.deliver")}</button></div></li>`;
       }).join("")}</ul>`;
   }
+  const todayDelivering = new Set();   // đơn đang chờ máy chủ xác nhận Đã giao: khóa nút của đúng đơn đó
   async function deliverFromToday(cid, oid) {
     const c = findCustomer(cid), o = c && c.orders.find(x => x.id === oid);
-    if (!o) return;
+    if (!o || todayDelivering.has(oid)) return;
     if (todayState.confirmDeliver !== oid) { todayState.confirmDeliver = oid; renderDeliveries(); return; }
-    todayState.confirmDeliver = null;
+    todayState.confirmDeliver = null; todayDelivering.add(oid); renderDeliveries();
     const w = sent("don:" + oid, t("late.what.deliver", { no: o.no }));
     try {
       await mustW(sb.from("orders").update({ status: "delivered" }).eq("id", oid).select("id").single());
@@ -1824,7 +1825,7 @@
       if (!ended(w, st)) return;
       tellToday(cid, st === "unknown" ? late : msg, { w, late });
       if (st === "unknown") await unsureReload(cid, late, c.name, w, er);
-    }
+    } finally { todayDelivering.delete(oid); if (D && state.screen === "today") renderDeliveries(); }
   }
   function openDetail(kind) {
     $("tdetail").dataset.kind = kind;
@@ -4212,6 +4213,7 @@
         ${msgHtml("ecats")}
       </section>
 `; moneyIn("settings-body");
+    if (st.busy) stLock();   // vẽ lại giữa lúc đang ghi: nút vẫn khóa
   }
   // Thông tin cửa hàng (07/12/2026): in trên Phiếu giao hàng; chỉ chủ sửa, nhật ký ghi ở máy chủ. Không ghi cứng trong code.
   const SHOP_FIELDS = [["shop_name", "settings.shopName", 120], ["shop_address", "settings.shopAddress", 300], ["shop_phone", "settings.shopPhone", 60],
@@ -4249,6 +4251,14 @@
     if (unsure(er)) { renderSettings(); await reloadAll({ status: "unknown", error: er, text: part ? partText(w, er, dupText) : null }); }
     else if (part && w.done.length) await reloadAll({ text: partText(w, er, dupText) });   // phần đầu đã ghi: tải lại để màn hiện số mới
     return !!D;
+  }
+  // Mỗi lúc chỉ một lần ghi ở màn Cài đặt: khóa mọi nút của màn tới khi có kết quả. Giá, giá vốn mỗi lần gửi là các dòng mới nên bấm đúp sẽ ghi hai lần
+  // (cùng kiểu với Antigravity 9cd7d82 lỗi 3).
+  const stLock = () => $("settings-body").querySelectorAll("button").forEach(b => { b.disabled = !!st.busy; });
+  async function stOnce(f) {
+    if (st.busy) return;
+    st.busy = true; stLock();
+    try { await f(); } finally { st.busy = false; stLock(); }
   }
   async function saveSettings(sec) {
     if (moneyStop(document.querySelector(`#settings-body [data-sset="${sec}"]`).closest(".block"))) return;   // không vẽ lại màn: giữ mọi thứ đang nhập
@@ -6743,9 +6753,9 @@
     $("rc-cash-body").addEventListener("input", e => { if (e.target.id === "rc-transfer" || e.target.id === "rc-cash") $("rc-diff").textContent = diffText(reconDiff()); });
     $("rc-balance-body").addEventListener("click", e => { const r = e.target.closest("[data-rcust]"); if (r) openCustomer(r.dataset.rcust); });
     $("settings-body").addEventListener("click", e => {
-      const b = e.target.closest("[data-sset]"); if (b) { saveSettings(b.dataset.sset); return; }
-      const tg = e.target.closest("[data-stoggle]"); if (tg) { toggleProduct(tg.dataset.stoggle); return; }
-      const ec = e.target.closest("[data-ectoggle]"); if (ec) toggleCategory(ec.dataset.ectoggle);
+      const b = e.target.closest("[data-sset]"); if (b) { stOnce(() => saveSettings(b.dataset.sset)); return; }
+      const tg = e.target.closest("[data-stoggle]"); if (tg) { stOnce(() => toggleProduct(tg.dataset.stoggle)); return; }
+      const ec = e.target.closest("[data-ectoggle]"); if (ec) stOnce(() => toggleCategory(ec.dataset.ectoggle));
     });
     $("csched-form").addEventListener("submit", submitSchedule);
     $("csched-cancel").addEventListener("click", () => { $("csched").hidden = true; });
