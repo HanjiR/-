@@ -3585,6 +3585,19 @@
       if (state.screen === "monthly") { renderMonthly(); loadFigures(); }
     },
   };
+  // Ngay trước lệnh chốt: đọc lại số liệu tháng. Lần ghi app đã nhận 504 vẫn có thể hoàn tất sau lượt đọc trước, app không biết được bằng wrote
+  // (Codex 7b50231..5c95a8b lỗi N1). Số khác số đang hiện, hoặc không đọc được: ném lỗi, chưa gửi lệnh chốt nào.
+  const moneyNa = v => v === null || v === undefined ? t("common.na") : money(v);
+  const figKey = f => JSON.stringify(Object.keys(f).sort().filter(k => f[k] === null || typeof f[k] !== "object").map(k => [k, f[k]]));
+  async function figStill(m, shown) {
+    const at = wrote; let f;
+    try { f = await must(sb.rpc("hh86_so_lieu_thang", { p_month: m + "-01" })); }
+    catch (er) { if (er instanceof StaleSession) throw er; f = null; }
+    if (!f || typeof f !== "object") throw userErr("mx.closeUnread");
+    if (wrote === at && figKey(f) === figKey(shown)) return;
+    await reloadAll();
+    throw userErr(f.net === shown.net ? "mx.closeMoved" : "mx.closeMovedNet", { was: moneyNa(shown.net), now: moneyNa(f.net) });
+  }
   async function onMonthlyClick(e) {
     const b = e.target.closest("button"); if (!b || b.disabled) return;
     if (pend.mx && (b.dataset.mxMonth || b.hasAttribute("data-mx-add"))) return;   // ô thêm đang khóa: không đổi tháng, không thêm mới
@@ -3593,10 +3606,10 @@
     const run = async (fn, okText, what) => {
       const w = mxSent(mx.month, what);
       mx.busy = true; mxClear(w); renderMonthly();
-      try { await fn(); await reloadAll(); mxSay(w, "ok", "notice", okText); }
+      try { const txt = await fn(); await reloadAll(); mxSay(w, "ok", "notice", txt || okText); }
       catch (er) {
         if (er instanceof StaleSession) return;
-        const msg = unsure(er) ? t("write.unknown") : reason(er);
+        const msg = er && er.hh86 ? er.message : unsure(er) ? t("write.unknown") : reason(er);
         mxSay(w, unsure(er) ? "unknown" : "failed", "error", msg, t("late.mxDid", { what, msg }));
         if (unsure(er)) { if (state.screen === "monthly") renderMonthly(); await reloadAll({ status: "unknown", error: er }); if (!D) return; }
       }
@@ -3619,7 +3632,13 @@
     if (b.hasAttribute("data-mx-close")) {
       if (!mxFig() || staleData) return loadFigures();   // có lần ghi vừa xong, số trên màn đã cũ: đọc lại, không chốt theo số đó
       if (mx.confirm !== "close") { mx.confirm = "close"; return renderMonthly(); }
-      return run(() => mustW(sb.from("month_closes").insert({ month: mx.month + "-01", action: "close" }).select("id").single()),
+      const m = mx.month, shown = mxFig();
+      return run(async () => {
+        await figStill(m, shown);
+        const r = await mustW(sb.from("month_closes").insert({ month: m + "-01", action: "close" }).select("id, net").single(), ["id"]);
+        // Có thay đổi lọt vào đúng lúc chốt: máy chủ đã lưu số khác số vừa xem thì nói ra, không im lặng.
+        return r.net !== undefined && r.net !== shown.net ? t("mx.closedMoved", { month: monthLower(m), was: moneyNa(shown.net), now: moneyNa(r.net) }) : "";
+      },
         t("mx.closed", { month: monthLower(mx.month) }), t("late.what.mxClose"));
     }
     if (b.hasAttribute("data-mx-reopen")) {

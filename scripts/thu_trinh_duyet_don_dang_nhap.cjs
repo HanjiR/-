@@ -9,6 +9,7 @@
 // H1 đến H7: bảy lỗi Codex soát 06f4f03..7b50231, mỗi mục đúng ca tái hiện của lỗi cùng số.
 // R1: chỗ tự rà thấy, cùng gốc với lỗi 2 (màn Đối chiếu tuần, Nợ đầu kỳ giữ số đọc trước lần ghi về muộn).
 // M8: lời báo của lần ghi ở Đối chiếu tuần, Cài đặt khi rời màn, đổi tuần, làm phần khác.
+// N1: chốt tháng đọc lại số ngay trước lệnh chốt (Codex 7b50231..5c95a8b).
 // XT: xáo trộn ngẫu nhiên có hạt giống: đổi giá vốn, thu thêm, khách, ghi chú, trả ngay, phản hồi và lượt tải lại sớm hay muộn, 504, bấm Lưu.
 //     Chạy lại một ca: HH86_MUC=XT HH86_HAT=<số>; số ca: HH86_CA=<số>.
 // L3: đọc số liệu hỏng không xóa, không nối "thử lại" vào lời báo chưa rõ của lần ghi (Chi phí tháng, Đối chiếu tuần).
@@ -520,6 +521,23 @@ BAI.M8 = async browser => {
   await thu("M8 phần khác", async () => {   // Giá vốn chưa rõ, rồi lưu phần khác ngay tại màn: lời chưa rõ không được mất
     const pg = await may8(1440, 900, "product_costs", null, 504); await VIEC["Giá vốn"][1](pg); await pg.waitForTimeout(900); await pg.click(`[data-stoggle="${SKU}"]`); await pg.waitForTimeout(700); const d = await chuLate(pg); ok("M8: lưu phần khác thì lời chưa rõ của Giá vốn lên thanh", d.includes("Giá vốn") && CHUA.test(d), d); await pg.close();
   });
+};
+// N1 (Codex 7b50231..5c95a8b): máy chủ ghi xong khoản chi phí SAU khi app đã nhận 504 và đã đọc lại; hoặc số đổi từ máy khác. Bấm chốt thì đọc lại ngay trước.
+BAI.N1 = async browser => {
+  const mo3 = async (w, h, tt) => { const pg = await moMay(browser, w, h, { truoc: LOAI_CHI, nut: async (bang, pt, x) => {
+    if (bang === "hh86_so_lieu_thang") { tt.doc = (tt.doc || 0) + 1; if (tt.giu) await tt.giu.p; return tt.hong ? { status: tt.hong, json: { message: "upstream" } } : soThang(pg.T); }
+    if (bang === "month_closes" && pt === "POST") { pg.chot = (pg.chot || 0) + 1; if (tt.lot) pg.xong(); return { status: 201, json: { id: 1, net: soThang(pg.T).json.net } }; }
+    if (bang === "monthly_expenses" && pt === "POST") { pg.xong = () => pg.T.monthly_expenses.push(Object.assign({ id: "mx" + Date.now(), created_at: new Date().toISOString(), created_by: "u" }, x)); return { status: 504 }; } return null; } }); await moThang(pg); await pg.waitForSelector("[data-mx-close]:not([disabled])"); return pg; };
+  const them = async pg => { await pg.selectOption("#mx-cat", "1"); await pg.fill("#mx-amount", "200000"); await pg.click("[data-mx-add]"); await pg.waitForTimeout(700); await pg.waitForSelector("[data-mx-close]:not([disabled])"); };
+  const chot = async pg => { await pg.click("[data-mx-close]"); await pg.waitForTimeout(100); await pg.click("[data-mx-close]"); };
+  for (const [w, h] of CO) await thu(`N1 ${w}`, async () => {
+    const tt = {}, R = `N1 ${w}`, pg = await mo3(w, h, tt); await them(pg); ok(`${R}: 504, đọc lại xong vẫn thấy lãi 500.000`, /^500\.000/.test(await laiThang(pg)), await laiThang(pg)); pg.xong();
+    await chot(pg); await pg.waitForTimeout(700); let d = await chuThang(pg); ok(`${R}: máy chủ ghi xong sau đó: bấm chốt thì chưa chốt, báo số đổi, hiện số mới`, !pg.chot && /Chưa chốt: số liệu tháng vừa đổi, lãi\/lỗ thực từ 500\.000.* thành 300\.000/.test(d) && /^300\.000/.test(await laiThang(pg)), [pg.chot, d.slice(-260)]);
+    ok(`${R}: hỏi lại từ đầu`, !/Bấm lần nữa/.test(await pg.locator("[data-mx-close]").innerText())); await chot(pg); await pg.waitForTimeout(700); d = await chuThang(pg); ok(`${R}: xem số mới rồi chốt thì gửi đúng một lệnh`, pg.chot === 1 && /Đã chốt/.test(d) && !/đúng lúc chốt/.test(d), [pg.chot, d.slice(-260)]); ok(`${R}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+  for (const ma of [503, 504]) await thu(`N1 đọc hỏng ${ma}`, async () => { const tt = {}, pg = await mo3(1440, 900, tt); await pg.click("[data-mx-close]"); tt.hong = ma; await pg.click("[data-mx-close]"); await pg.waitForTimeout(3500); const d = await chuThang(pg); ok(`N1 đọc lại hỏng ${ma}: không gửi lệnh chốt, báo chưa chốt, không báo "chưa rõ đã ghi"`, !pg.chot && /Chưa chốt: không đọc lại được/.test(d) && !/Chưa rõ đã ghi/.test(d), [pg.chot, d.slice(-260)]); await pg.close(); });
+  await thu("N1 rời màn", async () => { const tt = {}, pg = await mo3(390, 844, tt); await them(pg); pg.xong(); await pg.click("[data-mx-close]"); tt.giu = khoa(); await pg.click("[data-mx-close]"); await sang(pg, "customers"); tt.giu.mo(); await pg.waitForTimeout(800); const d = await chuLate(pg); ok("N1: rời màn lúc đang kiểm, số đã đổi: chưa chốt, báo trên thanh", !pg.chot && /Chốt tháng/i.test(d) && /Chưa chốt: số liệu tháng vừa đổi/.test(d), [pg.chot, d]); await pg.close(); });
+  await thu("N1 lọt đúng lúc chốt", async () => { const tt = { lot: true }, pg = await mo3(1440, 900, tt); await them(pg); await chot(pg); await pg.waitForTimeout(700); const d = await chuThang(pg); ok("N1: số đổi đúng lúc lệnh chốt chạy: nói rõ số đã lưu khác số vừa xem", pg.chot === 1 && /Đã chốt .*đúng lúc chốt: lãi\/lỗ thực đã lưu là 300\.000.*vừa xem là 500\.000/.test(d), d.slice(-300)); await pg.close(); });
 };
 // Mỗi ca tự nhớ điều người dùng đã làm và điều máy chủ đã có, KHÔNG đọc trạng thái bên trong app, rồi so với những gì máy chủ giả nhận được.
 const ngauNhien = hat => () => { hat = (hat + 0x6D2B79F5) | 0; let x = Math.imul(hat ^ (hat >>> 15), 1 | hat); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
