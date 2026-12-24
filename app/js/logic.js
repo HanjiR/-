@@ -569,7 +569,9 @@
 
   // ---------- Phần 1 bù (05/12/2026): 3 con số đầu màn Hôm nay và Đơn cần giao ----------
   // balances: các dòng receivable_balances (khoản nợ còn lại theo quyền người xem). promiseOf(cid): ngày khách hẹn trả gần nhất.
-  // Cần thu hôm nay = phần nợ đã quá hạn của mọi khách + toàn bộ nợ của khách hẹn trả đúng hôm nay (không cộng trùng).
+  // Cần thu hôm nay (định nghĩa đổi 24/12/2026, chủ duyệt) = khoản đã quá hạn của mọi khách + khoản đến hạn đúng hôm nay + toàn bộ nợ của khách hẹn trả
+  // đúng hôm nay (không cộng trùng). Khách hẹn trả ngày SAU: chỉ tính phần đã quá hạn, như trước (todayTasks cũng không nhắc khoản đến hạn của khách này).
+  // overCount, firstDue chỉ nói về khoản ĐÃ QUÁ HẠN; khoản đến hạn hôm nay đếm riêng ở dueCount, không gọi là quá hạn.
   function todayCollect(D, balances, promiseOf) {
     const by = {};
     (balances || []).filter(b => Number(b.total_outstanding) > 0).forEach(b => (by[b.customer_id] = by[b.customer_id] || []).push(b));
@@ -577,9 +579,10 @@
     Object.entries(by).forEach(([cid, list]) => {
       const debt = list.reduce((s, b) => s + Number(b.total_outstanding), 0);
       const over = list.filter(b => b.due_on < D.today).sort((a, b) => a.due_on.localeCompare(b.due_on));
-      const promisedToday = promiseOf(cid) === D.today;
-      const amount = promisedToday ? debt : over.reduce((s, b) => s + Number(b.total_outstanding), 0);
-      if (amount > 0) rows.push({ cid, amount, promisedToday, overCount: over.length, firstDue: over.length ? over[0].due_on : null });
+      const p = promiseOf(cid), promisedToday = p === D.today;
+      const due = p && p > D.today ? [] : list.filter(b => b.due_on === D.today);
+      const amount = promisedToday ? debt : over.concat(due).reduce((s, b) => s + Number(b.total_outstanding), 0);
+      if (amount > 0) rows.push({ cid, amount, promisedToday, overCount: over.length, firstDue: over.length ? over[0].due_on : null, dueCount: due.length });
     });
     rows.sort((a, b) => b.amount - a.amount);
     return { rows, total: rows.reduce((s, r) => s + r.amount, 0) };

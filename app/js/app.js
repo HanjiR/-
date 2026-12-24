@@ -1812,7 +1812,7 @@
       const r = L.todayCollect(D, D.balances, promiseOf);
       title = t("detail.tcollect", { date: fmtDate(D.today) }); total = r.total; note = t("detail.tcollectNote");
       rows = r.rows.map(x => ({ cid: x.cid, amount: x.amount, sub: x.promisedToday ? t("detail.tcollectPromised")
-        : t("detail.tcollectOver", { n: x.overCount, due: fmtDate(x.firstDue), days: L.daysBetween(x.firstDue, D.today) }) }));
+        : [x.overCount ? t("detail.tcollectOver", { n: x.overCount, due: fmtDate(x.firstDue), days: L.daysBetween(x.firstDue, D.today) }) : "", x.dueCount ? t("detail.tcollectDue", { n: x.dueCount }) : ""].filter(Boolean).join(" · ") }));
     } else {
       const r = L.debtSchedule(D, D.balances, promiseOf);
       title = t("detail.tdebt", { date: fmtDate(D.today) }); total = r.total; note = t("detail.tdebtNote");
