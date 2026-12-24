@@ -397,7 +397,8 @@ async function check(pg, env, base) {
   const cid = env.id("C");
   const v = await pg.json(`select nn.kiem('${cid}')`), muc = await pg.json(`select nn.phieu('${cid}')`);
   for (const x of await pg.json(`select nn.phieu_may_chu('${cid}')`)) v.push(x);
-  const raw = await pg.json(`select nn.xuat()`);
+  // Đọc với vai chủ: hàng sửa sang sản phẩm chưa ghi giá vốn thì số liệu tháng đọc giá hiện tại, việc đó máy chủ chỉ cho chủ và kế toán.
+  const raw = await pg.json(`select x from (select set_config('request.jwt.claim.sub', '${ROLE.owner}', true)) c cross join lateral nn.xuat() x`);
   let D; try { D = L.buildModel(raw, raw.today); } catch (err) { v.push({ r: "R9_phieu", d: `lỗi khi dựng dữ liệu app: ${err.message}` }); return v; }
   D.shippings = raw.shippings; base.D = D;
   const c = D.customers.find(x => x.id === cid);
@@ -670,7 +671,7 @@ async function worker(db, n, seed0, outFile) {
   // Bước 2 kho (22/12/2026): thêm cơ sở dữ liệu song song có kho (tên thêm "_k"), xem kho_doi.cjs.
   const kk = [], so = { lech: [], lenh: 0, thang: 0, ma: new Map(), batHet: false, ncc: [null], nccDon: {} };
   if (process.env.HH86_NN_KHO) { const { noi, Kho } = require("./kho_doi.cjs"); kk.push(new PG(db + "_k"), new PG(db + "_k"));
-    noi(pg, kk[0], so); noi(pg.pg2, kk[1], so); pg.kho = new Kho(kk[0], so); }
+    noi(pg, kk[0], so); noi(pg.pg2, kk[1], so); pg.kho = new Kho(kk[0], so); pg.kho.app = pg; }
   for (let i = 0; i < n; i++) {
     const seed = seed0 + i, g = await genSeq(pg, seed);
     g.ops.forEach(o => { const k = o.t + "/" + o.role, x = (res.ops[k] = res.ops[k] || [0, 0, {}]); x[0]++;
@@ -719,7 +720,10 @@ if (process.argv[2] === "worker") {
     console.log(`Chuỗi: ${all.seqs}, bước: ${all.steps}, bước bị máy chủ từ chối đúng quy tắc: ${all.rejected}`);
     console.log(`Kiểu vỡ quy tắc: ${Object.keys(all.sigs).length}; lỗi lạ (không phải HH86_): ${Object.keys(all.errs).length}`);
     Object.entries(all.ops).sort().forEach(([k, x]) => console.log(`  thao tác ${k}: ${x[0]} lần, bị từ chối ${x[1]} ${JSON.stringify(x[2])}`));
-    if (all.kho) console.log("  có kho và không kho: " + JSON.stringify(all.kho));
+    if (all.kho) { console.log("  có kho và không kho: " + JSON.stringify(all.kho));
+      const cham = c => Object.entries(all.kho).filter(([k]) => k.startsWith(c) && !k.endsWith("bị chặn")).reduce((x, [, n]) => x + n, 0), a = cham("CHẠM tách kg từng xưởng"), b = cham("CHẠM chốt hàng đã trả xưởng");
+      console.log(`  Số lần chạm: tách kg từng xưởng ${a}; chốt hàng đã trả xưởng ${b}`);
+      if (all.seqs >= 100 && (!a || !b)) { console.log("KHÔNG ĐẠT: có chỗ không chuỗi nào chạm tới, kết quả không chứng minh được gì cho chỗ đó"); process.exitCode = 4; } }
     if (all.kho) Object.entries(all.sigs).forEach(([k, s]) => console.log(`    ví dụ ${k}: hạt ${s.seed}: ${String(s.d).slice(0, 700)}`));
     Object.entries(all.sigs).forEach(([k, s]) => console.log(`- [${s.n} chuỗi] ${k}${s.min ? ` (tối thiểu ${s.min.ops.length} bước)` : " (chưa rút gọn được)"}`));
     Object.entries(all.errs).forEach(([k, e]) => console.log(`- LỖI LẠ [${e.n}] ${k} · ví dụ: ${e.op}`));
