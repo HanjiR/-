@@ -26,6 +26,8 @@ $A -d mau -c "grant anon, authenticated, service_role to postgres" -c "alter sch
 P="sudo -u postgres psql -X -q -At -h $DATA -p $PORT -v ON_ERROR_STOP=1 -U postgres -d mau"
 for f in "$ROOT"/supabase/migrations/*.sql; do
   b=$(basename "$f" .sql); [ "$b" = 20261223100000_tu_kiem ] && continue
+  # Như hai máy chủ thật lúc chủ dán tệp: có tới 20261224100000, chưa có kho, nhà cung cấp, chăm khách.
+  case "$b" in *_ncc*|*_kho_*) continue;; esac; [[ "${b%%_*}" > 20261224100000 ]] && continue
   $P < "$f" >/dev/null 2>"$DATA/loi" || { echo "LỖI dựng: $b"; tail -3 "$DATA/loi"; exit 2; }
   $P -c "insert into supabase_migrations.schema_migrations (version, name) values ('${b%%_*}', '${b#*_}')"
 done

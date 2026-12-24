@@ -54,7 +54,7 @@ const thuBang = ai => { const r = la(ai, `do $$ declare t text; n bigint; r text
     begin execute 'delete from public.' || t; get diagnostics n = row_count; if n > 0 then r := r || ' xóa:' || t; end if; exception when others then null; end;
     begin execute 'truncate public.' || t; r := r || ' xóa sạch:' || t; exception when others then null; end;
   end loop; raise exception 'KQ[%]', r; end $$;`); const m = r.err.match(/KQ\[(.*?)\]/); if (!m) throw new Error(r.err); return m[1].trim(); };
-ok("có đủ bảng để thử", BANG.length === 37, BANG.length);
+ok("có đủ bảng để thử (42 bảng, 3 view)", BANG.length === 45, BANG.length);
 for (const ai of ["troly", "khongHoSo", "trolyKhoa", "la"]) ok(`${ai}: không đọc, thêm, sửa, xóa được bảng nào trong ${BANG.length} bảng`, thuBang(ai) === "", thuBang(ai));
 for (const ai of ["chu", "ketoan", "banA", "mkt"]) { const r = thuBang(ai); ok(`${ai}: không chạm thẳng được 3 bảng mới`, !MOI.some(b => r.includes(b)), r); }
 ok("chủ vẫn đọc được các bảng cũ như trước", /đọc:customers/.test(thuBang("chu")) && /đọc:orders/.test(thuBang("chu")));
