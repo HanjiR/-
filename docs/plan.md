@@ -2386,3 +2386,16 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 - **Thử:** `supabase/tests/dan_tay_o_mau/chay.sh`, dựng 73 migration như bản chính (72 cộng tự kiểm `20261223100000`), dữ liệu giả: **63/63** trên PostgreSQL 16.16 và 17.12. Tự kiểm mỗi đêm cho kết quả giống hệt trước và sau. Sao lưu, khôi phục đạt, gồm cả bản sao lưu cũ chưa có cột màu.
 - **App đang chạy ở bản chính** (`d069146`) mở và thêm khách bình thường khi đã có cột màu (thử bằng máy giả), nên thêm cột trước rồi đưa app lên sau là được. Quay lại thì chỉ cần đưa app về bản cũ, để nguyên cột.
 - **Chưa rõ:** kế hoạch ở nhánh kia còn ghi hàm tự kiểm chờ chủ dán trên bản chính. Tệp này chạy được cả khi đã có lẫn chưa có hàm đó. Chưa nối tới bản chính để xem.
+
+#### 24/12/2026, Sửa 4 lỗi nhẹ do Antigravity soát `9cd7d82` (chỉ trên nhánh, CHƯA đưa lên đâu; **vào đợt sau**, bản chính vẫn dự định lên `9cd7d82`)
+
+1. **`8b08026`:** lần lưu thông tin khách trước đó chưa rõ, bấm lưu lại thì app đọc thấy đã lưu; số đó không còn bị lượt tải đang chạy đè lại. Bất biến "có số mới xen vào thì đọc lại rồi mới đưa lên" nay tính cả số vừa đọc riêng.
+2. **`371de4f`:** khách vừa thêm mà không tích màu được thì báo đúng là chưa lưu được, không báo nhầm "vừa được đổi ở nơi khác".
+3. **`bfab548`:** Đối chiếu tuần: đang lưu thì nút khóa, bấm đúp không ghi hai dòng. Chưa lưu được hoặc chưa rõ thì chữ đang gõ còn nguyên (trước đây mất).
+   **`01e1d19`, `d13ff67`, tìm ra khi rà các màn ghi khác:** Cài đặt (giá, giá vốn, ẩn/hiện…) và nút Đã giao ở Hôm nay cũng thiếu chặn. Bấm đúp Lưu giá hay Lưu giá vốn ghi hai loạt dòng giống nhau (giá không sai, chỉ thừa dòng trong lịch sử). Các màn ghi còn lại đã có chặn.
+4. **`afdbefe`:** sửa nợ đầu kỳ chưa rõ kết quả: chỉ nói "Đã tải lại" khi đọc lại được thật; đọc hỏng thì vẫn giữ lời chưa rõ (trước đây bị lời báo đọc hỏng thay mất).
+
+- **Bất biến mới của app:** mỗi nút ghi chỉ gửi một lần cho tới khi có kết quả.
+- **Bài thử mới:** `scripts/thu_trinh_duyet_bam_dup.cjs`, `scripts/thu_trinh_duyet_sua_no_dau_ky_chua_ro.cjs`; thêm mục vào `thu_trinh_duyet_ghi_giua_luot_tai.cjs`, `thu_trinh_duyet_tich_mau.cjs`. Mỗi mục đều trượt trên `9cd7d82`.
+- **Kết quả trên `d13ff67`:** 62/62 bộ, 6225/6225 mục. **Điểm quay lại:** `d7c8cb5`.
+- **Để ý, chưa sửa:** sửa hoặc bỏ nợ đầu kỳ chưa rõ kết quả mà rời màn ngay thì lời chưa rõ không lên thanh báo; lưu Cài đặt không được thì giá đang gõ bị xóa trống. Cả hai có từ trước, mới đọc mã, chưa dựng lại.
