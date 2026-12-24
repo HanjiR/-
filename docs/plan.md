@@ -2350,4 +2350,11 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 - **Ô màu trên máy chủ thử: ĐÃ CÓ.** Theo phiên soát, chủ tự dán tệp SQL lúc 18:47, 145 khách, chưa khách nào được tích. Gọi thử API không còn báo thiếu cột `lead_color`. Không chạy lại migration `20261224100000` trên bản thử.
 - **Theo phiên soát:** số tiền trên bản thử chép từ sổ thật (tên khách đã che), nên không đưa bản thử cho người ngoài xem.
 - **Chưa kiểm sau khi đăng nhập:** chờ chủ bấm thử.
-- **Việc để làm sau (chờ chủ cho phép sửa `logic.js`):** `customerContacts` và `todayTasks` còn xếp `contacted_at` bằng so chữ; đổi sang `tsKey`.
+- **Đã làm sau đó (`910b12d`, xem mục dưới):** `customerContacts` và `todayTasks` xếp `contacted_at` bằng `tsKey` thay cho so chữ.
+
+#### 24/12/2026, Cần thu hôm nay và giờ liên hệ (chủ DUYỆT sửa `logic.js`, chỉ trên nhánh, CHƯA đưa lên đâu)
+
+- **`749e8e8` Cần thu hôm nay:** cộng thêm khoản đến hạn đúng hôm nay (trước đây chỉ cộng khoản đã quá hạn, trong khi app vẫn nhắc gọi vì "Nợ đến hạn hôm nay"). Bảng chi tiết ghi "N khoản đến hạn hôm nay", không gọi là quá hạn. Khách hẹn trả ngày sau thì khoản đến hạn hôm nay không tính, khớp với danh sách gọi. Nợ từng khách và tổng công nợ không đổi.
+- **`910b12d` Giờ liên hệ:** Lịch sử trao đổi và màn Hôm nay xếp theo thời gian thật (quy tắc A7 trong `docs/quy-tac-so-lieu.md`), không lấy nhầm ngày hẹn của lần cũ.
+- **Bài thử mới:** `scripts/kiem_can_thu_hom_nay.mjs`, `scripts/thu_trinh_duyet_can_thu_hom_nay.cjs`, `scripts/kiem_gio_lien_he.mjs`; đều trượt trên mã `e7177cd`.
+- **Kết quả trên `910b12d`:** 58/58 bộ, 5984/5984 mục. **Bản thử** vẫn chạy `60cdf11`. **Điểm quay lại:** `e7177cd`.
