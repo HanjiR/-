@@ -139,8 +139,8 @@ create function t.d(a text, b text, k text) returns bigint language sql as $$
 -- A. Cài đặt: hạn trả hàng ------------------------------------------------------------------------------------------------
 select t.as_admin();
 select t.ok('01 Hạn trả hàng mặc định 14 ngày', (select return_days = 14 from public.settings where id = 1));
-select t.ok('02 Sao lưu 31 bảng, có bảng Hàng hoàn về', (
-  select count(*) = 31 and bool_or(k = 'returned_goods') from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json) k));
+select t.ok('02 Sao lưu đủ mọi bảng, có bảng Hàng hoàn về', (
+  select count(*) = (select count(*) from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r') and bool_or(k = 'returned_goods') from json_object_keys((public.hh86_sao_luu_xuat() -> 'tables')::json) k));
 select t.ok('03 Có mốc áp dụng nhãn "Chưa ghi hàng về" (lúc áp bản sửa, không sau bây giờ)', public.hh86_hang_hoan_tu() <= now());
 
 -- B. Trong hạn, hỏng, HH86 chịu (lý do Hàng lỗi) --------------------------------------------------------------------------

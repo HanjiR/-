@@ -217,6 +217,9 @@ console.log("== F. Xóa bản thử");
   const TK = `insert into auth.users values ('00000000-0000-0000-0000-00000000000c', 'banhangthu@hh86.test'), ('00000000-0000-0000-0000-00000000000b', 'ketoan@vidu.test');
 insert into public.profiles (id, full_name, role) values ('00000000-0000-0000-0000-00000000000c', 'Bán hàng thử', 'sales'), ('00000000-0000-0000-0000-00000000000b', 'Kế toán thử', 'accountant');`;
   q(d1, TK + ` update public.settings set today_limit = 7; insert into public.backup_log (totals) values ('{}');`);
+  // 24/12/2026: máy chủ đã có ba bảng chăm khách thì kịch bản tự dừng (chủ chưa duyệt xóa thêm bảng nào). Các ca sau thử trên máy chủ chưa có ba bảng đó.
+  chan("Máy chủ đã có ba bảng chăm khách: dừng, không xóa", CO + KT + xoa, "HH86_XOA_BANG_LA");
+  const chuaCS = d => q(d, "drop table public.contact_shares, public.assistant_drafts, public.assistant_calls"); chuaCS(d1);
   const daKhai = [...goc.matchAll(/ma_ban_\w+ +constant text := '(\d{19})'/g)].map(x => x[1]); ok("Tệp trong repo đã khai hai mã, khác nhau", daKhai.length === 2 && daKhai[0] !== daKhai[1], daKhai);
   chan("Tệp trong repo, nguyên văn, chạy trên máy chủ khác: dừng, không xóa", CO + KT + goc, "HH86_XOA_KHONG_PHAI_BAN_THU");
   chan("Chưa khai mã: dừng", CO + KT + khai("CHUA_KHAI", "CHUA_KHAI"), "HH86_XOA_CHUA_KHAI_MA");
@@ -230,7 +233,7 @@ insert into public.profiles (id, full_name, role) values ('00000000-0000-0000-00
   q(d1, "create table public.bang_moi (id int)"); chan("Có bảng lạ: dừng, không xóa", CO + KT + xoa, "HH86_XOA_BANG_LA"); q(d1, "drop table public.bang_moi");
   { const x = psql("goc", "create role nguoi_thuong; set role nguoi_thuong; select system_identifier from pg_control_system();"); ok("Đọc mã máy chủ không cần quyền quản trị cao nhất", x.ok && x.out === MA, x.err); }
   { // Người thứ tư được thêm hồ sơ đúng lúc giữa bước kiểm và bước tắt (Codex 55992f8 lỗi 7)
-    const d = fresh(); q(d, TK); const kiem = "end $xoa$;\n"; const cham = xoa.replace(kiem, kiem + "select pg_sleep(2);\n");
+    const d = fresh(); chuaCS(d); q(d, TK); const kiem = "end $xoa$;\n"; const cham = xoa.replace(kiem, kiem + "select pg_sleep(2);\n");
     const p1 = spawn("sudo", ["-u", "postgres", "psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-h", PGH, "-p", PGPT, "-d", d]); let e1 = ""; p1.stderr.on("data", c => e1 += c); const xong = new Promise(z => p1.on("close", z)); p1.stdin.end(CO + KT + cham);
     for (let i = 0; i < 60 && q("goc", `select count(*) from pg_stat_activity where datname = '${d}' and wait_event = 'PgSleep'`) !== "1"; i++) await new Promise(z => setTimeout(z, 50));
     const them = psql(d, `insert into auth.users values ('00000000-0000-0000-0000-00000000000d', 'thutu@vidu.test'); insert into public.profiles (id, full_name, role) values ('00000000-0000-0000-0000-00000000000d', 'Người thứ tư', 'marketing');`);
@@ -241,7 +244,7 @@ insert into public.profiles (id, full_name, role) values ('00000000-0000-0000-00
   g("Chỉ còn chủ đang bật", `select string_agg(role, ',') from public.profiles where is_active`, "owner");
   g("Khách, đơn, tiền trống; chốt chặn xóa vẫn bật", `select (select count(*) from public.customers) + (select count(*) from public.orders) + (select count(*) from public.payments) + (select count(*) from public.receivables) + (select count(*) from pg_trigger where not tgisinternal and tgenabled <> 'O')`, "0");
   ok("Sau khi xóa vẫn không xóa tay được", psql(d1, "insert into public.customer_groups (code, name) values ('x', 'x'); delete from public.customer_groups;").err.includes("HH86_NO_DELETE"));
-  const d = fresh(); q(d, TK);
+  const d = fresh(); chuaCS(d); q(d, TK);
   q(d, that.sql); q(d, CO + KT + xoa); r = psql(d, that.sql); ok("Xóa rồi nhập lại từ đầu được, số đơn bắt đầu từ 1", r.ok && q(d, "select min(order_no) || '-' || max(order_no) from public.orders") === "1-5", r.err); }
 
 // 23/12/2026: ngay trước khi hủy lần thử, hàm tự kiểm mỗi đêm phải báo đạt trên đúng sổ vừa nhập (dạng dữ liệu bản chính đang có).

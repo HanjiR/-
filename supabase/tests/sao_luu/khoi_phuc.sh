@@ -41,6 +41,17 @@ CHU="insert into auth.users values ('00000000-0000-0000-0000-00000000000a', 'chu
 P goc -c "$CHU"
 node "$ROOT/supabase/nhap-so/nhap_so.mjs" sql --vao "$DATA/so" --bat-dau-so 20/11/2026 --ptkd "$DATA/so/pt.json" --that --ra "$DATA/so/nhap.sql" >/dev/null
 P goc < "$DATA/so/nhap.sql" >/dev/null
+# Phần chăm khách (24/12/2026): mỗi bảng mới có ít nhất một dòng, có tên gọi tắt, công tắc đang bật
+P goc >/dev/null <<'SQL'
+insert into auth.users values ('00000000-0000-0000-0000-0000000000f1', 'troly@vidu.test');
+insert into public.profiles (id, full_name, role) values ('00000000-0000-0000-0000-0000000000f1', 'Trợ lý (giả)', 'assistant');
+update public.customers set nickname = 'Mẫu nhỏ', lead_color = 'hot_a';
+update public.settings set care_share_on = true;
+insert into public.contacts (id, customer_id, task_group, action, customer_said) select '00000000-0000-0000-0000-0000000000f2', id, 'buy', 'response', 'Chê gói to' from public.customers;
+insert into public.contact_shares (contact_id, status, shared_text, flags, decided_by) values ('00000000-0000-0000-0000-0000000000f2', 'shared', 'Chê gói to', '{ten}', '00000000-0000-0000-0000-00000000000a');
+insert into public.assistant_drafts (req_id, customer_id, call_on, script) select gen_random_uuid(), id, current_date + 3, 'Hỏi "gói nhỏ"' || chr(10) || 'được chưa' from public.customers;
+insert into public.assistant_calls (fn, result, row_count) values ('doc', 'ok', 1), ('nhap', 'dang_tat', 0);
+SQL
 DAT=0; TRUOT=0; ok() { if [ "$2" = 1 ]; then DAT=$((DAT+1)); echo "ĐẠT   $1"; else TRUOT=$((TRUOT+1)); echo "TRƯỢT $1 ${3:-}"; fi; }
 python3 "$PY" dau_van_tay sql > "$DATA/so/vt.sql"
 NO="select coalesce(sum(total_outstanding), 0)::bigint from public.receivable_balances"
@@ -52,7 +63,9 @@ for n in goc; do
   if loi=$(P "kp_$n" < "$DATA/so/$n.sql" 2>&1 >/dev/null); then ok "$n: nạp vào cơ sở dữ liệu mới không lỗi" 1; else ok "$n: nạp vào cơ sở dữ liệu mới không lỗi" 0 "${loi:0:200}"; fi
   P "$n" < "$DATA/so/vt.sql" | sort > "$DATA/so/a"; P "kp_$n" < "$DATA/so/vt.sql" | sort > "$DATA/so/b"
   lech=$(diff "$DATA/so/a" "$DATA/so/b" | grep '^[<>]' | cut -d'|' -f1,2 | tr '\n' ' ' || true)
-  [ "$(wc -l < "$DATA/so/a")" = 31 ] && [ -z "$lech" ] && r=1 || r=0; ok "$n: 31 bảng khớp số dòng và mã băm" $r "$lech"
+  SB=$(P "$n" -c "select count(*) from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r'")
+  [ "$(wc -l < "$DATA/so/a")" = "$SB" ] && [ -z "$lech" ] && r=1 || r=0; ok "$n: mọi bảng ($SB) khớp số dòng và mã băm" $r "$lech"
+  a=$(P "kp_$n" -c "insert into public.assistant_calls (fn, result) values ('doc', 'ok') returning id"); [ "$a" = 3 ] && r=1 || r=0; ok "$n: nhật ký gọi đánh số tiếp sau khôi phục" $r "$a"
   a=$(P "$n" -c "$NO"); b=$(P "kp_$n" -c "$NO"); [ "$a" = "$b" ] && r=1 || r=0; ok "$n: tổng nợ khớp ($a)" $r "khôi phục ra $b"
   a=$(P "$n" -c "select public.hh86_tu_kiem() ->> 'ket_qua'"); b=$(P "kp_$n" -c "select public.hh86_tu_kiem() ->> 'ket_qua'"); [ "$a$b" = datdat ] && r=1 || r=0; ok "$n: tự kiểm đạt cả trước và sau khôi phục" $r "$a / $b"
 done

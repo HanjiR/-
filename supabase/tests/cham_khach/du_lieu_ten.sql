@@ -10,3 +10,5 @@ insert into public.customers (code, name, group_code, phone, other_contact, area
   ('KH-0007', 'Trần Văn Đức', 'quan_an', null, 'fb: Bếp Nhà Trúc Xinh', null, null, null);
 -- Tên dễ nhầm với chữ thường: "ba ký", "mai giao", "thích bò".
 insert into public.customers (code, name, group_code) values ('KH-0008', 'Cô Ba', 'quan_an'), ('KH-0009', 'Chị Mai', 'quan_an'), ('KH-0010', 'Quán Bò', 'quan_an');
+-- Tên dài chứa tên ngắn của khách khác.
+insert into public.customers (code, name, group_code) values ('KH-0011', 'Quán Lan Rừng Thông', 'quan_an');

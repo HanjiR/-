@@ -174,17 +174,21 @@ begin
 
   -- 7. Tên, địa chỉ của MỌI khách trong app. Bỏ dấu, viết liền, viết thường, có gạch đều nhận ra.
   g := regexp_replace(f, '[^a-z0-9]', '', 'g');
+  -- Hai lượt: che hết tên nhiều chữ của mọi khách trước, rồi mới tới từng chữ, để tên ngắn của khách này không làm vỡ tên dài của khách kia.
   for r in
-    select distinct x.loai, private.cs_bo_dau(normalize(x.t, NFKC)) as t, private.cs_thuong(normalize(x.t, NFKC)) as co_dau
+    select distinct lu.luot, length(x.t) as dai, x.loai, private.cs_bo_dau(normalize(x.t, NFKC)) as t, private.cs_thuong(normalize(x.t, NFKC)) as co_dau
       from public.customers cu
       cross join lateral (values ('ten', cu.name), ('ten', cu.invoice_name), ('ten', regexp_replace(coalesce(cu.other_contact, ''), '^\s*(?:fb|facebook|zalo|nick|face)\s*[:.-]?\s*', '', 'i')),
                                  ('dc', cu.delivery_place), ('dc', cu.area)) x(loai, t)
+      cross join (values (1), (2)) lu(luot)
      where x.t ~ '\S'
        and exists (select 1 from regexp_split_to_table(private.cs_bo_dau(normalize(x.t, NFKC)), '[^a-z0-9]+') y where length(y) >= 2 and position(y in g) > 0)
+     order by 1, 2 desc, 4
   loop
     w := regexp_split_to_array(btrim(regexp_replace(r.t, '[^a-z0-9]+', ' ', 'g')), ' ');
     if w = array[''] then continue; end if;
     if r.loai = 'dc' then
+      if r.luot = 2 then continue; end if;
       -- từng đoạn giữa hai dấu phẩy, có và không có số nhà, chữ đường/ngõ/phường ở đầu
       foreach m in array regexp_split_to_array(r.t, '[,;\n]+') loop
         w := regexp_split_to_array(btrim(regexp_replace(m, '[^a-z0-9]+', ' ', 'g')), ' ');
@@ -199,33 +203,34 @@ begin
       continue;
     end if;
     -- cả tên
-    if cardinality(w) >= 2 and position(array_to_string(w, '') in g) > 0 then
+    if r.luot = 1 and cardinality(w) >= 2 and position(array_to_string(w, '') in g) > 0 then
       select * into s, f from private.cs_che(s, f, '(?<![a-z0-9])' || array_to_string(w, '[^a-z0-9]*') || '(?![a-z0-9])', k_khach);
     end if;
     -- phần tên riêng: bỏ chữ xưng hô ở đầu, bỏ các chữ chung (quán, nhà hàng, bún bò...)
     c := w;
     while cardinality(c) > 1 and c[1] = any (xung) loop c := c[2:]; end loop;
-    if cardinality(c) >= 2 and cardinality(c) < cardinality(w) and position(array_to_string(c, '') in g) > 0 then
+    if r.luot = 1 and cardinality(c) >= 2 and cardinality(c) < cardinality(w) and position(array_to_string(c, '') in g) > 0 then
       select * into s, f from private.cs_che(s, f, '(?<![a-z0-9])' || array_to_string(c, '[^a-z0-9]*') || '(?![a-z0-9])', k_khach);
     end if;
     if cardinality(c) = 1 or not (c[1] = any (ho)) then
       c := array(select y from unnest(c) with ordinality z(y, n) where not (y = any (chung)) order by n);
     end if;
     if cardinality(c) >= 2 then
-      if position(array_to_string(c, '') in g) > 0 then
+      if r.luot = 1 and position(array_to_string(c, '') in g) > 0 then
         select * into s, f from private.cs_che(s, f, '(?<![a-z0-9])' || array_to_string(c, '[^a-z0-9]*') || '(?![a-z0-9])', k_khach);
       end if;
       -- hai chữ cuối (Thị Hương), và một chữ của tên đứng sau chữ xưng hô (chị Hương, cô Hiền)
-      if cardinality(c) >= 3 and position(array_to_string(c[cardinality(c) - 1:], '') in g) > 0 then
+      if r.luot = 1 and cardinality(c) >= 3 and position(array_to_string(c[cardinality(c) - 1:], '') in g) > 0 then
         select * into s, f from private.cs_che(s, f, '(?<![a-z0-9])' || array_to_string(c[cardinality(c) - 1:], '[^a-z0-9]*') || '(?![a-z0-9])', k_khach);
       end if;
+      if r.luot = 1 then continue; end if;
       if c[1] = any (ho) then select * into s, f, nghi from private.cs_che_ten(s, f, nghi, c[cardinality(c)], r.co_dau, false, k_khach);
       elsif r.t ~ '\m(?:chi|anh|co|chu|bac|ong|ba|thim|di|cau|mo)\M' then
         foreach m in array c loop
           if not (m = any (chung)) then select * into s, f, nghi from private.cs_che_ten(s, f, nghi, m, r.co_dau, false, k_khach); end if;
         end loop;
       end if;
-    elsif cardinality(c) = 1 then
+    elsif cardinality(c) = 1 and r.luot = 2 then
       select * into s, f, nghi from private.cs_che_ten(s, f, nghi, c[1], r.co_dau, true, k_khach);
     end if;
   end loop;
@@ -280,6 +285,7 @@ begin
   loc := btrim(replace(replace(replace(s, k_link, '[liên kết]'), k_khach, '[khách]'), k_dc, '[địa chỉ]'));
 end $$;
 
-revoke all on function private.cs_thuong(text), private.cs_bo_dau(text), private.cs_che(text, text, text, text, integer), private.cs_giu(text, text, text, integer), private.cs_loc(text)
+revoke all on function private.cs_thuong(text), private.cs_bo_dau(text), private.cs_che(text, text, text, text, integer), private.cs_giu(text, text, text, integer),
+  private.cs_che_ten(text, text, text[], text, text, boolean, text), private.cs_loc(text)
   from public, anon, authenticated;
 comment on function private.cs_loc(text) is 'Lọc lời khách trước khi cho trợ lý (Claude) đọc: che số điện thoại, tiền, email, link, tên và địa chỉ của mọi khách trong app; nghi = lý do còn đáng nghi. Không bắt được hết.';

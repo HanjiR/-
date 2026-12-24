@@ -16,11 +16,13 @@ P="sudo -u postgres psql -X -q -At -h $DATA -p $PORT -v ON_ERROR_STOP=1"
 $P -c "create database mau"
 $P -d mau < "$ROOT/supabase/tests/dong_thoi/stub_supabase.sql"
 for f in "$ROOT"/supabase/migrations/*.sql; do $P -d mau < "$f" >/dev/null 2>&1 || { echo "LỖI dựng: $(basename "$f")"; exit 2; }; done
+$P -c "create database mc template mau"; $P -d mc < "$ROOT/supabase/tests/tu_kiem/du_lieu.sql" >/dev/null
 $P -c "create database loc template mau"; $P -d loc < "$H/du_lieu_ten.sql"
 export PGH=$DATA PGPT=$PORT
 KQ=0; pids=()
 PGDB=loc node "$H/loc.mjs" & pids+=($!)
 PGDB=loc node "$H/loc.mjs" cau_gia_2.txt & pids+=($!)
 PGDB=loc node "$H/loc.mjs" cau_gia_3.txt & pids+=($!)
+[ "${1:-}" = loc ] || { PGDB=mc node "$H/may_chu.mjs" & pids+=($!); }
 for p in "${pids[@]}"; do wait "$p" || KQ=1; done
 exit $KQ

@@ -49,3 +49,5 @@ sach|thứ 7 với chủ nhật đông nhất||thứ 7
 sach|nướng lên ra nước nhiều||
 sach|khách tây thích loại này||
 sach|hợp để nấu lẩu hơn là nướng||
+ten|Quán Lan Rừng Thông cũng lấy|Lan Rừng Thông;Rừng Thông|
+ten|chị Lan với quán lan rừng thông là một nhà|Lan;rừng thông|

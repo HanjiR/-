@@ -29,7 +29,7 @@ ok("câu thường không bị che chữ nào", cau.every((x, i) => x.loai !== "
 
 // Số điện thoại, số tiền sinh ngẫu nhiên, đủ kiểu viết, đặt giữa câu.
 if (!process.argv[2]) {
-  let s = Number(process.env.HH86_HAT || 1); const R = n => (s = (s * 1103515245 + 12345) % 2147483648) % n, P = a => a[R(a.length)];
+  let s = Number(process.env.HH86_HAT || 1); const R = n => (s = (s * 1103515245 + 12345) % 2147483648, s >>> 16) % n, P = a => a[R(a.length)];
   const truoc = ["gọi", "số chị", "Zalo", "chị bảo", "nhắn qua", "ok em,", "", "hôm nọ"], sau = ["nhé", "giúp chị", "chiều mai", "", "rồi tính", "để lấy 5 ký"];
   const ds = [], bi = [];
   for (let i = 0; i < 400; i++) { let so = "0" + P(["3", "5", "7", "8", "9"]); while (so.length < 10) so += R(10);
