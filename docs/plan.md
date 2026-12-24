@@ -2210,3 +2210,16 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 - **Kiểm trên `9ba51d4`:** đủ 50 bộ đạt, 0 trượt (bộ đơn đang nhập 613/613, phản hồi về muộn 867/867). `logic.js`, `supabase/` không đổi; `vi.js` chỉ thêm câu. Khi số liệu nền không đổi, lệnh gửi khi lưu đơn và ở các ô tiền giống hệt `06f4f03`.
 - **Chưa kiểm:** iPhone, Android thật; máy chủ thật. Còn một khe rất hẹp chưa chặn được ở app: chủ chỉ sửa ghi chú, và giá vốn sản phẩm đổi đúng trong khoảnh khắc giữa lúc máy chủ điền giá vốn và lúc app ghi ghi chú, thì giá vốn vừa điền thành giá vốn riêng của khách. Chặn hẳn phải sửa ở máy chủ.
 - **Điểm quay lại:** `06f4f03`.
+
+#### 23/12/2026, Sửa 7 lỗi Codex soát `06f4f03..7b50231` (cùng nhánh; chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`, cách ghi tiền ở máy chủ)
+
+- **Lỗi 1 (`2f564ef`):** đang hiện lời nhắc chi phí mà xóa trống ô trả ngay rồi bấm "Ghi kèm và lưu đơn": chưa gửi gì, báo, chờ bấm lại. Ô trả ngay bị xóa trống thì mọi lần vẽ lại đơn (thêm chi phí, đổi số lượng, sang màn khác) đều để trống, chỉ khi bấm Lưu mới báo và điền lại.
+- **Lỗi 2 (`b57578e`):** số liệu Chi phí tháng đọc trước lần ghi gần nhất thì coi là cũ: không hiện, không cho chốt tới khi đọc lại được. Đang hỏi "Bấm lần nữa để chốt" mà số vừa cũ đi thì hỏi lại từ đầu.
+- **Lỗi 3 (`6fc220f`):** sản phẩm có giá vốn mà app đọc về thiếu dòng thì dừng ở bước giá vốn và báo. Sản phẩm chưa có giá vốn (hoặc ô giá vốn đang trống) mà gõ ghi chú thì báo cần giá vốn trước khi tạo đơn, không tự điền số.
+- **Lỗi 4 (`fc68e4d`):** chỉ sửa giá vốn thì giữ ghi chú đang có trên máy chủ; ô ghi chú trên màn cũng theo ghi chú mới khi tải lại.
+- **Lỗi 5 (`a00f860`):** xóa trống giá vốn rồi đổi khách thì lấy giá vốn của khách mới.
+- **Lỗi 6 (`91a5808`):** đóng ô thêm chi phí tháng chỉ bỏ lời báo của đúng lần thêm đó; lời báo chưa rõ của Chốt tháng, Mở lại tháng còn nguyên.
+- **Lỗi 7 (`d8b2fe1`):** đã rời phiên thì `reloadAll` không trả kết quả nữa, mọi việc nối sau dừng tại đó. Rà cùng kiểu thấy thêm ẩn sản phẩm, đối chiếu tuần, nợ đầu kỳ cũng lỗi như vậy, đã hết.
+- **Tự rà cùng gốc lỗi 2 (`295db9f`):** khoản thu về muộn lúc đang mở Đối chiếu tuần hoặc Nợ đầu kỳ thì hai màn này giữ số cũ (chênh lệch sai, nút Bỏ khoản vẫn hiện). Nay tự đọc lại, giữ những gì đang gõ.
+- **Bài thử:** `scripts/thu_trinh_duyet_don_dang_nhap.cjs` thêm H1 đến H7 và R1; mục nào cũng trượt trên `7b50231`, đạt trên bản mới.
+- **Điểm quay lại:** `7b50231`.
