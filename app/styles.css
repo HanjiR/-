@@ -96,7 +96,7 @@ button.color-chip { cursor: pointer; }
 .lead-note { display: block; color: var(--ink); font-size: 14px; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cinfo { margin: 10px 0; padding: 10px 12px; background: #f6f8fa; border-radius: 10px; display: grid; gap: 6px; overflow-wrap: anywhere; }
 .cinfo-note { white-space: pre-line; }
-.cinfo .fb-btn { margin-left: 0; min-height: 26px; }
+.cinfo .fb-btn { margin-left: 0; }
 .cinfo > .link { justify-self: start; padding: 4px 0; }
 .compact .card { padding: 10px 12px; }
 
@@ -611,6 +611,7 @@ body { padding-top: var(--late-h, 0px); }
   .cells.lead .color-chip { flex: 1 1 0; min-height: 28px; padding: 0 6px; font-size: 12px; }
   #lead-colors { margin: 12px 0 0; }
   .cells.lead .fb-btn { margin-left: 0; min-height: 26px; }
+  .cinfo .fb-btn { min-height: 26px; }
   .cells .lead-note { font-size: 13px; }
   .cells.lead .badge { display: inline-block; white-space: nowrap; }
   .cells .lead-said { color: var(--muted); margin-top: 2px; }
@@ -677,7 +678,7 @@ body { padding-top: var(--late-h, 0px); }
 /* Mở hồ sơ bên cạnh: bảng khách thu lại còn các cột cần nhất; màn rất rộng thì đủ chỗ cho cả bảng */
 @media (min-width: 1200px) and (max-width: 1699px) {
   .has-sheet .cells, .has-sheet .cells-head { grid-template-columns: minmax(130px, 1fr) 118px 88px minmax(100px, 196px); }
-  .has-sheet .cells.lead, .has-sheet .cells-head.lead { grid-template-columns: minmax(130px, 1fr) 100px 250px; }
+  .has-sheet .cells.lead, .has-sheet .cells-head.lead { grid-template-columns: minmax(130px, 1fr) 100px 264px; }
   .has-sheet .c-extra { display: none; }
 }
 @media (min-width: 1200px) and (max-width: 1399px) {

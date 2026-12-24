@@ -45,6 +45,12 @@ const tran = pg => pg.evaluate(() => { const w = document.documentElement.client
     ok(`${w}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
   });
 
+  // Antigravity 2a2a7d6..73679ae mục 5: cột nút khi hồ sơ mở bên cạnh phải dư 15% so với cỡ chữ của app, để máy hiện phông rộng hơn vẫn không lòi nút.
+  for (const [w, h] of [[1200, 800], CO[0], CO[1], [1699, 900]]) await thu(`cột nút ${w}`, async () => {
+    const pg = await mo(w, h); await pg.click(`${li("trong")} .nm`); const x = await pg.$$eval(`${li("trong")} :is(.lead-act, .lead-colors)`, xs => xs.map(e => { const cot = e.parentElement.clientWidth || e.parentElement.getBoundingClientRect().width, c = e.cloneNode(true); c.style.cssText = "position:absolute;width:max-content"; e.parentElement.append(c); const can = Math.round(c.getBoundingClientRect().width); c.remove(); return { cot, can }; }));
+    ok(`${w}: mở hồ sơ, cột nút đủ chỗ và còn dư`, x.length === 2 && x.every(y => y.cot >= y.can * 1.15), x); ok(`${w}: mở hồ sơ, bảng không tràn`, !(await tran(pg)).length && await pg.$eval(li("trong") + " .cells", e => e.scrollWidth <= e.clientWidth && e.querySelector(".nm").getBoundingClientRect().width >= 129), await tran(pg)); await pg.close();
+  });
+
   for (const [w, h] of [CO[0], CO[2]]) await thu(`tích ${w}`, async () => {
     const pg = await mo(w, h); await tich(pg, "trong", "hot_a");
     ok(`${w}: tích thì chỉ gửi đúng ô màu, đúng khách`, pg.gui.length === 1 && JSON.stringify(pg.gui[0]) === '{"than":{"lead_color":"hot_a"},"id":"eq.trong"}', pg.gui); ok(`${w}: màu đổi, số đếm đổi`, await bat(pg, li("trong")) === "hot_a" && await dem(pg) === "4,1,2,1", await dem(pg));
