@@ -2322,3 +2322,11 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 - **Máy chủ chưa có cột màu** thì app vẫn chạy như cũ và ẩn hết phần này, nên đưa app lên trước hay sau migration đều được. Muốn vậy app đọc cả dòng khách thay vì kể tên từng cột.
 - **Ba màu này thay cho** gợi ý nhãn Nóng, Ấm, Lạnh. Không tự đổi nhãn cũ trong ghi chú sang màu.
 - **Bài thử:** `scripts/thu_trinh_duyet_tich_mau.cjs`. **Điểm quay lại:** `47d1829`.
+
+#### 24/12/2026, Đưa giao diện mới lên BẢN THỬ (chủ DUYỆT)
+
+- **App: ĐÃ LÊN** lúc 18:08 giờ Việt Nam, Worker `hh86-app`, dựng từ `42b3002`: **Version `c7cd1db3`** (`c7cd1db3-ba6d-4c41-89c6-e408c3c2c56e`), mã phiên bản `dc69033d445b6148`, **16/16 tệp khớp**; `config.js` báo `env: thu`, trỏ project chạy thử; màn đăng nhập mở được, dải vàng. Bản chính `hh86-chinh-thuc` vẫn ở Version `0814ba2e`, không đụng.
+- **Quay lại app cũ:** Version `8e08bf72` (`8e08bf72-9c9b-4531-a2f8-7b77a25e4999`). Quay lại được riêng app, vì không migration nào chạy kèm.
+- **Máy chủ thử: CHƯA chạy migration cột màu.** Khóa quản trị Supabase của phiên này không đủ quyền (403). Vì vậy phần tích màu đang ẩn trên bản thử, các phần khác dùng được.
+- **Chủ tự dán** `supabase/ban-chay-thu/o_mau_khach_20261224.sql` vào SQL Editor của project chạy thử. Tệp tự so `customers_guard` với bản trong repo, dừng nếu khác, nếu đã chạy rồi, hoặc nếu dán nhầm vào bản chính (nhận ra nhờ migration `20261221100000` chỉ có ở bản chính). Đã thử cả bốn tình huống trên PostgreSQL 16 tạm. Bản chính không dùng tệp này.
+- **Chưa kiểm sau khi đăng nhập:** phiên này không có tài khoản thử, nên tích màu, hai danh sách, Facebook, Lịch sử trao đổi, Dán phiếu trên bản thử chờ chủ bấm thử.
