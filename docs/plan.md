@@ -2379,7 +2379,7 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 - **Bước sau (chưa làm):** chủ báo bản thử ổn, rồi mới sao lưu bản chính, thêm ô màu, đưa app lên bản chính.
 - **Chưa kiểm sau khi đăng nhập:** chờ chủ bấm thử, nhất là tích màu trên hai tab.
 
-#### 24/12/2026, Soạn tệp dán ô màu cho BẢN CHÍNH (chuẩn bị bước sau; **CHƯA DÁN, chờ chủ duyệt riêng**)
+#### 24/12/2026, Soạn tệp dán ô màu cho BẢN CHÍNH (**đã dán 22:47 24/12/2026**, theo phiên soát báo)
 
 - **Tệp dán:** `supabase/dan-tay/o_mau_khach_ban_chinh.sql`. **Hướng dẫn và cách quay lại:** `supabase/dan-tay/o_mau_khach_ban_chinh.md`. Để ở `dan-tay/` (cùng chỗ với tệp dán tự kiểm ở nhánh `claude/eloquent-hamilton-aedpf3`), không để trong `ban-chay-thu/` để khỏi dán nhầm.
 - **Phải luôn đúng:** chỉ chạy trên đúng bản chính (so mã máy chủ); sai một điều hay lỗi giữa chừng thì không đổi gì; số khách và mọi thông tin cũ của khách giữ nguyên; chưa khách nào có màu; dán lần hai chỉ báo đã có rồi.
@@ -2387,7 +2387,7 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 - **App đang chạy ở bản chính** (`d069146`) mở và thêm khách bình thường khi đã có cột màu (thử bằng máy giả), nên thêm cột trước rồi đưa app lên sau là được. Quay lại thì chỉ cần đưa app về bản cũ, để nguyên cột.
 - **Chưa rõ:** kế hoạch ở nhánh kia còn ghi hàm tự kiểm chờ chủ dán trên bản chính. Tệp này chạy được cả khi đã có lẫn chưa có hàm đó. Chưa nối tới bản chính để xem.
 
-#### 24/12/2026, Sửa 4 lỗi nhẹ do Antigravity soát `9cd7d82` (chỉ trên nhánh, CHƯA đưa lên đâu; **vào đợt sau**, bản chính vẫn dự định lên `9cd7d82`)
+#### 24/12/2026, Sửa 4 lỗi nhẹ do Antigravity soát `9cd7d82` (chỉ trên nhánh, CHƯA đưa lên đâu; **vào đợt sau**, bản chính đang chạy `9cd7d82`)
 
 1. **`8b08026`:** lần lưu thông tin khách trước đó chưa rõ, bấm lưu lại thì app đọc thấy đã lưu; số đó không còn bị lượt tải đang chạy đè lại. Bất biến "có số mới xen vào thì đọc lại rồi mới đưa lên" nay tính cả số vừa đọc riêng.
 2. **`371de4f`:** khách vừa thêm mà không tích màu được thì báo đúng là chưa lưu được, không báo nhầm "vừa được đổi ở nơi khác".
@@ -2399,3 +2399,13 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 - **Bài thử mới:** `scripts/thu_trinh_duyet_bam_dup.cjs`, `scripts/thu_trinh_duyet_sua_no_dau_ky_chua_ro.cjs`; thêm mục vào `thu_trinh_duyet_ghi_giua_luot_tai.cjs`, `thu_trinh_duyet_tich_mau.cjs`. Mỗi mục đều trượt trên `9cd7d82`.
 - **Kết quả trên `d13ff67`:** 62/62 bộ, 6225/6225 mục. **Điểm quay lại:** `d7c8cb5`.
 - **Để ý, chưa sửa:** sửa hoặc bỏ nợ đầu kỳ chưa rõ kết quả mà rời màn ngay thì lời chưa rõ không lên thanh báo; lưu Cài đặt không được thì giá đang gõ bị xóa trống. Cả hai có từ trước, mới đọc mã, chưa dựng lại.
+
+#### 24/12/2026, ĐƯA APP LÊN BẢN CHÍNH từ `9cd7d82` (chủ duyệt tại phiên giao diện, 22:55 giờ Việt Nam)
+
+- **App: ĐÃ LÊN** lúc 22:56 giờ Việt Nam, Worker `hh86-chinh-thuc`: **Version mới `d79b337e`** (`d79b337e-6725-4a0a-93da-96b54681649b`), mã phiên bản `4fbe0b094848d7e4` (giống bản thử), dựng ở thư mục riêng từ đúng `9cd7d82`, cây sạch.
+- **Version cũ để quay lại: `0814ba2e`** (`0814ba2e-3ec1-4dc8-8486-f6746fa14ca5`, dựng từ `d069146`). Quay lại app thì giữ nguyên ô màu: bản cũ chạy được khi đã có cột màu (đã thử bằng máy giả).
+- **Kiểm: 16/16 tệp khớp**; `config.js` báo `env: chinh`, đúng project `gxzivzfmajnqfpwasiuf`, có khóa công khai; dải xanh "BẢN CHÍNH THỨC", màn đăng nhập mở được ở 1440 và 390, không lỗi trang. Lượt kiểm đầu, vài giây sau khi lên, là 14/16: Cloudflare còn trả bản cũ của `styles.css` và `logic.js`. Từ 22:56:41 kiểm tám lượt đều 16/16.
+- **Không** chạy migration hay SQL, không đăng nhập, không ghi dữ liệu, không đụng khóa. `hh86-app` vẫn Version `b4db98a5`.
+- **Theo phiên soát báo, phiên này không tự kiểm:** sao lưu bản chính 22:43 (31 bảng, 716 dòng, đạt đủ 8 điều tự kiểm); ô màu dán 22:47 (145 khách trước và sau bằng nhau, sổ migration có `20261224100000`); hàm tự kiểm đã dán 15:28.
+- **Chưa kiểm:** các màn sau đăng nhập trên bản chính, iPhone/Android thật. Chờ chủ bấm qua.
+- **Chưa có trên bản chính (đợt sau, chưa soát):** `8b08026`, `371de4f`, `bfab548`, `01e1d19`, `d13ff67`, `afdbefe`. Tới lúc đó: ở Đối chiếu tuần và Cài đặt, bấm Lưu một lần rồi chờ kết quả.
