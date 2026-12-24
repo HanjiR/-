@@ -717,7 +717,8 @@
       add("depositUse", u.created_at, { u, orderNo: u.order_id ? (noOf[u.order_id] ?? null) : null }));
     (D.contacts || []).filter(x => x.customer_id === c.id).forEach(x => add("contact", x.contacted_at, { x }));
     (D.balanceChecks || []).filter(x => x.customer_id === c.id).forEach(x => add("balanceCheck", x.created_at, { x }));
-    return out.sort((a, b) => b.date.localeCompare(a.date) || b.at.localeCompare(a.at));
+    // Cùng ngày thì việc ghi sau đứng trước, theo thời gian thật (tsKey), không so chữ.
+    return out.sort((a, b) => { const x = tsKey(a.at), y = tsKey(b.at); return b.date.localeCompare(a.date) || (x < y ? 1 : x > y ? -1 : 0); });
   }
   // Gom việc theo ngày (mới nhất trước), chỉ lấy n việc đầu. Trả về { days: [{ date, items }], total }.
   function timelineDays(events, n) {
