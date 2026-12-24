@@ -420,6 +420,20 @@ div.kpi { cursor: default; }
 /* Bước 3c phần A: lối tắt "Tìm đơn" cạnh tiêu đề Nhập đơn; chi tiết đơn đã hủy trong Danh sách đơn. */
 .title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .title-row .secondary { flex: none; width: auto; }
+/* Dán phiếu (24/12/2026) */
+.title-tools { display: flex; gap: 8px; flex: none; }
+#phieu-text { margin: 8px 0; font-size: 16px; }
+#phieu-error ul, #phieu-result ul { margin: 6px 0; padding-left: 18px; }
+#phieu-error li, #phieu-result li { margin: 4px 0; overflow-wrap: anywhere; }
+#phieu-result { margin: 8px 0; overflow-wrap: anywhere; }
+#phieu-result p { margin: 4px 0; }
+#phieu-result .secondary { width: auto; background: #fff; color: var(--brand); }
+#phieu-result .link { padding-left: 0; }
+#phieu-result:focus { outline: none; }
+#phieu-left .link { padding: 4px 0; min-height: 32px; text-align: left; color: var(--warn-ink); text-decoration: underline; }
+#phieu details { margin-top: 10px; }
+#phieu summary { padding: 8px 0; cursor: pointer; }
+#phieu-sample { white-space: pre-wrap; margin: 0; font: inherit; background: #f4f4f2; border-radius: 10px; padding: 10px 12px; }
 .rdo-cancel { margin-top: 4px; }
 /* Khối "Lãi lỗ các đơn giao trong kỳ": chữ và số tách hai bên, không dính nhau (22/12/2026). */
 #report-pprofit > .row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 3px 0; }
@@ -502,7 +516,7 @@ body { padding-top: var(--late-h, 0px); }
   /* 3. Các ô mở lên: hộp giữa màn hình. Ô ghi tiền mở từ hồ sơ thì nằm cạnh hồ sơ; vẫn khóa cả màn để không đổi khách giữa lúc đang ghi */
   #pay, #duse, #refund, #picker, #csched, #cresp, #oform, #tdetail, #slip, #saved { align-items: center; padding: 24px; }
   #pay .sheet-body, #duse .sheet-body, #refund .sheet-body, #picker .sheet-body, #csched .sheet-body, #cresp .sheet-body,
-  #oform .sheet-body, #tdetail .sheet-body, #slip .sheet-body, #saved .sheet-body { border-radius: 14px; }
+  #oform .sheet-body, #tdetail .sheet-body, #slip .sheet-body, #saved .sheet-body, #phieu .sheet-body { border-radius: 14px; }
   #pay .sheet-body, #duse .sheet-body, #refund .sheet-body { max-width: 420px; }
   .has-sheet #pay, .has-sheet #duse, .has-sheet #refund { align-items: flex-start; justify-content: flex-end; padding: max(56px, calc(var(--late-h, 0px) - 8px)) calc(var(--panel) + 16px) 16px 0;
     background: linear-gradient(to left, rgba(0,0,0,.06) var(--panel), rgba(0,0,0,.32) var(--panel)); }

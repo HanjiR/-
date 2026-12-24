@@ -79,7 +79,10 @@
       <!-- Màn 2: Nhập đơn -->
       <section id="screen-order" class="screen" hidden aria-labelledby="order-title">
         <div class="title-row"><h1 id="order-title" data-i18n="order.title"></h1>
-          <button type="button" class="secondary" id="order-find" data-i18n="rdo.findShortcut"></button></div>
+          <div class="title-tools"><button type="button" class="secondary" id="order-phieu" data-i18n="phieu.open"></button>
+          <button type="button" class="secondary" id="order-find" data-i18n="rdo.findShortcut"></button></div></div>
+        <!-- Kết quả dán phiếu: chỗ chưa điền, chỗ khác số app tính -->
+        <div id="phieu-result" class="notice" role="status" tabindex="-1" hidden></div>
 
         <div class="block">
           <div class="block-title" data-i18n="order.customer"></div>
@@ -158,6 +161,7 @@
 
         <!-- Điện thoại: dính ngay trên menu. Lời báo lỗi nằm trong thanh này để bấm Lưu ở giữa màn vẫn thấy. -->
         <div id="save-bar" class="save-bar">
+          <p id="phieu-left" class="small" hidden><button type="button" class="link"></button></p>
           <p id="save-error" class="error small" role="alert" hidden></p>
           <!-- Lưu đơn khi ô chi phí còn khoản chưa bấm Thêm: hỏi lại tại đây, chưa gửi gì -->
           <div id="exp-ask" class="warning exp-ask" role="alertdialog" aria-labelledby="exp-ask-text" tabindex="-1" hidden>
@@ -247,6 +251,24 @@
   <!-- Tấm chi tiết khách -->
   <div id="sheet" class="sheet" hidden role="dialog" aria-modal="true">
     <div class="sheet-body" id="sheet-body"></div>
+  </div>
+
+  <!-- Dán phiếu: chỉ điền ô ở màn Nhập đơn, không lưu, không gửi -->
+  <div id="phieu" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="phieu-title">
+    <div class="sheet-body">
+      <div class="sheet-head"><strong id="phieu-title" data-i18n="phieu.open"></strong>
+        <button type="button" class="link" data-ph-close data-i18n="picker.close"></button></div>
+      <p class="muted small" id="phieu-hint" data-i18n="phieu.hint"></p>
+      <textarea id="phieu-text" rows="9" autocomplete="off" spellcheck="false" data-i18n-placeholder="phieu.ph" aria-labelledby="phieu-title" aria-describedby="phieu-hint"></textarea>
+      <div id="phieu-error" class="error small" role="alert" hidden></div>
+      <button type="button" class="primary big" id="phieu-fill" data-i18n="phieu.fill"></button>
+      <div id="phieu-ask" class="warning" role="alertdialog" aria-labelledby="phieu-ask-text" hidden>
+        <p id="phieu-ask-text" data-i18n="phieu.ask"></p>
+        <div class="stack"><button type="button" class="primary big" id="phieu-yes" data-i18n="phieu.askYes"></button>
+          <button type="button" class="secondary" id="phieu-no" data-i18n="phieu.askNo"></button></div>
+      </div>
+      <details class="small"><summary data-i18n="phieu.sampleTitle"></summary><pre id="phieu-sample" data-i18n="phieu.sample"></pre><p class="muted" data-i18n="phieu.sampleHint"></p></details>
+    </div>
   </div>
 
   <!-- Chọn khách -->

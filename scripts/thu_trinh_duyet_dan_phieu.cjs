@@ -1,0 +1,113 @@
+// Thử ô "Dán phiếu" ở màn Nhập đơn (chủ chốt 23/12/2026) bằng máy chủ giả, dữ liệu giả, ở 1440×900 và 390×844.
+//   Đọc số: tiền, số lượng kiểu Việt Nam hiểu đúng hoặc hỏi lại, không lệch 10 hay 1.000 lần.
+//   Khách, sản phẩm, đơn vị, ngày: không khớp chắc thì không điền, hiện đúng dòng. Chữ lạ luôn hiện ra.
+//   Dán phiếu không gửi gì lên máy chủ; lưu ra lệnh gửi giống hệt gõ tay. Đơn đang nhập dở thì hỏi trước khi thay.
+// Chạy: node scripts/thu_trinh_duyet_dan_phieu.cjs (Playwright có sẵn). Thư mục app khác: HH86_APP; cổng: HH86_PORT.
+const path = require("path"), { chromium } = require("playwright"), M = require("./mock_bo_cuc.cjs");
+const PORT = Number(process.env.HH86_PORT || 8829);
+let pass = 0, total = 0;
+const ok = (ten, dung, ct) => { total++; if (dung) pass++; else console.log("KHÔNG ĐẠT: " + ten + (ct !== undefined ? "  " + JSON.stringify(ct) : "")); };
+const vn = iso => iso.split("-").reverse().join("/"), MAI = M.ad(M.today, 2);
+const chu = (pg, s) => pg.$eval(s, e => e.hidden ? "" : e.innerText), so = (pg, s) => pg.inputValue(s);
+async function moNhap(browser, w, h, tuy = {}) {
+  const gui = [], pg = await M.mo(browser, PORT, w, h, Object.assign({}, tuy, { nut: async (bang, pt, than, q) => { gui.push([bang, pt, than]); return tuy.nut ? tuy.nut(bang, pt, than, q) : null; } }));
+  pg.gui = gui; await pg.click('.tab[data-screen="order"]'); await pg.waitForSelector("#product-buttons button"); await pg.waitForTimeout(300); gui.length = 0; return pg;
+}
+async function dan(pg, chuPhieu, thay = true) {
+  await pg.click("#order-phieu"); await pg.fill("#phieu-text", chuPhieu); await pg.click("#phieu-fill");
+  if (thay && await pg.isVisible("#phieu-yes")) await pg.click("#phieu-yes");
+}
+const dong = pg => pg.$$eval("#order-lines > .line", xs => xs.map(x => [x.querySelector(".line-head span").innerText, x.querySelector("[data-qty]").value, x.querySelector("[data-price]").value, (x.querySelector("[data-cost]") || { value: "" }).value]));
+const dongPhieu = hang => `Khách: KH-0001\n${hang}`;
+
+(async () => {
+  const may = M.taoMay(); await new Promise(r => may.listen(PORT, r)); const browser = await chromium.launch(), viec = [];
+  const thu = (ten, f) => viec.push([ten, f]);
+  for (const [w, h] of [[1440, 900], [390, 844]]) thu(`Phiếu đủ mục ${w}`, async () => {
+    const pg = await moNhap(browser, w, h, { sau: null }), khach = pg.T.customers[0];
+    await dan(pg, `**PHIẾU ĐƠN HH86**\n\n- Khách: ${khach.code}\n- SĐT: ${khach.phone}\n- Hàng: Chả mực mẫu loại 1 | 10 kg | giá 390.000đ/kg | vốn 301k\n- Hàng: chả cá mẫu | 1,5 kg\n- Giao: ${vn(MAI)}\n- Nơi giao: Kho mẫu số 9\n- Cước: HH86 chịu 50k\n- Chiết khấu: 20.000\n- Thu thêm: 2,5%\n- Ghi chú: Gọi trước\n- Hạn trả: ${vn(M.ad(MAI, 14))}\n- Tổng tiền: 4.253.750`);
+    ok(`${w}: đóng ô dán, chọn đúng khách`, !await pg.isVisible("#phieu") && (await chu(pg, "#order-customer")).includes(khach.name));
+    const d = await dong(pg); ok(`${w}: hai dòng hàng đúng số, dòng không ghi giá theo app`, JSON.stringify(d) === JSON.stringify([["Chả mực mẫu loại 1", "10", "390000", "301000"], ["Chả cá mẫu", "1.5", "180000", "135000"]]), d);
+    ok(`${w}: giao, nơi giao, cước, chiết khấu, thu thêm`, await so(pg, "#delivery-date") === MAI && !await pg.isChecked("#delivered-now") && await so(pg, "#delivery-place") === "Kho mẫu số 9" && await so(pg, "#shipping-payer") === "shop"
+      && await so(pg, "#shipping-cost") === "50.000" && await so(pg, "#order-discount") === "20.000" && await so(pg, "#surcharge-rate") === "2.5" && !await pg.isChecked("#paid-now"));
+    const k = await chu(pg, "#phieu-result"); ok(`${w}: hạn trả, tổng khớp; ghi chú hiện ra và nói rõ không lưu; không có chỗ chưa điền`, /Khớp với phiếu: Hạn trả .*Tổng tiền 4\.253\.750/.test(k) && /không lưu\): Gọi trước/.test(k) && !/Chưa điền|app đang tính/.test(k) && !await pg.isVisible("#phieu-left"), k);
+    ok(`${w}: dán phiếu không gửi gì lên máy chủ`, !pg.gui.length, pg.gui.map(x => x.slice(0, 2)));
+    const tran = await pg.evaluate(() => document.documentElement.scrollWidth - innerWidth); ok(`${w}: không tràn ngang`, tran <= 0, tran);
+    await pg.click('#phieu-result [data-ph="hide"]'); ok(`${w}: ẩn được khối kết quả`, !await pg.isVisible("#phieu-result")); ok(`${w}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+  thu("Đọc số", async () => {
+    const pg = await moNhap(browser, 1440, 900);
+    // [chữ giá trong phiếu, số phải ra] ; null: phải hỏi lại, không điền dòng đó.
+    const GIA = [["giá 380.000", 380000], ["giá 380000", 380000], ["giá 380k", 380000], ["giá 380 K", 380000], ["giá 380 nghìn", 380000], ["giá 380 ngàn/kg", 380000], ["giá 380.000 đồng", 380000], ["giá 380 000", 380000], ["giá bán: 1.250.000đ", 1250000], ["giá 1,5tr", 1500000], ["giá 1.5 triệu", 1500000],
+      ["giá 1,25 tr", 1250000], ["giá 380,5k", 380500], ["giá 2 triệu", 2000000], ["giá 0", 0], ["giá 380", null], ["giá 380,000", null], ["giá 1.250k", null], ["giá 1,250tr", null], ["giá 380.00", null], ["giá 38.0000", null], ["giá 0.380", null], ["giá 380.000k", null], ["giá 380000k", null], ["giá 380-400k", null], ["giá -380.000", null],
+      ["giá 1tr2", null], ["giá 380k/thùng", null], ["giá 380k/miếng", null], ["giá 1.250.00", null], ["giá 380.000,00", null], ["giá 380 USD", null], ["giá khoảng 380k", null], ["giá", null], ["380.000", null], ["giá 380k | giá 390k", null]];
+    for (const [g, v] of GIA) { await dan(pg, dongPhieu(`Hàng: SP02 | 2 kg\nHàng: SP01 | 1 kg | ${g}`)); const d = await dong(pg), k = await chu(pg, "#phieu-result");
+      if (v === null) ok(`"${g}": hỏi lại, không điền dòng, hiện nguyên dòng`, d.length === 1 && k.includes(`SP01 | 1 kg | ${g}`) && /Phiếu còn 1 chỗ/.test(await chu(pg, "#phieu-left")), [d, k]); else ok(`"${g}" ra ${v}`, d.length === 2 && d[1][2] === String(v), d); }
+    const SL = [["10 kg", 10], ["10kg", 10], ["1,5 kg", 1.5], ["1.5 kg", 1.5], ["2,25 ký", 2.25], ["0,5 kg", 0.5], ["0.125 kg", 0.125], ["SL 3 kg", 3], ["số lượng: 3 kg", 3], ["1500 kg", 1500], ["1.500 kg", null], ["1,500 kg", null], ["12,250 kg", null], ["10", null], ["10 thùng", null], ["500 g", null], ["5 lạng", null], ["10 miếng", null], ["0 kg", null], ["-2 kg", null],
+      ["1 kg 5", null], ["1kg5", null], ["2-3 kg", null], ["1.2.3 kg", null], ["mười kg", null], ["10 kg | 5 kg", null], ["", null]];
+    for (const [g, v] of SL) { await dan(pg, dongPhieu(`Hàng: SP02 | 2 kg\nHàng: SP01 | ${g}`)); const d = await dong(pg), k = await chu(pg, "#phieu-result");
+      if (v === null) ok(`số lượng "${g}": hỏi lại, không điền dòng`, d.length === 1 && k.includes("SP01"), [d, k]); else ok(`số lượng "${g}" ra ${v}`, d.length === 2 && Number(d[1][1]) === v, d); }
+    ok("Đọc số: không gửi gì, không lỗi trang", !pg.gui.length && !pg.loi.length, pg.loi); await pg.close();
+  });
+  thu("Hàng theo miếng", async () => {
+    const pg = await moNhap(browser, 1440, 900, { truoc: T => { T.products[2].base_unit = "piece"; T.products[3].is_active = false; T.products[4].slip_name = "Tôm phiếu"; T.products[5].name = "Cha ca mau"; } });
+    for (const [g, v] of [["5 miếng", 5], ["2,5 miếng", null], ["1.000 miếng", null], ["5 kg", null]]) { await dan(pg, dongPhieu(`Hàng: SP01 | 1 kg\nHàng: SP03 | ${g}`)); const d = await dong(pg); ok(`miếng "${g}"`, v === null ? d.length === 1 : d.length === 2 && Number(d[1][1]) === v, d); }
+    for (const [ten, ra] of [["Tôm phiếu", "Tôm nõn mẫu"], ["SP05 - Tôm nõn mẫu", "Tôm nõn mẫu"], ["TÔM NÕN MẪU", "Tôm nõn mẫu"], ["tom non mau", "Tôm nõn mẫu"], ["Tôm nón mẫu", null], ["Mực ống mẫu", null], ["cha ca mau", null], ["Chả cá mẫu", "Chả cá mẫu"], ["Chả mực", null], ["SP99", null]]) {
+      await dan(pg, dongPhieu(`Hàng: SP01 | 1 kg\nHàng: ${ten} | ${ra === "Chả cá mẫu" ? "1 miếng" : "1 kg"}`)); const d = await dong(pg); ok(`sản phẩm "${ten}"${ra ? " khớp" : ": không đoán"}`, ra ? d.length === 2 && d[1][0] === ra : d.length === 1 && (await chu(pg, "#phieu-result")).includes(ten), d); }
+    await dan(pg, dongPhieu("Hàng: SP01 | 1 kg\nHàng: SP01 | 2 kg | giá 100k")); const d = await dong(pg); ok("cùng sản phẩm hai dòng: không tự cộng, báo dòng sau", d.length === 1 && d[0][1] === "1" && (await chu(pg, "#phieu-result")).includes("SP01 | 2 kg"), d); await pg.close();
+  });
+  thu("Khách", async () => {
+    const pg = await moNhap(browser, 1440, 900, { truoc: T => { T.customers[3].name = T.customers[2].name; T.customers[4].phone = null; T.customers[6].name = "Quán Cà Mẫu"; T.customers[7].name = "Quán Cá Mẫu"; } }), T = pg.T.customers;
+    const CA = [["Khách: KH-0001", 0], ["Khách: kh0001", 0], ["Khách: " + T[0].name, 0], ["Khách: " + T[0].name.toUpperCase(), 0], [`Khách: KH-0001 | ${T[0].name} | ${T[0].phone}`, 0], ["SĐT: " + T[1].phone, 1], ["SĐT: +84 " + T[1].phone.slice(1), 1], [`Khách: ${T[2].name}\nSĐT: ${T[2].phone}`, 2], [`Khách: ${T[4].name}\nSĐT: 0911111111`, 4], ["Khách: Quán Cà Mẫu", 6],
+      ["Khách: " + T[2].name, null], [`Khách: KH-0001\nSĐT: ${T[1].phone}`, null], [`Khách: KH-0001 | ${T[1].name}`, null], ["Khách: KH-9999", null], ["Khách: Không có ai tên này", null], ["Khách: quan ca mau", null], ["Khách: Quán Ca Mẫu", null], ["SĐT: 0900", null], ["Ghi chú: thiếu khách", null], ["Khách: KH-1", null]];
+    for (const [c, i] of CA) { await dan(pg, c + "\nHàng: SP01 | 1 kg | giá 111k"); const k = await chu(pg, "#order-customer"), r = await chu(pg, "#phieu-result");
+      ok(`${JSON.stringify(c)}: ${i === null ? "để trống, cho chọn" : "đúng một khách"}`, i === null ? /Chọn khách/i.test(k) && /[Bb]ấm chọn khách/.test(r) && await pg.isDisabled("#save-order") : k.includes(T[i].code), [k, r]); }
+    // Chọn khách sau khi dán: số trong phiếu còn nguyên, chỗ không ghi thì theo khách.
+    await dan(pg, "Khách: Lạ hoắc\nHàng: SP01 | 1 kg | giá 111k | vốn 99k\nHàng: SP03 | 1 kg\nNơi giao: Chỗ trong phiếu\nThu thêm: 1%"); await pg.click('#phieu-result [data-ph="pick"]'); await pg.click('[data-pick="c1"]');
+    const d = await dong(pg); ok("chọn khách sau khi dán: giá, giá vốn, nơi giao, thu thêm của phiếu còn nguyên; dòng không ghi giá theo khách", d[0][2] === "111000" && d[0][3] === "99000" && d[1][2] === "180000" && await so(pg, "#delivery-place") === "Chỗ trong phiếu" && await so(pg, "#surcharge-rate") === "1", d);
+    ok("… chỗ thiếu khách tự hết", !/chọn khách/i.test(await chu(pg, "#phieu-result")) && !await pg.isVisible("#phieu-left")); ok("Khách: không gửi gì, không lỗi trang", !pg.gui.length && !pg.loi.length, pg.loi); await pg.close();
+  });
+  thu("Mục khác, chữ lạ", async () => {
+    const pg = await moNhap(browser, 390, 844), P = x => dongPhieu("Hàng: SP01 | 10 kg\n" + x), kq = () => chu(pg, "#phieu-result");
+    for (const x of ["Giao: ngày mai", "Giao: 26/12", "Giao: 31/02/2027", "Giao: 26/12/26", "Giao: chiều nay", "Giao: ngày", "Cước: ai đó", "Cước: khách chịu 50k", "Cước: HH86 chịu 50", "Chiết khấu: 5%", "Chiết khấu: 20", "Thu thêm: 4,5", "Thu thêm: 100.000", "Thu thêm: 150%", "Thu thêm: 4,555%", "Hạn trả: cuối tháng", "Tổng tiền: 4,000,000", "Trả ngay: 500.000", "Đã thu: 1tr", "Chi phí: Đá 20.000", "nhớ giao sớm giúp", "Giảm: 10k", "Chiết khấu: 10k\nChiết khấu: 20k"]) {
+      await dan(pg, P(x)); const k = await kq(); ok(`"${x.replace("\n", " / ")}": hiện nguyên dòng, không điền`, x.split("\n").every(y => k.includes(y)) && /Chưa điền 1 chỗ/.test(k) && (await so(pg, "#order-discount")) === "" && await so(pg, "#surcharge-rate") === "4.5" && await so(pg, "#shipping-cost").catch(() => "") === "" && await pg.isChecked("#delivered-now") && !await pg.isChecked("#paid-now"), k); }
+    for (const [x, f] of [["Giao: ngay", async () => await pg.isChecked("#delivered-now")], ["Ngày giao: " + vn(M.today), async () => !await pg.isChecked("#delivered-now") && await so(pg, "#delivery-date") === M.today], ["Giao: ngày " + vn(MAI), async () => await so(pg, "#delivery-date") === MAI], ["Giao: " + MAI, async () => await so(pg, "#delivery-date") === MAI],
+      ["Giao: " + vn(M.ad(M.today, -3)), async () => /đã qua/.test(await kq())], ["Cước: khách chịu", async () => await so(pg, "#shipping-payer") === "customer"], ["Cước: HH86 chịu | 1,2tr", async () => await so(pg, "#shipping-cost") === "1.200.000"], ["Thu thêm: không", async () => await so(pg, "#surcharge-rate") === "0"], ["Thu thêm: 0%", async () => await so(pg, "#surcharge-rate") === "0"], ["Chiết khấu: không", async () => await so(pg, "#order-discount") === ""], ["Ghi chú:", async () => true]]) {
+      await dan(pg, P(x)); ok(`"${x}": điền đúng`, await f() && !/Chưa điền/.test(await kq()), await kq()); }
+    await dan(pg, P("Hạn trả: 01/01/2030\nTổng tiền: 1.000")); let k = await kq(); ok("hạn trả, tổng khác số app tính: báo cả hai số", /Hạn trả trong phiếu là 01\/01\/2030, app đang tính \d\d\//.test(k) && /Tổng tiền trong phiếu là 1\.000.*app đang tính 3\.971\.000/.test(k) && /còn 2 chỗ/.test(await chu(pg, "#phieu-left")), k);
+    await dan(pg, P("")); ok("mục không ghi: nêu các mục theo mặc định", /Phiếu không ghi, app để theo mặc định: ngày giao \(đã giao hôm nay\), nơi giao, cước, chiết khấu, thu thêm/.test(await kq()), await kq());
+    await pg.close();
+  });
+  for (const [w, h] of [[1440, 900], [390, 844]]) thu(`Đơn đang nhập ${w}`, async () => {
+    const pg = await moNhap(browser, w, h); await pg.click('[data-sku="SP06"]'); await pg.click("#order-phieu"); 
+    for (const [x, r] of [["", /Chưa có chữ/], ["Khách: KH-0002", /Không thấy dòng/], ["xin chào", /Không thấy dòng/], ["Khách: KH-0002\nHàng: SP99 | 1 kg", /Không điền được dòng hàng nào[\s\S]*SP99/], ["Khách: KH-0002\nHàng: SP01 | 1 kg\nKhách: KH-0003\nHàng: SP02 | 1 kg", /nhiều phiếu/], ["Khách: KH-0002\nHàng: SP01 | <img src=x onerror=alert(1)>", /<img src=x/]]) {
+      await pg.fill("#phieu-text", x); await pg.click("#phieu-fill"); ok(`${w}: phiếu không dùng được ${JSON.stringify(x.slice(0, 40))}: báo tại ô, đơn đang nhập còn nguyên`, r.test(await chu(pg, "#phieu-error")) && await pg.isVisible("#phieu") && (await pg.$$("#phieu-error img")).length === 0 && (await dong(pg))[0][0] === "Nem hải sản mẫu", await chu(pg, "#phieu-error")); }
+    await pg.fill("#phieu-text", "Khách: KH-0002\nHàng: SP01 | 1 kg"); await pg.click("#phieu-fill"); ok(`${w}: đang nhập dở thì hỏi, chưa thay`, /Đang có đơn nhập dở/.test(await chu(pg, "#phieu-ask")) && (await dong(pg))[0][0] === "Nem hải sản mẫu");
+    await pg.click("#phieu-no"); ok(`${w}: giữ đơn đang nhập`, !await pg.isVisible("#phieu") && (await dong(pg))[0][0] === "Nem hải sản mẫu"); await pg.click("#order-phieu"); ok(`${w}: mở lại thì chữ đã dán còn nguyên`, /KH-0002/.test(await so(pg, "#phieu-text")));
+    await pg.click("#phieu-fill"); await pg.click("#phieu-yes"); const d = await dong(pg); ok(`${w}: đồng ý thì thay cả đơn`, d.length === 1 && d[0][0] === "Chả mực mẫu loại 1", d); ok(`${w}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+  thu("Lưu như gõ tay", async () => {   // cùng một đơn: gõ tay và dán phiếu phải gửi cùng những lệnh, cùng nội dung
+    const sach = gui => gui.filter(x => x[1] !== "GET").map(x => JSON.stringify(x).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "ID").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "GIO")), ra = [];
+    for (const cach of ["tay", "phiếu"]) { let dongGui = []; const pg = await moNhap(browser, 1440, 900, { nut: async (bang, pt, than, q) => { const x = than ? [].concat(typeof than === "string" ? JSON.parse(than) : than) : [];
+      if (bang === "orders" && pt !== "GET") return { status: pt === "POST" ? 201 : 200, json: { order_no: 999, grand_total: 4128250 } };
+      if (bang === "order_line_costs" && pt === "GET" && q.get("order_line_id")) return { status: 200, json: dongGui.map((r, i) => ({ id: i + 1, order_line_id: r.id, unit_cost: r.sku === "SP01" ? 300000 : 135000, note: null })) };
+      if (pt === "POST" && ["order_lines", "order_line_costs"].includes(bang)) { if (bang === "order_lines") dongGui = x; return { status: 201, json: x.map((r, i) => ({ id: r.id || i + 9 })) }; } return null; } });
+      if (cach === "tay") { await pg.click("#pick-customer"); await pg.click('[data-pick="c1"]'); await pg.click('[data-sku="SP01"]'); await pg.click('[data-sku="SP03"]'); await pg.fill('[data-qty="0"]', "10"); await pg.keyboard.press("Tab"); await pg.waitForTimeout(50); await pg.fill('[data-price="0"]', "390000"); await pg.keyboard.press("Tab"); await pg.waitForTimeout(50);
+        await pg.click('[data-ctoggle="0"]'); await pg.fill('[data-cost="0"]', "301000"); await pg.keyboard.press("Tab"); await pg.waitForTimeout(50); await pg.fill('[data-qty="1"]', "1.5"); await pg.keyboard.press("Tab"); await pg.waitForTimeout(50); await pg.fill("#delivery-place", "Kho 9"); await pg.selectOption("#shipping-payer", "shop"); await pg.fill("#shipping-cost", "50000"); await pg.fill("#order-discount", "20000"); await pg.fill("#surcharge-rate", "2.5"); }
+      else await dan(pg, "Khách: KH-0001\nHàng: SP01 | 10 kg | giá 390k | vốn 301k\nHàng: SP03 | 1,5 kg | giá 180k\nGiao: ngay\nNơi giao: Kho 9\nCước: HH86 chịu 50k\nChiết khấu: 20k\nThu thêm: 2,5%");
+      ok(`${cach}: trước khi bấm Lưu chưa gửi gì`, !pg.gui.length); await pg.click("#save-order"); await pg.waitForSelector("#saved:not([hidden])"); if (cach === "phiếu") { await pg.click("#saved [data-again]"); ok("lưu xong, nhập đơn mới: khối phiếu hết, ô dán trống, không hỏi thay đơn", !await pg.isVisible("#phieu-result") && !await pg.isVisible("#phieu-left")); await pg.click("#order-phieu"); ok("… ô dán trống", await so(pg, "#phieu-text") === ""); await pg.fill("#phieu-text", "Khách: KH-0001\nHàng: SP01 | 1 kg"); await pg.click("#phieu-fill"); ok("… đơn mới còn trống thì điền luôn, không hỏi", !await pg.isVisible("#phieu") && (await dong(pg)).length === 1); } ra.push(sach(pg.gui)); await pg.close(); }
+    ok("Lưu từ phiếu gửi đúng như gõ tay (đơn, dòng hàng, giá vốn, xác nhận)", ra[0].length > 3 && /301000/.test(ra[0].join()) && JSON.stringify(ra[0]) === JSON.stringify(ra[1]), ra);
+  });
+  thu("Lời báo đơn trước, đơn sau", async () => {   // đơn trước chưa rõ đã ghi hay chưa: dán phiếu mới thì lời báo đó lên thanh
+    const pg = await moNhap(browser, 1440, 900, { nut: async (bang, pt) => bang === "orders" && pt === "POST" ? { status: 504 } : null }); await dan(pg, dongPhieu("Hàng: SP01 | 1 kg")); await pg.click("#save-order"); await pg.waitForTimeout(1200);
+    ok("đơn chưa rõ: khóa nút Lưu, báo tại màn", await pg.isDisabled("#save-order") && await chu(pg, "#save-error") !== "" && !/Khách/.test(await chu(pg, "#late").catch(() => ""))); await pg.click("#order-phieu"); await pg.fill("#phieu-text", "Khách: KH-0002\nHàng: SP02 | 1 kg"); await pg.click("#phieu-fill"); ok("… vẫn hỏi trước khi thay", await pg.isVisible("#phieu-ask")); await pg.click("#phieu-yes");
+    ok("… lời chưa rõ của đơn trước lên thanh, nêu đúng khách, đơn mới lưu được", (await chu(pg, "#late")).includes(pg.T.customers[0].name) && /Lần lưu đơn trước/.test(await chu(pg, "#save-error")) && await pg.isEnabled("#save-order"), await chu(pg, "#late")); await pg.close();
+  });
+  thu("Vai kế toán", async () => {
+    const pg = await moNhap(browser, 1440, 900, { role: "accountant" }); await dan(pg, dongPhieu("Hàng: SP01 | 1 kg | vốn 100k\nChiết khấu: 10k")); const k = await chu(pg, "#phieu-result"); ok("kế toán: giá vốn, chiết khấu không điền, nói rõ", /Chỉ chủ điền được giá vốn/.test(k) && /không có ô chiết khấu/.test(k) && (await dong(pg)).length === 1, k); await pg.close();
+  });
+  const chay = viec.slice(), CHI = process.env.HH86_MUC;
+  await Promise.all([0, 1, 2].map(async () => { for (let v; (v = chay.shift());) { if (CHI && !v[0].includes(CHI)) continue; try { await v[1](); } catch (e) { ok(v[0] + ": chạy hết bài", false, String(e.message).slice(0, 300)); } } }));
+  await browser.close(); may.close();
+  console.log(`Bộ thử trình duyệt Dán phiếu: ${pass}/${total} đạt`); process.exit(pass === total ? 0 : 1);
+})();

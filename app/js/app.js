@@ -4590,6 +4590,7 @@
       <div class="due">${t("order.dueDate")}: <b>${fmtDate(tt.due)}</b>${tt.payDays !== null ? " · " + t("order.dueDateHint", { n: tt.payDays }) : ""}</div>
       ${isOwner() && o.lines.some(l => l.qty > 0) ? profitHtml(newOrderProfit(o, tt)) : ""}`;
     if (document.activeElement !== $("paid-amount")) showPaid(o, tt);
+    renderPhieu(tt);
     $("save-total").hidden = !o.lines.length;
     $("save-total").innerHTML = `<span class="small muted">${t("order.grandTotal")}</span><b class="money">${money(tt.total)}</b>`;
     const ok = !!c && o.lines.some(l => l.qty > 0) && !state.busy && !o.locked;
@@ -4600,6 +4601,251 @@
 
   // Lãi của đơn đang nhập (chỉ chủ): tiền hàng sau chiết khấu − giá vốn − chi phí phát sinh (cước HH86 chịu + các khoản ghi thêm, kể cả khoản
   // đang gõ chưa bấm Thêm, như ô chi phí của đơn đã lưu; chủ chốt 22/12/2026).
+  // ---------- Dán phiếu (chủ chốt 23/12/2026) ----------
+  // Chủ báo đơn qua Claude, chép phiếu chữ, dán vào đây: app chỉ ĐIỀN Ô như gõ tay, không tự lưu, không gửi gì. Lưu vẫn qua saveOrder với mọi chốt.
+  // Không đoán: thứ gì đọc không chắc thì không điền và hiện đúng dòng đó. Mẫu phiếu: docs/mau-phieu.md.
+  const ph = { o: null, html: "" };   // o: đơn đang ứng với chữ trong ô dán; html: khối kết quả đang hiện
+  const phKey = s => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();   // so tên: bỏ qua hoa thường, dấu câu; GIỮ dấu tiếng Việt
+  const phPlain = s => L.normalize(s).replace(/₫/g, "d").replace(/\s+/g, " ").trim();
+  // Số tiền: trả { v } hoặc { bad: lý do }. unit: đơn vị của sản phẩm, cho phép "/kg" ở cuối giá.
+  function phMoney(raw, unit) {
+    let s = phPlain(raw);
+    const per = /^(.*?) ?\/ ?([a-z]+)$/.exec(s);
+    if (per) { if (!unit || PH_UNIT[per[2]] !== unit) return { bad: t("phieu.bad.per") }; s = per[1]; }
+    const x = /^(\d[\d., ]*?) ?(k|nghin|ngan|tr|trieu|d|dong|vnd)?$/.exec(s);
+    if (!x) return { bad: t("phieu.bad.money") };
+    const n = x[1], mul = { k: 1000, nghin: 1000, ngan: 1000, tr: 1000000, trieu: 1000000 }[x[2]];
+    let v;
+    if (mul) {   // 380k, 1,5tr, 1.5 triệu. "1.250k" có thể là 1.250 đồng hoặc 1.250.000 đồng: hỏi lại
+      const y = /^(0|[1-9]\d{0,4})(?:[.,](\d{1,2}))?$/.exec(n);
+      if (!y) return { bad: t("phieu.bad.moneyK") };
+      v = Number(y[1]) * mul + Number((y[2] || "").padEnd(2, "0")) * mul / 100;
+    } else if (/^[1-9]\d{0,2}(\.\d{3})+$/.test(n) || /^[1-9]\d{0,2}( \d{3})+$/.test(n)) v = Number(n.replace(/[. ]/g, ""));
+    else if (/^(0|[1-9]\d{3,})$/.test(n)) v = Number(n);
+    else return { bad: t(/^\d+$/.test(n) ? "phieu.bad.moneySmall" : "phieu.bad.money") };   // "380" không biết là đồng hay nghìn
+    return Number.isInteger(v) && v <= 1e11 ? { v } : { bad: t("phieu.bad.money") };
+  }
+  const PH_UNIT = { kg: "kg", kilo: "kg", kilogam: "kg", ky: "kg", ki: "kg", mieng: "piece" };
+  // Số lượng: bắt buộc có đơn vị, đúng đơn vị của sản phẩm.
+  function phQty(raw, unit) {
+    const x = /^(\d[\d.,]*) ?([a-z]*)$/.exec(phPlain(raw));
+    if (!x) return { bad: t("phieu.bad.qty") };
+    if (!x[2]) return { bad: t("phieu.bad.noUnit", { unit: unitText(unit) }) };
+    if (PH_UNIT[x[2]] !== unit) return { bad: t("phieu.bad.unit", { unit: unitText(unit) }) };
+    const n = x[1];
+    if (unit === "piece") { if (!/^[1-9]\d{0,4}$/.test(n)) return { bad: t("phieu.bad.piece") }; return { v: Number(n) }; }
+    if (/^[1-9]\d*[.,]\d{3}$/.test(n)) return { bad: t("phieu.bad.qty3") };   // "1.500 kg": một phẩy rưỡi hay một nghìn rưỡi
+    if (!/^(0|[1-9]\d{0,4})([.,]\d{1,2})?$/.test(n) && !/^0[.,]\d{3}$/.test(n)) return { bad: t("phieu.bad.qty") };
+    const v = L.qty3(n.replace(",", "."));
+    return v > 0 ? { v } : { bad: t("phieu.bad.qty") };
+  }
+  // Ngày: phải đủ ngày, tháng, năm 4 số và là ngày có thật.
+  function phDate(raw) {
+    const s = phPlain(raw).replace(/^ngay /, ""), a = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(s), b = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    if (!a && !b) return null;
+    const iso = a ? `${a[3]}-${a[2].padStart(2, "0")}-${a[1].padStart(2, "0")}` : s;
+    const d = new Date(iso + "T00:00:00Z");
+    return !isNaN(d) && d.toISOString().slice(0, 10) === iso && iso >= "2020-01-01" && iso <= "2099-12-31" ? iso : null;
+  }
+  // Khớp tên: đúng từng chữ (kể cả dấu). Phiếu gõ không dấu thì mới so không dấu.
+  function phName(text, names) {
+    const k = phKey(text); if (!k) return false;
+    const bare = L.normalize(k) === k;
+    return names.some(n => n && (phKey(n) === k || (bare && L.normalize(phKey(n)) === k)));
+  }
+  const phPhone = s => L.digits(s).replace(/^84(?=\d{9}$)/, "0");
+  // Khách: mã, tên, số điện thoại có trong phiếu đều phải khớp CÙNG một khách, và chỉ một.
+  function phCustomer(clues) {
+    let set = D.customers, phone = null, note = "";
+    for (const raw of clues) {
+      const code = /^kh[- ]?(\d+)$/i.exec(raw.trim());
+      if (/^[+\d][\d .()-]*$/.test(raw.trim())) {
+        const p = phPhone(raw); if (p.length < 9) return { bad: t("phieu.bad.phone") };
+        if (phone && phone !== p) return { bad: t("phieu.bad.customer0") };
+        phone = p;
+      } else {
+        set = set.filter(c => phName(raw, [c.name, c.code, c.code + " " + c.name, c.name + " " + c.code]) || (code && phKey(c.code) === "kh " + code[1]));
+      }
+    }
+    if (phone) {
+      const same = set.filter(c => phPhone(c.phone) === phone);
+      if (same.length || set === D.customers) set = same;
+      else { if (set.length) note = t("phieu.phoneNew"); set = set.filter(c => !phPhone(c.phone)); }   // app chưa có số của khách này
+    }
+    return set.length === 1 ? { c: set[0], note } : { bad: set.length ? t("phieu.bad.customerN", { n: set.length }) : t("phieu.bad.customer0") };
+  }
+  function phProduct(text) {
+    const names = p => [p.sku, p.name, p.slipName, p.sku + " " + p.name, p.name + " " + p.sku].filter(Boolean);
+    const set = D.products.filter(p => phName(text, names(p)));
+    if (set.length === 1) return { p: set[0] };
+    const near = D.products.filter(p => L.similarName(text, p.name)).slice(0, 3).map(p => p.name);
+    return { bad: t(set.length ? "phieu.bad.productN" : "phieu.bad.product0") + (near.length ? " " + t("phieu.near", { names: near.join("; ") }) : "") };
+  }
+  // Một dòng hàng: tên | 10 kg | giá 380.000 | vốn 300.000. Có một phần không rõ thì cả dòng không điền.
+  function phLine(text, items) {
+    const [name, ...parts] = text.split("|").map(x => x.trim()).filter(Boolean);
+    const pr = phProduct(name || ""); if (pr.bad) return pr;
+    const unit = pr.p.unit, it = { sku: pr.p.sku };
+    for (const raw of parts) {
+      const s = phPlain(raw), x = /^(gia von|von|gia ban|gia|so luong|sl)(?: ?: ?| |(?=\d))(.+)$/.exec(s);
+      const k = !x ? "qty" : /von/.test(x[1]) ? "cost" : /^gia/.test(x[1]) ? "price" : "qty", v = x ? x[2] : s;
+      if (it[k] !== undefined) return { bad: t("phieu.bad.twice", { part: raw }) };
+      if (!x && !/^\d/.test(s)) return { bad: t("phieu.bad.part", { part: raw }) };
+      if (!x && phMoney(s, unit).v !== undefined && !/^\d+$/.test(s)) return { bad: t("phieu.bad.whatMoney", { part: raw }) };
+      const r = k === "qty" ? phQty(v, unit) : phMoney(v, unit);
+      if (r.bad) return { bad: `“${raw}”: ${r.bad}` };
+      it[k] = r.v;
+    }
+    if (it.qty === undefined) return { bad: t("phieu.bad.noQty") };
+    if (items.some(y => y.sku === it.sku)) return { bad: t("phieu.bad.sameProduct") };
+    return { it };
+  }
+  // Tên mục (không dấu) → mục. Mục khác, app không hiểu thì hiện nguyên dòng.
+  const PH_KEYS = { customer: ["khach", "khach hang", "ten khach", "ma khach"], phone: ["sdt", "so dien thoai", "dien thoai"], line: ["hang", "san pham", "mat hang"],
+    deliver: ["giao", "giao hang", "ngay giao"], place: ["noi giao", "diem giao", "dia chi giao"], ship: ["cuoc", "ship", "phi ship"], discount: ["chiet khau", "giam gia"], rate: ["thu them"],
+    note: ["ghi chu"], due: ["han tra"], total: ["tong", "tong tien", "tong cong"], paid: ["tra ngay", "da tra", "khach tra", "da thu", "tien thu", "thu tien", "dat coc", "coc", "thanh toan"] };
+  const PH_ORDER = ["deliver", "place", "ship", "discount", "rate", "due", "total"];
+  // Đọc cả phiếu, chưa đổi gì ở đơn. Trả { stop } khi không dùng được, còn lại là những gì đọc chắc và danh sách chỗ chưa điền.
+  function readPhieu(text) {
+    const r = { items: [], issues: [], notes: [], info: [], seen: new Set() }, clues = [], cusLines = [], one = {};
+    const bad = (line, why, kind) => r.issues.push({ line, why, kind });
+    let heads = 0;
+    const lines = text.normalize("NFC").replace(/[\u200b-\u200d\u2060\ufeff]/g, "").replace(/[\u00a0\u202f\u2009]/g, " ").split(/\r\n?|\n/)
+      .map(x => x.replace(/\*\*/g, "").replace(/^\s*[-•*]\s+/, "").trim()).filter(x => /[\p{L}\p{N}]/u.test(x));
+    for (const line of lines) {
+      if (/^phieu (don|don hang|nhap don)( hh86)?$/.test(phPlain(line).replace(/[^a-z0-9 ]/g, "").trim())) { heads++; continue; }
+      const m = /^([^:：]{1,40})[:：](.*)$/.exec(line), k = m && Object.keys(PH_KEYS).find(x => PH_KEYS[x].includes(phPlain(m[1]))), v = m ? m[2].trim() : "";
+      if (!k) { bad(line, t("phieu.bad.unknown")); continue; }
+      if (!v) continue;   // để trống: coi như không ghi
+      r.seen.add(k);
+      if (k === "customer" || k === "phone") { if (cusLines.some(x => x.k === k)) return { stop: t("phieu.stop.two") }; cusLines.push({ k, line }); clues.push(...v.split("|").map(x => x.trim()).filter(Boolean)); }
+      else if (k === "line") { const x = phLine(v, r.items); if (x.bad) bad(line, x.bad); else r.items.push(Object.assign(x.it, { line })); }
+      else if (k === "note") r.notes.push(v);
+      else if (k === "paid") bad(line, t("phieu.bad.paid"));
+      else (one[k] = one[k] || []).push({ line, v });
+    }
+    if (heads > 1) return { stop: t("phieu.stop.two") };
+    if (!r.seen.has("line")) return { stop: t("phieu.stop.noLine") };
+    if (clues.length) { const x = phCustomer(clues); if (x.bad) bad(cusLines.map(y => y.line).join(" · "), x.bad, "customer"); else { r.customerId = x.c.id; if (x.note) r.info.push(x.note); } }
+    else bad("", t("phieu.bad.noCustomer"), "customer");
+    for (const k of PH_ORDER) {
+      const xs = one[k]; if (!xs) continue;
+      if (xs.length > 1) { bad(xs.map(x => x.line).join(" · "), t(k === "deliver" ? "phieu.bad.deliver" : "phieu.bad.dup")); continue; }
+      const { line, v } = xs[0], s = phPlain(v), fail = why => bad(line, why);
+      if (k === "deliver") {
+        if (/^(giao |da giao )?(ngay|luon)$/.test(s) && !/ngày/i.test(v)) r.now = true;
+        else { const d = phDate(v); if (d) { r.date = d; if (d < D.today) r.info.push(t("phieu.past", { date: fmtDate(d) })); } else fail(t("phieu.bad.deliver")); }
+      } else if (k === "place") r.place = v;
+      else if (k === "ship") {
+        const x = /^(khach hang|khach|hh86|shop|cua hang|chua ro)(?: chiu| tra)?(?: ?[|,:] ?| |$)(.*)$/.exec(s);
+        if (!x) { fail(t("phieu.bad.ship")); continue; }
+        r.payer = /^khach/.test(x[1]) ? "customer" : x[1] === "chua ro" ? "unknown" : "shop";
+        if (!x[2]) continue;
+        const y = r.payer === "shop" ? phMoney(x[2]) : { bad: t("phieu.bad.shipNoBox") };
+        if (y.bad) bad(line, r.payer === "shop" ? t("phieu.bad.shipCost") + " " + y.bad : y.bad); else r.shipCost = y.v;
+      } else if (k === "discount") {
+        const y = s === "khong" ? { v: 0 } : phMoney(v);
+        if (y.bad) fail(y.bad); else if (y.v && !canDiscount()) fail(t("phieu.bad.role")); else r.discount = y.v;
+      } else if (k === "rate") {
+        const y = /^(\d{1,3})(?:[.,](\d{1,2}))? ?%$/.exec(s), bp = s === "khong" ? 0 : y ? Number(y[1]) * 100 + Number((y[2] || "").padEnd(2, "0")) : null;
+        if (bp === null || bp > 10000) fail(t("phieu.bad.rate")); else r.bp = bp;
+      } else if (k === "due") { const d = phDate(v); if (d) r.due = d; else fail(t("phieu.bad.due")); }
+      else { const y = phMoney(v); if (y.bad) fail(y.bad); else r.total = y.v; }
+    }
+    if (!isOwner() && r.items.some(x => x.cost !== undefined)) { r.items.forEach(x => { if (x.cost !== undefined) { bad(x.line, t("phieu.bad.costRole")); delete x.cost; } }); }
+    return r;
+  }
+  // Đơn đang nhập dở: có khách, có hàng, hoặc đã sửa ô nào khác lúc mở đơn mới.
+  function orderDirty(o) {
+    return !!o && (!!o.customerId || o.lines.length > 0 || !o.delivered || o.paidNow || !!o.deliveryPlace || o.shippingPayer !== "unknown" || !!o.discount || o.rateOverrideBp !== null || o.expenses.length > 0
+      || !!$("exp-amount").value || !!$("exp-note").value.trim() || !!heldText(o, "order-discount"));
+  }
+  function openPhieu() {
+    if (ph.o !== state.order) $("phieu-text").value = "";   // phiếu lần trước đã lưu hoặc đã sang đơn khác
+    ph.o = state.order;
+    phieuAsk(false); $("phieu-error").hidden = true;
+    $("phieu").hidden = false; $("phieu-text").focus();
+  }
+  function phieuAsk(on) { $("phieu-ask").hidden = !on; $("phieu-fill").hidden = on; if (on) $("phieu-yes").focus(); }
+  function phieuStop(html) { phieuAsk(false); $("phieu-error").innerHTML = html; $("phieu-error").hidden = false; }
+  const phIssueHtml = x => `<li>${x.line ? `<b>${esc(x.line)}</b><br>` : ""}${esc(x.why)}</li>`;
+  function fillPhieu(sure) {
+    if (!D || $("phieu").hidden) return;
+    if (state.busy) return phieuStop(esc(t("phieu.stop.busy")));
+    const text = $("phieu-text").value;
+    $("phieu-error").hidden = true;
+    if (!text.trim()) return phieuStop(esc(t("phieu.stop.empty")));
+    if (text.length > 20000) return phieuStop(esc(t("phieu.stop.long")));
+    const r = readPhieu(text);
+    if (r.stop) return phieuStop(esc(r.stop));
+    if (!r.items.length) return phieuStop(`${esc(t("phieu.stop.noGood"))}<ul>${r.issues.map(phIssueHtml).join("")}</ul>`);
+    const old = state.order;
+    if (sure !== true && orderDirty(old)) return phieuAsk(true);
+    // Đơn cũ đã gửi dở (khóa nút Lưu): lời báo của nó không được mất khi sang đơn mới.
+    if (old && old.lockBy) { const x = old.lockBy; if (ended(x.w, "unknown")) tellLate(x.cid, x.text, x.name, x.w); $("save-error").prepend(t("order.earlierSave", { name: x.name }) + " "); }
+    else $("save-error").hidden = true;
+    newOrder(r.customerId || null);
+    markOrderStart();
+    const o = state.order, c = findCustomer(o.customerId);
+    if (r.date) { o.delivered = false; o.deliveryDate = r.date; }
+    if (r.place !== undefined) o.deliveryPlace = r.place;
+    if (r.payer) o.shippingPayer = r.payer;
+    if (r.shipCost !== undefined) o.shippingCost = r.shipCost;
+    if (r.discount !== undefined) o.discount = r.discount;
+    if (r.bp !== undefined) o.rateOverrideBp = r.bp;
+    r.items.forEach(x => {
+      const l = Object.assign({ sku: x.sku, qty: x.qty }, L.priceFor(D, c, x.sku), isOwner() ? Object.assign(L.costFor(D, c, x.sku), { costTouched: false }) : {});
+      phieuLine(l, x, !!c);
+      o.lines.push(l);
+    });
+    o.phieu = { items: r.items, place: r.place, bp: r.bp, due: r.due, total: r.total, issues: r.issues, notes: r.notes, info: r.info,
+      missing: ["deliver", "place", "ship", "discount", "rate"].filter(k => !r.seen.has(k) && !(k === "discount" && !canDiscount())) };
+    ph.o = o;
+    $("phieu").hidden = true; phieuAsk(false);
+    renderOrder();
+    window.scrollTo(0, 0); $("phieu-result").focus({ preventScroll: true });
+  }
+  // Giá, giá vốn ghi trong phiếu: như gõ vào ô. Trùng số app tự điền thì để nguyên nguồn giá của app (chưa có khách thì chưa biết, giữ số của phiếu).
+  function phieuLine(l, x, known) {
+    if (x.price !== undefined && (!known || l.price !== x.price || l.source === "none")) { l.price = x.price; l.source = "manual"; }
+    if (x.cost !== undefined && isOwner() && (!known || l.cost !== x.cost)) { l.cost = x.cost; l.costTouched = true; }
+  }
+  // Chọn hay đổi khách sau khi dán: app điền lại theo khách mới, nhưng số ghi trong phiếu (chủ chưa sửa tay) vẫn theo phiếu.
+  function phieuKeep(o) {
+    const p = o.phieu; if (!p) return () => {};
+    const place = p.place !== undefined && o.deliveryPlace === p.place, rate = p.bp !== undefined && o.rateOverrideBp === p.bp;
+    const ls = o.lines.map(l => { const x = p.items.find(y => y.sku === l.sku); return x && [l, { price: l.price === x.price ? x.price : undefined, cost: l.cost === x.cost ? x.cost : undefined }]; }).filter(Boolean);
+    return () => { if (place) o.deliveryPlace = p.place; if (rate) o.rateOverrideBp = p.bp; ls.forEach(([l, x]) => phieuLine(l, x, true)); };
+  }
+  // Kết quả dán phiếu, ở đầu màn Nhập đơn tới khi bấm ẩn, lưu xong hoặc sang đơn khác. Hạn trả, tổng tiền so với số app đang tính lúc này.
+  function renderPhieu(tt) {
+    const box = $("phieu-result"), o = state.order, p = o && o.phieu;
+    let html = "", left = 0;
+    if (p && !p.hidden) {
+      const issues = p.issues.filter(x => !(x.kind === "customer" && o.customerId)), cmp = [];
+      if (p.due && o.customerId) cmp.push([p.due === tt.due, t("phieu.due"), fmtDate(p.due), tt.due ? fmtDate(tt.due) : t("common.na")]);
+      if (p.total !== undefined) cmp.push([p.total === tt.total, t("phieu.total"), money(p.total), money(tt.total)]);
+      const off = cmp.filter(x => !x[0]), same = cmp.filter(x => x[0]);
+      const free = o.customerId ? o.lines.filter(l => l.qty > 0 && l.source === "none").map(l => productOf(l.sku).name) : [];   // phiếu không ghi giá, app cũng chưa có
+      left = issues.length + off.length + free.length;
+      html = `<p><b>${esc(t("phieu.done", { n: p.items.length }))}</b> ${esc(t("phieu.check"))}</p>
+        ${issues.length ? `<p><b>${esc(t("phieu.left", { n: issues.length }))}</b></p><ul class="ph-bad">${issues.map(phIssueHtml).join("")}</ul>` : ""}
+        ${issues.some(x => x.kind === "customer") ? `<button type="button" class="secondary" data-ph="pick">${t("order.pickCustomer")}</button>` : ""}
+        ${free.length ? `<p class="ph-off">${esc(t("phieu.noPrice", { names: free.join("; ") }))}</p>` : ""}
+        ${off.map(x => `<p class="ph-off">${esc(t("phieu.off", { what: x[1], a: x[2], b: x[3] }))}</p>`).join("")}
+        ${p.due && !o.customerId ? `<p class="small">${esc(t("phieu.dueWait", { date: fmtDate(p.due) }))}</p>` : ""}
+        ${same.length ? `<p class="small">${esc(t("phieu.same", { what: same.map(x => `${x[1]} ${x[2]}`).join(", ") }))}</p>` : ""}
+        ${p.info.map(x => `<p class="small">${esc(x)}</p>`).join("")}
+        ${p.notes.length ? `<p class="small">${esc(t("phieu.note", { note: p.notes.join(" / ") }))}</p>` : ""}
+        ${p.missing.length ? `<p class="small">${esc(t("phieu.missing", { what: p.missing.map(k => t("phieu.m." + k)).join(", ") }))}</p>` : ""}
+        <button type="button" class="link" data-ph="hide">${t("phieu.hide")}</button>`;
+    }
+    box.className = left ? "warning" : "notice"; box.hidden = !html;
+    if (ph.html !== html) { ph.html = html; box.innerHTML = html; }   // số không đổi thì không vẽ lại (giữ con trỏ, máy đọc màn hình không đọc lặp)
+    $("phieu-left").hidden = !left;
+    $("phieu-left").firstElementChild.textContent = left ? t("phieu.leftBar", { n: left }) : "";
+  }
+
   function newOrderProfit(o, tt) {
     const items = o.lines.filter(l => l.qty > 0).map(l => ({ qty: l.qty, unit: productOf(l.sku).unit, amount: L.lineAmount(l.qty, l.price),
       cost: l.cost === undefined ? null : l.cost }));
@@ -4683,8 +4929,8 @@
   }
   function showPickerList() { $("picker-main").hidden = false; $("new-customer").hidden = true; }
   function selectCustomerForOrder(id) {
-    const prev = state.order.customerId; state.order.customerId = id;
-    applyCustomerToOrder(prev);
+    const prev = state.order.customerId, keep = phieuKeep(state.order); state.order.customerId = id;
+    applyCustomerToOrder(prev); keep();
     $("picker").hidden = true;
     showPickerList();
     renderOrder();
@@ -4932,6 +5178,7 @@
         : (created ? t("order.partialNo", { no: created.order_no }) + " " : "") + stepsErrorText(done, er) + (created ? " " + t("order.partialDraft") : "")
           + (partial ? " " + t("order.partialLocked") : "");
       const other = state.order !== live;
+      if (partial) live.lockBy = { w: lan, text, cid: c.id, name: c.name };   // sang đơn khác bằng Dán phiếu: lời báo này lên thanh
       // Không còn đứng trước đơn này (đơn khác, màn khác, có ô hoặc hồ sơ che): báo thêm trên thanh, ghi tên khách.
       if (other || state.screen !== "order" || boxOpen() || !$("sheet").hidden) { if (ended(lan, partial ? "unknown" : st)) tellLate(c.id, text, c.name, lan); }
       if (other && !partial) return;   // lần lưu trước hỏng hẳn (chưa ghi gì) và người dùng đã sang đơn khác: màn Nhập đơn không có gì để báo
@@ -5901,8 +6148,8 @@
     arrange("screen-customers", wide, (home, box) => [home[0], box("cu-tools", home.slice(1, 4)), ...home.slice(4)]);
     // Nhập đơn: soạn đơn bên trái; đã giao / đã trả, tổng tiền, lời báo lỗi và nút Lưu bên phải.
     arrange("screen-order", wide, (home, box) => {
-      const [title, customer, products, lines, delivery, discount, expense, surcharge, ...side] = home;
-      return [title, box("or-main", [customer, products, lines, box("or-extra", [delivery, discount, surcharge]), expense]), box("or-side", side)];
+      const [title, phieu, customer, products, lines, delivery, discount, expense, surcharge, ...side] = home;
+      return [title, box("or-main", [phieu, customer, products, lines, box("or-extra", [delivery, discount, surcharge]), expense]), box("or-side", side)];
     });
   }
   // Kéo cửa sổ qua mốc 1200px: xếp lại khối, vẽ lại các danh sách có dạng riêng cho máy tính.
@@ -5925,6 +6172,18 @@
     if (wideMq && wideMq.addEventListener) wideMq.addEventListener("change", onWideChange);
     $("login-form").addEventListener("submit", submitLogin);
     $("order-find").addEventListener("click", openOrderSearch);
+    $("order-phieu").addEventListener("click", openPhieu);
+    $("phieu-fill").addEventListener("click", () => fillPhieu());
+    $("phieu-yes").addEventListener("click", () => fillPhieu(true));
+    $("phieu-no").addEventListener("click", () => { phieuAsk(false); $("phieu").hidden = true; });
+    $("phieu-text").addEventListener("input", () => { phieuAsk(false); $("phieu-error").hidden = true; });
+    $("phieu").addEventListener("click", e => { if (e.target === $("phieu") || e.target.closest("[data-ph-close]")) $("phieu").hidden = true; });
+    $("phieu-result").addEventListener("click", e => {
+      const b = e.target.closest("[data-ph]"); if (!b) return;
+      if (b.dataset.ph === "pick") return openPicker();
+      state.order.phieu.hidden = true; renderTotals();
+    });
+    $("phieu-left").addEventListener("click", () => { window.scrollTo(0, 0); $("phieu-result").focus({ preventScroll: true }); });
     $("logout").addEventListener("click", logout);
     document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => show(b.dataset.screen)));
     $("search").addEventListener("input", e => { state.search = e.target.value; renderCustomers(); });
