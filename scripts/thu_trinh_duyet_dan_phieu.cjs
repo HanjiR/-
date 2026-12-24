@@ -20,6 +20,18 @@ async function dan(pg, chuPhieu, thay = true) {
 const dong = pg => pg.$$eval("#order-lines > .line", xs => xs.map(x => [x.querySelector(".line-head span").innerText, x.querySelector("[data-qty]").value, x.querySelector("[data-price]").value, (x.querySelector("[data-cost]") || { value: "" }).value]));
 const dongPhieu = hang => `Khách: KH-0001\n${hang}`;
 
+// Giá riêng để thấy rõ khi đổi khách: SP01 của KH-0001 giá 100.000, giá vốn riêng 60.000; của KH-0002 giá đã hứa 130.000 trùng giá nhóm, giá vốn 80.000.
+const giaRieng = T => { T.product_costs.find(x => x.sku === "SP01").cost = 80000; T.group_prices.forEach(x => { if (x.sku === "SP01" && x.group_code === "NH") x.price = 130000; }); T.promises = [{ id: "h1", customer_id: "c1", sku: "SP01", kind: "price", promised_price: 100000, promised_on: "2026-12-01", status: "open", created_at: "2026-12-01T01:00:00Z" }, { id: "h2", customer_id: "c2", sku: "SP01", kind: "price", promised_price: 130000, promised_on: "2026-12-01", status: "open", created_at: "2026-12-01T01:00:00Z" }];
+  const d = T.order_lines.find(x => x.order_id === "o0_0"); T.order_lines.forEach(x => { if (x.order_id.startsWith("o0_")) x.sku = x.sku === "SP01" ? "SP02" : x.sku; }); d.sku = "SP01"; Object.assign(T.order_line_costs.find(x => x.order_line_id === d.id), { sku: "SP01", unit_cost: 60000, source: "manual", kind: "manual" }); };
+// Máy chủ giả trả đủ kết quả lưu đơn; von: giá vốn máy chủ tự điền.
+const mayLuu = () => { let dongGui = []; const von = { SP01: 80000, SP03: 135000 }; return { von, nut: async (bang, pt, than, q) => { const x = than ? [].concat(typeof than === "string" ? JSON.parse(than) : than) : [];
+  if (bang === "product_costs" && pt === "POST") return { status: 201, json: [{ id: 99 }] };
+  if (bang === "orders" && pt !== "GET") return { status: pt === "POST" ? 201 : 200, json: { order_no: 999, grand_total: 100000 } };
+  if (bang === "order_line_costs" && pt === "GET" && q.get("order_line_id")) return { status: 200, json: dongGui.map((r, i) => ({ id: i + 1, order_line_id: r.id, unit_cost: von[r.sku], note: null })) };
+  if (pt === "POST" && ["order_lines", "order_line_costs"].includes(bang)) { if (bang === "order_lines") dongGui = x; return { status: 201, json: x.map((r, i) => ({ id: r.id || i + 9 })) }; } return null; } }; };
+const sach = gui => gui.filter(x => x[1] !== "GET").map(x => JSON.stringify(x).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "ID").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "GIO"));
+const doiKhach = async (pg, id) => { await pg.click("#pick-customer"); await pg.click(`[data-pick="${id}"]`); await pg.waitForTimeout(80); };
+
 (async () => {
   const may = M.taoMay(); await new Promise(r => may.listen(PORT, r)); const browser = await chromium.launch(), viec = [];
   const thu = (ten, f) => viec.push([ten, f]);
@@ -117,6 +129,18 @@ const dongPhieu = hang => `Khách: KH-0001\n${hang}`;
   thu("Vai kế toán", async () => {
     const pg = await moNhap(browser, 1440, 900, { role: "accountant" }); await dan(pg, dongPhieu("Hàng: SP01 | 1 kg | vốn 100k\nChiết khấu: 10k")); const k = await chu(pg, "#phieu-result"); ok("kế toán: giá vốn, chiết khấu không điền, nói rõ", /Chỉ chủ điền được giá vốn/.test(k) && /không có ô chiết khấu/.test(k) && (await dong(pg)).length === 1, k); await pg.close();
   });
+  thu("L1 giá đi theo chính dòng", async () => {   // Codex 5c95a8b..438455e lỗi 1: xóa dòng rồi thêm lại bằng tay là dòng mới, không dính số của phiếu
+    const pg = await moNhap(browser, 1440, 900, { truoc: giaRieng }), them = async sku => { await pg.click(`[data-sku="${sku}"]`); await pg.waitForTimeout(50); };
+    await dan(pg, "Khách: KH-0001\nHàng: SP01 | 1 kg | giá 100k | vốn 60k"); await pg.click('[data-remove="0"]'); await them("SP01"); await doiKhach(pg, "c2"); let d = await dong(pg); ok("L1: xóa dòng, thêm lại bằng tay, đổi khách: giá và giá vốn theo khách mới", d[0][2] === "130000" && d[0][3] === "80000", d);
+    await dan(pg, "Khách: KH-0001\nHàng: SP01 | 1 kg | giá 111k"); await doiKhach(pg, "c2"); d = await dong(pg); ok("L1: dòng của phiếu còn nguyên thì vẫn giữ giá phiếu khi đổi khách", d[0][2] === "111000", d);
+    await pg.fill('[data-price="0"]', "125000"); await pg.keyboard.press("Tab"); await pg.waitForTimeout(50); await doiKhach(pg, "c1"); d = await dong(pg); ok("L1: chủ đã sửa tay ô giá thì giữ số chủ sửa, không quay về giá phiếu", d[0][2] === "125000", d);
+    await dan(pg, "Khách: KH-0001\nHàng: SP01 | 1 kg\nNơi giao: Kho phiếu\nThu thêm: 1%"); await pg.fill("#delivery-place", "Chủ gõ"); await pg.fill("#delivery-place", "Kho phiếu"); await pg.fill("#surcharge-rate", "2"); await doiKhach(pg, "c2"); ok("L1: chủ đã sửa tay nơi giao, thu thêm thì đổi khách như đơn thường", await so(pg, "#delivery-place") === "Địa chỉ mẫu số 2" && await so(pg, "#surcharge-rate") === "4.5", [await so(pg, "#delivery-place"), await so(pg, "#surcharge-rate")]); await pg.close();
+  });
+  // Lỗi 7 và bài thử chung: cùng nội dung, phiếu có sẵn khách hay chọn khách sau khi dán thì lệnh lưu giống hệt nhau.
+  const luuPhieu = async (khach, sau, than) => { const pg = await moNhap(browser, 1440, 900, Object.assign({ truoc: giaRieng }, mayLuu())); await dan(pg, (sau ? "" : `Khách: ${khach[1]}\n`) + than); if (sau) await doiKhach(pg, khach[0]); await pg.click("#save-order"); await pg.waitForSelector("#saved:not([hidden])"); const r = sach(pg.gui); await pg.close(); return r; };
+  const HAI = [["giá trùng giá đã hứa", ["c2", "KH-0002"], "Hàng: SP01 | 10 kg | giá 130k", /"price_source":"promised"/], ["giá trùng giá nhóm", ["c3", "KH-0003"], "Hàng: SP01 | 10 kg | giá 380k", /"price_source":"group"/], ["giá khác", ["c2", "KH-0002"], "Hàng: SP01 | 10 kg | giá 131k", /"price_source":"manual"/], ["không ghi giá", ["c1", "KH-0001"], "Hàng: SP01 | 1 kg\nHàng: SP03 | 2 kg", null],
+    ["giá vốn trùng số app", ["c2", "KH-0002"], "Hàng: SP01 | 10 kg | giá 130k | vốn 80k", null], ["giá vốn trùng giá vốn riêng", ["c1", "KH-0001"], "Hàng: SP01 | 1 kg | vốn 60k", null], ["giá vốn khác", ["c1", "KH-0001"], "Hàng: SP01 | 1 kg | vốn 61k", /"unit_cost":61000/], ["đủ mục", ["c1", "KH-0001"], "Hàng: SP01 | 1,5 kg | giá 100k | vốn 60k\nHàng: SP03 | 2 kg\nGiao: ngay\nNơi giao: Kho 9\nCước: HH86 chịu 50k\nChiết khấu: 10k\nThu thêm: 3%", null]];
+  for (const [ten, khach, than, mau] of HAI) thu("L7 hai đường " + ten, async () => { const [a, b] = await Promise.all([luuPhieu(khach, false, than), luuPhieu(khach, true, than)]); ok(`L7 ${ten}: khách có sẵn hay chọn sau, lệnh lưu giống hệt`, a.length >= 2 && JSON.stringify(a) === JSON.stringify(b) && (!mau || mau.test(a.join())), [a, b]); });
   const chay = viec.slice(), CHI = process.env.HH86_MUC;
   await Promise.all([0, 1, 2].map(async () => { for (let v; (v = chay.shift());) { if (CHI && !v[0].includes(CHI)) continue; try { await v[1](); } catch (e) { ok(v[0] + ": chạy hết bài", false, String(e.message).slice(0, 300)); } } }));
   await browser.close(); may.close();

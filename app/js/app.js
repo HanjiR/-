@@ -4847,28 +4847,30 @@
     if (r.discount !== undefined) o.discount = r.discount;
     if (r.bp !== undefined) o.rateOverrideBp = r.bp;
     r.items.forEach(x => {
-      const l = Object.assign({ sku: x.sku, qty: x.qty }, L.priceFor(D, c, x.sku), isOwner() ? Object.assign(L.costFor(D, c, x.sku), { costTouched: false }) : {});
-      phieuLine(l, x, !!c);
+      const l = Object.assign({ sku: x.sku, qty: x.qty, phPrice: x.price }, L.priceFor(D, c, x.sku), isOwner() ? Object.assign(L.costFor(D, c, x.sku), { costTouched: false }) : {});
+      phieuPrice(l, c);
+      if (x.cost !== undefined && isOwner() && (!c || l.cost !== x.cost)) { l.cost = x.cost; l.costTouched = true; }
       o.lines.push(l);
     });
-    o.phieu = { items: r.items, place: r.place, bp: r.bp, due: r.due, total: r.total, issues: r.issues, notes: r.notes, info: r.info,
+    o.phieu = { n: r.items.length, place: r.place, bp: r.bp, due: r.due, total: r.total, issues: r.issues, notes: r.notes, info: r.info,
       missing: ["deliver", "place", "ship", "discount", "rate"].filter(k => !r.seen.has(k) && !(k === "discount" && !canDiscount())) };
     ph.o = o;
     $("phieu").hidden = true; phieuAsk(false);
     renderOrder();
     window.scrollTo(0, 0); $("phieu-result").focus({ preventScroll: true });
   }
-  // Giá, giá vốn ghi trong phiếu: như gõ vào ô. Trùng số app tự điền thì để nguyên nguồn giá của app (chưa có khách thì chưa biết, giữ số của phiếu).
-  function phieuLine(l, x, known) {
-    if (x.price !== undefined && (!known || l.price !== x.price || l.source === "none")) { l.price = x.price; l.source = "manual"; }
-    if (x.cost !== undefined && isOwner() && (!known || l.cost !== x.cost)) { l.cost = x.cost; l.costTouched = true; }
+  // l.phPrice: giá bán phiếu ghi cho CHÍNH dòng này (nằm trên dòng; xóa dòng thì hết, chủ sửa tay ô giá thì bỏ). Trùng giá app tự điền cho khách thì lấy
+  // nguồn giá của app, khác thì là giá gõ tay; chọn khách trước hay sau khi dán đều ra như nhau (Codex 5c95a8b..438455e lỗi 1, 7).
+  function phieuPrice(l, c) {
+    if (l.phPrice === undefined) return;
+    const auto = L.priceFor(D, c, l.sku);
+    Object.assign(l, auto.source !== "none" && auto.price === l.phPrice ? auto : { price: l.phPrice, source: "manual" });
   }
   // Chọn hay đổi khách sau khi dán: app điền lại theo khách mới, nhưng số ghi trong phiếu (chủ chưa sửa tay) vẫn theo phiếu.
   function phieuKeep(o) {
     const p = o.phieu; if (!p) return () => {};
     const place = p.place !== undefined && o.deliveryPlace === p.place, rate = p.bp !== undefined && o.rateOverrideBp === p.bp;
-    const ls = o.lines.map(l => { const x = p.items.find(y => y.sku === l.sku); return x && [l, { price: l.price === x.price ? x.price : undefined, cost: l.cost === x.cost ? x.cost : undefined }]; }).filter(Boolean);
-    return () => { if (place) o.deliveryPlace = p.place; if (rate) o.rateOverrideBp = p.bp; ls.forEach(([l, x]) => phieuLine(l, x, true)); };
+    return () => { if (place) o.deliveryPlace = p.place; if (rate) o.rateOverrideBp = p.bp; o.lines.forEach(l => phieuPrice(l, findCustomer(o.customerId))); };
   }
   // Kết quả dán phiếu, ở đầu màn Nhập đơn tới khi bấm ẩn, lưu xong hoặc sang đơn khác. Hạn trả, tổng tiền so với số app đang tính lúc này.
   function renderPhieu(tt) {
@@ -4881,7 +4883,7 @@
       const off = cmp.filter(x => !x[0]), same = cmp.filter(x => x[0]);
       const free = o.customerId ? o.lines.filter(l => l.qty > 0 && l.source === "none").map(l => productOf(l.sku).name) : [];   // phiếu không ghi giá, app cũng chưa có
       left = issues.length + off.length + free.length;
-      html = `<p><b>${esc(t("phieu.done", { n: p.items.length }))}</b> ${esc(t("phieu.check"))}</p>
+      html = `<p><b>${esc(t("phieu.done", { n: p.n }))}</b> ${esc(t("phieu.check"))}</p>
         ${issues.length ? `<p><b>${esc(t("phieu.left", { n: issues.length }))}</b></p><ul class="ph-bad">${issues.map(phIssueHtml).join("")}</ul>` : ""}
         ${issues.some(x => x.kind === "customer") ? `<button type="button" class="secondary" data-ph="pick">${t("order.pickCustomer")}</button>` : ""}
         ${free.length ? `<p class="ph-off">${esc(t("phieu.noPrice", { names: free.join("; ") }))}</p>` : ""}
@@ -6562,7 +6564,7 @@
         const l = o.lines[+e.target.dataset.qty];
         l.qty = qtyIn(l.sku, e.target.value);   // tính theo miếng thì không có số lẻ (làm tròn một lần)
       }
-      if (e.target.dataset.price !== undefined && !moneyBad(e.target)) { const l = o.lines[+e.target.dataset.price]; l.price = Math.max(0, Math.round(Number(e.target.value) || 0)); l.source = "manual"; }
+      if (e.target.dataset.price !== undefined && !moneyBad(e.target)) { const l = o.lines[+e.target.dataset.price]; l.price = Math.max(0, Math.round(Number(e.target.value) || 0)); l.source = "manual"; delete l.phPrice; }
       if (e.target.dataset.cost !== undefined && !moneyBad(e.target)) {
         const l = o.lines[+e.target.dataset.cost], v = e.target.value.trim();
         l.cost = v === "" ? null : Math.max(0, Math.round(Number(v) || 0));
@@ -6584,7 +6586,7 @@
       if (x.value !== v) { x.defaultValue = v; x.value = v; }
     });
     $("delivery-date").addEventListener("change", e => { state.order.deliveryDate = e.target.value; renderTotals(); });
-    $("delivery-place").addEventListener("input", e => { state.order.deliveryPlace = e.target.value; });
+    $("delivery-place").addEventListener("input", e => { state.order.deliveryPlace = e.target.value; if (state.order.phieu) delete state.order.phieu.place; });
     $("shipping-payer").addEventListener("change", e => {
       state.order.shippingPayer = e.target.value;
       if (e.target.value !== "shop") { state.order.shippingCost = null; moneyHold(state.order, "shipping-cost", ""); $("shipping-cost").value = ""; }
@@ -6596,6 +6598,7 @@
       if (isOwner()) renderTotals();
     });
     $("surcharge-rate").addEventListener("input", e => {
+      if (state.order.phieu) delete state.order.phieu.bp;   // chủ sửa tay: thôi theo phiếu
       state.order.rateOverrideBp = e.target.value === "" ? null : Math.max(0, Math.min(10000, L.percentToBp(e.target.value)));
       renderTotals();
     });
