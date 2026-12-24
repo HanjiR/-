@@ -26,7 +26,7 @@
 - `tests/kho_don_kiem_thu.sql`: kho bước 2 (22/12/2026): từng dòng của bảng mục 1 trong `docs/kho-thanh-pham.md`, đơn cũ, giao thẳng từ xưởng, sửa đơn sau khi đếm, câu hỏi hàng về kho, quyền (250 mục).
 - `tests/gia_thuc_sua_ghi_sai_kiem_thu.sql`: giá thực khi Sửa ghi sai (24/12/2026, cách 1): thêm rồi bớt về đúng số cũ, chuyển kg giữa hai dòng không đổi tiền, duyệt muộn, dòng lệch từ trước, 60 đơn tự sinh (56 mục). Không cần phần kho.
 - `tests/ncc_kiem_thu.sql`: công nợ nhà cung cấp N1, N2 và tiền tuần N3 (22/12/2026), 209 mục. Màn hình (app thật, hàm SQL thật trên cụm tạm): `bash scripts/thu_trinh_duyet_ncc.sh`, 162 mục. Hai người cùng ghi: `tests/kho/chay.sh`; chuỗi ngẫu nhiên so với mô hình nợ độc lập: `HH86_NN_KHO=1 bash supabase/tests/ngau_nhien/chay.sh`.
-- `tests/kho_xem_kiem_thu.sql`: hai hàm đọc của màn Kho (24/12/2026), 37 mục. Màn hình (app thật, hàm SQL thật trên cụm tạm): `bash scripts/thu_trinh_duyet_kho.sh`, 176 mục. Bản bấm thử: `node scripts/thu_trinh_duyet_kho_bam_thu.cjs`, 19 mục.
+- `tests/kho_xem_kiem_thu.sql`: hai hàm đọc của màn Kho (24/12/2026), 48 mục. Màn hình (app thật, hàm SQL thật trên cụm tạm): `bash scripts/thu_trinh_duyet_kho.sh`, 228 mục. Bản bấm thử: `node scripts/thu_trinh_duyet_kho_bam_thu.cjs`, 19 mục.
 - `tests/kho/chay.sh`: kho trên cụm tạm: phần tiền không đổi, hai người ghi hoặc cùng giao, chuỗi ngẫu nhiên, đo thời gian bấm Đã giao, sao lưu rồi khôi phục.
 - `HH86_NN_KHO=1 bash tests/ngau_nhien/chay.sh 25 4 1`: cùng một chuỗi việc trên hai cơ sở dữ liệu tạm, một có kho, một không: nợ, thu, lãi, phiếu phải giống từng đồng; số kho so với mô hình riêng (`ngau_nhien/kho_doi.cjs`).
 - `tests/phan1_kiem_thu.sql`: bộ kiểm thử bảng lần liên hệ và quyền của từng vai trò (chủ, kế toán, bán hàng A/B, marketing, chưa đăng nhập). Cả hai bộ thử chạy trong một giao dịch rồi `ROLLBACK` ở cuối, nên không để lại dữ liệu. Chỉ chạy trên cơ sở dữ liệu thử có dữ liệu giả.
@@ -74,6 +74,7 @@
 | `20261224100000_mau_khach_tiem_nang.sql` | **Chưa chạy lên đâu, chờ chủ duyệt riêng.** Thêm cột `customers.lead_color` (hot_a, hot_b, kho_mua hoặc trống) để tích màu khách tiềm năng; bán hàng được sửa cột này của khách mình phụ trách, kế toán không. Dữ liệu đang có không đổi. Thử: `tests/mau_khach_tiem_nang_kiem_thu.sql`. |
 | `20261224200000_gia_thuc_sua_ghi_sai.sql` | Giá thực khi Sửa ghi sai (24/12/2026, chủ DUYỆT cách 1): giảm trừ và giá vốn đi theo từng kg, sửa lên rồi về không lệch. Không thêm bảng, không đổi dữ liệu cũ. Thử: `tests/gia_thuc_sua_ghi_sai_kiem_thu.sql`. **Chưa chạy lên bản thử, bản chính** |
 | `20261224300000_kho_xem.sql` | Kho bước 3 (24/12/2026): `hh86_kho_xem`, `hh86_kho_mo`, chỉ đọc, chủ và kế toán. Không thêm bảng, cột. |
+| `20261224400000_kho_con_ban.sql` | Kho (chủ duyệt 24/12/2026): `hh86_kho_con_ban`, chỉ đọc, cho bán hàng xem trong kho, khách đã đặt, còn bán được. Không trả giá vốn, lô, nhà cung cấp, khách. |
 | `ban-chay-thu/chep_bu_gia_von_20261206.sql` | CHỈ bản chạy thử: chép bù giá vốn cho dòng đơn cũ theo giá vốn tại ngày đặt; đơn cũ đã giao coi như đã duyệt lãi. Không chạy trên dự án chính thức. |
 
 ## Dữ liệu giả (chỉ cho project chạy thử)

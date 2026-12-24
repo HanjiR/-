@@ -7,7 +7,7 @@ Object.assign(window.HH86_MESSAGES, {
   "kho.loadFailed": "Chưa tải được kho: {reason}",
   "kho.reloadFailed": "Chưa tải lại được số mới: {reason} Số cũ đã ẩn, bấm \"Tải lại\".",
   "kho.viewOnly": "Kế toán chỉ xem. Chủ mới ghi được.",
-  "kho.salesHint": "Số đang có trong kho, chưa trừ hàng khách đã đặt mà chưa giao.",
+  "kho.salesHint": "Còn bán được = trong kho trừ hàng khách đã đặt mà chưa giao.",
   "kho.empty": "Chưa theo dõi kho sản phẩm nào. Đếm hàng xong thì bấm \"Thêm sản phẩm\".",
   "kho.emptyView": "Chưa theo dõi kho sản phẩm nào.",
   "kho.ton": "Trong kho",

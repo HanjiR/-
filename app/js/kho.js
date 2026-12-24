@@ -1,7 +1,7 @@
 // Màn Kho (bước 3, chủ DUYỆT 22/12/2026, docs/kho-thanh-pham.md mục 4). Tệp riêng để không sửa chung app.js với nhánh giao diện; app.js chỉ
-// giữ vài dòng nối và truyền vào đây các hàm dùng chung (a). Chủ xem và ghi; kế toán chỉ xem; bán hàng chỉ thấy số tồn (máy chủ cũng chặn).
+// giữ vài dòng nối và truyền vào đây các hàm dùng chung (a). Chủ xem và ghi; kế toán chỉ xem; bán hàng chỉ thấy ba con số tồn (máy chủ cũng chặn).
 //
-// Mọi số tồn do máy chủ cộng (hh86_kho_xem, hh86_kho_mo, hh86_kho_ton). Không có ô nào sửa thẳng số tồn.
+// Mọi số tồn do máy chủ cộng (hh86_kho_xem, hh86_kho_mo, hh86_kho_con_ban). Không có ô nào sửa thẳng số tồn.
 // Mỗi lần mở một ô ghi là một mã lần ghi (form.op); gửi qua pendSend như màn Nhà cung cấp: bấm Lưu hai lần chỉ có một lệnh; mất phản hồi thì ô khóa,
 // chỉ gửi lại y nguyên (cùng mã, máy chủ không ghi thêm) hoặc đóng. Cả màn chỉ có một lần ghi chờ.
 "use strict";
@@ -56,7 +56,8 @@ window.HH86Kho = function (a) {
     if (after) { k.data = null; k.ton = null; k.one = null; }
     k.loading = true; k.loadErr = ""; draw();
     try {
-      if (!a.canCost()) { const rows = await a.rpcAll("hh86_kho_ton"); if (my !== k.seq) return; k.ton = rows; }
+      if (!a.canCost()) { const rows = await a.rpcAll("hh86_kho_con_ban"); if (my !== k.seq) return;
+        k.ton = rows.map(x => ({ sku: x.sku, ton: Number(x.ton), dat: Number(x.dat), con_ban: Number(x.con_ban) })); if (!rows.every(x => x.ton !== null && x.dat !== null && x.con_ban !== null) || !k.ton.every(x => nums(x, ["ton", "dat", "con_ban"]) && r3(x.ton - x.dat) === r3(x.con_ban))) throw a.incomplete("hh86_kho_con_ban"); }
       else {
         const [d, o] = await readAll(sel); if (my !== k.seq) return;
         k.data = d; k.one = o; if (sel && !o) k.sel = null;
@@ -216,7 +217,7 @@ window.HH86Kho = function (a) {
     const p = pending(), root = $("kho-body");
     const head = `${k.notice ? `<p class="${k.warn ? "warning" : "notice"}" role="status" data-kh-notice>${esc(k.notice)}</p>` : ""}${k.loadErr ? `<p class="error small" role="alert" data-kh-loaderr>${esc(k.loadErr)}</p>` : ""}${p ? pendHtml(p) : ""}`;
     let body;
-    if (!a.canCost()) body = !k.ton ? "" : k.ton.length ? `<p class="muted small" data-kh-sales>${t("kho.salesHint")}</p><ul class="cards" data-kh-list>${k.ton.map(x => `<li class="card"><div class="card-top"><span class="card-name">${esc(a.product(x.sku).name)}</span><b class="${Number(x.ton) < 0 ? "kh-neg" : ""}" data-kh-ton>${esc(num(Number(x.ton)) + " " + a.unit(a.product(x.sku).unit))}</b></div></li>`).join("")}</ul>`
+    if (!a.canCost()) body = !k.ton ? "" : k.ton.length ? `<p class="muted small" data-kh-sales>${t("kho.salesHint")}</p><ul class="cards" data-kh-list>${k.ton.map(x => `<li class="card" data-kh-row="${esc(x.sku)}"><span class="card-name">${esc(a.product(x.sku).name)}</span>${three(x)}</li>`).join("")}</ul>`
       : `<p class="muted small" data-kh-empty>${t("kho.emptyView")}</p>`;
     else body = !k.data ? "" : k.sel ? oneHtml() : homeHtml();
     if (!k.data && !k.ton) body = k.loading ? `<p class="muted small">${t("kho.loading")}</p>` : `<button type="button" class="secondary" data-kh-reload>${t("kho.reload")}</button>`;

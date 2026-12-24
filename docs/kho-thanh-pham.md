@@ -149,5 +149,5 @@ Viết ngày 24/12/2026, chờ soát. Chưa triển khai.
 
 1. **Giao thẳng từ xưởng** (đã làm): nút trong hồ sơ đơn, cạnh Đã giao, chỉ chủ, chỉ khi đơn có sản phẩm đang theo dõi kho. Chọn dòng đi từ xưởng, nhà cung cấp, giá vốn, hạn dùng → Xem lại → Xác nhận đã giao. Đơn sang Đã giao và khách có nợ như nút Đã giao. Bấm hai lần chỉ có một lệnh; mất mạng thì ô khóa, gửi lại đúng mã cũ. Dòng bỏ chọn thì lấy hàng trong kho.
 2. **Giá vốn theo lô:** hiện trong hồ sơ đơn, cạnh giá vốn của đơn, chỉ chủ và kế toán. Chỉ hiển thị, không đổi cách tính lãi.
-3. **Bán hàng** xem thêm "Khách đã đặt" và "Còn bán được". Giá vốn, lô, nhà cung cấp, khách của đơn vẫn bị máy chủ chặn.
+3. **Bán hàng** xem thêm "Khách đã đặt" và "Còn bán được". Giá vốn, lô, nhà cung cấp, khách của đơn vẫn bị máy chủ chặn. Hàm đọc riêng `hh86_kho_con_ban` (migration `20261224400000_kho_con_ban.sql`) chỉ trả ba con số.
 4. **Kho** là mục riêng ở thanh chính ("dùng nhiều đó, đưa ra thanh ngoài"), giữa Nhập đơn và Báo cáo; nút Kho trong Báo cáo đã bỏ. Chủ, kế toán, bán hàng thấy năm mục; marketing vẫn bốn mục.

@@ -15,7 +15,7 @@ function goi(role, sql) {
   return o.ok ? { status: 200, json: o.v } : { status: o.code === "42501" ? 403 : 400, json: { code: o.code, message: o.message, details: o.details || null, hint: null } };
 }
 const chu = s => { const r = goi("owner", s); if (r.status !== 200) throw new Error(JSON.stringify(r.json) + s.slice(0, 200)); return r.json; };
-const DOC = ["hh86_kho_xem", "hh86_kho_mo", "hh86_kho_ton", "hh86_kho_don"], BANG = ["hh86_kho_ton", "hh86_kho_don"];
+const DOC = ["hh86_kho_xem", "hh86_kho_mo", "hh86_kho_ton", "hh86_kho_don", "hh86_kho_con_ban"], BANG = ["hh86_kho_con_ban", "hh86_kho_ton", "hh86_kho_don"];
 // may: { role, ghi: [lệnh ghi đã gửi], mat: "truoc" | "sau", cho: ms, hongDoc, chen(): một máy khác ghi ngay trước lệnh ghi kế tiếp }
 const nut = may => async (ten, pt, than) => {
   if (!ten.startsWith("hh86_kho_")) return null;
@@ -180,7 +180,9 @@ const huyGiao = (d, viec, loai) => chu(`with x as (insert into public.delivery_r
 
     // ---------- 9. Vai trò ----------
     const kt = { role: "accountant" }, p2 = await moMan(browser, kt); await p2.vao(); ok("Kế toán: thấy ba số, giá vốn, không có nút ghi nào", await p2.co("[data-kh-viewonly]") && !await p2.co("[data-kh-open]")); await p2.xem("ketoan"); await p2.sp("K-1"); ok("Kế toán: trong sản phẩm có giá vốn, không có nút sửa", /Giá vốn 4\d\d\.000/.test(await p2.chu("[data-kh-lots]")) && !await p2.co("[data-kh-lotact], [data-kh-void]")); await p2.close();
-    const bh = { role: "sales" }, p3 = await moMan(browser, bh); await p3.vao(); const cb = await p3.chu("#kho-body"); ok("Bán hàng: chỉ thấy số tồn, không giá vốn, không bấm vào được", (await p3.$$eval("[data-kh-ton]", x => x.length)) === 3 && !/Giá vốn|\d\s*[đ₫]|Đã đặt/.test(cb) && !await p3.co("[data-kh-sel], [data-kh-open]"), cb); await p3.xem("banhang"); await p3.close();
+    const bh = { role: "sales" }, p3 = await moMan(browser, bh); await p3.vao(); const cb = await p3.chu("#kho-body"); const b3 = await p3.$$eval("[data-kh-row]", es => es.map(e => [e.dataset.khRow, ...["ton", "dat", "ban"].map(k => e.querySelector(`[data-kh-${k}]`).innerText)])), c3 = JSON.parse(q(`begin; select set_config('request.jwt.claim.sub', '${U}', true) \\g /dev/null
+      select public.hh86_kho_xem() -> 'san_pham'; commit;`)); ok("Bán hàng: thấy Khách đã đặt, Còn bán được, đúng bằng số chủ thấy", b3.length === 3 && b3.every(([s, ...n]) => { const c = c3.find(x => x.sku === s); return String(n.map(so)) === String([c.ton, c.dat, c.con_ban]); }), [b3, c3]);
+    ok("Bán hàng: app chỉ gọi hàm ba con số, máy chủ chặn các hàm có giá, lô, nhà cung cấp, khách", ["hh86_kho_xem()", "hh86_kho_mo('K-1')"].every(f => { const r = goi("sales", "select public." + f); return r.status === 403 && r.json.message === "HH86_NOT_ALLOWED"; })); ok("Bán hàng: không giá vốn, lô, nhà cung cấp, khách; không bấm vào được", !/Giá vốn|\d\s*[đ₫]|Xưởng|Quán Giả|[Ll]ô /.test(cb) && !await p3.co("[data-kh-sel], [data-kh-open]"), cb); await p3.xem("banhang"); await p3.close();
     const mk = { role: "marketing" }, p4 = await moMan(browser, mk); ok("Marketing: bốn mục như cũ, không có mục Kho", String(await p4.thanh()) === "Hôm nay,Khách hàng,Nhập đơn,Báo cáo"); await p4.close();
 
     // ---------- 10. Các bề rộng khác ----------

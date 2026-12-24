@@ -93,6 +93,18 @@ select t.ok('32 Tồn âm hiện đúng; đơn giao thẳng không vào "đã đ
 select t.ok('34 Chỉ lấy 2 dòng: đúng 2 dòng mới nhất, tổng vẫn đủ, tồn sau vẫn đúng', json_array_length(public.hh86_kho_mo('KX-1', 2) -> 'bien_dong') = 2 and (public.hh86_kho_mo('KX-1', 2) ->> 'tong')::int > 5 and public.hh86_kho_mo('KX-1', 2) -> 'bien_dong' -> 0 ->> 'sau' = public.hh86_kho_mo('KX-1', 1000) -> 'bien_dong' -> 0 ->> 'sau');
 select t.vai('accountant'); select t.ok('35 Kế toán xem được cả hai hàm', public.hh86_kho_xem() is not null and public.hh86_kho_mo('KX-1') is not null); select t.chan('36 Kế toán không ghi được', 'HH86_NOT_ALLOWED', $$select public.hh86_kho_xuat_khac(gen_random_uuid(), 'gift', 'KX-1', 1, 'x')$$);
 select t.vai('sales'); select t.ok('37 Bán hàng vẫn xem số tồn như cũ', (select count(*) from public.hh86_kho_ton()) = 2);
+-- Bán hàng xem thêm "Khách đã đặt", "Còn bán được" (chủ duyệt 24/12/2026) ---------------------------------------------------------------
+reset role; do $$ begin perform t.vai('owner'); perform t.don(6, 'KX-1', 2.5, private.vn_today() + 3); perform t.don(7, 'KX-1', 4, private.vn_today(), 'draft'); end $$;
+reset role; create table t.chu as select x ->> 'sku' as sku, (x ->> 'ton')::numeric as ton, (x ->> 'dat')::numeric as dat, (x ->> 'con_ban')::numeric as con_ban from json_array_elements(public.hh86_kho_xem() -> 'san_pham') x; grant select on t.chu to authenticated;
+select t.vai('sales'); select t.ok('38 Bán hàng thấy ba số, bằng đúng số chủ thấy; đơn hẹn ngày sau có đếm, đơn nháp không', (select count(*) from public.hh86_kho_con_ban()) = 2 and not exists (select * from public.hh86_kho_con_ban() except select * from t.chu)
+  and not exists (select * from t.chu except select * from public.hh86_kho_con_ban()) and (select dat from public.hh86_kho_con_ban() where sku = 'KX-1') >= 2.5, (select string_agg(x::text, ' ') from public.hh86_kho_con_ban() x));
+select t.ok('39 Câu trả lời chỉ có mã sản phẩm và ba con số', (select array_agg(k order by k) from (select distinct json_object_keys(row_to_json(x)) k from public.hh86_kho_con_ban() x) y) = array['con_ban', 'dat', 'sku', 'ton']);
+select t.chan('40 Bán hàng không xem được màn đầy đủ (giá, NCC, khách)', 'HH86_NOT_ALLOWED', 'select public.hh86_kho_xem()'); select t.chan('41 Bán hàng không xem được lô, biến động', 'HH86_NOT_ALLOWED', $$select public.hh86_kho_mo('KX-1')$$);
+select t.chan('42 Bán hàng không xem được giá vốn theo lô của đơn', 'HH86_NOT_ALLOWED', $$select * from public.hh86_kho_don('cccccccc-0000-0000-0000-000000000005')$$);
+do $$ declare b text; n bigint; begin foreach b in array array['stock_lots', 'stock_lot_costs', 'stock_moves', 'suppliers'] loop
+  begin execute format('select count(*) from public.%I', b) into n; perform t.ok('43 Bán hàng đọc thẳng bảng ' || b || ': không ra dòng nào', n = 0, n::text); exception when insufficient_privilege then perform t.ok('43 Bán hàng đọc thẳng bảng ' || b || ': bị chặn', true); end; end loop; end $$;
+select t.vai('marketing'); select t.chan('44 Marketing không xem được', 'HH86_NOT_ALLOWED', 'select * from public.hh86_kho_con_ban()'); reset role;
+select t.ok('45 Chưa đăng nhập không gọi được', not has_function_privilege('anon', 'public.hh86_kho_con_ban()', 'execute'));
 reset role;
 \pset pager off
 select n, case when ok then 'ĐẠT' else 'KHÔNG ĐẠT' end as ket_qua, name, detail from t.results order by n;
