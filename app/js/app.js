@@ -713,7 +713,7 @@
   async function tickColor(id, k, from) {
     const c = findCustomer(id);
     if (!c || colorBusy.has(id)) return;
-    const ep = epoch, name = c.name, seen = c.color, want = seen === k ? null : k, w = Object.assign(sent("mau:" + id, want ? t("late.what.color", { color: t("color." + want) }) : t("late.what.colorOff")), { from });
+    const ep = epoch, name = c.name, seen = c.color || "", want = seen === k ? null : k, w = Object.assign(sent("mau:" + id, want ? t("late.what.color", { color: t("color." + want) }) : t("late.what.colorOff")), { from });
     colorBusy.add(id); drawColors();
     try {
       const q = sb.from("customers").update({ lead_color: want }).eq("id", id);
@@ -5299,7 +5299,8 @@
       const c = { id: row.id, code: row.code, name: row.name, group: row.group_code, phone: row.phone || "", area: row.area,
         status: row.status, owner: me.full_name, debt: 0, debtDue: null, lastBuy: null, orderCount: 0, medianCycle: null,
         manualCycle: null, surchargeBp: row.surcharge_bp, payDays: row.pay_days, usual: null, deliveryPlace: row.delivery_place,
-        promised: {}, orders: [], payments: [], credit: 0, kgPerMonth: null, payAfter: null, isNew: true };
+        promised: {}, orders: [], payments: [], credit: 0, kgPerMonth: null, payAfter: null, isNew: true,
+        other: "", note: "", color: "", sortColor: "" };   // khách mới chưa có ghi chú, chưa tích màu: đủ ô như khách tải từ máy chủ
       if (!findCustomer(c.id)) D.customers.push(c);   // lượt tải vừa xong có thể đã đọc thấy khách này
       renderCustomers();
       if (still()) selectCustomerForOrder(c.id); else tellLate(c.id, t("late.customerAdded"), c.name);
