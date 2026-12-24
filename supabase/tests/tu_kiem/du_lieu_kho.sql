@@ -2,7 +2,7 @@
 -- Mỗi câu lệnh là một giao dịch, nên mỗi lần Sửa ghi sai là một lần gửi; nhiều dòng trong một câu lệnh là cùng một lần gửi.
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
 insert into public.products (sku, name, base_unit) values ('T-3', 'Chả cá giả', 'kg'), ('T-4', 'Ruốc giả', 'kg');
-insert into public.product_costs (sku, cost, effective_from) values ('T-3', 61000, '2026-01-01'), ('T-4', 40000, '2026-01-01');
+insert into public.product_costs (sku, cost, effective_from) values ('T-3', 61000, '2026-01-01'), ('T-4', 40009, '2026-01-01');
 create function t.lo(p_op uuid) returns uuid language sql security definer as $$ select lot_id from public.stock_moves where op_id = p_op and qty > 0 order by id limit 1 $$;
 create function t.ncc(p text) returns uuid language sql security definer as $$ select id from public.suppliers where name = p $$;
 grant execute on all functions in schema t to authenticated;
@@ -46,7 +46,7 @@ insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_
 insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values (t.l(32), 'wrong_item', null, null, -1, 'Giao nhầm (giả)', 'approved'), (t.l(32), 'wrong_item', 'T-4', 80001, 1, 'Giao nhầm (giả)', 'approved');
 select public.hh86_ncc_gia(t.x(233), (select max(i.id) from public.supplier_items i), 39001, 'Giả');
 -- Đơn 32: ba dòng, lần gửi chờ duyệt rồi mới duyệt cả lần; hủy giao, đưa về, trả lời "hàng có về kho không", giao lại.
-insert into public.orders (id, customer_id, discount_total, delivery_on) values (t.o(32), t.k(2), 60007, private.vn_today());
+insert into public.orders (id, customer_id, discount_total, delivery_on) values (t.o(32), t.k(2), 60011, private.vn_today());
 insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values (t.l(34), t.o(32), 'T-3', 2, 130001, 'manual'), (t.l(35), t.o(32), 'T-3', 1, 130001, 'manual'), (t.l(36), t.o(32), 'T-3', 1.5, 130001, 'manual');
 update public.orders set status = 'delivered' where id = t.o(32);
 insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values (t.l(34), 'entry_fix', 'T-3', 130001, -1.111, 'Giả', 'pending'), (t.l(35), 'entry_fix', 'T-3', 130001, 0.5, 'Giả', 'pending'), (t.l(36), 'entry_fix', 'T-3', 130001, 0.9, 'Giả', 'pending');
