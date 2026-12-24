@@ -142,4 +142,38 @@ Quy tắc "nợ NCC = tổng các dòng trong sổ NCC" đã ghi vào `docs/quy-
 ## Hai điểm chủ chốt sau khi sửa 8 lỗi (23/12/2026, chủ DUYỆT, chờ Codex soát)
 
 1. **Sửa số kg của dòng gộp hàng hai xưởng:** mỗi xưởng một ô, ghi rõ tên xưởng và số đang ghi. Sửa ô nào thì hàng và nợ của xưởng đó đổi. Ví dụ: Bảy 1 kg, Tám 1 kg; sửa Bảy còn 0,5 thì chỉ nợ Bảy giảm. Chuyển 1 kg từ Bảy sang Tám cũng ghi được dù tổng không đổi. Dòng chỉ có một xưởng vẫn một ô như trước, kể cả khi gộp thêm hàng lấy từ kho. App chưa xem được xưởng (mất mạng) thì không cho lưu, có nút Xem lại. Bán hàng không được xem xưởng nên vẫn một ô; đề nghị của bán hàng chờ duyệt.
-2. **Hàng khách trả đã trả tiếp cho xưởng** thì không bỏ dòng hàng về, không hủy đơn vì hàng chưa đi được: phải bỏ lần trả xưởng trước. Hàng về lại lô xưởng đã giao thì chỉ chặn khi lô không còn đủ số đang bỏ và lần trả xưởng ghi sau lúc hàng về. "Đưa về chưa giao" vốn đã không dùng được cho đơn có điều chỉnh. Lần trả xưởng ghi trước một lần đếm kho thì hiện không bỏ được, nên dòng hàng về đó cũng không bỏ được.
+2. **Hàng khách trả đã trả tiếp cho xưởng** thì không bỏ dòng hàng về, không hủy đơn vì hàng chưa đi được: phải bỏ lần trả xưởng trước. Hàng về lại lô xưởng đã giao thì chỉ chặn việc bỏ dòng hàng về, khi lô không còn đủ số đang bỏ và lần trả xưởng ghi sau lúc hàng về; hủy đơn thì không chặn. "Đưa về chưa giao" vốn đã không dùng được cho đơn có điều chỉnh. Lần trả xưởng ghi trước một lần đếm kho thì hiện không bỏ được, nên dòng hàng về đó cũng không bỏ được.
+
+## Sau lần Codex soát `7334225..7fe4cc7` (24/12/2026, chờ soát lại)
+
+1. **Lỗi 1, tiền khách lệch khi sửa lên rồi sửa về trên đơn có chiết khấu:** chưa sửa, xem đề xuất bên dưới.
+2. **Lỗi 2, đã sửa:** một xưởng về 0 kg rồi sửa tiếp thì phần thêm là của xưởng còn hàng. Khi chỉ còn một xưởng thì vẫn là một ô, nên muốn ghi hàng trở lại cho xưởng đã về 0 thì chưa làm được từ ô này.
+3. **Lỗi 3, giữ nguyên, thêm bài thử:** hàng về lại lô xưởng, trả tiếp cho xưởng, rồi hủy đơn vì hàng chưa đi. Nhập 10 kg × 100.000, trả xưởng 2: sau khi hủy, tồn 8 kg, nợ xưởng 800.000, nợ khách và lãi tháng về đúng như trước khi có đơn. Chốt hủy đơn chỉ dành cho **lô riêng** của hàng khách trả, vì ở đó hủy đơn làm số trả xưởng lớn hơn số đã nhận.
+4. **Lỗi 4, đã sửa:** hàng giao thẳng chưa chọn nhà cung cấp là ô riêng "Hàng giao thẳng, chưa chọn nhà cung cấp", không lẫn với hàng lấy kho.
+5. **Lỗi 5:** ghi ở "Việc để làm sau" trong `docs/plan.md`.
+
+### Đề xuất cho lỗi 1 (chờ chủ chọn, chưa viết mã)
+
+**Lỗi:** Sửa ghi sai thêm hàng thì phần thêm bị trừ chiết khấu của dòng gốc; bớt hàng thì bớt theo giá bình quân đang ghi. Hàng giao nhầm vốn không được trừ chiết khấu, nên thêm vào rẻ, bớt ra đắt. Lỗi có từ trước phần kho. Đã đo trên máy chủ tạm:
+
+| Ca (chiết khấu cả đơn 400.000) | Trước | Lần 1 | Lần 2 |
+|---|---:|---:|---:|
+| Hai xưởng, chuyển 0,5 kg sang rồi chuyển lại | 3.600.000 | 3.577.500 | 3.562.500 |
+| Một dòng giao nhầm, thêm 0,5 kg rồi bớt 0,5 kg | 3.600.000 | 3.802.500 | 3.585.000 |
+| Hàng gốc, thêm 0,5 kg rồi bớt 0,5 kg | 3.600.000 | 3.825.000 | 3.600.000 (đúng) |
+
+**Cách 1 (đề nghị chọn).** Hai quy tắc ở máy chủ:
+- Thêm vào mức giá đang có thì tính theo đúng giá thực của mức đó (đã gồm chiết khấu, đổi giá nếu có). Giá thực được giữ nguyên qua các lần thêm bớt, nên sửa về số cũ thì tiền về đúng số cũ.
+- Chuyển giữa hai xưởng (cùng lần gửi, cùng sản phẩm, cùng giá) thì tiền phần thêm bằng đúng tiền phần bớt, kể cả khi hai dòng có giá thực khác nhau.
+
+**Cách 2 (đơn giản hơn).** Chỉ đổi phần thêm sang giá bình quân lúc đó. Hai ca trên đúng, nhưng còn lệch vài đồng do làm tròn khi sửa nhiều lần, và chuyển giữa hai dòng có giá thực khác nhau vẫn đổi tiền.
+
+Thử bằng mô phỏng 200.000 ca ngẫu nhiên (một đoạn mã riêng, chưa phải mã máy chủ): cách 1 không ca nào lệch; cách 2 lệch hơn nửa số ca sửa nhiều lần (nhiều nhất 10 đồng) và khoảng nửa số ca chuyển.
+
+**Ảnh hưởng tới đơn đã có (cả hai cách):**
+- Không tính lại đơn cũ. Tiền, nợ khách, phiếu, tháng đã chốt giữ nguyên; chỉ các lần Sửa ghi sai ghi sau này tính theo cách mới.
+- Đơn từng sửa lên rồi sửa về mà đã lệch thì vẫn lệch. Có thể làm một danh sách chỉ đọc cho chủ xem, sửa từng đơn bằng dòng điều chỉnh.
+- Thêm kg vào dòng **giao nhầm** của đơn có chiết khấu: phần thêm không còn được trừ chiết khấu (0,5 kg × 450.000 là 225.000, trước là 202.500). Dòng hàng gốc như cũ. Sản phẩm hoặc giá chưa có trên dòng cũng như cũ.
+- Đề nghị của bán hàng: phần thêm phải tính lại lúc duyệt, như phần bớt hiện nay.
+
+**Phải sửa cùng lúc:** các hàm tính tiền điều chỉnh, hàm phiếu và phần xem trước của app. Không thêm bảng, cột, quyền. Vì là hàm đang chạy ở app thật nên phải là migration mới, và chỉ đưa lên khi chủ đồng ý.
