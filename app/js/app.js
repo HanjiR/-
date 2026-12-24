@@ -5077,7 +5077,7 @@
     const out = new Map();
     if (!Array.isArray(rows)) throw hong();
     rows.filter(r => r && ids.includes(r.order_line_id)).forEach(r => {
-      if (!Number.isSafeInteger(r.unit_cost)) throw hong();
+      if (!Number.isSafeInteger(r.unit_cost) || !(r.note === null || typeof r.note === "string")) throw hong();   // thiếu trường note: chưa đọc được, không phải ghi chú trống
       out.set(r.order_line_id, { cost: r.unit_cost, note: (r.note || "").trim() || null });
     });
     if (want.some(x => x.must && !out.has(x.id))) throw hong();

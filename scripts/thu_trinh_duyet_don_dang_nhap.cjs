@@ -13,6 +13,7 @@
 // N2: lời báo sau khi lưu đối chiếu theo dòng máy chủ vừa ghi.
 // N3: Cài đặt lưu nhiều lệnh mà chỉ ghi được một phần.
 // N4: danh sách khoản thu ở Đối chiếu tuần theo kịp tổng; đã lưu mà đọc lại hỏng thì vẫn báo đã lưu.
+// N5: phản hồi giá vốn thiếu trường ghi chú.
 // XT: xáo trộn ngẫu nhiên có hạt giống: đổi giá vốn, thu thêm, khách, ghi chú, trả ngay, phản hồi và lượt tải lại sớm hay muộn, 504, bấm Lưu.
 //     Chạy lại một ca: HH86_MUC=XT HH86_HAT=<số>; số ca: HH86_CA=<số>.
 // L3: đọc số liệu hỏng không xóa, không nối "thử lại" vào lời báo chưa rõ của lần ghi (Chi phí tháng, Đối chiếu tuần).
@@ -590,6 +591,14 @@ BAI.N4 = async browser => {
     let hong = false; const pg = await moMay(browser, w, h, { nut: async (bang, pt, x) => { if (bang === "hh86_tien_tuan") return hong ? { status: 503, json: { message: "upstream" } } : { status: 200, json: [{ pay_cash: 250000 }] };
       if (bang === "cash_checks" && pt === "POST") { hong = true; return { status: 201, json: Object.assign({ id: "33333333-3333-4333-8333-333333333333", pay_transfer_app: 0, pay_cash_app: 250000, deposit_transfer_app: 0, deposit_cash_app: 0, refund_transfer_app: 0, refund_cash_app: 0, ship_transfer_app: 0, ship_cash_app: 0 }, x) }; } return null; } });
     await moRc(pg); await pg.fill("#rc-transfer", "0"); await pg.fill("#rc-cash", "250000"); await pg.click("#rc-save"); await pg.waitForTimeout(4000); const d = await pg.locator("#rc-cash-body").innerText(); ok(`N4 ${w}: vẫn báo đã lưu, kèm báo chưa đọc lại được`, /Đã lưu: tiền tuần này khớp/.test(d) && /Chưa tính được/.test(d), d); await pg.close();
+  });
+};
+// N5 (Codex 7b50231..5c95a8b): phản hồi giá vốn có dòng nhưng thiếu trường ghi chú (hoặc sai kiểu): coi là chưa đọc được, không hiểu thành ghi chú trống rồi ghi đè.
+BAI.N5 = async browser => {
+  for (const [w, h] of CO) for (const kieu of ["thiếu", "sai kiểu", "null"]) await thu(`N5 ${w} ${kieu}`, async () => {
+    const pg = await moMay(browser, w, h, { docVon: () => ({ status: 200, json: pg.von.map(r => { const y = Object.assign({}, r); if (kieu === "thiếu") delete y.note; else y.note = kieu === "null" ? null : 5; return y; }) }) }); await nhap(pg); await pg.click('[data-ctoggle="0"]'); await go(pg, '[data-cost="0"]', "65000"); await pg.click("#save-order"); await pg.waitForTimeout(900); const d = await loiLuu(pg);
+    if (kieu === "null") ok(`N5 ${w}: ghi chú trống thật thì lưu bình thường`, pg.cua("order_line_costs").length === 1 && await pg.isVisible("#saved"), d);
+    else ok(`N5 ${w} ghi chú ${kieu}: dừng ở bước giá vốn, không ghi giá vốn, đơn chưa xác nhận`, /Chưa ghi được bước "giá vốn": không đọc lại được giá vốn/.test(d) && !pg.cua("order_line_costs").length && !pg.gui.some(x => x[1] === "PATCH") && await pg.isHidden("#saved"), d); await pg.close();
   });
 };
 // Mỗi ca tự nhớ điều người dùng đã làm và điều máy chủ đã có, KHÔNG đọc trạng thái bên trong app, rồi so với những gì máy chủ giả nhận được.
