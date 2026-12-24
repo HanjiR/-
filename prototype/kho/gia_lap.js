@@ -21,7 +21,13 @@
   const sauDem = op => { const cuoi = Math.max(...K.moves.filter(m => m.op === op).map(m => m.id)), sk = K.moves.filter(m => m.op === op).map(m => m.sku); return K.moves.some(m => m.counted !== undefined && m.id > cuoi && sk.includes(m.sku)); };
   const tay = ["purchase", "borrow_in", "borrow_return", "borrow_buy", "spoiled", "gift", "sample", "supplier_return", "transfer_out", "transfer_in"], daBo = op => K.moves.some(m => m.vi === op);
   const NCC = id => { if (id && !K.ncc.some(n => n.id === id)) loi("HH86_SUPPLIER_NOT_FOUND"); };
+  // Bấm giao: đơn sang Đã giao, có khoản nợ; hàng đang theo dõi thì trừ kho, dòng giao thẳng thì nhập rồi xuất đúng lô của nó (tồn không đổi).
+  const giaoDon = (o, op, xuong) => { if (!["draft", "confirmed"].includes(o.status)) loi("HH86_STOCK_ORDER"); Object.assign(o, { status: "delivered", delivered_at: new Date().toISOString(), delivered_by: U });
+    const ls = T.order_lines.filter(l => l.order_id === o.id && !l.removed_at && K.on[l.sku]); ls.forEach(l => { const x = (xuong || []).find(r => r.line_id === l.id), g = { order_no: o.order_no, dl: l.id };
+      if (!x) return void xuat(op, "sale", l.sku, l.qty_ordered, g); const lot = them(l.sku, "direct", { cost: x.cost, expires_on: x.expires_on, supplier_id: x.supplier_id, order_no: o.order_no }); ghi(op, "direct_in", l.sku, l.qty_ordered, lot, { order_no: o.order_no }); ghi(uid(), "sale", l.sku, -l.qty_ordered, lot, g); });
+    T.receivable_balances.push({ id: "r" + o.id, order_id: o.id, customer_id: o.customer_id, source_kind: "order", arisen_on: TODAY, due_on: ad(TODAY, 14), goods_due: o.goods_total, surcharge_due: o.surcharge_total, total_outstanding: o.grand_total, goods_paid: 0, surcharge_paid: 0, voided_at: null }); return ls.map(l => l.sku); };
   const HAM = {
+    hh86_kho_giao_thang: x => { x.p_lines.forEach(r => { NCC(r.supplier_id); if (!(r.cost >= 0)) loi("HH86_STOCK_COST"); }); return giaoDon(T.orders.find(o => o.id === x.p_order) || loi("HH86_STOCK_ORDER"), x.p_op, x.p_lines); },
     hh86_kho_bat: x => { if (K.on[x.p_sku]) loi("HH86_STOCK_ALREADY_ON"); K.on[x.p_sku] = TODAY; x.p_lots.forEach(l => ghi(x.p_op, "opening", x.p_sku, l.qty, them(x.p_sku, "opening", { cost: l.cost, expires_on: l.expires_on }))); return [x.p_sku]; },
     hh86_kho_nhap_lo: x => { bat(x.p_sku); NCC(x.p_supplier); const l = them(x.p_sku, "purchase", { cost: x.p_cost, received_on: x.p_received_on, expires_on: x.p_expires_on, note: x.p_note, supplier_id: x.p_supplier }); ghi(x.p_op, "purchase", x.p_sku, x.p_qty, l, { on: x.p_received_on, reason: x.p_note }); bu(x.p_op, l); return [x.p_sku]; },
     hh86_kho_vay: x => { bat(x.p_sku); const l = them(x.p_sku, "borrow", { op: x.p_op, party: x.p_party, cost: x.p_cost, received_on: x.p_received_on, expires_on: x.p_expires_on, note: x.p_note }); ghi(x.p_op, "borrow_in", x.p_sku, x.p_qty, l, { on: x.p_received_on, reason: x.p_note }); bu(x.p_op, l); return [x.p_sku]; },
@@ -42,10 +48,14 @@
   const gia = s => K.lots.filter(l => l.sku === s && ["opening", "purchase"].includes(l.source)).pop();
   const traDuoc = l => ["opening", "purchase"].includes(l.source) ? Math.max(0, r3(sum(m => m.lot === l.id && ["opening", "purchase"].includes(m.kind)) + K.moves.filter(m => m.tx === l.id).reduce((s, m) => s + m.qty, 0))) : 0;
   const dong = st => T.order_lines.filter(l => !l.removed_at && st.includes((T.orders.find(o => o.id === l.order_id) || {}).status)), khach = o => T.customers.find(c => c.id === o.customer_id).name;
+  const daDat = s => r3(dong(["confirmed"]).filter(l => l.sku === s).reduce((n, l) => n + l.qty_ordered, 0));
   const DOC = {
+    hh86_kho_con_ban: () => Object.keys(K.on).map(sku => ({ sku, ton: ton(sku), dat: daDat(sku), con_ban: r3(ton(sku) - daDat(sku)) })),
+    hh86_kho_don: x => T.order_lines.filter(l => l.order_id === x.p_order).map(l => { const ms = K.moves.filter(m => m.dl === l.id), q = f => r3(-ms.filter(f).reduce((s, m) => s + m.qty, 0)), gv = m => m.lot ? lo(m.lot).cost : null, co = m => gv(m) !== null && gv(m) !== undefined;
+      return { order_line_id: l.id, sku: l.sku, qty: q(() => true), lot_cost: Math.round(-ms.filter(co).reduce((s, m) => s + m.qty * gv(m), 0)), qty_no_cost: q(m => !co(m)) }; }).filter(r => r.qty),
     hh86_kho_ton: () => Object.keys(K.on).map(sku => ({ sku, ton: ton(sku), started_on: K.on[sku] })),
     hh86_kho_xem: () => ({ hom_nay: TODAY,
-      san_pham: T.products.filter(p => K.on[p.sku]).map(p => { const t = ton(p.sku), dat = r3(dong(["confirmed"]).filter(l => l.sku === p.sku).reduce((s, l) => s + l.qty_ordered, 0)), g = gia(p.sku), n = K.lots.filter(l => l.sku === p.sku && l.source === "purchase").pop(), c = K.moves.filter(m => m.sku === p.sku && m.counted !== undefined).pop();
+      san_pham: T.products.filter(p => K.on[p.sku]).map(p => { const t = ton(p.sku), dat = daDat(p.sku), g = gia(p.sku), n = K.lots.filter(l => l.sku === p.sku && l.source === "purchase").pop(), c = K.moves.filter(m => m.sku === p.sku && m.counted !== undefined).pop();
         return { sku: p.sku, name: p.name, unit: p.base_unit, started_on: K.on[p.sku], ton: t, dat, con_ban: r3(t - dat), gia: g ? g.cost : null, ncc: n ? n.supplier_id : null, dem_ngay: c ? c.on : null }; }),
       chua_bat: T.products.filter(p => !K.on[p.sku]).map(p => ({ sku: p.sku, name: p.name, unit: p.base_unit })),
       don_cho: T.orders.filter(o => o.status === "confirmed" && (!o.delivery_on || o.delivery_on <= TODAY)).map(o => ({ order_id: o.id, order_no: o.order_no, customer: khach(o), delivery_on: o.delivery_on,
@@ -63,7 +73,7 @@
   // Dữ liệu đầu: ba sản phẩm đang theo dõi, một lần đếm hôm nay, một lô vay, một câu hỏi chờ trả lời.
   (() => { const [a, b, c] = T.products.map(p => p.sku), op = uid;
     HAM.hh86_kho_bat({ p_op: op(), p_sku: a, p_lots: [{ qty: 10, cost: 300000, expires_on: ad(TODAY, 20) }, { qty: 15, cost: 310000, expires_on: ad(TODAY, 35) }] }); HAM.hh86_kho_bat({ p_op: op(), p_sku: b, p_lots: [{ qty: 12, cost: 255000, expires_on: null }] }); HAM.hh86_kho_bat({ p_op: op(), p_sku: c, p_lots: [] });
-    const giao = T.orders.find(o => o.status === "delivered"); xuat(op(), "sale", a, 4, { order_no: giao.order_no });
+    const giao = T.orders.find(o => o.status === "delivered"); xuat(op(), "sale", a, 4, { order_no: giao.order_no, dl: (T.order_lines.find(l => l.order_id === giao.id && l.sku === a) || {}).id });
     HAM.hh86_kho_kiem_dem({ p_op: op(), p_rows: [{ sku: a, counted: 20.5, seen: 21 }], p_note: "Đếm cuối ngày (mẫu)" }); K.hoi.push({ key: "mau:1", kind: "undo", state: "ask", order_id: giao.id, order_no: giao.order_no, customer: khach(giao), sku: a, qty: 4, count_id: seq, counted_on: TODAY, since: TODAY });
     HAM.hh86_kho_nhap_lo({ p_op: op(), p_sku: a, p_qty: 8, p_cost: 305000, p_received_on: TODAY, p_expires_on: null, p_note: null, p_supplier: K.ncc[0].id }); HAM.hh86_kho_vay({ p_op: op(), p_sku: b, p_qty: 5, p_party: "Bạn hàng Mẫu", p_cost: null, p_received_on: TODAY, p_expires_on: null, p_note: null });
     HAM.hh86_kho_xuat_khac({ p_op: op(), p_kind: "gift", p_sku: a, p_qty: 0.5, p_reason: "Biếu khách quen (mẫu)" }); })();
@@ -78,8 +88,7 @@
     let kq;
     if (ten in DOC) kq = DOC[ten](than); else if (ten in HAM) kq = ghiKho(ten, than);
     else if (u.pathname.includes("/rpc/")) kq = ten in RPC ? RPC[ten] : null;
-    else if (pt === "PATCH" && ten === "orders" && than.status === "delivered") { const o = T.orders.find(o => "eq." + o.id === u.searchParams.get("id")), op = uid(); Object.assign(o, than, { delivered_at: new Date().toISOString(), delivered_by: U });
-      T.order_lines.filter(l => l.order_id === o.id && K.on[l.sku]).forEach(l => xuat(op, "sale", l.sku, l.qty_ordered, { order_no: o.order_no })); T.receivable_balances.push({ id: "r" + o.id, order_id: o.id, customer_id: o.customer_id, source_kind: "order", arisen_on: TODAY, due_on: ad(TODAY, 14), goods_due: o.goods_total, surcharge_due: o.surcharge_total, total_outstanding: o.grand_total, goods_paid: 0, surcharge_paid: 0, voided_at: null }); return tra(200, { id: o.id }); }
+    else if (pt === "PATCH" && ten === "orders" && than.status === "delivered") { const o = T.orders.find(o => "eq." + o.id === u.searchParams.get("id")); giaoDon(o, uid()); return tra(200, { id: o.id }); }
     else if (pt !== "GET" && pt !== "HEAD") return tra(403, { code: "42501", message: window.HH86_MESSAGES["thu.chiKho"] });
     else if (ten === "profiles") { const p = { id: U, full_name: window.HH86_MESSAGES["thu." + role], role, is_active: true }; kq = /pgrst\.object/.test(headers.get("accept") || "") ? p : [p]; }
     else kq = T[ten] !== undefined ? T[ten] : [];
