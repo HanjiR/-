@@ -2342,3 +2342,12 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 
 - **Kết quả thử trên `60cdf11`:** 55/55 bộ, 5935/5935 mục. Bài thử mới của từng mục đều trượt trên mã `4e8adef`.
 - **Bản thử** vẫn chạy mã `42b3002`, chưa có 6 sửa này. **Điểm quay lại:** `4e8adef`.
+
+#### 24/12/2026, Đưa 6 chỗ sửa lên BẢN THỬ (chủ DUYỆT "Duyệt lên bản thử")
+
+- **App: ĐÃ LÊN** lúc 18:48 giờ Việt Nam, Worker `hh86-app`, dựng từ `60cdf11`: **Version `9cb62278`** (`9cb62278-7a40-4994-a448-95be73f79a69`), mã phiên bản `3d050deb0d6ddd16`, **16/16 tệp khớp**, `env: thu`, dải vàng, màn đăng nhập mở được. Bản chính vẫn Version `0814ba2e`, không đụng.
+- **Quay lại app trước:** Version `c7cd1db3` (`c7cd1db3-ba6d-4c41-89c6-e408c3c2c56e`, mã `42b3002`).
+- **Ô màu trên máy chủ thử: ĐÃ CÓ.** Theo phiên soát, chủ tự dán tệp SQL lúc 18:47, 145 khách, chưa khách nào được tích. Gọi thử API không còn báo thiếu cột `lead_color`. Không chạy lại migration `20261224100000` trên bản thử.
+- **Theo phiên soát:** số tiền trên bản thử chép từ sổ thật (tên khách đã che), nên không đưa bản thử cho người ngoài xem.
+- **Chưa kiểm sau khi đăng nhập:** chờ chủ bấm thử.
+- **Việc để làm sau (chờ chủ cho phép sửa `logic.js`):** `customerContacts` và `todayTasks` còn xếp `contacted_at` bằng so chữ; đổi sang `tsKey`.
