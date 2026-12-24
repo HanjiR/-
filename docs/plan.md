@@ -2497,6 +2497,7 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
 - **Chủ chốt 5 điểm:** chỉ khách đã tích màu; đọc lời khách sau khi lọc, 2 tuần đầu từng dòng chờ chủ bấm; không gửi phản hồi cũ; gửi thêm nhóm khách và món hay lấy; chỉ chủ duyệt nháp. Chi tiết: `docs/cua-duet.md` mục 8.6.
 - **Phạm vi:** chỉ nhánh `claude/eloquent-hamilton-aedpf3`, dữ liệu giả. Không triển khai, không chạm bản thử, bản chính, không sửa Worker `hh86-duet-thu`. Nối thật là một lần duyệt riêng.
 - **Gộp nhánh giao diện** `claude/giao-dien-may-tinh` đến `920ee7b` (`5729dd4`): cần ô màu khách và Lịch sử trao đổi. Không đẩy sang nhánh khác.
+  - Cùng ngày, chủ duyệt gộp tiếp tới `9cd7d82` (`0115b6b`, bốn bản sửa app). App không phải sửa thêm; bài thử ghi giữa lượt tải chọn "chuyện nợ" trước. Chạy lại mọi bộ thử trên bản gộp: đạt; riêng ba bài nối PostgREST chưa chạy vì máy thử không có PostgREST.
 - **Bộ lọc lời khách** (`20261225100000_cham_khach_bo_loc.sql`, chỉ hàm, không đổi bảng): che số điện thoại, dãy số, tiền, email, link, tên và địa chỉ của mọi khách trong app; còn nghi thì ghi lý do.
   - Thử bằng 336 câu giả viết tay, ba bộ, và 800 câu sinh ngẫu nhiên. **Bộ thứ hai, thứ ba viết sau khi bộ lọc đã xong bộ trước:** lần chạy đầu của bộ hai lọt 5 trong 83 câu mà không bị giữ; bộ ba (50 câu) không câu nào. Đã sửa hết.
   - Giữ nhầm: 8 trong 64 câu thường bị giữ lại chờ xem. 500 khách: khoảng 50 mili giây mỗi câu.
