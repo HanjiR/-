@@ -2378,3 +2378,11 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 - **Quay lại app trước:** Version `9cb62278` (`9cb62278-7a40-4994-a448-95be73f79a69`, mã `60cdf11`).
 - **Bước sau (chưa làm):** chủ báo bản thử ổn, rồi mới sao lưu bản chính, thêm ô màu, đưa app lên bản chính.
 - **Chưa kiểm sau khi đăng nhập:** chờ chủ bấm thử, nhất là tích màu trên hai tab.
+
+#### 24/12/2026, Soạn tệp dán ô màu cho BẢN CHÍNH (chuẩn bị bước sau; **CHƯA DÁN, chờ chủ duyệt riêng**)
+
+- **Tệp dán:** `supabase/dan-tay/o_mau_khach_ban_chinh.sql`. **Hướng dẫn và cách quay lại:** `supabase/dan-tay/o_mau_khach_ban_chinh.md`. Để ở `dan-tay/` (cùng chỗ với tệp dán tự kiểm ở nhánh `claude/eloquent-hamilton-aedpf3`), không để trong `ban-chay-thu/` để khỏi dán nhầm.
+- **Phải luôn đúng:** chỉ chạy trên đúng bản chính (so mã máy chủ); sai một điều hay lỗi giữa chừng thì không đổi gì; số khách và mọi thông tin cũ của khách giữ nguyên; chưa khách nào có màu; dán lần hai chỉ báo đã có rồi.
+- **Thử:** `supabase/tests/dan_tay_o_mau/chay.sh`, dựng 73 migration như bản chính (72 cộng tự kiểm `20261223100000`), dữ liệu giả: **63/63** trên PostgreSQL 16.16 và 17.12. Tự kiểm mỗi đêm cho kết quả giống hệt trước và sau. Sao lưu, khôi phục đạt, gồm cả bản sao lưu cũ chưa có cột màu.
+- **App đang chạy ở bản chính** (`d069146`) mở và thêm khách bình thường khi đã có cột màu (thử bằng máy giả), nên thêm cột trước rồi đưa app lên sau là được. Quay lại thì chỉ cần đưa app về bản cũ, để nguyên cột.
+- **Chưa rõ:** kế hoạch ở nhánh kia còn ghi hàm tự kiểm chờ chủ dán trên bản chính. Tệp này chạy được cả khi đã có lẫn chưa có hàm đó. Chưa nối tới bản chính để xem.
