@@ -2396,9 +2396,9 @@
     if (fixNccState(r) !== "ready") return null;
     const of1 = Object.fromEntries(of.xuong.rows.map(x => [x.order_line_id, x])), groups = [];
     Object.keys(r.sources).forEach(id => {
-      const x = of1[id], key = x ? x.supplier_id : "kho", qty = r.sources[id];
+      const x = of1[id], key = !x ? "kho" : x.supplier_id || "chua", qty = r.sources[id];   // "chua": giao thẳng, chưa chọn nhà cung cấp
       let g = groups.find(y => y.key === key);
-      if (!g) groups.push(g = { key, name: x ? x.supplier_name : t("adj.fixPartKho"), lineId: id, qty: 0, fix: {} });
+      if (!g) groups.push(g = { key, name: key === "kho" ? t("adj.fixPartKho") : key === "chua" ? t("adj.fixPartNone") : x.supplier_name, lineId: id, qty: 0, fix: {} });
       g.qty = Math.round((g.qty + qty) * 1000) / 1000;
       if (r.fix[id]) g.fix[id] = r.fix[id];
     });

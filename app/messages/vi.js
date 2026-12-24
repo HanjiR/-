@@ -896,6 +896,7 @@ window.HH86_MESSAGES = {
   "adj.fixQtyNcc": "Số lượng đúng của từng xưởng ({unit})",
   "adj.fixPart": "{name} · đang ghi {qty} {unit}",
   "adj.fixPartKho": "Hàng không do xưởng giao thẳng",
+  "adj.fixPartNone": "Hàng giao thẳng, chưa chọn nhà cung cấp",
   "adj.fixNccHint": "Dòng này gộp hàng của nhiều xưởng. Sửa số ở xưởng nào thì hàng và nợ của xưởng đó đổi theo. Ghi dư cả phần của xưởng thì nhập 0.",
   "adj.fixNccLoad": "Đang xem hàng này do xưởng nào giao…",
   "adj.fixNccFail": "Chưa xem được hàng này do xưởng nào giao nên chưa sửa được: {reason}",

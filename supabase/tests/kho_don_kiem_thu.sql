@@ -468,6 +468,12 @@ select t.runs('346 Nhập 5, trả xưởng 2, bán 3, khách trả 1, bán ti�
 select t.runs('347 … không phải hàng đó: bỏ được, app chỉ cảnh báo thiếu', $$select t.bo_ve(359)$$);
 select t.ok('348 Bất biến; không lô nào trả xưởng quá số nhận', t.bat_bien() = '' and t.tra_qua() = 0, t.bat_bien() || t.tra_qua());
 
+-- 7f. Codex soát 7334225..7fe4cc7 mục 4 (24/12/2026): giao thẳng chưa chọn xưởng vẫn là hàng giao thẳng -------------------------------------------------------
+select t.runs('350 Đơn 71: dòng 1 lấy kho, dòng 2 giao thẳng chưa chọn xưởng', $$select t.don(71, '{T-L,T-L}', '{1,1}'),
+  public.hh86_kho_giao_thang(t.op(360), t.d(71), json_build_array(json_build_object('line_id', t.l(712), 'cost', 100000))::jsonb)$$);
+select t.ok('351 Sửa ghi sai thấy dòng 2 là giao thẳng, xưởng để trống; không có dòng 1', (select count(*) = 1 and bool_and(order_line_id = t.l(712) and supplier_id is null and supplier_name is null) from public.hh86_kho_dong_xuong(t.d(71))),
+  (select string_agg(x::text, ' ') from public.hh86_kho_dong_xuong(t.d(71)) x));
+
 -- 8. Quyền, nhật ký, khóa trùng -----------------------------------------------------------------------------------------------------------------
 select t.as_user(:K);
 select t.ok('160 Kế toán xem giá vốn theo lô của đơn', t.gia_von(11) <> '-');
