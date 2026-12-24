@@ -93,6 +93,17 @@ const tran = pg => pg.evaluate(() => { const w = document.documentElement.client
     ok(`${w}: hủy, đọc thiếu: không lỗi trang`, !p.loi.length, p.loi); await p.close();
   });
 
+  // Antigravity 2a2a7d6..73679ae mục 3: lần lưu cũ về muộn hơn lần lưu mới.
+  for (const [w, h] of [CO[0], CO[2]]) for (const kieu of ["duoc", "chuaro", "tuchoi"]) await thu(`về muộn ${w} ${kieu}`, async () => {
+    let lan = 0; const p = await mo(w, h, { nut: async (b, pt, than, q, pg) => { if (b !== "customers" || pt !== "PATCH") return null; lan++; const c = pg.T.customers.find(y => "eq." + y.id === q.get("id"));
+      if (lan === 1) { Object.assign(c, than); const json = { id: c.id, other_contact: c.other_contact, area: c.area, note: c.note }; await new Promise(z => setTimeout(z, 2600)); return { status: 200, json }; }
+      if (kieu === "tuchoi") return { status: 400, json: { code: "P0001", message: "HH86_FIELD_NOT_ALLOWED" } }; if (kieu === "chuaro") { Object.assign(c, than); return { status: 504, json: {} }; } return null; } });
+    await sua(p, "b"); await p.fill("#cinfo-note", "Lần cũ"); await p.click("#cinfo-save"); await p.waitForTimeout(300); await p.click("#cinfo-cancel");
+    await p.click("#sheet [data-cinfo]"); await p.fill("#cinfo-note", "Lần mới"); await p.click("#cinfo-save"); await p.waitForTimeout(400); if (await p.isVisible("#cinfo") && /vừa được sửa ở nơi khác/.test(await chu(p, "#cinfo-error"))) await p.click("#cinfo-save"); await p.waitForTimeout(3600); if (await p.isVisible("#cinfo")) await p.click("#cinfo-cancel");
+    const g = await chu(p, "#sheet .cinfo-note"), dung = kieu === "tuchoi" ? "Lần cũ" : "Lần mới"; ok(`${w} ${kieu}: lần lưu cũ về muộn thì màn hiện đúng như máy chủ`, g.trim().endsWith(dung) && p.T.customers.find(c => c.id === "b").note === dung && new RegExp(dung).test(await chu(p, 'li[data-id="b"] .lead-note')), [g, lan]);
+    const m = await chu(p, "#late"); ok(`${w} ${kieu}: lời báo muộn nói đủ đã ghi việc gì`, /đã ghi được: lưu thông tin khách\. Sau đó đã có lần làm khác/.test(m) && !/được: \./.test(m), m); ok(`${w} ${kieu}: không lỗi trang`, !p.loi.length, p.loi); await p.close();
+  });
+
   await thu("quyền", async () => {
     for (const [role, co] of [["owner", true], ["sales", true], ["accountant", false]]) { const p = await mo(1440, 900, { role }); await hoSo(p, "a"); ok(`${role}: ${co ? "có" : "không có"} nút sửa, vẫn xem được`, await p.locator("#sheet [data-cinfo]").count() === (co ? 1 : 0) && /Khu Mẫu Đông/.test(await chu(p, "#sheet .cinfo"))); await p.close(); }
   });

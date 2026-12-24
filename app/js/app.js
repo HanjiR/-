@@ -701,7 +701,7 @@
   async function tickColor(id, k, from) {
     const c = findCustomer(id);
     if (!c || colorBusy.has(id)) return;
-    const ep = epoch, name = c.name, want = c.color === k ? null : k, w = Object.assign(sent("mau:" + id, ""), { from });
+    const ep = epoch, name = c.name, want = c.color === k ? null : k, w = Object.assign(sent("mau:" + id, want ? t("late.what.color", { color: t("color." + want) }) : t("late.what.colorOff")), { from });
     colorBusy.add(id); drawColors();
     try {
       const saved = await mustW(sb.from("customers").update({ lead_color: want }).eq("id", id).select("id, lead_color").single(), ["id", "lead_color?"]);
@@ -760,6 +760,10 @@
   }
   // Máy chủ trả về phải có đủ mã khách và ba ô (chữ hoặc trống). Thiếu thì không được coi là khách trống thông tin.
   const infoWhole = x => !!x && typeof x === "object" && !!x.id && INFO.every(([col]) => x[col] === null || typeof x[col] === "string");
+  // Khách -> số thứ tự lần lưu thông tin mới nhất đã ghi được hoặc chưa rõ. Lần cũ hơn về muộn thì KHÔNG chép kết quả của nó lên màn (đè mất nội dung mới),
+  // mà đọc lại từ máy chủ. Lần sau chỉ mới hỏng hẳn, hay còn đang chờ, thì kết quả lần cũ vẫn là mới nhất.
+  const infoLast = new Map();
+  const infoNewest = (id, w) => { const x = (infoLast.get(id) || 0) <= w.no; if (x) infoLast.set(id, w.no); return x; };
   async function submitInfo(e) {
     e.preventDefault();
     const id = $("cinfo").dataset.id, no = $("cinfo").dataset.no, name = nameOf(id), still = () => boxStill("cinfo", no);
@@ -768,13 +772,14 @@
     const row = Object.fromEntries(chg.map(([col, el]) => [col, (col === "other_contact" ? fbFix($(el).value) : $(el).value.trim()) || null]));
     const unlock = msg => { $("cinfo-error").textContent = msg; $("cinfo-error").hidden = false; $("cinfo-save").disabled = false; $("cinfo-save").textContent = t("contact.save"); };
     $("cinfo-error").hidden = true; $("cinfo-save").disabled = true; $("cinfo-save").textContent = t("contact.saving");
-    const w = sent("tt:" + id, "");
+    const w = sent("tt:" + id, t("late.what.info"));
     const done = saved => {
-      const c = findCustomer(id);
-      if (c) INFO.forEach(([col, , k]) => { c[k] = saved[col] || ""; });
+      const c = findCustomer(id), newest = infoNewest(id, w);
+      if (c && newest) INFO.forEach(([col, , k]) => { c[k] = saved[col] || ""; });
       if (still()) $("cinfo").hidden = true;
       if (ended(w, "ok")) tell(id, t("cinfo.saved"), { name, w });
       renderCustomers();
+      if (!newest) reloadAll();
     };
     let cur;
     try {
@@ -802,7 +807,7 @@
     } catch (er) {
       if (er instanceof StaleSession) return;
       const msg = failText("contact.failed", er);
-      ended(w, writeStatusOf(er));
+      ended(w, writeStatusOf(er)); if (unsure(er)) infoNewest(id, w);
       if (still()) unlock(msg); else tellLate(id, msg, name, w);
       if (unsure(er)) await softReload(er);
     }
