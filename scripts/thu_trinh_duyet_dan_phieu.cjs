@@ -103,6 +103,17 @@ const dongPhieu = hang => `Khách: KH-0001\n${hang}`;
     ok("đơn chưa rõ: khóa nút Lưu, báo tại màn", await pg.isDisabled("#save-order") && await chu(pg, "#save-error") !== "" && !/Khách/.test(await chu(pg, "#late").catch(() => ""))); await pg.click("#order-phieu"); await pg.fill("#phieu-text", "Khách: KH-0002\nHàng: SP02 | 1 kg"); await pg.click("#phieu-fill"); ok("… vẫn hỏi trước khi thay", await pg.isVisible("#phieu-ask")); await pg.click("#phieu-yes");
     ok("… lời chưa rõ của đơn trước lên thanh, nêu đúng khách, đơn mới lưu được", (await chu(pg, "#late")).includes(pg.T.customers[0].name) && /Lần lưu đơn trước/.test(await chu(pg, "#save-error")) && await pg.isEnabled("#save-order"), await chu(pg, "#late")); await pg.close();
   });
+  thu("Ô tiền đang gõ sai", async () => {   // ô của đơn cũ có chữ không ra số: phiếu thay vào thì ô nhận số của phiếu, không còn chữ sai
+    const pg = await moNhap(browser, 1440, 900); await pg.click('[data-sku="SP06"]'); await pg.fill("#order-discount", "200,000"); await pg.selectOption("#shipping-payer", "shop"); await pg.fill("#shipping-cost", "5,5"); await pg.fill("#exp-amount", "7000"); await pg.fill("#exp-note", "gõ dở");
+    await dan(pg, dongPhieu("Hàng: SP01 | 1 kg\nCước: HH86 chịu 40k")); const x = [await so(pg, "#order-discount"), await so(pg, "#shipping-cost"), await so(pg, "#exp-amount"), await so(pg, "#exp-note"), await pg.locator("#screen-order [aria-invalid]").count()]; ok("chữ sai, chi phí gõ dở của đơn cũ không sang đơn mới", JSON.stringify(x) === '["","40.000","","",0]', x);
+    await pg.click("#save-order"); await pg.waitForTimeout(300); ok("… bấm Lưu thì gửi đơn, không bị ô cũ chặn", pg.gui.some(y => y[0] === "orders" && y[1] === "POST" && JSON.stringify(y[2]).includes("40000")), await chu(pg, "#save-error")); await pg.close();
+  });
+  thu("Ví dụ trong tài liệu", async () => {   // docs/mau-phieu.md và mẫu hiện trong app phải dán được đúng như tài liệu nói
+    const vd = require("fs").readFileSync(path.join(__dirname, "..", "docs", "mau-phieu.md"), "utf8").match(/```\n[\s\S]*?```/g).map(x => x.slice(4, -3)), pg = await moNhap(browser, 390, 844), ra = [];
+    for (const x of vd) { await dan(pg, x); ra.push([(await dong(pg)).length, await chu(pg, "#phieu-result")]); }
+    ok("ba ví dụ: 1 điền đủ, 2 khớp hạn trả và tổng, 3 hỏi lại đúng ba dòng", vd.length === 3 && ra[0][0] === 1 && !/Chưa điền|app đang tính/.test(ra[0][1]) && ra[1][0] === 2 && /Khớp với phiếu: Hạn trả 19\/01\/2027, Tổng tiền 4\.253\.750/.test(ra[1][1]) && !/Chưa điền/.test(ra[1][1]) && ra[2][0] === 1 && /Chưa điền 3 chỗ/.test(ra[2][1]) && /nhớ giao sớm/.test(ra[2][1]), ra);
+    await dan(pg, await pg.$eval("#phieu-sample", e => e.textContent)); ok("mẫu trong app dán được, đọc hết, tổng khớp", (await dong(pg)).length === 2 && !/Chưa điền/.test(await chu(pg, "#phieu-result")) && /Tổng tiền 4\.232\.250/.test(await chu(pg, "#phieu-result")), await chu(pg, "#phieu-result")); await pg.close();
+  });
   thu("Vai kế toán", async () => {
     const pg = await moNhap(browser, 1440, 900, { role: "accountant" }); await dan(pg, dongPhieu("Hàng: SP01 | 1 kg | vốn 100k\nChiết khấu: 10k")); const k = await chu(pg, "#phieu-result"); ok("kế toán: giá vốn, chiết khấu không điền, nói rõ", /Chỉ chủ điền được giá vốn/.test(k) && /không có ô chiết khấu/.test(k) && (await dong(pg)).length === 1, k); await pg.close();
   });

@@ -2230,3 +2230,14 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 - **Đã làm (`b73688d`):** lần lưu chưa rõ mà rời màn, đổi tuần, hoặc lưu phần khác trong Cài đặt thì lời báo lên thanh, ghi rõ tuần nào hoặc phần nào, ở đó tới khi bấm "Đã xem". "Đã lưu", "Chưa lưu được" về lúc đã rời màn cũng báo trên thanh. Đổi tuần lúc đang lưu thì số đang nhập ở tuần đang mở còn nguyên. Làm cùng cách với commit `ad426fc` của nhánh kho (cùng câu `late.whoRecon`); khi gộp hai nhánh thì `submitRecon` vẫn cần ghép tay.
 - **Bài thử:** mục M8 trong `scripts/thu_trinh_duyet_don_dang_nhap.cjs` 94/94, trên bản trước trượt 38 mục.
 - **Điểm quay lại:** `1f53d7d`.
+
+#### 24/12/2026, Ô "Dán phiếu" ở màn Nhập đơn (cùng nhánh; chưa gộp, không triển khai, không đổi bảng, quyền, `logic.js`, cách ghi tiền)
+
+- **Quyết định (23/12/2026, chủ gõ ở phiên soát):** "ok cách 1 rồi đến cách 2 đúng không em". Anh báo đơn qua Claude, Claude soạn phiếu chữ, anh chép và dán vào app, app điền sẵn, anh xem rồi tự bấm Lưu đơn.
+- **Đã làm:** nút "Dán phiếu" cạnh "Tìm đơn"; dán, bấm "Điền vào đơn". App chỉ điền ô như gõ tay, không gửi gì, không tự lưu; lưu vẫn qua nút Lưu đơn với mọi chốt cũ, kể cả nghi trùng.
+- **Không đoán:** khách không khớp đúng một người thì để trống; sản phẩm, đơn vị, số không rõ thì không điền dòng đó. Chữ app không hiểu đều hiện nguyên dòng. Hạn trả, tổng tiền khác số app tính thì báo cả hai số. Còn chỗ chưa xong thì có nhắc cạnh nút Lưu đơn, nhưng không chặn lưu.
+- **Đang nhập dở thì hỏi trước khi thay.** Trả ngay, tiền thu, chi phí của đơn không nhận từ phiếu.
+- **App chưa có ô, không tự thêm:** ghi chú của đơn (chỉ hiện, không lưu), hạn trả (app tự tính), số cước khi khách chịu.
+- **Mẫu phiếu và ba ví dụ:** `docs/mau-phieu.md` (dữ liệu giả). Bài thử dán đúng ba ví dụ này.
+- **Bài thử:** `scripts/thu_trinh_duyet_dan_phieu.cjs`, có các ca cố tình ghi sai và ca so lệnh gửi của gõ tay với dán phiếu.
+- **Điểm quay lại:** `5c95a8b`.
