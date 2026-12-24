@@ -4001,7 +4001,8 @@
   async function settingsFailed(sec, er, w, dup) {   // dup: câu cho lỗi trùng (23505) khi lưu cả phần
     const dupText = dup && er && er.code === "23505" ? dup : "", part = w.plan && w.done.length < w.plan.length;
     setMsg(sec, false, part ? partText(w, er, dupText) : dupText ? t("settings.failed", { reason: dupText }) : failText("settings.failed", er), w, unsure(er) ? "unknown" : "failed");
-    if (unsure(er)) { renderSettings(); await reloadAll({ status: "unknown", error: er }); }
+    // Tải lại cũng hỏng thì thanh lỗi vẫn nêu phần đã ghi, phần chưa rõ, phần chưa làm (soát 438455e..2a2a7d6 lỗi 2).
+    if (unsure(er)) { renderSettings(); await reloadAll({ status: "unknown", error: er, text: part ? partText(w, er, dupText) : null }); }
     else if (part && w.done.length) await reloadAll({ text: partText(w, er, dupText) });   // phần đầu đã ghi: tải lại để màn hiện số mới
     return !!D;
   }

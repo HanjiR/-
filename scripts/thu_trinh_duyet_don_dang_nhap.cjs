@@ -15,6 +15,7 @@
 // N4: danh sách khoản thu ở Đối chiếu tuần theo kịp tổng; đã lưu mà đọc lại hỏng thì vẫn báo đã lưu.
 // N5: phản hồi giá vốn thiếu trường ghi chú.
 // N6: chốt tháng, số vừa đổi mà tải lại hỏng thì vẫn nói chưa chốt.
+// N7: Cài đặt ghi một phần, lệnh sau chưa rõ, tải lại cũng hỏng.
 // XT: xáo trộn ngẫu nhiên có hạt giống: đổi giá vốn, thu thêm, khách, ghi chú, trả ngay, phản hồi và lượt tải lại sớm hay muộn, 504, bấm Lưu.
 //     Chạy lại một ca: HH86_MUC=XT HH86_HAT=<số>; số ca: HH86_CA=<số>.
 // L3: đọc số liệu hỏng không xóa, không nối "thử lại" vào lời báo chưa rõ của lần ghi (Chi phí tháng, Đối chiếu tuần).
@@ -610,6 +611,17 @@ BAI.N6 = async browser => {
     await pg.route("**/rest/v1/contacts*", r => hong ? r.fulfill({ status: 503, contentType: "application/json", body: '{"message":"upstream"}' }) : r.fallback());
     await moThang(pg); await pg.waitForSelector("[data-mx-close]:not([disabled])"); await pg.click("[data-mx-close]"); doi = true; await pg.click("[data-mx-close]"); if (roi) { await sang(pg, "customers"); g.mo(); } await pg.waitForSelector("#data-error:not([hidden])", { timeout: 15000 }); await pg.waitForTimeout(300);
     const d = await pg.locator("#data-error").innerText(); ok(`N6 ${w} ${roi ? "đã rời màn" : "ở màn"}: tải lại hỏng: báo chưa chốt, không báo đã ghi, chưa gửi lệnh chốt`, !chot && /Chưa chốt: số liệu tháng vừa đổi, lãi\/lỗ thực từ .* thành /.test(d) && /Chưa tải lại được/.test(d) && !/Đã ghi/.test(d), [chot, d]); ok(`N6 ${w} ${roi}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  });
+};
+// N7 (soát 438455e..2a2a7d6, lỗi 2): Cài đặt ghi được một phần, lệnh sau chưa rõ, tải lại cũng hỏng: thanh lỗi vẫn nêu từng phần.
+BAI.N7 = async browser => {
+  for (const [w, h] of CO) for (const ma of [504, 409]) for (const hongLan of [1, 2]) await thu(`N7 ${w} ${ma} ${hongLan}`, async () => {
+    let lan = 0, hong = false; const pg = await moMay(browser, w, h, { truoc: LOAI_CHI, nut: async (bang, pt) => { if (pt === "GET" || !["product_costs", "settings"].includes(bang)) return null; if (++lan === hongLan) { hong = true; return ma === 504 ? { status: 504 } : { status: 409, json: { code: "40P01", message: "deadlock detected", details: null, hint: null } }; } return { status: 201, json: Array.isArray(pg.T.product_costs) && bang === "product_costs" ? [{ id: 900 }] : { id: 1 } }; } });
+    await pg.route("**/rest/v1/contacts*", r => hong ? r.fulfill({ status: 503, contentType: "application/json", body: '{"message":"upstream"}' }) : r.fallback());
+    await caiDat(pg); await go(pg, `[data-scost="${SKU}"]`, "65000"); await pg.fill("#s-minmargin", "20000"); await pg.click('#settings-body [data-sset="costs"]');
+    if (ma === 409 && hongLan === 1) { await pg.waitForTimeout(900); ok(`N7 ${w}: hỏng hẳn ngay lệnh đầu: không cần tải lại, báo tại màn`, await pg.isHidden("#data-error") && /Chưa ghi được bước "giá vốn"/.test(await pg.locator("#settings-body").innerText())); return pg.close(); }
+    await pg.waitForSelector("#data-error:not([hidden])", { timeout: 15000 }); await pg.waitForTimeout(300); const d = await pg.locator("#data-error").innerText();
+    ok(`N7 ${w} lệnh ${hongLan} ${ma}, tải lại hỏng: nêu phần đã ghi, phần hỏng, phần chưa làm`, (hongLan === 2 ? /Đã ghi: giá vốn\./.test(d) && d.includes(ma === 504 ? 'Chưa rõ bước "lãi tối thiểu"' : 'Chưa ghi được bước "lãi tối thiểu"') : /Chưa rõ bước "giá vốn"/.test(d) && /Chưa làm: lãi tối thiểu\./.test(d) && !/Đã ghi:/.test(d)) && /Chưa tải lại được/.test(d), d); ok(`N7 ${w} ${ma} ${hongLan}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
   });
 };
 // Mỗi ca tự nhớ điều người dùng đã làm và điều máy chủ đã có, KHÔNG đọc trạng thái bên trong app, rồi so với những gì máy chủ giả nhận được.
