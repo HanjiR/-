@@ -73,6 +73,21 @@ h1 { font-size: 22px; margin: 14px 0 10px; }
 .lead-when { display: flex; flex-wrap: wrap; gap: 0 14px; }
 .badge.prospect { background: var(--brand); }
 .lead-tel { display: inline-block; padding: 4px 0; }
+/* Tích màu khách tiềm năng (24/12/2026): xanh lá hot A, vàng hot B, đỏ khó mua */
+.lead-colors { display: flex; gap: 6px; margin-top: 8px; }
+.color-chip { --mau: var(--grey); --mau-chu: #fff; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--card); color: var(--ink); font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; }
+button.color-chip { cursor: pointer; }
+.color-chip::before, .dot { content: ""; display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--mau); }
+.color-chip.hot_a, .dot.hot_a { --mau: #1b7f3b; }
+.color-chip.hot_b, .dot.hot_b { --mau: #f2bd00; --mau-chu: #2b2300; }
+.color-chip.kho_mua, .dot.kho_mua { --mau: #c0392b; }
+#lead-colors { padding-bottom: 10px; }
+.dot { margin-right: 6px; }
+.dot.none { background: none; border: 1px solid var(--grey); }
+.color-chip.on { background: var(--mau); border-color: var(--mau); color: var(--mau-chu); }
+.color-chip.on::before { background: currentColor; }
+.lead-colors.busy { opacity: .55; }
 /* Facebook, khu vực, ghi chú của khách (24/12/2026) */
 .fb-btn { display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; margin-left: 8px; border: 1px solid var(--brand); border-radius: 999px; color: var(--brand); font-size: 13px; font-weight: 600; text-decoration: none; }
 #customer-list > li { min-width: 0; }
@@ -592,6 +607,9 @@ body { padding-top: var(--late-h, 0px); }
   #customer-list .cu-sect { padding: 10px 16px; background: #eef2f6; border-bottom: 1px solid var(--line); }
   .cells.lead, .cells-head.lead { grid-template-columns: minmax(160px, 1fr) minmax(90px, 104px) 110px minmax(128px, .9fr) 100px 268px; }
   .cells .lead-act > * { min-height: 36px; padding: 4px 8px; }
+  .cells.lead .lead-colors { margin-top: 6px; }
+  .cells.lead .color-chip { flex: 1 1 0; min-height: 28px; padding: 0 6px; font-size: 12px; }
+  #lead-colors { margin: 12px 0 0; }
   .cells.lead .fb-btn { margin-left: 0; min-height: 26px; }
   .cells .lead-note { font-size: 13px; }
   .cells.lead .badge { display: inline-block; white-space: nowrap; }

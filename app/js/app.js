@@ -141,7 +141,7 @@
     document.querySelectorAll("#app-shell, .sheet").forEach(el => { el.hidden = true; el.replaceChildren(); });
     document.body.classList.remove("has-sheet");
     lateList = []; lastSent.clear(); okIds.clear(); sheetState.by = todayState.by = custState.by = null; renderLate();
-    balDraft.clear();
+    balDraft.clear(); colorBusy.clear();
   }
   function restart(msgKey) {
     wipe();
@@ -472,7 +472,7 @@
       tbl("customer_groups", "code, name, default_cycle_days, default_pay_days, is_active", { order: ["name"] }),
       tbl("products", "sku, name, slip_name, base_unit, is_active"),
       tbl("group_prices", "id, group_code, sku, price, effective_from"),
-      tbl("customers", "id, code, name, group_code, owner_id, status, phone, other_contact, area, note, delivery_place, manual_cycle_days, pay_days, surcharge_bp"),
+      tbl("customers", "*"),   // cả dòng: máy chủ chưa có cột màu (lead_color) thì app vẫn tải được, chỉ ẩn phần tích màu
       tbl("promises", "id, customer_id, kind, sku, promised_price, promised_on, status, created_at", { where: q => q.eq("kind", "price").eq("status", "open") }),
       tbl("orders", "id, order_no, customer_id, status, delivery_on, delivery_place, delivered_at, delivered_by, shipping_payer, shipping_cost, surcharge_bp, goods_total, surcharge_total, grand_total, discount_total, cancel_requested_at, cancel_requested_by, cancel_reason, cancel_reason_code, cancel_kind, cancelled_at, cancelled_by, proposed_surcharge_bp, profit_approved_at, profit_approved_by, created_by, created_at, ordered_on, delivery_date_reason"),
       tbl("order_lines", "id, order_id, sku, unit, qty_ordered, unit_price, line_amount, removed_at, price_source, created_at", { order: ["created_at"] }),
@@ -523,7 +523,8 @@
       productCosts, lineCosts, expenses, shippings, feeLinks, returned, damageLinks, rgCosts }, today);
     // Liên hệ khác (link Facebook), ghi chú của khách: chỉ để hiện và sửa, không dùng để tính (24/12/2026).
     const info = Object.fromEntries(customers.map(x => [x.id, x]));
-    N.customers.forEach(c => { c.other = info[c.id].other_contact || ""; c.note = info[c.id].note || ""; });
+    N.customers.forEach(c => { c.other = info[c.id].other_contact || ""; c.note = info[c.id].note || ""; c.color = c.sortColor = info[c.id].lead_color || ""; });
+    N.hasColor = customers.some(x => x.lead_color !== undefined);
     N.shippings = shippings;
     N.longAgoPct = settings.long_ago_factor_pct;
     N.hideDays = settings.hide_days;
@@ -609,6 +610,7 @@
     const tab = screen === "recon" || screen === "settings" || screen === "monthly" || screen === "history" || screen === "opening" ? "report" : screen;
     document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.screen === tab));
     if (screen === "today") renderToday();
+    if (screen === "customers") { settleColors(); renderCustomers(); }
     if (["today", "customers", "report", "recon"].includes(screen)) odCheckWait(null, true);
     if (screen === "recon") openRecon();
     if (screen === "settings") { st.shopDraft = null; renderSettings(); }
@@ -657,20 +659,63 @@
   }
   // Nhãn "Tiềm năng" theo đúng danh sách khách đang nằm.
   const badgesOf = (c, st, lead) => (lead ? ["prospect"] : []).concat(st.badges.filter(b => b !== "prospect"));
-  const custState = { tab: "bought", notice: "", by: null };   // notice, by: như todayState (clearPlace)
+  const custState = { tab: "bought", color: "", notice: "", by: null };   // notice, by: như todayState (clearPlace)
   function renderCustomers() {
     const all = D.customers.filter(c => (state.group === "all" || c.group === state.group) && matches(c, state.search));
     const leads = all.filter(isLead), bought = all.filter(c => !leads.includes(c)), finding = !!state.search.trim();
     // Đang tìm thì hiện cả hai danh sách, mỗi bên một tiêu đề; không tìm thì hiện danh sách đang chọn.
-    const parts = [["bought", bought, boughtHtml], ["lead", leads, leadHtml]].filter(x => finding ? x[1].length : x[0] === custState.tab), n = parts.reduce((s, x) => s + x[1].length, 0);
+    const cf = D.hasColor && !finding ? custState.color : "", shown = cf ? leads.filter(c => (c.sortColor || "none") === cf) : leads;
+    const parts = [["bought", bought, boughtHtml], ["lead", shown, leadHtml]].filter(x => finding ? x[1].length : x[0] === custState.tab), n = parts.reduce((s, x) => s + x[1].length, 0);
     $("customer-count").textContent = t("customers.count", { n });
     $("customer-tabs").hidden = finding;
     $("customer-tabs").innerHTML = [["bought", bought], ["lead", leads]].map(([k, xs]) =>
       `<button type="button" data-ctab="${k}" aria-pressed="${k === custState.tab}">${esc(t("customers.tab." + k))} <span class="count">${xs.length}</span></button>`).join("");
+    $("lead-colors").hidden = !D.hasColor || finding || custState.tab !== "lead";
+    $("lead-colors").innerHTML = LEAD_COLORS.concat("none").map(k => `<button type="button" class="chip${cf === k ? " active" : ""}" data-cf="${k}" aria-pressed="${cf === k}"><i class="dot ${k}"></i>${
+      esc(t("color." + k))} <span class="count">${leads.filter(c => (c.color || "none") === k).length}</span></button>`).join("");
     $("customer-notice").hidden = !custState.notice; $("customer-notice").textContent = custState.notice;
     if (!n) { $("customer-list").innerHTML = `<li class="muted">${t("customers.empty")}</li>`; return; }
     $("customer-list").innerHTML = parts.map(([k, xs, html]) => (finding ? `<li class="cu-sect" data-csect="${k}"><b>${esc(t("customers.tab." + k))}</b> <span class="count">${xs.length}</span></li>` : "") + html(xs)).join("");
     markSheet();
+  }
+  // Tích màu khách tiềm năng (chủ yêu cầu 24/12/2026): xanh lá Khách hot A, vàng Khách hot B, đỏ Khách khó mua, trống là chưa tích. Màu luôn đi kèm chữ.
+  // Chủ, bán hàng tích; kế toán chỉ xem. Bấm lại màu đang chọn thì bỏ tích. Chỉ hiện khi máy chủ đã có cột màu (D.hasColor).
+  const LEAD_COLORS = ["hot_a", "hot_b", "kho_mua"], colorBusy = new Set();
+  // sortColor: màu dùng để xếp và lọc. Vừa tích xong thì dòng khách đứng yên tại chỗ; đổi tab, lọc, tìm hoặc vào lại màn mới xếp lại.
+  const settleColors = () => { if (D) D.customers.forEach(c => { c.sortColor = c.color; }); };
+  const colorRank = c => ({ hot_a: 0, hot_b: 1, kho_mua: 3 })[c.sortColor] ?? 2;
+  function colorChips(c) {
+    if (!D.hasColor) return "";
+    if (!canEditInfo()) return c.color ? `<span class="lead-colors"><span class="color-chip ${esc(c.color)} on">${esc(t("color.full." + c.color))}</span></span>` : "";
+    return `<span class="lead-colors${colorBusy.has(c.id) ? " busy" : ""}" role="group" aria-label="${esc(t("color.group", { name: c.name }))}">${LEAD_COLORS.map(k =>
+      `<button type="button" class="color-chip ${k}${c.color === k ? " on" : ""}" data-color="${k}" aria-pressed="${c.color === k}" title="${esc(t("color.full." + k))}">${esc(t("color." + k))}</button>`).join("")}</span>`;
+  }
+  // Vẽ lại danh sách và hồ sơ, giữ chỗ đang đứng của bàn phím ở đúng nút màu.
+  function drawColors() {
+    const a = document.activeElement, k = a && a.dataset ? a.dataset.color : "", li = k && a.closest("li[data-id]");
+    renderCustomers(); if (!$("sheet").hidden) refreshSheet();
+    if (!k || a.isConnected) return;
+    const now = [...document.querySelectorAll(li ? "#customer-list li[data-id]" : "#sheet-body")].find(x => !li || x.dataset.id === li.dataset.id), b = now && now.querySelector(`[data-color="${k}"]`);
+    if (b) b.focus({ preventScroll: true });
+  }
+  async function tickColor(id, k, from) {
+    const c = findCustomer(id);
+    if (!c || colorBusy.has(id)) return;
+    const ep = epoch, name = c.name, want = c.color === k ? null : k, w = Object.assign(sent("mau:" + id, ""), { from });
+    colorBusy.add(id); drawColors();
+    try {
+      const saved = await mustW(sb.from("customers").update({ lead_color: want }).eq("id", id).select("id, lead_color").single(), ["id", "lead_color?"]);
+      ended(w, "ok");
+      const now = findCustomer(id); if (now) now.color = saved.lead_color || "";
+      colorBusy.delete(id); drawColors();
+    } catch (er) {
+      if (er instanceof StaleSession || ep !== epoch) return;
+      colorBusy.delete(id); drawColors();
+      const msg = unsure(er) ? t("write.unknown") : t("color.failed", { name, reason: reason(er) });
+      ended(w, writeStatusOf(er));
+      if (from === "customers") tellToday(id, (unsure(er) ? t("late.who", { name }) + " " : "") + msg, { w, late: msg }); else tell(id, msg, { name, w });
+      if (unsure(er)) await softReload(er);
+    }
   }
   // Link Facebook của khách (chủ yêu cầu 24/12/2026): chỉ thành nút khi là địa chỉ https của facebook.com, fb.com, m.me (kể cả tên miền con).
   // Chữ khác hiện nguyên dạng chữ, không bấm được. Mở tab mới, không gửi kèm địa chỉ trang đang xem.
@@ -758,13 +803,13 @@
     }
   }
   const colHead = (key, cls) => `<span class="${cls || ""}">${t(key)}</span>`;
-  // Tiềm năng: chỉ những gì cần để gọi. Đến hẹn gọi trước, rồi chưa gọi lần nào, rồi hẹn ngày sau, rồi đã gọi lâu nhất; báo không mua, đã ngừng ở cuối.
+  // Tiềm năng: chỉ những gì cần để gọi. Đến hẹn gọi trước, rồi theo màu (hot A, hot B, chưa tích, khó mua); cùng màu thì chưa gọi lần nào, rồi hẹn ngày sau, rồi đã gọi lâu nhất; báo không mua, đã ngừng ở cuối.
   function leadHtml(list) {
     const by = {}; (D.contacts || []).forEach(x => (by[x.customer_id] = by[x.customer_id] || []).push(x));
     const rows = list.map(c => {
       const ci = L.contactInfo((by[c.id] || []).sort((a, b) => b.contacted_at.localeCompare(a.contacted_at))), cb = ci.callback && ci.callback.date, off = ci.lost || c.status === "stopped";
       return { c, ci, cb, off, due: !!cb && cb <= D.today, rank: off ? 4 : cb && cb <= D.today ? 0 : !ci.count ? 1 : cb ? 2 : 3 };
-    }).sort((a, b) => a.rank - b.rank || (a.rank === 3 || a.rank === 4 ? (a.ci.lastDate || "").localeCompare(b.ci.lastDate || "") : (a.cb || "").localeCompare(b.cb || "")) || a.c.name.localeCompare(b.c.name, "vi"));
+    }).sort((a, b) => (a.rank === 4) - (b.rank === 4) || (b.rank === 0) - (a.rank === 0) || colorRank(a.c) - colorRank(b.c) || a.rank - b.rank || (a.rank === 3 || a.rank === 4 ? (a.ci.lastDate || "").localeCompare(b.ci.lastDate || "") : (a.cb || "").localeCompare(b.cb || "")) || a.c.name.localeCompare(b.c.name, "vi"));
     const wide = isWide(), can = canWriteGroup("care");
     const head = !wide ? "" : `<li class="cells-head lead">${colHead("order.customer")}${colHead("customers.colGroup", "c-extra")}${colHead("customers.phone")}${colHead("lead.last", "c-extra")}${colHead("lead.callback", "c-extra")}<span></span></li>`;
     return head + rows.map(({ c, ci, cb, off, due }) => {
@@ -775,13 +820,14 @@
       const btns = `${can ? `<button type="button" class="secondary" data-lresp>${t("lead.respond")}</button><button type="button" class="secondary" data-lsched>${t("lead.schedule")}</button>` : ""}<button type="button" class="secondary" data-lorder>${t("lead.order")}</button>`;
       if (wide) return `<li class="card" data-id="${esc(c.id)}" data-lead tabindex="0"><div class="cells lead">
         <span class="nm"><b>${esc(c.name)}</b><small>${esc(c.code)}${area}</small> ${mark}${note}</span><span class="c-extra">${esc(groupOf(c).name)}</span><span>${tel}${fb}</span>
-        <span class="c-extra${ci.last ? "" : " muted"}">${last}${said}</span><span class="c-extra">${cb ? fmtDate(cb) : ""}</span><span class="lead-act">${btns}</span></div></li>`;
+        <span class="c-extra${ci.last ? "" : " muted"}">${last}${said}</span><span class="c-extra">${cb ? fmtDate(cb) : ""}</span><span><span class="lead-act">${btns}</span>${colorChips(c)}</span></div></li>`;
       return `<li class="card" data-id="${esc(c.id)}" data-lead tabindex="0">
         <div class="card-top"><span class="card-name">${esc(c.name)}</span>${mark}</div>
         <div class="card-sub lead-who"><span>${esc(groupOf(c).name)}${area}</span><span class="lead-reach">${tel}${fb}</span></div>
         ${note}
         <div class="card-sub lead-when"><span>${ci.last ? t("lead.last") + ": " + last : last}</span>${cb ? `<span>${t("lead.callback")}: <b>${fmtDate(cb)}</b></span>` : ""}</div>
         ${said}
+        ${colorChips(c)}
         <div class="lead-act">${c.phone ? `<a class="btn-call" href="tel:${esc(L.digits(c.phone))}">${t("today.call")}</a>` : ""}${btns}</div></li>`;
     }).join("");
   }
@@ -1116,6 +1162,7 @@
       <div class="sheet-head"><strong>${esc(c.name)}</strong><button type="button" class="link" data-close>${t("customers.close")}</button></div>
       <div class="card-sub">${esc(c.code)} · ${esc(groupOf(c).name)} · ${c.phone ? `<a href="tel:${esc(L.digits(c.phone))}">${esc(c.phone)}</a>` : lead ? t("today.noPhone") : na}${fbBtn(c)}</div>
       ${badgeHtml(badgesOf(c, st, lead))}
+      ${lead ? colorChips(c) : ""}
       ${sheetState.notice ? `<p class="notice" role="status">${esc(sheetState.notice)}</p>` : ""}
       ${lead ? infoBlock(c) + talkHtml(c) : ""}
       <div class="debt-box">
@@ -6413,19 +6460,26 @@
     $("phieu-left").addEventListener("click", () => { window.scrollTo(0, 0); $("phieu-result").focus({ preventScroll: true }); });
     $("logout").addEventListener("click", logout);
     document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => show(b.dataset.screen)));
-    $("search").addEventListener("input", e => { state.search = e.target.value; renderCustomers(); });
+    $("search").addEventListener("input", e => { state.search = e.target.value; settleColors(); renderCustomers(); });
     $("group-filters").addEventListener("click", e => {
       const b = e.target.closest("[data-group]"); if (!b) return;
-      state.group = b.dataset.group; renderFilters(); renderCustomers();
+      state.group = b.dataset.group; settleColors(); renderFilters(); renderCustomers();
     });
     $("customer-tabs").addEventListener("click", e => {
       const b = e.target.closest("[data-ctab]"); if (!b) return;
-      clearPlace(custState); custState.tab = b.dataset.ctab; renderCustomers();
+      clearPlace(custState); custState.tab = b.dataset.ctab; settleColors(); renderCustomers();
       $("customer-tabs").querySelector(`[data-ctab="${custState.tab}"]`).focus({ preventScroll: true });
+    });
+    $("lead-colors").addEventListener("click", e => {
+      const b = e.target.closest("[data-cf]"); if (!b) return;
+      const k = b.dataset.cf; custState.color = custState.color === k ? "" : k; settleColors(); renderCustomers();
+      $("lead-colors").querySelector(`[data-cf="${k}"]`).focus({ preventScroll: true });
     });
     $("customer-list").addEventListener("click", e => {
       const li = e.target.closest("[data-id]"); if (!li || e.target.closest("a")) return;   // bấm số điện thoại: chỉ gọi, không mở hồ sơ
       const id = li.dataset.id;
+      const mau = e.target.closest("[data-color]"); if (mau) { tickColor(id, mau.dataset.color, "customers"); return; }
+      if (e.target.closest(".lead-colors")) return;   // bấm trượt giữa hai nút màu: không mở hồ sơ
       if (e.target.closest("[data-lresp]")) return openRespond(id, "care");
       if (e.target.closest("[data-lsched]")) return openSchedule(id, "care");
       // Đang nhập dở đơn khác thì mở hồ sơ, không để một lần bấm trong danh sách làm mất đơn đó.
@@ -6462,6 +6516,7 @@
       if (e.target.closest("[data-tlmore]")) { sheetState.tlShown = (sheetState.tlShown || TL_STEP) + TL_STEP; renderSheet(); return; }
       const chk = e.target.closest("[data-od-check]");
       if (chk) { if (!chk.disabled) odCheckWait(chk.dataset.odCheck, false); return; }
+      const mau = e.target.closest("[data-color]"); if (mau) { tickColor(c.id, mau.dataset.color, "sheet"); return; }
       if (e.target.closest("[data-talkmore]")) { sheetState.talkShown = (sheetState.talkShown || TALK_STEP) + TALK_STEP; renderSheet(); return; }
       if (e.target.closest("[data-talk]")) { openRespond(c.id, isLead(c) ? "care" : c.debt > 0 ? "debt" : "buy"); return; }
       if (e.target.closest("[data-cinfo]")) { openInfo(c.id); return; }

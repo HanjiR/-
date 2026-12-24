@@ -2313,3 +2313,12 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 - **Sao lưu:** hàm xuất chép nguyên dòng khách, tệp khôi phục lấy tên cột từ bản sao lưu, `Code.gs` không ghi tên cột nào của bảng khách. Không phải sửa gì. Bản sao lưu cũ vẫn nạp được, màu để trống. Bản sao lưu mới phải nạp vào cơ sở dữ liệu đã chạy migration này. Số so khớp của bảng khách sẽ khác bản cũ vì có thêm cột.
 - **Bài thử:** `supabase/tests/mau_khach_tiem_nang_kiem_thu.sql`, 28/28; mọi bài thử máy chủ cũ vẫn đạt. Không thêm vào bộ ngẫu nhiên vì cột này không dính tiền, kho.
 - **Điểm quay lại:** `73679ae`.
+
+#### 24/12/2026, Tích màu khách tiềm năng, phần app
+
+- **Tích:** ba nút Hot A (xanh lá), Hot B (vàng), Khó mua (đỏ) ngay trên dòng khách và trong hồ sơ khách tiềm năng. Bấm lại màu đang chọn thì bỏ tích. Kế toán chỉ thấy tên màu. Khách đã mua không hiện màu, màu cũ vẫn lưu.
+- **Lọc:** bốn nút Hot A, Hot B, Khó mua, Chưa tích, kèm số khách. Khi tìm kiếm thì bỏ qua lọc màu.
+- **Thứ tự gọi:** đến hẹn, hot A, hot B, chưa tích, khó mua; đã báo không mua và đã ngừng ở cuối. Vừa tích xong thì dòng khách đứng yên, đổi tab, lọc, tìm hoặc vào lại màn mới xếp lại, để không bấm nhầm khách khác.
+- **Máy chủ chưa có cột màu** thì app vẫn chạy như cũ và ẩn hết phần này, nên đưa app lên trước hay sau migration đều được. Muốn vậy app đọc cả dòng khách thay vì kể tên từng cột.
+- **Ba màu này thay cho** gợi ý nhãn Nóng, Ấm, Lạnh. Không tự đổi nhãn cũ trong ghi chú sang màu.
+- **Bài thử:** `scripts/thu_trinh_duyet_tich_mau.cjs`. **Điểm quay lại:** `47d1829`.
