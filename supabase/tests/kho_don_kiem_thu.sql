@@ -241,6 +241,8 @@ insert into public.order_line_costs (order_line_id, sku, unit_cost, source, kind
 select t.as_user(:O);
 select t.runs('86 Khách trả 2 kg của đơn cũ, bán lại được', $$select t.dc(71, 'return', -2, i => t.op(60)), t.ve(61, 7, 71, 2, 'resell', t.op(60))$$);
 select t.ok('87 Hàng về thật: cộng 2, thành lô mới', t.ton('T-A') = 5.8 and (select count(*) = 1 from public.stock_lots where source = 'order_return'), t.ton('T-A')::text);
+-- Antigravity soát 6d8caa8 mục A2 (25/12/2026): trước đây trả −2 kg.
+select t.ok('460 Giá vốn theo lô của đơn cũ đó: không có dòng nào, không có số âm', t.gia_von(71) = '-', t.gia_von(71));
 select t.runs('88 Bỏ dòng ghi về', $$select t.bo_ve(61)$$);
 select t.ok('89 … trừ lại', t.ton('T-A') = 3.8 and t.bat_bien() = '', t.bat_bien());
 select t.runs('90 Đơn 3 kiểu giao lại sửa lùi ngày: đơn 8, 1 kg A, giao, đưa về', $$select t.don(8, '{T-A}', '{1}'), t.giao(8), t.huy(62, 8, 'undo_delivery')$$);

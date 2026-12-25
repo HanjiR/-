@@ -451,7 +451,9 @@ begin
          g as (select op.line_id, m.sku, m.lot_id, -sum(m.qty) as q from op join public.stock_moves m on coalesce(m.for_op, m.op_id) = op.op_id group by 1, 2, 3)
     select g.line_id, g.sku, sum(g.q), round(coalesce(sum(g.q * c.unit_cost), 0))::bigint, coalesce(sum(g.q) filter (where c.unit_cost is null), 0)
       from g left join lateral (select x.unit_cost from public.stock_lot_costs x where x.lot_id = g.lot_id order by x.id desc limit 1) c on true
-     group by 1, 2 having sum(g.q) <> 0 order by 1, 2;
+     -- Số âm: đơn giao trước khi bật kho mà khách trả hàng (hàng về thành lô mới). Đơn chưa từng lấy lô nào nên không trả dòng, app hiện "chưa theo lô"
+     -- (Antigravity soát 6d8caa8 mục A2, 25/12/2026).
+     group by 1, 2 having sum(g.q) > 0 order by 1, 2;
 end $$;
 
 -- Dòng đơn nào do xưởng nào giao thẳng ở lần giao này: để Sửa ghi sai tách riêng từng xưởng (chủ DUYỆT 23/12/2026). Chỉ đọc.

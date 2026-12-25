@@ -174,7 +174,7 @@ Object.assign(window.HH86_MESSAGES, {
   "lotc.order": "theo giá vốn của đơn: {amount}",
   "lotc.part": "Theo lô: {amount} cho {have} {unit}, còn {miss} {unit} chưa có giá lô",
   "lotc.none": "Chưa có giá lô",
-  "lotc.noLot": "Chưa có giá lô: không có hàng nào lấy từ kho",
+  "lotc.noLot": "Chưa theo lô: không có hàng nào lấy từ kho",
   "lotc.hint": "Chỉ để so sánh. Lãi của đơn vẫn tính theo giá vốn của đơn.",
   "lotc.failed": "Chưa đọc được giá vốn theo lô: {reason}",
   "oform.title.direct": "Giao thẳng từ xưởng · đơn #{no}",

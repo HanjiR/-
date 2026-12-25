@@ -422,7 +422,8 @@ update public.orders set status = 'confirmed' where id = '{{${o}}}';\nupdate pub
     const M = this.mo(F), v = [], bad = (r, d) => v.push({ r, d });
     for (const k of this.boThang) { const z = k.split("|")[1]; M.ton[z] = (M.ton[z] || 0) - (M.nhan[k] || 0); M.nhan[k] = 0; }   // lần giao thẳng đã bỏ: xưởng chưa giao gì
     for (const s of SKU) if (this.base[s] !== undefined) { const w = this.base[s] * 1000 + (M.ton[s] || 0); if (Number(F.ton[s]) !== Math.round(w)) bad("K1_ton", `tồn ${s} máy chủ ${F.ton[s]}, mô hình ${w}`); this.ton[s] = Number(F.ton[s]) / 1000; }
-    for (const k of new Set([...Object.keys(F.giu), ...Object.keys(M.giu)])) { const a = Number(F.giu[k] || 0), b = M.giu[k] || 0; if (a !== b) bad("K2_dong_don", `dòng đơn ${k} máy chủ ghi đã xuất ${a}, mô hình ${b}`); if (Number(F.gv[k] || 0) !== a) bad("K3_gia_von", `giá vốn theo lô tính trên ${F.gv[k] || 0}, đã xuất ${a}`); }
+    for (const k of new Set([...Object.keys(F.giu), ...Object.keys(M.giu)])) { const a = Number(F.giu[k] || 0), b = M.giu[k] || 0; if (a !== b) bad("K2_dong_don", `dòng đơn ${k} máy chủ ghi đã xuất ${a}, mô hình ${b}`); if (Number(F.gv[k] || 0) !== Math.max(a, 0)) bad("K3_gia_von", `giá vốn theo lô tính trên ${F.gv[k] || 0}, đã xuất ${a}`);
+      if (a < 0) this.dem["CHẠM đơn giao trước khi bật kho, khách trả hàng: chưa theo lô"] = (this.dem["CHẠM đơn giao trước khi bật kho, khách trả hàng: chưa theo lô"] || 0) + 1; }
     if (F.bb.some(x => Number(x))) bad("K4_bat_bien", `lô âm, thiếu mà còn lô, thiếu dương, gán lệch: ${F.bb}`);
     for (const k of new Set([...Object.keys(F.hoi), ...Object.keys(M.hoi)])) if (Number(F.hoi[k] || 0) !== (M.hoi[k] || 0)) bad("K6_cau_hoi", `câu hỏi ${k}: máy chủ ${F.hoi[k]}, mô hình ${M.hoi[k]}`);
     // K8 (Codex a378963 mục 1): không lô nào trả xưởng quá số đã nhận.
