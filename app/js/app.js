@@ -6839,7 +6839,7 @@
   const hs = { from: null, to: null, table: "", actor: "", rows: null, loading: false, error: "", open: null };
   const has = key => M[key] !== undefined;
   // Chăm khách nối với Claude: tệp riêng js/cham_khach.js. Thiếu tệp hoặc lẫn bản thì start() dừng app, không chạy tới đây.
-  const care = window.HH86ChamKhach && window.HH86ChamKhach.tao({ $, t, has, esc, must, mustW, reason, unsure, failText, fmtDate, vnParts, keepFocus, refreshSheet, reloadAll, tellLate,
+  const care = window.HH86ChamKhach && window.HH86ChamKhach.tao({ $, t, has, esc, must, mustW, reason, unsure, failText, fmtDate, vnParts, keepFocus, refreshSheet, reloadAll, tellLate, once: stOnce, lock: () => { if (st.busy) stLock(); },
     Stale: StaleSession, sb: () => sb, me: () => me, D: () => D });
   const histTable = n => has("hist.table." + n) ? t("hist.table." + n) : n;
   function openHistory() {

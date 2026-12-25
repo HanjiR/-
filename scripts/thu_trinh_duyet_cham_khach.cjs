@@ -95,6 +95,30 @@ const tran = (pg, s) => pg.evaluate(s => { const w = document.documentElement.cl
       await hoSo(pg, "a"); await pg.click("#sheet [data-talk]"); await pg.click("#cresp-kinds button >> nth=0"); await pg.fill("#cresp-said", "Hỏi giá"); await pg.click("#cresp-save"); await pg.waitForSelector("#cresp", { state: "hidden" }); ok(`${w}: khách tiềm năng: chuyện mua hàng là chăm khách`, pg.T.contacts[0].task_group === "care"); await pg.close();
     }],
   ]);
+  // Cài đặt mỗi lúc chỉ một lần ghi (gộp nhánh giao diện 25/12/2026, cùng kiểu bam_dup): nút chăm khách và nút lưu của app khóa lẫn nhau, vẽ lại giữa chừng vẫn khóa.
+  CO.forEach(([w, h]) => viec.push([`khóa Cài đặt ${w}`, async () => {
+    const giu = {}, tha = ten => { const f = giu[ten]; delete giu[ten]; f && f(); }, gia = []; let giuGi = null, ma = 0;
+    const cho = ten => ten === giuGi ? new Promise(z => { giuGi = null; giu[ten] = z; }) : null;
+    const s = care({ hong: async ten => { await cho(ten); return ten !== "hh86_cham_khach" && ma ? { status: ma, json: { message: "" } } : null; },
+      khac: async (ten, pt, b) => { if (ten !== "group_prices" || pt !== "POST") return null; gia.push(b); await cho(ten); return { status: 201, json: b.map((_, i) => ({ id: 9000 + i })) }; } });
+    const pg = await mo(w, h, s); await pg.waitForSelector("[data-ck-reply]"); await caiDat(pg); await pg.click('[data-ck-fold="sent"] summary');
+    const nut = f => pg.$$eval("#settings-body button", (bs, f) => bs.length > 5 && bs[f](b => b.disabled), f), bam = q => pg.$eval(q, b => { b.click(); b.click(); }), ghi = ten => s.goiLai.filter(g => g[0] === ten).length;
+    const xong = () => pg.waitForFunction(() => [...document.querySelectorAll("#settings-body button")].every(b => !b.disabled), null, { timeout: 5000 }).then(() => true, () => false);
+    for (const [ten, q, ham] of [["công tắc", "[data-ck-switch]", "hh86_cham_khach_cong_tac"], ["thu lại lời đã gửi", '[data-ck-back="g1"]', "hh86_phan_hoi_duyet"]]) for (ma of [504, 0]) {
+      const R = `${w} ${ten}, máy chủ trả ${ma || "đã ghi"}`, n = ghi(ham), g = gia.length; giuGi = ham; await pg.locator("[data-swholesale]").first().fill("123000"); await bam(q); await pg.waitForTimeout(150);
+      ok(`${R}: bấm đúp chỉ gửi một lần`, ghi(ham) === n + 1, ghi(ham) - n); ok(`${R}: đang gửi thì mọi nút của màn khóa`, await nut("every"));
+      await bam('[data-sset="prices"]'); await pg.waitForTimeout(100); ok(`${R}: đang gửi thì Lưu giá không gửi`, gia.length === g, gia.length - g); tha(ham);
+      ok(`${R}: có kết quả thì mọi nút mở lại, giá đang gõ còn nguyên`, await xong() && (await pg.locator("[data-swholesale]").first().inputValue()).replace(/\D/g, "") === "123000");
+    }
+    // Ngược lại: đang lưu giá, phần chăm khách đọc xong và tự vẽ lại: nút của nó vẫn khóa, bấm không gửi.
+    ma = 0; giuGi = "group_prices"; await bam('[data-sset="prices"]'); await pg.waitForTimeout(150); ok(`${w} lưu giá: bấm đúp chỉ gửi một lần, mọi nút khóa`, gia.length === 1 && await nut("every"), gia.length);
+    giuGi = "hh86_cham_khach"; tha("group_prices"); await pg.waitForFunction(() => /Đã lưu/.test(document.querySelector("#settings-body").innerText)); for (let i = 0; i < 60 && !giu.hh86_cham_khach; i++) await pg.waitForTimeout(50);
+    ok(`${w} lưu giá xong, chăm khách còn đang đọc: mọi nút mở lại`, await xong()); await pg.locator("[data-swholesale]").first().fill("124000"); giuGi = "group_prices"; await bam('[data-sset="prices"]'); await pg.waitForTimeout(100);
+    s.da_gui = [{ id: "g9", khach: "b", luc: gio, chu: "Lời vừa về" }]; tha("hh86_cham_khach"); await pg.waitForSelector('[data-ck-back="g9"]', { state: "attached" }); const n = ghi("hh86_cham_khach_cong_tac");
+    ok(`${w} đang lưu giá mà phần chăm khách vẽ lại: nút của nó vẫn khóa`, await nut("every"), await pg.$$eval("#settings-body button", bs => bs.filter(b => !b.disabled).map(b => b.innerText)));
+    await bam("[data-ck-switch]"); await pg.waitForTimeout(100); ok(`${w} đang lưu giá: bấm công tắc không gửi`, ghi("hh86_cham_khach_cong_tac") === n, ghi("hh86_cham_khach_cong_tac") - n); tha("group_prices"); ok(`${w} lưu giá xong thì mở lại`, await xong());
+    ok(`${w} khóa Cài đặt: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  }]));
   viec.push(["máy chủ chưa có phần này", async () => {
     const s = care({ chua: true }), pg = await mo(1440, 900, s, { truoc: duLieu(false) }); await pg.waitForTimeout(300); ok("chưa có hàm: ẩn hết, app chạy như cũ", !await pg.isVisible("#today-care") && await pg.isVisible("#screen-today") && !pg.loi.length, pg.loi);
     await hoSo(pg, "a").catch(() => null); ok("chưa có cột: hồ sơ không mời đặt tên gọi tắt", await pg.locator("[data-ck-nick]").count() === 0); ok("chưa có cột thì không gọi máy chủ", !s.goiLai.length, s.goiLai.length); await pg.close();

@@ -7,7 +7,7 @@
   "use strict";
   const BUILD = /* hh86-build */ "__HH86_BUILD__";
   const COLORS = ["hot_a", "hot_b", "kho_mua"], FIRST = 3;
-  // k: đồ dùng chung của app.js (xem chỗ gọi tao trong app.js).
+  // k: đồ dùng chung của app.js (xem chỗ gọi tao trong app.js). k.once, k.lock: khóa chung của màn Cài đặt, mỗi lúc chỉ một lần ghi.
   function tao(k) {
     const { $, t, has, esc, must, mustW, reason, unsure, failText, fmtDate, vnParts, keepFocus, Stale } = k;
     const S = { data: null, none: false, err: "", no: 0, busy: new Set(), text: {}, msg: {}, more: {}, sw: "", hold: false };   // hold: lời báo "chưa rõ" ở Hôm nay, đổi màn vẫn giữ
@@ -126,7 +126,8 @@
     const okCode = c => /^KH-?[0-9]{1,6}$/.test(c.code);
     const unseen = () => { const D = k.D(); return D.hasNick ? D.customers.filter(c => COLORS.includes(c.color) && c.status !== "stopped" && !c.nick && !okCode(c)) : []; };
     const fold = (key, n, html) => `<details data-ck-fold="${key}"${S.more["f-" + key] ? " open" : ""}><summary>${t("care.fold." + key, { n })}</summary>${n ? html : `<p class="small muted">${t("care.none")}</p>`}</details>`;
-    function drawSettings() {
+    function drawSettings() { drawSet(); k.lock(); }   // vẽ lại giữa lúc màn đang ghi: nút vẫn khóa
+    function drawSet() {
       const box = $("set-care"); if (!box) return;
       const d = S.data; box.hidden = !owner() || (!d && !S.err);
       if (box.hidden) { box.innerHTML = ""; return; }
@@ -188,9 +189,9 @@
         if (r) reply(r.dataset.ckReply, b.hasAttribute("data-ck-send")); else if (d) draft(d.dataset.ckDraft, b.hasAttribute("data-ck-yes"));
       });
       set.addEventListener("click", e => {
-        if (e.target.closest("[data-ck-switch]")) { flip(); return; }
+        if (e.target.closest("[data-ck-switch]")) { k.once(flip); return; }
         const b = e.target.closest("[data-ck-back]"), id = b && b.dataset.ckBack;
-        if (id) act(id, () => k.sb().rpc("hh86_phan_hoi_duyet", { p_lien_he: id, p_gui: false, p_chu: null }), ["ket_qua"], () => { gone("da_gui", id); S.sw = t("care.takenBack"); });
+        if (id) k.once(() => act(id, () => k.sb().rpc("hh86_phan_hoi_duyet", { p_lien_he: id, p_gui: false, p_chu: null }), ["ket_qua"], () => { gone("da_gui", id); S.sw = t("care.takenBack"); }));
       });
       set.addEventListener("toggle", e => { const f = e.target.dataset && e.target.dataset.ckFold; if (f) S.more["f-" + f] = e.target.open; }, true);
       $("cnick-form").addEventListener("submit", saveNick); $("cnick-cancel").addEventListener("click", () => { $("cnick").hidden = true; });
