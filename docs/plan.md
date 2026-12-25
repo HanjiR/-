@@ -2497,6 +2497,34 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
 - **Bài thử mới:** `scripts/kiem_can_thu_hom_nay.mjs`, `scripts/thu_trinh_duyet_can_thu_hom_nay.cjs`, `scripts/kiem_gio_lien_he.mjs`; đều trượt trên mã `e7177cd`.
 - **Kết quả trên `910b12d`:** 58/58 bộ, 5984/5984 mục. **Bản thử** vẫn chạy `60cdf11`. **Điểm quay lại:** `e7177cd`.
 
+#### 24/12/2026, Sửa 4 lỗi do Antigravity soát `910b12d` (chủ cho phép; chỉ trên nhánh, CHƯA đưa lên đâu)
+
+**Bất biến mới của app:** số liệu vừa tải chỉ được đưa lên màn khi không có lần ghi nào vừa trả lời trong lúc tải. Có thì đọc lại rồi mới đưa lên.
+
+1. **NẶNG, `ed5896e`:** lần ghi xong giữa lượt tải lại không còn bị số cũ đè. Sửa ở gốc (`reloadAll`), nên áp dụng cho mọi loại ghi: tích màu, thông tin khách, liên hệ có hẹn trả, khách mới. Chưa rõ đã tích màu hay chưa thì nút màu của khách đó khóa tới khi đọc lại xong. Phản hồi về sau lượt tải không làm hiện hai lần cùng một dòng. Lỗi này **có sẵn ở bản chính** với liên hệ và khách mới.
+2. **`30fabb5`:** tích màu chỉ ghi khi màu trên máy chủ còn đúng màu đang thấy; nơi khác vừa đổi thì không đè, báo rõ và hiện màu mới.
+3. **`74553c7`:** Dòng thời gian xếp các việc cùng ngày theo giờ thật.
+4. **`9cd7d82`:** số xem trước "Tiền hàng sau chiết khấu" trừ chiết khấu cả lúc đang gõ. Có sẵn ở bản chính; số ghi lên máy chủ vẫn đúng.
+
+- **Bài thử mới:** `scripts/thu_trinh_duyet_ghi_giua_luot_tai.cjs`, `scripts/thu_trinh_duyet_xem_truoc_sua_don.cjs`; thêm mục vào `thu_trinh_duyet_tich_mau.cjs`, `kiem_gio_lien_he.mjs`. Mỗi mục đều trượt trên `910b12d`.
+- **Kết quả trên `9cd7d82`:** 60/60 bộ, 6065/6065 mục. **Chưa thử** với PostgREST thật (máy không có), nên cách máy chủ trả lời khi màu đã đổi (406, `PGRST116`) mới thử bằng máy giả.
+- **Điểm quay lại:** `920ee7b`. **Bản thử** vẫn chạy `60cdf11`.
+
+#### 24/12/2026, Đưa `9cd7d82` lên BẢN THỬ (chủ: "nếu đủ rồi thì duyệt giao diện"; bên soát xem lại, báo đủ ổn)
+
+- **App: ĐÃ LÊN** lúc 20:18 giờ Việt Nam, Worker `hh86-app`: **Version `b4db98a5`** (`b4db98a5-c79a-4968-a1fa-80d687b8f40d`), mã phiên bản `4fbe0b094848d7e4`, **16/16 tệp khớp**, `env: thu`, dải vàng, màn đăng nhập mở được. Không chạy migration, không đổi dữ liệu. Bản chính vẫn Version `0814ba2e`, không đụng.
+- **Quay lại app trước:** Version `9cb62278` (`9cb62278-7a40-4994-a448-95be73f79a69`, mã `60cdf11`).
+- **Bước sau (chưa làm):** chủ báo bản thử ổn, rồi mới sao lưu bản chính, thêm ô màu, đưa app lên bản chính.
+- **Chưa kiểm sau khi đăng nhập:** chờ chủ bấm thử, nhất là tích màu trên hai tab.
+
+#### 24/12/2026, Soạn tệp dán ô màu cho BẢN CHÍNH (chuẩn bị bước sau; **CHƯA DÁN, chờ chủ duyệt riêng**)
+
+- **Tệp dán:** `supabase/dan-tay/o_mau_khach_ban_chinh.sql`. **Hướng dẫn và cách quay lại:** `supabase/dan-tay/o_mau_khach_ban_chinh.md`. Để ở `dan-tay/` (cùng chỗ với tệp dán tự kiểm ở nhánh `claude/eloquent-hamilton-aedpf3`), không để trong `ban-chay-thu/` để khỏi dán nhầm.
+- **Phải luôn đúng:** chỉ chạy trên đúng bản chính (so mã máy chủ); sai một điều hay lỗi giữa chừng thì không đổi gì; số khách và mọi thông tin cũ của khách giữ nguyên; chưa khách nào có màu; dán lần hai chỉ báo đã có rồi.
+- **Thử:** `supabase/tests/dan_tay_o_mau/chay.sh`, dựng 73 migration như bản chính (72 cộng tự kiểm `20261223100000`), dữ liệu giả: **63/63** trên PostgreSQL 16.16 và 17.12. Tự kiểm mỗi đêm cho kết quả giống hệt trước và sau. Sao lưu, khôi phục đạt, gồm cả bản sao lưu cũ chưa có cột màu.
+- **App đang chạy ở bản chính** (`d069146`) mở và thêm khách bình thường khi đã có cột màu (thử bằng máy giả), nên thêm cột trước rồi đưa app lên sau là được. Quay lại thì chỉ cần đưa app về bản cũ, để nguyên cột.
+- **Chưa rõ:** kế hoạch ở nhánh kia còn ghi hàm tự kiểm chờ chủ dán trên bản chính. Tệp này chạy được cả khi đã có lẫn chưa có hàm đó. Chưa nối tới bản chính để xem.
+
 ### 24/12/2026, Chăm khách nối với Claude: chủ chốt 5 điểm, cho viết trên nhánh (điểm quay lại `6a75f7a`)
 
 - **Chủ chốt 5 điểm:** chỉ khách đã tích màu; đọc lời khách sau khi lọc, 2 tuần đầu từng dòng chờ chủ bấm; không gửi phản hồi cũ; gửi thêm nhóm khách và món hay lấy; chỉ chủ duyệt nháp. Chi tiết: `docs/cua-duet.md` mục 8.6.

@@ -28,6 +28,7 @@ const tran = pg => pg.evaluate(() => { const w = document.documentElement.client
   const mo = async (w, h, tuy = {}) => { const gui = [], dk = { hong: 0, cham: 0, cam: false }, doc = { n: 0, hong: false }; let pg = null;
     pg = await M.mo(browser, PORT, w, h, { truoc: duLieu(tuy.coCot !== false), role: tuy.role, nut: async (b, pt, than, q) => {
       if (b === "customers" && pt === "GET" && q.get("id")) { doc.n++; const c = pg.T.customers.find(y => "eq." + y.id === q.get("id")); return doc.hong ? { status: 503, json: {} } : { status: 200, json: { id: c.id, lead_color: c.lead_color } }; }
+      if (b === "customers" && pt === "POST") { const c = Object.assign({ id: "kmoi", area: null, delivery_place: null, manual_cycle_days: null, pay_days: null, surcharge_bp: null, other_contact: null, note: null, lead_color: null }, than); pg.T.customers.push(c); return { status: 201, json: c }; }
       if (b !== "customers" || pt !== "PATCH") return null;
       gui.push({ than, id: q.get("id") }); const c = pg.T.customers.find(y => "eq." + y.id === q.get("id")), hong = dk.hong, dk2 = q.get("lead_color");
       if (dk2 !== null && dk2 !== (c.lead_color ? "eq." + c.lead_color : "is.null") || dk.cam) return KHONG_KHOP; if (dk.cham) await new Promise(z => setTimeout(z, dk.cham));
@@ -84,6 +85,13 @@ const tran = pg => pg.evaluate(() => { const w = document.documentElement.client
     kh("kho").lead_color = "hot_a"; await tich(p, "kho", "hot_a", 500); ok(`${w}: nơi khác đã đặt đúng màu vừa chọn thì hiện màu đó, không báo lỗi của khách này`, await bat(p, li("kho")) === "hot_a" && !/Mẫu Khách kho/.test(await bao() + await chu(p, "#late")), await bao());
     p.doc.hong = true; kh("hena").lead_color = "hot_b"; await tich(p, "hena", "hot_a", 9000); ok(`${w}: không đọc được màu mới thì nói rõ, không ghi đè`, kh("hena").lead_color === "hot_b" && /Chưa đổi màu của Mẫu Khách hena: màu có thể vừa được đổi/.test(await bao()), await bao()); p.doc.hong = false;
     p.dk.cam = true; await tich(p, "henkho", "hot_a", 500); ok(`${w}: máy chủ không cho sửa mà màu vẫn như đang thấy thì báo chưa lưu được, không nói nơi khác đổi`, /Chưa lưu được màu của Mẫu Khách henkho/.test(await bao()) && await bat(p, li("henkho")) === "kho_mua", await bao()); ok(`${w}: hai tab: không lỗi trang`, !p.loi.length, p.loi); await p.close();
+  });
+
+  // Antigravity 9cd7d82 lỗi 2: khách vừa thêm, chưa tải lại, mà máy chủ không cho sửa màu.
+  for (const [w, h] of [CO[0], CO[2]]) await thu(`khách vừa thêm ${w}`, async () => {
+    const p = await mo(w, h), bao = () => chu(p, "#customer-notice"); await p.click('.tab[data-screen="order"]'); await p.click("#pick-customer"); await p.click("#new-customer-open"); await p.fill("#nc-name", "Tiệm Giả Lập Xanh"); await p.fill("#nc-phone", "0988111222"); await p.selectOption("#nc-group", { index: 1 }); await p.click("#nc-save"); await p.waitForTimeout(400);
+    await p.click('.tab[data-screen="customers"]'); await p.click('[data-ctab="lead"]'); p.dk.cam = true; const n = p.gui.length; await tich(p, "kmoi", "hot_a", 500); ok(`${w}: khách vừa thêm, không sửa được màu thì báo chưa lưu được, không nói nơi khác đổi`, p.gui.length === n + 1 && /Chưa lưu được màu của Tiệm Giả Lập Xanh/.test(await bao()) && !/nơi khác/.test(await bao()) && await bat(p, li("kmoi")) === "", await bao());
+    p.dk.cam = false; await tich(p, "kmoi", "hot_a", 400); ok(`${w}: khách vừa thêm, tích màu bình thường thì được`, await bat(p, li("kmoi")) === "hot_a" && p.T.customers.find(c => c.id === "kmoi").lead_color === "hot_a"); await p.click(`${li("kmoi")} :is(.nm, .card-top)`); ok(`${w}: hồ sơ khách vừa thêm không hiện chữ lập trình`, !/undefined|null|NaN/.test(await chu(p, "#sheet"))); ok(`${w}: khách vừa thêm: không lỗi trang`, !p.loi.length, p.loi); await p.close();
   });
 
   await thu("quyền, máy chủ chưa có cột", async () => {

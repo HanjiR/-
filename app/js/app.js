@@ -104,6 +104,9 @@
   // trước lần ghi gần nhất thì là số cũ. Đang mở một màn đó thì đọc lại ngay (lần ghi có thể của màn khác, về muộn).
   let wrote = 0;
   function figsFresh() { if (D) { mxFresh(); rcFresh(); odFresh(); } }
+  // Vừa ĐỌC riêng một dòng từ máy chủ rồi đưa thẳng vào D (không qua mustW): lượt tải đang chạy có thể đã đọc bảng đó trước, nên cũng phải biết để đọc lại,
+  // không thì nó đè lại số cũ (Antigravity 9cd7d82 lỗi 1).
+  function readIn() { wrote++; setTimeout(figsFresh, 0); }
   async function mustW(promise, need) {
     const cols = need || selectedCols(promise), table = tableOf(promise);
     let data;
@@ -724,7 +727,7 @@
   async function tickColor(id, k, from) {
     const c = findCustomer(id);
     if (!c || colorBusy.has(id)) return;
-    const ep = epoch, name = c.name, seen = c.color, want = seen === k ? null : k, w = Object.assign(sent("mau:" + id, want ? t("late.what.color", { color: t("color." + want) }) : t("late.what.colorOff")), { from });
+    const ep = epoch, name = c.name, seen = c.color || "", want = seen === k ? null : k, w = Object.assign(sent("mau:" + id, want ? t("late.what.color", { color: t("color." + want) }) : t("late.what.colorOff")), { from });
     colorBusy.add(id); drawColors();
     try {
       const q = sb.from("customers").update({ lead_color: want }).eq("id", id);
@@ -737,7 +740,7 @@
       const none = er && er.code === "PGRST116", x = none ? await colorNow(id) : null;   // PGRST116: không dòng nào khớp, chắc chắn chưa ghi
       if (ep !== epoch) return;
       const now = x && findCustomer(id), done = !!x && x.color === (want || "");
-      if (now) now.color = x.color;
+      if (now) { now.color = x.color; readIn(); }
       if (!unsure(er)) { colorBusy.delete(id); drawColors(); }
       ended(w, done ? "ok" : writeStatusOf(er));
       if (done) return;
@@ -825,7 +828,7 @@
     }
     // Đã bấm Hủy trong lúc còn đọc: chưa gửi gì, coi như bỏ lần sửa này. Phải xét trước mọi nhánh báo kết quả bên dưới.
     if (!still()) { unsent(w); return; }
-    if (chg.every(([col]) => (cur[col] || "") === (row[col] || ""))) return done(cur);   // lần trước chưa rõ, thật ra đã lưu
+    if (chg.every(([col]) => (cur[col] || "") === (row[col] || ""))) { readIn(); return done(cur); }   // lần trước chưa rõ, thật ra đã lưu
     const moved = chg.filter(([col]) => (cur[col] || "") !== infoState.base[col]);
     if (moved.length) {
       const msg = moved.map(([col, , , key]) => t("cinfo.moved", { field: t(key), now: cur[col] || t("cinfo.empty") })).join(" ");
@@ -1853,14 +1856,15 @@
         return `<li class="task" data-dorder="${esc(o.id)}" data-dcust="${esc(c.id)}">
           <div class="task-main" data-dprofile tabindex="0"><div class="task-top"><span class="card-name">${esc(c.name)}</span><b class="money">${money(o.total)}</b></div>
           <div class="small${late ? " warn-text" : ""}">${t("history.order", { no: o.no })} · ${when}${o.cancelRequestedAt ? " · " + t("today.cancelAsked") : ""}${depositOfOrder(o.id) > 0 ? " · " + t("dep.onOrderShort", { amount: money(depositOfOrder(o.id)) }) : ""}</div></div>
-          <div class="task-actions"><button type="button" class="${confirm ? "primary" : "secondary"}" data-ddeliver>${t(confirm ? "history.deliverConfirm" : "history.deliver")}</button></div></li>`;
+          <div class="task-actions"><button type="button" class="${confirm ? "primary" : "secondary"}" data-ddeliver${todayDelivering.has(o.id) ? " disabled" : ""}>${t(confirm ? "history.deliverConfirm" : "history.deliver")}</button></div></li>`;
       }).join("")}</ul>`;
   }
+  const todayDelivering = new Set();   // đơn đang chờ máy chủ xác nhận Đã giao: khóa nút của đúng đơn đó
   async function deliverFromToday(cid, oid) {
     const c = findCustomer(cid), o = c && c.orders.find(x => x.id === oid);
-    if (!o) return;
+    if (!o || todayDelivering.has(oid)) return;
     if (todayState.confirmDeliver !== oid) { todayState.confirmDeliver = oid; renderDeliveries(); return; }
-    todayState.confirmDeliver = null;
+    todayState.confirmDeliver = null; todayDelivering.add(oid); renderDeliveries();
     const w = sent("don:" + oid, t("late.what.deliver", { no: o.no }));
     try {
       await mustW(sb.from("orders").update({ status: "delivered" }).eq("id", oid).select("id").single());
@@ -1873,7 +1877,7 @@
       if (!ended(w, st)) return;
       tellToday(cid, st === "unknown" ? late : msg, { w, late });
       if (st === "unknown") await unsureReload(cid, late, c.name, w, er);
-    }
+    } finally { todayDelivering.delete(oid); if (D && state.screen === "today") renderDeliveries(); }
   }
   function openDetail(kind) {
     $("tdetail").dataset.kind = kind;
@@ -4286,15 +4290,16 @@
   }
   async function submitRecon(e) {
     e.preventDefault();
+    if (rc.busy || rc.reading) return;   // lần lưu trước chưa xong thì không gửi thêm: mỗi lần gửi là một dòng mới (Antigravity 9cd7d82 lỗi 3)
     if (moneyStop($("rc-form"))) return;
-    if (rc.reading) return;
     if (rc.appAt !== wrote) return loadReconApp(true);   // chênh lệch đang hiện tính theo số cũ: đọc lại, chờ bấm lại
     const [from] = weekOf(rc.anchor), d = reconDiff(), note = $("rc-note").value.trim();
     const keep = () => { const v = [$("rc-transfer").value, $("rc-cash").value, $("rc-note").value]; return () => { renderRecon(); if ($("rc-transfer")) { [$("rc-transfer").value, $("rc-cash").value, $("rc-note").value] = v; $("rc-diff").textContent = diffText(reconDiff()); } }; };
     rcClear();
     if (!d) { rc.error = t("recon.needBoth"); keep()(); return; }
     if ((d.t || d.c) && !note) { rc.error = t("recon.needNote"); keep()(); return; }
-    rc.busy = true;
+    rc.busy = true; $("rc-save").disabled = true;
+    let kept = false;   // chưa ghi được, hoặc chưa rõ: giữ nguyên chữ đang gõ để xem lại, lưu lại
     const w = Object.assign(sent("rc:" + newReqId(), ""), { week: from, who: t("late.whoRecon", { name: $("rc-label").textContent }) });
     const opens = rc.opens, still = () => state.screen === "recon" && rc.opens === opens;   // còn ở đúng lần mở đó: chưa rời màn, chưa đổi tuần
     try {
@@ -4304,11 +4309,12 @@
       rcSay(w, "ok", savedText(r, d));
     } catch (er) {
       if (er instanceof StaleSession) return;
+      kept = true;
       rcSay(w, unsure(er) ? "unknown" : "failed", failText("recon.failed", er));
-      if (unsure(er)) { if (still()) renderRecon(); await reloadAll({ status: "unknown", error: er }); if (!D) return; }
+      if (unsure(er)) { if (still()) { reconDraft(); renderRecon(); } await reloadAll({ status: "unknown", error: er }); if (!D) return; }
     }
     rc.busy = false;
-    if (state.screen === "recon") await loadReconApp(!still());   // đã đổi tuần, hoặc rời rồi quay lại: giữ những gì đang gõ
+    if (state.screen === "recon") await loadReconApp(kept || !still());   // chưa lưu được, đã đổi tuần, hoặc rời rồi quay lại: giữ những gì đang gõ
   }
 
   // ---------- Phần 4: màn Cài đặt (chỉ chủ; máy chủ cũng chặn) ----------
@@ -4441,6 +4447,7 @@
       </section>
       <section class="block" id="set-care" hidden></section>
 `; moneyIn("settings-body"); care.drawSettings();
+    if (st.busy) stLock();   // vẽ lại giữa lúc đang ghi: nút vẫn khóa
   }
   // Thông tin cửa hàng (07/12/2026): in trên Phiếu giao hàng; chỉ chủ sửa, nhật ký ghi ở máy chủ. Không ghi cứng trong code.
   const SHOP_FIELDS = [["shop_name", "settings.shopName", 120], ["shop_address", "settings.shopAddress", 300], ["shop_phone", "settings.shopPhone", 60],
@@ -4478,6 +4485,15 @@
     if (unsure(er)) { renderSettings(); await reloadAll({ status: "unknown", error: er, text: part ? partText(w, er, dupText) : null }); }
     else if (part && w.done.length) await reloadAll({ text: partText(w, er, dupText) });   // phần đầu đã ghi: tải lại để màn hiện số mới
     return !!D;
+  }
+  // Mỗi lúc chỉ một lần ghi ở màn Cài đặt: khóa mọi nút của màn tới khi có kết quả. Giá, giá vốn mỗi lần gửi là các dòng mới nên bấm đúp sẽ ghi hai lần
+  // (cùng kiểu với Antigravity 9cd7d82 lỗi 3).
+  // Đã đăng xuất trong lúc chờ thì màn đã bị xóa, không còn nút nào để khóa hay mở.
+  const stLock = () => document.querySelectorAll("#settings-body button").forEach(b => { b.disabled = !!st.busy; });
+  async function stOnce(f) {
+    if (st.busy) return;
+    st.busy = true; stLock();
+    try { await f(); } finally { st.busy = false; stLock(); }
   }
   async function saveSettings(sec) {
     if (moneyStop(document.querySelector(`#settings-body [data-sset="${sec}"]`).closest(".block"))) return;   // không vẽ lại màn: giữ mọi thứ đang nhập
@@ -5540,7 +5556,8 @@
       const c = { id: row.id, code: row.code, name: row.name, group: row.group_code, phone: row.phone || "", area: row.area,
         status: row.status, owner: me.full_name, debt: 0, debtDue: null, lastBuy: null, orderCount: 0, medianCycle: null,
         manualCycle: null, surchargeBp: row.surcharge_bp, payDays: row.pay_days, usual: null, deliveryPlace: row.delivery_place,
-        promised: {}, orders: [], payments: [], credit: 0, kgPerMonth: null, payAfter: null, isNew: true };
+        promised: {}, orders: [], payments: [], credit: 0, kgPerMonth: null, payAfter: null, isNew: true,
+        other: "", note: "", color: "", sortColor: "" };   // khách mới chưa có ghi chú, chưa tích màu: đủ ô như khách tải từ máy chủ
       if (!findCustomer(c.id)) D.customers.push(c);   // lượt tải vừa xong có thể đã đọc thấy khách này
       renderCustomers();
       if (still()) selectCustomerForOrder(c.id); else tellLate(c.id, t("late.customerAdded"), c.name);
@@ -6162,8 +6179,11 @@
   }
   // Codex 5f69f6f..0905f78 mục 6: đánh số lượt tải (như reloadAll); kết quả của lượt cũ về muộn thì bỏ, chỉ nhận lượt mới nhất.
   function odFresh() { if (state.screen === "opening" && !od.busy && od.readAt !== wrote) loadOpening(); }
-  async function loadOpening() {
+  // Trả true khi danh sách (và số dư dùng chung, nếu phải đọc lại) đã là số mới; false khi đọc hỏng. Có lượt mới hơn thì trả kết quả của lượt đó.
+  function loadOpening() { return od.last = readOpening(); }
+  async function readOpening() {
     const my = ++od.seq;
+    let ok = true;
     od.loading = true; od.readAt = wrote;
     if (state.screen === "opening") keepFocus(renderOpening);
     // Codex 5f69f6f..0905f78 mục 4: số đã trả / còn nợ đọc CÙNG LÚC với danh sách (không dùng số dư tải từ trước), nên nút "Bỏ khoản"
@@ -6174,7 +6194,7 @@
         tbl("receivables", OD_COLS, { where: q => q.eq("source_kind", "opening"), order: [["created_at", { ascending: false }], "id"] }),
         tbl("receivable_balances", "id, total_outstanding, goods_paid, surcharge_paid, voided_at", { where: q => q.eq("source_kind", "opening") }),
       ]);
-      if (my !== od.seq) return;
+      if (my !== od.seq) return od.last;
       od.rows = rows; od.bal = bal;
       // Codex 0905f78..13d6053 mục 5: ô xác nhận bỏ khoản đang mở mà số vừa đọc cho thấy đã có tiền trừ vào (hoặc khoản đã bỏ): đóng ô, báo lý do.
       if (od.voidId && !od.busy) {
@@ -6190,16 +6210,19 @@
       // hoặc còn lệnh bỏ khoản đã xong / chưa rõ: tải lại số dư dùng chung SAU danh sách (nên thấy ít nhất những gì danh sách thấy).
       if (od.wait.size || odBalDiff(bal)) {
         const fresh = await reloadAll({ status: "none" });
-        if (my !== od.seq) return;
+        if (my !== od.seq) return od.last;
+        ok = fresh;
         if (fresh) odSettle(bal, t0);
         else od.error = t("od.syncFailed", { reason: t("app.reloadFailedTail") });
       }
     } catch (er) {
-      if (er instanceof StaleSession || my !== od.seq) return;
-      od.rows = null; od.bal = null; od.error = t("od.loadFailed", { reason: reason(er) });
+      if (er instanceof StaleSession) return false;
+      if (my !== od.seq) return od.last;
+      ok = false; od.rows = null; od.bal = null; od.error = t("od.loadFailed", { reason: reason(er) });
     }
     od.loading = false;
     if (state.screen === "opening") keepFocus(renderOpening);
+    return ok;
   }
   // Số dư của các khoản nợ đầu kỳ vừa đọc có khác số dư dùng chung không (đã bỏ, còn nợ, đã trả).
   function odBalDiff(bal) {
@@ -6477,6 +6500,8 @@
     if (evChanged) { patch.evidence_source = e.src; patch.evidence_note = txt0(e.ev); }
     if (!Object.keys(patch).length) { od.edit = null; od.ef = null; od.error = ""; od.notice = t("od.editNone"); return renderOpening(); }
     od.busy = true; od.error = ""; renderOpening();
+    let all = null;   // lượt tải lại số liệu chung sau một lần sửa chưa rõ kết quả
+    const wait = t("od.editUnknownWait");
     try {
       await mustW(sb.from("receivables").update(patch).eq("id", id).select("id, due_on, evidence_source, evidence_note").single(),
         ["id", "due_on", "evidence_source?", "evidence_note?"]);
@@ -6485,10 +6510,16 @@
       await reloadAll();
     } catch (er) {
       if (er instanceof StaleSession) return;
-      od.error = certainFail(er) ? t("od.editFailed", { reason: reason(er) }) : t("od.editUnknown");
-      if (!certainFail(er)) { od.edit = null; od.ef = null; reloadAll({ status: "unknown", error: er }); }
+      od.error = certainFail(er) ? t("od.editFailed", { reason: reason(er) }) : wait;
+      if (!certainFail(er)) { od.edit = null; od.ef = null; all = reloadAll({ status: "unknown", error: er }); }
     } finally { od.busy = false; }
-    await loadOpening();
+    const read = await loadOpening();
+    if (!all) return;
+    // Chỉ nói "Đã tải lại" khi cả hai lượt đọc đều được (Antigravity 9cd7d82 lỗi 4). Đọc hỏng thì vẫn nói chưa rõ, kèm lý do đọc hỏng nếu có.
+    const fresh = await all;
+    if (!D || !od.error) return;   // đã bắt đầu việc khác ở màn này: lời báo đó đã được bỏ
+    od.error = [t(read && fresh ? "od.editUnknown" : "od.editUnknownStale"), od.error === wait ? "" : od.error].filter(Boolean).join(" ");
+    if (state.screen === "opening") keepFocus(renderOpening);
   }
   // Bỏ khoản ghi nhầm: hàm máy chủ, bắt buộc lý do. Gửi lại cùng lý do không bỏ hai lần (máy chủ trả "đã bỏ"), nên chưa rõ thì giữ ô
   // với đúng lý do để bấm lại.
@@ -7261,9 +7292,9 @@
     $("rc-cash-body").addEventListener("input", e => { if (e.target.id === "rc-transfer" || e.target.id === "rc-cash") $("rc-diff").textContent = diffText(reconDiff()); });
     $("rc-balance-body").addEventListener("click", e => { const r = e.target.closest("[data-rcust]"); if (r) openCustomer(r.dataset.rcust); });
     $("settings-body").addEventListener("click", e => {
-      const b = e.target.closest("[data-sset]"); if (b) { saveSettings(b.dataset.sset); return; }
-      const tg = e.target.closest("[data-stoggle]"); if (tg) { toggleProduct(tg.dataset.stoggle); return; }
-      const ec = e.target.closest("[data-ectoggle]"); if (ec) toggleCategory(ec.dataset.ectoggle);
+      const b = e.target.closest("[data-sset]"); if (b) { stOnce(() => saveSettings(b.dataset.sset)); return; }
+      const tg = e.target.closest("[data-stoggle]"); if (tg) { stOnce(() => toggleProduct(tg.dataset.stoggle)); return; }
+      const ec = e.target.closest("[data-ectoggle]"); if (ec) stOnce(() => toggleCategory(ec.dataset.ectoggle));
     });
     $("csched-form").addEventListener("submit", submitSchedule);
     $("csched-cancel").addEventListener("click", () => { $("csched").hidden = true; });
