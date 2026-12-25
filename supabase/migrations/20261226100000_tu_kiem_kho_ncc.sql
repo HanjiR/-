@@ -53,6 +53,7 @@ $b$
         with mv as materialized (   -- goc: lần ghi mà dòng này thuộc về (dòng gán lô, dòng đối ứng thuộc lần được sửa)
           select m.id, m.op_id, m.op_hash, m.for_op, coalesce(m.for_op, m.op_id) goc, m.kind, m.moved_on, m.sku, m.lot_id, m.qty sl, m.borrow_lot_id, m.counted_qty,
                  m.book_qty, m.order_line_id dong, m.delivery_no lan, m.source_id, m.supplier_id,
+                 coalesce((to_jsonb(m) ->> 'tu_kho')::boolean, false) tu_kho,   -- phần lấy từ kho trên dòng xưởng giao thẳng; đọc qua jsonb để chạy được cả khi chưa có cột này
                  coalesce(sum(m.qty) over (partition by m.sku order by m.id rows between unbounded preceding and 1 preceding), 0) truoc_do
             from public.stock_moves m),
         lo as materialized (select l.*, coalesce(t.con, 0) con from public.stock_lots l left join (select mv.lot_id, sum(mv.sl) con from mv group by mv.lot_id) t on t.lot_id = l.id),
@@ -110,17 +111,17 @@ $b$
         -- ---- giao thẳng: từng dòng đơn, từng lần giao
         thang as materialized (select lo.order_line_id dong, lo.delivery_no lan, lo.sku, coalesce(sum(t.sl), 0) nhan, coalesce(bool_or(t.kind = 'direct_in' and t.sua > 0), false) bo
                                  from lo left join theo_lo t on t.lot_id = lo.id and t.kind in ('direct_in', 'direct_fix') where lo.source = 'direct' group by 1, 2, 3),
-        da_giao as materialized (select mv.dong, mv.lan, mv.sku, -sum(mv.sl) sl from mv where mv.kind in ('sale', 'sale_fix') group by 1, 2, 3),
+        da_giao as materialized (select mv.dong, mv.lan, mv.sku, -sum(mv.sl) sl from mv where mv.kind in ('sale', 'sale_fix') and not mv.tu_kho group by 1, 2, 3),
         lay_lo_khac as materialized (   -- dòng giao thẳng có phần lấy ở lô khác (giao lại từ kho…)
-          select distinct k.dong, k.lan, k.sku from thang join mv k on (k.dong, k.lan, k.sku) = (thang.dong, thang.lan, thang.sku) and k.for_op is null
+          select distinct k.dong, k.lan, k.sku from thang join mv k on (k.dong, k.lan, k.sku) = (thang.dong, thang.lan, thang.sku) and k.for_op is null and not k.tu_kho
             join lg on lg.goc = k.op_id and lg.sl <> 0 left join lo on lo.id = lg.lot_id where (lo.order_line_id, lo.delivery_no) is distinct from (k.dong, k.lan)),
         -- ---- sửa đơn sau khi đã đếm kho: phần bù phải có, và phần bù đang có
-        sua as materialized (select mv.source_id, mv.dong, mv.lan, mv.sku, mv.kind, sum(mv.sl) sl, min(mv.id) dau from mv where mv.kind in ('sale_fix', 'sale_undo') group by 1, 2, 3, 4, 5),
+        sua as materialized (select mv.source_id, mv.dong, mv.lan, mv.sku, mv.kind, mv.tu_kho, sum(mv.sl) sl, min(mv.id) dau from mv where mv.kind in ('sale_fix', 'sale_undo') group by 1, 2, 3, 4, 5, 6),
         dem_kho as materialized (select mv.sku, mv.id, g.created_at from mv join public.stock_moves g on g.id = mv.id where mv.counted_qty is not null),
         ban_don as materialized (select l.order_id, ban.lan, min(ban.dau) dau from ban join public.order_lines l on l.id = ban.dong group by 1, 2),
         sua_sau_dem as materialized (
           select sua.*, dh.order_id from sua join dh on dh.id = sua.dong left join ban_don b on b.order_id = dh.order_id and b.lan = sua.lan
-           where sua.sl <> 0 and not exists (select 1 from thang where thang.dong = sua.dong and thang.lan = sua.lan)
+           where sua.sl <> 0 and (sua.tu_kho or not exists (select 1 from thang where thang.dong = sua.dong and thang.lan = sua.lan))
              -- dòng sinh ra lô "khách trả hàng": hàng về thật, không bù
              and not exists (select 1 from sinh where sinh.source = 'order_return' and sinh.source_id = sua.source_id and sinh.dong = sua.dong and sinh.kind = sua.kind)
              and exists (select 1 from dem_kho k where k.sku = sua.sku and k.id < sua.dau and case when b.dau is null then k.created_at > dh.delivered_at else k.id > b.dau end)),
@@ -145,7 +146,7 @@ $b$
           + (select count(*) from mv left join public.stock_products p on p.op_id = mv.op_id and p.sku = mv.sku where mv.kind = 'opening' and (p.sku is null or p.started_on <> mv.moved_on))
           + (select count(*) from (select mv.op_id from mv where mv.kind in ('purchase', 'borrow_in') and mv.for_op is null group by 1 having count(*) > 1) t)
           -- hai dòng giống nhau trong một lần ghi; một mã lần ghi mang hai nội dung
-          + (select coalesce(sum(t.so - 1), 0) from (select count(*) so from mv where mv.kind <> 'assign' group by mv.op_id, mv.for_op, mv.kind, mv.sku, mv.lot_id, mv.borrow_lot_id, mv.dong, mv.source_id, mv.counted_qty is null, mv.sl > 0 having count(*) > 1) t)::bigint
+          + (select coalesce(sum(t.so - 1), 0) from (select count(*) so from mv where mv.kind <> 'assign' group by mv.op_id, mv.for_op, mv.kind, mv.sku, mv.lot_id, mv.borrow_lot_id, mv.dong, mv.source_id, mv.counted_qty is null, mv.sl > 0, mv.tu_kho having count(*) > 1) t)::bigint
           + (select count(*) from (select mv.op_id from mv group by 1 having count(distinct mv.op_hash) > 1) t)
           -- đúng chiều; dòng đối ứng phải có lần gốc; lần xuất không thành cộng ở lô nào
           + (select count(*) from mv where mv.for_op is null and ((mv.kind in ('opening', 'purchase', 'borrow_in', 'transfer_in', 'direct_in') and mv.sl <= 0)
@@ -224,6 +225,7 @@ $b$
              and d.delivery_no = 1 + (select count(*) from public.delivery_reversals u where u.order_id = o.id and u.kind = 'undo_delivery' and u.status = 'approved')
             join public.suppliers s on s.id = d.supplier_id and s.started_on <= d.received_on
            where x.status = 'approved' and x.kind in ('short', 'wrong_item', 'entry_fix') and x.sku <> l.sku and x.qty_change <> 0
+             and to_jsonb(x) ->> 'nguon' is distinct from 'kho'   -- phần chủ ghi là lấy từ kho thì xưởng không giao
              and not exists (select 1 from public.stock_products p where p.sku = x.sku and p.created_at <= o.delivered_at and coalesce(o.delivery_on, p.started_on) >= p.started_on)),
         tay as (select m.*, exists (select 1 from public.supplier_moves b where b.for_id = m.id) da_bo from public.supplier_moves m where m.lot_id is null and m.item_id is null)
         select
