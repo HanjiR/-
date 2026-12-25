@@ -510,6 +510,15 @@ language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.stock_moves m join public.stock_lots d on d.id = m.lot_id join public.order_lines l on l.id = d.order_line_id
                    join public.orders o on o.id = l.order_id where m.op_id = p_op and m.kind = 'direct_in' and m.for_op is null and o.status = 'delivered') $$;
 
+-- Lần ghi này đã có lần kiểm đếm sau nó: số đếm đã gồm nó, không bỏ được nữa. Hàng giao thẳng chỉ vào kho từ lúc đơn được đưa về chưa giao (hoặc hủy), nên so với lần
+-- đếm từ lúc đó. Dùng chung cho hh86_kho_bo và nút Bỏ của màn Kho (hh86_kho_mo), để hai nơi không lệch nhau (Antigravity soát 6d8caa8 mục A4, 25/12/2026).
+create or replace function private.stock_counted_after(p_op uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.stock_moves c where c.counted_qty is not null and c.sku in (select m.sku from public.stock_moves m where m.op_id = p_op and m.for_op is null)
+    and c.id > greatest((select max(m.id) from public.stock_moves m where m.op_id = p_op and m.for_op is null),
+                        (select max(u.id) from public.stock_moves u where u.kind = 'sale_undo'
+                            and u.lot_id in (select m.lot_id from public.stock_moves m where m.op_id = p_op and m.for_op is null and m.kind = 'direct_in')))) $$;
+
 -- 7. Bỏ một lần ghi ---------------------------------------------------------------------------------------------------
 -- Không bỏ được: tồn đầu kỳ và kiểm đếm (sai số thì đếm lại, sai giá thì sửa giá lô); lần ghi trước lần đếm gần nhất
 -- (số đếm đã bù phần sai rồi, bỏ nữa là bù hai lần); lần vay đã trả một phần (bỏ lần trả trước); lần nhập mà lô đã trả xưởng
@@ -555,12 +564,7 @@ begin
     select p_op, h, p_target, m.kind, td, m.sku, m.lot_id, -m.qty, r, m.borrow_lot_id, m.supplier_id from public.stock_moves m where m.op_id = p_target and m.for_op is null order by m.id;
     return private.stock_result(p_op, false);
   end if;
-  -- Hàng giao thẳng chỉ vào kho từ lúc đơn được đưa về chưa giao, nên so với lần đếm từ lúc đó.
-  if 'direct_in' = any (ks) then
-    mid := greatest(mid, (select max(m.id) from public.stock_moves m where m.kind = 'sale_undo'
-                            and m.lot_id in (select x.lot_id from public.stock_moves x where x.op_id = p_target and x.for_op is null)));
-  end if;
-  if exists (select 1 from public.stock_moves m where m.sku = any (sks) and m.counted_qty is not null and m.id > mid) then
+  if private.stock_counted_after(p_target) then
     raise exception 'HH86_STOCK_COUNTED';
   end if;
   for b in select m.lot_id, m.qty from public.stock_moves m where m.op_id = p_target and m.for_op is null and m.kind = 'borrow_in' loop

@@ -95,10 +95,8 @@ begin
                            when q.kind in ('borrow_return', 'borrow_buy') then (select d.party from public.stock_moves x join public.stock_lots d on d.id = x.borrow_lot_id where x.op_id = q.op_id limit 1)
                            else (select coalesce(su.name, d.party) from public.stock_moves x left join public.stock_lots d on d.id = x.lot_id left join public.suppliers su on su.id = coalesce(x.supplier_id, d.supplier_id)
                                   where q.kind in ('purchase', 'borrow_in', 'supplier_return', 'direct_in') and x.op_id = q.op_id and x.sku = p_sku order by x.id limit 1) end,
-           'bo_duoc', q.tay and q.for_op is null and not q.da_bo and (q.kind = 'borrow_buy' or not exists (
-                        select 1 from public.stock_moves c where c.counted_qty is not null and c.id > q.cuoi and c.sku in (select x.sku from public.stock_moves x where x.op_id = q.op_id)) or q.kind = 'direct_in')
-                      and not (q.kind = 'direct_in' and exists (select 1 from public.stock_moves x join public.stock_lots d on d.id = x.lot_id join public.order_lines l on l.id = d.order_line_id
-                                 join public.orders o on o.id = l.order_id where x.op_id = q.op_id and o.status = 'delivered'))) order by q.dau desc), '[]'::json), coalesce(max(q.tong), 0)
+           'bo_duoc', q.tay and q.for_op is null and not q.da_bo and (q.kind = 'borrow_buy' or not private.stock_counted_after(q.op_id))
+                      and not private.stock_direct_delivered(q.op_id)) order by q.dau desc), '[]'::json), coalesce(max(q.tong), 0)
     into ops, tong from q;
   return json_build_object('sku', p_sku, 'ton', private.stock_balance(p_sku), 'lo', lots, 'bien_dong', ops, 'tong', tong);
 end $$;
