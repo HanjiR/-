@@ -1076,7 +1076,8 @@ CASES.chuoi7_het_cho_khi_het_khoan = async browser => {
   ok(`${R} không lỗi trên trang`, !b.errs.length, b.errs);
   await pg.close();
   // (2) Lượt tự đọc (hồ sơ đóng): r5 có tiền, r6 vẫn chờ -> thanh báo ghi tên khách, nói vẫn còn lệnh khác chờ, không nói "Hết chờ".
-  const b2 = await boot(browser, "owner", { rows: W_ROWS(), paid: {}, tables: W_TABLES });
+  // c2 có một khoản thu bị từ chối: vẫn ở Tiềm năng, nhưng hồ sơ còn phần công nợ và nút "Khớp" (khách chưa có khoản nào thì ẩn, 25/12/2026).
+  const b2 = await boot(browser, "owner", { rows: W_ROWS(), paid: {}, tables: Object.assign({}, W_TABLES, { payments: W_TABLES.payments.concat({ id: "p2tc", customer_id: "c2", order_id: null, paid_on: old2, amount: 100000, method: "cash", status: "rejected", is_deposit: false, created_at: old2 + "T06:00:00Z", created_by: U }) }) });
   await goVoid(b2, "r5", "Nhập nhầm (giả)");
   b2.ctl.voidLost = true; await b2.pg.click('[data-od-vsave="r5"]'); await b2.settle();
   await b2.pg.click('[data-od-void="r6"]'); await b2.pg.fill("#od-v-reason", "Nhập nhầm (giả)");   // vẫn ở màn Nợ đầu kỳ
