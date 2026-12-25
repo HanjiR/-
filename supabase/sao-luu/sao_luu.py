@@ -116,8 +116,9 @@ def restore_sql(src, out):
                      f"greatest((select coalesce(max(id), 0) from public.{t}), 1));")
     lines.append("select setval(pg_get_serial_sequence('public.orders', 'order_no'), "
                  "greatest((select coalesce(max(order_no), 0) from public.orders), 1));")
-    lines.append("select setval(pg_get_serial_sequence('public.stock_lots', 'seq'), "
-                 "greatest((select coalesce(max(seq), 0) from public.stock_lots), 1));")
+    if "stock_lots" in data["tables"]:   # máy chủ chưa có kho thì tệp không có bảng này: bỏ qua, không thì cả lần khôi phục bị hủy
+        lines.append("select setval(pg_get_serial_sequence('public.stock_lots', 'seq'), "
+                     "greatest((select coalesce(max(seq), 0) from public.stock_lots), 1));")
     lines.append("commit;")
     open(out, "w", encoding="utf-8").write("\n".join(lines) + "\n")
     print("Đã sinh", out)
