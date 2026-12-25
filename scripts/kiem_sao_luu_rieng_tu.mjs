@@ -28,6 +28,8 @@ const MA_TK = ["A1", "A2", "A4", "A5", "A8", "A11", "A12", "LAI"];
 const tuKiem = (sua = {}, chung) => { const dieu = Object.fromEntries(MA_TK.map(m => { const n = m in sua ? sua[m] : 0;
   return [m, { ket_qua: n === null ? "khong_kiem_duoc" : n ? "khong_dat" : "dat", so_loi: n }]; }));
   return JSON.stringify({ phien_ban: 1, dieu, ket_qua: chung || (Object.values(sua).some(n => n) ? "khong_dat" : Object.values(sua).includes(null) ? "khong_kiem_duoc" : "dat") }); };
+// Phiên bản 2 (25/12/2026): thêm B1 tồn kho, A13 nợ NCC.
+const tuKiem2 = (sua = {}) => { const j = JSON.parse(tuKiem(sua)); for (const m of ["B1", "A13"]) { const n = m in sua ? sua[m] : 0; j.dieu[m] = { ket_qua: n === null ? "khong_kiem_duoc" : n ? "khong_dat" : "dat", so_loi: n }; } j.phien_ban = 2; return JSON.stringify(j); };
 
 // resp(url): trả {code, text} giả cho từng lần gọi Supabase; mặc định thành công.
 // opt: { noId: không có THU_MUC_ID, missing: getFolderById báo không tìm thấy }.
@@ -136,6 +138,10 @@ ok("Tự kiểm đạt, đúng dạng chữ jsonb của máy chủ: đạt, khô
 const t2 = run(priv, tk(() => ({ code: 200, text: tuKiem({ A1: 3, A5: null }) })));
 ok("Tự kiểm không đạt: gửi đúng một email cho chính chủ, nêu điều và số lỗi", !t2.err && XONG(t2) && t2.mails.length === 1 && t2.mails[0].to === CHU
   && /A1 \(Công nợ\): 3 lỗi/.test(t2.mails[0].body) && /A5 \(.*\): không kiểm được/.test(t2.mails[0].body) && !/A2|A4|A8|A11|A12/.test(t2.mails[0].body), t2.mails);
+{ const a = run(priv, tk(() => ({ code: 200, text: tuKiem2() }))), b = run(priv, tk(() => ({ code: 200, text: tuKiem2({ B1: 2, A13: null }) })));
+  ok("Máy chủ có phần kho, đủ 10 điều: đạt, không gửi email, nhật ký ghi cả B1 và A13", !a.err && !a.mails.length && /đạt \(A1, A2, A4, A5, A8, A11, A12, LAI, B1, A13\)/.test(a.logs.join("\n")), a);
+  ok("Máy chủ chưa có phần kho: nhật ký không nhận là đã kiểm tồn kho, nợ NCC", !/B1|A13/.test(t1.logs.join("\n")), t1.logs);
+  ok("Tồn kho sai, nợ NCC không kiểm được: email nêu đúng hai điều đó", !b.err && XONG(b) && b.mails.length === 1 && /B1 \(Tồn kho\): 2 lỗi/.test(b.mails[0].body) && /A13 \(Nợ nhà cung cấp\): không kiểm được/.test(b.mails[0].body) && !/A1 |A2|LAI/.test(b.mails[0].body), b.mails); }
 const HONG = {
   "máy chủ chưa có hàm": () => ({ code: 404, text: JSON.stringify({ code: "PGRST202", message: "Could not find the function test@example.com" }) }),
   "máy chủ lỗi 500 kèm số tiền, email": () => ({ code: 500, text: JSON.stringify({ total: 12500000, email: "test@example.com" }) }),
@@ -147,7 +153,11 @@ const HONG = {
   "ghi đạt nhưng thiếu điều A11": () => { const j = JSON.parse(tuKiem()); delete j.dieu.A11; return { code: 200, text: JSON.stringify(j) }; },
   "ghi đạt nhưng số lỗi là chữ": () => { const j = JSON.parse(tuKiem()); j.dieu.A2.so_loi = "test@example.com 12500000"; return { code: 200, text: JSON.stringify(j) }; },
   "ghi đạt nhưng số lỗi khác 0": () => { const j = JSON.parse(tuKiem()); j.dieu.A2.so_loi = 4; return { code: 200, text: JSON.stringify(j) }; },
-  "phiên bản lạ, mọi điều đạt": () => ({ code: 200, text: tuKiem().replace('"phien_ban":1', '"phien_ban":2') }),
+  "phiên bản lạ, mọi điều đạt": () => ({ code: 200, text: tuKiem().replace('"phien_ban":1', '"phien_ban":3') }),
+  // 25/12/2026: phiên bản 2 (máy chủ có phần kho) phải đủ 10 điều; phiên bản 1 không được có hai điều của kho.
+  "phiên bản 2 mà thiếu điều B1 và A13": () => ({ code: 200, text: tuKiem().replace('"phien_ban":1', '"phien_ban":2') }),
+  "phiên bản 2 mà thiếu điều A13": () => { const j = JSON.parse(tuKiem2()); delete j.dieu.A13; return { code: 200, text: JSON.stringify(j) }; },
+  "phiên bản 1 mà có điều B1": () => { const j = JSON.parse(tuKiem2()); delete j.dieu.A13; j.phien_ban = 1; return { code: 200, text: JSON.stringify(j) }; },
   "phiên bản là chữ": () => ({ code: 200, text: tuKiem().replace('"phien_ban":1', '"phien_ban":"1"') }),
   "không có phiên bản": () => ({ code: 200, text: tuKiem().replace('"phien_ban":1,', "") }),
   "có thêm điều lạ không đạt, kết quả chung vẫn ghi đạt": () => { const j = JSON.parse(tuKiem()); j.dieu["A13 test@example.com 12500000"] = { ket_qua: "khong_dat", so_loi: 9 }; return { code: 200, text: JSON.stringify(j) }; },

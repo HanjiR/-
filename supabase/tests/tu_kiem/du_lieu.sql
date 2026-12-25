@@ -129,29 +129,31 @@ update public.payments set status = 'rejected' where id = t.x(72);
 
 -- Chỉ cho bài thử: sửa cả nhật ký cho khớp với bảng đã bị làm hỏng, để thử riêng các phép TÍNH LẠI (không nhờ phần so nhật ký).
 create function t.gia_nhat_ky() returns void language plpgsql as $$
-declare b text;
+declare b text; k text;
 begin
   foreach b in array array['receivables', 'return_shippings', 'order_adjustments', 'payments', 'payment_allocations', 'credit_releases', 'deposit_uses', 'refunds', 'order_expenses', 'monthly_expenses',
-                           'orders', 'order_lines', 'returned_goods', 'delivery_reversals', 'order_line_costs', 'month_closes', 'product_costs', 'expense_categories'] loop
-    execute format('delete from public.audit_log h where h.table_name = %1$L and not exists (select 1 from public.%1$I r where r.id::text = h.row_key)', b);
+                           'orders', 'order_lines', 'returned_goods', 'delivery_reversals', 'order_line_costs', 'month_closes', 'product_costs', 'expense_categories',
+                           'stock_products', 'stock_lots', 'stock_lot_costs', 'stock_moves', 'stock_reviews', 'suppliers', 'supplier_moves', 'supplier_items'] loop
+    k := case b when 'stock_products' then 'sku' else 'id' end;
+    execute format('delete from public.audit_log h where h.table_name = %1$L and not exists (select 1 from public.%1$I r where r.%2$I::text = h.row_key)', b, k);
     -- chỉ các cột đã bị đổi: ghi số mới vào mọi lần ghi của dòng đó, các cột khác giữ lịch sử
     execute format('with cuoi as (select distinct on (h.row_key) h.row_key, h.new_data n from public.audit_log h where h.table_name = %1$L order by h.row_key, h.id desc),
         khac as (select c.row_key, (select jsonb_object_agg(e.key, e.value) from jsonb_each(to_jsonb(r)) e where c.n -> e.key is distinct from e.value) d
-                   from cuoi c join public.%1$I r on r.id::text = c.row_key where to_jsonb(r) <> c.n)
-      update public.audit_log h set new_data = h.new_data || k.d, old_data = h.old_data || k.d from khac k where h.table_name = %1$L and h.row_key = k.row_key', b);
-    execute format('insert into public.audit_log (table_name, row_key, action, new_data) select %1$L, r.id::text, ''insert'', to_jsonb(r) from public.%1$I r
-      where not exists (select 1 from public.audit_log h where h.table_name = %1$L and h.row_key = r.id::text)', b);
+                   from cuoi c join public.%1$I r on r.%2$I::text = c.row_key where to_jsonb(r) <> c.n)
+      update public.audit_log h set new_data = h.new_data || k.d, old_data = h.old_data || k.d from khac k where h.table_name = %1$L and h.row_key = k.row_key', b, k);
+    execute format('insert into public.audit_log (table_name, row_key, action, new_data) select %1$L, r.%2$I::text, ''insert'', to_jsonb(r) from public.%1$I r
+      where not exists (select 1 from public.audit_log h where h.table_name = %1$L and h.row_key = r.%2$I::text)', b, k);
   end loop;
 end $$;
 
 -- Chỉ cho bài thử: tự phá TỪNG cột của TỪNG dòng (hoặc xóa cả dòng) ở một bảng, gọi tự kiểm sau mỗi lần, rồi hủy. Trả: cột, số lần phá được, số lần tự kiểm vẫn báo đạt.
 create function t.pha(b text) returns table (cot text, pha int, lot int) language plpgsql as $$
-declare c record; n int; k text; v text; kq text; xong boolean;
+declare c record; n int; k text; v text; kq text; xong boolean; kh text := case b when 'stock_products' then 'sku' else 'id' end;
 begin
   for c in select x.column_name::text ten, x.data_type::text kieu from information_schema.columns x where x.table_schema = 'public' and x.table_name = b and x.is_generated = 'NEVER'
            union all select '(xóa dòng)', '' order by 1 loop
     cot := c.ten; pha := 0; lot := 0;
-    for k in execute format('select id::text from public.%I order by 1', b) loop
+    for k in execute format('select %2$I::text from public.%1$I order by 1', b, kh) loop
       xong := false;
       foreach v in array case c.kieu
           when '' then array['']
@@ -168,9 +170,9 @@ begin
                'before_delivery', 'failed_delivery', 'late', 'other', 'foam', 'ice', 'close', 'reopen', 'initial', 'change', 'adjustment', 'product', 'owner', 'manual', 'default', 'list', 'group', 'promise', 'kg', 'piece']) x) end loop
         begin
           set local session_replication_role = replica;
-          if c.kieu = '' then execute format('delete from public.%I where id::text = %L', b, k);
+          if c.kieu = '' then execute format('delete from public.%I where %I::text = %L', b, kh, k);
           else
-            execute format('update public.%1$I set %2$I = %3$s where id::text = %4$L and (%2$I is distinct from %5$s)', b, c.ten, v, k, split_part(split_part(v, ', void_reason', 1), ', base_goods', 1));
+            execute format('update public.%1$I set %2$I = %3$s where %6$I::text = %4$L and (%2$I is distinct from %5$s)', b, c.ten, v, k, split_part(split_part(v, ', void_reason', 1), ', base_goods', 1), kh);
             get diagnostics n = row_count; if n = 0 then raise exception 'không đổi'; end if;
           end if;
           kq := public.hh86_tu_kiem() ->> 'ket_qua';
@@ -182,6 +184,32 @@ begin
       end loop;
       if xong then pha := pha + 1; if kq is distinct from 'khong_dat' then lot := lot + 1; end if; end if;
     end loop;
+    return next;
+  end loop;
+end $$;
+
+-- Chỉ cho bài thử (25/12/2026): phá TỪNG dòng của một bảng sổ kho, sổ NCC rồi sửa luôn nhật ký cho khớp, để chỉ còn phép tính lại bắt.
+-- cach: 'them' cộng 1, 'bot' trừ 1, 'doi' nhân đôi dòng, 'bo' mất dòng. bao: tự kiểm có báo không đạt không; chan: ràng buộc của bảng không cho phá.
+create function t.pha_so(b text, cot text, cach text) returns table (dong text, bao boolean, chan boolean) language plpgsql as $$
+declare k text; ds text; n int;
+begin
+  select string_agg(format('%I', x.column_name), ', ') into ds from information_schema.columns x where x.table_schema = 'public' and x.table_name = b and x.column_name <> 'id';
+  for k in execute format('select id::text from public.%I where %I is not null order by id', b, cot) loop
+    dong := k; bao := false; chan := false;
+    begin
+      set local session_replication_role = replica;
+      case cach
+        when 'them' then execute format('update public.%1$I set %2$I = %2$I + 1 where id::text = %3$L', b, cot, k);
+        when 'bot' then execute format('update public.%1$I set %2$I = %2$I - 1 where id::text = %3$L', b, cot, k);
+        when 'doi' then execute format('insert into public.%1$I (%2$s) select %2$s from public.%1$I where id::text = %3$L', b, ds, k);
+        else execute format('delete from public.%1$I where id::text = %2$L', b, k); end case;
+      get diagnostics n = row_count;
+      if n <> 1 then raise exception 'không phá được'; end if;
+      perform t.gia_nhat_ky(); bao := public.hh86_tu_kiem() ->> 'ket_qua' = 'khong_dat';
+      raise exception using errcode = 'ZZ001';
+    exception when sqlstate 'ZZ001' then null;
+              when check_violation or unique_violation then chan := true;
+    end;
     return next;
   end loop;
 end $$;

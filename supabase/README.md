@@ -81,6 +81,7 @@
 | `20261225200000_cham_khach.sql` | Chăm khách: vai trò trợ lý, tên gọi tắt, công tắc (mặc định tắt), 3 bảng, 6 hàm, thêm 3 bảng vào sao lưu. **Chưa áp lên đâu.** Áp lên bản thử rồi thì `nhap-so/xoa_ban_thu.sql` sẽ tự dừng vì có bảng lạ: phải có chủ duyệt mới thêm 3 bảng vào danh sách xóa |
 | `20261225300000_tu_kiem_gia_thuc.sql` | Tự kiểm mỗi đêm tính lại tiền Sửa ghi sai theo giá thực (quy tắc của `20261224200000`), vẫn nhận số đã ghi theo cách cũ. Chỉ sửa hàm chỉ đọc `hh86_tu_kiem()`. **Chưa áp lên đâu.** |
 | `20261225400000_phieu_khong_chiet_khau.sql` | Phiếu của đơn không có chiết khấu thôi in "Chiết khấu" vài đồng do làm tròn sau Sửa ghi sai (lỗi của `20261224200000`). Chỉ sửa hàm dựng phiếu, không đổi tiền hàng, công nợ, QR. **Chưa áp lên đâu.** |
+| `20261226100000_tu_kiem_kho_ncc.sql` | Tự kiểm mỗi đêm thêm hai điều: B1 tồn kho, A13 nợ nhà cung cấp. Chỉ sửa hàm chỉ đọc `hh86_tu_kiem()`, kết quả lên phiên bản 2. Cần `Code.gs` phiên bản 5. **Chưa áp lên đâu.** |
 | `ban-chay-thu/chep_bu_gia_von_20261206.sql` | CHỈ bản chạy thử: chép bù giá vốn cho dòng đơn cũ theo giá vốn tại ngày đặt; đơn cũ đã giao coi như đã duyệt lãi. Không chạy trên dự án chính thức. |
 
 ## Dữ liệu giả (chỉ cho project chạy thử)

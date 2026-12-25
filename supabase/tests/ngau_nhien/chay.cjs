@@ -398,8 +398,11 @@ async function check(pg, env, base) {
   const v = await pg.json(`select nn.kiem('${cid}')`), muc = await pg.json(`select nn.phieu('${cid}')`);
   for (const x of await pg.json(`select nn.phieu_may_chu('${cid}')`)) v.push(x);
   // R21 (23/12/2026): hàm tự kiểm mỗi đêm không được báo nhầm: sau mỗi bước ghi qua máy chủ, mọi điều phải "đạt" (cả cơ sở dữ liệu tạm).
-  const tk = await pg.json("select public.hh86_tu_kiem()");
-  if (tk.ket_qua !== "dat") Object.entries(tk.dieu).filter(([, d]) => d.ket_qua !== "dat").forEach(([k, d]) => v.push({ r: "R21_tu_kiem", d: `điều A-${"abcdefghijklmn"[k.slice(1)]} (${k}): ${d.ket_qua} (${d.so_loi})` }));
+  // Có kho (25/12/2026): chạy cả trên cơ sở dữ liệu có kho, để điều B1 (tồn kho), A13 (nợ NCC) gặp đủ các chuỗi việc kho.
+  for (const [ten, d] of [["", pg]].concat(pg.kho ? [[" có kho", pg.kho.k]] : [])) {
+    const tk = await d.json("select public.hh86_tu_kiem()");
+    if (tk.ket_qua !== "dat") Object.entries(tk.dieu).filter(([, x]) => x.ket_qua !== "dat").forEach(([k, x]) => v.push({ r: "R21_tu_kiem", d: `điều ${k.replace(/\d+/, m => "-" + "abcdefghijklmn"[m])}${ten}: ${x.ket_qua} (${x.so_loi})` }));
+  }
   // Đọc với vai chủ: hàng sửa sang sản phẩm chưa ghi giá vốn thì số liệu tháng đọc giá hiện tại, việc đó máy chủ chỉ cho chủ và kế toán.
   const raw = await pg.json(`select x from (select set_config('request.jwt.claim.sub', '${ROLE.owner}', true)) c cross join lateral nn.xuat() x`);
   let D; try { D = L.buildModel(raw, raw.today); } catch (err) { v.push({ r: "R9_phieu", d: `lỗi khi dựng dữ liệu app: ${err.message}` }); return v; }

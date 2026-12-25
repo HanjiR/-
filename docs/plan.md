@@ -2561,7 +2561,7 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
   - **Để ý, chưa đổi:** bộ đếm số tự tăng (sequence) của các bảng cũ và bảng kho, NCC vẫn có quyền mặc định của Supabase cho `anon`, `authenticated`. Data API không gọi được bộ đếm. Muốn thu hồi thì chủ duyệt riêng.
 - **Thứ tự migration** (`supabase/tests/gop_kho/chay.sh`): chạy từ số 0; có sẵn tới `20261224100000` rồi thêm 13 file; như bản thử thiếu `20261221100000`, `20261223100000` rồi thêm 15 file. Ba cách ra cùng cấu trúc, ràng buộc, hàm, quyền, dữ liệu gốc, trên PostgreSQL 16 và 17.12.
 - **Thứ tự khi đưa lên thật (chưa duyệt):** `20261225300000` cần có `20261223100000` trước; máy chủ nào chưa có hàm tự kiểm thì áp tệp đó trước.
-- **Chưa làm:** tự kiểm mỗi đêm chưa kiểm tồn kho và nợ NCC (A13, B1), chỉ kiểm tiền khách và số gốc của lãi.
+- **Chưa làm:** tự kiểm mỗi đêm chưa kiểm tồn kho và nợ NCC (A13, B1), chỉ kiểm tiền khách và số gốc của lãi. (**Đã làm trên nhánh 25/12/2026**, xem mục "Tự kiểm mỗi đêm có tồn kho và nợ nhà cung cấp".)
 - **Kết quả trên bản gộp:**
   - 72 bộ thử app và kịch bản: 6.807 mục đạt. Một bộ (`phan_hoi_ve_muon`) lần đầu 398/400 vì máy quá tải khi chạy song song, chạy lại riêng 400/400.
   - 33 tệp SQL: 2.337 mục đạt. Tự kiểm 511/511, kho 61/61, nhập sổ 143/143, khôi phục 13/13, bản gộp 11/11 (năm bộ này trên PostgreSQL 16 và 17.12), chăm khách 141/141 (cả hai bản).
@@ -2590,3 +2590,20 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
 - **Phiếu và QR của đơn cũ (đã kiểm, chưa đổi gì):** đều lấy tên HIỆN TẠI. Đơn không lưu tên lúc lập, `hh86_phieu` không trả tên khách; app lấy tên khách đang có. Đổi tên thì mở lại phiếu cũ sẽ ra tên mới, nội dung chuyển khoản mới. Phiếu đã in, ảnh đã gửi vẫn mang tên cũ, nên khách quét QR cũ thì tiền về ghi tên cũ. Hai khách trùng tên thì nội dung chuyển khoản của cả hai tự thêm 3 số cuối điện thoại hoặc số mã khách.
 - **Để ý, chưa đổi:** bộ lọc lời khách (chăm khách, chưa nối thật) chỉ che tên đang có trong app. Đổi tên rồi thì tên cũ nằm trong lời khách ghi trước đó không còn được che chắc chắn.
 - **Bài thử:** `scripts/thu_trinh_duyet_sua_ten_khach.cjs` 104/104 (mã cũ 2/23); bỏ riêng từng chốt trong 5 chốt thì bài đều trượt. Thông tin khách 191/191, tiềm năng 104/104, tích màu 123/123, dán phiếu 250/250, phiếu máy chủ 40/40, ghi giữa lượt tải 42/42. Chưa chạy lại các bộ còn lại, để lúc gộp cùng các sửa sau báo cáo Antigravity.
+
+### 25/12/2026, Tự kiểm mỗi đêm có tồn kho và nợ nhà cung cấp (chủ bảo làm nốt các việc còn mở; điểm quay lại `71b238f`; **chỉ trên nhánh `claude/friendly-volta-bpi61a`, chưa áp, chưa dán**)
+
+- **Việc:** `20261226100000_tu_kiem_kho_ncc.sql` thêm hai điều vào hàm chỉ đọc `hh86_tu_kiem()`. Không thêm bảng, cột, quyền; không đổi cách tính tiền, cách ghi kho, không sửa hàm kho nào. Vẫn chỉ trả đạt / không đạt / không kiểm được và số lỗi.
+  - **B1 Tồn kho:** tồn từng sản phẩm bằng tổng biến động và bằng số màn hình đọc; lô không âm; mỗi lô một dòng sinh ra; từng dòng đơn kho giữ đúng số tính lại từ đơn, điều chỉnh, hàng về, hủy giao; lần đếm, giao thẳng, chuyển loại, gán lô, vay, bỏ lần ghi đều khớp hai vế.
+  - **A13 Nợ NCC:** nợ từng lô tính lại từ số nhận và giá; món giao nhầm; dòng ghi tay, dòng bỏ; tổng nợ bằng số màn hình đọc. Khoản chờ giá đếm riêng, không coi là 0 đồng.
+  - Tám bảng kho, NCC so từng cột với nhật ký thay đổi.
+- **`Code.gs` phiên bản 5:** kết quả tự kiểm lên phiên bản 2 (10 điều). Bản cũ gặp kết quả mới thì báo "không kiểm được", không báo đạt nhầm. **Khi được duyệt triển khai: dán `Code.gs` trước, áp migration sau.** Lịch chạy, quyền không đổi.
+- **Không bắt được:** người có toàn quyền cơ sở dữ liệu sửa cả sổ lẫn nhật ký ở số do người nhập (số nhập kho, số đếm được, tiền ghi tay, giá lô không có NCC), hoặc xóa trọn một lần ghi tay cùng nhật ký. Đơn giao trong 1 phút sau lúc bật kho mà không trừ kho thì không coi là lỗi.
+- **Để ý:** B1 tính lại số lẽ ra trừ kho theo đúng luật của `private.stock_order_want` hiện tại. Ai đổi luật đó (các bản sửa A2, A3, A4) thì phải chạy lại `supabase/tests/tu_kiem/chay.sh` và bộ ngẫu nhiên có kho; luật khác thì sửa B1 cùng lúc.
+- **Bài thử (PostgreSQL 16, dữ liệu giả):** 
+  - `supabase/tests/tu_kiem/chay.sh`: **757/757** (trước 511). Phá 1.220 chỗ của tám bảng kho, NCC khi nhật ký còn nguyên và 336 chỗ khi nhật ký cũng bị sửa: đều bị báo, trừ các số do người nhập nêu trên.
+  - 93 việc ngày thường (`ngay_thuong.sql`), tự kiểm sau từng việc: giao từ kho, giao thẳng, giao nhầm, trả hàng, trả xưởng, vay chuyển mua, đếm kho, sửa đơn sau đếm, hủy, đơn trước ngày bật kho. Không báo nhầm.
+  - Bộ ngẫu nhiên có kho: 384 chuỗi, 5.236 bước, nay tự kiểm chạy cả trên bên có kho sau mỗi bước: 0 báo nhầm. Bộ thử tự sửa thẳng ngày bắt đầu và xóa sổ giữa các chuỗi nên phải sửa cả nhật ký cho khớp (`kho_doi.cjs`).
+  - Kho 68/68 (sáu cơ sở dữ liệu nhiều người ghi cùng lúc cũng tự kiểm đạt), gộp kho 11/11, khôi phục 13/13, nhập sổ 143/143, tệp dán 44/44, 63/63 và 14/14, bộ lọc chăm khách 286/286, sao lưu riêng tư 139/139, 33 tệp SQL 2.345 mục.
+  - **Thời gian** (`mot_nam.sql`, 11.009 đơn, 41.614 biến động kho, 4.044 lô, 200.894 dòng nhật ký): 2,2 giây trước, **3,4 giây** sau.
+  - **Chưa thử:** PostgreSQL 17 (máy này chỉ có 16), Supabase thật, Google Apps Script thật, dữ liệu thật.
