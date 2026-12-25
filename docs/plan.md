@@ -2567,3 +2567,17 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
   - 33 tệp SQL: 2.337 mục đạt. Tự kiểm 511/511, kho 61/61, nhập sổ 143/143, khôi phục 13/13, bản gộp 11/11 (năm bộ này trên PostgreSQL 16 và 17.12), chăm khách 141/141 (cả hai bản).
   - **1.000 chuỗi ngẫu nhiên có kho và không kho song song** (10 đợt × 100, hạt giống 26001000 đến 26010000): 13.495 bước, 0 lỗi; sau mỗi bước đều chạy tự kiểm.
   - **Chưa thử:** ba bài nối PostgREST (máy thử không có PostgREST), Claude thật, dữ liệu thật, bản thử, bản chính.
+
+### 25/12/2026, Gộp bản mới của nhánh giao diện vào bản chung (chủ duyệt trong ứng dụng; điểm quay lại `690ef60`; **chỉ trên nhánh, chưa áp lên đâu**)
+
+- **Gộp** `claude/giao-dien-may-tinh` đúng `d13ff67` (`d336e93`): bốn chỗ sửa sau `910b12d` và `9cd7d82` (chặn bấm đúp, số cũ đè số mới, lời báo chưa rõ), tệp dán ô màu cho bản chính. Đụng ở 3 tệp (`app.js`, `plan.md`, bài thử ghi giữa lượt tải), giữ đủ phần của hai bên. Không đổi migration nào.
+- **Lỗi gặp lúc gộp, sửa ở commit riêng:**
+  1. **Cài đặt chưa khóa chung** (`6e1ba5c`): đang bật/tắt công tắc chăm khách hoặc thu lại lời thì vẫn bấm được Lưu giá, và ngược lại. Nay mọi nút của màn khóa lẫn nhau, vẽ lại giữa chừng vẫn khóa. Bài thử chăm khách 119/119; mã cũ trượt 28. Phần kho không có nút nào ở Cài đặt, màn Kho có khóa riêng.
+  2. **Khôi phục bản sao lưu của máy chủ chưa có kho bị dừng** (`e5a88ef`, `sao_luu.py`, lệnh chạy trên máy của chủ, không phải hàm máy chủ): lỗi có từ nhánh kho. Bản chính hiện chưa có kho nên cần sửa. Bài thử tệp dán ô màu: mã cũ 60/63, nay 63/63.
+  3. Hai bài thử: máy chủ giả của bài bấm đúp thiếu hai cột trả NCC (`5c54a89`); bài NCC bấm Lưu trước khi app xem xong hàng của xưởng nào nên máy chậm thì trượt nhầm (`8ff66be`, có sẵn ở `690ef60`; app nhắc đợi đúng, giữ chữ đang gõ).
+- **Kết quả trên bản gộp:**
+  - 74 bộ thử app và kịch bản: 6.955 mục đạt, 0 trượt. Riêng bài NCC lần đầu 99 đạt, 2 trượt vì lý do ở mục 3, sửa bài thử rồi chạy lại 162/162.
+  - Bấm đúp 120/120, sửa nợ đầu kỳ chưa rõ 26/26, tích màu 123/123, ghi giữa lượt tải 40/40, chăm khách 119/119, kho 228/228, NCC 162/162, kho bấm thử 22/22.
+  - Trên PostgreSQL 16 và 17.12: tệp dán ô màu 63/63, gộp kho 11/11, tự kiểm 511/511, kho 61/61, nhập sổ 143/143, khôi phục 13/13, chăm khách 141/141. 33 tệp SQL: 2.337 mục đạt.
+  - Không chạy lại 1.000 chuỗi ngẫu nhiên vì không đổi migration.
+  - **Chưa thử:** ba bài nối PostgREST (máy thử không có PostgREST), Claude thật, dữ liệu thật, bản thử, bản chính.
