@@ -54,5 +54,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
     ["tệp thiếu lệnh thu quyền", tep.replace(/revoke execute[^\n]*\n/, ""), mig], ["sai mã máy chủ", tep.replace("7709921036448056681", "7720368535670470033"), mig],
     ["thêm lệnh ngoài phần chép", tep.replace("commit;", "update public.orders set note = null; commit;"), mig], ["mất begin", tep.replace("\nbegin;\n", "\n"), mig]])
     ok(`Bắt được: ${ten}`, (t !== tep || m !== mig) && kiem(t, m, xoa).length > 0);
+  // Tệp lên bản thử (len_ban_thu.sql) phải chứa nguyên văn mọi migration sau lần lên 22/12/2026, đúng thứ tự, không thừa.
+  { const { conThieu, TEP, THE, CHINH } = await import("../supabase/tests/dan_tay_ban_thu/tao.mjs"), len = doc(TEP), mig = conThieu();
+    const can = m => `insert into pg_temp.hh86_len_mig (so, ten, noi_dung) values ('${m.so}', '${m.ten}', ${THE}${m.sql}${THE});`, vt = mig.map(m => len.indexOf(can(m)));
+    ok("len_ban_thu.sql: đủ mọi migration, nguyên văn, đúng thứ tự (lệch thì chạy: bash supabase/tests/dan_tay_ban_thu/chay.sh --ghi)", vt.every((x, i) => x > (i ? vt[i - 1] : 0)) && len.split("insert into pg_temp.hh86_len_mig").length === mig.length + 1);
+    ok("len_ban_thu.sql: chỉ chạy ở mã máy chủ bản thử", /if ma_day is distinct from ma_ban_thu then/.test(len) && /ma_ban_thu   constant text := '7709921036448056681'/.test(len) && CHINH === "7720368535670470033"); }
   console.log(`Tệp dán tay: ${dat} đạt, ${truot} trượt`); process.exit(truot ? 1 : 0);
 }

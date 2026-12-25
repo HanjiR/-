@@ -2617,3 +2617,13 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
   - Lượt đầu tự kiểm, khôi phục, gộp kho không nạp được dữ liệu giả vì dữ liệu đó ghi thêm hàng giao thẳng mà không nói nguồn, máy chủ từ chối đúng quy tắc mới. Sửa dữ liệu giả (`d039cc4`) rồi chạy lại đạt.
   - Chuỗi ngẫu nhiên: 1.029 chuỗi, 14.052 bước, 0 vỡ quy tắc, 0 lỗi lạ. Chạy làm ba lượt (525, 252, 252) vì máy chạy thử khởi động lại giữa lượt đầu. Đếm trên 504 chuỗi sau: bỏ lần giao thẳng sau khi khách trả hàng 130 lần; quên ghi trên đơn toàn hàng giao thẳng, lấy từ kho 182, xưởng giao 112; quên ghi trên đơn lẫn hai nguồn 147; đơn giao trước khi bật kho mà khách trả hàng 193.
   - **Chưa chạy được:** ba bài nối PostgREST (máy thử không có PostgREST). Chưa thử trên bản thử, bản chính, dữ liệu thật.
+
+### 25/12/2026, Tệp dán đưa máy chủ bản thử lên đủ (chuẩn bị trước; **chỉ viết trên nhánh, CHƯA DÁN, chờ chủ duyệt**)
+
+- **Tệp:** `supabase/dan-tay/len_ban_thu.sql`, hướng dẫn `len_ban_thu.md`. Gồm mọi migration sau `20261222600000` (hiện 15 tệp), nguyên văn, đúng thứ tự, trong một giao dịch. Phần sổ đã ghi (tự kiểm dán 23/12, ô màu nếu đã dán) thì tự bỏ qua.
+- **Chặn:** sai máy chủ, sai vai, sổ có migration lạ, hàm trên máy chủ khác repo, đang có người dùng, lỗi ở bất kỳ migration nào thì hủy cả tệp. Trước khi lưu còn so từng dòng của mọi bảng đang có, tổng nợ, số đơn, số thu, và kết quả tự kiểm.
+- **Không gồm** `20261221100000_thu_hoi_maintain.sql`, vì chủ bảo để sau. Bảng mới không để lọt quyền này.
+- **Có thêm migration thì dựng lại:** `bash supabase/tests/dan_tay_ban_thu/chay.sh --ghi`.
+- **Lỗi tìm thấy khi thử, đã sửa (`73575ad`):** hàm tự kiểm dán từ máy Windows mang kiểu xuống dòng khác thì migration `20261225300000` dừng. Ba migration sửa hàm có sẵn nay bỏ qua khác biệt này; chưa migration nào trong ba tệp đã áp lên đâu.
+- **Bài thử:** PostgreSQL 16: 60/60, 17.12: 61/61. Kết quả giống hệt máy chủ dựng theo đúng thứ tự số. Sau khi sửa ba migration đã chạy lại: gộp kho, tự kiểm, chăm khách, phiếu, hai bộ dán tay, khôi phục, 33 tệp SQL, đều đạt.
+- **Chưa biết:** SQL Editor có nhận tệp dài 333 KB không (tệp dán trước chỉ 54 KB). Không nhận thì chưa có gì chạy. Bản thử thật có ô màu hay chưa thì chưa đọc được; tệp chạy đúng cả hai trường hợp.

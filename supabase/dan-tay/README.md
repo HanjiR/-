@@ -20,7 +20,11 @@ Dùng khi phiên làm việc không có khóa quản lý Supabase. **Chỉ dán 
 
 Cách đọc bảng và chữ đỏ như trên, chỉ khác một điểm: bản chính chưa từng xóa nhật ký, nên dòng LAI phải là **Đạt**. Không phải thì gửi trợ lý xem, chưa sửa gì vội. Dán nhầm vào bản thử thì tệp tự dừng, chưa đổi gì.
 
-## Chung cho hai tệp
+## `len_ban_thu.sql`: đưa máy chủ **bản thử** lên đủ (soạn 25/12/2026; **chưa dán, chờ chủ duyệt**)
+
+Hướng dẫn ở `len_ban_thu.md`.
+
+## Chung cho hai tệp tự kiểm
 
 **Sửa migration `20261223100000_tu_kiem.sql` thì phải chép lại vào cả hai tệp.** `node scripts/kiem_dan_tay.mjs` báo khi lệch, và báo khi hai tệp khác nhau ngoài các chỗ cho phép (mã máy chủ, chữ BẢN THỬ / BẢN CHÍNH).
 
