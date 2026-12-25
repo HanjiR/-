@@ -281,6 +281,8 @@ Object.assign(window.HH86_MESSAGES, {
   "error.HH86_STOCK_OP": "Không tìm thấy lần ghi này.",
   "error.HH86_STOCK_FROM_ORDER": "Dòng này do đơn sinh ra, muốn đổi thì sửa ở đơn.",
   "error.HH86_STOCK_DIRECT_DELIVERED": "Đơn này vẫn ghi Đã giao nên không bỏ được lần xưởng giao thẳng: xưởng đã giao thì vẫn nợ xưởng. Xưởng chưa giao thật thì đưa đơn về chưa giao, hoặc hủy đơn, rồi bỏ lần này.",
+  "error.HH86_STOCK_SOURCE": "Đơn này có hàng xưởng giao thẳng nên phải chọn hàng thêm lấy từ kho hay do xưởng nào giao. Chủ hoặc kế toán vào Điều chỉnh, Sửa ghi sai để chọn. Không thấy ô chọn thì tải lại app. Chưa lưu gì.",
+  "error.HH86_STOCK_SOURCE_QTY": "Số bớt lớn hơn số đang ghi của đúng nơi đã chọn (kho hoặc xưởng). Tải lại đơn, xem lại số rồi sửa. Chưa lưu gì.",
   "error.HH86_STOCK_NO_VOID": "Không bỏ được tồn đầu kỳ và lần đếm. Sai số thì đếm lại, sai giá thì sửa giá lô.",
   "error.HH86_STOCK_VOIDED": "Lần ghi này đã được bỏ rồi.",
   "error.HH86_STOCK_COUNTED": "Đã kiểm đếm sau lần ghi này nên không bỏ được: số đếm đã bù phần sai.",

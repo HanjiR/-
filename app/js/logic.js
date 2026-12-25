@@ -245,7 +245,7 @@
       const oid = lineOrder[a.order_line_id]; if (!oid) return;
       (adjBy[oid] = adjBy[oid] || []).push({ id: a.id, lineId: a.order_line_id, kind: a.kind, sku: a.sku, price: Number(a.unit_price),
         qty: Number(a.qty_change), goods: Number(a.goods_change), surcharge: Number(a.surcharge_change), reason: a.reason,
-        status: a.status, at: a.created_at, by: a.created_by, approvedBy: a.approved_by || null, reasonCode: a.reason_code || null,
+        status: a.status, nguon: a.nguon || null, at: a.created_at, by: a.created_by, approvedBy: a.approved_by || null, reasonCode: a.reason_code || null,
         approvedAt: a.approved_at || null, cost: adjCost[a.id] ? adjCost[a.id].cost : null, unit: unitOfSku[a.sku] || "kg" });
     });
     // Codex 609e71c mục 3: điều chỉnh xếp theo thời điểm có hiệu lực (lúc duyệt; chưa duyệt thì lúc ghi), rồi theo id.

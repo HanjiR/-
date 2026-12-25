@@ -41,6 +41,9 @@ function nut(may) {
     return null;
   };
 }
+// Ghi đúng những gì app gửi. nguon (hàng ghi thêm lấy từ đâu, 25/12/2026): có gửi thì mới kèm, như PostgREST.
+const lenhDc = rows => { const c = ["order_line_id", "kind", "sku", "unit_price", "qty_change", "reason", "status"].concat((rows || []).some(x => "nguon" in x) ? ["nguon"] : []);
+  return `insert into public.order_adjustments (${c.join(", ")}) values ${(rows || []).map(x => `(${c.map(k => js(x[k] || (k === "status" ? "pending" : null))).join(", ")})`).join(", ")}`; };
 const soDong = () => Number(q("select count(*) from public.supplier_moves"));
 const tien = s => { const n = Number(s.replace(/[^\d]/g, "")); return /−|-|trả trước/i.test(s) ? -n : n; };
 const XAU = /\[object|undefined|\bnull\b|NaN|\b(?:ncc|pend|dup|error|common|recon|late)\.[A-Za-z_.]+/;
@@ -244,7 +247,7 @@ async function moMan(browser, may, w = 390, h = 844) {
       await p.waitForFunction(() => !/Đang xem hàng này do xưởng nào giao/.test(document.getElementById("oform-body").innerText));   // chưa xem xong thì app nhắc đợi, không gửi
       await p.fill("#oadj-fixprice", "470000"); await p.fill("#oadj-reason", "Sửa giá bán (giả)"); await p.click("#oform-save");
       for (let i = 0; i < 100 && !gui; i++) await p.waitForTimeout(50); ok("… app đã gửi", !!gui);
-      ghi(`insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values ${(gui || []).map(x => `(${[x.order_line_id, x.kind, x.sku, x.unit_price, x.qty_change, x.reason, x.status].map(js).join(", ")})`).join(", ")}`);
+      ghi(lenhDc(gui));
       ok("… chỉ sửa giá bán: mỗi xưởng giữ đúng kg, giá mua, số nợ", truoc === "1500000 1×300000 | 1400000 1×200000" && xem() === truoc, [truoc, xem(), gui.map(x => [x.order_line_id.slice(-2), x.unit_price, x.qty_change])]);
       ok("Không lỗi trang (mục 1)", !p.loi.length, p.loi); await p.close(); }
 
@@ -269,7 +272,7 @@ async function moMan(browser, may, w = 390, h = 844) {
       // Điền số từng xưởng; mã cũ chỉ có một ô thì điền tổng (để thấy nợ sai ở mã cũ).
       const dien = async (p, so) => { if (await p.co("[data-fix-parts]")) for (const x in so) await o(p, x).fill(String(so[x])); else await p.fill("#oadj-fixqty", String(Object.values(so).reduce((a, b) => a + b, 0))); };
       const gui9 = async p => { await p.fill("#oadj-reason", "Sửa số kg (giả)"); await p.click("#oform-save"); for (let i = 0; i < 60 && !p.gui; i++) await p.waitForTimeout(50);
-        ghi(`insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values ${(p.gui || []).map(x => `(${[x.order_line_id, x.kind, x.sku, x.unit_price, x.qty_change, x.reason, x.status].map(js).join(", ")})`).join(", ")}`); };
+        ghi(lenhDc(p.gui)); };
       const gon = p => (p.gui || []).map(x => [x.order_line_id.slice(-2), x.unit_price, x.qty_change]);
       const ca = async (ten, a, so, gia, bay, tam) => { const p = await mo9(a, ["Bảy", "Tám"]), b0 = no("Bảy"), t0 = no("Tám");
         if (a === 61) { ok("Dòng gộp hai xưởng: hai ô, đúng tên và số đang ghi", /Xưởng giả Bảy · đang ghi 1 kg/.test(await p.chu("#oform-body")) && /Xưởng giả Tám · đang ghi 1 kg/.test(await p.chu("#oform-body")) && !await p.co("#oadj-fixqty"));
@@ -296,7 +299,46 @@ async function moMan(browser, may, w = 390, h = 844) {
       { const p = await mo9(61, ["Bảy", "Tám"], { lai: true, hongXuong: true }); ok("Không xem được xưởng: báo rõ, có nút Xem lại", /Chưa xem được/.test(await p.chu("#oform-body")) && await p.co("[data-fix-retry]") && !await p.co("#oadj-fixqty")); await p.fill("#oadj-reason", "Giả"); await p.click("#oform-save"); await p.waitForTimeout(300); ok("… bấm Lưu: không gửi gì", !p.gui && /Chưa biết hàng này/.test(await p.chu("#oform")));
         if (await p.co("[data-fix-retry]")) { p.may.hongXuong = false; await p.click("[data-fix-retry]"); await p.waitForSelector("[data-fix-parts]"); ok("… xem lại thì hiện từng xưởng, lý do đang gõ còn nguyên", await p.inputValue("#oadj-reason") === "Giả"); await o(p, "Bảy").fill(""); await p.click("#oform-save"); await p.waitForTimeout(200); ok("… để trống một xưởng: không gửi, nhắc nhập số", !p.gui && /Nhập số lượng đúng/.test(await p.chu("#oform")));
           await o(p, "Bảy").fill("1"); await p.click("#oform-save"); await p.waitForTimeout(200); ok("… số như cũ: báo chưa có gì thay đổi", !p.gui && /Chưa có gì thay đổi/.test(await p.chu("#oform"))); await p.selectOption("#oadj-fixline", { index: 0 }); ok("… chọn dòng thường: một ô như trước", await p.co("#oadj-fixqty") && !await p.co("[data-fix-parts]")); } await p.close(); }
-      { const hoi = goi("sales", `select coalesce(json_agg(x), '[]') from public.hh86_kho_dong_xuong('${id(61)}') x`); ok("Bán hàng không hỏi được xưởng của đơn", hoi.status !== 200, hoi); } }
+      { const hoi = goi("sales", `select coalesce(json_agg(x), '[]') from public.hh86_kho_dong_xuong('${id(61)}') x`); ok("Bán hàng không hỏi được xưởng của đơn", hoi.status !== 200, hoi); }
+      // Antigravity soát 6d8caa8 mục A3 (25/12/2026): "Thêm sản phẩm quên ghi" trên đơn có hàng giao thẳng phải hỏi "Hàng này lấy từ đâu".
+      ghi("insert into public.products (sku, name, base_unit) values ('N-K', 'Hàng quên ghi giả', 'kg')"); kho(`select public.hh86_kho_bat(gen_random_uuid(), 'N-K', '[{"qty":20,"cost":150000}]')`);
+      const ton = () => Number(q("select coalesce(sum(qty), 0) from public.stock_moves where sku = 'N-K'")), choGia = x => Number(q(`select private.supplier_waiting('${ncc[x]}')`));
+      // Đơn a, mỗi dòng 4 kg một nơi giao; them.sua: điều chỉnh đã có; them.role.
+      const moA3 = async (a, xuong, them = {}) => { const L2 = xuong.map((x, i) => [a + i, x]), tien = 2000000 * L2.length;
+        if (!them.lai) { ghi(`insert into public.orders (id, customer_id, status, delivery_on) values ('${id(a)}', '${DON}', 'draft', private.vn_today())`);
+          ghi(`insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values ${L2.map(([n]) => `('${id(n)}', '${id(a)}', 'N-1', 4, 500000, 'manual')`).join(", ")}`); ghi(`update public.orders set status = 'confirmed' where id = '${id(a)}'`);
+          if (xuong.every(x => x === "kho")) ghi(`update public.orders set status = 'delivered' where id = '${id(a)}'`);
+          else kho(`select public.hh86_kho_giao_thang(gen_random_uuid(), '${id(a)}', '${JSON.stringify(L2.filter(x => x[1] !== "kho").map(([n, x]) => ({ line_id: id(n), cost: 400000, supplier_id: ncc[x] })))}')`); }
+        const m = Object.assign({ role: "owner", truoc: T => { T.products.push({ sku: "N-1", name: "Hàng giả", slip_name: null, base_unit: "kg", is_active: true }, { sku: "N-K", name: "Hàng quên ghi giả", slip_name: null, base_unit: "kg", is_active: true });
+          T.orders.push(Object.assign({}, T.orders.find(o => o.status === "delivered"), { id: id(a), order_no: 900 + a, customer_id: "c1", delivery_on: today, delivered_at: today + "T02:00:00Z", surcharge_bp: 0, discount_total: 0, goods_total: tien, surcharge_total: 0, grand_total: tien, created_at: today + "T01:00:00Z" }));
+          for (const [n] of L2) T.order_lines.push({ id: id(n), order_id: id(a), sku: "N-1", unit: "kg", qty_ordered: 4, unit_price: 500000, line_amount: 2000000, removed_at: null, price_source: "manual", created_at: today + "T01:00:00Z" });
+          T.order_adjustments = JSON.parse(q(`select coalesce(json_agg(x), '[]') from (select a.*, a.created_at from public.order_adjustments a join public.order_lines l on l.id = a.order_line_id where l.order_id = '${id(a)}') x`)); } }, them), p = await moMan(browser, m); p.may = m; p.gui = null;
+        await p.route("**/rest/v1/order_adjustments*", rt => { if (rt.request().method() !== "POST") return rt.fallback(); p.gui = [].concat(rt.request().postDataJSON()); const kq = goi(m.role, `with x as (${lenhDc(p.gui)} returning id, status) select json_agg(x) from x`); p.dap = kq; return rt.fulfill({ status: kq.status === 200 ? 201 : kq.status, json: kq.json }); });
+        await p.click('.tab[data-screen="customers"]'); await p.click('#customer-list [data-id="c1"]'); await p.click(`[data-oadj="${id(a)}"]`); await p.click('[data-okind="entry_fix"]'); await p.waitForFunction(() => !document.querySelector("[data-fix-wait]")); return p; };
+      const themQuen = async (p, kg, noi) => { await p.selectOption("#oadj-fixline", "new"); await p.selectOption("#oadj-fixsku", "N-K"); if (noi && await p.co("#oadj-fixfrom")) await p.selectOption("#oadj-fixfrom", { label: noi }); await p.fill("#oadj-fixqty", String(kg)); await p.fill("#oadj-fixprice", "200000"); await p.fill("#oadj-reason", "Quên ghi (giả)"); };
+      const luuA3 = async p => { await p.click("#oform-save"); for (let i = 0; i < 60 && !p.gui; i++) await p.waitForTimeout(50); await p.waitForTimeout(150); };
+      const goiGon = p => JSON.stringify((p.gui || []).map(x => [x.order_line_id.slice(-2), x.sku, x.qty_change, "nguon" in x ? x.nguon : "không gửi"]));
+      { let p = await moA3(85, ["Bảy", "Tám"]), b0 = no("Bảy"), c0 = choGia("Bảy"); await themQuen(p, 2);
+        const muc = await p.co("#oadj-fixfrom") ? await p.$$eval("#oadj-fixfrom option", es => es.map(e => e.textContent)) : [];
+        ok("Đơn toàn hàng giao thẳng, thêm sản phẩm quên ghi: hỏi lấy từ đâu, đủ kho và hai xưởng, chưa chọn sẵn", JSON.stringify(muc) === JSON.stringify(["— Chọn nơi lấy hàng —", "Từ kho", "Xưởng giả Bảy", "Xưởng giả Tám"]) && await p.inputValue("#oadj-fixfrom") === "", muc);
+        if (ANH) await p.screenshot({ path: `${ANH}/ncc_quen_ghi.png` });
+        const k = await p.evaluate(() => ({ chu: document.getElementById("oform-body").innerText, tran: document.documentElement.scrollWidth > window.innerWidth })); ok("… không chữ lỗi, không tràn ngang", !XAU.test(k.chu) && !k.tran, k);
+        await luuA3(p); ok("… chưa chọn thì không lưu, nhắc chọn", !p.gui && /Chọn hàng này lấy từ đâu/.test(await p.chu("#oform-error, #oform")), goiGon(p));
+        if (await p.co("#oadj-fixfrom")) { await p.selectOption("#oadj-fixfrom", { label: "Từ kho" }); ok("… chọn rồi thì số đã gõ còn nguyên, có tiền xem trước", await p.inputValue("#oadj-fixqty") === "2" && /400/.test(await p.chu("#oadj-pv")), await p.chu("#oadj-pv")); p.gui = null; await luuA3(p); }
+        ok("… lấy từ kho: kho trừ 2 kg, không nợ xưởng, không có hàng chờ giá", ton() === 18 && no("Bảy") === b0 && choGia("Bảy") === c0 && /"kho"/.test(goiGon(p)), [ton(), no("Bảy") - b0, choGia("Bảy") - c0, goiGon(p), p.dap]); ok("… không lỗi trang (A3)", !p.loi.length, p.loi); await p.close();
+        const t0 = choGia("Tám"); p = await moA3(85, ["Bảy", "Tám"], { lai: true }); await themQuen(p, 1, "Xưởng giả Tám"); await luuA3(p);
+        ok("… Xưởng Tám giao: ghi đúng dòng của Tám, một lô chờ giá, kho không đổi", ton() === 18 && choGia("Tám") === t0 + 1 && choGia("Bảy") === c0 && goiGon(p) === JSON.stringify([["86", "N-K", 1, "xuong"]]), [ton(), choGia("Tám") - t0, goiGon(p), p.dap]); await p.close();
+        // Sửa lại dòng vừa ghi: 2 kg từ kho và 1 kg của Tám gộp một dòng hiển thị, mỗi nơi một ô.
+        p = await moA3(85, ["Bảy", "Tám"], { lai: true }); const v = await p.$$eval("#oadj-fixline option", es => es.filter(e => /quên ghi giả/.test(e.textContent)).map(e => e.value)); await p.selectOption("#oadj-fixline", v[0]);
+        const oo = c => p.locator(`[data-fix-parts] label:has-text("${c}") input`), CK = "Hàng không do xưởng giao thẳng";
+        ok("Dòng gộp hàng kho và hàng xưởng trên cùng đơn: mỗi nơi một ô, đúng số", await oo(CK).count() === 1 && await oo(CK).inputValue() === "2" && await oo("Xưởng giả Tám").inputValue() === "1", await p.chu("#oform-body"));
+        if (await oo(CK).count()) { await oo(CK).fill("0.5"); await p.fill("#oadj-reason", "Giả"); await luuA3(p); ok("… bớt 1,5 kg phần kho: kho cộng lại, xưởng giữ nguyên", ton() === 19.5 && choGia("Tám") === t0 + 1, [ton(), goiGon(p), p.dap]); } await p.close();
+        ghi(`update public.customers set owner_id = '${NGUOI.sales}' where id = (select customer_id from public.orders where id = '${id(85)}')`);
+        p = await moA3(85, ["Bảy", "Tám"], { lai: true, role: "sales" }); await themQuen(p, 1); const kh = await p.co("#oadj-fixfrom"); await luuA3(p);
+        ok("Bán hàng: không thấy tên xưởng; máy chủ từ chối, câu báo chỉ rõ việc phải làm", !kh && p.dap && p.dap.status !== 200 && p.dap.json.message === "HH86_STOCK_SOURCE" && /Chủ hoặc kế toán vào Điều chỉnh/.test(await p.chu("#oform")) && !/Xưởng giả/.test(await p.chu("#oform")), [p.dap, (await p.chu("#oform")).slice(-300)]); await p.close(); }
+      { const p = await moA3(87, ["kho", "Chín"]), c0 = choGia("Chín"); await themQuen(p, 1, "Từ kho"); await luuA3(p); ok("Đơn lẫn hai nguồn, lấy từ kho: ghi vào dòng lấy kho", ton() === 18.5 && choGia("Chín") === c0 && goiGon(p) === JSON.stringify([["87", "N-K", 1, "kho"]]), [ton(), goiGon(p), p.dap]); await p.close(); }
+      { const p = await moA3(90, ["Chín", "kho"]), c0 = choGia("Chín"); await themQuen(p, 1, "Từ kho"); await luuA3(p); ok("… dòng đầu là hàng giao thẳng: vẫn ghi vào dòng lấy kho, không tính nợ xưởng", ton() === 17.5 && choGia("Chín") === c0 && goiGon(p) === JSON.stringify([["91", "N-K", 1, "kho"]]), [ton(), choGia("Chín") - c0, goiGon(p), p.dap]); await p.close(); }
+      { const p = await moA3(93, ["kho"]); await themQuen(p, 1); const hoi = await p.co("#oadj-fixfrom"); await luuA3(p); ok("Đơn không có hàng giao thẳng: không hỏi thêm, gửi y như cũ", !hoi && ton() === 16.5 && goiGon(p) === JSON.stringify([["93", "N-K", 1, "không gửi"]]), [hoi, ton(), goiGon(p), p.dap]); await p.close(); } }
 
     // Mục 5: điền giá lần đầu là 0 thì món vẫn còn trên màn, sửa giá lại được.
     { const id = n => `20000000-0000-0000-0000-0000000000${n}`; kho(`select public.hh86_ncc_them(gen_random_uuid(), 'Xưởng giả Sáu', null, private.vn_today(), 0)`); const s6 = q("select id from public.suppliers where name = 'Xưởng giả Sáu'"), no6 = () => Number(q(`select private.supplier_balance('${s6}')`));

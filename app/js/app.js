@@ -490,7 +490,7 @@
       tbl("payment_allocations", "id, payment_id, receivable_id, goods_part, surcharge_part, release_id"),
       tbl("customer_credits", "customer_id, credit, refund_pending"),
       tbl("contacts", CONTACT_COLS, { order: [["contacted_at", { ascending: false }]] }),
-      tbl("order_adjustments", "id, order_line_id, kind, sku, unit_price, qty_change, goods_change, surcharge_change, reason, reason_code, status, created_at, created_by, approved_by, approved_at",
+      tbl("order_adjustments", "id, order_line_id, kind, sku, unit_price, qty_change, goods_change, surcharge_change, reason, reason_code, status, nguon, created_at, created_by, approved_by, approved_at",
         { order: [["approved_at", { nullsFirst: false }], "created_at"] }),
       tbl("deposit_uses", "id, customer_id, payment_id, order_id, amount, status, created_at, created_by, decided_by"),
       tbl("deposits_held", "payment_id, customer_id, order_id, paid_on, amount, used, pending, held, refunded, refund_pending"),
@@ -2599,7 +2599,7 @@
     if (mode === "shipcost") Object.assign(of, { shipCost: o.shippingCost === null ? "" : String(o.shippingCost) });
     if (mode === "redate") Object.assign(of, { date: o.deliveryOn || D.today, reason: o.deliveryDateReason || "" });
     if (mode === "adj") { Object.assign(of, { lineId: o.lines.length ? o.lines[0].id : "", kind: "short", qty: "", toSku: "", toPrice: "", dir: "down", amount: "", reason: "",
-      fixKey: "", fixSku: "", fixQty: "", fixPrice: "", fixParts: null, xuong: null, reqId: crypto.randomUUID(),
+      fixKey: "", fixSku: "", fixQty: "", fixPrice: "", fixParts: null, fixFrom: "", xuong: null, reqId: crypto.randomUUID(),
       // Số gốc của từng dòng lúc MỞ ô (Codex 70a3fe3..ae40cd8 lỗi 4): gửi kèm, máy chủ so với số hiện tại; khác thì từ chối.
       base: Object.fromEntries(o.lines.concat(o.removedLines || []).map(l => [l.id, L.lineBase(o, l.id)])) }); initReasonShip(""); }
     if (mode === "cost") Object.assign(of, { from: from || "sheet",
@@ -2866,27 +2866,51 @@
   function fixSelect(o, key) {
     moneyHold(of.tok, "oadj-fixprice", "");   // đổi dòng: đơn giá điền lại theo dòng mới
     const r = key === "new" ? null : fixRows(o).find(x => x.key === key) || fixRows(o)[0] || null;
-    of.fixKey = key === "new" ? "new" : r ? r.key : "new"; of.fixParts = null;
+    of.fixKey = key === "new" ? "new" : r ? r.key : "new"; of.fixParts = null; of.fixFrom = "";
     if (r) Object.assign(of, { fixSku: r.sku, fixQty: String(r.qty), fixPrice: String(r.price) });
     else Object.assign(of, { fixSku: "", fixQty: "", fixPrice: "" });
   }
-  // Dòng hiển thị gộp hàng của từ hai xưởng trở lên (chủ DUYỆT 23/12/2026): tách từng xưởng để chủ chọn sửa số lượng của xưởng nào.
-  // Chỉ hỏi máy chủ khi dòng gộp từ nhiều dòng đơn. Bán hàng không được xem xưởng nên vẫn một ô như trước.
-  const fixMerged = r => !!r && (me.role === "owner" || me.role === "accountant") && Object.values(r.fix || {}).filter(x => x > 0).length > 1;
+  // Hàng lấy từ đâu (chủ DUYỆT 23/12 và 25/12/2026): đơn có hàng xưởng giao thẳng thì mỗi phần sửa đều nói rõ là hàng kho hay hàng xưởng nào.
+  // Chủ, kế toán: hỏi máy chủ dòng nào của đơn do xưởng giao. Bán hàng không được xem xưởng nên không hỏi; phần phải nói nguồn thì máy chủ từ chối.
+  const fixAsk = () => me.role === "owner" || me.role === "accountant";
   // of.xuong: null chưa hỏi; { wait } đang hỏi; { fail } hỏi hỏng; { rows } các dòng đơn do xưởng giao thẳng.
-  function fixNccState(r) { return !fixMerged(r) ? "one" : of.xuong && of.xuong.rows ? "ready" : of.xuong && of.xuong.fail ? "fail" : "wait"; }
-  function fixGroups(r) {
-    if (fixNccState(r) !== "ready") return null;
-    const of1 = Object.fromEntries(of.xuong.rows.map(x => [x.order_line_id, x])), groups = [];
-    Object.keys(r.sources).forEach(id => {
-      const x = of1[id], key = !x ? "kho" : x.supplier_id || "chua", qty = r.sources[id];   // "chua": giao thẳng, chưa chọn nhà cung cấp
+  function fixNccState() { return !fixAsk() ? "one" : of.xuong && of.xuong.rows ? "ready" : of.xuong && of.xuong.fail ? "fail" : "wait"; }
+  // fixDirect: đơn có hàng giao thẳng. Khóa "chua": giao thẳng, chưa chọn nhà cung cấp.
+  const fixDirect = () => fixNccState() === "ready" && of.xuong.rows.length > 0;
+  const fixNccKey = x => x.supplier_id || "chua";
+  const fixNccName = x => x.supplier_id ? x.supplier_name : t("adj.fixPartNone");
+  // Dòng hiển thị r tách theo nguồn. Dòng đơn do xưởng giao thẳng vẫn có thể có phần "lấy từ kho" đã ghi thêm (nguon = kho): phần đó thuộc nhóm kho.
+  function fixSources(o, r) {
+    if (!r || !fixDirect()) return null;
+    const of1 = Object.fromEntries(of.xuong.rows.map(x => [x.order_line_id, x])), groups = [], q3 = x => Math.round(x * 1000) / 1000;
+    const put = (key, name, id, qty, fix) => {
+      if (!(qty > 0)) return;
       let g = groups.find(y => y.key === key);
-      if (!g) groups.push(g = { key, name: key === "kho" ? t("adj.fixPartKho") : key === "chua" ? t("adj.fixPartNone") : x.supplier_name, lineId: id, qty: 0, sources: {}, fix: {} });
-      g.qty = Math.round((g.qty + qty) * 1000) / 1000; g.sources[id] = qty;
-      if (r.fix[id]) g.fix[id] = r.fix[id];
+      if (!g) groups.push(g = { key, name, lineId: id, qty: 0, sources: {}, fix: {} });
+      g.qty = q3(g.qty + qty); g.sources[id] = qty;
+      if (fix > 0) g.fix[id] = fix;
+    };
+    Object.keys(r.sources).forEach(id => {
+      const x = of1[id], qty = r.sources[id], fix = r.fix[id] || 0;
+      const kho = !x ? qty : Math.max(0, Math.min(qty, q3(o.adjustments.filter(a => a.status === "approved" && a.nguon === "kho" && a.lineId === id && a.sku === r.sku).reduce((s, a) => s + a.qty, 0))));
+      if (x) put(fixNccKey(x), fixNccName(x), id, q3(qty - kho), q3(fix - Math.min(kho, fix)));
+      put("kho", t("adj.fixPartKho"), id, kho, Math.min(kho, fix));
     });
-    const co = groups.filter(g => g.qty > 0);
-    return co.filter(g => g.key !== "kho").length > 1 ? co : null;
+    return groups;
+  }
+  // Từ hai nguồn trở lên thì mỗi nguồn một ô; một nguồn thì một ô như thường.
+  const fixGroups = (o, r) => { const gs = fixSources(o, r); return gs && gs.length > 1 ? gs : null; };
+  // "Thêm sản phẩm quên ghi" trên đơn có hàng giao thẳng: các nơi có thể chọn, và dòng đơn sẽ ghi vào cho nơi đã chọn.
+  const fixFroms = () => [{ key: "kho", name: t("adj.fixFromKho") }].concat(of.xuong.rows.reduce((out, x) => out.some(y => y.key === fixNccKey(x)) ? out : out.concat({ key: fixNccKey(x), name: fixNccName(x) }), []));
+  function fixNewRows(o, q, extra) {
+    if (!fixDirect()) return fixRowsOf(o, null, q, extra);
+    if (!fixFroms().some(x => x.key === of.fixFrom)) return null;
+    const kho = of.fixFrom === "kho", thang = new Set(of.xuong.rows.map(x => x.order_line_id));
+    // Xưởng: đúng dòng xưởng đó giao. Kho: dòng lấy kho trước; đơn toàn hàng giao thẳng thì dòng khác sản phẩm, rồi mới tới dòng cùng sản phẩm.
+    const lines = kho ? o.lines.filter(l => !thang.has(l.id)).concat(o.lines.filter(l => thang.has(l.id) && l.sku !== of.fixSku), o.lines.filter(l => thang.has(l.id) && l.sku === of.fixSku))
+      : o.lines.filter(l => of.xuong.rows.some(x => x.order_line_id === l.id && fixNccKey(x) === of.fixFrom));
+    const thu = lines.map(l => fixRowsOf(o, null, q, Object.assign({ nguon: kho ? "kho" : "xuong" }, extra), l.id));
+    return thu.find(rows => !L.onePriceViolation(o, rows)) || thu[0] || null;
   }
   const fixPartOf = g => of.fixParts && of.fixParts[g.key] !== undefined ? of.fixParts[g.key] : String(g.qty);
   function loadFixNcc(o) {
@@ -2898,14 +2922,16 @@
     });
   }
   function fixQtyHtml(o) {
-    const r = fixRowOf(o), st = fixNccState(r), unit = unitText(of.fixSku ? productOf(of.fixSku).unit : "kg");
+    const r = fixRowOf(o), st = fixNccState(), unit = unitText(of.fixSku ? productOf(of.fixSku).unit : "kg");
     if (st === "wait") { if (!of.xuong) loadFixNcc(o); return `<p class="muted small" data-fix-wait>${t("adj.fixNccLoad")}</p>`; }
     if (st === "fail") return `<p class="error" data-fix-fail>${esc(t("adj.fixNccFail", { reason: of.xuong.fail }))} <button type="button" class="link" data-fix-retry>${t("adj.fixNccRetry")}</button></p>`;
-    const gs = fixGroups(r);
+    const gs = fixGroups(o, r);
     if (gs) return `<div class="field" data-fix-parts><span>${t("adj.fixQtyNcc", { unit })}</span>${gs.map((g, i) => `<label class="field"><span>${esc(t("adj.fixPart", { name: g.name, qty: nf.format(g.qty), unit: unitText(r.unit) }))}</span>
         <input id="oadj-fixpart-${i}" data-fixpart="${esc(g.key)}" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(fixPartOf(g))}"></label>`).join("")}</div>
       <p class="muted small">${t("adj.fixNccHint")}</p>`;
-    return `<label class="field"><span>${t("adj.fixQty")} (${unit})</span>
+    const hoi = !r && fixDirect() ? `<label class="field"><span>${t("adj.fixFrom")}</span><select id="oadj-fixfrom"><option value="">${t("adj.fixFromPick")}</option>${fixFroms()
+        .map(x => `<option value="${esc(x.key)}"${of.fixFrom === x.key ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label><p class="muted small">${t("adj.fixFromHint")}</p>` : "";
+    return `${hoi}<label class="field"><span>${t("adj.fixQty")} (${unit})</span>
         <input id="oadj-fixqty" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(of.fixQty)}"></label>
       ${of.fixKey === "new" ? "" : `<p class="muted small">${t("adj.fixQtyHint")}</p>`}`;
   }
@@ -3006,6 +3032,7 @@
       if (v("oadj-reason") !== undefined) of.reason = v("oadj-reason");
       if (v("oadj-fixline") !== undefined) of.fixKey = v("oadj-fixline");
       if (v("oadj-fixsku") !== undefined) of.fixSku = v("oadj-fixsku");
+      if (v("oadj-fixfrom") !== undefined) of.fixFrom = v("oadj-fixfrom");
       if (v("oadj-fixqty") !== undefined) of.fixQty = qty3(v("oadj-fixqty"));
       const parts = [...document.querySelectorAll("#oform-body [data-fixpart]")];
       if (parts.length) {
@@ -3578,9 +3605,10 @@
   async function saveEntryFix(o, w) {
     const r = fixRowOf(o), reason = of.reason.trim();
     const q = of.fixQty === "" ? 0 : L.qty3(of.fixQty), p = Math.round(Number(of.fixPrice));
-    if (["wait", "fail"].includes(fixNccState(r))) throw userErr("adj.fixNccWait");
-    const gs = fixGroups(r);
+    if (["wait", "fail"].includes(fixNccState())) throw userErr("adj.fixNccWait");
+    const gs = fixGroups(o, r);
     if (!of.fixSku) throw userErr("adj.fixNeedSku");
+    if (!r && fixDirect() && !fixFroms().some(x => x.key === of.fixFrom)) throw userErr("adj.fixNeedFrom");
     if (of.fixQty === "" || !(q >= 0) || (!r && !(q > 0))) throw userErr("adj.fixNeedQty");
     if (productOf(of.fixSku).unit === "piece" && (gs ? gs.map(g => Number(fixPartOf(g))) : [q]).some(x => x !== Math.round(x))) throw userErr("adj.wholePieces");
     if (of.fixPrice === "" || !(p >= 0)) throw userErr("adj.fixNeedPrice");
@@ -3595,19 +3623,22 @@
   // Các bản ghi Sửa ghi sai sẽ gửi (dùng chung cho lưu và xem trước). extra: lý do, trạng thái. Không có thay đổi thì null.
   function entryFixRows(o, extra) {
     const r = fixRowOf(o);
-    if (["wait", "fail"].includes(fixNccState(r))) return null;
-    const gs = fixGroups(r);
-    if (!gs) return fixRowsOf(o, r, of.fixQty === "" ? 0 : L.qty3(of.fixQty), extra);
-    // Mỗi xưởng tính riêng theo số chủ nhập cho xưởng đó; mọi phần bớt gửi trước mọi phần thêm.
-    const rows = gs.flatMap(g => fixRowsOf(o, Object.assign({}, r, { lineId: g.lineId, qty: g.qty, sources: g.sources, fix: g.fix }), L.qty3(fixPartOf(g)) || 0, extra) || []);
+    if (["wait", "fail"].includes(fixNccState())) return null;
+    const gs = fixSources(o, r), q = of.fixQty === "" ? 0 : L.qty3(of.fixQty);
+    if (!r) return fixNewRows(o, q, extra);
+    if (!gs || !gs.length) return fixRowsOf(o, r, q, extra);
+    // Mỗi nguồn tính riêng theo số chủ nhập cho nguồn đó, kèm nguồn; mọi phần bớt gửi trước mọi phần thêm.
+    const rows = gs.flatMap(g => fixRowsOf(o, Object.assign({}, r, { lineId: g.lineId, qty: g.qty, sources: g.sources, fix: g.fix }), gs.length > 1 ? L.qty3(fixPartOf(g)) || 0 : q,
+      Object.assign({ nguon: g.key === "kho" ? "kho" : "xuong" }, extra)) || []);
     return rows.length ? rows.filter(x => x.qty_change < 0).concat(rows.filter(x => x.qty_change > 0)) : null;
   }
-  function fixRowsOf(o, r, q, extra) {
+  // line: dòng đơn ghi phần thêm khi thêm sản phẩm quên ghi (r trống).
+  function fixRowsOf(o, r, q, extra, line) {
     const p = Math.round(Number(of.fixPrice));
     if (r && r.sku === of.fixSku && r.qty === q && r.price === p) return null;
     // Codex 7fe4cc7 mục 2 (24/12/2026): phần thêm vào dòng nguồn CÒN hàng. r.lineId là nguồn đầu tiên, có thể đã về 0 (hàng của xưởng khác).
     const con = r ? Object.entries(r.sources || {}).filter(([, x]) => x > 0).map(([id]) => id) : [];
-    const anchor = !r ? o.lines[0].id : con.length && !con.includes(r.lineId) ? con[0] : r.lineId;
+    const anchor = !r ? line || o.lines[0].id : con.length && !con.includes(r.lineId) ? con[0] : r.lineId;
     const row = (sku, price, qty) => ({ order_line_id: anchor, kind: "entry_fix", sku, unit_price: price, qty_change: Math.round(qty * 1000) / 1000, ...extra });
     // Việc để làm sau 2 (14/12/2026): dòng hiển thị có thể gộp từ nhiều dòng gốc (cùng sản phẩm, cùng giá). Phần giảm chia theo
     // từng dòng nguồn, mỗi phần không quá số của dòng đó (máy chủ kiểm trần theo từng dòng); phần thêm ghi vào dòng nguồn đầu.

@@ -113,12 +113,14 @@ create table public.stock_moves (
   delivery_no    smallint,
   source_id      uuid,
   supplier_id    uuid references public.suppliers (id),
+  tu_kho         boolean not null default false,
   created_at     timestamptz not null default now(),
   created_by     uuid default auth.uid(),
   constraint stock_moves_qty check (qty <> 0 or counted_qty is not null),
   constraint stock_moves_count check (counted_qty is null or (kind = 'count' and qty = 0 and book_qty is not null)),
   constraint stock_moves_borrow check ((borrow_lot_id is null or kind in ('borrow_return', 'borrow_buy')) and (kind <> 'borrow_return' or borrow_lot_id is not null)),
   constraint stock_moves_supplier check (supplier_id is null or kind in ('supplier_return', 'borrow_buy')),
+  constraint stock_moves_tu_kho check (not tu_kho or order_line_id is not null),
   constraint stock_moves_assign check (kind <> 'assign' or for_op is not null),
   constraint stock_moves_line check ((kind in ('sale', 'sale_fix', 'sale_undo', 'sale_return', 'return_spoiled')) = (order_line_id is not null)
                                      and (order_line_id is null) = (delivery_no is null))
@@ -129,6 +131,7 @@ comment on column public.stock_moves.supplier_id is 'Trả xưởng: trả cho N
 comment on column public.stock_moves.counted_qty is 'Kiểm đếm: số đếm được, trên một dòng qty = 0. book_qty là số tồn trên app lúc đó.';
 comment on column public.stock_moves.order_line_id is 'Dòng máy chủ tự ghi theo đơn: dòng đơn nào. delivery_no: lần giao thứ mấy (đưa về chưa giao rồi giao lại là lần 2).';
 comment on column public.stock_moves.source_id is 'Việc nào làm ra dòng máy chủ tự ghi: đơn, điều chỉnh, hoặc dòng hàng hoàn về. Kiểm đếm có source_id = dòng bù lần đếm do sửa đơn sau khi đếm.';
+comment on column public.stock_moves.tu_kho is 'Phần lấy từ kho ghi thêm trên một dòng đơn do xưởng giao thẳng ("Thêm sản phẩm quên ghi", order_adjustments.nguon = kho). Mọi trường hợp khác là false.';
 create index stock_moves_line_idx on public.stock_moves (order_line_id) where order_line_id is not null;
 create index stock_moves_sku_idx on public.stock_moves (sku, id);
 create index stock_moves_lot_idx on public.stock_moves (lot_id);
