@@ -2591,3 +2591,29 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
 - **Phiếu và QR của đơn cũ (đã kiểm, chưa đổi gì):** đều lấy tên HIỆN TẠI. Đơn không lưu tên lúc lập, `hh86_phieu` không trả tên khách; app lấy tên khách đang có. Đổi tên thì mở lại phiếu cũ sẽ ra tên mới, nội dung chuyển khoản mới. Phiếu đã in, ảnh đã gửi vẫn mang tên cũ, nên khách quét QR cũ thì tiền về ghi tên cũ. Hai khách trùng tên thì nội dung chuyển khoản của cả hai tự thêm 3 số cuối điện thoại hoặc số mã khách.
 - **Để ý, chưa đổi:** bộ lọc lời khách (chăm khách, chưa nối thật) chỉ che tên đang có trong app. Đổi tên rồi thì tên cũ nằm trong lời khách ghi trước đó không còn được che chắc chắn.
 - **Bài thử:** `scripts/thu_trinh_duyet_sua_ten_khach.cjs` 104/104 (mã cũ 2/23); bỏ riêng từng chốt trong 5 chốt thì bài đều trượt. Thông tin khách 191/191, tiềm năng 104/104, tích màu 123/123, dán phiếu 250/250, phiếu máy chủ 40/40, ghi giữa lượt tải 42/42. Chưa chạy lại các bộ còn lại, để lúc gộp cùng các sửa sau báo cáo Antigravity.
+
+### 25/12/2026, Sửa 4 lỗi Antigravity nêu khi soát `6d8caa8` (chủ duyệt "Duyệt sửa 4 lỗi"; điểm quay lại `2c216bc`; **chỉ trên nhánh, số giả, chưa áp lên đâu**)
+
+- **A1, bỏ lần nhập giao thẳng (`71b238f`):** đơn còn Đã giao thì máy chủ từ chối, kể cả khi khách đã trả hết. Phải đưa đơn về chưa giao hoặc hủy trước. Đơn bị khóa trong lúc kiểm nên hai người bấm cùng lúc không lọt. Trước đây (số giả: 5 kg × 260.000) bỏ được, nợ xưởng 1.300.000 thành 0, tồn 10 còn 5.
+- **A3, "Thêm sản phẩm quên ghi" (`23ef616`):** đơn có hàng giao thẳng thì app hỏi "Hàng này lấy từ đâu": từ kho, hoặc đúng xưởng đã giao đơn này; chưa chọn thì không lưu. Máy chủ từ chối khi không có nguồn (gồm bản app cũ), không đoán. Lấy từ kho thì trừ tồn, không ghi nợ xưởng, kể cả khi mọi dòng của đơn là giao thẳng. Đơn không có hàng giao thẳng: như cũ. Giao nhầm, đổi sản phẩm: như cũ.
+- **A2, màn Lô của đơn (`3cf6ea4`):** đơn giao trước khi bật kho mà khách trả hàng nay hiện "Chưa theo lô", hết số âm.
+- **A4, nút Bỏ (`bd75715`):** lần giao thẳng đã đưa về rồi kiểm đếm thì không còn nút Bỏ; dùng chung điều kiện với hàm bỏ.
+- **A5:** không sửa mã, ghi ở "Việc để làm sau" kèm cách làm tạm (đã thử: ra đúng tồn và nợ).
+- **CHỜ CHỦ DUYỆT trước khi lên bản thử, vì A3 thêm vào cơ sở dữ liệu:**
+  - Cột `nguon` ở bảng điều chỉnh đơn `order_adjustments` (`kho`, `xuong` hoặc trống; chỉ dùng cho Sửa ghi sai; ghi rồi không đổi). Đây là cột thêm vào bảng đang chạy thật; dòng cũ để trống, số tiền không đổi.
+  - Cột `tu_kho` ở bảng ghi kho `stock_moves` (bảng mới, chưa có trên máy chủ nào).
+  - Ba chốt tự động (trigger) trên `order_adjustments` để kiểm nguồn và giữ nguồn không đổi.
+  - Bán hàng đọc được cột `nguon`, tức biết phần đó là hàng kho hay hàng xưởng, không thấy tên xưởng hay giá.
+- **Đổi cách dùng, cần biết:**
+  - Đơn có hàng giao thẳng: dòng gộp cả hàng kho và hàng xưởng thì Sửa ghi sai hiện mỗi nơi một ô (trước chỉ tách khi có từ hai xưởng).
+  - Chủ, kế toán mở Sửa ghi sai thì app hỏi máy chủ dòng nào giao thẳng, phải đợi một chút mới lưu được.
+  - Bán hàng không có ô chọn nguồn; máy chủ từ chối và nhắc nhờ chủ hoặc kế toán ghi.
+  - Phần quên ghi lấy từ kho mà nằm trên dòng giao thẳng thì bớt bằng Sửa ghi sai, không dùng Giao thiếu, Giao nhầm.
+- **Thứ tự khi lên:** migration trước, app sau. App mới đọc cột `nguon`, đưa app lên trước thì không tải được đơn.
+- **Kết quả (25/12/2026):**
+  - Bài thử trượt trên mã cũ, đạt trên mã mới: A1 mã cũ trượt 4 mục và ca hai người bấm cùng lúc; A2 mã cũ hiện "-0,5 kg"; A3 mã cũ trượt 9 mục ở màn NCC; A4 mã cũ còn nút Bỏ.
+  - 74 bộ thử app và kịch bản: 7.253 mục đạt, 0 trượt (`ghi_mot_lan` 144/144, kho 229/229, NCC 175/175). Sửa tên khách 104/104.
+  - 33 tệp SQL: 2.395 mục đạt. Các bộ nhiều phiên trên PostgreSQL 16 đều đạt; trên cả 16 và 17.12: kho 62/62, tự kiểm 511/511, nhập sổ 143/143, khôi phục 13/13, gộp kho 11/11, chăm khách 141/141, tệp dán ô màu 63/63.
+  - Lượt đầu tự kiểm, khôi phục, gộp kho không nạp được dữ liệu giả vì dữ liệu đó ghi thêm hàng giao thẳng mà không nói nguồn, máy chủ từ chối đúng quy tắc mới. Sửa dữ liệu giả (`d039cc4`) rồi chạy lại đạt.
+  - Chuỗi ngẫu nhiên: 525 chuỗi, 7.292 bước, 0 vỡ quy tắc, 0 lỗi lạ; máy chạy thử khởi động lại giữa chừng, phần còn lại đang chạy tiếp.
+  - **Chưa chạy được:** ba bài nối PostgREST (máy thử không có PostgREST). Chưa thử trên bản thử, bản chính, dữ liệu thật.
