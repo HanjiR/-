@@ -22,7 +22,10 @@ import sys
 TABLES = ["roles", "profiles", "settings", "customer_groups", "customers", "products", "product_costs",
           "group_prices", "promises", "orders", "order_lines", "order_line_costs", "order_expenses", "order_adjustments",
           "expense_categories", "monthly_expenses", "month_closes", "receivables", "delivery_reversals", "return_shippings", "returned_goods", "payments",
-          "deposit_uses", "credit_releases", "refunds", "payment_allocations", "contacts", "balance_checks", "cash_checks", "backup_log", "audit_log"]
+          "deposit_uses", "credit_releases", "refunds", "payment_allocations", "contacts", "contact_shares", "assistant_drafts", "assistant_calls", "balance_checks", "cash_checks",
+          "suppliers", "supplier_moves", "supplier_items", "stock_products", "stock_lots", "stock_lot_costs", "stock_moves", "stock_reviews", "backup_log", "audit_log"]
+# 22/12/2026 (Kho thành phẩm; công nợ NCC): thêm 5 bảng "stock_*", 3 bảng "supplier*": 39 bảng. File cũ chưa có 8 bảng này vẫn khôi phục được. stock_lots có số tự tăng "seq".
+# 24/12/2026 (chăm khách): thêm "contact_shares" (lời khách cho trợ lý đọc), "assistant_drafts" (nháp), "assistant_calls" (nhật ký gọi). Cùng kho và NCC là 42 bảng.
 # 11/12/2026 (Bước 3b): thêm "returned_goods" (Hàng hoàn về) sau "return_shippings": 31 bảng. receivables có cột returned_goods_id
 # trỏ tới bảng này (khoản nợ hàng hỏng khách chịu); khôi phục chạy ở chế độ replica nên thứ tự nạp không vướng.
 # 07/12/2026 (Bước 3a): thêm "return_shippings" (Cước gửi/hoàn) sau "delivery_reversals": 30 bảng. receivables có cột shipping_id trỏ tới bảng này;
@@ -39,7 +42,7 @@ TABLES = ["roles", "profiles", "settings", "customer_groups", "customers", "prod
 # orders.delivery_date_reason, credit_releases.reversal_id: 28 bảng.
 # 07/12/2026 (Hoàn tiền cho khách): thêm "refunds" (lần hoàn tiền), cột settings.refund_approval_threshold,
 # cash_checks.refund_transfer_app, cash_checks.refund_cash_app: 29 bảng.
-IDENTITY_ID = ["product_costs", "order_line_costs", "expense_categories", "month_closes", "group_prices", "payment_allocations", "backup_log", "audit_log"]
+IDENTITY_ID = ["product_costs", "order_line_costs", "expense_categories", "month_closes", "group_prices", "payment_allocations", "assistant_calls", "backup_log", "audit_log", "stock_lot_costs", "stock_moves", "supplier_moves", "supplier_items"]
 GENERATED = {"orders": ["grand_total"], "receivables": ["total_amount"]}
 
 FINGERPRINT_SQL = "set timezone = 'UTC';\n" + "\nunion all\n".join(
@@ -60,12 +63,16 @@ def api_query(sql):
 
 
 def export(path):
-    data = {"tables": {}}
-    data["auth_user_ids"] = [r["id"] for r in api_query("select id from auth.users order by id")]
-    for t in TABLES:
-        # Giữ nguyên văn bản JSON do Postgres trả về (không đọc qua Python), để số như 29.000 không bị đổi thành 29.
-        data["tables"][t] = api_query(f"select coalesce(json_agg(x order by x::text), '[]'::json)::text as j from public.{t} x")[0]["j"]
-    data["fingerprint"] = api_query(FINGERPRINT_SQL)
+    # Codex soát a378963 mục 8 (22/12/2026): mọi bảng phải ở CÙNG một thời điểm. Trước đây mỗi bảng một lệnh gọi, nên ai đó nhập kho giữa chừng thì
+    # bản sao lưu có hàng mà thiếu nợ. Nay gọi đúng một lệnh: hàm máy chủ hh86_sao_luu_xuat đọc mọi bảng trong một lần (như sao lưu tự động).
+    # Mỗi bảng là một chuỗi chữ JSON do Postgres viết (Python không đọc vào trong), để số như 29.000 không bị đổi thành 29.
+    data = json.loads(api_query("select public.hh86_sao_luu_xuat()::text as j")[0]["j"])
+    thieu = [t for t in TABLES if t not in data["tables"]]
+    if thieu:
+        print("Lưu ý: cơ sở dữ liệu này chưa có bảng", ", ".join(thieu), "(chưa chạy đủ migrations).")
+    la = [t for t in data["tables"] if t not in TABLES]
+    if la:
+        print("CẢNH BÁO: tệp có bảng mà lệnh khôi phục của bản sao_luu.py này chưa biết nạp lại:", ", ".join(la))
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False)
     print("Đã xuất:", {t: len(json.loads(v)) for t, v in data["tables"].items()})
@@ -97,16 +104,21 @@ def restore_sql(src, out):
         cols = [c for c in rows[0].keys() if c not in GENERATED.get(t, [])]
         collist = ", ".join(cols)
         # Bảng roles, settings, expense_categories đã có dòng mặc định từ migrations: ghi đè bằng dữ liệu sao lưu.
+        # audit_log cũng vậy (sửa 22/12/2026): 8 loại chi phí mặc định sinh sẵn nhật ký số 1–8, trước đây làm khôi phục dừng vì trùng số.
         conflict = " on conflict (code) do update set created_at = excluded.created_at, created_by = excluded.created_by" if t == "roles" else \
-            " on conflict (id) do update set " + ", ".join(f"{c} = excluded.{c}" for c in cols if c != "id") if t in ("settings", "expense_categories") else ""
+            " on conflict (id) do update set " + ", ".join(f"{c} = excluded.{c}" for c in cols if c != "id") if t in ("settings", "expense_categories", "audit_log") else ""
         lines.append(f"insert into public.{t} ({collist}) overriding system value "
                      f"select {collist} from json_populate_recordset(null::public.{t}, {sql_str(raw)}::json){conflict};")
     # Đặt lại bộ đếm của các cột số tự tăng, để dòng mới sau khôi phục không trùng số.
-    for t in IDENTITY_ID:
+    # Bảng không có trong file sao lưu (file cũ, hoặc máy chủ chưa có bảng đó) thì bỏ qua.
+    for t in [x for x in IDENTITY_ID if x in data["tables"]]:
         lines.append(f"select setval(pg_get_serial_sequence('public.{t}', 'id'), "
                      f"greatest((select coalesce(max(id), 0) from public.{t}), 1));")
     lines.append("select setval(pg_get_serial_sequence('public.orders', 'order_no'), "
                  "greatest((select coalesce(max(order_no), 0) from public.orders), 1));")
+    if "stock_lots" in data["tables"]:   # máy chủ chưa có kho thì tệp không có bảng này: bỏ qua, không thì cả lần khôi phục bị hủy
+        lines.append("select setval(pg_get_serial_sequence('public.stock_lots', 'seq'), "
+                     "greatest((select coalesce(max(seq), 0) from public.stock_lots), 1));")
     lines.append("commit;")
     open(out, "w", encoding="utf-8").write("\n".join(lines) + "\n")
     print("Đã sinh", out)

@@ -1,0 +1,208 @@
+// Chăm khách nối với Claude (docs/cua-duet.md mục 8; chủ chốt 24/12/2026). Chỉ chủ thấy và dùng.
+//   Hôm nay: lời khách chờ gửi (bản gốc, bản sẽ gửi), nháp Claude chờ duyệt. Hồ sơ khách: tên gọi tắt, kịch bản "Claude soạn, anh duyệt".
+//   Cài đặt: công tắc (mặc định tắt), lời đã cho gửi (thu lại được), nháp đã xong, nhật ký gọi.
+// Tệp này chỉ hiện và gọi hàm máy chủ hh86_cham_khach…; lọc chữ, quyền, giới hạn, "duyệt một lần" đều do máy chủ giữ. Không tính tiền.
+// Máy chủ chưa có các hàm đó (bản app lên trước) thì mọi phần ở đây ẩn hết, app chạy như cũ.
+(function () {
+  "use strict";
+  const BUILD = /* hh86-build */ "__HH86_BUILD__";
+  const COLORS = ["hot_a", "hot_b", "kho_mua"], FIRST = 3;
+  // k: đồ dùng chung của app.js (xem chỗ gọi tao trong app.js). k.once, k.lock: khóa chung của màn Cài đặt, mỗi lúc chỉ một lần ghi.
+  function tao(k) {
+    const { $, t, has, esc, must, mustW, reason, unsure, failText, fmtDate, vnParts, keepFocus, Stale } = k;
+    const S = { data: null, none: false, err: "", no: 0, busy: new Set(), text: {}, msg: {}, more: {}, sw: "", hold: false };   // hold: lời báo "chưa rõ" ở Hôm nay, đổi màn vẫn giữ
+    const owner = () => { const me = k.me(); return !!me && me.role === "owner"; };
+    const cust = id => { const D = k.D(); return D ? D.customers.find(c => c.id === id) : null; };
+    const nameOf = id => { const c = cust(id); return c ? c.name : t("care.unknown"); };
+    const when = at => { const p = vnParts(at); return `${p.hm} ${fmtDate(p.date)}`; };
+    const area = (key, label, val, dis) => `<label class="field"><span>${t(label)}</span><textarea id="ck-${esc(key)}" data-ck-text="${esc(key)}" rows="${Math.min(8, 2 + Math.floor([...val].length / 60) + val.split("\n").length - 1)}"${dis}>${esc(val)}</textarea></label>`;
+    const val = (key, first) => S.text[key] === undefined ? first || "" : S.text[key];
+    const drop = id => { Object.keys(S.text).forEach(x => { if (x.endsWith(id)) delete S.text[x]; }); };
+
+    // ---------- đọc ----------
+    // Chỉ lần đọc mới nhất được dùng. Đọc hỏng thì giữ số đang có và báo tại chỗ, không đụng tới phần còn lại của app.
+    async function load() {
+      if (!owner() || S.none || !k.D() || !k.D().hasNick) return;   // máy chủ chưa có cột tên gọi tắt thì cũng chưa có phần này: không gọi
+      const no = ++S.no;
+      try {
+        const x = await must(k.sb().rpc("hh86_cham_khach"));
+        if (no !== S.no) return;
+        if (!x || typeof x !== "object" || !Array.isArray(x.phan_hoi) || !Array.isArray(x.nhap)) { S.none = x === null; if (!S.none) throw new Error("HH86_NO_RESULT"); S.data = null; }
+        else { S.data = x; S.err = ""; }
+      } catch (er) {
+        if (er instanceof Stale || no !== S.no) return;
+        if (er && (er.code === "PGRST202" || er.httpStatus === 404)) { S.none = true; S.data = null; }   // máy chủ chưa có phần này
+        else S.err = t("care.readFailed", { reason: reason(er) });
+      }
+      draw();
+    }
+    function draw() {
+      keepFocus(() => { drawToday(); drawSettings(); });
+      k.refreshSheet();
+    }
+
+    // ---------- màn Hôm nay ----------
+    const flags = (xs, cls) => (xs || []).map(x => `<span class="badge ${cls}">${esc(has("care.flag." + x) ? t("care.flag." + x) : x)}</span>`).join(" ");
+    function replyRow(x) {
+      const dis = S.busy.has(x.id) ? " disabled" : "", can = typeof x.loc === "string" && x.loc !== "";
+      const code = x.tra_loi && has("resp." + x.tra_loi) ? ` · ${esc(t("resp." + x.tra_loi))}` : "";
+      return `<li class="approve-item" data-ck-reply="${esc(x.id)}"><div><b>${esc(nameOf(x.khach))}</b> <span class="small muted">${esc(when(x.luc))} · ${esc(t("channel." + x.kenh))}${code}</span></div>
+        <div class="small muted">${t("care.original")}</div><div class="talk-said">${esc(x.goc)}</div>
+        ${x.nghi && x.nghi.length ? `<div class="care-flags">${flags(x.nghi, "warn")}</div>` : ""}
+        ${can ? area("p-" + x.id, "care.willSend", val("p-" + x.id, x.loc), dis) : ""}
+        ${note(x.id)}
+        <div class="task-actions">${can ? `<button type="button" class="primary" data-ck-send${dis}>${t("care.send")}</button>` : ""}<button type="button" class="secondary" data-ck-refuse${dis}>${t("care.refuse")}</button></div></li>`;
+    }
+    function draftRow(x) {
+      const dis = S.busy.has(x.id) ? " disabled" : "", D = k.D();
+      return `<li class="approve-item" data-ck-draft="${esc(x.id)}"><div><b>${esc(nameOf(x.khach))}</b> <span class="small muted">${esc(when(x.luc))}</span></div>
+        ${x.ly_do ? `<div class="small">${t("care.why")}: ${esc(x.ly_do)}</div>` : ""}
+        ${x.co_gia ? `<div class="warning small" data-ck-price>${t("care.hasPrice")}</div>` : ""}
+        <label class="field"><span>${t("care.callOn")}</span><input id="ck-n-${esc(x.id)}" data-ck-text="n-${esc(x.id)}" type="date" min="${esc(D.today)}" value="${esc(val("n-" + x.id, x.ngay))}"${dis}></label>
+        ${x.kich_ban || S.text["k-" + x.id] !== undefined ? area("k-" + x.id, "care.script", val("k-" + x.id, x.kich_ban), dis) : ""}
+        ${x.ghi_chu || S.text["g-" + x.id] !== undefined ? area("g-" + x.id, "care.note", val("g-" + x.id, x.ghi_chu), dis) : ""}
+        ${note(x.id)}
+        <div class="task-actions"><button type="button" class="primary" data-ck-yes${dis}>${t("care.approve")}</button><button type="button" class="secondary" data-ck-no${dis}>${t("care.drop")}</button></div></li>`;
+    }
+    const note = id => S.msg[id] ? `<p class="error small" role="alert">${esc(S.msg[id])}</p>` : "";
+    const part = (key, xs, n, row, title) => !xs.length ? "" : `<div class="block-title" data-ck-part="${key}">${t(title, { n })}</div><ul class="tasks">${xs.slice(0, S.more[key] ? xs.length : FIRST).map(row).join("")}</ul>${
+      !S.more[key] && xs.length > FIRST ? `<button type="button" class="link" data-ck-more="${key}">${t("care.more", { n: xs.length - FIRST })}</button>` : ""}`;
+    // Tắt công tắc thì ẩn lời chờ gửi (Claude không đọc nữa, bấm cũng không có tác dụng); nháp đã có vẫn duyệt hoặc bỏ được.
+    function drawToday() {
+      const box = $("today-care"), d = S.data; if (!box) return;
+      const ph = d && d.bat ? d.phan_hoi : [], nh = d ? d.nhap : [], say = S.msg.today || "", err = d && S.err ? S.err : "";
+      box.hidden = !owner() || (!ph.length && !nh.length && !say && !err);
+      box.innerHTML = box.hidden ? "" : `${say ? `<p class="notice" role="status">${esc(say)}</p>` : ""}${err ? `<p class="error small" role="alert">${esc(err)}</p>` : ""}
+        ${part("nhap", nh, nh.length, draftRow, "care.drafts")}
+        ${part("phan_hoi", ph, d ? d.so_cho : 0, replyRow, "care.replies")}
+        ${ph.length ? `<p class="small muted">${t("care.refuseHint")}</p>` : ""}`;
+    }
+
+    // ---------- bấm ----------
+    // Hàm máy chủ chịu được bấm lại: cùng quyết định thì trả kết quả lần trước, không ghi thêm. Nên "chưa rõ" thì đọc lại để thấy đã ghi hay chưa.
+    async function act(id, call, need, done) {
+      if (S.busy.has(id)) return;
+      S.busy.add(id); delete S.msg[id]; S.msg.today = ""; S.hold = false; draw();
+      try {
+        const kq = await mustW(call(), need);
+        S.no++;   // lượt đọc bắt đầu trước lần ghi này thì bỏ
+        drop(id); done(kq);
+      } catch (er) {
+        if (er instanceof Stale) return;
+        S.msg[id] = failText("care.failed", er);
+        if (unsure(er) && id !== "sw") { S.msg.today = nameOf(owned(id)) + ": " + S.msg[id]; S.hold = true; }   // đọc lại xong dòng đó có thể không còn: lời báo vẫn phải còn
+      }
+      S.busy.delete(id); draw();
+      await load();
+    }
+    const owned = id => { const x = S.data && S.data.phan_hoi.concat(S.data.nhap, S.data.da_gui).find(y => y.id === id); return x ? x.khach : null; };
+    const gone = (list, id) => { if (S.data) S.data[list] = S.data[list].filter(x => x.id !== id); };
+    function reply(id, yes) {
+      const x = S.data.phan_hoi.find(y => y.id === id); if (!x) return;
+      const chu = val("p-" + id, x.loc).trim();
+      if (yes && !chu) { S.msg[id] = t("care.empty"); draw(); return; }
+      return act(id, () => k.sb().rpc("hh86_phan_hoi_duyet", { p_lien_he: id, p_gui: yes, p_chu: yes ? chu : null }), yes ? ["ket_qua", "chu"] : ["ket_qua"], kq => {
+        gone("phan_hoi", id); S.data.so_cho = Math.max(0, S.data.so_cho - 1);
+        S.msg.today = yes ? t("care.sent", { name: nameOf(x.khach), text: kq.chu }) : t("care.refused", { name: nameOf(x.khach) });
+      });
+    }
+    function draft(id, yes) {
+      const x = S.data.nhap.find(y => y.id === id); if (!x) return;
+      const ngay = val("n-" + id, x.ngay), kb = val("k-" + id, x.kich_ban).trim(), gc = val("g-" + id, x.ghi_chu).trim();
+      const bad = !yes ? "" : !ngay && !kb && !gc ? "care.empty" : ngay && ngay < k.D().today ? "contact.pastDate" : "";
+      if (bad) { S.msg[id] = t(bad); draw(); return; }
+      return act(id, () => k.sb().rpc("hh86_nhap_duyet", { p_id: id, p_duyet: yes, p_ngay: yes ? ngay || null : null, p_kich_ban: yes ? kb || null : null, p_ghi_chu: yes ? gc || null : null }), ["ket_qua"], () => {
+        gone("nhap", id);
+        S.msg.today = !yes ? t("care.dropped", { name: nameOf(x.khach) }) : ngay ? t("care.approvedOn", { name: nameOf(x.khach), date: fmtDate(ngay) }) : t("care.approved", { name: nameOf(x.khach) });
+        if (yes && ngay) k.reloadAll();   // máy chủ vừa ghi một dòng "Hẹn gọi": đọc lại để có trong Hôm nay và hồ sơ
+      });
+    }
+    function flip() {
+      const on = !S.data.bat; S.sw = "";
+      return act("sw", () => k.sb().rpc("hh86_cham_khach_cong_tac", { p_bat: on }), ["bat"], kq => { S.data.bat = kq.bat; S.data.tu = kq.tu; S.sw = t(kq.bat ? "care.nowOn" : "care.nowOff"); });
+    }
+
+    // ---------- Cài đặt ----------
+    const okCode = c => /^KH-?[0-9]{1,6}$/.test(c.code);
+    const unseen = () => { const D = k.D(); return D.hasNick ? D.customers.filter(c => COLORS.includes(c.color) && c.status !== "stopped" && !c.nick && !okCode(c)) : []; };
+    const fold = (key, n, html) => `<details data-ck-fold="${key}"${S.more["f-" + key] ? " open" : ""}><summary>${t("care.fold." + key, { n })}</summary>${n ? html : `<p class="small muted">${t("care.none")}</p>`}</details>`;
+    function drawSettings() { drawSet(); k.lock(); }   // vẽ lại giữa lúc màn đang ghi: nút vẫn khóa
+    function drawSet() {
+      const box = $("set-care"); if (!box) return;
+      const d = S.data; box.hidden = !owner() || (!d && !S.err);
+      if (box.hidden) { box.innerHTML = ""; return; }
+      if (!d) { box.innerHTML = `<div class="block-title">${t("care.title")}</div><p class="error small" role="alert">${esc(S.err)}</p>`; return; }
+      const dis = S.busy.has("sw") ? " disabled" : "", un = unseen(), row = (x, html) => `<li class="small"><b>${esc(x.khach ? nameOf(x.khach) : t("care.allCust"))}</b> <span class="muted">${esc(when(x.luc))}</span> ${html}</li>`;
+      box.innerHTML = `<div class="block-title">${t("care.title")}</div>
+        <p><span class="badge ${d.bat ? "prospect" : "longAgo"}" data-ck-state>${t(d.bat ? "care.on" : "care.off")}</span> ${d.bat ? `<span class="small muted">${t("care.since", { when: when(d.tu) })}</span>` : ""}</p>
+        <p class="small muted">${t("care.explain")}</p>
+        ${un.length ? `<p class="small warn-text" data-ck-unseen>${t("care.unseen", { n: un.length, names: esc(un.slice(0, 5).map(c => c.name).join(", ") + (un.length > 5 ? "…" : "")) })}</p>` : ""}
+        ${S.sw ? `<p class="notice" role="status">${esc(S.sw)}</p>` : ""}${note("sw")}${S.err ? `<p class="error small" role="alert">${esc(S.err)}</p>` : ""}
+        <button type="button" class="${d.bat ? "secondary" : "primary"}" data-ck-switch${dis}>${t(d.bat ? "care.turnOff" : "care.turnOn")}</button>
+        ${fold("sent", d.da_gui.length, `<ul class="contact-list">${d.da_gui.map(x => row(x, `<div class="talk-said">${esc(x.chu)}</div>${note(x.id)}<button type="button" class="link" data-ck-back="${esc(x.id)}"${S.busy.has(x.id) ? " disabled" : ""}>${t("care.takeBack")}</button>`)).join("")}</ul><p class="small muted">${t("care.takeBackHint")}</p>`)}
+        ${fold("done", d.nhap_xong.length, `<ul class="contact-list">${d.nhap_xong.slice(0, 30).map(x => row(x, `${esc(t("care.draft." + x.trang_thai))}${[x.ngay ? fmtDate(x.ngay) : "", x.kich_ban, x.ghi_chu].filter(Boolean).map(s => `<div class="talk-said">${esc(s)}</div>`).join("")}`)).join("")}</ul>`)}
+        ${fold("calls", d.goi.length, `<p class="small muted">${t("care.callsToday", { n: d.so_goi_hom_nay })}</p><ul class="contact-list">${d.goi.map(x => row(x, `${esc(has("care.fn." + x.viec) ? t("care.fn." + x.viec) : x.viec)} · ${esc(has("care.res." + x.ket_qua) ? t("care.res." + x.ket_qua) : x.ket_qua)}`)).join("")}</ul>`)}`;
+    }
+
+    // ---------- hồ sơ khách ----------
+    // Tên gọi tắt: chỉ hỏi khi khách đã tích màu (Claude chỉ thấy khách đã tích màu) hoặc đang có sẵn tên.
+    function nickHtml(c) {
+      const D = k.D(); if (!owner() || S.none || !S.data || !D.hasNick || !(c.nick || COLORS.includes(c.color))) return "";
+      return `<div class="small" data-ck-nick><span class="muted">${t("care.nick")}:</span> ${c.nick ? `<b>${esc(c.nick)}</b>` : t(okCode(c) ? "care.nickNone" : "care.nickNeed")} <button type="button" class="link" data-ck-nickedit>${t(c.nick ? "care.nickEdit" : "care.nickAdd")}</button></div>`;
+    }
+    function profileHtml(c) {
+      if (!owner() || !S.data) return "";
+      const xs = S.data.nhap_xong.filter(x => x.khach === c.id && x.trang_thai === "approved" && (x.kich_ban || x.ghi_chu)), n = S.more["h-" + c.id] ? xs.length : 1;
+      return xs.length ? `<div class="block-title section" data-ck-scripts>${t("care.byClaude")}</div><ul class="contact-list">${xs.slice(0, n).map(x => `<li><div class="small muted">${esc(when(x.quyet_luc || x.luc))}${x.ngay ? " · " + t("profile.contactCallBack", { date: fmtDate(x.ngay) }) : ""}</div>${
+        x.kich_ban ? `<div class="talk-said">${esc(x.kich_ban)}</div>` : ""}${x.ghi_chu ? `<div class="small talk-said">${t("care.note")}: ${esc(x.ghi_chu)}</div>` : ""}</li>`).join("")}</ul>${
+        xs.length > n ? `<button type="button" class="link" data-ck-hist>${t("care.more", { n: xs.length - n })}</button>` : ""}` : "";
+    }
+    const nick = { id: null, no: 0 };
+    function openNick(c) {
+      nick.id = c.id; nick.no++;
+      $("cnick-name").textContent = c.name; $("cnick-input").value = c.nick || ""; $("cnick-error").hidden = true; $("cnick-save").disabled = false; $("cnick").hidden = false; $("cnick-input").focus();
+    }
+    async function saveNick(e) {
+      e.preventDefault();
+      const { id, no } = nick, v = $("cnick-input").value.replace(/\s+/g, " ").trim(), still = () => !$("cnick").hidden && nick.no === no;
+      $("cnick-error").hidden = true; $("cnick-save").disabled = true;
+      let msg = "";
+      try {
+        const x = await mustW(k.sb().from("customers").update({ nickname: v || null }).eq("id", id).select("id, nickname").single(), ["id", "nickname?"]);
+        const c = cust(id); if (c) c.nick = x.nickname || "";
+      } catch (er) { if (er instanceof Stale) return; msg = failText("care.nickFailed", er); }
+      if (still()) { if (msg) { $("cnick-error").textContent = msg; $("cnick-error").hidden = false; $("cnick-save").disabled = false; } else $("cnick").hidden = true; }
+      else if (msg) k.tellLate(id, msg, nameOf(id), "nick:" + id);
+      draw();
+    }
+
+    // Đổi màn: bỏ lời báo đã xem.
+    function leave() { S.sw = ""; if (!S.hold && S.msg.today) { S.msg.today = ""; drawToday(); } }
+    function wire() {
+      const onText = e => { const key = e.target.dataset && e.target.dataset.ckText; if (key) S.text[key] = e.target.value; };
+      const box = $("today-care"), set = $("settings-body");
+      box.addEventListener("input", onText); box.addEventListener("change", onText);
+      box.addEventListener("click", e => {
+        const b = e.target.closest("button"); if (!b) return;
+        const more = b.dataset.ckMore; if (more) { S.more[more] = true; draw(); return; }
+        const r = b.closest("[data-ck-reply]"), d = b.closest("[data-ck-draft]");
+        if (r) reply(r.dataset.ckReply, b.hasAttribute("data-ck-send")); else if (d) draft(d.dataset.ckDraft, b.hasAttribute("data-ck-yes"));
+      });
+      set.addEventListener("click", e => {
+        if (e.target.closest("[data-ck-switch]")) { k.once(flip); return; }
+        const b = e.target.closest("[data-ck-back]"), id = b && b.dataset.ckBack;
+        if (id) k.once(() => act(id, () => k.sb().rpc("hh86_phan_hoi_duyet", { p_lien_he: id, p_gui: false, p_chu: null }), ["ket_qua"], () => { gone("da_gui", id); S.sw = t("care.takenBack"); }));
+      });
+      set.addEventListener("toggle", e => { const f = e.target.dataset && e.target.dataset.ckFold; if (f) S.more["f-" + f] = e.target.open; }, true);
+      $("cnick-form").addEventListener("submit", saveNick); $("cnick-cancel").addEventListener("click", () => { $("cnick").hidden = true; });
+    }
+    // Bấm trong hồ sơ khách c. Trả true nếu nút là của phần này.
+    function sheetClick(e, c) {
+      if (e.target.closest("[data-ck-nickedit]")) { openNick(c); return true; }
+      if (e.target.closest("[data-ck-hist]")) { S.more["h-" + c.id] = true; k.refreshSheet(); return true; }
+      return false;
+    }
+    return { load, leave, drawToday, drawSettings, nickHtml, profileHtml, sheetClick, wire };
+  }
+  window.HH86ChamKhach = { BUILD, tao };
+})();

@@ -25,12 +25,12 @@ const duLieu = T => { const thang = new Date(Date.now() - 25 * 864e5).toISOStrin
     const xem = async ten => { await pg.waitForTimeout(200); const k = await pg.evaluate(quet); ok(`${w} ${ten}: chữ đủ tương phản (${k.n} chỗ)`, k.n > 5 && !Object.keys(k.xau).length, k.xau); ok(`${w} ${ten}: không tràn ngang`, !k.tran); if (ANH) await pg.screenshot({ path: `${ANH}/p_${w}_${ten}.png` }); };
     try {
       await xem("homnay"); for (const s of ["customers", "order", "report"]) { await pg.click(`.tab[data-screen="${s}"]`); await xem(s); }
-      // Hàng nút Báo cáo: đủ 5 nút, một hàng, nằm trọn trong màn, đủ cao để bấm; số liệu lên đầu; không còn thẻ "Nhập thành phẩm".
+      // Hàng nút Báo cáo: đủ 6 nút (thêm Nợ NCC, 22/12/2026), một hàng, nằm trọn trong màn, đủ cao để bấm; số liệu lên đầu; không còn thẻ "Nhập thành phẩm".
       const o = await pg.$$eval("#report-tools button", es => es.map(e => { const r = e.getBoundingClientRect(); return { t: Math.round(r.top), h: r.height, l: r.left, r: r.right, cat: e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1 }; }));
-      ok(`${w} Báo cáo: 5 nút một hàng, thấy đủ, không cắt chữ`, o.length === 5 && new Set(o.map(x => x.t)).size === 1 && o.every(x => x.l >= 0 && x.r <= w && !x.cat), o);
+      ok(`${w} Báo cáo: 6 nút một hàng, thấy đủ, không cắt chữ`, o.length === 6 && new Set(o.map(x => x.t)).size === 1 && o.every(x => x.l >= 0 && x.r <= w && !x.cat), o);
       if (w < 1200) { ok("390 Báo cáo: nút cao từ 44px", o.every(x => x.h >= 44)); ok("390 Báo cáo: số kg đã giao nằm trong nửa trên màn", await pg.$eval("[data-rep-kg]", e => e.getBoundingClientRect().bottom) < h / 2); }
       ok(`${w} Báo cáo: một thẻ số liệu, không có thẻ Nhập thành phẩm`, await pg.locator("#report-body .stat").count() === 1 && !/Nhập thành phẩm/.test(await pg.innerText("#report-body")));
-      for (const s of ["recon", "monthly", "history", "opening", "settings"]) { await pg.click('.tab[data-screen="report"]'); await pg.click(`#report-tools [data-go="${s}"]`); await xem(s); }
+      for (const s of ["recon", "monthly", "history", "opening", "ncc", "settings"]) { await pg.click('.tab[data-screen="report"]'); await pg.click(`#report-tools [data-go="${s}"]`); await xem(s); }
       for (const [nut, ten, kh] of [["[data-oedit]", "suadon", "c3"], ["[data-ocost]", "giavon", "c1"], ["[data-oadj]", "dieuchinh", "c1"], ["[data-orev]", "huygiao", "c1"], ['[data-pay="c1"]', "tra", "c1"]]) {
         await pg.click('.tab[data-screen="customers"]'); await pg.click(`li.card[data-id="${kh}"]`); await pg.click(`#sheet ${nut}`); await xem(ten);
         const lo = await pg.$$eval("#oform-body input, #oform-body select, #oform-body textarea", es => { const b = document.getElementById("oform-body").getBoundingClientRect(); return es.filter(e => e.checkVisibility() && e.getBoundingClientRect().right > b.right + 1).map(e => e.id); }); ok(`${w} ${ten}: không ô nào thò khỏi tấm`, !lo.length, lo);

@@ -11,11 +11,11 @@ const cho = ms => new Promise(z => setTimeout(z, ms));
   // dk.ma: máy chủ trả gì (0 là ghi được). dk.tha(): thả các lần ghi đang giữ.
   const mo = async (w, h) => { const dk = { ma: 0, giu: true, cho: [], gui: [], tha: () => { dk.giu = false; dk.cho.splice(0).forEach(f => f()); } }; let pg = null;
     pg = await M.mo(browser, PORT, w, h, { nut: async (b, pt, than, q) => {
-      if (b === "hh86_tien_tuan") return { status: 200, json: [{ pay_transfer: 0, pay_cash: 0, deposit_transfer: 0, deposit_cash: 0, refund_transfer: 0, refund_cash: 0, ship_transfer: 0, ship_cash: 0 }] };
+      if (b === "hh86_tien_tuan") return { status: 200, json: [{ pay_transfer: 0, pay_cash: 0, deposit_transfer: 0, deposit_cash: 0, refund_transfer: 0, refund_cash: 0, ship_transfer: 0, ship_cash: 0, supplier_transfer: 0, supplier_cash: 0, supplier_rows: [] }] };
       if (!["POST", "PATCH"].includes(pt) || !["cash_checks", "group_prices", "product_costs", "products", "orders"].includes(b)) return null;
       dk.gui.push({ b, than }); if (dk.giu) await new Promise(z => dk.cho.push(z)); if (dk.ma) return { status: dk.ma, json: { message: "máy chủ giả từ chối" } };
       if (b === "orders") return null;
-      if (b === "cash_checks") { const x = Object.assign({ id: "cc" + dk.gui.length, pay_transfer_app: 0, pay_cash_app: 0, deposit_transfer_app: 0, deposit_cash_app: 0, refund_transfer_app: 0, refund_cash_app: 0, ship_transfer_app: 0, ship_cash_app: 0, created_at: new Date().toISOString(), created_by: M.U }, than); pg.T.cash_checks = [x, ...(pg.T.cash_checks || [])]; return { status: 201, json: x }; }
+      if (b === "cash_checks") { const x = Object.assign({ id: "cc" + dk.gui.length, pay_transfer_app: 0, pay_cash_app: 0, deposit_transfer_app: 0, deposit_cash_app: 0, refund_transfer_app: 0, refund_cash_app: 0, ship_transfer_app: 0, ship_cash_app: 0, supplier_transfer_app: 0, supplier_cash_app: 0, created_at: new Date().toISOString(), created_by: M.U }, than); pg.T.cash_checks = [x, ...(pg.T.cash_checks || [])]; return { status: 201, json: x }; }
       if (b === "products") { const p = pg.T.products.find(x => "eq." + x.sku === q.get("sku")); Object.assign(p, than); return { status: 200, json: { sku: p.sku } }; }
       return { status: 201, json: than.map((_, i) => ({ id: 9000 + i })) };
     } }); pg.dk = dk; return pg; };

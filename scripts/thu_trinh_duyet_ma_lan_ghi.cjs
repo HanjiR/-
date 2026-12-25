@@ -555,6 +555,9 @@ async function casePayNowDate(browser) {
     const { pg, errs } = await open(browser, m, async page => { await page.clock.setFixedTime(T1); });
     await startOrder(pg); await payNow(pg);
     await pg.clock.setFixedTime(T1 + 4 * 60e3);                                                      // 00:02 hôm sau mới bấm Lưu
+    // Codex 7334225 mục 8 (23/12/2026): lần bấm đầu chỉ đổi ngày giao trên màn sang ngày mới và nhắc xem lại; bấm lần nữa mới lưu.
+    await pg.click("#save-order"); await pg.waitForSelector("#save-error:not([hidden])", { timeout: 5000 }).catch(() => {});
+    ok(`${R} qua nửa đêm: nhắc xem lại ngày giao, chưa gửi gì`, /ngày mới/.test(await pg.$eval("#save-error", e => e.textContent)) && !payBodies(m).length);
     await pg.click("#save-order"); await pg.waitForSelector("#saved:not([hidden])", { timeout: 10000 }).catch(() => {});
     const posts = payBodies(m);
     ok(`${R} bắt đầu nhập 23:58 ngày ${d1}, lưu 00:02 hôm sau: ngày thu vẫn ${d1}`, posts.length === 1 && posts[0].paid_on === d1, posts.map(b => b.paid_on));

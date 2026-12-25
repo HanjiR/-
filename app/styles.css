@@ -343,8 +343,8 @@ div.kpi { cursor: default; }
 /* Phần 4: đối chiếu và cài đặt */
 .recon-line { border: 2px solid #f1b8b0; background: #fff5f4; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 /* Điện thoại: các nút vào màn phụ thành một hàng nhỏ, chữ xuống hai dòng, để số liệu lên đầu. Mỗi nút vẫn cao 46px cho dễ bấm. */
-.report-tools:not([hidden]) { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; margin: 4px 0 10px; }
-.report-tools .secondary { position: relative; min-height: 46px; padding: 4px 3px; font-size: 13px; line-height: 1.25; border-radius: 10px; }
+.report-tools:not([hidden]) { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; margin: 4px 0 10px; }
+.report-tools .secondary { position: relative; min-height: 46px; padding: 4px 1px; font-size: 13px; line-height: 1.25; border-radius: 10px; }
 .report-tools .count.bad { position: absolute; top: -6px; right: 0; margin: 0; padding: 0 6px; }
 .count.bad { background: var(--red); color: #fff; border-radius: 999px; padding: 0 7px; font-size: 12px; margin-left: 4px; }
 .bcheck { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
@@ -446,6 +446,20 @@ div.kpi { cursor: default; }
 /* Bước 3b (11/12/2026): Hàng hoàn về, thẻ Dòng thời gian trên màn khách */
 .rg-line { margin-top: 4px; padding-left: 8px; border-left: 3px solid #8a5cf5; }
 .od-row.od-hl { outline: 2px solid var(--amber); }
+/* N3 (22/12/2026): Nhà cung cấp */
+.nc-big { font-size: 20px; }
+.nc-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.nc-new { width: 100%; margin: 0 0 10px; }
+.nc-item { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; min-height: 30px; }
+.nc-item > .small { display: block; }
+.nc-rows { list-style: none; margin: 0; padding: 0; }
+.nc-row { padding: 10px 0; border-top: 1px solid var(--line); }
+.nc-row:first-child { border-top: 0; }
+.nc-row .card-top > :last-child { text-align: right; white-space: nowrap; }
+.nc-row .link { min-height: 44px; padding: 6px 0; }
+.nc-row.voided [data-nc-amount] { text-decoration: line-through; }
+.nc-minus { color: #1e6b3a; }
+#nc-over:empty { display: none; }
 .rg-line.voided { border-left-color: var(--grey); color: var(--grey); }
 .tl { list-style: none; margin: 0; padding: 0; }
 .tl-day { margin: 8px 0 0; }
@@ -672,7 +686,7 @@ body { padding-top: var(--late-h, 0px); }
   .rdo-order { padding: 7px 0 7px 12px; }
 
   /* 4. Các màn phụ (Đối chiếu, Chi phí tháng, Lịch sử thao tác, Nợ đầu kỳ, Cài đặt): giữ nội dung và thứ tự, rộng vừa đọc */
-  #screen-recon, #screen-monthly, #screen-history, #screen-opening, #screen-settings { max-width: 860px; }
+  #screen-recon, #screen-monthly, #screen-history, #screen-opening, #screen-ncc, #screen-settings { max-width: 860px; }
   .has-sheet #screen-recon { max-width: min(860px, calc(100vw - var(--side) - var(--panel) - 40px)); }
 }
 /* Mở hồ sơ bên cạnh: bảng khách thu lại còn các cột cần nhất; màn rất rộng thì đủ chỗ cho cả bảng */
@@ -692,3 +706,11 @@ body { padding-top: var(--late-h, 0px); }
   .rp-cols { grid-template-columns: minmax(0, 1.2fr) minmax(0, 2fr); }
   .rp-side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; align-items: start; }
 }
+
+/* Chăm khách nối với Claude (js/cham_khach.js, 24/12/2026) */
+#today-care .talk-said, #set-care .talk-said { margin: 2px 0 6px; }
+#today-care .block-title + .tasks { margin-top: 0; }
+.care-flags { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.care-flags .badge { margin: 0; }
+#set-care details { margin-top: 10px; border-top: 1px solid var(--line); }
+#set-care summary { padding: 10px 0; cursor: pointer; font-weight: 600; }

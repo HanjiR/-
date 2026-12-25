@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const CODE = readFileSync(join(ROOT, "sao-luu-tu-dong", "Code.gs"), "utf8");
+const CODE = readFileSync(process.env.HH86_CODE_GS || join(ROOT, "sao-luu-tu-dong", "Code.gs"), "utf8");   // HH86_CODE_GS: chỉ để đối chứng với bản cũ
 let pass = 0, fail = 0;
 const ok = (name, cond, extra) => { if (cond) pass++; else { fail++; console.log("KHÔNG ĐẠT:", name, extra === undefined ? "" : JSON.stringify(extra)); } };
 
@@ -23,11 +23,17 @@ const BODY = JSON.stringify({
   totals: TOTALS,
 });
 
+const MA_TK = ["A1", "A2", "A4", "A5", "A8", "A11", "A12", "LAI"];
+// Kết quả tự kiểm giả: sua = { A1: 3 } là A1 có 3 lỗi, { A5: null } là A5 không kiểm được.
+const tuKiem = (sua = {}, chung) => { const dieu = Object.fromEntries(MA_TK.map(m => { const n = m in sua ? sua[m] : 0;
+  return [m, { ket_qua: n === null ? "khong_kiem_duoc" : n ? "khong_dat" : "dat", so_loi: n }]; }));
+  return JSON.stringify({ phien_ban: 1, dieu, ket_qua: chung || (Object.values(sua).some(n => n) ? "khong_dat" : Object.values(sua).includes(null) ? "khong_kiem_duoc" : "dat") }); };
+
 // resp(url): trả {code, text} giả cho từng lần gọi Supabase; mặc định thành công.
 // opt: { noId: không có THU_MUC_ID, missing: getFolderById báo không tìm thấy }.
 function run(folder, resp, fn, opt) {
   opt = opt || {};
-  const logs = [], created = [], calls = [], folders = [];
+  const logs = [], created = [], calls = [], folders = [], mails = [];
   const props = { SUPABASE_URL: "https://vidugia.supabase.co", SUPABASE_SECRET_KEY: ["sb", "secret", "gia"].join("_")  /* khóa giả, ghép lúc chạy để bộ kiểm khóa không báo nhầm */, THU_MUC_ID: "f1", SO_BANG_LAN_TRUOC: "2" };
   if (opt.noId) delete props.THU_MUC_ID;
   const Access = { PRIVATE: "PRIVATE", ANYONE: "ANYONE", ANYONE_WITH_LINK: "ANYONE_WITH_LINK", DOMAIN: "DOMAIN", DOMAIN_WITH_LINK: "DOMAIN_WITH_LINK" };
@@ -38,20 +44,21 @@ function run(folder, resp, fn, opt) {
   const ctx = vm.createContext({
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = v; } }) },
     UrlFetchApp: { fetch: (url, o) => { calls.push(url.split("/").pop());
-      const r = (resp && resp(url)) || { code: 200, text: /xuat$/.test(url) ? BODY : "42" };
+      const r = (resp && resp(url)) || { code: 200, text: /xuat$/.test(url) ? BODY : /tu_kiem$/.test(url) ? tuKiem() : "42" };
       return { getResponseCode: () => r.code, getContentText: () => r.text }; } },
     DriveApp: { Access, getFolderById: id => { if (opt.missing) throw new Error("No item with the given ID could be found"); return f; },
       createFolder: name => { folders.push(name); return f; }, getRootFolder: () => ({ getOwner: () => user(CHU) }) },
     Session: { getEffectiveUser: () => user(CHU), getActiveUser: () => user(CHU) },
     Utilities: { formatDate: () => "2026-12-17-0200" },
+    MailApp: { sendEmail: (to, sub, body) => { if (opt.noMail) throw new Error("Specified permissions are not sufficient to call MailApp.sendEmail"); mails.push({ to, sub, body, calls: calls.slice(), created: created.length }); } },
     Logger: { log: m => logs.push(String(m)) },
     ScriptApp: {},
-    console, JSON, Number, String, Object, Error, Array,
+    console, JSON, Number, String, Object, Error, Array, Math,
   });
   vm.runInContext(CODE, ctx);
   let err = null;
   try { ctx[fn || "saoLuuHangNgay"](); } catch (e) { err = String(e && e.message || e); }
-  return { err, created, logs, calls, folders, props };
+  return { err, created, logs, calls, folders, props, mails };
 }
 const priv = A => ({ getSharingAccess: () => A.PRIVATE, getEditors: () => [], getViewers: () => [], getOwner: () => user(CHU) });
 
@@ -116,6 +123,78 @@ ok("kiemThuMucRiengTu: chưa đặt THU_MUC_ID: báo lỗi, không tạo thư m�
 const manifest = JSON.parse(readFileSync(join(ROOT, "sao-luu-tu-dong", "appsscript.json"), "utf8"));
 ok("appsscript.json xin quyền userinfo.email (để đọc email tài khoản đang chạy khi kiểm thư mục riêng tư)",
   (manifest.oauthScopes || []).includes("https://www.googleapis.com/auth/userinfo.email"), manifest.oauthScopes);
+
+// ---------- Tự kiểm sau khi sao lưu (23/12/2026) ----------
+const tk = f => url => /tu_kiem$/.test(url) ? f() : null;
+const XONG = r => r.created.length === 1 && r.calls.includes("hh86_sao_luu_ghi_nhat_ky") && r.props.SO_BANG_LAN_TRUOC === "2" && /Đã sao lưu: HH86-sao-luu-/.test(r.logs.join("\n"));
+const t1 = run(priv);
+ok("Tự kiểm đạt: gọi sau khi sao lưu xong hẳn, chỉ ghi nhật ký chạy, không gửi email", !t1.err && XONG(t1) && t1.calls.join() === "hh86_sao_luu_xuat,hh86_sao_luu_ghi_nhat_ky,hh86_tu_kiem"
+  && !t1.mails.length && /Tự kiểm số liệu: đạt/.test(t1.logs.join("\n")), t1);
+// Dạng chữ máy chủ thật trả về (jsonb: có khoảng trắng, thứ tự khóa khác).
+const tJ = run(priv, tk(() => ({ code: 200, text: `{"dieu": {${["A1", "A2", "A4", "A5", "A8", "A11", "A12", "LAI"].map(m => `"${m}": {"so_loi": 0, "ket_qua": "dat"}`).join(", ")}}, "ket_qua": "dat", "phien_ban": 1}\n` })));
+ok("Tự kiểm đạt, đúng dạng chữ jsonb của máy chủ: đạt, không gửi email", !tJ.err && !tJ.mails.length && /Tự kiểm số liệu: đạt/.test(tJ.logs.join("\n")), tJ);
+const t2 = run(priv, tk(() => ({ code: 200, text: tuKiem({ A1: 3, A5: null }) })));
+ok("Tự kiểm không đạt: gửi đúng một email cho chính chủ, nêu điều và số lỗi", !t2.err && XONG(t2) && t2.mails.length === 1 && t2.mails[0].to === CHU
+  && /A1 \(Công nợ\): 3 lỗi/.test(t2.mails[0].body) && /A5 \(.*\): không kiểm được/.test(t2.mails[0].body) && !/A2|A4|A8|A11|A12/.test(t2.mails[0].body), t2.mails);
+const HONG = {
+  "máy chủ chưa có hàm": () => ({ code: 404, text: JSON.stringify({ code: "PGRST202", message: "Could not find the function test@example.com" }) }),
+  "máy chủ lỗi 500 kèm số tiền, email": () => ({ code: 500, text: JSON.stringify({ total: 12500000, email: "test@example.com" }) }),
+  "quá giờ ở máy chủ": () => ({ code: 500, text: JSON.stringify({ code: "57014", message: "canceling statement due to statement timeout 12500000" }) }),
+  "mất mạng hoặc quá giờ khi gọi": () => { throw new Error("Timeout: https://vidugia.supabase.co test@example.com 12500000"); },
+  "trả về không phải JSON": () => ({ code: 200, text: "<html>12500000 test@example.com" }),
+  "trả về null": () => ({ code: 200, text: "null" }),
+  "trả về rỗng {}": () => ({ code: 200, text: "{}" }),
+  "ghi đạt nhưng thiếu điều A11": () => { const j = JSON.parse(tuKiem()); delete j.dieu.A11; return { code: 200, text: JSON.stringify(j) }; },
+  "ghi đạt nhưng số lỗi là chữ": () => { const j = JSON.parse(tuKiem()); j.dieu.A2.so_loi = "test@example.com 12500000"; return { code: 200, text: JSON.stringify(j) }; },
+  "ghi đạt nhưng số lỗi khác 0": () => { const j = JSON.parse(tuKiem()); j.dieu.A2.so_loi = 4; return { code: 200, text: JSON.stringify(j) }; },
+  "phiên bản lạ, mọi điều đạt": () => ({ code: 200, text: tuKiem().replace('"phien_ban":1', '"phien_ban":2') }),
+  "phiên bản là chữ": () => ({ code: 200, text: tuKiem().replace('"phien_ban":1', '"phien_ban":"1"') }),
+  "không có phiên bản": () => ({ code: 200, text: tuKiem().replace('"phien_ban":1,', "") }),
+  "có thêm điều lạ không đạt, kết quả chung vẫn ghi đạt": () => { const j = JSON.parse(tuKiem()); j.dieu["A13 test@example.com 12500000"] = { ket_qua: "khong_dat", so_loi: 9 }; return { code: 200, text: JSON.stringify(j) }; },
+  "có thêm điều lạ tên toString": () => { const j = JSON.parse(tuKiem()); j.dieu.toString = { ket_qua: "dat", so_loi: 0 }; return { code: 200, text: JSON.stringify(j) }; },
+  "từng điều đạt nhưng kết quả chung không đạt": () => ({ code: 200, text: tuKiem({}, "khong_dat") }),
+  // Codex 041c01e..0bd9255 mục 8: khóa trùng tên, JSON.parse chỉ giữ khóa sau.
+  "hai khóa A1, không đạt rồi đạt": () => ({ code: 200, text: tuKiem().replace('"A1":', '"A1":{"ket_qua":"khong_dat","so_loi":3},"A1":') }),
+  "hai khóa A1, khóa đầu viết bằng mã ký tự": () => ({ code: 200, text: tuKiem().replace('"A1":', '"\\u00411":{"ket_qua":"khong_dat","so_loi":3},"A1":') }),
+  "hai kết quả chung, không đạt rồi đạt": () => ({ code: 200, text: tuKiem().replace('"ket_qua":"dat"}', '"ket_qua":"khong_dat","ket_qua":"dat"}') }),
+  "hai số lỗi trong một điều": () => ({ code: 200, text: tuKiem().replace('"so_loi":0', '"so_loi":3,"so_loi":0') }),
+};
+for (const [ten, f] of Object.entries(HONG)) {
+  const r = run(priv, tk(f)), m = r.mails[0] || { body: "", sub: "" }, chu = m.sub + m.body + r.logs.join(" ");
+  ok(`Tự kiểm hỏng (${ten}): bản sao lưu vẫn lưu đủ, không báo lỗi chạy`, !r.err && XONG(r), r);
+  ok(`Tự kiểm hỏng (${ten}): email "không kiểm được", không bao giờ ghi đạt`, r.mails.length === 1 && /không kiểm được|Không kiểm được|Kết quả tự kiểm/.test(m.body) && !/Tự kiểm số liệu: đạt/.test(chu), r.mails);
+  ok(`Tự kiểm hỏng (${ten}): không lọt số tiền, email lạ, địa chỉ máy chủ`, !LEAK.test(chu) && !/supabase\.co/.test(chu), chu);
+}
+// Codex 041c01e..0bd9255 mục 9: mã 5 ký tự có thể là số tiền; lời ngoại lệ lạ có thể mở đầu giống lời của script.
+for (const ma of ["75000", "12500", "10000", "KHACH"]) {
+  const loi = () => ({ code: 400, text: JSON.stringify({ code: ma, message: "x" }) });
+  const r1 = run(priv, tk(loi)), r2 = run(priv, url => /xuat$/.test(url) ? loi() : null);
+  ok(`Mã 5 ký tự lạ ${ma}: không in ra email, nhật ký, báo lỗi; vẫn có mã HTTP`, r1.mails.length === 1 && !(r1.mails[0].body + r1.logs.join() + r2.err).includes(ma) && /lỗi 400/.test(r1.mails[0].body) && /lỗi 400/.test(r2.err || ""), [r1.mails, r2.err]);
+}
+for (const ma of ["57014", "42501", "P0001", "PGRST301"])
+  ok(`Mã thật ${ma}: vẫn có trong email`, (run(priv, tk(() => ({ code: 500, text: JSON.stringify({ code: ma, message: "x" }) }))).mails[0]?.body || "").includes(`(mã ${ma})`));
+for (const dau of ["Kết quả tự kiểm", "Supabase trả lỗi 500 khi gọi hh86_tu_kiem", "PGRST202 (mã PGRST202)"]) {
+  const r = run(priv, tk(() => { throw new Error(dau + ": Khách Giả còn nợ 75000 test@example.com"); })), chu = r.mails.map(m => m.sub + m.body).join() + r.logs.join();
+  ok(`Lời ngoại lệ lạ mở đầu bằng "${dau}": không chép ra, email nói không gọi được máy chủ`, !r.err && XONG(r) && r.mails.length === 1 && !/Khách Giả|75000|test@example/.test(chu) && /không gọi được máy chủ hoặc quá giờ/.test(chu), r.mails);
+}
+for (const ma of ["HH86_KHACH_NGUYEN_VAN_GIA", "HH86_NOT_ALLOWED_KHACH_GIA", "HH86_NOT_ALLOWEDx12500000"]) {
+  const loi = () => ({ code: 400, text: JSON.stringify({ code: "P0001", message: ma }) });
+  const r1 = run(priv, tk(loi)), r2 = run(priv, url => /xuat$/.test(url) ? loi() : null);
+  ok(`Mã lạ ${ma}: không in ra email, nhật ký, báo lỗi; vẫn giữ P0001`, !/HH86_[A-Z]/.test(r1.mails.map(m => m.body).join() + r1.logs.join() + r2.err) && /P0001/.test(r1.mails[0]?.body || "") && /P0001/.test(r2.err || ""), [r1.mails, r2.err]);
+}
+{ const r = run(priv, tk(() => ({ code: 200, text: tuKiem({ LAI: 2 }) })));
+  ok("Số gốc của lãi sai: email nêu đúng tên điều và số lỗi, không gọi là A3", r.mails.length === 1 && /LAI \(Số gốc của lãi tháng\): 2 lỗi/.test(r.mails[0].body) && !/A3/.test(r.mails[0].body), r.mails); }
+ok("Kết quả của máy chủ bản trước (chưa có LAI): không kiểm được, không báo đạt", (r => r.mails.length === 1 && /LAI \(.*\): không kiểm được/.test(r.mails[0].body))(run(priv, tk(() => { const j = JSON.parse(tuKiem()); delete j.dieu.LAI; return { code: 200, text: JSON.stringify(j) }; }))));
+ok("Chưa có hàm: email nói rõ", /máy chủ chưa có hàm hh86_tu_kiem/.test(run(priv, tk(HONG["máy chủ chưa có hàm"])).mails[0]?.body || ""));
+const t3 = run(priv, tk(() => ({ code: 200, text: tuKiem({ A2: 1 }) })), null, { noMail: true });
+ok("Không gửi được email: bản sao lưu vẫn lưu đủ; lỗi chạy nói rõ bản sao lưu đã xong và điều nào sai", XONG(t3) && /BẢN SAO LƯU ĐÃ LƯU XONG/.test(t3.err || "") && /A2 .*: 1 lỗi/.test(t3.err || ""), t3.err);
+const t4 = run(priv, null, null, { noMail: true });
+ok("Chưa cấp quyền email nhưng tự kiểm đạt: chạy bình thường", !t4.err && XONG(t4), t4.err);
+const t5 = run(priv, url => /xuat$/.test(url) ? { code: 500, text: "{}" } : null);
+ok("Sao lưu lỗi: vẫn báo lỗi như cũ, không chạy tự kiểm, không gửi email tự kiểm", !!t5.err && !t5.calls.includes("hh86_tu_kiem") && !t5.mails.length, t5);
+const t6 = run(priv, null, "thuEmailTuKiem");
+ok("thuEmailTuKiem: gửi một email cho chính chủ, không gọi Supabase, không ghi file", !t6.err && t6.mails.length === 1 && t6.mails[0].to === CHU && !t6.calls.length && !t6.created.length, t6);
+ok("appsscript.json xin quyền script.send_mail, không xin quyền đọc hộp thư", manifest.oauthScopes.includes("https://www.googleapis.com/auth/script.send_mail") && !manifest.oauthScopes.some(s => /mail\.google\.com|gmail/.test(s)), manifest.oauthScopes);
 
 console.log(`Sao lưu tự động (riêng tư, nhật ký): ${pass} đạt, ${fail} không đạt`);
 process.exit(fail ? 1 : 0);

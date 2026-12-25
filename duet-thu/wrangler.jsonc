@@ -1,0 +1,10 @@
+// Cửa thử cho Claude Duet: Worker RIÊNG, chỉ trả SỐ GIẢ. Không dính tới hh86-app và hh86-chinh-thuc.
+// Không có biến, không nối kho lưu trữ hay Supabase. Khóa KHOA_CUA_THU chủ dán trên trang Cloudflare của Worker này, không ghi ở đây.
+{
+  "name": "hh86-duet-thu",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false }
+}

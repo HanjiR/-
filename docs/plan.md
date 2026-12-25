@@ -66,7 +66,7 @@ Sổ mới chỉ ghi được một phần nhỏ thực tế. Phần lớn thôn
 | Hướng công nghệ | **Phương án C** (chủ đồng ý hướng đi, 03/12/2026) |
 | Chỗ chạy app | **Chưa chốt.** Chủ tự mở trang chính thức để kiểm giá và điều khoản (mục 1.4). Chưa dùng Vercel Pro |
 | AI | Dùng API AI trả phí. **Trần chi phí: 100.000đ/tháng**, tăng sau nếu cần. Nhà cung cấp AI được chọn ở Bước 4, sau khi thử 20 đoạn chat mẫu. Che số điện thoại trước khi gửi cho AI |
-| Cách chuyển dữ liệu | **Cách (b): chuyển hẳn tại một ngày chốt.** Chủ tự lập danh sách công nợ đầu kỳ từ sao kê, Zalo và phiếu giao (mục 5) |
+| Cách chuyển dữ liệu | **Đổi 22/12/2026:** nhập cả lịch sử đơn và thu tiền từ đầu sổ, máy chủ tự tính, đối chiếu số PTKD chốt 18/12/2026; nợ trước khi có sổ vẫn là nợ đầu kỳ (mục 5). Trước đó: cách (b), chuyển hẳn tại một ngày chốt |
 | Mốc xem lại hướng đi | Sau Bước 2: nếu trong 2 tuần chủ không dùng app mỗi ngày thì **dừng và xem lại hướng** (mục 7) |
 | Tài khoản và khóa bí mật | Chủ tự tạo tài khoản Supabase (và Cloudflare) ở Bước 0, có hướng dẫn từng bước. **Không dán khóa bí mật (key) vào chat** (xem mục 1.6) |
 | Quyền của nhân viên | Thấy công nợ của khách mình phụ trách. Khoản thu do nhân viên ghi phải chờ chủ xác nhận. Không thấy giá vốn, không thấy tổng nợ của công ty |
@@ -448,58 +448,44 @@ Kết quả có nút **"Tạo đơn nháp"** để chuyển thẳng thành đơn
 
 ---
 
-## 5. Chạy song song và chuyển dữ liệu: hai cách để chủ chọn
+## 5. Chuyển dữ liệu: nhập cả lịch sử đơn và thu tiền từ đầu sổ, máy chủ tự tính, rồi đối chiếu
 
-**Thực tế cần tính đến:** Sổ cũ không còn được cập nhật đều (mới có 3 khách và 18 giao dịch). Vì vậy so app với Sổ **không chứng minh được app đúng**. Phải đối chiếu với **bằng chứng bên ngoài**:
-- Sao kê ngân hàng.
-- Tin nhắn Zalo có số tiền.
-- Phiếu giao hàng hoặc hóa đơn.
-- Xác nhận số dư nợ trực tiếp từ khách.
+**Quyết định mới (22/12/2026, chủ DUYỆT), thay cách (b) "chuyển hẳn tại ngày chốt" đã chọn 03/12/2026.** Nội dung cũ (cách (a), cách (b)) xem lịch sử git của file này trước ngày 22/12/2026.
 
-**Chủ đã chọn cách (b)** (03/12/2026). Cách (a) được giữ lại bên dưới chỉ để tham khảo.
+**Đổi gì:**
+- **Trước:** chỉ nhập công nợ đầu kỳ tại ngày chốt; lịch sử mua chỉ để tính chu kỳ tái mua, không tính nợ.
+- **Nay:** nhập **toàn bộ đơn và thu tiền từ đầu sổ (21–24/11/2026)** với ngày gốc. Máy chủ tự tính tiền hàng, giá vốn, lãi gộp, phải thu. Rồi đối chiếu với số PTKD chốt ngày 18/12/2026.
+- **Nợ có từ trước khi có sổ** vẫn nhập là **nợ đầu kỳ**, mỗi khoản có nguồn bằng chứng như cũ.
+- Số PTKD chốt là số thật: **không ghi vào repo**, chỉ nằm trong tệp đối chiếu ngoài repo.
 
-Dù với cách nào, **Sổ cũ chỉ được đọc**: app không ghi vào Sổ, không sửa, không xóa dòng nào.
+**Nguồn dữ liệu** (tab mới do Dot điền, xuất CSV, **không bao giờ đưa vào repo**): `App_NhomKhach`, `App_KhachHang`, `App_SanPham`, `App_NoDauKy`, `App_DonHang`, `App_ThuTien`. Cột, kiểu dữ liệu và cách chạy: `supabase/nhap-so/README.md`. Sổ cũ vẫn **chỉ đọc**.
 
-### Cách (a): Thí điểm 10–20 khách, ghi cả hai nơi trong 2 tuần
+**Quy tắc nhập:**
+1. **Chèn bằng quyền máy chủ, không tắt chốt nào của bảng đơn** (chủ chọn). Đơn đi đúng đường: nháp → xác nhận → đã giao; khoản nợ, phân bổ tiền, giá vốn do các quy tắc sẵn có của máy chủ tính. **Không đổi migration, không đổi app.**
+2. **Ngày giao, ngày thu, ngày phát sinh nợ là ngày gốc.** Riêng **giờ xác nhận giao là lúc nhập** (chủ chọn, vì không tắt chốt). Hệ quả: phiếu giao và mục "đã giao" trong dòng thời gian của đơn cũ hiện ngày nhập; công nợ, hạn trả, tháng tính lãi vẫn theo ngày giao gốc.
+3. **Thứ tự bắt buộc:** nợ đầu kỳ, rồi cọc / giao đơn / thu tiền theo ngày. Máy chủ phân bổ tiền ngay lúc ghi và không xếp lại, nên sai thứ tự là sai đơn nào đã trả.
+4. **Giá vốn ghi theo từng dòng đơn.** Giá vốn khác mặc định (theo lô) ghi kèm tên lô và **không thành giá vốn riêng của khách**: đơn mới sau khi nhập dùng giá vốn mặc định của sản phẩm (chủ chọn).
+5. **Thu thêm ghi rõ từng đơn**, không thu thì ghi 0; để trống thì từ chối, không tự lấy 4,5%.
+6. **Tất cả trong một giao dịch.** Số máy chủ tính lệch số kịch bản tính độc lập, hoặc lệch số PTKD, thì hủy hết. Đã có dữ liệu thì không nhập lần hai.
+7. **Đơn nhập coi như chủ đã duyệt lãi**, như đơn chủ tự ghi, để không dồn vào Chờ duyệt.
 
-**Làm thế nào:**
-- Chọn 10–20 khách. Vì tổng số khách sỉ dưới 20, gần như là toàn bộ khách sỉ.
-- Mỗi đơn, mỗi khoản thu đều ghi cả vào app và vào Sổ.
-- Cuối mỗi tuần, so ba nguồn với nhau: app, Sổ, và bằng chứng ngoài (sao kê, Zalo).
+**Quy tắc thêm sau khi Codex soát (22/12/2026).** Không thêm, bớt cột nào ở các tab; chỉ chặt hơn cách điền:
+1. **Khoản tiền chép trùng** (`App_ThuTien`): cùng khách, ngày, loại, số tiền mà trùng `chung_tu` hoặc `nguon` thì từ chối. Riêng một lần chuyển chia đều cho hai đơn (hai dòng ghi rõ hai `ma_don` khác nhau), hoặc chỉ nghi trùng, thì dừng và phải khai rõ đó là hai khoản thật. `nguon` phải riêng cho từng khoản.
+2. **Tệp số PTKD thêm ba số bắt buộc khi nhập thật**, tính đến ngày chốt: tổng đã thu (không gồm cọc), cọc còn giữ, tiền trả trước. Lấy từ sao kê hoặc sổ, không cộng từ tab.
+3. **Nhập thật: không được có đơn đã giao hay khoản tiền nào sau ngày chốt PTKD**, vì phần đó không có số để so, chép thừa vẫn khớp. Có thì **PTKD phải chốt lại số** đến ngày nhập. Chạy thử thì chỉ báo số dòng.
+4. **Thu chỉ định đơn** (`ma_don`): đơn phải đã giao tính đến ngày đó. Tiền nhận trước khi giao thì ghi là `coc`.
+5. **Ngày bắt đầu sổ** khai một lần khi chạy, bắt buộc, không ở tương lai. Nợ đầu kỳ (`App_NoDauKy.ngay_phat_sinh`) phải trước ngày đó; mọi đơn và khoản tiền từ ngày đó trở đi.
+6. **Không nhập trừ cọc** (`tru_coc`), kể cả của hôm nay: máy chủ luôn ghi ngày trừ là lúc nhập, và một lần trừ dễ bị chép thêm thành khoản thu. Sổ có dòng này thì để riêng và báo lại, không đổi thành thu. Lần trừ sau khi nhập thì ghi trong app. **Hệ quả:** nếu trước ngày chốt sổ đã có trừ cọc thì phải thu và cọc còn giữ sẽ lệch PTKD, chưa nhập thật được; lúc đó chủ quyết cách làm.
+7. **Cùng ngày thì trừ tiền theo thứ tự dòng trong tab**, bản gốc và bản che như nhau.
 
-**Ưu điểm:**
-- Có hai sổ độc lập để bắt lỗi của nhau.
-- Nếu app có lỗi thì vẫn còn Sổ.
-- Dễ tin số liệu của app hơn.
+**Chờ kênh PTKD, chưa viết:** trả hàng, hoàn tiền, cước hoàn (máy chủ đang đặt ngày hôm nay cho các loại này; có thì phải bàn riêng); và phải thu PTKD chốt **đã gồm nợ đầu kỳ hay chưa** (chưa trả lời thì bài đối chiếu báo "chưa kết luận" và không cho nhập thật).
 
-**Nhược điểm:**
-- Phải nhập đôi suốt 2 tuần, đúng điều chủ muốn bỏ.
-- Chính việc nhập đôi lại sinh lỗi: quên ghi ở một bên, gây lệch giả.
-- Sổ đang không được cập nhật đều, nên phải bắt đầu ghi Sổ nghiêm túc trở lại.
-
-### Cách (b) — ĐÃ CHỌN: Chuyển hẳn tại một ngày chốt, rồi đối chiếu với bằng chứng ngoài
-
-**Làm thế nào:**
-1. Chọn một **ngày chốt**.
-2. Chủ lập **danh sách công nợ đầu kỳ** tại ngày chốt, cho từng khách, từ ba nguồn: **sao kê ngân hàng, tin nhắn Zalo và phiếu giao**. Khoản nào cũng ghi rõ đến từ nguồn nào. App có màn hình nhập danh sách này: mỗi khoản phải điền nguồn bằng chứng, để trống thì app không cho lưu.
-3. ~~Khoản nào không có bằng chứng thì nhập với trạng thái "cần kiểm tra" và **không cộng vào tổng**.~~ **Đổi 21/12/2026 (chủ DUYỆT bản gọn):** khoản chưa có bằng chứng thì **không nhập vào app**, giữ ở Sheet cho tới khi có bằng chứng. App không có trạng thái "cần kiểm tra"; khoản đã nhập tính và bị trừ tiền thu như khoản nợ thường.
-4. Nhập lịch sử mua (từ Sổ và trí nhớ của chủ) chỉ để tính chu kỳ tái mua, không dùng để tính nợ.
-5. Từ ngày chốt trở đi, **chỉ ghi vào app**.
-6. Mỗi tuần, đối chiếu "tiền đã thu" trong app với sao kê ngân hàng, và đối chiếu số dư nợ với khách khi nhắc nợ.
-
-**Ưu điểm:**
-- Ghi một lần, đúng mục tiêu ban đầu.
-- Đối chiếu với bằng chứng thật nên chắc chắn hơn đối chiếu với Sổ.
-- Ở quy mô dưới 20 khách, lập số dư đầu kỳ chỉ mất vài giờ.
-
-**Nhược điểm:**
-- Không có sổ dự phòng: nếu app lỗi ngay những ngày đầu, phải dựa vào sao kê và tin nhắn để dựng lại.
-- Cần dành vài giờ để lập số dư đầu kỳ.
-- Phụ thuộc vào việc sao lưu và khôi phục phải chạy tốt (xem mục 6).
-
-**Cách giảm rủi ro cho (b):** chỉ chốt sau khi Bước 0 đã qua phép thử khôi phục sao lưu. Trong 2 tuần đầu, giữ thêm một bản xuất hằng ngày sang file chỉ chủ xem được.
-
-**Chủ đã chốt: cách (b).** Ngày chốt cụ thể sẽ do chủ chọn khi Bước 1 sẵn sàng, sau khi phép thử khôi phục sao lưu ở Bước 0 đã đạt.
+**Thứ tự làm, mỗi bước chủ duyệt riêng:**
+1. Viết kịch bản nhập, bài đối chiếu, bài thử bằng dữ liệu giả trên cụm PostgreSQL tạm. **Đã viết 22/12/2026** (`supabase/nhap-so/`, bài thử `supabase/tests/nhap_so/chay.sh`). Codex soát `5d9669c..6dd7d23` (8 mục) rồi `6dd7d23..55992f8` (7 mục), **đã sửa cùng ngày, chờ soát lại**: **140/140 đạt** trên PostgreSQL 16 tạm; mỗi mục sửa ở lượt sau đều có bài trượt trên `55992f8`. Sổ ngẫu nhiên (3 hạt giống, 720 sổ) khớp từng khoản nợ và từng cặp khoản tiền – khoản nợ. Chưa chạy trên PostgreSQL 17, chưa chạy trên bản thử hay bản chính, chưa xóa gì.
+2. **Bản thử:** (Script xóa `xoa_ban_thu.sql` chỉ chạy khi trùng mã máy chủ của bản thử và danh sách tài khoản đúng bằng 1 chủ + 2 tài khoản thử. Hai mã đã khai 22/12/2026 sau khi chủ duyệt đọc: **khác nhau**, và cụm bản thử chỉ có một cơ sở dữ liệu `postgres`. Mã chỉ dùng để phân biệt bản thử với bản chính, không coi là duy nhất cho mọi project; đọc lại trước khi chạy. Mỗi lần chạy lại vẫn phải chủ duyệt.) Sao lưu, xóa sạch dữ liệu giả (giữ tài khoản chủ, cài đặt, loại chi phí), tắt 2 tài khoản thử, nhập thử bằng **tên khách và số điện thoại đã che**, giữ nguyên số tiền. Chủ đồng ý 22/12/2026. **Đã làm 22/12/2026, chủ tự chạy trong SQL Editor:** đã sao lưu, xóa sạch, nhập thử sổ che tên (20 đơn, 13 khoản thu), máy chủ **khớp số PTKD**. Kết quả do kênh check-hh86-app báo theo ảnh chủ chụp; phiên này không vào được bản thử nên không tự kiểm. Đây là ngoại lệ duy nhất của quy tắc "bản thử chỉ có dữ liệu giả": không có tên, số điện thoại, ghi chú thật.
+3. Đối chiếu với số PTKD chốt, sửa tab nếu lệch, làm lại bước 2 đến khi khớp.
+4. **Bản chính:** nhập thật khi chủ duyệt. Sao lưu trước và sau. Dữ liệu đã vào bản chính thì không xóa. **Đã nhập sổ thật ngày 23/12/2026, khớp** (theo kênh của chủ báo; phiên này không tự kiểm). **Không chạy lại phần nhập.**
+5. Từ đó trở đi chỉ ghi vào app. Mỗi tuần đối chiếu tiền đã thu với sao kê, và số dư nợ với khách khi nhắc nợ. Khớp với Sổ **chưa chứng minh Sổ đúng**: vẫn cần sao kê, Zalo, phiếu giao.
 
 ---
 
@@ -518,6 +504,7 @@ Dù với cách nào, **Sổ cũ chỉ được đọc**: app không ghi vào S�
   - Không xóa file cũ. Lỗi thì Google gửi email cho chủ.
   - Hàm xuất chỉ khóa bí mật gọi được.
   - Định dạng file giống `sao_luu.py`, nên khôi phục bằng cùng một lệnh.
+  - **23/12/2026 (Code.gs phiên bản 4, chủ bảo làm; chưa dán, chưa áp):** sao lưu xong thì máy chủ tự kiểm số liệu, có việc thì gửi email cho chủ. Chi tiết ở mục 8, "23/12/2026, Máy chủ tự kiểm mỗi đêm".
   - **17/12/2026 (Code.gs phiên bản 3.1, Codex soát `a4e581a`):** báo lỗi chỉ có mã HTTP, tên hàm và mã lỗi đã lọc (không lọt số tiền, email); thêm quyền `userinfo.email` vào `appsscript.json` (**chủ phải dán lại cả `appsscript.json` và cấp lại quyền**, xem README); kiểm tay chốt chia sẻ chỉ trên dự án thử riêng và thư mục trống.
   - **17/12/2026 (Code.gs phiên bản 3, theo Codex soát `4764d5f`):** trước khi ghi file, đoạn chạy kiểm thư mục còn riêng tư (thuộc tài khoản đang chạy, không chia sẻ chung, không có ai khác trong danh sách chia sẻ); sai thì dừng, báo lỗi, không ghi file. Nhật ký chạy của Apps Script chỉ ghi tên file, số bảng, số dòng, **bỏ tổng nợ và tổng đã thu**. Tổng vẫn gửi lên `backup_log` như cũ (không đổi hàm máy chủ). Không đổi cách lưu khóa. Bài thử `scripts/kiem_sao_luu_rieng_tu.mjs`; cách kiểm tay trong `sao-luu-tu-dong/README.md`. **Chủ phải tự dán lại Code.gs** vào Apps Script thì mới có hiệu lực.
 
@@ -671,12 +658,12 @@ Làm và kiểm từng điểm khi tạo project chính thức (việc tạo pro
 
 **Bước 1 — Nhắc công nợ và nhắc tái mua cho khách sỉ, với dữ liệu thật**
 
-- 1a. Chủ chọn **ngày chốt**.
+- 1a. ~~Chủ chọn **ngày chốt**.~~ **Đổi 22/12/2026:** nhập cả lịch sử đơn và thu tiền theo mục 5, đối chiếu với số PTKD chốt.
   - Nhập danh sách khách: ghép cột từ tab Khách hàng của Sổ sang app, chủ duyệt bảng ghép cột.
   - Nhập **danh sách công nợ đầu kỳ** do chủ lập. Mỗi khoản ghi rõ nguồn: sao kê, Zalo hoặc phiếu giao.
   - Từ ngày chốt trở đi, chỉ ghi vào app.
 - 1b. Màn hình Hôm nay phần nhắc nợ, với các nút Đã nhắc, Hẹn ngày trả, Ghi thu (trừ vào khoản cũ nhất trước).
-- 1c. Nhập lịch sử mua, tính chu kỳ, hiện danh sách khách đến kỳ tái mua và khách lâu chưa mua. Chủ sửa được chu kỳ của từng khách và mặc định của từng nhóm.
+- 1c. Từ lịch sử đơn đã nhập ở 1a (đổi 22/12/2026), tính chu kỳ, hiện danh sách khách đến kỳ tái mua và khách lâu chưa mua. Chủ sửa được chu kỳ của từng khách và mặc định của từng nhóm.
 - 1d. Hồ sơ khách bản gọn.
 - Đếm lại số khách sỉ và số đơn thật, cập nhật vào bảng quy mô ở mục 0.
 - Thử khôi phục sao lưu lần hai, lần này với dữ liệu thật.
@@ -763,6 +750,7 @@ Việc cần làm:
 - Ghi đường link nguồn và ngày đọc. Câu nào không tìm được câu trả lời thì ghi N/A.
 - Nhà cung cấp nào dùng dữ liệu API để huấn luyện, hoặc không trả lời được câu 1, thì **bị loại**.
 - Trình chủ duyệt. Chưa duyệt thì không gửi bất kỳ dữ liệu nào cho AI, kể cả dữ liệu giả.
+  - **23/12/2026, chủ chốt cho riêng cửa Duet** (`docs/cua-duet.md` mục 7, câu 1 tới 3): được thử đường nối bằng số giả trước phần kho. Sau này Claude chỉ thấy mã khách hoặc tên gọi tắt, và chỉ tổng lãi tháng. Chưa đưa số thật qua cửa: còn phải đọc tận trang gốc về huấn luyện và thời gian lưu.
 
 **Vòng chọn nhà cung cấp AI** (chủ đã chốt cách làm):
 - Lấy **20 đoạn chat mẫu giả** từ bộ thử bên dưới, cho 2–3 nhà cung cấp AI chạy thử.
@@ -834,7 +822,11 @@ Việc cần làm:
 
 **Tồn kho: chỉ kho thành phẩm (nhập, xuất, tồn)** (ghi nhận 04/12/2026, chủ chốt phạm vi 04/12/2026).
 - **Phạm vi:** app này chỉ làm **kho thành phẩm**, tức hàng đã làm xong để bán, như chả mực. **Kho nguyên liệu làm thành app riêng, không nằm trong dự án này.**
-- **Thời điểm:** chỉ bắt đầu **sau mốc kiểm tra 2 tuần** (mục "🚦 Mốc xem lại hướng đi"), và khi chủ quyết định mở phần này.
+- **Thời điểm (đổi ngày 22/12/2026):** chủ muốn **làm kho ngay**, không chờ mốc kiểm tra 2 tuần như chốt ngày 04/12/2026. Thiết kế ở `docs/kho-thanh-pham.md`, **chủ DUYỆT 22/12/2026** cả 5 đề xuất, thêm giao thẳng từ xưởng (bước 2) và vay, trả hàng (bước 1). Bước 1 (bốn bảng, quyền, sao lưu 35 bảng, các hàm ghi kho) **đã viết, thử trên máy chủ tạm; chưa chạy lên bản thử hay bản chính, chưa có màn hình**. Chờ chủ xác nhận rồi mới sang bước 2. Cùng ngày chủ **duyệt thêm 4 chỗ**: trả hàng cho xưởng và chuyển loại (đã làm trong bước 1), nhắc đơn chưa bấm giao trước khi đếm (bước 3), ba số tồn trong kho / khách đã đặt / còn bán được (bước 3 và 4). Chủ cũng yêu cầu **công nợ với nhà cung cấp**, sau này dùng cho nguyên liệu: thiết kế ở `docs/cong-no-ncc.md`, **chủ DUYỆT cùng ngày cả 6 đề xuất**, làm sau kho bước 2, trước màn hình kho; chưa viết mã. **Kho bước 2** (gắn với đơn hàng, giao thẳng từ xưởng) chủ duyệt cùng ngày, **đã viết, thử trên máy chủ tạm; chưa chạy lên bản thử hay bản chính**. Cùng ngày chủ duyệt thêm: đơn đã đếm kho rồi mới đưa về chưa giao, hoặc giao nhầm rồi hủy, thì **app hỏi "Hàng có về kho không?"** (Có, Không, Chưa rõ) thay vì bắt đếm lại.
+- **Màn Kho, bước 3 (24/12/2026):** đã viết và thử trên máy chủ tạm, **chờ soát, chưa triển khai**. Có bản bấm thử (`prototype/kho/`). Quay lại trước bước này: commit `de44ea4`. Khi lên: chạy migration `20261224300000_kho_xem.sql`, `20261224400000_kho_con_ban.sql` trước, đưa app sau. **Chủ chọn 24/12/2026:** Kho thành mục riêng ở thanh chính (đã làm). **Cùng ngày chủ duyệt nốt ba điểm:** nút Giao thẳng từ xưởng cạnh Đã giao (chỉ chủ, hỏi lại một lần); giá vốn theo lô trong hồ sơ đơn (chủ, kế toán, không đổi cách tính lãi); bán hàng xem thêm "Khách đã đặt", "Còn bán được". Chi tiết ghi ở cuối `docs/kho-thanh-pham.md`. Báo cáo kho và cảnh báo thiếu hàng là bước 4, chưa làm.
+- **Gộp nhánh giao diện vào nhánh kho (24/12/2026):** nhánh `claude/giao-dien-may-tinh` đến `920ee7b` gộp vào `claude/friendly-volta-bpi61a`. Chưa triển khai, không đẩy gì sang nhánh giao diện. Quay lại trước lần gộp: commit `9ba5a94`. Cùng ngày gộp thêm bốn bản sửa lỗi của nhánh giao diện, đến `9cd7d82`. Màn Đối chiếu tuần theo cách của nhánh giao diện (lời báo theo tuần, đọc lại sau mỗi lần ghi), có thêm hai số Trả NCC. **Khi đưa lên máy chủ đã có `20261224100000`:** các file kho mang số nhỏ hơn (`20261222650000` đến `20261222980000`) vẫn phải chạy, theo thứ tự số; công cụ chỉ chạy số lớn hơn số mới nhất sẽ bỏ sót. Đã thử đường này trên máy chủ tạm: lược đồ giống hệt chạy từ đầu, dữ liệu cũ không đổi.
+- **Công nợ nhà cung cấp (22/12/2026):** chủ DUYỆT cả 6 đề xuất trong `docs/cong-no-ncc.md`. Bước N1 (sổ NCC) và N2 (nối với kho, chuyển vay thành mua) **đã viết và thử trên máy chủ tạm, chưa chạy lên bản thử, bản chính**. Sao lưu thành 38 bảng. **N3 (22/12/2026, chủ DUYỆT):** gộp giao diện mới (`a073733`) vào nhánh kho ở commit `e62eac4`; màn Nhà cung cấp (tổng nợ, nợ từng nơi, sổ có số dư sau mỗi dòng; Trả tiền, Ghi thêm, Bỏ dòng) và dòng "Trả NCC" ở đối chiếu tuần đã viết, thử trên máy chủ tạm, **chờ Codex soát, chưa triển khai**. Khi lên: chạy migration `20261222980000_ncc_tien_tuan.sql` trước, đưa app sau. Chưa có: ô chọn NCC khi nhập lô (đi cùng màn kho), nút sửa tên hay ẩn NCC. **23/12/2026: đã sửa 9 lỗi Codex nêu (`bbaeaa3..e057ff9`, `e62eac4..a378963`)**, chi tiết ở mục cuối `docs/cong-no-ncc.md`; thêm bảng thứ ba `supplier_items`, sao lưu thành 39 bảng; sửa thẳng các file migration của kho và NCC vì chưa chạy lên đâu; chờ Codex soát lại, chưa triển khai. **23/12/2026, lần soát tiếp (`a378963..7334225`):** sửa 8 lỗi (4 nặng, 4 nhẹ), mỗi lỗi một commit, không thêm bảng, chi tiết ở mục cuối `docs/cong-no-ncc.md`; chờ soát lại, chưa triển khai. **23/12/2026, chủ DUYỆT:** sửa số kg của dòng gộp hàng hai xưởng thì chọn từng xưởng; hàng khách trả đã trả tiếp cho xưởng thì phải bỏ lần trả xưởng trước mới bỏ được dòng hàng về. Đã viết và thử trên máy chủ tạm, chờ Codex soát. **24/12/2026, Codex soát `7334225..7fe4cc7`:** sửa lỗi 2, 4; lỗi 3 kiểm lại thấy số khớp nên giữ nguyên; lỗi 5 ghi ở "Việc để làm sau"; **lỗi 1 (tiền khách lệch khi sửa lên rồi sửa về trên đơn có chiết khấu): chủ DUYỆT cách 1 ngày 24/12/2026**, đã viết và thử trên máy chủ tạm (migration `20261224200000_gia_thuc_sua_ghi_sai.sql`, đưa lên riêng được, không phải chờ kho), **chờ soát, chưa triển khai**; chi tiết và ví dụ ở mục cuối `docs/cong-no-ncc.md`. Đơn cũ không tính lại. **Điểm quay lại của lỗi 1:** `cae0be4`. **Điểm quay lại:** `7fe4cc7` (trước lần này), `2ba273d` (trước hai điểm này), `7334225` (trước khi sửa 8 lỗi), `a378963` (trước khi sửa 9 lỗi), `e62eac4` (trước N3), `e057ff9` (trước khi gộp giao diện).
+- **Hàng hỏng của đơn đưa về sau khi đếm kho (22/12/2026):** chỉ trừ tồn khi chủ trả lời "Có, hàng về kho"; trả lời Không hoặc chưa trả lời thì tồn giữ đúng số đếm.
 - **Nhập:** ghi số lượng thành phẩm nhập kho.
 - **Xuất:**
   - **Xuất theo đơn:** tự trừ khi đơn được đánh dấu đã giao, theo số lượng đã giao trên từng dòng đơn.
@@ -852,7 +844,7 @@ Việc cần làm:
 
 **Đã chốt (03/12/2026):**
 - Đồng ý hướng phương án C. Bước 0 chỉ bắt đầu sau khi chủ duyệt lại bản kế hoạch này.
-- Cách chuyển dữ liệu: **(b)**, chuyển hẳn tại ngày chốt. Chủ tự lập công nợ đầu kỳ từ sao kê, Zalo và phiếu giao.
+- ~~Cách chuyển dữ liệu: **(b)**, chuyển hẳn tại ngày chốt. Chủ tự lập công nợ đầu kỳ từ sao kê, Zalo và phiếu giao.~~ **Đổi 22/12/2026:** nhập cả lịch sử từ đầu sổ (mục 5).
 - Mốc xem lại hướng đi sau Bước 2 (mục 7).
 - Trần chi phí AI **100.000đ/tháng**, báo động khi dùng tới 80%.
 - Bước 0 thử cả hai cách chạy app (mục 1.5), ưu tiên cách đơn giản, ít phần cần bảo trì.
@@ -1699,6 +1691,17 @@ Việc cần làm:
       - **Mục 1 (một lần gửi có cả bớt và thêm cùng dòng, cùng đơn giá):** hai yêu cầu Sửa ghi sai gửi trong cùng một giao dịch được coi là một lần gửi; duyệt chung một lệnh thì kết quả tùy thứ tự Postgres chọn (ví dụ Codex: 2 kg × 100.000, đã giảm 40.000, bớt 1 kg và thêm 1 kg: 180.000 hoặc 173.333). Máy chủ nay từ chối lệnh duyệt như vậy: `HH86_ADJUST_GROUP_ORDER` (có câu báo tiếng Việt). Chọn cách này vì gọn nhất: app không bao giờ gửi như vậy (Sửa ghi sai cùng giá chỉ tạo một bản ghi; đổi giá thì bớt ở giá cũ, thêm ở giá mới), nên app không bị chặn nhầm. Bài thử VD7a (mã cũ duyệt, ra 180.000) và VD7b (đổi giá cả dòng như app: vẫn duyệt được, nợ 180.000).
       - **Mục 2 (từ chối không khóa dòng đơn):** chỉ khi trạng thái mới là "đã duyệt" mới khóa dòng đơn và cấp giờ lớn hơn giờ duyệt đã lưu; từ chối dùng giờ thông thường, không chờ khóa. Bài thử đồng thời TC.01–02: chủ duyệt yêu cầu trả A và còn giữ giao dịch, kế toán từ chối yêu cầu trả B cùng đơn (chờ khóa tối đa 1 giây): mã cũ lỗi hết giờ chờ, nay chạy ngay.
 **Việc để làm sau:**
+- (ghi 23/12/2026, **chưa sửa**; chủ chốt đợt Codex `041c01e..0bd9255` là **đợt vá cuối** cho ca phải tắt chốt máy chủ mới sinh ra, ca tương tự chỉ ghi ở đây) **Ba ca tự kiểm vẫn báo đạt, đã thử bằng dữ liệu giả.** App không tạo ra được, phải có toàn quyền cơ sở dữ liệu:
+  - Khoản thu đã xác nhận mà bước tự trừ nợ không chạy, rồi phần trả trước đó bị hoàn hoặc đang chờ hoàn: khách vẫn nợ, không còn trả trước để đối chiếu. Nhìn số hiện tại thì giống hệt ca hợp lệ "chờ hoàn trước, phát sinh nợ sau".
+  - Giá vốn của dòng hàng hoàn hỏng sai ngay lúc ghi (tắt chốt rồi thêm dòng). Sửa sau khi ghi thì bắt được.
+  - Chi phí tháng ghi thẳng vào tháng đã chốt.
+  - Codex soát `860ca4d..41b0671` (không thấy lỗi mới nặng) nêu thêm ba ca, cũng cần toàn quyền cơ sở dữ liệu, **chưa dựng lại để kiểm**: (a) LAI: giá vốn thứ hai cho cùng một điều chỉnh, đúng dòng và sản phẩm nhưng khác giá; (b) A2: khoản thu chỉ định đơn này bị phân bổ sang đơn khác của cùng khách, tổng vẫn đúng; (c) A1: hai lần trả giống hệt nhau bị nối nhầm vào cùng một dòng khách chịu.
+- (ghi 23/12/2026, **chưa sửa, làm cùng phần kho**) **Chốt hàng về `returned_goods_guard` so với số đang ghi trên đơn, không phải số đã giao của lần đó.** Giao 3, Đưa về chưa giao, sửa đơn thành 9, ghi hàng về 7: máy chủ cho ghi. Tự kiểm báo A5 khi gặp.
+- (ghi 23/12/2026, **chưa làm**) **Tính lại lãi tháng độc lập rồi so với hàm của máy chủ.** Không vừa giới hạn thời gian của `hh86_tu_kiem()`; cần hàm riêng, gọi riêng, mỗi đêm một tháng.
+- (ghi 23/12/2026, **chưa làm**) **Tự kiểm gần chạm giới hạn thời gian khi có khoảng 13.000 đơn.** Khi email báo quá giờ, tách hàm thành hai lần gọi.
+- (ghi 22/12/2026, **chưa sửa**) **Khôi phục từ bản sao lưu có ít hơn 8 dòng nhật ký thì dư vài dòng nhật ký.** Cơ sở dữ liệu mới có sẵn 8 dòng nhật ký do migrations sinh ra; `sao_luu.py` ghi đè theo số dòng nên dòng nào bản sao lưu không có thì còn lại. Chỉ gặp khi sao lưu ngay sau khi xóa sạch, trước khi nhập. Không ảnh hưởng tiền, đơn, khách. Lỗi nặng hơn cùng chỗ (khôi phục dừng hẳn vì trùng số nhật ký) đã sửa cùng ngày, chủ duyệt; bài thử `supabase/tests/sao_luu/khoi_phuc.sh`.
+- (ghi 24/12/2026, Codex soát `7334225..7fe4cc7` mục 5; **chỉ ghi, chưa sửa**) **Bỏ hai dòng hàng về trong cùng một câu lệnh có thể làm tồn xuống âm.** Ca tái hiện: nhập 10 kg, bán hết; khách trả 2 kg ghi thành hai dòng hàng về 1 kg, cùng dòng đơn, cùng lô; trả xưởng 1 kg; bỏ cả hai dòng hàng về bằng **một** lệnh cập nhật: tồn từ 1 kg thành −1 kg thay vì bị từ chối. Đã dựng lại trên máy chủ tạm. App chỉ bỏ từng dòng một nên không gặp. Hướng sửa: chốt `private.stock_goods_guard` tính gộp mọi dòng hàng về đang bỏ trong lệnh, hoặc máy chủ từ chối lệnh bỏ nhiều dòng.
+- (ghi 22/12/2026, hệ quả của việc chủ chọn không tắt chốt khi nhập lịch sử) **Phiếu giao và dòng thời gian của đơn cũ hiện ngày nhập, không phải ngày giao gốc** (`delivered_at` là giờ máy chủ ghi). Tiền, hạn trả, tháng tính lãi vẫn đúng ngày gốc. Cách sửa sau, chỉ ở app: khi ngày của `delivered_at` khác `delivery_on` thì hiện `delivery_on`. Đến khi sửa: không gửi lại phiếu của đơn cũ cho khách.
 - (ghi 24/12/2026, soát `438455e..2a2a7d6` lỗi 4; **chưa sửa, để sau**) **Chốt tháng, số đổi đúng lúc lệnh chốt đang chạy:** app chỉ so lãi/lỗ thực. Các số khác đổi mà lãi/lỗ thực không đổi hoặc còn trống thì app không báo. Máy chủ vẫn lưu số thật lúc chốt.
 - (ghi 24/12/2026, soát `438455e..2a2a7d6` lỗi 5; **chưa sửa, để sau**) **Chốt tháng, máy chủ trả số liệu rỗng (`[]` hoặc `{}`):** app báo "số liệu tháng vừa đổi" thay vì "không đọc lại được". Vẫn không chốt.
 - (ghi 24/12/2026, Codex `7b50231..5c95a8b` lỗi L2; **chưa sửa, để sau**) **Nợ đầu kỳ có thể hiện số cũ sau khi một khoản thu báo chưa rõ:** máy chủ ghi xong khoản thu SAU lượt đọc riêng của màn Nợ đầu kỳ thì màn đó vẫn hiện số nợ cũ và nút Bỏ khoản tới khi mở lại màn. Không sai sổ: máy chủ vẫn chặn bỏ khoản đã có tiền trừ. Hướng sửa: dữ liệu chung tải lại xong thì màn Nợ đầu kỳ đọc lại.
@@ -1750,7 +1753,7 @@ Việc cần làm:
 - (ghi 15/12/2026, chủ bảo **chỉ ghi, không sửa**) Lệch 0,5 đồng ở giá vốn âm (làm tròn nửa đồng khi giá vốn của phần bớt là số âm). (Bổ sung 17/12/2026, Codex soát `3f471f7`: lệch làm tròn giá vốn phần trả hàng có thể cộng dồn theo số lần trả, ví dụ giá vốn 100.001 đ/kg, 2 kg, trả hai lần 0,5 kg: app 100.000, máy chủ 100.002, lệch 2 đ.)
 
 **Còn chờ chủ quyết:**
-1. **Ngày chốt chuyển dữ liệu: chưa chốt.** Phải chốt trước Bước 1 (ghi nhận 04/12/2026).
+1. ~~**Ngày chốt chuyển dữ liệu: chưa chốt.**~~ **Thay 22/12/2026** bằng nhập cả lịch sử (mục 5). Còn chờ kênh PTKD: sổ có trả hàng / hoàn tiền / cước hoàn không; phải thu chốt 18/12/2026 đã gồm nợ đầu kỳ chưa.
 2. Chỗ chạy app chính thức: chủ đã tự kiểm giá, điều khoản (báo 05/12/2026). Còn chờ chủ nói chốt chính thức Cloudflare Workers (cách 2) cho dữ liệu thật.
 3. Khoản thu thêm: chờ cơ quan thuế xác nhận tên gọi chính thức và cách kê khai; chờ xác nhận có tính vào doanh thu không (hiện N/A).
 4. File mẫu S1a-HKD chính thức, cần có trước Bước 5.
@@ -2046,6 +2049,141 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
   - **Đặt lại bộ đếm số đơn (22/12/2026, chủ DUYỆT):** trong một lệnh: khóa bảng đơn, kiểm vẫn 0 đơn (có đơn thì tự dừng), rồi đặt `orders_order_no_seq` về 1. Kiểm sau khi đặt: bộ đếm ở 1 và chưa dùng, nên đơn thật đầu tiên là **#1**; 8 bộ đếm còn lại và 31/31 bảng giữ nguyên; vẫn 0 đơn.
   - **Điểm quay lại:** Version `0a905f4d` (`0a905f4d-dd91-4be6-a35d-64f8c13134e5`). Như bản thử: không quay lại riêng app để ghi tiền.
 
+### 23/12/2026, Máy chủ tự kiểm mỗi đêm (chủ bảo làm "tự kiểm"; điểm quay lại `222c56e`; chỉ mã, bài thử, tài liệu; **chưa áp, chưa dán, chờ chủ "duyệt" để triển khai**)
+
+- **Việc:** thêm một hàm chỉ đọc `hh86_tu_kiem()` (migration `20261223100000_tu_kiem.sql`, `14ee954`). Hàm tính lại từ các dòng gốc, viết riêng, không gọi hàm nào app đang dùng, rồi so với số đã lưu và ba view app đọc. Kết quả chỉ có đạt / không đạt / không kiểm được và số lỗi từng điều. Chỉ `service_role` gọi được. Không đổi bảng, công thức tiền, app.
+- **Kịch bản sao lưu phiên bản 4** (`8dd28c1`): sao lưu xong hẳn mới gọi hàm. Đạt thì chỉ ghi nhật ký chạy; không đạt hoặc không kiểm được thì gửi email cho chính tài khoản đang chạy script. Cần thêm quyền gửi email; các bước chủ bấm ở `sao-luu-tu-dong/README.md`.
+
+| Điều | Máy chủ tự kiểm được gì |
+|---|---|
+| A1 Công nợ | Từng khoản nợ tính lại từ số lượng × giá, chiết khấu, thu thêm, điều chỉnh, phân bổ. Đủ các nguồn, không thiếu, không thừa. Tiền từng lần trả hàng, ghi thêm, khách chịu dựng lại tới từng đồng. Khoản nợ, cước, đổi giá so từng cột với nhật ký thay đổi. **Không kiểm được:** số tiền của một lần Đổi giá có đúng ý người nhập không |
+| A2 Tiền thu | Đủ: trừ nợ, trả trước, cọc, hoàn, chờ duyệt; từng khoản thu, từng khách. Khoản thu, phân bổ, trừ cọc, hoàn, giải phóng tiền so từng cột với nhật ký |
+| A4 Không âm | Đủ: số lượng, tiền hàng từng dòng ở mọi thời điểm, và cả đơn |
+| A5 Hàng về | Đủ: theo lần trả, theo đúng số của từng lần giao, theo mức giá |
+| A8 Số nguyên, làm tròn | Đủ, trừ giá vốn. Các ngoại lệ 1 đồng ở A3, A8 không nằm trong phép so nào, nên không bị tính là lỗi |
+| A11 Một lần ghi một dòng | Trùng mã lần ghi, ràng buộc và chốt còn bật, hai lần ghi giống nhau trong 30 phút chưa xác nhận. **Không kiểm được:** số dư lúc mở ô (không lưu số dư quá khứ). **Chưa kiểm:** nghi trùng của đơn mới |
+| A12 Nợ đầu kỳ | Đủ: số tiền, ngày, bằng chứng, mã lần ghi, lý do bỏ, không bỏ khoản đã có tiền trừ |
+| LAI Số gốc của lãi tháng (thêm 23/12/2026) | Mọi bảng mà hàm lãi tháng của máy chủ đọc có bị sửa hay mất dòng sau khi ghi không, và ngày giao có khớp khoản nợ không. **Không phải A3:** không so lãi app với lãi máy chủ, không tính lại lãi. Chi tiết ở "Thêm phần lãi" bên dưới |
+| A3 Lãi tháng (app và máy chủ ra cùng số) | **Không:** phép tính của app nằm trong app, máy chủ không chạy được. Bộ `khop_lai_thang` kiểm |
+| A6 Không xóa | **Một phần:** mất dòng ở các bảng tiền có so nhật ký thì A1, A2 hoặc A12 báo. Bảng khác thì không. Chốt cấm xóa chặn; so số dòng giữa các bản sao lưu |
+| A7 Giờ Việt Nam | **Không:** cột ngày không lưu múi giờ đã dùng |
+| A9 Dữ liệu bị cắt | **Không:** việc của app và cài đặt Max rows |
+| A10 Phiếu và QR | **Chưa:** phiếu tính lúc gọi, không lưu; gọi cho mọi đơn mỗi đêm dễ quá giờ. Bộ ngẫu nhiên kiểm (R10) |
+
+- **Bài thử của bản đầu `041c01e` (kết quả bản đã sửa ở đợt Codex dưới; PostgreSQL 16 tạm, dữ liệu giả; chưa chạy trên PostgreSQL 17 của Supabase):**
+  - `supabase/tests/tu_kiem/chay.sh`: **70/70**. Hỏng một chỗ thì báo đúng điều đó; đổi tên cột, quyền che dữ liệu thì "không kiểm được"; quá giờ thì hàm báo lỗi; giao dịch không được cấp mã ghi (không ghi gì).
+  - Bộ ngẫu nhiên thêm luật R21 (tự kiểm phải đạt sau mỗi bước): 160 chuỗi, 2.240 bước, rồi 75 chuỗi, 1.019 bước trên bản cuối: không báo nhầm lần nào. Cài lỗi giả vào view tiền trả trước thì R21 bắt được.
+  - Bộ nhập sổ **141/141**: 120 sổ ngẫu nhiên đều tự kiểm đạt.
+  - 27 tệp SQL cũ: **1.592/1.592**, giống hệt trước khi có hàm. Phiếu 186/186, mã lần ghi 86/86.
+  - `node scripts/kiem_sao_luu_rieng_tu.mjs`: **83/83**; với `Code.gs` cũ trượt 16.
+  - Tốc độ: 1,5 giây với khoảng 12.000 đơn, 26.000 khoản nợ (máy tạm).
+- **Thứ tự triển khai khi chủ duyệt:** áp migration trước, gọi thử hàm (chỉ đọc), rồi chủ mới dán `Code.gs` và `appsscript.json`. Không chạy các bài thử có ghi trên bản chính (làm nhảy số đơn).
+- **Đề xuất, CHƯA LÀM: trợ lý đọc kết quả mỗi sáng mà không cầm khóa.** `Code.gs` ghi đè một tệp nhỏ "HH86 – Tự kiểm" trên Drive của chủ, **ngoài** thư mục sao lưu, chỉ có: ngày giờ, đạt / không đạt, số lỗi từng điều. Trợ lý đọc tệp đó qua kết nối Google Drive của chủ. Ngày trong tệp không phải đêm qua thì báo "đêm qua chưa chạy", nên bắt được cả khi script chết. Không cần khóa Supabase, không cần thêm quyền Google cho script. **Cần chủ cân nhắc:** kết nối Drive nhìn được cả Drive của tài khoản đó, gồm thư mục sao lưu có dữ liệu khách.
+
+### 23/12/2026, Codex soát `222c56e..041c01e` (máy chủ tự kiểm báo đạt khi dữ liệu sai; chủ bảo sửa; điểm quay lại `041c01e`; chỉ mã, bài thử, tài liệu; **chưa áp, chưa dán**)
+
+Cả 11 mục đều dựng lại được trên `041c01e` trước khi sửa. Gốc của mục 1–5: hàm lấy số đang lưu làm số đúng.
+
+- **So với nhật ký thay đổi** (`8cfef49`): `receivables`, `payments`, `payment_allocations`, `return_shippings`. Dòng có trong nhật ký phải còn trong bảng; mọi cột phải đúng bằng lần ghi cuối; mỗi lần sửa phải nối tiếp lần trước và chỉ đổi cột mà chốt của bảng cho đổi. Làm thêm ngoài yêu cầu, vì cùng gốc lỗi và dùng chung một đoạn mã: `deposit_uses`, `refunds`, `credit_releases`, và số tiền của lần Đổi giá.
+- **Thiếu nhật ký** thì điều đó là "không kiểm được": không đạt cũng không sai. Sổ nhập bằng bộ nhập có đủ nhật ký nên vẫn đạt.
+- **Mục 2, 6, 7, 8:** giá, tỉ lệ hàng hỏng lấy đúng lúc ghi; nghi trùng theo đúng chốt ghi và thứ tự ghi thật; hàng về so với đúng số của từng lần giao; số âm và thu thêm xét từng điều chỉnh.
+- **Mục 9** (`56ce334`): thứ tự trước sau lấy theo số thứ tự nhật ký, không theo `now()`.
+- **Mục 10, 11** (`792fd22`): phiên bản lạ hoặc có điều lạ là "không kiểm được"; chỉ in mã `HH86_NOT_ALLOWED`, `HH86_NO_DELETE`, mã HH86_ khác thì bỏ.
+- **Tự phá từng cột:** 580 chỗ, mọi cột ghi được của mọi dòng ở bốn bảng, cộng xóa từng dòng: **đều bị báo không đạt**. Ba cột không phá riêng được vì ràng buộc của bảng: `receivables.source_kind`, `payment_allocations.id`, `return_shippings.void_reason` (cột cuối được phá cùng `voided_at`). `receivables.total_amount` máy tự tính, không ghi được.
+- **Vẫn không bắt được:**
+  - Người có toàn quyền cơ sở dữ liệu sửa cả dòng tiền lẫn nhật ký cho khớp nhau. Khi đó chỉ còn các phép tính lại; chúng không thấy: giảm phân bổ tiền thường, đổi số nợ đầu kỳ, đổi số đã hoàn, đổi số của lần Đổi giá.
+  - Cột thêm sau này: dòng ghi trước khi có cột đó không so được cột đó.
+- **Kết quả (PostgreSQL 16 tạm, dữ liệu giả; chưa chạy trên PostgreSQL 17):**
+  - `tu_kiem/chay.sh` **230/230**; hàm của `041c01e` trượt 82, gồm đủ 9 mục về máy chủ. Hầu hết ca hỏng còn được thử lần hai với nhật ký cũng bị sửa, để các phép tính lại vẫn được kiểm riêng.
+  - Bộ ngẫu nhiên: 175 chuỗi, 2.528 bước, không báo nhầm. Nhập sổ 141/141. 27 tệp SQL cũ 1.592/1.592, giống hệt khi không có hàm. Phiếu 186/186, mã lần ghi 86/86.
+  - Sao lưu, khôi phục 4/4, thêm mục tự kiểm vẫn đạt sau khôi phục. `kiem_sao_luu_rieng_tu.mjs` **101/101**; `Code.gs` của `041c01e` trượt 8.
+  - Tốc độ: khoảng 3,3 giây với 12.008 đơn, 24.016 khoản nợ, 214.665 dòng nhật ký (bản cũ 1,5 giây). Thêm 20.000 chi phí trùng nhóm, trùng số tiền: 3,7 giây.
+- **Thấy thêm, CHƯA SỬA (chốt ghi của máy chủ, cần chủ duyệt riêng):** giao 3, Đưa về chưa giao, sửa đơn thành 9, rồi ghi hàng về của lần giao cũ là 7: máy chủ cho ghi, vì chốt `returned_goods_guard` so với số đang ghi trên đơn, không phải số đã giao lần đó. Tự kiểm sẽ báo A5 khi gặp. Ngược lại, sửa đơn xuống ít hơn thì chốt chặn cả số đúng.
+
+### 23/12/2026, Thêm phần lãi vào máy chủ tự kiểm (chủ: "Làm thêm phần lãi"; điểm quay lại `180d48c`; chỉ mã, bài thử, tài liệu; **chưa áp, chưa dán**)
+
+- **Vì sao:** trên `180d48c`, sửa giá vốn, chi phí, ngày giao thẳng trong cơ sở dữ liệu làm lãi tháng sai mà tự kiểm vẫn báo đạt.
+- **Điều LAI** (`04fb16d`): so với nhật ký thay đổi bằng đoạn mã đã có, cho mọi bảng `private.month_figures` đọc. Đây là số gốc, **không phải A3**. `Code.gs` nhận thêm điều này (`308b68a`); `Code.gs` cũ gặp điều lạ thì báo "không kiểm được".
+
+| Bảng | Được đổi hợp lệ (đúng theo chốt của bảng), ngoài ra là lỗi |
+|---|---|
+| `orders` | Nháp, chưa giao: tự do, trừ khách. Đã giao, đã hủy: ghi chú, cước HH86 chịu, duyệt lãi. Đã giao đổi sang trạng thái khác: phải có đúng một Hủy việc giao đã duyệt |
+| `order_lines` | Chỉ khi đơn còn nháp hoặc chưa giao và dòng chưa bỏ. Không chuyển sang đơn khác |
+| `order_adjustments`, `delivery_reversals` | Đang chờ: chỉ cột duyệt và số máy chủ tính lại lúc duyệt. Duyệt rồi: không cột nào |
+| `returned_goods` | Chỉ bỏ một lần |
+| `order_line_costs`, `order_expenses`, `monthly_expenses`, `month_closes` | Không cột nào (sửa bằng dòng mới) |
+| `product_costs` | Chỉ quản trị cơ sở dữ liệu sửa được, đúng như chốt; có nhật ký thì không báo |
+| `expense_categories` | Tên, thứ tự, ẩn hiện. Dấu Lương khóa khi đã có khoản chi |
+
+- **Cước chiều về, khoản thu hàng hỏng** đã kiểm ở A1. Lần Đổi giá sai thì báo ở cả A1 và LAI.
+- **Bảng không có nhật ký, bảng cho xóa:** không có. Mọi bảng trên đều có nhật ký và chốt cấm xóa. Dòng nào thiếu nhật ký thì LAI là "không kiểm được".
+- **Bản thử sẽ báo LAI "không kiểm được":** `xoa_ban_thu.sql` xóa nhật ký nhưng giữ loại chi phí. Đúng dự kiến. Bản chính: chưa kiểm trực tiếp, sẽ biết khi gọi thử hàm.
+- **Tự phá từng cột:** nay 15 bảng, **1.930 chỗ, đều bị báo không đạt**. Không phá riêng được vì ràng buộc của bảng: `receivables.source_kind`, `return_shippings.void_reason`, `returned_goods.condition`, `orders.order_no` và cột `id` tự tăng của 5 bảng (phân bổ, giá vốn dòng, giá vốn sản phẩm, chốt tháng, loại chi phí).
+- **Vẫn không bắt được:**
+  - Sửa cả dòng lẫn nhật ký cho khớp nhau. Khi đó lộ được ngày giao (lệch khoản nợ); giá vốn, chi phí thì không.
+  - Quản trị sửa giá vốn sản phẩm mà nhật ký vẫn bật.
+  - Người nhập gõ sai số ngay từ đầu; đơn thiếu giá vốn (app đã có cảnh báo riêng).
+  - Công thức lãi của máy chủ hoặc của app sai: LAI không tính lại lãi.
+- **Tính lại lãi tháng một cách độc lập: chưa làm.** Chỉ riêng `private.month_figures` đã mất 5,9 giây với một tháng 7.505 đơn (máy tạm), nên không vừa trong hàm này. Đã ghi ở "Việc để làm sau".
+- **Kết quả (PostgreSQL 16 tạm, dữ liệu giả; chưa chạy trên PostgreSQL 17):**
+  - `tu_kiem/chay.sh` **446/446**; hàm của `180d48c` trượt 200.
+  - Bộ ngẫu nhiên trên bản cuối: 75 chuỗi, 1.047 bước, không báo nhầm (thêm 125 chuỗi, 1.678 bước trước lần sửa cuối). Bộ này **không** có thao tác chi phí tháng, chốt tháng, giá vốn; các thao tác đó thử bằng ca riêng.
+  - Nhập sổ 141/141. 27 tệp SQL cũ 1.592/1.592, giống hệt khi không có hàm. Khôi phục 4/4. Phiếu 186/186, mã lần ghi 86/86. `kiem_sao_luu_rieng_tu.mjs` **103/103**; `Code.gs` của `180d48c` trượt 6.
+  - Gọi tự kiểm ở cuối 27 tệp SQL cũ tìm ra một lỗi báo nhầm, đã sửa và có ca thử: duyệt yêu cầu hủy giao thì máy chủ chụp lại cước cũ. LAI còn báo ở 8 tệp, đều do bài thử tắt chốt rồi sửa thẳng dữ liệu, nên báo là đúng.
+  - Ba tệp khác bị A1, A4, A5, A12 báo cũng đúng: `hoi_quy_ngau_nhien` tắt chốt một dòng một mức giá (bật lại thì cả 8 điều đạt); `no_dau_ky`, `phan3` ghi thẳng nợ đầu kỳ không có mã lần ghi.
+- **Tốc độ (máy tạm):** 1,4–1,5 giây với 3.519 đơn; **4,8–7,3 giây với 13.509 đơn, 255.191 dòng nhật ký**, sát giới hạn khoảng 8 giây một lệnh (giới hạn này chưa đo trên bản chính). Dưới 100 đơn một tháng thì hơn 10 năm mới tới mức đó. Quá giờ thì chủ nhận email báo lỗi, không phải "đạt".
+
+### 23/12/2026, Codex soát `041c01e..0bd9255` (7 nặng, 2 nhẹ; chủ bảo sửa cả 9; điểm quay lại `860ca4d`; chỉ mã, bài thử, tài liệu; **chưa áp, chưa dán**)
+
+Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. Mỗi mục một commit.
+
+| Mục | Sửa | Commit |
+|---|---|---|
+| 6 (báo nhầm) | A4 không xét tiền của đơn **nháp**: đang sửa dở thì chiết khấu được tạm lớn hơn tiền hàng, đúng như chốt máy chủ. Đơn đã xác nhận, đã giao vẫn bị bắt | `2d87887` |
+| 2 | A2: khách còn nợ mà có trả trước chưa dùng là lỗi. Hợp lệ, không báo: khách hết nợ, tiền đang chờ hoàn, tiền cọc | `5e1b2eb` |
+| 5 | A1: hàng hỏng khách chịu qua lần trả phải nối tới đúng dòng "khách chịu", kể cả dòng đã bỏ | `38cba71` |
+| 1 | A1: số tiền của lần Đổi giá không được đổi khi đang chờ duyệt, cả ngay lúc duyệt | `d7367f5` |
+| 3 | LAI: giá vốn của điều chỉnh phải đúng dòng, đúng sản phẩm, và điều chỉnh đó phải là thêm hàng | `1e15b55` |
+| 4 | LAI: tổng chi phí theo loại của từng đơn, từng tháng không âm | `4fb08ef` |
+| 7 | Mọi bảng có so nhật ký: một mã có hai lần tạo là lỗi | `a81bbd7` |
+| 8 | `Code.gs`: kết quả có khóa trùng tên thì "không kiểm được" | `057bdd5` |
+| 9 | `Code.gs`: mã PostgreSQL chỉ chép khi có trong danh sách, vì mã 5 chữ số nhìn giống số tiền; lời báo chỉ chép khi do chính script viết | `e071e08` |
+
+- **Không phân biệt được, để nguyên:** mục 2 khi phần trả trước đã hoàn hoặc đang chờ hoàn. Ca này và hai ca tương tự ghi ở "Việc để làm sau".
+- **Bản thử có thể báo A2** nếu còn dữ liệu cũ từ trước khi máy chủ biết tự trừ trả trước vào nợ mới (14/12/2026). Chưa kiểm trên bản thử.
+- **Kết quả (PostgreSQL 16 tạm, dữ liệu giả; chưa chạy trên PostgreSQL 17, bản thử, bản chính):**
+  - `tu_kiem/chay.sh` **492/492**, gồm 1.930 chỗ tự phá; hàm của `0bd9255` trượt 24, đủ cả 7 mục.
+  - `kiem_sao_luu_rieng_tu.mjs` **127/127**; `Code.gs` của `0bd9255` trượt 11, đủ mục 8 và 9.
+  - Bộ ngẫu nhiên (R21, tự kiểm sau mỗi bước): **160 chuỗi, 2.223 bước, không báo nhầm**. Bộ này không có chi phí tháng, chốt tháng, giá vốn, đơn nháp chiết khấu lớn; các ca đó thử riêng.
+  - Nhập sổ 141/141. Khôi phục 4/4. Phiếu 186/186. Mã lần ghi 86/86. 27 tệp SQL cũ cho kết quả giống hệt với hàm cũ và mới, và tự kiểm ở cuối từng tệp cũng giống hệt.
+  - Tốc độ (máy tạm): 0,9 giây với 3.519 đơn; 4,3 giây với 13.509 đơn.
+- **23/12/2026: chủ duyệt lên bản thử** ("Duyệt lên bản thử"), chỉ `20261223100000_tu_kiem.sql` ở `41b0671`. **Chưa áp:** khóa quản lý Supabase đang lưu trong ô bí mật là khóa bản chính, bản thử trả 403. Bản chính xin duyệt riêng.
+- **23/12/2026: chủ chọn tự dán, không đặt khóa mới** ("Soạn tệp đi em"). Tệp `supabase/dan-tay/tu_kiem_ban_thu.sql`, cách dán và lệnh gỡ ở `supabase/dan-tay/README.md`. Một giao dịch: đúng mã máy chủ bản thử mới chạy; đã có hàm, đã ghi sổ, thiếu migration trước, sai vai, hay lỗi giữa chừng đều tự dừng, không đổi gì. Có điều không đạt thì vẫn giữ hàm.
+  - Bài thử `supabase/tests/dan_tay/chay.sh`: **39/39** trên PostgreSQL 16.15 và **17.12** (đúng phiên bản của bản thử), `postgres` không phải superuser như Supabase. `scripts/kiem_dan_tay.mjs` **7/7**: báo khi tệp lệch migration.
+  - Bộ tự kiểm 492 ca chạy thêm trên PostgreSQL 17.12: **492/492** (cụm tạm, dữ liệu giả).
+- **Bản thử: ĐÃ LÊN 23/12/2026, 14:36** (chủ tự dán tệp ở `d20d1c9`). Theo ảnh chủ chụp, phiên điều phối đọc lại: 7 điều đạt, 0 lỗi; LAI "không kiểm được", đúng dự kiến vì nhật ký cũ của bản thử đã bị xóa cùng dữ liệu giả; 138 mili giây; anon và authenticated bị chặn, service_role gọi được; sổ migration đã ghi.
+- **Bản chính: chủ duyệt 23/12/2026** ("Duyệt lên bản chính"), **CHỜ CHỦ DÁN**. Tệp `supabase/dan-tay/tu_kiem_ban_chinh.sql`: chỉ khác tệp bản thử ở mã máy chủ được phép và chữ ghi tên bản; dán nhầm bản thử thì tự dừng.
+  - Bài thử `dan_tay/chay.sh` trên PostgreSQL 16.15 và 17.12: **43/43** cho mỗi tệp, trên cả hai đời. Thêm hai ca giống bản chính: máy chủ trống, và đã nhập sổ giả bằng bộ nhập sổ; cả hai đều đạt đủ 8 điều, **gồm LAI**, số đơn và bộ đếm số đơn giữ nguyên. `scripts/kiem_dan_tay.mjs` **14/14**.
+  - Chưa làm: dán `Code.gs` v4 để sao lưu mỗi đêm gọi hàm này. Cần chủ duyệt riêng, sau khi bản chính đã có hàm.
+
+### 23/12/2026, Cửa Duet bước 1 "Thử đường nối" (chỉ mã, bài thử, tài liệu; **chưa đưa lên Cloudflare, chờ chủ duyệt riêng**)
+
+- **Chủ chốt 3 câu** ở `docs/cua-duet.md` mục 7: (1) Claude chỉ thấy mã khách hoặc tên gọi tắt; (2) thử bằng số giả trước phần kho; (3) chỉ đọc tổng lãi tháng. Còn câu 4 tới 8. Các bước sau của cửa Duet vẫn xếp sau phần kho.
+- **Đã viết `duet-thu/`:** Worker riêng `hh86-duet-thu`, 3 việc trả số giả cố định. Không nối Supabase, không dùng khóa của HH86, không lưu, không log. Phải có khóa `KHOA_CUA_THU`, chủ dán lúc đưa lên. Không thêm thư viện. Cách đưa lên, nối, thử 5 câu, gỡ: `duet-thu/README.md`.
+- **Bài thử `scripts/thu_cua_duet.mjs` 89/89**, chạy thẳng và chạy trên máy ảo Cloudflare tại chỗ. Tự phá 16 chỗ trong mã thì bài thử bắt đủ 16. Thư viện MCP chính thức đời 1.32 và 2.6 (chỉ cài ở thư mục nháp) nối được cả hai kiểu giao thức; khóa sai bị chặn.
+- **Chưa kiểm:** Claude và Duet thật, Cloudflare thật, giới hạn 10 mili giây. Các trang của Cloudflare, Supabase và quyền riêng tư của Claude vẫn không mở được từ máy làm việc.
+- **Việc lộ ra cho dòng tiền:** nhánh kho đã có nợ nhà cung cấp (chưa triển khai) nhưng chưa có hạn trả xưởng, nên tiền ra chưa chia được theo tuần.
+
+### 24/12/2026, Cửa Duet: thiết kế phần chăm khách (chỉ tài liệu; **chưa có mã, chưa đổi bảng, chưa nối dữ liệu thật**)
+
+- **Chủ yêu cầu 24/12/2026:** nối phần chăm khách với app để trao đổi và đưa thông tin lên app luôn. Thiết kế ở `docs/cua-duet.md` mục 8.
+- **Hướng đề xuất:** App ra Claude: màu khách, ngày hẹn gọi, lời khách đã lọc; không gửi tên thật, số điện thoại, địa chỉ, công nợ. Claude vào app: chỉ nháp, chủ duyệt mới lưu.
+- **Đã chốt sau đó, xem mục kế tiếp.** Lúc viết còn chờ chủ xác nhận: làm trước phần kho; cho Claude đọc lời khách phản hồi (đổi quy tắc cũ). Còn 6 câu ở mục 8.6.
+- **Phát hiện khi đọc nhánh giao diện (`73679ae`, chỉ đọc):** nút "Ghi trao đổi" tự xếp khách đang nợ vào nhóm "công nợ", nên chuyện mua hàng của họ lẫn với chuyện nợ. Cần sửa ở nhánh đó trước khi nối.
+- **Cửa thử số giả: ĐÃ LÊN Cloudflare 24/12/2026** (chủ duyệt "Đưa lên Cloudflare"). Worker mới `hh86-duet-thu`, Version `fbe8db0b` (`fbe8db0b-0c58-4d05-b12e-d802a2d1f039`), mã ở `55d37d4`.
+  - Kiểm qua API Cloudflare: mã đang chạy giống hệt mã trong repo; không nối dịch vụ nào, không log. `hh86-app` và `hh86-chinh-thuc` không đổi (cùng mã nhận dạng và giờ sửa cuối trước, sau).
+  - **Chưa đặt khóa nên cửa từ chối tất cả.** Lấy đúng mã đang chạy, thử tại máy: không khóa và khóa bịa đều bị từ chối (503). Chưa gọi được địa chỉ thật vì mạng máy làm việc chặn.
+  - Chờ chủ: tạo khóa, dán vào Cloudflare và Claude, thử 5 câu (`duet-thu/README.md`). Gỡ: xóa Worker này, không ảnh hưởng app.
 ### 22/12/2026, Giao diện máy tính (nhánh `claude/giao-dien-may-tinh`, tạo từ `5d9669c`; **chưa gộp, không triển khai, không đổi bảng, quyền, hàm máy chủ, `logic.js`**)
 
 - **Vì sao:** trên máy tính app chỉ là một cột hẹp như điện thoại. Chủ yêu cầu dùng tốt cả hai.
@@ -2409,3 +2547,69 @@ Gốc lỗi: ô ghi tiền (Khách đã trả, Trừ cọc, Cọc, Hoàn tiền)
 - **Theo phiên soát báo, phiên này không tự kiểm:** sao lưu bản chính 22:43 (31 bảng, 716 dòng, đạt đủ 8 điều tự kiểm); ô màu dán 22:47 (145 khách trước và sau bằng nhau, sổ migration có `20261224100000`); hàm tự kiểm đã dán 15:28.
 - **Chưa kiểm:** các màn sau đăng nhập trên bản chính, iPhone/Android thật. Chờ chủ bấm qua.
 - **Chưa có trên bản chính (đợt sau, chưa soát):** `8b08026`, `371de4f`, `bfab548`, `01e1d19`, `d13ff67`, `afdbefe`. Tới lúc đó: ở Đối chiếu tuần và Cài đặt, bấm Lưu một lần rồi chờ kết quả.
+
+### 24/12/2026, Chăm khách nối với Claude: chủ chốt 5 điểm, cho viết trên nhánh (điểm quay lại `6a75f7a`)
+
+- **Chủ chốt 5 điểm:** chỉ khách đã tích màu; đọc lời khách sau khi lọc, 2 tuần đầu từng dòng chờ chủ bấm; không gửi phản hồi cũ; gửi thêm nhóm khách và món hay lấy; chỉ chủ duyệt nháp. Chi tiết: `docs/cua-duet.md` mục 8.6.
+- **Phạm vi:** chỉ nhánh `claude/eloquent-hamilton-aedpf3`, dữ liệu giả. Không triển khai, không chạm bản thử, bản chính, không sửa Worker `hh86-duet-thu`. Nối thật là một lần duyệt riêng.
+- **Gộp nhánh giao diện** `claude/giao-dien-may-tinh` đến `920ee7b` (`5729dd4`): cần ô màu khách và Lịch sử trao đổi. Không đẩy sang nhánh khác.
+  - Cùng ngày, chủ duyệt gộp tiếp tới `9cd7d82` (`0115b6b`, bốn bản sửa app). App không phải sửa thêm; bài thử ghi giữa lượt tải chọn "chuyện nợ" trước. Chạy lại mọi bộ thử trên bản gộp: đạt; riêng ba bài nối PostgREST chưa chạy vì máy thử không có PostgREST.
+- **Bộ lọc lời khách** (`20261225100000_cham_khach_bo_loc.sql`, chỉ hàm, không đổi bảng): che số điện thoại, dãy số, tiền, email, link, tên và địa chỉ của mọi khách trong app; còn nghi thì ghi lý do.
+  - Thử bằng 336 câu giả viết tay, ba bộ, và 800 câu sinh ngẫu nhiên. **Bộ thứ hai, thứ ba viết sau khi bộ lọc đã xong bộ trước:** lần chạy đầu của bộ hai lọt 5 trong 83 câu mà không bị giữ; bộ ba (50 câu) không câu nào. Đã sửa hết.
+  - Giữ nhầm: 8 trong 64 câu thường bị giữ lại chờ xem. 500 khách: khoảng 50 mili giây mỗi câu.
+  - **Sau soát độc lập (24/12/2026):** thêm cảnh báo "tiền" cho giá nói tắt ("giá em đang lấy bốn mốt") và "chuyện riêng, sức khỏe" ("chị đang ốm nằm viện"); hai cảnh báo này không che chữ. Thôi nhầm "tạm đóng" với "tám đồng". Bộ câu thử thứ tư (`cau_gia_4.txt`); số câu thường bị giữ nhầm không tăng. Cảnh báo chuyện riêng dựa vào danh sách từ, nên cách nói lạ vẫn lọt: lần đầu gặp 8 câu mới chỉ bắt được 3.
+  - **Vẫn lọt được:** tên người chưa có trong app, viết thường, giữa câu, không có chữ xưng hô đứng trước.
+- **Máy chủ** (`20261225200000_cham_khach.sql`, **chưa áp lên đâu**): vai trò "trợ lý" chỉ dùng được 2 hàm; tên gọi tắt; công tắc mặc định tắt; 3 bảng mới, đều vào sao lưu (34 bảng); 100 lần gọi, 50 nháp mỗi ngày.
+  - Thử: 141 bước đạt trên PostgreSQL 16 và 17.12, có 100 nháp ngẫu nhiên, duyệt hai lần, ba máy cùng duyệt, tắt công tắc giữa chừng, từng bảng từng hàm. Cố tình phá 20 chỗ an toàn: lần đầu bài thử sót 3, đã siết bài thử, nay bắt đủ 20.
+- **App** (`app/js/cham_khach.js`): Hôm nay có lời khách chờ gửi và nháp chờ duyệt; hồ sơ có tên gọi tắt và kịch bản "Claude soạn, anh duyệt"; Cài đặt có công tắc, thu lại lời đã gửi, nhật ký gọi. Chỉ chủ thấy. Máy chủ chưa có phần này thì app tự ẩn.
+- **Đổi quy tắc nút "Ghi trao đổi" (24/12/2026, thay quy tắc cũ cùng ngày):** hỏi rõ "Chuyện mua hàng" hay "Chuyện nợ", chưa chọn thì chưa lưu, không tự xếp khách đang nợ vào nhóm công nợ. Kế toán chỉ ghi được chuyện nợ nên chọn sẵn.
+- **Nên biết trước khi nối thật:**
+  - Duyệt nháp có ngày gọi thì tính là đã liên hệ hôm nay, giống bấm "Hẹn ngày" bằng tay, nên khách đó tạm ẩn khỏi danh sách nhắc theo số ngày trong Cài đặt.
+  - Kế toán xem được lời đã gửi và nháp trong Lịch sử thay đổi. Bán hàng không thấy kịch bản đã duyệt.
+  - `xoa_ban_thu.sql` tự dừng khi thấy 3 bảng mới; muốn xóa cả 3 bảng đó thì chủ duyệt riêng.
+  - Nhánh kho cũng sửa hàm sao lưu: lúc gộp phải giữ bảng của cả hai bên.
+- **Bài thử:** `supabase/tests/cham_khach/chay.sh`; `scripts/thu_trinh_duyet_cham_khach.cjs` 75/75 (trượt trên mã cũ). Cố tình phá 12 chỗ của app: bắt 11; chỗ còn lại (bấm đúp) còn hai chốt khác giữ (nút tự khóa, máy chủ chỉ ghi một lần).
+
+
+### 24/12/2026, Gộp nhánh kho vào nhánh chăm khách thành một bản chung (chủ duyệt trong ứng dụng; điểm quay lại `054414a`; **chỉ trên nhánh, chưa áp lên đâu**)
+
+- **Gộp** `claude/friendly-volta-bpi61a` đúng `599e024` (`2c0a1d4`). Giữ đủ hai bên, không bỏ bài thử nào. Sao lưu 42 bảng. Chưa gộp bản mới hơn của nhánh giao diện.
+- **Lỗi gặp lúc gộp, sửa ở commit riêng (không đổi cách tính tiền, không đổi quy tắc đã duyệt):**
+  1. **Tự kiểm báo nhầm A1** (`229cd8a`, `20261225300000_tu_kiem_gia_thuc.sql`): `20261223100000` tính lại tiền Sửa ghi sai theo công thức cũ, còn `20261224200000` đã đổi sang giá thực. Nay tự kiểm theo giá thực, vẫn nhận số ghi từ trước khi đổi; từ lần đầu dùng công thức mới, số theo công thức cũ là lỗi. Bỏ bản sửa thì bài thử trượt 132, có thì 511/511.
+     - **Không bắt được:** một số bị sửa thành đúng số của công thức cũ (thường lệch 1 đồng), nhật ký cũng bị sửa theo, và trước đó chưa có số nào chỉ khớp công thức mới.
+  2. **Phiếu in chiết khấu không có thật** (`411e242`, `20261225400000_phieu_khong_chiet_khau.sql`): lỗi có sẵn ở nhánh kho. Đơn không chiết khấu, giá lẻ, ghi thêm nhiều lần thì phiếu ra "Chiết khấu 4 đ" và "Làm tròn 4 đ". Tổng tiền, công nợ, QR vẫn đúng. Nay cả hai về 0.
+  3. Bài thử: tệp dán tay dựng máy chủ như lúc chủ dán (chưa có kho); bài `kho_don` 364 so nội dung thay vì thứ tự của các dòng cùng đơn cùng sản phẩm; quy tắc R10 của bộ ngẫu nhiên theo giá thực.
+- **Sao lưu, khôi phục:** thêm sổ giả có kho, NCC, chăm khách, cả 42 bảng đều có dòng. Khôi phục khớp từng bảng; đọc tồn, lô, sổ NCC như nhau; nhập và bán tiếp vẫn đúng lô, đúng số thứ tự: 13/13.
+- **Quyền từng vai** (`supabase/tests/gop_kho/quyen.sql`): quét mọi bảng, cột, hàm bằng tham số thật, với quyền mặc định như Supabase. Trợ lý: mọi hàm kho, NCC từ chối, chỉ đọc được hồ sơ của mình. Bán hàng: chỉ `hh86_kho_ton`, `hh86_kho_con_ban`, không dấu vết giá vốn, lô, NCC ở đâu. Cố tình làm lộ thì bài thử bắt được.
+  - **Để ý, chưa đổi:** bộ đếm số tự tăng (sequence) của các bảng cũ và bảng kho, NCC vẫn có quyền mặc định của Supabase cho `anon`, `authenticated`. Data API không gọi được bộ đếm. Muốn thu hồi thì chủ duyệt riêng.
+- **Thứ tự migration** (`supabase/tests/gop_kho/chay.sh`): chạy từ số 0; có sẵn tới `20261224100000` rồi thêm 13 file; như bản thử thiếu `20261221100000`, `20261223100000` rồi thêm 15 file. Ba cách ra cùng cấu trúc, ràng buộc, hàm, quyền, dữ liệu gốc, trên PostgreSQL 16 và 17.12.
+- **Thứ tự khi đưa lên thật (chưa duyệt):** `20261225300000` cần có `20261223100000` trước; máy chủ nào chưa có hàm tự kiểm thì áp tệp đó trước.
+- **Chưa làm:** tự kiểm mỗi đêm chưa kiểm tồn kho và nợ NCC (A13, B1), chỉ kiểm tiền khách và số gốc của lãi.
+- **Kết quả trên bản gộp:**
+  - 72 bộ thử app và kịch bản: 6.807 mục đạt. Một bộ (`phan_hoi_ve_muon`) lần đầu 398/400 vì máy quá tải khi chạy song song, chạy lại riêng 400/400.
+  - 33 tệp SQL: 2.337 mục đạt. Tự kiểm 511/511, kho 61/61, nhập sổ 143/143, khôi phục 13/13, bản gộp 11/11 (năm bộ này trên PostgreSQL 16 và 17.12), chăm khách 141/141 (cả hai bản).
+  - **1.000 chuỗi ngẫu nhiên có kho và không kho song song** (10 đợt × 100, hạt giống 26001000 đến 26010000): 13.495 bước, 0 lỗi; sau mỗi bước đều chạy tự kiểm.
+  - **Chưa thử:** ba bài nối PostgREST (máy thử không có PostgREST), Claude thật, dữ liệu thật, bản thử, bản chính.
+
+### 25/12/2026, Gộp bản mới của nhánh giao diện vào bản chung (chủ duyệt trong ứng dụng; điểm quay lại `690ef60`; **chỉ trên nhánh, chưa áp lên đâu**)
+
+- **Gộp** `claude/giao-dien-may-tinh` đúng `d13ff67` (`d336e93`): bốn chỗ sửa sau `910b12d` và `9cd7d82` (chặn bấm đúp, số cũ đè số mới, lời báo chưa rõ), tệp dán ô màu cho bản chính. Đụng ở 3 tệp (`app.js`, `plan.md`, bài thử ghi giữa lượt tải), giữ đủ phần của hai bên. Không đổi migration nào.
+- **Lỗi gặp lúc gộp, sửa ở commit riêng:**
+  1. **Cài đặt chưa khóa chung** (`6e1ba5c`): đang bật/tắt công tắc chăm khách hoặc thu lại lời thì vẫn bấm được Lưu giá, và ngược lại. Nay mọi nút của màn khóa lẫn nhau, vẽ lại giữa chừng vẫn khóa. Bài thử chăm khách 119/119; mã cũ trượt 28. Phần kho không có nút nào ở Cài đặt, màn Kho có khóa riêng.
+  2. **Khôi phục bản sao lưu của máy chủ chưa có kho bị dừng** (`e5a88ef`, `sao_luu.py`, lệnh chạy trên máy của chủ, không phải hàm máy chủ): lỗi có từ nhánh kho. Bản chính hiện chưa có kho nên cần sửa. Bài thử tệp dán ô màu: mã cũ 60/63, nay 63/63.
+  3. Hai bài thử: máy chủ giả của bài bấm đúp thiếu hai cột trả NCC (`5c54a89`); bài NCC bấm Lưu trước khi app xem xong hàng của xưởng nào nên máy chậm thì trượt nhầm (`8ff66be`, có sẵn ở `690ef60`; app nhắc đợi đúng, giữ chữ đang gõ).
+- **Kết quả trên bản gộp:**
+  - 74 bộ thử app và kịch bản: 6.955 mục đạt, 0 trượt. Riêng bài NCC lần đầu 99 đạt, 2 trượt vì lý do ở mục 3, sửa bài thử rồi chạy lại 162/162.
+  - Bấm đúp 120/120, sửa nợ đầu kỳ chưa rõ 26/26, tích màu 123/123, ghi giữa lượt tải 40/40, chăm khách 119/119, kho 228/228, NCC 162/162, kho bấm thử 22/22.
+  - Trên PostgreSQL 16 và 17.12: tệp dán ô màu 63/63, gộp kho 11/11, tự kiểm 511/511, kho 61/61, nhập sổ 143/143, khôi phục 13/13, chăm khách 141/141. 33 tệp SQL: 2.337 mục đạt.
+  - Không chạy lại 1.000 chuỗi ngẫu nhiên vì không đổi migration.
+  - **Chưa thử:** ba bài nối PostgREST (máy thử không có PostgREST), Claude thật, dữ liệu thật, bản thử, bản chính.
+
+### 25/12/2026, Thêm ô sửa tên khách (chủ yêu cầu "Thêm ô sửa tên"; điểm quay lại `6d8caa8`; **chỉ sửa app, chỉ trên nhánh, chưa đưa lên đâu**)
+
+- **Ở đâu:** hồ sơ khách, nút "Sửa tên, Facebook, khu vực, ghi chú". Ô "Tên khách / cơ sở" đứng đầu, chung nút Lưu và chung cách lưu với ba ô cũ. Chủ và bán hàng sửa được, đúng như máy chủ đang cho. Không đổi bảng, quyền, migration.
+- **Luật:** tên không được trống. Trùng tên khách khác (không kể dấu, chữ hoa, dấu cách thừa) thì nhắc tên và mã khách đó, bấm "Vẫn lưu tên này" mới lưu; bấm đúp không tính là xác nhận. Bán hàng chỉ được nhắc trong số khách mình thấy.
+- **Lưu xong** tên mới có ngay ở danh sách, hồ sơ, Hôm nay, đơn đang nhập, đối chiếu, phiếu, ô đang mở, thanh báo. Mã khách, đơn, nợ, tiền không đổi.
+- **Phiếu và QR của đơn cũ (đã kiểm, chưa đổi gì):** đều lấy tên HIỆN TẠI. Đơn không lưu tên lúc lập, `hh86_phieu` không trả tên khách; app lấy tên khách đang có. Đổi tên thì mở lại phiếu cũ sẽ ra tên mới, nội dung chuyển khoản mới. Phiếu đã in, ảnh đã gửi vẫn mang tên cũ, nên khách quét QR cũ thì tiền về ghi tên cũ. Hai khách trùng tên thì nội dung chuyển khoản của cả hai tự thêm 3 số cuối điện thoại hoặc số mã khách.
+- **Để ý, chưa đổi:** bộ lọc lời khách (chăm khách, chưa nối thật) chỉ che tên đang có trong app. Đổi tên rồi thì tên cũ nằm trong lời khách ghi trước đó không còn được che chắc chắn.
+- **Bài thử:** `scripts/thu_trinh_duyet_sua_ten_khach.cjs` 104/104 (mã cũ 2/23); bỏ riêng từng chốt trong 5 chốt thì bài đều trượt. Thông tin khách 191/191, tiềm năng 104/104, tích màu 123/123, dán phiếu 250/250, phiếu máy chủ 40/40, ghi giữa lượt tải 42/42. Chưa chạy lại các bộ còn lại, để lúc gộp cùng các sửa sau báo cáo Antigravity.

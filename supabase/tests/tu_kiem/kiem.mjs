@@ -1,0 +1,317 @@
+// Bài thử public.hh86_tu_kiem(): dữ liệu đúng thì đạt; mỗi điều bị làm hỏng một chỗ thì báo đúng điều đó; lỗi giữa chừng thì "không kiểm được".
+// Mỗi ca chạy trong một giao dịch rồi hủy. Chỉ chạy qua chay.sh (cụm PostgreSQL tạm).
+import { spawn, spawnSync } from "node:child_process";
+const { PGH, PGPT } = process.env;
+let dat = 0, truot = 0;
+const ok = (ten, dung, them) => { dung ? dat++ : (truot++, console.log("TRƯỢT", ten, them === undefined ? "" : JSON.stringify(them).slice(0, 500))); };
+const psql = (sql, db = "goc") => { const r = spawnSync("sudo", ["-u", "postgres", "psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-h", PGH, "-p", PGPT, "-d", db], { input: sql, encoding: "utf8" });
+  return { ok: r.status === 0, out: r.stdout.trim(), err: r.stderr.trim() }; };
+const MA = ["A1", "A2", "A4", "A5", "A8", "A11", "A12", "LAI"], GOI = "select public.hh86_tu_kiem();";
+const doc = r => { const d = r.ok && r.out.split("\n").reverse().find(x => x.startsWith("{")); return d ? JSON.parse(d) : null; };
+const loc = (d, kq) => d ? MA.filter(m => d.dieu[m] && d.dieu[m].ket_qua === kq) : null;
+const giong = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+console.log("== Dữ liệu đúng, quyền, chỉ đọc");
+const r0 = psql(GOI), goc = doc(r0);
+ok("Dữ liệu đúng: đạt cả 8 điều", goc && goc.ket_qua === "dat" && giong(loc(goc, "dat"), MA), r0);
+ok("Kết quả chỉ có đạt/không đạt và số lỗi, không có gì khác", goc && giong(Object.keys(goc).sort(), ["dieu", "ket_qua", "phien_ban"]) && giong(Object.keys(goc.dieu).sort(), [...MA].sort())
+  && Object.values(goc.dieu).every(d => giong(Object.keys(d).sort(), ["ket_qua", "so_loi"]) && d.so_loi === 0), goc);
+for (const v of ["anon", "authenticated"]) { const r = psql(`set role ${v}; ${GOI}`); ok(`Vai ${v}: không gọi được`, !r.ok && /permission denied for function hh86_tu_kiem/.test(r.err), r); }
+ok("Vai service_role: gọi được", (doc(psql(`set role service_role; ${GOI}`)) || {}).ket_qua === "dat");
+ok("Không cấp cho public", psql("select count(*) from pg_proc p, aclexplode(p.proacl) a where p.proname = 'hh86_tu_kiem' and a.grantee = 0").out === "0");
+ok("Chạy được trong giao dịch chỉ đọc", (doc(psql(`begin read only; ${GOI} rollback;`)) || {}).ket_qua === "dat");
+ok("Không ghi gì: giao dịch không được cấp mã ghi", /\nkhong_ghi$/.test(psql(`begin; ${GOI} select case when pg_current_xact_id_if_assigned() is null then 'khong_ghi' else 'co_ghi' end; commit;`).out));
+
+console.log("== Làm hỏng từng chỗ: phải báo đúng điều đó");
+const TAT = "set local session_replication_role = replica;";
+// hong(tên, điều phải báo, SQL làm hỏng, các điều khác được phép báo theo vì cùng một số bị sai)
+// Mỗi ca thử hai lần: (1) hỏng dòng, nhật ký còn nguyên; (2) nhật ký cũng bị sửa cho khớp, chỉ còn các phép tính lại bắt.
+// chiNhatKy: ca mà không phép tính lại nào thấy được, chỉ nhật ký thấy.
+const NK = { receivables: ["A1", "A12"], return_shippings: ["A1"], order_adjustments: ["A1", "LAI"], payments: ["A2"], payment_allocations: ["A2"], credit_releases: ["A2"], deposit_uses: ["A2"], refunds: ["A2"],
+  orders: ["LAI"], order_lines: ["LAI"], returned_goods: ["LAI"], delivery_reversals: ["LAI"], order_expenses: ["LAI"], monthly_expenses: ["LAI"], order_line_costs: ["LAI"], month_closes: ["LAI"], product_costs: ["LAI"], expense_categories: ["LAI"] };
+const hong = (ten, dieu, sql, kem = [], chiNhatKy = false) => {
+  const nk = [...sql.matchAll(/public\.(\w+)/g)].flatMap(m => NK[m[1]] || []);
+  for (const [cach, them, phep] of [["", "", [...kem, ...nk]], ...(chiNhatKy ? [] : [[" (nhật ký cũng bị sửa)", "select t.gia_nhat_ky();", kem]])]) {
+    const r = psql(`begin; ${TAT} ${sql}\n${them} ${GOI} rollback;`), d = doc(r), ra = loc(d, "khong_dat");
+    ok(`${dieu} · ${ten}${cach}`, d && d.ket_qua === "khong_dat" && ra.includes(dieu) && ra.every(m => m === dieu || phep.includes(m)) && loc(d, "khong_kiem_duoc").length === 0, d || r); } };
+const no = (dk, dat) => `update public.receivables set ${dat} where ${dk};`;
+hong("khoản nợ của đơn lệch 1 đồng", "A1", no("order_id = t.o(2) and source_kind = 'order' and voided_at is null", "goods_amount = goods_amount + 1"));
+hong("thu thêm của khoản nợ lệch 1 đồng", "A1", no("order_id = t.o(2) and source_kind = 'order' and voided_at is null", "surcharge_amount = surcharge_amount + 1"));
+hong("đơn đã giao mất khoản nợ", "A1", "delete from public.receivables where order_id = t.o(2) and source_kind = 'order' and voided_at is null;");
+hong("đơn đã giao có hai khoản nợ", "A1", "drop index public.receivables_order_live; insert into public.receivables (customer_id, source_kind, order_id, goods_amount, surcharge_amount, arisen_on, due_on) select customer_id, 'order', order_id, goods_amount, surcharge_amount, arisen_on, due_on from public.receivables where order_id = t.o(2) and source_kind = 'order' and voided_at is null;");
+hong("đơn chưa giao mà có khoản nợ", "A1", "update public.orders set status = 'confirmed' where id = t.o(2);", ["LAI"]);
+hong("cước đã bỏ mà còn khoản nợ", "A1", "update public.return_shippings set voided_at = now(), void_reason = 'giả' where adjustment_id = t.x(11);");
+hong("cước lệch 1 đồng so với khoản nợ", "A1", "update public.return_shippings set amount = amount + 1 where adjustment_id = t.x(11);");
+hong("hàng hỏng khách chịu mất khoản nợ", "A1", "delete from public.receivables where returned_goods_id = t.x(31);");
+hong("hàng hỏng ghi thẳng lệch 1 đồng", "A1", no("returned_goods_id = t.x(31)", "goods_amount = goods_amount + 1"));
+hong("đơn đã hủy: khoản hàng hỏng chuyển sang lệch 1 đồng", "A1", no("returned_goods_id = t.x(43)", "goods_amount = goods_amount + 1"));
+hong("tiền của lần trả hàng lệch 1 đồng", "A1", "update public.order_adjustments set goods_change = goods_change + 1 where id = t.x(11);", ["A8"]);
+hong("tiền ghi thêm lệch 1 đồng", "A1", "update public.order_adjustments set goods_change = goods_change + 1 where id = t.x(15);", ["A8"]);
+hong("phần khách chịu tính lại lệch 1 đồng", "A1", "update public.order_adjustments set goods_change = goods_change + 1 where id = (select charge_adjustment_id from public.returned_goods where id = t.x(12));", ["A8"]);
+hong("khoản nợ ghi sang khách khác", "A1", no("order_id = t.o(2) and source_kind = 'order' and voided_at is null", "customer_id = t.k(2)"), ["A2"]);
+const view = (ten, tu, den) => `do $v$ declare s text := pg_get_viewdef('public.${ten}'::regclass); begin if position($a$${tu}$a$ in s) = 0 then raise exception 'không thấy đoạn cần sửa trong view'; end if; execute 'create or replace view public.${ten} with (security_invoker = true) as ' || replace(s, $a$${tu}$a$, $b$${den}$b$); end $v$;`;
+hong("view công nợ app đọc bỏ sót điều chỉnh", "A1", view("receivable_balances", "adj.status = 'approved'::text", "adj.status = 'rejected'::text"));
+hong("view công nợ app đọc bỏ sót phân bổ hoàn ngược", "A1", view("receivable_balances", "pa.receivable_id = r.id", "pa.receivable_id = r.id AND pa.release_id IS NULL"));
+
+const PB = "(select max(id) from public.payment_allocations where release_id is null and payment_id = t.x(20))";
+hong("khoản thu nhỏ hơn số đã trừ nợ", "A2", "update public.payments set amount = 1000 where id = t.x(20);");
+hong("khoản đã trừ nợ mà chưa xác nhận", "A2", "update public.payments set status = 'pending' where id = t.x(20);");
+hong("mất một dòng phân bổ của cọc", "A2", "delete from public.payment_allocations where payment_id = t.x(60);");
+hong("trừ quá số phải thu của khoản nợ", "A2", "update public.payment_allocations set goods_part = goods_part + 1 where receivable_id = (select id from public.receivables where req_id = t.x(1));");
+hong("tiền khách này trừ nợ khách kia", "A2", "update public.payments set customer_id = t.k(2) where id = t.x(20);");
+hong("mất dòng hoàn ngược của một lần giải phóng tiền", "A2", "insert into public.credit_releases (customer_id, receivable_id, payment_id, goods_part, surcharge_part, to_deposit, source, reason) select customer_id, receivable_id, payment_id, 1, 0, false, 'damage', 'giả' from public.payment_allocations join public.payments p on p.id = payment_id where p.id = t.x(20) limit 1;");
+hong("dòng hoàn ngược ghi khác số giải phóng", "A2", "update public.payment_allocations set goods_part = goods_part - 1 where release_id is not null;");
+hong("khoản nợ đã bỏ còn giữ tiền", "A2", `insert into public.payment_allocations (payment_id, receivable_id, goods_part, surcharge_part) select t.x(63), id, 1, 0 from public.receivables where returned_goods_id = t.x(42);`);
+hong("trừ cọc ghi khác số đã trừ vào nợ", "A2", "update public.deposit_uses set amount = amount - 1 where id = t.x(61);");
+hong("hoàn cọc quá số cọc còn", "A2", "update public.refunds set amount = 200000 where id = t.x(62);");
+hong("hoàn trả trước quá số khách có", "A2", "update public.refunds set amount = 99000000 where id = t.x(65);");
+hong("view trả trước app đọc quên trừ tiền đã hoàn", "A2", view("customer_credits", "rf.kind = 'credit'::text", "rf.kind = 'khong'::text"));
+hong("view tiền cọc app đọc quên trừ tiền đã hoàn", "A2", view("deposits_held", "rf.payment_id = py.id", "rf.payment_id = py.customer_id"));
+
+hong("bớt quá số đã giao", "A4", "update public.order_adjustments set qty_change = -9 where kind = 'short';", ["A1"]);
+hong("tiền hàng của dòng âm", "A4", "update public.order_adjustments set goods_change = -900000 where kind = 'price_change';", ["A1", "A2", "A8"]);
+
+hong("hàng về quá số của lần trả", "A5", "update public.returned_goods set qty = 0.9 where id = t.x(14);");
+hong("hàng về quá số của lần giao đã đưa về", "A5", "update public.returned_goods set qty = 5.5 where id = t.x(31);", ["A1"]);
+hong("hàng về quá số của đơn giao không thành", "A5", "update public.returned_goods set qty = 2.5 where id = t.x(50);", ["A1"]);
+hong("nhiều nguồn cộng lại quá số đã giao", "A5", `insert into public.returned_goods (order_id, customer_id, order_line_id, sku, unit, qty, condition) values (t.o(3), t.k(1), t.l(4), 'T-2', 'kg', 3, 'resell');
+  insert into public.audit_log (table_name, row_key, action, new_data) select 'returned_goods', id::text, 'insert', to_jsonb(g) from public.returned_goods g where order_line_id = t.l(4) and qty = 3;`);
+hong("trả ở đơn giá chưa từng giao", "A5", "update public.order_adjustments set unit_price = 99999 where id = t.x(11);");
+
+hong("tiền của dòng hàng lệch 1 đồng", "A8", "update public.order_lines set line_amount = line_amount + 1 where id = t.l(3);");
+hong("tiền hàng của đơn lệch 1 đồng", "A8", "update public.orders set goods_total = goods_total + 1 where id = t.o(5);");
+hong("thu thêm của đơn lệch 1 đồng", "A8", "update public.orders set surcharge_total = surcharge_total + 1 where id = t.o(2);");
+hong("thu thêm của điều chỉnh lệch 1 đồng", "A8", "update public.order_adjustments set surcharge_change = surcharge_change + 1 where id = t.x(11);");
+hong("một cột tiền đổi sang số thập phân", "A8", "alter table public.order_expenses alter column amount type numeric;");
+
+hong("mất ràng buộc duy nhất của mã lần ghi", "A11", "alter table public.payments drop constraint payments_req_id_key;");
+hong("hai khoản thu cùng một mã lần ghi", "A11", "alter table public.payments drop constraint payments_req_id_key; create unique index payments_req_id_key on public.payments (req_id, id); update public.payments set req_id = t.x(64) where id = t.x(66);");
+hong("chốt mã lần ghi bị tắt", "A11", "alter table public.refunds disable trigger a0_req_id_first;");
+hong("hai lần ghi giống nhau trong 30 phút, không ai xác nhận", "A11", "update public.payments set dup_ok = false where id = t.x(66);");
+
+const DK = "req_id = t.x(1)", DB = "req_id = t.x(2)";
+hong("thiếu ghi chú bằng chứng", "A12", no(DK, "evidence_note = '  '"));
+hong("thiếu nguồn bằng chứng", "A12", no(DK, "evidence_source = null"));
+hong("hạn trả trước ngày phát sinh", "A12", no(DK, "due_on = arisen_on - 1"));
+hong("ngày phát sinh sau ngày ghi", "A12", no(DK, "arisen_on = '2099-01-01', due_on = '2099-01-02'"));
+hong("số tiền bằng 0", "A12", no(DB, "goods_amount = 0"));
+hong("có thu thêm", "A12", no(DB, "surcharge_amount = 1"));
+hong("ghi thẳng vào bảng, không qua hàm", "A12", no(DK, "req_id = null"));
+hong("bỏ khoản không có lý do", "A12", no(DB, "void_reason = null"));
+hong("bỏ khoản đã có tiền trừ vào", "A12", no(DK, "voided_at = now(), void_reason = 'giả'"), ["A2"]);
+
+console.log("== Codex soát 222c56e..041c01e: từng ca đã báo đạt nhầm hoặc báo nhầm");
+hong("1. khoản hàng hỏng đánh dấu bỏ, dòng hàng hỏng còn", "A1", no("returned_goods_id = t.x(43)", "voided_at = now()"), ["A2"]);
+hong("2. khoản hàng hỏng ghi trước đổi sang giá, tỉ lệ của lần giao sau", "A1", no("returned_goods_id = t.x(31)", "goods_amount = 380000, surcharge_amount = 38000"));
+hong("3. khoản cước đổi cả khách lẫn đơn", "A1", no("source_kind = 'fee' and shipping_id = (select id from public.return_shippings where adjustment_id = t.x(11))", "customer_id = t.k(2), order_id = t.o(5)"), ["A2"]);
+hong("4. phân bổ tiền thường bị giảm", "A2", `update public.payment_allocations set goods_part = goods_part - 1000 where id = ${PB};`, [], true);
+hong("5. nợ đầu kỳ đổi số tiền", "A12", no(DK, "goods_amount = 1500003"), [], true);
+const chi3 = (d1, d2, d3, phut = 20) => [d1, d2, d3].map((d, i) => `insert into public.order_expenses (id, order_id, kind, amount, req_id, dup_ok, created_at) values (t.x(${200 + i}), t.o(1), 'foam', 7000, t.x(${210 + i}), ${d}, now() - interval '${(2 - i) * phut} minutes');`
+  + ` insert into public.audit_log (table_name, row_key, action, new_data) select 'order_expenses', id::text, 'insert', to_jsonb(e) from public.order_expenses e where id = t.x(${200 + i});`).join("\n");
+const dung = (ten, sql) => { const r = psql(`begin; ${sql}\n${GOI} rollback;`), d = doc(r); ok(`Không báo nhầm · ${ten}`, d && d.ket_qua === "dat", d || r); };
+hong("6. ba chi phí giống nhau cách 20 phút, xác nhận không/có/không", "A11", chi3(false, true, false), [], true);
+dung("6. ba chi phí giống nhau cách 20 phút, xác nhận không/có/có", `${TAT} ${chi3(false, true, true)}`);
+dung("6. ba chi phí giống nhau cách 40 phút, không cần xác nhận", `${TAT} ${chi3(false, false, false, 40)}`);
+dung("6. lần có xác nhận bắt đầu trước nhưng ghi xong sau (chờ khóa): lần không xác nhận ghi trước nó là đúng", `${TAT} ${chi3(false, false, false, 40).split("\n")[2]}
+  insert into public.order_expenses (id, order_id, kind, amount, req_id, dup_ok, created_at) values (t.x(203), t.o(1), 'foam', 7000, t.x(213), true, now() - interval '1 second');
+  insert into public.audit_log (table_name, row_key, action, new_data) select 'order_expenses', id::text, 'insert', to_jsonb(e) from public.order_expenses e where id = t.x(203);`);
+hong("7. hàng về quá số của đúng lần giao (5), dù từng gõ 10", "A5", "update public.returned_goods set qty = 7 where id = t.x(81);");
+dung("7. hàng về bằng đúng số của lần giao trước, nhiều hơn số giao lại", `${TAT} update public.returned_goods set qty = 5 where id = t.x(81); select t.gia_nhat_ky();`);
+hong("8. tiền của dòng âm giữa hai lần đổi giá, cuối cùng dương", "A4", `insert into public.order_adjustments (order_line_id, sku, kind, qty_change, unit_price, goods_change, surcharge_change, reason, status, approved_at, created_at) values
+  (t.l(3), 'T-1', 'price_change', 0, 95000, -400000, -40000, 'giả', 'approved', now() + interval '1 minute', now()), (t.l(3), 'T-1', 'price_change', 0, 95000, 400000, 40000, 'giả', 'approved', now() + interval '2 minutes', now());
+  select t.gia_nhat_ky();`);
+hong("8. thu thêm của hai điều chỉnh lệch bù nhau", "A8", "update public.order_adjustments set surcharge_change = surcharge_change + case when id = t.x(10) then 100 else -100 end where id in (t.x(10), t.x(11));");
+const CHU = "select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', true); set local role authenticated;";
+const HUY = "select public.hh86_ghi_huy_giao(t.x(94), t.o(9), 'cancel_order', 'Hủy (giả)', 'other', 'failed_delivery', 'approved', null);", BO = "update public.returned_goods set void_reason = 'Ghi nhầm (giả)' where id = t.x(91);";
+dung("9. bỏ dòng hàng hỏng rồi hủy đơn, cùng giao dịch", `${CHU} ${BO} ${HUY} reset role;`);
+dung("9. hủy đơn rồi bỏ dòng hàng hỏng, cùng giao dịch", `${CHU} ${HUY} ${BO} reset role;`);
+hong("tiền của một lần đổi giá bị sửa sau khi ghi", "A1", "update public.order_adjustments set goods_change = goods_change - 1000, surcharge_change = surcharge_change - 45 where kind = 'price_change' and id = (select id from public.order_adjustments where kind = 'price_change' order by approved_at desc limit 1);", ["A2", "A8"], true);
+hong("tiền hoàn khách bị sửa sau khi ghi", "A2", "update public.refunds set amount = amount - 1000 where id = t.x(65);", [], true);
+
+console.log("== Số gốc của lãi tháng (180d48c báo đạt nhầm)");
+hong("sửa giá vốn một dòng đơn", "LAI", "update public.order_line_costs set unit_cost = unit_cost - 1000 where id = (select max(id) from public.order_line_costs);", [], true);
+hong("xóa một lần ghi giá vốn", "LAI", "delete from public.order_line_costs where id = (select max(id) from public.order_line_costs where adjustment_id is null);", [], true);
+hong("sửa chi phí đơn", "LAI", "update public.order_expenses set amount = 1 where id = t.x(68);", [], true);
+hong("xóa chi phí đơn", "LAI", "delete from public.order_expenses where id = t.x(68);", [], true);
+hong("lùi ngày giao 40 ngày", "LAI", "update public.orders set delivery_on = delivery_on - 40 where id = t.o(1);");
+hong("sửa cước HH86 chịu của đơn đã giao", "LAI", "update public.orders set shipping_cost = 0 where id = t.o(10);", [], true);
+hong("sửa chi phí tháng", "LAI", "update public.monthly_expenses set amount = 1 where id = t.x(110);", [], true);
+hong("sửa số đã chốt tháng", "LAI", "update public.month_closes set net = 5 where action = 'close';", [], true);
+hong("sửa giá vốn hàng hoàn hỏng", "LAI", "update public.returned_goods set unit_cost = 1 where id = t.x(101);", [], true);
+hong("sửa giá vốn sản phẩm", "LAI", "update public.product_costs set cost = 1 where sku = 'T-1';", [], true);
+hong("đổi dấu Lương của loại chi phí", "LAI", "update public.expense_categories set is_salary = false where name = 'Loại giả';", [], true);
+hong("dời ngày duyệt đưa về sang tháng khác", "LAI", "update public.delivery_reversals set decided_at = decided_at - interval '40 days' where id = t.x(30);", [], true);
+
+console.log("== Sửa có nhật ký nhưng trái luật của bảng; thiếu nhật ký");
+const trai = (ten, dieu, sql) => { const r = psql(`begin; ${sql}\n${GOI} rollback;`), d = doc(r); ok(`${dieu} · ${ten}`, d && loc(d, "khong_dat").includes(dieu), d || r); };
+trai("tắt chốt rồi sửa số tiền khoản thu, nhật ký có ghi", "A2", "alter table public.payments disable trigger c_guard; update public.payments set amount = amount + 1 where id = t.x(20);");
+trai("tắt chốt rồi đổi khoản đã xác nhận về chờ rồi xác nhận lại", "A2", "alter table public.payments disable trigger c_guard; alter table public.payments disable trigger y_after; update public.payments set status = 'pending' where id = t.x(20); update public.payments set status = 'confirmed' where id = t.x(20);");
+trai("tắt chốt rồi bỏ dấu bỏ của khoản nợ", "A1", "alter table public.receivables disable trigger c_guard; update public.receivables set voided_at = null where returned_goods_id = t.x(42);");
+trai("sửa ngầm hạn trả rồi app sửa tiếp: nhật ký không nối nhau", "A1", `${TAT} ${no("returned_goods_id = t.x(31)", "due_on = due_on + 9")} set local session_replication_role = origin; ${no("returned_goods_id = t.x(31)", "due_on = due_on + 1")}`);
+dung("chủ sửa hạn trả, ghi chú qua app", `${CHU} ${no("returned_goods_id = t.x(31)", "due_on = due_on + 1")} ${no("returned_goods_id = t.x(31)", "note = 'Giả'")} reset role;`);
+const tat = b => `alter table public.${b} disable trigger c_guard;`;
+trai("tắt chốt rồi sửa giá vốn đã ghi", "LAI", `${tat("order_line_costs")} update public.order_line_costs set unit_cost = 1 where id = (select max(id) from public.order_line_costs);`);
+trai("tắt chốt rồi sửa chi phí đơn", "LAI", `${tat("order_expenses")} update public.order_expenses set amount = 1 where id = t.x(68);`);
+trai("tắt chốt rồi sửa số lượng dòng của đơn đã giao", "LAI", `${tat("order_lines")} update public.order_lines set qty_ordered = 9 where id = t.l(10);`);
+trai("tắt chốt rồi sửa dòng đang chờ của đơn đã hủy", "LAI", `${tat("order_lines")} update public.order_lines set qty_ordered = 9 where id = t.l(5);`);
+trai("tắt chốt rồi đổi ngày giao đơn đã giao", "LAI", `${tat("orders")} update public.orders set delivery_on = delivery_on - 40 where id = t.o(10);`);
+trai("tắt chốt rồi đưa đơn đã giao về chưa giao, không qua Hủy việc giao", "LAI", `${tat("orders")} update public.orders set status = 'confirmed' where id = t.o(10);`);
+trai("tắt chốt rồi đổi giờ giao", "LAI", `${tat("orders")} update public.orders set delivered_at = delivered_at - interval '40 days' where id = t.o(10);`);
+trai("tắt chốt rồi đổi dấu Lương khi đã có khoản chi", "LAI", `${tat("expense_categories")} update public.expense_categories set is_salary = false where name = 'Loại giả';`);
+trai("tắt chốt rồi người dùng sửa giá vốn sản phẩm cũ", "LAI", `${tat("product_costs")} ${CHU} update public.product_costs set cost = 1 where sku = 'T-1'; reset role;`);
+dung("quản trị cơ sở dữ liệu sửa giá vốn sản phẩm (chốt cho phép)", "update public.product_costs set cost = cost + 1 where sku = 'T-1';");
+dung("chủ sửa cước, bỏ duyệt lãi, ghi chú của đơn đã giao; đổi tên, ẩn loại chi phí; ghi giá vốn mới", `${CHU} update public.orders set shipping_cost = 30000, note = 'Giả' where id = t.o(10); update public.orders set profit_approved_at = null where id = t.o(10);
+  update public.expense_categories set name = 'Tên mới (giả)', is_active = false where name = 'Loại giả'; insert into public.order_line_costs (order_line_id, unit_cost, note) values (t.l(10), 50000, 'Giả'); reset role;`);
+dung("đơn chưa giao: đổi số lượng, giá, ngày giao, cước, bỏ dòng, rồi giao, đưa về, giao lại", `${CHU} insert into public.orders (id, customer_id, shipping_payer) values (t.o(12), t.k(1), 'shop');
+  insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values (t.l(12), t.o(12), 'T-1', 4, 100000, 'manual'), (t.l(13), t.o(12), 'T-2', 4, 100000, 'manual');
+  update public.order_lines set qty_ordered = 5, unit_price = 1000 where id = t.l(12); update public.order_lines set removed_at = now() where id = t.l(13); update public.orders set delivery_on = '2026-01-05', shipping_cost = 5 where id = t.o(12);
+  update public.orders set status = 'delivered' where id = t.o(12); select public.hh86_ghi_huy_giao(t.x(120), t.o(12), 'undo_delivery', 'g', 'other', null, 'approved', null);
+  update public.order_lines set qty_ordered = 6 where id = t.l(12); update public.orders set status = 'delivered' where id = t.o(12); reset role;`);
+dung("sửa cước đơn trong lúc yêu cầu đưa về còn chờ, rồi duyệt (máy chủ chụp lại cước cũ)", `${CHU} insert into public.orders (id, customer_id, shipping_payer, shipping_cost) values (t.o(13), t.k(1), 'shop', 20000);
+  insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values (t.l(14), t.o(13), 'T-1', 4, 100000, 'manual'); update public.orders set status = 'delivered' where id = t.o(13);
+  select public.hh86_ghi_huy_giao(t.x(121), t.o(13), 'undo_delivery', 'g', 'other', null, 'pending', null);
+  update public.orders set shipping_cost = 31000 where id = t.o(13); update public.delivery_reversals set status = 'approved' where id = t.x(121); reset role;`);
+dung("nhật ký ghi ở múi giờ khác", `set local timezone = 'Asia/Ho_Chi_Minh'; ${CHU} ${no("returned_goods_id = t.x(31)", "due_on = due_on + 1")} reset role; set local timezone = 'UTC'; ${CHU} ${no("returned_goods_id = t.x(31)", "due_on = due_on + 1")} reset role;`);
+dung("thêm cột mới có giá trị mặc định sau này", "alter table public.payments add column cot_moi int not null default 7;");
+const thieu = (ten, dk, mat) => { const r = psql(`begin; ${TAT} delete from public.audit_log where ${dk}; ${GOI} rollback;`), d = doc(r);
+  ok(`Thiếu nhật ký · ${ten}: không kiểm được, không báo đạt, không báo sai`, d && d.ket_qua === "khong_kiem_duoc" && giong(loc(d, "khong_kiem_duoc"), mat) && loc(d, "khong_dat").length === 0, d || r); };
+thieu("khoản nợ", "table_name = 'receivables' and row_key = (select id::text from public.receivables where returned_goods_id = t.x(31))", ["A1"]);
+thieu("nợ đầu kỳ", "table_name = 'receivables' and row_key = (select id::text from public.receivables where req_id = t.x(1))", ["A12"]);
+thieu("phân bổ", "table_name = 'payment_allocations'", ["A2"]);
+thieu("cước chiều về", "table_name = 'return_shippings'", ["A1"]);
+const LAI = ["LAI"];
+for (const [ten, b] of [["giá vốn dòng đơn", "order_line_costs"], ["chi phí tháng", "monthly_expenses"], ["chốt tháng", "month_closes"], ["giá vốn sản phẩm", "product_costs"], ["loại chi phí", "expense_categories"], ["điều chỉnh", "order_adjustments"]])
+  thieu(ten, `table_name = '${b}'`, b === "monthly_expenses" ? ["A11", "LAI"] : b === "order_adjustments" ? ["A1", "LAI"] : LAI);
+thieu("đơn", "table_name = 'orders' and row_key = t.o(10)::text", LAI);
+thieu("khoản thu", "table_name = 'payments'", ["A2", "A11"]);
+thieu("chi phí đơn", "table_name = 'order_expenses'", ["A11", "LAI"]);
+thieu("giá cũ của dòng hàng", "table_name = 'order_lines' and row_key = t.l(3)::text", ["A1", "A5", "LAI"]);
+thieu("lần đưa về", "table_name = 'delivery_reversals'", ["A5", "LAI"]);
+
+console.log("== Codex soát 041c01e..0bd9255");
+// Đơn 20: hai dòng 100.000, chiết khấu 150.000, giảm dòng đầu còn 20.000 (chiết khấu tạm lớn hơn tiền hàng), qua đúng đường app ghi.
+const DON20 = `insert into public.orders (id, customer_id, discount_total) values (t.o(20), t.k(1), 150000);
+  insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values (t.l(20), t.o(20), 'T-1', 1, 100000, 'manual'), (t.l(21), t.o(20), 'T-2', 1, 100000, 'manual');`;
+const BOT20 = "update public.order_lines set unit_price = 20000 where id = t.l(20);";
+dung("6. đơn nháp đang sửa dở, chiết khấu tạm lớn hơn tiền hàng", `${CHU} ${DON20} ${BOT20} reset role;`);
+dung("6. đơn nháp mới có dòng đầu, chiết khấu của cả đơn", `${CHU} insert into public.orders (id, customer_id, discount_total) values (t.o(20), t.k(1), 150000);
+  insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values (t.l(20), t.o(20), 'T-1', 1, 100000, 'manual'); reset role;`);
+{ const r = psql(`begin; ${CHU} ${DON20} update public.orders set status = 'confirmed' where id = t.o(20); ${BOT20} rollback;`);
+  ok("6. đơn đã xác nhận: máy chủ vốn chặn chiết khấu lớn hơn tiền hàng", !r.ok && /HH86_DISCOUNT_TOO_BIG/.test(r.err), r); }
+for (const [ten, tt] of [["xác nhận", "confirmed"], ["giao", "delivered"]])
+  trai(`6. đơn đã ${ten} mà chiết khấu lớn hơn tiền hàng`, "A4", `${CHU} ${DON20} update public.orders set status = '${tt}' where id = t.o(20); reset role; ${TAT} ${BOT20}`);
+
+const TTHU = (n, k, tien) => `insert into public.payments (id, customer_id, amount, method, status) values (t.x(${n}), t.k(${k}), ${tien}, 'cash', 'confirmed');`;
+const DON22 = `insert into public.orders (id, customer_id) values (t.o(22), t.k(3)); insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values (t.l(22), t.o(22), 'T-1', 2, 100000, 'manual');
+  update public.orders set status = 'delivered' where id = t.o(22);`;
+const KHACH3 = "insert into public.customers (id, code, name, group_code, owner_id, status, surcharge_bp) values (t.k(3), 'K3', 'Khách giả 3', 't_rest', '00000000-0000-0000-0000-00000000000a', 'active', 300);";
+const CHUA_TRU = "alter table public.payments disable trigger y_after;";
+trai("2. khoản thu đã xác nhận mà bước tự trừ nợ không chạy: khách còn nợ lại có trả trước", "A2", `${KHACH3} ${CHUA_TRU} ${CHU} ${DON22} ${TTHU(220, 3, 150000)} reset role;`);
+trai("2. khoản chờ xác nhận, lúc xác nhận bước tự trừ nợ không chạy", "A2", `${KHACH3} ${CHUA_TRU} ${CHU} ${DON22} reset role; insert into public.payments (id, customer_id, amount, method, status) values (t.x(221), t.k(3), 90000, 'cash', 'pending'); update public.payments set status = 'confirmed' where id = t.x(221);`);
+trai("2. nợ mới phát sinh mà trả trước có sẵn không được trừ", "A2", `${KHACH3} alter table public.receivables disable trigger y_after; ${CHU} ${TTHU(222, 3, 150000)} ${DON22} reset role;`);
+dung("2. khách chưa nợ gì, trả trước", `${KHACH3} ${CHU} ${TTHU(223, 3, 150000)} reset role;`);
+dung("2. trả trước rồi mới có nợ, trả thêm dư nợ", `${KHACH3} ${CHU} ${TTHU(224, 3, 50000)} ${DON22} ${TTHU(225, 3, 400000)} reset role;`);
+dung("2. trả trước đang chờ hoàn hết, rồi mới có nợ: tiền chờ hoàn được giữ lại", `${KHACH3} ${CHU} ${TTHU(226, 3, 50000)} reset role; insert into public.refunds (id, customer_id, kind, amount, method, reason, status) values (t.x(227), t.k(3), 'credit', 50000, 'cash', 'Chờ (giả)', 'pending'); ${CHU} ${DON22} reset role;`);
+dung("2. như trên rồi từ chối hoàn: tiền quay lại trừ nợ", `${KHACH3} ${CHU} ${TTHU(226, 3, 50000)} reset role; insert into public.refunds (id, customer_id, kind, amount, method, reason, status) values (t.x(227), t.k(3), 'credit', 50000, 'cash', 'Chờ (giả)', 'pending'); ${CHU} ${DON22}
+  update public.refunds set status = 'rejected', decision_note = 'Giả' where id = t.x(227); reset role;`);
+dung("2. khách còn nợ, có tiền cọc đang giữ: cọc không tự trừ", `${KHACH3} ${CHU} ${DON22} insert into public.payments (id, customer_id, amount, method, status, is_deposit) values (t.x(228), t.k(3), 80000, 'cash', 'confirmed', true); reset role;`);
+
+const KHONG_CHIU = "alter table public.returned_goods disable trigger c_guard;";
+const hh = (n, lan, dong, sl, noi) => `insert into public.returned_goods (id, order_id, customer_id, order_line_id, adjustment_id, sku, unit, qty, condition, payer, charge_adjustment_id) values (t.x(${n}), t.o(10), t.k(1), t.l(${dong}), t.x(${lan}), 'T-1', 'kg', ${sl}, 'discard', 'customer', ${noi});`;
+const TRA2 = `${CHU} select public.hh86_ghi_tra_hang(t.x(250), t.l(10), 0.4, 'Lý do giả', 'other', 'approved', null); reset role;`;
+trai("5. hàng hỏng khách chịu qua lần trả, thiếu dòng khách chịu", "A1", `${TRA2} ${KHONG_CHIU} ${hh(251, 250, 10, 0.4, "null")}`);
+hong("5. mất nối tới dòng khách chịu, dòng khách chịu còn", "A1", "update public.returned_goods set charge_adjustment_id = null where id = t.x(12);");
+hong("5. hai dòng hàng hỏng của một lần trả: một dòng mất nối", "A1", "update public.returned_goods set charge_adjustment_id = null where id = t.x(92);");
+hong("5. nối tới dòng điều chỉnh không phải khách chịu", "A1", "update public.returned_goods set charge_adjustment_id = adjustment_id where id = t.x(91);");
+hong("5. dòng đã bỏ mà mất nối", "A1", "update public.returned_goods set charge_adjustment_id = null where id = t.x(13);");
+dung("5. hàng hỏng khách chịu, HH86 chịu, bán lại được, bỏ dòng khách chịu, đều qua đúng đường", `${TRA2} ${CHU} insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition, payer) values (t.x(252), t.o(10), t.l(10), t.x(250), 0.1, 'discard', 'customer'), (t.x(253), t.o(10), t.l(10), t.x(250), 0.1, 'discard', 'shop'), (t.x(254), t.o(10), t.l(10), t.x(250), 0.1, 'discard', 'customer');
+  insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition) values (t.x(255), t.o(10), t.l(10), t.x(250), 0.1, 'resell'); update public.returned_goods set void_reason = 'Ghi nhầm (giả)' where id = t.x(254); reset role;`);
+
+const DOI_GIA = `insert into public.order_adjustments (id, order_line_id, kind, goods_change, reason, status) values (t.x(230), t.l(10), 'price_change', -30000, 'Đổi giá (giả)', 'pending');`, DUYET = "update public.order_adjustments set status = 'approved' where id = t.x(230);";
+const SUA_CHO = "alter table public.order_adjustments disable trigger c_guard; update public.order_adjustments set goods_change = -5000 where id = t.x(230); alter table public.order_adjustments enable trigger c_guard;";
+trai("1. đổi giá đang chờ duyệt bị sửa số tiền, rồi duyệt", "A1", `${DOI_GIA} ${SUA_CHO} ${CHU} ${DUYET} reset role;`);
+trai("1. sửa số tiền ngay trong lần duyệt", "A1", `${DOI_GIA} alter table public.order_adjustments disable trigger c_guard; update public.order_adjustments set goods_change = -5000, status = 'approved', approved_at = now() where id = t.x(230);`);
+trai("1. đổi giá đang chờ duyệt bị sửa số tiền, chưa duyệt", "A1", `${DOI_GIA} ${SUA_CHO}`);
+dung("1. đổi giá chờ duyệt rồi duyệt, trong lúc chờ đơn có trả hàng (thu thêm tính lại)", `${DOI_GIA} ${CHU} select public.hh86_ghi_tra_hang(t.x(231), t.l(10), 0.3, 'Lý do giả', 'other', 'approved', null); ${DUYET} reset role;`);
+dung("1. trả hàng, ghi thêm, đổi giá tăng cùng chờ duyệt rồi duyệt lần lượt", `insert into public.order_adjustments (id, order_line_id, kind, goods_change, reason, status) values (t.x(230), t.l(10), 'price_change', 30000, 'Đổi giá (giả)', 'pending');
+  insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values (t.x(232), t.l(10), 'return', 'T-1', 100000, -0.3, 'Trả (giả)', 'pending'), (t.x(233), t.l(10), 'entry_fix', 'T-1', 100000, 0.7, 'Ghi thêm (giả)', 'pending');
+  ${CHU} update public.order_adjustments set status = 'approved' where id = t.x(232); ${DUYET} update public.order_adjustments set status = 'approved' where id = t.x(233); reset role;`);
+dung("1. đổi giá chờ duyệt rồi từ chối", `${DOI_GIA} ${CHU} update public.order_adjustments set status = 'rejected' where id = t.x(230); reset role;`);
+
+const GV = "(select id from public.order_line_costs where adjustment_id is not null)";
+trai("3. giá vốn của điều chỉnh ghi vào dòng của đơn khác", "LAI", "insert into public.order_line_costs (order_line_id, sku, unit_cost, source, kind, adjustment_id) select t.l(1), sku, 1, 'owner', 'adjustment', adjustment_id from public.order_line_costs where adjustment_id is not null;");
+hong("3. giá vốn của điều chỉnh bị chuyển sang dòng của đơn khác", "LAI", `update public.order_line_costs set order_line_id = t.l(1) where id = ${GV};`);
+hong("3. giá vốn của điều chỉnh ghi sai sản phẩm", "LAI", `update public.order_line_costs set sku = 'T-1' where id = ${GV};`);
+hong("3. giá vốn gắn vào điều chỉnh không thêm hàng", "LAI", `update public.order_line_costs c set adjustment_id = a.id, order_line_id = a.order_line_id, sku = a.sku from public.order_adjustments a where a.id = t.x(100) and c.id = ${GV};`);
+dung("3. giao nhầm sang sản phẩm khác còn chờ duyệt (đã có giá vốn), và đã duyệt", `insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values (t.x(234), t.l(1), 'wrong_item', 'T-2', 95000, 0.2, 'Giao nhầm (giả)', 'pending');
+  ${CHU} insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values (t.x(235), t.l(3), 'wrong_item', 'T-2', 95000, 0.2, 'Giao nhầm (giả)', 'approved'); reset role;`);
+
+const CP = (n, loai, tien) => `insert into public.order_expenses (id, order_id, kind, amount, note, dup_ok) values (t.x(${n}), t.o(5), '${loai}', ${tien}, 'Giả', true);`;
+const CT = (n, tien, thang = "0 month") => `insert into public.monthly_expenses (id, month, category_id, amount, note, dup_ok) select t.x(${n}), (date_trunc('month', private.vn_today()) - interval '${thang}')::date, id, ${tien}, 'Giả', true from public.expense_categories where name = 'Loại giả';`;
+trai("4. tổng chi phí một loại của đơn bị âm", "LAI", `${tat("order_expenses")} ${CP(240, "ice", -15001)}`);
+trai("4. loại này âm, loại khác của cùng đơn dương nhiều hơn", "LAI", `${tat("order_expenses")} ${CP(241, "bag", 900000)} ${CP(242, "foam", -1)}`);
+trai("4. tổng chi phí tháng của một loại bị âm", "LAI", `${tat("monthly_expenses")} ${CT(243, -3000001)}`);
+dung("4. bớt chi phí đơn, chi phí tháng về đúng 0", `${CHU} ${CP(244, "ice", -15000)} ${CT(245, -3000000)} reset role;`);
+dung("4. bớt một phần rồi ghi thêm", `${CHU} ${CP(246, "ice", -9000)} ${CP(247, "ice", 4000)} ${CT(248, -1000000)} ${CT(249, 500000)} reset role;`);
+
+// Xóa dòng rồi tạo lại cùng id qua đường ghi thường: chỉ tắt chốt cấm xóa, nhật ký vẫn ghi đủ hai lần tạo.
+const taoLai = (b, dk, sua) => `alter table public.${b} disable trigger a_block_delete; create temp table cu on commit drop as select * from public.${b} where ${dk}; delete from public.${b} where ${dk}; ${sua || ""} insert into public.${b} overriding system value select * from cu;`;
+trai("7. giá vốn bị xóa rồi tạo lại cùng id, số khác", "LAI", taoLai("order_line_costs", "id = (select max(id) from public.order_line_costs where adjustment_id is null)", "update cu set unit_cost = 1;"));
+trai("7. giá vốn bị xóa rồi tạo lại cùng id, số giữ nguyên", "LAI", taoLai("order_line_costs", "id = (select max(id) from public.order_line_costs where adjustment_id is null)"));
+trai("7. chi phí đơn bị xóa rồi tạo lại cùng id", "LAI", taoLai("order_expenses", "id = t.x(68)", "update cu set amount = 1, req_id = null;"));
+trai("7. khoản hoàn bị xóa rồi tạo lại cùng id", "A2", `${TAT} delete from public.refunds where id = t.x(70); set local session_replication_role = origin; insert into public.refunds (id, customer_id, kind, amount, method, reason, status) values (t.x(70), t.k(2), 'credit', 6000, 'cash', 'Chờ (giả)', 'pending');`);
+
+console.log("== Tự phá từng cột của từng dòng: bốn bảng tiền và mọi bảng lãi tháng đọc");
+{ let tong = 0; const r = await Promise.all(["receivables", "payments", "payment_allocations", "return_shippings",
+    "orders", "order_lines", "order_line_costs", "order_adjustments", "order_expenses", "monthly_expenses", "month_closes", "product_costs", "expense_categories", "returned_goods", "delivery_reversals"].map(b => new Promise(xong => {
+    const c = spawn("sudo", ["-u", "postgres", "psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-h", PGH, "-p", PGPT, "-d", "goc", "-c", `select * from t.pha('${b}')`]); let out = "", err = "";
+    c.stdout.on("data", x => out += x); c.stderr.on("data", x => err += x); c.on("close", m => xong({ b, m, out: out.trim(), err })); })));
+  for (const { b, m, out, err } of r) { const d = out.split("\n").map(x => x.split("|")); ok(`${b}: chạy được`, m === 0 && d.length > 5 && d.some(x => +x[1] > 0), err);
+    for (const [cot, pha, lot] of d) { tong += +pha; if (+pha) ok(`${b}.${cot}: phá ${pha} dòng, đều bị báo không đạt`, lot === "0", { cot, pha, lot }); else console.log(`(không phá được vì ràng buộc của bảng: ${b}.${cot})`); } }
+  ok("Tổng số lần phá đủ nhiều", tong > 1500, tong); console.log(`(đã phá ${tong} chỗ)`); }
+
+console.log("== Cùng kho (gộp 24/12/2026): giao thẳng, trả NCC, chiết khấu, giao nhầm, Sửa ghi sai theo giá thực");
+const dem = (db, cau) => +psql(`select count(*) from ${cau}`, db).out;
+for (const [db, ten] of [["kho", "Dữ liệu đúng có kho, NCC, giao thẳng, đơn chiết khấu + giao nhầm"], ["cu", "Sửa ghi sai ghi theo cách cũ, sau đó mới áp giá thực và kho"]]) {
+  const d = doc(psql(GOI, db)); ok(`${ten}: đạt cả 8 điều, không báo nhầm`, d && d.ket_qua === "dat" && giong(loc(d, "dat"), MA), d); }
+ok("Dữ liệu kho có đủ loại dòng cần thử", ["sale", "sale_fix", "sale_return", "sale_undo", "direct_in", "direct_fix", "supplier_return", "borrow_in"].every(k => dem("kho", `public.stock_moves where kind = '${k}'`) > 0)
+  && ["payment", "lot_return", "lot_price", "item"].every(k => dem("kho", `public.supplier_moves where kind = '${k}'`) > 0));
+// Dữ liệu cũ phải thật sự khác công thức mới, không thì ca trên không chứng minh gì: chuyển kg giữa hai dòng, tiền thêm khác tiền bớt.
+ok("Dữ liệu cũ khác công thức mới", dem("cu", "(select 1 from public.order_adjustments where order_line_id in (t.l(23), t.l(24)) and abs(qty_change) = 1.1 having abs(sum(goods_change)) > 1000) x") === 1);
+{ // Sau khi máy chủ đã dùng công thức mới: ghi mới đúng thì đạt; một số theo công thức cũ ghi SAU đó là lỗi, dù nhật ký khớp.
+  const CHU = "select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', true); set local role authenticated;";
+  const them = `${CHU} insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values (t.x(300), t.l(23), 'entry_fix', 'T-1', 95001, 0.5, 'Giả', 'approved'); reset role;`;
+  const d1 = doc(psql(`begin; ${them} ${GOI} rollback;`, "cu")); ok("Số cũ rồi ghi thêm theo giá thực: đạt", d1 && d1.ket_qua === "dat", d1);
+  const d2 = doc(psql(`begin; ${them} ${CHU} insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status) values (t.x(301), t.l(23), 'entry_fix', 'T-1', 95001, 0.2, 'Giả', 'approved'); reset role;
+    ${TAT} update public.order_adjustments a set goods_change = round(0.2 * 95001) - round(round(0.2 * 95001) * private.line_discount(t.l(23)) / (select line_amount from public.order_lines where id = t.l(23))) where id = t.x(301); select t.gia_nhat_ky(); ${GOI} rollback;`, "cu"));
+  ok("Số theo công thức cũ ghi sau khi đã đổi quy tắc: A1 báo", d2 && d2.dieu.A1.ket_qua === "khong_dat", d2); }
+// Lệch 1 đồng ở TỪNG điều chỉnh có số lượng, nhật ký cũng bị sửa cho khớp: chỉ còn phép tính lại của A1 bắt.
+// Trừ đúng một ca không phân biệt được (ghi trong 20261225300000): dòng này là chỗ ĐẦU TIÊN hai công thức lệch nhau, bớt 1 đồng thì ra đúng số của công thức cũ.
+const boQua = (db, them, id) => db === "kho" && them === -1 && id === "f0000000-0000-0000-0000-000000000015";
+for (const db of ["kho", "cu"]) { const ids = psql("select id from public.order_adjustments where status = 'approved' and kind not in ('price_change') order by created_at, id", db).out.split("\n");
+  ok(`${db}: đủ điều chỉnh để phá`, ids.length >= (db === "kho" ? 25 : 15), ids.length);
+  for (const them of [1, -1, 1000]) { const lot = ids.filter(id => { const d = doc(psql(`begin; ${TAT} update public.order_adjustments set goods_change = goods_change + ${them} where id = '${id}'; select t.gia_nhat_ky(); ${GOI} rollback;`, db));
+    return !(d && d.dieu.A1.ket_qua === "khong_dat"); }); ok(`${db}: sửa ${them} đồng ở từng điều chỉnh, kể cả nhật ký: A1 đều báo`, lot.filter(id => !boQua(db, them, id)).length === 0, lot); } }
+{ // Các chỗ hỏng khác trên dữ liệu có kho, nhật ký còn nguyên.
+  const h = (ten, dieu, sql) => { const d = doc(psql(`begin; ${TAT} ${sql} ${GOI} rollback;`, "kho")); ok(`Có kho · ${ten}`, d && d.ket_qua === "khong_dat" && d.dieu[dieu].ket_qua === "khong_dat", d); };
+  h("số lượng Sửa ghi sai bị sửa", "A1", "update public.order_adjustments set qty_change = qty_change + 0.1 where order_line_id = t.l(33) and qty_change = 1.337;");
+  h("chiết khấu của đơn bị sửa", "A1", "update public.orders set discount_total = discount_total + 1000 where id = t.o(31);");
+  h("mất một điều chỉnh giao nhầm", "LAI", "delete from public.order_adjustments where order_line_id = t.l(32) and kind = 'wrong_item' and qty_change < 0;");
+  h("khoản nợ của đơn giao thẳng lệch 1 đồng", "A1", no("order_id = t.o(31)", "goods_amount = goods_amount + 1"));
+  h("giá vốn chụp lúc giao bị sửa", "LAI", "update public.order_line_costs set unit_cost = unit_cost + 1 where order_line_id = t.l(30);"); }
+
+console.log("== Lỗi giữa chừng: không bao giờ báo đạt");
+const gay = (ten, sql, mat) => { const r = psql(`begin; ${sql}\n${GOI} rollback;`), d = doc(r);
+  ok(`Không kiểm được · ${ten}`, d && d.ket_qua === "khong_kiem_duoc" && giong(loc(d, "khong_kiem_duoc"), mat) && mat.every(m => (d.dieu[m] || {}).so_loi === null) && giong(loc(d, "dat"), MA.filter(m => !mat.includes(m))), d || r); };
+gay("A1, A5 (đổi tên cột hàng hoàn về)", "alter table public.returned_goods rename column adjustment_id to cu;", ["A1", "A5"]);
+gay("A2, A8, A11 (đổi tên cột hoàn tiền)", "alter table public.refunds rename column amount to cu;", ["A2", "A8", "A11"]);
+gay("A4 cùng các điều đọc số lượng (đổi tên cột)", "alter table public.order_lines rename column qty_ordered to cu;", ["A1", "A4", "A5", "A8"]);
+gay("A12 (đổi tên cột bằng chứng)", "alter table public.receivables rename column evidence_note to cu;", ["A12"]);
+{ const d = doc(psql(`begin; ${TAT} ${no(DB, "goods_amount = 0")} alter table public.order_expenses rename column dup_ok to cu; ${GOI} rollback;`));
+  ok("Vừa có lỗi vừa có điều không kiểm được: kết quả chung là không đạt", d && d.ket_qua === "khong_dat" && giong(loc(d, "khong_kiem_duoc"), ["A11"]) && giong(loc(d, "khong_dat"), ["A12"]), d); }
+{ const r = psql(`begin; create role tk_thuong nologin; grant usage on schema public to tk_thuong; grant select on all tables in schema public to tk_thuong; grant create on schema public to tk_thuong;
+    alter function public.hh86_tu_kiem() owner to tk_thuong; ${GOI} rollback;`), d = doc(r);
+  ok("Quyền theo dòng che bớt dữ liệu: không kiểm được, không báo đạt", d && d.ket_qua === "khong_kiem_duoc" && ["A1", "A2", "A4", "A5", "A12", "LAI"].every(m => (d.dieu[m] || {}).ket_qua === "khong_kiem_duoc"), d || r); }
+{ const r = psql(`set statement_timeout = '1ms'; ${GOI}`); ok("Quá giờ: hàm báo lỗi, không trả kết quả", !r.ok && /statement timeout/.test(r.err) && !r.out, r); }
+ok("Sau mọi ca: dữ liệu vẫn đạt", (doc(psql(GOI)) || {}).ket_qua === "dat");
+console.log(`\nTỔNG: đạt ${dat}, trượt ${truot}`); process.exit(truot ? 1 : 0);

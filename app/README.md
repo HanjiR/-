@@ -8,7 +8,7 @@ Bước 0: màn đăng nhập, danh sách khách, nhập đơn. Giao diện theo
 - Ai được xem hoặc ghi gì đều do Supabase quyết (luật RLS trong `supabase/migrations/`). App không tự quyết quyền.
 - App chỉ dùng **khóa công khai** của Supabase. Khóa này được thiết kế để nằm trong app. Không có khóa bí mật nào ở đây.
 - Không có nút đăng ký. Tài khoản do chủ tạo trên Supabase.
-- Mọi chữ trên giao diện nằm trong `messages/vi.js`.
+- Mọi chữ trên giao diện nằm trong `messages/vi.js` (màn Kho: `messages/kho.vi.js`).
 
 ## Các file
 
@@ -17,7 +17,9 @@ Bước 0: màn đăng nhập, danh sách khách, nhập đơn. Giao diện theo
 | `index.html`, `styles.css` | Khung giao diện |
 | `js/logic.js` | Phần tính toán: tiền hàng, khoản thu thêm, chu kỳ mua, khách trùng |
 | `js/app.js` | Đăng nhập, nạp dữ liệu, 2 màn hình, lưu đơn, thêm khách |
+| `js/cham_khach.js` | Chăm khách nối với Claude: lời khách chờ gửi, duyệt nháp, tên gọi tắt, công tắc (chỉ chủ; máy chủ chưa có phần này thì tự ẩn) |
 | `messages/vi.js` | Chữ tiếng Việt |
+| `js/kho.js`, `kho.css`, `messages/kho.vi.js` | Màn Kho (bước 3) |
 | `vendor/supabase-js-2.120.0.js` | Thư viện kết nối Supabase (bản 2.120.0, giấy phép MIT trong `supabase-js-LICENSE.txt`) |
 | `vendor/qrcode-generator-2.0.4.js` | Thư viện vẽ mã QR chuyển khoản trên Phiếu giao hàng, chạy ngay trong app, không gọi dịch vụ ngoài (bản 2.0.4, giấy phép MIT trong `qrcode-generator-LICENSE.txt`; chủ duyệt 07/12/2026) |
 | `manifest.webmanifest`, `sw.js`, `icons/` | Để cài app lên màn hình chính điện thoại |

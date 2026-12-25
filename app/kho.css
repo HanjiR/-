@@ -1,0 +1,44 @@
+/* Màn Kho (bước 3, 24/12/2026). Tệp riêng, xem app/js/kho.js. Điện thoại trước. */
+/* Mục Kho ở thanh chính (chủ chọn 24/12/2026): có quyền xem kho thì năm mục, không thì bốn mục như cũ. Máy tính: cột trái, không cần gì thêm. */
+.tab[hidden] { display: none; }
+@media (max-width: 1199.98px) {
+  .tabbar:has(#tab-kho:not([hidden])) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+@media (max-width: 430px) { .tabbar:has(#tab-kho:not([hidden])) .tab { font-size: 13px; padding-left: 0; padding-right: 0; } }
+@media (max-width: 374px) { .tabbar:has(#tab-kho:not([hidden])) .tab { font-size: 12px; } }
+@media (max-width: 340px) { .tabbar:has(#tab-kho:not([hidden])) .tab { font-size: 11px; } }
+.kh-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 12px; }
+.kh-actions button { min-height: 52px; padding: 6px 4px; font-size: 14px; line-height: 1.25; }
+.kh-item { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.kh-three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
+.kh-num { display: flex; flex-direction: column; justify-content: space-between; gap: 2px; }
+.kh-num b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.kh-big { font-size: 19px; }
+.kh-neg { color: var(--red); }
+.kh-pos { color: #1e6b3a; }
+.kh-rows { list-style: none; margin: 0; padding: 0; }
+.kh-row { padding: 10px 0; border-top: 1px solid var(--line); }
+.kh-row:first-child { border-top: 0; }
+.kh-row .card-top > :last-child { text-align: right; white-space: nowrap; }
+#kho-body .link { min-height: 44px; }
+.kh-row > .link { padding: 6px 14px 6px 0; }
+.kh-row.voided [data-kh-qty] { text-decoration: line-through; }
+.kh-row > .block { margin: 8px 0 0; background: var(--bg); }
+.kh-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: end; }
+.kh-lot { padding: 8px 0; border-top: 1px solid var(--line); }
+.kh-check { display: flex; gap: 10px; align-items: center; min-height: 44px; font-size: 14px; }
+.kh-check input { width: 22px; height: 22px; flex: none; }
+.kh-count { display: grid; grid-template-columns: minmax(0, 1fr) 118px; gap: 10px; align-items: center; }
+.kh-count input { height: 44px; width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; font-size: 16px; text-align: right; background: #fff; color: var(--ink); }
+.kh-diff { min-height: 18px; text-align: right; color: var(--amber); }
+.kh-ans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.kh-ans .secondary { min-height: 44px; padding: 6px; }
+.kh-kinds { flex-wrap: wrap; overflow-x: visible; padding: 0; }
+.kh-kinds .chip { min-height: 44px; min-width: 76px; }
+#kh-minus:empty { display: none; }
+#kho-body details > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; font-size: 14px; }
+#kho-body .stack { margin-top: 10px; }
+#kho-body .pend-view { padding-left: 18px; }
+#kho-body button:disabled { opacity: .5; }
+.lot-cost { margin: 10px 0; padding-top: 8px; border-top: 1px solid var(--line); }
+.lot-cost .lines { list-style: none; padding: 0; margin: 4px 0 6px; display: grid; gap: 6px; }
