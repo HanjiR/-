@@ -1,0 +1,43 @@
+// Thử ba chỗ làm gọn màn (25/12/2026) bằng máy chủ giả, dữ liệu giả, ở 1440×900, 390×844 và máy hẹp 320, 360.
+//   1. Hồ sơ khách tiềm năng chưa có khoản nào thì ẩn phần công nợ. Có bất kỳ khoản nào (kể cả đơn đã hủy, khoản đã bỏ, thu bị từ chối), hoặc số chưa đọc xong, thì vẫn hiện.
+// Chạy: node scripts/thu_trinh_duyet_gon_man.cjs. Thư mục app khác: HH86_APP; cổng: HH86_PORT.
+const { chromium } = require("playwright"), M = require("./mock_bo_cuc.cjs");
+const PORT = Number(process.env.HH86_PORT || 8842), CO = [[1440, 900], [390, 844]];
+let pass = 0, total = 0;
+const ok = (ten, dung, ct) => { total++; if (dung) pass++; else console.log("KHÔNG ĐẠT: " + ten + (ct !== undefined ? "  " + JSON.stringify(ct) : "")); };
+const cho = ms => new Promise(z => setTimeout(z, ms)), ngay = n => M.ad(M.today, n);
+const khach = (T, id, x) => T.customers.push(Object.assign({ id, code: "KH-09" + String(T.customers.length).padStart(2, "0"), name: "Mẫu Gọn " + id, group_code: "HST", owner_id: M.U, status: "active", phone: "0911000030", area: null, delivery_place: null, manual_cycle_days: null, pay_days: null, surcharge_bp: null }, x));
+(async () => {
+  const may = M.taoMay(); await new Promise(r => may.listen(PORT, r)); const browser = await chromium.launch(); const viec = [];
+  const thu = (ten, f) => viec.push(async () => { try { await f(); } catch (e) { ok(ten + ": chạy hết bài", false, String(e.message).slice(0, 300)); } });
+  const NO = "#sheet .debt-box", moTn = async (p, id) => { await p.click('.tab[data-screen="customers"]'); await p.click('[data-ctab="lead"]'); await p.click(`#customer-list li[data-id="${id}"] :is(.nm, .card-top)`); };
+  // Mỗi khách một thứ từng có. Tất cả vẫn nằm ở danh sách Tiềm năng, nhưng hồ sơ phải hiện phần công nợ.
+  const COGI = { huy: T => T.orders.push({ id: "ohuy", order_no: 990, customer_id: "huy", status: "cancelled", delivery_on: ngay(1), delivery_place: null, delivered_at: null, delivered_by: null, shipping_payer: "customer", shipping_cost: null, surcharge_bp: 450, goods_total: 0, surcharge_total: 0, grand_total: 0, discount_total: 0, created_at: ngay(-3) + "T02:00:00Z", profit_approved_at: null }),
+    bo: T => T.receivable_balances.push({ id: "rbo", order_id: null, customer_id: "bo", source_kind: "opening", arisen_on: ngay(-20), due_on: ngay(5), goods_due: 300000, surcharge_due: 0, total_outstanding: 0, goods_paid: 0, surcharge_paid: 0, voided_at: ngay(-1) + "T02:00:00Z" }),
+    tuchoi: T => T.payments.push({ id: "ptc", customer_id: "tuchoi", order_id: null, paid_on: ngay(-2), amount: 100000, method: "cash", status: "rejected", is_deposit: false, created_at: ngay(-2) + "T01:00:00Z", created_by: M.U }),
+    doichieu: T => T.balance_checks.push({ id: "bcx", customer_id: "doichieu", balance_app: 0, result: "mismatch", note: "Khách nói khác (mẫu)", created_at: ngay(-1) + "T01:00:00Z", created_by: M.U }) };
+  for (const [w, h] of CO) thu(`hồ sơ ${w}`, async () => {
+    let giu = false, hong = false; const tha = [];
+    const p = await M.mo(browser, PORT, w, h, { truoc: T => { khach(T, "sach", { status: "prospect" }); Object.keys(COGI).forEach(k => { khach(T, k); COGI[k](T); }); },
+      nut: async (b, pt) => { if (pt === "GET" && b === "receivable_balances") { if (giu) await new Promise(z => tha.push(z)); if (hong) return { status: 503, json: { message: "máy chủ giả bận" } }; } return null; } });
+    await moTn(p, "sach"); const s = await p.innerText("#sheet-body");
+    ok(`${w}: chưa có khoản nào thì không có phần công nợ, đối chiếu số dư`, await p.locator(NO).count() === 0 && await p.locator("#sheet .bcheck").count() === 0 && !/Đang nợ|Không nợ/.test(s), s.slice(0, 300));
+    ok(`${w}: các phần khác còn đủ, có nút Tạo đơn và Ghi tiền cọc`, ["Lịch sử trao đổi", "Tỉ lệ thu thêm", "Dòng thời gian", "Lịch sử đơn", "Lịch sử trả tiền"].every(x => s.includes(x)) && await p.isVisible("#sheet [data-order]") && await p.locator("#sheet [data-deposit]").count() === 1);
+    ok(`${w}: nút Ghi tiền cọc đủ cao để bấm`, await p.$eval("#sheet [data-deposit]", e => e.offsetHeight >= 44)); await p.click("#sheet [data-deposit]"); ok(`${w}: bấm Ghi tiền cọc thì mở ô ghi cọc của đúng khách`, await p.isVisible("#pay") && /Mẫu Gọn sach/.test(await p.innerText("#pay"))); await p.click("#pay-cancel"); await p.click("#sheet [data-close]");
+    for (const k of Object.keys(COGI)) { await moTn(p, k); ok(`${w}: khách từng có ${k} thì vẫn hiện phần công nợ, một nút cọc`, await p.isVisible(NO) && await p.locator("#sheet .bcheck").count() === 1 && await p.locator("#sheet [data-deposit]").count() === 1); await p.click("#sheet [data-close]"); }
+    await p.click('[data-ctab="bought"]'); await p.click('li[data-id="c1"] :is(.nm, .card-top)'); ok(`${w}: khách đã mua như cũ`, await p.isVisible(NO)); await p.click("#sheet [data-close]");
+    // Đang đọc lại số (sau khi ghi một lần đối chiếu cho khách khác): mở hồ sơ lúc này thì vẫn hiện; đọc xong thấy khách vừa có nợ thì hiện đúng số.
+    await p.click('li[data-id="c2"] :is(.nm, .card-top)'); giu = true; p.T.receivable_balances.push({ id: "rmoi", order_id: null, customer_id: "sach", source_kind: "opening", arisen_on: ngay(-9), due_on: ngay(5), goods_due: 456000, surcharge_due: 0, total_outstanding: 456000, goods_paid: 0, surcharge_paid: 0, voided_at: null });
+    await p.click("#sheet [data-pay], #sheet [data-deposit]"); await p.fill("#pay-amount", "100000"); await p.click('#pay-method [data-pm="cash"]').catch(() => null); await p.click("#pay-save"); for (let i = 0; i < 60 && !tha.length; i++) await cho(50); ok(`${w}: có lượt đọc lại đang chạy`, tha.length > 0);
+    if (await p.isVisible("#sheet [data-close]")) await p.click("#sheet [data-close]"); await moTn(p, "sach"); ok(`${w}: số chưa đọc xong thì vẫn hiện phần công nợ`, await p.isVisible(NO)); giu = false; tha.splice(0).forEach(f => f()); await cho(1200);
+    ok(`${w}: đọc xong thấy khách có nợ thì hồ sơ hiện đúng số nợ`, /456\.000/.test(await p.innerText("#sheet .debt-big"))); ok(`${w}: không lỗi trang`, !p.loi.length, p.loi); await p.close();
+  });
+  // Ghi cọc cho khách chưa có gì, máy chủ trả 504 và đọc lại chưa thấy: có thể đã có tiền, nên phần công nợ phải hiện lại.
+  for (const [w, h] of CO) thu(`cọc chưa rõ ${w}`, async () => { let gui = 0; const p = await M.mo(browser, PORT, w, h, { truoc: T => khach(T, "sach"), nut: async (b, pt) => pt === "POST" && b === "payments" ? (gui++, { status: 504, json: {} }) : null });
+    await moTn(p, "sach"); await p.click("#sheet [data-deposit]"); await p.fill("#pay-amount", "100000"); await p.click('#pay-method [data-pm="cash"]'); await p.click("#pay-save"); await cho(1500);
+    ok(`${w}: ghi cọc chưa rõ kết quả thì hồ sơ hiện lại phần công nợ`, gui === 1 && await p.locator(NO).count() === 1, [gui, await p.locator(NO).count()]); ok(`${w}: ghi cọc chưa rõ: không lỗi trang`, !p.loi.length, p.loi); await p.close(); });
+  for (const role of ["sales", "accountant"]) thu(`hồ sơ ${role}`, async () => { const p = await M.mo(browser, PORT, 390, 844, { role, truoc: T => { khach(T, "sach"); khach(T, "huy"); COGI.huy(T); } }); await moTn(p, "sach"); ok(`${role}: ẩn phần công nợ khi chưa có gì`, await p.locator(NO).count() === 0); await p.click("#sheet [data-close]"); await moTn(p, "huy"); ok(`${role}: từng có đơn thì hiện`, await p.isVisible(NO)); await p.close(); });
+  await Promise.all([0, 1, 2].map(async () => { while (viec.length) await viec.shift()(); }));
+  await browser.close(); may.close();
+  console.log(`Bộ thử trình duyệt Gọn màn: ${pass}/${total} đạt`); process.exit(pass === total ? 0 : 1);
+})();

@@ -674,6 +674,10 @@
     return !(c.orders.some(o => o.status !== "cancelled") || c.debt > 0 || c.credit > 0 || c.refundPending > 0 || c.payments.some(p => p.status !== "rejected")
       || depositsOf(c.id).length > 0 || (D.balances || []).some(b => b.customer_id === c.id && b.source_kind === "opening" && !b.voided_at));
   }
+  // Hồ sơ khách tiềm năng ẩn phần công nợ cho gọn (25/12/2026) CHỈ KHI chắc chắn chưa có gì: không đơn nào (kể cả đã hủy), không khoản nợ nào (kể cả đã trả
+  // hết, đã bỏ), không khoản thu nào (kể cả bị từ chối), chưa từng đối chiếu số dư, không lần ghi tiền nào còn chưa rõ, và số đang hiện là số đã đọc xong.
+  const nothingOwed = c => isLead(c) && c.debt === 0 && c.credit === 0 && !c.orders.length && !c.payments.length && !(D.balances || []).some(b => b.customer_id === c.id)
+    && !(D.lastCheck || {})[c.id] && !balDraft.has(c.id) && !odWaiting(c.id) && !Object.keys(pend).length && !staleData && loadedSeq === reloadSeq;
   // Nhãn "Tiềm năng" theo đúng danh sách khách đang nằm.
   const badgesOf = (c, st, lead) => (lead ? ["prospect"] : []).concat(st.badges.filter(b => b !== "prospect"));
   const custState = { tab: "bought", color: "", notice: "", by: null };   // notice, by: như todayState (clearPlace)
@@ -1278,6 +1282,7 @@
     const st = statusOf(c);
     const r = L.rateFor(D, c);
     const na = t("common.na"), lead = isLead(c);   // khách chưa mua: bỏ các dòng về mua hàng, chưa có gì để hiện
+    const clean = nothingOwed(c);           // chưa có khoản nào: ẩn phần công nợ, nút Ghi tiền cọc chuyển xuống dưới nút Tạo đơn
     $("sheet-body").innerHTML = `
       <div class="sheet-head"><strong>${esc(c.name)}</strong><button type="button" class="link" data-close>${t("customers.close")}</button></div>
       <div class="card-sub">${esc(c.code)} · ${esc(groupOf(c).name)} · ${c.phone ? `<a href="tel:${esc(L.digits(c.phone))}">${esc(c.phone)}</a>` : lead ? t("today.noPhone") : na}${fbBtn(c)}</div>
@@ -1286,7 +1291,7 @@
       ${sheetState.notice ? `<p class="notice" role="status">${esc(sheetState.notice)}</p>` : ""}
       ${care.nickHtml(c)}
       ${lead ? infoBlock(c) + care.profileHtml(c) + talkHtml(c) : ""}
-      <div class="debt-box">
+      ${clean ? "" : `<div class="debt-box">
         <div><div class="small muted">${t("customers.debt")}</div>
           <div class="debt-big">${c.debt > 0 ? `<span class="money debt">${money(c.debt)}</span>` : t("customers.noDebt")}</div>
           ${c.debt > 0 ? `<div class="small muted">${t("profile.debtDue")}: <b>${fmtDate(c.debtDue)}</b></div>` : ""}
@@ -1302,7 +1307,7 @@
         </div>
       </div>
       ${depositList(c)}
-      ${balanceCheckBlock(c)}
+      ${balanceCheckBlock(c)}`}
       ${lead ? "" : infoBlock(c)}
       <div class="block-title">${t("profile.stats")}</div>
       <dl class="kv">${lead ? "" : `
@@ -1317,6 +1322,7 @@
         ${lead && !c.owner ? "" : `<dt>${t("customers.owner")}</dt><dd>${esc(c.owner || na)}</dd>`}
       </dl>
       <button type="button" class="primary big" data-order="${esc(c.id)}">${t("customers.createOrder")}</button>
+      ${clean && canPay() ? `<button type="button" class="link lead-dep" data-deposit="${esc(c.id)}">${t("dep.open")}</button>` : ""}
       ${lead ? "" : care.profileHtml(c) + talkHtml(c)}
       ${timelineHtml(c)}
       <div class="block-title section">${t("profile.history")}</div>
@@ -1353,7 +1359,7 @@
   let staleData = false;
   // Codex 3f471f7 mục 2: mỗi lần tải lại có số thứ tự. Chỉ lần MỚI NHẤT được thay dữ liệu và gỡ cảnh báo; lần cũ về muộn
   // (thành công hay thất bại) bị bỏ, và trả về kết quả của lần mới nhất.
-  let reloadSeq = 0, reloadLatest = Promise.resolve(true);
+  let reloadSeq = 0, loadedSeq = 0, reloadLatest = Promise.resolve(true);
   // Codex 3f471f7 mục 4: chỗ gọi cho biết kết quả lần ghi vừa rồi, để báo đúng khi tải lại thất bại:
   //   { status: "ok" } (mặc định) · { status: "failed", error } máy chủ từ chối · { status: "unknown", error } mất kết nối giữa chừng.
   // Codex d210c5c lỗi 4: lỗi mạng, phản hồi bị cắt ("terminated"), 502, 503, 504, hết giờ là "chưa rõ" (L.writeStatus).
@@ -1812,7 +1818,7 @@
       }
       if (ep !== epoch) return goneForever();
       if (my !== reloadSeq) return reloadLatest;
-      D = N;
+      D = N; loadedSeq = my;
       if (staleData) { staleData = false; document.body.classList.remove("stale-data"); }
       $("data-error").hidden = true;
       syncOrder();
