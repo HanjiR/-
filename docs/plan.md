@@ -2518,13 +2518,36 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
 - **Bước sau (chưa làm):** chủ báo bản thử ổn, rồi mới sao lưu bản chính, thêm ô màu, đưa app lên bản chính.
 - **Chưa kiểm sau khi đăng nhập:** chờ chủ bấm thử, nhất là tích màu trên hai tab.
 
-#### 24/12/2026, Soạn tệp dán ô màu cho BẢN CHÍNH (chuẩn bị bước sau; **CHƯA DÁN, chờ chủ duyệt riêng**)
+#### 24/12/2026, Soạn tệp dán ô màu cho BẢN CHÍNH (**đã dán 22:47 24/12/2026**, theo phiên soát báo)
 
 - **Tệp dán:** `supabase/dan-tay/o_mau_khach_ban_chinh.sql`. **Hướng dẫn và cách quay lại:** `supabase/dan-tay/o_mau_khach_ban_chinh.md`. Để ở `dan-tay/` (cùng chỗ với tệp dán tự kiểm ở nhánh `claude/eloquent-hamilton-aedpf3`), không để trong `ban-chay-thu/` để khỏi dán nhầm.
 - **Phải luôn đúng:** chỉ chạy trên đúng bản chính (so mã máy chủ); sai một điều hay lỗi giữa chừng thì không đổi gì; số khách và mọi thông tin cũ của khách giữ nguyên; chưa khách nào có màu; dán lần hai chỉ báo đã có rồi.
 - **Thử:** `supabase/tests/dan_tay_o_mau/chay.sh`, dựng 73 migration như bản chính (72 cộng tự kiểm `20261223100000`), dữ liệu giả: **63/63** trên PostgreSQL 16.16 và 17.12. Tự kiểm mỗi đêm cho kết quả giống hệt trước và sau. Sao lưu, khôi phục đạt, gồm cả bản sao lưu cũ chưa có cột màu.
 - **App đang chạy ở bản chính** (`d069146`) mở và thêm khách bình thường khi đã có cột màu (thử bằng máy giả), nên thêm cột trước rồi đưa app lên sau là được. Quay lại thì chỉ cần đưa app về bản cũ, để nguyên cột.
 - **Chưa rõ:** kế hoạch ở nhánh kia còn ghi hàm tự kiểm chờ chủ dán trên bản chính. Tệp này chạy được cả khi đã có lẫn chưa có hàm đó. Chưa nối tới bản chính để xem.
+
+#### 24/12/2026, Sửa 4 lỗi nhẹ do Antigravity soát `9cd7d82` (chỉ trên nhánh, CHƯA đưa lên đâu; **vào đợt sau**, bản chính đang chạy `9cd7d82`)
+
+1. **`8b08026`:** lần lưu thông tin khách trước đó chưa rõ, bấm lưu lại thì app đọc thấy đã lưu; số đó không còn bị lượt tải đang chạy đè lại. Bất biến "có số mới xen vào thì đọc lại rồi mới đưa lên" nay tính cả số vừa đọc riêng.
+2. **`371de4f`:** khách vừa thêm mà không tích màu được thì báo đúng là chưa lưu được, không báo nhầm "vừa được đổi ở nơi khác".
+3. **`bfab548`:** Đối chiếu tuần: đang lưu thì nút khóa, bấm đúp không ghi hai dòng. Chưa lưu được hoặc chưa rõ thì chữ đang gõ còn nguyên (trước đây mất).
+   **`01e1d19`, `d13ff67`, tìm ra khi rà các màn ghi khác:** Cài đặt (giá, giá vốn, ẩn/hiện…) và nút Đã giao ở Hôm nay cũng thiếu chặn. Bấm đúp Lưu giá hay Lưu giá vốn ghi hai loạt dòng giống nhau (giá không sai, chỉ thừa dòng trong lịch sử). Các màn ghi còn lại đã có chặn.
+4. **`afdbefe`:** sửa nợ đầu kỳ chưa rõ kết quả: chỉ nói "Đã tải lại" khi đọc lại được thật; đọc hỏng thì vẫn giữ lời chưa rõ (trước đây bị lời báo đọc hỏng thay mất).
+
+- **Bất biến mới của app:** mỗi nút ghi chỉ gửi một lần cho tới khi có kết quả.
+- **Bài thử mới:** `scripts/thu_trinh_duyet_bam_dup.cjs`, `scripts/thu_trinh_duyet_sua_no_dau_ky_chua_ro.cjs`; thêm mục vào `thu_trinh_duyet_ghi_giua_luot_tai.cjs`, `thu_trinh_duyet_tich_mau.cjs`. Mỗi mục đều trượt trên `9cd7d82`.
+- **Kết quả trên `d13ff67`:** 62/62 bộ, 6225/6225 mục. **Điểm quay lại:** `d7c8cb5`.
+- **Để ý, chưa sửa:** sửa hoặc bỏ nợ đầu kỳ chưa rõ kết quả mà rời màn ngay thì lời chưa rõ không lên thanh báo; lưu Cài đặt không được thì giá đang gõ bị xóa trống. Cả hai có từ trước, mới đọc mã, chưa dựng lại.
+
+#### 24/12/2026, ĐƯA APP LÊN BẢN CHÍNH từ `9cd7d82` (chủ duyệt tại phiên giao diện, 22:55 giờ Việt Nam)
+
+- **App: ĐÃ LÊN** lúc 22:56 giờ Việt Nam, Worker `hh86-chinh-thuc`: **Version mới `d79b337e`** (`d79b337e-6725-4a0a-93da-96b54681649b`), mã phiên bản `4fbe0b094848d7e4` (giống bản thử), dựng ở thư mục riêng từ đúng `9cd7d82`, cây sạch.
+- **Version cũ để quay lại: `0814ba2e`** (`0814ba2e-3ec1-4dc8-8486-f6746fa14ca5`, dựng từ `d069146`). Quay lại app thì giữ nguyên ô màu: bản cũ chạy được khi đã có cột màu (đã thử bằng máy giả).
+- **Kiểm: 16/16 tệp khớp**; `config.js` báo `env: chinh`, đúng project `gxzivzfmajnqfpwasiuf`, có khóa công khai; dải xanh "BẢN CHÍNH THỨC", màn đăng nhập mở được ở 1440 và 390, không lỗi trang. Lượt kiểm đầu, vài giây sau khi lên, là 14/16: Cloudflare còn trả bản cũ của `styles.css` và `logic.js`. Từ 22:56:41 kiểm tám lượt đều 16/16.
+- **Không** chạy migration hay SQL, không đăng nhập, không ghi dữ liệu, không đụng khóa. `hh86-app` vẫn Version `b4db98a5`.
+- **Theo phiên soát báo, phiên này không tự kiểm:** sao lưu bản chính 22:43 (31 bảng, 716 dòng, đạt đủ 8 điều tự kiểm); ô màu dán 22:47 (145 khách trước và sau bằng nhau, sổ migration có `20261224100000`); hàm tự kiểm đã dán 15:28.
+- **Chưa kiểm:** các màn sau đăng nhập trên bản chính, iPhone/Android thật. Chờ chủ bấm qua.
+- **Chưa có trên bản chính (đợt sau, chưa soát):** `8b08026`, `371de4f`, `bfab548`, `01e1d19`, `d13ff67`, `afdbefe`. Tới lúc đó: ở Đối chiếu tuần và Cài đặt, bấm Lưu một lần rồi chờ kết quả.
 
 ### 24/12/2026, Chăm khách nối với Claude: chủ chốt 5 điểm, cho viết trên nhánh (điểm quay lại `6a75f7a`)
 
@@ -2627,3 +2650,14 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
 - **Lỗi tìm thấy khi thử, đã sửa (`73575ad`):** hàm tự kiểm dán từ máy Windows mang kiểu xuống dòng khác thì migration `20261225300000` dừng. Ba migration sửa hàm có sẵn nay bỏ qua khác biệt này; chưa migration nào trong ba tệp đã áp lên đâu.
 - **Bài thử:** PostgreSQL 16: 60/60, 17.12: 61/61. Kết quả giống hệt máy chủ dựng theo đúng thứ tự số. Sau khi sửa ba migration đã chạy lại: gộp kho, tự kiểm, chăm khách, phiếu, hai bộ dán tay, khôi phục, 33 tệp SQL, đều đạt.
 - **Chưa biết:** SQL Editor có nhận tệp dài 333 KB không (tệp dán trước chỉ 54 KB). Không nhận thì chưa có gì chạy. Bản thử thật có ô màu hay chưa thì chưa đọc được; tệp chạy đúng cả hai trường hợp.
+
+### 25/12/2026, Ba chỗ làm gọn giao diện (chủ: "check lại các việc cần hoàn thiện và cho làm tổng lực"; phiên soát chọn việc; điểm quay lại `b4a10e8`; **chỉ sửa app, chỉ trên nhánh `claude/giao-dien-may-tinh`, chưa đưa lên đâu**)
+
+- **Kéo bản chung về nhánh giao diện** (`b4a10e8`, từ `71b238f`): chỉ vướng tệp này, giữ đủ hai đoạn; app giống hệt bản chung. Không đẩy sang nhánh kia.
+1. **Hồ sơ khách tiềm năng** (`88eb259`): ẩn phần công nợ và đối chiếu số dư khi khách chưa có gì. **Phải luôn đúng:** từng có đơn (kể cả đã hủy), khoản nợ (kể cả đã bỏ), khoản thu (kể cả bị từ chối), lần đối chiếu, còn lần ghi tiền chưa rõ, hoặc số chưa đọc xong thì vẫn hiện. Nút "Ghi tiền cọc" chuyển xuống dưới nút Tạo đơn, không bỏ.
+2. **Báo cáo trên điện thoại** (`a43177d`, `b4e6bf5`): thẻ số kg đã giao vẫn đứng đầu, lãi các đơn của kỳ ngay dưới, rồi lãi theo tháng; không phải cuộn mới thấy lãi. Chỉ đổi thứ tự, số từng khối bằng máy tính. Bán hàng vẫn không thấy lãi. Xem kỳ dài hơn một tháng thì các thẻ lãi từng tháng của chủ ở dưới danh sách đơn như cũ (Năm có 12 thẻ).
+3. **Nút Gọi trên thẻ khách đã mua** (`d67834c`): bấm là gọi, không mở hồ sơ; không có chữ số nào thì không có nút. Máy tính: bấm được vào số trong bảng. Ô ghi hai số thì gọi số đầu; giữ dấu + của mã nước. Khách tiềm năng dùng chung cách này.
+
+- **Bài thử mới:** `scripts/thu_trinh_duyet_gon_man.cjs` 120/120, trượt trên `b4a10e8`; bỏ riêng từng chốt trong 6 chốt của mục 1 thì bài đều trượt. `76cf3cd` đổi dữ liệu giả của một ca nợ đầu kỳ (khách trống không còn nút Khớp), không đổi điều kiện kiểm.
+- **Kết quả trên `76cf3cd` (22:08):** 67 bộ, 7.102 mục đạt, 0 trượt, gồm kho 228/228 và NCC 162/162 chạy với PostgreSQL thật.
+- **Chưa thử:** gọi thật trên iPhone/Android; bộ thử SQL (không đổi migration nào).

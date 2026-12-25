@@ -54,6 +54,10 @@ h1 { font-size: 22px; margin: 14px 0 10px; }
 .card-sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
 .card-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; margin-top: 8px; }
 .card-meta b { font-weight: 600; }
+/* Thẻ khách đã mua: nút Gọi ở góc phải dưới (25/12/2026) */
+.card-foot { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+.card-foot > div { min-width: 0; }
+.card-foot .btn-call { flex: none; min-width: 72px; min-height: 44px; margin-top: 6px; }
 .money { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .debt { color: var(--red); font-weight: 600; }
 .badges { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
@@ -70,6 +74,7 @@ h1 { font-size: 22px; margin: 14px 0 10px; }
 .lead-act { display: flex; gap: 6px; }
 .card > .lead-act { margin-top: 10px; }
 .card .lead-act > * { flex: 1 1 0; min-height: 40px; padding: 6px 4px; font-size: 14px; white-space: nowrap; }
+.lead-dep { display: block; margin: 6px auto 0; min-height: 44px; }
 .lead-when { display: flex; flex-wrap: wrap; gap: 0 14px; }
 .badge.prospect { background: var(--brand); }
 .lead-tel { display: inline-block; padding: 4px 0; }

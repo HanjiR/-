@@ -71,6 +71,7 @@ window.HH86_MESSAGES = {
   "customers.usualValue": "{name} · {qty} {unit}/lần",
   "customers.orderCount": "Số đơn đã giao",
   "customers.owner": "Phụ trách",
+  "customers.callAria": "Gọi {name}",
   "customers.phone": "Điện thoại",
   "customers.createOrder": "Tạo đơn cho khách này",
   "customers.close": "Đóng",

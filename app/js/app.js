@@ -674,6 +674,10 @@
     return !(c.orders.some(o => o.status !== "cancelled") || c.debt > 0 || c.credit > 0 || c.refundPending > 0 || c.payments.some(p => p.status !== "rejected")
       || depositsOf(c.id).length > 0 || (D.balances || []).some(b => b.customer_id === c.id && b.source_kind === "opening" && !b.voided_at));
   }
+  // Hồ sơ khách tiềm năng ẩn phần công nợ cho gọn (25/12/2026) CHỈ KHI chắc chắn chưa có gì: không đơn nào (kể cả đã hủy), không khoản nợ nào (kể cả đã trả
+  // hết, đã bỏ), không khoản thu nào (kể cả bị từ chối), chưa từng đối chiếu số dư, không lần ghi tiền nào còn chưa rõ, và số đang hiện là số đã đọc xong.
+  const nothingOwed = c => isLead(c) && c.debt === 0 && c.credit === 0 && !c.orders.length && !c.payments.length && !(D.balances || []).some(b => b.customer_id === c.id)
+    && !(D.lastCheck || {})[c.id] && !balDraft.has(c.id) && !odWaiting(c.id) && !Object.keys(pend).length && !staleData && loadedSeq === reloadSeq;
   // Nhãn "Tiềm năng" theo đúng danh sách khách đang nằm.
   const badgesOf = (c, st, lead) => (lead ? ["prospect"] : []).concat(st.badges.filter(b => b !== "prospect"));
   const custState = { tab: "bought", color: "", notice: "", by: null };   // notice, by: như todayState (clearPlace)
@@ -888,6 +892,12 @@
       if (unsure(er)) await softReload(er);
     }
   }
+  // Số để bấm gọi từ danh sách khách: giữ dấu + của mã nước; ô ghi hai số (0911… / 0922…) thì gọi số đầu. Không có chữ số nào thì trả "" (không hiện nút Gọi).
+  function telOf(phone) {
+    const s = String(phone || "").split(/[/,;|\n]|\s[-–]\s/).find(x => L.digits(x)) || "";
+    return s && (/^\s*\+/.test(s) ? "+" : "") + L.digits(s);
+  }
+  const callBtn = c => telOf(c.phone) ? `<a class="btn-call" href="tel:${esc(telOf(c.phone))}" aria-label="${esc(t("customers.callAria", { name: c.name }))}">${t("today.call")}</a>` : "";
   const colHead = (key, cls) => `<span class="${cls || ""}">${t(key)}</span>`;
   // Tiềm năng: chỉ những gì cần để gọi. Đến hẹn gọi trước, rồi theo màu (hot A, hot B, chưa tích, khó mua); cùng màu thì chưa gọi lần nào, rồi hẹn ngày sau, rồi đã gọi lâu nhất; báo không mua, đã ngừng ở cuối.
   function leadHtml(list) {
@@ -901,7 +911,7 @@
     const wide = isWide(), can = canWriteGroup("care");
     const head = !wide ? "" : `<li class="cells-head lead">${colHead("order.customer")}${colHead("customers.colGroup", "c-extra")}${colHead("customers.phone")}${colHead("lead.last", "c-extra")}${colHead("lead.callback", "c-extra")}<span></span></li>`;
     return head + rows.map(({ c, ci, cb, off, due }) => {
-      const tel = c.phone ? `<a href="tel:${esc(L.digits(c.phone))}" class="lead-tel">${esc(c.phone)}</a>` : `<span class="muted">${t("today.noPhone")}</span>`;
+      const tel = telOf(c.phone) ? `<a href="tel:${esc(telOf(c.phone))}" class="lead-tel">${esc(c.phone)}</a>` : `<span class="muted">${t("today.noPhone")}</span>`;
       const last = ci.last ? fmtDate(ci.lastDate) : t("lead.never"), mark = off ? `<span class="badge longAgo">${t(ci.lost ? "contact.outcome.lost" : "lead.stopped")}</span>` : due ? `<span class="badge dueSoon">${t("lead.due")}</span>` : "";
       const talk = ci.last ? oneLine(ci.last.customer_said || (ci.last.response_code ? t("resp." + ci.last.response_code) : "") || ci.last.next_step) : "", said = talk ? `<span class="lead-note lead-said">${esc(talk)}</span>` : "";   // một dòng tóm lần gần nhất
       const fb = fbBtn(c), note = c.note ? `<span class="lead-note">${esc(oneLine(c.note))}</span>` : "", area = c.area ? " · " + esc(c.area) : "";   // ghi chú một dòng; bấm vào khách để xem hết
@@ -916,7 +926,7 @@
         <div class="card-sub lead-when"><span>${ci.last ? t("lead.last") + ": " + last : last}</span>${cb ? `<span>${t("lead.callback")}: <b>${fmtDate(cb)}</b></span>` : ""}</div>
         ${said}
         ${colorChips(c)}
-        <div class="lead-act">${c.phone ? `<a class="btn-call" href="tel:${esc(L.digits(c.phone))}">${t("today.call")}</a>` : ""}${btns}</div></li>`;
+        <div class="lead-act">${callBtn(c)}${btns}</div></li>`;
     }).join("");
   }
   function boughtHtml(list) {
@@ -933,17 +943,17 @@
       const next = st.cycle.source === "event" ? t("customers.eventOnly") : fmtDate(st.next);
       if (wide) return `<li class="card" data-id="${esc(c.id)}" tabindex="0"><div class="cells">
         <span class="nm"><b>${esc(c.name)}</b><small>${esc(c.code)} · ${esc(c.owner || t("common.na"))}</small></span>
-        <span class="c-extra">${esc(groupOf(c).name)}</span><span class="c-extra">${esc(c.phone || t("common.na"))}</span>
+        <span class="c-extra">${esc(groupOf(c).name)}</span><span class="c-extra">${telOf(c.phone) ? `<a href="tel:${esc(telOf(c.phone))}" class="lead-tel" aria-label="${esc(t("customers.callAria", { name: c.name }))}">${esc(c.phone)}</a>` : esc(c.phone || t("common.na"))}</span>
         <span class="n">${debt}</span><span class="n">${c.debt > 0 ? fmtDate(c.debtDue) : "–"}</span>
         <span class="n c-extra">${fmtDate(c.lastBuy)}</span><span class="n c-extra">${next}</span><span>${badgeHtml(badgesOf(c, st))}</span></div></li>`;
       return `<li class="card" data-id="${esc(c.id)}" tabindex="0">
         <div class="card-top"><span class="card-name">${esc(c.name)}</span>${debt}</div>
         <div class="card-sub">${esc(c.code)} · ${esc(groupOf(c).name)} · ${esc(c.owner || t("common.na"))}</div>
-        <div class="card-meta">
+        <div class="card-foot"><div><div class="card-meta">
           <span>${t("customers.lastBuy")}: <b>${fmtDate(c.lastBuy)}</b></span>
           <span>${t("customers.nextBuy")}: <b>${next}</b></span>
         </div>
-        ${badgeHtml(badgesOf(c, st))}
+        ${badgeHtml(badgesOf(c, st))}</div>${callBtn(c)}</div>
       </li>`;
     }).join("");
   }
@@ -1278,6 +1288,7 @@
     const st = statusOf(c);
     const r = L.rateFor(D, c);
     const na = t("common.na"), lead = isLead(c);   // khách chưa mua: bỏ các dòng về mua hàng, chưa có gì để hiện
+    const clean = nothingOwed(c);           // chưa có khoản nào: ẩn phần công nợ, nút Ghi tiền cọc chuyển xuống dưới nút Tạo đơn
     $("sheet-body").innerHTML = `
       <div class="sheet-head"><strong>${esc(c.name)}</strong><button type="button" class="link" data-close>${t("customers.close")}</button></div>
       <div class="card-sub">${esc(c.code)} · ${esc(groupOf(c).name)} · ${c.phone ? `<a href="tel:${esc(L.digits(c.phone))}">${esc(c.phone)}</a>` : lead ? t("today.noPhone") : na}${fbBtn(c)}</div>
@@ -1286,7 +1297,7 @@
       ${sheetState.notice ? `<p class="notice" role="status">${esc(sheetState.notice)}</p>` : ""}
       ${care.nickHtml(c)}
       ${lead ? infoBlock(c) + care.profileHtml(c) + talkHtml(c) : ""}
-      <div class="debt-box">
+      ${clean ? "" : `<div class="debt-box">
         <div><div class="small muted">${t("customers.debt")}</div>
           <div class="debt-big">${c.debt > 0 ? `<span class="money debt">${money(c.debt)}</span>` : t("customers.noDebt")}</div>
           ${c.debt > 0 ? `<div class="small muted">${t("profile.debtDue")}: <b>${fmtDate(c.debtDue)}</b></div>` : ""}
@@ -1302,7 +1313,7 @@
         </div>
       </div>
       ${depositList(c)}
-      ${balanceCheckBlock(c)}
+      ${balanceCheckBlock(c)}`}
       ${lead ? "" : infoBlock(c)}
       <div class="block-title">${t("profile.stats")}</div>
       <dl class="kv">${lead ? "" : `
@@ -1317,6 +1328,7 @@
         ${lead && !c.owner ? "" : `<dt>${t("customers.owner")}</dt><dd>${esc(c.owner || na)}</dd>`}
       </dl>
       <button type="button" class="primary big" data-order="${esc(c.id)}">${t("customers.createOrder")}</button>
+      ${clean && canPay() ? `<button type="button" class="link lead-dep" data-deposit="${esc(c.id)}">${t("dep.open")}</button>` : ""}
       ${lead ? "" : care.profileHtml(c) + talkHtml(c)}
       ${timelineHtml(c)}
       <div class="block-title section">${t("profile.history")}</div>
@@ -1353,7 +1365,7 @@
   let staleData = false;
   // Codex 3f471f7 mục 2: mỗi lần tải lại có số thứ tự. Chỉ lần MỚI NHẤT được thay dữ liệu và gỡ cảnh báo; lần cũ về muộn
   // (thành công hay thất bại) bị bỏ, và trả về kết quả của lần mới nhất.
-  let reloadSeq = 0, reloadLatest = Promise.resolve(true);
+  let reloadSeq = 0, loadedSeq = 0, reloadLatest = Promise.resolve(true);
   // Codex 3f471f7 mục 4: chỗ gọi cho biết kết quả lần ghi vừa rồi, để báo đúng khi tải lại thất bại:
   //   { status: "ok" } (mặc định) · { status: "failed", error } máy chủ từ chối · { status: "unknown", error } mất kết nối giữa chừng.
   // Codex d210c5c lỗi 4: lỗi mạng, phản hồi bị cắt ("terminated"), 502, 503, 504, hết giờ là "chưa rõ" (L.writeStatus).
@@ -1812,7 +1824,7 @@
       }
       if (ep !== epoch) return goneForever();
       if (my !== reloadSeq) return reloadLatest;
-      D = N;
+      D = N; loadedSeq = my;
       if (staleData) { staleData = false; document.body.classList.remove("stale-data"); }
       $("data-error").hidden = true;
       syncOrder();
@@ -6155,11 +6167,14 @@
         <div id="rep-orders-list">${repOrdersHtml(ol)}</div></div>`;
     const crBlock = canSeeCR() ? cancelReturnHtml(from, to) : "";
     const pprofitBlock = isOwner() ? periodProfitHtml(from, to) : "";
-    const profitBlock = canSeeCost() ? monthlyProfitHtml(from, to) + costAdjHtml(from, to) + (isOwner() ? "" : costNowHtml()) : "";
-    // Máy tính: đơn hàng bên trái; xếp hạng, sản phẩm, lãi bên phải (màn rất rộng: lãi theo tháng thành cột thứ ba). Điện thoại: một cột, thứ tự cũ.
+    const monthBlock = canSeeCost() ? monthlyProfitHtml(from, to) : "", costBlock = canSeeCost() ? costAdjHtml(from, to) + (isOwner() ? "" : costNowHtml()) : "";
+    // Máy tính: đơn hàng bên trái; xếp hạng, sản phẩm, lãi bên phải (màn rất rộng: lãi theo tháng thành cột thứ ba). Điện thoại: một cột, lãi lên đầu
+    // (25/12/2026): ngay dưới thẻ số kg và tiền hàng là lãi các đơn của kỳ, lãi theo tháng, rồi mới tới xếp hạng, sản phẩm, đơn hàng, giá vốn. Vai không xem lãi: như cũ.
+    // Kỳ dài hơn một tháng thì các thẻ lãi từng tháng ở dưới danh sách đơn như cũ (Năm có tới 12 thẻ), vì lãi cả kỳ đã ở đầu màn; kế toán không có số lãi cả kỳ nên vẫn để lên trên.
+    const longTail = isOwner() && from.slice(0, 7) !== to.slice(0, 7);
     const lay = (top, sales) => isWide()
-      ? `${top}<div class="rp-cols"><div>${ordersBlock}${crBlock}</div><div class="rp-side"><div>${sales}${pprofitBlock}</div><div>${profitBlock}</div></div></div>`
-      : `${top}${sales}${pprofitBlock}${ordersBlock}${crBlock}${profitBlock}`;
+      ? `${top}<div class="rp-cols"><div>${ordersBlock}${crBlock}</div><div class="rp-side"><div>${sales}${pprofitBlock}</div><div>${monthBlock}${costBlock}</div></div></div>`
+      : `${top}${pprofitBlock}${longTail ? "" : monthBlock}${sales}${ordersBlock}${crBlock}${longTail ? monthBlock : ""}${costBlock}`;
     if (!r.orders) { $("report-body").innerHTML = lay(`${statsHtml(kgFmt(0), 0, 0, 0)}<p class="muted">${t("report.empty")}</p>`, ""); bindReportBody(); return; }
     const max = r.byCustomer.length ? r.byCustomer[0].kg || 1 : 1;
     const share = v => r.kg ? Math.round(v / r.kg * 1000) / 10 : 0;
