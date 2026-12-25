@@ -780,20 +780,55 @@
       c.note ? `<div class="small"><span class="muted">${t("cinfo.note")}:</span><div class="cinfo-note">${noteHtml(c)}</div></div>` : ""}${
       canEditInfo() ? `<button type="button" class="link" data-cinfo>${t(any ? "cinfo.edit" : "cinfo.add")}</button>` : ""}</div>`;
   }
-  const INFO = [["other_contact", "cinfo-other", "other", "cinfo.other"], ["area", "cinfo-area", "area", "cinfo.area"], ["note", "cinfo-note", "note", "cinfo.note"]];
-  const infoState = { base: {}, shown: {} };   // base: giá trị máy chủ lúc mở ô (để biết nơi khác vừa sửa); shown: chữ trong ô lúc mở (để chỉ gửi ô đã đổi)
+  const INFO = [["name", "cinfo-ten", "name", "cinfo.ten"], ["other_contact", "cinfo-other", "other", "cinfo.other"], ["area", "cinfo-area", "area", "cinfo.area"], ["note", "cinfo-note", "note", "cinfo.note"]];
+  const infoState = { base: {}, shown: {}, dup: "", dupAt: 0 };   // base: giá trị máy chủ lúc mở ô (để biết nơi khác vừa sửa); shown: chữ trong ô lúc mở (để chỉ gửi ô đã đổi); dup: tên trùng đã nhắc, dupAt: nhắc lúc nào
   const infoHint = () => { const v = $("cinfo-other").value.trim(); $("cinfo-hint").hidden = !v || !!fbUrl(fbFix(v)); };
+  // Tên khách (chủ yêu cầu 25/12/2026): bắt buộc có chữ. Trùng tên khách khác (không kể dấu, chữ hoa, dấu cách thừa) thì nhắc rõ khách nào, bấm lần nữa mới lưu.
+  const nameKey = s => L.normalize(oneLine(s));
+  const infoSaveText = () => $("cinfo-dup").hidden ? t("contact.save") : t("cinfo.dupSave");
+  function infoName() {
+    $("cinfo-ten-error").hidden = !!oneLine($("cinfo-ten").value);
+    infoState.dup = ""; $("cinfo-dup").hidden = true;
+    if (!$("cinfo-save").disabled) $("cinfo-save").textContent = t("contact.save");
+  }
+  // Trả true nếu phải dừng lại để hỏi. Cú bấm thứ hai của một lần bấm đúp không phải là xác nhận.
+  function infoDupAsk(id, name) {
+    const key = nameKey(name), same = D.customers.filter(c => c.id !== id && nameKey(c.name) === key);
+    if (!same.length || (infoState.dup === key && Date.now() - infoState.dupAt >= 600)) { $("cinfo-dup").hidden = true; return false; }
+    if (infoState.dup === key) return true;
+    infoState.dup = key; infoState.dupAt = Date.now();
+    $("cinfo-dup").innerHTML = `<b>${t("cinfo.dupTitle")}</b>${same.map(c => `<div>${esc(c.name)} · ${esc(c.code)}</div>`).join("")}<p class="small">${t("cinfo.dupHint")}</p>`;
+    $("cinfo-dup").hidden = false; $("cinfo-save").textContent = infoSaveText(); $("cinfo-dup").scrollIntoView({ block: "nearest" });
+    return true;
+  }
+  // Tên khách vừa đổi: mọi chỗ đang hiện tên khách đó đổi theo ngay, kể cả khi kết quả về muộn lúc đã sang màn hay ô khác.
+  function nameShown(id) {
+    const c = findCustomer(id); if (!c) return;
+    lateList.forEach(x => { if (x.cid === id) x.name = c.name; }); renderLate();
+    ["pay", "duse", "refund", "csched", "cresp", "cinfo"].forEach(k => { if (!$(k).hidden && $(k).dataset.id === id) $(k + "-name").textContent = c.name; });
+    document.querySelectorAll(`[data-ten="${CSS.escape(id)}"]`).forEach(el => { el.textContent = c.name; });
+    if (!$("slip").hidden && slipState && slipState.c.id === id) {
+      const x = slipState, n = $("slip-body").querySelector("[data-slip-notice]"); x.c.name = c.name;
+      renderSlip(x.c, x.o, x.mode, { from: x.from, notice: n ? n.textContent : "" }, x.server);
+    }
+    refreshSheet();
+    keepFocus(() => {
+      const s = state.screen;
+      if (s === "today") renderToday(); else if (s === "report") renderReport(); else if (s === "recon") renderReconBalance();
+      else if (s === "order") renderOrder(true); else if (s === "opening") renderOpening(); else if (s === "history") renderHistory(); else if (s === "settings") care.drawSettings();
+    });
+  }
   function openInfo(id) {
     const c = findCustomer(id);
     $("cinfo").dataset.id = id; $("cinfo").dataset.no = String(++boxSeq);
     $("cinfo-name").textContent = c.name;
     INFO.forEach(([col, el, k]) => { $(el).value = c[k] || ""; infoState.base[col] = c[k] || ""; infoState.shown[col] = $(el).value; });
     infoHint();
-    $("cinfo-error").hidden = true; $("cinfo-save").disabled = false; $("cinfo-save").textContent = t("contact.save");
+    $("cinfo-error").hidden = true; $("cinfo-save").disabled = false; infoName();
     $("cinfo").hidden = false;
   }
-  // Máy chủ trả về phải có đủ mã khách và ba ô (chữ hoặc trống). Thiếu thì không được coi là khách trống thông tin.
-  const infoWhole = x => !!x && typeof x === "object" && !!x.id && INFO.every(([col]) => x[col] === null || typeof x[col] === "string");
+  // Máy chủ trả về phải có đủ mã khách, tên (có chữ) và ba ô kia (chữ hoặc trống). Thiếu thì không được coi là khách trống thông tin.
+  const infoWhole = x => !!x && typeof x === "object" && !!x.id && INFO.every(([col]) => col === "name" ? typeof x.name === "string" && !!x.name.trim() : x[col] === null || typeof x[col] === "string");
   // Khách -> số thứ tự lần lưu thông tin mới nhất đã ghi được hoặc chưa rõ. Lần cũ hơn về muộn thì KHÔNG chép kết quả của nó lên màn (đè mất nội dung mới),
   // mà đọc lại từ máy chủ. Lần sau chỉ mới hỏng hẳn, hay còn đang chờ, thì kết quả lần cũ vẫn là mới nhất.
   const infoLast = new Map();
@@ -802,22 +837,26 @@
     e.preventDefault();
     const id = $("cinfo").dataset.id, no = $("cinfo").dataset.no, name = nameOf(id), still = () => boxStill("cinfo", no);
     const chg = INFO.filter(([col, el]) => $(el).value !== infoState.shown[col]);
+    if ($("cinfo-save").disabled) return;   // lần lưu trước chưa có kết quả
+    if (!oneLine($("cinfo-ten").value)) { infoName(); $("cinfo-ten").focus(); return; }
     if (!chg.length) { $("cinfo").hidden = true; return; }
-    const row = Object.fromEntries(chg.map(([col, el]) => [col, (col === "other_contact" ? fbFix($(el).value) : $(el).value.trim()) || null]));
-    const unlock = msg => { $("cinfo-error").textContent = msg; $("cinfo-error").hidden = false; $("cinfo-save").disabled = false; $("cinfo-save").textContent = t("contact.save"); };
+    const row = Object.fromEntries(chg.map(([col, el]) => [col, (col === "other_contact" ? fbFix($(el).value) : col === "name" ? oneLine($(el).value) : $(el).value.trim()) || null]));
+    const unlock = msg => { $("cinfo-error").textContent = msg; $("cinfo-error").hidden = false; $("cinfo-save").disabled = false; $("cinfo-save").textContent = infoSaveText(); };
+    if (row.name && infoDupAsk(id, row.name)) return;
     $("cinfo-error").hidden = true; $("cinfo-save").disabled = true; $("cinfo-save").textContent = t("contact.saving");
     const w = sent("tt:" + id, t("late.what.info"));
     const done = saved => {
-      const c = findCustomer(id), newest = infoNewest(id, w);
+      const c = findCustomer(id), newest = infoNewest(id, w), renamed = !!c && newest && (!!row.name || c.name !== saved.name);
       if (c && newest) INFO.forEach(([col, , k]) => { c[k] = saved[col] || ""; });
       if (still()) $("cinfo").hidden = true;
-      if (ended(w, "ok")) tell(id, t("cinfo.saved"), { name, w });
+      if (ended(w, "ok")) tell(id, t("cinfo.saved"), { name: newest ? saved.name : name, w });
       renderCustomers();
+      if (renamed) nameShown(id);
       if (!newest) reloadAll();
     };
     let cur;
     try {
-      cur = await must(sb.from("customers").select("id, other_contact, area, note").eq("id", id).single());
+      cur = await must(sb.from("customers").select("id, name, other_contact, area, note").eq("id", id).single());
       if (!infoWhole(cur)) throw new Error("HH86_NO_RESULT");
     }
     catch (er) {   // mới chỉ đọc, chưa gửi lần ghi nào: chắc chắn chưa lưu
@@ -837,8 +876,8 @@
       return;
     }
     try {
-      // Ba ô chữ này được phép là chuỗi rỗng trên máy chủ (dữ liệu cũ), nên kiểm riêng bằng infoWhole; luật "thiếu trường" chung giữ nguyên.
-      const saved = await mustW(sb.from("customers").update(row).eq("id", id).select("id, other_contact, area, note").single(), ["id"]);
+      // Facebook, khu vực, ghi chú được phép là chuỗi rỗng trên máy chủ (dữ liệu cũ), nên kiểm riêng bằng infoWhole; luật "thiếu trường" chung giữ nguyên.
+      const saved = await mustW(sb.from("customers").update(row).eq("id", id).select("id, name, other_contact, area, note").single(), ["id"]);
       if (!infoWhole(saved)) throw Object.assign(new Error("HH86_NO_RESULT"), { hh86Unreadable: true });
       done(saved);
     } catch (er) {
@@ -2667,7 +2706,7 @@
     const c = findCustomer(of.customerId), o = oformOrder();
     if (!c || !o) { closeOform(); return; }
     const head = `<div class="sheet-head"><strong>${t("oform.title." + of.mode, { no: o.no })}</strong></div>
-      <p class="card-sub">${esc(c.name)} · ${esc(c.code)}</p>`;
+      <p class="card-sub"><span data-ten="${esc(c.id)}">${esc(c.name)}</span> · ${esc(c.code)}</p>`;
     let body = "";
     if (of.mode === "direct") {
       const rv = of.step === "review", can = of.kx && directLines(o).length;
@@ -5489,7 +5528,7 @@
   }
   function pickerCard(c, extra) {
     const isNew = c.isNew ? ` <span class="badge new">${t("newCustomer.badge")}</span>` : "";
-    return `<li class="card" data-pick="${esc(c.id)}"><div class="card-name">${esc(c.name)}${isNew}</div>
+    return `<li class="card" data-pick="${esc(c.id)}"><div class="card-name"><span data-ten="${esc(c.id)}">${esc(c.name)}</span>${isNew}</div>
       <div class="card-sub">${esc(c.code)} · ${esc(groupOf(c).name)} · ${esc(c.phone)}${extra ? " · <b>" + esc(extra) + "</b>" : ""}</div></li>`;
   }
   function renderPicker(q) {
@@ -7301,7 +7340,7 @@
     $("cresp-said").addEventListener("input", saidCount);
     $("cinfo-form").addEventListener("submit", submitInfo);
     $("cinfo-cancel").addEventListener("click", () => { $("cinfo").hidden = true; });
-    $("cinfo-other").addEventListener("input", infoHint);
+    $("cinfo-other").addEventListener("input", infoHint); $("cinfo-ten").addEventListener("input", infoName);
     $("cresp-form").addEventListener("submit", submitRespond);
     $("cresp-kinds").addEventListener("click", e => { const b = e.target.closest("[data-kind]"); if (b) { $("cresp-group").value = b.dataset.kind; fillRespCodes(); renderKinds(); } });
     care.wire();

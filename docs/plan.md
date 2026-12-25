@@ -2581,3 +2581,12 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
   - Trên PostgreSQL 16 và 17.12: tệp dán ô màu 63/63, gộp kho 11/11, tự kiểm 511/511, kho 61/61, nhập sổ 143/143, khôi phục 13/13, chăm khách 141/141. 33 tệp SQL: 2.337 mục đạt.
   - Không chạy lại 1.000 chuỗi ngẫu nhiên vì không đổi migration.
   - **Chưa thử:** ba bài nối PostgREST (máy thử không có PostgREST), Claude thật, dữ liệu thật, bản thử, bản chính.
+
+### 25/12/2026, Thêm ô sửa tên khách (chủ yêu cầu "Thêm ô sửa tên"; điểm quay lại `6d8caa8`; **chỉ sửa app, chỉ trên nhánh, chưa đưa lên đâu**)
+
+- **Ở đâu:** hồ sơ khách, nút "Sửa tên, Facebook, khu vực, ghi chú". Ô "Tên khách / cơ sở" đứng đầu, chung nút Lưu và chung cách lưu với ba ô cũ. Chủ và bán hàng sửa được, đúng như máy chủ đang cho. Không đổi bảng, quyền, migration.
+- **Luật:** tên không được trống. Trùng tên khách khác (không kể dấu, chữ hoa, dấu cách thừa) thì nhắc tên và mã khách đó, bấm "Vẫn lưu tên này" mới lưu; bấm đúp không tính là xác nhận. Bán hàng chỉ được nhắc trong số khách mình thấy.
+- **Lưu xong** tên mới có ngay ở danh sách, hồ sơ, Hôm nay, đơn đang nhập, đối chiếu, phiếu, ô đang mở, thanh báo. Mã khách, đơn, nợ, tiền không đổi.
+- **Phiếu và QR của đơn cũ (đã kiểm, chưa đổi gì):** đều lấy tên HIỆN TẠI. Đơn không lưu tên lúc lập, `hh86_phieu` không trả tên khách; app lấy tên khách đang có. Đổi tên thì mở lại phiếu cũ sẽ ra tên mới, nội dung chuyển khoản mới. Phiếu đã in, ảnh đã gửi vẫn mang tên cũ, nên khách quét QR cũ thì tiền về ghi tên cũ. Hai khách trùng tên thì nội dung chuyển khoản của cả hai tự thêm 3 số cuối điện thoại hoặc số mã khách.
+- **Để ý, chưa đổi:** bộ lọc lời khách (chăm khách, chưa nối thật) chỉ che tên đang có trong app. Đổi tên rồi thì tên cũ nằm trong lời khách ghi trước đó không còn được che chắc chắn.
+- **Bài thử:** `scripts/thu_trinh_duyet_sua_ten_khach.cjs` 104/104 (mã cũ 2/23); bỏ riêng từng chốt trong 5 chốt thì bài đều trượt. Thông tin khách 191/191, tiềm năng 104/104, tích màu 123/123, dán phiếu 250/250, phiếu máy chủ 40/40, ghi giữa lượt tải 42/42. Chưa chạy lại các bộ còn lại, để lúc gộp cùng các sửa sau báo cáo Antigravity.

@@ -405,6 +405,9 @@
     <form class="sheet-body" id="cinfo-form" novalidate>
       <div class="sheet-head"><strong data-i18n="cinfo.title"></strong></div>
       <p><span class="muted" data-i18n="contact.customer"></span>: <b id="cinfo-name"></b></p>
+      <label class="field"><span data-i18n="cinfo.ten"></span><input id="cinfo-ten" type="text" autocomplete="off" aria-describedby="cinfo-ten-error"></label>
+      <p id="cinfo-ten-error" class="error small" role="alert" data-i18n="cinfo.tenNeed" hidden></p>
+      <div id="cinfo-dup" class="warning" role="alert" hidden></div>
       <label class="field"><span data-i18n="cinfo.other"></span><input id="cinfo-other" type="text" inputmode="url" autocomplete="off" data-i18n-placeholder="cinfo.otherPh"></label>
       <p id="cinfo-hint" class="muted small" data-i18n="cinfo.notLink" hidden></p>
       <label class="field"><span data-i18n="cinfo.area"></span><input id="cinfo-area" type="text" autocomplete="off" data-i18n-placeholder="cinfo.areaPh"></label>
