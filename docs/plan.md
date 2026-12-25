@@ -2622,7 +2622,7 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
 - **A2, màn Lô của đơn (`3cf6ea4`):** đơn giao trước khi bật kho mà khách trả hàng nay hiện "Chưa theo lô", hết số âm.
 - **A4, nút Bỏ (`bd75715`):** lần giao thẳng đã đưa về rồi kiểm đếm thì không còn nút Bỏ; dùng chung điều kiện với hàm bỏ.
 - **A5:** không sửa mã, ghi ở "Việc để làm sau" kèm cách làm tạm (đã thử: ra đúng tồn và nợ).
-- **CHỜ CHỦ DUYỆT trước khi lên bản thử, vì A3 thêm vào cơ sở dữ liệu:**
+- **Thêm vào cơ sở dữ liệu vì A3. Chủ DUYỆT cách làm 25/12/2026 ("Đồng ý thêm"): hai cột, ba chốt. Đây là chốt cách làm trên nhánh, CHƯA phải duyệt đưa lên bản thử hay bản chính:**
   - Cột `nguon` ở bảng điều chỉnh đơn `order_adjustments` (`kho`, `xuong` hoặc trống; chỉ dùng cho Sửa ghi sai; ghi rồi không đổi). Đây là cột thêm vào bảng đang chạy thật; dòng cũ để trống, số tiền không đổi.
   - Cột `tu_kho` ở bảng ghi kho `stock_moves` (bảng mới, chưa có trên máy chủ nào).
   - Ba chốt tự động (trigger) trên `order_adjustments` để kiểm nguồn và giữ nguồn không đổi.
@@ -2649,7 +2649,8 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
 - **Có thêm migration thì dựng lại:** `bash supabase/tests/dan_tay_ban_thu/chay.sh --ghi`.
 - **Lỗi tìm thấy khi thử, đã sửa (`73575ad`):** hàm tự kiểm dán từ máy Windows mang kiểu xuống dòng khác thì migration `20261225300000` dừng. Ba migration sửa hàm có sẵn nay bỏ qua khác biệt này; chưa migration nào trong ba tệp đã áp lên đâu.
 - **Bài thử:** PostgreSQL 16: 60/60, 17.12: 61/61. Kết quả giống hệt máy chủ dựng theo đúng thứ tự số. Sau khi sửa ba migration đã chạy lại: gộp kho, tự kiểm, chăm khách, phiếu, hai bộ dán tay, khôi phục, 33 tệp SQL, đều đạt.
-- **Chưa biết:** SQL Editor có nhận tệp dài 333 KB không (tệp dán trước chỉ 54 KB). Không nhận thì chưa có gì chạy. Bản thử thật có ô màu hay chưa thì chưa đọc được; tệp chạy đúng cả hai trường hợp.
+- **Cập nhật khi gộp (25/12/2026):** thêm `20261226100000`, nay 16 migration, 364 KB. Thứ tự: `Code.gs` phiên bản 5, tệp SQL, rồi app; mỗi bước chủ duyệt riêng.
+- **Chưa biết:** SQL Editor có nhận tệp dài 364 KB không (tệp dán trước chỉ 54 KB). Không nhận thì chưa có gì chạy. Bản thử thật có ô màu hay chưa thì chưa đọc được; tệp chạy đúng cả hai trường hợp.
 
 ### 25/12/2026, Ba chỗ làm gọn giao diện (chủ: "check lại các việc cần hoàn thiện và cho làm tổng lực"; phiên soát chọn việc; điểm quay lại `b4a10e8`; **chỉ sửa app, chỉ trên nhánh `claude/giao-dien-may-tinh`, chưa đưa lên đâu**)
 
@@ -2679,3 +2680,15 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
   - Kho 68/68 (sáu cơ sở dữ liệu nhiều người ghi cùng lúc cũng tự kiểm đạt), gộp kho 11/11, khôi phục 13/13, nhập sổ 143/143, tệp dán 44/44, 63/63 và 14/14, bộ lọc chăm khách 286/286, sao lưu riêng tư 139/139, 33 tệp SQL 2.345 mục.
   - **Thời gian** (`mot_nam.sql`, 11.009 đơn, 41.614 biến động kho, 4.044 lô, 200.894 dòng nhật ký): 2,2 giây trước, **3,7 giây** sau.
   - **Chưa thử:** PostgreSQL 17 (máy này chỉ có 16), Supabase thật, Google Apps Script thật, dữ liệu thật.
+
+### 25/12/2026, Gộp nhánh giao diện và nhánh tự kiểm kho vào bản chung (chủ duyệt trong ứng dụng; điểm quay lại `7e1fe6e`; **chỉ trên nhánh, chưa áp lên đâu**)
+
+- **Gộp** `claude/giao-dien-may-tinh` đúng `fcca73e` (`ca916a6`) và `claude/friendly-volta-bpi61a` đúng `7f86a85` (`586e3fe`). Vướng ở `plan.md` và hai tệp bài thử kho, giữ đủ bài thử của cả hai bên. App ghép không vướng.
+- **Sửa thêm một chỗ (`1b64dfc`):** migration `20261226100000` cũng không phụ thuộc kiểu xuống dòng của Windows, như ba migration ở `73575ad`.
+- **Kết quả trên bản gộp:**
+  - 76 bộ thử app và kịch bản: 7.490 mục đạt, 1 mục trượt một lần rồi không gặp lại (dưới đây). `ghi_mot_lan` 144/144, kho 229/229, NCC 175/175, gọn màn 120/120, sửa tên 104/104, sao lưu riêng tư (`Code.gs` phiên bản 5) 139/139.
+  - 33 tệp SQL: 2.395 mục đạt.
+  - Trên PostgreSQL 16 và 17.12: tự kiểm 758/758, kho 68/68, gộp kho 11/11, khôi phục 13/13, nhập sổ 143/143, chăm khách và bộ lọc 141/141 và 286/286, tệp dán tự kiểm 44/44, ô màu 63/63, tệp dán bản thử 60/60 và 61/61.
+  - Chuỗi ngẫu nhiên có kho, tự kiểm sau mỗi bước ở cả bên có kho và không kho: 1.008 chuỗi, 13.594 bước, 0 vỡ quy tắc, 0 lỗi lạ, tự kiểm không báo nhầm; các bước mới của A1, A2, A3 đều được chạm tới ở cả bốn lượt.
+- **Một mục trượt chưa rõ nguyên nhân:** `thong_tin_khach`, "nút Facebook trong ghi chú đủ cao để bấm" ở màn 390, trượt 1 lần khi chạy cả loạt. Chạy lại 43 lần, có 39 lần lúc máy quá tải, đều 191/191. Chỉ là độ cao nút, không dính tiền. Bài thử nay in số đo khi trượt, điều kiện kiểm giữ nguyên.
+- **Chưa chạy được:** ba bài nối PostgREST (máy thử không có PostgREST). Chưa thử trên bản thử, bản chính, Google Apps Script thật, điện thoại thật, dữ liệu thật.

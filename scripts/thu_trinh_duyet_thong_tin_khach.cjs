@@ -49,7 +49,8 @@ const tran = pg => pg.evaluate(() => { const w = document.documentElement.client
     for (let i = 0; i < SAI.length; i++) ok(`${w} không thành nút: ${SAI[i]}`, await pg.locator(`li[data-id="s${i}"] a:not(.lead-tel):not(.btn-call)`).count() === 0);
     await hoSo(pg, "a"); const n = await chu(pg, "#sheet .cinfo-note"); ok(`${w} hồ sơ: ghi chú đủ chữ, đủ dòng, thẻ HTML chỉ là chữ`, /Bước tiếp: gửi mẫu\n/.test(n) && n.includes("<b>thử</b>") && await pg.locator("#sheet .cinfo-note b").count() === 0, n);
     ok(`${w} hồ sơ: link Facebook trong ghi chú cũng là nút, giữ chữ đứng sau`, await pg.getAttribute("#sheet .cinfo-note a", "href") === "https://fb.com/vi.du.khac" && /, đã xem/.test(n), n); ok(`${w} hồ sơ: có nút Facebook, khu vực`, await pg.getAttribute("#sheet .card-sub .fb-btn", "href") === FB && /Khu Mẫu Đông/.test(await chu(pg, "#sheet .cinfo")));
-    ok(`${w} hồ sơ: nút Facebook trong ghi chú đủ cao để bấm`, await pg.$eval("#sheet .cinfo-note a", (e, m) => e.offsetHeight >= m, w === 390 ? 32 : 26));
+    { const m = w === 390 ? 32 : 26, do1 = await pg.$eval("#sheet .cinfo-note a", e => [e.offsetHeight, getComputedStyle(e).minHeight, innerWidth, document.querySelector("#sheet").hidden]);   // trượt thì in số đo
+      ok(`${w} hồ sơ: nút Facebook trong ghi chú đủ cao để bấm`, do1[0] >= m, do1); }
     ok(`${w} hồ sơ: không tràn ngang`, !(await tran(pg)).length, await tran(pg)); await pg.click("#sheet [data-close]");
     await hoSo(pg, "s10"); ok(`${w} hồ sơ: chữ không phải link hiện nguyên dạng chữ`, (await chu(pg, "#sheet .cinfo")).includes(SAI[10]) && await pg.locator("#sheet .cinfo a").count() === 0); await pg.click("#sheet [data-close]");
     await pg.click('[data-ctab="bought"]'); await pg.click('li[data-id="c1"]'); ok(`${w} khách đã mua: hồ sơ cũng có nút Facebook, khu vực, ghi chú`, await pg.isVisible("#sheet .card-sub .fb-btn") && /Khu Mẫu Tây[\s\S]*Ghi chú mẫu/.test(await chu(pg, "#sheet .cinfo")));

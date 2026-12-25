@@ -4,7 +4,7 @@ Bước 1, 2 và màn Kho (bước 3, 24/12/2026) đã viết và thử trên m�
 
 ## 1. Thêm gì, và vì sao không đụng tiền, công nợ
 
-**Năm bảng mới, không thêm cột vào bảng nào đang có** (sửa 25/12/2026: lỗi A3 cần thêm cột `nguon` vào bảng điều chỉnh đơn, xem `plan.md`, **chờ chủ duyệt trước khi lên bản thử**)**:** *sản phẩm theo dõi kho* (mã, ngày bắt đầu); *lô* (sản phẩm, ngày nhập, hạn dùng nếu có); *giá vốn lô* (để riêng, vì bán hàng không được xem); *biến động* (ngày, sản phẩm, lô, số cộng hoặc trừ, lý do, nguồn, người ghi); *câu hỏi hàng về* (thêm 22/12/2026, xem mục Bước 2). Tồn = cộng các dòng biến động. Không sửa, không xóa; ghi sai thì thêm dòng đối ứng.
+**Năm bảng mới, không thêm cột vào bảng nào đang có** (sửa 25/12/2026: lỗi A3 cần thêm cột `nguon` vào bảng điều chỉnh đơn, xem `plan.md`, chủ duyệt cách làm 25/12/2026, chưa lên máy chủ nào)**:** *sản phẩm theo dõi kho* (mã, ngày bắt đầu); *lô* (sản phẩm, ngày nhập, hạn dùng nếu có); *giá vốn lô* (để riêng, vì bán hàng không được xem); *biến động* (ngày, sản phẩm, lô, số cộng hoặc trừ, lý do, nguồn, người ghi); *câu hỏi hàng về* (thêm 22/12/2026, xem mục Bước 2). Tồn = cộng các dòng biến động. Không sửa, không xóa; ghi sai thì thêm dòng đối ứng.
 
 **Ba chỗ gắn, đều là đoạn mới chạy sau phần tiền.** Hàm `orders_after` (chỗ duy nhất tạo khoản nợ khi đơn sang Đã giao) giữ nguyên từng chữ.
 
