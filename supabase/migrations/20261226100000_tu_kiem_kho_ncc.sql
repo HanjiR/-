@@ -25,7 +25,7 @@
 --     Đơn giao trong vòng 1 phút sau lúc bật kho cho sản phẩm mà không trừ kho: hai việc có thể chạy chồng nhau nên không coi là lỗi.
 do $mig$
 declare
-  s text := pg_get_functiondef('public.hh86_tu_kiem()'::regprocedure);
+  s text := replace(pg_get_functiondef('public.hh86_tu_kiem()'::regprocedure), chr(13), '');
   c text[] := array[
 -- 1. danh sách điều
 $a$'A12', 'LAI'];$a$,

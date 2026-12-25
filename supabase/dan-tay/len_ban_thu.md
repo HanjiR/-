@@ -2,9 +2,17 @@
 
 **CHƯA ĐƯỢC DÁN.** Chỉ dán khi chủ gõ "duyệt" riêng cho tệp này. Tệp chỉ chạy được ở **bản thử**; dán nhầm vào bản chính thì tự dừng.
 
-**Tệp làm gì:** thêm công nợ nhà cung cấp, kho, chăm khách (đang tắt), ô màu khách, tính giá thực khi Sửa ghi sai, sửa phiếu không chiết khấu. Phần nào bản thử đã có (tự kiểm, ô màu) thì tự bỏ qua. Dữ liệu đang có giữ nguyên từng dòng. Kho chưa bật cho sản phẩm nào.
+## Thứ tự, không đổi được
 
-## Cách làm
+1. **`Code.gs` phiên bản 5** cho dự án sao lưu của bản thử (cách dán ở `sao-luu-tu-dong/README.md`; chỉ khi bản thử đang có sao lưu tự động). Làm sau thì mỗi đêm nhận email "không kiểm được" đến khi dán xong.
+2. **Tệp SQL này.**
+3. **App mới.** Đưa app lên trước tệp SQL thì app không tải được đơn.
+
+Mỗi bước chủ duyệt riêng.
+
+**Tệp làm gì:** thêm công nợ nhà cung cấp, kho, tự kiểm tồn kho và nợ nhà cung cấp mỗi đêm, chăm khách (đang tắt), ô màu khách, tính giá thực khi Sửa ghi sai, sửa phiếu không chiết khấu. Phần nào bản thử đã có (tự kiểm, ô màu) thì tự bỏ qua. Dữ liệu đang có giữ nguyên từng dòng. Kho chưa bật cho sản phẩm nào.
+
+## Cách làm bước 2
 
 1. Sao lưu bản thử trước.
 2. Mở Supabase, chọn project **bản thử** (mã `dvqauolygeecxtdzzcqy`, xem trên địa chỉ trang), vào **SQL Editor**, mở một tab mới còn trống. Nên làm trên máy tính vì tệp dài.

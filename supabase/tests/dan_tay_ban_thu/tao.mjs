@@ -27,6 +27,7 @@ export function dung(q, apTep, nen) {
   const L = s => "'" + s.replace(/'/g, "''") + "'";
   const tep = `-- CHỈ DÀNH CHO BẢN THỬ (project dvqauolygeecxtdzzcqy, dữ liệu giả). Đưa máy chủ bản thử lên đủ các migration sau ${MOC}.
 -- CHƯA ĐƯỢC DÁN: chỉ dán khi chủ đã gõ "duyệt" riêng cho đúng tệp này. Cách làm và cách đọc kết quả: len_ban_thu.md.
+-- Thứ tự: 1. Code.gs phiên bản 5 của sao lưu; 2. tệp này; 3. app mới.
 -- Cách làm: chép NGUYÊN tệp, dán vào SQL Editor của project bản thử (một tab mới, còn trống), vai "postgres", bấm Run một lần.
 -- Migration nào sổ đã ghi (ví dụ tự kiểm, ô màu) thì tự bỏ qua. Không sửa, không xóa dòng dữ liệu nào đang có.
 -- Nhầm máy chủ, chạy lần hai, hoặc lỗi giữa chừng: tự dừng, cả tệp không đổi gì.

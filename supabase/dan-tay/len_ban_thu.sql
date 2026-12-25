@@ -1,5 +1,6 @@
 -- CHỈ DÀNH CHO BẢN THỬ (project dvqauolygeecxtdzzcqy, dữ liệu giả). Đưa máy chủ bản thử lên đủ các migration sau 20261222600000.
 -- CHƯA ĐƯỢC DÁN: chỉ dán khi chủ đã gõ "duyệt" riêng cho đúng tệp này. Cách làm và cách đọc kết quả: len_ban_thu.md.
+-- Thứ tự: 1. Code.gs phiên bản 5 của sao lưu; 2. tệp này; 3. app mới.
 -- Cách làm: chép NGUYÊN tệp, dán vào SQL Editor của project bản thử (một tab mới, còn trống), vai "postgres", bấm Run một lần.
 -- Migration nào sổ đã ghi (ví dụ tự kiểm, ô màu) thì tự bỏ qua. Không sửa, không xóa dòng dữ liệu nào đang có.
 -- Nhầm máy chủ, chạy lần hai, hoặc lỗi giữa chừng: tự dừng, cả tệp không đổi gì.
@@ -4183,6 +4184,283 @@ begin
                                then greatest(round(a.qty_change * a.unit_price)::bigint + dp - a.goods_change, 0) else 0 end;');
 end $mig$;
 $hh86_mig$);
+insert into pg_temp.hh86_len_mig (so, ten, noi_dung) values ('20261226100000', 'tu_kiem_kho_ncc', $hh86_mig$-- Tự kiểm mỗi đêm: thêm điều B1 (tồn kho) và A13 (nợ nhà cung cấp) vào hàm chỉ đọc public.hh86_tu_kiem() (25/12/2026).
+-- Không thêm bảng, cột, quyền; không đổi cách tính tiền hay cách ghi kho; không đổi hàm nào khác. Gỡ: chạy lại 20261223100000 (đổi "create function"
+-- thành "create or replace function") rồi 20261225300000.
+-- Kết quả vẫn chỉ có đạt / không đạt / không kiểm được và số lỗi. "phien_ban" lên 2 vì có thêm hai điều: Code.gs phải là phiên bản 5 trở lên mới đọc
+-- được. Code.gs cũ gặp phiên bản 2 thì báo "không kiểm được", không báo đạt nhầm. Chưa bật kho cho sản phẩm nào thì không có dòng nào để sai: đạt.
+--
+-- Tính lại viết riêng, không gọi hàm ghi kho. Chỉ gọi private.stock_balance, supplier_balance, supplier_waiting để lấy ĐÚNG SỐ MÀN HÌNH ĐANG ĐỌC đem so
+-- (như ba view của A1, A2).
+--
+-- B1  1. Tồn từng sản phẩm = tổng biến động = số màn hình đọc. Từng lô không âm; phần thiếu lô chỉ được âm, và chỉ khi mọi lô đã hết.
+--     2. Mỗi lô có đúng một dòng sinh ra nó, đúng loại, đúng ngày. Một lần ghi không có hai dòng giống nhau.
+--     3. Từng dòng đơn, từng sản phẩm: số kho đang giữ = số tính lại từ đơn, điều chỉnh, hàng về, hủy giao, câu trả lời của chủ. Đơn đã giao sau ngày bật
+--        kho mà không trừ kho cũng là lỗi.
+--     4. Lần đếm: số trên sổ lúc đó và phần bù đúng; sửa đơn sau khi đếm thì có đúng một phần bù ngược lại; câu hỏi "hàng có về kho không" đủ và đúng.
+--     5. Giao thẳng: số nhận của xưởng = số đã giao. Chuyển loại, gán lô, vay chuyển mua: hai vế bù nhau. Bỏ lần ghi: về đúng 0. Không trả quá số đã nhận.
+--     6. Sản phẩm, lô, biến động, câu trả lời so từng cột với nhật ký thay đổi. Giá lô: ở A13.
+-- A13 1. Nợ của từng lô với từng NCC = làm tròn(số nhận còn lại × giá đang dùng). Lần nhập nào cũng có đúng một giá. Lô chưa có giá: chưa ghi đồng nợ nào, đếm riêng vào "chờ giá".
+--     2. Hàng giao nhầm chưa theo dõi kho: đủ món theo điều chỉnh của đơn, nợ = làm tròn(số lượng × giá điền sau cùng), chưa điền thì chờ giá.
+--     3. Dòng ghi tay: đúng dấu, đúng ngày, một mã một dòng, dòng bỏ ngược đúng dòng gốc; một NCC chỉ một nợ đầu kỳ còn hiệu lực.
+--     4. Tổng nợ và số "chờ giá" của từng NCC = số màn hình đọc. NCC, sổ NCC, món giao nhầm, giá lô so từng cột với nhật ký thay đổi.
+-- Không bắt được:
+--     Người có toàn quyền cơ sở dữ liệu sửa CẢ sổ LẪN nhật ký ở những số do người nhập (số nhập kho, số đếm được, câu trả lời Không, số tiền ghi tay, giá lô không
+--     có NCC, giá cũ đã thay) mà vẫn giữ mọi vế
+--     khớp nhau, hoặc xóa trọn một lần ghi tay cùng nhật ký của nó.
+--     Đơn giao trong vòng 1 phút sau lúc bật kho cho sản phẩm mà không trừ kho: hai việc có thể chạy chồng nhau nên không coi là lỗi.
+do $mig$
+declare
+  s text := replace(pg_get_functiondef('public.hh86_tu_kiem()'::regprocedure), chr(13), '');
+  c text[] := array[
+-- 1. danh sách điều
+$a$'A12', 'LAI'];$a$,
+$b$'A12', 'LAI', 'B1', 'A13'];$b$,
+-- 2. phiên bản kết quả
+$a$    'phien_ban', 1,$a$,
+$b$    'phien_ban', 2,$b$,
+-- 3. bảng so với nhật ký
+$a$          ('LAI', 'expense_categories', 'id', null,$a$,
+$b$          ('B1', 'stock_lots', 'id', null, '{}', '{}', 'id', 'is not null', 'false'),
+          ('B1', 'stock_moves', 'id', null, '{}', '{}', 'id', 'is not null', 'false'),
+          ('B1', 'stock_reviews', 'id', null, '{}', '{}', 'id', 'is not null', 'false'),
+          ('A13', 'stock_lot_costs', 'id', null, '{}', '{}', 'id', 'is not null', 'false'),
+          ('A13', 'suppliers', 'id', null, '{}', array['name', 'phone', 'is_active'], 'id', 'is not null', 'false'),
+          ('A13', 'supplier_moves', 'id', null, '{}', '{}', 'id', 'is not null', 'false'),
+          ('A13', 'supplier_items', 'id', null, '{}', '{}', 'id', 'is not null', 'false'),
+          ('LAI', 'expense_categories', 'id', null,$b$,
+-- 4. hai điều mới
+$a$      end case;
+
+      -- ---------------------------------------------------------------- từng dòng tiền so với nhật ký thay đổi$a$,
+$b$
+      -- ---------------------------------------------------------------- B1 tồn kho
+      when 'B1' then
+        with mv as materialized (   -- goc: lần ghi mà dòng này thuộc về (dòng gán lô, dòng đối ứng thuộc lần được sửa)
+          select m.id, m.op_id, m.op_hash, m.for_op, coalesce(m.for_op, m.op_id) goc, m.kind, m.moved_on, m.sku, m.lot_id, m.qty sl, m.borrow_lot_id, m.counted_qty,
+                 m.book_qty, m.order_line_id dong, m.delivery_no lan, m.source_id, m.supplier_id,
+                 coalesce((to_jsonb(m) ->> 'tu_kho')::boolean, false) tu_kho,   -- phần lấy từ kho trên dòng xưởng giao thẳng; đọc qua jsonb để chạy được cả khi chưa có cột này
+                 coalesce(sum(m.qty) over (partition by m.sku order by m.id rows between unbounded preceding and 1 preceding), 0) truoc_do
+            from public.stock_moves m),
+        lo as materialized (select l.*, coalesce(t.con, 0) con from public.stock_lots l left join (select mv.lot_id, sum(mv.sl) con from mv group by mv.lot_id) t on t.lot_id = l.id),
+        lg as materialized (select mv.goc, mv.sku, mv.lot_id, sum(mv.sl) sl from mv group by 1, 2, 3),   -- mỗi lần ghi đang giữ mỗi lô bao nhiêu
+        theo_lo as materialized (select mv.lot_id, mv.kind, sum(mv.sl) sl, count(*) filter (where mv.for_op is null) goc, count(*) filter (where mv.for_op is not null) sua from mv where mv.lot_id is not null group by 1, 2),
+        sinh as materialized (   -- lô: dòng đầu tiên của lô, và số dòng thuộc loại sinh lô
+          select lo.id, lo.sku, lo.source, lo.received_on, d.kind, d.for_op, d.sl, d.moved_on, d.sku sku_dong, d.dong, d.source_id, coalesce(c.goc, 0) so_dong, k.loai
+            from lo left join (select distinct on (mv.lot_id) mv.* from mv where mv.lot_id is not null order by mv.lot_id, mv.id) d on d.lot_id = lo.id
+            left join (values ('opening', 'opening'), ('purchase', 'purchase'), ('borrow', 'borrow_in'), ('transfer', 'transfer_in'), ('direct', 'direct_in'), ('count', 'count')) k(nguon, loai) on k.nguon = lo.source
+            left join theo_lo c on c.lot_id = lo.id and c.kind = k.loai),
+        -- ---- đơn hàng: số lẽ ra đang giữ
+        lan_dua_ve as (select d.id, d.order_id, row_number() over (partition by d.order_id order by d.decided_at, d.created_at, d.id) so
+                         from public.delivery_reversals d where d.kind = 'undo_delivery' and d.status = 'approved'),
+        don as materialized (
+          select o.id, o.status, o.delivered_at, o.delivery_on, 1 + (select count(*) from lan_dua_ve u where u.order_id = o.id) lan, h.id huy_id,
+                 (o.status = 'delivered' or (h.id is not null and h.cancel_kind is distinct from 'before_delivery')) da_di,
+                 coalesce(h.cancel_kind = 'before_delivery', false) chua_di
+            from public.orders o left join public.delivery_reversals h on h.order_id = o.id and h.kind = 'cancel_order' and h.status = 'approved'),
+        ban as materialized (select mv.dong, mv.lan, sum(mv.sl) sl, min(mv.id) dau from mv where mv.kind = 'sale' group by 1, 2),
+        dh as materialized (   -- dòng hàng; tru: lần giao hiện tại có trừ kho
+          select l.id, l.order_id, l.sku, l.qty_ordered, l.removed_at, don.status, don.delivered_at, don.delivery_on, don.lan, don.huy_id, don.da_di, don.chua_di,
+                 exists (select 1 from ban where ban.dong = l.id and ban.lan = don.lan) tru
+            from public.order_lines l join don on don.id = l.order_id),
+        ve as (   -- hàng hoàn về còn hiệu lực
+          select g.order_line_id, g.condition, g.qty, g.adjustment_id, g.reversal_id, g.created_at, coalesce(x.sku, g.sku) sku
+            from public.returned_goods g left join public.order_adjustments x on x.id = g.adjustment_id where g.voided_at is null),
+        khoan as (   -- từng khoản cộng trừ; tinh: thuộc phần đã trừ kho (phần đó cộng lại không xuống dưới 0)
+          select dh.id dong, dh.sku, dh.qty_ordered sl, true tinh from dh where dh.da_di and dh.tru
+          union all
+          select dh.id, x.sku, x.qty_change, true
+            from dh join public.order_adjustments x on x.order_line_id = dh.id join public.stock_products p on p.sku = x.sku
+           where dh.da_di and x.status = 'approved' and x.kind in ('short', 'wrong_item', 'entry_fix')
+             and case when x.sku = dh.sku then dh.tru else p.created_at <= dh.delivered_at and coalesce(dh.delivery_on, p.started_on) >= p.started_on end
+          union all
+          select t.dong, t.sku, -t.qty, t.tinh from (
+              select dh.id dong, ve.sku, ve.qty, ve.created_at, p.created_at bat,
+                     case when ve.sku = dh.sku then dh.tru else p.created_at <= dh.delivered_at and coalesce(dh.delivery_on, p.started_on) >= p.started_on end tinh
+                from dh join ve on ve.order_line_id = dh.id join public.stock_products p on p.sku = ve.sku
+               where dh.da_di and ve.condition = 'resell' and (ve.adjustment_id is not null or ve.reversal_id = dh.huy_id)) t
+           where t.tinh or t.created_at >= t.bat
+          union all
+          select dh.id, ve.sku, ve.qty, true   -- hàng về hỏng khi hàng đã được cộng lại, hoặc đơn chưa từng trừ kho
+            from dh join ve on ve.order_line_id = dh.id join public.stock_products p on p.sku = ve.sku
+           where ve.condition = 'discard' and (
+                 exists (select 1 from lan_dua_ve u join ban on ban.lan = u.so and ban.dong = dh.id where u.id = ve.reversal_id
+                            and not exists (select 1 from public.stock_reviews h where h.answer = 'ask' and h.order_line_id = dh.id and h.sku = ve.sku and h.delivery_no = u.so
+                                               and not exists (select 1 from public.stock_reviews y where y.count_op = h.count_op and y.answer = 'yes')))
+              or (dh.chua_di and dh.tru and (ve.adjustment_id is not null or ve.reversal_id = dh.huy_id))
+              or (ve.adjustment_id is null and ve.reversal_id is null and ve.created_at >= p.created_at))
+          union all
+          select r.order_line_id, r.sku, -r.qty, true   -- giao nhầm của đơn hủy, chủ trả lời "Có, hàng về kho"
+            from public.stock_reviews r join don on don.id = r.order_id where don.da_di and r.kind = 'wrong_item' and r.answer = 'yes' and r.delivery_no = don.lan),
+        le_ra as (select khoan.dong, khoan.sku, greatest(coalesce(sum(khoan.sl) filter (where khoan.tinh), 0), 0) + coalesce(sum(khoan.sl) filter (where not khoan.tinh), 0) sl from khoan group by 1, 2),
+        dang_giu as (select mv.dong, mv.sku, -sum(mv.sl) sl from mv where mv.dong is not null group by 1, 2),
+        -- ---- giao thẳng: từng dòng đơn, từng lần giao
+        thang as materialized (select lo.order_line_id dong, lo.delivery_no lan, lo.sku, coalesce(sum(t.sl), 0) nhan, coalesce(bool_or(t.kind = 'direct_in' and t.sua > 0), false) bo
+                                 from lo left join theo_lo t on t.lot_id = lo.id and t.kind in ('direct_in', 'direct_fix') where lo.source = 'direct' group by 1, 2, 3),
+        da_giao as materialized (select mv.dong, mv.lan, mv.sku, -sum(mv.sl) sl from mv where mv.kind in ('sale', 'sale_fix') and not mv.tu_kho group by 1, 2, 3),
+        lay_lo_khac as materialized (   -- dòng giao thẳng có phần lấy ở lô khác (giao lại từ kho…)
+          select distinct k.dong, k.lan, k.sku from thang join mv k on (k.dong, k.lan, k.sku) = (thang.dong, thang.lan, thang.sku) and k.for_op is null and not k.tu_kho
+            join lg on lg.goc = k.op_id and lg.sl <> 0 left join lo on lo.id = lg.lot_id where (lo.order_line_id, lo.delivery_no) is distinct from (k.dong, k.lan)),
+        -- ---- sửa đơn sau khi đã đếm kho: phần bù phải có, và phần bù đang có
+        sua as materialized (select mv.source_id, mv.dong, mv.lan, mv.sku, mv.kind, mv.tu_kho, sum(mv.sl) sl, min(mv.id) dau from mv where mv.kind in ('sale_fix', 'sale_undo') group by 1, 2, 3, 4, 5, 6),
+        dem_kho as materialized (select mv.sku, mv.id, g.created_at from mv join public.stock_moves g on g.id = mv.id where mv.counted_qty is not null),
+        ban_don as materialized (select l.order_id, ban.lan, min(ban.dau) dau from ban join public.order_lines l on l.id = ban.dong group by 1, 2),
+        sua_sau_dem as materialized (
+          select sua.*, dh.order_id from sua join dh on dh.id = sua.dong left join ban_don b on b.order_id = dh.order_id and b.lan = sua.lan
+           where sua.sl <> 0 and (sua.tu_kho or not exists (select 1 from thang where thang.dong = sua.dong and thang.lan = sua.lan))
+             -- dòng sinh ra lô "khách trả hàng": hàng về thật, không bù
+             and not exists (select 1 from sinh where sinh.source = 'order_return' and sinh.source_id = sua.source_id and sinh.dong = sua.dong and sinh.kind = sua.kind)
+             and exists (select 1 from dem_kho k where k.sku = sua.sku and k.id < sua.dau and case when b.dau is null then k.created_at > dh.delivered_at else k.id > b.dau end)),
+        bu_dem as materialized (select mv.op_id, mv.sku, sum(mv.sl) sl from mv where mv.kind = 'count' and mv.for_op is null and mv.counted_qty is null group by 1, 2),
+        bu as (select mv.source_id, mv.sku, sum(mv.sl) sl from mv where mv.kind = 'count' and mv.for_op is null and mv.counted_qty is null and mv.source_id is not null group by 1, 2),
+        -- ---- lần ghi đã bị bỏ
+        bo as (select distinct mv.for_op goc from mv where mv.for_op is not null and mv.kind in ('purchase', 'borrow_in', 'borrow_return', 'borrow_buy', 'spoiled', 'gift', 'sample', 'supplier_return', 'transfer_out', 'transfer_in', 'direct_in'))
+        select
+          -- 1. số màn hình đọc = tổng từ sổ gốc
+          (select count(*) from public.stock_products p left join (select mv.sku, sum(mv.sl) sl from mv group by 1) t on t.sku = p.sku where private.stock_balance(p.sku) is distinct from coalesce(t.sl, 0))
+          -- lô không âm
+          + (select count(*) from lo where lo.con < 0)
+          -- phần thiếu lô không dương; còn thiếu lô thì mọi lô đều hết
+          + (select count(*) from (select mv.sku, sum(mv.sl) sl from mv where mv.lot_id is null group by 1) t
+              where t.sl > 0 or (t.sl < 0 and exists (select 1 from lo where lo.sku = t.sku and lo.con > 0)))
+          -- 2. lô: có dòng sinh ra, đúng loại, đúng sản phẩm, đúng ngày, chỉ một
+          + (select count(*) from sinh where sinh.kind is null or sinh.sl <= 0 or sinh.for_op is not null or sinh.sku_dong <> sinh.sku
+                or (sinh.loai is not null and sinh.kind <> sinh.loai) or (sinh.loai is null and sinh.dong is null)
+                or (sinh.loai <> 'count' and sinh.so_dong <> 1) or (sinh.source in ('opening', 'purchase', 'borrow', 'direct') and sinh.moved_on <> sinh.received_on))
+          + (select count(*) from mv join lo on lo.id = mv.lot_id where lo.sku <> mv.sku)
+          -- tồn đầu kỳ thuộc lần bật kho, đúng ngày bắt đầu; nhập, vay: một lần ghi một dòng
+          + (select count(*) from mv left join public.stock_products p on p.op_id = mv.op_id and p.sku = mv.sku where mv.kind = 'opening' and (p.sku is null or p.started_on <> mv.moved_on))
+          + (select count(*) from (select mv.op_id from mv where mv.kind in ('purchase', 'borrow_in') and mv.for_op is null group by 1 having count(*) > 1) t)
+          -- hai dòng giống nhau trong một lần ghi; một mã lần ghi mang hai nội dung
+          + (select coalesce(sum(t.so - 1), 0) from (select count(*) so from mv where mv.kind <> 'assign' group by mv.op_id, mv.for_op, mv.kind, mv.sku, mv.lot_id, mv.borrow_lot_id, mv.dong, mv.source_id, mv.counted_qty is null, mv.sl > 0, mv.tu_kho having count(*) > 1) t)::bigint
+          + (select count(*) from (select mv.op_id from mv group by 1 having count(distinct mv.op_hash) > 1) t)
+          -- đúng chiều; dòng đối ứng phải có lần gốc; lần xuất không thành cộng ở lô nào
+          + (select count(*) from mv where mv.for_op is null and ((mv.kind in ('opening', 'purchase', 'borrow_in', 'transfer_in', 'direct_in') and mv.sl <= 0)
+                or (mv.kind in ('borrow_return', 'spoiled', 'gift', 'sample', 'supplier_return', 'transfer_out', 'sale') and mv.sl >= 0)))
+          + (select count(*) from mv where mv.for_op is not null and not exists (select 1 from mv g where g.op_id = mv.for_op and g.for_op is null and g.sku = mv.sku))
+          + (select count(*) from (select mv.goc, mv.sku from mv where mv.for_op is null group by 1, 2 having bool_and(mv.sl <= 0)) x join lg on lg.goc = x.goc and lg.sku = x.sku where lg.sl > 0)
+          -- 3. từng dòng đơn, từng sản phẩm: kho đang giữ đúng số tính lại từ đơn
+          + (select count(*) from le_ra full join dang_giu using (dong, sku) where coalesce(le_ra.sl, 0) <> coalesce(dang_giu.sl, 0))
+          -- lần giao hiện tại phải có trừ kho: giao sau khi bật kho (theo ngày giao), từng trừ kho ở lần giao trước, hoặc xưởng giao thẳng
+          + (select count(*) from dh join public.stock_products p on p.sku = dh.sku
+              where dh.da_di and not dh.tru and dh.removed_at is null
+                and (exists (select 1 from ban where ban.dong = dh.id) or exists (select 1 from lo where lo.order_line_id = dh.id and lo.delivery_no = dh.lan)
+                     or (dh.delivered_at > p.created_at + interval '1 minute' and coalesce(dh.delivery_on, (dh.delivered_at at time zone 'Asia/Ho_Chi_Minh')::date) >= p.started_on)))
+          -- mỗi lần giao trừ đúng số đặt, một lần
+          + (select count(*) from dh join ban on ban.dong = dh.id and ban.lan = dh.lan where dh.da_di and ban.sl <> -dh.qty_ordered)
+          -- 4. lần đếm: số trên sổ lúc đó, phần bù
+          + (select count(*) from mv left join bu_dem on bu_dem.op_id = mv.op_id and bu_dem.sku = mv.sku
+              where mv.counted_qty is not null and (mv.book_qty <> mv.truoc_do or mv.counted_qty - mv.book_qty <> coalesce(bu_dem.sl, 0)))
+          + (select count(*) from mv where mv.kind = 'count' and mv.counted_qty is null and mv.source_id is null
+                and not exists (select 1 from mv x where x.op_id = mv.op_id and x.sku = mv.sku and x.counted_qty is not null))
+          -- sửa đơn sau khi đếm: phần bù ngược đúng bằng phần sửa
+          + (select count(*) from (select sua_sau_dem.source_id, sua_sau_dem.sku, -sum(sua_sau_dem.sl) sl from sua_sau_dem group by 1, 2) t full join bu using (source_id, sku) where coalesce(t.sl, 0) <> coalesce(bu.sl, 0))
+          -- câu hỏi "hàng có về kho không": đủ, đúng số; trả lời Có thì phần bù đã gỡ hết
+          + (select count(*) from sua_sau_dem t where t.kind = 'sale_undo' and t.sl > 0 and exists (select 1 from lan_dua_ve u where u.order_id = t.order_id and u.so = t.lan)
+                and 1 <> (select count(*) from public.stock_reviews r where r.kind = 'undo' and r.answer = 'ask' and r.order_line_id = t.dong and r.sku = t.sku and r.delivery_no = t.lan and r.qty = t.sl))
+          + (select count(*) from public.stock_reviews r where r.answer = 'ask'
+                and coalesce((select sum(mv.sl) from mv where mv.goc = r.count_op and mv.kind = 'count'), 0) <> case when exists (select 1 from public.stock_reviews y where y.count_op = r.count_op and y.answer = 'yes') then 0 else -r.qty end)
+          + (select count(*) from public.stock_reviews r where r.kind = 'undo' and r.answer <> 'ask'
+                and not exists (select 1 from public.stock_reviews h where h.count_op = r.count_op and h.answer = 'ask' and (h.order_line_id, h.sku, h.delivery_no, h.qty) = (r.order_line_id, r.sku, r.delivery_no, r.qty)))
+          + (select count(*) from public.stock_reviews r where r.kind = 'wrong_item' and r.answer = 'yes'
+                and r.qty <> coalesce((select sum(mv.sl) from mv where mv.source_id = r.id and mv.dong = r.order_line_id and mv.sku = r.sku), 0))
+          -- 5. giao thẳng: số nhận của xưởng = số đã giao khách (chỉ khi mọi phần của dòng đó lấy đúng lô của nó)
+          + (select count(*) from (   -- gộp một lần thay cho nối bảng: máy chủ đoán sai số dòng thì nối bảng rất chậm
+                select t.dong, t.lan, t.sku from (select thang.dong, thang.lan, thang.sku, thang.nhan, 0 giao, thang.bo, true co from thang
+                  union all select da_giao.dong, da_giao.lan, da_giao.sku, 0, da_giao.sl, false, false from da_giao
+                  union all select x.dong, x.lan, x.sku, 0, 0, true, false from lay_lo_khac x) t
+                 group by 1, 2, 3 having bool_or(t.co) and not bool_or(t.bo) and sum(t.nhan) <> sum(t.giao)) t join dh on dh.id = t.dong and dh.lan = t.lan and dh.da_di)
+          -- hai vế bù nhau: chuyển loại, gán lô, vay chuyển mua
+          + (select count(*) from (select mv.goc from mv where mv.kind in ('transfer_out', 'transfer_in') group by 1
+                having sum(mv.sl) <> 0 or array_agg(-mv.sl order by mv.sl) filter (where mv.kind = 'transfer_out' and mv.for_op is null)
+                    is distinct from array_agg(mv.sl order by mv.sl desc) filter (where mv.kind = 'transfer_in' and mv.for_op is null)) t)
+          + (select count(*) from (select mv.op_id from mv where mv.kind = 'assign' group by mv.op_id, mv.for_op, mv.sku having sum(mv.sl) <> 0) t)
+          + (select count(*) from (select mv.op_id from mv where mv.kind = 'borrow_buy' group by mv.op_id, mv.lot_id having sum(mv.sl) <> 0 or count(*) <> 2 or count(mv.borrow_lot_id) <> 1 or count(mv.supplier_id) <> 1) t)
+          -- lần đã bỏ về đúng 0 ở từng lô, từng lần vay
+          + (select count(*) from bo join lg on lg.goc = bo.goc where lg.sl <> 0)
+          + (select count(*) from (select mv.goc from mv join bo on bo.goc = mv.goc where mv.borrow_lot_id is not null group by mv.goc, mv.borrow_lot_id having sum(mv.sl) <> 0) t)
+          -- không trả quá số đã vay; không trả xưởng quá số đã nhận
+          + (select count(*) from lo left join theo_lo v on v.lot_id = lo.id and v.kind = 'borrow_in' left join (select mv.borrow_lot_id, sum(mv.sl) sl from mv where mv.borrow_lot_id is not null group by 1) t on t.borrow_lot_id = lo.id
+              where lo.source = 'borrow' and coalesce(v.sl, 0) + coalesce(t.sl, 0) < 0)
+          + (select count(*) from (select mv.lot_id from mv join lo on lo.id = mv.lot_id and lo.source in ('opening', 'purchase', 'direct')
+                where mv.kind in ('opening', 'purchase', 'direct_in', 'direct_fix', 'supplier_return') group by 1 having sum(mv.sl) < 0) t)
+          -- 6. sản phẩm đang theo dõi so với nhật ký (bảng này không có cột id nên so riêng)
+          + (select count(*) from (select distinct on (h.row_key) h.row_key, h.new_data from public.audit_log h where h.table_name = 'stock_products' order by h.row_key, h.id desc) h
+               left join public.stock_products p on p.sku = h.row_key where p.sku is null or jsonb_populate_record(p, h.new_data) is distinct from p)
+          + (select count(*) from (select h.row_key from public.audit_log h where h.table_name = 'stock_products' group by 1 having count(*) > 1) h),
+          (select count(*) from public.stock_products p where not exists (select 1 from public.audit_log h where h.table_name = 'stock_products' and h.row_key = p.sku and h.action = 'insert'))
+          into n, thieu;
+
+      -- ---------------------------------------------------------------- A13 nợ nhà cung cấp
+      when 'A13' then
+        with gia_lo as materialized (select distinct on (k.lot_id) k.lot_id, k.unit_cost from public.stock_lot_costs k order by k.lot_id, k.id desc),
+        nhan as (   -- số nhận còn lại của từng lô với từng NCC
+          select l.id lot_id, l.supplier_id, m.qty from public.stock_lots l join public.suppliers s on s.id = l.supplier_id join public.stock_moves m on m.lot_id = l.id
+           where l.received_on >= s.started_on and m.kind in ('purchase', 'direct_in', 'direct_fix')   -- nhập trước ngày bắt đầu: đã nằm trong nợ đầu kỳ
+          union all select m.borrow_lot_id, m.supplier_id, -m.qty from public.stock_moves m where m.kind = 'borrow_buy' and m.borrow_lot_id is not null and m.supplier_id is not null
+          union all select m.lot_id, m.supplier_id, m.qty from public.stock_moves m where m.kind = 'supplier_return' and m.supplier_id is not null),
+        no_lo as materialized (select t.lot_id, t.supplier_id, t.qty, g.unit_cost from (select nhan.lot_id, nhan.supplier_id, sum(nhan.qty) qty from nhan group by 1, 2) t left join gia_lo g on g.lot_id = t.lot_id),
+        no_mon as materialized (
+          select coalesce(i.root_id, i.id) goc, min(i.supplier_id::text)::uuid supplier_id, sum(i.qty) qty, (array_agg(i.unit_cost order by i.id desc) filter (where i.unit_cost is not null))[1] unit_cost,
+                 count(distinct (i.supplier_id, i.order_line_id, i.delivery_no, i.sku)) so_nhom
+            from public.supplier_items i group by 1),
+        mon_le_ra as (   -- điều chỉnh sang sản phẩm chưa theo dõi kho, trên dòng do NCC giao thẳng
+          select x.id, x.order_line_id, x.sku, x.qty_change, d.supplier_id, d.delivery_no
+            from public.order_adjustments x join public.order_lines l on l.id = x.order_line_id join public.orders o on o.id = l.order_id
+            join public.stock_lots d on d.order_line_id = l.id and d.source = 'direct' and d.sku = l.sku
+             and d.delivery_no = 1 + (select count(*) from public.delivery_reversals u where u.order_id = o.id and u.kind = 'undo_delivery' and u.status = 'approved')
+            join public.suppliers s on s.id = d.supplier_id and s.started_on <= d.received_on
+           where x.status = 'approved' and x.kind in ('short', 'wrong_item', 'entry_fix') and x.sku <> l.sku and x.qty_change <> 0
+             and to_jsonb(x) ->> 'nguon' is distinct from 'kho'   -- phần chủ ghi là lấy từ kho thì xưởng không giao
+             and not exists (select 1 from public.stock_products p where p.sku = x.sku and p.created_at <= o.delivered_at and coalesce(o.delivery_on, p.started_on) >= p.started_on)),
+        tay as (select m.*, exists (select 1 from public.supplier_moves b where b.for_id = m.id) da_bo from public.supplier_moves m where m.lot_id is null and m.item_id is null)
+        select
+          -- 1. nợ từng lô. Chưa có giá: chưa được ghi đồng nào
+          (select count(*) from (select no_lo.lot_id, no_lo.supplier_id, coalesce(round(no_lo.qty * no_lo.unit_cost), 0) phai from no_lo) t
+             full join (select m.lot_id, m.supplier_id, sum(m.amount) dang from public.supplier_moves m where m.lot_id is not null group by 1, 2) x using (lot_id, supplier_id)
+            where coalesce(t.phai, 0) <> coalesce(x.dang, 0))
+          -- giá lô: tồn đầu, nhập, xưởng giao thẳng, vay chuyển mua đều phải ghi giá trong chính lần đó (lô xưởng giao nhầm thì chờ giá); một lần ghi một giá
+          + (select count(*) from public.stock_moves m where m.for_op is null and m.source_id is null
+                and (m.kind in ('opening', 'purchase', 'direct_in') or (m.kind = 'borrow_buy' and m.borrow_lot_id is not null))
+                and not exists (select 1 from public.stock_lot_costs k where k.lot_id = m.lot_id and k.op_id = m.op_id))
+          + (select count(*) from (select k.op_id from public.stock_lot_costs k group by k.op_id, k.lot_id having count(*) > 1) t)
+          -- trả xưởng: đúng NCC của lô
+          + (select count(*) from public.stock_moves m join public.stock_lots l on l.id = m.lot_id where m.kind = 'supplier_return' and l.supplier_id is not null and m.supplier_id is distinct from l.supplier_id)
+          -- 2. hàng giao nhầm chưa theo dõi kho: đủ món, đúng số, đúng nợ
+          + (select count(*) from mon_le_ra t full join (select i.* from public.supplier_items i where i.adjustment_id is not null) i on i.adjustment_id = t.id
+              where t.id is null or i.id is null or (t.order_line_id, t.sku, t.qty_change, t.supplier_id, t.delivery_no) is distinct from (i.order_line_id, i.sku, i.qty, i.supplier_id, i.delivery_no))
+          + (select count(*) from no_mon where no_mon.so_nhom <> 1)
+          + (select count(*) from no_mon full join (select m.item_id goc, m.supplier_id, sum(m.amount) dang from public.supplier_moves m where m.item_id is not null group by 1, 2) x using (goc, supplier_id)
+              where coalesce(round(no_mon.qty * no_mon.unit_cost), 0) <> coalesce(x.dang, 0))
+          -- 3. dòng ghi tay
+          + (select count(*) from tay join public.suppliers s on s.id = tay.supplier_id
+              where tay.moved_on < s.started_on or (tay.kind = 'opening' and tay.moved_on <> s.started_on)
+                 or (tay.for_id is null and ((tay.kind = 'payment' and tay.amount >= 0) or (tay.kind in ('goods', 'refund') and tay.amount <= 0) or tay.kind like 'lot\_%' or tay.kind = 'item')))
+          + (select count(*) from tay left join public.supplier_moves g on g.id = tay.for_id
+              where tay.for_id is not null and (g.id is null or g.for_id is not null or g.lot_id is not null or g.item_id is not null
+                 or (tay.amount, tay.supplier_id, tay.moved_on, tay.kind, tay.method) is distinct from (-g.amount, g.supplier_id, g.moved_on, g.kind, g.method)))
+          + (select count(*) from (select tay.op_id from tay group by 1 having count(*) > 1) t)
+          + (select count(*) from (select tay.for_id from tay where tay.for_id is not null group by 1 having count(*) > 1) t)
+          + (select count(*) from (select tay.supplier_id from tay where tay.kind = 'opening' and tay.for_id is null and not tay.da_bo group by 1 having count(*) > 1) t)
+          -- 4. số màn hình đọc: tổng nợ, và số khoản chờ giá (đếm riêng, không coi là 0 đồng)
+          + (select count(*) from public.suppliers s
+              where private.supplier_balance(s.id) is distinct from coalesce((select sum(m.amount) from public.supplier_moves m where m.supplier_id = s.id), 0)
+                 or private.supplier_waiting(s.id) is distinct from (select count(*) from no_lo where no_lo.supplier_id = s.id and no_lo.qty <> 0 and no_lo.unit_cost is null)
+                                                                  + (select count(*) from no_mon where no_mon.supplier_id = s.id and no_mon.qty <> 0 and no_mon.unit_cost is null))
+          into n;
+      end case;
+
+      -- ---------------------------------------------------------------- từng dòng tiền so với nhật ký thay đổi$b$];
+begin
+  for i in 0 .. 3 loop
+    if (length(s) - length(replace(s, c[2 * i + 1], ''))) <> length(c[2 * i + 1]) then
+      raise exception 'HH86_TU_KIEM: không thấy đúng một chỗ cần sửa (đoạn %)', i + 1;
+    end if;
+    s := replace(s, c[2 * i + 1], c[2 * i + 2]);
+  end loop;
+  execute s;
+end $mig$;
+$hh86_mig$);
 
 do $len$
 declare
@@ -4192,7 +4470,7 @@ declare
   -- Hàm đang có mà migration sẽ thay: mã băm được phép trước khi áp (12 hàm).
   ham_truoc constant jsonb := '{"hh86_phieu(uuid)":["dfbb197ee836a5e5de112a80f575335a","9d786f4cd2979124c98513dbc4c0fc83"],"hh86_sao_luu_xuat()":["f57ec21b4f6583df7b99dc79548c54bf","bd444232abee623879445a92b789bd93","cd3cee5f14c427b6b3a2389a074582e6"],"hh86_tien_tuan(date)":["d2fe0030a6f76c82232a277bcd4b0e07","c5b8d86e9a309362a2ad23fa7b844e3e"],"private.adjust_amounts(order_adjustments)":["d8d49a44d2d8ba86e93e78f248980eb1","bf88ea1a79965580b134eae698c72d99"],"private.adjust_reprice()":["dfa1585a061346e5d326558143280829","f7262e6b4c48512dab816f03aa185f37"],"private.cash_checks_guard()":["15811bc72e0751822a13f9dd6b9037f9","8a7490501624d792f632a626be8c00a1"],"private.customers_guard()":["780e1e9200241559c4d61d701b9151ad","d75a59019c4b400c37d51c556643aece"],"private.my_role()":["ea21b34db6a5da5dff210c0b188faf76","d31a7f5a1b5a20d465d2d822cec69086"],"private.phieu_disc_replay(uuid,text)":["6bda2b30e38a413bb785f27c3d326df9","5aaeffd0c0906f56074f4e79e8d0eb34"],"private.phieu_pc_replay(uuid,text)":["fd903d0f8b516f062d3b13f41cef669b","ff5cbe493fec3d0ecf0b390ac4290806"],"private.sku_replay_x(uuid,text,uuid,numeric,bigint,uuid)":["04e865c95081e03e7ff937d646fe161f","c0b9c633d8003d6fce11941e537f503a"],"private.week_cash(date)":["b2a0c59ad7d8bc829765dafae69be064","d385be0e732fb7ec770fbcb02fb49cfb"]}';
   -- Mọi hàm mới hoặc đã đổi: mã băm phải có sau khi áp (121 hàm).
-  ham_sau constant jsonb := '{"hh86_cham_khach()":"e93678fe2a363d853993ae6f4298f94f","hh86_cham_khach_cong_tac(boolean)":"8c65b0b5662e089b59adc132acba3359","hh86_kho_bat(uuid,text,jsonb)":"0c1e9588dc722a5fd5146bc591b216c3","hh86_kho_bo(uuid,uuid,text)":"6c31655a09917319075cdbaf2cd49400","hh86_kho_can_xem(boolean)":"ec07ac80e7008d95341abfb54d8e038d","hh86_kho_chuyen_loai(uuid,text,text,numeric,text)":"a84d601223ec167b58dabb1bdd8f7587","hh86_kho_chuyen_mua(uuid,uuid,uuid,bigint,text)":"609fc9bd1dd8243805cd5fdb359a6c03","hh86_kho_con_ban()":"d813bd9225459decb85fc33b4ccf4953","hh86_kho_don(uuid)":"b0a2bfe30b14c9426060090a8ea19c38","hh86_kho_dong_xuong(uuid)":"8a4cee6f8b0b86d99079e513bb3eadb9","hh86_kho_giao_thang(uuid,uuid,jsonb,text)":"b9e3393f24c61cf3c8b0205540edccb5","hh86_kho_kiem_dem(uuid,jsonb,text)":"8e9a64ae1729a70ba7b441d6f6b7c41b","hh86_kho_mo(text,integer)":"ed94e4837efde0af9c30ffaca2e2a022","hh86_kho_nhap_lo(uuid,text,numeric,bigint,date,date,text,uuid)":"e5a93e96778d4f592619ed92465b7f75","hh86_kho_sua_gia_lo(uuid,uuid,bigint,text)":"740ce4509e1def10609bdaf95086fdda","hh86_kho_ton()":"d8f68f3d013a88e214ad9fff583470e1","hh86_kho_tra_loi(uuid,uuid,jsonb)":"06afbd4f4bac63372dc066101c86fea3","hh86_kho_tra_vay(uuid,uuid,numeric,text)":"762f9e1f8709b349de0c711a79af1ad4","hh86_kho_tra_xuong(uuid,uuid,numeric,text,uuid)":"670e9780443512bd8e71c00c76d95bfe","hh86_kho_vay(uuid,text,numeric,text,bigint,date,date,text)":"419de3fb8367a524572894c590521587","hh86_kho_xem()":"617084503a07ffb1ef492351d7989dbc","hh86_kho_xuat_khac(uuid,text,text,numeric,text)":"7463cdf897a5086eae191f464bc22469","hh86_ncc_bo(uuid,bigint,text)":"973811070c4e9b2da44b98b60b75cf40","hh86_ncc_dau_ky(uuid,uuid,bigint,text)":"3e7b5e582a42172d0603f79db629128f","hh86_ncc_ghi(uuid,uuid,text,bigint,date,text,text,boolean,bigint)":"1dba77ea2682bf2d1b26bc8592c65a5a","hh86_ncc_gia(uuid,bigint,bigint,text)":"b6c310ee6d6737ccd9b3af5d6f7a6c5e","hh86_ncc_mo(uuid)":"e8d1bc723c5e669002a87af6105d606b","hh86_ncc_so(uuid)":"9c42883c0c580aeacce15b8ab251de71","hh86_ncc_sua(uuid,text,text,boolean)":"7c957f7409c1677ea9459eba0a357876","hh86_ncc_them(uuid,text,text,date,bigint,text)":"b55f72ea073acc77c9b75246ec52a776","hh86_ncc_xem()":"69767fc69fc71993283b3234ed934b2e","hh86_nhap_duyet(uuid,boolean,date,text,text)":"fcbdaa49c216ce076409f44ec5bbd91a","hh86_phan_hoi_duyet(uuid,boolean,text)":"ec882c8f200bdc382998bf55ff50563b","hh86_phieu(uuid)":"9d786f4cd2979124c98513dbc4c0fc83","hh86_sao_luu_xuat()":"cd3cee5f14c427b6b3a2389a074582e6","hh86_tien_tuan(date)":"c5b8d86e9a309362a2ad23fa7b844e3e","hh86_tro_ly_doc(text,integer)":"c9aefabebd65df7361ee99e957bcf223","hh86_tro_ly_gui_nhap(uuid,text,date,text,text,text)":"8e7d38ebde7d91097e96c0d5ca2880ba","hh86_tu_kiem()":"08449f197f8b8b88b182a30e66b18dd2","private.adjust_amounts(order_adjustments)":"bf88ea1a79965580b134eae698c72d99","private.adjust_reprice()":"f7262e6b4c48512dab816f03aa185f37","private.care_share_guard()":"f7e318d7a1fcc90adab28abb8ef95f69","private.cash_checks_guard()":"8a7490501624d792f632a626be8c00a1","private.cs_bo_dau(text)":"35a69df13338b33c9b26cd6af68502ba","private.cs_che(text,text,text,text,integer)":"60663981dfeeaf986ad33188b386c4fd","private.cs_che_ten(text,text,text[],text,text,boolean,text)":"db581d609097546db0bb1922fa80a828","private.cs_giu(text,text,text,integer)":"9481fad881830b9e48578a99d20381c3","private.cs_loc(text)":"c274df7e89f1df58faa519a17d1d6649","private.cs_loc_an_toan(text)":"a7c63cbd20fa62e986e46af6cab4ab42","private.cs_thuong(text)":"2979bf3e0998d9428a3e7552ce6daf8e","private.customers_guard()":"d75a59019c4b400c37d51c556643aece","private.fix_pool(order_adjustments)":"77b99341dd770d011e45596bcd0284ff","private.is_assistant()":"1ec8544fc4eaf9d3cfa794b85805f8ab","private.level_add(numeric,bigint,numeric,bigint,numeric)":"f8257b6c0879794a24faef4f137e8945","private.my_role()":"d31a7f5a1b5a20d465d2d822cec69086","private.nickname_guard()":"2442cefb9cca7e27287bb9b19d504a62","private.phieu_disc_replay(uuid,text)":"5aaeffd0c0906f56074f4e79e8d0eb34","private.phieu_pc_replay(uuid,text)":"ff5cbe493fec3d0ecf0b390ac4290806","private.phieu_replay(uuid)":"d956b3e0582fb87c84bfc8413ffb41d0","private.sku_replay_x(uuid,text,uuid,numeric,bigint,uuid)":"c0b9c633d8003d6fce11941e537f503a","private.stock_balance(text)":"c6df43050842096ddf2a94a79beab26c","private.stock_begin(uuid,text)":"8322950de43036f69a59badfaddcf71c","private.stock_borrow_left(uuid)":"bea98a367693a2f3ba43ab832da4d211","private.stock_counted_after(uuid)":"24e78a66170c5dc643d90b615aaf6e11","private.stock_day(stock_products,date)":"e9183668f71485eb6adf630e1586fcc3","private.stock_delivery_no(uuid)":"2057ab554250a5eccaa13515d50c4844","private.stock_direct_delivered(uuid)":"2a1ecfc03e78f6923ce6d7b35674838e","private.stock_fill(uuid,text,text)":"5bd6897c973625d7607101a78ce545b1","private.stock_free(uuid,text,text,uuid,numeric)":"69c485ea6f3951d6643e5306f14d1d35","private.stock_goods_guard(uuid,text,uuid)":"ce4231176d0173f839aab422a537368f","private.stock_hash(text[])":"92acae62c0d11453dab942285cebd6ab","private.stock_kinds()":"d04a6978bc809664178ead93da8cdcd8","private.stock_last_lot(text)":"57f03dd4559f1a4c1f3c7e4a68160ed8","private.stock_lock(text)":"0f640b9ec514277cbd831e5853999bc4","private.stock_locked()":"02f47eaeb473ad1956e2758d443005b2","private.stock_lot_returnable(uuid)":"3b02f34a3008861b8722aac0617cf235","private.stock_moves_guard()":"feb6f6294208a58cbc4f1aa066f56501","private.stock_new_lot(uuid,text,text,text,text,numeric,bigint,date,date,text,text,uuid)":"8d2b707b208fbb12e1bd167a35142818","private.stock_on_adjustment()":"add7ce336613b2acbb9beb73bb8b1b77","private.stock_on_order()":"d91b24f6eff03736912bc9d1a9ab4a46","private.stock_on_returned()":"78731cf30b66c549c3e14abf16122b57","private.stock_open_lots(text)":"8f1de8cba9141d1beccfa816c3d66074","private.stock_order_deliver(uuid)":"726b3a51cb24c24d5ccc4ff98a36c547","private.stock_order_give(text,uuid,smallint,uuid,text,numeric,boolean)":"2b2cc523e795e3b9da8830f0898eb56b","private.stock_order_lock(uuid,uuid[])":"e9596e7bcbeedb6554ee668e07a6ecdc","private.stock_order_sync(uuid,text,uuid)":"07ae5f3a41d2c8e5914367f065eedc47","private.stock_order_take(text,uuid,smallint,uuid,text,numeric,uuid[],uuid[],boolean)":"f124bca0d44fac95a3c85552af4f0a94","private.stock_order_want(uuid)":"7ba1e8fd0d3d9cf256de9aef9b651018","private.stock_qty_check(text,numeric,boolean)":"a97e1a34c3423ae42fc03ddfaa31af97","private.stock_result(uuid,boolean)":"0a1c7d150edd873f5863e53beec8e57d","private.stock_review_list(uuid)":"81ba793514244bed43e2525defeaa2eb","private.stock_source_check()":"ceebd51975d46055a627d7d053b27fa4","private.stock_source_keep()":"e5c5b3bedc0c7d7555a85334120efc34","private.stock_supplier(uuid)":"f91c3073cff8a9571993bb2bd6f3272e","private.stock_take(uuid,text,text,text,numeric,text,uuid,uuid)":"e5a0fc1e318cf0868a63c350dc5144f9","private.stock_text(text,integer,text)":"dba6ca68305e0cb7442bedf7c5143bf4","private.stock_unit_guard()":"2ffc50d4600d0aff50f4c619b7179d50","private.supplier_balance(uuid)":"e6a5bc6c69ed0dd1b2dc383783fd8056","private.supplier_begin(uuid,text)":"a25d36fcbeda8882a480b450ae92c7e3","private.supplier_hash(text[])":"92acae62c0d11453dab942285cebd6ab","private.supplier_item_due(uuid,bigint)":"584c99c7fcc6379716b2d72884db6480","private.supplier_item_sync(uuid,bigint,uuid,text,text)":"2e2862fc86904bfd70633806acde3637","private.supplier_lock(uuid)":"4b87cf8c90b356251144da8b33995c15","private.supplier_lock_all(uuid[])":"29a2ccb0f0014242b1b2bed1154c58fc","private.supplier_locked()":"57b1963a7e22f44bc4c3098b85a7e07a","private.supplier_lot_due(uuid)":"b5ad1770d045f60989f7a95805376ac9","private.supplier_lot_sync(uuid,uuid,text,text,date,text)":"1d6d558275b89c1427b868901e001511","private.supplier_lots_waiting(uuid)":"b7897e25af00af17b5a99b36cf6365b5","private.supplier_on_adjustment()":"f589e7cea102ce39d6f993692678ec0f","private.supplier_on_cost()":"cc3fe5b7d5a8cbde2efd37305195bd9e","private.supplier_on_move()":"abdb7ce6f3a7b938df98c53ccb759c67","private.supplier_opening(uuid,text,suppliers,bigint,text)":"c3a0fb76a2773755271431cf2502a185","private.supplier_result(uuid,uuid,boolean)":"5549cc3109e0c719ee4d502b97f18218","private.supplier_text(text,integer,text)":"b2b28fea1e4615593f43bb7bb0843366","private.supplier_waiting(uuid)":"61c5122d22c77226240282f16ce98e82","private.tro_ly_cua(text)":"f52660b5edec0fbbc863da827591109b","private.tro_ly_khach()":"fd63d26591f78c30eee7fdf4a5032cbd","private.tro_ly_loi_khach()":"5e74d8a5a06123d3ad2bbbec14d0074f","private.tro_ly_tim(text)":"91b2577e967156824f397b9b55b22c97","private.vn_day_start()":"2aa3d3994d985c7e03c97e60370141e3","private.week_cash(date)":"d385be0e732fb7ec770fbcb02fb49cfb"}';
+  ham_sau constant jsonb := '{"hh86_cham_khach()":"e93678fe2a363d853993ae6f4298f94f","hh86_cham_khach_cong_tac(boolean)":"8c65b0b5662e089b59adc132acba3359","hh86_kho_bat(uuid,text,jsonb)":"0c1e9588dc722a5fd5146bc591b216c3","hh86_kho_bo(uuid,uuid,text)":"6c31655a09917319075cdbaf2cd49400","hh86_kho_can_xem(boolean)":"ec07ac80e7008d95341abfb54d8e038d","hh86_kho_chuyen_loai(uuid,text,text,numeric,text)":"a84d601223ec167b58dabb1bdd8f7587","hh86_kho_chuyen_mua(uuid,uuid,uuid,bigint,text)":"609fc9bd1dd8243805cd5fdb359a6c03","hh86_kho_con_ban()":"d813bd9225459decb85fc33b4ccf4953","hh86_kho_don(uuid)":"b0a2bfe30b14c9426060090a8ea19c38","hh86_kho_dong_xuong(uuid)":"8a4cee6f8b0b86d99079e513bb3eadb9","hh86_kho_giao_thang(uuid,uuid,jsonb,text)":"b9e3393f24c61cf3c8b0205540edccb5","hh86_kho_kiem_dem(uuid,jsonb,text)":"8e9a64ae1729a70ba7b441d6f6b7c41b","hh86_kho_mo(text,integer)":"ed94e4837efde0af9c30ffaca2e2a022","hh86_kho_nhap_lo(uuid,text,numeric,bigint,date,date,text,uuid)":"e5a93e96778d4f592619ed92465b7f75","hh86_kho_sua_gia_lo(uuid,uuid,bigint,text)":"740ce4509e1def10609bdaf95086fdda","hh86_kho_ton()":"d8f68f3d013a88e214ad9fff583470e1","hh86_kho_tra_loi(uuid,uuid,jsonb)":"06afbd4f4bac63372dc066101c86fea3","hh86_kho_tra_vay(uuid,uuid,numeric,text)":"762f9e1f8709b349de0c711a79af1ad4","hh86_kho_tra_xuong(uuid,uuid,numeric,text,uuid)":"670e9780443512bd8e71c00c76d95bfe","hh86_kho_vay(uuid,text,numeric,text,bigint,date,date,text)":"419de3fb8367a524572894c590521587","hh86_kho_xem()":"617084503a07ffb1ef492351d7989dbc","hh86_kho_xuat_khac(uuid,text,text,numeric,text)":"7463cdf897a5086eae191f464bc22469","hh86_ncc_bo(uuid,bigint,text)":"973811070c4e9b2da44b98b60b75cf40","hh86_ncc_dau_ky(uuid,uuid,bigint,text)":"3e7b5e582a42172d0603f79db629128f","hh86_ncc_ghi(uuid,uuid,text,bigint,date,text,text,boolean,bigint)":"1dba77ea2682bf2d1b26bc8592c65a5a","hh86_ncc_gia(uuid,bigint,bigint,text)":"b6c310ee6d6737ccd9b3af5d6f7a6c5e","hh86_ncc_mo(uuid)":"e8d1bc723c5e669002a87af6105d606b","hh86_ncc_so(uuid)":"9c42883c0c580aeacce15b8ab251de71","hh86_ncc_sua(uuid,text,text,boolean)":"7c957f7409c1677ea9459eba0a357876","hh86_ncc_them(uuid,text,text,date,bigint,text)":"b55f72ea073acc77c9b75246ec52a776","hh86_ncc_xem()":"69767fc69fc71993283b3234ed934b2e","hh86_nhap_duyet(uuid,boolean,date,text,text)":"fcbdaa49c216ce076409f44ec5bbd91a","hh86_phan_hoi_duyet(uuid,boolean,text)":"ec882c8f200bdc382998bf55ff50563b","hh86_phieu(uuid)":"9d786f4cd2979124c98513dbc4c0fc83","hh86_sao_luu_xuat()":"cd3cee5f14c427b6b3a2389a074582e6","hh86_tien_tuan(date)":"c5b8d86e9a309362a2ad23fa7b844e3e","hh86_tro_ly_doc(text,integer)":"c9aefabebd65df7361ee99e957bcf223","hh86_tro_ly_gui_nhap(uuid,text,date,text,text,text)":"8e7d38ebde7d91097e96c0d5ca2880ba","hh86_tu_kiem()":"c4fd57a6b18b70bb6100812188b6eeab","private.adjust_amounts(order_adjustments)":"bf88ea1a79965580b134eae698c72d99","private.adjust_reprice()":"f7262e6b4c48512dab816f03aa185f37","private.care_share_guard()":"f7e318d7a1fcc90adab28abb8ef95f69","private.cash_checks_guard()":"8a7490501624d792f632a626be8c00a1","private.cs_bo_dau(text)":"35a69df13338b33c9b26cd6af68502ba","private.cs_che(text,text,text,text,integer)":"60663981dfeeaf986ad33188b386c4fd","private.cs_che_ten(text,text,text[],text,text,boolean,text)":"db581d609097546db0bb1922fa80a828","private.cs_giu(text,text,text,integer)":"9481fad881830b9e48578a99d20381c3","private.cs_loc(text)":"c274df7e89f1df58faa519a17d1d6649","private.cs_loc_an_toan(text)":"a7c63cbd20fa62e986e46af6cab4ab42","private.cs_thuong(text)":"2979bf3e0998d9428a3e7552ce6daf8e","private.customers_guard()":"d75a59019c4b400c37d51c556643aece","private.fix_pool(order_adjustments)":"77b99341dd770d011e45596bcd0284ff","private.is_assistant()":"1ec8544fc4eaf9d3cfa794b85805f8ab","private.level_add(numeric,bigint,numeric,bigint,numeric)":"f8257b6c0879794a24faef4f137e8945","private.my_role()":"d31a7f5a1b5a20d465d2d822cec69086","private.nickname_guard()":"2442cefb9cca7e27287bb9b19d504a62","private.phieu_disc_replay(uuid,text)":"5aaeffd0c0906f56074f4e79e8d0eb34","private.phieu_pc_replay(uuid,text)":"ff5cbe493fec3d0ecf0b390ac4290806","private.phieu_replay(uuid)":"d956b3e0582fb87c84bfc8413ffb41d0","private.sku_replay_x(uuid,text,uuid,numeric,bigint,uuid)":"c0b9c633d8003d6fce11941e537f503a","private.stock_balance(text)":"c6df43050842096ddf2a94a79beab26c","private.stock_begin(uuid,text)":"8322950de43036f69a59badfaddcf71c","private.stock_borrow_left(uuid)":"bea98a367693a2f3ba43ab832da4d211","private.stock_counted_after(uuid)":"24e78a66170c5dc643d90b615aaf6e11","private.stock_day(stock_products,date)":"e9183668f71485eb6adf630e1586fcc3","private.stock_delivery_no(uuid)":"2057ab554250a5eccaa13515d50c4844","private.stock_direct_delivered(uuid)":"2a1ecfc03e78f6923ce6d7b35674838e","private.stock_fill(uuid,text,text)":"5bd6897c973625d7607101a78ce545b1","private.stock_free(uuid,text,text,uuid,numeric)":"69c485ea6f3951d6643e5306f14d1d35","private.stock_goods_guard(uuid,text,uuid)":"ce4231176d0173f839aab422a537368f","private.stock_hash(text[])":"92acae62c0d11453dab942285cebd6ab","private.stock_kinds()":"d04a6978bc809664178ead93da8cdcd8","private.stock_last_lot(text)":"57f03dd4559f1a4c1f3c7e4a68160ed8","private.stock_lock(text)":"0f640b9ec514277cbd831e5853999bc4","private.stock_locked()":"02f47eaeb473ad1956e2758d443005b2","private.stock_lot_returnable(uuid)":"3b02f34a3008861b8722aac0617cf235","private.stock_moves_guard()":"feb6f6294208a58cbc4f1aa066f56501","private.stock_new_lot(uuid,text,text,text,text,numeric,bigint,date,date,text,text,uuid)":"8d2b707b208fbb12e1bd167a35142818","private.stock_on_adjustment()":"add7ce336613b2acbb9beb73bb8b1b77","private.stock_on_order()":"d91b24f6eff03736912bc9d1a9ab4a46","private.stock_on_returned()":"78731cf30b66c549c3e14abf16122b57","private.stock_open_lots(text)":"8f1de8cba9141d1beccfa816c3d66074","private.stock_order_deliver(uuid)":"726b3a51cb24c24d5ccc4ff98a36c547","private.stock_order_give(text,uuid,smallint,uuid,text,numeric,boolean)":"2b2cc523e795e3b9da8830f0898eb56b","private.stock_order_lock(uuid,uuid[])":"e9596e7bcbeedb6554ee668e07a6ecdc","private.stock_order_sync(uuid,text,uuid)":"07ae5f3a41d2c8e5914367f065eedc47","private.stock_order_take(text,uuid,smallint,uuid,text,numeric,uuid[],uuid[],boolean)":"f124bca0d44fac95a3c85552af4f0a94","private.stock_order_want(uuid)":"7ba1e8fd0d3d9cf256de9aef9b651018","private.stock_qty_check(text,numeric,boolean)":"a97e1a34c3423ae42fc03ddfaa31af97","private.stock_result(uuid,boolean)":"0a1c7d150edd873f5863e53beec8e57d","private.stock_review_list(uuid)":"81ba793514244bed43e2525defeaa2eb","private.stock_source_check()":"ceebd51975d46055a627d7d053b27fa4","private.stock_source_keep()":"e5c5b3bedc0c7d7555a85334120efc34","private.stock_supplier(uuid)":"f91c3073cff8a9571993bb2bd6f3272e","private.stock_take(uuid,text,text,text,numeric,text,uuid,uuid)":"e5a0fc1e318cf0868a63c350dc5144f9","private.stock_text(text,integer,text)":"dba6ca68305e0cb7442bedf7c5143bf4","private.stock_unit_guard()":"2ffc50d4600d0aff50f4c619b7179d50","private.supplier_balance(uuid)":"e6a5bc6c69ed0dd1b2dc383783fd8056","private.supplier_begin(uuid,text)":"a25d36fcbeda8882a480b450ae92c7e3","private.supplier_hash(text[])":"92acae62c0d11453dab942285cebd6ab","private.supplier_item_due(uuid,bigint)":"584c99c7fcc6379716b2d72884db6480","private.supplier_item_sync(uuid,bigint,uuid,text,text)":"2e2862fc86904bfd70633806acde3637","private.supplier_lock(uuid)":"4b87cf8c90b356251144da8b33995c15","private.supplier_lock_all(uuid[])":"29a2ccb0f0014242b1b2bed1154c58fc","private.supplier_locked()":"57b1963a7e22f44bc4c3098b85a7e07a","private.supplier_lot_due(uuid)":"b5ad1770d045f60989f7a95805376ac9","private.supplier_lot_sync(uuid,uuid,text,text,date,text)":"1d6d558275b89c1427b868901e001511","private.supplier_lots_waiting(uuid)":"b7897e25af00af17b5a99b36cf6365b5","private.supplier_on_adjustment()":"f589e7cea102ce39d6f993692678ec0f","private.supplier_on_cost()":"cc3fe5b7d5a8cbde2efd37305195bd9e","private.supplier_on_move()":"abdb7ce6f3a7b938df98c53ccb759c67","private.supplier_opening(uuid,text,suppliers,bigint,text)":"c3a0fb76a2773755271431cf2502a185","private.supplier_result(uuid,uuid,boolean)":"5549cc3109e0c719ee4d502b97f18218","private.supplier_text(text,integer,text)":"b2b28fea1e4615593f43bb7bb0843366","private.supplier_waiting(uuid)":"61c5122d22c77226240282f16ce98e82","private.tro_ly_cua(text)":"f52660b5edec0fbbc863da827591109b","private.tro_ly_khach()":"fd63d26591f78c30eee7fdf4a5032cbd","private.tro_ly_loi_khach()":"5e74d8a5a06123d3ad2bbbec14d0074f","private.tro_ly_tim(text)":"91b2577e967156824f397b9b55b22c97","private.vn_day_start()":"2aa3d3994d985c7e03c97e60370141e3","private.week_cash(date)":"d385be0e732fb7ec770fbcb02fb49cfb"}';
   -- Bảng đang có được migration thêm dòng (vai trò, cài đặt, nhật ký…). Bảng khác không được thêm, sửa, mất dòng nào.
   duoc_them constant text[] := '{audit_log,roles}';
   la text; b record; m record; so_moi int := 0; so_cu int := 0; truoc jsonb; sau jsonb; kiem0 jsonb; kiem1 jsonb; bo text[]; mat bigint; them bigint;
@@ -4291,8 +4569,8 @@ commit;
 with k as (select d, d -> 'truoc' t, d -> 'sau' s from (select current_setting('hh86.len_ban_thu')::jsonb d) x)
 select b.muc as "Mục", b.truoc as "Trước", b.sau as "Sau", b.kl as "Kết luận"
   from k, lateral (
-    select 1 tt, 'KẾT QUẢ, BẢN THỬ' muc, null truoc, null sau, case when (select count(*) from supabase_migrations.schema_migrations where version > '20261222600000') = 15 then 'ĐÃ LÊN ĐỦ' else 'CHƯA ĐỦ' end kl
-    union all select 2, 'Migration vừa thêm / có sẵn', d ->> 'cu', (15)::text, 'Thêm ' || (d ->> 'moi') || coalesce('. Có sẵn, bỏ qua: ' || (d ->> 'ds_cu'), '')
+    select 1 tt, 'KẾT QUẢ, BẢN THỬ' muc, null truoc, null sau, case when (select count(*) from supabase_migrations.schema_migrations where version > '20261222600000') = 16 then 'ĐÃ LÊN ĐỦ' else 'CHƯA ĐỦ' end kl
+    union all select 2, 'Migration vừa thêm / có sẵn', d ->> 'cu', (16)::text, 'Thêm ' || (d ->> 'moi') || coalesce('. Có sẵn, bỏ qua: ' || (d ->> 'ds_cu'), '')
     union all select 2 + v.tt, v.ten, t ->> v.k, s ->> v.k, case when t -> v.k = s -> v.k then 'Bằng nhau' else 'KHÁC NHAU' end
       from (values (1, 'Tổng nợ khách (đồng)', 'no'), (2, 'Số đơn', 'don'), (3, 'Tổng tiền đơn (đồng)', 'tien_don'), (4, 'Số lần thu', 'so_thu'), (5, 'Tổng tiền thu (đồng)', 'tien_thu'), (6, 'Số khách', 'khach')) v(tt, ten, k)
     union all select 9, 'Dữ liệu cũ, mọi bảng', null, null, 'Giữ nguyên từng dòng'
