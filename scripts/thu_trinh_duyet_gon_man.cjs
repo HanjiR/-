@@ -1,6 +1,7 @@
 // Thử ba chỗ làm gọn màn (25/12/2026) bằng máy chủ giả, dữ liệu giả, ở 1440×900, 390×844 và máy hẹp 320, 360.
 //   1. Hồ sơ khách tiềm năng chưa có khoản nào thì ẩn phần công nợ. Có bất kỳ khoản nào (kể cả đơn đã hủy, khoản đã bỏ, thu bị từ chối), hoặc số chưa đọc xong, thì vẫn hiện.
 //   2. Báo cáo trên điện thoại: lãi lên đầu, chỉ đổi thứ tự, không đổi số; vai không xem lãi thì không thấy. Máy tính giữ nguyên.
+//   3. Thẻ khách: có số thì có nút Gọi, bấm là gọi, không mở hồ sơ; không có số thì không có nút.
 // Chạy: node scripts/thu_trinh_duyet_gon_man.cjs. Thư mục app khác: HH86_APP; cổng: HH86_PORT.
 const { chromium } = require("playwright"), M = require("./mock_bo_cuc.cjs");
 const PORT = Number(process.env.HH86_PORT || 8842), CO = [[1440, 900], [390, 844]];
@@ -52,6 +53,18 @@ const khach = (T, id, x) => T.customers.push(Object.assign({ id, code: "KH-09" +
     ok(`${role}: máy tính giữ bố cục cũ`, (await khoi(m))[0] === "tổng" && await m.locator(".rp-cols").count() === 1); ok(`${role}: không tràn ngang, không lỗi trang`, await d.evaluate(() => document.documentElement.scrollWidth <= innerWidth) && !d.loi.length && !m.loi.length, [d.loi, m.loi]);
     if (role === "owner") { await d.click("#report-body [data-ofilter]:nth-child(2)"); await cho(100); await d.setViewportSize({ width: 1440, height: 900 }); await cho(400); ok("kéo rộng thành máy tính: về bố cục máy tính", await d.locator(".rp-cols").count() === 1); }
     await d.close(); await m.close(); });
+  // Số trong ô điện thoại và số máy sẽ gọi; "" là không có nút.
+  const SO = [["0911000041", "0911000041"], ["0911 000 042", "0911000042"], ["+84 911 000 043", "+84911000043"], ["0911.000.044 / 0922.000.044", "0911000044"], ["0911000045 - 0922000045", "0911000045"], ["Zalo: 0911-000-046", "0911000046"], [null, ""], ["", ""], ["chưa có", ""]];
+  for (const [w, h] of [...CO, [320, 640], [360, 780]]) thu(`nút Gọi ${w}`, async () => {
+    const p = await M.mo(browser, PORT, w, h, { truoc: T => { SO.forEach(([so], i) => { khach(T, "tn" + i, { phone: so, name: `Mẫu <b>Gọi</b> "${i}"` }); khach(T, "mua" + i, { phone: so }); T.receivable_balances.push({ id: "rm" + i, order_id: null, customer_id: "mua" + i, source_kind: "opening", arisen_on: ngay(-20), due_on: ngay(-1), goods_due: 123456000, surcharge_due: 0, total_outstanding: 123456000, goods_paid: 0, surcharge_paid: 0, voided_at: null }); }); } });
+    await p.click('.tab[data-screen="customers"]'); const nut = w < 1200 ? "a.btn-call" : "a.lead-tel";
+    for (const [tab, ma] of [["bought", "mua"], ["lead", "tn"]]) { await p.click(`[data-ctab="${tab}"]`); const x = await p.$$eval(`#customer-list li[data-id^="${ma}"]`, (ls, nut) => Object.fromEntries(ls.map(l => [l.dataset.id, [...l.querySelectorAll(nut)].map(a => a.getAttribute("href"))])), nut);
+      ok(`${w} ${tab}: có số thì gọi đúng số, không có số thì không có nút`, SO.every(([, goi], i) => JSON.stringify(x[ma + i]) === JSON.stringify(goi ? ["tel:" + goi] : [])), x); ok(`${w} ${tab}: khách không có số thì trên thẻ không có đường gọi nào`, await p.locator(`:is(${[6, 7, 8].map(i => `li[data-id="${ma}${i}"]`)}) a[href^="tel:"]`).count() === 0);
+      await p.evaluate(() => { window.goi = []; document.addEventListener("click", e => { const a = e.target.closest('a[href^="tel:"]'); if (a) { window.goi.push(a.getAttribute("href")); e.preventDefault(); } }); }); await p.locator(`li[data-id="${ma}0"] ${nut}`).click(); await cho(100); ok(`${w} ${tab}: bấm Gọi thì gọi, không mở hồ sơ`, (await p.evaluate(() => window.goi)).includes("tel:0911000041") && !await p.isVisible("#sheet"));
+      if (w < 1200) { const k = await p.$$eval(`#customer-list ${nut}`, xs => xs.map(a => { const r = a.getBoundingClientRect(), l = a.closest("li").getBoundingClientRect(); return { cao: r.height, rong: r.width, trong: r.right <= l.right && r.bottom <= l.bottom, chu: a.scrollWidth <= a.clientWidth, ten: a.getAttribute("aria-label") }; })); ok(`${w} ${tab}: nút Gọi trong thẻ, đủ cỡ bấm, không cắt chữ, đọc ra tên khách`, k.length > 5 && k.every(x => x.cao >= 40 && x.rong >= 44 && x.trong && x.chu && /^Gọi Mẫu|^Gọi /.test(x.ten || "")), k.find(x => !(x.cao >= 40 && x.rong >= 44 && x.trong && x.chu))); }
+      ok(`${w} ${tab}: không tràn ngang, thẻ HTML trong tên chỉ là chữ`, await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth) && await p.locator("#customer-list .card-name b, #customer-list .nm b b").count() === 0);
+      await p.click(`li[data-id="${ma}0"] :is(.card-name, .nm b)`); ok(`${w} ${tab}: bấm chỗ khác của thẻ thì vẫn mở hồ sơ`, await p.isVisible("#sheet")); await p.click("#sheet [data-close]"); }
+    ok(`${w}: không lỗi trang`, !p.loi.length, p.loi); await p.close(); });
   await Promise.all([0, 1, 2].map(async () => { while (viec.length) await viec.shift()(); }));
   await browser.close(); may.close();
   console.log(`Bộ thử trình duyệt Gọn màn: ${pass}/${total} đạt`); process.exit(pass === total ? 0 : 1);

@@ -892,6 +892,12 @@
       if (unsure(er)) await softReload(er);
     }
   }
+  // Số để bấm gọi từ danh sách khách: giữ dấu + của mã nước; ô ghi hai số (0911… / 0922…) thì gọi số đầu. Không có chữ số nào thì trả "" (không hiện nút Gọi).
+  function telOf(phone) {
+    const s = String(phone || "").split(/[/,;|\n]|\s[-–]\s/).find(x => L.digits(x)) || "";
+    return s && (/^\s*\+/.test(s) ? "+" : "") + L.digits(s);
+  }
+  const callBtn = c => telOf(c.phone) ? `<a class="btn-call" href="tel:${esc(telOf(c.phone))}" aria-label="${esc(t("customers.callAria", { name: c.name }))}">${t("today.call")}</a>` : "";
   const colHead = (key, cls) => `<span class="${cls || ""}">${t(key)}</span>`;
   // Tiềm năng: chỉ những gì cần để gọi. Đến hẹn gọi trước, rồi theo màu (hot A, hot B, chưa tích, khó mua); cùng màu thì chưa gọi lần nào, rồi hẹn ngày sau, rồi đã gọi lâu nhất; báo không mua, đã ngừng ở cuối.
   function leadHtml(list) {
@@ -905,7 +911,7 @@
     const wide = isWide(), can = canWriteGroup("care");
     const head = !wide ? "" : `<li class="cells-head lead">${colHead("order.customer")}${colHead("customers.colGroup", "c-extra")}${colHead("customers.phone")}${colHead("lead.last", "c-extra")}${colHead("lead.callback", "c-extra")}<span></span></li>`;
     return head + rows.map(({ c, ci, cb, off, due }) => {
-      const tel = c.phone ? `<a href="tel:${esc(L.digits(c.phone))}" class="lead-tel">${esc(c.phone)}</a>` : `<span class="muted">${t("today.noPhone")}</span>`;
+      const tel = telOf(c.phone) ? `<a href="tel:${esc(telOf(c.phone))}" class="lead-tel">${esc(c.phone)}</a>` : `<span class="muted">${t("today.noPhone")}</span>`;
       const last = ci.last ? fmtDate(ci.lastDate) : t("lead.never"), mark = off ? `<span class="badge longAgo">${t(ci.lost ? "contact.outcome.lost" : "lead.stopped")}</span>` : due ? `<span class="badge dueSoon">${t("lead.due")}</span>` : "";
       const talk = ci.last ? oneLine(ci.last.customer_said || (ci.last.response_code ? t("resp." + ci.last.response_code) : "") || ci.last.next_step) : "", said = talk ? `<span class="lead-note lead-said">${esc(talk)}</span>` : "";   // một dòng tóm lần gần nhất
       const fb = fbBtn(c), note = c.note ? `<span class="lead-note">${esc(oneLine(c.note))}</span>` : "", area = c.area ? " · " + esc(c.area) : "";   // ghi chú một dòng; bấm vào khách để xem hết
@@ -920,7 +926,7 @@
         <div class="card-sub lead-when"><span>${ci.last ? t("lead.last") + ": " + last : last}</span>${cb ? `<span>${t("lead.callback")}: <b>${fmtDate(cb)}</b></span>` : ""}</div>
         ${said}
         ${colorChips(c)}
-        <div class="lead-act">${c.phone ? `<a class="btn-call" href="tel:${esc(L.digits(c.phone))}">${t("today.call")}</a>` : ""}${btns}</div></li>`;
+        <div class="lead-act">${callBtn(c)}${btns}</div></li>`;
     }).join("");
   }
   function boughtHtml(list) {
@@ -937,17 +943,17 @@
       const next = st.cycle.source === "event" ? t("customers.eventOnly") : fmtDate(st.next);
       if (wide) return `<li class="card" data-id="${esc(c.id)}" tabindex="0"><div class="cells">
         <span class="nm"><b>${esc(c.name)}</b><small>${esc(c.code)} · ${esc(c.owner || t("common.na"))}</small></span>
-        <span class="c-extra">${esc(groupOf(c).name)}</span><span class="c-extra">${esc(c.phone || t("common.na"))}</span>
+        <span class="c-extra">${esc(groupOf(c).name)}</span><span class="c-extra">${telOf(c.phone) ? `<a href="tel:${esc(telOf(c.phone))}" class="lead-tel" aria-label="${esc(t("customers.callAria", { name: c.name }))}">${esc(c.phone)}</a>` : esc(c.phone || t("common.na"))}</span>
         <span class="n">${debt}</span><span class="n">${c.debt > 0 ? fmtDate(c.debtDue) : "–"}</span>
         <span class="n c-extra">${fmtDate(c.lastBuy)}</span><span class="n c-extra">${next}</span><span>${badgeHtml(badgesOf(c, st))}</span></div></li>`;
       return `<li class="card" data-id="${esc(c.id)}" tabindex="0">
         <div class="card-top"><span class="card-name">${esc(c.name)}</span>${debt}</div>
         <div class="card-sub">${esc(c.code)} · ${esc(groupOf(c).name)} · ${esc(c.owner || t("common.na"))}</div>
-        <div class="card-meta">
+        <div class="card-foot"><div><div class="card-meta">
           <span>${t("customers.lastBuy")}: <b>${fmtDate(c.lastBuy)}</b></span>
           <span>${t("customers.nextBuy")}: <b>${next}</b></span>
         </div>
-        ${badgeHtml(badgesOf(c, st))}
+        ${badgeHtml(badgesOf(c, st))}</div>${callBtn(c)}</div>
       </li>`;
     }).join("");
   }
