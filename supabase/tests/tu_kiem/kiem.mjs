@@ -1,19 +1,20 @@
 // Bài thử public.hh86_tu_kiem(): dữ liệu đúng thì đạt; mỗi điều bị làm hỏng một chỗ thì báo đúng điều đó; lỗi giữa chừng thì "không kiểm được".
 // Mỗi ca chạy trong một giao dịch rồi hủy. Chỉ chạy qua chay.sh (cụm PostgreSQL tạm).
 import { spawn, spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 const { PGH, PGPT } = process.env;
 let dat = 0, truot = 0;
 const ok = (ten, dung, them) => { dung ? dat++ : (truot++, console.log("TRƯỢT", ten, them === undefined ? "" : JSON.stringify(them).slice(0, 500))); };
 const psql = (sql, db = "goc") => { const r = spawnSync("sudo", ["-u", "postgres", "psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-h", PGH, "-p", PGPT, "-d", db], { input: sql, encoding: "utf8" });
   return { ok: r.status === 0, out: r.stdout.trim(), err: r.stderr.trim() }; };
-const MA = ["A1", "A2", "A4", "A5", "A8", "A11", "A12", "LAI"], GOI = "select public.hh86_tu_kiem();";
+const MA = ["A1", "A2", "A4", "A5", "A8", "A11", "A12", "LAI", "B1", "A13"], GOI = "select public.hh86_tu_kiem();";
 const doc = r => { const d = r.ok && r.out.split("\n").reverse().find(x => x.startsWith("{")); return d ? JSON.parse(d) : null; };
 const loc = (d, kq) => d ? MA.filter(m => d.dieu[m] && d.dieu[m].ket_qua === kq) : null;
 const giong = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 console.log("== Dữ liệu đúng, quyền, chỉ đọc");
 const r0 = psql(GOI), goc = doc(r0);
-ok("Dữ liệu đúng: đạt cả 8 điều", goc && goc.ket_qua === "dat" && giong(loc(goc, "dat"), MA), r0);
+ok("Dữ liệu đúng, chưa bật kho cho sản phẩm nào: đạt cả 10 điều", goc && goc.ket_qua === "dat" && giong(loc(goc, "dat"), MA), r0);
 ok("Kết quả chỉ có đạt/không đạt và số lỗi, không có gì khác", goc && giong(Object.keys(goc).sort(), ["dieu", "ket_qua", "phien_ban"]) && giong(Object.keys(goc.dieu).sort(), [...MA].sort())
   && Object.values(goc.dieu).every(d => giong(Object.keys(d).sort(), ["ket_qua", "so_loi"]) && d.so_loi === 0), goc);
 for (const v of ["anon", "authenticated"]) { const r = psql(`set role ${v}; ${GOI}`); ok(`Vai ${v}: không gọi được`, !r.ok && /permission denied for function hh86_tu_kiem/.test(r.err), r); }
@@ -28,7 +29,8 @@ const TAT = "set local session_replication_role = replica;";
 // Mỗi ca thử hai lần: (1) hỏng dòng, nhật ký còn nguyên; (2) nhật ký cũng bị sửa cho khớp, chỉ còn các phép tính lại bắt.
 // chiNhatKy: ca mà không phép tính lại nào thấy được, chỉ nhật ký thấy.
 const NK = { receivables: ["A1", "A12"], return_shippings: ["A1"], order_adjustments: ["A1", "LAI"], payments: ["A2"], payment_allocations: ["A2"], credit_releases: ["A2"], deposit_uses: ["A2"], refunds: ["A2"],
-  orders: ["LAI"], order_lines: ["LAI"], returned_goods: ["LAI"], delivery_reversals: ["LAI"], order_expenses: ["LAI"], monthly_expenses: ["LAI"], order_line_costs: ["LAI"], month_closes: ["LAI"], product_costs: ["LAI"], expense_categories: ["LAI"] };
+  orders: ["LAI"], order_lines: ["LAI"], returned_goods: ["LAI"], delivery_reversals: ["LAI"], order_expenses: ["LAI"], monthly_expenses: ["LAI"], order_line_costs: ["LAI"], month_closes: ["LAI"], product_costs: ["LAI"], expense_categories: ["LAI"],
+  stock_products: ["B1"], stock_lots: ["B1"], stock_moves: ["B1"], stock_reviews: ["B1"], stock_lot_costs: ["A13"], suppliers: ["A13"], supplier_moves: ["A13"], supplier_items: ["A13"] };
 const hong = (ten, dieu, sql, kem = [], chiNhatKy = false) => {
   const nk = [...sql.matchAll(/public\.(\w+)/g)].flatMap(m => NK[m[1]] || []);
   for (const [cach, them, phep] of [["", "", [...kem, ...nk]], ...(chiNhatKy ? [] : [[" (nhật ký cũng bị sửa)", "select t.gia_nhat_ky();", kem]])]) {
@@ -273,7 +275,7 @@ console.log("== Tự phá từng cột của từng dòng: bốn bảng tiền v
 console.log("== Cùng kho (gộp 24/12/2026): giao thẳng, trả NCC, chiết khấu, giao nhầm, Sửa ghi sai theo giá thực");
 const dem = (db, cau) => +psql(`select count(*) from ${cau}`, db).out;
 for (const [db, ten] of [["kho", "Dữ liệu đúng có kho, NCC, giao thẳng, đơn chiết khấu + giao nhầm"], ["cu", "Sửa ghi sai ghi theo cách cũ, sau đó mới áp giá thực và kho"]]) {
-  const d = doc(psql(GOI, db)); ok(`${ten}: đạt cả 8 điều, không báo nhầm`, d && d.ket_qua === "dat" && giong(loc(d, "dat"), MA), d); }
+  const d = doc(psql(GOI, db)); ok(`${ten}: đạt cả 10 điều, không báo nhầm`, d && d.ket_qua === "dat" && giong(loc(d, "dat"), MA), d); }
 ok("Dữ liệu kho có đủ loại dòng cần thử", ["sale", "sale_fix", "sale_return", "sale_undo", "direct_in", "direct_fix", "supplier_return", "borrow_in"].every(k => dem("kho", `public.stock_moves where kind = '${k}'`) > 0)
   && ["payment", "lot_return", "lot_price", "item"].every(k => dem("kho", `public.supplier_moves where kind = '${k}'`) > 0));
 // Dữ liệu cũ phải thật sự khác công thức mới, không thì ca trên không chứng minh gì: chuyển kg giữa hai dòng, tiền thêm khác tiền bớt.
@@ -300,18 +302,105 @@ for (const db of ["kho", "cu"]) { const ids = psql("select id from public.order_
   h("khoản nợ của đơn giao thẳng lệch 1 đồng", "A1", no("order_id = t.o(31)", "goods_amount = goods_amount + 1"));
   h("giá vốn chụp lúc giao bị sửa", "LAI", "update public.order_line_costs set unit_cost = unit_cost + 1 where order_line_id = t.l(30);"); }
 
+console.log("== B1 tồn kho, A13 nợ NCC (25/12/2026)");
+{ // Mỗi chỗ hỏng thử hai lần: nhật ký còn nguyên; nhật ký cũng bị sửa cho khớp (chỉ còn phép tính lại). kem: điều khác được báo theo vì cùng một số bị sai.
+  const CU = "update public.stock_products set created_at = created_at - interval '1 hour';";
+  const hk = (ten, dieu, sql, kem = [], chiNhatKy = false, dung = "") => { for (const [cach, them, d0] of [["", "", ""], ...(chiNhatKy ? [] : [[" (nhật ký cũng bị sửa)", "select t.gia_nhat_ky();", dung]])]) {
+    const r = psql(`begin; ${TAT} ${d0} ${sql}\n${them} ${GOI} rollback;`, "kho"), d = doc(r), ra = loc(d, "khong_dat"), phep = [...kem, ...(cach ? [] : [...sql.matchAll(/public\.(\w+)/g)].flatMap(m => NK[m[1]] || []))];
+    ok(`${dieu} · ${ten}${cach}`, d && d.ket_qua === "khong_dat" && ra.includes(dieu) && ra.every(m => m === dieu || phep.includes(m)) && loc(d, "khong_kiem_duoc").length === 0, d || r); } };
+  const M = "public.stock_moves", S = "public.supplier_moves", DONG = (dk) => `(select min(id) from ${M} where ${dk})`;
+  const nhan = (b, dk) => { const c = psql(`select string_agg(quote_ident(column_name), ', ') from information_schema.columns where table_schema = 'public' and table_name = '${b}' and column_name <> 'id'`, "kho").out; return `insert into public.${b} (${c}) select ${c} from public.${b} where ${dk};`; };
+  const view = (ham, tu, den) => `do $v$ declare s text := pg_get_functiondef('${ham}'::regprocedure); begin if position($a$${tu}$a$ in s) = 0 then raise exception 'không thấy đoạn'; end if; execute replace(s, $a$${tu}$a$, $b$${den}$b$); end $v$;`;
+  hk("số trừ kho của đơn bị thêm", "B1", `update ${M} set qty = qty - 0.5 where id = ${DONG("kind = 'sale'")};`);
+  hk("số trừ kho của đơn bị bớt", "B1", `update ${M} set qty = qty + 0.5 where id = ${DONG("kind = 'sale'")};`);
+  hk("mất dòng trừ kho của một dòng đơn", "B1", `delete from ${M} where id = ${DONG("kind = 'sale_fix'")};`);
+  hk("đơn lấy kho mất hết mọi dòng trừ", "B1", `delete from ${M} where order_line_id = t.l(34) or for_op in (select op_id from ${M} where order_line_id = t.l(34)); delete from public.order_adjustments where order_line_id = t.l(34); update public.orders set delivered_at = delivered_at + interval '2 minutes' where id = t.o(32);`, ["A1", "A4", "A5", "A8", "LAI"]);
+  hk("trừ kho hai lần cho một lần giao", "B1", nhan("stock_moves", `id = ${DONG("kind = 'sale'")}`));
+  hk("trừ kho hai lần, lần sau mang mã khác", "B1", nhan("stock_moves", `id = ${DONG("kind = 'sale'")}`) + ` update ${M} set op_id = gen_random_uuid() where id = (select max(id) from ${M});`);
+  hk("hàng về kho cộng hai lần", "B1", nhan("stock_moves", `id = ${DONG("kind = 'sale_return'")}`));
+  hk("hàng về mà kho không cộng", "B1", `delete from ${M} where kind = 'sale_return';`);
+  hk("nhập một lô thành hai lần", "B1", nhan("stock_moves", `id = ${DONG("kind = 'purchase'")}`), ["A13"]);
+  hk("lô mất dòng nhập", "B1", `delete from ${M} where op_id = t.x(205) and kind = 'purchase';`, ["A13"]);
+  hk("số nhập của lô NCC bị sửa", "A13", `update ${M} set qty = qty + 1 where op_id = t.x(205) and kind = 'purchase';`, ["B1"]);
+  hk("lần chuyển loại mất vế cộng", "B1", `delete from ${M} where kind = 'transfer_in';`);
+  hk("chuyển loại hai vế lệch nhau", "B1", `update ${M} set qty = qty + 0.5 where kind = 'transfer_in';`);
+  hk("số trên sổ lúc đếm bị sửa", "B1", `update ${M} set book_qty = book_qty + 1 where id = ${DONG("counted_qty is not null")};`);
+  hk("số đếm được bị sửa", "B1", `update ${M} set counted_qty = counted_qty + 1 where id = ${DONG("counted_qty is not null")};`);
+  hk("phần bù của lần đếm bị mất", "B1", `delete from ${M} where id = ${DONG("kind = 'count' and counted_qty is null and source_id is null")};`);
+  hk("đổi biến động sang lô khác", "B1", `update ${M} m set lot_id = (select id from public.stock_lots l where l.sku = m.sku and l.id <> m.lot_id limit 1) where id = ${DONG("kind = 'purchase' and sku = 'T-1'")};`, ["A13"]);
+  hk("đổi biến động sang sản phẩm khác", "B1", `update ${M} set sku = 'T-2' where id = ${DONG("kind = 'spoiled'").replace("spoiled", "opening' and sku <> 'T-2")};`);
+  hk("mất câu hỏi hàng có về kho", "B1", "delete from public.stock_reviews where answer = 'ask';");
+  hk("câu trả lời Có bị đổi thành Không", "B1", "update public.stock_reviews set answer = 'no' where answer = 'yes';");
+  hk("xưởng giao thẳng: số nhận khác số giao khách", "B1", `update ${M} set qty = qty + 1 where id = ${DONG("kind = 'direct_in'")};`, ["A13"]);
+  hk("ngày nhập của lô bị sửa", "B1", "update public.stock_lots set received_on = received_on - 1 where source = 'purchase';");
+  hk("sản phẩm bị tắt theo dõi kho", "B1", "delete from public.stock_products where sku = 'T-3';", ["A13"]);
+  hk("ngày bắt đầu kho bị sửa", "B1", "update public.stock_products set started_on = started_on - 1 where sku = 'T-1';");
+  hk("số tồn màn hình đọc bị sai", "B1", view("private.stock_balance(text)", "sum(m.qty)", "sum(m.qty) filter (where m.kind <> 'transfer_in')"), ["A13"]);
+  hk("giá lô NCC bị sửa", "A13", "update public.stock_lot_costs set unit_cost = unit_cost + 1 where op_id = t.x(205);");
+  hk("giá lô tồn đầu bị sửa", "A13", "update public.stock_lot_costs set unit_cost = unit_cost + 1 where op_id = t.x(202);", [], true);
+  hk("mất dòng giá của một lô", "A13", "delete from public.stock_lot_costs where op_id = t.x(205);");
+  hk("mất dòng nợ của một lô", "A13", `delete from ${S} where kind = 'lot_in' and lot_id = t.lo(t.x(205));`);
+  hk("nợ của lô ghi hai lần", "A13", nhan("supplier_moves", "kind = 'lot_in' and lot_id = t.lo(t.x(205))"));
+  hk("nợ của lô lệch 1 đồng", "A13", `update ${S} set amount = amount + 1 where kind = 'lot_in' and lot_id = t.lo(t.x(205));`);
+  hk("trả xưởng không giảm nợ", "A13", `delete from ${S} where kind = 'lot_return';`);
+  hk("vay chuyển mua không ghi nợ", "A13", `delete from ${S} where lot_id = t.lo(t.x(207));`);
+  hk("hai nợ đầu kỳ", "A13", nhan("supplier_moves", "kind = 'opening'"));
+  hk("trả tiền ghi hai lần cùng mã", "A13", nhan("supplier_moves", "kind = 'payment'"));
+  hk("trả tiền bị sửa số", "A13", `update ${S} set amount = amount - 1 where kind = 'payment';`, [], true);
+  hk("trả tiền thành cộng nợ", "A13", `update ${S} set amount = -amount where kind = 'payment';`);
+  hk("nợ lô chuyển sang NCC khác", "A13", `update ${S} set supplier_id = t.ncc('Xưởng giả Hai') where kind = 'lot_in' and lot_id = t.lo(t.x(205));`);
+  hk("mất món giao nhầm chưa theo dõi kho", "A13", `delete from ${S} where kind = 'item'; delete from public.supplier_items;`);
+  hk("số lượng món giao nhầm bị sửa", "A13", "update public.supplier_items set qty = qty + 1 where qty is not null;");
+  hk("mất dòng giá của món giao nhầm: thành chờ giá mà vẫn còn nợ", "A13", "delete from public.supplier_items where unit_cost is not null;");
+  hk("ngày bắt đầu của NCC bị sửa", "A13", "update public.suppliers set started_on = started_on + 1 where name = 'Xưởng giả Một';");
+  hk("tổng nợ màn hình đọc bị sai", "A13", view("private.supplier_balance(uuid)", "sum(m.amount)", "sum(m.amount) filter (where m.kind <> 'lot_return')"));
+  { // Chờ giá: số màn hình đọc quên đếm. Phải có một khoản đang chờ giá thì mới thử được.
+    const cho = `delete from ${S} where kind = 'item'; delete from public.supplier_items where unit_cost is not null; select t.gia_nhat_ky();`;
+    const a = doc(psql(`begin; ${TAT} ${cho} ${GOI} rollback;`, "kho")), b = doc(psql(`begin; ${TAT} ${cho} ${view("private.supplier_waiting(uuid)", "and d.unit_cost is null", "and false")} ${GOI} rollback;`, "kho"));
+    ok("Khoản chờ giá chưa ghi nợ: đạt, không coi là thiếu nợ", a && a.ket_qua === "dat", a); ok("A13 · màn hình không đếm khoản chờ giá", b && b.dieu.A13.ket_qua === "khong_dat", b); }
+  { const r = psql(`begin; ${TAT} insert into public.stock_moves (op_id, op_hash, kind, moved_on, sku, lot_id, qty, reason) select gen_random_uuid(), 'x', 'gift', current_date, 'T-1', lot_id, -0.001, 'giả' from public.stock_moves where op_id = t.x(205) and lot_id is not null limit 1; ${GOI} rollback;`, "kho"), d = doc(r);
+    ok("B1 · thêm một lần xuất thẳng vào sổ, không có nhật ký: không bao giờ báo đạt", d && d.ket_qua !== "dat" && d.dieu.B1.ket_qua !== "dat", d || r); }
+}
+{ // Từng cột của từng dòng, nhật ký còn nguyên; rồi từng dòng, nhật ký cũng sửa theo.
+  const BANG = ["stock_products", "stock_lots", "stock_lot_costs", "stock_moves", "stock_reviews", "suppliers", "supplier_moves", "supplier_items"]; let tong = 0;
+  const chay = cau => new Promise(xong => { const c = spawn("sudo", ["-u", "postgres", "psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-h", PGH, "-p", PGPT, "-d", "kho", "-c", cau]); let out = "", err = "";
+    c.stdout.on("data", x => out += x); c.stderr.on("data", x => err += x); c.on("close", m => xong({ m, d: out.trim().split("\n").map(x => x.split("|")), err })); });
+  const r = await Promise.all(BANG.map(b => chay(`select * from t.pha('${b}')`)));
+  r.forEach(({ m, d, err }, i) => { ok(`${BANG[i]}: chạy được`, m === 0 && d.some(x => +x[1] > 0), err);
+    for (const [cot, pha, lot] of d) { tong += +pha; if (+pha) ok(`${BANG[i]}.${cot}: phá ${pha} dòng, đều bị báo không đạt`, lot === "0", { cot, pha, lot }); } });
+  ok("Tổng số lần phá sổ kho, NCC đủ nhiều", tong > 700, tong); console.log(`(đã phá ${tong} chỗ của sổ kho, sổ NCC)`);
+  // Được lọt: chỉ số do người nhập, không có gì để tính lại (ghi ở đầu 20261226100000).
+  const NHAP = { "stock_moves": "false", "supplier_moves": "exists (select 1 from public.supplier_moves m where m.id::text = dong and m.kind in ('opening', 'goods', 'payment', 'refund', 'adjust'))",
+    "stock_lot_costs": "not exists (select 1 from public.stock_lot_costs k join public.supplier_moves m on m.lot_id = k.lot_id where k.id::text = dong and k.id = (select max(x.id) from public.stock_lot_costs x where x.lot_id = k.lot_id))", "supplier_items": "false", "stock_reviews": "false" };
+  const viec = [["stock_moves", "qty"], ["supplier_moves", "amount"], ["stock_lot_costs", "unit_cost"], ["supplier_items", "qty"], ["supplier_items", "unit_cost"], ["stock_reviews", "qty"]].flatMap(([b, c]) => ["them", "bot", "doi", "bo"].map(k => [b, c, k]));
+  let so = 0; for (let i = 0; i < viec.length; i += 4) for (const [j, x] of (await Promise.all(viec.slice(i, i + 4).map(([b, c, k]) => chay(`select count(*), count(*) filter (where chan), count(*) filter (where not bao and not chan and not (${NHAP[b]})) from t.pha_so('${b}', '${c}', '${k}')`)))).entries()) {
+    const [n, chan, lot] = x.d[0], [b, c, k] = viec[i + j]; so += +n - +chan; ok(`${b}.${c} · ${{ them: "cộng 1", bot: "trừ 1", doi: "nhân đôi dòng", bo: "mất dòng" }[k]} ở từng dòng, kể cả nhật ký: đều bị báo`, x.m === 0 && lot === "0", x.d[0] + x.err); }
+  ok("Số lần phá kể cả nhật ký đủ nhiều", so > 250, so); console.log(`(đã phá ${so} chỗ kể cả nhật ký)`); }
+{ // Việc ngày thường: mỗi câu một giao dịch, tự kiểm sau từng câu.
+  let ten = "", sql = "select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);\nset role authenticated;\n"; const cau = [];
+  for (const l of readFileSync(new URL("ngay_thuong.sql", import.meta.url), "utf8").split("\n")) { if (l.startsWith("--#")) ten = l.slice(4); else if (l && !l.startsWith("--")) { cau.push(ten); sql += `${l}\nreset role;\nselect 'KQ ' || ((public.hh86_tu_kiem())::text);\nset role authenticated;\n`; } }
+  const r = psql(sql, "ngay"), kq = r.out.split("\n").filter(x => x.startsWith("KQ ")).map(x => JSON.parse(x.slice(3)));
+  ok("Việc ngày thường: mọi câu ghi được", r.ok && kq.length === cau.length && cau.length > 80, r.err);
+  for (const x of new Set(cau)) { const lech = kq.filter((k, i) => cau[i] === x && k.ket_qua !== "dat"); ok(`Không báo nhầm · ${x}`, lech.length === 0, lech[0]); }
+  const co = k => +psql(`select count(*) from public.stock_moves where kind = '${k}'`, "ngay").out > 0;
+  ok("Việc ngày thường chạm đủ mọi loại biến động kho", psql("select string_agg(kind, ',') from private.stock_kinds() k where not exists (select 1 from public.stock_moves m where m.kind = k.kind)", "ngay").out === "" && co("assign"));
+  for (const [ten, sql] of [["mất một vế", "delete from public.stock_moves where id = (select min(id) from public.stock_moves where kind = 'assign' and lot_id is not null);"], ["hai vế lệch nhau", "update public.stock_moves set qty = qty - 0.5 where id = (select min(id) from public.stock_moves where kind = 'assign' and lot_id is not null);"]])
+    for (const them of ["", "select t.gia_nhat_ky();"]) { const d = doc(psql(`begin; ${TAT} ${sql} ${them} ${GOI} rollback;`, "ngay")); ok(`B1 · gán lô ${ten}${them && " (nhật ký cũng bị sửa)"}`, d && d.dieu.B1.ket_qua === "khong_dat", d); } }
+
 console.log("== Lỗi giữa chừng: không bao giờ báo đạt");
 const gay = (ten, sql, mat) => { const r = psql(`begin; ${sql}\n${GOI} rollback;`), d = doc(r);
   ok(`Không kiểm được · ${ten}`, d && d.ket_qua === "khong_kiem_duoc" && giong(loc(d, "khong_kiem_duoc"), mat) && mat.every(m => (d.dieu[m] || {}).so_loi === null) && giong(loc(d, "dat"), MA.filter(m => !mat.includes(m))), d || r); };
-gay("A1, A5 (đổi tên cột hàng hoàn về)", "alter table public.returned_goods rename column adjustment_id to cu;", ["A1", "A5"]);
+gay("A1, A5 (đổi tên cột hàng hoàn về)", "alter table public.returned_goods rename column adjustment_id to cu;", ["A1", "A5", "B1"]);
 gay("A2, A8, A11 (đổi tên cột hoàn tiền)", "alter table public.refunds rename column amount to cu;", ["A2", "A8", "A11"]);
-gay("A4 cùng các điều đọc số lượng (đổi tên cột)", "alter table public.order_lines rename column qty_ordered to cu;", ["A1", "A4", "A5", "A8"]);
+gay("A4 cùng các điều đọc số lượng (đổi tên cột)", "alter table public.order_lines rename column qty_ordered to cu;", ["A1", "A4", "A5", "A8", "B1"]);
+gay("B1, A13 (đổi tên cột số lượng của sổ kho)", "alter table public.stock_moves rename column qty to cu;", ["B1", "A13"]);
+gay("A13 (đổi tên cột số tiền của sổ NCC)", "alter table public.supplier_moves rename column amount to cu;", ["A13"]);
 gay("A12 (đổi tên cột bằng chứng)", "alter table public.receivables rename column evidence_note to cu;", ["A12"]);
 { const d = doc(psql(`begin; ${TAT} ${no(DB, "goods_amount = 0")} alter table public.order_expenses rename column dup_ok to cu; ${GOI} rollback;`));
   ok("Vừa có lỗi vừa có điều không kiểm được: kết quả chung là không đạt", d && d.ket_qua === "khong_dat" && giong(loc(d, "khong_kiem_duoc"), ["A11"]) && giong(loc(d, "khong_dat"), ["A12"]), d); }
 { const r = psql(`begin; create role tk_thuong nologin; grant usage on schema public to tk_thuong; grant select on all tables in schema public to tk_thuong; grant create on schema public to tk_thuong;
     alter function public.hh86_tu_kiem() owner to tk_thuong; ${GOI} rollback;`), d = doc(r);
-  ok("Quyền theo dòng che bớt dữ liệu: không kiểm được, không báo đạt", d && d.ket_qua === "khong_kiem_duoc" && ["A1", "A2", "A4", "A5", "A12", "LAI"].every(m => (d.dieu[m] || {}).ket_qua === "khong_kiem_duoc"), d || r); }
+  ok("Quyền theo dòng che bớt dữ liệu: không kiểm được, không báo đạt", d && d.ket_qua === "khong_kiem_duoc" && ["A1", "A2", "A4", "A5", "A12", "LAI", "B1", "A13"].every(m => (d.dieu[m] || {}).ket_qua === "khong_kiem_duoc"), d || r); }
 { const r = psql(`set statement_timeout = '1ms'; ${GOI}`); ok("Quá giờ: hàm báo lỗi, không trả kết quả", !r.ok && /statement timeout/.test(r.err) && !r.out, r); }
 ok("Sau mọi ca: dữ liệu vẫn đạt", (doc(psql(GOI)) || {}).ket_qua === "dat");
 console.log(`\nTỔNG: đạt ${dat}, trượt ${truot}`); process.exit(truot ? 1 : 0);

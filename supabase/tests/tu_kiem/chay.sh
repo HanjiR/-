@@ -25,6 +25,8 @@ dung() { sudo -u postgres createdb -h "$DATA" -p "$PORT" "$1"; chay "$1" < "$ROO
 # goc: mọi migration + dữ liệu chính. kho: như goc, thêm dữ liệu kho, NCC, giao thẳng, chiết khấu, giao nhầm.
 dung goc; ap goc "$M"/*.sql; nap goc du_lieu.sql
 sudo -u postgres createdb -h "$DATA" -p "$PORT" -T goc kho; nap kho du_lieu_kho.sql
+# ngay: như kho, để chạy từng việc ngày thường (ngay_thuong.sql), tự kiểm sau từng việc.
+sudo -u postgres createdb -h "$DATA" -p "$PORT" -T kho ngay
 # cu: máy chủ đang có tới 20261224100000, đã ghi Sửa ghi sai theo cách cũ, rồi mới áp các file của nhánh kho và mọi file sau đó.
 truoc=(); sau=()
 for f in "$M"/*.sql; do b=$(basename "$f"); case "$b" in *_ncc*|*_kho_*) sau+=("$f");; *) if [[ "${b%%_*}" > 20261224100000 ]]; then sau+=("$f"); else truoc+=("$f"); fi;; esac; done

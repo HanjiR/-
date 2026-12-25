@@ -22,6 +22,7 @@
  *   6. (Phiên bản 4, 23/12/2026) Sao lưu xong hẳn rồi mới gọi hàm chỉ đọc hh86_tu_kiem: máy chủ tự kiểm các bất biến về tiền.
  *      Đạt thì chỉ ghi nhật ký chạy. Không đạt, hoặc không kiểm được, thì gửi email cho chính tài khoản đang chạy script,
  *      chỉ nêu điều nào và số lỗi. Tự kiểm hỏng kiểu gì cũng không ảnh hưởng bản sao lưu vừa lưu.
+ *      (Phiên bản 5, 25/12/2026) Đọc thêm hai điều B1 tồn kho, A13 nợ nhà cung cấp khi máy chủ đã có phần kho.
  * Nhật ký chạy (Nhật ký thực thi của Apps Script) chỉ ghi tên file, số bảng, số dòng; không ghi số tiền (tổng nợ, tổng đã thu).
  * Lỗi ở bất kỳ bước nào thì dừng và báo lỗi; Google tự gửi email báo lỗi cho chủ.
  * Không bao giờ xóa file sao lưu cũ.
@@ -180,8 +181,11 @@ function saoLuuHangNgay() {
 var DIEU_TU_KIEM = {
   A1: 'Công nợ', A2: 'Mỗi đồng thu nằm đúng một chỗ', A4: 'Số lượng, tiền hàng không âm', A5: 'Hàng hoàn về không vượt số đã giao',
   A8: 'Tiền số nguyên, làm tròn', A11: 'Một lần ghi chỉ một dòng', A12: 'Nợ đầu kỳ',
-  LAI: 'Số gốc của lãi tháng'   // số gốc có bị sửa, bị mất không; KHÔNG phải so lãi app với lãi máy chủ (A3)
+  LAI: 'Số gốc của lãi tháng',  // số gốc có bị sửa, bị mất không; KHÔNG phải so lãi app với lãi máy chủ (A3)
+  // Từ phiên bản 5 (25/12/2026): máy chủ có phần kho thì trả kết quả phiên bản 2, thêm hai điều này.
+  B1: 'Tồn kho', A13: 'Nợ nhà cung cấp'
 };
+var DIEU_TU_PHIEN_BAN_2 = ['B1', 'A13'];
 
 function tuKiemSauSaoLuu_(cfg) {
   var kq;
@@ -196,7 +200,7 @@ function tuKiemSauSaoLuu_(cfg) {
       : m || 'không gọi được máy chủ hoặc quá giờ.')] };
   }
   if (kq.dat) {
-    Logger.log('Tự kiểm số liệu: đạt (' + Object.keys(DIEU_TU_KIEM).join(', ') + ').');
+    Logger.log('Tự kiểm số liệu: đạt (' + kq.dieu.join(', ') + ').');
     return;
   }
   Logger.log('Tự kiểm số liệu: ' + kq.dong.join(' | '));
@@ -221,12 +225,14 @@ function docTuKiem_(text) {
   if (d && JSON.stringify(d).replace(/\s/g, '') !== String(text).replace(/\s/g, '')) d = null;
   if (!d || typeof d !== 'object' || !d.dieu || typeof d.dieu !== 'object') throw loiCuaMinh_('Kết quả tự kiểm không đọc được.');
   // Máy chủ đổi cách trả kết quả mà script chưa cập nhật: không đoán, không chép tên lạ ra email.
-  if (d.phien_ban !== 1) throw loiCuaMinh_('Kết quả tự kiểm là phiên bản script này chưa biết.');
-  if (Object.keys(d.dieu).some(function (ma) { return !Object.prototype.hasOwnProperty.call(DIEU_TU_KIEM, ma); })) {
+  if (d.phien_ban !== 1 && d.phien_ban !== 2) throw loiCuaMinh_('Kết quả tự kiểm là phiên bản script này chưa biết.');
+  // Phiên bản 1 (máy chủ chưa có phần kho) phải có đúng 8 điều, phiên bản 2 đúng 10 điều: thiếu một điều là không kiểm được.
+  var can = Object.keys(DIEU_TU_KIEM).filter(function (ma) { return d.phien_ban === 2 || DIEU_TU_PHIEN_BAN_2.indexOf(ma) < 0; });
+  if (Object.keys(d.dieu).some(function (ma) { return can.indexOf(ma) < 0; })) {
     throw loiCuaMinh_('Kết quả tự kiểm có điều script này chưa biết.');
   }
   var dong = [];
-  Object.keys(DIEU_TU_KIEM).forEach(function (ma) {
+  can.forEach(function (ma) {
     var x = d.dieu[ma], ten = ma + ' (' + DIEU_TU_KIEM[ma] + ')';
     var so = x && typeof x.so_loi === 'number' && x.so_loi >= 0 && Math.floor(x.so_loi) === x.so_loi ? x.so_loi : null;
     if (x && x.ket_qua === 'dat' && so === 0) return;
@@ -234,7 +240,7 @@ function docTuKiem_(text) {
     else dong.push(ten + ': không kiểm được');
   });
   if (!dong.length && d.ket_qua !== 'dat') throw loiCuaMinh_('Kết quả tự kiểm không khớp với từng điều.');
-  return { dat: !dong.length, dong: dong };
+  return { dat: !dong.length, dong: dong, dieu: can };
 }
 
 function guiEmailTuKiem_(tieuDe, noiDung) {

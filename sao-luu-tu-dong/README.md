@@ -77,6 +77,12 @@ Không đổi khóa, không đổi lịch. Làm sau khi máy chủ đã có hàm
 5. Chọn hàm **saoLuuHangNgay**, bấm **Chạy** (tạo thêm một bản sao lưu, không sao). Nhật ký thực thi phải có **hai** dòng: `Đã sao lưu: …` và `Tự kiểm số liệu: đạt (A1, A2, A4, A5, A8, A11, A12, LAI).` (LAI là số gốc của lãi tháng: giá vốn, chi phí, ngày giao… có bị sửa hay mất không)
 6. Sáng hôm sau xem **Lần thực thi**: lần chạy 2–3 giờ sáng phải **Đã hoàn tất**.
 
+### Phiên bản 5 (25/12/2026, **chờ chủ duyệt triển khai**): đọc thêm tồn kho và nợ nhà cung cấp
+
+- Chỉ dán lại `Code.gs` (bước 1). `appsscript.json`, quyền, khóa, lịch không đổi.
+- **Dán `Code.gs` trước, rồi mới áp migration `20261226100000`.** Phiên bản 5 đọc được cả máy chủ chưa có phần kho (8 điều) và đã có (10 điều). Làm ngược lại thì mỗi đêm nhận email "không kiểm được" đến khi dán xong; bản sao lưu không bị ảnh hưởng.
+- Sau khi áp, nhật ký thực thi ghi `Tự kiểm số liệu: đạt (A1, A2, A4, A5, A8, A11, A12, LAI, B1, A13).` Không thấy B1, A13 là máy chủ chưa kiểm kho.
+
 **Khi nhận email tự kiểm:** bản sao lưu đêm đó đã xong. Chưa sửa gì trên app, chuyển nguyên email cho trợ lý. Nếu tự kiểm có việc cần xem mà email không gửi được, lần chạy sẽ hiện lỗi "BẢN SAO LƯU ĐÃ LƯU XONG. Tự kiểm…" để Google tự gửi thư báo lỗi; bản sao lưu đêm đó vẫn đủ.
 
 **Quay lại phiên bản cũ:** dán lại `Code.gs` và `appsscript.json` của commit `222c56e`.

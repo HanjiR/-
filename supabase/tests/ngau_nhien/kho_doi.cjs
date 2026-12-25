@@ -93,18 +93,22 @@ function noi(pg, k, so) {
   };
 }
 
+// Bộ thử tự lùi ngày bắt đầu bằng cách sửa thẳng: sửa cả nhật ký cho khớp (25/12/2026), không thì tự kiểm mỗi đêm báo đúng là có người sửa sổ.
+const nhatKy = (b, khoa = 'id') => `update public.audit_log h set new_data = to_jsonb(r) from public.${b} r where h.table_name = '${b}' and h.row_key = r.${khoa}::text and h.new_data <> to_jsonb(r);`;
 class Kho {
   constructor(k, so) { this.k = k; this.so = so; so.kho = this; this.dem = {}; }
 // Đăng nhập là chủ chỉ trong một giao dịch, để không đổi người đang đăng nhập của phiên (chuỗi sau tạo khách với đúng người như bên không kho).
   async goi(s) { const r = await this.k.run(`begin; select set_config('request.jwt.claim.sub', '${CHU}', true); set local role authenticated;\nselect ${s};\ncommit;`); return { ok: !/ERROR/.test(r.err), err: loi(r.err) }; }
   // Mỗi chuỗi bắt đầu với kho trống (xóa thẳng trên cơ sở dữ liệu TẠM), chưa bật sản phẩm nào.
   async dau(R) { this.R = R; this.ton = {}; this.base = {}; this.nhap = {}; this.so.bat = false; this.so.nguon = false; this.boThang = []; this.nhieu = R() < 0.6;
-    await this.k.run(`set session_replication_role = replica; delete from public.supplier_moves; delete from public.supplier_items; delete from public.stock_reviews; delete from public.stock_moves; delete from public.stock_lot_costs; delete from public.stock_lots; delete from public.stock_products; delete from public.suppliers; set session_replication_role = origin;`);
+    await this.k.run(`set session_replication_role = replica; delete from public.supplier_moves; delete from public.supplier_items; delete from public.stock_reviews; delete from public.stock_moves; delete from public.stock_lot_costs; delete from public.stock_lots; delete from public.stock_products; delete from public.suppliers;
+      delete from public.audit_log where table_name in ('suppliers', 'supplier_moves', 'supplier_items', 'stock_products', 'stock_lots', 'stock_lot_costs', 'stock_moves', 'stock_reviews'); set session_replication_role = origin;`);
     // Ba NCC: hai NCC thường, NCC thứ ba bắt đầu từ ngày mai (mọi lô nhập đều thuộc "trước ngày bắt đầu"). Số 0: không chọn NCC.
     this.lo = {}; this.nccOp = []; this.vay = []; this.tien = {}; this.so.ncc = [null]; this.so.nccDon = {}; this.so.nccDong = {}; this.tiep = null;
     for (const i of [1, 2, 3]) { const no = [0, 250000, -90000][i - 1], r = await this.goi(`public.hh86_ncc_them('00000000-0000-0000-0000-0000000001a${i}', 'Xưởng ${i}', null, private.vn_today(), ${no}, 'giả')`); if (!r.ok) throw new Error(r.err);
       const id = await this.k.json(`select to_json(id) from public.suppliers where name = 'Xưởng ${i}'`); this.so.ncc.push(id); this.tien[id] = no; }
-    await this.k.run(`set session_replication_role = replica; update public.suppliers set started_on = started_on + 1 where name = 'Xưởng 3'; set session_replication_role = origin;`); }
+    await this.k.run(`set session_replication_role = replica; update public.suppliers set started_on = started_on + 1 where name = 'Xưởng 3';
+      update public.supplier_moves set moved_on = moved_on + 1 where kind = 'opening' and supplier_id = (select id from public.suppliers where name = 'Xưởng 3'); ${nhatKy('suppliers')} ${nhatKy('supplier_moves')} set session_replication_role = origin;`); }
   // Chủ điền (hoặc sửa) giá phần hàng xưởng giao nhầm sang sản phẩm chưa theo dõi kho.
   async dienGia() { const i = await this.k.json(`select coalesce((select to_json(id) from public.supplier_items where root_id is null order by random() limit 1), 'null')`); if (!i) return;
     const r = await this.goi(`public.hh86_ncc_gia(gen_random_uuid(), ${i}, ${this.R() < 0.15 ? 0 : this.I(1, 9) * 11111}, 'giả')`); this.ghi("điền giá hàng giao nhầm", r); if (!r.ok) throw new Error(r.err); }
@@ -323,7 +327,8 @@ update public.orders set status = 'confirmed' where id = '{{${o}}}';\nupdate pub
       if (this.base[s] === undefined) { if (x < 0.6) { const r = await this.goi(`public.hh86_kho_bat(${op}, '${s}', '[{"qty":${q},"cost":40000},{"qty":${q + 1},"cost":60000}]')`); this.ghi("bật", r); if (!r.ok) throw new Error(r.err);
           this.base[s] = 2 * q + 1; this.so.bat = true;
           // Đôi khi ngày bắt đầu là ngày mai: mọi lần giao đều thuộc "trước ngày bắt đầu".
-          if (this.R() < 0.12) { await this.k.run(`set session_replication_role = replica; update public.stock_products set started_on = private.vn_today() + 1 where sku = '${s}'; set session_replication_role = origin;`); this.dem["bật từ ngày mai"] = (this.dem["bật từ ngày mai"] || 0) + 1; } } continue; }
+          if (this.R() < 0.12) { await this.k.run(`set session_replication_role = replica; update public.stock_products set started_on = private.vn_today() + 1 where sku = '${s}';
+            update public.stock_lots set received_on = private.vn_today() + 1 where sku = '${s}'; update public.stock_moves set moved_on = private.vn_today() + 1 where sku = '${s}'; ${nhatKy('stock_products', 'sku')} ${nhatKy('stock_lots')} ${nhatKy('stock_moves')} set session_replication_role = origin;`); this.dem["bật từ ngày mai"] = (this.dem["bật từ ngày mai"] || 0) + 1; } } continue; }
       // Trả lời câu hỏi "Hàng có về kho không?"; một phần gửi số lần đếm cũ để thử bị từ chối.
       if (this.R() < 0.35) { const l = await this.k.json(`select coalesce(json_agg(json_build_object('k', key, 's', state, 'c', count_id, 'o', order_id) order by key), '[]') from private.stock_review_list() v join public.orders o on o.id = v.order_id where o.customer_id = '${cid}'`);
         const y = l[this.I(0, Math.max(0, l.length - 1))]; if (y) { const cu = y.c && this.R() < 0.15, a = y.s === "no" || this.R() < 0.6 ? "yes" : "no";
