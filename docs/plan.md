@@ -2615,5 +2615,5 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
   - 74 bộ thử app và kịch bản: 7.253 mục đạt, 0 trượt (`ghi_mot_lan` 144/144, kho 229/229, NCC 175/175). Sửa tên khách 104/104.
   - 33 tệp SQL: 2.395 mục đạt. Các bộ nhiều phiên trên PostgreSQL 16 đều đạt; trên cả 16 và 17.12: kho 62/62, tự kiểm 511/511, nhập sổ 143/143, khôi phục 13/13, gộp kho 11/11, chăm khách 141/141, tệp dán ô màu 63/63.
   - Lượt đầu tự kiểm, khôi phục, gộp kho không nạp được dữ liệu giả vì dữ liệu đó ghi thêm hàng giao thẳng mà không nói nguồn, máy chủ từ chối đúng quy tắc mới. Sửa dữ liệu giả (`d039cc4`) rồi chạy lại đạt.
-  - Chuỗi ngẫu nhiên: 525 chuỗi, 7.292 bước, 0 vỡ quy tắc, 0 lỗi lạ; máy chạy thử khởi động lại giữa chừng, phần còn lại đang chạy tiếp.
+  - Chuỗi ngẫu nhiên: 1.029 chuỗi, 14.052 bước, 0 vỡ quy tắc, 0 lỗi lạ. Chạy làm ba lượt (525, 252, 252) vì máy chạy thử khởi động lại giữa lượt đầu. Đếm trên 504 chuỗi sau: bỏ lần giao thẳng sau khi khách trả hàng 130 lần; quên ghi trên đơn toàn hàng giao thẳng, lấy từ kho 182, xưởng giao 112; quên ghi trên đơn lẫn hai nguồn 147; đơn giao trước khi bật kho mà khách trả hàng 193.
   - **Chưa chạy được:** ba bài nối PostgREST (máy thử không có PostgREST). Chưa thử trên bản thử, bản chính, dữ liệu thật.
