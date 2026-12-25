@@ -1,5 +1,6 @@
 // Thử ba chỗ làm gọn màn (25/12/2026) bằng máy chủ giả, dữ liệu giả, ở 1440×900, 390×844 và máy hẹp 320, 360.
 //   1. Hồ sơ khách tiềm năng chưa có khoản nào thì ẩn phần công nợ. Có bất kỳ khoản nào (kể cả đơn đã hủy, khoản đã bỏ, thu bị từ chối), hoặc số chưa đọc xong, thì vẫn hiện.
+//   2. Báo cáo trên điện thoại: lãi lên đầu, chỉ đổi thứ tự, không đổi số; vai không xem lãi thì không thấy. Máy tính giữ nguyên.
 // Chạy: node scripts/thu_trinh_duyet_gon_man.cjs. Thư mục app khác: HH86_APP; cổng: HH86_PORT.
 const { chromium } = require("playwright"), M = require("./mock_bo_cuc.cjs");
 const PORT = Number(process.env.HH86_PORT || 8842), CO = [[1440, 900], [390, 844]];
@@ -37,6 +38,20 @@ const khach = (T, id, x) => T.customers.push(Object.assign({ id, code: "KH-09" +
     await moTn(p, "sach"); await p.click("#sheet [data-deposit]"); await p.fill("#pay-amount", "100000"); await p.click('#pay-method [data-pm="cash"]'); await p.click("#pay-save"); await cho(1500);
     ok(`${w}: ghi cọc chưa rõ kết quả thì hồ sơ hiện lại phần công nợ`, gui === 1 && await p.locator(NO).count() === 1, [gui, await p.locator(NO).count()]); ok(`${w}: ghi cọc chưa rõ: không lỗi trang`, !p.loi.length, p.loi); await p.close(); });
   for (const role of ["sales", "accountant"]) thu(`hồ sơ ${role}`, async () => { const p = await M.mo(browser, PORT, 390, 844, { role, truoc: T => { khach(T, "sach"); khach(T, "huy"); COGI.huy(T); } }); await moTn(p, "sach"); ok(`${role}: ẩn phần công nợ khi chưa có gì`, await p.locator(NO).count() === 0); await p.click("#sheet [data-close]"); await moTn(p, "huy"); ok(`${role}: từng có đơn thì hiện`, await p.isVisible(NO)); await p.close(); });
+  const THU = { "report-pprofit": "lãi kỳ", "stat-row": "tổng", "report-profit": "lãi tháng", "rep-orders": "đơn", "rep-cr": "hủy hoàn", "report-costadj": "sửa giá vốn", "report-costnow": "giá vốn" };
+  const khoi = p => p.$$eval("#report-body .stat-row, #report-body .block", (xs, T) => xs.filter(x => !x.parentElement.closest(".block")).map(x => T[x.id] || T[x.className] || "khác").filter((x, i, a) => x !== a[i - 1]), THU);
+  const ky = async (p, k) => { await p.click(`[data-period="${k}"]`); await cho(150); };
+  // Số trên điện thoại phải bằng số trên máy tính: so nội dung từng khối, không kể thứ tự.
+  const noiDung = (p, bo) => p.$$eval("#report-body .stat-row, #report-body .block:not(#rep-orders)", (xs, bo) => xs.map(x => x.textContent.replace(/\s+/g, " ").trim()).sort(), bo);
+  for (const [role, thang, nam] of [["owner", "lãi kỳ,tổng,lãi tháng,khác,đơn,hủy hoàn,sửa giá vốn", "lãi kỳ,tổng,khác,đơn,hủy hoàn,lãi tháng,sửa giá vốn"], ["accountant", "tổng,lãi tháng,khác,đơn,hủy hoàn,sửa giá vốn,giá vốn", "tổng,lãi tháng,khác,đơn,hủy hoàn,sửa giá vốn,giá vốn"], ["sales", "tổng,khác,đơn,hủy hoàn", "tổng,khác,đơn,hủy hoàn"]]) thu(`báo cáo ${role}`, async () => {
+    const d = await M.mo(browser, PORT, 390, 844, { role }), m = await M.mo(browser, PORT, 1440, 900, { role }); for (const p of [d, m]) await p.click('.tab[data-screen="report"]');
+    for (const [k, mong] of [["month", thang], ["day", thang], ["year", nam]]) { await ky(d, k); await ky(m, k); const x = (await khoi(d)).join(), can = k === "day" ? mong.replace(",khác", "") : mong, coHang = k !== "day" || x.includes("khác");
+      ok(`${role} ${k}: điện thoại đúng thứ tự`, x === (coHang ? mong : can), x); const a = await noiDung(d), b = await noiDung(m); ok(`${role} ${k}: số từng khối bằng máy tính`, a.length > 1 && JSON.stringify(a) === JSON.stringify(b), [a.length, b.length]);
+      if (role !== "sales" && k !== "day") { const y = await d.$eval(role === "owner" ? "#report-pprofit" : "#report-profit", e => e.getBoundingClientRect().top + scrollY); ok(`${role} ${k}: thấy lãi ngay ở màn đầu, không phải cuộn`, y < 844 - 200, y); }
+      if (role === "sales") ok(`bán hàng ${k}: không có khối lãi, giá vốn, chữ lãi`, !/lãi|giá vốn/i.test(await d.innerText("#report-body")), (await d.innerText("#report-body")).match(/.{0,30}(lãi|giá vốn).{0,30}/i)); }
+    ok(`${role}: máy tính giữ bố cục cũ`, (await khoi(m))[0] === "tổng" && await m.locator(".rp-cols").count() === 1); ok(`${role}: không tràn ngang, không lỗi trang`, await d.evaluate(() => document.documentElement.scrollWidth <= innerWidth) && !d.loi.length && !m.loi.length, [d.loi, m.loi]);
+    if (role === "owner") { await d.click("#report-body [data-ofilter]:nth-child(2)"); await cho(100); await d.setViewportSize({ width: 1440, height: 900 }); await cho(400); ok("kéo rộng thành máy tính: về bố cục máy tính", await d.locator(".rp-cols").count() === 1); }
+    await d.close(); await m.close(); });
   await Promise.all([0, 1, 2].map(async () => { while (viec.length) await viec.shift()(); }));
   await browser.close(); may.close();
   console.log(`Bộ thử trình duyệt Gọn màn: ${pass}/${total} đạt`); process.exit(pass === total ? 0 : 1);

@@ -6130,11 +6130,14 @@
         <div id="rep-orders-list">${repOrdersHtml(ol)}</div></div>`;
     const crBlock = canSeeCR() ? cancelReturnHtml(from, to) : "";
     const pprofitBlock = isOwner() ? periodProfitHtml(from, to) : "";
-    const profitBlock = canSeeCost() ? monthlyProfitHtml(from, to) + costAdjHtml(from, to) + (isOwner() ? "" : costNowHtml()) : "";
-    // Máy tính: đơn hàng bên trái; xếp hạng, sản phẩm, lãi bên phải (màn rất rộng: lãi theo tháng thành cột thứ ba). Điện thoại: một cột, thứ tự cũ.
+    const monthBlock = canSeeCost() ? monthlyProfitHtml(from, to) : "", costBlock = canSeeCost() ? costAdjHtml(from, to) + (isOwner() ? "" : costNowHtml()) : "";
+    // Máy tính: đơn hàng bên trái; xếp hạng, sản phẩm, lãi bên phải (màn rất rộng: lãi theo tháng thành cột thứ ba). Điện thoại: một cột, lãi lên đầu
+    // (25/12/2026): lãi các đơn của kỳ, số kg và tiền hàng, lãi theo tháng, rồi mới tới xếp hạng, sản phẩm, đơn hàng, giá vốn. Vai không xem lãi: như cũ.
+    // Kỳ dài hơn một tháng thì các thẻ lãi từng tháng ở dưới danh sách đơn như cũ (Năm có tới 12 thẻ), vì lãi cả kỳ đã ở đầu màn; kế toán không có số lãi cả kỳ nên vẫn để lên trên.
+    const longTail = isOwner() && from.slice(0, 7) !== to.slice(0, 7);
     const lay = (top, sales) => isWide()
-      ? `${top}<div class="rp-cols"><div>${ordersBlock}${crBlock}</div><div class="rp-side"><div>${sales}${pprofitBlock}</div><div>${profitBlock}</div></div></div>`
-      : `${top}${sales}${pprofitBlock}${ordersBlock}${crBlock}${profitBlock}`;
+      ? `${top}<div class="rp-cols"><div>${ordersBlock}${crBlock}</div><div class="rp-side"><div>${sales}${pprofitBlock}</div><div>${monthBlock}${costBlock}</div></div></div>`
+      : `${pprofitBlock}${top}${longTail ? "" : monthBlock}${sales}${ordersBlock}${crBlock}${longTail ? monthBlock : ""}${costBlock}`;
     if (!r.orders) { $("report-body").innerHTML = lay(`${statsHtml(kgFmt(0), 0, 0, 0)}<p class="muted">${t("report.empty")}</p>`, ""); bindReportBody(); return; }
     const max = r.byCustomer.length ? r.byCustomer[0].kg || 1 : 1;
     const share = v => r.kg ? Math.round(v / r.kg * 1000) / 10 : 0;
