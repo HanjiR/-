@@ -2613,3 +2613,14 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
 - **Phiếu và QR của đơn cũ (đã kiểm, chưa đổi gì):** đều lấy tên HIỆN TẠI. Đơn không lưu tên lúc lập, `hh86_phieu` không trả tên khách; app lấy tên khách đang có. Đổi tên thì mở lại phiếu cũ sẽ ra tên mới, nội dung chuyển khoản mới. Phiếu đã in, ảnh đã gửi vẫn mang tên cũ, nên khách quét QR cũ thì tiền về ghi tên cũ. Hai khách trùng tên thì nội dung chuyển khoản của cả hai tự thêm 3 số cuối điện thoại hoặc số mã khách.
 - **Để ý, chưa đổi:** bộ lọc lời khách (chăm khách, chưa nối thật) chỉ che tên đang có trong app. Đổi tên rồi thì tên cũ nằm trong lời khách ghi trước đó không còn được che chắc chắn.
 - **Bài thử:** `scripts/thu_trinh_duyet_sua_ten_khach.cjs` 104/104 (mã cũ 2/23); bỏ riêng từng chốt trong 5 chốt thì bài đều trượt. Thông tin khách 191/191, tiềm năng 104/104, tích màu 123/123, dán phiếu 250/250, phiếu máy chủ 40/40, ghi giữa lượt tải 42/42. Chưa chạy lại các bộ còn lại, để lúc gộp cùng các sửa sau báo cáo Antigravity.
+
+### 25/12/2026, Ba chỗ làm gọn giao diện (chủ: "check lại các việc cần hoàn thiện và cho làm tổng lực"; phiên soát chọn việc; điểm quay lại `b4a10e8`; **chỉ sửa app, chỉ trên nhánh `claude/giao-dien-may-tinh`, chưa đưa lên đâu**)
+
+- **Kéo bản chung về nhánh giao diện** (`b4a10e8`, từ `71b238f`): chỉ vướng tệp này, giữ đủ hai đoạn; app giống hệt bản chung. Không đẩy sang nhánh kia.
+1. **Hồ sơ khách tiềm năng** (`88eb259`): ẩn phần công nợ và đối chiếu số dư khi khách chưa có gì. **Phải luôn đúng:** từng có đơn (kể cả đã hủy), khoản nợ (kể cả đã bỏ), khoản thu (kể cả bị từ chối), lần đối chiếu, còn lần ghi tiền chưa rõ, hoặc số chưa đọc xong thì vẫn hiện. Nút "Ghi tiền cọc" chuyển xuống dưới nút Tạo đơn, không bỏ.
+2. **Báo cáo trên điện thoại** (`a43177d`, `b4e6bf5`): thẻ số kg đã giao vẫn đứng đầu, lãi các đơn của kỳ ngay dưới, rồi lãi theo tháng; không phải cuộn mới thấy lãi. Chỉ đổi thứ tự, số từng khối bằng máy tính. Bán hàng vẫn không thấy lãi. Xem kỳ dài hơn một tháng thì các thẻ lãi từng tháng của chủ ở dưới danh sách đơn như cũ (Năm có 12 thẻ).
+3. **Nút Gọi trên thẻ khách đã mua** (`d67834c`): bấm là gọi, không mở hồ sơ; không có chữ số nào thì không có nút. Máy tính: bấm được vào số trong bảng. Ô ghi hai số thì gọi số đầu; giữ dấu + của mã nước. Khách tiềm năng dùng chung cách này.
+
+- **Bài thử mới:** `scripts/thu_trinh_duyet_gon_man.cjs` 120/120, trượt trên `b4a10e8`; bỏ riêng từng chốt trong 6 chốt của mục 1 thì bài đều trượt. `76cf3cd` đổi dữ liệu giả của một ca nợ đầu kỳ (khách trống không còn nút Khớp), không đổi điều kiện kiểm.
+- **Kết quả trên `76cf3cd` (22:08):** 67 bộ, 7.102 mục đạt, 0 trượt, gồm kho 228/228 và NCC 162/162 chạy với PostgreSQL thật.
+- **Chưa thử:** gọi thật trên iPhone/Android; bộ thử SQL (không đổi migration nào).
