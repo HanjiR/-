@@ -170,6 +170,13 @@ console.log("== B3. Hai người cùng ghi sổ NCC");
   await p3.chay("begin;"); await goi(p3, `public.hh86_kho_nhap_lo('${id(5070)}', 'G-1', 1, 1000)`);
   hen = goi(p1, `public.t_nham('${LD}', 0.25)`); await ngu(400); const hen2 = goi(p2, gia(5071, 30000, "'Giả'")); await ngu(400); await p3.chay("commit;");
   const [e1, e2] = await Promise.all([hen, hen2]); ok("Điền giá đúng lúc khai giao nhầm trên cùng dòng đơn: không khóa chết; cả 1 kg đã thành hàng nhầm, nợ = 1 × 30.000", e1.ok && e2.ok && no3() === n0 - 0.25 * 100000 - 0.75 * 20000 + 30000, JSON.stringify([e1, e2, n0, no3()])); p3.dong();
+  // Antigravity soát 6d8caa8 mục A1 (25/12/2026): một người đang giao lại đơn, một người bỏ lần giao thẳng của chính đơn đó: phải chờ, rồi bị từ chối.
+  const o9 = 2 * CAP + 9; q(d, `insert into public.orders (id, customer_id, status, delivery_on) values ('${oid(o9)}', '81000000-0000-0000-0000-000000000001', 'confirmed', private.vn_today());
+    insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) select ('85000000-0000-0000-0000-' || lpad((${o9 * 10} + j)::text, 12, '0'))::uuid, '${oid(o9)}', 'G-9' || j, 2, 100000, 'manual' from generate_series(1, 2) j;
+    create function public.t_giao_lai(o uuid) returns void language sql as $$ update public.orders set status = 'delivered' where id = o $$; grant execute on function public.t_giao_lai(uuid) to authenticated;`);
+  const g9 = [await goi(p1, thangHai(5080, o9, s1, s2)), await goi(p1, `public.hh86_ghi_huy_giao('${id(5081)}', '${oid(o9)}', 'undo_delivery', 'Giả', null, null, 'approved', null)`)], n9 = [no(), no3()];
+  xong = false; await p1.chay("begin;"); kq = await goi(p1, `public.t_giao_lai('${oid(o9)}')`); hen = goi(p2, `public.hh86_kho_bo('${id(5082)}', '${id(5080)}', 'Giả')`).then(x => (xong = true, x)); await ngu(300); doi = !xong; await p1.chay("commit;"); b2 = await hen;
+  ok("Người giao lại, người bỏ lần giao thẳng của đơn đó: người bỏ phải chờ rồi bị từ chối, nợ hai xưởng giữ nguyên", g9.every(x => x.ok) && kq.ok && doi && !b2.ok && b2.err === "HH86_STOCK_DIRECT_DELIVERED" && no() === n9[0] && no3() === n9[1], JSON.stringify([g9, kq, doi, b2, n9, no(), no3()]));
   p1.dong(); p2.dong(); }
 
 console.log("== C. Chuỗi ngẫu nhiên so với mô hình độc lập");

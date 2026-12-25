@@ -503,6 +503,13 @@ begin
   return private.stock_result(p_op, false);
 end $$;
 
+-- Lần giao thẳng này còn thuộc một đơn Đã giao: không bỏ được phần nhập (Antigravity soát 6d8caa8 mục A1, chủ DUYỆT 25/12/2026). Khách đã trả đủ hàng thì vẫn vậy:
+-- xưởng đã giao thật, bỏ thì mất nợ xưởng. Muốn bỏ: đưa đơn về chưa giao hoặc hủy đơn trước. Màn Kho (hh86_kho_mo) dùng chung hàm này để hiện nút Bỏ.
+create or replace function private.stock_direct_delivered(p_op uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.stock_moves m join public.stock_lots d on d.id = m.lot_id join public.order_lines l on l.id = d.order_line_id
+                   join public.orders o on o.id = l.order_id where m.op_id = p_op and m.kind = 'direct_in' and m.for_op is null and o.status = 'delivered') $$;
+
 -- 7. Bỏ một lần ghi ---------------------------------------------------------------------------------------------------
 -- Không bỏ được: tồn đầu kỳ và kiểm đếm (sai số thì đếm lại, sai giá thì sửa giá lô); lần ghi trước lần đếm gần nhất
 -- (số đếm đã bù phần sai rồi, bỏ nữa là bù hai lần); lần vay đã trả một phần (bỏ lần trả trước); lần nhập mà lô đã trả xưởng
@@ -525,6 +532,14 @@ begin
   end if;
   if ks && array['opening', 'count'] then
     raise exception 'HH86_STOCK_NO_VOID';
+  end if;
+  -- Giao thẳng: khóa đơn trước (đơn luôn khóa trước sản phẩm), rồi mới xem đơn còn Đã giao không: người khác đang bấm giao lại thì chờ xong mới xét.
+  if 'direct_in' = any (ks) then
+    perform 1 from public.orders o where o.id in (select l.order_id from public.stock_moves m join public.stock_lots d on d.id = m.lot_id
+      join public.order_lines l on l.id = d.order_line_id where m.op_id = p_target) order by o.id for update;
+    if private.stock_direct_delivered(p_target) then
+      raise exception 'HH86_STOCK_DIRECT_DELIVERED';
+    end if;
   end if;
   foreach k in array sks loop
     perform private.stock_lock(k);
