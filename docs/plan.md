@@ -2650,7 +2650,7 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
 - **Lỗi tìm thấy khi thử, đã sửa (`73575ad`):** hàm tự kiểm dán từ máy Windows mang kiểu xuống dòng khác thì migration `20261225300000` dừng. Ba migration sửa hàm có sẵn nay bỏ qua khác biệt này; chưa migration nào trong ba tệp đã áp lên đâu.
 - **Bài thử:** PostgreSQL 16: 60/60, 17.12: 61/61. Kết quả giống hệt máy chủ dựng theo đúng thứ tự số. Sau khi sửa ba migration đã chạy lại: gộp kho, tự kiểm, chăm khách, phiếu, hai bộ dán tay, khôi phục, 33 tệp SQL, đều đạt.
 - **Cập nhật khi gộp (25/12/2026):** thêm `20261226100000`, nay 16 migration, 364 KB. Thứ tự: `Code.gs` phiên bản 5, tệp SQL, rồi app; mỗi bước chủ duyệt riêng.
-- **Chưa biết:** SQL Editor có nhận tệp dài 364 KB không (tệp dán trước chỉ 54 KB). Không nhận thì chưa có gì chạy. Bản thử thật có ô màu hay chưa thì chưa đọc được; tệp chạy đúng cả hai trường hợp.
+- **Chưa biết:** SQL Editor có nhận tệp dài 364 KB không (tệp dán trước chỉ 54 KB). Không nhận thì chưa có gì chạy. Bản thử đã có ô màu từ 24/12/2026 (chủ báo qua phiên soát 25/12), nên tệp sẽ thêm 14, bỏ qua 2 (tự kiểm, ô màu); trường hợp này có trong bài thử.
 
 ### 25/12/2026, Ba chỗ làm gọn giao diện (chủ: "check lại các việc cần hoàn thiện và cho làm tổng lực"; phiên soát chọn việc; điểm quay lại `b4a10e8`; **chỉ sửa app, chỉ trên nhánh `claude/giao-dien-may-tinh`, chưa đưa lên đâu**)
 

@@ -20,7 +20,7 @@ Mỗi bước chủ duyệt riêng.
 4. Hiện bảng 10 dòng, dòng đầu ghi **ĐÃ LÊN ĐỦ** là xong. Chụp màn hình gửi trợ lý.
 5. Sau đó mới đưa app mới lên (duyệt riêng). Trong lúc chờ, theo mã thì app cũ vẫn dùng được (chưa thử riêng trường hợp này).
 
-**Đọc bảng:** sáu dòng tổng nợ, số đơn, tiền đơn, số lần thu, tiền thu, số khách phải ghi "Bằng nhau". Dòng Tự kiểm ở bản thử ghi "Không kiểm được" là đúng dự kiến, vì nhật ký từng bị xóa.
+**Đọc bảng:** dòng Migration phải ghi "Thêm 14", có sẵn `20261223100000_tu_kiem` và `20261224100000_mau_khach_tiem_nang` (bản thử đã có ô màu từ 24/12/2026). Khác vậy thì chụp gửi trợ lý. sáu dòng tổng nợ, số đơn, tiền đơn, số lần thu, tiền thu, số khách phải ghi "Bằng nhau". Dòng Tự kiểm ở bản thử ghi "Không kiểm được" là đúng dự kiến, vì nhật ký từng bị xóa.
 
 **Hiện chữ đỏ:** tệp đã tự dừng và không đổi gì. Chụp dòng chữ đỏ gửi trợ lý. Riêng `HH86_LEN_DANG_BAN`: đang có người dùng app, chờ một phút rồi bấm Run lại. Báo "query too large" cũng là chưa chạy gì.
 
