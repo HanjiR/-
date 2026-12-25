@@ -1,6 +1,6 @@
 // Thử ba chỗ làm gọn màn (25/12/2026) bằng máy chủ giả, dữ liệu giả, ở 1440×900, 390×844 và máy hẹp 320, 360.
 //   1. Hồ sơ khách tiềm năng chưa có khoản nào thì ẩn phần công nợ. Có bất kỳ khoản nào (kể cả đơn đã hủy, khoản đã bỏ, thu bị từ chối), hoặc số chưa đọc xong, thì vẫn hiện.
-//   2. Báo cáo trên điện thoại: lãi lên đầu, chỉ đổi thứ tự, không đổi số; vai không xem lãi thì không thấy. Máy tính giữ nguyên.
+//   2. Báo cáo trên điện thoại: lãi lên đầu, ngay dưới số kg đã giao; chỉ đổi thứ tự, không đổi số; vai không xem lãi thì không thấy. Máy tính giữ nguyên.
 //   3. Thẻ khách: có số thì có nút Gọi, bấm là gọi, không mở hồ sơ; không có số thì không có nút.
 // Chạy: node scripts/thu_trinh_duyet_gon_man.cjs. Thư mục app khác: HH86_APP; cổng: HH86_PORT.
 const { chromium } = require("playwright"), M = require("./mock_bo_cuc.cjs");
@@ -44,11 +44,11 @@ const khach = (T, id, x) => T.customers.push(Object.assign({ id, code: "KH-09" +
   const ky = async (p, k) => { await p.click(`[data-period="${k}"]`); await cho(150); };
   // Số trên điện thoại phải bằng số trên máy tính: so nội dung từng khối, không kể thứ tự.
   const noiDung = (p, bo) => p.$$eval("#report-body .stat-row, #report-body .block:not(#rep-orders)", (xs, bo) => xs.map(x => x.textContent.replace(/\s+/g, " ").trim()).sort(), bo);
-  for (const [role, thang, nam] of [["owner", "lãi kỳ,tổng,lãi tháng,khác,đơn,hủy hoàn,sửa giá vốn", "lãi kỳ,tổng,khác,đơn,hủy hoàn,lãi tháng,sửa giá vốn"], ["accountant", "tổng,lãi tháng,khác,đơn,hủy hoàn,sửa giá vốn,giá vốn", "tổng,lãi tháng,khác,đơn,hủy hoàn,sửa giá vốn,giá vốn"], ["sales", "tổng,khác,đơn,hủy hoàn", "tổng,khác,đơn,hủy hoàn"]]) thu(`báo cáo ${role}`, async () => {
+  for (const [role, thang, nam] of [["owner", "tổng,lãi kỳ,lãi tháng,khác,đơn,hủy hoàn,sửa giá vốn", "tổng,lãi kỳ,khác,đơn,hủy hoàn,lãi tháng,sửa giá vốn"], ["accountant", "tổng,lãi tháng,khác,đơn,hủy hoàn,sửa giá vốn,giá vốn", "tổng,lãi tháng,khác,đơn,hủy hoàn,sửa giá vốn,giá vốn"], ["sales", "tổng,khác,đơn,hủy hoàn", "tổng,khác,đơn,hủy hoàn"]]) thu(`báo cáo ${role}`, async () => {
     const d = await M.mo(browser, PORT, 390, 844, { role }), m = await M.mo(browser, PORT, 1440, 900, { role }); for (const p of [d, m]) await p.click('.tab[data-screen="report"]');
     for (const [k, mong] of [["month", thang], ["day", thang], ["year", nam]]) { await ky(d, k); await ky(m, k); const x = (await khoi(d)).join(), can = k === "day" ? mong.replace(",khác", "") : mong, coHang = k !== "day" || x.includes("khác");
       ok(`${role} ${k}: điện thoại đúng thứ tự`, x === (coHang ? mong : can), x); const a = await noiDung(d), b = await noiDung(m); ok(`${role} ${k}: số từng khối bằng máy tính`, a.length > 1 && JSON.stringify(a) === JSON.stringify(b), [a.length, b.length]);
-      if (role !== "sales" && k !== "day") { const y = await d.$eval(role === "owner" ? "#report-pprofit" : "#report-profit", e => e.getBoundingClientRect().top + scrollY); ok(`${role} ${k}: thấy lãi ngay ở màn đầu, không phải cuộn`, y < 844 - 200, y); }
+      if (role !== "sales" && k !== "day") { const y = await d.$eval(role === "owner" ? "#report-pprofit" : "#report-profit", e => e.getBoundingClientRect().top + scrollY); ok(`${role} ${k}: thấy lãi ngay ở màn đầu, không phải cuộn`, y < 844 - 300, y); ok(`${role} ${k}: số kg đã giao vẫn ở nửa trên màn`, await d.$eval("[data-rep-kg]", e => e.getBoundingClientRect().bottom + scrollY) < 422); }
       if (role === "sales") ok(`bán hàng ${k}: không có khối lãi, giá vốn, chữ lãi`, !/lãi|giá vốn/i.test(await d.innerText("#report-body")), (await d.innerText("#report-body")).match(/.{0,30}(lãi|giá vốn).{0,30}/i)); }
     ok(`${role}: máy tính giữ bố cục cũ`, (await khoi(m))[0] === "tổng" && await m.locator(".rp-cols").count() === 1); ok(`${role}: không tràn ngang, không lỗi trang`, await d.evaluate(() => document.documentElement.scrollWidth <= innerWidth) && !d.loi.length && !m.loi.length, [d.loi, m.loi]);
     if (role === "owner") { await d.click("#report-body [data-ofilter]:nth-child(2)"); await cho(100); await d.setViewportSize({ width: 1440, height: 900 }); await cho(400); ok("kéo rộng thành máy tính: về bố cục máy tính", await d.locator(".rp-cols").count() === 1); }
