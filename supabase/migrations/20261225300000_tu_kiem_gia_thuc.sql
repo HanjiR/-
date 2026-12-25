@@ -12,7 +12,7 @@
 -- Thay đúng bốn đoạn trong thân hàm; không thấy đúng một chỗ thì dừng, không áp gì.
 do $mig$
 declare
-  s text := pg_get_functiondef('public.hh86_tu_kiem()'::regprocedure);
+  s text := replace(pg_get_functiondef('public.hh86_tu_kiem()'::regprocedure), chr(13), '');
   c text[] := array[
 -- 1. biến
 $a$  q    numeric; v bigint; bq numeric; bv bigint; gia bigint; mong bigint;
