@@ -7005,6 +7005,8 @@
       // Codex mục 5: số nợ ở đầu màn, nút Trả hết, lời báo trả dư đều lấy từ đúng lần đọc sổ này, không lấy từ danh sách (đọc lúc khác).
       if (one && nccOf(sel)) Object.assign(nccOf(sel), { con_no: one.con_no, cho_gia: one.cho_gia });
       if (sel && !nccOf(sel)) nc.sel = null;
+      // Dòng chờ giá đang sửa vừa bị bỏ ở máy khác: đóng ô và nói rõ.
+      if (nc.form && nc.form.type === "price" && nc.form.sid === sel && !nccLocked() && !nccItem(nc.form.item)) { nc.form = null; nc.notice = ""; nc.error = t("error.HH86_NCC_ITEM"); }
     } catch (er) {
       if (er instanceof StaleSession || my !== nc.seq) return;
       nc.list = null; nc.rows = null; nc.rowsOf = null;
@@ -7018,7 +7020,15 @@
   const nccMethod = () => `<div class="field"><span>${t("ncc.method")}</span><div class="chips method-pick" role="group">${["cash", "transfer"].map(m =>
     `<button type="button" class="chip${nc.form.method === m ? " active" : ""}" data-nc-method="${m}" aria-pressed="${nc.form.method === m}">${t("pay.method." + m)}</button>`).join("")}</div></div>`;
   const nccDate = s => `<label class="field"><span>${t("ncc.date")}</span><input id="nc-on" type="date" min="${esc(s.started_on)}" max="${esc(D.today)}" value="${esc(nc.form.on)}"></label>`;
-  const nccSave = key => `<div class="stack"><button type="button" class="primary big" data-nc-save${nccLocked() ? " disabled" : ""}>${t(nc.busy ? "ncc.saving" : key)}</button>
+  // Số gốc (27/12/2026, A7, B2): nợ và giá người dùng ĐÃ THẤY (f.seen, lúc mở ô hoặc lần bấm "Đã xem số mới"). Máy khác vừa đổi thì ghi rõ cũ → mới, khóa Lưu.
+  const nccNow = f => f.type === "pay" ? Number(nccOf(f.sid).con_no) : f.type === "price" ? nccItem(f.item).unit_cost : null;
+  const nccMoved = f => ["pay", "price"].includes(f.type) && nccNow(f) !== f.seen;
+  function nccMovedHtml(f) {
+    if (!nccMoved(f)) return "";
+    const v = n => n === null ? t("goc.none") : f.type === "pay" ? nccDebt(n) : money(n);
+    return `<div data-nc-moved role="alert"><p class="error small">${esc(t(f.type === "pay" ? "ncc.movedDebt" : "ncc.movedPrice", { was: v(f.seen), now: v(nccNow(f)) }))}</p><button type="button" class="secondary" data-nc-seen>${t("adj.movedSeen")}</button></div>`;
+  }
+  const nccSave = key => `${nccMovedHtml(nc.form)}<div class="stack"><button type="button" class="primary big" data-nc-save${nccLocked() || nc.loading || nccMoved(nc.form) ? " disabled" : ""}>${t(nc.busy ? "ncc.saving" : key)}</button>
     <button type="button" class="link" data-nc-cancel${nc.busy ? " disabled" : ""}>${t("ncc.cancel")}</button></div>`;
   const nccOverText = (s, amount) => Number(amount) > 0 && Number(amount) > Number(s.con_no) ? t(Number(s.con_no) > 0 ? "ncc.over" : "ncc.overNone", { debt: money(Math.max(0, Number(s.con_no))) }) : "";
   // Nợ đầu kỳ còn hiệu lực thì không cho ghi thêm khoản đầu kỳ nữa (máy chủ cũng chặn): bỏ dòng cũ rồi mới nhập lại.
@@ -7041,6 +7051,7 @@
         ${nccMethod()}${nccDate(s)}${nccText("nc-note", "ncc.note", "note", 500)}
         <p class="warning small" data-nc-remind>${t("ncc.remind")}</p>${nccSave("ncc.paySave")}</section>`;
     if (f.type === "price") { const i = nccItem(f.item); return !i ? "" : `<section class="block" data-nc-form="price"><div class="block-title">${t("ncc.priceTitle", { what: esc(nccItemText(i)) })}</div>
+        <p class="small" data-nc-pricenow>${i.unit_cost === null ? t("ncc.priceNone") : t("ncc.priceNow", { amount: money(Number(i.unit_cost)) })}</p>
         <p class="muted small">${t("ncc.priceHint")}</p>
         ${nccMoney("nc-amount", i.unit === "piece" ? "ncc.pricePiece" : "ncc.priceKg")}
         ${nccText("nc-note", i.unit_cost === null ? "ncc.note" : "ncc.reason", "note", 500)}${nccSave("ncc.save")}</section>`; }
@@ -7105,7 +7116,8 @@
     }
     $("ncc-body").innerHTML = head + body;
     moneyIn("ncc-body");
-    if (nc.busy) $("ncc-body").querySelectorAll("[data-nc-form] input, [data-nc-form] select, [data-nc-form] button").forEach(el => { el.disabled = true; });
+    // Đang lưu: khóa cả màn, gồm các nút chuyển nhà cung cấp. Trước đây bấm chuyển được, lưu hỏng thì mất nội dung đã nhập (27/12/2026, B4).
+    if (nc.busy) $("ncc-body").querySelectorAll("input, select, button").forEach(el => { el.disabled = true; });
   }
   // Kiểm ô trước khi gửi (máy chủ kiểm lại y như vậy). Trả tên lời báo của ô sai đầu tiên, hoặc "".
   function nccBad(f, s) {
@@ -7126,6 +7138,7 @@
     const f = nc.form, s = nc.sel ? nccOf(nc.sel) : null;
     if (!f || nccLocked() || nc.loading || f.sid !== nc.sel || (f.type !== "new" && !s) || (f.type === "price" && !nccItem(f.item))) return;
     nc.notice = ""; nc.error = "";
+    if (nccMoved(f)) { renderNcc(); const el = document.querySelector("[data-nc-moved]"); if (el) el.scrollIntoView({ block: "center" }); return; }
     if ($("nc-amount") && moneyStop($("nc-amount"))) return;
     const bad = nccBad(f, s);
     if (bad) { nc.error = t("ncc.need." + bad); renderNcc(); $("ncc-body").scrollIntoView({ block: "start" }); return; }
@@ -7140,7 +7153,7 @@
       what = t("ncc.done.void", { what: t("ncc.k." + r.kind), amount: money(Math.abs(Number(r.amount))) }); view = [["pend.v.date", fmtDate(r.moved_on)], ["pend.v.reason", body.p_reason]];
     } else if (f.type === "price") {
       const i = nccItem(f.item);
-      fn = "hh86_ncc_gia"; body = { p_op: f.op, p_item: i.id, p_cost: n, p_note: note }; what = t("ncc.done.price", { what: nccItemText(i), amount: money(n) }); view = [];
+      fn = "hh86_ncc_gia"; body = { p_op: f.op, p_item: i.id, p_cost: n, p_note: note, p_seen: { gia: f.seen } }; what = t("ncc.done.price", { what: nccItemText(i), amount: money(n) }); view = [];
     } else if (f.kind === "opening" || f.kind === "prepaid") {
       fn = "hh86_ncc_dau_ky"; body = { p_op: f.op, p_supplier: s.id, p_amount: f.kind === "opening" ? n : -n, p_note: note };
       what = t("ncc.done." + f.kind, { amount: money(n) }); view = [];
@@ -7148,7 +7161,7 @@
       const kind = f.type === "pay" ? "payment" : f.kind === "up" || f.kind === "down" ? "adjust" : f.kind, cash = kind === "payment" || kind === "refund";
       fn = "hh86_ncc_ghi"; body = { p_op: f.op, p_supplier: s.id, p_kind: kind, p_amount: f.kind === "down" ? -n : n, p_on: f.on, p_method: cash ? f.method : null, p_note: note, p_dup_ok: false };
       what = t("ncc.done." + (f.type === "pay" ? "pay" : f.kind), { amount: money(n) }); view = [["pend.v.date", fmtDate(f.on)]].concat(cash ? [["pend.v.method", t("pay.method." + f.method)]] : []);
-      if (kind === "payment") body.p_seen = Number(s.con_no);   // máy chủ so với sổ: nợ đã đổi thì không ghi, app hiện số mới (Codex mục 5)
+      if (kind === "payment") body.p_seen = f.seen;   // máy chủ so với sổ: nợ đã đổi thì không ghi, app hiện số mới (Codex mục 5)
       dup = { ok: "p_dup_ok", kind: "ncc_" + kind, amount: n, who: "ncc.who", name };
     }
     return PEND.ncc.run({ key: "ncc", dlg: "ncc", kind: "rpc", fn, body, need: NCC_NEED, dup, ctx: { name, what, sid: s ? s.id : null }, scope: s ? { ncc: s.id } : null,
@@ -7189,7 +7202,7 @@
     },
   };
   function onNccClick(e) {
-    const b = e.target.closest("button"); if (!b || b.disabled) return;
+    const b = e.target.closest("button"); if (!b || b.disabled || nc.busy) return;
     const go = sel => { nc.sel = sel; if (!nccLocked()) { nc.form = null; nc.notice = ""; nc.error = ""; } loadNcc(); window.scrollTo(0, 0); };
     if (b.dataset.ncSel) return go(b.dataset.ncSel);
     if (b.hasAttribute("data-nc-back")) return go(null);
@@ -7197,7 +7210,8 @@
     if (nccLocked()) return;
     if (b.hasAttribute("data-nc-save")) return nccSubmit();
     const f = nc.form;
-    if (b.dataset.ncMethod && f) f.method = b.dataset.ncMethod;
+    if (b.hasAttribute("data-nc-seen") && f) f.seen = nccNow(f);
+    else if (b.dataset.ncMethod && f) f.method = b.dataset.ncMethod;
     else if (b.hasAttribute("data-nc-all") && f) { f.amount = String(nccOf(nc.sel).con_no); moneyHold(f, "nc-amount", ""); }
     else {
       nc.error = ""; nc.notice = "";
@@ -7205,6 +7219,7 @@
       else if (b.dataset.ncOpen) nc.form = nccForm(b.dataset.ncOpen);
       else if (b.dataset.ncPrice) nc.form = nccForm("price", { item: Number(b.dataset.ncPrice) });
       else if (b.dataset.ncVoid) nc.form = nccForm("void", { move: Number(b.dataset.ncVoid) });
+      if (nc.form) nc.form.seen = nccNow(nc.form);
     }
     keepFocus(renderNcc);
     if (b.dataset.ncOpen || b.dataset.ncPrice) { const el = $("ncc-body").querySelector("[data-nc-form] input, [data-nc-form] select"); if (el) el.focus(); }

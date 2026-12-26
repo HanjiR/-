@@ -20,7 +20,7 @@ window.HH86Kho = function (a) {
   const pending = () => { const p = a.pend(); return p && p.unk ? p : null; };
   const locked = () => k.busy || !!a.pend();
   const here = () => a.screen() === "kho";
-  const newForm = (type, x) => Object.assign({ type, sel: k.sel, op: a.newId(), sku: "", to: "", qty: "", cost: "", ncc: "", on: a.today(), exp: "", note: "", party: "", kind: "", lots: [{ qty: "", cost: "", exp: "" }], none: false, rows: {}, ack: null }, x);
+  const newForm = (type, x) => Object.assign({ type, sel: k.sel, op: a.newId(), sku: "", to: "", qty: "", cost: "", ncc: "", on: a.today(), exp: "", note: "", party: "", kind: "", lots: [{ qty: "", cost: "", exp: "" }], none: false, rows: {}, seen: {}, ack: null }, x);
 
   // Số lượng gõ tay: "5", "5,5", "5.25". Dấu chấm rồi đúng ba chữ số ("1.250") thì không biết là một nghìn hay 1,25: không đoán, báo sửa.
   function readQty(text, sku, zero) {
@@ -31,6 +31,33 @@ window.HH86Kho = function (a) {
     return prod(sku).unit === "piece" && !Number.isInteger(n) ? null : n;
   }
   const readMoney = v => /^\d+$/.test(String(v).trim()) && Number(v) < 1e9 ? Number(v) : null;
+
+  // ---------- Số gốc (27/12/2026, A6, A8, A9, B1) ----------
+  // Số gửi lên để máy chủ so luôn là số NGƯỜI DÙNG ĐÃ THẤY: tồn lúc gõ số đếm (f.seen[sku]), số còn nợ, giá lô lúc mở ô (f.seen). Máy khác vừa đổi, hoặc lần đọc
+  // lại lúc mở ô ra số khác, thì ô ghi rõ cũ → mới và khóa Lưu tới khi bấm "Đã xem số mới". Trước đây lần bấm sau lặng lẽ gửi số mới nên máy chủ không chặn.
+  const giaText = n => n === null ? "" : String(n);
+  const nowOf = f => f.type === "mua" ? (loanOf(f.lot) || {}).con_no : f.type === "gia" ? (lotOf(f.lot) || {}).cost : undefined;
+  function moved(f) {
+    if (!k.data) return [];
+    if (f.type === "dem") return k.data.san_pham.filter(p => String(f.rows[p.sku] || "").trim() && f.seen[p.sku] !== p.ton)
+      .map(p => t("kho.movedTon", { name: p.name, was: qty(f.seen[p.sku], p.sku), now: qty(p.ton, p.sku) }));
+    const n = nowOf(f); if (n === undefined || n === f.seen) return [];
+    const v = x => f.type === "mua" ? qty(x, loanOf(f.lot).sku) : x === null ? t("kho.noCost") : money(x);
+    return [t(f.type === "mua" ? "kho.movedVay" : "kho.movedGia", { was: v(f.seen), now: v(n) })];
+  }
+  // Sau mỗi lần đọc được số mới: ô giá chưa gõ lấy giá mới; câu trả lời "Có" cho lần đếm cũ thì bỏ, phải trả lời lại theo lần đếm mới (không thì cộng hai lần).
+  function sync() {
+    const f = k.form; if (!f || locked()) return;
+    if (f.type === "gia" && nowOf(f) !== undefined && f.cost === giaText(f.base)) f.cost = giaText(nowOf(f));
+    if (f.type === "gia") f.base = nowOf(f) === undefined ? f.base : nowOf(f);
+    if (f.type === "traloi") {
+      const q = askOf(f.key);
+      if (q && q.count_id === f.seen) return;
+      k.form = null; k.notice = ""; k.error = q ? t("kho.askRecount", { no: q.order_no, name: prod(q.sku).name, ton: qty(prod(q.sku).ton, q.sku) }) : t("kho.need.gone");
+    }
+  }
+  const movedHtml = f => { const m = f ? moved(f) : []; return !m.length ? "" : `<div data-kh-moved role="alert"><p class="error small">${t("kho.movedHead")}</p><ul class="small">${m.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
+      <button type="button" class="secondary" data-kh-seen>${t("adj.movedSeen")}</button></div>`; };
 
   // ---------- Tải ----------
   const nums = (o, keys) => keys.every(x => typeof o[x] === "number" && Number.isFinite(o[x]));
@@ -61,6 +88,7 @@ window.HH86Kho = function (a) {
       else {
         const [d, o] = await readAll(sel); if (my !== k.seq) return;
         k.data = d; k.one = o; if (sel && !o) k.sel = null;
+        sync();
       }
     } catch (er) {
       if (er instanceof a.StaleSession || my !== k.seq) return;
@@ -85,7 +113,7 @@ window.HH86Kho = function (a) {
   const pick = (id, key, val, list, none) => `<label class="field"><span>${t(key)}</span><select id="${id}"><option value="">${t(none)}</option>${list.map(([v, n]) => `<option value="${esc(v)}"${v === val ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>`;
   const skus = list => list.map(p => [p.sku, p.name]);
   const nccs = val => k.data.ncc.filter(n => n.is_active || n.id === val).map(n => [n.id, n.name]);
-  const save = key => `${err()}<div class="stack"><button type="button" class="primary big" data-kh-save${locked() || k.loading ? " disabled" : ""}>${t(k.busy ? "kho.saving" : key)}</button>
+  const save = key => `${err()}${movedHtml(k.form)}<div class="stack"><button type="button" class="primary big" data-kh-save${locked() || k.loading || moved(k.form).length ? " disabled" : ""}>${t(k.busy ? "kho.saving" : key)}</button>
     <button type="button" class="link" data-kh-cancel${k.busy ? " disabled" : ""}>${t("kho.cancel")}</button></div>`;
   const box = (type, title, body, key) => `<section class="block" data-kh-form="${type}"><div class="block-title">${esc(title)}</div>${body}${save(key || "kho.save")}</section>`;
   const uv = sku => ({ unit: sku ? unit(sku) : a.unit("kg") });
@@ -225,7 +253,8 @@ window.HH86Kho = function (a) {
     root.setAttribute("aria-busy", String(k.loading || k.busy));
     if (k.error && !root.querySelector("[data-kh-error]")) root.insertAdjacentHTML("afterbegin", err());   // ô đang mở thì lời báo nằm cạnh nút Lưu
     root.querySelectorAll("[data-kh-money]").forEach(a.moneyField);
-    if (k.busy) root.querySelectorAll("[data-kh-form] input, [data-kh-form] select, [data-kh-form] button").forEach(el => { el.disabled = true; });
+    // Đang lưu: khóa cả màn, gồm các nút chuyển sản phẩm. Trước đây bấm chuyển được, lưu hỏng thì mất nội dung đã nhập (27/12/2026, B4).
+    if (k.busy) root.querySelectorAll("input, select, button").forEach(el => { el.disabled = true; });
   }
 
   // ---------- Kiểm và gửi ----------
@@ -236,12 +265,12 @@ window.HH86Kho = function (a) {
     const line = (key, val) => t("kho.v." + key, { v: val }), extra = xs => xs.filter(Boolean).concat(note ? [line(["xuat", "traxuong", "bo"].includes(f.type) ? "reason" : "note", note)] : []);
     const out = (fn, body, what, view) => ({ fn: "hh86_kho_" + fn, body: Object.assign({ p_op: f.op }, body), what, view: [line("what", what)].concat(extra(view || [])), sku });
     if (f.type === "bo") return !note ? bad("reason") : out("bo", { p_target: f.target, p_reason: note }, t("kho.done.bo", { what: f.name }));
-    if (f.type === "traloi") { const x = askOf(f.key); return !x ? bad("gone") : out("tra_loi", { p_order: x.order_id, p_rows: [{ key: x.key, answer: f.answer, seen: x.count_id }] },
+    if (f.type === "traloi") { const x = askOf(f.key); return !x ? bad("gone") : out("tra_loi", { p_order: x.order_id, p_rows: [{ key: x.key, answer: f.answer, seen: f.seen }] },
       t("kho.done." + (f.answer === "yes" ? "yes" : "no"), { no: x.order_no, qty: qty(x.qty, x.sku), name: prod(x.sku).name })); }
     if (f.type === "dem") {
       const rows = [], view = [];
       for (const p of k.data.san_pham) { const s = String(f.rows[p.sku] || "").trim(); if (!s) continue; const n = readQty(s, p.sku, true); if (n === null) return bad("demQty");
-        rows.push({ sku: p.sku, counted: n, seen: p.ton }); view.push(t("kho.demLine", { name: p.name, counted: qty(n, p.sku), diff: diffText(p, s) })); }
+        rows.push({ sku: p.sku, counted: n, seen: f.seen[p.sku] }); view.push(t("kho.demLine", { name: p.name, counted: qty(n, p.sku), diff: diffText(p, s) })); }
       return !rows.length ? bad("demNone") : out("kiem_dem", { p_rows: rows, p_note: note }, t("kho.done.dem", { n: rows.length }), view);
     }
     if (!v && !l && !f.sku) return bad(f.type === "chuyen" ? "from" : "product");
@@ -271,9 +300,9 @@ window.HH86Kho = function (a) {
     if (f.type === "xuat") return !note ? bad("reason") : out("xuat_khac", { p_kind: f.kind, p_sku: sku, p_qty: q, p_reason: note }, t("kho.done.xuat", Object.assign({ kind: t("kho.k." + f.kind).toLowerCase() }, x)));
     if (f.type === "chuyen") return q > prod(sku).ton ? bad("tooMuch") : out("chuyen_loai", { p_from: sku, p_to: f.to, p_qty: q, p_note: note }, t("kho.done.chuyen", Object.assign({ to: prod(f.to).name }, x)));
     if (f.type === "travay") return q > v.con_no ? bad("vayOver") : out("tra_vay", { p_lot: v.lot_id, p_qty: q, p_note: note }, t("kho.done.travay", Object.assign({ party: v.party }, x)));
-    if (f.type === "mua") return !f.ncc ? bad("ncc") : c === null ? bad("cost") : out("chuyen_mua", { p_lot: v.lot_id, p_supplier: f.ncc, p_cost: c, p_con: v.con_no, p_note: note }, t("kho.done.mua", { name, qty: qty(v.con_no, sku), ncc: nccName(f.ncc) }), [line("cost", money(c))]);
+    if (f.type === "mua") return !f.ncc ? bad("ncc") : c === null ? bad("cost") : out("chuyen_mua", { p_lot: v.lot_id, p_supplier: f.ncc, p_cost: c, p_con: f.seen, p_note: note }, t("kho.done.mua", { name, qty: qty(f.seen, sku), ncc: nccName(f.ncc) }), [line("cost", money(c))]);
     if (f.type === "traxuong") return q > l.tra_duoc ? bad("returnOver") : !note ? bad("reason") : out("tra_xuong", { p_lot: l.id, p_qty: q, p_reason: note, p_supplier: l.supplier_id ? null : f.ncc || null }, t("kho.done.traxuong", x), [lotName(l), f.ncc ? line("ncc", nccName(f.ncc)) : ""]);
-    if (f.type === "gia") return c === null ? bad("cost") : l.cost !== null && !note ? bad("reason") : out("sua_gia_lo", { p_lot: l.id, p_cost: c, p_note: note }, t("kho.done.gia", { name, amount: money(c) }), [lotName(l)]);
+    if (f.type === "gia") return c === null ? bad("cost") : l.cost !== null && !note ? bad("reason") : out("sua_gia_lo", { p_lot: l.id, p_cost: c, p_note: note, p_seen: { gia: f.seen } }, t("kho.done.gia", { name, amount: money(c) }), [lotName(l)]);
     return bad("gone");
   }
   const dupTime = er => { try { return a.clockText(JSON.parse(er.details).at); } catch (_) { return t("common.na"); } };
@@ -282,6 +311,7 @@ window.HH86Kho = function (a) {
     k.notice = ""; k.warn = false; k.error = "";
     if (a.moneyStop($("kho-body"))) return;
     if (mustAck(f)) return draw();
+    if (moved(f).length) { draw(); const e = $("kho-body").querySelector("[data-kh-moved]"); if (e) e.scrollIntoView({ block: "center" }); return; }
     const x = build(f);
     if (x.bad) { k.error = t("kho.need." + x.bad, x.vars); draw(); const e = $("kho-body").querySelector("[data-kh-error]"); if (e) e.scrollIntoView({ block: "center" }); return; }
     // Ghi giống hệt một lần trong 30 phút: máy chủ báo nghi trùng, app hỏi; "Vẫn ghi" gửi lại cùng mã với p_dup_ok (Codex soát b0efd1b mục 6, 26/12/2026).
@@ -320,7 +350,7 @@ window.HH86Kho = function (a) {
 
   // ---------- Bấm, gõ ----------
   function click(e) {
-    const b = e.target.closest("button"); if (!b || b.disabled) return;
+    const b = e.target.closest("button"); if (!b || b.disabled || k.busy) return;
     const d = b.dataset, has = x => b.hasAttribute(x), f = k.form;
     const go = sel => { k.sel = sel; k.one = null; k.limit = PAGE; if (!locked()) { k.form = null; k.notice = ""; k.error = ""; k.warn = false; } load(); window.scrollTo(0, 0); };
     if (d.khSel) return go(d.khSel);
@@ -333,13 +363,14 @@ window.HH86Kho = function (a) {
     let focus = false;
     if (has("data-kh-cancel")) { k.form = null; k.error = ""; }
     else if (d.khOpen) { fresh(d.khOpen); focus = true; if (["dem", "bat"].includes(d.khOpen)) load(); }   // đếm thì đọc lại số tồn và đơn chưa bấm giao ngay lúc mở
-    else if (d.khLotact) { const l = lotOf(d.lot); fresh(d.khLotact, { lot: d.lot, sku: k.sel, cost: d.khLotact === "gia" && l && l.cost !== null ? String(l.cost) : "" }); focus = true; }
-    else if (d.khLoanact) { fresh(d.khLoanact, { lot: d.lot, sku: loanOf(d.lot).sku }); focus = true; }
+    else if (d.khLotact) { const l = lotOf(d.lot); fresh(d.khLotact, { lot: d.lot, sku: k.sel, seen: l ? l.cost : null, base: l ? l.cost : null, cost: d.khLotact === "gia" && l && l.cost !== null ? String(l.cost) : "" }); focus = true; }
+    else if (d.khLoanact) { fresh(d.khLoanact, { lot: d.lot, sku: loanOf(d.lot).sku, seen: loanOf(d.lot).con_no }); focus = true; }
     else if (d.khVoid) { const m = k.one.bien_dong.find(x => x.op === d.khVoid); fresh("bo", { target: d.khVoid, name: moveName(m).toLowerCase() + " " + qty(Math.abs(m.qty), k.sel) }); focus = true; }
-    else if (d.khYes) fresh("traloi", { key: d.khYes, answer: "yes" });
-    else if (d.khNo) { fresh("traloi", { key: d.khNo, answer: "no" }); return submit(); }
+    else if (d.khYes) fresh("traloi", { key: d.khYes, answer: "yes", seen: askOf(d.khYes).count_id });
+    else if (d.khNo) { fresh("traloi", { key: d.khNo, answer: "no", seen: askOf(d.khNo).count_id }); return submit(); }
     else if (has("data-kh-later")) { k.form = null; k.error = ""; k.notice = t("kho.laterNote"); k.warn = false; }
     else if (!f) return;
+    else if (has("data-kh-seen")) { if (f.type === "dem") k.data.san_pham.forEach(p => { if (p.sku in f.seen) f.seen[p.sku] = p.ton; }); else f.seen = nowOf(f); }
     else if (has("data-kh-ack")) { f.ack = ackKey(waiting(f)); focus = true; }
     else if (d.khKind) f.kind = d.khKind;
     else if (has("data-kh-addlot")) f.lots.push({ qty: "", cost: "", exp: "" });
@@ -351,7 +382,8 @@ window.HH86Kho = function (a) {
   function input(e) {
     const f = k.form, el = e.target, id = el.id; if (!f || k.busy) return;
     if (el.dataset.khDem !== undefined) {
-      f.rows[el.dataset.khDem] = el.value; const p = k.data.san_pham.find(x => x.sku === el.dataset.khDem), out = el.closest(".kh-row").querySelector("[data-kh-diff]");
+      const sku = el.dataset.khDem; if (!el.value.trim()) delete f.seen[sku]; else if (!(sku in f.seen)) f.seen[sku] = prod(sku).ton;   // tồn đang hiện lúc bắt đầu gõ
+      f.rows[sku] = el.value; const p = k.data.san_pham.find(x => x.sku === el.dataset.khDem), out = el.closest(".kh-row").querySelector("[data-kh-diff]");
       const text = p ? diffText(p, el.value) : ""; if (out && out.textContent !== text) out.textContent = text; return;
     }
     const m = id.match(/^kh-([qce])-(\d+)$/);

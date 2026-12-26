@@ -6,7 +6,7 @@ const { taoMay, mo, today, ad, U } = require("./mock_bo_cuc.cjs");
 if (!process.env.PG_PSQL) { console.log("BỎ QUA: chạy qua bash scripts/thu_trinh_duyet_ncc.sh"); process.exit(77); }
 const PSQL = JSON.parse(process.env.PG_PSQL), ANH = process.env.ANH || "", PORT = Number(process.env.CONG) || 8831;
 const q = sql => { const r = spawnSync(PSQL[0], [...PSQL.slice(1), "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1"], { input: sql, encoding: "utf8" }); if (r.status) throw new Error(r.stderr + sql.slice(0, 300)); return r.stdout.trim(); };
-const js = v => v === null || v === undefined ? "null" : typeof v === "number" || typeof v === "boolean" ? String(v) : "'" + String(v).replace(/'/g, "''") + "'";
+const js = v => v === null || v === undefined ? "null" : typeof v === "number" || typeof v === "boolean" ? String(v) : typeof v === "object" ? js(JSON.stringify(v)) + "::jsonb" : "'" + String(v).replace(/'/g, "''") + "'";
 const NGUOI = { owner: U, accountant: U.replace(/1$/, "2"), sales: U.replace(/1$/, "3"), marketing: U.replace(/1$/, "4") };
 const DON = "20000000-0000-0000-0000-000000000001";
 let dat = 0, hong = 0; const ok = (ten, c, d) => { if (c) dat++; else { hong++; console.log("KHÔNG ĐẠT: " + ten + (d === undefined ? "" : " " + JSON.stringify(d).slice(0, 500))); } };
@@ -189,6 +189,7 @@ async function moMan(browser, may, w = 390, h = 844) {
     // ---------- 3. Hai máy cùng trả ----------
     { const a = { role: "owner" }, b = { role: "owner" }, pa = await moMan(browser, a), pb = await moMan(browser, b); for (const p of [pa, pb]) { await p.vao(); await p.chon("Xưởng giả Hai"); await p.click('[data-nc-open="pay"]'); await p.fill("#nc-amount", "123000"); await p.click('[data-nc-method="cash"]'); }
       const n = soDong(); await pa.luu(); await pb.luu(); ok("Máy thứ hai: số nợ đã đổi, chưa ghi gì, báo kiểm lại", soDong() === n + 1 && /vừa thay đổi/.test(await pb.chu("[data-nc-error]")));
+      ok("… khóa Lưu tới khi bấm Đã xem số mới, giữ số đã gõ", await pb.isDisabled("[data-nc-save]") && /123.?000/.test(await pb.inputValue("#nc-amount"))); await pb.click("[data-nc-seen]");
       await pb.click("[data-nc-save]"); await pb.waitForSelector("#dup-ask"); await pb.click("[data-dup-no]"); await pb.yen();
       ok("Máy thứ hai trả cùng số tiền: được hỏi, không ghi trùng, thấy số mới", soDong() === n + 1 && await pa.chu("[data-nc-debt]") === await pb.chu("[data-nc-debt]")); await pa.close(); await pb.close(); }
 
@@ -216,7 +217,7 @@ async function moMan(browser, may, w = 390, h = 844) {
       ok("Mục 5: số nợ ở đầu màn = số dư dòng cuối của sổ (700.000)", tien(await p.chu("[data-nc-debt]")) === 700000 && tien(await p.chu("[data-nc-row] [data-nc-after]")) === 700000, [await p.chu("[data-nc-debt]"), await p.chu("[data-nc-row] [data-nc-after]")]);
       await p.click('[data-nc-open="pay"]'); await p.click("[data-nc-all]"); await p.click('[data-nc-method="cash"]'); kho(`select public.hh86_ncc_ghi('${moi()}', '${s3}', 'payment', 100000, null, 'cash', null, false, ${no3()})`); let n5 = soDong(); await p.luu();
       ok("… nợ đổi lúc đang mở ô: không ghi, báo rõ, giữ ô, hiện số mới và phần trả dư", soDong() === n5 && /vừa thay đổi/.test(await p.chu("[data-nc-error]").catch(() => "")) && tien(await p.chu("[data-nc-debt]")) === 600000 && await p.co("#nc-over") && /trả trước/.test(await p.chu("#nc-over")), await p.chu("#ncc-body"));
-      if (await p.co("[data-nc-all]")) { await p.xem("nodoi"); await p.click("[data-nc-all]"); await p.luu(); } ok("… bấm Trả hết lại: ghi 600.000, còn 0", no3() === 0 && soDong() === n5 + 1, no3());
+      if (await p.co("[data-nc-all]")) { await p.xem("nodoi"); ok("… khóa Lưu tới khi bấm Đã xem số mới (27/12/2026, A7)", await p.isDisabled("[data-nc-save]")); await p.click("[data-nc-seen]"); await p.click("[data-nc-all]"); await p.luu(); } ok("… bấm Trả hết lại: ghi 600.000, còn 0", no3() === 0 && soDong() === n5 + 1, no3());
       // Mục 6: máy khác trả NCC trong lúc đang đối chiếu.
       m.chenTuan = () => kho(`select public.hh86_ncc_ghi('${moi()}', '${s3}', 'payment', 41000, null, 'transfer', null, false, ${no3()})`); await p.click('.tab[data-screen="report"]'); await p.click('#report-tools [data-go="recon"]'); await p.waitForSelector("[data-rc-ncc]", { state: "attached" });
       const ds6 = (await p.$$eval("[data-rc-ncc] li b", es => es.map(e => e.textContent))).reduce((x, y) => x + tien(y), 0), t6 = tien(await p.chu("[data-rc-ncct]")), c6 = tien(await p.chu("[data-rc-nccc]")); ok("Mục 6: danh sách và hai tổng cùng một lần đọc", ds6 === t6 + c6, [ds6, t6, c6]);
@@ -596,7 +597,7 @@ async function moMan(browser, may, w = 390, h = 844) {
     for (const role of ["sales", "marketing"]) { const m = { role }, p = await moMan(browser, m); await p.click('.tab[data-screen="report"]'); ok(`${role}: không có nút Nợ NCC`, !await p.co('[data-go="ncc"]')); ok(`${role}: máy chủ không trả sổ`, goi(role, "select json_agg(x) from public.hh86_ncc_xem() x").status === 403 && goi(role, "select count(*)::text::json from public.supplier_moves").json === 0 || goi(role, "select count(*)::text::json from public.supplier_moves").status === 403); await p.close(); }
     { const m = { role: "owner" }, p = await moMan(browser, m, 1440, 900); await p.vao(); await p.xem("danhsach"); await p.chon("Xưởng giả Một"); await p.click('[data-nc-open="pay"]'); await p.xem("tra"); await p.click("[data-nc-cancel]"); await p.khop("Máy tính"); ok("Không lỗi trang (máy tính)", !p.loi.length, p.loi); await p.close(); }
     ok("Phần tiền của khách: không khoản thu, chi phí tháng nào; nợ khách chỉ có của đơn giả", q("select (select count(*) from public.payments) + (select count(*) from public.monthly_expenses) + (select count(*) from public.receivables where order_id is null)") === "0");
-  } catch (e) { ok("Chạy hết bài", false, String(e.stack).split("\n").slice(0, 6)); }
+  } catch (e) { ok("Chạy hết bài", false, String(e.message).split("\n")[0] + " " + (String(e.stack).match(/ncc\.cjs:\d+/g) || []).join(" ")); }
   await browser.close(); srv.close();
   console.log(`Đạt ${dat}, không đạt ${hong}`); process.exit(hong ? 1 : 0);
 })();
