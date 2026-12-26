@@ -892,7 +892,7 @@
       if (unsure(er)) await softReload(er);
     }
   }
-  // Số để bấm gọi từ danh sách khách: giữ dấu + của mã nước; ô ghi hai số (0911… / 0922…) thì gọi số đầu. Không có chữ số nào thì trả "" (không hiện nút Gọi).
+  // Số để bấm gọi, dùng cho mọi nút Gọi (danh sách khách, Hôm nay, Hồ sơ): giữ dấu + của mã nước; ô ghi hai số (0911… / 0922…) thì gọi số đầu. Không có chữ số nào thì trả "" (không hiện nút Gọi).
   function telOf(phone) {
     const s = String(phone || "").split(/[/,;|\n]|\s[-–]\s/).find(x => L.digits(x)) || "";
     return s && (/^\s*\+/.test(s) ? "+" : "") + L.digits(s);
@@ -1291,7 +1291,7 @@
     const clean = nothingOwed(c);           // chưa có khoản nào: ẩn phần công nợ, nút Ghi tiền cọc chuyển xuống dưới nút Tạo đơn
     $("sheet-body").innerHTML = `
       <div class="sheet-head"><strong>${esc(c.name)}</strong><button type="button" class="link" data-close>${t("customers.close")}</button></div>
-      <div class="card-sub">${esc(c.code)} · ${esc(groupOf(c).name)} · ${c.phone ? `<a href="tel:${esc(L.digits(c.phone))}">${esc(c.phone)}</a>` : lead ? t("today.noPhone") : na}${fbBtn(c)}</div>
+      <div class="card-sub">${esc(c.code)} · ${esc(groupOf(c).name)} · ${telOf(c.phone) ? `<a href="tel:${esc(telOf(c.phone))}">${esc(c.phone)}</a>` : c.phone ? esc(c.phone) : lead ? t("today.noPhone") : na}${fbBtn(c)}</div>
       ${badgeHtml(badgesOf(c, st, lead))}
       ${lead ? colorChips(c) : ""}
       ${sheetState.notice ? `<p class="notice" role="status">${esc(sheetState.notice)}</p>` : ""}
@@ -1866,7 +1866,7 @@
   function tasksNow() { return L.todayTasks(D, D.contacts, D.hideDays, D.longAgoPct); }
   function taskRow(x, hiddenRow) {
     const c = x.c, open = todayState.open === c.id && !hiddenRow, ci = x.info;
-    const tel = c.phone ? `<a class="btn-call" href="tel:${esc(L.digits(c.phone))}" data-callnum>${t("today.call")}</a>` : `<span class="muted small">${t("today.noPhone")}</span>`;
+    const tel = telOf(c.phone) ? `<a class="btn-call" href="tel:${esc(telOf(c.phone))}" data-callnum>${t("today.call")}</a>` : `<span class="muted small">${t("today.noPhone")}</span>`;
     const last = ci.last ? `<div class="small muted">${t("today.lastContact", { date: fmtDate(ci.lastDate), who: esc(whoName(ci.last.created_by)) })}</div>` : "";
     const can = canWriteGroup(x.group);
     return `<li class="task${open ? " open" : ""}" data-task="${esc(c.id)}" data-g="${x.group}">

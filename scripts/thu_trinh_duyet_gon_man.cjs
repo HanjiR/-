@@ -64,6 +64,11 @@ const khach = (T, id, x) => T.customers.push(Object.assign({ id, code: "KH-09" +
       if (w < 1200) { const k = await p.$$eval(`#customer-list ${nut}`, xs => xs.map(a => { const r = a.getBoundingClientRect(), l = a.closest("li").getBoundingClientRect(); return { cao: r.height, rong: r.width, trong: r.right <= l.right && r.bottom <= l.bottom, chu: a.scrollWidth <= a.clientWidth, ten: a.getAttribute("aria-label") }; })); ok(`${w} ${tab}: nút Gọi trong thẻ, đủ cỡ bấm, không cắt chữ, đọc ra tên khách`, k.length > 5 && k.every(x => x.cao >= 40 && x.rong >= 44 && x.trong && x.chu && /^Gọi Mẫu|^Gọi /.test(x.ten || "")), k.find(x => !(x.cao >= 40 && x.rong >= 44 && x.trong && x.chu))); }
       ok(`${w} ${tab}: không tràn ngang, thẻ HTML trong tên chỉ là chữ`, await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth) && await p.locator("#customer-list .card-name b, #customer-list .nm b b").count() === 0);
       await p.click(`li[data-id="${ma}0"] :is(.card-name, .nm b)`); ok(`${w} ${tab}: bấm chỗ khác của thẻ thì vẫn mở hồ sơ`, await p.isVisible("#sheet")); await p.click("#sheet [data-close]"); }
+    // Antigravity soát b0efd1b mục C-1 (26/12/2026): Hồ sơ và Hôm nay cũng gọi đúng số đầu, không nối dính hai số.
+    await p.click('[data-ctab="bought"]'); const hs = {}; for (let i = 0; i < SO.length; i++) { await p.click(`li[data-id="mua${i}"] :is(.card-name, .nm b)`); hs[i] = await p.$$eval('#sheet a[href^="tel:"]', xs => [...new Set(xs.map(a => a.getAttribute("href")))]); await p.click("#sheet [data-close]"); }
+    ok(`${w} Hồ sơ: gọi đúng số, không có số thì không có đường gọi`, SO.every(([, goi], i) => JSON.stringify(hs[i]) === JSON.stringify(goi ? ["tel:" + goi] : [])), hs);
+    await p.click('.tab[data-screen="today"]'); const hn = await p.$$eval('[data-task^="mua"]', xs => Object.fromEntries(xs.map(x => [x.dataset.task.slice(3), [...x.querySelectorAll('a[href^="tel:"]')].map(a => a.getAttribute("href"))])));
+    ok(`${w} Hôm nay: gọi đúng số, không có số thì không có nút`, Object.keys(hn).length === SO.length && SO.every(([, goi], i) => JSON.stringify(hn[i]) === JSON.stringify(goi ? ["tel:" + goi] : [])), hn);
     ok(`${w}: không lỗi trang`, !p.loi.length, p.loi); await p.close(); });
   await Promise.all([0, 1, 2].map(async () => { while (viec.length) await viec.shift()(); }));
   await browser.close(); may.close();
