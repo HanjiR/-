@@ -1344,7 +1344,20 @@
   function keepFocus(draw, see) {
     const old = document.activeElement, on = old && old !== document.body;
     const sel = on && typeof old.selectionStart === "number" ? [old.selectionStart, old.selectionEnd, old.selectionDirection || "none"] : null;
-    draw();
+    // Ô ngày gõ dở ("27/12/" chưa có năm): trình duyệt chỉ cho đọc ra rỗng, vẽ lại là mất chữ. Mang chính ô đó qua lượt vẽ (27/12/2026, C6): cất tạm ở cuối
+    // trang rồi đặt lại đúng chỗ. moveBefore giữ cả con trỏ đang ở phần ngày, tháng hay năm; trình duyệt chưa có thì chỉ giữ chữ.
+    const half = on && old.id && old.type === "date" && old.validity.badInput;
+    const move = (to, el, ref) => to.moveBefore ? to.moveBefore(el, ref) : to.insertBefore(el, ref);
+    const cu = half ? document.createComment("") : null;
+    if (half) { old.before(cu); move(document.body, old, null); }
+    try { draw(); } finally {
+      if (half) {
+        const now = cu.isConnected ? null : [...document.querySelectorAll("#" + CSS.escape(old.id))].find(x => x !== old);
+        if (cu.isConnected) { move(cu.parentNode, old, cu); cu.remove(); }   // lượt vẽ này không đụng ô đó
+        else if (now && !now.disabled && now.value === "") { ["min", "max"].forEach(k => { const v = now.getAttribute(k); if (v !== old.getAttribute(k)) { if (v === null) old.removeAttribute(k); else old.setAttribute(k, v); } }); move(now.parentNode, old, now); now.remove(); }
+        else old.remove();
+      }
+    }
     if (!on || document.activeElement === old) return;
     const now = old.isConnected ? old : old.id ? $(old.id) : old.classList.contains("bcheck-note") ? document.querySelector("#sheet-body .bcheck-note") : null;
     if (!now) return;
@@ -4643,12 +4656,16 @@
     const open = [...$("rc-cash-body").querySelectorAll("details[open]")].map(x => x.dataset.rcList);   // danh sách đang mở thì vẽ lại vẫn mở
     $("rc-cash-body").innerHTML = cash; moneyIn("rc-cash-body");
     $("rc-cash-body").querySelectorAll("details").forEach(x => { x.open = open.includes(x.dataset.rcList); });
+    if (rc.busy && rc.saving === from) reconLock();
     if (rc.draft && rc.draft.ws === from && $("rc-form")) {
       [$("rc-transfer").value, $("rc-cash").value, $("rc-note").value] = rc.draft.v; rc.draft = null;
       $("rc-diff").textContent = diffText(reconDiff());
     }
     renderReconBalance();
   }
+  // Đang lưu: số gửi đi đã chốt, chữ gõ thêm sẽ mất khi lưu xong. Khóa ô tới khi có trả lời (27/12/2026, C3).
+  // Đổi sang tuần khác thì ô của tuần đó vẫn nhập được (chỉ nút Lưu chờ).
+  function reconLock() { const f = $("rc-form"); if (f) f.querySelectorAll("input, button").forEach(el => { el.disabled = true; }); }
   function renderReconBalance() {
     // Số dư với khách: Cần xử lý trước, rồi mọi khách đang nợ.
     const bad = mismatchList();
@@ -4683,7 +4700,7 @@
     rcClear();
     if (!d) { rc.error = t("recon.needBoth"); keep()(); return; }
     if ((d.t || d.c) && !note) { rc.error = t("recon.needNote"); keep()(); return; }
-    rc.busy = true; $("rc-save").disabled = true;
+    rc.busy = true; rc.saving = from; reconLock();
     let kept = false;   // chưa ghi được, hoặc chưa rõ: giữ nguyên chữ đang gõ để xem lại, lưu lại
     const w = Object.assign(sent("rc:" + newReqId(), ""), { week: from, who: t("late.whoRecon", { name: $("rc-label").textContent }) });
     const opens = rc.opens, still = () => state.screen === "recon" && rc.opens === opens;   // còn ở đúng lần mở đó: chưa rời màn, chưa đổi tuần
@@ -6781,6 +6798,8 @@
     moneyIn("opening-body");
     if (pm) { const add = $("od-add"); if (add) pendLock(add, pm, od.busy, add.firstElementChild.nextElementSibling); }
     else if (od.locked) $("od-add").querySelectorAll("input, select").forEach(el => { el.disabled = true; });
+    // Đang gửi: nội dung gửi đi đã chốt, chữ gõ thêm sẽ mất khi bị từ chối. Khóa mọi ô tới khi có trả lời (27/12/2026, C2).
+    if (od.busy) $("opening-body").querySelectorAll("input, select, button").forEach(el => { el.disabled = true; });
   }
   // Kiểm ô trước khi gửi (máy chủ kiểm lại y như vậy). Trả tên ô sai đầu tiên, hoặc "".
   function odBad(f) {
