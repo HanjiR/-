@@ -1,0 +1,131 @@
+// Các mục F01–F05, KHOA, NGAU của bài "hai máy" (27/12/2026): tấm Điều chỉnh đang mở mà máy khác ghi vào đúng đơn đó. docs/plan.md mục "đã trả lúc 8:30".
+// Đơn dùng chung: A 5 kg × 100.000, B 2 kg × 120.000, cùng sản phẩm, xưởng giao thẳng giá mua 80.000, thu thêm 4,5%; sản phẩm có tồn kho. Dữ liệu giả.
+module.exports = ({ ok, q, so, ghi, may2, cua, themSp, themNcc, themDon, ton, giu, mot, today, ad, U, LOI, CONG_HONG, uid, mo }) => {
+  const LY = "#oadj-reason", SL = "#oadj-fixqty", GIA = "#oadj-fixprice", KHO = "kho";
+  const no = d => so(`select coalesce(sum(goods_due + surcharge_due), 0) from public.receivable_balances where order_id = '${d.id}'`), noX = x => so(`select private.supplier_balance('${x.id}')`);
+  const soDc = d => so(`select count(*) from public.order_adjustments where order_line_id in ('${d.l.join("', '")}')`);
+  const dc = (d, i, x) => { const y = Object.assign({ order_line_id: d.l[i], reason: "Giả", status: "approved" }, x); return `(${Object.keys(y).join(", ")}) values (${Object.values(y).map(cua.js).join(", ")})`; };
+  const them = (d, i, x) => ghi(`insert into public.order_adjustments ${dc(d, i, x)}`);
+  const thieu = (d, i, kg) => them(d, i, { kind: "short", qty_change: -kg });
+  const suaKg = (d, i, kg, nguon) => them(d, i, { kind: "entry_fix", qty_change: kg, nguon });
+  const doiNguon = async (d, i, kg, tu, den) => { await suaKg(d, i, -kg, tu); await suaKg(d, i, kg, den); };
+  const quenGhi = (d, i, sku, gia, kg, nguon) => them(d, i, { kind: "entry_fix", sku, unit_price: gia, qty_change: kg, nguon });
+  // Trả hàng từ máy khác lúc gio (giờ Việt Nam hôm nay). Giờ ghi đặt thẳng trong CSDL thử vì máy chủ tự ghi giờ thật.
+  const traMay2 = async (d, i, kg, gio, tt = "approved", ngay = today) => { await them(d, i, { kind: "return", qty_change: -kg, reason_code: "other", status: tt });
+    await q(`set session_replication_role = replica; update public.order_adjustments set created_at = '${ngay} ${gio}:00+07' where id = (select id from public.order_adjustments where order_line_id = '${d.l[i]}' and kind = 'return' order by ctid desc limit 1); set session_replication_role = origin`); };
+  // dong: [[kg, giá, xưởng]]
+  async function lap(dong, x7) {
+    const a = await themSp(60, 70000), xs = { Bay: x7 || await themNcc(), Tam: await themNcc() }, d = await themDon(dong.map(([kg, gia]) => [a, kg, gia]));
+    await q(`update public.orders set surcharge_bp = 450 where id = '${d.id}'`).catch(() => null);
+    await may2(`select public.hh86_kho_giao_thang(gen_random_uuid(), '${d.id}', '${JSON.stringify(dong.map(([, , x], i) => ({ line_id: d.l[i], cost: 80000, supplier_id: xs[x || "Bay"].id })))}', thu.thay('${d.id}'))`);
+    return Object.assign(d, { a, xs, t0: await ton(a) });
+  }
+  const DON2 = [[5, 100000], [2, 120000]], chung = async () => { const d = await lap(DON2); await thieu(d, 1, 1); return d; };
+  const kho = async d => await ton(d.a) - d.t0;
+  const so3 = async d => [await no(d), await noX(d.xs.Bay), await kho(d)];
+  // Tải lại NỀN khi tấm đang mở, bao nhiêu lần cũng được: bấm "Khớp" ở hồ sơ bên dưới.
+  const nen = async p => { await p.evaluate(() => { const b = document.querySelector("#sheet-body [data-bok]"); b.disabled = false; b.click(); }); await p.yen(); };
+  const moSua = async (p, d, dong) => { await p.ho(d); await p.bam(`[data-oadj="${d.id}"]`); await p.click('[data-okind="entry_fix"]'); await p.waitForSelector("[data-fix-wait]", { state: "detached" }); if (dong !== undefined) await chonDong(p, dong); };
+  const chonDong = async (p, dong) => { const v = await p.$$eval("#oadj-fixline option", (es, x) => (es.find(e => x === "new" ? e.value === "new" : e.textContent.replace(/[.,\s]/g, "").includes(x)) || {}).value, dong); await p.selectOption("#oadj-fixline", v); };
+  const A = "5kg×100000", oNoi = ten => `[data-fix-parts] label:has-text("${ten}") input`;
+  const bao = p => p.chu("[data-goc-moved]"), khoa = p => p.khoa("#oform-save"), lenh = p => p.lan.filter(x => x.ten === "order_adjustments" || x.ten === "hh86_ghi_tra_hang");
+  const gui = p => lenh(p).filter(x => x.kq.status < 300);
+  // Bấm Lưu dồn: mở khóa nút bằng tay, bấm đúp, Enter, gửi biểu mẫu thẳng.
+  const don = async p => { await p.evaluate(() => { const b = document.getElementById("oform-save"), f = document.getElementById("oform-body"); if (!b) return; b.disabled = false; b.click(); b.click(); for (let i = 0; i < 2; i++) f.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await p.yen(); };
+  // Có dữ liệu mới mà chưa xem: báo, khóa, 0 lệnh dù bấm kiểu gì.
+  const phaiXem = async (p, d, ten, truoc, re) => { const n = await soDc(d), l0 = lenh(p).length, c = await bao(p), k = await khoa(p); await don(p); await p.keyboard.press("Enter"); await p.yen(); const s = await so3(d);
+    ok(`${ten}: báo rõ, khóa Lưu, 0 lệnh ghi khi chưa xem`, k && re.test(c) && lenh(p).length === l0 && await soDc(d) === n && JSON.stringify(s) === JSON.stringify(truoc), [k, c, lenh(p).length - l0, s]); await p.sach(ten.slice(0, 24)); };
+  const xong = async (p, d, ten, dung) => { const s = await so3(d); ok(ten, JSON.stringify(s) === JSON.stringify(dung), [s, dung, gui(p).map(x => x.than)]); };
+  const nhapMoi = async (p, d, kg, gia, noi = KHO) => { await p.selectOption("#oadj-fixsku", d.a); await p.selectOption("#oadj-fixfrom", noi); await p.fill(SL, String(kg)); await p.fill(GIA, gia); await p.fill(LY, "Quên ghi"); };
+  // Trả hàng trên tấm.
+  const moTra = async (p, d, i, kg) => { await p.bam(`[data-oadj="${d.id}"]`); await p.click('[data-okind="return"]'); await p.selectOption("#oadj-line", d.l[i]); await nhapTra(p, kg); };
+  const nhapTra = async (p, kg) => { await p.fill("#oadj-qty", String(kg)); await p.selectOption("#of-code", "other"); await p.fill("#of-note", "Giả"); };
+  const hoi = p => p.co("#dup-ask"), traLoi = async (p, y) => { await p.bam(`#dup-ask [data-dup-${y ? "yes" : "no"}]`); await p.yen(); };
+
+  const CA = {
+    F01: async p => {
+      for (const gia of ["", "110000"]) { const d = await chung(), t = `Thêm quên ghi, giá ${gia || "để trống"}`; await moSua(p, d, "new"); await nhapMoi(p, d, 6, gia);
+        await quenGhi(d, 1, d.a, 120000, 6, KHO); await nen(p); await p.fill(GIA, "120000"); await phaiXem(p, d, t, [1400300, 480000, -6], /6 kg/); ok(`${t}: ô đã gõ còn nguyên`, await p.inputValue(SL) === "6"); await p.bam("#oform [data-oclose]"); await xong(p, d, `${t}: không ghi trùng, nợ khách 1.400.300, kho xuất 6`, [1400300, 480000, -6]); }
+      // Không ai chen: ghi được bình thường, một lần.
+      const e = await chung(); await moSua(p, e, "new"); await nhapMoi(p, e, 6, "120000"); await nen(p); await don(p); await xong(p, e, "Không ai chen: ghi đúng một lần dù bấm dồn", [1400300, 480000, -6]);
+      // Máy khác ghi mà app CHƯA tải lại lần nào: chốt ngay trước khi gửi phải thấy, kể cả khi hai máy chọn hai nơi lấy hàng khác nhau (hai dòng đơn khác nhau).
+      const f = await chung(); await moSua(p, f, "new"); await nhapMoi(p, f, 6, "120000", f.xs.Bay.id); await quenGhi(f, 1, f.a, 120000, 6, KHO); const l0 = lenh(p).length; await p.luu(); ok("Chưa tải lại lần nào: bấm Lưu không ghi, tải số mới và báo", gui(p).length === 1 && lenh(p).length === l0 && await khoa(p) && /6 kg/.test(await bao(p)), [await bao(p), lenh(p).length - l0]); await xong(p, f, "… số giữ nguyên của máy kia", [1400300, 480000, -6]);
+    },
+    F02: async p => {
+      let d = await chung(); await moSua(p, d, A); await p.fill(SL, "6"); await p.fill(LY, "Giả"); await doiNguon(d, 0, 5, "xuong", KHO); await nen(p);
+      await phaiXem(p, d, "Xưởng sang kho cùng kg", [647900, 80000, -5], new RegExp(d.xs.Bay.ten)); ok("Số đã gõ cho xưởng không chuyển sang kho", await p.inputValue(SL) === "5" && await p.co("[data-fix-src]"), [await p.inputValue(SL), await bao(p)]);
+      await p.daXem(); await chonDong(p, "new"); await nhapMoi(p, d, 1, "100000", d.xs.Bay.id); await p.luu(); await xong(p, d, "… xem rồi thêm 1 kg từ xưởng: nợ xưởng 160.000, kho xuất 5", [752400, 160000, -5]);
+      d = await chung(); await doiNguon(d, 0, 5, "xuong", KHO); await moSua(p, d, A); await p.fill(SL, "6"); await p.fill(LY, "Giả"); await doiNguon(d, 0, 5, KHO, "xuong"); await nen(p); await phaiXem(p, d, "Kho sang xưởng cùng kg", [647900, 480000, 0], /Nơi lấy hàng/); await p.daXem(); ok("… sau khi xem, ô là số của xưởng", await p.inputValue(SL) === "5"); await p.fill(SL, "6"); await p.luu(); await xong(p, d, "… gõ lại 6: +1 từ xưởng", [752400, 560000, 0]);
+      // Chưa tải lại lần nào: đổi nơi không làm đổi kg, tiền của dòng nên chốt số gốc của máy chủ không thấy; app phải thấy.
+      d = await chung(); await moSua(p, d, A); await p.fill(SL, "6"); await p.fill(LY, "Giả"); await doiNguon(d, 0, 5, "xuong", KHO); const l0 = lenh(p).length; await p.luu(); ok("Chưa tải lại: bấm Lưu cũng không gửi, phải xem số mới", lenh(p).length === l0 && await khoa(p) && /Nơi lấy hàng/.test(await bao(p)), await bao(p)); await xong(p, d, "… nợ xưởng 80.000, kho xuất 5 như máy kia ghi", [647900, 80000, -5]);
+      // Xưởng Bảy sang xưởng Tám: đưa về chưa giao rồi giao lại.
+      const e = await lap([[5, 100000]]); await moSua(p, e); await p.fill(SL, "6"); await p.fill(LY, "Giả"); await ghi(`insert into public.delivery_reversals (order_id, kind, reason, status) values ('${e.id}', 'undo_delivery', 'Giả', 'approved')`);
+      await may2(`select public.hh86_kho_giao_thang(gen_random_uuid(), '${e.id}', '[{"line_id":"${e.l[0]}","cost":80000,"supplier_id":"${e.xs.Tam.id}"}]', thu.thay('${e.id}'))`); const l1 = lenh(p).length; await nen(p); const k1 = await khoa(p); await don(p);
+      ok("Xưởng này sang xưởng kia cùng kg: khóa, bỏ số đã gõ, nêu cả hai xưởng, 0 lệnh", lenh(p).length === l1 && k1 && (await bao(p)).includes(e.xs.Bay.ten) && (await bao(p)).includes(e.xs.Tam.ten) && await p.inputValue(SL) === "5", [await bao(p), await p.inputValue(SL)]); await p.daXem(); await p.fill(SL, "6"); const cu = await noX(e.xs.Bay); await p.luu(); ok("… gõ lại rồi lưu: nợ xưởng mới 480.000, xưởng cũ không đổi", await noX(e.xs.Tam) === 480000 && await noX(e.xs.Bay) === cu, [await noX(e.xs.Tam), await noX(e.xs.Bay)]);
+    },
+    F03: async p => {
+      const lan = async () => { const d = await chung(); await suaKg(d, 0, 2, KHO); return d; }, bo = d => suaKg(d, 0, -2, KHO), B7 = "7kg×100000";
+      let d = await lan(); await moSua(p, d, B7); await p.fill(oNoi(d.xs.Bay.ten), "6"); await p.fill(GIA, "110000"); await p.fill(LY, "Giả"); await bo(d); await nen(p); await phaiXem(p, d, "Phần kho mất", [647900, 480000, 0], /Nơi lấy hàng/); ok("Ô của xưởng vẫn là 6 đã gõ", await p.inputValue(SL) === "6", await p.inputValue(SL)); await p.daXem(); await don(p); await xong(p, d, "… xem rồi lưu: nợ khách 815.100, nợ xưởng 560.000", [815100, 560000, 0]); const g = gui(p).slice(-1)[0]; ok("… gửi −5 và +6", !!g && JSON.stringify(g.than.map(x => x.qty_change)) === "[-5,6]", g && g.than);
+      for (const [ten, go] of [["Ô xóa trống vẫn trống", ""], ["6,125 kg giữ nguyên", "6.125"]]) { d = await lan(); await moSua(p, d, B7); await p.fill(oNoi(d.xs.Bay.ten), go); await p.fill(LY, "Giả"); await bo(d); await nen(p); const v = await p.inputValue(SL); await p.daXem(); await don(p); ok(ten, v === go && await p.inputValue(SL).catch(() => go) === go, v); await xong(p, d, `${ten}: số ghi ra đúng`, go ? [765463, 570000, 0] : [647900, 480000, 0]); await p.moLai(); }
+      // Gõ cho kho, phần kho mất: bỏ số đó, nói rõ, không sang xưởng.
+      d = await lan(); await moSua(p, d, B7); await p.fill(oNoi("không do xưởng"), "3"); await p.fill(LY, "Giả"); await bo(d); await nen(p); ok("Số gõ cho kho bị bỏ và báo rõ, ô xưởng là 5", await p.inputValue(SL) === "5" && await p.co("[data-fix-src]") && /3/.test(await p.chu("[data-fix-src]")), [await p.inputValue(SL), await bao(p)]);
+      // Hai xưởng còn một: dòng gộp Bảy 5, Tám 2.
+      const e = await lap([[5, 100000, "Bay"], [2, 120000, "Tam"]]); await ghi(`insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status, nguon) values ('${e.l[1]}', 'entry_fix', '${e.a}', 120000, -2, 'Giả', 'approved', 'xuong'), ('${e.l[1]}', 'entry_fix', '${e.a}', 100000, 2, 'Giả', 'approved', 'xuong')`); await moSua(p, e, B7); await p.fill(oNoi(e.xs.Bay.ten), "6"); await p.fill(LY, "Giả"); await suaKg(e, 1, -2, "xuong"); await nen(p); const l0 = lenh(p).length, k = await khoa(p); await don(p); ok("Hai xưởng còn một: khóa, 0 lệnh", lenh(p).length === l0 && k, await bao(p));
+    },
+    F04: async p => {
+      const d = await chung(); await moSua(p, d, A); await p.fill(SL, "6"); await p.fill(LY, "Giả"); await them(d, 0, { kind: "price_change", goods_change: -50000 }); await nen(p); await phaiXem(p, d, "Đổi giá 500.000 thành 450.000", [595650, 480000, 0], /500[.,]000[\s\S]*450[.,]000/); ok("Vẫn giữ 6 đã gõ", await p.inputValue(SL) === "6"); await p.daXem(); await don(p);
+      ok("… xem rồi +1 kg: tiền hàng 90.000, thu thêm 4.050", await q(`select goods_change || ' ' || surcharge_change from public.order_adjustments where order_line_id = '${d.l[0]}' and kind = 'entry_fix'`) === "90000 4050", await q(`select string_agg(goods_change || ' ' || surcharge_change, ',') from public.order_adjustments where order_line_id = '${d.l[0]}'`));
+    },
+    // Trả hàng gửi đúng số người dùng đã thấy; máy khác vừa ghi thì không ghi thêm.
+    F05: async p => {
+      const d = await chung(); await p.ho(d); await moTra(p, d, 1, 1); await thieu(d, 1, 0.5); await p.luu(); const t = await bao(p);
+      ok("Máy khác giao thiếu thêm 0,5 kg: trả 1 kg không ghi, tấm còn mở, ô còn nguyên", gui(p).length === 0 && await khoa(p) && await p.inputValue("#oadj-qty") === "1", [t, lenh(p).map(x => x.kq)]); ok("… nói là Giao thiếu, không báo nhầm là đã trả", /Giao thiếu/.test(t) && !/đã trả|được trả/i.test(t), t); await p.sach("Giao thiếu chen");
+      await p.daXem(); await p.fill("#oadj-qty", "0.5"); await p.luu(); if (await hoi(p)) await traLoi(p, true); const g = gui(p).slice(-1)[0]; ok("… xem rồi trả 0,5: ghi một lần, số gốc 0.500 / 60000", gui(p).length === 1 && g.than.p_base_qty === "0.500" && Number(g.than.p_base_goods) === 60000, g && g.than);
+      // Máy khác sửa đúng lúc giữa lần kiểm cuối của app và lệnh ghi: máy chủ chặn.
+      const e = await chung(); await p.ho(e); await moTra(p, e, 0, 1); await p.selectOption("#of-shipcase", "shop_absorbed"); await p.fill("#of-shipamount", "30000"); await p.click('[data-oshipm="cash"]'); let mot1 = true; p.xen = async t => { if (t === "hh86_ghi_tra_hang" && mot1) { mot1 = false; await thieu(e, 0, 1); } return null; }; await p.luu(); p.xen = null; const c = lenh(p).slice(-1)[0];
+      ok("Trả kèm cước trên số vừa cũ: máy chủ từ chối, không ghi trả, không ghi cước", c.kq.json.message === "HH86_DU_LIEU_DA_DOI" && await so(`select count(*) from public.return_shippings where order_id = '${e.id}'`) === 0 && await soDc(e) === 2 && await khoa(p), [c.kq, await bao(p)]); ok("… cước đã gõ còn nguyên", /30.?000/.test(await p.inputValue("#of-shipamount")));
+      await p.daXem(); await p.luu(); ok("… xem rồi lưu: một lần trả, một khoản cước", await so(`select count(*) from public.return_shippings where order_id = '${e.id}'`) === 1 && await soDc(e) === 3, await bao(p));
+    },
+    // Mọi loại điều chỉnh: đổi loại, đổi dòng, đổi ô không mất khóa; xem rồi máy khác lại sửa thì vẫn chặn.
+    KHOA: async p => {
+      let d = await chung(); await moSua(p, d, A); await p.fill(SL, "6"); await p.fill(LY, "Giả"); await thieu(d, 1, 0.5); await nen(p); const k = [await khoa(p)]; await chonDong(p, "new"); k.push(await khoa(p)); await p.selectOption("#oadj-fixsku", d.a); await p.fill(GIA, "90000"); k.push(await khoa(p));
+      for (const l of ["short", "return", "wrong_item", "price_change", "entry_fix"]) { await p.click(`[data-okind="${l}"]`); await p.yen(); k.push(await khoa(p)); } ok("Dòng khác đổi: đổi dòng, sản phẩm, giá, loại không làm mất khóa", k.every(x => x), k); await nen(p); ok("Tải lại lần nữa: vẫn khóa", await khoa(p));
+      await p.click('[data-okind="short"]'); await p.selectOption("#oadj-line", d.l[0]); await p.fill("#oadj-qty", "1"); await p.fill(LY, "Giả"); await p.daXem(); await thieu(d, 0, 1); const n = await soDc(d), l0 = gui(p).length; await p.luu(); ok("Đã xem rồi máy khác sửa tiếp: không ghi, hỏi lại", await soDc(d) === n && gui(p).length === l0 && await khoa(p), await bao(p));
+      await p.daXem(); let m1 = true; p.xen = async (t, pt) => { if (t === "order_adjustments" && pt === "POST" && m1) { m1 = false; await thieu(d, 0, 1); } return null; }; await p.luu(); p.xen = null; ok("Sửa chen đúng lúc gửi: máy chủ từ chối", lenh(p).slice(-1)[0].kq.json.message === "HH86_DU_LIEU_DA_DOI" && await khoa(p), lenh(p).slice(-1)); await p.daXem(); await p.luu(); ok("… xem rồi lưu được", gui(p).length === l0 + 1);
+      // Đơn bị đưa về chưa giao trong lúc mở tấm, tải lại nền.
+      d = await lap([[5, 100000]]); await moSua(p, d); await p.fill(SL, "6"); await p.fill(LY, "Giả"); await ghi(`insert into public.delivery_reversals (order_id, kind, reason, status) values ('${d.id}', 'undo_delivery', 'Giả', 'approved')`); await nen(p); const l1 = lenh(p).length; await don(p); ok("Đơn đưa về chưa giao: tấm báo rõ, không gửi gì", lenh(p).length === l1 && await p.co("[data-fix-over]"), await p.chu("#oform-body")); await p.sach("Dua ve");
+    },
+  };
+  // Ngẫu nhiên: máy hai ghi bất kỳ lúc nào, máy một gõ, đổi, tải lại, bấm Lưu. tai: mọi điều chỉnh của đơn ở lần app tải số gần nhất. thay: cái người dùng đã
+  // xem (tai lúc mở tấm, hoặc lúc bấm "Đã xem số mới"). Điều phải giữ: lệnh nào tới máy chủ thì lúc đó đơn trong CSDL đúng bằng thay. HAT, SO_NGAU đổi được.
+  CA.NGAU = async (p, w) => {
+    let h = (Number(process.env.HAT) || 20261227) + w; const r = k => (h = (h * 1103515245 + 12345) % 2147483648, Math.floor(h / 65536) % k), sl = Number(process.env.SO_NGAU) || 12; let nhan = 0, giuLai = 0, sai = 0;
+    for (let v = 0; v < sl; v++) {
+      const d = await chung(), viec = [], dau = () => q(`select coalesce(string_agg(id || ':' || status, ',' order by id), '') from public.order_adjustments where order_line_id in ('${d.l.join("', '")}')`); let tai = await dau(), thay = "", coTai = false, gui1 = [];
+      const mo1 = async () => { await p.bam(`[data-oadj="${d.id}"]`); thay = tai; };
+      await p.ho(d); await mo1();
+      p.xen = async (t, pt) => { if (t === "orders" && pt === "GET") coTai = true; if ((t === "order_adjustments" && pt === "POST") || t === "hh86_ghi_tra_hang") gui1.push(await dau()); return null; };
+      const may = [() => thieu(d, r(2), 0.125), () => traMay2(d, 0, 0.25, "08:30", r(2) ? "pending" : "approved"), () => doiNguon(d, 0, 0.5, "xuong", KHO), () => suaKg(d, r(2), 0.5, r(2) ? "xuong" : KHO), () => them(d, 0, { kind: "price_change", goods_change: -5000 }), () => quenGhi(d, 1, d.a, 120000, 1, KHO)];
+      for (let b = 0; b < 12; b++) {
+        coTai = false; gui1 = [];
+        if (await p.$eval("#oform", e => e.hidden)) await mo1();
+        const k = r(9), thayLuc = thay, n0 = gui(p).length; viec.push(k);
+        if (k < 2) await may[r(may.length)]().catch(e => viec.push("máy hai bị từ chối: " + (String(e.message).match(/HH86_\w+/) || [""])[0]));
+        else if (k === 2) await nen(p);
+        else if (k === 3) { await p.click(`[data-okind="${["short", "return", "entry_fix", "price_change"][r(4)]}"]`); await p.yen(); }
+        else if (k < 6) { if (await p.co("[data-goc-seen]:not([disabled])")) { await p.daXem(); thay = tai; await p.yen(); } }
+        else {
+          for (const [s, x] of [["#oadj-qty", "0.5"], [SL, String(3 + r(4))], ["#oadj-amount", "1000"], [LY, "Giả"], ["#of-note", "Giả"]]) if (await p.co(s)) await p.fill(s, x);
+          if (await p.co("#of-code")) await p.selectOption("#of-code", "other");
+          await don(p); if (await hoi(p)) await traLoi(p, r(3) > 0);
+          if (gui(p).length > n0) nhan++; else giuLai++;
+          if (gui1.length > 1 || gui1.some(x => x !== thayLuc)) { sai++; ok(`Chuỗi ${v}: có lệnh gửi đi khi người dùng chưa xem đúng số đang có, hoặc gửi hai lần`, false, [viec, gui1, thayLuc]); }
+        }
+        if (coTai) tai = await dau();
+      }
+      p.xen = null;
+    }
+    ok(`Ngẫu nhiên ${sl} chuỗi: có lệnh được nhận, có lần bị giữ lại`, nhan > 0 && giuLai > 0, [nhan, giuLai]); await p.sach("Ngau nhien"); console.log(`  Ngẫu nhiên [${w}]: ${sl} chuỗi, ${nhan} lệnh được nhận, ${giuLai} lần bị giữ lại, ${sai} sai.`);
+  };
+  return CA;
+};

@@ -926,8 +926,9 @@ async function caseAdjStale(browser) {
   await pg.click('[data-okind="entry_fix"]'); await pg.waitForSelector("#oadj-fixqty");
   const q0 = await pg.inputValue("#oadj-fixqty");
   await pg.fill("#oadj-fixqty", "11"); await pg.fill("#oadj-reason", "Ghi nhầm (giả)");
-  // Người khác (tab khác) vừa Sửa ghi sai dòng l1 thêm 1 kg, đã duyệt.
-  m.db.order_adjustments = (m.db.order_adjustments || []).concat([{ id: "x-other", order_line_id: "l1", kind: "entry_fix", sku: "SP01", unit_price: 100000,
+  // Người khác (tab khác) Sửa ghi sai dòng l1 thêm 1 kg, đã duyệt, đúng lúc giữa lần app kiểm cuối (27/12/2026) và lệnh ghi: chốt số gốc của máy chủ chặn.
+  let chen = false; await pg.route("**/rest/v1/order_adjustments*", rt => { if (rt.request().method() === "POST" && !chen) { chen = true; ghiChen(); } return rt.fallback(); });
+  const ghiChen = () => m.db.order_adjustments = (m.db.order_adjustments || []).concat([{ id: "x-other", order_line_id: "l1", kind: "entry_fix", sku: "SP01", unit_price: 100000,
     qty_change: 1, goods_change: 100000, surcharge_change: 0, reason: "Người khác sửa (giả)", reason_code: null, status: "approved",
     created_at: new Date().toISOString(), created_by: U, approved_by: U, approved_at: new Date().toISOString(), req_id: null }]);
   const n0 = m.log.filter(x => x.m === "POST" && x.tbl === "order_adjustments").length;
@@ -940,9 +941,9 @@ async function caseAdjStale(browser) {
   await pg.waitForTimeout(200);
   const q1 = await pg.inputValue("#oadj-fixqty").catch(() => "");
   const msg = await pg.$eval("#oform-body", e => e.innerText).catch(() => "");
-  ok(`${R} báo "đã được người khác sửa", mở lại ô với số mới (11 kg)`, /người khác sửa/i.test(msg) && q1 === "11", { q1, msg: msg.slice(0, 200) });
+  ok(`${R} báo "đơn vừa được sửa từ máy khác", số đã gõ còn nguyên, nêu số cũ và số mới (11 kg)`, /vừa được sửa từ máy khác/i.test(msg) && /nay 11 kg/.test(msg) && q1 === "11", { q1, msg: msg.slice(0, 200) });
   await pg.fill("#oadj-fixqty", "12"); await pg.fill("#oadj-reason", "Ghi nhầm (giả)");
-  ok(`${R} khóa Lưu tới khi bấm "Đã xem số mới" (27/12/2026)`, await pg.isDisabled("#oform-save")); await pg.click("[data-adj-seen]");
+  ok(`${R} khóa Lưu tới khi bấm "Đã xem số mới" (27/12/2026)`, await pg.isDisabled("#oform-save")); await pg.click("[data-goc-seen]");
   await pg.click("#oform-save");
   await pg.waitForSelector("#oform", { state: "hidden", timeout: 10000 }).catch(() => {});
   const mine = m.db.order_adjustments.filter(r => r.id !== "x-other");

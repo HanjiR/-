@@ -3,10 +3,11 @@
 // Mỗi mục một khách, một đơn, một sản phẩm riêng: mục này hỏng không kéo mục khác. Mỗi mục chạy ở 390 và 1440. Mọi tên, số tiền là dữ liệu giả.
 const { chromium } = require("playwright");
 const crypto = require("crypto");
-const { taoMay, today, ad, U } = require("./mock_bo_cuc.cjs");
+const { taoMay, today, ad, U: U0 } = require("./mock_bo_cuc.cjs");
 const moCua = require("./rest_that.cjs");
 if (!process.env.PG_PSQL) { console.log("BỎ QUA: chạy qua bash scripts/thu_trinh_duyet_hai_may.sh"); process.exit(77); }
 const PORT = Number(process.env.CONG) || 8861, MUC = (process.env.MUC || "").split(",").filter(Boolean), KHO = (process.env.KHO || "390,1440").split(",").map(Number);
+const U = U0;
 const cua = moCua(JSON.parse(process.env.PG_PSQL)), { js } = cua, q = cua.q, so = async sql => Number(await q(sql));
 const uid = () => crypto.randomUUID(), HAI_LAN = "KHÔNG ĐẠT: ";
 let dat = 0, hong = 0, nay = "";
@@ -45,7 +46,7 @@ const ton = sku => so(`select coalesce(sum(qty), 0) from public.stock_moves wher
   const srv = taoMay(); await new Promise(r => srv.listen(PORT, r)); const browser = await chromium.launch();
 
   // p.xen: (ten, pt, than) => câu trả lời thay cho máy chủ (chưa ghi), hoặc Promise để giữ lệnh, hoặc null. p.sau: như vậy nhưng SAU khi máy chủ đã làm xong.
-  async function mo(w) {
+  async function mo(w, U = U0) {
     const ctx = await browser.newContext({ viewport: { width: w, height: w < 600 ? 844 : 900 }, locale: "vi-VN" }), p = await ctx.newPage();
     p.on("close", () => ctx.close().catch(() => null)); p.loi = []; p.on("pageerror", e => p.loi.push(e.message)); p.lan = []; p.xen = p.sau = null; p.bay = p.cho = 0;   // lệnh đang bay, lệnh bài thử đang giữ
     await p.route("https://mock.supabase.co/**", async rt => {
@@ -72,7 +73,7 @@ const ton = sku => so(`select coalesce(sum(qty), 0) from public.stock_moves wher
     p.bam = async s => { await p.locator(s).first().click(); };
     // Lưu tấm đơn. Nút khóa thì thôi (đúng ý mã mới), trả false.
     p.luu = async (s = "#oform-save") => { if (await p.khoa(s)) return false; if (await p.co("[data-gt-review]")) await p.waitForTimeout(900); await p.bam(s); await p.yen(); return true; };   // xem lại giao thẳng: app bỏ cú bấm quá nhanh
-    p.daXem = async () => { for (const s of ["[data-goc-seen]", "[data-adj-seen]", "[data-kh-seen]", "[data-nc-seen]", "[data-bseen]"]) if (await p.co(s)) { await p.bam(s); return true; } return false; };
+    p.daXem = async () => { for (const s of ["[data-goc-seen]", "[data-kh-seen]", "[data-nc-seen]", "[data-bseen]"]) if (await p.co(s)) { await p.bam(s); return true; } return false; };
     p.sach = async ten => { if (process.env.ANH) await p.screenshot({ path: `${process.env.ANH}/${nay.replace(/\W+/g, "_")}${ten.replace(/\s/g, "_")}.png` }); ok(`${ten}: không lỗi trang, không chữ lỗi, không tràn ngang`, !p.loi.length && !XAU.test(await p.chu("#oform-body, #kho-body, #ncc-body, #sheet-body")) && !await p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), [p.loi, (await p.chu("#oform-body, #kho-body, #ncc-body")).match(XAU)]); };
     return p;
   }
@@ -85,7 +86,7 @@ const ton = sku => so(`select coalesce(sum(qty), 0) from public.stock_moves wher
   const vaoKho = async p => { await p.click('.tab[data-screen="kho"]'); await p.waitForSelector("#kho-body [data-kh-list], #kho-body [data-kh-lots]"); await p.yen(); };
   const vaoNcc = async (p, ten) => { await p.click('.tab[data-screen="report"]'); await p.click('#report-tools [data-go="ncc"]'); await p.click(`#ncc-body [data-nc-sel]:has-text("${ten}")`); await p.waitForSelector("[data-nc-debt]"); await p.yen(); };
   const nhac = async p => { await p.waitForSelector("[data-kh-ack], [data-kh-dem]"); if (await p.co("[data-kh-ack]")) await p.$eval("[data-kh-ack]", b => { b.disabled = false; b.click(); }); await p.waitForSelector("[data-kh-dem]"); };   // nhắc đơn chưa bấm giao của các mục khác
-  const coGoc = async (p, a, b) => { const c = await p.chu("[data-goc-moved], [data-kh-moved], [data-nc-moved], [data-bcheck-moved], [data-adj-moved]"); return a.test(c) && b.test(c); };
+  const coGoc = async (p, a, b) => { const c = await p.chu("[data-goc-moved], [data-kh-moved], [data-nc-moved], [data-bcheck-moved]"); return a.test(c) && b.test(c); };
 
   const CA = {
     A1: async p => {
@@ -301,10 +302,11 @@ const ton = sku => so(`select coalesce(sum(qty), 0) from public.stock_moves wher
       await p.click("[data-kh-back]"); await p.click('[data-kh-open="dem"]'); await nhac(p); await p.fill(`[data-kh-dem="${a}"]`, "12"); await p.luu("[data-kh-save]"); ok("Kiểm đếm", await ton(a) === 12, [await ton(a), await p.chu("#kho-body")]);
     },
   };
+  Object.assign(CA, require("./hai_may_dieu_chinh.cjs")({ ok, q, so, ghi, may2, cua, themSp, themNcc, themDon, ton, giu, mot, today, ad, U, LOI, CONG_HONG, uid, mo }));
   for (const w of KHO) for (const [ten, chay] of Object.entries(CA)) {
     if (MUC.length && !MUC.includes(ten)) continue;
     nay = `${ten} [${w}]`; let p;
-    try { p = await mo(w); await chay(p); } catch (e) { ok("chạy hết mục", false, String(e.message).slice(0, 380) + (String(e.stack).match(/hai_may\.cjs:\d+/) || [""])[0]); }
+    try { p = await mo(w); await chay(p, w); } catch (e) { ok("chạy hết mục", false, String(e.message).slice(0, 380) + (String(e.stack).match(/hai_may\.cjs:\d+/) || [""])[0]); }
     if (p) await p.close().catch(() => null);
   }
   await browser.close(); srv.close(); cua.dong();
