@@ -2909,6 +2909,8 @@
   // Dòng hiển thị r tách theo nguồn. Dòng đơn do xưởng giao thẳng vẫn có thể có phần "lấy từ kho" đã ghi thêm: phần đó thuộc nhóm kho.
   // Khách còn giữ bao nhiêu của từng nguồn: máy chủ tính (con), đã trừ hàng khách trả (Codex soát b0efd1b mục 1, 26/12/2026). App chỉ hiện. Phần khách chịu hàng hỏng
   // (có trong sources, không có trong fix) không sửa bớt được, hiện chung với phần xưởng.
+  // Số máy chủ trả là của cả dòng đơn, không tách theo giá. Một dòng đơn, một sản phẩm chỉ có một giá, nên số đó thuộc trọn dòng hiển thị nào còn phần sửa được
+  // (fix) của dòng đơn; dòng hiển thị ở giá cũ có fix = 0 thì phần xưởng, phần kho ở đó là 0 (phiên soát 5b167f7 mục 1, chủ DUYỆT 26/12/2026).
   const fixCon = (x, sku) => (x.con || []).find(y => y.sku === sku) || { xuong: 0, kho: 0 };
   const fixQ3 = x => Math.round(x * 1000) / 1000;
   function fixSources(o, r) {
@@ -2924,11 +2926,33 @@
     Object.keys(r.sources).forEach(id => {
       const x = of1[id], qty = r.sources[id], fix = r.fix[id] || 0;
       if (!x) return put("kho", t("adj.fixPartKho"), id, qty, fix);
-      const c = fixCon(x, r.sku), xg = Number(c.xuong), kho = Number(c.kho);
+      const c = fix ? fixCon(x, r.sku) : { xuong: 0, kho: 0 }, xg = Number(c.xuong), kho = Number(c.kho);
       put(fixNccKey(x), fixNccName(x), id, fixQ3(xg + qty - fix), xg);
       put("kho", t("adj.fixPartKho"), id, kho, kho);
     });
     return groups;
+  }
+  // Chốt trước khi gửi: ở từng dòng đơn, phần xưởng + phần kho phải đúng bằng phần sửa được đang hiện; tổng các nguồn phải đúng bằng số đang hiện.
+  // Lệch (số trên màn đã cũ, hoặc dữ liệu lạ) thì không gửi, mời tải lại.
+  function fixLech(o, r) {
+    const gs = fixSources(o, r);
+    if (!gs) return false;
+    return fixQ3(gs.reduce((x, g) => x + g.qty, 0)) !== fixQ3(r.qty) || of.xuong.rows.some(x => {
+      const fix = r.fix[x.order_line_id] || 0, c = fixCon(x, r.sku);
+      return fix !== 0 && (Number(c.xuong) < 0 || Number(c.kho) < 0 || fixQ3(Number(c.xuong) + Number(c.kho)) !== fixQ3(fix));
+    });
+  }
+  // Tải lại đơn và số từng nơi, mở lại đúng dòng đang sửa, giữ lý do đang gõ.
+  async function fixReload() {
+    const no = of.no, key = of.fixKey, reason = of.reason, oid = of.orderId;
+    of.wait = true; renderOform();
+    const fresh = await reloadAll();
+    if (of.no !== no) return;
+    of.wait = false;
+    const f = fresh && findOrder(oid);
+    if (f) { openOform("adj", f.c, f.o); of.kind = "entry_fix"; of.reason = reason; fixSelect(f.o, key); }
+    else of.error = t("adj.fixReloadFail");
+    renderOform();
   }
   // Từ hai nguồn trở lên thì mỗi nguồn một ô; một nguồn thì một ô như thường.
   const fixGroups = (o, r) => { const gs = fixSources(o, r); return gs && gs.length > 1 ? gs : null; };
@@ -2957,6 +2981,7 @@
     const r = fixRowOf(o), st = fixNccState(), unit = unitText(of.fixSku ? productOf(of.fixSku).unit : "kg");
     if (st === "wait") { if (!of.xuong) loadFixNcc(o); return `<p class="muted small" data-fix-wait>${t("adj.fixNccLoad")}</p>`; }
     if (st === "fail") return `<p class="error" data-fix-fail>${esc(t("adj.fixNccFail", { reason: of.xuong.fail }))} <button type="button" class="link" data-fix-retry>${t("adj.fixNccRetry")}</button></p>`;
+    if (fixLech(o, r)) return `<p class="error" data-fix-lech>${esc(t("adj.fixLech"))} <button type="button" class="link" data-fix-reload>${t("adj.fixReload")}</button></p>`;
     const gs = fixGroups(o, r);
     if (gs) return `<div class="field" data-fix-parts><span>${t("adj.fixQtyNcc", { unit })}</span>${gs.map((g, i) => `<label class="field"><span>${esc(t("adj.fixPart", { name: g.name, qty: nf.format(g.qty), unit: unitText(r.unit) }))}</span>
         <input id="oadj-fixpart-${i}" data-fixpart="${esc(g.key)}" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(fixPartOf(g))}"></label>`).join("")}</div>
@@ -3638,6 +3663,7 @@
     const r = fixRowOf(o), reason = of.reason.trim();
     const q = of.fixQty === "" ? 0 : L.qty3(of.fixQty), p = Math.round(Number(of.fixPrice));
     if (["wait", "fail"].includes(fixNccState())) throw userErr("adj.fixNccWait");
+    if (fixLech(o, r)) throw userErr("adj.fixLech");
     const gs = fixGroups(o, r);
     if (!of.fixSku) throw userErr("adj.fixNeedSku");
     if (!r && fixDirect() && !fixFroms().some(x => x.key === of.fixFrom)) throw userErr("adj.fixNeedFrom");
@@ -3655,7 +3681,7 @@
   // Các bản ghi Sửa ghi sai sẽ gửi (dùng chung cho lưu và xem trước). extra: lý do, trạng thái. Không có thay đổi thì null.
   function entryFixRows(o, extra) {
     const r = fixRowOf(o);
-    if (["wait", "fail"].includes(fixNccState())) return null;
+    if (["wait", "fail"].includes(fixNccState()) || fixLech(o, r)) return null;
     const gs = fixSources(o, r), q = of.fixQty === "" ? 0 : L.qty3(of.fixQty);
     if (!r) return fixNewRows(o, q, extra);
     if (!gs || !gs.length) return fixRowsOf(o, r, q, extra);
@@ -7311,6 +7337,7 @@
       if (e.target.closest("[data-gt-load]")) { directLoad(); return void renderOform(); }
       if (e.target.closest("[data-lot-reread]")) return void lotLoad(lotc.oid);
       if (pick("[data-gt-back]", () => { of.step = "fill"; })) return;
+      if (e.target.closest("[data-fix-reload]")) { readOformInputs(); return void (of.wait || fixReload()); }
       if (pick("[data-fix-retry]", () => { of.xuong = null; })) return;
       if (pick("[data-okind]", b => {
         of.kind = b.dataset.okind;
