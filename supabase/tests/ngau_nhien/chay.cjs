@@ -656,6 +656,8 @@ async function genSeq(pg, seed) {
     (await check(pg, env, base)).forEach(x => found.push(Object.assign({ i: ops.length - 1, s: sig(x) }, x)));
     if (pg.kho) (await pg.kho.kiem(env.id("C"))).forEach(x => found.push(Object.assign({ i: ops.length - 1, s: x.r }, x)));
   }
+  // 27/12/2026 (HH86_NN_TONG=1): cuối chuỗi so tổng nợ, báo cáo kỳ của máy chủ với app, xem tong_doi.cjs. Có kho thì chỉ chạy trên cơ sở dữ liệu có kho.
+  if (pg.tong) (await require("./tong_doi.cjs").so(pg.kho ? pg.kho.k : pg, seed, pg.tong)).forEach(x => found.push(Object.assign({ i: ops.length - 1, s: sig(x) }, x)));
   return { ops, found, errs, bp };
 }
 // Rút gọn: bỏ từng thao tác, chạy lại trên khách mới; còn vỡ đúng quy tắc đó thì giữ bản bỏ.
@@ -682,6 +684,7 @@ async function worker(db, n, seed0, outFile) {
   const kk = [], so = { lech: [], lenh: 0, thang: 0, ma: new Map(), batHet: false, ncc: [null], nccDon: {} };
   if (process.env.HH86_NN_KHO) { const { noi, Kho } = require("./kho_doi.cjs"); kk.push(new PG(db + "_k"), new PG(db + "_k"));
     noi(pg, kk[0], so); noi(pg.pg2, kk[1], so); pg.kho = new Kho(kk[0], so); pg.kho.app = pg; }
+  if (process.env.HH86_NN_TONG) pg.tong = {};
   for (let i = 0; i < n; i++) {
     const seed = seed0 + i, g = await genSeq(pg, seed);
     g.ops.forEach(o => { const k = o.t + "/" + o.role, x = (res.ops[k] = res.ops[k] || [0, 0, {}]); x[0]++;
@@ -694,6 +697,7 @@ async function worker(db, n, seed0, outFile) {
       const S = (res.sigs[x.s] = res.sigs[x.s] || { n: 0, r: x.r, d: x.d, seed, min: null });
       S.n++;
       if (pg.kho && !S.vd) S.vd = g.ops.slice(0, x.i + 1).map(o => o.desc);   // có kho thì không rút gọn, ghi cả chuỗi
+      if (/^R2[2-5]/.test(x.r)) { S.vd = S.vd || [x.d]; continue; }   // so ở cuối chuỗi trên mọi khách: không rút gọn được theo một khách
       if (!pg.kho && !S.min && (S.tries || 0) < 2) {
         S.tries = (S.tries || 0) + 1;
         const m = await shrink(pg, g.ops.slice(0, x.i + 1), x.s, g.bp);
@@ -703,6 +707,7 @@ async function worker(db, n, seed0, outFile) {
     if ((i + 1) % 25 === 0) fs.writeFileSync(outFile, JSON.stringify(res));
   }
   if (pg.kho) res.kho = Object.assign({ "câu trả lời đã so": so.lenh, "giao thẳng": so.thang }, pg.kho.dem);
+  if (pg.tong) res.tong = pg.tong;
   fs.writeFileSync(outFile, JSON.stringify(res));
   kk.forEach(x => x.end()); pg.pg2.end(); pg.end();
 }
@@ -721,6 +726,7 @@ if (process.argv[2] === "worker") {
     const all = { seqs: 0, steps: 0, rejected: 0, sigs: {}, errs: {}, ops: {} };
     files.forEach(f => { if (!fs.existsSync(f)) return; const r = JSON.parse(fs.readFileSync(f, "utf8"));
       if (r.kho) { all.kho = all.kho || {}; Object.entries(r.kho).forEach(([k, x]) => { all.kho[k] = (all.kho[k] || 0) + x; }); }
+      if (r.tong) { all.tong = all.tong || {}; Object.entries(r.tong).forEach(([k, x]) => { all.tong[k] = k === "lam_tron_max" ? Math.max(all.tong[k] || 0, x) : (all.tong[k] || 0) + x; }); }
       all.seqs += r.seqs; all.steps += r.steps; all.rejected += r.rejected;
       Object.entries(r.sigs).forEach(([k, s]) => { const A = all.sigs[k]; if (!A) all.sigs[k] = s; else { A.n += s.n; if (!A.min || (s.min && s.min.ops.length < A.min.ops.length)) A.min = s.min || A.min; } });
       Object.entries(r.ops || {}).forEach(([k, x]) => { const A = (all.ops[k] = all.ops[k] || [0, 0, {}]); A[0] += x[0]; A[1] += x[1];
@@ -739,6 +745,8 @@ if (process.argv[2] === "worker") {
         "đơn giao trước khi bật kho, khách trả hàng": cham("CHẠM đơn giao trước khi bật kho") };
       console.log("  Số lần chạm (Antigravity): " + Object.entries(moi).map(([k, n]) => `${k} ${n}`).join("; "));
       if (all.seqs >= 100 && !(a && b && c && d && g && Object.values(moi).every(Boolean))) { console.log("KHÔNG ĐẠT: có chỗ không chuỗi nào chạm tới, kết quả không chứng minh được gì cho chỗ đó"); process.exitCode = 4; } }
+    if (all.tong) { console.log("  Tổng máy chủ so với app: " + JSON.stringify(all.tong));
+      Object.entries(all.sigs).filter(([k]) => /^R2[2-5]/.test(k)).forEach(([k, s]) => console.log(`    ví dụ ${k}: hạt ${s.seed}: ${String(s.d).slice(0, 700)}`)); }
     if (all.kho) Object.entries(all.sigs).forEach(([k, s]) => console.log(`    ví dụ ${k}: hạt ${s.seed}: ${String(s.d).slice(0, 700)}`));
     Object.entries(all.sigs).forEach(([k, s]) => console.log(`- [${s.n} chuỗi] ${k}${s.min ? ` (tối thiểu ${s.min.ops.length} bước)` : " (chưa rút gọn được)"}`));
     Object.entries(all.errs).forEach(([k, e]) => console.log(`- LỖI LẠ [${e.n}] ${k} · ví dụ: ${e.op}`));
