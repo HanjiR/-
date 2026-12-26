@@ -2891,3 +2891,11 @@ Câu chữ ở `app/messages/vi.js` 1157–1166. Không đổi công thức ti�
 **Còn hở, rất hẹp:** nơi lấy hàng của một dòng đổi (kg và tiền không đổi) đúng trong khoảnh khắc giữa lần kiểm cuối của app và lệnh ghi thì máy chủ chưa thấy, vì số gốc máy chủ so chỉ có kg và tiền. **Hỏi chủ:** có cho máy chủ so thêm nơi lấy hàng không (đụng bảng và hàm máy chủ)? Mọi trường hợp kg hoặc tiền đổi thì máy chủ đã chặn.
 
 **Việc để làm sau:** 4 máy dồn lệnh liên tục vào cùng một đơn thì khoảng 5 trên 3.681 lần bị cơ sở dữ liệu từ chối vì khóa chéo (deadlock); lần đó không ghi gì, số vẫn khớp, bấm lại là được. Chưa sửa.
+
+**Kết quả ở mã app cuối `ba49da4`** (các commit sau chỉ sửa bài thử và docs):
+
+- 106 bộ thử đạt hết, 11.513 mục, thêm 35 tệp thử SQL không lỗi. Kho 258/258, NCC 509/509, Hai máy 475/475 (38 mục, 390 và 1440). App máy tính và điện thoại, PostgreSQL 16 và 17.
+- Ngẫu nhiên 1.008 chuỗi, 13.469 bước (có kho và không kho chạy song song): 0 lần vỡ quy tắc, 0 lỗi lạ.
+- Ngẫu nhiên hai máy trên app thật (mới): lượt cuối 90 chuỗi, 192 lệnh được nhận, 183 lần bị giữ lại, 0 lệnh gửi khi người dùng chưa xem số mới. Mã cũ `f484b34`: 12 chuỗi có 16 lệnh sai.
+- **Phải nói rõ:** lượt lớn lần đầu có 4 bộ web và cả 4 lượt ngẫu nhiên báo trượt, không cái nào do app: hai bộ bị trùng cổng; `ghi_mot_lan` gặp câu hỏi mới "lần trả khác" nên phải thêm bước trả lời; bài hai máy đọc màn quá sớm khi máy chạy chậm và quá giờ cho phép; bộ ngẫu nhiên rút hàm theo tên cũ trong `app.js`. Đã sửa bài thử rồi chạy lại các bộ đó, không chạy lại cả lượt.
+- **Chưa chạy:** 3 bộ qua PostgREST (máy thử không có chương trình này), nên khi lên bản thử phải bấm tay một lượt.
