@@ -164,6 +164,7 @@ a { color: var(--brand); }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; }
 .stack { display: grid; gap: 8px; }
+[data-goc-moved], [data-nc-moved], [data-kh-moved], [data-bcheck-moved], [data-adj-moved] { margin-bottom: 8px; }
 .add-customer { margin: 10px 0; color: var(--brand); }
 .warning { background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn-ink); border-radius: 10px; padding: 10px 12px; font-size: 14px; margin: 8px 0; }
 .warning ul { margin: 8px 0; padding: 0; }

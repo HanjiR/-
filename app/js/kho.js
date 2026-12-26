@@ -340,6 +340,7 @@ window.HH86Kho = function (a) {
     if (good) k.notice = msg; else k.error = msg;
     if (!here()) { k.carry = true; if (news) a.tellLate(null, msg, t("kho.title"), w); }
     await load(status === "failed" ? "" : status);
+    if (status === "failed" && here()) a.toMoved("#kho-body [data-kh-moved]");
   }
   async function close() {
     a.pendClear(); k.form = null; k.error = ""; k.notice = ""; k.warn = false;

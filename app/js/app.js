@@ -2722,6 +2722,8 @@
   const editLine = l => ({ id: l.id, sku: l.sku, qty: l.qty, price: l.price, source: "keep", removed: false, orig: { qty: l.qty, price: l.price } });
   const costCell = l => { const v = l.cost ? String(l.cost.cost) : ""; return { cost: v, note: "", orig: v }; };
   const shipCostText = o => o.shippingCost === null ? "" : String(o.shippingCost);
+  // Vừa bị từ chối vì số đã đổi: khối "trước … nay …" có thể nằm khuất dưới mép màn, cuộn vừa đủ cho thấy.
+  function toMoved(sel) { const e = document.querySelector(sel); if (e) e.scrollIntoView({ block: "nearest" }); }
   function gocHtml() {
     const rows = gocMoved(); if (!rows.length) return "";
     return `<div data-goc-moved role="alert"><p class="error small">${t("goc.head")}</p><ul class="small">${rows.map(x => `<li>${esc(t("goc.row", x))}</li>`).join("")}</ul>
@@ -2749,8 +2751,8 @@
     const f = fresh && findOrder(of.orderId);
     if (f) gocSync(f.o);
     of.error = !fresh ? chua : gocMoved().length ? "" : t("adj.dataChanged");
-    if (of.mode === "direct") { of.step = "fill"; if (fresh) return directLoad(); }   // sản phẩm vừa bật kho ở máy khác: phải đọc lại
-    keepFocus(renderOform);
+    if (of.mode === "direct") { of.step = "fill"; if (fresh) return directLoad().then(() => toMoved("#oform-body [data-goc-moved]")); }   // sản phẩm vừa bật kho ở máy khác: phải đọc lại
+    keepFocus(renderOform); toMoved("#oform-body [data-goc-moved]");
   }
   function openOform(mode, c, o, from) {
     // Còn lần ghi chưa rõ của đơn này (hủy giao, trả hàng, chi phí đơn): hiện lại ô đã khóa với đúng nội dung đã gửi, không mở ô mới.
@@ -7212,6 +7214,7 @@
       if (soft) nc.notice = msg; else nc.error = msg;
       if (!here) { nc.carry = true; if (news) tellLate(null, msg, ctx.name, w); }
       await loadNcc(status === "failed" ? "" : status);
+      if (status === "failed" && state.screen === "ncc") toMoved("#ncc-body [data-nc-moved]");
     },
     async close() {
       pendClear("ncc"); nc.form = null; nc.error = ""; nc.notice = "";
@@ -7255,7 +7258,7 @@
   const canStock = () => !!me && ["owner", "accountant", "sales"].includes(me.role);
   const kho = window.HH86Kho && window.HH86Kho({ $, t, esc, money, fmtDate, tsText, who: mxWho, unit: unitText, product: productOf, ready: () => !!D, today: () => D.today, screen: () => state.screen, show,
     owner: isOwner, canCost: canSeeCost, canStock, must, rpcAll, rpc: (fn, x) => sb.rpc(fn, x), incomplete: n => new Incomplete(n), StaleSession, reason, errCodeOf, keepFocus, moneyField, moneyStop, newId: newReqId, clockText,
-    pend: () => pend.kho, pendClear: () => pendClear("kho"), pendSend, sent, ended, tellLate });
+    pend: () => pend.kho, pendClear: () => pendClear("kho"), pendSend, sent, ended, tellLate, toMoved });
   if (kho) PEND.kho = { run: kho.run, close: kho.close };
 
   const hs = { from: null, to: null, table: "", actor: "", rows: null, loading: false, error: "", open: null };

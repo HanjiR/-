@@ -290,7 +290,7 @@ Object.assign(window.HH86_MESSAGES, {
   "error.HH86_STOCK_UNIT": "Hai sản phẩm phải cùng đơn vị.",
   "error.HH86_STOCK_NOT_ENOUGH": "Không chuyển quá số đang có.",
   "error.HH86_STOCK_COST_CHANGED": "Giá lô này vừa được sửa từ máy khác. App chưa ghi gì.",
-  "error.HH86_STOCK_CHANGED": "Kho vừa có người ghi thêm. Xem số mới, kiểm lại rồi bấm Lưu lần nữa.",
+  "error.HH86_STOCK_CHANGED": "Kho vừa có người ghi thêm. App chưa ghi gì.",
   "error.HH86_STOCK_OP": "Không tìm thấy lần ghi này.",
   "error.HH86_STOCK_FROM_ORDER": "Dòng này do đơn sinh ra, muốn đổi thì sửa ở đơn.",
   "error.HH86_STOCK_DIRECT_DELIVERED": "Đơn này vẫn ghi Đã giao nên không bỏ được lần xưởng giao thẳng: xưởng đã giao thì vẫn nợ xưởng. Xưởng chưa giao thật thì đưa đơn về chưa giao, hoặc hủy đơn, rồi bỏ lần này.",
