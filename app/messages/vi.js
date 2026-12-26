@@ -1148,6 +1148,8 @@ window.HH86_MESSAGES = {
   "adj.fixLech": "Số từng nơi giao hàng không khớp số đang ghi của dòng này nên app không gửi, để khỏi ghi sai nợ. Tải lại rồi xem lại; vẫn báo thế này thì báo lại kèm số đơn.",
   "adj.fixReload": "Tải lại",
   "adj.fixReloadFail": "Chưa tải lại được số mới. Kiểm tra mạng rồi bấm Tải lại.",
+  "adj.fixGone": "Dòng đang sửa không còn như trước: đã hết, đổi hàng, đổi giá, gộp hoặc tách. App chưa ghi gì. Xem lại đơn theo số mới rồi tự chọn dòng cần sửa.",
+  "adj.fixPick": "Chọn dòng cần sửa",
   "adj.fixFrom": "Hàng này lấy từ đâu",
   "adj.fixFromPick": "— Chọn nơi lấy hàng —",
   "adj.fixFromKho": "Từ kho",

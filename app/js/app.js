@@ -2715,10 +2715,12 @@
       else tell(snap.ctx.cid, t("pend.checkSheet"), { name, own: at, w: lan });
     },
   };
+  // Ô chưa được lưu: đang gửi, đang tải lại, đã khóa, hoặc Sửa ghi sai mà chưa chọn dòng.
+  const oformHeld = o => of.busy || of.wait || of.locked || (of.mode === "adj" && !!o && fixGone(o));
   function oformOrder() { const f = findOrder(of.orderId); return f ? f.o : null; }
   function oformFoot(saveKey) {
     return `${of.error ? `<p class="error small" role="alert">${esc(of.error)}</p>` : ""}
-      <div class="stack"><button type="submit" class="primary big" id="oform-save"${of.busy || of.wait || of.locked ? " disabled" : ""}>${t(of.busy ? "oform.saving" : saveKey)}</button>
+      <div class="stack"><button type="submit" class="primary big" id="oform-save"${oformHeld(oformOrder()) ? " disabled" : ""}>${t(of.busy ? "oform.saving" : saveKey)}</button>
       <button type="button" class="secondary" data-oclose>${t("oform.close")}</button></div>`;
   }
   function renderOform() {
@@ -2889,11 +2891,16 @@
   // Tiền hàng thay đổi (chưa tính thu thêm), để người dùng xem trước. Máy chủ tính lại.
   // Sửa ghi sai (06/12/2026): các dòng "số đang ghi" của đơn (đã gồm điều chỉnh đã duyệt) để chọn sửa.
   const fixRows = o => L.effectiveLines(o, sku => productOf(sku).unit).rows.filter(r => r.qty > 0);
+  // Dòng đang sửa không còn trong đơn: không phải dòng nào, cũng không phải "Thêm sản phẩm quên ghi". Khóa Lưu tới khi người dùng tự chọn dòng.
+  const fixGone = o => of.kind === "entry_fix" && of.fixKey !== "new" && !fixRowOf(o);
+  // Nhận dạng một dòng: đúng sản phẩm, đúng giá, gộp từ đúng những dòng đơn đó. Khác một thứ là dòng khác (đổi hàng, đổi giá, gộp, tách), dù trùng khóa.
+  const fixSame = r => JSON.stringify([r.key, r.sku, r.price, Object.keys(r.sources).filter(id => r.sources[id] > 0).sort()]);
   const fixRowOf = o => of.fixKey === "new" ? null : fixRows(o).find(r => r.key === of.fixKey) || null;
+  // key: "" mở lần đầu, chọn sẵn dòng đầu; "new" thêm sản phẩm quên ghi; "none" chưa chọn dòng nào.
   function fixSelect(o, key) {
     moneyHold(of.tok, "oadj-fixprice", "");   // đổi dòng: đơn giá điền lại theo dòng mới
-    const r = key === "new" ? null : fixRows(o).find(x => x.key === key) || fixRows(o)[0] || null;
-    of.fixKey = key === "new" ? "new" : r ? r.key : "new"; of.fixParts = null; of.fixFrom = "";
+    const r = (key ? fixRows(o).find(x => x.key === key) : fixRows(o)[0]) || null;
+    of.fixKey = r ? r.key : key && key !== "new" ? "none" : "new"; of.fixRef = r ? fixSame(r) : ""; of.fixParts = null; of.fixFrom = "";
     if (r) Object.assign(of, { fixSku: r.sku, fixQty: String(r.qty), fixPrice: String(r.price) });
     else Object.assign(of, { fixSku: "", fixQty: "", fixPrice: "" });
   }
@@ -2942,15 +2949,20 @@
       return fix !== 0 && (Number(c.xuong) < 0 || Number(c.kho) < 0 || fixQ3(Number(c.xuong) + Number(c.kho)) !== fixQ3(fix));
     });
   }
-  // Tải lại đơn và số từng nơi, mở lại đúng dòng đang sửa, giữ lý do đang gõ.
+  function fixKeep(o, key, ref, reason) {
+    const r = fixRows(o).find(x => x.key === key), still = key === "new" || (!!r && fixSame(r) === ref);
+    fixSelect(o, still ? key : "none"); of.reason = still ? reason : "";
+  }
+  // Tải lại đơn và số từng nơi. Dòng đang sửa vẫn là dòng đó (chỉ đổi số) thì ở lại, giữ lý do đang gõ. Không còn đúng dòng đó thì KHÔNG chọn thay
+  // (Codex 0829a27 lỗi 1, 26/12/2026): bỏ số, giá, nguồn, lý do của dòng cũ, chờ người dùng tự chọn.
   async function fixReload() {
-    const no = of.no, key = of.fixKey, reason = of.reason, oid = of.orderId;
+    const no = of.no, key = of.fixKey, ref = of.fixRef, reason = of.reason, oid = of.orderId;
     of.wait = true; renderOform();
     const fresh = await reloadAll();
     if (of.no !== no) return;
     of.wait = false;
     const f = fresh && findOrder(oid);
-    if (f) { openOform("adj", f.c, f.o); of.kind = "entry_fix"; of.reason = reason; fixSelect(f.o, key); }
+    if (f) { openOform("adj", f.c, f.o); of.kind = "entry_fix"; fixKeep(f.o, key, ref, reason); }
     else of.error = t("adj.fixReloadFail");
     renderOform();
   }
@@ -2993,14 +3005,14 @@
       ${of.fixKey === "new" ? "" : `<p class="muted small">${t("adj.fixQtyHint")}</p>`}`;
   }
   function fixFormHtml(o) {
-    const rows = fixRows(o);
-    return `<label class="field"><span>${t("adj.fixLine")}</span><select id="oadj-fixline">${rows.map(r =>
+    const rows = fixRows(o), gone = fixGone(o);
+    return `<label class="field"><span>${t("adj.fixLine")}</span><select id="oadj-fixline">${gone ? `<option value="none" selected>${t("adj.fixPick")}</option>` : ""}${rows.map(r =>
         `<option value="${esc(r.key)}"${of.fixKey === r.key ? " selected" : ""}>${esc(productOf(r.sku).name)} · ${nf.format(r.qty)} ${unitText(r.unit)} × ${money(r.price)}</option>`).join("")}
         <option value="new"${of.fixKey === "new" ? " selected" : ""}>${t("adj.fixNew")}</option></select></label>
-      <label class="field"><span>${t("adj.fixSku")}</span><select id="oadj-fixsku"><option value="">${t("oedit.pickProduct")}</option>${D.products
+      ${gone ? `<p class="error" data-fix-gone>${esc(t("adj.fixGone"))}</p>` : `<label class="field"><span>${t("adj.fixSku")}</span><select id="oadj-fixsku"><option value="">${t("oedit.pickProduct")}</option>${D.products
         .map(p => `<option value="${esc(p.sku)}"${of.fixSku === p.sku ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
       ${fixQtyHtml(o)}
-      <label class="field"><span>${t("adj.fixPrice")}</span><input id="oadj-fixprice" type="number" inputmode="numeric" min="0" step="1000" value="${esc(of.fixPrice)}"></label>`;
+      <label class="field"><span>${t("adj.fixPrice")}</span><input id="oadj-fixprice" type="number" inputmode="numeric" min="0" step="1000" value="${esc(of.fixPrice)}"></label>`}`;
   }
   // Codex cb1b061 (16/12/2026): các bản ghi sẽ gửi tạo ra dòng có hai mức giá thì báo ngay (máy chủ cũng chặn khi gửi và khi duyệt).
   function adjOnePriceBad(o, line) {
@@ -3102,7 +3114,7 @@
   }
   async function submitOform(e) {
     e.preventDefault();
-    if (of.busy || of.wait || of.locked || pendOf(of.pendKey)) return;
+    if (oformHeld(oformOrder()) || pendOf(of.pendKey)) return;
     if (moneyStop($("oform-body"))) return;
     readOformInputs();
     const o = oformOrder(), c = findCustomer(of.customerId);
@@ -3660,6 +3672,7 @@
 
   // Sửa ghi sai: "bỏ số cũ" (số lượng âm, đúng sản phẩm và đơn giá đang ghi) và "thêm số đúng". Chỉ đổi số lượng thì một dòng.
   async function saveEntryFix(o, w) {
+    if (fixGone(o)) throw userErr("adj.fixGone");
     const r = fixRowOf(o), reason = of.reason.trim();
     const q = of.fixQty === "" ? 0 : L.qty3(of.fixQty), p = Math.round(Number(of.fixPrice));
     if (["wait", "fail"].includes(fixNccState())) throw userErr("adj.fixNccWait");
