@@ -1162,6 +1162,8 @@ window.HH86_MESSAGES = {
   "adj.nowNone": "hết hàng",
   "adj.nowGoods": "tiền hàng {amount}",
   "adj.nowPend": "chờ duyệt {qty} {unit} ({amount})",
+  "adj.fixSrcGone": "Nơi đã chọn ({name}) không còn giao hàng nào của đơn này. App chưa ghi gì. Chọn lại nơi lấy hàng.",
+  "adj.fixSrcNone": "Nơi đã chọn ({name}) không còn, đơn này nay không có hàng xưởng giao thẳng nên hàng thêm sẽ tính từ kho. App chưa ghi gì. Đúng thì bấm Đã xem số mới, không thì bấm Đóng.",
   "adj.fixFrom": "Hàng này lấy từ đâu",
   "adj.fixFromPick": "— Chọn nơi lấy hàng —",
   "adj.fixFromKho": "Từ kho",

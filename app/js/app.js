@@ -2629,7 +2629,7 @@
     if (mode === "shipcost") Object.assign(of, { shipCost: o.shippingCost === null ? "" : String(o.shippingCost) });
     if (mode === "redate") Object.assign(of, { date: o.deliveryOn || D.today, reason: o.deliveryDateReason || "" });
     if (mode === "adj") { Object.assign(of, { lineId: o.lines.length ? o.lines[0].id : "", kind: "short", qty: "", toSku: "", toPrice: "", dir: "down", amount: "", reason: "",
-      fixKey: "", fixSku: "", fixQty: "", fixPrice: "", fixParts: null, fixFrom: "", xuong: null, reqId: crypto.randomUUID(),
+      fixKey: "", fixSku: "", fixQty: "", fixPrice: "", fixParts: null, fixFrom: "", fixTouch: {}, fixWas: null, fixMoved: null, fixParted: null, fixBefore: null, fixSrcNote: "", xuong: null, reqId: crypto.randomUUID(),
       base: adjBase(o), seen: linesNow(o), moved: {} }); initReasonShip(""); }
     if (mode === "cost") Object.assign(of, { from: from || "sheet",
       costs: Object.fromEntries(o.lines.map(l => [l.id, { cost: l.cost ? String(l.cost.cost) : "", note: "" }])),
@@ -2729,8 +2729,8 @@
   // Dòng đang điều chỉnh đã bị máy khác sửa trong lúc tấm mở (Codex b9bfc52 lỗi 1, 27/12/2026). Tải lại đưa số gốc mới vào of.base nên máy chủ không chặn
   // được nữa: người dùng phải xem số mới (nút Đã xem) rồi mới ghi, không thì bớt lần hai đúng phần máy khác đã bớt. of.seen: số người dùng đã xem của từng dòng.
   const adjLine = o => o.lines.find(l => l.id === of.lineId) || o.lines[0];
-  const adjMoved = o => of.kind === "entry_fix" ? null : of.moved[(adjLine(o) || {}).id] || null;
-  const movedHtml = x => !x ? "" : `<div data-adj-moved><p class="${x.hold ? "error" : "muted small"}" role="${x.hold ? "alert" : "status"}">${esc(t(x.hold ? "adj.moved" : "adj.movedOk", x))}</p>
+  const adjMoved = o => of.kind === "entry_fix" ? of.fixMoved : of.moved[(adjLine(o) || {}).id] || null;
+  const movedHtml = x => !x ? "" : `<div data-adj-moved><p class="${x.hold ? "error" : "muted small"}" role="${x.hold ? "alert" : "status"}">${esc(x.src || t(x.hold ? "adj.moved" : "adj.movedOk", x))}</p>
       ${x.hold ? `<button type="button" class="secondary" data-adj-seen>${t("adj.movedSeen")}</button>` : ""}</div>`;
   // Ô chưa được lưu: đang gửi, đang tải lại, đã khóa, tải lại chưa được (số trên màn là số cũ: of.stale), Sửa ghi sai mà chưa chọn dòng, hoặc dòng đã bị
   // máy khác sửa mà chưa xem số mới.
@@ -2928,6 +2928,52 @@
     of.fixKey = r ? r.key : key && key !== "new" ? "none" : "new"; of.fixRef = r ? fixSame(r) : ""; of.fixParts = null; of.fixFrom = "";
     if (r) Object.assign(of, { fixSku: r.sku, fixQty: String(r.qty), fixPrice: String(r.price) });
     else Object.assign(of, { fixSku: "", fixQty: "", fixPrice: "" });
+    Object.assign(of, { fixTouch: {}, fixWas: fixNow(o, r), fixMoved: null, fixParted: null, fixBefore: null, fixSrcNote: "" });
+  }
+  // Giữ thứ đang gõ khi tải lại (Codex b9bfc52 lỗi 2, 27/12/2026). of.fixTouch: ô nào người dùng đã nhập ở dòng này (kể cả xóa trống); ô chưa nhập thì lấy số mới.
+  // of.fixWas: số của dòng lúc chọn. "Thêm sản phẩm quên ghi" thì là số đang ghi của đúng sản phẩm, giá đang thêm: máy khác vừa thêm y như vậy thì phải xem lại.
+  const fixTouched = el => {
+    const k = { "oadj-fixqty": "qty", "oadj-fixprice": "price", "oadj-fixsku": "sku", "oadj-fixfrom": "from" }[el.id] || (el.dataset.fixpart !== undefined ? "part:" + el.dataset.fixpart : "");
+    if (k && of.fixTouch) { of.fixTouch[k] = true; if (k === "sku") of.fixTouch.price = true; }   // đổi sản phẩm thì giá điền theo sản phẩm đó
+  };
+  const fixNow = (o, r) => r ? { text: t("adj.nowPart", { qty: nf.format(r.qty), unit: unitText(r.unit), price: money(r.price) }), src: JSON.stringify(Object.entries(r.sources).filter(([, x]) => x > 0).sort()) }
+    : { rows: Object.fromEntries(fixRows(o).map(x => [x.sku + "|" + x.price, x.qty])) };
+  // Sau khi tải lại, dòng vẫn là dòng đó: r là số mới (trống: thêm sản phẩm quên ghi).
+  function fixRefill(o, r) {
+    const typed = Object.keys(of.fixTouch), was = of.fixWas, now = fixNow(o, r);
+    if (r) {
+      if (!of.fixTouch.qty) of.fixQty = String(r.qty);
+      if (now.src !== was.src) of.fixMoved = { was: was.text, now: now.text, hold: typed.length > 0 };
+    } else {
+      const k = of.fixSku + "|" + Math.round(Number(of.fixPrice)), pr = productOf(of.fixSku), say = q => q ? t("adj.nowPart", { qty: nf.format(q), unit: unitText(pr.unit), price: money(Math.round(Number(of.fixPrice))) }) : t("adj.nowNone");
+      if (of.fixSku && of.fixPrice !== "" && was.rows[k] !== now.rows[k]) of.fixMoved = { was: say(was.rows[k]), now: say(now.rows[k]), hold: true };
+    }
+    of.fixWas = now;
+  }
+  // Số từng nơi về rồi mới biết nơi đã chọn, ô từng nơi đã gõ còn dùng được không. Không còn thì bỏ, báo rõ, không đổi ngầm sang nơi khác.
+  function fixSettle(o) {
+    const b = of.fixBefore; if (!b || fixNccState() !== "ready") return;
+    of.fixBefore = null;
+    const r = fixRowOf(o), old = b.parted;
+    const lost = (name, hold) => { of.fixSrcNote = t(hold ? "adj.fixSrcNone" : "adj.fixSrcGone", { name }); if (hold) of.fixMoved = { was: b.text, now: b.text, hold: true, src: of.fixSrcNote }; };
+    if (!r) {
+      if (of.fixKey !== "new" || !of.fixFrom || (fixDirect() ? fixFroms().some(x => x.key === of.fixFrom) : of.fixFrom === "kho")) return;
+      lost(b.from, !fixDirect()); of.fixFrom = ""; delete of.fixTouch.from;
+      return;
+    }
+    if (fixLech(o, r)) { of.fixBefore = b; return; }
+    const gs = fixGroups(o, r), parts = Object.keys(of.fixTouch).filter(k => k.startsWith("part:")).map(k => k.slice(5));
+    const same = !!gs === !!old && (!gs || JSON.stringify(gs.map(g => [g.key, g.qty])) === JSON.stringify(old.map(g => [g.key, g.qty])));
+    if (gs) {
+      of.fixParts = Object.fromEntries(parts.filter(k => gs.some(g => g.key === k)).map(k => [k, (of.fixParts || {})[k]]));
+      const ds = gs.map(fixPartOf);
+      of.fixQty = ds.every(x => x !== "" && Number(x) >= 0) ? String(L.qty3(ds.reduce((x, y) => x + Number(y), 0))) : "";
+    } else { of.fixParts = null; if (parts.length) { of.fixQty = String(r.qty); delete of.fixTouch.qty; } }
+    parts.filter(k => !gs || !gs.some(g => g.key === k)).forEach(k => delete of.fixTouch["part:" + k]);
+    if (same || !(parts.length || (gs && of.fixTouch.qty))) return;
+    if (gs) delete of.fixTouch.qty;
+    const say = xs => xs ? xs.map(g => `${g.name} ${nf.format(g.qty)} ${unitText(r.unit)}`).join(", ") : b.text;
+    of.fixMoved = { was: say(old), now: gs ? say(gs) : fixNow(o, r).text, hold: true };
   }
   // Hàng lấy từ đâu (chủ DUYỆT 23/12 và 25/12/2026): đơn có hàng xưởng giao thẳng thì mỗi phần sửa đều nói rõ là hàng kho hay hàng xưởng nào.
   // Chủ, kế toán: hỏi máy chủ dòng nào của đơn do xưởng giao. Bán hàng không được xem xưởng nên không hỏi; phần phải nói nguồn thì máy chủ từ chối.
@@ -2975,7 +3021,7 @@
     });
   }
   // Tải lại đơn và số từng nơi, ngay trong tấm đang mở: mọi thứ gõ, chọn trong lúc chờ (lý do, dòng, loại) là của lúc phản hồi về, không phải lúc bấm
-  // (lỗi 3). Dòng đang sửa vẫn là dòng đó (chỉ đổi số) thì ở lại, giữ lý do đang gõ. Không còn đúng dòng đó thì KHÔNG chọn thay
+  // (lỗi 3). Dòng đang sửa vẫn là dòng đó (chỉ đổi số) thì ở lại, giữ mọi ô đang gõ (fixRefill). Không còn đúng dòng đó thì KHÔNG chọn thay
   // (Codex 0829a27 lỗi 1, 26/12/2026): bỏ số, giá, nguồn, lý do của dòng cũ, chờ người dùng tự chọn.
   async function fixReload() {
     const no = of.no, oid = of.orderId, old = { no: (oformOrder() || {}).no, name: nameOf(of.customerId) };
@@ -2988,13 +3034,18 @@
     if (fresh && !(f && canAdj(f.o))) of.over = Object.assign(old, { msg: t(!f ? "adj.goneLost" : f.o.status === "cancelled" ? "adj.goneCancelled" : "adj.goneUndone") });
     else if (f) {
       const o = f.o, line = o.lines.find(l => l.id === of.lineId), r = fixRows(o).find(x => x.key === of.fixKey);
+      const cho = of.fixFrom && fixNccState() === "ready" ? fixFroms().find(x => x.key === of.fixFrom) : null;
       Object.assign(of, { stale: false, error: "", xuong: null, no: of.no + 1, reqId: newReqId(), base: adjBase(o) });
       const now = linesNow(o);
       of.moved = Object.fromEntries(o.lines.filter(l => of.seen[l.id] !== undefined && of.seen[l.id] !== now[l.id]).map(l => [l.id, { was: of.seen[l.id], now: now[l.id], hold: true }]));
       of.seen = Object.assign(now, of.seen);
       if (!line) Object.assign(of, { lineId: o.lines.length ? o.lines[0].id : "", qty: "", toSku: "", toPrice: "", amount: "" });
       const keep = of.fixKey === "new" || (!!r && fixSame(r) === of.fixRef);
-      fixSelect(o, keep ? of.fixKey : "none");
+      if (!keep) fixSelect(o, "none");
+      else {
+        of.fixBefore = Object.assign({ parted: of.fixParted, text: of.fixWas.text || "", from: "" }, of.fixBefore, cho ? { from: cho.name } : null);
+        fixRefill(o, r);
+      }
       if (!keep && of.kind === "entry_fix") of.reason = "";
       if (!line && of.kind !== "entry_fix") of.error = t("adj.fixGone");
     } else of.stale = true;
@@ -3020,7 +3071,7 @@
     of.xuong = { wait: true };
     must(sb.rpc("hh86_kho_dong_xuong", { p_order: o.id })).then(rows => ({ rows: rows || [] }), er => ({ fail: reason(er), stale: er instanceof StaleSession })).then(x => {
       if (x.stale || !mine()) return;
-      readOformInputs(); of.xuong = x; keepFocus(renderOform);
+      readOformInputs(); of.xuong = x; fixSettle(o); keepFocus(renderOform);
     });
   }
   function fixQtyHtml(o) {
@@ -3029,11 +3080,12 @@
     if (st === "fail") return `<p class="error" data-fix-fail>${esc(t("adj.fixNccFail", { reason: of.xuong.fail }))} <button type="button" class="link" data-fix-retry>${t("adj.fixNccRetry")}</button></p>`;
     if (fixLech(o, r)) return `<p class="error" data-fix-lech>${esc(t("adj.fixLech"))} <button type="button" class="link" data-fix-reload>${t("adj.fixReload")}</button></p>`;
     const gs = fixGroups(o, r);
+    of.fixParted = gs && gs.map(g => ({ key: g.key, name: g.name, qty: g.qty }));
     if (gs) return `<div class="field" data-fix-parts><span>${t("adj.fixQtyNcc", { unit })}</span>${gs.map((g, i) => `<label class="field"><span>${esc(t("adj.fixPart", { name: g.name, qty: nf.format(g.qty), unit: unitText(r.unit) }))}</span>
         <input id="oadj-fixpart-${i}" data-fixpart="${esc(g.key)}" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(fixPartOf(g))}"></label>`).join("")}</div>
       <p class="muted small">${t("adj.fixNccHint")}</p>`;
     const hoi = !r && fixDirect() ? `<label class="field"><span>${t("adj.fixFrom")}</span><select id="oadj-fixfrom"><option value="">${t("adj.fixFromPick")}</option>${fixFroms()
-        .map(x => `<option value="${esc(x.key)}"${of.fixFrom === x.key ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label><p class="muted small">${t("adj.fixFromHint")}</p>` : "";
+        .map(x => `<option value="${esc(x.key)}"${of.fixFrom === x.key ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>${of.fixSrcNote && !of.fixFrom ? `<p class="error small" role="alert" data-fix-src>${esc(of.fixSrcNote)}</p>` : ""}<p class="muted small">${t("adj.fixFromHint")}</p>` : "";
     return `${hoi}<label class="field"><span>${t("adj.fixQty")} (${unit})</span>
         <input id="oadj-fixqty" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(of.fixQty)}"></label>
       ${of.fixKey === "new" ? "" : `<p class="muted small">${t("adj.fixQtyHint")}</p>`}`;
@@ -7385,7 +7437,7 @@
       if (e.target.closest("[data-lot-reread]")) return void lotLoad(lotc.oid);
       if (pick("[data-gt-back]", () => { of.step = "fill"; })) return;
       if (e.target.closest("[data-fix-reload]")) { readOformInputs(); return void (of.wait || fixReload()); }
-      if (pick("[data-adj-seen]", () => { const o = oformOrder(), x = o && adjMoved(o); if (x) { x.hold = false; of.seen[adjLine(o).id] = x.now; } })) return;
+      if (pick("[data-adj-seen]", () => { const o = oformOrder(), x = o && adjMoved(o); if (x) { x.hold = false; if (of.kind !== "entry_fix") of.seen[adjLine(o).id] = x.now; } })) return;
       if (pick("[data-fix-retry]", () => { of.xuong = null; })) return;
       if (pick("[data-okind]", b => {
         of.kind = b.dataset.okind;
@@ -7401,7 +7453,7 @@
     // Gõ số: chỉ cập nhật số tiền xem trước (không vẽ lại cả tấm, để cú bấm Lưu ngay sau đó không bị mất).
     $("oform").addEventListener("input", e => {
       if (of.busy || !e.target.matches("input, textarea")) return;
-      readOformInputs();
+      fixTouched(e.target); readOformInputs();
       const o = oformOrder(); if (!o) return;
       if (of.mode === "edit") {
         document.querySelectorAll("[data-lamt]").forEach(el => { const l = of.lines[+el.dataset.lamt]; el.textContent = money(L.lineAmount(l.qty, l.price)); });
@@ -7422,7 +7474,7 @@
     });
     $("oform").addEventListener("change", e => {
       if (of.busy || !e.target.matches("select, [data-gt-on]")) return;
-      readOformInputs();
+      fixTouched(e.target); readOformInputs();
       if (e.target.id === "oadj-tosku" && of.toSku && of.toPrice === "") of.toPrice = String(L.priceFor(D, findCustomer(of.customerId), of.toSku).price || "");
       if (e.target.id === "oadj-fixline") { const o = oformOrder(); if (o) fixSelect(o, of.fixKey); }
       if (e.target.id === "of-rgsrc") { const o = oformOrder(); if (o) rgPickSource(o, e.target.value); }
