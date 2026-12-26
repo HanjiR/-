@@ -401,6 +401,12 @@ console.log("== Codex soát 14db74e lỗi 1 (27/12/2026): chuyển kg giữa hai
   for (const [ten, x, sai] of [["1A", "[[1002,-1],[1001,1]]", 0], ["1B", "[[1001,1],[1002,-1]]", 1], ["1C", "[[1001,-1],[1002,1]]", 0], ["1D", "[[1002,1],[1001,-1]]", 1]]) for (const cu of [1, 0]) {
     const d = doc(psql([dau, "select t.vai(null);", cu ? CU : "", "select t.vai(:O); select t.codex(100, 1);", `select t.gui('L1-X', (select jsonb_agg(e || '["xuong"]'::jsonb order by i) from jsonb_array_elements('${x}') with ordinality y(e, i)));`, "select t.vai(null);", GOI, "rollback;"].join("\n"), "trong"));
     ok(`${ten}, ${cu ? "mã cũ" : "mã mới"}: ${cu && sai ? "A1 báo 1 chỗ" : "đạt"}`, d && (cu && sai ? d.dieu.A1.so_loi === 1 && giong(loc(d, "khong_dat"), ["A1"]) : d.ket_qua === "dat"), d); } }
+console.log("== Codex soát 14db74e lỗi 2 (27/12/2026): sửa đơn sau khi đếm, dòng bù nhầm lô thì B1 báo, dù tổng vẫn đúng");
+{ const tep = readFileSync(new URL("../kho_dung_lo_kiem_thu.sql", import.meta.url), "utf8"), dau = tep.slice(0, tep.indexOf("select t.l2(10, 'L2-A');")), CU = readFileSync(new URL("ma_cu_bu_lo.sql", import.meta.url), "utf8");
+  for (const [ten, x] of [["đưa về, chưa rõ", "t.dv(12)"], ["đưa về, Không, rồi giao đơn khác", "t.dv(12), t.tl(12, 'no'), t.don(13, '{L2-A}', '{3}'), t.giao(13)"], ["giao thiếu", "t.dc(121, 'short', -1)"], ["sửa ghi sai thêm", "t.dc(121, 'entry_fix', 2, 'L2-A', 500000)"],
+    ["hủy vì hàng chưa đi", "t.huy(4000, 12, 'cancel_order', 'before_delivery')"]]) for (const cu of [1, 0]) {
+    const d = doc(psql([dau, "select t.vai(null);", cu ? CU : "", `select t.vai(:O); select t.l2(10, 'L2-A'); select ${x}; select t.vai(null);`, GOI, "rollback;"].join("\n"), "trong"));
+    ok(`${ten}, ${cu ? "mã cũ: B1 báo 1 chỗ" : "mã mới: đạt"}`, d && (cu ? d.dieu.B1.so_loi === 1 && giong(loc(d, "khong_dat"), ["B1"]) : d.ket_qua === "dat"), d); } }
 console.log("== Lỗi giữa chừng: không bao giờ báo đạt");
 const gay = (ten, sql, mat) => { const r = psql(`begin; ${sql}\n${GOI} rollback;`), d = doc(r);
   ok(`Không kiểm được · ${ten}`, d && d.ket_qua === "khong_kiem_duoc" && giong(loc(d, "khong_kiem_duoc"), mat) && mat.every(m => (d.dieu[m] || {}).so_loi === null) && giong(loc(d, "dat"), MA.filter(m => !mat.includes(m))), d || r); };

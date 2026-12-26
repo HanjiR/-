@@ -2818,3 +2818,10 @@ Nhánh `claude/sua-3-loi-may-chu`, tách từ `ebf0bc0`. Chỉ sửa máy chủ,
 - **Ca Codex** (A, B mỗi dòng 4 kg × 500.000, giảm giá A 100.000, thu thêm 4,5%, chuyển 1 kg): thêm A rồi bớt B trước ra nợ 4.049.375, thêm B rồi bớt A trước ra 4.101.625; nay cả bốn thứ tự đều 4.075.500.
 - **Một phần bớt chia cho nhiều phần thêm mà không đủ:** chia theo thứ tự dòng trong đơn (giờ tạo dòng, rồi mã dòng), không theo thứ tự bản ghi.
 - **Tự kiểm** (`20261228100000`): bắt cả hai ca sai. Phân biệt lần ghi cũ và mới bằng nhật ký: bản ghi có cột `nguon` trong nhật ký là ghi theo quy tắc giá thực, chỉ được khớp công thức mới. Dựa trên việc `20261222900000` và `20261224200000` lên máy chủ cùng một lượt (tệp dán tay làm đúng như vậy).
+
+### Lỗi 2. Đưa đơn về chưa giao sau kiểm đếm, dòng bù lấy nhầm lô
+
+- **Vì sao:** hàng trả về đúng lô đã xuất, còn dòng bù kiểm đếm lấy theo lô cũ trước. Tổng vẫn đúng nhưng từng lô sai, nên đơn sau sai giá vốn.
+- **Sửa** (`20261228200000`): bù đúng những lô vừa nhận lại; thêm hàng cho đơn sau khi đếm thì xuất ở đúng lô vừa bù. Áp dụng cho mọi đường dùng chung: giao thiếu, giao nhầm, sửa ghi sai, hủy vì hàng chưa đi, đưa về chưa giao. Tồn tổng, câu hỏi "Hàng có về kho không?" không đổi.
+- **Ca Codex** (lô A 5 kg × 90.000, lô B 5 kg × 190.000): đưa đơn 2 về, giao đơn 3 là 3 kg. Trước: giá vốn đơn 3 là 370.000, còn A 0, B 4. Nay: 270.000, còn A 2, B 2; đổi câu trả lời sang Có thì A 2, B 5.
+- **Tự kiểm** (`20261228250000`): B1 so từng lô của dòng bù với lần trả hoặc lần xuất ngay cạnh nó trong sổ kho, không gọi hàm ghi.
