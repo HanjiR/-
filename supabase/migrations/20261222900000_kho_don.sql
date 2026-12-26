@@ -383,8 +383,9 @@ begin
          m as (select n.*, exists (select 1 from public.stock_lots d where d.order_line_id = n.order_line_id and d.delivery_no = n.no) as thang,
                       exists (select 1 from public.stock_lots d join public.order_lines k on k.id = d.order_line_id where k.order_id = n.order_id and d.delivery_no = n.no) as co_thang from n)
     select 1 from m where (m.nguon = 'xuong' and not m.thang) or (m.co_thang and m.nguon is null and (
-        -- Chỉ thêm, không bớt gì ở cùng dòng đơn: là "Thêm sản phẩm quên ghi" (hoặc tăng số), không biết hàng ở đâu ra.
-        (m.kind = 'entry_fix' and m.qty_change > 0 and not exists (select 1 from m b where b.order_line_id = m.order_line_id and b.kind = 'entry_fix' and b.qty_change < 0 and b.nguon is null))
+        -- Thêm nhiều hơn bớt ở cùng dòng đơn ("Thêm sản phẩm quên ghi", tăng số, vừa đổi giá vừa tăng số): không biết phần tăng ở đâu ra (Antigravity soát b0efd1b mục A-2,
+        -- 26/12/2026). Chỉ đổi giá, đổi sản phẩm mà số không tăng thì vẫn cho.
+        (m.kind = 'entry_fix' and (select sum(b.qty_change) from m b where b.order_line_id = m.order_line_id and b.kind = 'entry_fix' and b.nguon is null) > 0)
         -- Sản phẩm này trên dòng đơn đã có phần lấy từ kho: sửa số phải nói sửa phần nào.
         or exists (select 1 from public.order_adjustments a where a.order_line_id = m.order_line_id and a.sku = m.sku and a.nguon = 'kho' and a.status in ('approved', 'pending') and m.thang)))) then
     raise exception 'HH86_STOCK_SOURCE';

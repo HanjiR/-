@@ -131,6 +131,19 @@ select t.ok('4b. Hàng về ghi muộn: sổ kho chia 2 của xưởng, 1 của 
 select t.runs('4b. Bớt 2 phần kho: được', $$select t.dc(311, 'entry_fix', -2, null, null, 'kho')$$); select t.xk('4b. Bớt hết phần kho: không đụng nợ xưởng', 'M4-B', 13, 'tồn 12, nợ 320000'); select t.runs('4b. Bớt 2 phần xưởng: được', $$select t.dc(311, 'entry_fix', -2, null, null, 'xuong')$$); select t.xk('4b. Bớt hết phần xưởng', 'M4-B', 13, 'tồn 12, nợ 160000');
 select t.ok('4b. Khách không còn giữ gì', t.co(311, 'M4-B') = 'xưởng 0, kho 0', t.co(311, 'M4-B'));
 
+-- 5. Đơn có hàng xưởng giao thẳng: vừa đổi giá vừa tăng số mà không nói nguồn thì từ chối (Antigravity A-2) ----------------------------------------
+create function t.doi(line integer, s text, bot numeric, them numeric, g bigint, ng text default null, i integer default null) returns void language sql as $$
+  insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status, nguon) values (coalesce(t.op(i), gen_random_uuid()), t.l(line), 'entry_fix', s, 500000, -bot, 'Giả', 'pending', ng),
+    (coalesce(t.op(i + 1), gen_random_uuid()), t.l(line), 'entry_fix', s, g, them, 'Giả', 'pending', ng) $$;
+select t.sp('M5-A', 0); select t.don(40, '{M5-A}', '{5}'); select t.gt(140, 40, 14, '{1}', 200000);
+select t.vai(:A); select t.chan('5. Bán hàng xin đổi giá và tăng 5 thành 7, không nói nguồn: từ chối', 'HH86_STOCK_SOURCE', $$select t.doi(401, 'M5-A', 5, 7, 480000)$$);
+select t.runs('5. Bán hàng xin chỉ đổi giá: được', $$select t.doi(401, 'M5-A', 5, 5, 480000, null, 1500)$$); select t.vai(:O);
+select t.runs('5. Chủ duyệt', $$update public.order_adjustments set status = 'approved' where id in (t.op(1500), t.op(1501))$$); select t.xk('5. Nợ xưởng không đổi', 'M5-A', 14, 'tồn 0, nợ 1000000');
+select t.runs('5. Chủ vừa đổi giá vừa tăng, có nói nguồn: được', $$insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status, nguon) values (t.l(401), 'entry_fix', 'M5-A', 480000, -5, 'Giả', 'approved', 'xuong'), (t.l(401), 'entry_fix', 'M5-A', 470000, 7, 'Giả', 'approved', 'xuong')$$);
+select t.xk('5. Nợ xưởng tăng đúng 2', 'M5-A', 14, 'tồn 0, nợ 1400000');
+select t.runs('5. Vừa đổi giá vừa giảm, không nói nguồn: như cũ', $$insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values (t.l(401), 'entry_fix', 'M5-A', 470000, -7, 'Giả', 'approved'), (t.l(401), 'entry_fix', 'M5-A', 460000, 6, 'Giả', 'approved')$$);
+select t.xk('5. Nợ xưởng giảm đúng 1', 'M5-A', 14, 'tồn 0, nợ 1200000');
+
 --MỤC SAU--
 -- Kết quả -----------------------------------------------------------------------------------
 select t.vai(null);
