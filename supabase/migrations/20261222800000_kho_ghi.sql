@@ -569,6 +569,9 @@ begin
   if exists (select 1 from public.stock_moves m where m.for_op = p_op and m.kind not in ('assign', 'direct_fix')) then return 'HH86_STOCK_VOIDED'; end if;
   -- Chuyển vay thành mua không đổi tồn, nên bỏ được cả sau lần đếm.
   if 'borrow_buy' = any (ks) then return null; end if;
+  -- Mọi lô của lần ghi đã về 0 (ví dụ xưởng giao thẳng 2 kg rồi Sửa ghi sai bớt hết): không còn gì để bỏ. Để nguyên thì bấm Bỏ báo xong mà không ghi dòng nào,
+  -- nút hiện mãi (phiên soát 5b167f7 mục 2, chủ DUYỆT 26/12/2026).
+  if not exists (select 1 from public.stock_moves m where coalesce(m.for_op, m.op_id) = p_op group by m.sku, m.lot_id having sum(m.qty) <> 0) then return 'HH86_STOCK_NOTHING_LEFT'; end if;
   if private.stock_counted_after(p_op) then return case when 'direct_in' = any (ks) then 'HH86_STOCK_DIRECT_COUNTED' else 'HH86_STOCK_COUNTED' end; end if;
   if exists (select 1 from public.stock_moves m where m.op_id = p_op and m.for_op is null and m.kind = 'borrow_in' and private.stock_borrow_left(m.lot_id) <> m.qty) then
     return 'HH86_STOCK_BORROW_RETURNED';
@@ -588,6 +591,7 @@ end $$;
 -- Không bỏ được: tồn đầu kỳ và kiểm đếm (sai số thì đếm lại, sai giá thì sửa giá lô); lần ghi trước lần đếm gần nhất
 -- (số đếm đã bù phần sai rồi, bỏ nữa là bù hai lần); lần vay đã trả một phần (bỏ lần trả trước); lần nhập mà lô đã trả xưởng
 -- hoặc chuyển loại (bỏ lần đó trước). Chuyển loại thì bỏ cả hai vế. Dòng máy chủ ghi theo đơn thì sửa ở đơn, không bỏ ở kho.
+-- Lần ghi mà mọi lô đã về 0 thì không còn gì để bỏ.
 -- Giao thẳng: chỉ bỏ được phần nhập khi đơn đã đưa về chưa giao hoặc đã hủy, lô còn đủ, và chưa kiểm đếm từ lúc hàng về kho.
 create or replace function public.hh86_kho_bo(p_op uuid, p_target uuid, p_reason text) returns json
 language plpgsql security definer set search_path = '' as $$

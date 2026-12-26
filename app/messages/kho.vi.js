@@ -288,6 +288,7 @@ Object.assign(window.HH86_MESSAGES, {
   "error.HH86_STOCK_SOURCE_QTY": "Số bớt lớn hơn số đang ghi của đúng nơi đã chọn (kho hoặc xưởng). Tải lại đơn, xem lại số rồi sửa. Chưa lưu gì.",
   "error.HH86_STOCK_NO_VOID": "Không bỏ được tồn đầu kỳ và lần đếm. Sai số thì đếm lại, sai giá thì sửa giá lô.",
   "error.HH86_STOCK_VOIDED": "Lần ghi này đã được bỏ rồi.",
+  "error.HH86_STOCK_NOTHING_LEFT": "Số của lần ghi này đã được sửa về 0 ở đơn nên không còn gì để bỏ. Tồn kho và nợ xưởng không đổi.",
   "error.HH86_STOCK_COUNTED": "Đã kiểm đếm sau lần ghi này nên không bỏ được: số đếm đã bù phần sai.",
   "error.HH86_STOCK_DIRECT_COUNTED": "Hàng của lần xưởng giao thẳng này đã về kho và đã kiểm đếm nên không bỏ được nữa. Nợ xưởng ghi sai thì vào Nhà cung cấp, chọn xưởng, bấm Ghi thêm, chọn \"Điều chỉnh giảm nợ\" và ghi lý do.",
   "error.HH86_STOCK_BORROW_CHANGED": "Số hàng còn vay vừa thay đổi ở máy khác. App đã tải lại số mới, chưa ghi gì: hãy xem lại rồi bấm lại.",

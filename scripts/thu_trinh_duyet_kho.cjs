@@ -22,6 +22,7 @@ const nut = may => async (ten, pt, than) => {
   const goiHam = `public.${ten}(${Object.entries(than || {}).map(([k, v]) => `${k} => ${js(v)}`).join(", ")})`;
   if (DOC.includes(ten)) { may.doc = (may.doc || 0) + 1; if (may.hongDoc) return { status: 503 };
     if (may.chenDoc && ten === "hh86_kho_mo") { const f = may.chenDoc; may.chenDoc = null; f(); }
+    if (may.epNut && ten === "hh86_kho_mo") { const k = goi(may.role, `select ${goiHam}`); k.json.bien_dong.forEach(x => { if (x.op === may.epNut) x.bo_duoc = true; }); return k; }   // màn hình cũ còn nút Bỏ
     return goi(may.role, BANG.includes(ten) ? `select coalesce(json_agg(x), '[]') from ${goiHam} x` : `select ${goiHam}`); }
   may.ghi.push({ ten, than }); const mat = may.mat; may.mat = null; if (may.chen) { const f = may.chen; may.chen = null; f(); }
   if (may.cho) await new Promise(r => setTimeout(r, may.cho));
@@ -282,6 +283,17 @@ const huyGiao = (d, viec, loai) => chu(`with x as (insert into public.delivery_r
       const am = await moHoSo({ role: "owner" }); await am.click(`[data-ocost="${da}"]`); await am.waitForSelector(hop + " li"); const ca = await am.chu(hop); ok("Đơn giao trước khi bật kho mà khách trả hàng: chưa theo lô, không có số âm", /1 kg\s+Chưa theo lô: không có hàng nào lấy từ kho/.test(ca) && !/·\s*[-−]/.test(ca), ca); await am.close();
       const z = await moHoSo({ role: "sales" }); ok("Bán hàng: không thấy giá lô, giá vốn", !await z.co("[data-oprofit], [data-ocost], [data-lot-cost]")); await z.close(); const k = goi("sales", `select json_agg(x) from public.hh86_kho_don('${da}') x`); ok("Bán hàng: máy chủ chặn giá vốn theo lô", k.status === 403 && k.json.message === "HH86_NOT_ALLOWED", k);
     }
+
+    // ---------- 13. Giao thẳng 2 kg, sửa bớt hết về 0, hủy đơn: không còn gì để bỏ (phiên soát 5b167f7 mục 2, chủ DUYỆT 26/12/2026) ----------
+    { const dz = don([["K-1", 2]], today), op = "40000000-0000-0000-0000-000000000011", opG = "40000000-0000-0000-0000-000000000012", dong = q(`select id from public.order_lines where order_id = '${dz}'`), xuong = q("select id from public.suppliers order by name limit 1"), no0 = q(`select private.supplier_balance('${xuong}')`), t0 = ton("K-1");
+      chu(`select public.hh86_kho_giao_thang('${op}', '${dz}', '[{"line_id":"${dong}","cost":400000,"supplier_id":"${xuong}"}]', thu.thay('${dz}'))`);
+      chu(`with x as (insert into public.order_adjustments (order_line_id, kind, qty_change, reason, status, nguon) values ('${dong}', 'entry_fix', -2, 'Giả', 'approved', 'xuong') returning 1) select json_build_object('n', count(*)) from x`);
+      chu(`select to_json(public.hh86_ghi_huy_giao('${opG}', '${dz}', 'cancel_order', 'Giả', null, 'before_delivery', 'approved', null))`);
+      const m = { role: "owner" }, p = await moMan(browser, m); await p.vao(); await p.sp("K-1"); ok("Giao thẳng đã sửa hết về 0, đơn đã hủy: dòng còn đó, không có nút Bỏ", await p.co(`[data-kh-move="${op}"]`) && !await p.co(`[data-kh-void="${op}"]`));
+      // Màn hình mở từ trước còn nút: máy chủ từ chối, có câu riêng, không ghi gì.
+      m.epNut = op; await p.ve(); await p.sp("K-1"); await p.click(`[data-kh-void="${op}"]`); await p.fill("#kh-note", "Giả"); const n0 = soDong(); await p.luu();
+      ok("Bấm nút Bỏ cũ: câu riêng, không báo thành công, không ghi gì", /không còn gì để bỏ/.test(await p.chu("#kho-body")) && await p.co('[data-kh-form="bo"]') && soDong() === n0, await p.chu("#kho-body")); ok("… tồn và nợ xưởng như trước", ton("K-1") === t0 && q(`select private.supplier_balance('${xuong}')`) === no0, [ton("K-1"), t0]);
+      ok("Không lỗi trang (sửa hết về 0)", !p.loi.length && !XAU.test(await p.chu("#kho-body")), p.loi); await p.close(); }
   } catch (er) { hong++; console.log("LỖI bài thử: " + er.stack); }
   await browser.close(); srv.close();
   console.log(`Đạt ${dat}, không đạt ${hong}`); process.exit(hong ? 1 : 0);

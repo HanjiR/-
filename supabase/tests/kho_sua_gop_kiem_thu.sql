@@ -212,6 +212,24 @@ select t.vai(null); alter table public.stock_moves disable trigger user; update 
 select t.runs('8. Đã quá 30 phút: không hỏi', $$select public.hh86_kho_xuat_khac(t.op(1973), 'gift', 'M8-A', 1.5, 'Giả')$$);
 select t.ok('8. Mỗi hàm chỉ có một bản, chỉ người đã đăng nhập gọi được', (select count(*) = count(distinct proname) and bool_and(has_function_privilege('authenticated', oid, 'execute') and not has_function_privilege('anon', oid, 'execute')) from pg_proc where proname like 'hh86\_kho\_%'));
 
+-- 12. Giao thẳng đã sửa bớt hết về 0 rồi hủy đơn: không còn gì để bỏ (phiên soát 5b167f7 mục 2, chủ DUYỆT 26/12/2026) ------------------------------------
+create function t.rong(o integer, n integer, i integer, ck text) returns void language plpgsql as $$ declare s text := 'M12-' || n; ten text := '12. Sửa hết về 0, hủy đơn (' || ck || ')'; c bigint; no0 bigint; begin
+  perform t.sp(s, 4); perform t.don(n, array[s], '{2}'); perform t.gt(o, n, i, '{1}', 80000); perform t.dc(n * 10 + 1, 'entry_fix', -2, null, null, 'xuong');
+  perform t.ok(ten || ': đơn còn Đã giao thì chưa có nút', not t.nut(s, o)); perform t.huy(o + 1, n, 'cancel_order', ck); c := (select count(*) from public.stock_moves); no0 := t.no(i);
+  perform t.ok(ten || ': không có nút Bỏ', not t.nut(s, o)); perform t.chan(ten || ': máy chủ từ chối, câu riêng', 'HH86_STOCK_NOTHING_LEFT', format('select t.bo(%s)', o)); perform t.chan(ten || ': bấm lần hai cũng thế', 'HH86_STOCK_NOTHING_LEFT', format('select t.bo(%s)', o));
+  perform t.ok(ten || ': không ghi gì, nợ xưởng 0, tồn 4', (select count(*) from public.stock_moves) = c and t.no(i) = no0 and no0 = 0 and t.ton(s) = 4, t.no(i) || ', tồn ' || t.ton(s)); end $$;
+select t.rong(2200, 60, 20, 'before_delivery'); select t.rong(2210, 61, 21, 'failed_delivery');
+-- Đã đếm kho sau đó: lý do vẫn là không còn gì để bỏ.
+select t.dem('M12-60', 4); select t.chan('12. Đã đếm kho sau đó: vẫn đúng câu đó', 'HH86_STOCK_NOTHING_LEFT', 'select t.bo(2200)');
+-- Sửa về 0 rồi thêm lại 1 kg: còn 1 kg để bỏ, bỏ đúng một lần.
+select t.sp('M12-A', 4); select t.don(62, '{M12-A}', '{2}'); select t.gt(2220, 62, 22, '{1}', 80000); select t.dc(621, 'entry_fix', -2, null, null, 'xuong'); select t.dc(621, 'entry_fix', 1, null, null, 'xuong'); select t.huy(2221, 62, 'cancel_order', 'before_delivery');
+select t.ok('12. Về 0 rồi thêm lại 1 kg: có nút', t.nut('M12-A', 2220)); select t.runs('12. … bỏ được', 'select t.bo(2220)'); select t.ok('12. … nợ xưởng 0, tồn 4, hết nút', t.no(22) = 0 and t.ton('M12-A') = 4 and not t.nut('M12-A', 2220), t.no(22) || ', tồn ' || t.ton('M12-A'));
+select t.chan('12. … bỏ lần hai: đã được bỏ rồi', 'HH86_STOCK_VOIDED', 'select t.bo(2220)');
+-- Một lần giao hai dòng, một dòng về 0: phần còn lại vẫn bỏ được.
+select t.sp('M12-B', 4); select t.sp('M12-C', 4); select t.don(63, '{M12-B,M12-C}', '{2,3}'); select t.gt(2230, 63, 23, '{1,2}', 80000); select t.dc(631, 'entry_fix', -2, null, null, 'xuong'); select t.huy(2231, 63, 'cancel_order', 'before_delivery');
+select t.ok('12. Hai dòng, một dòng về 0: có nút, nợ 240.000', t.nut('M12-C', 2230) and t.no(23) = 240000, t.no(23)::text); select t.runs('12. … bỏ được', 'select t.bo(2230)'); select t.ok('12. … nợ xưởng 0, tồn 4 và 4, hết nút', t.no(23) = 0 and t.ton('M12-B') = 4 and t.ton('M12-C') = 4 and not t.nut('M12-C', 2230) and not t.nut('M12-B', 2230), t.no(23)::text);
+select t.ok('12. Thử bỏ mọi lần ghi của cả bài: nút và máy chủ khớp nhau', t.nut_khop() = '', t.nut_khop()); select t.ok('12. Bất biến kho, đơn, tự kiểm', t.bat_bien() = '', t.bat_bien());
+
 -- Kết quả -----------------------------------------------------------------------------------
 select t.vai(null);
 \pset pager off
