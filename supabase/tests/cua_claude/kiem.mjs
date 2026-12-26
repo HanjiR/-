@@ -61,12 +61,13 @@ function soApp(db) {   // những dòng app đọc, đọc bằng quyền của 
     feeLinks: bang(db, "receivables", "id, shipping_id", "where source_kind = 'fee'"), damageLinks: bang(db, "receivables", "id, returned_goods_id", "where source_kind = 'damage'"), rgCosts };
   const D = L.buildModel(raw, today), hen = c => L.contactInfo(L.customerContacts(g("contacts"), c)).promise;
   const no = L.debtSchedule(D, raw.balances, hen), qua = L.todayCollect(D, raw.balances, () => "9999-12-31"), giao = L.deliveriesDue(D).map(x => x.o.deliveryOn), [tu, den] = L.rangeOf("month", today), bc = L.report(D, tu, den);
+  const chung = g("monthly_expenses").filter(e => e.month.slice(0, 7) === today.slice(0, 7));   // lãi thực tính lại từ từng khoản, không lấy ô net của máy chủ
   const thang = js(db, "chu", `public.hh86_so_lieu_thang('${today}')`), tuan = js(db, "chu", `(select row_to_json(x) from public.hh86_tien_tuan('${today}') x)`), kho = JSON.parse(la(db, "chu", "select coalesce(json_agg(x), '[]') from public.hh86_kho_con_ban() x").out), ncc = JSON.parse(la(db, "chu", "select coalesce(json_agg(x), '[]') from public.hh86_ncc_xem() x").out);
   const ngayMai = new Date(new Date(today + "T00:00:00Z").getTime() + 864e5).toISOString().slice(0, 10), dem = f => giao.filter(f).length;
   return { no: { tong: no.total, so_khach: no.rows.length, qua_han: qua.total, khach_qua_han: qua.rows.length, den_han_7_ngay: no.week }, qua,
     don: { hom_nay: dem(x => x === today), ngay_mai: dem(x => x === ngayMai), tre: dem(x => x && x < today), sau_do: dem(x => x > ngayMai), chua_hen_ngay: dem(x => !x), tong: giao.length },
     thu: { khach_tra: tuan.pay_transfer + tuan.pay_cash, coc: tuan.deposit_transfer + tuan.deposit_cash, cho_xac_nhan: raw.payments.filter(p => p.status === "pending" && p.paid_on === today).reduce((s, p) => s + p.amount, 0) },
-    thang: { thang: thang.month, doanh_thu: thang.revenue, so_don: thang.orders_count, kg: bc.kg, lai: thang.profit_after, dong_thieu_gia_von: thang.missing_cost_lines, don_chua_duyet_lai: thang.unapproved_orders }, soDonBaoCao: bc.orders,
+    thang: { thang: thang.month, doanh_thu: thang.revenue, so_don: thang.orders_count, kg: bc.kg, lai: thang.profit_after, lai_thuc: thang.profit_after === null ? null : thang.profit_after - chung.reduce((s, e) => s + e.amount, 0), so_khoan_chung: chung.length, dong_thieu_gia_von: thang.missing_cost_lines, don_chua_duyet_lai: thang.unapproved_orders }, soDonBaoCao: bc.orders,
     kho: kho.map(k => ({ ten: raw.products.find(p => p.sku === k.sku).name, don_vi: raw.products.find(p => p.sku === k.sku).base_unit, ton: k.ton, dat: k.dat, con_ban: k.con_ban })),
     xuong: { tong_no: ncc.reduce((s, x) => s + Math.max(0, x.con_no), 0), tra_truoc: ncc.reduce((s, x) => s + Math.max(0, -x.con_no), 0), lo_chua_co_gia: ncc.reduce((s, x) => s + x.cho_gia, 0) }, raw };
 }
@@ -91,7 +92,8 @@ ok("không lộ tên thật, mã chứa tên, số điện thoại, khu vực, g
 // thiếu giá vốn: lãi là N/A, không phải 0
 sql("cu", `select set_config('request.jwt.claim.sub', '${NG.chu}', false) \\g /dev/null\ninsert into public.products (sku, name, base_unit) values ('T-0', 'Chưa có giá vốn', 'kg'); set role authenticated;
   insert into public.orders (id, customer_id) values ('d0000000-0000-0000-0000-00000000aaaa', '${T(1)}'); insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values ('d0000000-0000-0000-0000-00000000aaaa', 'T-0', 2, 100000, 'manual'); update public.orders set status = 'delivered' where id = 'd0000000-0000-0000-0000-00000000aaaa';`);
-{ const { c } = soHai("cu", "thiếu giá vốn"); ok("thiếu giá vốn: lãi trống, có đếm số dòng", c.thang.lai === null && c.thang.dong_thieu_gia_von > 0, c.thang); }
+{ const { c } = soHai("cu", "thiếu giá vốn"); ok("thiếu giá vốn: cả hai số lãi trống, có đếm số dòng", c.thang.lai === null && c.thang.lai_thuc === null && c.thang.dong_thieu_gia_von > 0, c.thang); }
+ok("dữ liệu thử có chi phí chung: hai số lãi khác nhau", goc.thang.so_khoan_chung > 0 && goc.thang.lai !== goc.thang.lai_thuc, goc.thang);
 // 25 lần thay đổi ngẫu nhiên, lần nào cũng phải khớp
 let hat = Number(process.env.HH86_HAT || 5); const R = n => (hat = (hat * 1103515245 + 12345) % 2147483648, hat >>> 16) % n;
 for (let i = 0; i < 25; i++) {
@@ -176,10 +178,14 @@ ok("nội dung hỏng, quá dài", (await gui(PKH, KKH, "{")).s === 400 && (awai
 // đọc số
 const nf = n => String(n).replace(/\B(?=(\d{3})+$)/g, ".");
 { nk = []; const r = await doc(), a = soApp("kho"); ok("đọc số: không lỗi, ghi rõ bản chạy thử", r.loi === false && r.text.startsWith("BẢN CHẠY THỬ, dữ liệu giả."), r); globalThis.VAN = r.text;
-  for (const [t, v] of [["Tổng công nợ", a.no.tong], ["Nợ quá hạn", a.no.qua_han], ["Đến hạn trong 7 ngày tới", a.no.den_han_7_ngay], ["doanh thu", a.thang.doanh_thu], ["Lãi tháng", a.thang.lai], ["Nợ xưởng, nhà cung cấp", a.xuong.tong_no], ["khách trả", a.thu.khach_tra]]) ok(`câu trả lời có đúng ${t}`, new RegExp(t + ":? " + nf(v).replace(/\./g, "\\.") + " đồng").test(r.text), [v, r.text]);
+  for (const [t, v] of [["Tổng công nợ", a.no.tong], ["Nợ quá hạn", a.no.qua_han], ["Đến hạn trong 7 ngày tới", a.no.den_han_7_ngay], ["doanh thu", a.thang.doanh_thu], ["Lãi sau chi phí của đơn", a.thang.lai], ["Lãi/lỗ thực", a.thang.lai_thuc], ["Nợ xưởng, nhà cung cấp", a.xuong.tong_no], ["khách trả", a.thu.khach_tra]]) ok(`câu trả lời có đúng ${t}`, new RegExp(t + ":? " + nf(v).replace(/\./g, "\\.") + " đồng").test(r.text), [v, r.text]);
   ok("câu trả lời không lộ gì cấm", CAM.every(x => !r.text.includes(x)), r.text); ok("chỉ gọi đăng nhập và đúng một hàm", nk.map(x => x.url).join() === "/auth/v1/token?grant_type=password,/rest/v1/rpc/hh86_ke_hoach_doc", nk.map(x => x.url));
   nk = []; await doc(); ok("lần sau dùng lại thẻ, không đăng nhập lại", nk.length === 1); THE.clear(); nk = []; ok("thẻ bị thu hồi: tự đăng nhập lại một lần", (await doc()).loi === false && nk.length === 3, nk.length);
   ok("tham số lạ: không nhận", (await gui(PKH, KKH, cc("doc_so_ke_hoach", { sql: "x" }))).loi === true); }
+{ const g0 = js("kho", "kh", CUA), v = x => VI.keHoach({ ...g0, thang: { ...g0.thang, ...x } }).chu;
+  ok("hai số lãi: tên khác nhau, mỗi số một dòng, có khoản chung thì không cảnh báo", /^Lãi sau chi phí của đơn: .*CHƯA trừ chi phí chung/m.test(v({})) && /^Lãi\/lỗ thực: .*đã trừ thêm chi phí chung/m.test(v({})) && !/CHƯA ghi khoản/.test(v({})), v({}));
+  ok("tháng chưa ghi chi phí chung: nói rõ chưa phải lãi cuối", /CHƯA ghi khoản chi phí chung nào/.test(v({ lai_thuc: g0.thang.lai, so_khoan_chung: 0 })));
+  ok("lỗ: số âm đọc được", /Lãi\/lỗ thực: -1\.234\.567 đồng/.test(v({ lai_thuc: -1234567 }))); ok("thiếu giá vốn: một dòng N/A cho cả hai số", /Lãi sau chi phí của đơn và lãi\/lỗ thực: N\/A/.test(v({ lai: null, lai_thuc: null, dong_thieu_gia_von: 2 }))); }
 bat("kho", false); { const r = await doc(); ok("tắt công tắc: cửa trả lời đang tắt, không có số", r.loi === true && /đang tắt/.test(r.text) && !/đồng/.test(r.text), r.text); } bat("kho", true);
 for (const [t, f] of [["mất mạng", () => "cat"], ["máy chủ lỗi 500", () => [500, { message: "secret-host-xyz" }]], ["trả về trống", () => [200, null]], ["từ chối", q => q.url.includes("rpc") ? [400, { message: "HH86_NOT_ALLOWED" }] : null], ["trả về dạng lạ", q => q.url.includes("rpc") ? [200, { la: "secret-host-xyz" }] : null]])
   { hong = f; const r = await doc(); hong = null; ok(`${t}: báo chưa lấy được, không có số, không lộ lỗi gốc`, r.s === 200 && r.loi === true && !/\d{3} đồng|secret-host/.test(r.text), r.text); }

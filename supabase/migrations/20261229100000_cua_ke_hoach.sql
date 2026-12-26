@@ -102,6 +102,8 @@ language sql stable security definer set search_path = '' as $$
               'sau_do', count(*) filter (where ngay > nay + 1), 'chua_hen_ngay', count(*) filter (where ngay is null), 'tong', count(*)) from don, d),
     'thu', (select json_build_object('khach_tra', tra, 'coc', coc, 'cho_xac_nhan', cho) from thu),
     'thang', (select json_build_object('thang', f->>'month', 'doanh_thu', f->'revenue', 'so_don', f->'orders_count', 'kg', round(kg.kg, 3), 'lai', f->'profit_after',
+                -- lai_thuc = "Lãi/lỗ thực" của app: trừ thêm chi phí chung (chủ chốt 27/12/2026: hiện cả hai số). so_khoan_chung = 0 thì tháng chưa ghi chi phí chung.
+                'lai_thuc', f->'net', 'so_khoan_chung', (select count(*) from public.monthly_expenses e, d where e.month = date_trunc('month', d.nay)::date),
                 'dong_thieu_gia_von', f->'missing_cost_lines', 'don_chua_duyet_lai', f->'unapproved_orders') from thang, kg),
     'kho', (select coalesce(json_agg(json_build_object('ten', name, 'don_vi', base_unit, 'ton', ton, 'dat', dat, 'con_ban', ton - dat) order by sku), '[]'::json) from kho),
     'xuong', (select json_build_object('tong_no', coalesce(sum(greatest(no, 0)), 0), 'tra_truoc', coalesce(sum(greatest(-no, 0)), 0), 'lo_chua_co_gia', coalesce(sum(cho), 0)) from xuong),

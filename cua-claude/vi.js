@@ -42,7 +42,7 @@ export const VI = {
     khongCoLenh: "Cửa không có lệnh này.", khongCoCongCu: "Cửa không có công cụ này.",
   },
   congCu: {
-    doc_so_ke_hoach: { tieuDe: "Đọc số kế hoạch kinh doanh", moTa: "Đọc số tổng hiện tại của HH86: công nợ, nợ quá hạn, đơn sắp giao, tiền thu hôm nay, doanh thu, số kg và lãi tháng này, tồn kho, nợ xưởng. Chỉ đọc. Tối đa 100 lần mỗi ngày." },
+    doc_so_ke_hoach: { tieuDe: "Đọc số kế hoạch kinh doanh", moTa: "Đọc số tổng hiện tại của HH86: công nợ, nợ quá hạn, đơn sắp giao, tiền thu hôm nay, doanh thu, số kg, hai số lãi tháng này (sau chi phí của đơn; và lãi/lỗ thực, đã trừ thêm chi phí chung), tồn kho, nợ xưởng. Chỉ đọc. Tối đa 100 lần mỗi ngày." },
     doc_khach: { tieuDe: "Đọc khách để chăm sóc", moTa: "Đọc danh sách khách chủ đã tích màu, mỗi lần tối đa 30 khách, khách có hẹn gọi sớm lên trước. Đưa mã hoặc tên gọi tắt vào ô khach để xem một khách và lời khách chủ đã cho gửi. Chỉ đọc.",
       khach: "Mã khách (ví dụ KH-0001) hoặc tên gọi tắt. Bỏ trống để xem danh sách", boQua: "Số khách đầu danh sách cần bỏ qua, để xem trang sau" },
     gui_nhap_cham_khach: { tieuDe: "Gửi nháp chăm khách", moTa: "Gửi một nháp cho một khách: nên gọi ngày nào, kịch bản, ghi chú. Chỉ là nháp, chủ duyệt trong app mới có hiệu lực. Mỗi khách một nháp chờ duyệt. Tối đa 50 nháp mỗi ngày.",
@@ -59,7 +59,8 @@ export const VI = {
       `Đơn chưa giao: ${so(d.tong)}. Hôm nay ${so(d.hom_nay)}, ngày mai ${so(d.ngay_mai)}, trễ ngày giao ${so(d.tre)}, sau đó ${so(d.sau_do)}, chưa hẹn ngày ${so(d.chua_hen_ngay)}.`,
       `Tiền thu hôm nay, đã xác nhận: khách trả ${tien(s.thu.khach_tra)}, tiền cọc ${tien(s.thu.coc)}. Còn chờ xác nhận ${tien(s.thu.cho_xac_nhan)}.`,
       `Tháng ${thang}/${nam}, tính đến lúc này: doanh thu ${tien(t.doanh_thu)}, ${so(t.so_don)} đơn đã giao, ${so(t.kg)} kg.`,
-      t.lai === null ? `Lãi tháng: N/A, vì còn ${so(t.dong_thieu_gia_von)} dòng thiếu giá vốn.` : `Lãi tháng: ${tien(t.lai)} (sau chi phí của đơn, chưa trừ chi phí chung).`, `Còn ${so(t.don_chua_duyet_lai)} đơn chưa duyệt lãi.`,
+      t.lai === null ? `Lãi sau chi phí của đơn và lãi/lỗ thực: N/A, vì còn ${so(t.dong_thieu_gia_von)} dòng thiếu giá vốn.`
+        : `Lãi sau chi phí của đơn: ${tien(t.lai)} (CHƯA trừ chi phí chung như thuê xưởng, lương, điện nước).\nLãi/lỗ thực: ${tien(t.lai_thuc)} (đã trừ thêm chi phí chung, tạm tính theo các khoản đã ghi tới lúc này).${t.so_khoan_chung > 0 ? "" : " Tháng này CHƯA ghi khoản chi phí chung nào, nên số này chưa phải lãi cuối."}`, `Còn ${so(t.don_chua_duyet_lai)} đơn chưa duyệt lãi.`,
       s.kho.length ? "Tồn kho:" : "Tồn kho: chưa theo dõi sản phẩm nào.", ...s.kho.map(k => `- ${k.ten}: trong kho ${so(k.ton)} ${dv[k.don_vi] ?? ""}, khách đã đặt ${so(k.dat)}, còn bán được ${so(k.con_ban)}.`),
       `Nợ xưởng, nhà cung cấp: ${tien(s.xuong.tong_no)}. Đang trả trước: ${tien(s.xuong.tra_truoc)}.${s.xuong.lo_chua_co_gia > 0 ? ` Còn ${so(s.xuong.lo_chua_co_gia)} lần nhận hàng chưa có giá, chưa tính vào nợ.` : ""}`,
       "Tự kiểm đêm: chưa có số trong app, xem email của bản sao lưu."].join("\n") };

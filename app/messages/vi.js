@@ -156,7 +156,7 @@ window.HH86_MESSAGES = {
   "care.fold.calls": "Claude đã gọi ({n})",
   "care.fold.plan": "Kênh kế hoạch đã đọc ({n})",
   "plan.title": "Cho kênh kế hoạch kinh doanh đọc số",
-  "plan.explain": "Kênh này chỉ đọc các số tổng: công nợ, đơn sắp giao, tiền thu hôm nay, doanh thu, số kg, lãi tháng, tồn kho, nợ xưởng. Khách chỉ hiện bằng mã hoặc tên gọi tắt. Không thấy tên thật, số điện thoại, giá vốn, lương.",
+  "plan.explain": "Kênh này chỉ đọc các số tổng: công nợ, đơn sắp giao, tiền thu hôm nay, doanh thu, số kg, lãi tháng (trước và sau khi trừ chi phí chung), tồn kho, nợ xưởng. Khách chỉ hiện bằng mã hoặc tên gọi tắt. Không thấy tên thật, số điện thoại, giá vốn, từng khoản lương. Lấy hai số lãi trừ nhau thì ra tổng chi phí chung, trong đó có lương.",
   "plan.nowOn": "Đã bật. Kênh kế hoạch kinh doanh đọc được số từ bây giờ.",
   "plan.nowOff": "Đã tắt. Từ lần gọi kế tiếp kênh kế hoạch kinh doanh không đọc được gì. Những gì Claude đã đọc phải xóa riêng trong Claude.",
   "care.fn.doc": "Đọc danh sách hoặc lời khách",

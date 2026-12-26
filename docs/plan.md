@@ -2770,5 +2770,6 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
 - **Không làm:** đơn nháp qua cửa.
 - **Chưa dựng lại** `supabase/dan-tay/len_ban_thu.sql`, vì tệp đó đang được soát. Nên hai bộ thử tệp dán đang báo lệch (15/16 và 44/65); bỏ migration mới ra thì đạt đủ 16/16 và 65/65. Muốn đưa phần này lên bản thử thì phải dựng lại và soát lại tệp.
 - **Chờ chủ quyết:** 3 câu ở `docs/cua-duet.md` mục 9.3 (lãi tháng loại nào, có lưu kết quả tự kiểm không, hai kênh mở ở ứng dụng nào).
+- **Chủ chốt 27/12/2026: kênh kế hoạch đọc cả hai số lãi tháng**, lãi sau chi phí của đơn và lãi/lỗ thực (trừ thêm chi phí chung). Dùng đúng số app đang tính. Kênh này suy ra được tổng chi phí chung, không thấy từng khoản.
 - **Tạm dừng ở đây (27/12/2026)** để sửa 3 lỗi máy chủ Codex tìm ra. Số migration đổi thành `20261229100000` vì số cũ trùng với phiên nợ đầu kỳ.
 - **Chưa chạy:** `supabase/tests/dong_thoi` (cần PostgreSQL chạy sẵn), `ngau_nhien`, `phieu_may_chu`, `khop_lai_thang`, `ma_lan_ghi`, `khoa_khach`, `don_trung`, `trung_gio`, `nghi_trung`, `dan_tay_o_mau`, phần lớn bộ thử trình duyệt, PostgreSQL 17, PostgREST thật, Supabase và Cloudflare thật, Claude nối thật, điện thoại thật.
