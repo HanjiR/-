@@ -2710,7 +2710,7 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
 | 7. Codex 5 | `047370d` | Chuyển vay thành mua theo số cũ | Từ chối, hiện số mới |
 | 8. Codex 6 | `69eac33` | Mất kết nối rồi ghi lại là thành hai lần | Hỏi lại, "Vẫn ghi" mới ghi |
 | 9. Codex 8, Antigravity A-3 | `b1cd1db` | Nút Bỏ hiện khi máy chủ sẽ từ chối | Nút và máy chủ dùng chung một chỗ kiểm |
-| 10. Antigravity A-4 | `6986d58` | Hai điều chỉnh khác nguồn hàng so nhầm số gốc của nhau | So đúng nguồn |
+| 10. Antigravity A-4 | `6986d58` | Gửi lại cùng mã mà đổi nguồn hàng thì máy chủ báo "đã ghi", nguồn mới không được ghi | Báo khác nội dung |
 | 11. Antigravity C-1 | `d34643e` | Nút Gọi ở Hôm nay, Hồ sơ sai số khi ô có hai số | Dùng chung cách lấy số |
 
 - **Bài thử cũ phải đổi vì quy tắc mới:** kho_xem 48 (tên mã lỗi); màn NCC đơn mở lại nay đã có sẵn phần sửa 0,5 kg; màn Kho không còn nút Bỏ ở lô đã trả xưởng; `kho/kiem.mjs` cho thêm đúng một dòng ở `adjustments_base_check`; mọi chỗ gọi giao thẳng, chuyển vay thành mua gửi thêm số đang hiện; các chỗ cố ý ghi giống hệt nhiều lần nay kèm "Vẫn ghi" (kho_don 346, `kho/kiem.mjs`, màn Kho, chuỗi ngẫu nhiên, `mot_nam.sql`); tệp dán có 11 dòng kết quả.
@@ -2719,7 +2719,7 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
   - 76 bộ thử app và kịch bản: 7.253 mục đạt, 0 trượt; màn Kho 252/252, màn NCC 178/178, `ghi_mot_lan` 144/144. (Con số 7.490 ghi ở lần gộp 25/12 đã cộng nhầm hai bộ SQL trùng tên; đếm đúng là 7.218.)
   - 34 tệp SQL: 2.520 mục đạt, 0 trượt.
   - Trên PostgreSQL 16 và 17.12: tự kiểm 761/761, kho hai kết nối thật 79/79, gộp kho 11/11, khôi phục 13/13, nhập sổ 143/143, chăm khách 141/141, tệp dán tự kiểm 44/44, ô màu 63/63, tệp dán bản thử 65/65 và 66/66.
-  - Chuỗi ngẫu nhiên có kho: **đang chạy, chưa có kết quả.**
+  - Chuỗi ngẫu nhiên có kho: 1.008 chuỗi, 13.589 bước (4 lượt × 252, hạt giống 41225 đến 41525), 0 vỡ quy tắc, 0 lỗi lạ, tự kiểm sau mỗi bước không báo nhầm. Câu hỏi ghi trùng gặp 98 lần; bỏ lần giao thẳng sau khi khách trả hàng 231 lần.
   - **Thời gian tự kiểm** (`mot_nam.sql`, 11.009 đơn, 41.614 biến động kho, 200.894 dòng nhật ký, lúc máy đang chạy bộ thử khác): 3,7 đến 3,9 giây, hàm cũ 3,8 đến 3,9 giây. Dựng 2.500 đơn có kho: 50 giây, mã cũ 48 giây.
   - Tệp dán bản thử: vẫn 16 migration, nay 380 KB. Tồn kho (B1) hoặc nợ NCC (A13) không đạt sau khi áp thì hủy cả tệp.
 - **Chưa chạy được:** ba bài nối PostgREST (máy thử không có PostgREST). Chưa thử trên bản thử, bản chính, điện thoại thật, dữ liệu thật.
