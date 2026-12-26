@@ -15,12 +15,30 @@
 --
 -- Thứ tự kiểm ở mọi hàm ghi: (1) quyền; (2) mã lần ghi: gửi lại cùng mã, cùng nội dung thì trả lại kết quả, không ghi thêm;
 -- khác nội dung thì HH86_REQUEST_CONFLICT; (3) khóa sản phẩm; (4) kiểm nghiệp vụ; (5) ghi.
+-- Nhập lô, vay, trả vay, trả xưởng, xuất khác, chuyển loại: nội dung giống hệt một lần ghi trong 30 phút (không tính ghi chú, lý do; bỏ qua lần đã bị bỏ) thì báo
+-- HH86_NGHI_TRUNG, app hỏi lại rồi gửi cùng mã với p_dup_ok = true (Codex soát b0efd1b mục 6, chủ DUYỆT 26/12/2026). Kiểm sau khi khóa sản phẩm, ngay trước khi ghi.
 -- Xuất quá số tồn KHÔNG bị chặn: phần thiếu ghi không có lô, tồn âm, kết quả trả về "thieu": true để app cảnh báo.
 -- Luôn đúng sau mỗi lần ghi: mỗi lô còn từ 0 trở lên; còn phần nợ lô thì mọi lô đều hết.
 
 -- 1. Hàm dùng chung ------------------------------------------------------------------------------------------------
 create or replace function private.stock_hash(variadic p text[]) returns text
 language sql immutable set search_path = '' as $$ select md5(array_to_json(p)::text) $$;
+
+-- Nghi trùng. Mã nội dung của sáu loại ghi trên gồm hai phần "nội dung.ghi chú"; so phần đầu là so nội dung không tính ghi chú.
+create or replace function private.stock_dup(p_op uuid, p_sku text, p_hash text, p_ok boolean) returns void
+language plpgsql stable security definer set search_path = '' as $$
+declare old record;
+begin
+  if coalesce(p_ok, false) then
+    return;
+  end if;
+  select m.op_id, m.created_at into old from public.stock_moves m
+   where m.sku = p_sku and m.for_op is null and m.op_id <> p_op and m.created_at > now() - interval '30 minutes' and split_part(m.op_hash, '.', 1) = split_part(p_hash, '.', 1)
+     and not exists (select 1 from public.stock_moves v where v.for_op = m.op_id and v.kind not in ('assign', 'direct_fix')) order by m.id desc limit 1;
+  if found then
+    raise exception 'HH86_NGHI_TRUNG' using detail = json_build_object('id', old.op_id, 'at', old.created_at)::text;
+  end if;
+end $$;
 
 -- Mở đầu mọi lần ghi. Trả về true nếu lần ghi này đã có (gửi lại).
 create or replace function private.stock_begin(p_op uuid, p_hash text) returns boolean
@@ -267,9 +285,9 @@ end $$;
 
 -- 3. Nhập lô, vay hàng, trả hàng vay ------------------------------------------------------------------------------------
 create or replace function public.hh86_kho_nhap_lo(p_op uuid, p_sku text, p_qty numeric, p_cost bigint, p_received_on date default null,
-                                                   p_expires_on date default null, p_note text default null, p_supplier uuid default null) returns json
+                                                   p_expires_on date default null, p_note text default null, p_supplier uuid default null, p_dup_ok boolean default false) returns json
 language plpgsql security definer set search_path = '' as $$
-declare h text := private.stock_hash('nhap', p_sku, trim_scale(p_qty)::text, p_cost::text, p_received_on::text, p_expires_on::text, p_note, p_supplier::text);
+declare h text := private.stock_hash('nhap', p_sku, trim_scale(p_qty)::text, p_cost::text, p_received_on::text, p_expires_on::text, p_supplier::text) || '.' || private.stock_hash(p_note);
         s public.stock_products;
 begin
   if private.stock_begin(p_op, h) then return private.stock_result(p_op, true); end if;
@@ -278,6 +296,7 @@ begin
   if p_cost is null then
     raise exception 'HH86_STOCK_COST';
   end if;
+  perform private.stock_dup(p_op, p_sku, h, p_dup_ok);
   perform private.stock_new_lot(p_op, h, 'purchase', 'purchase', p_sku, p_qty, p_cost, private.stock_day(s, p_received_on), p_expires_on,
                                 null, private.stock_text(p_note, 500, null), p_supplier);
   perform private.stock_fill(p_op, h, p_sku);
@@ -285,14 +304,15 @@ begin
 end $$;
 
 create or replace function public.hh86_kho_vay(p_op uuid, p_sku text, p_qty numeric, p_party text, p_cost bigint default null,
-                                               p_received_on date default null, p_expires_on date default null, p_note text default null) returns json
+                                               p_received_on date default null, p_expires_on date default null, p_note text default null, p_dup_ok boolean default false) returns json
 language plpgsql security definer set search_path = '' as $$
-declare h text := private.stock_hash('vay', p_sku, trim_scale(p_qty)::text, p_party, p_cost::text, p_received_on::text, p_expires_on::text, p_note);
+declare h text := private.stock_hash('vay', p_sku, trim_scale(p_qty)::text, p_party, p_cost::text, p_received_on::text, p_expires_on::text) || '.' || private.stock_hash(p_note);
         s public.stock_products;
 begin
   if private.stock_begin(p_op, h) then return private.stock_result(p_op, true); end if;
   s := private.stock_lock(p_sku);
   perform private.stock_qty_check(p_sku, p_qty);
+  perform private.stock_dup(p_op, p_sku, h, p_dup_ok);
   perform private.stock_new_lot(p_op, h, 'borrow', 'borrow_in', p_sku, p_qty, p_cost, private.stock_day(s, p_received_on), p_expires_on,
                                 private.stock_text(p_party, 200, 'HH86_STOCK_PARTY'), private.stock_text(p_note, 500, null));
   perform private.stock_fill(p_op, h, p_sku);
@@ -305,9 +325,9 @@ language sql stable security definer set search_path = '' as $$
   select coalesce((select sum(m.qty) from public.stock_moves m where m.lot_id = p_lot and m.kind = 'borrow_in'), 0)
        + coalesce((select sum(m.qty) from public.stock_moves m where m.borrow_lot_id = p_lot), 0) $$;
 
-create or replace function public.hh86_kho_tra_vay(p_op uuid, p_lot uuid, p_qty numeric, p_note text default null) returns json
+create or replace function public.hh86_kho_tra_vay(p_op uuid, p_lot uuid, p_qty numeric, p_note text default null, p_dup_ok boolean default false) returns json
 language plpgsql security definer set search_path = '' as $$
-declare h text := private.stock_hash('tra_vay', p_lot::text, trim_scale(p_qty)::text, p_note); l public.stock_lots;
+declare h text := private.stock_hash('tra_vay', p_lot::text, trim_scale(p_qty)::text) || '.' || private.stock_hash(p_note); l public.stock_lots;
 begin
   if private.stock_begin(p_op, h) then return private.stock_result(p_op, true); end if;
   select * into l from public.stock_lots x where x.id = p_lot and x.source = 'borrow';
@@ -319,6 +339,7 @@ begin
   if p_qty > private.stock_borrow_left(p_lot) then
     raise exception 'HH86_STOCK_BORROW_OVER';
   end if;
+  perform private.stock_dup(p_op, l.sku, h, p_dup_ok);
   perform private.stock_take(p_op, h, 'borrow_return', l.sku, p_qty, private.stock_text(p_note, 500, null), p_lot);
   return private.stock_result(p_op, false);
 end $$;
@@ -358,9 +379,9 @@ begin
 end $$;
 
 -- 4. Xuất khác -------------------------------------------------------------------------------------------------------
-create or replace function public.hh86_kho_xuat_khac(p_op uuid, p_kind text, p_sku text, p_qty numeric, p_reason text) returns json
+create or replace function public.hh86_kho_xuat_khac(p_op uuid, p_kind text, p_sku text, p_qty numeric, p_reason text, p_dup_ok boolean default false) returns json
 language plpgsql security definer set search_path = '' as $$
-declare h text := private.stock_hash('xuat_khac', p_kind, p_sku, trim_scale(p_qty)::text, p_reason); r text;
+declare h text := private.stock_hash('xuat_khac', p_kind, p_sku, trim_scale(p_qty)::text) || '.' || private.stock_hash(p_reason); r text;
 begin
   if private.stock_begin(p_op, h) then return private.stock_result(p_op, true); end if;
   if not exists (select 1 from private.stock_kinds() k where k.kind = p_kind and k.nhom = 'khac') then
@@ -369,15 +390,16 @@ begin
   r := private.stock_text(p_reason, 500, 'HH86_STOCK_REASON');
   perform private.stock_lock(p_sku);
   perform private.stock_qty_check(p_sku, p_qty);
+  perform private.stock_dup(p_op, p_sku, h, p_dup_ok);
   perform private.stock_take(p_op, h, p_kind, p_sku, p_qty, r);
   return private.stock_result(p_op, false);
 end $$;
 
 -- 4b. Trả hàng cho xưởng: trừ đúng lô đã chọn. Nếu sổ đang ghi lô đó đã xuất bớt cho việc khác thì việc kia chuyển sang lô khác,
 -- vì hàng trả đi thật là của lô này. Không trả quá số đã nhận của lô.
-create or replace function public.hh86_kho_tra_xuong(p_op uuid, p_lot uuid, p_qty numeric, p_reason text, p_supplier uuid default null) returns json
+create or replace function public.hh86_kho_tra_xuong(p_op uuid, p_lot uuid, p_qty numeric, p_reason text, p_supplier uuid default null, p_dup_ok boolean default false) returns json
 language plpgsql security definer set search_path = '' as $$
-declare h text := private.stock_hash('tra_xuong', p_lot::text, trim_scale(p_qty)::text, p_reason, p_supplier::text); l public.stock_lots; r text;
+declare h text := private.stock_hash('tra_xuong', p_lot::text, trim_scale(p_qty)::text, p_supplier::text) || '.' || private.stock_hash(p_reason); l public.stock_lots; r text;
 begin
   if private.stock_begin(p_op, h) then return private.stock_result(p_op, true); end if;
   r := private.stock_text(p_reason, 500, 'HH86_STOCK_REASON');
@@ -395,6 +417,7 @@ begin
   if p_qty > private.stock_lot_returnable(p_lot) then
     raise exception 'HH86_STOCK_LOT_RECEIVED';
   end if;
+  perform private.stock_dup(p_op, l.sku, h, p_dup_ok);
   perform private.stock_free(p_op, h, l.sku, p_lot, p_qty);
   insert into public.stock_moves (op_id, op_hash, kind, moved_on, sku, lot_id, qty, reason, supplier_id)
   values (p_op, h, 'supplier_return', private.vn_today(), l.sku, p_lot, -p_qty, r, coalesce(l.supplier_id, private.stock_supplier(p_supplier)));
@@ -404,9 +427,9 @@ end $$;
 
 -- 4c. Chuyển loại: lấy lô cũ trước của loại này; mỗi lô nguồn thành một lô bên loại kia, giữ ngày nhập, hạn dùng, giá vốn.
 -- Hai loại phải cùng đơn vị. Không chuyển quá số đang có: phần thiếu không có lô nên không có giá vốn để đi theo.
-create or replace function public.hh86_kho_chuyen_loai(p_op uuid, p_from text, p_to text, p_qty numeric, p_note text default null) returns json
+create or replace function public.hh86_kho_chuyen_loai(p_op uuid, p_from text, p_to text, p_qty numeric, p_note text default null, p_dup_ok boolean default false) returns json
 language plpgsql security definer set search_path = '' as $$
-declare h text := private.stock_hash('chuyen', p_from, p_to, trim_scale(p_qty)::text, p_note); nt text; k text; l record; need numeric := p_qty; x numeric;
+declare h text := private.stock_hash('chuyen', p_from, p_to, trim_scale(p_qty)::text) || '.' || private.stock_hash(p_note); nt text; k text; l record; need numeric := p_qty; x numeric;
         td date := private.vn_today(); lid uuid; c bigint;
 begin
   if private.stock_begin(p_op, h) then return private.stock_result(p_op, true); end if;
@@ -424,6 +447,7 @@ begin
   if p_qty > private.stock_balance(p_from) then
     raise exception 'HH86_STOCK_NOT_ENOUGH';
   end if;
+  perform private.stock_dup(p_op, p_from, h, p_dup_ok);
   for l in select o.lot_id, o.con, s.received_on, s.expires_on from private.stock_open_lots(p_from) with ordinality o(lot_id, con, tt)
              join public.stock_lots s on s.id = o.lot_id order by o.tt loop
     exit when need = 0;

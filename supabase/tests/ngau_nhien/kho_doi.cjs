@@ -98,7 +98,9 @@ const nhatKy = (b, khoa = 'id') => `update public.audit_log h set new_data = to_
 class Kho {
   constructor(k, so) { this.k = k; this.so = so; so.kho = this; this.dem = {}; }
 // Đăng nhập là chủ chỉ trong một giao dịch, để không đổi người đang đăng nhập của phiên (chuỗi sau tạo khách với đúng người như bên không kho).
-  async goi(s) { const r = await this.k.run(`begin; select set_config('request.jwt.claim.sub', '${CHU}', true); set local role authenticated;\nselect ${s};\ncommit;`); return { ok: !/ERROR/.test(r.err), err: loi(r.err) }; }
+  // Nghi trùng (26/12/2026): như app, hỏi rồi bấm Vẫn ghi, cùng mã.
+  async goi(s) { const r = await this.goi1(s); if (!/HH86_NGHI_TRUNG/.test(r.err)) return r; this.ghi("nghi trùng, vẫn ghi", { ok: true }); return this.goi1(s.replace(/\)$/, ", p_dup_ok => true)")); }
+  async goi1(s) { const r = await this.k.run(`begin; select set_config('request.jwt.claim.sub', '${CHU}', true); set local role authenticated;\nselect ${s};\ncommit;`); return { ok: !/ERROR/.test(r.err), err: loi(r.err) }; }
   // Mỗi chuỗi bắt đầu với kho trống (xóa thẳng trên cơ sở dữ liệu TẠM), chưa bật sản phẩm nào.
   async dau(R) { this.R = R; this.ton = {}; this.base = {}; this.nhap = {}; this.so.bat = false; this.so.nguon = false; this.boThang = []; this.nhieu = R() < 0.6;
     await this.k.run(`set session_replication_role = replica; delete from public.supplier_moves; delete from public.supplier_items; delete from public.stock_reviews; delete from public.stock_moves; delete from public.stock_lot_costs; delete from public.stock_lots; delete from public.stock_products; delete from public.suppliers;

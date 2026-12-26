@@ -191,6 +191,27 @@ select t.chan('7. App hiện còn vay 3, máy khác bỏ lần trả nên thật
 select t.chan('7. Không gửi số đang hiện: từ chối', 'HH86_STOCK_BORROW_CHANGED', $$select t.mua(1802, t.lv('M7-A'), 18, 100000, null)$$);
 select t.runs('7. Đúng số: ghi được', $$select t.mua(1803, t.lv('M7-A'), 18, 100000, 5)$$); select t.xk('7. Nợ xưởng 5 × 100.000', 'M7-A', 18, 'tồn 5, nợ 500000');
 
+-- 8. Ghi kho giống hệt trong 30 phút: máy chủ báo nghi trùng, trừ khi đã bấm Vẫn ghi (Codex 6) ------------------------------------------------------------
+select t.sp('M8-A', 20), t.sp('M8-B', 0); select public.hh86_kho_vay(t.op(1900), 'M8-A', 9, 'Bạn giả'); select public.hh86_kho_nhap_lo(t.op(1901), 'M8-A', 9, 70000);
+create function t.lm(o integer) returns uuid language sql as $$ select lot_id from public.stock_moves where op_id = t.op(o) and lot_id is not null order by id limit 1 $$;
+-- Mỗi loại: ghi lần 1; ghi lại y hệt với ghi chú khác; Vẫn ghi; gửi lại cùng mã; bỏ cả hai rồi ghi lại. p: phần đầu lệnh, có chỗ trống cho mã và ghi chú.
+create function t.trung(o integer, name text, p text) returns void language plpgsql as $$ declare n bigint; begin
+  execute format(p, t.op(o), 'Giả'); n := (select count(distinct op_id) from public.stock_moves);
+  perform t.chan('8. ' || name || ': ghi lại y hệt, ghi chú khác: hỏi lại', 'HH86_NGHI_TRUNG', format(p, t.op(o + 1), 'Khác'));
+  perform t.ok('8. ' || name || ': chưa ghi thêm', (select count(distinct op_id) from public.stock_moves) = n);
+  perform t.runs('8. ' || name || ': Vẫn ghi', replace(format(p, t.op(o + 1), 'Khác'), ')', ', p_dup_ok => true)')); perform t.runs('8. ' || name || ': gửi lại cùng mã, không kèm Vẫn ghi: báo đã ghi', format(p, t.op(o + 1), 'Khác'));
+  perform t.ok('8. ' || name || ': đúng một lần thêm', (select count(distinct op_id) from public.stock_moves) = n + 1); perform t.bo(o), t.bo(o + 1);
+  perform t.runs('8. ' || name || ': các lần trước đã bị bỏ: không hỏi', format(p, t.op(o + 2), 'Giả')); perform t.bo(o + 2); end $$;
+select t.trung(1910, 'nhập lô', 'select public.hh86_kho_nhap_lo(%L, ''M8-A'', 2, 80000, p_note => %L)'); select t.trung(1920, 'vay', 'select public.hh86_kho_vay(%L, ''M8-A'', 2, ''Bạn giả'', p_note => %L)');
+select t.trung(1930, 'trả vay', format('select public.hh86_kho_tra_vay(%%L, %L, 2, %%L)', t.lm(1900))); select t.trung(1940, 'trả xưởng', format('select public.hh86_kho_tra_xuong(%%L, %L, 2, %%L)', t.lm(1901)));
+select t.trung(1950, 'xuất khác', 'select public.hh86_kho_xuat_khac(%L, ''gift'', ''M8-A'', 2, %L)'); select t.trung(1960, 'chuyển loại', 'select public.hh86_kho_chuyen_loai(%L, ''M8-A'', ''M8-B'', 2, %L)');
+select public.hh86_kho_xuat_khac(t.op(1970), 'gift', 'M8-A', 1.5, 'Giả'); select t.runs('8. Khác số lượng, khác loại: không hỏi', $$select public.hh86_kho_xuat_khac(t.op(1971), 'gift', 'M8-A', 1, 'Giả'), public.hh86_kho_xuat_khac(t.op(1972), 'sample', 'M8-A', 1.5, 'Giả')$$);
+select t.chan('8. 1,5 và 1,500 là một', 'HH86_NGHI_TRUNG', $$select public.hh86_kho_xuat_khac(t.op(1973), 'gift', 'M8-A', 1.500, 'Giả')$$);
+select t.chan('8. Cùng mã mà đổi ghi chú: báo khác nội dung như cũ', 'HH86_REQUEST_CONFLICT', $$select public.hh86_kho_xuat_khac(t.op(1970), 'gift', 'M8-A', 1.5, 'Khác')$$);
+select t.vai(null); alter table public.stock_moves disable trigger user; update public.stock_moves set created_at = created_at - interval '31 minutes' where op_id = t.op(1970); alter table public.stock_moves enable trigger user; select t.vai(:O);
+select t.runs('8. Đã quá 30 phút: không hỏi', $$select public.hh86_kho_xuat_khac(t.op(1973), 'gift', 'M8-A', 1.5, 'Giả')$$);
+select t.ok('8. Mỗi hàm chỉ có một bản, chỉ người đã đăng nhập gọi được', (select count(*) = count(distinct proname) and bool_and(has_function_privilege('authenticated', oid, 'execute') and not has_function_privilege('anon', oid, 'execute')) from pg_proc where proname like 'hh86\_kho\_%'));
+
 --MỤC SAU--
 -- Kết quả -----------------------------------------------------------------------------------
 select t.vai(null);

@@ -66,10 +66,16 @@ console.log("== B. Hai người ghi cùng lúc");
   const dem = (n, x, y) => `public.hh86_kho_kiem_dem('${id(n)}', '[{"sku":"${x}","counted":4,"seen":5},{"sku":"${y}","counted":4,"seen":5}]')`;
   [a, b] = await Promise.all([goi(p1, dem(22, "K-2", "K-3")), goi(p2, dem(23, "K-3", "K-2"))]);
   ok("Hai người đếm hai sản phẩm ngược thứ tự: không khóa chéo", [a, b].filter(x => x.ok).length === 1 && [a, b].some(x => x.err === "HH86_STOCK_CHANGED") && ton("K-2") === "4" && ton("K-3") === "4", JSON.stringify([a, b]));
-  const cl = (n, x, y) => `public.hh86_kho_chuyen_loai('${id(n)}', '${x}', '${y}', 1)`;
+  const cl = (n, x, y) => `public.hh86_kho_chuyen_loai('${id(n)}', '${x}', '${y}', 1, null, true)`;
   const hong = [];
   for (let v = 0; v < 60; v++) { const r = await Promise.all([goi(p1, cl(1000 + 2 * v, "K-2", "K-3")), goi(p2, cl(1001 + 2 * v, "K-3", "K-2"))]); if (!r[0].ok || !r[1].ok) hong.push(r); }
   ok("Hai người chuyển loại ngược chiều cùng lúc, 60 lượt: không khóa chéo, tổng giữ nguyên", !hong.length && ton("K-2") === "4" && ton("K-3") === "4", JSON.stringify(hong[0]));
+  // Codex soát b0efd1b mục 6 (26/12/2026): hai máy ghi giống hệt, khác mã, cùng lúc: người sau phải chờ khóa sản phẩm rồi mới kiểm, nên được hỏi.
+  for (const [ten, n, l] of [["nhập", 30, (m, k) => `public.hh86_kho_nhap_lo('${id(m)}', 'K-2', 7, 1100${k})`], ["vay", 34, (m, k) => `public.hh86_kho_vay('${id(m)}', 'K-2', 7, 'Bạn giả'${k})`], ["xuất khác", 38, (m, k) => `public.hh86_kho_xuat_khac('${id(m)}', 'gift', 'K-2', 7, 'giả'${k})`],
+    ["chuyển loại", 42, (m, k) => `public.hh86_kho_chuyen_loai('${id(m)}', 'K-2', 'K-3', 7${k})`], ["trả vay", 46, (m, k) => `public.hh86_kho_tra_vay('${id(m)}', (select lot_id from public.stock_moves where op_id = '${id(34)}'), 2${k})`],
+    ["trả xưởng", 50, (m, k) => `public.hh86_kho_tra_xuong('${id(m)}', (select lot_id from public.stock_moves where op_id = '${id(30)}'), 2, 'giả'${k})`]]) {
+    const so = () => q(d, `select count(distinct op_id) from public.stock_moves where op_id in ('${id(n)}', '${id(n + 1)}')`); [a, b, c] = await cung(l(n, ""), l(n + 1, "")); const s1 = so(), y = await goi(p2, l(n + 1, ", p_dup_ok => true")), z = await goi(p2, l(n + 1, ""));
+    ok(`Hai máy ${ten} giống hệt cùng lúc, khác mã: ghi một, máy sau được hỏi; Vẫn ghi thì ghi; gửi lại báo đã ghi`, a.ok && c && !b.ok && b.err === "HH86_NGHI_TRUNG" && s1 === "1" && y.ok && !y.v.repeat && so() === "2" && z.ok && z.v.repeat === true, JSON.stringify([a, b, c, s1, y, z])); }
   p1.dong(); p2.dong(); }
 
 console.log("== B2. Hai người cùng giao đơn");
@@ -142,6 +148,10 @@ console.log("== B3. Hai người cùng ghi sổ NCC");
   r = await cung(nhap(5035, 1), `public.hh86_ncc_ghi('${id(5036)}', '${N2}', 'payment', 100000, null, 'cash', p_seen => 900000)`); ok("Người nhập hàng, người trả tiền cùng một NCC: không mất dòng nào", r[0].ok && r[1].ok && no2() === "800000", JSON.stringify(r) + no2());
   await goi(p1, `public.hh86_kho_vay('${id(5037)}', 'G-1', 3, 'Quán giả')`); const V = lo(5037), mua = m => `public.hh86_kho_chuyen_mua('${id(m)}', '${V}', '${N2}', 50000, thu.con('${V}'))`;
   r = await cung(mua(5038), mua(5039)); ok("Hai người cùng chuyển một lần vay thành mua: chỉ một", r[0].ok && !r[1].ok && r[1].err === "HH86_STOCK_BORROW_OVER" && no2() === "950000", JSON.stringify(r) + no2());
+  // Codex soát b0efd1b mục 5 (26/12/2026): vay 5, trả 2, máy hai hiện còn 3; đúng lúc máy một bỏ lần trả thì máy hai bấm chuyển thành mua: phải chờ, rồi bị từ chối.
+  { await goi(p1, `public.hh86_kho_vay('${id(5090)}', 'G-1', 5, 'Quán giả C')`); const W = lo(5090), t0 = no2(); await goi(p1, `public.hh86_kho_tra_vay('${id(5091)}', '${W}', 2)`);
+    r = await cung(`public.hh86_kho_bo('${id(5092)}', '${id(5091)}', 'Giả')`, `public.hh86_kho_chuyen_mua('${id(5093)}', '${W}', '${N2}', 50000, 3)`); ok("Bỏ lần trả vay cùng lúc với chuyển thành mua: số còn vay đã khác thì không ghi nợ", r[0].ok && !r[1].ok && r[1].err === "HH86_STOCK_BORROW_CHANGED" && no2() === t0, JSON.stringify(r) + no2());
+    r = await goi(p2, `public.hh86_kho_chuyen_mua('${id(5094)}', '${W}', '${N2}', 50000, 5)`); ok("… xem lại đúng 5 thì ghi", r.ok && Number(no2()) === Number(t0) + 250000, JSON.stringify(r) + no2()); await goi(p1, `public.hh86_kho_bo('${id(5095)}', '${id(5094)}', 'Giả')`); }
   r = await cung(`public.hh86_kho_bo('${id(5040)}', '${id(5038)}', 'Giả')`, `public.hh86_kho_bo('${id(5041)}', '${id(5038)}', 'Giả')`); ok("Hai người cùng bỏ lần chuyển đó: bỏ một lần", r[0].ok && !r[1].ok && r[1].err === "HH86_STOCK_VOIDED" && no2() === "800000", JSON.stringify(r) + no2());
   // Hàng xưởng giao nhầm sang sản phẩm chưa bật kho (Codex mục 3): người điền giá, người khai thêm, cùng lúc.
   q(d, `create function public.t_nham(l uuid, n numeric) returns json language plpgsql as $$ begin insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values (l, 'wrong_item', null, null, -n, 'Giả', 'approved'), (l, 'wrong_item', 'G-9', 100000, n, 'Giả', 'approved'); return '{}'; end $$; grant execute on function public.t_nham(uuid, numeric) to authenticated;`);
@@ -180,6 +190,14 @@ console.log("== B3. Hai người cùng ghi sổ NCC");
   const g9 = [await goi(p1, thangHai(5080, o9, s1, s2)), await goi(p1, `public.hh86_ghi_huy_giao('${id(5081)}', '${oid(o9)}', 'undo_delivery', 'Giả', null, null, 'approved', null)`)], n9 = [no(), no3()];
   xong = false; await p1.chay("begin;"); kq = await goi(p1, `public.t_giao_lai('${oid(o9)}')`); hen = goi(p2, `public.hh86_kho_bo('${id(5082)}', '${id(5080)}', 'Giả')`).then(x => (xong = true, x)); await ngu(300); doi = !xong; await p1.chay("commit;"); b2 = await hen;
   ok("Người giao lại, người bỏ lần giao thẳng của đơn đó: người bỏ phải chờ rồi bị từ chối, nợ hai xưởng giữ nguyên", g9.every(x => x.ok) && kq.ok && doi && !b2.ok && b2.err === "HH86_STOCK_DIRECT_DELIVERED" && no() === n9[0] && no3() === n9[1], JSON.stringify([g9, kq, doi, b2, n9, no(), no3()]));
+  // Codex soát b0efd1b mục 2 (26/12/2026): app đang hiện 5; máy một đang sửa đơn thành 8, máy hai bấm giao thẳng: phải chờ, rồi bị từ chối; xem lại đúng 8 thì giao.
+  { const m = o9 + 1; q(d, `insert into public.orders (id, customer_id, status, delivery_on) values ('${oid(m)}', '81000000-0000-0000-0000-000000000001', 'confirmed', private.vn_today());
+      insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values ('${lid(m * 10 + 1)}', '${oid(m)}', 'G-91', 5, 100000, 'manual');
+      create function public.t_sua_dong(l uuid, n numeric) returns void language sql as $$ update public.order_lines set qty_ordered = n where id = l $$; grant execute on function public.t_sua_dong(uuid, numeric) to authenticated;`);
+    const hien = () => q(d, `select thu.thay('${oid(m)}')`), h5 = hien(), n5 = no(), t5 = q(d, "select count(*) from public.stock_moves"), th = (o, h) => `public.hh86_kho_giao_thang('${id(o)}', '${oid(m)}', '[{"line_id":"${lid(m * 10 + 1)}","cost":1000,"supplier_id":"${s1}"}]', '${h}')`;
+    xong = false; await p1.chay("begin;"); kq = await goi(p1, `public.t_sua_dong('${lid(m * 10 + 1)}', 8)`); hen = goi(p2, th(5096, h5)).then(x => (xong = true, x)); await ngu(300); doi = !xong; await p1.chay("commit;"); b2 = await hen;
+    ok("Đơn vừa đổi 5 thành 8 ở máy khác: giao thẳng phải chờ rồi bị từ chối, không ghi kho, không ghi nợ", kq.ok && doi && !b2.ok && b2.err === "HH86_STOCK_ORDER_CHANGED" && no() === n5 && q(d, "select count(*) from public.stock_moves") === t5, JSON.stringify([kq, doi, b2, n5, no()]));
+    b2 = await goi(p2, th(5097, hien())); ok("… xem lại đúng 8 thì giao, nợ xưởng 8 kg", b2.ok && Number(no()) === Number(n5) + 8000, JSON.stringify([b2, n5, no()])); }
   p1.dong(); p2.dong(); }
 
 console.log("== C. Chuỗi ngẫu nhiên so với mô hình độc lập");
@@ -227,7 +245,8 @@ const chuoi = async hat => {
     else { const v = [...op.entries()]; if (!v.length) continue; const [t, x] = v[Math.max(0, v.length - 1 - I(0, 12))], dm = Math.max(sp[x.k].dem, x.k2 ? sp[x.k2].dem : 0), thieu = !x.bo && ["nhap", "vay", "chuyen"].includes(x.loai) && await kn.chay(`select coalesce(bool_or(o.qty > ${CON}), false) from public.stock_moves o where o.op_id = '${t}' and o.for_op is null and o.qty > 0;`) === "t"; sql = `public.hh86_kho_bo('${o}', '${t}', 'giả')`;
       cho = ["bat", "dem"].includes(x.loai) ? "HH86_STOCK_NO_VOID" : x.bo ? "HH86_STOCK_VOIDED" : dm > x.i ? "HH86_STOCK_COUNTED" : x.loai === "vay" && x.con !== x.q ? "HH86_STOCK_BORROW_RETURNED" : thieu || (x.loai === "nhap" && [...op.values()].some(y => y.vo2 === t && !y.bo)) ? "HH86_STOCK_LOT_USED" : null;
       lam = () => { x.bo = true; sp[x.k].ton -= x.q; if (x.k2) { sp[x.k].ton += x.c; sp[x.k2].ton -= x.c; } if (x.vo) op.get(x.vo).con -= x.q; }; }
-    const r = await goi(p, sql); dem[viec + (cho ? " bị chặn" : "")] = (dem[viec + (cho ? " bị chặn" : "")] || 0) + 1;
+    let r = await goi(p, sql); if (r.err === "HH86_NGHI_TRUNG") { dem["nghi trùng, vẫn ghi"] = (dem["nghi trùng, vẫn ghi"] || 0) + 1; r = await goi(p, sql.replace(/\)$/, ", p_dup_ok => true)")); }   // như app: hỏi, bấm Vẫn ghi, cùng mã
+    dem[viec + (cho ? " bị chặn" : "")] = (dem[viec + (cho ? " bị chặn" : "")] || 0) + 1;
     if (r.ok !== !cho || (cho && r.err !== cho)) { loi = `${viec}: máy chủ ${JSON.stringify(r)}, mô hình ${cho} | ${sql}`; break; }
     if (!cho) lam();
     if (r.ok && R() < 0.2) { const l = await goi(p, sql); if (!l.ok || !l.v.repeat) { loi = `${viec}: gửi lại không nhận ra: ${JSON.stringify(l)}`; break; } }
@@ -271,7 +290,7 @@ for (const [nguon, dich, soBang, sku] of [[dbs[0], "khoi_phuc", 4, "N-1"], ["gia
     ok(`… trong đó ${soBang} bảng kho đều có dòng`, a.split("\n").filter(x => /^stock_\w+ [1-9]/.test(x)).length === soBang, a);
     if (soBang === 5) ok("… và ba bảng NCC đều có dòng", a.split("\n").filter(x => /^supplier\w+ [1-9]/.test(x)).length === 3, a);
     q(dich, BOC); const p = new Phien(dich); await p.chay(dangNhap);
-    const k = await goi(p, `public.hh86_kho_nhap_lo('${id(9001)}', '${sku}', 1, 1000)`); p.dong(); ok("Sau khôi phục nhập lô tiếp được, số tự tăng không trùng", k.ok, JSON.stringify(k));
+    const k = await goi(p, `public.hh86_kho_nhap_lo('${id(9001)}', '${sku}', 1, 1000, p_dup_ok => true)`); p.dong(); ok("Sau khôi phục nhập lô tiếp được, số tự tăng không trùng", k.ok, JSON.stringify(k));
   } finally { rmSync(T, { recursive: true, force: true }); } }
 
 console.log("== E. sao_luu.py xuất trong lúc có người nhập kho (Codex soát a378963 mục 8)");
@@ -279,7 +298,7 @@ console.log("== E. sao_luu.py xuất trong lúc có người nhập kho (Codex s
 { const d = tao("goc", "xuat_py"), T = mkdtempSync(join(tmpdir(), "hh86-kho-py-")), ncc = "a0000000-0000-0000-0000-0000000000e1"; try {
     q(d, BOC + ` insert into public.products (sku, name, base_unit) values ('E-1', 'Giả', 'kg');`); const p = new Phien(d); await p.chay(dangNhap);
     await goi(p, `public.hh86_ncc_them('${ncc}', 'Xưởng giả E', null, private.vn_today(), 0)`); await goi(p, `public.hh86_kho_bat('${id(9500)}', 'E-1', '[]')`); p.dong();
-    const ma = q(d, "select id from public.suppliers where name = 'Xưởng giả E'"), ghi = `begin; select set_config('request.jwt.claim.sub', '${CHU}', true); set local role authenticated; select public.hh86_kho_nhap_lo(gen_random_uuid(), 'E-1', 1, 1000, null, null, null, '${ma}'); commit;`;
+    const ma = q(d, "select id from public.suppliers where name = 'Xưởng giả E'"), ghi = `begin; select set_config('request.jwt.claim.sub', '${CHU}', true); set local role authenticated; select public.hh86_kho_nhap_lo(gen_random_uuid(), 'E-1', 1, 1000, null, null, null, '${ma}', true); commit;`;
     writeFileSync(join(T, "chay.py"), `import sys, json, subprocess
 sys.path.insert(0, ${JSON.stringify(join(ROOT, "supabase/sao-luu"))}); sys.dont_write_bytecode = True
 import sao_luu

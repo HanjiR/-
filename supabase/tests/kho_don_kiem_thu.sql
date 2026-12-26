@@ -468,7 +468,7 @@ select t.runs('343 Bỏ lần trả xưởng rồi bỏ dòng hàng về', $$sel
 select t.runs('344 Nhập 5, bán 3, khách trả 1; trả xưởng 2 trong 3 kg đang có', $$select public.hh86_kho_nhap_lo(t.op(352), 'T-L', 5, 100000), t.don(66, '{T-L}', '{3}'), t.giao(66), t.dc(661, 'return', -1, i => t.op(353)), t.ve(354, 66, 661, 1, 'resell', t.op(353)),
   public.hh86_kho_tra_xuong(t.op(355), t.lo_nhap(352), 2, 'Giả')$$);
 select t.runs('345 Lô còn 1 kg: bỏ dòng hàng về 1 kg vẫn được', $$select t.bo_ve(354)$$);
-select t.runs('346 Nhập 5, trả xưởng 2, bán 3, khách trả 1, bán tiếp 1: lần trả xưởng có trước lúc hàng về', $$select public.hh86_kho_nhap_lo(t.op(356), 'T-L', 5, 100000), public.hh86_kho_tra_xuong(t.op(357), t.lo_nhap(356), 2, 'Giả'), t.don(67, '{T-L}', '{3}'), t.giao(67),
+select t.runs('346 Nhập 5, trả xưởng 2, bán 3, khách trả 1, bán tiếp 1: lần trả xưởng có trước lúc hàng về', $$select public.hh86_kho_nhap_lo(t.op(356), 'T-L', 5, 100000, p_dup_ok => true), public.hh86_kho_tra_xuong(t.op(357), t.lo_nhap(356), 2, 'Giả'), t.don(67, '{T-L}', '{3}'), t.giao(67),
   t.dc(671, 'return', -1, i => t.op(358)), t.ve(359, 67, 671, 1, 'resell', t.op(358)), t.don(68, '{T-L}', '{1}'), t.giao(68)$$);
 select t.runs('347 … không phải hàng đó: bỏ được, app chỉ cảnh báo thiếu', $$select t.bo_ve(359)$$);
 select t.ok('348 Bất biến; không lô nào trả xưởng quá số nhận', t.bat_bien() = '' and t.tra_qua() = 0, t.bat_bien() || t.tra_qua());

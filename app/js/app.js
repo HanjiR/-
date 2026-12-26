@@ -1469,13 +1469,14 @@
   const clockText = at => { const d = at ? new Date(at) : null; return d && !isNaN(d) ? tsText(at) : t("common.na"); };
   // list: các khoản nghi trùng; null: không đọc được chi tiết (server: máy chủ báo nghi trùng nhưng chi tiết hỏng; còn lại: chưa kiểm được).
   // name: tên khách của khoản đang ghi (Codex aa5488b..6731abf lỗi 5: cảnh báo ghi rõ khách nào).
-  function askDup(list, server, name, who) {
+  // hoi: câu hỏi viết sẵn (ghi kho không có số tiền).
+  function askDup(list, server, name, who, hoi) {
     return new Promise(res => {
       const old = $("dup-ask"); if (old) old.remove();
       const box = document.createElement("div");
       box.id = "dup-ask"; box.className = "dup-ask"; box.setAttribute("role", "alertdialog"); box.setAttribute("aria-modal", "true");
       const first = list && list[0];
-      box.innerHTML = `<div class="dup-card">${name ? `<p class="small" data-dup-who><b>${esc(t(who || "dup.who", { name, v: name }))}</b></p>` : ""}<p class="warning"><b>${esc(first ? t("dup.ask", { amount: money(first.amount), time: clockText(first.at) }) : t(server ? "dup.serverNoDetail" : "dup.unchecked"))}</b></p>
+      box.innerHTML = `<div class="dup-card">${name ? `<p class="small" data-dup-who><b>${esc(t(who || "dup.who", { name, v: name }))}</b></p>` : ""}<p class="warning"><b>${esc(hoi || (first ? t("dup.ask", { amount: money(first.amount), time: clockText(first.at) }) : t(server ? "dup.serverNoDetail" : "dup.unchecked")))}</b></p>
         ${first ? `<ul class="small">${list.map(r => `<li>${esc(t("dup.row", { time: clockText(r.at), kind: dupKind(r.kind), amount: money(r.amount), status: dupStatus(r.status) }).replace(/ · $/, ""))}</li>`).join("")}</ul>` : ""}
         <div class="stack"><button type="button" class="primary" data-dup-yes>${esc(t("dup.yes"))}</button>
         <button type="button" class="secondary" data-dup-no>${esc(t("dup.no"))}</button></div></div>`;
@@ -1511,15 +1512,16 @@
         return r;
       } catch (er) {
         // N3 (22/12/2026): hàm máy chủ có chốt nghi trùng thì bản chụp có snap.dup { ok: tên ô "vẫn ghi", kind, amount, who, name }.
+        // Ghi kho (26/12/2026): snap.dup { ok, hoi: lỗi -> câu hỏi, khong: câu báo khi chọn không ghi }.
         const dq = snap.dup || null, okKey = dq ? dq.ok : "dup_ok";
         if ((dq || snap.kind !== "rpc") && errCodeOf(er) === "HH86_NGHI_TRUNG" && !snap.body[okKey]) {
           // Codex 079417e..aa5488b mục 3: cảnh báo nghi trùng của lần ghi mà ô đã đóng (ô đang mở là lần ghi khác) đến muộn: không hiện cảnh
           // báo, không ghi pend[snap.key]; nơi gọi chỉ tải lại số. Kiểm cả trước khi hỏi và sau khi người dùng trả lời.
           if (!own()) { pendClearMine(snap); throw er; }
           const row = dupRowOf(er), cust = snap.ctx && findCustomer(snap.ctx.cid);
-          const yes = await askDup(row ? [dq ? Object.assign({}, row, { kind: dq.kind }) : row] : null, true, dq ? dq.name : cust ? cust.name : null, dq && dq.who);
+          const yes = dq && dq.hoi ? await askDup(null, true, null, null, dq.hoi(er)) : await askDup(row ? [dq ? Object.assign({}, row, { kind: dq.kind }) : row] : null, true, dq ? dq.name : cust ? cust.name : null, dq && dq.who);
           if (!own()) { pendClearMine(snap); throw er; }
-          if (!yes) { pendClearMine(snap); throw dq ? dupNo(dq.kind, dq.amount) : dupNo(snap.table === "payments" && snap.body.is_deposit ? "deposit" : snap.table.replace(/s$/, ""), snap.body.amount); }
+          if (!yes) { pendClearMine(snap); throw dq && dq.khong ? Object.assign(userErr(...dq.khong), { hh86DupNo: true }) : dq ? dupNo(dq.kind, dq.amount) : dupNo(snap.table === "payments" && snap.body.is_deposit ? "deposit" : snap.table.replace(/s$/, ""), snap.body.amount); }
           snap.body = Object.assign({}, snap.body, { [okKey]: true });
           pend[snap.key] = snap;
           continue;
@@ -6935,7 +6937,7 @@
   // ---------- Bước 3 (chủ DUYỆT 22/12/2026, docs/kho-thanh-pham.md): Kho. Cả màn nằm ở js/kho.js; ở đây chỉ nối. ----------
   const canStock = () => !!me && ["owner", "accountant", "sales"].includes(me.role);
   const kho = window.HH86Kho && window.HH86Kho({ $, t, esc, money, fmtDate, tsText, who: mxWho, unit: unitText, product: productOf, ready: () => !!D, today: () => D.today, screen: () => state.screen, show,
-    owner: isOwner, canCost: canSeeCost, canStock, must, rpcAll, rpc: (fn, x) => sb.rpc(fn, x), incomplete: n => new Incomplete(n), StaleSession, reason, errCodeOf, keepFocus, moneyField, moneyStop, newId: newReqId,
+    owner: isOwner, canCost: canSeeCost, canStock, must, rpcAll, rpc: (fn, x) => sb.rpc(fn, x), incomplete: n => new Incomplete(n), StaleSession, reason, errCodeOf, keepFocus, moneyField, moneyStop, newId: newReqId, clockText,
     pend: () => pend.kho, pendClear: () => pendClear("kho"), pendSend, sent, ended, tellLate });
   if (kho) PEND.kho = { run: kho.run, close: kho.close };
 
