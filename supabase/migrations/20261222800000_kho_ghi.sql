@@ -8,6 +8,7 @@
 --   hh86_kho_tra_xuong(op, lot, qty, reason, ncc)  trả hàng cho xưởng, đúng lô đã chọn; bắt buộc lý do.
 --   hh86_kho_chuyen_loai(op, from, to, qty, note)  trừ loại này, cộng loại kia trong một lần ghi; giá vốn từng lô đi theo.
 --   hh86_kho_xuat_khac(op, kind, sku, qty, reason)  hỏng, biếu, hàng mẫu; bắt buộc lý do.
+--   Sáu hàm nhập lô, vay, trả vay, trả xưởng, chuyển loại, xuất khác nhận thêm p_dup_ok ở cuối (xem đoạn nghi trùng dưới đây).
 --   hh86_kho_kiem_dem(op, rows, note)           kiểm đếm nhiều sản phẩm một lần: [{"sku","counted","seen"}]; seen = số tồn màn hình đang hiện.
 --   hh86_kho_sua_gia_lo(op, lot, cost, note)    ghi giá vốn mới cho lô (không đụng giá vốn trên đơn).
 --   hh86_kho_bo(op, target, reason)             bỏ một lần ghi: thêm dòng đối ứng.

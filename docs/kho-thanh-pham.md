@@ -100,6 +100,9 @@ Mỗi bước dừng cho anh kiểm, chỉ dùng dữ liệu giả trên máy ch
 
 - **Tồn đầu kỳ và ngày bắt đầu** luôn là hôm nay, app không cho chọn ngày.
 - **"Bỏ lần ghi"** (mới): ghi sai thì bấm bỏ, máy chủ thêm dòng đối ứng, hàng về đúng lô cũ. Không bỏ được tồn đầu kỳ, lần kiểm đếm, và mọi lần ghi **trước lần đếm gần nhất** (số đếm đã bù phần sai, bỏ nữa là bù hai lần).
+  - **Lần xưởng giao thẳng** (chủ DUYỆT 26/12/2026): xét từng lô. Lô nào đã có hàng về kho (khách trả, đưa về chưa giao, hủy vì hàng chưa đi) rồi mới kiểm đếm thì khóa cả lần ghi. Ghi nhầm thì điều chỉnh nợ xưởng ở màn Nhà cung cấp, có lý do. Kiểm đếm lúc hàng chưa về kho lần nào thì vẫn bỏ được.
+- **Ghi giống hệt trong 30 phút thì app hỏi lại** (chủ DUYỆT 26/12/2026): nhập lô, vay, trả vay, trả xưởng, xuất khác, chuyển loại. Không tính ghi chú, lý do; bỏ qua lần đã bị bỏ. Bấm "Vẫn ghi" thì ghi. Kiểm đếm không cần, vì đã so số trên màn.
+- **Chuyển vay thành mua** gửi kèm số còn vay đang hiện; **giao thẳng** gửi kèm các dòng, số lượng, giá, tổng tiền đang hiện (không so tiền cọc). Máy khác vừa đổi thì máy chủ không ghi, mời xem lại (26/12/2026).
 - **Không nhập lô lùi về trước lần đếm gần nhất**, cùng lý do.
 - **Kiểm đếm** gửi kèm số tồn đang hiện trên màn hình; số đó đã đổi thì máy chủ không ghi, yêu cầu xem lại.
 - **Dư lúc đếm mà chưa có lô nào** thì thành một lô chưa có giá vốn.
@@ -123,6 +126,8 @@ Mỗi bước dừng cho anh kiểm, chỉ dùng dữ liệu giả trên máy ch
   - Không hỏi khi: hủy vì hàng chưa đi (hàng vẫn ở kho lúc đếm), giao thẳng từ xưởng, hoặc chưa đếm lần nào từ lúc giao.
   - Phần máy chủ đã xong; màn hình làm ở bước 3.
 - **Giao thẳng mà xưởng giao thiếu, ghi sai:** sửa luôn số nhận của lô đó, tồn trong kho không đổi. Xưởng giao nhầm sang sản phẩm khác thì thành một lô riêng chưa có giá, chờ điền giá. Sản phẩm kia **chưa theo dõi kho** thì kho không ghi, nhưng sổ NCC hiện "chờ giá" để không mất nợ (23/12/2026, `docs/cong-no-ncc.md`).
+- **Khách đang giữ bao nhiêu hàng xưởng, bao nhiêu hàng kho** (26/12/2026): máy chủ tính, đã trừ hàng khách trả; app chỉ hiện. Bớt quá số còn lại của một nguồn thì từ chối.
+- **Bớt số của phần giao thẳng** thì nợ xưởng giảm đúng số bớt, kể cả khi hàng khách trả đã bán tiếp cho đơn khác (26/12/2026).
 - **Đơn có hai dòng cùng sản phẩm, một dòng giao thẳng, một dòng lấy kho:** lô giao thẳng chỉ cho đúng dòng của nó. Kho hết hàng thì dòng kia ghi thiếu, chờ nhập bù (sửa 23/12/2026).
 - **Giao thẳng rồi "Đưa về chưa giao":** hàng thành hàng trong kho bình thường. Hàng chưa từng tới thì bỏ lần nhập đó.
 - **Giao thẳng tính cho cả dòng đơn.** Một dòng nửa lấy ở xưởng, nửa lấy trong kho thì tách thành hai dòng.

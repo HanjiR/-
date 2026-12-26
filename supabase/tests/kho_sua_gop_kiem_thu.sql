@@ -212,7 +212,6 @@ select t.vai(null); alter table public.stock_moves disable trigger user; update 
 select t.runs('8. Đã quá 30 phút: không hỏi', $$select public.hh86_kho_xuat_khac(t.op(1973), 'gift', 'M8-A', 1.5, 'Giả')$$);
 select t.ok('8. Mỗi hàm chỉ có một bản, chỉ người đã đăng nhập gọi được', (select count(*) = count(distinct proname) and bool_and(has_function_privilege('authenticated', oid, 'execute') and not has_function_privilege('anon', oid, 'execute')) from pg_proc where proname like 'hh86\_kho\_%'));
 
---MỤC SAU--
 -- Kết quả -----------------------------------------------------------------------------------
 select t.vai(null);
 \pset pager off

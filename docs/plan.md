@@ -1691,6 +1691,7 @@ Việc cần làm:
       - **Mục 1 (một lần gửi có cả bớt và thêm cùng dòng, cùng đơn giá):** hai yêu cầu Sửa ghi sai gửi trong cùng một giao dịch được coi là một lần gửi; duyệt chung một lệnh thì kết quả tùy thứ tự Postgres chọn (ví dụ Codex: 2 kg × 100.000, đã giảm 40.000, bớt 1 kg và thêm 1 kg: 180.000 hoặc 173.333). Máy chủ nay từ chối lệnh duyệt như vậy: `HH86_ADJUST_GROUP_ORDER` (có câu báo tiếng Việt). Chọn cách này vì gọn nhất: app không bao giờ gửi như vậy (Sửa ghi sai cùng giá chỉ tạo một bản ghi; đổi giá thì bớt ở giá cũ, thêm ở giá mới), nên app không bị chặn nhầm. Bài thử VD7a (mã cũ duyệt, ra 180.000) và VD7b (đổi giá cả dòng như app: vẫn duyệt được, nợ 180.000).
       - **Mục 2 (từ chối không khóa dòng đơn):** chỉ khi trạng thái mới là "đã duyệt" mới khóa dòng đơn và cấp giờ lớn hơn giờ duyệt đã lưu; từ chối dùng giờ thông thường, không chờ khóa. Bài thử đồng thời TC.01–02: chủ duyệt yêu cầu trả A và còn giữ giao dịch, kế toán từ chối yêu cầu trả B cùng đơn (chờ khóa tối đa 1 giây): mã cũ lỗi hết giờ chờ, nay chạy ngay.
 **Việc để làm sau:**
+- (ghi 26/12/2026, Codex soát `b0efd1b` mục 7; **chủ chọn để sau, chưa sửa**) **Phiếu lệch dòng chiết khấu khi chuyển sản phẩm giữa hai dòng của một đơn.** Từng dòng và dòng chiết khấu trên phiếu có thể lệch nhau, **tổng tiền vẫn đúng**, công nợ và QR không đổi.
 - (ghi 25/12/2026, Antigravity soát `6d8caa8` mục A5; **chỉ ghi, chưa sửa mã**) **Hàng vay đã chuyển thành mua thì không trả xưởng được.** Ví dụ giả: vay 5 kg, chuyển cả 5 kg thành mua, rồi thấy 1 kg lỗi: màn Kho không cho trả xưởng lô vay. **Cách làm tạm (đủ ba bước, đúng thứ tự):** (1) bỏ lần chuyển mua; (2) trả vay 1 kg hàng lỗi; (3) chuyển mua lại 4 kg còn lại. Nợ xưởng và tồn kho ra đúng. Hướng sửa sau này: cho trả xưởng lô vay trong phần đã chuyển mua.
 - (ghi 23/12/2026, **chưa sửa**; chủ chốt đợt Codex `041c01e..0bd9255` là **đợt vá cuối** cho ca phải tắt chốt máy chủ mới sinh ra, ca tương tự chỉ ghi ở đây) **Ba ca tự kiểm vẫn báo đạt, đã thử bằng dữ liệu giả.** App không tạo ra được, phải có toàn quyền cơ sở dữ liệu:
   - Khoản thu đã xác nhận mà bước tự trừ nợ không chạy, rồi phần trả trước đó bị hoàn hoặc đang chờ hoàn: khách vẫn nợ, không còn trả trước để đối chiếu. Nhìn số hiện tại thì giống hệt ca hợp lệ "chờ hoàn trước, phát sinh nợ sau".
@@ -2692,3 +2693,26 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
   - Chuỗi ngẫu nhiên có kho, tự kiểm sau mỗi bước ở cả bên có kho và không kho: 1.008 chuỗi, 13.594 bước, 0 vỡ quy tắc, 0 lỗi lạ, tự kiểm không báo nhầm; các bước mới của A1, A2, A3 đều được chạm tới ở cả bốn lượt.
 - **Một mục trượt chưa rõ nguyên nhân:** `thong_tin_khach`, "nút Facebook trong ghi chú đủ cao để bấm" ở màn 390, trượt 1 lần khi chạy cả loạt. Chạy lại 43 lần, có 39 lần lúc máy quá tải, đều 191/191. Chỉ là độ cao nút, không dính tiền. Bài thử nay in số đo khi trượt, điều kiện kiểm giữ nguyên.
 - **Chưa chạy được:** ba bài nối PostgREST (máy thử không có PostgREST). Chưa thử trên bản thử, bản chính, Google Apps Script thật, điện thoại thật, dữ liệu thật.
+
+### 26/12/2026, Sửa gộp các lỗi kho Codex và Antigravity nêu khi soát bản gộp `b0efd1b` (chủ DUYỆT trong ứng dụng 11:49; điểm quay lại `20548ae`; **chỉ trên nhánh, số giả, chưa áp lên đâu**)
+
+- **Bốn lựa chọn của chủ:** (1) sửa luôn các lỗi hai máy cùng ghi; (2) lần giao thẳng đã có hàng về kho và đã kiểm đếm thì khóa, không cho bỏ, ghi nhầm thì điều chỉnh nợ xưởng, có lý do; (3) ghi kho giống hệt trong 30 phút thì app hỏi lại, vẫn bấm ghi được; (4) lỗi lệch dòng chiết khấu trên phiếu (Codex 7) để sau.
+- **Sửa thẳng trong các tệp migration chưa chạy ở đâu.** Không sửa `20261223100000`, `20261224100000` (đã chạy). Không thêm bảng, cột, quyền. Hàm đổi tham số chỉ có một bản.
+
+| Mục | Commit | Trước | Nay |
+|---|---|---|---|
+| 1. Codex 4, Antigravity A-1 | `aaed9b0` | Bỏ được lần giao thẳng dù hàng đã về kho và đã đếm: mất hàng, mất nợ | Khóa, chỉ sang điều chỉnh nợ xưởng |
+| 2. Codex 3 | `4ab02fa` | Bớt số giao thẳng mà hàng khách trả đã bán tiếp: nợ xưởng giảm thiếu | Giảm đúng số bớt |
+| 3. Tự kiểm B1 | `56538c7` | Không thấy hai lỗi trên | Báo cả hai |
+| 4. Codex 1 | `ea15924` | App tự tính phần xưởng, phần kho, quên trừ hàng khách trả | Máy chủ tính, app chỉ hiện |
+| 5. Antigravity A-2 | `e25e956` | Vừa đổi giá vừa tăng số thì không hỏi nguồn hàng | Bắt nói nguồn |
+| 6. Codex 2 | `1a5e940` | Giao thẳng theo số cũ khi đơn vừa đổi ở máy khác | Từ chối, mở lại với số mới |
+| 7. Codex 5 | `047370d` | Chuyển vay thành mua theo số cũ | Từ chối, hiện số mới |
+| 8. Codex 6 | `69eac33` | Mất kết nối rồi ghi lại là thành hai lần | Hỏi lại, "Vẫn ghi" mới ghi |
+| 9. Codex 8, Antigravity A-3 | `b1cd1db` | Nút Bỏ hiện khi máy chủ sẽ từ chối | Nút và máy chủ dùng chung một chỗ kiểm |
+| 10. Antigravity A-4 | `6986d58` | Hai điều chỉnh khác nguồn hàng so nhầm số gốc của nhau | So đúng nguồn |
+| 11. Antigravity C-1 | `d34643e` | Nút Gọi ở Hôm nay, Hồ sơ sai số khi ô có hai số | Dùng chung cách lấy số |
+
+- **Bài thử cũ phải đổi vì quy tắc mới:** kho_xem 48 (tên mã lỗi); màn NCC đơn mở lại nay đã có sẵn phần sửa 0,5 kg; màn Kho không còn nút Bỏ ở lô đã trả xưởng; `kho/kiem.mjs` cho thêm đúng một dòng ở `adjustments_base_check`; mọi chỗ gọi giao thẳng, chuyển vay thành mua gửi thêm số đang hiện; các chỗ cố ý ghi giống hệt nhiều lần nay kèm "Vẫn ghi" (kho_don 346, `kho/kiem.mjs`, màn Kho, chuỗi ngẫu nhiên, `mot_nam.sql`); tệp dán có 11 dòng kết quả.
+- **Hai điểm nên biết:** đơn đã có lần khách trả thì máy chủ không cho "Đưa về chưa giao" (luật có từ trước), nên ca "trả một phần rồi đưa về" thử bằng hủy đơn. Hàng về rồi bỏ dòng hàng về, sau đó mới kiểm đếm, vẫn tính là đã về: lần giao thẳng bị khóa, đi đường điều chỉnh nợ.
+- **Kết quả:** KETQUA

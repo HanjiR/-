@@ -17,7 +17,7 @@ Mỗi bước chủ duyệt riêng.
 1. Sao lưu bản thử trước.
 2. Mở Supabase, chọn project **bản thử** (mã `dvqauolygeecxtdzzcqy`, xem trên địa chỉ trang), vào **SQL Editor**, mở một tab mới còn trống. Nên làm trên máy tính vì tệp dài.
 3. Chép **nguyên** tệp, dán vào, vai để là `postgres`, bấm **Run** một lần. Nếu Supabase hỏi lại vì có lệnh thay đổi thì đồng ý.
-4. Hiện bảng 10 dòng, dòng đầu ghi **ĐÃ LÊN ĐỦ** là xong. Chụp màn hình gửi trợ lý.
+4. Hiện bảng 11 dòng, dòng đầu ghi **ĐÃ LÊN ĐỦ** là xong. Dòng cuối (tồn kho, nợ nhà cung cấp) phải ghi "Đạt / Đạt"; không đạt thì tệp tự hủy. Chụp màn hình gửi trợ lý.
 5. Sau đó mới đưa app mới lên (duyệt riêng). Trong lúc chờ, theo mã thì app cũ vẫn dùng được (chưa thử riêng trường hợp này).
 
 **Đọc bảng:** dòng Migration phải ghi "Thêm 14", có sẵn `20261223100000_tu_kiem` và `20261224100000_mau_khach_tiem_nang` (bản thử đã có ô màu từ 24/12/2026). Khác vậy thì chụp gửi trợ lý. sáu dòng tổng nợ, số đơn, tiền đơn, số lần thu, tiền thu, số khách phải ghi "Bằng nhau". Dòng Tự kiểm ở bản thử ghi "Không kiểm được" là đúng dự kiến, vì nhật ký từng bị xóa.
