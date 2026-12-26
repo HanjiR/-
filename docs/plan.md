@@ -2823,3 +2823,38 @@ Câu chữ ở `app/messages/vi.js` 1157–1166. Không đổi công thức ti�
 - Không gửi số gốc thì máy chủ xử lý như trước (app cũ). Bài thử `so_goc_kiem_thu.sql` mục 1 chạy đúng các lệnh ghi của app cũ.
 - Sao lưu, khôi phục, tự kiểm mỗi đêm: không thêm bảng, cột mới tự vào bản sao lưu; **không phải đổi `Code.gs`** vì đợt này.
 - Tệp dán cho bản thử dựng lại: dòng Migration nay ghi **"Thêm 17"** (trước là 14).
+
+**App (cùng một cách cho mọi tấm):** số đã đổi thì tấm ghi rõ "trước … nay …", giữ mọi ô đã gõ, khóa Lưu tới khi bấm **Đã xem số mới**. Đang lưu thì khóa cả tấm. Sửa đơn và giá vốn chỉ gửi ô người dùng thật sự đổi.
+
+| Mục | Nay chạy thế nào | Kết quả |
+|---|---|---|
+| A1 | Sửa đơn chỉ gửi ô đã đổi; số lượng, chiết khấu, ngày giao của máy khác không bị đè | Đã sửa |
+| A2 | Ô giá vốn không chạm thì không gửi | Đã sửa |
+| A3 | Giao thẳng: dòng mới hiện đúng, bắt chọn xưởng giao hay lấy trong kho | Đã sửa |
+| A4 | Dòng đang chọn bị bỏ thì ô chọn để trống (cả ở Hàng hoàn về) | Đã sửa |
+| A5 | Cước gửi/hoàn có mã lần ghi, kể cả cước ghi kèm lúc hủy đơn | Đã sửa |
+| A6 | Có lần đếm mới thì câu trả lời "hàng có về kho" bị bỏ, phải trả lời lại | Đã sửa |
+| A7 | Trả xưởng so với nợ đã thấy; quy tắc trả dư giữ nguyên | Đã sửa |
+| A8 | Kiểm đếm so với tồn đã thấy lúc bắt đầu gõ, kể cả lúc tấm đang đọc lại | Đã sửa |
+| A9 | Vay thành mua: số kg còn vay đổi thì báo | Đã sửa |
+| B1, B2 | Giá lô, giá mua so với giá đã thấy; tấm giá mua hiện giá hiện tại | Đã sửa |
+| B3 | Giao thẳng bị từ chối thì giữ giá, xưởng, hạn dùng đã nhập | Đã sửa |
+| B4 | Kho, Nhà cung cấp: đang lưu thì không chuyển màn con được | Đã sửa |
+| B5 | Giá vốn: máy khác thêm dòng thì hiện dòng mới, không lỗi | Đã sửa |
+| B6 | Khớp/Lệch chỉ ghi theo số nợ đã thấy | Đã sửa |
+| B7 | Đã giao (hồ sơ và Hôm nay): đơn vừa đổi thì phải bấm lại | Đã sửa |
+| B8, B9 | Đưa về chưa giao, hủy giao, hủy đơn: đơn vừa đổi thì báo trước | Đã sửa |
+| B10 | Cước giao, đổi ngày giao: không đè. Đổi ngày giao đã dựng lại được trên mã cũ rồi mới sửa | Đã sửa |
+| B11 | Thêm dòng gặp mất phản hồi rồi thêm lại: báo dòng đã có, chỉ còn một dòng | Đã sửa |
+| B12 | Hàng hoàn về giống hệt trong 30 phút: hỏi lại, chọn "Vẫn ghi" thì ghi | Đã sửa |
+| C1, C2, C3 | Đang lưu thì khóa ô ở Sửa đơn, Giá vốn, Nợ đầu kỳ, Đối chiếu tuần. C2 chỉ mất chữ khi gõ xong đã rời ô | Đã sửa |
+| C4 | Câu trả lời tháng đã chốt về muộn không làm mất con trỏ | Đã sửa |
+| C5 | Nhà cung cấp đang đọc lại thì nút Lưu mờ | Đã sửa |
+| C6 | Ô ngày gõ dở được giữ khi màn vẽ lại | Đã sửa |
+
+- Không mục nào phải dừng vì đụng quy tắc, không mục nào không tái hiện được.
+- **Bài thử mới** `scripts/thu_trinh_duyet_hai_may.sh`: app thật, PostgreSQL thật, "máy khác" ghi thẳng vào cơ sở dữ liệu lúc tấm đang mở; mỗi mục ở 390 và 1440. Ở `f484b34`: 0/27 mục đạt hết. Mục "Thường" chạy mọi đường ghi khi không ai chen: app cũ `9cd7d82` trên máy chủ mới đạt.
+- **Bài thử cũ phải đổi theo cách làm mới:** kiểm đếm, trả xưởng, giao thẳng, Sửa ghi sai nay có thêm bước bấm "Đã xem số mới"; câu trả lời "hàng có về kho" phải trả lời lại sau lần đếm mới; lưu cước giao gửi kèm số gốc.
+- **Kết quả một lần ở mã cuối `4af638a`:** 106 bộ thử đạt hết, 11.301 mục đạt, 0 trượt, thêm 35 tệp thử SQL không lỗi. Gồm app, máy chủ trên PostgreSQL 16 và 17, Kho 258/258, NCC 485/485, Hai máy 290/290. Ngẫu nhiên có kho: 1.008 chuỗi, 13.482 bước, 0 sai.
+- **Chưa chạy:** 3 bộ qua PostgREST (máy chạy thử không có chương trình này). Bài hai máy chạy câu SQL do `scripts/rest_that.cjs` dịch, không phải PostgREST thật, nên khi lên bản thử phải bấm tay một lượt Sửa đơn, Giá vốn, Đã giao, Khớp.
+- **Thứ tự khi lên thật (mỗi bước xin duyệt riêng):** 17 migration trước, app sau. App mới trên máy chủ cũ sẽ không ghi được vì thiếu cột số gốc.
