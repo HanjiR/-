@@ -186,7 +186,9 @@ update public.orders set status = 'confirmed' where id = '{{${o}}}';\nupdate pub
       A.dat({ fixKey: r.key, fixSku: r.sku, fixPrice: String(r.price), fixParts: null, xuong: { rows: xuong } });
       const gs = A.fixGroups(don, r); if (con.length > 1 ? !gs || gs.length !== 2 : gs) { this.so.lech.push(`app tách dòng gộp của hai xưởng sai (${JSON.stringify([co, gs])})`); return false; }
       const chuyen = con.length > 1 && this.R() < 0.5, ba = SKU.find(z => z !== s && z !== b), y = chuyen ? 0.5 : this.R(), sku = y < 0.1 ? ba : r.sku, gia = y > 0.7 ? (r.price === 47000 ? 45000 : 47000) : r.price, muon = Object.fromEntries(ten.map(k => [k, 0]));
-      if (chuyen) { const [k1, k2] = this.R() < 0.5 ? ten : ten.slice().reverse(); muon[k1] = this.R() < 0.35 ? 0 : this.I(0, r.qty * 2) / 2; muon[k2] = r.qty - muon[k1]; }
+      if (chuyen) { const [k1, k2] = this.R() < 0.5 ? ten : ten.slice().reverse(); muon[k1] = this.R() < 0.35 ? 0 : this.I(0, r.qty * 2) / 2; muon[k2] = r.qty - muon[k1];
+        // Lần trước đã chuyển sang một xưởng thì thường chuyển ngược lại, để lượt nào cũng gặp ca này (26/12/2026: một lượt 252 chuỗi không gặp lần nào).
+        if (truocXuong && co[truocXuong] > 0 && this.R() < 0.6) { const kia = ten.find(k => k !== truocXuong); muon[truocXuong] = this.I(0, Math.ceil(co[truocXuong] * 2) - 1) / 2; muon[kia] = r.qty - muon[truocXuong]; } }
       else if (con.length > 1) ten.forEach(k => { muon[k] = this.I(0, 4) / 2; }); else muon[con[0]] = this.I(1, r.qty * 2 + 3) / 2;
       const tong = ten.reduce((p, k) => p + muon[k], 0);
       A.dat({ fixKey: r.key, fixSku: sku, fixPrice: String(gia), fixQty: String(tong), fixParts: gs ? Object.fromEntries(ten.map(k => [k, String(muon[k])])) : null, xuong: { rows: xuong } });
