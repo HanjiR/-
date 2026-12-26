@@ -2825,3 +2825,12 @@ Nhánh `claude/sua-3-loi-may-chu`, tách từ `ebf0bc0`. Chỉ sửa máy chủ,
 - **Sửa** (`20261228200000`): bù đúng những lô vừa nhận lại; thêm hàng cho đơn sau khi đếm thì xuất ở đúng lô vừa bù. Áp dụng cho mọi đường dùng chung: giao thiếu, giao nhầm, sửa ghi sai, hủy vì hàng chưa đi, đưa về chưa giao. Tồn tổng, câu hỏi "Hàng có về kho không?" không đổi.
 - **Ca Codex** (lô A 5 kg × 90.000, lô B 5 kg × 190.000): đưa đơn 2 về, giao đơn 3 là 3 kg. Trước: giá vốn đơn 3 là 370.000, còn A 0, B 4. Nay: 270.000, còn A 2, B 2; đổi câu trả lời sang Có thì A 2, B 5.
 - **Tự kiểm** (`20261228250000`): B1 so từng lô của dòng bù với lần trả hoặc lần xuất ngay cạnh nó trong sổ kho, không gọi hàm ghi.
+
+### Lỗi 3. Hai dòng hàng hoàn trong một câu lệnh, mất nguồn kho và giá vốn
+
+- **Vì sao:** kho chạy cho dòng đầu thì đã thấy cả dòng sau, nên tính luôn phần của dòng sau theo nguồn và lô của dòng đầu.
+- **Sửa** (`20261228300000`): ghi xong cả câu lệnh mới tính kho, lần lượt từng dòng theo thứ tự các lần trả. Đơn giao trước khi bật kho vẫn sinh lô "khách trả hàng", nay mỗi dòng một lô như ghi riêng. Không từ chối thêm trường hợp nào.
+- **Ca Codex** (1 kg xưởng 80.000 và 1 kg kho 90.000, trả cả hai trong một câu, rồi giao đơn mới 2 kg). Trước: giá vốn 80.000 và 1 kg chưa có giá. Nay: 170.000, đủ giá.
+- **Tự kiểm** (`20261228350000`): B1 kiểm từng dòng hàng hoàn đúng số, và mỗi lần trả đúng phần xưởng, phần kho.
+- **Giữ nguyên, để làm sau:** bỏ hai dòng hàng hoàn trong một câu lệnh. App chỉ gửi từng dòng.
+- **Có từ trước:** hai người cùng gửi nhiều đơn trong một câu, ngược thứ tự nhau, thì máy chủ có thể từ chối trọn một câu (khóa chéo). Không ghi nửa chừng. App không gửi kiểu này.

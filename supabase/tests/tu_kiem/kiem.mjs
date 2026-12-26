@@ -407,6 +407,12 @@ console.log("== Codex soát 14db74e lỗi 2 (27/12/2026): sửa đơn sau khi đ
     ["hủy vì hàng chưa đi", "t.huy(4000, 12, 'cancel_order', 'before_delivery')"]]) for (const cu of [1, 0]) {
     const d = doc(psql([dau, "select t.vai(null);", cu ? CU : "", `select t.vai(:O); select t.l2(10, 'L2-A'); select ${x}; select t.vai(null);`, GOI, "rollback;"].join("\n"), "trong"));
     ok(`${ten}, ${cu ? "mã cũ: B1 báo 1 chỗ" : "mã mới: đạt"}`, d && (cu ? d.dieu.B1.so_loi === 1 && giong(loc(d, "khong_dat"), ["B1"]) : d.ket_qua === "dat"), d); } }
+console.log("== Codex soát 14db74e lỗi 3 (27/12/2026): hai dòng hàng về trong một câu lệnh, mã cũ nhầm nguồn thì B1 báo, dù tổng vẫn đúng");
+{ const tep = readFileSync(new URL("../kho_dung_lo_kiem_thu.sql", import.meta.url), "utf8"), i3 = tep.indexOf("-- ==== Lỗi 3"), dau = tep.slice(0, tep.indexOf("select t.l2(10, 'L2-A');")) + tep.slice(i3, tep.indexOf("do $$", i3)), CU = readFileSync(new URL("ma_cu_hang_ve.sql", import.meta.url), "utf8");
+  const mot = (a, b, m) => `t.hv('[[30011,302,3021,3000${a},1,"resell"],[30012,302,3021,3000${b},1,"resell"]]', ${m})`;
+  for (const [ten, x, sai] of [["một câu, thứ tự xuôi", mot(1, 2, true), 1], ["một câu, thứ tự ngược", mot(2, 1, true), 1], ["hai câu riêng", mot(1, 2, false), 0]]) for (const cu of [1, 0]) {
+    const d = doc(psql([dau, "select t.vai(null);", cu ? CU : "", `select t.vai(:O); select t.l3(302, 'L3-1', 3, 30000); select ${x}; select t.vai(null);`, GOI, "rollback;"].join("\n"), "trong"));
+    ok(`${ten}, ${cu ? "mã cũ" : "mã mới"}: ${cu && sai ? "B1 báo" : "đạt"}`, d && (cu && sai ? d.dieu.B1.so_loi > 0 && giong(loc(d, "khong_dat"), ["B1"]) : d.ket_qua === "dat"), d); } }
 console.log("== Lỗi giữa chừng: không bao giờ báo đạt");
 const gay = (ten, sql, mat) => { const r = psql(`begin; ${sql}\n${GOI} rollback;`), d = doc(r);
   ok(`Không kiểm được · ${ten}`, d && d.ket_qua === "khong_kiem_duoc" && giong(loc(d, "khong_kiem_duoc"), mat) && mat.every(m => (d.dieu[m] || {}).so_loi === null) && giong(loc(d, "dat"), MA.filter(m => !mat.includes(m))), d || r); };

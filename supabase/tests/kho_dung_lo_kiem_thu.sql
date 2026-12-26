@@ -130,6 +130,63 @@ do $$ declare s text; n int; m0 jsonb; m1 jsonb; lay jsonb; v int; q numeric; le
   end loop; perform t.ok('2. 40 chuỗi ngẫu nhiên: từng lô đúng mô hình', lech = '', lech); end $$;
 select t.vai(null); select t.ok('2. Chuỗi ngẫu nhiên: tự kiểm đạt', t.tk() = 'dat', t.tk()); select t.vai(:O); select t.ok('2. Chuỗi ngẫu nhiên: bất biến', t.bat_bien() = '', t.bat_bien());
 
+-- ==== Lỗi 3: nhiều dòng hàng hoàn trong MỘT câu INSERT ================================================================
+-- hv([mã dòng hàng về, đơn, dòng, mã lần trả, số, tình trạng], …): ghi đúng thứ tự gửi, trong một câu, hoặc mỗi dòng một câu.
+create function t.hv(x jsonb, mot boolean default true) returns void language plpgsql as $$ declare d jsonb; begin
+  if mot then insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition, payer)
+      select t.op((e ->> 0)::int), t.d((e ->> 1)::int), t.l((e ->> 2)::int), t.op((e ->> 3)::int), (e ->> 4)::numeric, e ->> 5, case e ->> 5 when 'discard' then 'shop' end from jsonb_array_elements(x) with ordinality y(e, i) order by i;
+  else for d in select * from jsonb_array_elements(x) loop perform t.hv(jsonb_build_array(d)); end loop; end if; end $$;
+-- Mỗi dòng hàng về: nguồn (xưởng, kho), giá vốn từng lô nhận lại, lô có phải lô mới "khách trả hàng" không. Không nêu mã lô để so được hai sản phẩm giống nhau.
+create function t.vv(ids integer[]) returns text language sql security definer as $$ select coalesce(string_agg(format('%s:%s', d, v.x), ' ' order by d), '') from unnest(ids) d cross join lateral (
+  select string_agg(format('%s%s@%s%s', trim_scale(q), case when k then 'kho' else 'xuong' end, coalesce(c::text, 'không'), case when src = 'order_return' then 'mới' end), '+' order by k, c, src) x from (
+    select m.tu_kho k, l.source src, (select z.unit_cost from public.stock_lot_costs z where z.lot_id = l.id order by z.id desc limit 1) c, sum(m.qty) q from public.stock_moves m left join public.stock_lots l on l.id = m.lot_id
+     where m.source_id = t.op(d) group by 1, 2, 3) y) v(x) $$;
+grant execute on all functions in schema t to authenticated;
+-- Ca Codex: đơn 1 kg xưởng giao thẳng giá mua 80.000, Sửa ghi sai thêm 1 kg từ kho (90.000), khách trả hai lần mỗi lần 1 kg.
+create function t.l3(n integer, s text, i integer, g integer) returns void language plpgsql as $$ begin perform t.sp(s, 1); perform t.don(n, array[s], '{1}'); perform t.gt(g, n, i, '{1}', 80000);
+  perform t.dc(n * 10 + 1, 'entry_fix', 1, s, 500000, 'kho'); perform t.tra(g + 1, n, n * 10 + 1, 1, null); perform t.tra(g + 2, n, n * 10 + 1, 1, null); end $$;
+do $$ declare c record; k int := 0; n int; g int; s text; begin
+  for c in select * from (values ('một câu, thứ tự gửi xuôi', '[[1,1],[2,2]]', true), ('một câu, thứ tự gửi ngược', '[[2,2],[1,1]]', true), ('một câu, mã ngược', '[[2,1],[1,2]]', true), ('hai câu riêng', '[[1,1],[2,2]]', false)) x(ten, r, mot) loop
+    k := k + 1; n := 300 + 2 * k; g := 30000 + 10 * k; s := 'L3-' || k; perform t.l3(n, s, 3, g);
+    perform t.hv((select jsonb_agg(jsonb_build_array(g + 4 + (e ->> 0)::int, n, n * 10 + 1, g + (e ->> 1)::int, 1, 'resell') order by i) from jsonb_array_elements(c.r::jsonb) with ordinality y(e, i)), c.mot);
+    perform t.ok(format('3. %s: mỗi lô còn 1 kg, không sinh lô mới', c.ten), t.lo(s) = '1 1', t.lo(s));
+    perform t.ok(format('3. %s: lần trả một là phần xưởng 80.000, lần hai là phần kho 90.000', c.ten), t.vv(array[g + 4 + (c.r::jsonb -> 0 ->> 0)::int]) like case c.r::jsonb -> 0 ->> 1 when '1' then '%1xuong@80000' else '%1kho@90000' end
+      and t.vv(array[g + 4 + (c.r::jsonb -> 1 ->> 0)::int]) like case c.r::jsonb -> 1 ->> 1 when '1' then '%1xuong@80000' else '%1kho@90000' end, t.vv(array[g + 5, g + 6]));
+    perform t.don(n + 1, array[s], '{2}'); perform t.giao(n + 1); perform t.ok(format('3. %s: đơn mới 2 kg giá vốn 170.000, đủ giá', c.ten), t.von(n + 1) = '170000 0', t.von(n + 1));
+  end loop; end $$;
+-- Đơn giao trước khi bật kho: vẫn sinh lô "khách trả hàng", mỗi dòng một lô, đúng giá vốn chụp lúc giao nếu có.
+select t.vai(null); insert into public.products (sku, name, base_unit) values ('L3-CU', 'Hàng giả cũ', 'kg'); select t.vai(:O);
+select t.don(320, '{L3-CU}', '{3}'), t.giao(320), t.tra(32001, 320, 3201, 1, null), t.tra(32002, 320, 3201, 0.5, null); select public.hh86_kho_bat(gen_random_uuid(), 'L3-CU', '[{"qty":4,"cost":90000}]');
+select t.hv('[[32011,320,3201,32001,1,"resell"],[32012,320,3201,32002,0.5,"resell"]]'); select t.ok('3. Đơn trước khi bật kho: tồn 5,5, hai lô khách trả riêng', t.ton('L3-CU') = 5.5 and t.vv('{32011,32012}') ~ '32011:1xuong@.*mới 32012:0.5xuong@.*mới', t.lo('L3-CU') || ' ' || t.vv('{32011,32012}'));
+-- Ghi một câu và ghi từng dòng phải giống nhau: hai đơn, hai sản phẩm giống hệt nhau ở hai bản. Nhiều dòng, nhiều lần trả, hàng hỏng, hai xưởng, toàn kho, lẫn nguồn.
+create function t.don3(n integer, s text, g integer, kieu integer) returns void language plpgsql as $$ begin
+  perform t.sp(s, 3); perform t.nhap(s, 4, 110000); perform t.sp(s || 'B', 6); perform t.don(n, array[s, s, s || 'B'], '{2,2,3}');
+  if kieu = 1 then perform t.gt(g, n, 5, '{1,2,3}', 80000);   -- cùng xưởng
+  elsif kieu in (2, 3) then perform public.hh86_kho_giao_thang(t.op(g), t.d(n), jsonb_build_array(jsonb_build_object('line_id', t.l(n * 10 + 1), 'cost', 80000, 'supplier_id', t.nid(5)), jsonb_build_object('line_id', t.l(n * 10 + 2), 'cost', 85000, 'supplier_id', t.nid(6))), t.thay(n));
+  else perform t.giao(n); end if;
+  if kieu in (1, 3) then perform t.dc(n * 10 + 1, 'entry_fix', 1.5, s, 500000, 'kho'); perform t.dc(n * 10 + 2, 'entry_fix', 0.5, s, 500000, 'xuong'); end if; end $$;
+do $$ declare kieu int; v int; m int; n int; g int; s text; kq text[]; st text[]; ds jsonb; x jsonb; bo int; begin perform setseed(0.44);
+  for kieu in 1 .. 4 loop for bo in 1 .. 4 loop kq := '{}'; ds := null;
+    -- các lần trả: [dòng, số], rồi chia mỗi lần trả thành một hoặc hai dòng hàng về
+    x := (array['[[1,1],[1,0.5],[2,1]]', '[[1,2],[3,1],[2,0.333]]', '[[3,0.333],[3,0.5],[1,1.5],[1,0.5]]', '[[2,2],[1,0.001],[3,2.5]]'])[bo]::jsonb;
+    if kieu in (1, 3) and bo = 1 then x := '[[1,1.5],[1,1.5],[2,1]]'; end if;   -- lần trả hai nằm vắt qua phần xưởng và phần kho
+    for v in 1 .. 4 loop n := 400 + kieu * 40 + bo * 5 + v; g := 40000 + kieu * 4000 + bo * 400 + v * 50; s := format('L3-%s%s%s', kieu, bo, v); perform t.don3(n, s, g, kieu);
+      for m in 0 .. jsonb_array_length(x) - 1 loop perform t.tra(g + 1 + m, n, n * 10 + (x -> m ->> 0)::int, (x -> m ->> 1)::numeric, null); end loop;
+      select jsonb_agg(jsonb_build_array(g + 20 + 2 * j + h, n, n * 10 + (x -> j ->> 0)::int, g + 1 + j, case when (x -> j ->> 1)::numeric < 0.9 then (x -> j ->> 1)::numeric else (x -> j ->> 1)::numeric / 2 end, case when h = 1 and bo % 2 = 0 then 'discard' else 'resell' end) order by j, h)
+        into ds from generate_series(0, jsonb_array_length(x) - 1) j, generate_series(0, 1) h where h = 0 or (x -> j ->> 1)::numeric >= 0.9;
+      -- bản 1: từng dòng; bản 2: một câu; bản 3: một câu, ngược thứ tự; bản 4: một câu, xáo
+      if v = 3 then select jsonb_agg(e order by i desc) into ds from jsonb_array_elements(ds) with ordinality y(e, i); elsif v = 4 then select jsonb_agg(e order by random()) into ds from jsonb_array_elements(ds) e; end if;
+      perform t.hv(ds, v > 1); kq := kq || (t.lo(s) || ' / ' || t.lo(s || 'B') || ' / ' || regexp_replace(t.vv(array(select generate_series(g + 20, g + 40))), '\d+:', '', 'g'));
+    end loop; perform t.ok(format('3. Kiểu %s, bộ %s: một câu, đảo, xáo đều như ghi từng dòng', kieu, bo), kq[1] = kq[2] and kq[1] = kq[3] and kq[1] = kq[4], array_to_string(kq, ' ## '));
+  end loop; end loop; end $$;
+-- Hai đơn trong một câu, có hàng đang thiếu lô: hàng về bù cho phần thiếu.
+select t.sp('L3-X', 1), t.don(330, '{L3-X}', '{1}'), t.giao(330), t.don(331, '{L3-X}', '{2}'), t.giao(331), t.tra(33001, 330, 3301, 1, null), t.tra(33002, 331, 3311, 1, null);
+select t.hv('[[33012,331,3311,33002,1,"resell"],[33011,330,3301,33001,1,"resell"]]'); select t.ok('3. Hai đơn một câu, đang thiếu lô: tồn 0, không còn phần thiếu', t.lo('L3-X') = '0', t.lo('L3-X'));
+select t.chan('3. Một dòng quá số đã trả: cả câu bị từ chối', 'HH86_RG_QTY_TOO_MUCH', $$select t.hv('[[33021,330,3301,33001,0.5,"resell"],[33022,331,3311,33002,5,"resell"]]')$$);
+-- Sau khi ghi một câu: bỏ từng dòng vẫn được, về đúng như trước khi hàng về.
+select t.l3(340, 'L3-Y', 7, 34000), t.hv('[[34005,340,3401,34001,1,"resell"],[34006,340,3401,34002,1,"resell"]]'), t.bo_ve(34005), t.bo_ve(34006); select t.ok('3. Bỏ từng dòng hàng về: tồn 0, không lô nào âm', t.ton('L3-Y') = 0 and t.lo('L3-Y') !~ '-', t.lo('L3-Y'));
+select t.vai(null); select t.ok('3. Tự kiểm đạt', t.tk() = 'dat', t.tk()); select t.vai(:O); select t.ok('3. Bất biến', t.bat_bien() = '', t.bat_bien());
+
 -- Kết quả -----------------------------------------------------------------------------------
 select t.vai(null);
 \pset pager off

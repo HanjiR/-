@@ -231,6 +231,28 @@ console.log("== B5. Hai người cùng trả lời Có, hàng về kho (Codex so
   let r = await cung(co(9106), co(9107)); ok("Đưa về sau khi đếm: từng lô đứng yên; hai người cùng trả lời Có: chỉ một lần được, lô A 5, lô B 5", truoc === "5 2" && r[0].ok && !r[1].ok && lo() === "5 5", JSON.stringify(r) + truoc + " / " + lo());
   r = await cung(co(9106), co(9106)); ok("Gửi lại cùng mã: nhận lại kết quả, không cộng thêm", r.every(x => x.ok && x.v.repeat) && lo() === "5 5", JSON.stringify(r) + lo());
   ok("Tự kiểm sau đó: đạt", JSON.parse(q(d, "select public.hh86_tu_kiem()")).ket_qua === "dat"); p1.dong(); p2.dong(); }
+console.log("== B6. Hai người cùng ghi nhiều dòng hàng về (Codex soát 14db74e lỗi 3, 27/12/2026)");
+{ const d = tao("goc", "hang_ve_nhieu"), O = i => "84000000-0000-0000-0000-00000000000" + i, L = i => "85000000-0000-0000-0000-00000000000" + i, A = i => "86000000-0000-0000-0000-0000000000" + i;
+  q(d, BOC + ` insert into public.products (sku, name, base_unit) values ('C-1', 'Giả', 'kg'), ('C-2', 'Giả', 'kg'); insert into public.customer_groups (code, name, default_cycle_days, default_pay_days) values ('g_ck', 'Nhóm giả', 7, 7);
+    insert into public.customers (id, code, name, group_code, owner_id, phone, status) select ('81000000-0000-0000-0000-00000000000' || i)::uuid, 'C-' || i, 'Khách giả ' || i, 'g_ck', '${CHU}', '0900 000 01' || i, 'active' from generate_series(1, 2) i;`);
+  const p1 = new Phien(d), p2 = new Phien(d); await p1.chay(dangNhap); await p2.chay(dangNhap);
+  for (const i of [1, 2]) await goi(p1, `public.hh86_kho_bat('${id(9200 + i)}', 'C-${i}', '[{"qty":50,"cost":90000}]')`);
+  q(d, `select set_config('request.jwt.claim.sub', '${CHU}', false); insert into public.orders (id, customer_id, status, delivery_on) values ('${O(1)}', '81000000-0000-0000-0000-000000000001', 'confirmed', private.vn_today()), ('${O(2)}', '81000000-0000-0000-0000-000000000002', 'confirmed', private.vn_today());
+    insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values ('${L(1)}', '${O(1)}', 'C-1', 20, 500000, 'manual'), ('${L(2)}', '${O(2)}', 'C-2', 20, 500000, 'manual');
+    update public.orders set status = 'delivered' where id = '${O(1)}'; update public.orders set status = 'delivered' where id = '${O(2)}';
+    insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason, status) values ('${A(11)}', '${L(1)}', 'return', -20, 'Giả', 'approved'); insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason, status) values ('${A(12)}', '${L(2)}', 'return', -20, 'Giả', 'approved');
+    -- Một câu, hai đơn, hai sản phẩm; dao = 1 thì gửi ngược thứ tự.
+    create function public.t_ve(g uuid, dao int, n numeric) returns json language plpgsql as $$ begin insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition)
+      select case when i = 1 then g else gen_random_uuid() end, o, l, a, n, 'resell' from (values (1, '${O(1)}'::uuid, '${L(1)}'::uuid, '${A(11)}'::uuid), (2, '${O(2)}'::uuid, '${L(2)}'::uuid, '${A(12)}'::uuid)) x(i, o, l, a) order by case when dao = 1 then -i else i end; return json_build_object('n', 2); end $$;
+    grant execute on function public.t_ve(uuid, int, numeric) to authenticated;`);
+  const ton = () => q(d, "select string_agg(private.stock_balance(sku)::float8::text, ' ' order by sku) from public.stock_products"), hong = [];
+  for (let v = 0; v < 15; v++) { const r = await Promise.all([goi(p1, `public.t_ve('${id(9300 + 2 * v)}', 0, 0.5)`), goi(p2, `public.t_ve('${id(9301 + 2 * v)}', 0, 0.5)`)]); if (!r.every(x => x.ok)) hong.push(r); }
+  ok("Hai người cùng ghi hàng về cho hai đơn, 15 lượt: không khóa chéo, cộng đủ", !hong.length && ton() === "45 45", JSON.stringify(hong[0]) + ton());
+  let r = await goi(p1, `public.t_ve('${id(9300)}', 0, 0.5)`); ok("Gửi lại cùng mã: cả câu bị từ chối, kho không đổi", !r.ok && ton() === "45 45", JSON.stringify(r) + ton());
+  // Gửi ngược thứ tự đơn: chốt hàng về khóa từng đơn theo thứ tự gửi (có từ trước), nên có thể một câu bị từ chối trọn vẹn; không bao giờ ghi nửa câu.
+  let duoc = 0; const la = []; for (let v = 0; v < 8; v++) { r = await Promise.all([goi(p1, `public.t_ve('${id(9400 + 2 * v)}', 0, 0.5)`), goi(p2, `public.t_ve('${id(9401 + 2 * v)}', 1, 0.5)`)]); duoc += r.filter(x => x.ok).length; la.push(...r.filter(x => !x.ok && !/deadlock/.test(x.err))); }
+  ok("Hai người gửi ngược thứ tự đơn: câu nào được thì kho cộng đủ, câu nào không thì không cộng gì", !la.length && duoc >= 8 && ton() === `${45 + duoc / 2} ${45 + duoc / 2}`, JSON.stringify(la[0]) + duoc + " " + ton());
+  ok("Tự kiểm sau đó: đạt", JSON.parse(q(d, "select public.hh86_tu_kiem()")).ket_qua === "dat"); p1.dong(); p2.dong(); }
 console.log("== C. Chuỗi ngẫu nhiên so với mô hình độc lập");
 // Mô hình biết: tồn từng sản phẩm, tổng từng lần ghi, số còn nợ từng lần vay, và lần nào được phép. Việc chia lô kiểm bằng bất biến
 // (lô không âm; còn nợ lô thì mọi lô đã hết; dòng gán lô tổng 0); thứ tự lô cụ thể kiểm ở kho_kiem_thu.sql.

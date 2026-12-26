@@ -297,6 +297,24 @@ insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, q
   lechNguon(A, don, xuong, ten) {
     A.dat({ xuong: { rows: xuong } }); for (const r of A.fixRows(don)) if (A.fixLech(don, r)) this.so.lech.push(`app báo số từng nơi lệch ở ${ten}, dòng ${r.sku} × ${r.price} (${r.qty}): ${JSON.stringify([r.sources, r.fix, xuong.map(x => [x.order_line_id, x.con])])}`);
   }
+  // Codex soát 14db74e lỗi 1, 3 (27/12/2026): hai dòng cùng sản phẩm, cùng đơn giá, khác giá thực, hai xưởng; chuyển kg với thứ tự bản ghi xáo trộn; rồi khách trả
+  // nhiều lần và ghi mọi dòng hàng về trong MỘT câu lệnh, cũng xáo trộn. Tiền chuyển kg phải bằng số app tính (app luôn gửi phần bớt trước); kho so với mô hình và tự kiểm.
+  async kbChuyenVaVe(s, queue, wrap) {
+    const xao = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = this.I(0, i); [a[i], a[j]] = [a[j], a[i]]; } return a; }, ck = this.R() < 0.6 ? this.I(1, 200000) : 0, dg = [-100000, -54321, 43210, 0][this.I(0, 3)], cot = "id, order_line_id, kind, sku, unit_price, qty_change, reason, status"; let o;
+    queue.push(k => { o = `ky${k}`; return { t: "kho_chuyen_ve_don", role: "owner", desc: `Chủ (kịch bản kho): đơn ${o} hai dòng ${s} cùng giá, hai xưởng, chiết khấu ${ck}`, sql: wrap("owner", `/*haixuong {{${o}l1}} {{${o}l2}}*/ insert into public.orders (id, customer_id, delivery_on, shipping_payer, discount_total) values ('{{${o}}}', '{{C}}', private.vn_today(), 'unknown', ${ck});
+insert into public.order_lines (id, order_id, sku, unit, qty_ordered, unit_price, price_source) values ('{{${o}l1}}', '{{${o}}}', '${s}', 'kg', 4, 90001, 'manual'), ('{{${o}l2}}', '{{${o}}}', '${s}', 'kg', 4, 90001, 'manual');
+update public.orders set status = 'confirmed' where id = '{{${o}}}';\nupdate public.orders set status = 'delivered' where id = '{{${o}}}';`) }; });
+    if (dg) queue.push(k => ({ t: "kho_chuyen_ve_gia", role: "owner", desc: `Chủ (kịch bản kho): đổi giá ${dg} dòng ${o}l1`, sql: wrap("owner", `insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status) values ('{{${o}l1}}', 'price_change', ${dg}, 'Giả', 'approved');`) }));
+    if (this.R() < 0.6) queue.push(k => ({ t: "kho_chuyen_ve_kho", role: "owner", desc: `Chủ (kịch bản kho): thêm 1 kg từ kho vào ${o}l1`, sql: wrap("owner", `insert into public.order_adjustments (${cot}/*nguon*/, nguon/**/) values ('{{km${k}}}', '{{${o}l1}}', 'entry_fix', '${s}', 90001, 1, 'Giả', 'approved'/*nguon*/, 'kho'/**/);`) }));
+    const lan = this.I(1, 2); for (let i = 0; i < lan; i++) { const q = [0.001, 0.333, 0.5, 1.001, 1][this.I(0, 4)], tu = this.I(1, 2), them = this.R() < 0.3 ? 0.25 : 0, thu = this.R() < 0.7 ? [1, 0] : [0, 1];
+      queue.push(k => { const r = [[`km${k}x0`, `${o}l${tu}`, -q], [`km${k}x1`, `${o}l${3 - tu}`, Math.round((q + them) * 1000) / 1000]]; this.ghi("CHẠM chuyển kg khác giá thực, " + (thu[0] ? "thêm trước bớt sau" : "bớt trước thêm sau"), { ok: true });
+        return { t: "kho_chuyen_ve_kg", role: "owner", lo: true, pv: r.map(([id, line, qty]) => ({ id, line, kind: "entry_fix", sku: s, price: 90001, qty })), desc: `Chủ (kịch bản kho): chuyển ${q} kg từ ${o}l${tu}, thêm ${them}, gửi theo thứ tự ${thu}`, sql: wrap("owner", `insert into public.order_adjustments (${cot}/*nguon*/, nguon/**/) values ${thu.map(j => r[j]).map(([id, line, qty]) => `('{{${id}}}', '{{${line}}}', 'entry_fix', '${s}', 90001, ${qty}, 'Giả', 'approved'/*nguon*/, 'xuong'/**/)`).join(", ")};`) }; }); }
+    // Mỗi lần trả một câu lệnh riêng; hàng về của mọi lần trả ghi chung một câu, có lần chia hai dòng, có hàng hỏng.
+    const tra = Array.from({ length: this.I(2, 3) }, () => [this.I(1, 2), [0.333, 0.5, 1, 1.5][this.I(0, 3)]]), dong = xao(tra.flatMap(([l, q], i) => q >= 1 && this.R() < 0.5 ? [[i, l, 0.25, "resell"], [i, l, q - 0.25, this.R() < 0.3 ? "discard" : "resell"]] : [[i, l, q, this.R() < 0.15 ? "discard" : "resell"]]));
+    queue.push(k => { this.ghi("CHẠM nhiều dòng hàng về trong một câu lệnh", { ok: true }); return { t: "kho_chuyen_ve_tra", role: "owner", desc: `Chủ (kịch bản kho): khách trả ${JSON.stringify(tra)}, hàng về một câu ${JSON.stringify(dong)}`, sql: wrap("owner", tra.map(([l, q], i) => `insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason_code, reason, status) values ('{{ko${k}a${i}}}', '{{${o}l${l}}}', 'return', ${-q}, 'other', 'Giả', 'approved');`).join("\n")
+      + `\ninsert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition, payer) values ${dong.map(([i, l, q, c], j) => `('{{ko${k}g${j}}}', '{{${o}}}', '{{${o}l${l}}}', '{{ko${k}a${i}}}', ${q}, '${c}', ${c === "discard" ? "'shop'" : "null"})`).join(", ")};`) }; });
+  }
+
   // Số kho đã xuất cho một đơn, theo sản phẩm: mọi phần của dòng lấy kho, cộng phần "lấy từ kho" của dòng giao thẳng (kể cả phần khách trả về kho).
   async khoXuat(oid) { return this.k.json(`select coalesce(json_object_agg(sku, q), '{}') from (select m.sku, -sum(m.qty)::float8 as q from public.stock_moves m join public.order_lines l on l.id = m.order_line_id where l.order_id = '${oid}' and m.kind in ('sale', 'sale_fix')
       and (m.tu_kho or not exists (select 1 from public.stock_lots d where d.order_line_id = l.id and d.delivery_no = m.delivery_no)) group by 1) x`); }
@@ -335,7 +353,8 @@ insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, q
       if (c2.length && x < 0.24) return this.kbHaiXuong(c2[this.I(0, c2.length - 1)], queue, wrap);
       if (c2.length && x < 0.36) return this.kbQuenGhi(c2[this.I(0, c2.length - 1)], queue, wrap);
       if (c2.length && x < 0.48) return this.kbQuenGhi(c2[this.I(0, c2.length - 1)], queue, wrap, true);   // gộp hai giá rồi tách lại
-      if (c2.length && x < 0.54) return this.kbBoGiaoThang(c2[this.I(0, c2.length - 1)], queue, wrap); }
+      if (c2.length && x < 0.54) return this.kbBoGiaoThang(c2[this.I(0, c2.length - 1)], queue, wrap);
+      if (c2.length && x < 0.66) return this.kbChuyenVaVe(c2[this.I(0, c2.length - 1)], queue, wrap); }
     if (this.R() < 0.25) for (const x of st.orders.filter(o => o.st === "delivered").slice(-3)) { const { don, xuong, A } = await this.moDon(x.id); if (don && xuong.length) { this.lechNguon(A, don, xuong, env.tok(x.id)); this.ghi("CHẠM chốt số từng nơi trên đơn bất kỳ", { ok: true }); } }
     // Codex a378963 mục 2, 3 (23/12/2026): đơn có hai dòng cùng sản phẩm, đúng một dòng xưởng giao thẳng, kho thường đã hết hàng; rồi giao nhầm một phần sang
     // sản phẩm khác, ưu tiên sản phẩm chưa theo dõi kho; hỏi giá, điền giá. Bộ sinh chung rất ít khi ra đủ các bước này.
@@ -352,6 +371,18 @@ update public.orders set status = 'confirmed' where id = '{{${o}}}';\nupdate pub
     const o = d[this.I(0, d.length - 1)], T = env.tok(o.id), l = st.lines.find(x => x.o === o.id && env.tok(x.id)); if (!l) return;
     const huy = (t, kind, ck) => k => ({ t, role: "owner", desc: `Chủ (kịch bản kho): ${kind} ${T}`, sql: wrap("owner", `select public.hh86_ghi_huy_giao('{{v${k}}}', '{{${T}}}', '${kind}', 'Giả', 'late', ${ck}, 'approved', null);`) });
     if (this.R() < 0.6) { await this.demHet(); queue.push(huy("kho_dua_ve", "undo_delivery", "null"));
+      // Codex soát 14db74e lỗi 2 (27/12/2026): kho vừa đếm xong thì đưa về không được đổi TỪNG lô (đơn không có dòng giao thẳng). Trả lời Có thì từng lô nhận lại đúng số đơn đã lấy.
+      if (this.R() < 0.6 && !await this.k.json(`select count(*) from public.stock_lots d join public.order_lines l on l.id = d.order_line_id where l.order_id = '${o.id}'`)) {
+        const lo = () => this.k.json(`select coalesce(json_object_agg(k, q), '{}') from (select sku || '|' || coalesce(lot_id::text, 'chua') k, sum(qty)::float8 q from public.stock_moves group by 1 having sum(qty) <> 0) x`), truoc = await lo(), khac = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(k => Math.abs((a[k] || 0) - (b[k] || 0)) > 1e-9);
+        const lay = await this.k.json(`select coalesce(json_object_agg(k, q), '{}') from (select m.sku || '|' || coalesce(m.lot_id::text, 'chua') k, -sum(m.qty)::float8 q from public.stock_moves m where coalesce(m.for_op, m.op_id) in (select x.op_id from public.stock_moves x join public.order_lines l on l.id = x.order_line_id where l.order_id = '${o.id}' and x.for_op is null) group by 1 having sum(m.qty) <> 0) z`);
+        this.tiep = async () => { if (await this.k.json(`select to_json(status = 'delivered') from public.orders where id = '${o.id}'`)) return false; const sau = await lo(), d = khac(truoc, sau); this.ghi("CHẠM đưa về ngay sau khi đếm, so từng lô", { ok: true });
+          if (d.length) { this.so.lech.push(`đưa về sau khi đếm mà lô đổi: ${JSON.stringify(d.map(k => [k, truoc[k] || 0, sau[k] || 0]))}`); return false; }
+          const ds = await this.k.json(`select coalesce(json_agg(json_build_object('key', key, 'answer', 'yes', 'seen', count_id)), '[]') from private.stock_review_list('${o.id}') where state <> 'yes'`); if (!ds.length || this.R() < 0.4) return false;
+          const r = await this.goi(`public.hh86_kho_tra_loi(gen_random_uuid(), '${o.id}', '${JSON.stringify(ds)}')`); if (!r.ok) throw new Error(r.err); this.ghi("CHẠM trả lời Có, so từng lô", { ok: true }); for (const z of SKU) if (this.base[z] !== undefined) await this.docTon(z);
+          // Chỗ thiếu lô có thể được bù ngay từ hàng vừa về, nên chỉ so khi không có phần chưa có lô.
+          const ra = await lo(), can = Object.assign({}, truoc); for (const k in lay) can[k] = (can[k] || 0) + lay[k]; if (![truoc, lay].some(m => Object.keys(m).some(k => k.endsWith("|chua"))) && khac(ra, can).length) this.so.lech.push(`trả lời Có mà lô không về đúng chỗ: ${JSON.stringify(khac(ra, can).map(k => [k, can[k] || 0, ra[k] || 0]))}`);
+          return false; };
+        return; }
       if (this.R() < 0.5) queue.push(k => ({ t: "kho_hang_hong", role: "owner", desc: `Chủ (kịch bản kho): hàng hỏng về ${T}`, sql: wrap("owner", `insert into public.returned_goods (id, order_id, order_line_id, reversal_id, qty, condition, payer) select '{{kh${k}}}', d.order_id, '{{${env.tok(l.id)}}}', d.id, 1, 'discard', 'shop' from public.delivery_reversals d where d.order_id = '{{${T}}}' and d.kind = 'undo_delivery' and d.status = 'approved' order by d.created_at desc limit 1;`) }));
       if (this.R() < 0.4) queue.push(k => ({ t: "kho_giao_lai", role: "owner", desc: `Chủ (kịch bản kho): giao lại ${T}`, sql: wrap("owner", `update public.orders set status = 'delivered' where id = '{{${T}}}';`) })); }
     // Hai dòng phải có mã đặt sẵn: máy chủ làm tròn phần thu thêm theo thứ tự (giờ, mã), mã tự sinh thì hai bên có thể lệch nhau 1 đồng.
