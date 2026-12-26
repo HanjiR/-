@@ -2665,7 +2665,7 @@
       gia_von: () => { raw.gia_von = {}; o.lines.forEach(l => { raw.gia_von[l.id] = l.cost ? l.cost.cost : null; see["c:" + l.id] = [t("goc.cost", { name: productOf(l.sku).name }), l.cost ? money(l.cost.cost) : t("goc.none")]; }); },
       // Tấm Điều chỉnh (Codex 14db74e..f484b34, 27/12/2026): bản chụp CẢ ĐƠN. base là số gốc gửi kèm (adjBase); lich là mọi điều chỉnh và trạng thái, để
       // thấy cả thay đổi không làm đổi kg hay tiền của dòng (đổi nơi lấy hàng). Hàng hoàn về và lần giao lại cũng đổi số từng nơi.
-      dieu_chinh: () => { raw.base = adjBase(o); raw.giao = o.deliveredAt; raw.lich = o.adjustments.map(a => a.id + ":" + a.status).sort(); raw.ve = (o.returned || []).map(g => g.id + ":" + !!g.voidedAt).sort();
+      dieu_chinh: () => { raw.base = adjBase(o); raw.giao = o.deliveredAt; raw.lich = lichOf(o.adjustments); raw.ve = (o.returned || []).map(g => g.id + ":" + !!g.voidedAt).sort();
         see.giao = [t("goc.delivered"), whenText(o.deliveredAt)]; see.ve = [t("goc.returned"), nf.format(L.qty3((o.returned || []).reduce((x, g) => x + (g.voidedAt ? 0 : Number(g.qty)), 0)))]; },
     };
     keys.forEach(k => one[k]());
@@ -2746,11 +2746,12 @@
   }
   function gocHtml() {
     const all = gocMoved(); if (!all.length) return "";
-    const ev = gocEvents(), rows = ev.length ? all.filter(x => x.label !== t("goc.other")) : all;
+    const ev = gocEvents(), rows = ev.length ? all.filter(x => x.label !== t("goc.other")) : all, o = oformOrder(), l = of.mode === "adj" && of.kind === "return" && o && adjLine(o), tra = l ? ev.filter(x => x.a.kind === "return" && x.a.lineId === l.id && x.a.status !== "rejected") : [];
     const bo = of.mode === "adj" ? of.fixBo : [], cho = of.mode === "adj" && of.kind === "entry_fix" && fixNccState() === "wait";
     return `<div data-goc-moved role="alert"><p class="error small">${t(of.tuChoi ? "goc.headRefused" : "goc.head")}</p>
-      <ul class="small">${ev.map(x => `<li data-goc-ev>${esc(x.text)}</li>`).join("")}${rows.map(x => `<li>${esc(t("goc.row", x))}</li>`).join("")}${bo.map(x => `<li class="error" data-fix-src>${esc(x)}</li>`).join("")}</ul>
-      <p class="small">${t(of.mode === "adj" ? "goc.tailAdj" : "goc.tail")}</p><button type="button" class="secondary" data-goc-seen${cho ? " disabled" : ""}>${t("adj.movedSeen")}</button></div>`;
+      ${tra.length ? `<p class="error small" data-goc-returned><b>${esc(t("goc.returnedNow", { list: tra.map(x => priorText(x.a)).join("; "), left: nf.format(L.lineLeft(o, l.id)), unit: unitText(l.unit), wait: tra.some(x => x.a.status === "pending") ? t("goc.leftWait") : "" }))}</b></p>` : ""}
+      <ul class="small">${ev.filter(x => !tra.includes(x)).map(x => `<li data-goc-ev>${esc(x.text)}</li>`).join("")}${rows.map(x => `<li>${esc(t("goc.row", x))}</li>`).join("")}${bo.map(x => `<li class="error" data-fix-src>${esc(x)}</li>`).join("")}</ul>
+      <p class="small">${t(of.mode !== "adj" ? "goc.tail" : tra.length ? "goc.tailReturn" : "goc.tailAdj")}</p><button type="button" class="secondary" data-goc-seen${cho ? " disabled" : ""}>${t("adj.movedSeen")}</button></div>`;
   }
   // Bấm "Đã xem số mới": bản chụp thay bằng số đang hiện. Nơi lấy hàng chưa đọc được thì giữ bản cũ, đọc xong khác thì hỏi lại.
   function gocSeen() {
@@ -3078,6 +3079,7 @@
         <label class="field"><span>${t("adj.amount")}</span><input id="oadj-amount" type="number" inputmode="numeric" min="0" step="1000" value="${esc(of.amount)}"></label>` : ""}
       ${of.kind === "return" ? reasonFieldsHtml() + shipFieldsHtml(true)
         : adjReasonHtml()}
+      ${of.kind === "return" && line && !gocMoved().length ? priorHtml(o, line) : ""}
       <p class="row"><span>${t("adj.preview")}</span> <b class="money" id="oadj-pv">${pv === null ? t("common.na") : money(pv)}</b></p>
       <p class="warning small" id="oadj-one"${adjOnePriceBad(o, line) ? "" : " hidden"}>${t("adj.onePrice")}</p>
       ${late ? `<p class="warning small">${t(me.role === "owner" ? "adj.lateOwner" : "adj.late", { n: D.returnDays })}</p>` : ""}
@@ -3835,16 +3837,25 @@
       so_goc: Object.assign({}, goc, { gia_von: Object.assign({}, goc.gia_von, Object.fromEntries(rows.map(r => [r.order_line_id, r.unit_cost]))) }) }).eq("id", o.id).select("id").single());
     return t(approve ? "cost.savedApproved" : "cost.saved", { no: o.no });
   }
+  // Các lần trả đã ghi của một dòng (đã duyệt hoặc đang chờ duyệt, không tính lần bị từ chối).
+  const priorReturns = (o, lineId) => o.adjustments.filter(a => a.kind === "return" && a.lineId === lineId && a.status !== "rejected");
   const vnWhen = at => vnParts(at).date === D.today ? vnParts(at).hm : t("goc.when", { time: vnParts(at).hm, date: fmtDate(vnParts(at).date) });
+  const priorText = a => t("adj.retPrior", { qty: nf.format(-a.qty), unit: unitText(a.unit), time: vnWhen(a.at), status: t("adj.status." + a.status) });
+  const priorHtml = (o, l) => { const xs = priorReturns(o, l.id); return xs.length ? `<p class="warning small" data-ret-prior>${esc(t("adj.retPriorHead", { list: xs.map(priorText).join("; ") }))}</p>` : ""; };
   // Kiểm lần cuối ngay trước khi gửi, dùng chung cho mọi loại điều chỉnh và mọi cách bấm Lưu: đọc lại các điều chỉnh của đơn (và nơi lấy hàng khi Sửa ghi sai).
   // Khác số đang hiện thì không gửi, tải số mới cho người dùng xem. Đọc không được thì cũng không gửi. Máy chủ vẫn tự so kg và tiền của dòng khi ghi.
+  const lichOf = xs => xs.map(a => a.id + ":" + a.status).sort();
+  async function adjNow(o) {
+    const ids = o.lines.concat(o.removedLines || []).map(l => l.id), rows = await must(sb.from("order_adjustments").select("id, status, order_line_id").in("order_line_id", ids));
+    if (!Array.isArray(rows)) throw new Error("unreadable");
+    return rows.filter(a => ids.includes(a.order_line_id));
+  }
   async function adjCheck(o) {
-    const ids = o.lines.concat(o.removedLines || []).map(l => l.id), hoi = of.kind === "entry_fix" && fixAsk();
+    const hoi = of.kind === "entry_fix" && fixAsk();
     let rows, xuong;
-    try { [rows, xuong] = await Promise.all([must(sb.from("order_adjustments").select("id, status, order_line_id").in("order_line_id", ids)), hoi ? must(sb.rpc("hh86_kho_dong_xuong", { p_order: o.id })) : null]); }
+    try { [rows, xuong] = await Promise.all([adjNow(o), hoi ? must(sb.rpc("hh86_kho_dong_xuong", { p_order: o.id })) : null]); }
     catch (er) { if (er instanceof StaleSession) throw er; throw userErr("adj.checkFail", { reason: reason(er) }); }
-    const lich = (Array.isArray(rows) ? rows : []).filter(a => ids.includes(a.order_line_id)).map(a => a.id + ":" + a.status).sort();
-    const nguon = xs => JSON.stringify((xs || []).map(x => [x.order_line_id, fixNccKey(x), x.con || []]).sort());
+    const lich = lichOf(rows), nguon = xs => JSON.stringify((xs || []).map(x => [x.order_line_id, fixNccKey(x), x.con || []]).sort());
     if (JSON.stringify(lich) !== JSON.stringify(of.goc.raw.lich) || (hoi && nguon(xuong) !== nguon(of.xuong.rows))) throw Object.assign(userErr("adj.dataChanged"), { hh86Changed: true });
   }
   async function saveAdjustment(o, w) {
@@ -3873,6 +3884,11 @@
     } else rows = [{ order_line_id: line.id, kind: of.kind, qty_change: -q, reason: r, ...(ret ? { reason_code: of.code } : {}), ...st }];
     of.busy = true; renderOform();
     await adjCheck(o);
+    if (ret) {   // dòng này đã có lần trả trước: hỏi một lần, tránh ghi hai lần cùng một lần trả (chủ yêu cầu 26/12/2026). Trả thật lần nữa thì vẫn ghi được.
+      const cu = priorReturns(o, line.id), them = { qty: nf.format(L.qty3(q)), unit: unitText(line.unit), name: productOf(line.sku).name };
+      if (cu.length && !(await askDup(null, true, null, null, t("adj.retAsk", Object.assign({ list: cu.map(priorText).join("; ") }, them)))))
+        throw Object.assign(userErr("adj.retNo", them), { hh86DupNo: true });
+    }
     const base = of.goc.raw.base;
     // Soát chéo mục 10: trả hàng (kèm cước nếu có) ghi trong một lần gọi máy chủ, cùng một giao dịch.
     // Mã lần ghi tạo một lần khi mở ô; bấm lại sau khi mất mạng thì máy chủ trả kết quả cũ, không ghi lặp.
@@ -4069,6 +4085,7 @@
         if (Number(x.u.amount) > x.c.debt) { note = t("approve.duseOver", { amount: money(x.c.debt) }); can = false; }
       } else {
         text = t("approve.adj", { no: x.o.no, name: x.c.name, what: adjText(x.g), reason: x.g.reason });
+        const cu = priorOfGroup(x); if (cu.length) x.prior = t("adj.retPriorHead", { list: cu.map(priorText).join("; ") });
         if (x.late) { note = t(me.role === "owner" ? "approve.lateOwner" : "approve.lateOnlyOwner", { n: D.returnDays }); can = me.role === "owner"; }
       }
       const dis = approveState.busy ? " disabled" : "";
@@ -4079,7 +4096,7 @@
       const closedHtml = x.closed ? `<div class="small warning" data-aclosed>${esc(x.closed)}</div>` : "";
       if (x.type === "refund" && !can) return `<li class="approve-item" data-arefund><div>${esc(text)}</div>${metaHtml}<div class="small warn-text">${esc(note)}</div></li>`;
       if (x.type === "rev" && !can) return `<li class="approve-item" data-arev><div>${esc(text)}</div>${metaHtml}${closedHtml}<div class="small warn-text">${esc(note)}</div></li>`;
-      return `<li class="approve-item"${x.type === "rev" ? " data-arev" : x.type === "refund" ? " data-arefund" : ""}><div>${esc(text)}</div>${metaHtml}${closedHtml}${note ? `<div class="small warn-text">${esc(note)}</div>` : ""}
+      return `<li class="approve-item"${x.type === "rev" ? " data-arev" : x.type === "refund" ? " data-arefund" : ""}><div>${esc(text)}</div>${metaHtml}${closedHtml}${x.prior ? `<div class="small warning" data-aprior>${esc(x.prior)}</div>` : ""}${note ? `<div class="small warn-text">${esc(note)}</div>` : ""}
         <div class="task-actions">${can ? `<button type="button" class="primary" data-approve="${i}"${dis}>${t(x.type === "pay" ? "approve.confirm" : "approve.yes")}</button>` : ""}
         <button type="button" class="secondary" data-reject="${i}"${dis}>${t("approve.no")}</button></div></li>`;
     };
@@ -4088,6 +4105,18 @@
       <ul class="tasks">${items.map(row).join("")}</ul>`;
     $("today-approve").dataset.count = items.length;
     approveState.items = items;
+  }
+  // Duyệt yêu cầu trả hàng: các lần trả khác của cùng dòng (chủ yêu cầu 26/12/2026: đã trả rồi thì không được duyệt trả tiếp mà không hỏi).
+  const priorOfGroup = x => x.g.kind !== "return" ? [] : [...new Set(x.g.rows.map(r => r.lineId))].flatMap(id => priorReturns(x.o, id)).filter(a => !x.g.rows.some(r => r.id === a.id));
+  // Trước khi duyệt điều chỉnh: đọc lại các điều chỉnh của đơn. Yêu cầu đã được xử lý, hoặc đơn vừa đổi ở máy khác thì không duyệt, tải số mới cho người dùng xem.
+  async function approveCheck(x) {
+    let rows; const dung = (...a) => Object.assign(userErr(...a), { hh86Stop: true });
+    try { rows = await adjNow(x.o); } catch (er) { if (er instanceof StaleSession) throw er; throw dung("approve.checkFail", { reason: reason(er) }); }
+    const xong = rows.find(a => x.g.rows.some(r => r.id === a.id) && a.status !== "pending");
+    if (xong) throw dung("approve.already", { status: t("adj.status." + xong.status) });
+    if (JSON.stringify(lichOf(rows)) !== JSON.stringify(lichOf(x.o.adjustments))) throw dung("approve.moved", { no: x.o.no });
+    const cu = priorOfGroup(x);
+    if (cu.length && !(await askDup(null, true, null, null, t("approve.retAsk", { list: cu.map(priorText).join("; "), what: adjText(x.g) })))) throw dung("approve.retNo", { no: x.o.no });
   }
   async function decide(i, yes) {
     const x = (approveState.items || [])[i];
@@ -4115,8 +4144,10 @@
         await mustW(sb.from("refunds").update({ status: yes ? "approved" : "rejected" }).eq("id", x.f.id).select("id").single());
       else if (x.type === "duse")
         await mustW(sb.from("deposit_uses").update({ status: yes ? "approved" : "rejected" }).eq("id", x.u.id).select("id").single());
-      else
+      else {
+        if (yes) await approveCheck(x);
         await mustW(sb.from("order_adjustments").update({ status: yes ? "approved" : "rejected" }).in("id", x.g.rows.map(r => r.id)).select("id"));
+      }
       notice = x.type === "pay" ? t(yes ? "approve.donePayYes" : "approve.donePayNo", { amount: money(Number(x.p.amount)), name: x.c.name })
         : x.type === "duse" ? t(yes ? "approve.doneDuseYes" : "approve.doneDuseNo", { amount: money(Number(x.u.amount)), name: x.c.name })
         : x.type === "profit" ? t("approve.doneProfit", { no: x.o.no })
@@ -4127,9 +4158,9 @@
     } catch (er) {
       if (er instanceof StaleSession) return;
       const of1 = x.p || x.f || x.u;   // duyệt không được: nêu khoản nào, đơn nào
-      notice = failText("approve.failed", er);
+      notice = er.hh86Stop ? er.message : failText("approve.failed", er);
       notice = of1 ? t("late.ofAmount", { amount: money(Number(of1.amount)), msg: notice }) : x.o ? t("late.ofOrder", { no: x.o.no, msg: notice }) : notice;
-      writeResult = { status: writeStatusOf(er), error: er };
+      writeResult = er.hh86Stop ? { status: "failed", text: notice } : { status: writeStatusOf(er), error: er };
     }
     // Đã rời màn Hôm nay (hoặc đang có ô, hồ sơ che) thì báo trên thanh, ghi tên khách.
     const say = () => {
