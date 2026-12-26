@@ -1073,6 +1073,7 @@
   const kgOf = o => L.effKg(o);
   // Ai được làm gì với đơn (máy chủ cũng chặn): sửa và hủy: chủ, bán hàng; điều chỉnh: chủ, kế toán, bán hàng.
   const canEditOrder = () => me && (me.role === "owner" || me.role === "sales");
+  const canAdj = o => o.status === "delivered" && canAdjust();
   const canAdjust = () => me && (me.role === "owner" || me.role === "accountant" || me.role === "sales");
   // Soát chéo mục 6: ngày giao = ngày giao của lần giao cuối (delivery_on), như máy chủ; không có thì theo giờ máy ghi.
   const deliveredDateOf = o => o.deliveryOn || (o.deliveredAt ? vnParts(o.deliveredAt).date : null);
@@ -1141,7 +1142,7 @@
         + (o.paid ? " · " + t("history.partial", { amount: money(o.paid) }) : "");
       cls = over ? "overdue" : "owing";
     }
-    if (o.status === "delivered" && canAdjust()) actions = `<button type="button" class="link" data-oadj="${esc(o.id)}">${t("adj.open")}</button>`;
+    if (canAdj(o)) actions = `<button type="button" class="link" data-oadj="${esc(o.id)}">${t("adj.open")}</button>`;
     // Hủy việc giao nhầm (Bước 2, 06/12/2026): chủ bấm có hiệu lực ngay, bán hàng gửi xin duyệt, kế toán không bấm.
     if (o.status === "delivered" && canReverse() && !o.pendingReversal && !sheetBusy())
       actions += `<button type="button" class="link danger" data-orev="${esc(o.id)}">${t("rev.open")}</button>`;
@@ -2594,7 +2595,7 @@
   function openOform(mode, c, o, from) {
     // Còn lần ghi chưa rõ của đơn này (hủy giao, trả hàng, chi phí đơn): hiện lại ô đã khóa với đúng nội dung đã gửi, không mở ô mới.
     pendDrop("oform");   // ô cũ đã đóng: bản chụp của nó không còn (không khôi phục)
-    Object.assign(of, { mode, orderId: o.id, customerId: c.id, busy: false, wait: false, locked: false, stale: false, error: "", from: null, pendKey: null, no: of.no + 1, tok: {} });   // tok: chữ sai trong ô tiền của lần mở này (moneyOwner)
+    Object.assign(of, { mode, orderId: o.id, customerId: c.id, busy: false, wait: false, locked: false, stale: false, over: null, error: "", from: null, pendKey: null, no: of.no + 1, tok: {} });   // tok: chữ sai trong ô tiền của lần mở này (moneyOwner)
     if (mode === "edit") {
       of.deliveryOn = o.deliveryOn || "";
       of.lines = o.lines.map(l => ({ id: l.id, sku: l.sku, qty: l.qty, price: l.price, source: "keep", removed: false, orig: { qty: l.qty, price: l.price } }));
@@ -2717,7 +2718,7 @@
     },
   };
   // Ô chưa được lưu: đang gửi, đang tải lại, đã khóa, tải lại chưa được (số trên màn là số cũ: of.stale), hoặc Sửa ghi sai mà chưa chọn dòng.
-  const oformHeld = o => of.busy || of.wait || of.locked || of.stale || (of.mode === "adj" && !!o && fixGone(o));
+  const oformHeld = o => of.busy || of.wait || of.locked || of.stale || !!of.over || (of.mode === "adj" && !!o && fixGone(o));
   function oformOrder() { const f = findOrder(of.orderId); return f ? f.o : null; }
   function oformFoot(saveKey) {
     return `${of.error ? `<p class="error small" role="alert">${esc(of.error)}</p>` : ""}
@@ -2736,6 +2737,8 @@
   }
   const adjReasonHtml = () => `<label class="field"><span>${t("adj.reason")}</span><textarea id="oadj-reason" rows="2" maxlength="500" placeholder="${esc(t("adj.reasonPh"))}">${esc(of.reason)}</textarea></label>`;
   function renderOformBody() {
+    if (of.over) return void ($("oform-body").innerHTML = `<div class="sheet-head"><strong>${t("oform.title.adj", { no: of.over.no })}</strong></div><p class="card-sub">${esc(of.over.name)}</p>
+      <p class="error" role="alert" data-fix-over>${esc(of.over.msg)}</p><div class="stack"><button type="button" class="secondary" data-oclose>${t("oform.close")}</button></div>`);
     const c = findCustomer(of.customerId), o = oformOrder();
     if (!c || !o) { closeOform(); return; }
     const head = `<div class="sheet-head"><strong>${t("oform.title." + of.mode, { no: o.no })}</strong></div>
@@ -2958,13 +2961,15 @@
   // (lỗi 3). Dòng đang sửa vẫn là dòng đó (chỉ đổi số) thì ở lại, giữ lý do đang gõ. Không còn đúng dòng đó thì KHÔNG chọn thay
   // (Codex 0829a27 lỗi 1, 26/12/2026): bỏ số, giá, nguồn, lý do của dòng cũ, chờ người dùng tự chọn.
   async function fixReload() {
-    const no = of.no, oid = of.orderId;
+    const no = of.no, oid = of.orderId, old = { no: (oformOrder() || {}).no, name: nameOf(of.customerId) };
     of.wait = true; renderOform();
     const fresh = await reloadAll({ status: "none" });   // chưa ghi gì, chỉ đọc lại (lỗi 2)
     if (of.no !== no) return;
     readOformInputs(); of.wait = false;
     const f = fresh && findOrder(oid);
-    if (f) {
+    // Đơn không còn điều chỉnh được (cùng điều kiện với nút Điều chỉnh): tấm chỉ còn lời báo và nút Đóng, không gửi gì (lỗi 4).
+    if (fresh && !(f && canAdj(f.o))) of.over = Object.assign(old, { msg: t(!f ? "adj.goneLost" : f.o.status === "cancelled" ? "adj.goneCancelled" : "adj.goneUndone") });
+    else if (f) {
       const o = f.o, line = o.lines.find(l => l.id === of.lineId), r = fixRows(o).find(x => x.key === of.fixKey);
       Object.assign(of, { stale: false, error: "", xuong: null, no: of.no + 1, reqId: newReqId(), base: adjBase(o) });
       if (!line) Object.assign(of, { lineId: o.lines.length ? o.lines[0].id : "", qty: "", toSku: "", toPrice: "", amount: "" });
