@@ -87,7 +87,7 @@ select t.ok('31 Đổi sang Có: hết câu hỏi, sổ có dòng "hàng về", 
 
 -- Tồn âm, giao thẳng, giới hạn số dòng ------------------------------------------------------------------------------------------------
 do $$ begin perform public.hh86_kho_xuat_khac(gen_random_uuid(), 'sample', 'KX-2', 5, 'Mẫu giả'); perform t.don(5, 'KX-2', 7, private.vn_today());
-  perform public.hh86_kho_giao_thang(gen_random_uuid(), 'cccccccc-0000-0000-0000-000000000005', json_build_array(json_build_object('line_id', 'cccccccc-0000-0000-0000-000000000005', 'cost', 390000, 'supplier_id', (select ncc from x)))::jsonb); end $$;
+  perform public.hh86_kho_giao_thang(gen_random_uuid(), 'cccccccc-0000-0000-0000-000000000005', json_build_array(json_build_object('line_id', 'cccccccc-0000-0000-0000-000000000005', 'cost', 390000, 'supplier_id', (select ncc from x)))::jsonb, thu.thay('cccccccc-0000-0000-0000-000000000005')); end $$;
 select t.ok('32 Tồn âm hiện đúng; đơn giao thẳng không vào "đã đặt"', t.ba('KX-2') = '-2.75/0/-2.75', t.ba('KX-2')); select t.ok('33 Dòng xưởng giao thẳng có số đơn, tên xưởng, chưa có nút bỏ khi đơn còn Đã giao',
   (select m ->> 'order_no' is not null and m ->> 'doi_voi' = 'Xưởng giả' and not (m ->> 'bo_duoc')::boolean from json_array_elements(public.hh86_kho_mo('KX-2') -> 'bien_dong') m where m ->> 'kind' = 'direct_in'));
 -- Antigravity soát 6d8caa8 mục A4 (25/12/2026): nút Bỏ của lần giao thẳng theo đúng điều kiện của hàm bỏ. Đưa về chưa giao: hiện nút; kiểm đếm sau đó: hết nút, và hàm bỏ cũng từ chối.

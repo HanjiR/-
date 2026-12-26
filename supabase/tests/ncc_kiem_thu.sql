@@ -181,7 +181,7 @@ create function t.don(n integer, q numeric) returns void language sql as $$
   insert into public.orders (id, customer_id, status, delivery_on) values (t.d(n), '10000000-0000-0000-0000-000000000001', 'confirmed', private.vn_today());
   insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values (t.l(n), t.d(n), 'T-A', q, 500000, 'manual') $$;
 create function t.thang(i integer, n integer, c bigint, ncc integer) returns json language sql as $$
-  select public.hh86_kho_giao_thang(t.op(i), t.d(n), jsonb_build_array(jsonb_build_object('line_id', t.l(n), 'cost', c, 'supplier_id', t.n(ncc)))) $$;
+  select public.hh86_kho_giao_thang(t.op(i), t.d(n), jsonb_build_array(jsonb_build_object('line_id', t.l(n), 'cost', c, 'supplier_id', t.n(ncc))), thu.thay(t.d(n))) $$;
 create function t.lo(i integer) returns uuid language sql security definer set search_path = '' as $$ select lot_id from public.stock_moves where op_id = t.op(i) and lot_id is not null and for_op is null order by id limit 1 $$;
 create function t.lo_thang(n integer, s text) returns uuid language sql security definer set search_path = '' as $$ select id from public.stock_lots where order_line_id = t.l(n) and sku = s order by seq desc limit 1 $$;
 create function t.ton(s text) returns numeric language sql as $$ select ton from public.hh86_kho_ton() where sku = s $$;
@@ -252,7 +252,7 @@ select t.runs('150 …', $$update public.orders set status = 'delivered' where i
 select t.ok('151 Bán hàng trong kho: không đổi nợ', t.no(100) = 1900000 and t.no(101) = 625000 and t.khop());
 
 -- 7. Ngày bắt đầu, chuyển vay thành mua ---------------------------------------------------------------------------------------------------------
-select t.runs('160 Đơn 5 không chọn NCC khi giao thẳng', $$select t.don(5, 1), public.hh86_kho_giao_thang(t.op(150), t.d(5), jsonb_build_array(jsonb_build_object('line_id', t.l(5), 'cost', 1000)))$$);
+select t.runs('160 Đơn 5 không chọn NCC khi giao thẳng', $$select t.don(5, 1), public.hh86_kho_giao_thang(t.op(150), t.d(5), jsonb_build_array(jsonb_build_object('line_id', t.l(5), 'cost', 1000)), thu.thay(t.d(5)))$$);
 select t.ok('161 Không ai bị ghi nợ', t.no(100) = 1900000 and t.no(101) = 625000);
 select t.as_admin();
 -- Lùi ngày bắt đầu kho để nhập được lô có ngày cũ; xưởng 1 của phần này bắt đầu hôm nay.
@@ -337,7 +337,7 @@ create function t.don2(n integer, s1 text, q1 numeric, s2 text, q2 numeric) retu
   insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source, created_at) values (t.l(n * 10), t.d(n), s1, q1, 500000, 'manual', now() - interval '1 minute');
   insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) select t.l(n * 10 + 1), t.d(n), s2, q2, 510000, 'manual' where s2 is not null $$;
 create function t.thang2(i integer, n integer, dong integer, c bigint, ncc integer) returns json language sql as $$
-  select public.hh86_kho_giao_thang(t.op(i), t.d(n), jsonb_build_array(jsonb_build_object('line_id', t.l(dong), 'cost', c, 'supplier_id', t.n(ncc)))) $$;
+  select public.hh86_kho_giao_thang(t.op(i), t.d(n), jsonb_build_array(jsonb_build_object('line_id', t.l(dong), 'cost', c, 'supplier_id', t.n(ncc))), thu.thay(t.d(n))) $$;
 create function t.nham(l uuid, s text, q numeric) returns void language sql as $$
   insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values (l, 'wrong_item', null, null, -q, 'Giao nhầm giả', 'approved'), (l, 'wrong_item', s, 450000, q, 'Giao nhầm giả', 'approved') $$;
 create function t.mon(n integer) returns json language plpgsql as $$ declare j json; begin execute 'select public.hh86_ncc_mo($1) -> ''items'' -> 0' into j using t.n(n); return j; end $$;
@@ -388,7 +388,7 @@ select t.blocked_with('340 Dòng này không bỏ ở sổ NCC', 'HH86_NCC_FROM_
 select t.blocked_with('341 Phần hàng không có', 'HH86_NCC_ITEM', $$select public.hh86_ncc_gia(t.op(434), 999999, 1)$$);
 select t.don2(43, 'S-A', 2, null, null); select t.thang2(435, 43, 430, 400000, 430); select t.nham(t.l(430), 'S-B', 1);
 select t.ok('342 Giao nhầm sang sản phẩm ĐANG theo dõi kho: vẫn là lô chờ giá như cũ, không ghi hai nơi', t.no(430) = 2000000 and t.cho(430) = 1);
-select t.don2(44, 'S-A', 2, null, null); select t.runs('343 Giao thẳng không chọn NCC, giao nhầm: không ai bị ghi nợ', $$select public.hh86_kho_giao_thang(t.op(436), t.d(44), jsonb_build_array(jsonb_build_object('line_id', t.l(440), 'cost', 1000)))$$); select t.nham(t.l(440), 'S-C', 1);
+select t.don2(44, 'S-A', 2, null, null); select t.runs('343 Giao thẳng không chọn NCC, giao nhầm: không ai bị ghi nợ', $$select public.hh86_kho_giao_thang(t.op(436), t.d(44), jsonb_build_array(jsonb_build_object('line_id', t.l(440), 'cost', 1000)), thu.thay(t.d(44)))$$); select t.nham(t.l(440), 'S-C', 1);
 select t.ok('344 … không thêm phần chờ giá', t.cho(430) = 1);
 select t.as_user(:K); select t.blocked_with('345 Kế toán không điền giá', 'HH86_NOT_ALLOWED', $$select public.hh86_ncc_gia(t.op(437), 1, 1)$$);
 select t.as_user(:A); select t.blocked_with('346 Bán hàng không mở sổ', 'HH86_NOT_ALLOWED', $$select public.hh86_ncc_mo(t.op(1))$$); select t.chk('347 Bán hàng không thấy dòng nào', $$(select count(*) from public.supplier_items) = 0$$);

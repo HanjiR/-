@@ -287,6 +287,7 @@ Object.assign(window.HH86_MESSAGES, {
   "error.HH86_STOCK_VOIDED": "Lần ghi này đã được bỏ rồi.",
   "error.HH86_STOCK_COUNTED": "Đã kiểm đếm sau lần ghi này nên không bỏ được: số đếm đã bù phần sai.",
   "error.HH86_STOCK_DIRECT_COUNTED": "Hàng của lần xưởng giao thẳng này đã về kho và đã kiểm đếm nên không bỏ được nữa. Nợ xưởng ghi sai thì vào Nhà cung cấp, chọn xưởng, bấm Ghi thêm, chọn \"Điều chỉnh giảm nợ\" và ghi lý do.",
+  "error.HH86_STOCK_ORDER_CHANGED": "Đơn vừa được người khác sửa. App tải lại số mới, chưa ghi gì: hãy xem lại rồi làm lại.",
   "error.HH86_STOCK_BORROW_RETURNED": "Lần vay này đã trả một phần hoặc đã chuyển thành mua. Bỏ lần đó trước.",
   "error.HH86_STOCK_REVIEW": "Câu hỏi này đã được trả lời rồi.",
   "error.HH86_STOCK_ORDER": "Đơn này không còn ở trạng thái chưa giao.",

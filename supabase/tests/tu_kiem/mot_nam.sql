@@ -15,7 +15,7 @@ begin
     insert into public.orders (id, customer_id, delivery_on) values (o, ('a1000000-0000-0000-0000-' || lpad((1 + i % 150)::text, 12, '0'))::uuid, private.vn_today());
     insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) select l[j], o, k[j], 1 + (i + j) % 7, 100000 + j, 'manual' from generate_series(1, 3) j;
     if i % 5 = 0 then
-      perform public.hh86_kho_giao_thang(gen_random_uuid(), o, jsonb_build_array(jsonb_build_object('line_id', l[1], 'cost', 51000, 'supplier_id', ncc[1 + i % 4])), null);
+      perform public.hh86_kho_giao_thang(gen_random_uuid(), o, jsonb_build_array(jsonb_build_object('line_id', l[1], 'cost', 51000, 'supplier_id', ncc[1 + i % 4])), thu.thay(o), null);
     else
       update public.orders set status = 'delivered' where id = o;
     end if;

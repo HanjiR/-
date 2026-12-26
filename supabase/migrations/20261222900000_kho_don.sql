@@ -480,9 +480,11 @@ create trigger zz_stock_upd after update on public.returned_goods
 -- 6. Giao thẳng từ xưởng ------------------------------------------------------------------------------------------------
 -- Một lần ghi: nhập lô dành riêng cho dòng đơn, rồi chuyển đơn sang Đã giao (đúng phần tiền như bấm nút Đã giao). Được cả hai hoặc không gì cả.
 --   p_lines: [{"line_id", "cost", "expires_on", "supplier_id"}]; cả số lượng của dòng đi thẳng. Dòng không có trong danh sách thì lấy hàng trong kho như thường.
-create or replace function public.hh86_kho_giao_thang(p_op uuid, p_order uuid, p_lines jsonb, p_note text default null) returns json
+--   p_seen: đơn như app đang hiện ở màn xem lại: {"total", "lines": [{"line_id", "sku", "qty", "price"}]}, đủ mọi dòng của đơn. Khóa đơn xong mới so; đơn đã khác thì từ chối
+--   HH86_STOCK_ORDER_CHANGED, app mời xem lại (Codex soát b0efd1b mục 2, 26/12/2026). Tiền cọc không so: cọc đổi thì số hàng, số nợ của đơn không đổi.
+create or replace function public.hh86_kho_giao_thang(p_op uuid, p_order uuid, p_lines jsonb, p_seen jsonb, p_note text default null) returns json
 language plpgsql security definer set search_path = '' as $$
-declare h text := private.stock_hash('giao_thang', p_order::text, p_lines::text, p_note); nt text; o public.orders; no smallint; x record; lid uuid; td date := private.vn_today();
+declare h text := private.stock_hash('giao_thang', p_order::text, p_lines::text, p_seen::text, p_note); nt text; o public.orders; no smallint; x record; lid uuid; td date := private.vn_today();
 begin
   if private.stock_begin(p_op, h) then return private.stock_result(p_op, true); end if;
   nt := private.stock_text(p_note, 500, null);
@@ -496,6 +498,13 @@ begin
     raise exception 'HH86_STOCK_ORDER';
   end if;
   perform 1 from public.order_lines l where l.order_id = p_order order by l.id for update;
+  if jsonb_typeof(p_seen -> 'lines') is distinct from 'array' or (p_seen ->> 'total')::numeric is distinct from o.grand_total
+     or exists (select 1 from (select l.id, l.sku, l.qty_ordered, l.unit_price from public.order_lines l where l.order_id = p_order and l.removed_at is null) l
+                  full join (select (e ->> 'line_id')::uuid as id, e ->> 'sku' as sku, (e ->> 'qty')::numeric as qty, (e ->> 'price')::numeric as price
+                               from jsonb_array_elements(case when jsonb_typeof(p_seen -> 'lines') = 'array' then p_seen -> 'lines' end) e) e on e.id = l.id
+                 where l.id is null or e.id is null or l.sku is distinct from e.sku or l.qty_ordered is distinct from e.qty or l.unit_price is distinct from e.price) then
+    raise exception 'HH86_STOCK_ORDER_CHANGED';
+  end if;
   perform private.stock_order_lock(p_order, array(select (e ->> 'supplier_id')::uuid from jsonb_array_elements(p_lines) e));
   no := private.stock_delivery_no(p_order);
   for x in select (e ->> 'line_id')::uuid as line_id, (e ->> 'cost')::bigint as cost, (e ->> 'expires_on')::date as exp, (e ->> 'supplier_id')::uuid as ncc, l.sku, l.qty_ordered,

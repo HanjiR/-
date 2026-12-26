@@ -252,16 +252,16 @@ select t.ok('93 Đơn đã từng trừ kho thì luôn trừ', (select delivery_
 
 -- 6. Giao thẳng từ xưởng ----------------------------------------------------------------------------------------------------------------
 select t.runs('100 Đơn 9: 4 kg A giao thẳng, 1 kg B lấy trong kho', $$select t.don(9, '{T-A,T-B}', '{4,1}')$$);
-select t.runs('101 …', $$select public.hh86_kho_giao_thang(t.op(70), t.d(9), jsonb_build_array(jsonb_build_object('line_id', t.l(91), 'cost', 395000)))$$);
+select t.runs('101 …', $$select public.hh86_kho_giao_thang(t.op(70), t.d(9), jsonb_build_array(jsonb_build_object('line_id', t.l(91), 'cost', 395000)), thu.thay(t.d(9)))$$);
 select t.ok('102 Đơn sang Đã giao, có khoản nợ, ngày giao hôm nay', (select status = 'delivered' and delivery_on = private.vn_today() and delivered_by = :O from public.orders where id = t.d(9))
   and (select count(*) = 1 from public.receivables where order_id = t.d(9)));
 select t.ok('103 Tồn A không đổi, giá vốn đúng lô xưởng dù kho còn lô cũ hơn; B trừ trong kho', t.ton('T-A') = 2.8 and t.giu(91) = '395000×4' and t.ton('T-B') = 0.2, t.giu(91));
-select t.ok('104 Gửi lại: không ghi thêm', (public.hh86_kho_giao_thang(t.op(70), t.d(9), jsonb_build_array(jsonb_build_object('line_id', t.l(91), 'cost', 395000))) ->> 'repeat')::boolean and t.giu(91) = '395000×4');
-select t.blocked_with('105 Đơn đã giao thì không giao thẳng nữa', 'HH86_STOCK_ORDER', $$select public.hh86_kho_giao_thang(t.op(71), t.d(9), jsonb_build_array(jsonb_build_object('line_id', t.l(91), 'cost', 1)))$$);
+select t.ok('104 Gửi lại: không ghi thêm', (public.hh86_kho_giao_thang(t.op(70), t.d(9), jsonb_build_array(jsonb_build_object('line_id', t.l(91), 'cost', 395000)), thu.thay(t.d(9))) ->> 'repeat')::boolean and t.giu(91) = '395000×4');
+select t.blocked_with('105 Đơn đã giao thì không giao thẳng nữa', 'HH86_STOCK_ORDER', $$select public.hh86_kho_giao_thang(t.op(71), t.d(9), jsonb_build_array(jsonb_build_object('line_id', t.l(91), 'cost', 1)), thu.thay(t.d(9)))$$);
 select t.runs('106 Đơn 10: 1 kg D (chưa bật kho), 1 kg A', $$select t.don(10, '{T-D,T-A}', '{1,1}')$$);
-select t.blocked_with('107 Sản phẩm chưa bật kho', 'HH86_STOCK_OFF', $$select public.hh86_kho_giao_thang(t.op(71), t.d(10), jsonb_build_array(jsonb_build_object('line_id', t.l(101), 'cost', 1)))$$);
-select t.blocked_with('108 Dòng của đơn khác', 'HH86_STOCK_LINE', $$select public.hh86_kho_giao_thang(t.op(71), t.d(10), jsonb_build_array(jsonb_build_object('line_id', t.l(91), 'cost', 1)))$$);
-select t.blocked_with('109 Thiếu giá vốn', 'HH86_STOCK_COST', $$select public.hh86_kho_giao_thang(t.op(71), t.d(10), jsonb_build_array(jsonb_build_object('line_id', t.l(102))))$$);
+select t.blocked_with('107 Sản phẩm chưa bật kho', 'HH86_STOCK_OFF', $$select public.hh86_kho_giao_thang(t.op(71), t.d(10), jsonb_build_array(jsonb_build_object('line_id', t.l(101), 'cost', 1)), thu.thay(t.d(10)))$$);
+select t.blocked_with('108 Dòng của đơn khác', 'HH86_STOCK_LINE', $$select public.hh86_kho_giao_thang(t.op(71), t.d(10), jsonb_build_array(jsonb_build_object('line_id', t.l(91), 'cost', 1)), thu.thay(t.d(10)))$$);
+select t.blocked_with('109 Thiếu giá vốn', 'HH86_STOCK_COST', $$select public.hh86_kho_giao_thang(t.op(71), t.d(10), jsonb_build_array(jsonb_build_object('line_id', t.l(102))), thu.thay(t.d(10)))$$);
 select t.ok('110 Bị từ chối thì không để lại gì', (select status = 'confirmed' from public.orders where id = t.d(10)) and (select count(*) = 1 from public.stock_lots where source = 'direct'));
 select t.runs('111 Xưởng giao thiếu 1 kg', $$select t.dc(91, 'short', -1)$$);
 select t.ok('112 Tồn trong kho vẫn không đổi, lô còn đúng 3', t.ton('T-A') = 2.8 and t.giu(91) = '395000×3' and t.bat_bien() = '', t.giu(91) || t.bat_bien());
@@ -275,13 +275,13 @@ select t.ok('118 Về đúng lô xưởng, thành hàng trong kho', t.ton('T-A')
 select t.blocked_with('119 Trả xưởng 3 kg của lô đó khi chỉ 2 kg quay về: không lấy phần của đơn', 'HH86_STOCK_LOT_USED', $$select public.hh86_kho_tra_xuong(t.op(74), t.lo_thang(91), 3, 'Giả')$$);
 select t.runs('120 Trả xưởng đúng 2 kg', $$select public.hh86_kho_tra_xuong(t.op(74), t.lo_thang(91), 2, 'Giả')$$);
 select t.ok('121 …', t.ton('T-A') = 2.8 and t.bat_bien() = '', t.bat_bien());
-select t.runs('122 Đơn 11: 2 kg C giao thẳng', $$select t.don(11, '{T-C}', '{2}'), public.hh86_kho_giao_thang(t.op(75), t.d(11), jsonb_build_array(jsonb_build_object('line_id', t.l(111), 'cost', 9000)))$$);
+select t.runs('122 Đơn 11: 2 kg C giao thẳng', $$select t.don(11, '{T-C}', '{2}'), public.hh86_kho_giao_thang(t.op(75), t.d(11), jsonb_build_array(jsonb_build_object('line_id', t.l(111), 'cost', 9000)), thu.thay(t.d(11)))$$);
 select t.blocked_with('123 Đơn còn giao thì không bỏ phần nhập được', 'HH86_STOCK_DIRECT_DELIVERED', $$select public.hh86_kho_bo(t.op(76), t.op(75), 'Giả')$$);
 select t.runs('124 Đếm C được 0, rồi đưa đơn về chưa giao', $$select public.hh86_kho_kiem_dem(t.op(77), '[{"sku":"T-C","counted":0,"seen":0}]'), t.huy(78, 11, 'undo_delivery')$$);
 select t.ok('125 Hàng giao thẳng về thành hàng trong kho', t.ton('T-C') = 2);
 select t.runs('126 Bỏ phần nhập (hàng chưa từng tới)', $$select public.hh86_kho_bo(t.op(76), t.op(75), 'Giả')$$);
 select t.ok('127 …', t.ton('T-C') = 0 and t.bat_bien() = '', t.bat_bien());
-select t.runs('128 Giao thẳng lại lần hai, giá khác', $$select public.hh86_kho_giao_thang(t.op(79), t.d(11), jsonb_build_array(jsonb_build_object('line_id', t.l(111), 'cost', 9500)))$$);
+select t.runs('128 Giao thẳng lại lần hai, giá khác', $$select public.hh86_kho_giao_thang(t.op(79), t.d(11), jsonb_build_array(jsonb_build_object('line_id', t.l(111), 'cost', 9500)), thu.thay(t.d(11)))$$);
 select t.ok('129 …', t.ton('T-C') = 0 and t.giu(111) = '9500×2', t.giu(111));
 
 -- 7. Sửa đơn sau khi đã kiểm đếm -------------------------------------------------------------------------------------------------------------
@@ -340,7 +340,7 @@ select t.ok('223 Về rồi đi lại: còn 16, đơn vẫn giữ 4', t.ton('T-D
 select t.runs('224 Đưa về lần hai, chưa đếm lại', $$select t.huy(223, 22, 'undo_delivery')$$);
 select t.ok('225 Giao sau lần đếm: tự cộng, không hỏi', t.ton('T-D') = 20 and t.hoi(22, true) = '-');
 
-select t.runs('230 Đơn 23: 2 kg D giao thẳng, đếm, đưa về', $$select t.don(23, '{T-D}', '{2}'), public.hh86_kho_giao_thang(t.op(230), t.d(23), jsonb_build_array(jsonb_build_object('line_id', t.l(231), 'cost', 1500))), t.dem_kho(231, 'T-D', 20), t.huy(232, 23, 'undo_delivery')$$);
+select t.runs('230 Đơn 23: 2 kg D giao thẳng, đếm, đưa về', $$select t.don(23, '{T-D}', '{2}'), public.hh86_kho_giao_thang(t.op(230), t.d(23), jsonb_build_array(jsonb_build_object('line_id', t.l(231), 'cost', 1500)), thu.thay(t.d(23))), t.dem_kho(231, 'T-D', 20), t.huy(232, 23, 'undo_delivery')$$);
 select t.ok('231 Giao thẳng: hàng vào kho như cũ, không hỏi', t.ton('T-D') = 22 and t.hoi(23, true) = '-');
 select t.runs('232 Đơn 24: 1 kg D, đếm, hủy vì hàng chưa đi', $$select t.don(24, '{T-D}', '{1}'), t.giao(24), t.dem_kho(233, 'T-D', 21), t.huy(234, 24, 'cancel_order', 'before_delivery')$$);
 select t.ok('233 Hàng chưa đi: tồn giữ nguyên, không hỏi', t.ton('T-D') = 21 and t.hoi(24, true) = '-');
@@ -389,7 +389,7 @@ select t.runs('286 Có', $$select t.tl(281, 31, 'yes')$$);
 select t.ok('287 Về 5, hỏng 2, đi 5: còn 13', t.ton('T-D') = 13 and t.gia_von(311) like 'T-D 7 %' and t.bat_bien() = '', t.ton('T-D') || t.gia_von(311) || t.bat_bien());
 -- Lỗi do chuỗi ngẫu nhiên tìm ra (hạt 1500011): bớt số giao thẳng phải về đúng lô giao thẳng, không về phần đã ghi hỏng.
 select t.runs('289 Đơn 32: 1 kg D, đưa về, giao thẳng lại, rồi ghi hỏng 1 kg của lần đưa về', $$select t.don(32, '{T-D}', '{1}'), t.giao(32), t.huy(283, 32, 'undo_delivery'),
-  public.hh86_kho_giao_thang(t.op(284), t.d(32), jsonb_build_array(jsonb_build_object('line_id', t.l(321), 'cost', 5000))), t.ve(285, 32, 321, 1, 'discard', null, t.op(283), 'shop')$$);
+  public.hh86_kho_giao_thang(t.op(284), t.d(32), jsonb_build_array(jsonb_build_object('line_id', t.l(321), 'cost', 5000)), thu.thay(t.d(32))), t.ve(285, 32, 321, 1, 'discard', null, t.op(283), 'shop')$$);
 select t.ok('290 Kho mất 1 kg hỏng: còn 12', t.ton('T-D') = 12, t.ton('T-D')::text);
 select t.runs('291 Xưởng giao thiếu 1 kg đó', $$select t.dc(321, 'short', -1)$$);
 select t.ok('292 Tồn vẫn 12; lô giao thẳng nhận 0', t.ton('T-D') = 12 and t.con_lo(t.lo_thang(321)) = 0 and t.gia_von(321) like 'T-D 1 %' and t.bat_bien() = '', t.ton('T-D') || t.gia_von(321) || t.bat_bien());
@@ -435,8 +435,8 @@ select t.ok('312 Bất biến', t.bat_bien() = '', t.bat_bien());
 select t.runs('320 Đơn 56: 3 kg K', $$select t.don(56, '{T-K}', '{3}')$$);
 select t.as_admin(); insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values ('abcdefab-0000-4000-8000-000000000561', t.d(56), 'T-K', 2, 500000, 'manual'); select t.as_user(:O);
 select t.blocked_with('321 Gửi hai lần cùng dòng, một viết thường một viết hoa: từ chối', 'HH86_STOCK_ROWS', $$select public.hh86_kho_giao_thang(t.op(320), t.d(56),
-  '[{"line_id":"abcdefab-0000-4000-8000-000000000561","cost":100000},{"line_id":"ABCDEFAB-0000-4000-8000-000000000561","cost":100000}]')$$);
-select t.runs('322 Một dòng, viết hoa: vẫn giao', $$select public.hh86_kho_giao_thang(t.op(321), t.d(56), '[{"line_id":"ABCDEFAB-0000-4000-8000-000000000561","cost":100000}]')$$);
+  '[{"line_id":"abcdefab-0000-4000-8000-000000000561","cost":100000},{"line_id":"ABCDEFAB-0000-4000-8000-000000000561","cost":100000}]', thu.thay(t.d(56)))$$);
+select t.runs('322 Một dòng, viết hoa: vẫn giao', $$select public.hh86_kho_giao_thang(t.op(321), t.d(56), '[{"line_id":"ABCDEFAB-0000-4000-8000-000000000561","cost":100000}]', thu.thay(t.d(56)))$$);
 select t.as_admin(); select t.ok('323 Đúng một lô 2 kg cho dòng đó', (select count(*) = 1 from public.stock_lots where order_line_id = 'abcdefab-0000-4000-8000-000000000561')); select t.as_user(:O);
 
 -- 7e. Hàng khách trả đã trả tiếp cho xưởng thì không bỏ dòng hàng về được (chủ DUYỆT 23/12/2026) ------------------------------------------------------------
@@ -475,7 +475,7 @@ select t.ok('348 Bất biến; không lô nào trả xưởng quá số nhận',
 
 -- 7f. Codex soát 7334225..7fe4cc7 mục 4 (24/12/2026): giao thẳng chưa chọn xưởng vẫn là hàng giao thẳng -------------------------------------------------------
 select t.runs('350 Đơn 71: dòng 1 lấy kho, dòng 2 giao thẳng chưa chọn xưởng', $$select t.don(71, '{T-L,T-L}', '{1,1}'),
-  public.hh86_kho_giao_thang(t.op(360), t.d(71), json_build_array(json_build_object('line_id', t.l(712), 'cost', 100000))::jsonb)$$);
+  public.hh86_kho_giao_thang(t.op(360), t.d(71), json_build_array(json_build_object('line_id', t.l(712), 'cost', 100000))::jsonb, thu.thay(t.d(71)))$$);
 select t.ok('351 Sửa ghi sai thấy dòng 2 là giao thẳng, xưởng để trống; không có dòng 1', (select count(*) = 1 and bool_and(order_line_id = t.l(712) and supplier_id is null and supplier_name is null) from public.hh86_kho_dong_xuong(t.d(71))),
   (select string_agg(x::text, ' ') from public.hh86_kho_dong_xuong(t.d(71)) x));
 
@@ -509,7 +509,7 @@ create function t.cho_x(x text) returns bigint language sql security definer set
 create function t.x(x text) returns uuid language sql security definer set search_path = '' as $$ select id from public.suppliers where name = x $$;
 -- Giao thẳng các dòng của đơn n: mảng số dòng, giá mua, xưởng.
 create function t.thang_x(i integer, n integer, ls integer[], gia bigint[], xs text[]) returns json language sql as $$
-  select public.hh86_kho_giao_thang(t.op(i), t.d(n), (select jsonb_agg(jsonb_build_object('line_id', t.l(ls[k]), 'cost', gia[k], 'supplier_id', t.x(xs[k]))) from generate_series(1, array_length(ls, 1)) k)) $$;
+  select public.hh86_kho_giao_thang(t.op(i), t.d(n), (select jsonb_agg(jsonb_build_object('line_id', t.l(ls[k]), 'cost', gia[k], 'supplier_id', t.x(xs[k]))) from generate_series(1, array_length(ls, 1)) k), thu.thay(t.d(n))) $$;
 grant execute on all functions in schema t to authenticated;
 select t.as_user(:O);
 select t.runs('400 Tồn 10 kg; đơn 80 giao thẳng 5 kg × 260.000; khách trả đủ 5 kg, bán lại được', $$select public.hh86_ncc_them(t.op(400), 'Xưởng giả N1', null, private.vn_today(), 0), public.hh86_ncc_them(t.op(401), 'Xưởng giả N2', null, private.vn_today(), 0),
@@ -571,13 +571,13 @@ select t.blocked_with('457 Loại điều chỉnh khác không nhận nguồn', 
 -- 8. Quyền, nhật ký, khóa trùng -----------------------------------------------------------------------------------------------------------------
 select t.as_user(:K);
 select t.ok('160 Kế toán xem giá vốn theo lô của đơn', t.gia_von(11) <> '-');
-select t.blocked_with('161 Kế toán không giao thẳng', 'HH86_NOT_ALLOWED', $$select public.hh86_kho_giao_thang(t.op(90), t.d(10), '[]')$$);
+select t.blocked_with('161 Kế toán không giao thẳng', 'HH86_NOT_ALLOWED', $$select public.hh86_kho_giao_thang(t.op(90), t.d(10), '[]', thu.thay(t.d(10)))$$);
 select t.as_user(:A);
-select t.blocked_with('162 Bán hàng không giao thẳng', 'HH86_NOT_ALLOWED', $$select public.hh86_kho_giao_thang(t.op(90), t.d(10), '[]')$$);
+select t.blocked_with('162 Bán hàng không giao thẳng', 'HH86_NOT_ALLOWED', $$select public.hh86_kho_giao_thang(t.op(90), t.d(10), '[]', thu.thay(t.d(10)))$$);
 select t.blocked_with('163 Bán hàng không xem giá vốn theo lô', 'HH86_NOT_ALLOWED', $$select * from public.hh86_kho_don(t.d(1))$$);
 select t.blocked_with('164 Bán hàng không gọi được hàm bên trong', 'permission denied', $$select private.stock_order_deliver(t.d(1))$$);
 select t.as_user(null);
-select t.blocked_with('165 Chưa đăng nhập không gọi được', 'permission denied', $$select public.hh86_kho_giao_thang(t.op(90), t.d(10), '[]')$$);
+select t.blocked_with('165 Chưa đăng nhập không gọi được', 'permission denied', $$select public.hh86_kho_giao_thang(t.op(90), t.d(10), '[]', thu.thay(t.d(10)))$$);
 select t.as_admin();
 select t.ok('166 Chạy lại phần đồng bộ mọi đơn: không thêm dòng nào', t.dong_bo_lai() = 0);
 select t.ok('167 Không dòng nào do đơn ghi mà thiếu dòng đơn, lần giao, nguồn', not exists (select 1 from public.stock_moves where kind in ('sale', 'sale_fix', 'sale_undo', 'sale_return', 'return_spoiled') and (order_line_id is null or delivery_no is null or source_id is null)));

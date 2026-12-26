@@ -2548,9 +2548,13 @@
     of.busy = true; renderOform();
     const on = directLines(o).filter(l => of.rows[l.id].on);
     const snap = oformSnap(o, { scope: { orderId: o.id, direct: true }, kind: "rpc", fn: "hh86_kho_giao_thang", need: ["op", "repeat", "ton", "thieu"],
-      body: { p_op: of.reqId, p_order: o.id, p_lines: on.map(l => { const r = of.rows[l.id]; return { line_id: l.id, cost: Number(r.cost), supplier_id: r.ncc || null, expires_on: r.exp || null }; }) },
+      body: { p_op: of.reqId, p_order: o.id, p_lines: on.map(l => { const r = of.rows[l.id]; return { line_id: l.id, cost: Number(r.cost), supplier_id: r.ncc || null, expires_on: r.exp || null }; }),
+        // Đơn như đang hiện: máy chủ khóa đơn rồi so, đã khác thì không ghi gì (Codex soát b0efd1b mục 2).
+        p_seen: { total: o.total, lines: o.lines.map(l => ({ line_id: l.id, sku: l.sku, qty: l.qty, price: l.price })) } },
       view: [["pend.v.kind", t("gt.open")]].concat(on.map(l => ["gt.v.line", directLineText(l) + " · " + money(Number(of.rows[l.id].cost)) + "/" + unitText(l.unit)])) });
-    const res = await pendSend(snap);
+    let res;
+    try { res = await pendSend(snap); }
+    catch (er) { if (errCodeOf(er) === "HH86_STOCK_ORDER_CHANGED") throw Object.assign(userErr("adj.dataChanged"), { hh86Changed: true }); throw er; }
     w.direct = { neg: !!res.thieu };
     return "";
   }
@@ -2684,6 +2688,15 @@
           const f = fresh && findOrder(snap.ctx.orderId);
           if (snap.ctx.mode === "cost" && f && isOwner()) { openOform("cost", f.c, f.o, snap.ctx.of.from); of.error = msg; renderOform(); return; }
           tell(cid, msg, { name, own: true, w: lan });
+        } else if (errCodeOf(er) === "HH86_STOCK_ORDER_CHANGED") {
+          // Gửi lại giao thẳng mà đơn đã được sửa ở máy khác: tải số mới, mở lại ô từ đầu với mã mới (như submitOform).
+          const msg = reason(er); of.pendKey = null; of.locked = true; of.error = msg; renderOform();
+          ended(lan, "failed");
+          const fresh = await reloadAll({ text: msg });
+          if (of.no !== no) return void tell(cid, msg, { name, w: lan });
+          closeOform();
+          const f = fresh && findOrder(snap.ctx.orderId);
+          if (f) { openOform("direct", f.c, f.o); of.error = msg; renderOform(); }
         } else {
           of.pendKey = null; newOformIds();
           of.error = t("oform.failed", { reason: reason(er) }); renderOform();

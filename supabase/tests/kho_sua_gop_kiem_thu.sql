@@ -33,9 +33,9 @@ create function t.don(n integer, skus text[], qs numeric[]) returns void languag
 create function t.giao(n integer) returns void language sql as $$ update public.orders set status = 'delivered' where id = t.d(n) $$;
 -- Đơn n: dòng k do xưởng i giao, giá mua g. Mã cũ và mã mới khác tham số, nên gọi theo hàm đang có.
 create function t.thay(n integer) returns jsonb language sql security definer as $$ select jsonb_build_object('total', o.grand_total, 'lines', (select jsonb_agg(jsonb_build_object('line_id', l.id, 'sku', l.sku, 'qty', l.qty_ordered, 'price', l.unit_price)) from public.order_lines l where l.order_id = o.id and l.removed_at is null)) from public.orders o where o.id = t.d(n) $$;
-create function t.gt(o integer, n integer, i integer, ks integer[], g bigint) returns json language plpgsql as $$ declare r json; x jsonb := (select jsonb_agg(jsonb_build_object('line_id', t.l(n * 10 + k), 'cost', g, 'supplier_id', t.nid(i))) from unnest(ks) k); begin
+create function t.gt(o integer, n integer, i integer, ks integer[], g bigint, seen jsonb default null) returns json language plpgsql as $$ declare r json; x jsonb := (select jsonb_agg(jsonb_build_object('line_id', t.l(n * 10 + k), 'cost', g, 'supplier_id', t.nid(i))) from unnest(ks) k); begin
   if to_regprocedure('public.hh86_kho_giao_thang(uuid,uuid,jsonb,text)') is not null then execute 'select public.hh86_kho_giao_thang($1, $2, $3)' into r using t.op(o), t.d(n), x;
-  else execute 'select public.hh86_kho_giao_thang($1, $2, $3, $4)' into r using t.op(o), t.d(n), x, t.thay(n); end if; return r; end $$;
+  else execute 'select public.hh86_kho_giao_thang($1, $2, $3, $4)' into r using t.op(o), t.d(n), x, coalesce(seen, t.thay(n)); end if; return r; end $$;
 create function t.dc(line integer, k text, q numeric, s text default null, p bigint default null, ng text default null, st text default 'approved', i uuid default gen_random_uuid()) returns uuid language sql as $$
   insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status, nguon) values (i, t.l(line), k, s, p, q, 'Lý do giả', st, ng) returning id $$;
 -- Khách trả q kg của dòng, bán lại được: lần trả là op(i), dòng hàng về là op(i + 1).
@@ -168,6 +168,18 @@ select public.hh86_kho_tra_xuong(t.op(1705), (select l.id from public.stock_lots
 select public.hh86_kho_tra_vay(t.op(1704), (select id from public.stock_lots where sku = 'M9-A' and source = 'borrow' limit 1), 2); select t.ok('9. Vay đã trả một phần: không có nút, lần trả vay có nút', not t.nut('M9-A', 1703) and t.nut('M9-A', 1704));
 select t.sp('M9-C', 0); select public.hh86_kho_nhap_lo(t.op(1710), 'M9-C', 4, 90000); select public.hh86_kho_xuat_khac(t.op(1711), 'gift', 'M9-C', 3, 'Giả'); select t.ok('9. Lô đã xuất biếu một phần: phần đó chuyển thành nợ lô được, nên vẫn bỏ được', t.nut('M9-C', 1710));
 select t.ok('9. Thử bỏ mọi lần ghi của cả bài: nút và máy chủ khớp nhau', t.nut_khop() = '', t.nut_khop());
+
+-- 6. Giao thẳng: đơn đã khác số app đang hiện thì từ chối (Codex 2) ------------------------------------------------------------------------------------
+create table t.nho (k text primary key, v jsonb); grant all on t.nho to authenticated;
+select t.sp('M6-A', 10); select t.don(50, '{M6-A}', '{5}'); insert into t.nho select 'a', t.thay(50); update public.order_lines set qty_ordered = 8 where id = t.l(501);
+select t.chan('6. App hiện 5, đơn đã thành 8: từ chối', 'HH86_STOCK_ORDER_CHANGED', $$select t.gt(150, 50, 17, '{1}', 80000, (select v from t.nho where k = 'a'))$$);
+select t.ok('6. Đơn chưa giao, chưa nợ xưởng, tồn không đổi', (select status from public.orders where id = t.d(50)) = 'confirmed' and t.no(17) = 0 and t.ton('M6-A') = 10, t.no(17)::text);
+create function t.lech(n integer, name text, stmt text) returns void language plpgsql as $$ declare x jsonb; begin perform t.don(n, '{M6-A,M6-A}', '{2,3}'); x := t.thay(n); execute stmt; perform t.chan(name, 'HH86_STOCK_ORDER_CHANGED', format('select t.gt(%s, %s, 17, ''{1}'', 80000, %L)', 100 + n, n, x)); end $$;
+select t.lech(51, '6. Máy khác đổi giá bán', $$update public.order_lines set unit_price = 510000 where id = t.l(511)$$); select t.lech(52, '6. Máy khác bỏ một dòng', $$update public.order_lines set removed_at = now() where id = t.l(522)$$);
+select t.lech(53, '6. Máy khác thêm một dòng', $$insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source) values (t.d(53), 'M6-A', 1, 500000, 'manual')$$);
+select t.lech(54, '6. Chuyển số giữa hai dòng, tổng tiền vẫn thế', $$update public.order_lines set qty_ordered = 3 where id = t.l(541); update public.order_lines set qty_ordered = 2 where id = t.l(542)$$); select t.lech(55, '6. Giảm giá cả đơn', $$update public.orders set discount_total = 100000 where id = t.d(55)$$);
+select t.don(56, '{M6-A}', '{2}'); select t.chan('6. Không gửi số đang hiện: từ chối', 'HH86_STOCK_ORDER_CHANGED', $$select t.gt(156, 56, 17, '{1}', 80000, '{}')$$);
+select t.don(57, '{M6-A}', '{2}'); select t.runs('6. Đúng số đang hiện: giao được', $$select t.gt(157, 57, 17, '{1}', 80000)$$); select t.ok('6. Gửi lại cùng mã: báo đã ghi, không ghi thêm', (t.gt(157, 57, 17, '{1}', 80000) ->> 'repeat')::boolean and t.no(17) = 160000, t.no(17)::text);
 
 --MỤC SAU--
 -- Kết quả -----------------------------------------------------------------------------------
