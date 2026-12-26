@@ -342,7 +342,7 @@ Không trả: tên thật, số điện thoại, địa chỉ, ghi chú, giá v�
 
 Chưa đọc được trang gốc về huấn luyện, thời gian lưu và giới hạn Worker miễn phí (nguồn 8, 9, 10). Phải đọc trước khi cho số thật đi qua.
 
-Mã: `cua-claude/`, `supabase/migrations/20261227100000_cua_ke_hoach.sql`. Bài thử: `supabase/tests/cua_claude/chay.sh`. Các bước chủ tự làm: `cua-claude/README.md`.
+Mã: `cua-claude/`, `supabase/migrations/20261229100000_cua_ke_hoach.sql`. Bài thử: `supabase/tests/cua_claude/chay.sh`. Các bước chủ tự làm: `cua-claude/README.md`.
 
 ---
 

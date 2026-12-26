@@ -22,7 +22,7 @@ P="sudo -u postgres psql -X -q -h $DATA -p $PORT -d goc -v ON_ERROR_STOP=1"
 $P < "$ROOT/supabase/tests/dong_thoi/stub_supabase.sql" >/dev/null 2>&1
 for f in "$ROOT"/supabase/migrations/*.sql; do
   if [ "$(basename "$f")" = 20261222650000_ncc.sql ]; then $CDB -T goc truoc_kho; fi
-  if [ "$(basename "$f")" = 20261227100000_cua_ke_hoach.sql ]; then $CDB -T goc sau_kho; fi   # phần A so "trước kho" với "sau kho", chưa có cửa kế hoạch
+  if [ "$(basename "$f")" = 20261229100000_cua_ke_hoach.sql ]; then $CDB -T goc sau_kho; fi   # phần A so "trước kho" với "sau kho", chưa có cửa kế hoạch
   $P < "$f" >/dev/null 2>&1 || { echo "LỖI dựng: $(basename "$f")"; exit 2; }; done
 # Các file sau phần kho mà không thuộc kho (tên không có _ncc, _kho_; gồm tự kiểm và chăm khách từ 24/12/2026): chạy cả trên bản chưa có kho, để so đúng phần kho có đổi hàm cũ nào không.
 # Cũng chứng minh các file đó đưa lên riêng được khi chưa có kho.

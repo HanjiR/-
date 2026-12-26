@@ -8,7 +8,7 @@ Thiết kế: `docs/cua-duet.md` mục 9. **Tình trạng 27/12/2026: chỉ có 
 
 ## Thứ tự nối vào bản thử (mỗi bước chờ chủ duyệt)
 
-**Trợ lý làm sau khi được duyệt:** đưa phần máy chủ lên bản thử (kho, chăm khách, rồi `20261227100000`); đưa Worker lên (`cd cua-claude && npx wrangler@4.171.0 deploy`); gửi anh địa chỉ.
+**Trợ lý làm sau khi được duyệt:** đưa phần máy chủ lên bản thử (kho, chăm khách, rồi `20261229100000`); đưa Worker lên (`cd cua-claude && npx wrangler@4.171.0 deploy`); gửi anh địa chỉ.
 
 **Anh tự làm, không gửi khóa hay mật khẩu nào vào chat:**
 
