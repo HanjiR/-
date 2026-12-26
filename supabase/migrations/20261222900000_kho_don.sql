@@ -121,6 +121,29 @@ begin
   end loop;
 end $$;
 
+-- Số khách còn giữ của một sản phẩm trên dòng đơn do xưởng giao thẳng, chia theo nguồn (Codex soát b0efd1b mục 1, 26/12/2026). MỘT chỗ tính duy nhất, app chỉ hiện.
+-- Diễn lại các điều chỉnh đã duyệt theo thứ tự duyệt: khách trả thì trừ phần xưởng giao trước, hết mới tới phần lấy từ kho; điều chỉnh khác vào đúng nguồn đã ghi.
+-- tra_kho: trong lần trả p_tra, bao nhiêu là của phần lấy từ kho. Không tính phần hàng hỏng khách chịu (customer_bears): không sửa bớt được, không đụng kho.
+create or replace function private.stock_source_left(p_line uuid, p_sku text, p_tra uuid default null) returns table (xuong numeric, kho numeric, tra_kho numeric)
+language plpgsql stable security definer set search_path = '' as $$
+declare a record; x numeric;
+begin
+  select case when l.sku = p_sku then l.qty_ordered else 0 end into xuong from public.order_lines l where l.id = p_line;
+  kho := 0; tra_kho := 0;
+  for a in select y.id, y.kind, y.qty_change as q, y.nguon from public.order_adjustments y
+            where y.order_line_id = p_line and y.sku = p_sku and y.status = 'approved' and y.kind in ('short', 'wrong_item', 'entry_fix', 'return')
+            order by coalesce(y.approved_at, y.created_at), y.created_at, y.id loop
+    if a.kind = 'return' then
+      x := least(-a.q, greatest(xuong, 0));
+      xuong := xuong - x; kho := kho + a.q + x;
+      if a.id = p_tra then tra_kho := -a.q - x; end if;
+    elsif a.nguon = 'kho' then kho := kho + a.q;
+    else xuong := xuong + a.q;
+    end if;
+  end loop;
+  return next;
+end $$;
+
 -- 3. Số lẽ ra đã xuất của từng dòng đơn, tính từ đơn hiện tại ------------------------------------------------------------
 -- "Đã trừ" = lần giao đó có dòng 'sale' trong sổ kho. Sản phẩm giao nhầm sang (khác sản phẩm của dòng) thì so ngày và giờ giao với lúc bật kho.
 -- kho: phần của want ghi thêm là "lấy từ kho" trên dòng xưởng giao thẳng (order_adjustments.nguon); dòng khác luôn 0 vì cả dòng đã là hàng kho.
@@ -215,10 +238,18 @@ begin
                         from public.stock_moves m join public.order_lines l on l.id = m.order_line_id where l.order_id = p_order group by 1, 2),
                 c as (select line_id, sku, coalesce(w.want, 0) - coalesce(a.co, 0) as tong, coalesce(w.kho, 0) - coalesce(a.fk, 0) as sua, coalesce(a.co, 0) - coalesce(a.hk, 0) as hx,
                              coalesce(a.hk, 0) as hk, coalesce(a.vk, 0) as vk from w full join a using (line_id, sku)),
-                -- Chia phần chênh cho hai nguồn. Điều chỉnh: đúng nguồn đã ghi. Hàng về: phần xưởng trước, hết mới đến phần lấy từ kho (app chia như vậy).
+                -- Hàng về của lần trả nào thì chia nguồn đúng như lần trả đó (private.stock_source_left): tv = phần kho của lần trả mà hàng chưa về kho, nv = phần xưởng.
+                g as (select y.* from public.returned_goods y where p_mode = 'goods' and y.id = p_source and y.adjustment_id is not null),
+                v as (select g.order_line_id as line_id, b.sku, f.tra_kho - z.k as tv, -b.qty_change - f.tra_kho - z.x as nv from g join public.order_adjustments b on b.id = g.adjustment_id
+                       cross join lateral private.stock_source_left(g.order_line_id, b.sku, b.id) f
+                       cross join lateral (select coalesce(sum(m.qty) filter (where m.tu_kho), 0) as k, coalesce(sum(m.qty) filter (where not m.tu_kho), 0) as x from public.stock_moves m
+                                            where m.order_line_id = g.order_line_id and m.sku = b.sku and m.source_id in (select y.id from public.returned_goods y where y.adjustment_id = b.id)) z),
+                -- Chia phần chênh cho hai nguồn. Điều chỉnh: đúng nguồn đã ghi. Hàng về của lần trả: như trên. Hàng về khác (hủy đơn): phần xưởng trước, hết mới đến phần lấy từ kho.
                 -- Bỏ dòng hàng về: đúng phần lần đó đã trả lại. Dòng không phải giao thẳng thì hk, sua, vk luôn 0: như trước nay.
-                e as (select c.*, case when p_mode = 'fix' and (select o.status = 'delivered' from public.orders o where o.id = p_order) then c.sua when c.tong < 0 then -least(c.hk, greatest(-c.tong - greatest(c.hx, 0), 0))
-                                       when p_mode = 'unvoid' then least(c.tong, c.vk) else 0 end as tk from c)
+                e as (select c.*, case when p_mode = 'fix' and (select o.status = 'delivered' from public.orders o where o.id = p_order) then c.sua
+                                       when c.tong < 0 and v.tv is not null then -least(c.hk, greatest(v.tv, 0), greatest(-c.tong - greatest(v.nv, 0), 0))
+                                       when c.tong < 0 then -least(c.hk, greatest(-c.tong - greatest(c.hx, 0), 0))
+                                       when p_mode = 'unvoid' then least(c.tong, c.vk) else 0 end as tk from c left join v using (line_id, sku))
            select e.line_id, e.sku, x.kho, x.lech, e.hk from e cross join lateral (values (false, e.tong - e.tk), (true, e.tk)) x(kho, lech)
             where x.lech <> 0 order by e.sku collate "C", e.line_id, x.lech, x.kho loop
     q := abs(r.lech);
@@ -369,6 +400,12 @@ begin
         or coalesce(sum(a.qty_change) filter (where a.nguon is distinct from 'kho'), 0) + case when n.sku = l.sku then l.qty_ordered else 0 end < 0) then
     raise exception 'HH86_STOCK_SOURCE_QTY';
   end if;
+  -- … và không bớt quá số khách còn giữ của nguồn đó, sau khi trừ hàng khách trả.
+  if exists (select 1 from (select distinct n.order_line_id, n.sku from new_rows n where n.nguon is not null and n.status = 'approved') n
+      join public.order_lines l on l.id = n.order_line_id cross join lateral private.stock_source_left(n.order_line_id, n.sku) f
+     where (f.xuong < 0 or f.kho < 0) and exists (select 1 from public.stock_lots d where d.order_line_id = n.order_line_id and d.delivery_no = private.stock_delivery_no(l.order_id))) then
+    raise exception 'HH86_STOCK_SOURCE_QTY';
+  end if;
   return null;
 end $$;
 create trigger zy_stock_source_ins after insert on public.order_adjustments referencing new table as new_rows
@@ -463,14 +500,17 @@ end $$;
 
 -- Dòng đơn nào do xưởng nào giao thẳng ở lần giao này: để Sửa ghi sai tách riêng từng xưởng (chủ DUYỆT 23/12/2026). Chỉ đọc.
 -- Giao thẳng mà chưa chọn xưởng thì supplier_id, supplier_name trống (Codex 7fe4cc7 mục 4): vẫn trả dòng, để không lẫn với hàng lấy kho.
-create or replace function public.hh86_kho_dong_xuong(p_order uuid) returns table (order_line_id uuid, supplier_id uuid, supplier_name text)
+-- con: từng sản phẩm của dòng, khách còn giữ bao nhiêu của phần xưởng giao, bao nhiêu lấy từ kho: [{"sku", "xuong", "kho"}]. App chỉ hiện, không tự cộng (26/12/2026).
+create or replace function public.hh86_kho_dong_xuong(p_order uuid) returns table (order_line_id uuid, supplier_id uuid, supplier_name text, con jsonb)
 language plpgsql stable security definer set search_path = '' as $$
 begin
   if not private.has_role('owner', 'accountant') then
     raise exception 'HH86_NOT_ALLOWED' using errcode = '42501';
   end if;
   return query
-    select l.id, s.id, s.name from public.order_lines l
+    select l.id, s.id, s.name, (select jsonb_agg(jsonb_build_object('sku', k.sku, 'xuong', f.xuong, 'kho', f.kho) order by k.sku collate "C")
+                                  from (select l.sku union select a.sku from public.order_adjustments a where a.order_line_id = l.id and a.status = 'approved' and a.sku is not null) k(sku)
+                                 cross join lateral private.stock_source_left(l.id, k.sku) f) from public.order_lines l
       join public.stock_lots d on d.order_line_id = l.id and d.source = 'direct' and d.sku = l.sku and d.delivery_no = private.stock_delivery_no(p_order)
       left join public.suppliers s on s.id = d.supplier_id where l.order_id = p_order order by l.created_at, l.id;
 end $$;

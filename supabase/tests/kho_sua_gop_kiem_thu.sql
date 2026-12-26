@@ -52,6 +52,8 @@ create function t.bat_bien() returns text language sql security definer as $$ se
     union all select 'đơn lệch' from public.orders o cross join lateral private.stock_order_want(o.id) w where w.want <> coalesce((select -sum(m.qty) from public.stock_moves m where m.order_line_id = w.line_id and m.sku = w.sku), 0)
     union all select 'xưởng giao ' || d.nhan || ', đã giao khách ' || g.giao from (select l.id, l.order_line_id, l.delivery_no, l.sku, sum(m.qty) as nhan from public.stock_lots l join public.stock_moves m on m.lot_id = l.id and m.kind in ('direct_in', 'direct_fix') where l.source = 'direct' group by l.id having sum(m.qty) > 0) d
       cross join lateral (select coalesce(-sum(m.qty), 0) as giao from public.stock_moves m where m.order_line_id = d.order_line_id and m.delivery_no = d.delivery_no and m.sku = d.sku and m.kind in ('sale', 'sale_fix') and not m.tu_kho) g where g.giao <> d.nhan) y $$;
+create function t.co(line integer, s text) returns text language plpgsql security definer as $$ declare r text; begin execute 'select ''xưởng '' || trim_scale(xuong) || '', kho '' || trim_scale(kho) from private.stock_source_left($1, $2)' into r using t.l(line), s; return r;
+  exception when undefined_function then return 'mã cũ không tính'; end $$;
 grant usage, create on schema t to authenticated; grant select on t.results to authenticated; grant execute on all functions in schema t to authenticated;
 select t.vai(:O); select t.ncc(i) from generate_series(1, 30) i;
 
@@ -112,7 +114,22 @@ select public.hh86_kho_nhap_lo(t.op(301), 'M2-G', 5, 80000); select t.bo_ve(1241
 insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition) values (t.op(1390), t.d(24), t.l(241), t.op(1240), 2, 'resell'); select public.hh86_kho_chuyen_loai(t.op(302), 'M2-G', 'M2-H', t.ton('M2-G'));
 select t.xk('2e. Chuyển loại hết', 'M2-G', 11, 'tồn 0, nợ 650000');
 select t.chan('2e. Lô xưởng đã chuyển loại: từ chối, không để nợ lệch', 'HH86_STOCK_LOT_USED', $$select t.dc(241, 'entry_fix', -4.5)$$); select t.xk('2e. Không đổi gì', 'M2-G', 11, 'tồn 0, nợ 650000');
-select t.dc(241, 'entry_fix', -3); select t.xk('2e. Phần còn lấy lại được thì vẫn sửa được', 'M2-G', 11, 'tồn 0, nợ 350000');
+select t.runs('2e. Bớt 3: được', $$select t.dc(241, 'entry_fix', -3)$$); select t.xk('2e. Phần còn lấy lại được thì vẫn sửa được', 'M2-G', 11, 'tồn 0, nợ 350000');
+
+-- 4. Khách còn giữ bao nhiêu của phần xưởng giao, bao nhiêu lấy từ kho: máy chủ tính, đã trừ hàng khách trả (Codex 1) ------------------------------
+create function t.con(n integer) returns text language plpgsql as $$ declare r jsonb; begin select coalesce(jsonb_agg(to_jsonb(x) -> 'con'), '[]') into r from public.hh86_kho_dong_xuong(t.d(n)) x; return regexp_replace(r::text, '(\.\d*?)0+(?=\D)', '\1', 'g'); end $$;
+select t.sp('M4-A', 10); select t.don(30, '{M4-A}', '{1}'); select t.gt(130, 30, 12, '{1}', 80000); select t.dc(301, 'entry_fix', 1, null, null, 'kho'); select t.tra(1400, 30, 301, 2); select t.dc(301, 'entry_fix', 1, null, null, 'xuong');
+select t.ok('4a. Khách trả hết 2, rồi thêm 1 của xưởng: còn giữ 1 của xưởng, 0 của kho', t.co(301, 'M4-A') = 'xưởng 1, kho 0', t.co(301, 'M4-A'));
+select t.ok('4a. App hỏi máy chủ thì được đúng số đó', t.con(30) like '%"xuong": 1%' and t.con(30) like '%"kho": 0%', t.con(30));
+select t.dc(301, 'entry_fix', 1, null, null, 'xuong'); select t.xk('4a. Sửa 1 thành 2: thêm của xưởng', 'M4-A', 12, 'tồn 11, nợ 240000');
+select t.chan('4a. Bớt phần kho khi khách không còn giữ phần kho nào: từ chối', 'HH86_STOCK_SOURCE_QTY', $$select t.dc(301, 'entry_fix', -1, null, null, 'kho')$$);
+-- Trả một phần: trừ phần xưởng trước. Hàng về ghi muộn, về sau cả lần thêm khác: kho vẫn chia đúng như lần trả.
+select t.sp('M4-B', 10); select t.don(31, '{M4-B}', '{2}'); select t.gt(131, 31, 13, '{1}', 80000); select t.dc(311, 'entry_fix', 3, null, null, 'kho'); select t.tra(1410, 31, 311, 3, null); select t.dc(311, 'entry_fix', 2, null, null, 'xuong');
+select t.ok('4b. Trả 3 (2 của xưởng, 1 của kho), rồi xưởng giao thêm 2', t.co(311, 'M4-B') = 'xưởng 2, kho 2', t.co(311, 'M4-B'));
+insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition) values (t.op(1411), t.d(31), t.l(311), t.op(1410), 3, 'resell');
+select t.ok('4b. Hàng về ghi muộn: sổ kho chia 2 của xưởng, 1 của kho', (select sum(qty) filter (where tu_kho) = 1 and sum(qty) filter (where not tu_kho) = 2 from public.stock_moves where source_id = t.op(1411)), (select string_agg(tu_kho || ' ' || qty, ', ') from public.stock_moves where source_id = t.op(1411)));
+select t.runs('4b. Bớt 2 phần kho: được', $$select t.dc(311, 'entry_fix', -2, null, null, 'kho')$$); select t.xk('4b. Bớt hết phần kho: không đụng nợ xưởng', 'M4-B', 13, 'tồn 12, nợ 320000'); select t.runs('4b. Bớt 2 phần xưởng: được', $$select t.dc(311, 'entry_fix', -2, null, null, 'xuong')$$); select t.xk('4b. Bớt hết phần xưởng', 'M4-B', 13, 'tồn 12, nợ 160000');
+select t.ok('4b. Khách không còn giữ gì', t.co(311, 'M4-B') = 'xưởng 0, kho 0', t.co(311, 'M4-B'));
 
 --MỤC SAU--
 -- Kết quả -----------------------------------------------------------------------------------

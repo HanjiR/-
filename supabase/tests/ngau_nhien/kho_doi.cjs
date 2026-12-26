@@ -35,7 +35,7 @@ let MA = null;
 function maApp(D) {
   if (!MA) { const s = require("fs").readFileSync(path.join(__dirname, "../../../app/js/app.js"), "utf8");
     const lay = n => { const m = s.match(new RegExp(`\\n  (?:const ${n} = [^\\n]*;\\n|function ${n}\\([^\\n]*\\}\\n|function ${n}\\([\\s\\S]*?\\n  \\}\\n)`)); if (!m) throw new Error("không thấy " + n + " trong app.js"); return m[0]; };
-    MA = new Function("L", "productOf", "me", "t", "let of = {};" + ["fixRows", "fixRowOf", "fixAsk", "fixNccState", "fixDirect", "fixNccKey", "fixNccName", "fixSources", "fixGroups", "fixFroms", "fixNewRows", "fixPartOf", "entryFixRows", "fixRowsOf"].map(lay).join("") + "return { fixRows, fixGroups, fixFroms, entryFixRows, dat: x => { of = x; } };"); }
+    MA = new Function("L", "productOf", "me", "t", "let of = {};" + ["fixRows", "fixRowOf", "fixAsk", "fixNccState", "fixDirect", "fixNccKey", "fixNccName", "fixCon", "fixQ3", "fixSources", "fixGroups", "fixFroms", "fixNewRows", "fixPartOf", "entryFixRows", "fixRowsOf"].map(lay).join("") + "return { fixRows, fixGroups, fixFroms, entryFixRows, dat: x => { of = x; } };"); }
   return MA(LOGIC, sku => D.products.find(p => p.sku === sku) || { sku, name: sku, unit: "kg" }, { role: "owner" }, k => k);
 }
 

@@ -2891,22 +2891,27 @@
   const fixDirect = () => fixNccState() === "ready" && of.xuong.rows.length > 0;
   const fixNccKey = x => x.supplier_id || "chua";
   const fixNccName = x => x.supplier_id ? x.supplier_name : t("adj.fixPartNone");
-  // Dòng hiển thị r tách theo nguồn. Dòng đơn do xưởng giao thẳng vẫn có thể có phần "lấy từ kho" đã ghi thêm (nguon = kho): phần đó thuộc nhóm kho.
+  // Dòng hiển thị r tách theo nguồn. Dòng đơn do xưởng giao thẳng vẫn có thể có phần "lấy từ kho" đã ghi thêm: phần đó thuộc nhóm kho.
+  // Khách còn giữ bao nhiêu của từng nguồn: máy chủ tính (con), đã trừ hàng khách trả (Codex soát b0efd1b mục 1, 26/12/2026). App chỉ hiện. Phần khách chịu hàng hỏng
+  // (có trong sources, không có trong fix) không sửa bớt được, hiện chung với phần xưởng.
+  const fixCon = (x, sku) => (x.con || []).find(y => y.sku === sku) || { xuong: 0, kho: 0 };
+  const fixQ3 = x => Math.round(x * 1000) / 1000;
   function fixSources(o, r) {
     if (!r || !fixDirect()) return null;
-    const of1 = Object.fromEntries(of.xuong.rows.map(x => [x.order_line_id, x])), groups = [], q3 = x => Math.round(x * 1000) / 1000;
+    const of1 = Object.fromEntries(of.xuong.rows.map(x => [x.order_line_id, x])), groups = [];
     const put = (key, name, id, qty, fix) => {
       if (!(qty > 0)) return;
       let g = groups.find(y => y.key === key);
       if (!g) groups.push(g = { key, name, lineId: id, qty: 0, sources: {}, fix: {} });
-      g.qty = q3(g.qty + qty); g.sources[id] = qty;
+      g.qty = fixQ3(g.qty + qty); g.sources[id] = qty;
       if (fix > 0) g.fix[id] = fix;
     };
     Object.keys(r.sources).forEach(id => {
       const x = of1[id], qty = r.sources[id], fix = r.fix[id] || 0;
-      const kho = !x ? qty : Math.max(0, Math.min(qty, q3(o.adjustments.filter(a => a.status === "approved" && a.nguon === "kho" && a.lineId === id && a.sku === r.sku).reduce((s, a) => s + a.qty, 0))));
-      if (x) put(fixNccKey(x), fixNccName(x), id, q3(qty - kho), q3(fix - Math.min(kho, fix)));
-      put("kho", t("adj.fixPartKho"), id, kho, Math.min(kho, fix));
+      if (!x) return put("kho", t("adj.fixPartKho"), id, qty, fix);
+      const c = fixCon(x, r.sku), xg = Number(c.xuong), kho = Number(c.kho);
+      put(fixNccKey(x), fixNccName(x), id, fixQ3(xg + qty - fix), xg);
+      put("kho", t("adj.fixPartKho"), id, kho, kho);
     });
     return groups;
   }
