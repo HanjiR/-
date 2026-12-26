@@ -9,7 +9,7 @@
 --   ngay         ngày giao (delivery_on)             ly_do_ngay   lý do đổi ngày giao   trang_thai  trạng thái đơn
 --   dong         đủ mọi dòng còn trong đơn: [{"id", "sku", "qty", "goods"}]; qty, goods gồm cả điều chỉnh đã duyệt và đang chờ duyệt, cùng cách tính với
 --                base_qty, base_goods của order_adjustments (20261220200000)
---   gia_von      đủ mọi dòng còn trong đơn: {"mã dòng": giá vốn đang dùng hoặc null}; chỉ chủ gửi được
+--   gia_von      đủ mọi dòng còn trong đơn: {"mã dòng": giá vốn đang dùng của dòng (không kể giá vốn ghi cho điều chỉnh) hoặc null}; chỉ chủ gửi được
 -- Đối chiếu nợ (balance_checks): {"no": số nợ đang hiện}.
 alter table public.orders add column so_goc jsonb;
 alter table public.order_lines add column so_goc jsonb;
@@ -57,7 +57,7 @@ begin
     if not private.has_role('owner') then
       raise exception 'HH86_NOT_ALLOWED' using errcode = '42501';
     end if;
-    if exists (select 1 from (select l.id, (select c.unit_cost from public.order_line_costs c where c.order_line_id = l.id and c.sku = l.sku order by c.id desc limit 1) as gia
+    if exists (select 1 from (select l.id, (select c.unit_cost from public.order_line_costs c where c.order_line_id = l.id and c.sku = l.sku and c.adjustment_id is null order by c.id desc limit 1) as gia
                                 from public.order_lines l where l.order_id = p_order and l.removed_at is null) l
                  full join (select g.key::uuid as id, (g.value #>> '{}')::bigint as gia from jsonb_each(p -> 'gia_von') g) e on e.id = l.id
                 where l.id is null or e.id is null or l.gia is distinct from e.gia) then

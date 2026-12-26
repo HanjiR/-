@@ -114,6 +114,11 @@ select t.chan('504 B5: máy khác thêm dòng hàng thì chưa duyệt lãi', 'H
 select t.ok('505 Dòng chưa có giá vốn: số gốc null', (t.goc(30, 'gia_von') -> 'gia_von' -> t.l(303)::text) = 'null'); select t.nho('30', t.goc(30, 'dong', 'gia_von'));
 select t.runs('506 … ghi giá vốn cho dòng đó', $$insert into public.order_line_costs (order_line_id, unit_cost, so_goc) values (t.l(303), 70000, t.g('30'))$$);
 
+select t.vai(null); select t.don(31, true); select t.vai(:O); update public.products set name = name where sku = 'T-A'; select t.nho('31', t.goc(31, 'gia_von'));
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values (t.l(311), 'entry_fix', 'T-A', 100000, 1, 'Giả', 'approved');
+select t.vai(null); insert into public.order_line_costs (order_line_id, sku, unit_cost, source, kind, adjustment_id) select t.l(311), 'T-A', 99000, 'owner', 'initial', id from public.order_adjustments where order_line_id = t.l(311) and not exists (select 1 from public.order_line_costs c where c.adjustment_id is not null and c.order_line_id = t.l(311)) limit 1; select t.vai(:O);
+select t.runs('507 Giá vốn ghi cho điều chỉnh không phải giá vốn của dòng: không từ chối nhầm', $$update public.orders set profit_approved_at = now(), so_goc = t.g('31') where id = t.d(31)$$);
+
 -- 6. Đối chiếu nợ (B6) -------------------------------------------------------------------------------------------------------------------------------
 select t.nho('no', jsonb_build_object('no', (select coalesce(sum(total_outstanding), 0) from public.receivable_balances where customer_id = '10000000-0000-0000-0000-000000000002')));
 select t.runs('601 Ghi Khớp với đúng số nợ đang hiện', $$insert into public.balance_checks (customer_id, result, so_goc) values ('10000000-0000-0000-0000-000000000002', 'ok', t.g('no'))$$);
