@@ -23,8 +23,9 @@ module.exports = ({ ok, q, so, ghi, may2, cua, themSp, themNcc, themDon, ton, gi
   const DON2 = [[5, 100000], [2, 120000]], chung = async () => { const d = await lap(DON2); await thieu(d, 1, 1); return d; };
   const kho = async d => await ton(d.a) - d.t0;
   const so3 = async d => [await no(d), await noX(d.xs.Bay), await kho(d)];
+  const het = async p => { await p.waitForFunction(() => !document.querySelector("#oform:not([hidden]) [data-fix-wait]")).catch(() => null); await p.yen(); };   // máy chậm: chờ số từng nơi về hẳn
   // Tải lại NỀN khi tấm đang mở, bao nhiêu lần cũng được: bấm "Khớp" ở hồ sơ bên dưới.
-  const nen = async p => { await p.evaluate(() => { const b = document.querySelector("#sheet-body [data-bok]"); b.disabled = false; b.click(); }); await p.yen(); };
+  const nen = async p => { await p.evaluate(() => { const b = document.querySelector("#sheet-body [data-bok]"); b.disabled = false; b.click(); }); await p.yen(); await het(p); };
   const moSua = async (p, d, dong) => { await p.ho(d); await p.bam(`[data-oadj="${d.id}"]`); await p.click('[data-okind="entry_fix"]'); await p.waitForSelector("[data-fix-wait]", { state: "detached" }); if (dong !== undefined) await chonDong(p, dong); };
   const chonDong = async (p, dong) => { const v = await p.$$eval("#oadj-fixline option", (es, x) => (es.find(e => x === "new" ? e.value === "new" : e.textContent.replace(/[.,\s]/g, "").includes(x)) || {}).value, dong); await p.selectOption("#oadj-fixline", v); };
   const A = "5kg×100000", oNoi = ten => `[data-fix-parts] label:has-text("${ten}") input`;
@@ -49,7 +50,7 @@ module.exports = ({ ok, q, so, ghi, may2, cua, themSp, themNcc, themDon, ton, gi
       // Không ai chen: ghi được bình thường, một lần.
       const e = await chung(); await moSua(p, e, "new"); await nhapMoi(p, e, 6, "120000"); await nen(p); await don(p); await xong(p, e, "Không ai chen: ghi đúng một lần dù bấm dồn", [1400300, 480000, -6]);
       // Máy khác ghi mà app CHƯA tải lại lần nào: chốt ngay trước khi gửi phải thấy, kể cả khi hai máy chọn hai nơi lấy hàng khác nhau (hai dòng đơn khác nhau).
-      const f = await chung(); await moSua(p, f, "new"); await nhapMoi(p, f, 6, "120000", f.xs.Bay.id); await quenGhi(f, 1, f.a, 120000, 6, KHO); const l0 = lenh(p).length; await p.luu(); ok("Chưa tải lại lần nào: bấm Lưu không ghi, tải số mới và báo", gui(p).length === 1 && lenh(p).length === l0 && await khoa(p) && /6 kg/.test(await bao(p)), [await bao(p), lenh(p).length - l0]); await xong(p, f, "… số giữ nguyên của máy kia", [1400300, 480000, -6]);
+      const f = await chung(); await moSua(p, f, "new"); await nhapMoi(p, f, 6, "120000", f.xs.Bay.id); await quenGhi(f, 1, f.a, 120000, 6, KHO); const l0 = lenh(p).length; await p.luu(); await het(p); ok("Chưa tải lại lần nào: bấm Lưu không ghi, tải số mới và báo", gui(p).length === 1 && lenh(p).length === l0 && await khoa(p) && /6 kg/.test(await bao(p)), [await bao(p), lenh(p).length - l0]); await xong(p, f, "… số giữ nguyên của máy kia", [1400300, 480000, -6]);
     },
     F02: async p => {
       let d = await chung(); await moSua(p, d, A); await p.fill(SL, "6"); await p.fill(LY, "Giả"); await doiNguon(d, 0, 5, "xuong", KHO); await nen(p);
@@ -57,7 +58,7 @@ module.exports = ({ ok, q, so, ghi, may2, cua, themSp, themNcc, themDon, ton, gi
       await p.daXem(); await chonDong(p, "new"); await nhapMoi(p, d, 1, "100000", d.xs.Bay.id); await p.luu(); await xong(p, d, "… xem rồi thêm 1 kg từ xưởng: nợ xưởng 160.000, kho xuất 5", [752400, 160000, -5]);
       d = await chung(); await doiNguon(d, 0, 5, "xuong", KHO); await moSua(p, d, A); await p.fill(SL, "6"); await p.fill(LY, "Giả"); await doiNguon(d, 0, 5, KHO, "xuong"); await nen(p); await phaiXem(p, d, "Kho sang xưởng cùng kg", [647900, 480000, 0], /Nơi lấy hàng/); await p.daXem(); ok("… sau khi xem, ô là số của xưởng", await p.inputValue(SL) === "5"); await p.fill(SL, "6"); await p.luu(); await xong(p, d, "… gõ lại 6: +1 từ xưởng", [752400, 560000, 0]);
       // Chưa tải lại lần nào: đổi nơi không làm đổi kg, tiền của dòng nên chốt số gốc của máy chủ không thấy; app phải thấy.
-      d = await chung(); await moSua(p, d, A); await p.fill(SL, "6"); await p.fill(LY, "Giả"); await doiNguon(d, 0, 5, "xuong", KHO); const l0 = lenh(p).length; await p.luu(); ok("Chưa tải lại: bấm Lưu cũng không gửi, phải xem số mới", lenh(p).length === l0 && await khoa(p) && /Nơi lấy hàng/.test(await bao(p)), await bao(p)); await xong(p, d, "… nợ xưởng 80.000, kho xuất 5 như máy kia ghi", [647900, 80000, -5]);
+      d = await chung(); await moSua(p, d, A); await p.fill(SL, "6"); await p.fill(LY, "Giả"); await doiNguon(d, 0, 5, "xuong", KHO); const l0 = lenh(p).length; await p.luu(); await het(p); ok("Chưa tải lại: bấm Lưu cũng không gửi, phải xem số mới", lenh(p).length === l0 && await khoa(p) && /Nơi lấy hàng/.test(await bao(p)), await bao(p)); await xong(p, d, "… nợ xưởng 80.000, kho xuất 5 như máy kia ghi", [647900, 80000, -5]);
       // Xưởng Bảy sang xưởng Tám: đưa về chưa giao rồi giao lại.
       const e = await lap([[5, 100000]]); await moSua(p, e); await p.fill(SL, "6"); await p.fill(LY, "Giả"); await ghi(`insert into public.delivery_reversals (order_id, kind, reason, status) values ('${e.id}', 'undo_delivery', 'Giả', 'approved')`);
       await may2(`select public.hh86_kho_giao_thang(gen_random_uuid(), '${e.id}', '[{"line_id":"${e.l[0]}","cost":80000,"supplier_id":"${e.xs.Tam.id}"}]', thu.thay('${e.id}'))`); const l1 = lenh(p).length; await nen(p); const k1 = await khoa(p); await don(p);
