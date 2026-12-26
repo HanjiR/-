@@ -84,6 +84,18 @@ const tran = (pg, s) => pg.evaluate(s => { const w = document.documentElement.cl
       await pg.click('[data-ck-back="g1"]'); await doi(pg, "#set-care .notice", /Đã thu lại/); ok(`${w}: thu lại được`, !s.da_gui.length && await pg.locator("[data-ck-back]").count() === 0);
       await pg.click('.tab[data-screen="today"]'); await caiDat(pg); ok(`${w}: đổi màn thì bỏ lời báo cũ`, !await pg.locator("#set-care .notice").count()); await pg.click("[data-ck-switch]"); await doi(pg, "#set-care", /Đang tắt/); ok(`${w}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
     }],
+    [`công tắc kế hoạch ${w}`, async () => {
+      let bat = false, hong = true; const goi = [], s = care({ khac: async (ten, pt, b) => { if (!/^hh86_ke_hoach/.test(ten)) return null; goi.push([ten, b]);
+        if (ten === "hh86_ke_hoach") return { status: 200, json: { bat, so_goi_hom_nay: 2, goi: [{ luc: gio, ket_qua: "dang_tat", so_dong: 0 }, { luc: gio, ket_qua: "ok", so_dong: 4 }] } };
+        if (hong) { hong = false; return { status: 400, json: { code: "P0001", message: "HH86_NOT_ALLOWED" } }; } bat = b.p_bat; return { status: 200, json: { bat } }; } });
+      const pg = await mo(w, h, s), O = "[data-ck-planstate]"; await pg.waitForSelector("[data-ck-draft]"); await caiDat(pg); await pg.waitForSelector(O);
+      ok(`${w}: kênh kế hoạch mặc định tắt, nói rõ không thấy gì`, /Đang tắt/.test(await chu(pg, O)) && /Không thấy tên thật, số điện thoại, giá vốn, lương/.test(await chu(pg, "#set-care")));
+      await pg.click("[data-ck-plan]"); await pg.waitForSelector("#set-care [role=alert]"); ok(`${w}: bật không được thì báo, vẫn hiện đang tắt`, /Đang tắt/.test(await chu(pg, O)) && /Chưa ghi được/.test(await chu(pg, "#set-care")));
+      await pg.dblclick("[data-ck-plan]"); await doi(pg, O, /Đang bật/); ok(`${w}: bấm đúp chỉ gửi một lần, công tắc chăm khách không đổi`, goi.filter(g => g[0] === "hh86_ke_hoach_cong_tac").length === 2 && bat && s.bat && !s.goiLai.some(g => g[0] === "hh86_cham_khach_cong_tac"), goi);
+      if (!await pg.evaluate(() => document.querySelector('[data-ck-fold="plan"]').open)) await pg.click('[data-ck-fold="plan"] summary');   // cú bấm thứ hai ở trên có thể đã mở sẵn
+      ok(`${w}: nhật ký kênh kế hoạch`, /Hôm nay 2 lần[\s\S]*bị từ chối: đang tắt[\s\S]*được/.test(await chu(pg, '[data-ck-fold="plan"]')), await chu(pg, '[data-ck-fold="plan"]'));
+      ok(`${w} kế hoạch: không tràn ngang, không lỗi trang`, !(await tran(pg, "#set-care")).length && !pg.loi.length, pg.loi); await anh(pg, "ke-hoach-" + w); await pg.close();
+    }],
     [`ghi trao đổi ${w}`, async () => {
       const s = care({ chua: true }), pg = await mo(w, h, s); await pg.click('.tab[data-screen="customers"]'); await pg.click('[data-ctab="bought"]'); await pg.click('li[data-id="c1"]'); await pg.click("#sheet [data-talk]");
       const ban = () => pg.$$eval("#cresp-kinds [aria-pressed=true]", e => e.map(x => x.innerText));

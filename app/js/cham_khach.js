@@ -10,7 +10,7 @@
   // k: đồ dùng chung của app.js (xem chỗ gọi tao trong app.js). k.once, k.lock: khóa chung của màn Cài đặt, mỗi lúc chỉ một lần ghi.
   function tao(k) {
     const { $, t, has, esc, must, mustW, reason, unsure, failText, fmtDate, vnParts, keepFocus, Stale } = k;
-    const S = { data: null, none: false, err: "", no: 0, busy: new Set(), text: {}, msg: {}, more: {}, sw: "", hold: false };   // hold: lời báo "chưa rõ" ở Hôm nay, đổi màn vẫn giữ
+    const S = { plan: null, planErr: "", data: null, none: false, err: "", no: 0, busy: new Set(), text: {}, msg: {}, more: {}, sw: "", hold: false };   // hold: lời báo "chưa rõ" ở Hôm nay, đổi màn vẫn giữ
     const owner = () => { const me = k.me(); return !!me && me.role === "owner"; };
     const cust = id => { const D = k.D(); return D ? D.customers.find(c => c.id === id) : null; };
     const nameOf = id => { const c = cust(id); return c ? c.name : t("care.unknown"); };
@@ -33,6 +33,19 @@
         if (er instanceof Stale || no !== S.no) return;
         if (er && (er.code === "PGRST202" || er.httpStatus === 404)) { S.none = true; S.data = null; }   // máy chủ chưa có phần này
         else S.err = t("care.readFailed", { reason: reason(er) });
+      }
+      draw();
+      if (no === S.no) await loadPlan(no);
+    }
+    // Công tắc và nhật ký của kênh kế hoạch kinh doanh. Máy chủ chưa có phần này thì mục đó ẩn, phần chăm khách chạy như cũ.
+    async function loadPlan(no) {
+      try {
+        const x = await must(k.sb().rpc("hh86_ke_hoach"));
+        if (no !== S.no) return;
+        S.plan = x && typeof x === "object" && Array.isArray(x.goi) ? x : null; S.planErr = "";
+      } catch (er) {
+        if (er instanceof Stale || no !== S.no) return;
+        if (er && (er.code === "PGRST202" || er.httpStatus === 404)) { S.plan = null; S.planErr = ""; } else S.planErr = t("care.readFailed", { reason: reason(er) });
       }
       draw();
     }
@@ -90,7 +103,7 @@
       } catch (er) {
         if (er instanceof Stale) return;
         S.msg[id] = failText("care.failed", er);
-        if (unsure(er) && id !== "sw") { S.msg.today = nameOf(owned(id)) + ": " + S.msg[id]; S.hold = true; }   // đọc lại xong dòng đó có thể không còn: lời báo vẫn phải còn
+        if (unsure(er) && id !== "sw" && id !== "plan") { S.msg.today = nameOf(owned(id)) + ": " + S.msg[id]; S.hold = true; }   // đọc lại xong dòng đó có thể không còn: lời báo vẫn phải còn
       }
       S.busy.delete(id); draw();
       await load();
@@ -122,6 +135,11 @@
       return act("sw", () => k.sb().rpc("hh86_cham_khach_cong_tac", { p_bat: on }), ["bat"], kq => { S.data.bat = kq.bat; S.data.tu = kq.tu; S.sw = t(kq.bat ? "care.nowOn" : "care.nowOff"); });
     }
 
+    function flipPlan() {
+      const on = !S.plan.bat; S.planSay = "";
+      return act("plan", () => k.sb().rpc("hh86_ke_hoach_cong_tac", { p_bat: on }), ["bat"], kq => { S.plan.bat = kq.bat; S.planSay = t(kq.bat ? "plan.nowOn" : "plan.nowOff"); });
+    }
+
     // ---------- Cài đặt ----------
     const okCode = c => /^KH-?[0-9]{1,6}$/.test(c.code);
     const unseen = () => { const D = k.D(); return D.hasNick ? D.customers.filter(c => COLORS.includes(c.color) && c.status !== "stopped" && !c.nick && !okCode(c)) : []; };
@@ -129,9 +147,9 @@
     function drawSettings() { drawSet(); k.lock(); }   // vẽ lại giữa lúc màn đang ghi: nút vẫn khóa
     function drawSet() {
       const box = $("set-care"); if (!box) return;
-      const d = S.data; box.hidden = !owner() || (!d && !S.err);
+      const d = S.data; box.hidden = !owner() || (!d && !S.err && !S.plan);
       if (box.hidden) { box.innerHTML = ""; return; }
-      if (!d) { box.innerHTML = `<div class="block-title">${t("care.title")}</div><p class="error small" role="alert">${esc(S.err)}</p>`; return; }
+      if (!d) { box.innerHTML = `<div class="block-title">${t("care.title")}</div><p class="error small" role="alert">${esc(S.err)}</p>${planHtml()}`; return; }
       const dis = S.busy.has("sw") ? " disabled" : "", un = unseen(), row = (x, html) => `<li class="small"><b>${esc(x.khach ? nameOf(x.khach) : t("care.allCust"))}</b> <span class="muted">${esc(when(x.luc))}</span> ${html}</li>`;
       box.innerHTML = `<div class="block-title">${t("care.title")}</div>
         <p><span class="badge ${d.bat ? "prospect" : "longAgo"}" data-ck-state>${t(d.bat ? "care.on" : "care.off")}</span> ${d.bat ? `<span class="small muted">${t("care.since", { when: when(d.tu) })}</span>` : ""}</p>
@@ -141,7 +159,17 @@
         <button type="button" class="${d.bat ? "secondary" : "primary"}" data-ck-switch${dis}>${t(d.bat ? "care.turnOff" : "care.turnOn")}</button>
         ${fold("sent", d.da_gui.length, `<ul class="contact-list">${d.da_gui.map(x => row(x, `<div class="talk-said">${esc(x.chu)}</div>${note(x.id)}<button type="button" class="link" data-ck-back="${esc(x.id)}"${S.busy.has(x.id) ? " disabled" : ""}>${t("care.takeBack")}</button>`)).join("")}</ul><p class="small muted">${t("care.takeBackHint")}</p>`)}
         ${fold("done", d.nhap_xong.length, `<ul class="contact-list">${d.nhap_xong.slice(0, 30).map(x => row(x, `${esc(t("care.draft." + x.trang_thai))}${[x.ngay ? fmtDate(x.ngay) : "", x.kich_ban, x.ghi_chu].filter(Boolean).map(s => `<div class="talk-said">${esc(s)}</div>`).join("")}`)).join("")}</ul>`)}
-        ${fold("calls", d.goi.length, `<p class="small muted">${t("care.callsToday", { n: d.so_goi_hom_nay })}</p><ul class="contact-list">${d.goi.map(x => row(x, `${esc(has("care.fn." + x.viec) ? t("care.fn." + x.viec) : x.viec)} · ${esc(has("care.res." + x.ket_qua) ? t("care.res." + x.ket_qua) : x.ket_qua)}`)).join("")}</ul>`)}`;
+        ${fold("calls", d.goi.length, `<p class="small muted">${t("care.callsToday", { n: d.so_goi_hom_nay })}</p><ul class="contact-list">${d.goi.map(x => row(x, `${esc(has("care.fn." + x.viec) ? t("care.fn." + x.viec) : x.viec)} · ${esc(has("care.res." + x.ket_qua) ? t("care.res." + x.ket_qua) : x.ket_qua)}`)).join("")}</ul>`)}
+        ${planHtml()}`;
+    }
+
+    function planHtml() {
+      const d = S.plan, err = S.planErr ? `<p class="error small" role="alert">${esc(S.planErr)}</p>` : ""; if (!d) return err;
+      return `<div class="block-title section">${t("plan.title")}</div>
+        <p><span class="badge ${d.bat ? "prospect" : "longAgo"}" data-ck-planstate>${t(d.bat ? "care.on" : "care.off")}</span></p><p class="small muted">${t("plan.explain")}</p>
+        ${S.planSay ? `<p class="notice" role="status">${esc(S.planSay)}</p>` : ""}${note("plan")}${err}
+        <button type="button" class="${d.bat ? "secondary" : "primary"}" data-ck-plan${S.busy.has("plan") ? " disabled" : ""}>${t(d.bat ? "care.turnOff" : "care.turnOn")}</button>
+        ${fold("plan", d.goi.length, `<p class="small muted">${t("care.callsToday", { n: d.so_goi_hom_nay })}</p><ul class="contact-list">${d.goi.map(x => `<li class="small"><span class="muted">${esc(when(x.luc))}</span> ${esc(has("care.res." + x.ket_qua) ? t("care.res." + x.ket_qua) : x.ket_qua)}</li>`).join("")}</ul>`)}`;
     }
 
     // ---------- hồ sơ khách ----------
@@ -177,7 +205,7 @@
     }
 
     // Đổi màn: bỏ lời báo đã xem.
-    function leave() { S.sw = ""; if (!S.hold && S.msg.today) { S.msg.today = ""; drawToday(); } }
+    function leave() { S.sw = ""; S.planSay = ""; if (!S.hold && S.msg.today) { S.msg.today = ""; drawToday(); } }
     function wire() {
       const onText = e => { const key = e.target.dataset && e.target.dataset.ckText; if (key) S.text[key] = e.target.value; };
       const box = $("today-care"), set = $("settings-body");
@@ -190,6 +218,7 @@
       });
       set.addEventListener("click", e => {
         if (e.target.closest("[data-ck-switch]")) { k.once(flip); return; }
+        if (e.target.closest("[data-ck-plan]")) { k.once(flipPlan); return; }
         const b = e.target.closest("[data-ck-back]"), id = b && b.dataset.ckBack;
         if (id) k.once(() => act(id, () => k.sb().rpc("hh86_phan_hoi_duyet", { p_lien_he: id, p_gui: false, p_chu: null }), ["ket_qua"], () => { gone("da_gui", id); S.sw = t("care.takenBack"); }));
       });

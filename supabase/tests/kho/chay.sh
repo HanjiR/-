@@ -22,11 +22,12 @@ P="sudo -u postgres psql -X -q -h $DATA -p $PORT -d goc -v ON_ERROR_STOP=1"
 $P < "$ROOT/supabase/tests/dong_thoi/stub_supabase.sql" >/dev/null 2>&1
 for f in "$ROOT"/supabase/migrations/*.sql; do
   if [ "$(basename "$f")" = 20261222650000_ncc.sql ]; then $CDB -T goc truoc_kho; fi
+  if [ "$(basename "$f")" = 20261227100000_cua_ke_hoach.sql ]; then $CDB -T goc sau_kho; fi   # phần A so "trước kho" với "sau kho", chưa có cửa kế hoạch
   $P < "$f" >/dev/null 2>&1 || { echo "LỖI dựng: $(basename "$f")"; exit 2; }; done
 # Các file sau phần kho mà không thuộc kho (tên không có _ncc, _kho_; gồm tự kiểm và chăm khách từ 24/12/2026): chạy cả trên bản chưa có kho, để so đúng phần kho có đổi hàm cũ nào không.
 # Cũng chứng minh các file đó đưa lên riêng được khi chưa có kho.
 for f in "$ROOT"/supabase/migrations/*.sql; do [ "$(basename "$f" | cut -c1-14)" \< 20261222650000 ] && continue
-  case "$f" in *_kho_*|*_ncc*) continue ;; esac   # file của kho (màn hình, 24/12/2026): cần có bảng kho
+  case "$f" in *_kho_*|*_ncc*|*_cua_ke_hoach*) continue ;; esac   # file của kho và cửa kế hoạch (đọc số kho): cần có bảng kho
   sudo -u postgres psql -X -q -h $DATA -p $PORT -d truoc_kho -v ON_ERROR_STOP=1 < "$f" >/dev/null 2>&1 || { echo "LỖI dựng trên bản chưa có kho: $(basename "$f")"; exit 2; }; done
 $CDB -T goc khoi_phuc
 $P < "$ROOT/supabase/tests/dong_thoi/du_lieu_gia.sql" >/dev/null

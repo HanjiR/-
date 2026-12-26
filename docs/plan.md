@@ -2761,3 +2761,12 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
   - `kho_sua_gop_kiem_thu.sql` (PostgreSQL 16): 145/145.
   - Chuỗi ngẫu nhiên có kho (hạt giống 41225, 41325, 41425, 41525): 1.008 chuỗi, 13.476 bước, 0 vỡ quy tắc, 0 lỗi lạ; kiểm số từng dòng sau Sửa ghi sai 3.594 lần.
 - **Chưa chạy:** các bộ SQL khác, PostgreSQL 17, ba bài nối PostgREST (máy chủ và migration không đổi). Chưa thử trên bản thử, bản chính, điện thoại thật, dữ liệu thật.
+
+### 27/12/2026, Cửa thật cho kênh kế hoạch kinh doanh và chăm sóc khách (chủ yêu cầu 27/12; điểm quay lại `a641578`; **chỉ trên nhánh `claude/friendly-volta-bpi61a`, số giả, chưa áp, chưa đưa lên đâu**)
+
+- **Làm gì:** hai cửa tách nhau, mỗi cửa một khóa, một tài khoản, một công tắc. Kế hoạch chỉ đọc số tổng; chăm khách đọc khách đã tích màu và gửi nháp chờ duyệt. Chi tiết: `docs/cua-duet.md` mục 9.
+- **Máy chủ:** một migration mới `20261227100000_cua_ke_hoach.sql`: vai trò `assistant_plan`, công tắc `plan_share_on` (mặc định tắt), nhật ký `plan_calls` (bảng thứ 43, có trong sao lưu), hàm đọc số. Không sửa migration cũ, không đổi đơn, tiền, nợ, kho.
+- **Worker mới** `cua-claude/`, tách khỏi `duet-thu`. **App:** thêm công tắc và nhật ký trong Cài đặt, chỉ chủ thấy; máy chủ chưa có phần này thì ẩn.
+- **Không làm:** đơn nháp qua cửa.
+- **Chưa dựng lại** `supabase/dan-tay/len_ban_thu.sql`, vì tệp đó đang được soát. Nên hai bộ thử tệp dán đang báo lệch (15/16 và 44/65); bỏ migration mới ra thì đạt đủ 16/16 và 65/65. Muốn đưa phần này lên bản thử thì phải dựng lại và soát lại tệp.
+- **Chờ chủ quyết:** 3 câu ở `docs/cua-duet.md` mục 9.3 (lãi tháng loại nào, có lưu kết quả tự kiểm không, hai kênh mở ở ứng dụng nào).

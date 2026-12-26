@@ -32,11 +32,11 @@ console.log("== A. Phần tiền không đổi");
   const CHOT = `select string_agg(c.relname || '.' || t.tgname || ' ' || md5(pg_get_triggerdef(t.oid)), E'\\n' order by c.relname, t.tgname) from pg_trigger t join pg_class c on c.oid = t.tgrelid where not t.tgisinternal and c.relname not like 'stock\\_%' and c.relname not like 'supplier%'`;
   const LUAT = `select md5(string_agg(p::text, '|' order by tablename, policyname)) || ' ' || count(*) from pg_policies p where tablename not like 'stock\\_%' and tablename not like 'supplier%'`;
   const RB = `select md5(string_agg(conrelid::regclass || conname || pg_get_constraintdef(oid), '|' order by conrelid::regclass::text, conname)) || ' ' || count(*) from pg_constraint where conrelid <> 0 and conrelid::regclass::text not like 'supplier%' and conrelid::regclass::text not like 'public.supplier%' and conrelid::regclass::text not like 'stock\\_%' and conrelid::regclass::text not like 'public.stock\\_%' and conname <> 'order_adjustments_nguon'`;
-  for (const [ten, s] of [["Mọi hàm (trừ hàm sao lưu, tự kiểm, ba hàm tiền tuần của N3 và chốt số gốc của điều chỉnh) giống từng chữ, quyền gọi như cũ, gồm orders_after", HAM], ["Cột của mọi bảng cũ (trừ hai cột Trả NCC của cash_checks, cột nguồn của order_adjustments)", COT], ["Quyền xem, ghi từng dòng của mọi bảng cũ", LUAT], ["Ràng buộc của mọi bảng cũ", RB]]) { const a = q("truoc_kho", s), b = q("goc", s); ok(ten, a === b && !a.endsWith(" 0"), a + " / " + b); }
+  for (const [ten, s] of [["Mọi hàm (trừ hàm sao lưu, tự kiểm, ba hàm tiền tuần của N3 và chốt số gốc của điều chỉnh) giống từng chữ, quyền gọi như cũ, gồm orders_after", HAM], ["Cột của mọi bảng cũ (trừ hai cột Trả NCC của cash_checks, cột nguồn của order_adjustments)", COT], ["Quyền xem, ghi từng dòng của mọi bảng cũ", LUAT], ["Ràng buộc của mọi bảng cũ", RB]]) { const a = q("truoc_kho", s), b = q("sau_kho", s); ok(ten, a === b && !a.endsWith(" 0"), a + " / " + b); }
   // Chốt số gốc của điều chỉnh: chỉ thêm đúng một dòng so nguồn hàng (Antigravity soát b0efd1b mục A-4, 26/12/2026).
-  { const G = `select pg_get_functiondef(p.oid) || coalesce(p.proacl::text, '') from pg_proc p where p.oid = 'private.adjustments_base_check()'::regprocedure`, a = q("truoc_kho", G), b = q("goc", G), them = "\n         and x.nguon is not distinct from new.nguon";
+  { const G = `select pg_get_functiondef(p.oid) || coalesce(p.proacl::text, '') from pg_proc p where p.oid = 'private.adjustments_base_check()'::regprocedure`, a = q("truoc_kho", G), b = q("sau_kho", G), them = "\n         and x.nguon is not distinct from new.nguon";
     ok("Chốt số gốc của điều chỉnh: chỉ thêm dòng so nguồn hàng, còn lại giống từng chữ", b !== a && b.replace(them, "") === a, b); }
-  const a = new Set(q("truoc_kho", CHOT).split("\n")), b = q("goc", CHOT).split("\n"), them = b.filter(x => !a.has(x));
+  const a = new Set(q("truoc_kho", CHOT).split("\n")), b = q("sau_kho", CHOT).split("\n"), them = b.filter(x => !a.has(x));
   const CHO = ["order_adjustments.zz_stock_ins", "order_adjustments.zz_stock_upd", "order_adjustments.zz_supplier_ins", "order_adjustments.zz_supplier_upd", "order_adjustments.zy_stock_source_ins", "order_adjustments.zy_stock_source_upd", "order_adjustments.a0_stock_source_keep", "orders.zz_stock", "products.c_stock_unit", "returned_goods.zz_stock_ins", "returned_goods.zz_stock_upd"];
   ok("Chốt của bảng cũ: chỉ thêm chốt khóa đơn vị, ba chỗ gắn (kho, NCC) và chốt nguồn hàng ghi thêm, không đổi chốt nào", b.length === a.size + CHO.length && them.map(x => x.split(" ")[0]).sort().join() === CHO.sort().join(), them.join(";")); }
 
@@ -286,7 +286,7 @@ for (const [nguon, dich, soBang, sku] of [[dbs[0], "khoi_phuc", 4, "N-1"], ["gia
     const r = spawnSync("python3", [join(ROOT, "supabase/sao-luu/sao_luu.py"), "khoi_phuc", join(T, "a.json"), join(T, "b.sql")], { encoding: "utf8" }); ok("Sinh được tệp khôi phục", r.status === 0, r.stderr);
     q(dich, readFileSync(join(T, "b.sql"), "utf8"));
     const van = d => q(d, `select string_agg((f ->> 'bang') || ' ' || (f ->> 'so_dong') || ' ' || (f ->> 'ma_bam'), E'\\n') from json_array_elements(public.hh86_sao_luu_xuat() -> 'fingerprint') f`), a = van(nguon), b = van(dich);
-    ok("Khôi phục khớp dấu vân tay cả 42 bảng", a === b && a.split("\n").length === 42, a.split("\n").filter((x, i) => x !== b.split("\n")[i]).join("; "));
+    ok("Khôi phục khớp dấu vân tay cả 43 bảng", a === b && a.split("\n").length === 43, a.split("\n").filter((x, i) => x !== b.split("\n")[i]).join("; "));
     ok(`… trong đó ${soBang} bảng kho đều có dòng`, a.split("\n").filter(x => /^stock_\w+ [1-9]/.test(x)).length === soBang, a);
     if (soBang === 5) ok("… và ba bảng NCC đều có dòng", a.split("\n").filter(x => /^supplier\w+ [1-9]/.test(x)).length === 3, a);
     q(dich, BOC); const p = new Phien(dich); await p.chay(dangNhap);
@@ -314,7 +314,7 @@ sao_luu.export(sys.argv[1])
     const r = spawnSync("python3", [join(T, "chay.py"), join(T, "x.json")], { encoding: "utf8", maxBuffer: 1 << 28 }); ok("sao_luu.py xuất được", r.status === 0, r.stderr.slice(-600));
     const x = JSON.parse(readFileSync(join(T, "x.json"), "utf8")), b = n => JSON.parse(x.tables[n] || "[]"), nhap = b("stock_lots").filter(l => l.supplier_id).length, no = b("supplier_moves").filter(m => m.lot_id).length;
     ok("Bản xuất cùng một thời điểm: số lô có NCC = số dòng nợ của lô", nhap === no, [nhap, no]);
-    const lech = x.fingerprint.filter(f => b(f.bang).length !== Number(f.so_dong)).map(f => f.bang); ok("… và số dòng từng bảng đúng dấu vân tay, đủ 42 bảng", !lech.length && x.fingerprint.length === 42, lech.join());
+    const lech = x.fingerprint.filter(f => b(f.bang).length !== Number(f.so_dong)).map(f => f.bang); ok("… và số dòng từng bảng đúng dấu vân tay, đủ 43 bảng", !lech.length && x.fingerprint.length === 43, lech.join());
     ok("… giữ nguyên chữ số của Postgres (1.000, không thành 1)", nhap === 0 || /"qty":\s*1\.000/.test(x.tables.stock_moves));
     writeFileSync(join(T, "b.sql"), ""); const k = spawnSync("python3", [join(ROOT, "supabase/sao-luu/sao_luu.py"), "khoi_phuc", join(T, "x.json"), join(T, "b.sql")], { encoding: "utf8" }); ok("Tệp đó sinh được lệnh khôi phục", k.status === 0, k.stderr);
   } finally { rmSync(T, { recursive: true, force: true }); } }
