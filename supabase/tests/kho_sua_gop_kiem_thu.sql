@@ -1,0 +1,88 @@
+-- HH86 Food — Sửa gộp các lỗi kho do Codex và Antigravity nêu khi soát bản gộp b0efd1b (chủ DUYỆT 26/12/2026). Mỗi mục có ca trượt trên 20548ae.
+-- CHỈ chạy trên cơ sở dữ liệu thử, dữ liệu giả. Chạy trong một giao dịch và ROLLBACK ở cuối, không để lại dữ liệu.
+-- Hai kết nối cùng lúc: supabase/tests/kho/chay.sh. Tự kiểm bắt được dữ liệu dựng bằng mã cũ: supabase/tests/tu_kiem/chay.sh.
+begin;
+create schema t;
+create table t.results (n serial, name text, ok boolean, detail text);
+create function t.vai(uid uuid) returns void language plpgsql as $$ begin perform set_config('request.jwt.claim.sub', coalesce(uid::text, ''), true); if uid is null then execute 'reset role'; else execute 'set local role authenticated'; end if; end $$;
+create function t.ok(name text, cond boolean, detail text default null) returns void language sql security definer as $$ insert into t.results (name, ok, detail) values (name, coalesce(cond, false), detail) $$;
+create function t.runs(name text, stmt text) returns void language plpgsql as $$ begin execute stmt; perform t.ok(name, true); exception when others then perform t.ok(name, false, sqlerrm); end $$;
+create function t.chan(name text, code text, stmt text) returns void language plpgsql as $$ begin execute stmt; perform t.ok(name, false, 'không lỗi'); exception when others then perform t.ok(name, sqlerrm = code, sqlerrm); end $$;
+
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-00000000000a', 'chu@vidu.test'), ('00000000-0000-0000-0000-00000000000c', 'banhang@vidu.test');
+insert into public.profiles (id, full_name, role) values ('00000000-0000-0000-0000-00000000000a', 'Chủ (giả)', 'owner'), ('00000000-0000-0000-0000-00000000000c', 'Bán hàng (giả)', 'sales');
+\set O '''00000000-0000-0000-0000-00000000000a'''
+\set A '''00000000-0000-0000-0000-00000000000c'''
+insert into public.customer_groups (code, name, default_cycle_days, default_pay_days) values ('t_rest', 'Nhà hàng', 7, 7);
+insert into public.customers (id, code, name, group_code, owner_id, phone, status) values ('10000000-0000-0000-0000-000000000001', 'T-01', 'Khách giả 1', 't_rest', :A, '0900 000 001', 'active');
+
+create function t.op(n integer) returns uuid language sql immutable as $$ select ('70000000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid $$;
+create function t.d(n integer) returns uuid language sql immutable as $$ select ('20000000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid $$;
+create function t.l(n integer) returns uuid language sql immutable as $$ select ('30000000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid $$;
+create function t.ton(s text) returns numeric language sql as $$ select ton from public.hh86_kho_ton() where sku = s $$;
+-- Sản phẩm mới, có kho, tồn đầu q kg giá 90.000; nhà cung cấp riêng của ca đó.
+create function t.sp(s text, q numeric) returns void language plpgsql security definer as $$ begin insert into public.products (sku, name, base_unit) values (s, 'Hàng giả ' || s, 'kg');
+  perform public.hh86_kho_bat(gen_random_uuid(), s, case when q > 0 then jsonb_build_array(jsonb_build_object('qty', q, 'cost', 90000)) else '[]' end); end $$;
+create function t.ncc(i integer) returns void language sql as $$ select public.hh86_ncc_them(t.op(9000 + i), 'Xưởng giả ' || i, null, private.vn_today(), 0, null) $$;
+create function t.nid(i integer) returns uuid language sql security definer as $$ select id from public.suppliers where name = 'Xưởng giả ' || i $$;
+create function t.no(i integer) returns bigint language sql security definer as $$ select private.supplier_balance(t.nid(i)) $$;
+-- Đơn n, dòng k của đơn n là n*10+k. Giá bán 500.000.
+create function t.don(n integer, skus text[], qs numeric[]) returns void language plpgsql as $$ begin
+  insert into public.orders (id, customer_id, status, delivery_on) values (t.d(n), '10000000-0000-0000-0000-000000000001', 'confirmed', private.vn_today());
+  for i in 1 .. array_length(skus, 1) loop insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values (t.l(n * 10 + i), t.d(n), skus[i], qs[i], 500000, 'manual'); end loop; end $$;
+create function t.giao(n integer) returns void language sql as $$ update public.orders set status = 'delivered' where id = t.d(n) $$;
+-- Đơn n: dòng k do xưởng i giao, giá mua g. Mã cũ và mã mới khác tham số, nên gọi theo hàm đang có.
+create function t.thay(n integer) returns jsonb language sql security definer as $$ select jsonb_build_object('total', o.grand_total, 'lines', (select jsonb_agg(jsonb_build_object('line_id', l.id, 'sku', l.sku, 'qty', l.qty_ordered, 'price', l.unit_price)) from public.order_lines l where l.order_id = o.id and l.removed_at is null)) from public.orders o where o.id = t.d(n) $$;
+create function t.gt(o integer, n integer, i integer, ks integer[], g bigint) returns json language plpgsql as $$ declare r json; x jsonb := (select jsonb_agg(jsonb_build_object('line_id', t.l(n * 10 + k), 'cost', g, 'supplier_id', t.nid(i))) from unnest(ks) k); begin
+  if to_regprocedure('public.hh86_kho_giao_thang(uuid,uuid,jsonb,text)') is not null then execute 'select public.hh86_kho_giao_thang($1, $2, $3)' into r using t.op(o), t.d(n), x;
+  else execute 'select public.hh86_kho_giao_thang($1, $2, $3, $4)' into r using t.op(o), t.d(n), x, t.thay(n); end if; return r; end $$;
+create function t.dc(line integer, k text, q numeric, s text default null, p bigint default null, ng text default null, st text default 'approved', i uuid default gen_random_uuid()) returns uuid language sql as $$
+  insert into public.order_adjustments (id, order_line_id, kind, sku, unit_price, qty_change, reason, status, nguon) values (i, t.l(line), k, s, p, q, 'Lý do giả', st, ng) returning id $$;
+-- Khách trả q kg của dòng, bán lại được: lần trả là op(i), dòng hàng về là op(i + 1).
+create function t.tra(i integer, n integer, line integer, q numeric, c text default 'resell') returns void language plpgsql as $$ begin perform t.dc(line, 'return', -q, null, null, null, 'approved', t.op(i));
+  if c is not null then insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition, payer) values (t.op(i + 1), t.d(n), t.l(line), t.op(i), q, c, case c when 'discard' then 'shop' end); end if; end $$;
+create function t.bo_ve(i integer) returns void language sql as $$ update public.returned_goods set void_reason = 'Ghi nhầm (giả)' where id = t.op(i) $$;
+create function t.huy(i integer, n integer, k text, ck text default null) returns void language sql as $$ select public.hh86_ghi_huy_giao(t.op(i), t.d(n), k, 'Lý do giả', null, ck, 'approved', null) $$;
+create function t.dem(s text, q numeric) returns void language sql as $$ select public.hh86_kho_kiem_dem(gen_random_uuid(), jsonb_build_array(jsonb_build_object('sku', s, 'counted', q, 'seen', t.ton(s)))) $$;
+create function t.bo(o integer) returns void language sql as $$ select public.hh86_kho_bo(gen_random_uuid(), t.op(o), 'Ghi nhầm (giả)') $$;
+-- Bất biến: lô không âm; còn thiếu lô thì mọi lô đã hết; kho của đơn đúng số lẽ ra đã xuất; xưởng giao thẳng = đã giao khách; tự kiểm đạt.
+create function t.bat_bien() returns text language sql security definer as $$ select coalesce(string_agg(x, '; '), '') from (
+    select 'lô âm ' || lot_id as x from public.stock_moves where lot_id is not null group by lot_id having sum(qty) < 0
+    union all select 'thiếu mà còn lô ' || m.sku from (select sku from public.stock_moves where lot_id is null group by sku having sum(qty) < 0) m where exists (select 1 from private.stock_open_lots(m.sku))
+    union all select 'đơn lệch' from public.orders o cross join lateral private.stock_order_want(o.id) w where w.want <> coalesce((select -sum(m.qty) from public.stock_moves m where m.order_line_id = w.line_id and m.sku = w.sku), 0)
+    union all select 'xưởng giao ' || d.nhan || ', đã giao khách ' || g.giao from (select l.id, l.order_line_id, l.delivery_no, l.sku, sum(m.qty) as nhan from public.stock_lots l join public.stock_moves m on m.lot_id = l.id and m.kind in ('direct_in', 'direct_fix') where l.source = 'direct' group by l.id having sum(m.qty) > 0) d
+      cross join lateral (select coalesce(-sum(m.qty), 0) as giao from public.stock_moves m where m.order_line_id = d.order_line_id and m.delivery_no = d.delivery_no and m.sku = d.sku and m.kind in ('sale', 'sale_fix') and not m.tu_kho) g where g.giao <> d.nhan) y $$;
+grant usage on schema t to authenticated; grant select on t.results to authenticated; grant execute on all functions in schema t to authenticated;
+select t.vai(:O); select t.ncc(i) from generate_series(1, 30) i;
+
+-- 1. Lần xưởng giao thẳng đã có hàng về kho và đã kiểm đếm thì không bỏ được nữa (Codex 4, Antigravity A-1) --------------------------------
+select t.sp('M1-X', 10), t.sp('M1-Y', 10); select t.don(1, '{M1-X,M1-Y}', '{2,3}'); select t.gt(1, 1, 1, '{1,2}', 100000);
+select t.tra(10, 1, 11, 2); select t.dem('M1-X', 12); select t.huy(12, 1, 'cancel_order', 'before_delivery');
+select t.ok('1a. Trước khi bỏ: tồn X 12, Y 13, nợ xưởng 500.000', t.ton('M1-X') = 12 and t.ton('M1-Y') = 13 and t.no(1) = 500000, t.ton('M1-X') || ' ' || t.ton('M1-Y') || ' ' || t.no(1));
+select t.chan('1a. Một trong hai lô đã về kho và đã đếm: không bỏ được cả lần ghi', 'HH86_STOCK_DIRECT_COUNTED', 'select t.bo(1)');
+select t.ok('1a. Không mất hàng, không mất nợ xưởng', t.ton('M1-X') = 12 and t.ton('M1-Y') = 13 and t.no(1) = 500000, t.ton('M1-X') || ' ' || t.ton('M1-Y') || ' ' || t.no(1));
+
+select t.sp('M1-B', 10); select t.don(2, '{M1-B}', '{5}'); select t.gt(2, 2, 2, '{1}', 100000); select t.huy(20, 2, 'undo_delivery'); select t.dem('M1-B', 10);
+select t.don(3, '{M1-B}', '{8}'); select t.giao(3); select t.huy(21, 3, 'undo_delivery');
+select t.chan('1b. Đã đếm rồi đơn khác lấy lô đó và đưa về: vẫn không bỏ được', 'HH86_STOCK_DIRECT_COUNTED', 'select t.bo(2)');
+select t.ok('1b. Tồn vẫn 10', t.ton('M1-B') = 10, t.ton('M1-B')::text);
+
+select t.sp('M1-C', 10); select t.don(4, '{M1-C}', '{5}'); select t.gt(3, 4, 3, '{1}', 100000); select t.tra(30, 4, 41, 2); select t.dem('M1-C', 10); select t.huy(32, 4, 'cancel_order', 'before_delivery');   -- đơn đã có lần trả thì máy chủ không cho đưa về chưa giao, chỉ hủy được
+select t.ok('1c. Hủy vì hàng chưa đi: tồn 13', t.ton('M1-C') = 13, t.ton('M1-C')::text);
+select t.chan('1c. Khách trả một phần, đã đếm, rồi mới hủy đơn: không bỏ được', 'HH86_STOCK_DIRECT_COUNTED', 'select t.bo(3)');
+select t.ok('1c. Tồn vẫn 13', t.ton('M1-C') = 13, t.ton('M1-C')::text);
+
+select t.sp('M1-D', 10); select t.don(5, '{M1-D}', '{5}'); select t.gt(4, 5, 4, '{1}', 100000); select t.dem('M1-D', 10); select t.tra(40, 5, 51, 2); select t.huy(42, 5, 'cancel_order', 'before_delivery');
+select t.runs('1đ. Đếm lúc hàng chưa về kho: vẫn bỏ được', 'select t.bo(4)');
+select t.ok('1đ. Tồn về 10, hết nợ xưởng', t.ton('M1-D') = 10 and t.no(4) = 0, t.ton('M1-D') || ' ' || t.no(4));
+select t.sp('M1-E', 10); select t.don(6, '{M1-E}', '{5}'); select t.gt(5, 6, 5, '{1}', 100000); select t.dc(61, 'entry_fix', 2, 'M1-E', 500000, 'kho'); select t.tra(50, 6, 61, 5, null);
+select t.huy(52, 6, 'cancel_order', 'before_delivery'); select t.runs('1đ. Chưa đếm lần nào: hủy đơn rồi bỏ được', 'select t.bo(5)'); select t.ok('1đ. Tồn 10, hết nợ', t.ton('M1-E') = 10 and t.no(5) = 0, t.ton('M1-E') || ' ' || t.no(5));
+select t.ok('1. Bất biến', t.bat_bien() = '', t.bat_bien());
+
+--MỤC SAU--
+-- Kết quả -----------------------------------------------------------------------------------
+select t.vai(null);
+\pset pager off
+select n, case when ok then 'ĐẠT' else 'KHÔNG ĐẠT' end as ket_qua, name, detail from t.results order by n;
+select count(*) filter (where ok) as dat, count(*) filter (where not ok) as khong_dat from t.results;
+rollback;

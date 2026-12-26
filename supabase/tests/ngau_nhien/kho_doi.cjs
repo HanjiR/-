@@ -272,7 +272,7 @@ insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, q
       if (!/HH86_STOCK_DIRECT_DELIVERED/.test(r.err)) this.so.lech.push("bỏ được lần giao thẳng khi đơn còn Đã giao: " + (r.err || "không lỗi"));
       if (this.R() < 0.6) { queue.push(k => ({ t: "kho_bo_thang_huy", role: "owner", desc: `Chủ (kịch bản kho): hủy đơn ${o}, hàng chưa đi`, sql: wrap("owner", `select public.hh86_ghi_huy_giao('{{v${k}}}', '{{${o}}}', 'cancel_order', 'Giả', 'late', 'before_delivery', 'approved', null);`) }));
         this.tiep = async (st, env) => { if (await this.k.json(`select to_json(status = 'delivered') from public.orders where id = '${oid}'`)) return false;
-          const b = await this.goi(bo); this.ghi("bỏ lần giao thẳng của đơn đã hủy", b); if (!b.ok) { if (!/HH86_STOCK_(LOT_USED|COUNTED|NOT_ENOUGH)/.test(b.err)) throw new Error(b.err); return false; }
+          const b = await this.goi(bo); this.ghi("bỏ lần giao thẳng của đơn đã hủy", b); if (!b.ok) { if (!/HH86_STOCK_(LOT_USED|DIRECT_COUNTED|NOT_ENOUGH)/.test(b.err)) throw new Error(b.err); return false; }
           this.boThang.push(`${env.id(o + "l1")}|${s}|1`); await this.docTon(s); return false; };
         return true; }
       return false; };

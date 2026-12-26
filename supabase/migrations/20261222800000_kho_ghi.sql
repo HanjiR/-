@@ -510,20 +510,24 @@ language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.stock_moves m join public.stock_lots d on d.id = m.lot_id join public.order_lines l on l.id = d.order_line_id
                    join public.orders o on o.id = l.order_id where m.op_id = p_op and m.kind = 'direct_in' and m.for_op is null and o.status = 'delivered') $$;
 
--- Lần ghi này đã có lần kiểm đếm sau nó: số đếm đã gồm nó, không bỏ được nữa. Hàng giao thẳng chỉ vào kho từ lúc đơn được đưa về chưa giao (hoặc hủy), nên so với lần
--- đếm từ lúc đó. Dùng chung cho hh86_kho_bo và nút Bỏ của màn Kho (hh86_kho_mo), để hai nơi không lệch nhau (Antigravity soát 6d8caa8 mục A4, 25/12/2026).
+-- Lần ghi này đã có lần kiểm đếm sau nó: số đếm đã gồm nó, không bỏ được nữa. Dùng chung cho hh86_kho_bo và nút Bỏ của màn Kho.
+-- Hàng giao thẳng không nằm trong kho lúc xưởng giao, nên xét TỪNG LÔ: lô nào đã có hàng về kho (khách trả, đưa về chưa giao, hủy vì hàng chưa đi) rồi mới kiểm đếm
+-- thì khóa cả lần ghi (chủ DUYỆT 26/12/2026; Codex, Antigravity soát b0efd1b). Mốc là lần ĐẦU TIÊN hàng của chính dòng đơn, chính lần giao đó về kho; phần lấy từ kho
+-- ghi thêm trên dòng đó (tu_kho) không phải hàng xưởng giao nên không tính. Nợ xưởng ghi nhầm thì điều chỉnh ở Nhà cung cấp, có lý do.
 create or replace function private.stock_counted_after(p_op uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
-  select exists (select 1 from public.stock_moves c where c.counted_qty is not null and c.sku in (select m.sku from public.stock_moves m where m.op_id = p_op and m.for_op is null)
-    and c.id > greatest((select max(m.id) from public.stock_moves m where m.op_id = p_op and m.for_op is null),
-                        (select max(u.id) from public.stock_moves u where u.kind = 'sale_undo'
-                            and u.lot_id in (select m.lot_id from public.stock_moves m where m.op_id = p_op and m.for_op is null and m.kind = 'direct_in')))) $$;
+  select exists (select 1 from public.stock_moves m left join public.stock_lots l on l.id = m.lot_id
+     cross join lateral (select case when m.kind <> 'direct_in' then (select max(x.id) from public.stock_moves x where x.op_id = p_op and x.for_op is null)
+        else (select min(u.id) from public.stock_moves u where u.order_line_id = l.order_line_id and u.delivery_no = l.delivery_no and u.sku = m.sku
+                 and u.kind in ('sale_return', 'sale_undo') and u.qty > 0 and not u.tu_kho) end as id) moc
+    where m.op_id = p_op and m.for_op is null
+      and exists (select 1 from public.stock_moves c where c.sku = m.sku and c.counted_qty is not null and c.id > moc.id)) $$;
 
 -- 7. Bỏ một lần ghi ---------------------------------------------------------------------------------------------------
 -- Không bỏ được: tồn đầu kỳ và kiểm đếm (sai số thì đếm lại, sai giá thì sửa giá lô); lần ghi trước lần đếm gần nhất
 -- (số đếm đã bù phần sai rồi, bỏ nữa là bù hai lần); lần vay đã trả một phần (bỏ lần trả trước); lần nhập mà lô đã trả xưởng
 -- hoặc chuyển loại (bỏ lần đó trước). Chuyển loại thì bỏ cả hai vế. Dòng máy chủ ghi theo đơn thì sửa ở đơn, không bỏ ở kho.
--- Giao thẳng: chỉ bỏ được phần nhập khi đơn đã đưa về chưa giao hoặc đã hủy, và lô còn đủ.
+-- Giao thẳng: chỉ bỏ được phần nhập khi đơn đã đưa về chưa giao hoặc đã hủy, lô còn đủ, và chưa kiểm đếm từ lúc hàng về kho.
 create or replace function public.hh86_kho_bo(p_op uuid, p_target uuid, p_reason text) returns json
 language plpgsql security definer set search_path = '' as $$
 declare h text := private.stock_hash('bo', p_target::text, p_reason); r text; mid bigint; ks text[]; sks text[]; k text; b record; g record; td date := private.vn_today();
@@ -565,7 +569,7 @@ begin
     return private.stock_result(p_op, false);
   end if;
   if private.stock_counted_after(p_target) then
-    raise exception 'HH86_STOCK_COUNTED';
+    raise exception '%', case when 'direct_in' = any (ks) then 'HH86_STOCK_DIRECT_COUNTED' else 'HH86_STOCK_COUNTED' end;
   end if;
   for b in select m.lot_id, m.qty from public.stock_moves m where m.op_id = p_target and m.for_op is null and m.kind = 'borrow_in' loop
     if private.stock_borrow_left(b.lot_id) <> b.qty then

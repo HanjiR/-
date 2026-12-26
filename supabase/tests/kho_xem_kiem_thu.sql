@@ -96,7 +96,7 @@ insert into public.delivery_reversals (order_id, kind, reason, status) values ('
 select t.ok('46 Đưa về chưa giao: lần giao thẳng có nút bỏ', (t.gt() ->> 'bo_duoc')::boolean, t.gt()::text);
 do $$ declare n numeric := (public.hh86_kho_mo('KX-2') ->> 'ton')::numeric; begin perform public.hh86_kho_kiem_dem(gen_random_uuid(), json_build_array(json_build_object('sku', 'KX-2', 'counted', n, 'seen', n))::jsonb); end $$;
 select t.ok('47 Kiểm đếm rồi: hết nút bỏ', not (t.gt() ->> 'bo_duoc')::boolean, t.gt()::text);
-select t.chan('48 … hàm bỏ cũng từ chối, cùng một lý do', 'HH86_STOCK_COUNTED', format('select public.hh86_kho_bo(gen_random_uuid(), %L, %L)', t.gt() ->> 'op', 'x'));
+select t.chan('48 … hàm bỏ cũng từ chối, cùng một lý do', 'HH86_STOCK_DIRECT_COUNTED', format('select public.hh86_kho_bo(gen_random_uuid(), %L, %L)', t.gt() ->> 'op', 'x'));
 select t.ok('34 Chỉ lấy 2 dòng: đúng 2 dòng mới nhất, tổng vẫn đủ, tồn sau vẫn đúng', json_array_length(public.hh86_kho_mo('KX-1', 2) -> 'bien_dong') = 2 and (public.hh86_kho_mo('KX-1', 2) ->> 'tong')::int > 5 and public.hh86_kho_mo('KX-1', 2) -> 'bien_dong' -> 0 ->> 'sau' = public.hh86_kho_mo('KX-1', 1000) -> 'bien_dong' -> 0 ->> 'sau');
 select t.vai('accountant'); select t.ok('35 Kế toán xem được cả hai hàm', public.hh86_kho_xem() is not null and public.hh86_kho_mo('KX-1') is not null); select t.chan('36 Kế toán không ghi được', 'HH86_NOT_ALLOWED', $$select public.hh86_kho_xuat_khac(gen_random_uuid(), 'gift', 'KX-1', 1, 'x')$$);
 select t.vai('sales'); select t.ok('37 Bán hàng vẫn xem số tồn như cũ', (select count(*) from public.hh86_kho_ton()) = 2);
