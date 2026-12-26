@@ -89,7 +89,7 @@ const tran = (pg, s) => pg.evaluate(s => { const w = document.documentElement.cl
         if (ten === "hh86_ke_hoach") return { status: 200, json: { bat, so_goi_hom_nay: 2, goi: [{ luc: gio, ket_qua: "dang_tat", so_dong: 0 }, { luc: gio, ket_qua: "ok", so_dong: 4 }] } };
         if (hong) { hong = false; return { status: 400, json: { code: "P0001", message: "HH86_NOT_ALLOWED" } }; } bat = b.p_bat; return { status: 200, json: { bat } }; } });
       const pg = await mo(w, h, s), O = "[data-ck-planstate]"; await pg.waitForSelector("[data-ck-draft]"); await caiDat(pg); await pg.waitForSelector(O);
-      ok(`${w}: kênh kế hoạch mặc định tắt, nói rõ không thấy gì`, /Đang tắt/.test(await chu(pg, O)) && /Không thấy tên thật, số điện thoại, giá vốn, lương/.test(await chu(pg, "#set-care")));
+      ok(`${w}: kênh kế hoạch mặc định tắt, nói rõ không thấy gì`, /Đang tắt/.test(await chu(pg, O)) && /Không thấy tên thật, số điện thoại, giá vốn, từng khoản lương\. Lấy hai số lãi trừ nhau thì ra tổng chi phí chung, trong đó có lương/.test(await chu(pg, "#set-care")));
       await pg.click("[data-ck-plan]"); await pg.waitForSelector("#set-care [role=alert]"); ok(`${w}: bật không được thì báo, vẫn hiện đang tắt`, /Đang tắt/.test(await chu(pg, O)) && /Chưa ghi được/.test(await chu(pg, "#set-care")));
       await pg.dblclick("[data-ck-plan]"); await doi(pg, O, /Đang bật/); ok(`${w}: bấm đúp chỉ gửi một lần, công tắc chăm khách không đổi`, goi.filter(g => g[0] === "hh86_ke_hoach_cong_tac").length === 2 && bat && s.bat && !s.goiLai.some(g => g[0] === "hh86_cham_khach_cong_tac"), goi);
       if (!await pg.evaluate(() => document.querySelector('[data-ck-fold="plan"]').open)) await pg.click('[data-ck-fold="plan"] summary');   // cú bấm thứ hai ở trên có thể đã mở sẵn
