@@ -2761,3 +2761,48 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
   - `kho_sua_gop_kiem_thu.sql` (PostgreSQL 16): 145/145.
   - Chuỗi ngẫu nhiên có kho (hạt giống 41225, 41325, 41425, 41525): 1.008 chuỗi, 13.476 bước, 0 vỡ quy tắc, 0 lỗi lạ; kiểm số từng dòng sau Sửa ghi sai 3.594 lần.
 - **Chưa chạy:** các bộ SQL khác, PostgreSQL 17, ba bài nối PostgREST (máy chủ và migration không đổi). Chưa thử trên bản thử, bản chính, điện thoại thật, dữ liệu thật.
+
+### 26/12/2026, Sửa 2 lỗi còn lại của nút "Tải lại" trong tấm Điều chỉnh (Codex soát `888669a..b9bfc52`; chủ DUYỆT trong ứng dụng 23:57; điểm quay lại `14db74e`; **chỉ trên nhánh, số giả, chưa áp lên đâu**)
+
+**Nguyên nhân.** Cả hai do `fixReload()` ở `b9bfc52`. Lỗi 1: tải lại xong thì thay luôn số gốc (`base`) bằng số mới, nhưng giữ số người dùng nhập theo số cũ, nên chốt `HH86_DU_LIEU_DA_DOI` của máy chủ không còn gì để chặn. Lỗi 2: tải lại xong thì gọi `fixSelect()`, hàm này điền lại mọi ô theo dòng đơn nên xóa thứ vừa nhập.
+
+| Lỗi | Commit | Nay | Chỗ sửa (`app/js/app.js` ở `f484b34`) |
+|---|---|---|---|
+| 1. Nặng: trừ hai lần | `1d4b65a` | Dòng đang điều chỉnh đã bị máy khác sửa: nêu số lúc mở và số nay, khóa Lưu tới khi bấm "Đã xem số mới". Dòng khác đổi thì không chặn. Ô chọn dòng nêu thêm số nay | `lineGoods`, `lineNow` 2596; `adjMoved`, `oformHeld` 2732; ô chọn dòng 2894; `fixReload` 3040; nút 7440 |
+| 2. Nhẹ: mất ô vừa nhập | `f484b34` | Giữ mọi ô đã nhập: sản phẩm, số, giá, nơi lấy hàng, kg từng nơi, lý do, cả ô xóa trống. Ô chưa nhập hiện số mới. Nơi lấy hàng không còn thì báo, bắt chọn lại | `fixTouched` 2935; `fixRefill` 2942; `fixSettle` 2954; `fixReload` 3026; hai chỗ nghe ô nhập 7456, 7477 |
+
+Câu chữ ở `app/messages/vi.js` 1157–1166. Không đổi công thức tiền, migration, quyền, máy chủ; không lưu gì vào bộ nhớ trình duyệt.
+
+**Lỗi 1, số trong PostgreSQL.** Đơn A 5 kg × 100.000, B 2 kg × 120.000, cùng xưởng, mua 80.000, thu thêm 4,5%. Máy khác đã Giao thiếu B 1 kg, nên số đúng là nợ khách 647.900, nợ xưởng 480.000. Đang chờ tải lại thì đổi loại trên B rồi bấm Lưu dồn (bấm đúp và hai lần submit):
+
+| Loại, số nhập | `b9bfc52`: ghi ngay (khách / xưởng) | Nay, chưa bấm Đã xem | Nay, bấm Đã xem rồi Lưu dồn | Số gốc gửi | Bản ghi thêm |
+|---|---|---|---|---|---|
+| Giao thiếu 1 kg | 522.500 / 400.000 | 647.900 / 480.000, 0 lệnh ghi | 522.500 / 400.000 | 1.000 / 120000 | 1 |
+| Trả hàng 1 kg | 522.500 / 480.000 | như trên | 522.500 / 480.000 | hàm trả hàng không có số gốc | 1 |
+| Giao nhầm 1 kg sang hàng khác 90.000 | 616.550 / 400.000 | như trên | 616.550 / 400.000 | 1.000 / 120000 | 2 |
+| Đổi giá, giảm 10.000 | 637.450 / 480.000 | như trên | 637.450 / 480.000 | 1.000 / 120000 | 1 |
+| Sửa ghi sai, giá 110.000 | mất giá vừa gõ, 0 lệnh ghi | như trên | 637.450 / 480.000 | 1.000 / 120000 | 2 |
+
+- Giao thiếu A khi B đổi: không chặn; 543.400 / 400.000, gốc 5.000 / 500000, một bản ghi.
+- Gửi lại cùng mã: `HH86_REQ_ID_DONE`, không thêm bản ghi. Đã xem rồi mà máy khác sửa tiếp: `HH86_DU_LIEU_DA_DOI`, không ghi.
+
+- **Còn lại ở Trả hàng (có từ trước, chưa sửa, muốn sửa phải đổi hàm máy chủ):** `hh86_ghi_tra_hang` không nhận số gốc, nên máy khác sửa đúng khoảng giữa lúc bấm Đã xem và lúc Lưu thì máy chủ không báo dữ liệu đã đổi; chỉ còn chốt không trả quá số đang có.
+
+**Lỗi 2, trước và nay:**
+
+| Ca (đang chờ thì nhập) | `b9bfc52` | Nay |
+|---|---|---|
+| A 6 kg × 110.000 | về 5 kg × 100.000 | giữ; lưu ra 815.100 / 560.000 |
+| Thêm quên ghi, Từ kho, 6 kg × 110.000 | mất hết, chỉ còn lý do | giữ; sửa giá 120.000 rồi lưu ra 1.400.300 / 480.000, kho xuất 6 |
+| Hai xưởng: Tám 2 thành 3 | về 2 | giữ 3, chỉ gửi +1 cho Tám; nợ Bảy 560.000, nợ Tám 240.000 |
+| Kho lẫn xưởng: kho 2 thành 3 | về 2 | giữ 3, chỉ gửi +1 từ kho, gốc 7.000 / 700000 |
+| Xưởng đã chọn không còn giao đơn | mất hết | báo rõ, trống ô nơi lấy hàng, giữ các ô khác |
+
+- Máy khác vừa thêm đúng món, đúng giá đang thêm: phải xem lại, để không ghi hai lần. Phần kho hết: không đổ số của kho sang xưởng.
+- Sửa ghi sai mà mới chỉ gõ lý do thì không cần bấm Đã xem: ô số đã hiện số mới, có dòng nhắc "Vừa được sửa từ máy khác".
+
+**Bài thử:** thêm 100 mục vào `scripts/thu_trinh_duyet_ncc.cjs` (từ dòng 476), gửi đủ mã lần gửi và số gốc vào PostgreSQL. Mã `b9bfc52` trượt 34 mục, đạt 422. Mã mới: `1d4b65a` đạt 440/440, `f484b34` đạt 483/483. Có đủ hai xưởng, kho lẫn xưởng, 502, 503, 504, mất mạng, đổi loại và dòng qua lại, đóng rồi mở lại, đóng tấm mở đơn khác (bài cũ).
+
+**Hồi quy ở `f484b34`:** màn NCC 483/483, `kho_sua_gop_kiem_thu.sql` 145/145. Đủ bộ và chuỗi ngẫu nhiên **chưa chạy** ở mã này: chủ duyệt đợt 27 mục tiếp theo và dặn chỉ chạy đủ một lần ở mã cuối của đợt đó.
+- **Chưa chạy:** các bộ SQL khác, PostgreSQL 17, ba bài nối PostgREST (máy chủ và migration không đổi). Chưa thử trên bản thử, bản chính, điện thoại thật, dữ liệu thật.
+- **Để sau, chưa sửa (chủ dặn):** `hh86Changed` mở dòng đầu; gửi lại cùng `req_id` đổi nguồn; dòng gộp có hàng hỏng.
