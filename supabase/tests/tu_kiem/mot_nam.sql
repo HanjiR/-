@@ -23,8 +23,8 @@ begin
       a := gen_random_uuid(); perform public.hh86_ghi_tra_hang(a, l[2], 1, 'Giả', 'other', 'approved', null);
       insert into public.returned_goods (order_id, order_line_id, adjustment_id, qty, condition) values (o, l[2], a, 1, 'resell');
     end if;
-    if i % 9 = 0 then insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values (l[1], 'entry_fix', k[1], 100001, 1, 'Giả', 'approved'); end if;
-    if i % 12 = 0 then for j in 1 .. 2 loop perform public.hh86_kho_nhap_lo(gen_random_uuid(), 'N-' || (1 + (i / 12 * 2 + j) % 12), 70, 50500, null, null, null, ncc[1 + (i / 12) % 4]); end loop; end if;
+    if i % 9 = 0 then insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status, nguon) values (l[1], 'entry_fix', k[1], 100001, 1, 'Giả', 'approved', case when i % 5 = 0 then 'xuong' end); end if;
+    if i % 12 = 0 then for j in 1 .. 2 loop perform public.hh86_kho_nhap_lo(gen_random_uuid(), 'N-' || (1 + (i / 12 * 2 + j) % 12), 70, 50500, null, null, null, ncc[1 + (i / 12) % 4], true); end loop; end if;
     if i % 210 = 0 then perform public.hh86_kho_kiem_dem(gen_random_uuid(), (select jsonb_agg(jsonb_build_object('sku', t.sku, 'counted', greatest(t.ton, 0), 'seen', t.ton)) from public.hh86_kho_ton() t where t.sku like 'N-%')); end if;
     if i % 300 = 0 then perform public.hh86_ghi_huy_giao(gen_random_uuid(), o, 'cancel_order', 'Giả', 'other', 'before_delivery', 'approved', null); end if;
     commit;

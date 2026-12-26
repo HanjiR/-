@@ -12,7 +12,8 @@
 --     3. Từng dòng đơn, từng sản phẩm: số kho đang giữ = số tính lại từ đơn, điều chỉnh, hàng về, hủy giao, câu trả lời của chủ. Đơn đã giao sau ngày bật
 --        kho mà không trừ kho cũng là lỗi.
 --     4. Lần đếm: số trên sổ lúc đó và phần bù đúng; sửa đơn sau khi đếm thì có đúng một phần bù ngược lại; câu hỏi "hàng có về kho không" đủ và đúng.
---     5. Giao thẳng: số nhận của xưởng = số đã giao. Chuyển loại, gán lô, vay chuyển mua: hai vế bù nhau. Bỏ lần ghi: về đúng 0. Không trả quá số đã nhận.
+--     5. Giao thẳng: từng dòng đơn, từng lần giao, số nhận của xưởng = số đã giao cho khách, dù phần đó đang ghi ở lô nào; không có lần giao thẳng nào bị bỏ
+--        sau khi hàng của nó về kho và đã kiểm đếm (26/12/2026). Chuyển loại, gán lô, vay chuyển mua: hai vế bù nhau. Bỏ lần ghi: về đúng 0. Không trả quá số đã nhận.
 --     6. Sản phẩm, lô, biến động, câu trả lời so từng cột với nhật ký thay đổi. Giá lô: ở A13.
 -- A13 1. Nợ của từng lô với từng NCC = làm tròn(số nhận còn lại × giá đang dùng). Lần nhập nào cũng có đúng một giá. Lô chưa có giá: chưa ghi đồng nợ nào, đếm riêng vào "chờ giá".
 --     2. Hàng giao nhầm chưa theo dõi kho: đủ món theo điều chỉnh của đơn, nợ = làm tròn(số lượng × giá điền sau cùng), chưa điền thì chờ giá.
@@ -112,9 +113,7 @@ $b$
         thang as materialized (select lo.order_line_id dong, lo.delivery_no lan, lo.sku, coalesce(sum(t.sl), 0) nhan, coalesce(bool_or(t.kind = 'direct_in' and t.sua > 0), false) bo
                                  from lo left join theo_lo t on t.lot_id = lo.id and t.kind in ('direct_in', 'direct_fix') where lo.source = 'direct' group by 1, 2, 3),
         da_giao as materialized (select mv.dong, mv.lan, mv.sku, -sum(mv.sl) sl from mv where mv.kind in ('sale', 'sale_fix') and not mv.tu_kho group by 1, 2, 3),
-        lay_lo_khac as materialized (   -- dòng giao thẳng có phần lấy ở lô khác (giao lại từ kho…)
-          select distinct k.dong, k.lan, k.sku from thang join mv k on (k.dong, k.lan, k.sku) = (thang.dong, thang.lan, thang.sku) and k.for_op is null and not k.tu_kho
-            join lg on lg.goc = k.op_id and lg.sl <> 0 left join lo on lo.id = lg.lot_id where (lo.order_line_id, lo.delivery_no) is distinct from (k.dong, k.lan)),
+        ve_dau as materialized (select mv.dong, mv.lan, mv.sku, min(mv.id) dau from mv where mv.kind in ('sale_return', 'sale_undo') and mv.sl > 0 and not mv.tu_kho group by 1, 2, 3),   -- lần đầu hàng của dòng đó, lần giao đó về kho
         -- ---- sửa đơn sau khi đã đếm kho: phần bù phải có, và phần bù đang có
         sua as materialized (select mv.source_id, mv.dong, mv.lan, mv.sku, mv.kind, mv.tu_kho, sum(mv.sl) sl, min(mv.id) dau from mv where mv.kind in ('sale_fix', 'sale_undo') group by 1, 2, 3, 4, 5, 6),
         dem_kho as materialized (select mv.sku, mv.id, g.created_at from mv join public.stock_moves g on g.id = mv.id where mv.counted_qty is not null),
@@ -178,12 +177,14 @@ $b$
                 and not exists (select 1 from public.stock_reviews h where h.count_op = r.count_op and h.answer = 'ask' and (h.order_line_id, h.sku, h.delivery_no, h.qty) = (r.order_line_id, r.sku, r.delivery_no, r.qty)))
           + (select count(*) from public.stock_reviews r where r.kind = 'wrong_item' and r.answer = 'yes'
                 and r.qty <> coalesce((select sum(mv.sl) from mv where mv.source_id = r.id and mv.dong = r.order_line_id and mv.sku = r.sku), 0))
-          -- 5. giao thẳng: số nhận của xưởng = số đã giao khách (chỉ khi mọi phần của dòng đó lấy đúng lô của nó)
+          -- 5. giao thẳng: số nhận của xưởng = số đã giao khách, từng dòng đơn, từng lần giao, dù phần đó đang ghi ở lô nào (Codex soát b0efd1b mục 3, 26/12/2026)
           + (select count(*) from (   -- gộp một lần thay cho nối bảng: máy chủ đoán sai số dòng thì nối bảng rất chậm
                 select t.dong, t.lan, t.sku from (select thang.dong, thang.lan, thang.sku, thang.nhan, 0 giao, thang.bo, true co from thang
-                  union all select da_giao.dong, da_giao.lan, da_giao.sku, 0, da_giao.sl, false, false from da_giao
-                  union all select x.dong, x.lan, x.sku, 0, 0, true, false from lay_lo_khac x) t
-                 group by 1, 2, 3 having bool_or(t.co) and not bool_or(t.bo) and sum(t.nhan) <> sum(t.giao)) t join dh on dh.id = t.dong and dh.lan = t.lan and dh.da_di)
+                  union all select da_giao.dong, da_giao.lan, da_giao.sku, 0, da_giao.sl, false, false from da_giao) t
+                 group by 1, 2, 3 having bool_or(t.co) and not bool_or(t.bo) and sum(t.nhan) <> sum(t.giao)) t)
+          -- lần giao thẳng bị bỏ sau khi hàng của nó về kho và đã kiểm đếm (Codex soát b0efd1b mục 4, 26/12/2026)
+          + (select count(*) from (select mv.id, mv.sku, mv.lot_id from mv where mv.kind = 'direct_in' and mv.for_op is not null) b join lo on lo.id = b.lot_id
+               join ve_dau v on v.dong = lo.order_line_id and v.lan = lo.delivery_no and v.sku = b.sku where exists (select 1 from dem_kho k where k.sku = b.sku and k.id > v.dau and k.id < b.id))
           -- hai vế bù nhau: chuyển loại, gán lô, vay chuyển mua
           + (select count(*) from (select mv.goc from mv where mv.kind in ('transfer_out', 'transfer_in') group by 1
                 having sum(mv.sl) <> 0 or array_agg(-mv.sl order by mv.sl) filter (where mv.kind = 'transfer_out' and mv.for_op is null)

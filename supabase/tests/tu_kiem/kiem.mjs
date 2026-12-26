@@ -387,6 +387,15 @@ console.log("== B1 tồn kho, A13 nợ NCC (25/12/2026)");
   for (const [ten, sql] of [["mất một vế", "delete from public.stock_moves where id = (select min(id) from public.stock_moves where kind = 'assign' and lot_id is not null);"], ["hai vế lệch nhau", "update public.stock_moves set qty = qty - 0.5 where id = (select min(id) from public.stock_moves where kind = 'assign' and lot_id is not null);"]])
     for (const them of ["", "select t.gia_nhat_ky();"]) { const d = doc(psql(`begin; ${TAT} ${sql} ${them} ${GOI} rollback;`, "ngay")); ok(`B1 · gán lô ${ten}${them && " (nhật ký cũng bị sửa)"}`, d && d.dieu.B1.ket_qua === "khong_dat", d); } }
 
+console.log("== Codex soát b0efd1b mục 3, 4 (26/12/2026): cùng một chuỗi việc, mã cũ ghi ra số sai thì B1 báo, mã mới thì đạt");
+{ const tep = readFileSync(new URL("../kho_sua_gop_kiem_thu.sql", import.meta.url), "utf8").replace(/\nrollback[\s\S]*$/, ""), [dau, ...muc] = tep.split(/^(?=-- \d+\. )/m), M = n => muc.find(x => x.startsWith(`-- ${n}. `));
+  const SO = `reset role; select 'SO ' || (d ->> 'so_loi') || ' ' || (e ->> 'so_loi') from (select r -> 'dieu' -> 'B1' d, r -> 'dieu' -> 'A13' e from public.hh86_tu_kiem() r) x; select t.vai(:O);`;
+  // Tự kiểm sau từng dòng của bài thử, trong một giao dịch bỏ đi ở cuối.
+  const so = (db, n) => { const r = psql([dau, ...M(n).split("\n").flatMap(x => /^(select|insert) /.test(x) ? [x, SO] : [x]), "rollback;"].join("\n"), db); return { err: r.err, so: r.out.split("\n").filter(x => x.startsWith("SO ")).map(x => x.slice(3)) }; };
+  const c1 = so("macu", 1), m1 = so("trong", 1), c2 = so("macu", 2), m2 = so("trong", 2), cuoi = x => x.so.at(-1);
+  ok("Mã cũ, bỏ lần giao thẳng sau khi hàng đã về và đã đếm (ba lần): B1 báo đúng 3 chỗ, mỗi lần bỏ thêm đúng một", cuoi(c1) === "3 0" && giong([...new Set(c1.so)], ["0 0", "1 0", "2 0", "3 0"]), c1);
+  ok("Mã cũ, giảm số giao thẳng mà nợ xưởng không giảm đủ (sáu đơn): B1 báo ngay từ lần giảm đầu", c2.so[0] === "0 0" && c2.so[1] === "1 0" && Number(cuoi(c2).split(" ")[0]) >= 6, c2);
+  ok("Mã mới, cùng các việc đó: B1, A13 đạt sau từng việc", m1.so.length > 10 && m2.so.length > 10 && [...m1.so, ...m2.so].every(x => x === "0 0"), [m1, m2]); }
 console.log("== Lỗi giữa chừng: không bao giờ báo đạt");
 const gay = (ten, sql, mat) => { const r = psql(`begin; ${sql}\n${GOI} rollback;`), d = doc(r);
   ok(`Không kiểm được · ${ten}`, d && d.ket_qua === "khong_kiem_duoc" && giong(loc(d, "khong_kiem_duoc"), mat) && mat.every(m => (d.dieu[m] || {}).so_loi === null) && giong(loc(d, "dat"), MA.filter(m => !mat.includes(m))), d || r); };
