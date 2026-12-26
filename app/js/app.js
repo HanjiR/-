@@ -2592,6 +2592,15 @@
   const of = { mode: null, orderId: null, customerId: null, busy: false, error: "", no: 0 };
   // Số gốc của từng dòng lúc MỞ ô (Codex 70a3fe3..ae40cd8 lỗi 4): gửi kèm, máy chủ so với số hiện tại; khác thì từ chối.
   const adjBase = o => Object.fromEntries(o.lines.concat(o.removedLines || []).map(l => [l.id, L.lineBase(o, l.id)]));
+  // Số hiện tại của một dòng đơn, bằng chữ để hiện: hàng đang tính cho khách (đã gồm điều chỉnh đã duyệt), tiền hàng, phần chờ duyệt.
+  const lineGoods = (o, l) => L.effectiveLines(o, sku => productOf(sku).unit).rows.filter(r => r.sources[l.id] > 0)
+    .map(r => (r.sku === l.sku ? "" : productOf(r.sku).name + " ") + t("adj.nowPart", { qty: nf.format(r.sources[l.id]), unit: unitText(r.unit), price: money(r.price) })).join(" + ") || t("adj.nowNone");
+  function lineNow(o, l) {
+    const mine = st => (o.adjustments || []).filter(x => x.lineId === l.id && x.status === st), sum = (xs, k) => xs.reduce((x, y) => x + Number(y[k] || 0), 0), wait = mine("pending");
+    return lineGoods(o, l) + ", " + t("adj.nowGoods", { amount: money(l.amount + sum(mine("approved"), "goods")) })
+      + (wait.length ? ", " + t("adj.nowPend", { qty: nf.format(sum(wait, "qty")), unit: unitText(l.unit), amount: money(sum(wait, "goods")) }) : "");
+  }
+  const linesNow = o => Object.fromEntries(o.lines.map(l => [l.id, lineNow(o, l)]));
   function openOform(mode, c, o, from) {
     // Còn lần ghi chưa rõ của đơn này (hủy giao, trả hàng, chi phí đơn): hiện lại ô đã khóa với đúng nội dung đã gửi, không mở ô mới.
     pendDrop("oform");   // ô cũ đã đóng: bản chụp của nó không còn (không khôi phục)
@@ -2621,7 +2630,7 @@
     if (mode === "redate") Object.assign(of, { date: o.deliveryOn || D.today, reason: o.deliveryDateReason || "" });
     if (mode === "adj") { Object.assign(of, { lineId: o.lines.length ? o.lines[0].id : "", kind: "short", qty: "", toSku: "", toPrice: "", dir: "down", amount: "", reason: "",
       fixKey: "", fixSku: "", fixQty: "", fixPrice: "", fixParts: null, fixFrom: "", xuong: null, reqId: crypto.randomUUID(),
-      base: adjBase(o) }); initReasonShip(""); }
+      base: adjBase(o), seen: linesNow(o), moved: {} }); initReasonShip(""); }
     if (mode === "cost") Object.assign(of, { from: from || "sheet",
       costs: Object.fromEntries(o.lines.map(l => [l.id, { cost: l.cost ? String(l.cost.cost) : "", note: "" }])),
       expKind: "foam", expAmount: "", expNote: "", expReqId: newReqId() });
@@ -2717,8 +2726,15 @@
       else tell(snap.ctx.cid, t("pend.checkSheet"), { name, own: at, w: lan });
     },
   };
-  // Ô chưa được lưu: đang gửi, đang tải lại, đã khóa, tải lại chưa được (số trên màn là số cũ: of.stale), hoặc Sửa ghi sai mà chưa chọn dòng.
-  const oformHeld = o => of.busy || of.wait || of.locked || of.stale || !!of.over || (of.mode === "adj" && !!o && fixGone(o));
+  // Dòng đang điều chỉnh đã bị máy khác sửa trong lúc tấm mở (Codex b9bfc52 lỗi 1, 27/12/2026). Tải lại đưa số gốc mới vào of.base nên máy chủ không chặn
+  // được nữa: người dùng phải xem số mới (nút Đã xem) rồi mới ghi, không thì bớt lần hai đúng phần máy khác đã bớt. of.seen: số người dùng đã xem của từng dòng.
+  const adjLine = o => o.lines.find(l => l.id === of.lineId) || o.lines[0];
+  const adjMoved = o => of.kind === "entry_fix" ? null : of.moved[(adjLine(o) || {}).id] || null;
+  const movedHtml = x => !x ? "" : `<div data-adj-moved><p class="${x.hold ? "error" : "muted small"}" role="${x.hold ? "alert" : "status"}">${esc(t(x.hold ? "adj.moved" : "adj.movedOk", x))}</p>
+      ${x.hold ? `<button type="button" class="secondary" data-adj-seen>${t("adj.movedSeen")}</button>` : ""}</div>`;
+  // Ô chưa được lưu: đang gửi, đang tải lại, đã khóa, tải lại chưa được (số trên màn là số cũ: of.stale), Sửa ghi sai mà chưa chọn dòng, hoặc dòng đã bị
+  // máy khác sửa mà chưa xem số mới.
+  const oformHeld = o => of.busy || of.wait || of.locked || of.stale || !!of.over || (of.mode === "adj" && !!o && (fixGone(o) || !!(adjMoved(o) || {}).hold));
   function oformOrder() { const f = findOrder(of.orderId); return f ? f.o : null; }
   function oformFoot(saveKey) {
     return `${of.error ? `<p class="error small" role="alert">${esc(of.error)}</p>` : ""}
@@ -2871,11 +2887,11 @@
     }
     if (of.stale) return void ($("oform-body").innerHTML = head + (of.kind === "return" ? "" : adjReasonHtml()) + oformFoot("adj.save"));
     // Điều chỉnh
-    const line = o.lines.find(l => l.id === of.lineId) || o.lines[0];
+    const line = adjLine(o);
     const late = L.isLateAdjustment(of.kind, deliveredDateOf(o), D.today, D.returnDays);
     const pv = adjPreview(o, line);
     body = `<p class="muted small">${t("adj.deliveredOn", { date: fmtDate(deliveredDateOf(o)), n: Math.max(0, L.daysBetween(deliveredDateOf(o), D.today)) })}</p>
-      ${of.kind === "entry_fix" ? "" : `<label class="field"><span>${t("adj.line")}</span><select id="oadj-line">${o.lines.map(l => `<option value="${esc(l.id)}"${l.id === (line && line.id) ? " selected" : ""}>${esc(productOf(l.sku).name)} · ${nf.format(l.qty)} ${unitText(l.unit)} × ${money(l.price)}</option>`).join("")}</select></label>`}
+      ${of.kind === "entry_fix" ? "" : `<label class="field"><span>${t("adj.line")}</span><select id="oadj-line">${o.lines.map(l => `<option value="${esc(l.id)}"${l.id === (line && line.id) ? " selected" : ""}>${esc(productOf(l.sku).name)} · ${nf.format(l.qty)} ${unitText(l.unit)} × ${money(l.price)}${o.adjustments.some(x => x.lineId === l.id && x.status === "approved" && x.qty) ? " · " + esc(t("adj.lineNow", { now: lineGoods(o, l) })) : ""}</option>`).join("")}</select></label>`}
       <div class="field"><span>${t("adj.kind")}</span><div class="chips" role="group">${["short", "return", "wrong_item", "price_change", "entry_fix"]
         .map(k => `<button type="button" class="chip${of.kind === k ? " active" : ""}" data-okind="${k}">${t("adj.kind." + k)}</button>`).join("")}</div></div>
       <p class="muted small">${t("adj.kindHint." + of.kind)}</p>
@@ -2890,6 +2906,7 @@
         <label class="field"><span>${t("adj.amount")}</span><input id="oadj-amount" type="number" inputmode="numeric" min="0" step="1000" value="${esc(of.amount)}"></label>` : ""}
       ${of.kind === "return" ? reasonFieldsHtml() + shipFieldsHtml(true)
         : adjReasonHtml()}
+      ${movedHtml(adjMoved(o))}
       <p class="row"><span>${t("adj.preview")}</span> <b class="money" id="oadj-pv">${pv === null ? t("common.na") : money(pv)}</b></p>
       <p class="warning small" id="oadj-one"${adjOnePriceBad(o, line) ? "" : " hidden"}>${t("adj.onePrice")}</p>
       ${late ? `<p class="warning small">${t(me.role === "owner" ? "adj.lateOwner" : "adj.late", { n: D.returnDays })}</p>` : ""}
@@ -2972,6 +2989,9 @@
     else if (f) {
       const o = f.o, line = o.lines.find(l => l.id === of.lineId), r = fixRows(o).find(x => x.key === of.fixKey);
       Object.assign(of, { stale: false, error: "", xuong: null, no: of.no + 1, reqId: newReqId(), base: adjBase(o) });
+      const now = linesNow(o);
+      of.moved = Object.fromEntries(o.lines.filter(l => of.seen[l.id] !== undefined && of.seen[l.id] !== now[l.id]).map(l => [l.id, { was: of.seen[l.id], now: now[l.id], hold: true }]));
+      of.seen = Object.assign(now, of.seen);
       if (!line) Object.assign(of, { lineId: o.lines.length ? o.lines[0].id : "", qty: "", toSku: "", toPrice: "", amount: "" });
       const keep = of.fixKey === "new" || (!!r && fixSame(r) === of.fixRef);
       fixSelect(o, keep ? of.fixKey : "none");
@@ -7365,6 +7385,7 @@
       if (e.target.closest("[data-lot-reread]")) return void lotLoad(lotc.oid);
       if (pick("[data-gt-back]", () => { of.step = "fill"; })) return;
       if (e.target.closest("[data-fix-reload]")) { readOformInputs(); return void (of.wait || fixReload()); }
+      if (pick("[data-adj-seen]", () => { const o = oformOrder(), x = o && adjMoved(o); if (x) { x.hold = false; of.seen[adjLine(o).id] = x.now; } })) return;
       if (pick("[data-fix-retry]", () => { of.xuong = null; })) return;
       if (pick("[data-okind]", b => {
         of.kind = b.dataset.okind;
