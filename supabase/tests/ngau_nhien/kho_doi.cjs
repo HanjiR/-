@@ -35,7 +35,12 @@ let MA = null;
 function maApp(D) {
   if (!MA) { const s = require("fs").readFileSync(path.join(__dirname, "../../../app/js/app.js"), "utf8");
     const lay = n => { const m = s.match(new RegExp(`\\n  (?:const ${n} = [^\\n]*;\\n|function ${n}\\([^\\n]*\\}\\n|function ${n}\\([\\s\\S]*?\\n  \\}\\n)`)); if (!m) throw new Error("không thấy " + n + " trong app.js"); return m[0]; };
-    MA = new Function("L", "productOf", "me", "t", "let of = {};" + ["fixRows", "fixRowOf", "fixAsk", "fixNccState", "fixDirect", "fixNccKey", "fixNccName", "fixCon", "fixQ3", "fixSources", "fixLech", "fixGroups", "fixFroms", "fixNewRows", "fixPartOf", "entryFixRows", "fixRowsOf"].map(lay).join("") + "return { fixRows, fixSources, fixLech, fixGroups, fixFroms, entryFixRows, dat: x => { of = x; } };"); }
+    MA = new Function("L", "productOf", "me", "t", "let of = {};" + ["fixRows", "fixRowOf", "fixAsk", "fixNccState", "fixDirect", "fixNccKey", "fixNccName", "fixCon", "fixQ3", "fixSources", "fixLech", "fixParts", "fixPartOf", "fixQtyOf", "fixFroms", "fixNewRows", "entryFixRows", "fixRowsOf"].map(lay).join("") + `
+      // fixGroups: các ô khi dòng lấy từ hai nơi trở lên. dat: điền tấm như người dùng gõ (27/12/2026: app giữ số đã gõ trong of.fixVal, theo mã nơi lấy hàng).
+      const fixGroups = (o, r) => { const gs = fixSources(o, r); return gs && gs.length > 1 ? gs : null; };
+      const go = o => { const r = fixRowOf(o); of.fixVal = of.fixParts ? of.fixParts : of.fixQty === undefined ? {} : !r ? { new: of.fixQty } : fixGroups(o, r) ? {} : { [fixParts(o, r)[0].key]: of.fixQty };
+        if (of.fixQty !== undefined && fixQtyOf(o) !== String(L.qty3(of.fixQty))) throw new Error("tấm ra " + fixQtyOf(o) + ", người dùng gõ " + of.fixQty); };
+      return { fixRows, fixSources, fixLech, fixGroups, fixFroms, entryFixRows: (o, x) => { go(o); return entryFixRows(o, x); }, dat: x => { of = Object.assign({ fixVal: {} }, x); } };`); }
   return MA(LOGIC, sku => D.products.find(p => p.sku === sku) || { sku, name: sku, unit: "kg" }, { role: "owner" }, k => k);
 }
 

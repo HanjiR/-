@@ -25,7 +25,7 @@ module.exports = ({ ok, q, so, ghi, may2, cua, themSp, themNcc, themDon, ton, gi
   const so3 = async d => [await no(d), await noX(d.xs.Bay), await kho(d)];
   const het = async p => { await p.waitForFunction(() => !document.querySelector("#oform:not([hidden]) [data-fix-wait]")).catch(() => null); await p.yen(); };   // máy chậm: chờ số từng nơi về hẳn
   // Tải lại NỀN khi tấm đang mở, bao nhiêu lần cũng được: bấm "Khớp" ở hồ sơ bên dưới.
-  const nen = async p => { await p.evaluate(() => { const b = document.querySelector("#sheet-body [data-bok]"); b.disabled = false; b.click(); }); await p.yen(); await het(p); };
+  const nen = async p => { await p.evaluate(() => { const b = document.querySelector("#sheet-body [data-bok]"); b.disabled = false; b.click(); }); await p.yen(); await het(p); await p.waitForTimeout(400); await het(p); };
   const moSua = async (p, d, dong) => { await p.ho(d); await p.bam(`[data-oadj="${d.id}"]`); await p.click('[data-okind="entry_fix"]'); await p.waitForSelector("[data-fix-wait]", { state: "detached" }); if (dong !== undefined) await chonDong(p, dong); };
   const chonDong = async (p, dong) => { const v = await p.$$eval("#oadj-fixline option", (es, x) => (es.find(e => x === "new" ? e.value === "new" : e.textContent.replace(/[.,\s]/g, "").includes(x)) || {}).value, dong); await p.selectOption("#oadj-fixline", v); };
   const A = "5kg×100000", oNoi = ten => `[data-fix-parts] label:has-text("${ten}") input`;
