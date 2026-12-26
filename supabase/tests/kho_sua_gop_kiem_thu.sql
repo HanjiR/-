@@ -151,6 +151,24 @@ select t.runs('10. Thêm 1 từ kho', $$select t.gui('kho')$$); select t.chan('1
 select t.chan('10. Cùng mã, đổi thành xưởng giao: báo khác nội dung', 'HH86_REQ_ID_CONFLICT', $$select set_config('hh86.adj_req', '', true); select t.gui('xuong')$$);
 select t.chan('10. Cùng mã, bỏ trống nguồn: báo khác nội dung', 'HH86_REQ_ID_CONFLICT', $$select set_config('hh86.adj_req', '', true); select t.gui(null)$$); select t.xk('10. Chỉ ghi một lần, từ kho', 'M10-A', 15, 'tồn 4, nợ 200000');
 
+-- 9. Nút Bỏ hiện đúng lúc bỏ được: nút và hàm bỏ dùng chung một điều kiện (Codex 8, Antigravity A-3) ------------------------------------------------
+create function t.nut(s text, o integer) returns boolean language sql as $$ select (m ->> 'bo_duoc')::boolean from json_array_elements(public.hh86_kho_mo(s, 1000) -> 'bien_dong') m where m ->> 'op' = t.op(o)::text $$;
+-- Bỏ thử từng lần ghi của mọi sản phẩm rồi hoàn lại: nút nói sao thì hàm bỏ phải làm vậy.
+create function t.nut_khop() returns text language plpgsql as $$ declare s text; m json; r text := ''; loi text; n integer := 0; begin
+  for s in select sku from public.hh86_kho_ton() loop for m in select x from json_array_elements(public.hh86_kho_mo(s, 1000) -> 'bien_dong') x loop
+    begin perform public.hh86_kho_bo(gen_random_uuid(), (m ->> 'op')::uuid, 'Thử'); raise exception 'được'; exception when others then loi := sqlerrm; end; n := n + 1;
+    if (loi = 'được') <> (m ->> 'bo_duoc')::boolean then r := r || s || ' ' || (m ->> 'kind') || ': nút ' || (m ->> 'bo_duoc') || ', bỏ ' || loi || '; '; end if; end loop; end loop;
+  return case when n < 50 then 'mới thử ' || n || ' lần ghi; ' else '' end || r; end $$;
+select t.sp('M9-A', 0), t.sp('M9-B', 0);
+select public.hh86_kho_nhap_lo(t.op(1700), 'M9-A', 10, 90000, null, null, null, t.nid(16)); select t.ok('9. Lô vừa nhập: có nút Bỏ', t.nut('M9-A', 1700));
+select public.hh86_kho_tra_xuong(t.op(1701), (select id from public.stock_lots where sku = 'M9-A' limit 1), 2, 'Giả'); select t.ok('9. Lô đã trả xưởng một phần: lô không có nút, lần trả có nút', not t.nut('M9-A', 1700) and t.nut('M9-A', 1701));
+select t.chan('9. … máy chủ cũng từ chối', 'HH86_STOCK_LOT_USED', 'select t.bo(1700)'); select t.bo(1701); select t.ok('9. Bỏ lần trả rồi: lô lại có nút, lần trả hết nút', t.nut('M9-A', 1700) and not t.nut('M9-A', 1701));
+select public.hh86_kho_chuyen_loai(t.op(1702), 'M9-A', 'M9-B', 3); select t.ok('9. Lô đã chuyển loại một phần: lô không có nút, lần chuyển có nút ở cả hai loại', not t.nut('M9-A', 1700) and t.nut('M9-A', 1702) and t.nut('M9-B', 1702));
+select public.hh86_kho_tra_xuong(t.op(1705), (select l.id from public.stock_lots l where l.sku = 'M9-A' limit 1), 7, 'Giả'); select public.hh86_kho_vay(t.op(1703), 'M9-A', 5, 'Bạn giả', 90000); select t.ok('9. Vay chưa trả: có nút', t.nut('M9-A', 1703));
+select public.hh86_kho_tra_vay(t.op(1704), (select id from public.stock_lots where sku = 'M9-A' and source = 'borrow' limit 1), 2); select t.ok('9. Vay đã trả một phần: không có nút, lần trả vay có nút', not t.nut('M9-A', 1703) and t.nut('M9-A', 1704));
+select t.sp('M9-C', 0); select public.hh86_kho_nhap_lo(t.op(1710), 'M9-C', 4, 90000); select public.hh86_kho_xuat_khac(t.op(1711), 'gift', 'M9-C', 3, 'Giả'); select t.ok('9. Lô đã xuất biếu một phần: phần đó chuyển thành nợ lô được, nên vẫn bỏ được', t.nut('M9-C', 1710));
+select t.ok('9. Thử bỏ mọi lần ghi của cả bài: nút và máy chủ khớp nhau', t.nut_khop() = '', t.nut_khop());
+
 --MỤC SAU--
 -- Kết quả -----------------------------------------------------------------------------------
 select t.vai(null);
