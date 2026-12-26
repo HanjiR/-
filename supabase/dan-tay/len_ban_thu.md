@@ -10,7 +10,7 @@
 
 Mỗi bước chủ duyệt riêng.
 
-**Tệp làm gì:** thêm công nợ nhà cung cấp, kho, tự kiểm tồn kho và nợ nhà cung cấp mỗi đêm, chăm khách (đang tắt), ô màu khách, tính giá thực khi Sửa ghi sai, sửa phiếu không chiết khấu. Phần nào bản thử đã có (tự kiểm, ô màu) thì tự bỏ qua. Dữ liệu đang có giữ nguyên từng dòng. Kho chưa bật cho sản phẩm nào.
+**Tệp làm gì:** thêm công nợ nhà cung cấp, kho, tự kiểm tồn kho và nợ nhà cung cấp mỗi đêm, chăm khách (đang tắt), ô màu khách, tính giá thực khi Sửa ghi sai, sửa phiếu không chiết khấu, máy chủ so số người dùng đã thấy trước khi ghi đè (27/12/2026). Phần nào bản thử đã có (tự kiểm, ô màu) thì tự bỏ qua. Dữ liệu đang có giữ nguyên từng dòng. Kho chưa bật cho sản phẩm nào.
 
 ## Cách làm bước 2
 
@@ -18,9 +18,9 @@ Mỗi bước chủ duyệt riêng.
 2. Mở Supabase, chọn project **bản thử** (mã `dvqauolygeecxtdzzcqy`, xem trên địa chỉ trang), vào **SQL Editor**, mở một tab mới còn trống. Nên làm trên máy tính vì tệp dài.
 3. Chép **nguyên** tệp, dán vào, vai để là `postgres`, bấm **Run** một lần. Nếu Supabase hỏi lại vì có lệnh thay đổi thì đồng ý.
 4. Hiện bảng 11 dòng, dòng đầu ghi **ĐÃ LÊN ĐỦ** là xong. Dòng cuối (tồn kho, nợ nhà cung cấp) phải ghi "Đạt / Đạt"; không đạt thì tệp tự hủy. Chụp màn hình gửi trợ lý.
-5. Sau đó mới đưa app mới lên (duyệt riêng). Trong lúc chờ, theo mã thì app cũ vẫn dùng được (chưa thử riêng trường hợp này).
+5. Sau đó mới đưa app mới lên (duyệt riêng). Trong lúc chờ, app cũ vẫn ghi được: các lệnh ghi của app cũ (`9cd7d82`) đã thử trên máy chủ mới bằng số giả (`supabase/tests/so_goc_kiem_thu.sql` mục 1).
 
-**Đọc bảng:** dòng Migration phải ghi "Thêm 14", có sẵn `20261223100000_tu_kiem` và `20261224100000_mau_khach_tiem_nang` (bản thử đã có ô màu từ 24/12/2026). Khác vậy thì chụp gửi trợ lý. sáu dòng tổng nợ, số đơn, tiền đơn, số lần thu, tiền thu, số khách phải ghi "Bằng nhau". Dòng Tự kiểm ở bản thử ghi "Không kiểm được" là đúng dự kiến, vì nhật ký từng bị xóa.
+**Đọc bảng:** dòng Migration phải ghi "Thêm 17", có sẵn `20261223100000_tu_kiem` và `20261224100000_mau_khach_tiem_nang` (bản thử đã có ô màu từ 24/12/2026). Khác vậy thì chụp gửi trợ lý. sáu dòng tổng nợ, số đơn, tiền đơn, số lần thu, tiền thu, số khách phải ghi "Bằng nhau". Dòng Tự kiểm ở bản thử ghi "Không kiểm được" là đúng dự kiến, vì nhật ký từng bị xóa.
 
 **Hiện chữ đỏ:** tệp đã tự dừng và không đổi gì. Chụp dòng chữ đỏ gửi trợ lý. Riêng `HH86_LEN_DANG_BAN`: đang có người dùng app, chờ một phút rồi bấm Run lại. Báo "query too large" cũng là chưa chạy gì.
 

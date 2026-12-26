@@ -268,6 +268,33 @@ ok "TC.01 Chủ đang duyệt A (giữ giao dịch), kế toán từ chối B c�
 ok "TC.02 A đã duyệt, B đã từ chối" "$(q "select (select status from public.order_adjustments where id = '40000000-0000-0000-0000-0000000000a2') = 'approved'
    and (select status from public.order_adjustments where id = '40000000-0000-0000-0000-0000000000b2') = 'rejected'")" "$(q "select string_agg(status::text, ',' order by id) from public.order_adjustments where id in ('40000000-0000-0000-0000-0000000000a2','40000000-0000-0000-0000-0000000000b2')")"
 
+# ---- Số gốc và mã lần ghi (chủ DUYỆT 27/12/2026): hai máy cùng thấy một số rồi cùng lưu -------------------------
+# Đơn 9f chưa giao, 1 kg × 100.000. GOC: số cả hai máy đã thấy.
+OF=20000000-0000-0000-0000-00000000009f; LF=30000000-0000-0000-0000-00000000009f
+GOC="{\"tong\":100000,\"dong\":[{\"id\":\"$LF\",\"sku\":\"T-CM-1\",\"qty\":\"1.000\",\"goods\":100000}]}"
+don_moi() { dung; q "insert into public.orders (id, customer_id, status, delivery_on) values ('$OF', '$C1', 'confirmed', private.vn_today()); insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values ('$LF', '$OF', 'T-CM-1', 1, 100000, 'manual');" >/dev/null; }
+don_moi
+song_song $O "update public.order_lines set qty_ordered = 7, so_goc = '$GOC' where id = '$LF';" $A "update public.order_lines set unit_price = 110000, so_goc = '$GOC' where id = '$LF';" 2
+ok "SG.01 Hai máy cùng sửa một dòng: máy sau bị từ chối, giữ 7 kg × 100.000" "$(grep -q HH86_DU_LIEU_DA_DOI /tmp/dt2.out && q "select qty_ordered = 7 and unit_price = 100000 from public.order_lines where id = '$LF'" || echo f)" "$(head -3 /tmp/dt2.out)"
+don_moi
+song_song $O "update public.order_lines set qty_ordered = 7, so_goc = '$GOC' where id = '$LF';" $A "update public.orders set status = 'delivered', so_goc = '$GOC' where id = '$OF';" 2
+ok "SG.02 Đang sửa số lượng thì máy kia bấm Đã giao theo số cũ: từ chối, đơn chưa giao" "$(grep -q HH86_DU_LIEU_DA_DOI /tmp/dt2.out && q "select status = 'confirmed' from public.orders where id = '$OF'" || echo f)" "$(head -3 /tmp/dt2.out)"
+don_moi
+song_song $O "update public.order_lines set qty_ordered = 7 where id = '$LF';" $A "update public.orders set status = 'delivered', so_goc = '$GOC' where id = '$OF';" 2
+ok "SG.03 Như trên, máy đang sửa là app cũ (không gửi số gốc): vẫn không giao theo số cũ, không khóa chết" "$(grep -q HH86_DU_LIEU_DA_DOI /tmp/dt2.out && ! grep -q ERROR /tmp/dt1.out && q "select status = 'confirmed' from public.orders where id = '$OF'" || echo f)" "$(hk)"
+don_moi
+T="insert into public.order_lines (order_id, sku, qty_ordered, unit_price, price_source, so_goc) values ('$OF', 'T-CM-1', 2, 100000, 'manual', '$GOC');"
+song_song $O "$T" $O "$T" 2
+ok "SG.04 Thêm cùng một dòng hai lần cùng lúc: chỉ một dòng được thêm" "$(grep -q HH86_DU_LIEU_DA_DOI /tmp/dt2.out && q "select count(*) = 2 from public.order_lines where order_id = '$OF'" || echo f)" "$(head -3 /tmp/dt2.out)"
+don_moi
+q "update public.orders set status = 'cancelled', cancel_reason = 'Giả', cancel_reason_code = 'other', cancel_kind = 'failed_delivery' where id = '$OF'" >/dev/null
+T="insert into public.return_shippings (order_id, payer_case, amount, method, req_id) values ('$OF', 'shop_absorbed', 20000, 'cash', '40000000-0000-0000-0000-00000000009f');"
+song_song $O "$T" $O "$T" 2
+ok "SG.05 Cùng một lần ghi cước gửi hai lần cùng lúc: một dòng, lần sau báo đã ghi" "$(grep -q HH86_REQ_ID_DONE /tmp/dt2.out && q "select count(*) = 1 from public.return_shippings where order_id = '$OF'" || echo f)" "$(head -3 /tmp/dt2.out)"
+T() { echo "insert into public.returned_goods (order_id, order_line_id, qty, condition, req_id) values ('$OF', '$LF', 0.5, 'resell', '40000000-0000-0000-0000-0000000000$1');"; }
+song_song $O "$(T 97)" $O "$(T 98)" 2
+ok "SG.06 Hai máy cùng ghi một lần hàng về: máy sau được hỏi lại, một dòng" "$(grep -q HH86_NGHI_TRUNG /tmp/dt2.out && q "select count(*) = 1 from public.returned_goods where order_id = '$OF'" || echo f)" "$(head -3 /tmp/dt2.out)"
+
 echo "Thao tác đồng thời: $pass đạt, $fail không đạt"
 sudo -u postgres dropdb --if-exists $DB 2>/dev/null
 [ $fail -eq 0 ]

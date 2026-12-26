@@ -2806,3 +2806,20 @@ Câu chữ ở `app/messages/vi.js` 1157–1166. Không đổi công thức ti�
 **Hồi quy ở `f484b34`:** màn NCC 483/483, `kho_sua_gop_kiem_thu.sql` 145/145. Đủ bộ và chuỗi ngẫu nhiên **chưa chạy** ở mã này: chủ duyệt đợt 27 mục tiếp theo và dặn chỉ chạy đủ một lần ở mã cuối của đợt đó.
 - **Chưa chạy:** các bộ SQL khác, PostgreSQL 17, ba bài nối PostgREST (máy chủ và migration không đổi). Chưa thử trên bản thử, bản chính, điện thoại thật, dữ liệu thật.
 - **Để sau, chưa sửa (chủ dặn):** `hh86Changed` mở dòng đầu; gửi lại cùng `req_id` đổi nguồn; dòng gộp có hàng hỏng.
+
+### 27/12/2026, Sửa 27 lỗi "đè số máy khác" và ghi trùng, mục A1–C6 (chủ DUYỆT trong ứng dụng 00:33; điểm quay lại: app `f484b34`, nhánh `ebf0bc0`; **chỉ trên nhánh, số giả, chưa áp lên đâu**)
+
+- **Gốc chung:** tấm đang mở lặng lẽ lấy số mới của máy khác làm số gốc, nên lưu là đè mà không ai biết. Nay số gốc gửi lên là số NGƯỜI DÙNG ĐÃ THẤY, máy chủ so dưới khóa đơn rồi mới ghi; khác thì từ chối, không ghi gì.
+- **Chủ duyệt thêm:** migration mới và đổi hàm máy chủ; hàng khách trả bị ghi trùng thì hỏi lại trước khi cộng kho, xác nhận thì vẫn ghi. Không đổi công thức, phân quyền, quy tắc đã duyệt. App cũ `9cd7d82` phải vẫn ghi được.
+
+**Máy chủ (3 migration mới):**
+
+| Migration | Việc |
+|---|---|
+| `20261227100000_so_goc` | Cột `so_goc` (luôn trống sau khi ghi) ở đơn, dòng đơn, giá vốn dòng, hủy giao, đối chiếu nợ; chốt so và từ chối `HH86_DU_LIEU_DA_DOI`. Hàm trả hàng và hủy giao thêm tham số số gốc, mặc định trống. Khép luôn việc còn lại ở Trả hàng ghi ngày 26/12 |
+| `20261227200000_ma_lan_ghi_cuoc_hang_ve` | Mã lần ghi cho Cước gửi/hoàn và Hàng hoàn về; hàng về giống hệt trong 30 phút thì `HH86_NGHI_TRUNG`, xác nhận thì ghi |
+| `20261227300000_kho_ncc_so_goc` | Đổi giá lô, giá hàng giao nhầm so với giá đã thấy; giao thẳng từ chối `HH86_STOCK_SOURCE` khi có dòng theo dõi kho mà không nói lấy ở đâu |
+
+- Không gửi số gốc thì máy chủ xử lý như trước (app cũ). Bài thử `so_goc_kiem_thu.sql` mục 1 chạy đúng các lệnh ghi của app cũ.
+- Sao lưu, khôi phục, tự kiểm mỗi đêm: không thêm bảng, cột mới tự vào bản sao lưu; **không phải đổi `Code.gs`** vì đợt này.
+- Tệp dán cho bản thử dựng lại: dòng Migration nay ghi **"Thêm 17"** (trước là 14).

@@ -11,6 +11,6 @@ alter default privileges in schema public grant all on tables to service_role;
 -- Chỉ cho bài thử (26/12/2026): đơn, số còn vay như app đang hiện, để gọi hh86_kho_giao_thang (p_seen) và hh86_kho_chuyen_mua (p_con) như app gọi.
 create schema thu;
 create function thu.thay(p_order uuid) returns jsonb language plpgsql security definer as $$ begin return (select jsonb_build_object('total', o.grand_total, 'lines',
-  (select jsonb_agg(jsonb_build_object('line_id', l.id, 'sku', l.sku, 'qty', l.qty_ordered, 'price', l.unit_price) order by l.id) from public.order_lines l where l.order_id = o.id and l.removed_at is null)) from public.orders o where o.id = p_order); end $$;
+  (select jsonb_agg(jsonb_build_object('line_id', l.id, 'sku', l.sku, 'qty', l.qty_ordered, 'price', l.unit_price, 'kho', exists (select 1 from public.stock_products s where s.sku = l.sku)) order by l.id) from public.order_lines l where l.order_id = o.id and l.removed_at is null)) from public.orders o where o.id = p_order); end $$;
 create function thu.con(p_lot uuid) returns numeric language plpgsql security definer as $$ begin return private.stock_borrow_left(p_lot); end $$;
 grant usage on schema thu to public;
