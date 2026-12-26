@@ -235,13 +235,15 @@ async function run(browser, role) {
     ? !!b && JSON.stringify(b.p_ship) === JSON.stringify({ payer_case: "shop_absorbed", amount: 30000, method: "cash" }) : !!b && b.p_ship === null, b && b.p_ship);
   ok(`[${role}] trả hàng xong: form đóng, báo đã ghi`, !(await has("#oform:not([hidden])")) && !!(await txt("#sheet-body .notice")), await txt("#sheet-body .notice"));
 
+  // Dòng này đã có lần trả ở trên (27/12/2026): app hỏi có phải lần trả KHÁC, chọn "Vẫn ghi" mới gửi.
+  let daHoi = 0; const luuLanKhac = async () => { const n = rpcs.filter(r => r.fn === "hh86_ghi_tra_hang").length; await pg.click("#oform-save"); await pg.waitForSelector("#dup-ask", { timeout: 5000 }); if (/đã trả 10 kg/.test(await txt("#dup-ask")) && rpcs.filter(r => r.fn === "hh86_ghi_tra_hang").length === n) daHoi++; await pg.click("#dup-ask [data-dup-yes]"); };
   // Codex mục 6: máy chủ báo cùng mã nhưng khác nội dung -> báo rõ bằng lời, form còn mở, không ghi thẳng bảng.
   await pg.click('[data-oadj="o5"]'); await pg.waitForSelector("#oform:not([hidden])");
   await pg.click('[data-okind="return"]'); await pg.waitForTimeout(100);
   await pg.fill("#oadj-qty", "1"); await pg.selectOption("#of-code", "defective"); await pg.waitForTimeout(100);
   if (owner) { await pg.selectOption("#of-shipcase", "customer_paid"); await pg.waitForTimeout(100); }
   conflictNext = "hh86_ghi_tra_hang";
-  await pg.click("#oform-save"); await pg.waitForTimeout(700);
+  await luuLanKhac(); await pg.waitForTimeout(700);
   const ce = await txt("#oform-body .error");
   ok(`[${role}] trùng mã khác nội dung: báo bằng lời, form còn mở`, !!ce && ce.includes("nội dung khác") && !ce.includes("HH86_") && await has("#oform:not([hidden])"), ce);
   await look("Báo trùng mã");
@@ -258,7 +260,7 @@ async function run(browser, role) {
     await pg.fill("#oadj-qty", qv); await pg.selectOption("#of-code", "defective"); await pg.waitForTimeout(100);
     if (owner) { await pg.selectOption("#of-shipcase", "customer_paid"); await pg.waitForTimeout(100); }
     conflictNext = "hh86_ghi_tra_hang";   // máy chủ giả không ghi lần này (giữ số còn lại của dòng cho các ca sau), chỉ xem số gửi đi
-    await pg.click("#oform-save"); await pg.waitForTimeout(700);
+    await luuLanKhac(); await pg.waitForTimeout(700);
     conflictNext = null;
     const q = rpcs.filter(r => r.fn === "hh86_ghi_tra_hang").slice(n0);
     ok(`[${role}] trả "${qv}" kg: gửi p_qty = 0.501 (3 chữ số, nửa lên như máy chủ)`, q.length === 1 && q[0].body.p_qty === 0.501, [q.map(x => x.body.p_qty), await txt("#oform-body .error")]);
@@ -273,7 +275,7 @@ async function run(browser, role) {
   await pg.fill("#oadj-qty", "1"); await pg.selectOption("#of-code", "defective"); await pg.waitForTimeout(100);
   if (owner) { await pg.selectOption("#of-shipcase", "customer_paid"); await pg.waitForTimeout(100); }
   dropNext = "hh86_ghi_tra_hang";
-  await pg.click("#oform-save"); await pg.waitForTimeout(1500);
+  await luuLanKhac(); await pg.waitForTimeout(1500);
   if (owner) {   // Codex 0785853..27d793e lỗi 10: bản chụp cước "Khách tự trả nhà xe" hiện câu tiếng Việt, không hiện tên khóa.
     const pv = (await txt("#oform .pend-view")) || "";
     ok(`[${role}] bản chụp chưa rõ: cước "Khách tự trả nhà xe" bằng lời, không lộ tên khóa`, /Khách tự trả nhà xe/.test(pv) && !/pay\.method|undefined|NaN|\{/.test(pv), pv);
@@ -290,8 +292,9 @@ async function run(browser, role) {
   await pg.fill("#oadj-qty", "1"); await pg.selectOption("#of-code", "defective"); await pg.waitForTimeout(100);
   if (owner) { await pg.selectOption("#of-shipcase", "customer_paid"); await pg.waitForTimeout(100); }
   arrayNext = "hh86_ghi_tra_hang";
-  await pg.click("#oform-save"); await pg.waitForTimeout(1500);
+  await luuLanKhac(); await pg.waitForTimeout(1500);
   ok(`[${role}] trả về mảng ở chỗ cần một đối tượng: chưa rõ (ô còn mở, có Gửi lại y nguyên)`, await has("#oform:not([hidden]) [data-pend-resend]"), await txt("#oform-body .error"));
+  ok(`[${role}] mỗi lần trả sau đều hỏi trước, chưa trả lời thì chưa gửi`, daHoi === 6, daHoi);
   arrayNext = null;
   await resend();
   if (await has("#oform:not([hidden])")) await pg.evaluate(() => { document.getElementById("oform").hidden = true; });

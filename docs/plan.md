@@ -2858,3 +2858,36 @@ Câu chữ ở `app/messages/vi.js` 1157–1166. Không đổi công thức ti�
 - **Kết quả một lần ở mã cuối `4af638a`:** 106 bộ thử đạt hết, 11.301 mục đạt, 0 trượt, thêm 35 tệp thử SQL không lỗi. Gồm app, máy chủ trên PostgreSQL 16 và 17, Kho 258/258, NCC 485/485, Hai máy 290/290. Ngẫu nhiên có kho: 1.008 chuỗi, 13.482 bước, 0 sai.
 - **Chưa chạy:** 3 bộ qua PostgREST (máy chạy thử không có chương trình này). Bài hai máy chạy câu SQL do `scripts/rest_that.cjs` dịch, không phải PostgREST thật, nên khi lên bản thử phải bấm tay một lượt Sửa đơn, Giá vốn, Đã giao, Khớp.
 - **Thứ tự khi lên thật (mỗi bước xin duyệt riêng):** 17 migration trước, app sau. App mới trên máy chủ cũ sẽ không ghi được vì thiếu cột số gốc.
+
+### 27/12/2026, Điều chỉnh đơn khi máy khác vừa ghi: F01–F05 và "đã trả lúc 8:30" (điểm quay lại `41cbcfa`; **chỉ app, trên nhánh, số giả, chưa áp lên đâu**)
+
+**Chủ yêu cầu 27/12 01:03:** đã trả lúc 8:30, tới 8:32 màn chưa tải lại vẫn hiện chưa trả; bấm trả thì app phải báo đã trả lúc 8:30 rồi, không ghi thêm. F01–F05 là 5 lỗi Codex tìm thấy ở `14db74e..f484b34`.
+
+**Sửa gốc:** bốn cách vá riêng của Sửa ghi sai bỏ hết, tấm Điều chỉnh dùng chung cách "số gốc" với các tấm khác.
+
+- Bản chụp **cả đơn** là số người dùng đã xem: mọi dòng (kg, giá, tiền), mọi điều chỉnh, lần giao, hàng hoàn về, nơi lấy hàng. Chỉ thay khi mở tấm hoặc bấm **Đã xem số mới**; tải lại không thay.
+- Đơn khác bản chụp ở bất kỳ chỗ nào thì khóa Lưu, nêu máy khác vừa ghi gì, lúc mấy giờ. Đổi dòng, loại, sản phẩm, giá không làm mất khóa.
+- Ngay trước khi gửi, app đọc lại các điều chỉnh của đơn (thêm nơi lấy hàng khi Sửa ghi sai). Khác thì không gửi; đọc không được thì không gửi, báo chưa kiểm được. Một hàm dùng chung cho nút, Enter, bấm đúp.
+- Ô đã gõ hoặc xóa trống không bao giờ bị điền số khác. Số gõ gắn với từng nơi lấy hàng; nơi đó mất thì bỏ số và nói rõ, không chuyển sang nơi khác.
+- Số gốc gửi máy chủ lấy từ chính bản chụp đó. Không đổi công thức tiền, không đổi máy chủ.
+
+| Mục | Mã cũ `f484b34` | Nay |
+|---|---|---|
+| F01 | "Thêm sản phẩm quên ghi" ghi trùng 6 kg | Phải xem lần ghi của máy kia, 0 lệnh; nợ khách 1.400.300, kho xuất 6 |
+| F02 | Xưởng đổi sang kho cùng kg: app gửi luôn từ kho | Khóa, bỏ số đã gõ cho xưởng, báo rõ; cả khi chưa tải lại lần nào |
+| F03 | Phần kho mất thì ô 6 tự thành 5, ô trống tự có số | Giữ 6, trống vẫn trống, 6,125 giữ nguyên; nợ khách 815.100, nợ xưởng 560.000 |
+| F04 | Đổi giá 500.000 còn 450.000, không hỏi | Phải xem; +1 kg ghi 90.000 và thu thêm 4.050 |
+| F05 | Trả hàng không gửi số gốc | Gửi số đã xem; máy chủ từ chối thì cả lần trả lẫn cước không ghi |
+| Trả lúc 8:30 | 8:32 bấm trả là ghi thêm lần nữa | "Hàng này đã trả rồi: 2 kg lúc 08:30, đã duyệt. Còn 3 kg." Lần bấm chưa ghi, khóa Lưu |
+| Trả lần khác | Không hỏi | Hiện sẵn các lần trả trước (duyệt, chờ duyệt; không tính lần bị từ chối); bấm Lưu hỏi một lần, chọn Không ghi thì 0 lệnh. Không giới hạn 30 phút |
+| Duyệt trả hàng (Hôm nay) | Đã có lần trả khác vẫn duyệt luôn | Kiểm với máy chủ trước; đã xử lý hoặc đơn vừa đổi thì không duyệt; có lần trả khác thì hỏi |
+
+**Bài thử cũ phải đổi vì ngược cách làm mới** (đều là "đơn đổi mà không hỏi", nay phải bấm Đã xem số mới), ở `thu_trinh_duyet_ncc`:
+
+- "B đổi, đang Giao thiếu A: không chặn"; "đổi dòng, đổi loại qua lại: A tự do" (4 loại); "nhập A 6 kg × 110.000: không bắt xem lại"; "Thêm sản phẩm quên ghi: giữ đủ"; "Hai xưởng: không bắt xem lại"; "Kho lẫn xưởng".
+- Tải lại xong rồi lưu luôn: "B trả hết", "B đổi giá", "B chỉ đổi số", 6 ca tải lại hỏng rồi được, 7 ca gõ trong lúc chờ (lý do, dòng, loại, bấm hai lần, phản hồi ngược), "giao lại y như cũ", "nơi lấy hàng đổi", "tải hỏng rồi được, giữ ô". Số ghi ra, nợ khách, nợ xưởng trong các ca này giữ nguyên như cũ.
+- `thu_trinh_duyet_ma_lan_ghi`, ca "Sửa ghi sai trên số cũ": người khác nay chen đúng lúc giữa lần kiểm cuối và lệnh ghi, vì chen sớm hơn thì app đã tự dừng.
+
+**Còn hở, rất hẹp:** nơi lấy hàng của một dòng đổi (kg và tiền không đổi) đúng trong khoảnh khắc giữa lần kiểm cuối của app và lệnh ghi thì máy chủ chưa thấy, vì số gốc máy chủ so chỉ có kg và tiền. **Hỏi chủ:** có cho máy chủ so thêm nơi lấy hàng không (đụng bảng và hàm máy chủ)? Mọi trường hợp kg hoặc tiền đổi thì máy chủ đã chặn.
+
+**Việc để làm sau:** 4 máy dồn lệnh liên tục vào cùng một đơn thì khoảng 5 trên 3.681 lần bị cơ sở dữ liệu từ chối vì khóa chéo (deadlock); lần đó không ghi gì, số vẫn khớp, bấm lại là được. Chưa sửa.
