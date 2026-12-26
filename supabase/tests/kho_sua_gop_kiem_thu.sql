@@ -144,6 +144,13 @@ select t.xk('5. Nợ xưởng tăng đúng 2', 'M5-A', 14, 'tồn 0, nợ 140000
 select t.runs('5. Vừa đổi giá vừa giảm, không nói nguồn: như cũ', $$insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values (t.l(401), 'entry_fix', 'M5-A', 470000, -7, 'Giả', 'approved'), (t.l(401), 'entry_fix', 'M5-A', 460000, 6, 'Giả', 'approved')$$);
 select t.xk('5. Nợ xưởng giảm đúng 1', 'M5-A', 14, 'tồn 0, nợ 1200000');
 
+-- 10. Gửi lại cùng mã mà đổi nguồn: là nội dung khác (Antigravity A-4) ------------------------------------------------------------------------------
+select t.sp('M10-A', 5); select t.don(41, '{M10-A}', '{1}'); select t.gt(141, 41, 15, '{1}', 200000);
+create function t.gui(ng text, q numeric default 1) returns void language sql as $$ insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status, nguon, req_id, base_qty, base_goods) values (t.l(411), 'entry_fix', 'M10-A', 500000, q, 'Giả', 'approved', ng, t.op(1600), 1, 500000) $$;
+select t.runs('10. Thêm 1 từ kho', $$select t.gui('kho')$$); select t.chan('10. Gửi lại y hệt: báo đã ghi', 'HH86_REQ_ID_DONE', $$select set_config('hh86.adj_req', '', true); select t.gui('kho')$$);
+select t.chan('10. Cùng mã, đổi thành xưởng giao: báo khác nội dung', 'HH86_REQ_ID_CONFLICT', $$select set_config('hh86.adj_req', '', true); select t.gui('xuong')$$);
+select t.chan('10. Cùng mã, bỏ trống nguồn: báo khác nội dung', 'HH86_REQ_ID_CONFLICT', $$select set_config('hh86.adj_req', '', true); select t.gui(null)$$); select t.xk('10. Chỉ ghi một lần, từ kho', 'M10-A', 15, 'tồn 4, nợ 200000');
+
 --MỤC SAU--
 -- Kết quả -----------------------------------------------------------------------------------
 select t.vai(null);

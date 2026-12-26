@@ -419,6 +419,49 @@ language plpgsql set search_path = '' as $$
 begin
   raise exception 'HH86_FIELD_NOT_ALLOWED';
 end $$;
+-- Gửi lại cùng mã mà đổi nguồn là nội dung khác: báo HH86_REQ_ID_CONFLICT, không báo đã ghi (Antigravity soát b0efd1b mục A-4, 26/12/2026).
+-- Chép nguyên hàm của 20261220200000, chỉ thêm dòng so nguon.
+create or replace function private.adjustments_base_check() returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  oid   uuid;
+  hit   boolean := false;
+  cur_q numeric;
+  cur_g bigint;
+begin
+  if new.req_id is null or new.kind not in ('entry_fix', 'short', 'wrong_item', 'price_change') then return new; end if;
+  if not (private.has_role('owner', 'accountant') or (private.has_role('sales') and private.can_see_line(new.order_line_id))) then
+    raise exception 'new row violates row-level security policy for table "order_adjustments"' using errcode = '42501';
+  end if;
+  perform pg_advisory_xact_lock(hashtext('hh86_req_id'), hashtext(new.req_id::text));
+  -- Bản ghi đầu của một lần gửi đánh dấu mã trong giao dịch; các bản ghi sau của cùng lần gửi không bị coi là "đã có".
+  if coalesce(current_setting('hh86.adj_req', true), '') <> new.req_id::text then
+    if exists (select 1 from public.order_adjustments x where x.req_id = new.req_id) then
+      select true into hit from public.order_adjustments x
+       where x.req_id = new.req_id and x.order_line_id = new.order_line_id and x.kind = new.kind and x.qty_change = new.qty_change
+         and (new.sku is null or x.sku = new.sku) and (new.unit_price is null or x.unit_price = new.unit_price)
+         and (new.goods_change is null or x.goods_change = new.goods_change) and private.same_text(x.reason, new.reason)
+         and x.nguon is not distinct from new.nguon
+       limit 1;
+      if coalesce(hit, false) then raise exception 'HH86_REQ_ID_DONE'; end if;
+      raise exception 'HH86_REQ_ID_CONFLICT';
+    end if;
+    perform set_config('hh86.adj_req', new.req_id::text, true);
+  end if;
+  if new.base_qty is null or new.base_goods is null then raise exception 'HH86_BAD_INPUT'; end if;
+  select l.order_id into oid from public.order_lines l where l.id = new.order_line_id;
+  if oid is null then raise exception 'HH86_BAD_INPUT'; end if;
+  perform private.lock_order_lines(oid);
+  select l.qty_ordered + coalesce(a.q, 0), l.line_amount + coalesce(a.g, 0) into cur_q, cur_g
+    from public.order_lines l
+    left join lateral (select sum(x.qty_change) as q, sum(x.goods_change) as g from public.order_adjustments x
+                        where x.order_line_id = l.id and x.status in ('approved', 'pending')
+                          and x.req_id is distinct from new.req_id) a on true
+   where l.id = new.order_line_id;
+  if cur_q <> new.base_qty or cur_g <> new.base_goods then
+    raise exception 'HH86_DU_LIEU_DA_DOI';
+  end if;
+  return new;
+end $$;
 create trigger a0_stock_source_keep before update on public.order_adjustments
   for each row when (new.nguon is distinct from old.nguon) execute function private.stock_source_keep();
 
