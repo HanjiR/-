@@ -1917,17 +1917,20 @@
   async function deliverFromToday(cid, oid) {
     const c = findCustomer(cid), o = c && c.orders.find(x => x.id === oid);
     if (!o || todayDelivering.has(oid)) return;
-    if (todayState.confirmDeliver !== oid) { todayState.confirmDeliver = oid; renderDeliveries(); return; }
-    todayState.confirmDeliver = null; todayDelivering.add(oid); renderDeliveries();
+    if (todayState.confirmDeliver !== oid) { todayState.confirmDeliver = oid; todayState.giaoGoc = gocOf(o, GIAO_GOC); renderDeliveries(); return; }
+    const goc = todayState.giaoGoc, moved = deliverMoved(goc, o);
+    todayState.confirmDeliver = null;
+    if (moved) { tellToday(cid, moved); return void renderDeliveries(); }
+    todayDelivering.add(oid); renderDeliveries();
     const w = sent("don:" + oid, t("late.what.deliver", { no: o.no }));
     try {
-      await mustW(sb.from("orders").update({ status: "delivered" }).eq("id", oid).select("id").single());
+      await mustW(sb.from("orders").update({ status: "delivered", so_goc: goc.raw }).eq("id", oid).select("id").single());
       await reloadAll();
       if (!D) return;
       if (ended(w, "ok")) tellToday(cid, deliveredText(oid, o), { w, late: deliveredLate(oid, o) });
     } catch (er) {
       if (er instanceof StaleSession) return;
-      const st = writeStatusOf(er), msg = failText("history.deliverFailed", er), late = t("late.ofOrder", { no: o.no, msg });
+      const st = writeStatusOf(er), msg = gocRefused(er) ? await deliverRefused(goc, o) : failText("history.deliverFailed", er), late = t("late.ofOrder", { no: o.no, msg });
       if (!ended(w, st)) return;
       tellToday(cid, st === "unknown" ? late : msg, { w, late });
       if (st === "unknown") await unsureReload(cid, late, c.name, w, er);
@@ -2579,19 +2582,30 @@
     return "";
   }
   const directDone = (oid, o, neg) => deliveredText(oid, o) + " " + t("gt.done") + (neg ? " " + t("kho.savedNeg") : "");
+  // Bấm "Đã giao" lần đầu thì nhớ đơn đang hiện (giaoGoc). Lần xác nhận mà đơn đã khác thì không gửi: báo cũ → mới, phải bấm lại từ đầu (27/12/2026, B7).
+  function deliverMoved(goc, o) { const rows = gocDiff(goc, gocOf(o, GIAO_GOC)); return rows.length ? t("goc.deliver", { no: o.no, list: gocText(rows) }) : ""; }
+  // Máy chủ từ chối vì đơn vừa đổi: chưa ghi gì. Tải số mới rồi nói rõ đổi gì.
+  async function deliverRefused(goc, o) {
+    const chua = t("history.deliverFailed", { reason: t("error.HH86_DU_LIEU_DA_DOI") }), fresh = await reloadAll({ text: chua }), f = fresh && findOrder(o.id);
+    return (f && deliverMoved(goc, f.o)) || chua;
+  }
   async function markDelivered(c, o) {
+    const goc = sheetState.giaoGoc;
     sheetState.confirmDeliver = null;
+    if (deliverMoved(goc, o)) { setNotice(deliverMoved(goc, o)); renderSheet(); return; }
     delivering.add(c.id); refreshSheet();
     const w = sent("don:" + o.id, t("late.what.deliver", { no: o.no }));
     let msg, late, status = "ok";
     try {
-      await mustW(sb.from("orders").update({ status: "delivered" }).eq("id", o.id).select("id").single());
+      await mustW(sb.from("orders").update({ status: "delivered", so_goc: goc.raw }).eq("id", o.id).select("id").single());
       await reloadAll();
       if (!D) return;
       msg = deliveredText(o.id, o); late = deliveredLate(o.id, o);
     } catch (er) {
       if (er instanceof StaleSession) return;
-      status = writeStatusOf(er); msg = failText("history.deliverFailed", er); late = t("late.ofOrder", { no: o.no, msg });
+      status = writeStatusOf(er); msg = failText("history.deliverFailed", er);
+      if (gocRefused(er)) msg = await deliverRefused(goc, o);
+      late = t("late.ofOrder", { no: o.no, msg });
       if (status === "unknown") {   // nút giao còn khóa tới khi tải lại xong
         if (ended(w, status)) tell(c.id, late, { name: c.name, w });
         await unsureReload(c.id, late, c.name, w, er);
@@ -4126,7 +4140,7 @@
   const canRecon = () => !!me && (me.role === "owner" || me.role === "accountant");
   // Codex 785524d..0ce183f lỗi 5: mỗi khách một phần riêng (mở ô "Lệch", ghi chú đang gõ, đang gửi, lời báo lỗi), nên sang khách khác hoặc
   // ghi không được thì ghi chú vẫn còn. Bỏ khi ghi xong, khi bấm Quay lại, khi rời phiên. Chỉ ở trong bộ nhớ.
-  const balDraft = new Map();   // mã khách -> { bad, note, busy, error }
+  const balDraft = new Map();   // mã khách -> { bad, note, busy, error, no: số nợ người dùng đã thấy }
   function checkText(x) {
     if (!x) return t("bcheck.never");
     return t(x.result === "ok" ? "bcheck.okAt" : "bcheck.badAt", { date: fmtDate(vnParts(x.created_at).date), who: whoName(x.created_by),
@@ -4134,13 +4148,14 @@
   }
   function balanceCheckBlock(c) {
     if (!canCheckBalance()) return "";
-    const last = D.lastCheck[c.id], x = balDraft.get(c.id) || {}, open = x.bad, dis = x.busy ? " disabled" : "";
+    const last = D.lastCheck[c.id], x = balDraft.get(c.id) || {}, open = x.bad, dis = x.busy ? " disabled" : "", moved = open && !x.busy && x.no !== c.debt;
     return `<div class="bcheck ${last && last.result === "mismatch" ? "bad" : ""}" data-bcust="${esc(c.id)}">
       <div class="small"><b>${t("bcheck.title")}:</b> ${esc(checkText(last))}</div>
       <p class="muted small">${t("bcheck.hint", { amount: money(c.debt) })}</p>
       ${x.error ? `<p class="error small" role="alert">${esc(x.error)}</p>` : ""}
       ${open ? `<label class="field"><span>${t("bcheck.badPrompt")}</span><input class="bcheck-note" type="text" maxlength="1000" autocomplete="off" value="${esc(x.note)}"${x.busy ? " readonly" : ""}></label>
-        <div class="task-actions"><button type="button" class="primary" data-bsave${dis}>${t("bcheck.badSave")}</button>
+        ${moved ? `<div data-bcheck-moved role="alert"><p class="error small">${t("bcheck.moved", { was: money(x.no), now: money(c.debt) })}</p><button type="button" class="secondary" data-bseen>${t("adj.movedSeen")}</button></div>` : ""}
+        <div class="task-actions"><button type="button" class="primary" data-bsave${dis || (moved ? " disabled" : "")}>${t("bcheck.badSave")}</button>
         <button type="button" class="secondary" data-bcancel${dis}>${t("pay.cancel")}</button></div>`
       : `<div class="task-actions"><button type="button" class="secondary" data-bok${dis}>${t("bcheck.ok")}</button>
         <button type="button" class="secondary" data-bbad${dis}>${t("bcheck.bad")}</button></div>`}</div>`;
@@ -4150,18 +4165,28 @@
     const x = balDraft.get(cid); balDraft.delete(cid);
     if (x && x.unk) tellLate(cid, t("bcheck.title") + ". " + x.error, nameOf(cid), x.unk);
   }
-  async function saveBalanceCheck(cid, result, note) {
+  // no: số nợ đang hiện lúc bấm (27/12/2026, B6). Máy chủ so với số nợ thật rồi mới ghi; nợ vừa đổi thì từ chối, app báo cũ → mới.
+  async function saveBalanceCheck(cid, result, note, no) {
     dropCheck(cid);
-    const name = nameOf(cid), x = { bad: result === "mismatch", note, busy: true, error: "" };
+    const name = nameOf(cid), x = { bad: result === "mismatch", note, busy: true, error: "", no };
     balDraft.set(cid, x); refreshSheet();
     const w = sent("doi:" + cid, t("late.what.bcheck", { result: t(result === "ok" ? "bcheck.ok" : "bcheck.bad") }));
     try {
-      await mustW(sb.from("balance_checks").insert({ customer_id: cid, result, note: note.trim() || null }).select("id").single());
+      await mustW(sb.from("balance_checks").insert({ customer_id: cid, result, note: note.trim() || null, so_goc: { no } }).select("id").single());
       if (balDraft.get(cid) === x) balDraft.delete(cid);
       await reloadAll();
       if (ended(w, "ok")) tell(cid, t(result === "ok" ? "bcheck.savedOk" : "bcheck.savedBad"), { name, w });
     } catch (er) {
       if (er instanceof StaleSession) return;
+      if (gocRefused(er)) {
+        const chua = t("bcheck.movedOnly"), fresh = await reloadAll({ text: chua }), c = fresh && findCustomer(cid);
+        // Ô "Lệch" còn mở thì khối cũ → mới và nút Đã xem hiện ngay trong ô (x.no khác số mới); "Khớp" thì chỉ báo, bấm lại là theo số mới.
+        x.busy = false; x.error = c && c.debt !== no ? (x.bad ? "" : t("bcheck.moved", { was: money(no), now: money(c.debt) })) : chua;
+        ended(w, "failed");
+        if (!inFront(cid) || balDraft.get(cid) !== x) tellLate(cid, t("bcheck.title") + ". " + chua, name, w);
+        if (D && onProfile(cid)) refreshSheet();
+        return;
+      }
       // Chưa rõ: máy chủ có thể đã ghi, nút còn khóa tới khi tải lại xong để không ghi thêm một dòng (Codex a073733..dbd7a88 lỗi 4).
       x.busy = unsure(er); x.error = failText("bcheck.failed", er); if (unsure(er)) x.unk = w;
       // Lời báo nằm ở khối đối chiếu trong hồ sơ khách đó (còn nguyên khi mở lại); khách đó không ở trước mặt thì báo thêm trên thanh.
@@ -7466,20 +7491,22 @@
       if (du) { openDuse(du.dataset.duse); return; }
       const rfb = e.target.closest("[data-refund]");
       if (rfb) { openRefund(rfb.dataset.refund); return; }
-      if (e.target.closest("[data-bok]")) { saveBalanceCheck(c.id, "ok", ""); return; }
-      if (e.target.closest("[data-bbad]")) { dropCheck(c.id); balDraft.set(c.id, { bad: true, note: "", busy: false, error: "" }); renderSheet(); const n = document.querySelector("#sheet-body .bcheck-note"); if (n) n.focus(); return; }
+      if (e.target.closest("[data-bok]")) { saveBalanceCheck(c.id, "ok", "", c.debt); return; }
+      if (e.target.closest("[data-bseen]")) { const x = balDraft.get(c.id); if (x) x.no = c.debt; refreshSheet(); return; }
+      if (e.target.closest("[data-bbad]")) { dropCheck(c.id); balDraft.set(c.id, { bad: true, note: "", busy: false, error: "", no: c.debt }); renderSheet(); const n = document.querySelector("#sheet-body .bcheck-note"); if (n) n.focus(); return; }
       if (e.target.closest("[data-bcancel]")) { dropCheck(c.id); renderSheet(); return; }
       if (e.target.closest("[data-bsave]")) {
         const x = balDraft.get(c.id); if (!x) return;
+        if (x.no !== c.debt) return refreshSheet();
         if (!x.note.trim()) { x.error = t("bcheck.needNote"); refreshSheet(); return; }
-        saveBalanceCheck(c.id, "mismatch", x.note);
+        saveBalanceCheck(c.id, "mismatch", x.note, x.no);
         return;
       }
       const dv = e.target.closest("[data-deliver]");
       if (dv) {
         if (sheetBusy()) return;
         const o = c.orders.find(x => x.id === dv.dataset.deliver);
-        if (sheetState.confirmDeliver !== o.id) { sheetState.confirmDeliver = o.id; setNotice(""); renderSheet(); return; }
+        if (sheetState.confirmDeliver !== o.id) { sheetState.confirmDeliver = o.id; sheetState.giaoGoc = gocOf(o, GIAO_GOC); setNotice(""); renderSheet(); return; }
         markDelivered(c, o);
         return;
       }
