@@ -2589,6 +2589,8 @@
   // Một tấm dùng chung (#oform). Mọi thay đổi đi qua máy chủ; máy chủ kiểm quyền và ghi nhật ký.
   // no: số của lần mở tấm. Sau một lần chờ, số khác nghĩa là người dùng đã đóng (hoặc mở tấm khác): không đụng tấm đang mở.
   const of = { mode: null, orderId: null, customerId: null, busy: false, error: "", no: 0 };
+  // Số gốc của từng dòng lúc MỞ ô (Codex 70a3fe3..ae40cd8 lỗi 4): gửi kèm, máy chủ so với số hiện tại; khác thì từ chối.
+  const adjBase = o => Object.fromEntries(o.lines.concat(o.removedLines || []).map(l => [l.id, L.lineBase(o, l.id)]));
   function openOform(mode, c, o, from) {
     // Còn lần ghi chưa rõ của đơn này (hủy giao, trả hàng, chi phí đơn): hiện lại ô đã khóa với đúng nội dung đã gửi, không mở ô mới.
     pendDrop("oform");   // ô cũ đã đóng: bản chụp của nó không còn (không khôi phục)
@@ -2618,8 +2620,7 @@
     if (mode === "redate") Object.assign(of, { date: o.deliveryOn || D.today, reason: o.deliveryDateReason || "" });
     if (mode === "adj") { Object.assign(of, { lineId: o.lines.length ? o.lines[0].id : "", kind: "short", qty: "", toSku: "", toPrice: "", dir: "down", amount: "", reason: "",
       fixKey: "", fixSku: "", fixQty: "", fixPrice: "", fixParts: null, fixFrom: "", xuong: null, reqId: crypto.randomUUID(),
-      // Số gốc của từng dòng lúc MỞ ô (Codex 70a3fe3..ae40cd8 lỗi 4): gửi kèm, máy chủ so với số hiện tại; khác thì từ chối.
-      base: Object.fromEntries(o.lines.concat(o.removedLines || []).map(l => [l.id, L.lineBase(o, l.id)])) }); initReasonShip(""); }
+      base: adjBase(o) }); initReasonShip(""); }
     if (mode === "cost") Object.assign(of, { from: from || "sheet",
       costs: Object.fromEntries(o.lines.map(l => [l.id, { cost: l.cost ? String(l.cost.cost) : "", note: "" }])),
       expKind: "foam", expAmount: "", expNote: "", expReqId: newReqId() });
@@ -2953,22 +2954,26 @@
       return fix !== 0 && (Number(c.xuong) < 0 || Number(c.kho) < 0 || fixQ3(Number(c.xuong) + Number(c.kho)) !== fixQ3(fix));
     });
   }
-  function fixKeep(o, key, ref, reason) {
-    const r = fixRows(o).find(x => x.key === key), still = key === "new" || (!!r && fixSame(r) === ref);
-    fixSelect(o, still ? key : "none"); of.reason = still ? reason : "";
-  }
-  // Tải lại đơn và số từng nơi. Dòng đang sửa vẫn là dòng đó (chỉ đổi số) thì ở lại, giữ lý do đang gõ. Không còn đúng dòng đó thì KHÔNG chọn thay
+  // Tải lại đơn và số từng nơi, ngay trong tấm đang mở: mọi thứ gõ, chọn trong lúc chờ (lý do, dòng, loại) là của lúc phản hồi về, không phải lúc bấm
+  // (lỗi 3). Dòng đang sửa vẫn là dòng đó (chỉ đổi số) thì ở lại, giữ lý do đang gõ. Không còn đúng dòng đó thì KHÔNG chọn thay
   // (Codex 0829a27 lỗi 1, 26/12/2026): bỏ số, giá, nguồn, lý do của dòng cũ, chờ người dùng tự chọn.
   async function fixReload() {
-    const no = of.no, key = of.fixKey, ref = of.fixRef, reason = of.reason, oid = of.orderId;
+    const no = of.no, oid = of.orderId;
     of.wait = true; renderOform();
     const fresh = await reloadAll({ status: "none" });   // chưa ghi gì, chỉ đọc lại (lỗi 2)
     if (of.no !== no) return;
-    of.wait = false;
+    readOformInputs(); of.wait = false;
     const f = fresh && findOrder(oid);
-    if (f) { openOform("adj", f.c, f.o); of.kind = "entry_fix"; fixKeep(f.o, key, ref, reason); }
-    else of.stale = true;
-    renderOform();
+    if (f) {
+      const o = f.o, line = o.lines.find(l => l.id === of.lineId), r = fixRows(o).find(x => x.key === of.fixKey);
+      Object.assign(of, { stale: false, error: "", xuong: null, no: of.no + 1, reqId: newReqId(), base: adjBase(o) });
+      if (!line) Object.assign(of, { lineId: o.lines.length ? o.lines[0].id : "", qty: "", toSku: "", toPrice: "", amount: "" });
+      const keep = of.fixKey === "new" || (!!r && fixSame(r) === of.fixRef);
+      fixSelect(o, keep ? of.fixKey : "none");
+      if (!keep && of.kind === "entry_fix") of.reason = "";
+      if (!line && of.kind !== "entry_fix") of.error = t("adj.fixGone");
+    } else of.stale = true;
+    keepFocus(renderOform);
   }
   // Từ hai nguồn trở lên thì mỗi nguồn một ô; một nguồn thì một ô như thường.
   const fixGroups = (o, r) => { const gs = fixSources(o, r); return gs && gs.length > 1 ? gs : null; };
@@ -2990,7 +2995,7 @@
     of.xuong = { wait: true };
     must(sb.rpc("hh86_kho_dong_xuong", { p_order: o.id })).then(rows => ({ rows: rows || [] }), er => ({ fail: reason(er), stale: er instanceof StaleSession })).then(x => {
       if (x.stale || !mine()) return;
-      readOformInputs(); of.xuong = x; renderOform();
+      readOformInputs(); of.xuong = x; keepFocus(renderOform);
     });
   }
   function fixQtyHtml(o) {
