@@ -942,6 +942,7 @@ async function caseAdjStale(browser) {
   const msg = await pg.$eval("#oform-body", e => e.innerText).catch(() => "");
   ok(`${R} báo "đã được người khác sửa", mở lại ô với số mới (11 kg)`, /người khác sửa/i.test(msg) && q1 === "11", { q1, msg: msg.slice(0, 200) });
   await pg.fill("#oadj-fixqty", "12"); await pg.fill("#oadj-reason", "Ghi nhầm (giả)");
+  ok(`${R} khóa Lưu tới khi bấm "Đã xem số mới" (27/12/2026)`, await pg.isDisabled("#oform-save")); await pg.click("[data-adj-seen]");
   await pg.click("#oform-save");
   await pg.waitForSelector("#oform", { state: "hidden", timeout: 10000 }).catch(() => {});
   const mine = m.db.order_adjustments.filter(r => r.id !== "x-other");

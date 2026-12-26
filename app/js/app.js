@@ -1831,7 +1831,7 @@
       if (staleData) { staleData = false; document.body.classList.remove("stale-data"); }
       $("data-error").hidden = true;
       syncOrder();
-      renderFilters(); renderCustomers(); refreshSheet(); endReconcile(); checkMoved(); renderTabCounts(); lotFresh();
+      renderFilters(); renderCustomers(); refreshSheet(); endReconcile(); checkMoved(); renderTabCounts(); lotFresh(); oformFresh();
       keepFocus(() => {
         if (state.screen === "today") renderToday();
         if (state.screen === "report") renderReport();
@@ -2495,24 +2495,40 @@
     if (stk.bad) return `<div class="small warn-text" data-gt-bad>${t("gt.readBad")} <button type="button" class="link" data-gt-reread>${t("gt.reread")}</button></div>`;
     return stk.skus && o.lines.some(l => stk.skus.has(l.sku)) ? `<button type="button" class="secondary deliver-btn" data-odirect="${esc(o.id)}"${sheetBusy() ? " disabled" : ""}>${t("gt.open")}</button>` : "";
   }
+  // Dòng của đơn có theo dõi kho. Lần mở đầu: chọn sẵn xưởng giao, điền giá và nhà cung cấp lần trước, như cũ. Dòng có thêm SAU khi mở tấm (máy khác thêm,
+  // hoặc vừa bật kho): on = null, người dùng phải tự chọn lấy ở đâu (27/12/2026, A3). Dòng đã có thì giữ nguyên mọi thứ đang nhập.
+  function directRows(o) {
+    if (!of.kx) return;
+    const rows = {};
+    o.lines.forEach(l => {
+      const p = of.kx.sp[l.sku], x = of.rows[l.id];
+      if (x) rows[l.id] = x;
+      else if (p) rows[l.id] = { on: of.kx.dau ? true : null, moi: !of.kx.dau, cost: p.gia, ncc: p.ncc, exp: "" };
+    });
+    of.rows = rows;
+  }
   async function directLoad() {
     const no = of.no, mine = () => of.no === no && of.mode === "direct";
-    of.kx = null; of.error = "";
+    const cu = of.kx, loi = of.error;
+    of.kx = null; if (!cu) of.error = "";
+    renderOform();
     try {
       const d = await must(sb.rpc("hh86_kho_xem"));
       if (!mine()) return;
       if (!d || !Array.isArray(d.san_pham) || !Array.isArray(d.ncc)) throw new Incomplete("hh86_kho_xem");
       const o = oformOrder(); if (!o) return closeOform();
-      of.kx = { ncc: d.ncc.filter(n => n.is_active).map(n => [n.id, n.name]), skus: d.san_pham.map(p => p.sku) };
-      o.lines.forEach(l => { const p = d.san_pham.find(x => x.sku === l.sku); if (p) of.rows[l.id] = { on: true, cost: p.gia === null || p.gia === undefined ? "" : String(p.gia), ncc: of.kx.ncc.some(n => n[0] === p.ncc) ? p.ncc : "", exp: "" }; });
+      const ncc = d.ncc.filter(n => n.is_active).map(n => [n.id, n.name]);
+      of.kx = { ncc, dau: !of.gtMo, sp: Object.fromEntries(d.san_pham.map(p => [p.sku, { gia: p.gia === null || p.gia === undefined ? "" : String(p.gia), ncc: ncc.some(n => n[0] === p.ncc) ? p.ncc : "" }])) };
+      directRows(o); of.kx.dau = false; of.gtMo = true;
+      Object.values(of.rows).forEach(r => { if (r.ncc && !ncc.some(n => n[0] === r.ncc)) r.ncc = ""; });
+      of.error = loi && cu ? loi : "";
     } catch (er) {
       if (er instanceof StaleSession || !mine()) return;
       of.error = t("gt.loadFailed", { reason: reason(er) });
     }
-    renderOform();
+    keepFocus(renderOform);
   }
   const directLines = o => o.lines.filter(l => of.rows[l.id]);
-  const directSig = o => JSON.stringify([o.total, o.lines.map(l => [l.id, l.sku, l.qty, l.price])]);
   const directLineText = l => `${productOf(l.sku).name} · ${nf.format(l.qty)} ${unitText(l.unit)}`;
   function directBody(o) {
     if (!of.kx) return of.error ? `<button type="button" class="secondary" data-gt-load>${t("gt.reread")}</button>` : `<p class="muted small">${t("kho.loading")}</p>`;
@@ -2526,38 +2542,39 @@
         <button type="button" class="link" data-gt-back>${t("gt.back")}</button></div>`;
     }
     return `<p class="small">${t("gt.hint")}</p><ul class="kh-rows">${ls.map((l, i) => { const r = of.rows[l.id]; return `<li class="kh-row" data-gt-line="${esc(l.id)}">
-        <label class="kh-check"><input type="checkbox" id="gt-on-${i}" data-gt-on="${esc(l.id)}"${r.on ? " checked" : ""}> <span><b>${esc(directLineText(l))}</b></span></label>
-        ${!r.on ? `<p class="small muted">${t("gt.fromStock")}</p>` : `<label class="field"><span>${t("kho.ncc")}</span><select id="gt-n-${i}" data-gt-ncc="${esc(l.id)}"><option value="">${t("kho.nccNone")}</option>${of.kx.ncc.map(([id, n]) => `<option value="${esc(id)}"${id === r.ncc ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
+        ${r.moi ? `<div><b>${esc(directLineText(l))}</b></div><label class="field"><span>${t("gt.newLine")}</span><select id="gt-s-${i}" data-gt-src="${esc(l.id)}">${[["", "gt.pickSrc"], ["xuong", "gt.srcMill"], ["kho", "gt.srcStock"]].map(([v, key]) =>
+          `<option value="${v}"${v === (r.on === null ? "" : r.on ? "xuong" : "kho") ? " selected" : ""}>${t(key)}</option>`).join("")}</select></label>`
+          : `<label class="kh-check"><input type="checkbox" id="gt-on-${i}" data-gt-on="${esc(l.id)}"${r.on ? " checked" : ""}> <span><b>${esc(directLineText(l))}</b></span></label>`}
+        ${r.on === null ? "" : !r.on ? `<p class="small muted">${t("gt.fromStock")}</p>` : `<label class="field"><span>${t("kho.ncc")}</span><select id="gt-n-${i}" data-gt-ncc="${esc(l.id)}"><option value="">${t("kho.nccNone")}</option>${of.kx.ncc.map(([id, n]) => `<option value="${esc(id)}"${id === r.ncc ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
         <div class="kh-two"><label class="field"><span>${t("kho.cost", { unit: unitText(l.unit) })}</span><input id="gt-c-${i}" data-gt-cost="${esc(l.id)}" type="number" inputmode="numeric" min="0" step="1000" value="${esc(r.cost)}"></label>
         <label class="field"><span>${t("kho.exp")}</span><input id="gt-e-${i}" data-gt-exp="${esc(l.id)}" type="date" min="${esc(D.today)}" value="${esc(r.exp)}"></label></div>`}</li>`; }).join("")}</ul>`;
   }
   function directRead() {
     if (!of.rows || of.step === "review") return;
-    const each = (k, fn) => document.querySelectorAll(`#oform-body [data-gt-${k}]`).forEach(el => fn(of.rows[el.getAttribute("data-gt-" + k)], el));
-    each("on", (r, el) => { r.on = el.checked; }); each("ncc", (r, el) => { r.ncc = el.value; }); each("exp", (r, el) => { r.exp = el.value; });
+    const each = (k, fn) => document.querySelectorAll(`#oform-body [data-gt-${k}]`).forEach(el => { const r = of.rows[el.getAttribute("data-gt-" + k)]; if (r) fn(r, el); });
+    each("on", (r, el) => { r.on = el.checked; }); each("src", (r, el) => { r.on = el.value === "" ? null : el.value === "xuong"; }); each("ncc", (r, el) => { r.ncc = el.value; }); each("exp", (r, el) => { r.exp = el.value; });
     each("cost", (r, el) => { if (!moneyBad(el)) r.cost = el.value.trim(); });
   }
   // Bước 1: kiểm rồi sang màn xem lại, chưa gửi gì.
   function directReview(o) {
     const on = directLines(o).filter(l => of.rows[l.id].on), bad = k => { of.error = t(k); renderOform(); };
     if (!of.kx) return;
+    if (directLines(o).some(l => of.rows[l.id].on === null)) return bad("gt.needSrc");
     if (!on.length) return bad("gt.needLine");
     if (on.some(l => !/^\d+$/.test(of.rows[l.id].cost) || Number(of.rows[l.id].cost) >= 1e9)) return bad("kho.need.cost");
     if (on.some(l => of.rows[l.id].exp && of.rows[l.id].exp < D.today)) return bad("error.HH86_STOCK_EXPIRY");
-    Object.assign(of, { step: "review", sig: directSig(o), since: Date.now(), error: "" }); renderOform();
+    Object.assign(of, { step: "review", since: Date.now(), error: "" }); renderOform();
   }
   async function saveDirect(o, w) {
-    if (of.sig !== directSig(o)) { of.step = "fill"; throw userErr("gt.changed"); }
     of.busy = true; renderOform();
     const on = directLines(o).filter(l => of.rows[l.id].on);
     const snap = oformSnap(o, { scope: { orderId: o.id, direct: true }, kind: "rpc", fn: "hh86_kho_giao_thang", need: ["op", "repeat", "ton", "thieu"],
       body: { p_op: of.reqId, p_order: o.id, p_lines: on.map(l => { const r = of.rows[l.id]; return { line_id: l.id, cost: Number(r.cost), supplier_id: r.ncc || null, expires_on: r.exp || null }; }),
-        // Đơn như đang hiện: máy chủ khóa đơn rồi so, đã khác thì không ghi gì (Codex soát b0efd1b mục 2).
-        p_seen: { total: o.total, lines: o.lines.map(l => ({ line_id: l.id, sku: l.sku, qty: l.qty, price: l.price })) } },
+        // Đơn như đang hiện: máy chủ khóa đơn rồi so, đã khác thì không ghi gì (Codex soát b0efd1b mục 2). Dòng theo dõi kho không phải xưởng giao thì ghi rõ
+        // "kho": người dùng đã chọn lấy từ kho; thiếu chữ đó máy chủ từ chối, không lặng lẽ trừ kho (27/12/2026, A3).
+        p_seen: { total: o.total, lines: o.lines.map(l => Object.assign({ line_id: l.id, sku: l.sku, qty: l.qty, price: l.price }, of.rows[l.id] && of.rows[l.id].on === false ? { kho: true } : {})) } },
       view: [["pend.v.kind", t("gt.open")]].concat(on.map(l => ["gt.v.line", directLineText(l) + " · " + money(Number(of.rows[l.id].cost)) + "/" + unitText(l.unit)])) });
-    let res;
-    try { res = await pendSend(snap); }
-    catch (er) { if (errCodeOf(er) === "HH86_STOCK_ORDER_CHANGED") throw Object.assign(userErr("adj.dataChanged"), { hh86Changed: true }); throw er; }
+    const res = await pendSend(snap);   // đơn đã khác: gocRefused (submitOform)
     w.direct = { neg: !!res.thieu };
     return "";
   }
@@ -2601,13 +2618,121 @@
       + (wait.length ? ", " + t("adj.nowPend", { qty: nf.format(sum(wait, "qty")), unit: unitText(l.unit), amount: money(sum(wait, "goods")) }) : "");
   }
   const linesNow = o => Object.fromEntries(o.lines.map(l => [l.id, lineNow(o, l)]));
+  // ---------- SỐ GỐC dùng chung (chủ DUYỆT 27/12/2026, docs/plan.md mục "27 lỗi") ----------
+  // Tấm đang mở mà máy khác sửa đơn thì app tải số mới về ngầm. Trước đây tấm lặng lẽ lấy số mới làm gốc, nên lưu là đè mà không ai biết.
+  // Nay: of.goc là số NGƯỜI DÙNG ĐÃ THẤY (lúc mở, hoặc lần bấm "Đã xem số mới" gần nhất), of.gocMoi là số mới nhất đã đưa vào tấm. Hai bên khác nhau thì
+  // tấm ghi rõ cũ → mới, khóa Lưu tới khi bấm "Đã xem số mới"; ô đã gõ giữ nguyên, ô chưa gõ lấy số mới (gocRebase). Gửi lên máy chủ luôn là of.goc
+  // (cột so_goc, hoặc p_so_goc, p_seen của hàm): số vừa đổi mà app chưa kịp biết thì máy chủ từ chối, không ghi gì.
+  const GOC = { edit: ["dong", "chiet_khau", "ngay"], cancel: ["tong", "dong"], reverse: ["tong", "dong"], shipcost: ["cuoc"], redate: ["ngay", "ly_do_ngay"], cost: ["dong", "gia_von", "cuoc"], direct: ["tong", "dong"] };
+  const GIAO_GOC = ["tong", "dong"];
+  // raw: đúng dạng máy chủ so (migration 20261227100000). see: chữ người dùng thấy, để báo cũ → mới.
+  const gocDong = (o, l) => { const b = L.lineBase(o, l.id); return { id: l.id, sku: l.sku, qty: b.qty, goods: b.goods }; };
+  function gocOf(o, keys) {
+    const raw = {}, see = { tt: [t("goc.status"), t("dup.status." + o.status)] }, one = {
+      tong: () => { raw.tong = o.total; see.tong = [t("goc.total"), money(o.status === "delivered" ? L.effectiveLines(o).total : o.total)]; },
+      chiet_khau: () => { raw.chiet_khau = o.discount || 0; see.chiet_khau = [t("goc.discount"), money(o.discount || 0)]; },
+      ngay: () => { raw.ngay = o.deliveryOn || null; see.ngay = [t("order.deliveryDate"), fmtDate(o.deliveryOn)]; },
+      ly_do_ngay: () => { raw.ly_do_ngay = o.deliveryDateReason || null; see.ly_do_ngay = [t("goc.dateReason"), o.deliveryDateReason || t("goc.none")]; },
+      cuoc: () => { raw.cuoc = o.shippingCost; see.cuoc = [t("goc.ship"), o.shippingCost === null ? t("goc.none") : money(o.shippingCost)]; },
+      dong: () => { raw.dong = o.lines.map(l => gocDong(o, l)).sort((a, b) => a.id < b.id ? -1 : 1);
+        o.lines.forEach(l => { see["l:" + l.id] = [productOf(l.sku).name, o.status === "delivered" ? lineNow(o, l) : t("adj.nowPart", { qty: nf.format(l.qty), unit: unitText(l.unit), price: money(l.price) })]; }); },
+      gia_von: () => { raw.gia_von = {}; o.lines.forEach(l => { raw.gia_von[l.id] = l.cost ? l.cost.cost : null; see["c:" + l.id] = [t("goc.cost", { name: productOf(l.sku).name }), l.cost ? money(l.cost.cost) : t("goc.none")]; }); },
+    };
+    keys.forEach(k => one[k]());
+    return { raw, see, sig: JSON.stringify([raw, see]) };
+  }
+  // Các chỗ khác nhau, mỗi chỗ { label, was, now }.
+  function gocDiff(a, b) {
+    if (!a || !b || a.sig === b.sig) return [];
+    const rows = [...new Set(Object.keys(a.see).concat(Object.keys(b.see)))].filter(k => !a.see[k] || !b.see[k] || a.see[k][1] !== b.see[k][1])
+      .map(k => ({ label: (b.see[k] || a.see[k])[0], was: a.see[k] ? a.see[k][1] : t("goc.none"), now: b.see[k] ? b.see[k][1] : t("goc.none") }));
+    return rows.length ? rows : [{ label: t("goc.other"), was: t("goc.before"), now: t("goc.after") }];
+  }
+  const gocText = rows => rows.map(x => t("goc.row", x)).join("; ");
+  // Số trong tấm đã theo kịp số app vừa tải chưa. Gọi trước khi vẽ và trước khi lưu (sau khi đã đọc các ô đang gõ).
+  function gocSync(o) {
+    if (!GOC[of.mode] || !of.goc || !o || of.busy || of.wait || of.locked || pendOf(of.pendKey)) return;
+    const now = gocOf(o, GOC[of.mode]);
+    if (now.sig === of.gocMoi.sig) return;
+    gocRebase(o); of.gocMoi = now;
+  }
+  // App vừa tải số mới về trong lúc tấm đang mở: đơn này đổi thì hiện ngay cũ → mới (giữ ô đã gõ), không đổi thì không vẽ lại.
+  function oformFresh() {
+    if ($("oform").hidden || !of.mode || of.busy || of.wait || of.locked || pendOf(of.pendKey)) return;
+    const o = oformOrder(); if (!o) return;
+    const doi = GOC[of.mode] && of.goc ? gocOf(o, GOC[of.mode]).sig !== of.gocMoi.sig : of.mode === "adj" && of.kind !== "entry_fix" && !of.over && of.lineId && !adjLine(o);
+    if (doi) { readOformInputs(); keepFocus(renderOform); }
+  }
+  const gocMoved = () => GOC[of.mode] && of.goc ? gocDiff(of.goc, of.gocMoi) : [];
+  // Ô chưa gõ (còn đúng số lúc mở) lấy số mới; ô đã gõ giữ nguyên.
+  function gocRebase(o) {
+    if (of.mode === "edit") {
+      of.lines = of.lines.filter(x => !x.id || o.lines.some(l => l.id === x.id));
+      o.lines.forEach(l => {
+        const x = of.lines.find(y => y.id === l.id);
+        if (!x) return of.lines.push(editLine(l));
+        if (x.qty === x.orig.qty) x.qty = l.qty;
+        if (x.price === x.orig.price) { x.price = l.price; x.source = "keep"; }
+        x.orig = { qty: l.qty, price: l.price };
+      });
+      if (of.deliveryOn === of.origDeliveryOn) of.deliveryOn = o.deliveryOn || "";
+      if (of.discount === of.origDiscount) of.discount = o.discount || 0;
+      Object.assign(of, { origDeliveryOn: o.deliveryOn || "", origDiscount: o.discount || 0 });
+    }
+    if (of.mode === "cost") of.costs = Object.fromEntries(o.lines.map(l => {
+      const x = of.costs[l.id], y = costCell(l);
+      return [l.id, !x ? y : { cost: x.cost === x.orig ? y.cost : x.cost, note: x.note, orig: y.orig }];
+    }));
+    if (of.mode === "shipcost") { const y = shipCostText(o); if (of.shipCost === of.origShipCost) of.shipCost = y; of.origShipCost = y; }
+    if (of.mode === "redate") {
+      const y = { date: o.deliveryOn || D.today, reason: o.deliveryDateReason || "" };
+      if (of.date === of.origRedate.date) of.date = y.date;
+      if (of.reason === of.origRedate.reason) of.reason = y.reason;
+      of.origRedate = y;
+    }
+    if (of.mode === "direct") { of.step = "fill"; directRows(o); }
+  }
+  const editLine = l => ({ id: l.id, sku: l.sku, qty: l.qty, price: l.price, source: "keep", removed: false, orig: { qty: l.qty, price: l.price } });
+  const costCell = l => { const v = l.cost ? String(l.cost.cost) : ""; return { cost: v, note: "", orig: v }; };
+  const shipCostText = o => o.shippingCost === null ? "" : String(o.shippingCost);
+  function gocHtml() {
+    const rows = gocMoved(); if (!rows.length) return "";
+    return `<div data-goc-moved role="alert"><p class="error small">${t("goc.head")}</p><ul class="small">${rows.map(x => `<li>${esc(t("goc.row", x))}</li>`).join("")}</ul>
+      <p class="small">${t("goc.tail")}</p><button type="button" class="secondary" data-goc-seen>${t("adj.movedSeen")}</button></div>`;
+  }
+  // Máy chủ từ chối vì số đã đổi: chưa ghi gì. Giữ nguyên tấm và mọi ô đã gõ, chỉ tải số mới về rồi để người dùng xem (không mở lại tấm trống).
+  // HH86_STOCK_SOURCE: ở Giao thẳng nghĩa là có dòng vừa bật theo dõi kho ở máy khác (tải lại để chọn); ở Điều chỉnh có câu báo riêng.
+  const GOC_CODES = ["HH86_DU_LIEU_DA_DOI", "HH86_STOCK_ORDER_CHANGED"];
+  const gocRefused = er => !!er && (!!er.hh86Changed || GOC_CODES.includes(errCodeOf(er)) || (of.mode === "direct" && errCodeOf(er) === "HH86_STOCK_SOURCE"));
+  async function gocReload(lan) {
+    const no = of.no, cid = of.customerId, name = nameOf(cid), chua = t("adj.dataChangedOnly");   // câu dài hơn có "App đã tải lại số mới": chỉ dùng khi tải lại được
+    of.pendKey = null; newOformIds(); Object.assign(of, { busy: false, error: chua });
+    ended(lan, "failed");
+    const gone = fresh => void tell(cid, fresh ? t("adj.dataChanged") : chua, { name, w: lan });
+    if (of.mode === "adj") {
+      const r = await fixReload({ text: chua });
+      if (r === "gone") return gone(loadedSeq === reloadSeq && !staleData);
+      if (r === "ok" && !of.over && !of.error) { of.error = t("adj.dataChanged"); renderOform(); }
+      return;
+    }
+    of.wait = true; renderOform();
+    const fresh = await reloadAll({ text: chua });
+    if (of.no !== no) return gone(fresh);
+    readOformInputs(); of.wait = false;
+    const f = fresh && findOrder(of.orderId);
+    if (f) gocSync(f.o);
+    of.error = !fresh ? chua : gocMoved().length ? "" : t("adj.dataChanged");
+    if (of.mode === "direct") { of.step = "fill"; if (fresh) return directLoad(); }   // sản phẩm vừa bật kho ở máy khác: phải đọc lại
+    keepFocus(renderOform);
+  }
   function openOform(mode, c, o, from) {
     // Còn lần ghi chưa rõ của đơn này (hủy giao, trả hàng, chi phí đơn): hiện lại ô đã khóa với đúng nội dung đã gửi, không mở ô mới.
     pendDrop("oform");   // ô cũ đã đóng: bản chụp của nó không còn (không khôi phục)
-    Object.assign(of, { mode, orderId: o.id, customerId: c.id, busy: false, wait: false, locked: false, stale: false, over: null, error: "", from: null, pendKey: null, no: of.no + 1, tok: {} });   // tok: chữ sai trong ô tiền của lần mở này (moneyOwner)
+    Object.assign(of, { mode, orderId: o.id, customerId: c.id, busy: false, wait: false, locked: false, stale: false, over: null, error: "", from: null, pendKey: null, no: of.no + 1, tok: {}, goc: null, gocMoi: null, reqId: crypto.randomUUID() });   // tok: chữ sai trong ô tiền của lần mở này (moneyOwner)
+    if (GOC[mode]) of.goc = of.gocMoi = gocOf(o, GOC[mode]);
     if (mode === "edit") {
-      of.deliveryOn = o.deliveryOn || "";
-      of.lines = o.lines.map(l => ({ id: l.id, sku: l.sku, qty: l.qty, price: l.price, source: "keep", removed: false, orig: { qty: l.qty, price: l.price } }));
+      of.deliveryOn = of.origDeliveryOn = o.deliveryOn || "";
+      of.lines = o.lines.map(editLine);
       of.addSku = "";
       of.discount = o.discount || 0; of.origDiscount = o.discount || 0;
     }
@@ -2618,21 +2743,21 @@
     if (mode === "rgvoid") Object.assign(of, { rgId: from, voidReason: "", from: null });
     if (mode === "reverse") {
       const hasAdj = o.adjustments.some(a => a.status === "approved");
-      Object.assign(of, { kind: hasAdj ? "cancel_order" : "undo_delivery", reason: "", monthClosed: null, reqId: crypto.randomUUID() });
+      Object.assign(of, { kind: hasAdj ? "cancel_order" : "undo_delivery", reason: "", monthClosed: null });
       initReasonShip("");
       // Tháng của lần giao đã chốt chưa: hỏi máy chủ (mọi vai trò hỏi được, chỉ trả có/không).
       sb.rpc("hh86_thang_da_chot", { p_day: o.deliveryOn || deliveredDateOf(o) }).then(r => {
-        if (D && of.mode === "reverse" && of.orderId === o.id && r && !r.error) { of.monthClosed = !!r.data; readOformInputs(); renderOform(); }
+        if (D && of.mode === "reverse" && of.orderId === o.id && r && !r.error && of.monthClosed !== !!r.data) { readOformInputs(); of.monthClosed = !!r.data; keepFocus(renderOform); }
       });
     }
-    if (mode === "direct") { Object.assign(of, { reqId: crypto.randomUUID(), step: "fill", rows: {}, kx: null, sig: "", since: 0 }); directLoad(); }
-    if (mode === "shipcost") Object.assign(of, { shipCost: o.shippingCost === null ? "" : String(o.shippingCost) });
-    if (mode === "redate") Object.assign(of, { date: o.deliveryOn || D.today, reason: o.deliveryDateReason || "" });
+    if (mode === "direct") { Object.assign(of, { step: "fill", rows: {}, kx: null, gtMo: false, since: 0 }); directLoad(); }
+    if (mode === "shipcost") of.shipCost = of.origShipCost = shipCostText(o);
+    if (mode === "redate") { Object.assign(of, { date: o.deliveryOn || D.today, reason: o.deliveryDateReason || "" }); of.origRedate = { date: of.date, reason: of.reason }; }
     if (mode === "adj") { Object.assign(of, { lineId: o.lines.length ? o.lines[0].id : "", kind: "short", qty: "", toSku: "", toPrice: "", dir: "down", amount: "", reason: "",
-      fixKey: "", fixSku: "", fixQty: "", fixPrice: "", fixParts: null, fixFrom: "", fixTouch: {}, fixWas: null, fixMoved: null, fixParted: null, fixBefore: null, fixSrcNote: "", xuong: null, reqId: crypto.randomUUID(),
+      fixKey: "", fixSku: "", fixQty: "", fixPrice: "", fixParts: null, fixFrom: "", fixTouch: {}, fixWas: null, fixMoved: null, fixParted: null, fixBefore: null, fixSrcNote: "", xuong: null,
       base: adjBase(o), seen: linesNow(o), moved: {} }); initReasonShip(""); }
     if (mode === "cost") Object.assign(of, { from: from || "sheet",
-      costs: Object.fromEntries(o.lines.map(l => [l.id, { cost: l.cost ? String(l.cost.cost) : "", note: "" }])),
+      costs: Object.fromEntries(o.lines.map(l => [l.id, costCell(l)])),
       expKind: "foam", expAmount: "", expNote: "", expReqId: newReqId() });
     renderOform();
     $("oform").hidden = false;
@@ -2640,8 +2765,8 @@
   }
   function closeOform() { $("oform").hidden = true; of.mode = null; of.pendKey = null; of.no++; }
   // of.wait: lưu không được, đang tải lại (Codex 3f8d9da..e80de0e lỗi 3): nút Lưu khóa tới khi báo xong, kể cả khi tấm vẽ lại; vẫn gõ và đóng được.
-  // Lần gửi của tấm. Mã lần ghi: điều chỉnh, hủy giao có reqId; giá vốn và chi phí có expReqId; loại khác không có mã (reqId còn sót trong of là của tấm trước).
-  const sentOform = (orderId, x, no) => sent("don:" + orderId, t("oform.title." + x.mode, { no }), x.mode === "adj" || x.mode === "reverse" ? x.reqId : x.mode === "cost" ? x.expReqId : null);
+  // Lần gửi của tấm. Mã lần ghi: điều chỉnh, hủy giao có reqId; cước, hàng hoàn về cũng vậy; giá vốn và chi phí có expReqId; loại khác không gửi mã.
+  const sentOform = (orderId, x, no) => sent("don:" + orderId, t("oform.title." + x.mode, { no }), ["adj", "reverse", "ship", "cancel", "rg"].includes(x.mode) ? x.reqId : x.mode === "cost" ? x.expReqId : null);
   // Thất bại chắc chắn: mã lần ghi của ô được bỏ, lần lưu sau là lần ghi mới.
   function newOformIds() { if (of.reqId) of.reqId = newReqId(); if (of.expReqId) of.expReqId = newReqId(); }
   // Bản chụp của ô đơn: nội dung gửi + toàn bộ ô lúc bấm lưu (để hiện lại đúng như đã gửi). Một đơn chỉ có một lần ghi chưa rõ.
@@ -2701,15 +2826,8 @@
           const f = fresh && findOrder(snap.ctx.orderId);
           if (snap.ctx.mode === "cost" && f && isOwner()) { openOform("cost", f.c, f.o, snap.ctx.of.from); of.error = msg; renderOform(); return; }
           tell(cid, msg, { name, own: true, w: lan });
-        } else if (errCodeOf(er) === "HH86_STOCK_ORDER_CHANGED") {
-          // Gửi lại giao thẳng mà đơn đã được sửa ở máy khác: tải số mới, mở lại ô từ đầu với mã mới (như submitOform).
-          const msg = reason(er); of.pendKey = null; of.locked = true; of.error = msg; renderOform();
-          ended(lan, "failed");
-          const fresh = await reloadAll({ text: msg });
-          if (of.no !== no) return void tell(cid, msg, { name, w: lan });
-          closeOform();
-          const f = fresh && findOrder(snap.ctx.orderId);
-          if (f) { openOform("direct", f.c, f.o); of.error = msg; renderOform(); }
+        } else if (gocRefused(er)) {
+          await gocReload(lan);   // gửi lại mà đơn đã được sửa ở máy khác: như submitOform
         } else {
           of.pendKey = null; newOformIds();
           of.error = t("oform.failed", { reason: reason(er) }); renderOform();
@@ -2728,16 +2846,16 @@
   };
   // Dòng đang điều chỉnh đã bị máy khác sửa trong lúc tấm mở (Codex b9bfc52 lỗi 1, 27/12/2026). Tải lại đưa số gốc mới vào of.base nên máy chủ không chặn
   // được nữa: người dùng phải xem số mới (nút Đã xem) rồi mới ghi, không thì bớt lần hai đúng phần máy khác đã bớt. of.seen: số người dùng đã xem của từng dòng.
-  const adjLine = o => o.lines.find(l => l.id === of.lineId) || o.lines[0];
+  const adjLine = o => o.lines.find(l => l.id === of.lineId) || null;   // dòng đã chọn không còn trong đơn thì để trống, bắt chọn lại, không nhảy sang dòng khác (27/12/2026, A4)
   const adjMoved = o => of.kind === "entry_fix" ? of.fixMoved : of.moved[(adjLine(o) || {}).id] || null;
   const movedHtml = x => !x ? "" : `<div data-adj-moved><p class="${x.hold ? "error" : "muted small"}" role="${x.hold ? "alert" : "status"}">${esc(x.src || t(x.hold ? "adj.moved" : "adj.movedOk", x))}</p>
       ${x.hold ? `<button type="button" class="secondary" data-adj-seen>${t("adj.movedSeen")}</button>` : ""}</div>`;
   // Ô chưa được lưu: đang gửi, đang tải lại, đã khóa, tải lại chưa được (số trên màn là số cũ: of.stale), Sửa ghi sai mà chưa chọn dòng, hoặc dòng đã bị
   // máy khác sửa mà chưa xem số mới.
-  const oformHeld = o => of.busy || of.wait || of.locked || of.stale || !!of.over || (of.mode === "adj" && !!o && (fixGone(o) || !!(adjMoved(o) || {}).hold));
+  const oformHeld = o => of.busy || of.wait || of.locked || of.stale || !!of.over || gocMoved().length > 0 || (of.mode === "adj" && !!o && (fixGone(o) || !!(adjMoved(o) || {}).hold));
   function oformOrder() { const f = findOrder(of.orderId); return f ? f.o : null; }
   function oformFoot(saveKey) {
-    return `${of.error ? `<p class="error small" role="alert">${esc(of.error)}</p>` : ""}
+    return `${of.error ? `<p class="error small" role="alert">${esc(of.error)}</p>` : ""}${gocHtml()}
       ${of.stale ? `<p class="error small" role="alert" data-fix-stale>${esc(t("adj.fixReloadFail"))} <button type="button" class="link" data-fix-reload>${t("adj.fixReload")}</button></p>` : ""}
       <div class="stack"><button type="submit" class="primary big" id="oform-save"${oformHeld(oformOrder()) ? " disabled" : ""}>${t(of.busy ? "oform.saving" : saveKey)}</button>
       <button type="button" class="secondary" data-oclose>${t("oform.close")}</button></div>`;
@@ -2746,10 +2864,13 @@
     const sn = pendOf(of.pendKey);
     // Ô đang khóa hiện ĐÚNG nội dung đã gửi (Codex 8083164..a073733 lỗi 3): chữ gõ, dán thêm trong lúc chờ (cả chữ sai) không được ở lại trong ô.
     if (sn && of.mode) { Object.assign(of, JSON.parse(JSON.stringify(sn.ctx.of))); if (of.tok) badText.delete(of.tok); }
+    gocSync(D && of.mode ? oformOrder() : null);
     renderOformBody();
     $("oform").classList.toggle("keep", !!of.stale);   // tải lại hỏng thì mọi tấm bị ẩn vì là số cũ; tấm này ở lại, không nêu số cũ, để bấm Tải lại
     moneyIn("oform-body");
     if (sn && of.mode) pendLock($("oform-body"), sn, of.busy);
+    // Đang gửi: nội dung gửi đi đã chốt, chữ gõ thêm sẽ mất. Khóa mọi ô tới khi có trả lời (27/12/2026, C1).
+    else if (of.busy) $("oform-body").querySelectorAll("input, select, textarea, button").forEach(el => { el.disabled = true; });
   }
   const adjReasonHtml = () => `<label class="field"><span>${t("adj.reason")}</span><textarea id="oadj-reason" rows="2" maxlength="500" placeholder="${esc(t("adj.reasonPh"))}">${esc(of.reason)}</textarea></label>`;
   function renderOformBody() {
@@ -2799,7 +2920,7 @@
           ? t("cost.approvedAt", { date: fmtDate(L.dateOf(o.profitApprovedAt)), who: whoName(o.profitApprovedBy) }) : t("cost.notApproved")}</p>
         ${delivered ? `<p class="muted small">${t("cost.deliveredHint")}</p>` : ""}
         <ul class="lines">${o.lines.map(l => {
-          const pr = productOf(l.sku), x = of.costs[l.id];
+          const pr = productOf(l.sku), x = of.costs[l.id] || costCell(l);
           const cur = over[l.id] !== undefined ? over[l.id] : (l.cost ? l.cost.cost : null);
           return `<li class="line"><div class="line-head"><span>${esc(pr.name)} · ${nf.format(l.qty)} ${unitText(l.unit)} × ${money(l.price)}</span></div>
             <div class="cost-row"><label><span class="small muted">${t("cost.label", { unit: unitText(l.unit) })}</span>
@@ -2891,7 +3012,7 @@
     const late = L.isLateAdjustment(of.kind, deliveredDateOf(o), D.today, D.returnDays);
     const pv = adjPreview(o, line);
     body = `<p class="muted small">${t("adj.deliveredOn", { date: fmtDate(deliveredDateOf(o)), n: Math.max(0, L.daysBetween(deliveredDateOf(o), D.today)) })}</p>
-      ${of.kind === "entry_fix" ? "" : `<label class="field"><span>${t("adj.line")}</span><select id="oadj-line">${o.lines.map(l => `<option value="${esc(l.id)}"${l.id === (line && line.id) ? " selected" : ""}>${esc(productOf(l.sku).name)} · ${nf.format(l.qty)} ${unitText(l.unit)} × ${money(l.price)}${o.adjustments.some(x => x.lineId === l.id && x.status === "approved" && x.qty) ? " · " + esc(t("adj.lineNow", { now: lineGoods(o, l) })) : ""}</option>`).join("")}</select></label>`}
+      ${of.kind === "entry_fix" ? "" : `<label class="field"><span>${t("adj.line")}</span><select id="oadj-line">${line ? "" : `<option value="" selected>${t("adj.pickLine")}</option>`}${o.lines.map(l => `<option value="${esc(l.id)}"${l.id === (line && line.id) ? " selected" : ""}>${esc(productOf(l.sku).name)} · ${nf.format(l.qty)} ${unitText(l.unit)} × ${money(l.price)}${o.adjustments.some(x => x.lineId === l.id && x.status === "approved" && x.qty) ? " · " + esc(t("adj.lineNow", { now: lineGoods(o, l) })) : ""}</option>`).join("")}</select></label>`}
       <div class="field"><span>${t("adj.kind")}</span><div class="chips" role="group">${["short", "return", "wrong_item", "price_change", "entry_fix"]
         .map(k => `<button type="button" class="chip${of.kind === k ? " active" : ""}" data-okind="${k}">${t("adj.kind." + k)}</button>`).join("")}</div></div>
       <p class="muted small">${t("adj.kindHint." + of.kind)}</p>
@@ -3023,11 +3144,12 @@
   // Tải lại đơn và số từng nơi, ngay trong tấm đang mở: mọi thứ gõ, chọn trong lúc chờ (lý do, dòng, loại) là của lúc phản hồi về, không phải lúc bấm
   // (lỗi 3). Dòng đang sửa vẫn là dòng đó (chỉ đổi số) thì ở lại, giữ mọi ô đang gõ (fixRefill). Không còn đúng dòng đó thì KHÔNG chọn thay
   // (Codex 0829a27 lỗi 1, 26/12/2026): bỏ số, giá, nguồn, lý do của dòng cũ, chờ người dùng tự chọn.
-  async function fixReload() {
+  // Trả "gone" (tấm đã đóng), "ok", hoặc "stale" (chưa tải lại được). write: câu báo khi tải lại hỏng.
+  async function fixReload(write) {
     const no = of.no, oid = of.orderId, old = { no: (oformOrder() || {}).no, name: nameOf(of.customerId) };
     of.wait = true; renderOform();
-    const fresh = await reloadAll({ status: "none" });   // chưa ghi gì, chỉ đọc lại (lỗi 2)
-    if (of.no !== no) return;
+    const fresh = await reloadAll(write || { status: "none" });   // chưa ghi gì, chỉ đọc lại (lỗi 2)
+    if (of.no !== no) return "gone";
     readOformInputs(); of.wait = false;
     const f = fresh && findOrder(oid);
     // Đơn không còn điều chỉnh được (cùng điều kiện với nút Điều chỉnh): tấm chỉ còn lời báo và nút Đóng, không gửi gì (lỗi 4).
@@ -3039,7 +3161,7 @@
       const now = linesNow(o);
       of.moved = Object.fromEntries(o.lines.filter(l => of.seen[l.id] !== undefined && of.seen[l.id] !== now[l.id]).map(l => [l.id, { was: of.seen[l.id], now: now[l.id], hold: true }]));
       of.seen = Object.assign(now, of.seen);
-      if (!line) Object.assign(of, { lineId: o.lines.length ? o.lines[0].id : "", qty: "", toSku: "", toPrice: "", amount: "" });
+      if (!line) Object.assign(of, { lineId: "", qty: "", toSku: "", toPrice: "", amount: "" });
       const keep = of.fixKey === "new" || (!!r && fixSame(r) === of.fixRef);
       if (!keep) fixSelect(o, "none");
       else {
@@ -3050,6 +3172,7 @@
       if (!line && of.kind !== "entry_fix") of.error = t("adj.fixGone");
     } else of.stale = true;
     keepFocus(renderOform);
+    return of.stale ? "stale" : "ok";
   }
   // Từ hai nguồn trở lên thì mỗi nguồn một ô; một nguồn thì một ô như thường.
   const fixGroups = (o, r) => { const gs = fixSources(o, r); return gs && gs.length > 1 ? gs : null; };
@@ -3172,8 +3295,8 @@
     if (of.mode === "shipcost" && v("of-shipcost") !== undefined) of.shipCost = v("of-shipcost");
     if (of.mode === "redate") { if (v("oredate-date") !== undefined) of.date = v("oredate-date"); if (v("oredate-reason") !== undefined) of.reason = v("oredate-reason"); }
     if (of.mode === "cost") {
-      document.querySelectorAll("[data-ccost]").forEach(el => { if (!moneyBad(el)) of.costs[el.dataset.ccost].cost = el.value.trim(); });
-      document.querySelectorAll("[data-ccnote]").forEach(el => { of.costs[el.dataset.ccnote].note = el.value; });
+      document.querySelectorAll("[data-ccost]").forEach(el => { if (!moneyBad(el) && of.costs[el.dataset.ccost]) of.costs[el.dataset.ccost].cost = el.value.trim(); });
+      document.querySelectorAll("[data-ccnote]").forEach(el => { if (of.costs[el.dataset.ccnote]) of.costs[el.dataset.ccnote].note = el.value; });
       if (v("ocost-kind") !== undefined) of.expKind = v("ocost-kind");
       if (v("ocost-amount") !== undefined) of.expAmount = v("ocost-amount");
       if (v("ocost-note") !== undefined) of.expNote = v("ocost-note");
@@ -3205,6 +3328,8 @@
     readOformInputs();
     const o = oformOrder(), c = findCustomer(of.customerId);
     of.error = "";
+    gocSync(o);
+    if (oformHeld(o)) { renderOform(); const el = document.querySelector("#oform-body [data-goc-moved]"); if (el) el.scrollIntoView({ block: "center" }); return; }
     if (of.mode === "direct") {
       if (!o || !of.kx) return;
       if (of.step !== "review") return directReview(o);
@@ -3234,24 +3359,8 @@
       // Lỗi nhập liệu: nhắc ngay. Lỗi từ máy chủ: tải lại dữ liệu (có thể đã lưu một phần) rồi nhắc.
       // Đã ghi một phần rồi mới dừng (ví dụ đã ghi giá vốn, chi phí bị từ chối nghi trùng và chọn "Không ghi"): đi đường "ghi một phần"
       // bên dưới (khóa ô, tải lại, mở lại theo số máy chủ), không giữ ô cũ để bấm Lưu lại ghi thêm giá vốn.
-      // Đơn đã được người khác sửa sau lúc mở ô: tải lại số từ máy chủ, mở lại ô mới (số gốc mới, mã lần gửi mới) để làm lại.
-      if (er.hh86Changed) {
-        const mode = of.mode, oid = of.orderId, kind = of.kind, lineId = of.lineId;
-        const chua = t("adj.dataChangedOnly");   // er.message có câu "App đã tải lại số mới": chỉ dùng khi tải lại được (lỗi 5)
-        of.locked = true; of.error = chua; renderOform();
-        ended(lan, "failed");
-        const fresh = await reloadAll({ text: chua });
-        if (of.no !== no) return void tell(cid, fresh ? er.message : chua, { name, w: lan });
-        closeOform();
-        const f = fresh && findOrder(oid);
-        if (f) {
-          openOform(mode, f.c, f.o);
-          // Mở lại đúng loại điều chỉnh đang làm, với số mới (người dùng nhập lại phần thay đổi).
-          if (mode === "adj" && kind) { of.kind = kind; if (f.o.lines.some(l => l.id === lineId)) of.lineId = lineId; if (kind === "entry_fix") fixSelect(f.o, ""); }
-          of.error = er.message; renderOform();
-        }
-        return;
-      }
+      // Đơn đã được người khác sửa sau lúc mở ô: tải số mới, giữ tấm và mọi ô đã gõ, người dùng xem số mới rồi lưu lại (mã lần gửi mới).
+      if (gocRefused(er) && !done.length) return void await gocReload(lan);
       // Codex 70a3fe3..ae40cd8 lỗi 8: chọn "Không ghi" khi chưa ghi gì: đóng ô, báo ở màn mở ô (không giữ ô để bấm lưu lại).
       if (er.hh86DupNo && !done.length) {
         const from = of.from; closeOform();
@@ -3276,8 +3385,8 @@
       }
       if (!done.length && st === "failed") {
         newOformIds();
-        const msg = of.error = t("oform.failed", { reason: reason(er) }), mode = of.mode;
-        of.wait = true;
+        const msg = t("oform.failed", { reason: reason(er) }), mode = of.mode;
+        of.wait = true; renderOform();   // gửi xong rồi: mở lại các ô để gõ tiếp trong lúc tải; nút Lưu và lời báo chờ tải xong
         ended(lan, "failed");
         await reloadAll({ status: st, error: er });
         // Codex 0ce183f..3f8d9da lỗi 6: trong lúc tải đã đóng tấm (hoặc mở tấm của khách khác): không vẽ lại tấm đang mở, chỉ báo.
@@ -3373,23 +3482,31 @@
     const c = findCustomer(of.customerId);
     of.busy = true; renderOform();
     // Chiết khấu giảm thì ghi trước khi sửa dòng, tăng thì ghi sau, để không lúc nào chiết khấu lớn hơn tiền hàng.
-    const pname = sku => productOf(sku).name;
-    const setDiscount = () => step(w, t("step.discount"), sb.from("orders").update({ discount_total: of.discount }).eq("id", o.id).select("id").single());
+    // Chỉ gửi ô người dùng thật sự đổi (27/12/2026, A1). Mỗi bước kèm số gốc: đơn như người dùng đã thấy, cộng các bước vừa ghi xong của chính lần lưu này.
+    const pname = sku => productOf(sku).name, goc = JSON.parse(JSON.stringify(of.goc.raw));
+    const send = (name, table, id, upd) => step(w, name, sb.from(table).update(Object.assign({ so_goc: JSON.parse(JSON.stringify(goc)) }, upd)).eq("id", id).select("id").single());
+    const setDiscount = async () => { await send(t("step.discount"), "orders", o.id, { discount_total: of.discount }); goc.chiet_khau = of.discount; };
     if (of.discount < of.origDiscount) await setDiscount();
     // Thứ tự: thêm dòng mới, sửa dòng cũ, rồi mới bỏ dòng — để đơn không lúc nào trống.
-    for (const l of of.lines.filter(x => !x.id && !x.removed))
-      await step(w, t("step.addLine", { name: pname(l.sku) }), sb.from("order_lines").insert({ order_id: o.id, sku: l.sku, unit: productOf(l.sku).unit, qty_ordered: l.qty,
-        unit_price: l.price, price_source: L.sourceToSave(D, c, l.sku, l.price, l.source) }).select("id").single());
-    for (const l of of.lines.filter(x => x.id && !x.removed && (x.qty !== x.orig.qty || x.price !== x.orig.price))) {
-      const upd = { qty_ordered: l.qty, unit_price: l.price };
-      if (l.price !== l.orig.price) upd.price_source = L.sourceToSave(D, c, l.sku, l.price, "manual");
-      await step(w, t("step.editLine", { name: pname(l.sku) }), sb.from("order_lines").update(upd).eq("id", l.id).select("id").single());
+    for (const l of of.lines.filter(x => !x.id && !x.removed)) {
+      const r = await step(w, t("step.addLine", { name: pname(l.sku) }), sb.from("order_lines").insert({ order_id: o.id, sku: l.sku, unit: productOf(l.sku).unit, qty_ordered: l.qty,
+        unit_price: l.price, price_source: L.sourceToSave(D, c, l.sku, l.price, l.source), so_goc: JSON.parse(JSON.stringify(goc)) }).select("id").single());
+      goc.dong.push({ id: r.id, sku: l.sku, qty: String(l.qty), goods: L.lineAmount(l.qty, l.price) });
     }
-    for (const l of of.lines.filter(x => x.id && x.removed))
-      await step(w, t("step.removeLine", { name: pname(l.sku) }), sb.from("order_lines").update({ removed_at: new Date().toISOString() }).eq("id", l.id).select("id").single());
+    for (const l of of.lines.filter(x => x.id && !x.removed && (x.qty !== x.orig.qty || x.price !== x.orig.price))) {
+      const upd = {};
+      if (l.qty !== l.orig.qty) upd.qty_ordered = l.qty;
+      if (l.price !== l.orig.price) Object.assign(upd, { unit_price: l.price, price_source: L.sourceToSave(D, c, l.sku, l.price, "manual") });
+      await send(t("step.editLine", { name: pname(l.sku) }), "order_lines", l.id, upd);
+      const g = goc.dong.find(x => x.id === l.id);
+      Object.assign(g, { qty: String(L.qty3(Number(g.qty) + l.qty - l.orig.qty)), goods: g.goods + L.lineAmount(l.qty, l.price) - L.lineAmount(l.orig.qty, l.orig.price) });
+    }
+    for (const l of of.lines.filter(x => x.id && x.removed)) {
+      await send(t("step.removeLine", { name: pname(l.sku) }), "order_lines", l.id, { removed_at: new Date().toISOString() });
+      goc.dong = goc.dong.filter(x => x.id !== l.id);
+    }
     if (of.discount > of.origDiscount) await setDiscount();
-    if ((of.deliveryOn || null) !== (o.deliveryOn || null))
-      await step(w, t("step.deliveryDate"), sb.from("orders").update({ delivery_on: of.deliveryOn || null }).eq("id", o.id).select("id").single());
+    if (of.deliveryOn !== of.origDeliveryOn) await send(t("step.deliveryDate"), "orders", o.id, { delivery_on: of.deliveryOn || null });
     return t("oedit.saved", { no: o.no });
   }
   // ---------- Bước 3a (07/12/2026): lý do chọn sẵn, loại hủy, Cước gửi/hoàn ----------
@@ -3534,16 +3651,19 @@
     const amt = sc.adjustmentId ? L.bearsGoods(o, sc.adjustmentId, q) : null;
     return t(sc.adjustmentId ? "rg.pvCustomerReturn" : "rg.pvCustomerCancel", { amount: money(amt !== null && amt !== undefined ? amt : L.lineAmount(q, line.price)) });
   }
+  const rgSrcText = x => t("rg.src." + x.type, { date: x.at ? fmtDate(vnParts(x.at).date) : t("common.na") }) + (x.code ? " · " + t("rcode." + x.code) : "");
   function rgFormHtml(o) {
     const list = rgSources(o), sc = rgSource(o);
-    if (!sc) return `<p class="muted small">${t("rg.noSource")}</p>`;
+    if (!list.length) return `<p class="muted small">${t("rg.noSource")}</p>`;
+    // Nguồn hoặc dòng đang chọn vừa hết hay bị bỏ ở máy khác: để trống, bắt chọn lại, không nhảy sang dòng khác (27/12/2026, A4).
+    if (!sc) return `<p class="error small" role="alert">${t("rg.srcGone")}</p><label class="field"><span>${t("rg.source")}</span><select id="of-rgsrc"><option value="">${t("rg.pickSrc")}</option>${list.map(x =>
+        `<option value="${esc(x.key)}">${esc(rgSrcText(x))}</option>`).join("")}</select></label>`;
     const ln = sc.lines.find(l => l.lineId === of.lineId) || null, late = rgSrcLate(o, sc), sug = rgSuggest(o, sc);
-    const srcText = x => t("rg.src." + x.type, { date: x.at ? fmtDate(vnParts(x.at).date) : t("common.na") }) + (x.code ? " · " + t("rcode." + x.code) : "");
     return `<p class="muted small">${t("rg.guide")}</p>
       <label class="field"><span>${t("rg.source")}</span><select id="of-rgsrc">${list.map(x =>
-        `<option value="${esc(x.key)}"${x.key === sc.key ? " selected" : ""}>${esc(srcText(x))}</option>`).join("")}</select></label>
+        `<option value="${esc(x.key)}"${x.key === sc.key ? " selected" : ""}>${esc(rgSrcText(x))}</option>`).join("")}</select></label>
       ${late ? `<p class="warning small" data-rg-late>${t("rg.late", { n: D.returnDays })}</p>` : ""}
-      <label class="field"><span>${t("rg.lineLabel")}</span><select id="of-rgline">${sc.lines.filter(l => l.left > 0).map(l =>
+      <label class="field"><span>${t("rg.lineLabel")}</span><select id="of-rgline">${ln && ln.left > 0 ? "" : `<option value="" selected>${t("adj.pickLine")}</option>`}${sc.lines.filter(l => l.left > 0).map(l =>
         `<option value="${esc(l.lineId)}"${l.lineId === of.lineId ? " selected" : ""}>${esc(productOf(l.sku).name)} · ${esc(t("rg.left", { n: nf.format(l.left), unit: unitText(l.unit) }))}</option>`).join("")}</select></label>
       <label class="field"><span>${t("rg.qty")} (${unitText(ln ? ln.unit : "kg")})</span>
         <input id="of-rgqty" type="number" inputmode="decimal" min="0" step="${ln ? stepOf(ln.sku) : "0.5"}" value="${esc(of.qty)}"></label>
@@ -3560,7 +3680,7 @@
   }
   async function saveReturned(o) {
     const sc = rgSource(o);
-    if (!sc) throw userErr("rg.noSource");
+    if (!sc) throw userErr(rgSources(o).length ? "rg.pickSrc" : "rg.noSource");
     const ln = sc.lines.find(l => l.lineId === of.lineId);
     if (!ln) throw userErr("rg.lineRequired");
     const q = Number(of.qty);
@@ -3593,7 +3713,7 @@
     const notice = t(direct ? "rev.doneDirect." + of.kind : "rev.doneRequest", { no: o.no }) + shipSavedText(ship);
     const snap = oformSnap(o, { kind: "rpc", fn: "hh86_ghi_huy_giao", need: ["status", "repeat"],
       body: { p_id: of.reqId, p_order: o.id, p_kind: of.kind, p_reason: r, p_code: of.code || null,
-        p_cancel_kind: of.kind === "cancel_order" ? of.cancelKind : null, p_status: direct ? "approved" : "pending", p_ship: ship },
+        p_cancel_kind: of.kind === "cancel_order" ? of.cancelKind : null, p_status: direct ? "approved" : "pending", p_ship: ship, p_so_goc: of.goc.raw },
       notices: { any: notice, rejected: t("rev.rejectedOld", { no: o.no }) }, title: t("pend.kind.reverse", { no: o.no }),
       view: [["pend.v.kind", t("rev.kind." + of.kind)], ["pend.v.reason", r]].concat(shipView(ship)) });
     const res = await pendSend(snap);
@@ -3619,7 +3739,7 @@
     const amt = raw === "" ? null : Number(raw);
     if (amt !== null && (!Number.isInteger(amt) || amt < 0)) throw userErr("shipcost.invalid");
     of.busy = true; renderOform();
-    await mustW(sb.from("orders").update({ shipping_cost: amt }).eq("id", o.id).select("id").single());
+    await mustW(sb.from("orders").update({ shipping_cost: amt, so_goc: of.goc.raw }).eq("id", o.id).select("id").single());
     return amt === null ? t("shipcost.cleared", { no: o.no }) : t("shipcost.done", { no: o.no, amount: money(amt) });
   }
   async function saveRedate(o) {
@@ -3627,14 +3747,14 @@
     if (!of.date) throw userErr("rev.redateDateRequired");
     if (!r) throw userErr("rev.redateReasonRequired");
     of.busy = true; renderOform();
-    await mustW(sb.from("orders").update({ delivery_on: of.date, delivery_date_reason: r }).eq("id", o.id).select("id").single());
+    await mustW(sb.from("orders").update({ delivery_on: of.date, delivery_date_reason: r, so_goc: of.goc.raw }).eq("id", o.id).select("id").single());
     return t("rev.redateDone", { no: o.no, date: fmtDate(of.date) });
   }
   async function saveCancel(o, w) {
     const r = reasonToSave();
     if (!of.cancelKind) throw userErr("ckind.required");
     const ship = me.role === "owner" ? shipToSave(false) : null;
-    const codes = { cancel_reason: r, cancel_reason_code: of.code, cancel_kind: of.cancelKind };
+    const codes = { cancel_reason: r, cancel_reason_code: of.code, cancel_kind: of.cancelKind, so_goc: of.goc.raw };
     of.busy = true; renderOform();
     if (me.role === "owner") {
       await step(w, t("step.cancel", { no: o.no }), sb.from("orders").update(Object.assign({ status: "cancelled" }, codes)).eq("id", o.id).select("id").single());
@@ -3664,7 +3784,7 @@
     const delivered = o.status === "delivered";
     const rows = [];
     for (const l of o.lines) {
-      const x = of.costs[l.id], note = x.note.trim(), curCost = l.cost ? l.cost.cost : null;
+      const x = of.costs[l.id], note = x.note.trim(), curCost = x.orig === "" ? null : Number(x.orig);
       if (x.cost === "") { if (note) throw userErr("cost.needCost"); continue; }
       const v = Number(x.cost);
       if (!Number.isInteger(v) || v < 0) throw userErr("cost.invalid");
@@ -3678,7 +3798,9 @@
     // ("Không ghi" thì chưa ghi gì cả). Đã chọn "Vẫn ghi" thì chi phí gửi kèm dup_ok, máy chủ không hỏi lại.
     let dupOk = false;
     if (exp && rows.length) dupOk = await dupGuard({ p_loai: "order_expense", p_order: o.id, p_amount: exp.amount, p_kind: exp.kind });
-    if (rows.length) await step(w, t("step.costs"), sb.from("order_line_costs").insert(rows).select("id"));
+    const goc = of.goc.raw;
+    // Số gốc đi kèm dòng đầu; các dòng sau trong cùng một lệnh nên máy chủ chỉ cần so một lần.
+    if (rows.length) await step(w, t("step.costs"), sb.from("order_line_costs").insert(rows.map((r, i) => Object.assign(r, { so_goc: i ? null : goc }))).select("id"));
     if (exp) {
       const snap = oformSnap(o, { kind: "insert", table: "order_expenses", sel: "id",
         body: Object.assign({ order_id: o.id, kind: exp.kind, amount: exp.amount, note: exp.note || null, req_id: of.expReqId }, dupOk ? { dup_ok: true } : {}),
@@ -3688,7 +3810,8 @@
       await step(w, t("step.expense"), () => pendSend(snap));
     }
     const approve = !o.profitApprovedAt;
-    if (approve) await step(w, t("step.approveProfit"), sb.from("orders").update({ profit_approved_at: new Date().toISOString() }).eq("id", o.id).select("id").single());
+    if (approve) await step(w, t("step.approveProfit"), sb.from("orders").update({ profit_approved_at: new Date().toISOString(),
+      so_goc: Object.assign({}, goc, { gia_von: Object.assign({}, goc.gia_von, Object.fromEntries(rows.map(r => [r.order_line_id, r.unit_cost]))) }) }).eq("id", o.id).select("id").single());
     return t(approve ? "cost.savedApproved" : "cost.saved", { no: o.no });
   }
   async function saveAdjustment(o, w) {
@@ -3724,7 +3847,8 @@
       const notices = { approved: t("adj.savedApproved", { no: o.no }) + shipSavedText(ship), pending: t("adj.savedPending", { no: o.no }) + shipSavedText(ship),
         rejected: t("adj.rejectedOld", { no: o.no }) };
       const snap = oformSnap(o, { kind: "rpc", fn: "hh86_ghi_tra_hang", need: ["status", "repeat"],
-        body: { p_id: of.reqId, p_line: line.id, p_qty: q, p_reason: r, p_code: of.code || null, p_status: st.status || "pending", p_ship: ship },
+        body: { p_id: of.reqId, p_line: line.id, p_qty: q, p_reason: r, p_code: of.code || null, p_status: st.status || "pending", p_ship: ship,
+          p_base_qty: of.base[line.id].qty, p_base_goods: of.base[line.id].goods },
         notices, title: t("pend.kind.ret", { no: o.no, qty: q + " " + unitText(line.unit), sku: productOf(line.sku).name }),
         view: [["pend.v.kind", t("adj.kind.return")], ["pend.v.line", productOf(line.sku).name], ["pend.v.qty", q + " " + unitText(line.unit)], ["pend.v.reason", r]].concat(shipView(ship)) });
       const res = await pendSend(snap);
@@ -7437,6 +7561,7 @@
       if (e.target.closest("[data-lot-reread]")) return void lotLoad(lotc.oid);
       if (pick("[data-gt-back]", () => { of.step = "fill"; })) return;
       if (e.target.closest("[data-fix-reload]")) { readOformInputs(); return void (of.wait || fixReload()); }
+      if (pick("[data-goc-seen]", () => { of.goc = of.gocMoi; })) return;
       if (pick("[data-adj-seen]", () => { const o = oformOrder(), x = o && adjMoved(o); if (x) { x.hold = false; if (of.kind !== "entry_fix") of.seen[adjLine(o).id] = x.now; } })) return;
       if (pick("[data-fix-retry]", () => { of.xuong = null; })) return;
       if (pick("[data-okind]", b => {

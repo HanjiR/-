@@ -16,7 +16,7 @@
 //   shape: đã ghi, nhưng đổi câu trả lời (ví dụ bỏ một trường) để thử app đọc thiếu trường.
 //   late: (method, table, body) => số mili giây | 0. Khác 0: trả NGAY 504 (cổng hết giờ) nhưng giao dịch chỉ hoàn tất SAU số mili giây đó
 //         (lần tải lại để đối chiếu ngay sau 504 chưa thấy dòng; Codex 2316084..0785853 mục III).
-const REQ_UNIQUE = new Set(["payments", "order_expenses", "monthly_expenses", "deposit_uses", "refunds"]);
+const REQ_UNIQUE = new Set(["payments", "order_expenses", "monthly_expenses", "deposit_uses", "refunds", "return_shippings", "returned_goods"]);
 // Bảng có chốt khóa khác (đơn trùng theo khách, số gốc theo dòng đơn): lần ghi chờ giao dịch ghi muộn còn chạy (R07).
 const LOCKED = new Set(["orders", "order_lines", "order_adjustments"]);
 // Các trường so khi gửi lại cùng mã (như hàm private.req_id_first của máy chủ).
@@ -26,6 +26,9 @@ const REQ_FIELDS = {
   monthly_expenses: ["month", "category_id", "amount", "note"],
   deposit_uses: ["payment_id", "amount", "order_id", "note"],
   refunds: ["customer_id", "kind", "payment_id", "amount", "method", "reason", "note"],
+  // migration 20261227200000_ma_lan_ghi_cuoc_hang_ve.sql
+  return_shippings: ["order_id", "payer_case", "amount", "method", "note"],
+  returned_goods: ["order_id", "order_line_id", "adjustment_id", "reversal_id", "qty", "condition", "payer", "note"],
 };
 const norm = v => v === undefined || v === null ? null : typeof v === "string" ? (v.trim() === "" ? null : v.trim()) : String(v);
 const pgErr = msg => ({ status: 400, json: { code: "P0001", message: msg, details: null, hint: null } });
@@ -75,6 +78,11 @@ module.exports = function mayChuGia(tables, opts) {
   const custOfPay = id => ((db.payments || []).find(p => p.id === id) || {}).customer_id;
   function dupOf(tbl, r, rows) {
     const since = Date.now() - 30 * 60e3, amt = Number(r.amount);
+    if (tbl === "return_shippings") return null;   // cước chỉ có mã lần ghi, không hỏi nghi trùng
+    if (tbl === "returned_goods") {
+      const x = rows.filter(y => y.created_at && Date.parse(y.created_at) > since && !y.voided_at && y.order_line_id === r.order_line_id && Number(y.qty) === Number(r.qty) && y.condition === r.condition).pop();
+      return x ? { at: x.created_at, qty: Number(x.qty), kind: "returned" } : null;
+    }
     const hit = rows.filter(x => x.created_at && Date.parse(x.created_at) > since && Number(x.amount) === amt && (
       tbl === "payments" ? x.customer_id === r.customer_id && !!x.is_deposit === !!r.is_deposit
       : tbl === "refunds" ? x.customer_id === r.customer_id
@@ -87,6 +95,23 @@ module.exports = function mayChuGia(tables, opts) {
     return { at: hit.created_at, amount: Number(hit.amount), kind, status: hit.status || null };
   }
   const fail = r => ({ err: r });
+  // Số gốc của đơn, như private.don_khop (migration 20261227100000_so_goc.sql): chỉ so các mục được gửi. Trả câu trả lời từ chối, hoặc null.
+  function gocSai(tbl, r, goc) {
+    if (goc === undefined || goc === null) return null;
+    if (tbl === "balance_checks") return null;   // số nợ do bài thử tự dựng
+    const l0 = (db.order_lines || []).find(x => x.id === (tbl === "order_line_costs" ? r.order_line_id : r.id));
+    const o = (db.orders || []).find(x => x.id === (tbl === "orders" ? r.id : tbl === "order_lines" ? r.order_id || (l0 && l0.order_id) : l0 && l0.order_id)); if (!o) return pgErr("HH86_BAD_INPUT");
+    const ls = (db.order_lines || []).filter(x => x.order_id === o.id && !x.removed_at), n = v => v === null || v === undefined ? null : Number(v), eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const dong = l => { const a = (db.order_adjustments || []).filter(x => x.order_line_id === l.id && ["approved", "pending"].includes(x.status));
+      return [l.id, l.sku, Math.round(Number(l.qty_ordered) * 1000) + a.reduce((s, x) => s + Math.round(Number(x.qty_change || 0) * 1000), 0), Number(l.line_amount || 0) + a.reduce((s, x) => s + Number(x.goods_change || 0), 0)]; };
+    const gia = l => { const c = (db.order_line_costs || []).filter(x => x.order_line_id === l.id && x.sku === l.sku && !x.adjustment_id).sort((a, b) => a.id - b.id).pop(); return c ? Number(c.unit_cost) : null; };
+    const xep = xs => xs.sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    const nay = { tong: () => eq(n(goc.tong), n(o.grand_total)), chiet_khau: () => eq(n(goc.chiet_khau), n(o.discount_total || 0)), cuoc: () => eq(n(goc.cuoc), n(o.shipping_cost)), ngay: () => eq(goc.ngay || null, o.delivery_on || null),
+      ly_do_ngay: () => (goc.ly_do_ngay || "") === (o.delivery_date_reason || ""), dong: () => eq(xep(goc.dong.map(d => [d.id, d.sku, Math.round(Number(d.qty) * 1000), Number(d.goods)])), xep(ls.map(dong))),
+      gia_von: () => eq(xep(Object.entries(goc.gia_von).map(([k, v]) => [k, n(v)])), xep(ls.map(l => [l.id, gia(l)]))) };
+    if (!Object.keys(goc).length || Object.keys(goc).some(k => !nay[k])) return pgErr("HH86_BAD_INPUT");
+    return Object.keys(goc).every(k => nay[k]()) ? null : pgErr("HH86_DU_LIEU_DA_DOI");
+  }
   // Tiền hàng của một điều chỉnh như máy chủ thật: dựng đơn (dòng, chiết khấu, các điều chỉnh đã có) bằng L.buildModel rồi gọi L.adjustGoods.
   // truoc: các bản ghi đứng trước trong cùng lần gửi (chuyển kg giữa hai dòng thì phần thêm lấy đúng tiền phần bớt).
   function serverGoods(l, r, truoc) {
@@ -109,9 +134,11 @@ module.exports = function mayChuGia(tables, opts) {
   // Ghi (POST) một lần: kiểm như các chốt của máy chủ thật rồi áp vào db. Trả { out } (các dòng vừa ghi) hoặc { err } (câu trả lời lỗi,
   // không ghi gì). Dùng chung cho đường thường và đường ghi muộn sau 504 (R07).
   let gioCuoi = 0;
-  function applyPost(tbl, body) {
+  function applyPost(tbl, body0) {
       if (!db[tbl]) db[tbl] = [];
-      const rows = Array.isArray(body) ? body : [body];
+      const rows0 = Array.isArray(body0) ? body0 : [body0];
+      for (const r of rows0) { const x = gocSai(tbl, r, r.so_goc); if (x) return fail(x); }
+      const rows = rows0.map(({ so_goc, ...r }) => r);   // cột so_goc luôn trống sau khi ghi
       // Một lần gửi: một giờ ghi, như now() của một giao dịch; hai lần gửi không bao giờ trùng giờ.
       gioCuoi = Math.max(Date.now(), gioCuoi + 1); const gioGui = new Date(gioCuoi).toISOString();
       let out = rows.map(r => Object.assign({ id: newId(tbl), created_at: gioGui }, defaults[tbl] ? defaults[tbl]() : {}, r));
@@ -204,8 +231,9 @@ module.exports = function mayChuGia(tables, opts) {
       if (single) return rows.length === 1 ? rt.fulfill({ json: rows[0] }) : rt.fulfill({ status: 406, json: { code: "PGRST116", message: "JSON object requested, multiple (or no) rows returned", details: null, hint: null } });
       return rt.fulfill({ json: rows });
     }
-    const body = req.postDataJSON();
-    log.push({ m, tbl, body });
+    // log.body là nội dung ghi thật; số gốc để riêng ở log.goc (của dòng đầu có gửi).
+    const nguyen = req.postDataJSON(), bo = x => { if (!x || typeof x !== "object") return x; const { so_goc, ...r } = x; return r; }, body = Array.isArray(nguyen) ? nguyen.map(bo) : bo(nguyen);
+    log.push({ m, tbl, body, goc: ([].concat(nguyen).find(x => x && x.so_goc) || {}).so_goc || null });
     if (opts.delay) { const ms = opts.delay(m, tbl, body, db); if (ms) await new Promise(r => setTimeout(r, ms)); }
     if (opts.reject) { const r = opts.reject(m, tbl, body, db); if (r) return rt.fulfill(r); }
     // Như khóa theo khách của máy chủ thật: lần ghi vào bảng tiền chờ các giao dịch "late" (còn chạy sau 504) xong rồi mới kiểm.
@@ -217,7 +245,7 @@ module.exports = function mayChuGia(tables, opts) {
       if (ms) {
         // R07: giao dịch ghi muộn đi qua ĐÚNG hàm ghi của đường thường (đủ các chốt: mã lần ghi, nghi trùng, đơn trùng, số gốc,
         // tính tiền); chỉ khác lúc hoàn tất và câu trả lời (504 ngay). Bị chốt từ chối thì không ghi gì, như giao dịch thật bị hủy.
-        const run = new Promise(done => setTimeout(() => { const r = applyPost(tbl, body); lateLog.push({ tbl, err: r.err ? r.err.json.message : null });
+        const run = new Promise(done => setTimeout(() => { const r = applyPost(tbl, nguyen); lateLog.push({ tbl, err: r.err ? r.err.json.message : null });
           lateRuns.splice(lateRuns.indexOf(run), 1); done(); }, ms));
         lateRuns.push(run);
         return rt.fulfill({ status: 504, headers: { "content-type": "text/html" }, body: "<html><body>504 Gateway Time-out</body></html>" });
@@ -225,11 +253,12 @@ module.exports = function mayChuGia(tables, opts) {
     }
     let out;
     if (m === "POST") {
-      const r = applyPost(tbl, body);
+      const r = applyPost(tbl, nguyen);
       if (r.err) return rt.fulfill(r.err);
       out = r.out;
     } else if (m === "PATCH") {
       out = db[tbl].filter(r => match(r, sp));
+      for (const r of out) { const x = gocSai(tbl, r, nguyen.so_goc); if (x) return rt.fulfill(x); }
       out.forEach(r => { Object.assign(r, body);
         // Máy chủ thật tính tiền đơn khi xác nhận/giao: tổng các dòng còn lại − chiết khấu (bài thử không có thu thêm).
         if (tbl === "orders" && body.status) { const g = db.order_lines.filter(l => l.order_id === r.id && !l.removed_at).reduce((x, l) => x + Number(l.line_amount || 0), 0) - Number(r.discount_total || 0);

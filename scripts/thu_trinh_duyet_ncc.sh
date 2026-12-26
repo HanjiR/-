@@ -20,4 +20,4 @@ P="sudo -u postgres psql -X -q -h $DATA -p $PORT -d hh86_ncc"
 $P < "$DT/stub_supabase.sql" >/dev/null 2>&1
 for f in "$ROOT"/supabase/migrations/*.sql; do $P -v ON_ERROR_STOP=1 < "$f" >/dev/null || { echo "LỖI dựng: $(basename "$f")"; exit 2; }; done
 export PG_PSQL="[\"sudo\",\"-u\",\"postgres\",\"psql\",\"-h\",\"$DATA\",\"-p\",\"$PORT\",\"-d\",\"hh86_ncc\"]"
-node "$ROOT/scripts/thu_trinh_duyet_ncc.cjs"
+node "$ROOT/scripts/${BAI:-thu_trinh_duyet_ncc}.cjs"   # BAI: bài khác dùng chung cụm tạm này (hai_may)

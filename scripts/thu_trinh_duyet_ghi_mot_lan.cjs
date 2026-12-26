@@ -200,7 +200,7 @@ async function run(browser, role) {
     await pg.fill("#of-shipcost", "40000"); await pg.click("#oform-save"); await pg.waitForTimeout(700);
     const w = writes.slice(w0).filter(x => x.tbl === "orders");
     ok("[owner] lưu cước: sửa đúng đơn o7, chỉ cột cước = 40000", w.length === 1 && w[0].method === "PATCH" && /id=eq\.o7/.test(w[0].q)
-      && JSON.stringify(w[0].body) === JSON.stringify({ shipping_cost: 40000 }), w);
+      && JSON.stringify(w[0].body) === JSON.stringify({ shipping_cost: 40000, so_goc: { cuoc: null } }), w);
     ok("[owner] lưu cước xong: form đóng, báo đã lưu", !(await has("#oform:not([hidden])")) && ((await txt("#sheet-body .notice")) || "").includes("40.000"), await txt("#sheet-body .notice"));
   }
 
