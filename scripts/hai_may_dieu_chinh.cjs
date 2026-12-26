@@ -31,8 +31,10 @@ module.exports = ({ ok, q, so, ghi, may2, cua, themSp, themNcc, themDon, ton, gi
   const A = "5kg×100000", oNoi = ten => `[data-fix-parts] label:has-text("${ten}") input`;
   const bao = p => p.chu("[data-goc-moved]"), khoa = p => p.khoa("#oform-save"), lenh = p => p.lan.filter(x => x.ten === "order_adjustments" || x.ten === "hh86_ghi_tra_hang");
   const gui = p => lenh(p).filter(x => x.kq.status < 300);
+  // Lưu xong hẳn hoặc đang hỏi (máy chậm). Kẹt thì hết giờ và trượt.
+  const luuXong = async p => { await p.waitForFunction(x => { const f = document.getElementById("oform"), b = document.getElementById("oform-save"); return document.getElementById("dup-ask") || f.hidden || !b || !b.textContent.includes(x); }, "Đang lưu…", { timeout: 20000 }); await p.yen(); };
   // Bấm Lưu dồn: mở khóa nút bằng tay, bấm đúp, Enter, gửi biểu mẫu thẳng.
-  const don = async p => { await p.evaluate(() => { const b = document.getElementById("oform-save"), f = document.getElementById("oform-body"); if (!b) return; b.disabled = false; b.click(); b.click(); for (let i = 0; i < 2; i++) f.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await p.yen(); };
+  const don = async p => { await p.evaluate(() => { const b = document.getElementById("oform-save"), f = document.getElementById("oform-body"); if (!b) return; b.disabled = false; b.click(); b.click(); for (let i = 0; i < 2; i++) f.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await p.yen(); await luuXong(p); };
   // Có dữ liệu mới mà chưa xem: báo, khóa, 0 lệnh dù bấm kiểu gì.
   const phaiXem = async (p, d, ten, truoc, re) => { const n = await soDc(d), l0 = lenh(p).length, c = await bao(p), k = await khoa(p); await don(p); await p.keyboard.press("Enter"); await p.yen(); const s = await so3(d);
     ok(`${ten}: báo rõ, khóa Lưu, 0 lệnh ghi khi chưa xem`, k && re.test(c) && lenh(p).length === l0 && await soDc(d) === n && JSON.stringify(s) === JSON.stringify(truoc), [k, c, lenh(p).length - l0, s]); await p.sach(ten.slice(0, 24)); };
@@ -41,7 +43,7 @@ module.exports = ({ ok, q, so, ghi, may2, cua, themSp, themNcc, themDon, ton, gi
   // Trả hàng trên tấm.
   const moTra = async (p, d, i, kg) => { await p.bam(`[data-oadj="${d.id}"]`); await p.click('[data-okind="return"]'); await p.selectOption("#oadj-line", d.l[i]); await nhapTra(p, kg); };
   const nhapTra = async (p, kg) => { await p.fill("#oadj-qty", String(kg)); await p.selectOption("#of-code", "other"); await p.fill("#of-note", "Giả"); };
-  const hoi = p => p.co("#dup-ask"), traLoi = async (p, y) => { await p.bam(`#dup-ask [data-dup-${y ? "yes" : "no"}]`); await p.yen(); };
+  const hoi = p => p.co("#dup-ask"), traLoi = async (p, y) => { await p.bam(`#dup-ask [data-dup-${y ? "yes" : "no"}]`); await p.yen(); await luuXong(p); };
 
   const CA = {
     F01: async p => {
