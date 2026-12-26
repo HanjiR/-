@@ -733,13 +733,18 @@ if (process.argv[2] === "worker") {
     if (all.kho) { console.log("  có kho và không kho: " + JSON.stringify(all.kho));
       const cham = c => Object.entries(all.kho).filter(([k]) => k.startsWith(c) && !k.endsWith("bị chặn")).reduce((x, [, n]) => x + n, 0), a = cham("CHẠM tách kg từng xưởng"), b = cham("CHẠM chốt hàng đã trả xưởng"), c = cham("CHẠM chuyển kg ngược lại giữa hai xưởng"), d = cham("CHẠM một xưởng về 0 rồi thêm kg"), g = cham("CHẠM chuyển kg ở đơn có chiết khấu");
       console.log(`  Số lần chạm: tách kg từng xưởng ${a}; chốt hàng đã trả xưởng ${b}; chuyển kg ngược lại ${c}; một xưởng về 0 rồi thêm kg ${d}; chuyển kg ở đơn có chiết khấu ${g}`);
-      if (all.seqs >= 100 && !(a && b && c && d && g)) { console.log("KHÔNG ĐẠT: có chỗ không chuỗi nào chạm tới, kết quả không chứng minh được gì cho chỗ đó"); process.exitCode = 4; } }
+      // Antigravity soát 6d8caa8 (25/12/2026): bốn chỗ mới cũng phải được chạm tới. Bỏ lần giao thẳng khi đơn còn Đã giao thì luôn phải bị chặn, nên đếm lần bị chặn.
+      const moi = { "bỏ lần giao thẳng sau khi khách trả hàng": Object.entries(all.kho).filter(([k]) => k.startsWith("CHẠM bỏ lần giao thẳng")).reduce((x, [, n]) => x + n, 0), "quên ghi, đơn toàn hàng giao thẳng, lấy từ kho": cham("CHẠM quên ghi: lấy từ kho, đơn toàn"),
+        "quên ghi, đơn toàn hàng giao thẳng, xưởng giao": cham("CHẠM quên ghi: xưởng giao, đơn toàn"), "quên ghi, đơn lẫn hai nguồn": cham("CHẠM quên ghi: lấy từ kho, đơn lẫn") && cham("CHẠM quên ghi: xưởng giao, đơn lẫn"), "sửa lại từng nơi": cham("CHẠM quên ghi: sửa từng nơi"),
+        "đơn giao trước khi bật kho, khách trả hàng": cham("CHẠM đơn giao trước khi bật kho") };
+      console.log("  Số lần chạm (Antigravity): " + Object.entries(moi).map(([k, n]) => `${k} ${n}`).join("; "));
+      if (all.seqs >= 100 && !(a && b && c && d && g && Object.values(moi).every(Boolean))) { console.log("KHÔNG ĐẠT: có chỗ không chuỗi nào chạm tới, kết quả không chứng minh được gì cho chỗ đó"); process.exitCode = 4; } }
     if (all.kho) Object.entries(all.sigs).forEach(([k, s]) => console.log(`    ví dụ ${k}: hạt ${s.seed}: ${String(s.d).slice(0, 700)}`));
     Object.entries(all.sigs).forEach(([k, s]) => console.log(`- [${s.n} chuỗi] ${k}${s.min ? ` (tối thiểu ${s.min.ops.length} bước)` : " (chưa rút gọn được)"}`));
     Object.entries(all.errs).forEach(([k, e]) => console.log(`- LỖI LẠ [${e.n}] ${k} · ví dụ: ${e.op}`));
     // Một luồng chết giữa chừng thì không được báo là sạch.
     if (all.seqs !== Number(n) * dbs.length) { console.error(`KHÔNG ĐỦ CHUỖI: chạy được ${all.seqs}/${Number(n) * dbs.length}`); process.exit(1); }
     // 23/12/2026: có vi phạm hoặc lỗi lạ thì mã thoát khác 0, để vòng lặp chạy nhiều lượt không tưởng nhầm là sạch.
-    process.exit(Object.keys(all.sigs).length || Object.keys(all.errs).length ? 3 : 0);
+    process.exit(Object.keys(all.sigs).length || Object.keys(all.errs).length ? 3 : process.exitCode || 0);   // 4: có chỗ không chuỗi nào chạm tới
   });
 }

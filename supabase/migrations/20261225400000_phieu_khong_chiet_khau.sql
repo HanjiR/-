@@ -4,7 +4,7 @@
 -- Tiền hàng, thu thêm, còn nợ, số trên QR không đổi một đồng: chỉ hai dòng chiết khấu và làm tròn cùng về 0. App vốn đã tính như vậy.
 do $mig$
 declare
-  s text := pg_get_functiondef('private.phieu_replay(uuid)'::regprocedure);
+  s text := replace(pg_get_functiondef('private.phieu_replay(uuid)'::regprocedure), chr(13), '');
   cu text := 'ds[k] := ds[k] + greatest(round(a.qty_change * a.unit_price)::bigint + dp - a.goods_change, 0);';
 begin
   if (length(s) - length(replace(s, cu, ''))) <> length(cu) then raise exception 'HH86_PHIEU: không thấy đúng một chỗ cần sửa'; end if;

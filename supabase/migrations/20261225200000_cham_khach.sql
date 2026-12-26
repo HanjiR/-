@@ -130,7 +130,7 @@ create trigger a_block_update before update on public.assistant_calls for each r
 do $$
 declare d text; m text;
 begin
-  select pg_get_functiondef('public.hh86_sao_luu_xuat()'::regprocedure) into d;
+  select replace(pg_get_functiondef('public.hh86_sao_luu_xuat()'::regprocedure), chr(13), '') into d;
   m := replace(d, '''contacts'', ', '''contacts'', ''contact_shares'', ''assistant_drafts'', ''assistant_calls'', ');
   if m = d or (length(m) - length(d)) <> length('''contact_shares'', ''assistant_drafts'', ''assistant_calls'', ') then
     raise exception 'HH86_SAO_LUU: không tìm thấy đúng một chỗ để thêm bảng';

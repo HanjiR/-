@@ -84,6 +84,7 @@ end $$;
 
 -- Điều chỉnh đã duyệt (giao thiếu, giao nhầm, sửa ghi sai) của dòng đơn do NCC giao thẳng, sang sản phẩm mà kho không tính. Điều kiện "kho không
 -- tính" là đúng phần ngược lại của private.stock_order_want, để mỗi điều chỉnh chỉ vào một nơi: lô, hoặc supplier_items.
+-- Phần chủ ghi là "lấy từ kho" (nguon = kho) thì xưởng không giao, nên không vào sổ NCC.
 create or replace function private.supplier_on_adjustment() returns trigger
 language plpgsql security definer set search_path = '' as $$
 declare x record; root bigint; op uuid; h text;
@@ -92,7 +93,7 @@ begin
              from new_rows n join public.order_lines l on l.id = n.order_line_id join public.orders o on o.id = l.order_id
              join public.stock_lots d on d.order_line_id = l.id and d.source = 'direct' and d.sku = l.sku and d.delivery_no = private.stock_delivery_no(o.id)
              join public.suppliers s on s.id = d.supplier_id and s.started_on <= d.received_on
-            where n.status = 'approved' and n.kind in ('short', 'wrong_item', 'entry_fix') and n.sku <> l.sku and n.qty_change <> 0
+            where n.status = 'approved' and n.kind in ('short', 'wrong_item', 'entry_fix') and n.sku <> l.sku and n.qty_change <> 0 and n.nguon is distinct from 'kho'
               and not exists (select 1 from public.stock_products p where p.sku = n.sku and p.created_at <= o.delivered_at and coalesce(o.delivery_on, p.started_on) >= p.started_on)
               and not exists (select 1 from public.supplier_items i where i.adjustment_id = n.id)
             order by n.order_line_id, n.sku collate "C", n.id loop

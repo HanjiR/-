@@ -1,4 +1,4 @@
-# Thêm ô màu khách lên bản chính (soạn 24/12/2026, **CHƯA DÁN, chờ chủ duyệt riêng**)
+# Thêm ô màu khách lên bản chính (soạn 24/12/2026, **đã dán 22:47 24/12/2026, theo phiên soát báo; không dán lại**)
 
 Tệp dán: `supabase/dan-tay/o_mau_khach_ban_chinh.sql`. Chỉ thêm một cột trống `customers.lead_color` và cho bán hàng sửa cột đó. Không đổi tiền, kho hay thông tin khách.
 

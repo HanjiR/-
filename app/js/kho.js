@@ -271,11 +271,12 @@ window.HH86Kho = function (a) {
     if (f.type === "xuat") return !note ? bad("reason") : out("xuat_khac", { p_kind: f.kind, p_sku: sku, p_qty: q, p_reason: note }, t("kho.done.xuat", Object.assign({ kind: t("kho.k." + f.kind).toLowerCase() }, x)));
     if (f.type === "chuyen") return q > prod(sku).ton ? bad("tooMuch") : out("chuyen_loai", { p_from: sku, p_to: f.to, p_qty: q, p_note: note }, t("kho.done.chuyen", Object.assign({ to: prod(f.to).name }, x)));
     if (f.type === "travay") return q > v.con_no ? bad("vayOver") : out("tra_vay", { p_lot: v.lot_id, p_qty: q, p_note: note }, t("kho.done.travay", Object.assign({ party: v.party }, x)));
-    if (f.type === "mua") return !f.ncc ? bad("ncc") : c === null ? bad("cost") : out("chuyen_mua", { p_lot: v.lot_id, p_supplier: f.ncc, p_cost: c, p_note: note }, t("kho.done.mua", { name, qty: qty(v.con_no, sku), ncc: nccName(f.ncc) }), [line("cost", money(c))]);
+    if (f.type === "mua") return !f.ncc ? bad("ncc") : c === null ? bad("cost") : out("chuyen_mua", { p_lot: v.lot_id, p_supplier: f.ncc, p_cost: c, p_con: v.con_no, p_note: note }, t("kho.done.mua", { name, qty: qty(v.con_no, sku), ncc: nccName(f.ncc) }), [line("cost", money(c))]);
     if (f.type === "traxuong") return q > l.tra_duoc ? bad("returnOver") : !note ? bad("reason") : out("tra_xuong", { p_lot: l.id, p_qty: q, p_reason: note, p_supplier: l.supplier_id ? null : f.ncc || null }, t("kho.done.traxuong", x), [lotName(l), f.ncc ? line("ncc", nccName(f.ncc)) : ""]);
     if (f.type === "gia") return c === null ? bad("cost") : l.cost !== null && !note ? bad("reason") : out("sua_gia_lo", { p_lot: l.id, p_cost: c, p_note: note }, t("kho.done.gia", { name, amount: money(c) }), [lotName(l)]);
     return bad("gone");
   }
+  const dupTime = er => { try { return a.clockText(JSON.parse(er.details).at); } catch (_) { return t("common.na"); } };
   function submit() {
     const f = k.form; if (!f || locked() || k.loading || !k.data || f.sel !== k.sel) return;
     k.notice = ""; k.warn = false; k.error = "";
@@ -283,7 +284,8 @@ window.HH86Kho = function (a) {
     if (mustAck(f)) return draw();
     const x = build(f);
     if (x.bad) { k.error = t("kho.need." + x.bad, x.vars); draw(); const e = $("kho-body").querySelector("[data-kh-error]"); if (e) e.scrollIntoView({ block: "center" }); return; }
-    return run({ key: "kho", dlg: "kho", kind: "rpc", fn: x.fn, body: x.body, need: NEED, ctx: { what: x.what, sku: x.sku }, view: x.view }, false);
+    // Ghi giống hệt một lần trong 30 phút: máy chủ báo nghi trùng, app hỏi; "Vẫn ghi" gửi lại cùng mã với p_dup_ok (Codex soát b0efd1b mục 6, 26/12/2026).
+    return run({ key: "kho", dlg: "kho", kind: "rpc", fn: x.fn, body: x.body, dup: { ok: "p_dup_ok", hoi: er => t("kho.dupAsk", { what: x.what, time: dupTime(er) }), khong: ["kho.dupNo", { what: x.what }] }, need: NEED, ctx: { what: x.what, sku: x.sku }, view: x.view }, false);
   }
   async function run(snap, resend) {
     k.busy = true; k.error = ""; k.notice = ""; k.warn = false;
@@ -299,9 +301,9 @@ window.HH86Kho = function (a) {
       const code = a.errCodeOf(er); good = false;
       if (a.pend()) { status = "unknown"; msg = resend ? t("pend.stillUnknown") : t("kho.unknown", x); }
       else {
-        status = "failed"; msg = t("kho.failed", Object.assign({ reason: a.reason(er) }, x));
+        status = "failed"; msg = er.hh86DupNo ? er.message : code === "HH86_NGHI_TRUNG" ? t("kho.dupClosed", x) : t("kho.failed", Object.assign({ reason: a.reason(er) }, x));
         // Thất bại chắc chắn: giữ nội dung đã nhập, lần bấm sau là lần ghi mới. Mã này đã ghi với nội dung khác thì đóng ô.
-        if (mine()) { if (code === "HH86_REQUEST_CONFLICT" || k.form.answer === "no") k.form = null; else k.form.op = a.newId(); }
+        if (mine()) { if (er.hh86DupNo || code === "HH86_REQUEST_CONFLICT" || k.form.answer === "no") k.form = null; else k.form.op = a.newId(); }
       }
     } finally { k.busy = false; }
     const news = a.ended(w, status);

@@ -31,4 +31,6 @@ sudo -u postgres createdb -h "$DATA" -p "$PORT" -T kho ngay
 truoc=(); sau=()
 for f in "$M"/*.sql; do b=$(basename "$f"); case "$b" in *_ncc*|*_kho_*) sau+=("$f");; *) if [[ "${b%%_*}" > 20261224100000 ]]; then sau+=("$f"); else truoc+=("$f"); fi;; esac; done
 dung cu; ap cu "${truoc[@]}"; nap cu du_lieu.sql; nap cu du_lieu_cu.sql; ap cu "${sau[@]}"
+# trong: chỉ có migrations. macu: như trong, thay ba hàm kho bằng bản trước khi sửa (ma_cu.sql).
+dung trong; ap trong "$M"/*.sql; sudo -u postgres createdb -h "$DATA" -p "$PORT" -T trong macu; nap macu ma_cu.sql
 PGH="$DATA" PGPT="$PORT" node "$TD/kiem.mjs"

@@ -83,7 +83,7 @@ begin
   s as (select g.*, sum(g.qty) over (order by g.dau) as sau, count(*) over () as tong from g),
   p as (select s.*, coalesce(k.nhom in ('nhap', 'vay', 'khac', 'tra_xuong', 'chuyen') and s.kind <> 'direct_fix', false) as tay
           from s left join private.stock_kinds() k on k.kind = s.kind order by s.dau desc limit n),
-  -- da_bo: lần ghi này đã có lần bỏ. bo_duoc: còn được bỏ (máy chủ vẫn kiểm lại đủ điều kiện lúc bỏ).
+  -- da_bo: lần ghi này đã có lần bỏ. bo_duoc: còn được bỏ, cùng một hàm điều kiện với hh86_kho_bo (máy chủ vẫn kiểm lại sau khi khóa lúc bỏ).
   q as (select p.*, p.tay and p.for_op is null and exists (select 1 from public.stock_moves v where v.for_op = p.op_id and v.kind not in ('assign', 'direct_fix')) as da_bo from p)
   select coalesce(json_agg(json_build_object('op', q.op_id, 'kind', q.kind, 'qty', q.qty, 'sau', q.sau, 'moved_on', q.moved_on, 'created_at', q.created_at, 'created_by', q.created_by,
            'reason', q.reason, 'counted', q.counted, 'book', q.book, 'la_bo', q.tay and q.for_op is not null, 'da_bo', q.da_bo, 'bu', q.kind = 'count' and q.counted is null,
@@ -95,10 +95,7 @@ begin
                            when q.kind in ('borrow_return', 'borrow_buy') then (select d.party from public.stock_moves x join public.stock_lots d on d.id = x.borrow_lot_id where x.op_id = q.op_id limit 1)
                            else (select coalesce(su.name, d.party) from public.stock_moves x left join public.stock_lots d on d.id = x.lot_id left join public.suppliers su on su.id = coalesce(x.supplier_id, d.supplier_id)
                                   where q.kind in ('purchase', 'borrow_in', 'supplier_return', 'direct_in') and x.op_id = q.op_id and x.sku = p_sku order by x.id limit 1) end,
-           'bo_duoc', q.tay and q.for_op is null and not q.da_bo and (q.kind = 'borrow_buy' or not exists (
-                        select 1 from public.stock_moves c where c.counted_qty is not null and c.id > q.cuoi and c.sku in (select x.sku from public.stock_moves x where x.op_id = q.op_id)) or q.kind = 'direct_in')
-                      and not (q.kind = 'direct_in' and exists (select 1 from public.stock_moves x join public.stock_lots d on d.id = x.lot_id join public.order_lines l on l.id = d.order_line_id
-                                 join public.orders o on o.id = l.order_id where x.op_id = q.op_id and o.status = 'delivered'))) order by q.dau desc), '[]'::json), coalesce(max(q.tong), 0)
+           'bo_duoc', case when q.tay and q.for_op is null and not q.da_bo then private.stock_void_block(q.op_id) is null else false end) order by q.dau desc), '[]'::json), coalesce(max(q.tong), 0)
     into ops, tong from q;
   return json_build_object('sku', p_sku, 'ton', private.stock_balance(p_sku), 'lo', lots, 'bien_dong', ops, 'tong', tong);
 end $$;

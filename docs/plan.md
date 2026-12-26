@@ -1691,6 +1691,11 @@ Việc cần làm:
       - **Mục 1 (một lần gửi có cả bớt và thêm cùng dòng, cùng đơn giá):** hai yêu cầu Sửa ghi sai gửi trong cùng một giao dịch được coi là một lần gửi; duyệt chung một lệnh thì kết quả tùy thứ tự Postgres chọn (ví dụ Codex: 2 kg × 100.000, đã giảm 40.000, bớt 1 kg và thêm 1 kg: 180.000 hoặc 173.333). Máy chủ nay từ chối lệnh duyệt như vậy: `HH86_ADJUST_GROUP_ORDER` (có câu báo tiếng Việt). Chọn cách này vì gọn nhất: app không bao giờ gửi như vậy (Sửa ghi sai cùng giá chỉ tạo một bản ghi; đổi giá thì bớt ở giá cũ, thêm ở giá mới), nên app không bị chặn nhầm. Bài thử VD7a (mã cũ duyệt, ra 180.000) và VD7b (đổi giá cả dòng như app: vẫn duyệt được, nợ 180.000).
       - **Mục 2 (từ chối không khóa dòng đơn):** chỉ khi trạng thái mới là "đã duyệt" mới khóa dòng đơn và cấp giờ lớn hơn giờ duyệt đã lưu; từ chối dùng giờ thông thường, không chờ khóa. Bài thử đồng thời TC.01–02: chủ duyệt yêu cầu trả A và còn giữ giao dịch, kế toán từ chối yêu cầu trả B cùng đơn (chờ khóa tối đa 1 giây): mã cũ lỗi hết giờ chờ, nay chạy ngay.
 **Việc để làm sau:**
+- (ghi 26/12/2026, chủ yêu cầu chỉ kiểm; **chưa sửa**) **Lưu bị từ chối vì đơn đã đổi (`hh86Changed` trong `submitOform`) còn dính cả lỗi 1 và lỗi 4 của nút Tải lại.** Tấm mở lại chọn sẵn dòng đầu (hết dòng thì "Thêm sản phẩm quên ghi"), nút Lưu mở; đơn đã hủy hoặc đưa về chưa giao vẫn mở lại tấm. Nhẹ hơn nút Tải lại: có báo "đơn đã được người khác sửa", số và lý do đã làm mới nên bấm Lưu ngay thì app không gửi; đơn không còn Đã giao thì máy chủ từ chối. Máy chủ kiểm số gốc trước, kiểm Đã giao sau, nên lỗi 4 ở đây chỉ gặp khi đơn vừa đổi số vừa hủy. Dò bằng máy chủ giả ép trả mã `HH86_DU_LIEU_DA_DOI`. Gần đó: máy chủ trả `HH86_ADJUST_ONLY_DELIVERED` thì tấm báo rõ nhưng vẫn để mở nút Lưu.
+- (ghi 26/12/2026, thấy khi sửa mục 1 của phiên soát `5b167f7`; **chưa sửa**) **Dòng gộp có phần khách chịu hàng hỏng ở dòng đơn đầu thì có lúc không sửa tăng được.** Ca giả: A 2 kg × 100.000, khách trả hết, hàng hỏng khách chịu; ghi thêm vào A 1 kg × 110.000; B 5 kg đổi giá về 100.000 nên hiện dòng 7 × 100.000. Sửa 7 thành 8: app báo "Mỗi dòng đơn chỉ có một giá", không gửi gì. Sửa giảm vẫn được. Không ghi sai số, chỉ bị chặn. Hướng sửa: ghi phần thêm vào dòng đơn còn phần sửa được.
+- (ghi 26/12/2026, phiên soát `5b167f7` mục 3; **chủ DUYỆT chỉ ghi, chưa sửa**) **Gửi lại nhiều bản ghi cùng `req_id` mà chỉ bản ghi thứ hai đổi nguồn hàng: vẫn báo `HH86_REQ_ID_DONE`.** Đúng ra phải báo khác nội dung. App không tạo ra ca này (gửi lại đúng nội dung đã chụp). Sửa phải đụng hàm đang chạy ở bản chính nên để riêng một lần duyệt.
+- (ghi 26/12/2026, Codex soát `b0efd1b` mục 7; **chủ chọn để sau, chưa sửa**) **Phiếu lệch dòng chiết khấu khi chuyển sản phẩm giữa hai dòng của một đơn.** Từng dòng và dòng chiết khấu trên phiếu có thể lệch nhau, **tổng tiền vẫn đúng**, công nợ và QR không đổi.
+- (ghi 25/12/2026, Antigravity soát `6d8caa8` mục A5; **chỉ ghi, chưa sửa mã**) **Hàng vay đã chuyển thành mua thì không trả xưởng được.** Ví dụ giả: vay 5 kg, chuyển cả 5 kg thành mua, rồi thấy 1 kg lỗi: màn Kho không cho trả xưởng lô vay. **Cách làm tạm (đủ ba bước, đúng thứ tự):** (1) bỏ lần chuyển mua; (2) trả vay 1 kg hàng lỗi; (3) chuyển mua lại 4 kg còn lại. Nợ xưởng và tồn kho ra đúng. Hướng sửa sau này: cho trả xưởng lô vay trong phần đã chuyển mua.
 - (ghi 23/12/2026, **chưa sửa**; chủ chốt đợt Codex `041c01e..0bd9255` là **đợt vá cuối** cho ca phải tắt chốt máy chủ mới sinh ra, ca tương tự chỉ ghi ở đây) **Ba ca tự kiểm vẫn báo đạt, đã thử bằng dữ liệu giả.** App không tạo ra được, phải có toàn quyền cơ sở dữ liệu:
   - Khoản thu đã xác nhận mà bước tự trừ nợ không chạy, rồi phần trả trước đó bị hoàn hoặc đang chờ hoàn: khách vẫn nợ, không còn trả trước để đối chiếu. Nhìn số hiện tại thì giống hệt ca hợp lệ "chờ hoàn trước, phát sinh nợ sau".
   - Giá vốn của dòng hàng hoàn hỏng sai ngay lúc ghi (tắt chốt rồi thêm dòng). Sửa sau khi ghi thì bắt được.
@@ -2517,13 +2522,36 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
 - **Bước sau (chưa làm):** chủ báo bản thử ổn, rồi mới sao lưu bản chính, thêm ô màu, đưa app lên bản chính.
 - **Chưa kiểm sau khi đăng nhập:** chờ chủ bấm thử, nhất là tích màu trên hai tab.
 
-#### 24/12/2026, Soạn tệp dán ô màu cho BẢN CHÍNH (chuẩn bị bước sau; **CHƯA DÁN, chờ chủ duyệt riêng**)
+#### 24/12/2026, Soạn tệp dán ô màu cho BẢN CHÍNH (**đã dán 22:47 24/12/2026**, theo phiên soát báo)
 
 - **Tệp dán:** `supabase/dan-tay/o_mau_khach_ban_chinh.sql`. **Hướng dẫn và cách quay lại:** `supabase/dan-tay/o_mau_khach_ban_chinh.md`. Để ở `dan-tay/` (cùng chỗ với tệp dán tự kiểm ở nhánh `claude/eloquent-hamilton-aedpf3`), không để trong `ban-chay-thu/` để khỏi dán nhầm.
 - **Phải luôn đúng:** chỉ chạy trên đúng bản chính (so mã máy chủ); sai một điều hay lỗi giữa chừng thì không đổi gì; số khách và mọi thông tin cũ của khách giữ nguyên; chưa khách nào có màu; dán lần hai chỉ báo đã có rồi.
 - **Thử:** `supabase/tests/dan_tay_o_mau/chay.sh`, dựng 73 migration như bản chính (72 cộng tự kiểm `20261223100000`), dữ liệu giả: **63/63** trên PostgreSQL 16.16 và 17.12. Tự kiểm mỗi đêm cho kết quả giống hệt trước và sau. Sao lưu, khôi phục đạt, gồm cả bản sao lưu cũ chưa có cột màu.
 - **App đang chạy ở bản chính** (`d069146`) mở và thêm khách bình thường khi đã có cột màu (thử bằng máy giả), nên thêm cột trước rồi đưa app lên sau là được. Quay lại thì chỉ cần đưa app về bản cũ, để nguyên cột.
 - **Chưa rõ:** kế hoạch ở nhánh kia còn ghi hàm tự kiểm chờ chủ dán trên bản chính. Tệp này chạy được cả khi đã có lẫn chưa có hàm đó. Chưa nối tới bản chính để xem.
+
+#### 24/12/2026, Sửa 4 lỗi nhẹ do Antigravity soát `9cd7d82` (chỉ trên nhánh, CHƯA đưa lên đâu; **vào đợt sau**, bản chính đang chạy `9cd7d82`)
+
+1. **`8b08026`:** lần lưu thông tin khách trước đó chưa rõ, bấm lưu lại thì app đọc thấy đã lưu; số đó không còn bị lượt tải đang chạy đè lại. Bất biến "có số mới xen vào thì đọc lại rồi mới đưa lên" nay tính cả số vừa đọc riêng.
+2. **`371de4f`:** khách vừa thêm mà không tích màu được thì báo đúng là chưa lưu được, không báo nhầm "vừa được đổi ở nơi khác".
+3. **`bfab548`:** Đối chiếu tuần: đang lưu thì nút khóa, bấm đúp không ghi hai dòng. Chưa lưu được hoặc chưa rõ thì chữ đang gõ còn nguyên (trước đây mất).
+   **`01e1d19`, `d13ff67`, tìm ra khi rà các màn ghi khác:** Cài đặt (giá, giá vốn, ẩn/hiện…) và nút Đã giao ở Hôm nay cũng thiếu chặn. Bấm đúp Lưu giá hay Lưu giá vốn ghi hai loạt dòng giống nhau (giá không sai, chỉ thừa dòng trong lịch sử). Các màn ghi còn lại đã có chặn.
+4. **`afdbefe`:** sửa nợ đầu kỳ chưa rõ kết quả: chỉ nói "Đã tải lại" khi đọc lại được thật; đọc hỏng thì vẫn giữ lời chưa rõ (trước đây bị lời báo đọc hỏng thay mất).
+
+- **Bất biến mới của app:** mỗi nút ghi chỉ gửi một lần cho tới khi có kết quả.
+- **Bài thử mới:** `scripts/thu_trinh_duyet_bam_dup.cjs`, `scripts/thu_trinh_duyet_sua_no_dau_ky_chua_ro.cjs`; thêm mục vào `thu_trinh_duyet_ghi_giua_luot_tai.cjs`, `thu_trinh_duyet_tich_mau.cjs`. Mỗi mục đều trượt trên `9cd7d82`.
+- **Kết quả trên `d13ff67`:** 62/62 bộ, 6225/6225 mục. **Điểm quay lại:** `d7c8cb5`.
+- **Để ý, chưa sửa:** sửa hoặc bỏ nợ đầu kỳ chưa rõ kết quả mà rời màn ngay thì lời chưa rõ không lên thanh báo; lưu Cài đặt không được thì giá đang gõ bị xóa trống. Cả hai có từ trước, mới đọc mã, chưa dựng lại.
+
+#### 24/12/2026, ĐƯA APP LÊN BẢN CHÍNH từ `9cd7d82` (chủ duyệt tại phiên giao diện, 22:55 giờ Việt Nam)
+
+- **App: ĐÃ LÊN** lúc 22:56 giờ Việt Nam, Worker `hh86-chinh-thuc`: **Version mới `d79b337e`** (`d79b337e-6725-4a0a-93da-96b54681649b`), mã phiên bản `4fbe0b094848d7e4` (giống bản thử), dựng ở thư mục riêng từ đúng `9cd7d82`, cây sạch.
+- **Version cũ để quay lại: `0814ba2e`** (`0814ba2e-3ec1-4dc8-8486-f6746fa14ca5`, dựng từ `d069146`). Quay lại app thì giữ nguyên ô màu: bản cũ chạy được khi đã có cột màu (đã thử bằng máy giả).
+- **Kiểm: 16/16 tệp khớp**; `config.js` báo `env: chinh`, đúng project `gxzivzfmajnqfpwasiuf`, có khóa công khai; dải xanh "BẢN CHÍNH THỨC", màn đăng nhập mở được ở 1440 và 390, không lỗi trang. Lượt kiểm đầu, vài giây sau khi lên, là 14/16: Cloudflare còn trả bản cũ của `styles.css` và `logic.js`. Từ 22:56:41 kiểm tám lượt đều 16/16.
+- **Không** chạy migration hay SQL, không đăng nhập, không ghi dữ liệu, không đụng khóa. `hh86-app` vẫn Version `b4db98a5`.
+- **Theo phiên soát báo, phiên này không tự kiểm:** sao lưu bản chính 22:43 (31 bảng, 716 dòng, đạt đủ 8 điều tự kiểm); ô màu dán 22:47 (145 khách trước và sau bằng nhau, sổ migration có `20261224100000`); hàm tự kiểm đã dán 15:28.
+- **Chưa kiểm:** các màn sau đăng nhập trên bản chính, iPhone/Android thật. Chờ chủ bấm qua.
+- **Chưa có trên bản chính (đợt sau, chưa soát):** `8b08026`, `371de4f`, `bfab548`, `01e1d19`, `d13ff67`, `afdbefe`. Tới lúc đó: ở Đối chiếu tuần và Cài đặt, bấm Lưu một lần rồi chờ kết quả.
 
 ### 24/12/2026, Chăm khách nối với Claude: chủ chốt 5 điểm, cho viết trên nhánh (điểm quay lại `6a75f7a`)
 
@@ -2591,6 +2619,54 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
 - **Để ý, chưa đổi:** bộ lọc lời khách (chăm khách, chưa nối thật) chỉ che tên đang có trong app. Đổi tên rồi thì tên cũ nằm trong lời khách ghi trước đó không còn được che chắc chắn.
 - **Bài thử:** `scripts/thu_trinh_duyet_sua_ten_khach.cjs` 104/104 (mã cũ 2/23); bỏ riêng từng chốt trong 5 chốt thì bài đều trượt. Thông tin khách 191/191, tiềm năng 104/104, tích màu 123/123, dán phiếu 250/250, phiếu máy chủ 40/40, ghi giữa lượt tải 42/42. Chưa chạy lại các bộ còn lại, để lúc gộp cùng các sửa sau báo cáo Antigravity.
 
+### 25/12/2026, Sửa 4 lỗi Antigravity nêu khi soát `6d8caa8` (chủ duyệt "Duyệt sửa 4 lỗi"; điểm quay lại `2c216bc`; **chỉ trên nhánh, số giả, chưa áp lên đâu**)
+
+- **A1, bỏ lần nhập giao thẳng (`71b238f`):** đơn còn Đã giao thì máy chủ từ chối, kể cả khi khách đã trả hết. Phải đưa đơn về chưa giao hoặc hủy trước. Đơn bị khóa trong lúc kiểm nên hai người bấm cùng lúc không lọt. Trước đây (số giả: 5 kg × 260.000) bỏ được, nợ xưởng 1.300.000 thành 0, tồn 10 còn 5.
+- **A3, "Thêm sản phẩm quên ghi" (`23ef616`):** đơn có hàng giao thẳng thì app hỏi "Hàng này lấy từ đâu": từ kho, hoặc đúng xưởng đã giao đơn này; chưa chọn thì không lưu. Máy chủ từ chối khi không có nguồn (gồm bản app cũ), không đoán. Lấy từ kho thì trừ tồn, không ghi nợ xưởng, kể cả khi mọi dòng của đơn là giao thẳng. Đơn không có hàng giao thẳng: như cũ. Giao nhầm, đổi sản phẩm: như cũ.
+- **A2, màn Lô của đơn (`3cf6ea4`):** đơn giao trước khi bật kho mà khách trả hàng nay hiện "Chưa theo lô", hết số âm.
+- **A4, nút Bỏ (`bd75715`):** lần giao thẳng đã đưa về rồi kiểm đếm thì không còn nút Bỏ; dùng chung điều kiện với hàm bỏ.
+- **A5:** không sửa mã, ghi ở "Việc để làm sau" kèm cách làm tạm (đã thử: ra đúng tồn và nợ).
+- **Thêm vào cơ sở dữ liệu vì A3. Chủ DUYỆT cách làm 25/12/2026 ("Đồng ý thêm"): hai cột, ba chốt. Đây là chốt cách làm trên nhánh, CHƯA phải duyệt đưa lên bản thử hay bản chính:**
+  - Cột `nguon` ở bảng điều chỉnh đơn `order_adjustments` (`kho`, `xuong` hoặc trống; chỉ dùng cho Sửa ghi sai; ghi rồi không đổi). Đây là cột thêm vào bảng đang chạy thật; dòng cũ để trống, số tiền không đổi.
+  - Cột `tu_kho` ở bảng ghi kho `stock_moves` (bảng mới, chưa có trên máy chủ nào).
+  - Ba chốt tự động (trigger) trên `order_adjustments` để kiểm nguồn và giữ nguồn không đổi.
+  - Bán hàng đọc được cột `nguon`, tức biết phần đó là hàng kho hay hàng xưởng, không thấy tên xưởng hay giá.
+- **Đổi cách dùng, cần biết:**
+  - Đơn có hàng giao thẳng: dòng gộp cả hàng kho và hàng xưởng thì Sửa ghi sai hiện mỗi nơi một ô (trước chỉ tách khi có từ hai xưởng).
+  - Chủ, kế toán mở Sửa ghi sai thì app hỏi máy chủ dòng nào giao thẳng, phải đợi một chút mới lưu được.
+  - Bán hàng không có ô chọn nguồn; máy chủ từ chối và nhắc nhờ chủ hoặc kế toán ghi.
+  - Phần quên ghi lấy từ kho mà nằm trên dòng giao thẳng thì bớt bằng Sửa ghi sai, không dùng Giao thiếu, Giao nhầm.
+- **Thứ tự khi lên:** migration trước, app sau. App mới đọc cột `nguon`, đưa app lên trước thì không tải được đơn.
+- **Kết quả (25/12/2026):**
+  - Bài thử trượt trên mã cũ, đạt trên mã mới: A1 mã cũ trượt 4 mục và ca hai người bấm cùng lúc; A2 mã cũ hiện "-0,5 kg"; A3 mã cũ trượt 9 mục ở màn NCC; A4 mã cũ còn nút Bỏ.
+  - 74 bộ thử app và kịch bản: 7.253 mục đạt, 0 trượt (`ghi_mot_lan` 144/144, kho 229/229, NCC 175/175). Sửa tên khách 104/104.
+  - 33 tệp SQL: 2.395 mục đạt. Các bộ nhiều phiên trên PostgreSQL 16 đều đạt; trên cả 16 và 17.12: kho 62/62, tự kiểm 511/511, nhập sổ 143/143, khôi phục 13/13, gộp kho 11/11, chăm khách 141/141, tệp dán ô màu 63/63.
+  - Lượt đầu tự kiểm, khôi phục, gộp kho không nạp được dữ liệu giả vì dữ liệu đó ghi thêm hàng giao thẳng mà không nói nguồn, máy chủ từ chối đúng quy tắc mới. Sửa dữ liệu giả (`d039cc4`) rồi chạy lại đạt.
+  - Chuỗi ngẫu nhiên: 1.029 chuỗi, 14.052 bước, 0 vỡ quy tắc, 0 lỗi lạ. Chạy làm ba lượt (525, 252, 252) vì máy chạy thử khởi động lại giữa lượt đầu. Đếm trên 504 chuỗi sau: bỏ lần giao thẳng sau khi khách trả hàng 130 lần; quên ghi trên đơn toàn hàng giao thẳng, lấy từ kho 182, xưởng giao 112; quên ghi trên đơn lẫn hai nguồn 147; đơn giao trước khi bật kho mà khách trả hàng 193.
+  - **Chưa chạy được:** ba bài nối PostgREST (máy thử không có PostgREST). Chưa thử trên bản thử, bản chính, dữ liệu thật.
+
+### 25/12/2026, Tệp dán đưa máy chủ bản thử lên đủ (chuẩn bị trước; **chỉ viết trên nhánh, CHƯA DÁN, chờ chủ duyệt**)
+
+- **Tệp:** `supabase/dan-tay/len_ban_thu.sql`, hướng dẫn `len_ban_thu.md`. Gồm mọi migration sau `20261222600000` (hiện 15 tệp), nguyên văn, đúng thứ tự, trong một giao dịch. Phần sổ đã ghi (tự kiểm dán 23/12, ô màu nếu đã dán) thì tự bỏ qua.
+- **Chặn:** sai máy chủ, sai vai, sổ có migration lạ, hàm trên máy chủ khác repo, đang có người dùng, lỗi ở bất kỳ migration nào thì hủy cả tệp. Trước khi lưu còn so từng dòng của mọi bảng đang có, tổng nợ, số đơn, số thu, và kết quả tự kiểm.
+- **Không gồm** `20261221100000_thu_hoi_maintain.sql`, vì chủ bảo để sau. Bảng mới không để lọt quyền này.
+- **Có thêm migration thì dựng lại:** `bash supabase/tests/dan_tay_ban_thu/chay.sh --ghi`.
+- **Lỗi tìm thấy khi thử, đã sửa (`73575ad`):** hàm tự kiểm dán từ máy Windows mang kiểu xuống dòng khác thì migration `20261225300000` dừng. Ba migration sửa hàm có sẵn nay bỏ qua khác biệt này; chưa migration nào trong ba tệp đã áp lên đâu.
+- **Bài thử:** PostgreSQL 16: 60/60, 17.12: 61/61. Kết quả giống hệt máy chủ dựng theo đúng thứ tự số. Sau khi sửa ba migration đã chạy lại: gộp kho, tự kiểm, chăm khách, phiếu, hai bộ dán tay, khôi phục, 33 tệp SQL, đều đạt.
+- **Cập nhật khi gộp (25/12/2026):** thêm `20261226100000`, nay 16 migration, 364 KB. Thứ tự: `Code.gs` phiên bản 5, tệp SQL, rồi app; mỗi bước chủ duyệt riêng.
+- **Chưa biết:** SQL Editor có nhận tệp dài 364 KB không (tệp dán trước chỉ 54 KB). Không nhận thì chưa có gì chạy. Bản thử đã có ô màu từ 24/12/2026 (chủ báo qua phiên soát 25/12), nên tệp sẽ thêm 14, bỏ qua 2 (tự kiểm, ô màu); trường hợp này có trong bài thử.
+
+### 25/12/2026, Ba chỗ làm gọn giao diện (chủ: "check lại các việc cần hoàn thiện và cho làm tổng lực"; phiên soát chọn việc; điểm quay lại `b4a10e8`; **chỉ sửa app, chỉ trên nhánh `claude/giao-dien-may-tinh`, chưa đưa lên đâu**)
+
+- **Kéo bản chung về nhánh giao diện** (`b4a10e8`, từ `71b238f`): chỉ vướng tệp này, giữ đủ hai đoạn; app giống hệt bản chung. Không đẩy sang nhánh kia.
+1. **Hồ sơ khách tiềm năng** (`88eb259`): ẩn phần công nợ và đối chiếu số dư khi khách chưa có gì. **Phải luôn đúng:** từng có đơn (kể cả đã hủy), khoản nợ (kể cả đã bỏ), khoản thu (kể cả bị từ chối), lần đối chiếu, còn lần ghi tiền chưa rõ, hoặc số chưa đọc xong thì vẫn hiện. Nút "Ghi tiền cọc" chuyển xuống dưới nút Tạo đơn, không bỏ.
+2. **Báo cáo trên điện thoại** (`a43177d`, `b4e6bf5`): thẻ số kg đã giao vẫn đứng đầu, lãi các đơn của kỳ ngay dưới, rồi lãi theo tháng; không phải cuộn mới thấy lãi. Chỉ đổi thứ tự, số từng khối bằng máy tính. Bán hàng vẫn không thấy lãi. Xem kỳ dài hơn một tháng thì các thẻ lãi từng tháng của chủ ở dưới danh sách đơn như cũ (Năm có 12 thẻ).
+3. **Nút Gọi trên thẻ khách đã mua** (`d67834c`): bấm là gọi, không mở hồ sơ; không có chữ số nào thì không có nút. Máy tính: bấm được vào số trong bảng. Ô ghi hai số thì gọi số đầu; giữ dấu + của mã nước. Khách tiềm năng dùng chung cách này.
+
+- **Bài thử mới:** `scripts/thu_trinh_duyet_gon_man.cjs` 120/120, trượt trên `b4a10e8`; bỏ riêng từng chốt trong 6 chốt của mục 1 thì bài đều trượt. `76cf3cd` đổi dữ liệu giả của một ca nợ đầu kỳ (khách trống không còn nút Khớp), không đổi điều kiện kiểm.
+- **Kết quả trên `76cf3cd` (22:08):** 67 bộ, 7.102 mục đạt, 0 trượt, gồm kho 228/228 và NCC 162/162 chạy với PostgreSQL thật.
+- **Chưa thử:** gọi thật trên iPhone/Android; bộ thử SQL (không đổi migration nào).
+
 ### 25/12/2026, Tự kiểm mỗi đêm có tồn kho và nợ nhà cung cấp (chủ bảo làm nốt các việc còn mở; điểm quay lại `71b238f`; **chỉ trên nhánh `claude/friendly-volta-bpi61a`, chưa áp, chưa dán**)
 
 - **Việc:** `20261226100000_tu_kiem_kho_ncc.sql` thêm hai điều vào hàm chỉ đọc `hh86_tu_kiem()`. Không thêm bảng, cột, quyền; không đổi cách tính tiền, cách ghi kho, không sửa hàm kho nào. Vẫn chỉ trả đạt / không đạt / không kiểm được và số lỗi.
@@ -2608,3 +2684,80 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
   - Kho 68/68 (sáu cơ sở dữ liệu nhiều người ghi cùng lúc cũng tự kiểm đạt), gộp kho 11/11, khôi phục 13/13, nhập sổ 143/143, tệp dán 44/44, 63/63 và 14/14, bộ lọc chăm khách 286/286, sao lưu riêng tư 139/139, 33 tệp SQL 2.345 mục.
   - **Thời gian** (`mot_nam.sql`, 11.009 đơn, 41.614 biến động kho, 4.044 lô, 200.894 dòng nhật ký): 2,2 giây trước, **3,7 giây** sau.
   - **Chưa thử:** PostgreSQL 17 (máy này chỉ có 16), Supabase thật, Google Apps Script thật, dữ liệu thật.
+
+### 25/12/2026, Gộp nhánh giao diện và nhánh tự kiểm kho vào bản chung (chủ duyệt trong ứng dụng; điểm quay lại `7e1fe6e`; **chỉ trên nhánh, chưa áp lên đâu**)
+
+- **Gộp** `claude/giao-dien-may-tinh` đúng `fcca73e` (`ca916a6`) và `claude/friendly-volta-bpi61a` đúng `7f86a85` (`586e3fe`). Vướng ở `plan.md` và hai tệp bài thử kho, giữ đủ bài thử của cả hai bên. App ghép không vướng.
+- **Sửa thêm một chỗ (`1b64dfc`):** migration `20261226100000` cũng không phụ thuộc kiểu xuống dòng của Windows, như ba migration ở `73575ad`.
+- **Kết quả trên bản gộp:**
+  - 76 bộ thử app và kịch bản: 7.490 mục đạt, 1 mục trượt một lần rồi không gặp lại (dưới đây). `ghi_mot_lan` 144/144, kho 229/229, NCC 175/175, gọn màn 120/120, sửa tên 104/104, sao lưu riêng tư (`Code.gs` phiên bản 5) 139/139.
+  - 33 tệp SQL: 2.395 mục đạt.
+  - Trên PostgreSQL 16 và 17.12: tự kiểm 758/758, kho 68/68, gộp kho 11/11, khôi phục 13/13, nhập sổ 143/143, chăm khách và bộ lọc 141/141 và 286/286, tệp dán tự kiểm 44/44, ô màu 63/63, tệp dán bản thử 60/60 và 61/61.
+  - Chuỗi ngẫu nhiên có kho, tự kiểm sau mỗi bước ở cả bên có kho và không kho: 1.008 chuỗi, 13.594 bước, 0 vỡ quy tắc, 0 lỗi lạ, tự kiểm không báo nhầm; các bước mới của A1, A2, A3 đều được chạm tới ở cả bốn lượt.
+- **Một mục trượt chưa rõ nguyên nhân:** `thong_tin_khach`, "nút Facebook trong ghi chú đủ cao để bấm" ở màn 390, trượt 1 lần khi chạy cả loạt. Chạy lại 43 lần, có 39 lần lúc máy quá tải, đều 191/191. Chỉ là độ cao nút, không dính tiền. Bài thử nay in số đo khi trượt, điều kiện kiểm giữ nguyên.
+- **Chưa chạy được:** ba bài nối PostgREST (máy thử không có PostgREST). Chưa thử trên bản thử, bản chính, Google Apps Script thật, điện thoại thật, dữ liệu thật.
+
+### 26/12/2026, Sửa gộp các lỗi kho Codex và Antigravity nêu khi soát bản gộp `b0efd1b` (chủ DUYỆT trong ứng dụng 11:49; điểm quay lại `20548ae`; **chỉ trên nhánh, số giả, chưa áp lên đâu**)
+
+- **Bốn lựa chọn của chủ:** (1) sửa luôn các lỗi hai máy cùng ghi; (2) lần giao thẳng đã có hàng về kho và đã kiểm đếm thì khóa, không cho bỏ, ghi nhầm thì điều chỉnh nợ xưởng, có lý do; (3) ghi kho giống hệt trong 30 phút thì app hỏi lại, vẫn bấm ghi được; (4) lỗi lệch dòng chiết khấu trên phiếu (Codex 7) để sau.
+- **Sửa thẳng trong các tệp migration chưa chạy ở đâu.** Không sửa `20261223100000`, `20261224100000` (đã chạy). Không thêm bảng, cột, quyền. Hàm đổi tham số chỉ có một bản.
+
+| Mục | Commit | Trước | Nay |
+|---|---|---|---|
+| 1. Codex 4, Antigravity A-1 | `aaed9b0` | Bỏ được lần giao thẳng dù hàng đã về kho và đã đếm: mất hàng, mất nợ | Khóa, chỉ sang điều chỉnh nợ xưởng |
+| 2. Codex 3 | `4ab02fa` | Bớt số giao thẳng mà hàng khách trả đã bán tiếp: nợ xưởng giảm thiếu | Giảm đúng số bớt |
+| 3. Tự kiểm B1 | `56538c7` | Không thấy hai lỗi trên | Báo cả hai |
+| 4. Codex 1 | `ea15924` | App tự tính phần xưởng, phần kho, quên trừ hàng khách trả | Máy chủ tính, app chỉ hiện |
+| 5. Antigravity A-2 | `e25e956` | Vừa đổi giá vừa tăng số thì không hỏi nguồn hàng | Bắt nói nguồn |
+| 6. Codex 2 | `1a5e940` | Giao thẳng theo số cũ khi đơn vừa đổi ở máy khác | Từ chối, mở lại với số mới |
+| 7. Codex 5 | `047370d` | Chuyển vay thành mua theo số cũ | Từ chối, hiện số mới |
+| 8. Codex 6 | `69eac33` | Mất kết nối rồi ghi lại là thành hai lần | Hỏi lại, "Vẫn ghi" mới ghi |
+| 9. Codex 8, Antigravity A-3 | `b1cd1db` | Nút Bỏ hiện khi máy chủ sẽ từ chối | Nút và máy chủ dùng chung một chỗ kiểm |
+| 10. Antigravity A-4 | `6986d58` | Gửi lại cùng mã mà đổi nguồn hàng thì máy chủ báo "đã ghi", nguồn mới không được ghi | Báo khác nội dung |
+| 11. Antigravity C-1 | `d34643e` | Nút Gọi ở Hôm nay, Hồ sơ sai số khi ô có hai số | Dùng chung cách lấy số |
+
+- **Bài thử cũ phải đổi vì quy tắc mới:** kho_xem 48 (tên mã lỗi); màn NCC đơn mở lại nay đã có sẵn phần sửa 0,5 kg; màn Kho không còn nút Bỏ ở lô đã trả xưởng; `kho/kiem.mjs` cho thêm đúng một dòng ở `adjustments_base_check`; mọi chỗ gọi giao thẳng, chuyển vay thành mua gửi thêm số đang hiện; các chỗ cố ý ghi giống hệt nhiều lần nay kèm "Vẫn ghi" (kho_don 346, `kho/kiem.mjs`, màn Kho, chuỗi ngẫu nhiên, `mot_nam.sql`); tệp dán có 11 dòng kết quả.
+- **Hai điểm nên biết:** đơn đã có lần khách trả thì máy chủ không cho "Đưa về chưa giao" (luật có từ trước), nên ca "trả một phần rồi đưa về" thử bằng hủy đơn. Hàng về rồi bỏ dòng hàng về, sau đó mới kiểm đếm, vẫn tính là đã về: lần giao thẳng bị khóa, đi đường điều chỉnh nợ.
+- **Kết quả (26/12/2026, trên `a386a1d`):**
+  - 76 bộ thử app và kịch bản: 7.253 mục đạt, 0 trượt; màn Kho 252/252, màn NCC 178/178, `ghi_mot_lan` 144/144. (Con số 7.490 ghi ở lần gộp 25/12 đã cộng nhầm hai bộ SQL trùng tên; đếm đúng là 7.218.)
+  - 34 tệp SQL: 2.520 mục đạt, 0 trượt.
+  - Trên PostgreSQL 16 và 17.12: tự kiểm 761/761, kho hai kết nối thật 79/79, gộp kho 11/11, khôi phục 13/13, nhập sổ 143/143, chăm khách 141/141, tệp dán tự kiểm 44/44, ô màu 63/63, tệp dán bản thử 65/65 và 66/66.
+  - Chuỗi ngẫu nhiên có kho: 1.008 chuỗi, 13.589 bước (4 lượt × 252, hạt giống 41225 đến 41525), 0 vỡ quy tắc, 0 lỗi lạ, tự kiểm sau mỗi bước không báo nhầm. Câu hỏi ghi trùng gặp 98 lần; bỏ lần giao thẳng sau khi khách trả hàng 231 lần.
+  - **Thời gian tự kiểm** (`mot_nam.sql`, 11.009 đơn, 41.614 biến động kho, 200.894 dòng nhật ký, lúc máy đang chạy bộ thử khác): 3,7 đến 3,9 giây, hàm cũ 3,8 đến 3,9 giây. Dựng 2.500 đơn có kho: 50 giây, mã cũ 48 giây.
+  - Tệp dán bản thử: vẫn 16 migration, nay 380 KB. Tồn kho (B1) hoặc nợ NCC (A13) không đạt sau khi áp thì hủy cả tệp.
+- **Chưa chạy được:** ba bài nối PostgREST (máy thử không có PostgREST). Chưa thử trên bản thử, bản chính, điện thoại thật, dữ liệu thật.
+
+### 26/12/2026, Sửa tiếp sau phiên soát `5b167f7` (chủ DUYỆT trong ứng dụng 14:17; điểm quay lại `5b167f7`; **chỉ trên nhánh, số giả, chưa áp lên đâu**)
+
+| Mục | Commit | Trước | Nay |
+|---|---|---|---|
+| 1. Nặng, do `ea15924` | `bbad67b` | Gộp hai giá rồi tách lại, Sửa ghi sai tính nhầm số của dòng khác: sửa 5 thành 8 chỉ gửi +1 | Gửi +3; nợ khách 1.086.800, nợ xưởng 800.000 |
+| 2. Nhẹ | `386332b` | Giao thẳng đã sửa hết về 0, hủy đơn: nút Bỏ vẫn hiện, bấm báo xong mà không ghi gì | Không còn nút; máy chủ trả `HH86_STOCK_NOTHING_LEFT`, có câu riêng |
+| 3. Nhẹ | `dcffae1` | | Chỉ ghi "Việc để làm sau", chưa sửa |
+
+- **Chốt thêm ở mục 1:** ở từng dòng đơn, phần xưởng + phần kho phải bằng phần sửa được; tổng các nguồn phải bằng số đang hiện. Lệch thì không gửi, có nút "Tải lại".
+- **Chuỗi ngẫu nhiên:** thêm kịch bản gộp hai giá rồi tách lại; sau mỗi lần Sửa ghi sai, dòng đã sửa phải đúng số đã nhập, dòng khác không đổi; app đã cho gửi thì máy chủ phải nhận. Mã cũ `a386a1d` trượt 3 trên 24 chuỗi.
+- **Kết quả (mã app và máy chủ ở `0829a27`):**
+  - 76 bộ thử app và kịch bản: 7.338 mục đạt, 1 trượt. Màn NCC 260/260, màn Kho 256/256. Mục trượt là "nút Ghi tiền cọc đủ cao để bấm" của `gon_man` ở màn 390, đợt này không đụng; chạy lại 8 lần, lúc máy tải nặng, đều 128/128. Chưa chứng minh được nguyên nhân.
+  - 34 tệp SQL: 2.540 mục đạt, 0 trượt.
+  - PostgreSQL 16 và 17: tự kiểm 761/761, kho hai kết nối 79/79, gộp kho 11/11, khôi phục 13/13, nhập sổ 143/143, tệp dán tự kiểm 44/44, ô màu 63/63, tệp dán bản thử 65/65 và 66/66.
+  - Chuỗi ngẫu nhiên có kho: 1.008 chuỗi, 13.467 bước, 0 vỡ quy tắc, 0 lỗi lạ. Gộp hai giá 330 lần, sửa một dòng khi còn dòng giá khác 312 lần, kiểm số từng dòng 3.666 lần, chốt mới không báo nhầm. Lượt hạt giống 41325 chạy lại sau `ef3eff8`: lần đầu không vỡ quy tắc nhưng không gặp ca chuyển ngược giữa hai xưởng, mà mã thoát vẫn là 0; đã sửa cả hai trong bài thử.
+- **Chưa chạy được:** ba bài nối PostgREST. Chưa thử trên bản thử, bản chính, điện thoại thật, dữ liệu thật.
+
+### 26/12/2026, Sửa 4 lỗi của nút "Tải lại" trong Sửa ghi sai (Codex soát `0829a27`; chủ DUYỆT trong ứng dụng 17:11; điểm quay lại `888669a`; **chỉ trên nhánh, số giả, chưa áp lên đâu**)
+
+| Lỗi | Commit | Trước | Nay |
+|---|---|---|---|
+| 1. Nặng | `62cd52f` | Dòng đang sửa đã hết, đổi hàng, đổi giá, gộp hoặc tách thì app tự nhảy sang dòng đầu, giữ lý do cũ, Lưu được ngay | Không chọn dòng nào, báo rõ, khóa Lưu tới khi tự chọn; bỏ số, giá, nguồn, lý do cũ |
+| 2 | `d219dd1` | Tải lại hỏng thì báo "Đã ghi…", tấm bị ẩn mất | Báo "Chưa tải lại được số liệu"; tấm ở lại, chỉ còn lý do và nút Tải lại, khóa Lưu |
+| 3 | `ae6b2ae` | Lấy lại lý do, dòng, loại lúc bấm nút | Giữ đúng thứ gõ, chọn sau cùng, kể cả xóa trống |
+| 4 | `b9bfc52` | Đơn đã hủy, chưa giao vẫn mở tấm và gửi được; đơn không còn thì tấm mất, không báo | Tấm chỉ còn lời báo và nút Đóng |
+
+- **Thế nào là cùng một dòng:** đúng sản phẩm, đúng giá, gộp từ đúng những dòng đơn đó. Chỉ khác số kg thì vẫn là dòng đó, hiện số mới. Mở tấm lần đầu vẫn chọn sẵn dòng đầu như cũ.
+- **Đụng ngoài hai hàm `fixReload()`, `fixSelect()`:** một dòng CSS để tấm không bị ẩn khi tải lại hỏng; câu trong ngoặc của `reloadAll` khi không ghi gì (trước là "Có lỗi chưa rõ nguyên nhân"); chỗ khóa nút Lưu của tấm. Không đổi công thức tiền, migration, quyền, máy chủ.
+- **Bài thử:** thêm 123 mục có giữ chậm phản hồi vào `scripts/thu_trinh_duyet_ncc.cjs`. Mã `0829a27`: đạt 319, trượt 49. Mã mới: 383/383. Từng commit chạy riêng: lỗi 1 đạt 297/297; lỗi 2 còn trượt 6 mục vì gõ lý do trong lúc chờ (là lỗi 3); lỗi 3 đạt 357/357.
+- **Kết quả (mã ở `b9bfc52`):**
+  - 76 bộ thử app và kịch bản: 7.462 mục đạt, 0 trượt. Màn NCC 383/383 (có ca 5 thành 8 kg: nợ khách 1.086.800, nợ xưởng 800.000), màn Kho 256/256 (có `HH86_STOCK_NOTHING_LEFT`), các bộ logic đạt hết.
+  - `kho_sua_gop_kiem_thu.sql` (PostgreSQL 16): 145/145.
+  - Chuỗi ngẫu nhiên có kho (hạt giống 41225, 41325, 41425, 41525): 1.008 chuỗi, 13.476 bước, 0 vỡ quy tắc, 0 lỗi lạ; kiểm số từng dòng sau Sửa ghi sai 3.594 lần.
+- **Chưa chạy:** các bộ SQL khác, PostgreSQL 17, ba bài nối PostgREST (máy chủ và migration không đổi). Chưa thử trên bản thử, bản chính, điện thoại thật, dữ liệu thật.

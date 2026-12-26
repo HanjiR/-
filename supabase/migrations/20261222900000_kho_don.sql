@@ -15,6 +15,14 @@
 --
 -- Thứ tự khóa: đơn, dòng đơn, khách, rồi mới đến sản phẩm trong kho (theo mã). Kho luôn khóa sau cùng.
 
+-- 0. Hàng ghi thêm lấy từ đâu (Antigravity soát 6d8caa8 mục A3, chủ DUYỆT 25/12/2026) ------------------------------------
+-- Đơn có hàng xưởng giao thẳng: "Thêm sản phẩm quên ghi" phải nói rõ hàng lấy từ kho hay do đúng xưởng của dòng đơn đó giao. Không nói thì từ chối, không đoán.
+--   kho   trừ tồn, không đụng nợ xưởng;   xuong  xưởng của dòng đơn (order_line_id) giao thêm: như cách tính trước nay;
+--   trống dùng cho mọi điều chỉnh khác (trả hàng, đổi giá, giao thiếu, giao nhầm) và cho đơn không có hàng giao thẳng: như trước nay.
+alter table public.order_adjustments add column nguon text;
+alter table public.order_adjustments add constraint order_adjustments_nguon check (nguon is null or (nguon in ('kho', 'xuong') and kind = 'entry_fix'));
+comment on column public.order_adjustments.nguon is 'Sửa ghi sai trên đơn có hàng xưởng giao thẳng: phần này lấy từ kho (kho) hay do xưởng của dòng đơn giao (xuong). Trống: không cần nói.';
+
 -- 1. Hàm dùng chung ------------------------------------------------------------------------------------------------
 -- Khóa mọi sản phẩm có kho liên quan đến đơn. Trả về false nếu không có sản phẩm nào: không làm gì.
 create or replace function private.stock_order_lock(p_order uuid, p_ncc uuid[] default '{}') returns boolean
@@ -43,7 +51,7 @@ language sql stable security definer set search_path = '' as $$
 
 -- Xuất cho một dòng đơn: lô trong p_first trước, rồi lô trong p_then, rồi lô cũ trước; thiếu thì phần còn lại không có lô.
 create or replace function private.stock_order_take(p_kind text, p_line uuid, p_no smallint, p_source uuid, p_sku text, p_qty numeric,
-                                                    p_first uuid[] default '{}', p_then uuid[] default '{}') returns void
+                                                    p_first uuid[] default '{}', p_then uuid[] default '{}', p_kho boolean default false) returns void
 language plpgsql security definer set search_path = '' as $$
 declare op uuid := gen_random_uuid(); h text := private.stock_hash('don', p_source::text); td date := private.vn_today(); l record; need numeric := p_qty; x numeric;
 begin
@@ -51,34 +59,36 @@ begin
             order by case when o.lot_id = any (p_first) then 0 when o.lot_id = any (p_then) then 1 else 2 end, o.tt loop
     exit when need = 0;
     x := least(need, l.con);
-    insert into public.stock_moves (op_id, op_hash, kind, moved_on, sku, lot_id, qty, order_line_id, delivery_no, source_id)
-    values (op, h, p_kind, td, p_sku, l.lot_id, -x, p_line, p_no, p_source);
+    insert into public.stock_moves (op_id, op_hash, kind, moved_on, sku, lot_id, qty, order_line_id, delivery_no, source_id, tu_kho)
+    values (op, h, p_kind, td, p_sku, l.lot_id, -x, p_line, p_no, p_source, p_kho);
     need := need - x;
   end loop;
   if need > 0 then
-    insert into public.stock_moves (op_id, op_hash, kind, moved_on, sku, lot_id, qty, order_line_id, delivery_no, source_id)
-    values (op, h, p_kind, td, p_sku, null, -need, p_line, p_no, p_source);
+    insert into public.stock_moves (op_id, op_hash, kind, moved_on, sku, lot_id, qty, order_line_id, delivery_no, source_id, tu_kho)
+    values (op, h, p_kind, td, p_sku, null, -need, p_line, p_no, p_source, p_kho);
   end if;
 end $$;
 
 -- Trả lại kho phần một dòng đơn đang giữ: lần xuất sau trước; trong một lần: phần chưa có lô, rồi lô mới trước. Hàng về đúng lô đã xuất.
--- Trả về số chưa trả được (dòng đơn không giữ đủ).
-create or replace function private.stock_order_give(p_kind text, p_line uuid, p_no smallint, p_source uuid, p_sku text, p_qty numeric) returns numeric
+-- Trả về số chưa trả được (dòng đơn không giữ đủ). p_kho: phần lấy từ kho của dòng xưởng giao thẳng; hai phần không trả lẫn của nhau.
+create or replace function private.stock_order_give(p_kind text, p_line uuid, p_no smallint, p_source uuid, p_sku text, p_qty numeric, p_kho boolean default false) returns numeric
 language plpgsql security definer set search_path = '' as $$
 declare op uuid := gen_random_uuid(); h text := private.stock_hash('don', p_source::text); g record; need numeric := p_qty; x numeric;
 begin
   for g in select y.op, y.lot_id, y.q from (
              select coalesce(m.for_op, m.op_id) as op, m.lot_id, sum(m.qty) as q from public.stock_moves m
               where m.sku = p_sku and coalesce(m.for_op, m.op_id) in (
-                      select k.op_id from public.stock_moves k where k.order_line_id = p_line and k.sku = p_sku and k.for_op is null)
+                      select k.op_id from public.stock_moves k where k.order_line_id = p_line and k.sku = p_sku and k.for_op is null and k.tu_kho = p_kho)
               group by 1, 2 having sum(m.qty) < 0) y left join public.stock_lots l on l.id = y.lot_id
             -- Bớt số đã giao thì trả về lô đã xuất bán; bỏ dòng hàng hỏng thì trả về lô đã trừ phần hỏng. Không lấy lẫn của nhau khi còn đúng loại.
-            order by exists (select 1 from public.stock_moves k where k.op_id = y.op and k.kind = 'return_spoiled') = (p_kind = 'return_spoiled') desc,
+            -- Sửa bớt số xưởng giao thẳng: trả vào đúng lô xưởng của dòng, lần giao này trước, để bớt được số nhận (Codex soát b0efd1b mục 3, 26/12/2026).
+            order by (p_kind = 'sale_fix' and not p_kho and l.source is not distinct from 'direct' and l.order_line_id = p_line and l.delivery_no = p_no) desc nulls last,
+                     exists (select 1 from public.stock_moves k where k.op_id = y.op and k.kind = 'return_spoiled') = (p_kind = 'return_spoiled') desc,
                      (select min(k.id) from public.stock_moves k where k.op_id = y.op) desc, l.received_on desc nulls first, l.seq desc loop
     exit when need = 0;
     x := least(need, -g.q);
-    insert into public.stock_moves (op_id, op_hash, for_op, kind, moved_on, sku, lot_id, qty, order_line_id, delivery_no, source_id)
-    values (op, h, g.op, p_kind, private.vn_today(), p_sku, g.lot_id, x, p_line, p_no, p_source);
+    insert into public.stock_moves (op_id, op_hash, for_op, kind, moved_on, sku, lot_id, qty, order_line_id, delivery_no, source_id, tu_kho)
+    values (op, h, g.op, p_kind, private.vn_today(), p_sku, g.lot_id, x, p_line, p_no, p_source, p_kho);
     need := need - x;
   end loop;
   return need;
@@ -111,9 +121,33 @@ begin
   end loop;
 end $$;
 
+-- Số khách còn giữ của một sản phẩm trên dòng đơn do xưởng giao thẳng, chia theo nguồn (Codex soát b0efd1b mục 1, 26/12/2026). MỘT chỗ tính duy nhất, app chỉ hiện.
+-- Diễn lại các điều chỉnh đã duyệt theo thứ tự duyệt: khách trả thì trừ phần xưởng giao trước, hết mới tới phần lấy từ kho; điều chỉnh khác vào đúng nguồn đã ghi.
+-- tra_kho: trong lần trả p_tra, bao nhiêu là của phần lấy từ kho. Không tính phần hàng hỏng khách chịu (customer_bears): không sửa bớt được, không đụng kho.
+create or replace function private.stock_source_left(p_line uuid, p_sku text, p_tra uuid default null) returns table (xuong numeric, kho numeric, tra_kho numeric)
+language plpgsql stable security definer set search_path = '' as $$
+declare a record; x numeric;
+begin
+  select case when l.sku = p_sku then l.qty_ordered else 0 end into xuong from public.order_lines l where l.id = p_line;
+  kho := 0; tra_kho := 0;
+  for a in select y.id, y.kind, y.qty_change as q, y.nguon from public.order_adjustments y
+            where y.order_line_id = p_line and y.sku = p_sku and y.status = 'approved' and y.kind in ('short', 'wrong_item', 'entry_fix', 'return')
+            order by coalesce(y.approved_at, y.created_at), y.created_at, y.id loop
+    if a.kind = 'return' then
+      x := least(-a.q, greatest(xuong, 0));
+      xuong := xuong - x; kho := kho + a.q + x;
+      if a.id = p_tra then tra_kho := -a.q - x; end if;
+    elsif a.nguon = 'kho' then kho := kho + a.q;
+    else xuong := xuong + a.q;
+    end if;
+  end loop;
+  return next;
+end $$;
+
 -- 3. Số lẽ ra đã xuất của từng dòng đơn, tính từ đơn hiện tại ------------------------------------------------------------
 -- "Đã trừ" = lần giao đó có dòng 'sale' trong sổ kho. Sản phẩm giao nhầm sang (khác sản phẩm của dòng) thì so ngày và giờ giao với lúc bật kho.
-create or replace function private.stock_order_want(p_order uuid) returns table (line_id uuid, sku text, want numeric)
+-- kho: phần của want ghi thêm là "lấy từ kho" trên dòng xưởng giao thẳng (order_adjustments.nguon); dòng khác luôn 0 vì cả dòng đã là hàng kho.
+create or replace function private.stock_order_want(p_order uuid) returns table (line_id uuid, sku text, want numeric, kho numeric)
 language sql stable security definer set search_path = '' as $$
   with o as (
     select x.id, x.status, x.delivered_at, x.delivery_on, private.stock_delivery_no(x.id) as no, c.id as cancel_id,
@@ -126,25 +160,26 @@ language sql stable security definer set search_path = '' as $$
             where l.order_id = p_order and m.kind = 'sale'),
   undo as (select d.id, row_number() over (order by d.decided_at, d.created_at, d.id) as no from public.delivery_reversals d
             where d.order_id = p_order and d.kind = 'undo_delivery' and d.status = 'approved'),
-  ln as (select l.id, l.sku, l.qty_ordered, exists (select 1 from sale s, o where s.order_line_id = l.id and s.delivery_no = o.no) as tru
+  ln as (select l.id, l.sku, l.qty_ordered, exists (select 1 from sale s, o where s.order_line_id = l.id and s.delivery_no = o.no) as tru,
+                exists (select 1 from public.stock_lots d, o where d.order_line_id = l.id and d.delivery_no = o.no) as thang
            from public.order_lines l where l.order_id = p_order),
   rg as (select g.id, g.order_line_id, g.condition, g.qty, g.adjustment_id, g.reversal_id, g.created_at, coalesce(a.sku, g.sku) as sku
            from public.returned_goods g left join public.order_adjustments a on a.id = g.adjustment_id where g.order_id = p_order and g.voided_at is null),
   -- Từng khoản: dòng, sản phẩm, số, và có thuộc phần "đã trừ" không (phần đó không xuống dưới 0).
   k as (
-    select ln.id as line_id, ln.sku, ln.qty_ordered as q, true as tru from ln, o where o.da_di and ln.tru
+    select ln.id as line_id, ln.sku, ln.qty_ordered as q, true as tru, false as kho from ln, o where o.da_di and ln.tru
     union all
-    select ln.id, a.sku, a.qty_change, true from o, ln join public.order_adjustments a on a.order_line_id = ln.id join public.stock_products s on s.sku = a.sku
+    select ln.id, a.sku, a.qty_change, true, ln.thang and a.nguon is not distinct from 'kho' from o, ln join public.order_adjustments a on a.order_line_id = ln.id join public.stock_products s on s.sku = a.sku
      where o.da_di and a.status = 'approved' and a.kind in ('short', 'wrong_item', 'entry_fix')
        and case when a.sku = ln.sku then ln.tru else s.created_at <= o.delivered_at and coalesce(o.delivery_on, s.started_on) >= s.started_on end
     union all
     -- Hàng về bán lại được: chỉ khi hàng đã đi. Đưa về chưa giao và hủy vì hàng chưa đi thì đã cộng lại hết rồi.
-    select ln.id, g.sku, -g.qty, x.tru from o, ln join rg g on g.order_line_id = ln.id join public.stock_products s on s.sku = g.sku
+    select ln.id, g.sku, -g.qty, x.tru, false from o, ln join rg g on g.order_line_id = ln.id join public.stock_products s on s.sku = g.sku
      cross join lateral (select case when g.sku = ln.sku then ln.tru else s.created_at <= o.delivered_at and coalesce(o.delivery_on, s.started_on) >= s.started_on end as tru) x
      where o.da_di and g.condition = 'resell' and (g.adjustment_id is not null or g.reversal_id = o.cancel_id) and (x.tru or g.created_at >= s.created_at)
     union all
     -- Hàng về hỏng: trừ ra khi hàng đã được cộng lại hết, hoặc đơn chưa từng trừ kho.
-    select ln.id, g.sku, g.qty, true from o, ln join rg g on g.order_line_id = ln.id join public.stock_products s on s.sku = g.sku
+    select ln.id, g.sku, g.qty, true, false from o, ln join rg g on g.order_line_id = ln.id join public.stock_products s on s.sku = g.sku
      where g.condition = 'discard' and (
            -- Đưa về chưa giao sau khi đã đếm kho: chỉ trừ khi chủ đã trả lời Có. Chưa trả lời hoặc Không thì hàng về chưa hề được cộng vào tồn.
            exists (select 1 from undo u join sale x on x.delivery_no = u.no where u.id = g.reversal_id and x.order_line_id = ln.id
@@ -154,9 +189,10 @@ language sql stable security definer set search_path = '' as $$
         or (g.adjustment_id is null and g.reversal_id is null and g.created_at >= s.created_at))
     union all
     -- Sản phẩm giao nhầm của đơn hủy vì giao không thành, chủ đã trả lời "Có, hàng về kho".
-    select v.order_line_id, v.sku, -v.qty, true from o join public.stock_reviews v on v.order_id = o.id
+    select v.order_line_id, v.sku, -v.qty, true, false from o join public.stock_reviews v on v.order_id = o.id
      where o.da_di and v.kind = 'wrong_item' and v.answer = 'yes' and v.delivery_no = o.no)
-  select k.line_id, k.sku, greatest(coalesce(sum(k.q) filter (where k.tru), 0), 0) + coalesce(sum(k.q) filter (where not k.tru), 0) from k group by 1, 2 $$;
+  select k.line_id, k.sku, greatest(coalesce(sum(k.q) filter (where k.tru), 0), 0) + coalesce(sum(k.q) filter (where not k.tru), 0),
+         coalesce(sum(k.q) filter (where k.kho), 0) from k group by 1, 2 $$;
 
 -- Hàng khách trả đã được trả tiếp cho xưởng thì không bỏ dòng hàng về, không hủy đơn vì "hàng chưa đi" được: phải bỏ lần trả xưởng trước
 -- (chủ DUYỆT 23/12/2026). Nếu không, số trả xưởng thành lớn hơn số đã nhận. p_source: dòng hàng về đang bỏ; null: hủy cả đơn.
@@ -195,19 +231,36 @@ begin
    where l.order_id = p_order and m.kind = 'sale' and m.delivery_no = no;
   no := coalesce(no, private.stock_delivery_no(p_order));
   for r in with w as (select * from private.stock_order_want(p_order)),
-                a as (select m.order_line_id as line_id, m.sku, -sum(m.qty) as co from public.stock_moves m join public.order_lines l on l.id = m.order_line_id
-                       where l.order_id = p_order group by 1, 2)
-           select line_id, sku, coalesce(w.want, 0) - coalesce(a.co, 0) as lech from w full join a using (line_id, sku)
-            where coalesce(w.want, 0) <> coalesce(a.co, 0) order by sku collate "C", line_id loop
+                -- co: đang giữ; hk: trong đó phần lấy từ kho của dòng xưởng giao thẳng; fk: phần đó do điều chỉnh ghi vào; vk: phần đó đã về kho ở đúng lần p_source.
+                a as (select m.order_line_id as line_id, m.sku, -sum(m.qty) as co, coalesce(-sum(m.qty) filter (where m.tu_kho), 0) as hk,
+                             coalesce(-sum(m.qty) filter (where m.tu_kho and m.kind = 'sale_fix'), 0) as fk,
+                             coalesce(sum(m.qty) filter (where m.tu_kho and m.source_id = p_source and m.qty > 0), 0) as vk
+                        from public.stock_moves m join public.order_lines l on l.id = m.order_line_id where l.order_id = p_order group by 1, 2),
+                c as (select line_id, sku, coalesce(w.want, 0) - coalesce(a.co, 0) as tong, coalesce(w.kho, 0) - coalesce(a.fk, 0) as sua, coalesce(a.co, 0) - coalesce(a.hk, 0) as hx,
+                             coalesce(a.hk, 0) as hk, coalesce(a.vk, 0) as vk from w full join a using (line_id, sku)),
+                -- Hàng về của lần trả nào thì chia nguồn đúng như lần trả đó (private.stock_source_left): tv = phần kho của lần trả mà hàng chưa về kho, nv = phần xưởng.
+                g as (select y.* from public.returned_goods y where p_mode = 'goods' and y.id = p_source and y.adjustment_id is not null),
+                v as (select g.order_line_id as line_id, b.sku, f.tra_kho - z.k as tv, -b.qty_change - f.tra_kho - z.x as nv from g join public.order_adjustments b on b.id = g.adjustment_id
+                       cross join lateral private.stock_source_left(g.order_line_id, b.sku, b.id) f
+                       cross join lateral (select coalesce(sum(m.qty) filter (where m.tu_kho), 0) as k, coalesce(sum(m.qty) filter (where not m.tu_kho), 0) as x from public.stock_moves m
+                                            where m.order_line_id = g.order_line_id and m.sku = b.sku and m.source_id in (select y.id from public.returned_goods y where y.adjustment_id = b.id)) z),
+                -- Chia phần chênh cho hai nguồn. Điều chỉnh: đúng nguồn đã ghi. Hàng về của lần trả: như trên. Hàng về khác (hủy đơn): phần xưởng trước, hết mới đến phần lấy từ kho.
+                -- Bỏ dòng hàng về: đúng phần lần đó đã trả lại. Dòng không phải giao thẳng thì hk, sua, vk luôn 0: như trước nay.
+                e as (select c.*, case when p_mode = 'fix' and (select o.status = 'delivered' from public.orders o where o.id = p_order) then c.sua
+                                       when c.tong < 0 and v.tv is not null then -least(c.hk, greatest(v.tv, 0), greatest(-c.tong - greatest(v.nv, 0), 0))
+                                       when c.tong < 0 then -least(c.hk, greatest(-c.tong - greatest(c.hx, 0), 0))
+                                       when p_mode = 'unvoid' then least(c.tong, c.vk) else 0 end as tk from c left join v using (line_id, sku))
+           select e.line_id, e.sku, x.kho, x.lech, e.hk from e cross join lateral (values (false, e.tong - e.tk), (true, e.tk)) x(kho, lech)
+            where x.lech <> 0 order by e.sku collate "C", e.line_id, x.lech, x.kho loop
     q := abs(r.lech);
     -- Giao thẳng: hàng không qua kho, nên sửa số đã giao là sửa cả số nhận của xưởng; tồn trong kho không đổi.
     d := null;
-    if p_mode = 'fix' then
+    if p_mode = 'fix' and not r.kho then
       select x.* into d from public.stock_lots x where x.order_line_id = r.line_id and x.delivery_no = no order by (x.sku = r.sku) desc, x.seq limit 1;
     end if;
     -- Đã đếm kho từ sau lần giao: số đếm đã gồm phần đang sửa. Hàng giao thẳng thì không nằm trong số đếm.
     dem := p_mode in ('fix', 'undo') and d.id is null
-      and not exists (select 1 from public.stock_lots x where x.order_line_id = r.line_id and x.delivery_no = no)
+      and (r.kho or not exists (select 1 from public.stock_lots x where x.order_line_id = r.line_id and x.delivery_no = no))
       and exists (select 1 from public.stock_moves m where m.sku = r.sku and m.counted_qty is not null
                      and case when first_sale is null then m.created_at > (select o.delivered_at from public.orders o where o.id = p_order) else m.id > first_sale end);
     if r.lech > 0 then
@@ -237,12 +290,16 @@ begin
           perform private.stock_goods_guard(r.line_id, r.sku, case p_mode when 'unvoid' then p_source end);
         end if;
         perform private.stock_order_take(kd, r.line_id, no, p_source, r.sku, q,
-          coalesce((select array_agg(m.lot_id) from public.stock_moves m where m.source_id = p_source and m.order_line_id = r.line_id and m.lot_id is not null and m.qty > 0), '{}'),
-          case when p_mode in ('goods', 'unvoid') then coalesce((select array_agg(m.lot_id) from public.stock_moves m where m.order_line_id = r.line_id and m.lot_id is not null), '{}') else '{}' end);
+          coalesce((select array_agg(m.lot_id) from public.stock_moves m where m.source_id = p_source and m.order_line_id = r.line_id and m.lot_id is not null and m.qty > 0 and m.tu_kho = r.kho), '{}'),
+          case when p_mode in ('goods', 'unvoid') then coalesce((select array_agg(m.lot_id) from public.stock_moves m where m.order_line_id = r.line_id and m.lot_id is not null and m.tu_kho = r.kho), '{}') else '{}' end, r.kho);
       end if;
     else
       kd := case p_mode when 'fix' then 'sale_fix' when 'undo' then 'sale_undo' when 'goods' then 'sale_return' else 'return_spoiled' end;
-      con := private.stock_order_give(kd, r.line_id, no, p_source, r.sku, q);
+      con := private.stock_order_give(kd, r.line_id, no, p_source, r.sku, q, r.kho);
+      -- Bớt quá số còn lại của đúng nguồn đã chọn (phần kia đã về kho hoặc không có): từ chối, không lấy sang nguồn khác.
+      if con > 0 and (r.kho or (p_mode = 'fix' and r.hk > 0)) then
+        raise exception 'HH86_STOCK_SOURCE_QTY';
+      end if;
       if con > 0 then
         -- Hàng khách trả của đơn chưa từng trừ kho: thành một lô mới, giá vốn theo đơn (nếu đơn có ghi).
         insert into public.stock_lots (sku, source, received_on) values (r.sku, 'order_return', private.vn_today()) returning id into lid;
@@ -256,14 +313,17 @@ begin
         insert into public.stock_moves (op_id, op_hash, kind, moved_on, sku, lot_id, qty, order_line_id, delivery_no, source_id)
         values (op, h, kd, private.vn_today(), r.sku, lid, con, r.line_id, no, p_source);
       elsif d.id is not null then
-        -- Mỗi lô giao thẳng của dòng: phần vừa trả về lô thì bớt khỏi số nhận.
+        -- Bớt số đã giao bao nhiêu thì bớt số nhận của xưởng bấy nhiêu. Dòng này có thể đang giữ hàng của lô khác (hàng xưởng khách trả đã bán cho đơn khác, rồi bỏ dòng
+        -- hàng về): khi đó lô xưởng không còn đủ, chuyển phần đơn khác đang giữ ở lô này sang lô khác. Không chuyển được (đã trả xưởng, chuyển loại) thì từ chối.
         for d in select x.* from public.stock_lots x where x.order_line_id = r.line_id and x.delivery_no = no and x.sku = r.sku order by x.seq desc loop
           exit when q = 0;
-          select least(q, coalesce(sum(m.qty), 0)) into con from public.stock_moves m where m.lot_id = d.id and m.source_id = p_source and m.kind = 'sale_fix' and m.qty > 0;
+          select least(q, coalesce(sum(m.qty), 0)) into con from public.stock_moves m where m.lot_id = d.id and m.kind in ('direct_in', 'direct_fix');
           continue when con <= 0;
+          op := gen_random_uuid();
+          perform private.stock_free(op, h, r.sku, d.id, con);
           select m.op_id into rop from public.stock_moves m where m.lot_id = d.id and m.kind = 'direct_in' and m.for_op is null;
           insert into public.stock_moves (op_id, op_hash, for_op, kind, moved_on, sku, lot_id, qty, source_id)
-          values (gen_random_uuid(), h, rop, 'direct_fix', private.vn_today(), r.sku, d.id, -con, p_source);
+          values (op, h, rop, 'direct_fix', private.vn_today(), r.sku, d.id, -con, p_source);
           q := q - con;
         end loop;
       elsif dem then
@@ -309,6 +369,102 @@ create trigger zz_stock_ins after insert on public.order_adjustments referencing
 create trigger zz_stock_upd after update on public.order_adjustments referencing new table as new_rows
   for each statement execute function private.stock_on_adjustment();
 
+-- Điều chỉnh trên đơn có hàng xưởng giao thẳng phải rõ nguồn (mục 0). Chạy trước chốt kho và chốt NCC; từ chối thì cả lần gửi không ghi gì.
+create or replace function private.stock_source_check() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not exists (select 1 from new_rows n where n.nguon is not null) and not exists (select 1 from public.stock_lots d where d.source = 'direct') then
+    return null;
+  end if;
+  if exists (
+    with n as (select x.id, x.order_line_id, x.kind, x.sku, x.qty_change, x.nguon, l.order_id, private.stock_delivery_no(l.order_id) as no
+                 from new_rows x join public.order_lines l on l.id = x.order_line_id
+                where x.status in ('approved', 'pending') and x.kind in ('short', 'wrong_item', 'entry_fix')),
+         m as (select n.*, exists (select 1 from public.stock_lots d where d.order_line_id = n.order_line_id and d.delivery_no = n.no) as thang,
+                      exists (select 1 from public.stock_lots d join public.order_lines k on k.id = d.order_line_id where k.order_id = n.order_id and d.delivery_no = n.no) as co_thang from n)
+    select 1 from m where (m.nguon = 'xuong' and not m.thang) or (m.co_thang and m.nguon is null and (
+        -- Thêm nhiều hơn bớt ở cùng dòng đơn ("Thêm sản phẩm quên ghi", tăng số, vừa đổi giá vừa tăng số): không biết phần tăng ở đâu ra (Antigravity soát b0efd1b mục A-2,
+        -- 26/12/2026). Chỉ đổi giá, đổi sản phẩm mà số không tăng thì vẫn cho.
+        (m.kind = 'entry_fix' and (select sum(b.qty_change) from m b where b.order_line_id = m.order_line_id and b.kind = 'entry_fix' and b.nguon is null) > 0)
+        -- Sản phẩm này trên dòng đơn đã có phần lấy từ kho: sửa số phải nói sửa phần nào.
+        or exists (select 1 from public.order_adjustments a where a.order_line_id = m.order_line_id and a.sku = m.sku and a.nguon = 'kho' and a.status in ('approved', 'pending') and m.thang)))) then
+    raise exception 'HH86_STOCK_SOURCE';
+  end if;
+  -- Từng nguồn không bớt quá số đã ghi cho nguồn đó.
+  if exists (
+    select 1 from (select distinct n.order_line_id, n.sku from new_rows n where n.nguon is not null and n.status in ('approved', 'pending')) n
+      join public.order_lines l on l.id = n.order_line_id
+      join public.order_adjustments a on a.order_line_id = n.order_line_id and a.sku = n.sku and a.status in ('approved', 'pending') and a.kind in ('short', 'wrong_item', 'entry_fix')
+     where exists (select 1 from public.stock_lots d where d.order_line_id = n.order_line_id and d.delivery_no = private.stock_delivery_no(l.order_id))
+     group by n.order_line_id, n.sku, l.sku, l.qty_ordered
+    having coalesce(sum(a.qty_change) filter (where a.nguon = 'kho'), 0) < 0
+        or coalesce(sum(a.qty_change) filter (where a.nguon is distinct from 'kho'), 0) + case when n.sku = l.sku then l.qty_ordered else 0 end < 0) then
+    raise exception 'HH86_STOCK_SOURCE_QTY';
+  end if;
+  -- … và không bớt quá số khách còn giữ của nguồn đó, sau khi trừ hàng khách trả.
+  if exists (select 1 from (select distinct n.order_line_id, n.sku from new_rows n where n.nguon is not null and n.status = 'approved') n
+      join public.order_lines l on l.id = n.order_line_id cross join lateral private.stock_source_left(n.order_line_id, n.sku) f
+     where (f.xuong < 0 or f.kho < 0) and exists (select 1 from public.stock_lots d where d.order_line_id = n.order_line_id and d.delivery_no = private.stock_delivery_no(l.order_id))) then
+    raise exception 'HH86_STOCK_SOURCE_QTY';
+  end if;
+  return null;
+end $$;
+create trigger zy_stock_source_ins after insert on public.order_adjustments referencing new table as new_rows
+  for each statement execute function private.stock_source_check();
+create trigger zy_stock_source_upd after update on public.order_adjustments referencing new table as new_rows
+  for each statement execute function private.stock_source_check();
+-- Nguồn không đổi sau khi ghi (duyệt, từ chối không sửa được).
+create or replace function private.stock_source_keep() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  raise exception 'HH86_FIELD_NOT_ALLOWED';
+end $$;
+-- Gửi lại cùng mã mà đổi nguồn là nội dung khác: báo HH86_REQ_ID_CONFLICT, không báo đã ghi (Antigravity soát b0efd1b mục A-4, 26/12/2026).
+-- Chép nguyên hàm của 20261220200000, chỉ thêm dòng so nguon.
+create or replace function private.adjustments_base_check() returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  oid   uuid;
+  hit   boolean := false;
+  cur_q numeric;
+  cur_g bigint;
+begin
+  if new.req_id is null or new.kind not in ('entry_fix', 'short', 'wrong_item', 'price_change') then return new; end if;
+  if not (private.has_role('owner', 'accountant') or (private.has_role('sales') and private.can_see_line(new.order_line_id))) then
+    raise exception 'new row violates row-level security policy for table "order_adjustments"' using errcode = '42501';
+  end if;
+  perform pg_advisory_xact_lock(hashtext('hh86_req_id'), hashtext(new.req_id::text));
+  -- Bản ghi đầu của một lần gửi đánh dấu mã trong giao dịch; các bản ghi sau của cùng lần gửi không bị coi là "đã có".
+  if coalesce(current_setting('hh86.adj_req', true), '') <> new.req_id::text then
+    if exists (select 1 from public.order_adjustments x where x.req_id = new.req_id) then
+      select true into hit from public.order_adjustments x
+       where x.req_id = new.req_id and x.order_line_id = new.order_line_id and x.kind = new.kind and x.qty_change = new.qty_change
+         and (new.sku is null or x.sku = new.sku) and (new.unit_price is null or x.unit_price = new.unit_price)
+         and (new.goods_change is null or x.goods_change = new.goods_change) and private.same_text(x.reason, new.reason)
+         and x.nguon is not distinct from new.nguon
+       limit 1;
+      if coalesce(hit, false) then raise exception 'HH86_REQ_ID_DONE'; end if;
+      raise exception 'HH86_REQ_ID_CONFLICT';
+    end if;
+    perform set_config('hh86.adj_req', new.req_id::text, true);
+  end if;
+  if new.base_qty is null or new.base_goods is null then raise exception 'HH86_BAD_INPUT'; end if;
+  select l.order_id into oid from public.order_lines l where l.id = new.order_line_id;
+  if oid is null then raise exception 'HH86_BAD_INPUT'; end if;
+  perform private.lock_order_lines(oid);
+  select l.qty_ordered + coalesce(a.q, 0), l.line_amount + coalesce(a.g, 0) into cur_q, cur_g
+    from public.order_lines l
+    left join lateral (select sum(x.qty_change) as q, sum(x.goods_change) as g from public.order_adjustments x
+                        where x.order_line_id = l.id and x.status in ('approved', 'pending')
+                          and x.req_id is distinct from new.req_id) a on true
+   where l.id = new.order_line_id;
+  if cur_q <> new.base_qty or cur_g <> new.base_goods then
+    raise exception 'HH86_DU_LIEU_DA_DOI';
+  end if;
+  return new;
+end $$;
+create trigger a0_stock_source_keep before update on public.order_adjustments
+  for each row when (new.nguon is distinct from old.nguon) execute function private.stock_source_keep();
+
 create or replace function private.stock_on_returned() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
@@ -324,9 +480,11 @@ create trigger zz_stock_upd after update on public.returned_goods
 -- 6. Giao thẳng từ xưởng ------------------------------------------------------------------------------------------------
 -- Một lần ghi: nhập lô dành riêng cho dòng đơn, rồi chuyển đơn sang Đã giao (đúng phần tiền như bấm nút Đã giao). Được cả hai hoặc không gì cả.
 --   p_lines: [{"line_id", "cost", "expires_on", "supplier_id"}]; cả số lượng của dòng đi thẳng. Dòng không có trong danh sách thì lấy hàng trong kho như thường.
-create or replace function public.hh86_kho_giao_thang(p_op uuid, p_order uuid, p_lines jsonb, p_note text default null) returns json
+--   p_seen: đơn như app đang hiện ở màn xem lại: {"total", "lines": [{"line_id", "sku", "qty", "price"}]}, đủ mọi dòng của đơn. Khóa đơn xong mới so; đơn đã khác thì từ chối
+--   HH86_STOCK_ORDER_CHANGED, app mời xem lại (Codex soát b0efd1b mục 2, 26/12/2026). Tiền cọc không so: cọc đổi thì số hàng, số nợ của đơn không đổi.
+create or replace function public.hh86_kho_giao_thang(p_op uuid, p_order uuid, p_lines jsonb, p_seen jsonb, p_note text default null) returns json
 language plpgsql security definer set search_path = '' as $$
-declare h text := private.stock_hash('giao_thang', p_order::text, p_lines::text, p_note); nt text; o public.orders; no smallint; x record; lid uuid; td date := private.vn_today();
+declare h text := private.stock_hash('giao_thang', p_order::text, p_lines::text, p_seen::text, p_note); nt text; o public.orders; no smallint; x record; lid uuid; td date := private.vn_today();
 begin
   if private.stock_begin(p_op, h) then return private.stock_result(p_op, true); end if;
   nt := private.stock_text(p_note, 500, null);
@@ -340,6 +498,13 @@ begin
     raise exception 'HH86_STOCK_ORDER';
   end if;
   perform 1 from public.order_lines l where l.order_id = p_order order by l.id for update;
+  if jsonb_typeof(p_seen -> 'lines') is distinct from 'array' or (p_seen ->> 'total')::numeric is distinct from o.grand_total
+     or exists (select 1 from (select l.id, l.sku, l.qty_ordered, l.unit_price from public.order_lines l where l.order_id = p_order and l.removed_at is null) l
+                  full join (select (e ->> 'line_id')::uuid as id, e ->> 'sku' as sku, (e ->> 'qty')::numeric as qty, (e ->> 'price')::numeric as price
+                               from jsonb_array_elements(case when jsonb_typeof(p_seen -> 'lines') = 'array' then p_seen -> 'lines' end) e) e on e.id = l.id
+                 where l.id is null or e.id is null or l.sku is distinct from e.sku or l.qty_ordered is distinct from e.qty or l.unit_price is distinct from e.price) then
+    raise exception 'HH86_STOCK_ORDER_CHANGED';
+  end if;
   perform private.stock_order_lock(p_order, array(select (e ->> 'supplier_id')::uuid from jsonb_array_elements(p_lines) e));
   no := private.stock_delivery_no(p_order);
   for x in select (e ->> 'line_id')::uuid as line_id, (e ->> 'cost')::bigint as cost, (e ->> 'expires_on')::date as exp, (e ->> 'supplier_id')::uuid as ncc, l.sku, l.qty_ordered,
@@ -381,19 +546,24 @@ begin
          g as (select op.line_id, m.sku, m.lot_id, -sum(m.qty) as q from op join public.stock_moves m on coalesce(m.for_op, m.op_id) = op.op_id group by 1, 2, 3)
     select g.line_id, g.sku, sum(g.q), round(coalesce(sum(g.q * c.unit_cost), 0))::bigint, coalesce(sum(g.q) filter (where c.unit_cost is null), 0)
       from g left join lateral (select x.unit_cost from public.stock_lot_costs x where x.lot_id = g.lot_id order by x.id desc limit 1) c on true
-     group by 1, 2 having sum(g.q) <> 0 order by 1, 2;
+     -- Số âm: đơn giao trước khi bật kho mà khách trả hàng (hàng về thành lô mới). Đơn chưa từng lấy lô nào nên không trả dòng, app hiện "chưa theo lô"
+     -- (Antigravity soát 6d8caa8 mục A2, 25/12/2026).
+     group by 1, 2 having sum(g.q) > 0 order by 1, 2;
 end $$;
 
 -- Dòng đơn nào do xưởng nào giao thẳng ở lần giao này: để Sửa ghi sai tách riêng từng xưởng (chủ DUYỆT 23/12/2026). Chỉ đọc.
 -- Giao thẳng mà chưa chọn xưởng thì supplier_id, supplier_name trống (Codex 7fe4cc7 mục 4): vẫn trả dòng, để không lẫn với hàng lấy kho.
-create or replace function public.hh86_kho_dong_xuong(p_order uuid) returns table (order_line_id uuid, supplier_id uuid, supplier_name text)
+-- con: từng sản phẩm của dòng, khách còn giữ bao nhiêu của phần xưởng giao, bao nhiêu lấy từ kho: [{"sku", "xuong", "kho"}]. App chỉ hiện, không tự cộng (26/12/2026).
+create or replace function public.hh86_kho_dong_xuong(p_order uuid) returns table (order_line_id uuid, supplier_id uuid, supplier_name text, con jsonb)
 language plpgsql stable security definer set search_path = '' as $$
 begin
   if not private.has_role('owner', 'accountant') then
     raise exception 'HH86_NOT_ALLOWED' using errcode = '42501';
   end if;
   return query
-    select l.id, s.id, s.name from public.order_lines l
+    select l.id, s.id, s.name, (select jsonb_agg(jsonb_build_object('sku', k.sku, 'xuong', f.xuong, 'kho', f.kho) order by k.sku collate "C")
+                                  from (select l.sku union select a.sku from public.order_adjustments a where a.order_line_id = l.id and a.status = 'approved' and a.sku is not null) k(sku)
+                                 cross join lateral private.stock_source_left(l.id, k.sku) f) from public.order_lines l
       join public.stock_lots d on d.order_line_id = l.id and d.source = 'direct' and d.sku = l.sku and d.delivery_no = private.stock_delivery_no(p_order)
       left join public.suppliers s on s.id = d.supplier_id where l.order_id = p_order order by l.created_at, l.id;
 end $$;

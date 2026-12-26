@@ -41,9 +41,9 @@ select public.hh86_kho_tra_xuong(t.x(423), t.lo(t.x(400)), 1, 'Hàng lỗi (gi�
 --# vay hàng, trả một phần, phần còn lại thành mua, bỏ rồi mua lại
 select public.hh86_kho_vay(t.x(430), 'T-6', 10, 'Quán giả');
 select public.hh86_kho_tra_vay(t.x(431), t.lo(t.x(430)), 4);
-select public.hh86_kho_chuyen_mua(t.x(432), t.lo(t.x(430)), t.ncc('Xưởng giả Hai'), 9500);
+select public.hh86_kho_chuyen_mua(t.x(432), t.lo(t.x(430)), t.ncc('Xưởng giả Hai'), 9500, thu.con(t.lo(t.x(430))));
 select public.hh86_kho_bo(t.x(433), t.x(432), 'Ghi nhầm (giả)');
-select public.hh86_kho_chuyen_mua(t.x(434), t.lo(t.x(430)), t.ncc('Xưởng giả Một'), 9400);
+select public.hh86_kho_chuyen_mua(t.x(434), t.lo(t.x(430)), t.ncc('Xưởng giả Một'), 9400, thu.con(t.lo(t.x(430))));
 --# vay rồi bỏ lần vay; nhập rồi bỏ lần nhập
 select public.hh86_kho_vay(t.x(435), 'T-6', 2, 'Quán giả');
 select public.hh86_kho_bo(t.x(436), t.x(435), 'Ghi nhầm (giả)');
@@ -58,7 +58,7 @@ select public.hh86_kho_xuat_khac(t.x(443), 'sample', 'T-5', 0.25, 'Giả');
 --# giao thẳng: đơn có dòng giao thẳng, dòng cùng sản phẩm lấy kho
 insert into public.orders (id, customer_id, delivery_on) values (t.o(52), t.k(1), private.vn_today());
 insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values (t.l(54), t.o(52), 'T-6', 6, 20000, 'manual'), (t.l(55), t.o(52), 'T-6', 2, 20000, 'manual');
-select public.hh86_kho_giao_thang(t.x(450), t.o(52), jsonb_build_array(jsonb_build_object('line_id', t.l(54), 'cost', 9100, 'supplier_id', t.ncc('Xưởng giả Hai'))), null);
+select public.hh86_kho_giao_thang(t.x(450), t.o(52), jsonb_build_array(jsonb_build_object('line_id', t.l(54), 'cost', 9100, 'supplier_id', t.ncc('Xưởng giả Hai'))), thu.thay(t.o(52)), null);
 --# giao thẳng: thiếu, giao nhầm sang sản phẩm có kho (chờ giá), sang sản phẩm chưa theo dõi (chờ giá)
 insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values (t.l(54), 'short', 'T-6', 20000, -1, 'Giao thiếu (giả)', 'approved');
 insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values (t.l(54), 'wrong_item', null, null, -2, 'Giao nhầm (giả)', 'approved'), (t.l(54), 'wrong_item', 'T-5', 90000, 2, 'Giao nhầm (giả)', 'approved');
@@ -73,13 +73,13 @@ select public.hh86_kho_tra_xuong(t.x(455), t.lo(t.x(450)), 1, 'Hàng lỗi (gi�
 --# giao thẳng rồi đưa về chưa giao, hàng nằm lại kho, giao lại từ kho
 insert into public.orders (id, customer_id, delivery_on) values (t.o(53), t.k(2), private.vn_today());
 insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values (t.l(56), t.o(53), 'T-5', 3, 100000, 'manual');
-select public.hh86_kho_giao_thang(t.x(460), t.o(53), jsonb_build_array(jsonb_build_object('line_id', t.l(56), 'cost', 50500, 'supplier_id', t.ncc('Xưởng giả Một'))), null);
+select public.hh86_kho_giao_thang(t.x(460), t.o(53), jsonb_build_array(jsonb_build_object('line_id', t.l(56), 'cost', 50500, 'supplier_id', t.ncc('Xưởng giả Một'))), thu.thay(t.o(53)), null);
 select public.hh86_ghi_huy_giao(t.x(461), t.o(53), 'undo_delivery', 'Giao lại (giả)', 'other', null, 'approved', null);
 update public.orders set status = 'delivered' where id = t.o(53);
 --# giao thẳng rồi đưa về, bỏ luôn phần nhập của xưởng
 insert into public.orders (id, customer_id, delivery_on) values (t.o(54), t.k(2), private.vn_today());
 insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values (t.l(57), t.o(54), 'T-5', 2, 100000, 'manual');
-select public.hh86_kho_giao_thang(t.x(462), t.o(54), jsonb_build_array(jsonb_build_object('line_id', t.l(57), 'cost', 50600, 'supplier_id', t.ncc('Xưởng giả Hai'))), null);
+select public.hh86_kho_giao_thang(t.x(462), t.o(54), jsonb_build_array(jsonb_build_object('line_id', t.l(57), 'cost', 50600, 'supplier_id', t.ncc('Xưởng giả Hai'))), thu.thay(t.o(54)), null);
 select public.hh86_ghi_huy_giao(t.x(463), t.o(54), 'undo_delivery', 'Giao lại (giả)', 'other', null, 'approved', null);
 select public.hh86_kho_bo(t.x(464), t.x(462), 'Xưởng chưa giao (giả)');
 --# giao từ kho, đưa về chưa giao, một phần hàng về bị hỏng; bỏ dòng đó rồi ghi lại

@@ -15,7 +15,7 @@ select public.hh86_kho_bat(t.x(204), 'T-3', '[]');
 select public.hh86_kho_nhap_lo(t.x(205), 'T-1', 10, 47000, null, null, null, t.ncc('Xưởng giả Một'));
 select public.hh86_kho_nhap_lo(t.x(206), 'T-3', 9.333, 60007, null, null, null, t.ncc('Xưởng giả Hai'));
 select public.hh86_kho_vay(t.x(207), 'T-2', 3, 'Quán giả');
-select public.hh86_kho_chuyen_mua(t.x(208), t.lo(t.x(207)), t.ncc('Xưởng giả Một'), 68000);
+select public.hh86_kho_chuyen_mua(t.x(208), t.lo(t.x(207)), t.ncc('Xưởng giả Một'), 68000, thu.con(t.lo(t.x(207))));
 -- Trả hàng cho xưởng, trả tiền NCC, sửa giá lô, xuất khác, chuyển loại.
 select public.hh86_kho_tra_xuong(t.x(209), t.lo(t.x(205)), 2.5, 'Hàng lỗi (giả)');
 select public.hh86_ncc_ghi(t.x(210), t.ncc('Xưởng giả Một'), 'payment', 900000, private.vn_today(), 'cash', 'Giả', false, (select con_no from public.hh86_ncc_xem() where name = 'Xưởng giả Một'));
@@ -39,10 +39,12 @@ insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_
 -- Đơn 31: giao thẳng từ hai xưởng, chuyển kg giữa hai dòng cùng giá (một lần gửi), chuyển thêm rồi trả hết, sang sản phẩm chưa theo dõi kho.
 insert into public.orders (id, customer_id, discount_total, delivery_on) values (t.o(31), t.k(2), 100003, private.vn_today());
 insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values (t.l(32), t.o(31), 'T-1', 5, 99999, 'manual'), (t.l(33), t.o(31), 'T-1', 3, 99999, 'manual');
-select public.hh86_kho_giao_thang(t.x(232), t.o(31), jsonb_build_array(jsonb_build_object('line_id', t.l(32), 'cost', 47007, 'supplier_id', t.ncc('Xưởng giả Một')), jsonb_build_object('line_id', t.l(33), 'cost', 46001, 'supplier_id', t.ncc('Xưởng giả Hai'))), 'Giả');
-insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values (t.l(32), 'entry_fix', 'T-1', 99999, -1.337, 'Giả', 'approved'), (t.l(33), 'entry_fix', 'T-1', 99999, 1.337, 'Giả', 'approved');
-insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values (t.l(33), 'entry_fix', 'T-1', 99999, -4.337, 'Giả', 'approved'), (t.l(32), 'entry_fix', 'T-1', 99999, 5, 'Giả', 'approved');
-insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values (t.l(33), 'entry_fix', 'T-1', 99999, 2, 'Giả', 'approved');
+select public.hh86_kho_giao_thang(t.x(232), t.o(31), jsonb_build_array(jsonb_build_object('line_id', t.l(32), 'cost', 47007, 'supplier_id', t.ncc('Xưởng giả Một')), jsonb_build_object('line_id', t.l(33), 'cost', 46001, 'supplier_id', t.ncc('Xưởng giả Hai'))), thu.thay(t.o(31)), 'Giả');
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status, nguon) values (t.l(32), 'entry_fix', 'T-1', 99999, -1.337, 'Giả', 'approved', 'xuong'), (t.l(33), 'entry_fix', 'T-1', 99999, 1.337, 'Giả', 'approved', 'xuong');
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status, nguon) values (t.l(33), 'entry_fix', 'T-1', 99999, -4.337, 'Giả', 'approved', 'xuong'), (t.l(32), 'entry_fix', 'T-1', 99999, 5, 'Giả', 'approved', 'xuong');
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status, nguon) values (t.l(33), 'entry_fix', 'T-1', 99999, 2, 'Giả', 'approved', 'xuong');
+-- Thêm sản phẩm quên ghi trên đơn giao thẳng, lấy từ kho (25/12/2026): để sao lưu, tự kiểm có cả cột nguồn.
+insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status, nguon) values (t.l(33), 'entry_fix', 'T-2', 140001, 1.25, 'Giả', 'approved', 'kho');
 insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values (t.l(32), 'wrong_item', null, null, -1, 'Giao nhầm (giả)', 'approved'), (t.l(32), 'wrong_item', 'T-4', 80001, 1, 'Giao nhầm (giả)', 'approved');
 select public.hh86_ncc_gia(t.x(233), (select max(i.id) from public.supplier_items i), 39001, 'Giả');
 -- Đơn 32: ba dòng, lần gửi chờ duyệt rồi mới duyệt cả lần; hủy giao, đưa về, trả lời "hàng có về kho không", giao lại.
