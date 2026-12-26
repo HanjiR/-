@@ -3573,8 +3573,12 @@
     return { payer_case: of.shipCase, amount: a, method: of.shipMethod };
   }
   const shipSavedText = ship => ship ? " " + t("ship.savedWith." + ship.payer_case, { amount: ship.amount ? money(ship.amount) : "" }) : "";
-  async function insertShip(o, ship, link, w) {
-    await step(w, t("step.ship"), sb.from("return_shippings").insert(Object.assign({ order_id: o.id }, ship, link || {})).select("id").single());
+  // Mã lần ghi (27/12/2026, A5): mất phản hồi (504) rồi gửi lại y nguyên thì máy chủ không ghi dòng thứ hai. Chưa rõ thì ô khóa như các ô có mã khác.
+  async function insertShip(o, ship, notice, w) {
+    const snap = oformSnap(o, { kind: "insert", table: "return_shippings", sel: "id", body: Object.assign({ order_id: o.id }, ship, { req_id: of.reqId }),
+      notices: { any: notice }, view: shipView(ship).concat(ship.note ? [["pend.v.note", ship.note]] : []) });
+    await step(w, t("step.ship"), () => pendSend(snap));
+    return notice;
   }
   // Mã lý do gần nhất của đơn (để gợi ý trường hợp cước khi chủ ghi cước sau).
   function orderReasonCode(o) {
@@ -3690,9 +3694,15 @@
     if (!of.cond) throw userErr("rg.condRequired");
     if (of.cond === "discard" && !of.payer) throw userErr("rg.payerRequired");
     of.busy = true; renderOform();
-    await mustW(sb.from("returned_goods").insert({ order_id: o.id, order_line_id: ln.lineId, adjustment_id: sc.adjustmentId, reversal_id: sc.reversalId,
-      qty: L.qty3(q), condition: of.cond, payer: of.cond === "discard" ? of.payer : null, note: (of.rgNote || "").trim() || null }).select("id").single());
-    return t("rg.saved." + (of.cond === "resell" ? "resell" : of.payer), { no: o.no });
+    // Mã lần ghi và nghi trùng (27/12/2026, B12): giống hệt một dòng vừa ghi trong 30 phút thì máy chủ báo, app hỏi lại trước khi cộng kho; "Vẫn ghi" thì ghi.
+    const what = t("rg.v.what", { qty: nf.format(L.qty3(q)), unit: unitText(ln.unit), name: productOf(ln.sku).name, cond: t("rg.cond." + of.cond) }), note = (of.rgNote || "").trim() || null;
+    const notice = t("rg.saved." + (of.cond === "resell" ? "resell" : of.payer), { no: o.no });
+    const at = er => { try { return clockText(JSON.parse(er.details).at); } catch (_) { return t("common.na"); } };
+    await pendSend(oformSnap(o, { kind: "insert", table: "returned_goods", sel: "id", body: { order_id: o.id, order_line_id: ln.lineId, adjustment_id: sc.adjustmentId, reversal_id: sc.reversalId,
+      qty: L.qty3(q), condition: of.cond, payer: of.cond === "discard" ? of.payer : null, note, req_id: of.reqId },
+      dup: { ok: "dup_ok", hoi: er => t("rg.dupAsk", { time: at(er), what }), khong: ["rg.dupNo", { what }] },
+      notices: { any: notice }, view: [["pend.v.kind", what]].concat(note ? [["pend.v.note", note]] : []) }));
+    return notice;
   }
   async function saveReturnedVoid(o) {
     const r = (of.voidReason || "").trim();
@@ -3723,8 +3733,7 @@
   async function saveShip(o, w) {
     const ship = shipToSave(true);
     of.busy = true; renderOform();
-    await insertShip(o, Object.assign(ship, { note: (of.shipNote || "").trim() || null }), null, w);
-    return t("ship.saved", { no: o.no }) + shipSavedText(ship);
+    return insertShip(o, Object.assign(ship, { note: (of.shipNote || "").trim() || null }), t("ship.saved", { no: o.no }) + shipSavedText(ship), w);
   }
   async function saveShipVoid(o) {
     const r = (of.voidReason || "").trim();
@@ -3758,8 +3767,8 @@
     of.busy = true; renderOform();
     if (me.role === "owner") {
       await step(w, t("step.cancel", { no: o.no }), sb.from("orders").update(Object.assign({ status: "cancelled" }, codes)).eq("id", o.id).select("id").single());
-      if (ship) await insertShip(o, ship, null, w);
-      return t("ocancel.doneDirect", { no: o.no }) + shipSavedText(ship);
+      const notice = t("ocancel.doneDirect", { no: o.no }) + shipSavedText(ship);
+      return ship ? insertShip(o, ship, notice, w) : notice;
     }
     await mustW(sb.from("orders").update(Object.assign({ cancel_requested_at: new Date().toISOString() }, codes)).eq("id", o.id).select("id").single());
     return t("ocancel.doneRequest", { no: o.no });
