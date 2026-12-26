@@ -1691,6 +1691,7 @@ Việc cần làm:
       - **Mục 1 (một lần gửi có cả bớt và thêm cùng dòng, cùng đơn giá):** hai yêu cầu Sửa ghi sai gửi trong cùng một giao dịch được coi là một lần gửi; duyệt chung một lệnh thì kết quả tùy thứ tự Postgres chọn (ví dụ Codex: 2 kg × 100.000, đã giảm 40.000, bớt 1 kg và thêm 1 kg: 180.000 hoặc 173.333). Máy chủ nay từ chối lệnh duyệt như vậy: `HH86_ADJUST_GROUP_ORDER` (có câu báo tiếng Việt). Chọn cách này vì gọn nhất: app không bao giờ gửi như vậy (Sửa ghi sai cùng giá chỉ tạo một bản ghi; đổi giá thì bớt ở giá cũ, thêm ở giá mới), nên app không bị chặn nhầm. Bài thử VD7a (mã cũ duyệt, ra 180.000) và VD7b (đổi giá cả dòng như app: vẫn duyệt được, nợ 180.000).
       - **Mục 2 (từ chối không khóa dòng đơn):** chỉ khi trạng thái mới là "đã duyệt" mới khóa dòng đơn và cấp giờ lớn hơn giờ duyệt đã lưu; từ chối dùng giờ thông thường, không chờ khóa. Bài thử đồng thời TC.01–02: chủ duyệt yêu cầu trả A và còn giữ giao dịch, kế toán từ chối yêu cầu trả B cùng đơn (chờ khóa tối đa 1 giây): mã cũ lỗi hết giờ chờ, nay chạy ngay.
 **Việc để làm sau:**
+- (ghi 26/12/2026, chủ yêu cầu chỉ kiểm; **chưa sửa**) **Lưu bị từ chối vì đơn đã đổi (`hh86Changed` trong `submitOform`) còn dính cả lỗi 1 và lỗi 4 của nút Tải lại.** Tấm mở lại chọn sẵn dòng đầu (hết dòng thì "Thêm sản phẩm quên ghi"), nút Lưu mở; đơn đã hủy hoặc đưa về chưa giao vẫn mở lại tấm. Nhẹ hơn nút Tải lại: có báo "đơn đã được người khác sửa", số và lý do đã làm mới nên bấm Lưu ngay thì app không gửi; đơn không còn Đã giao thì máy chủ từ chối. Máy chủ kiểm số gốc trước, kiểm Đã giao sau, nên lỗi 4 ở đây chỉ gặp khi đơn vừa đổi số vừa hủy. Dò bằng máy chủ giả ép trả mã `HH86_DU_LIEU_DA_DOI`. Gần đó: máy chủ trả `HH86_ADJUST_ONLY_DELIVERED` thì tấm báo rõ nhưng vẫn để mở nút Lưu.
 - (ghi 26/12/2026, thấy khi sửa mục 1 của phiên soát `5b167f7`; **chưa sửa**) **Dòng gộp có phần khách chịu hàng hỏng ở dòng đơn đầu thì có lúc không sửa tăng được.** Ca giả: A 2 kg × 100.000, khách trả hết, hàng hỏng khách chịu; ghi thêm vào A 1 kg × 110.000; B 5 kg đổi giá về 100.000 nên hiện dòng 7 × 100.000. Sửa 7 thành 8: app báo "Mỗi dòng đơn chỉ có một giá", không gửi gì. Sửa giảm vẫn được. Không ghi sai số, chỉ bị chặn. Hướng sửa: ghi phần thêm vào dòng đơn còn phần sửa được.
 - (ghi 26/12/2026, phiên soát `5b167f7` mục 3; **chủ DUYỆT chỉ ghi, chưa sửa**) **Gửi lại nhiều bản ghi cùng `req_id` mà chỉ bản ghi thứ hai đổi nguồn hàng: vẫn báo `HH86_REQ_ID_DONE`.** Đúng ra phải báo khác nội dung. App không tạo ra ca này (gửi lại đúng nội dung đã chụp). Sửa phải đụng hàm đang chạy ở bản chính nên để riêng một lần duyệt.
 - (ghi 26/12/2026, Codex soát `b0efd1b` mục 7; **chủ chọn để sau, chưa sửa**) **Phiếu lệch dòng chiết khấu khi chuyển sản phẩm giữa hai dòng của một đơn.** Từng dòng và dòng chiết khấu trên phiếu có thể lệch nhau, **tổng tiền vẫn đúng**, công nợ và QR không đổi.
@@ -2742,3 +2743,21 @@ Cả 9 mục đều dựng lại được trên `0bd9255` trước khi sửa. M�
   - PostgreSQL 16 và 17: tự kiểm 761/761, kho hai kết nối 79/79, gộp kho 11/11, khôi phục 13/13, nhập sổ 143/143, tệp dán tự kiểm 44/44, ô màu 63/63, tệp dán bản thử 65/65 và 66/66.
   - Chuỗi ngẫu nhiên có kho: 1.008 chuỗi, 13.467 bước, 0 vỡ quy tắc, 0 lỗi lạ. Gộp hai giá 330 lần, sửa một dòng khi còn dòng giá khác 312 lần, kiểm số từng dòng 3.666 lần, chốt mới không báo nhầm. Lượt hạt giống 41325 chạy lại sau `ef3eff8`: lần đầu không vỡ quy tắc nhưng không gặp ca chuyển ngược giữa hai xưởng, mà mã thoát vẫn là 0; đã sửa cả hai trong bài thử.
 - **Chưa chạy được:** ba bài nối PostgREST. Chưa thử trên bản thử, bản chính, điện thoại thật, dữ liệu thật.
+
+### 26/12/2026, Sửa 4 lỗi của nút "Tải lại" trong Sửa ghi sai (Codex soát `0829a27`; chủ DUYỆT trong ứng dụng 17:11; điểm quay lại `888669a`; **chỉ trên nhánh, số giả, chưa áp lên đâu**)
+
+| Lỗi | Commit | Trước | Nay |
+|---|---|---|---|
+| 1. Nặng | `62cd52f` | Dòng đang sửa đã hết, đổi hàng, đổi giá, gộp hoặc tách thì app tự nhảy sang dòng đầu, giữ lý do cũ, Lưu được ngay | Không chọn dòng nào, báo rõ, khóa Lưu tới khi tự chọn; bỏ số, giá, nguồn, lý do cũ |
+| 2 | `d219dd1` | Tải lại hỏng thì báo "Đã ghi…", tấm bị ẩn mất | Báo "Chưa tải lại được số liệu"; tấm ở lại, chỉ còn lý do và nút Tải lại, khóa Lưu |
+| 3 | `ae6b2ae` | Lấy lại lý do, dòng, loại lúc bấm nút | Giữ đúng thứ gõ, chọn sau cùng, kể cả xóa trống |
+| 4 | `b9bfc52` | Đơn đã hủy, chưa giao vẫn mở tấm và gửi được; đơn không còn thì tấm mất, không báo | Tấm chỉ còn lời báo và nút Đóng |
+
+- **Thế nào là cùng một dòng:** đúng sản phẩm, đúng giá, gộp từ đúng những dòng đơn đó. Chỉ khác số kg thì vẫn là dòng đó, hiện số mới. Mở tấm lần đầu vẫn chọn sẵn dòng đầu như cũ.
+- **Đụng ngoài hai hàm `fixReload()`, `fixSelect()`:** một dòng CSS để tấm không bị ẩn khi tải lại hỏng; câu trong ngoặc của `reloadAll` khi không ghi gì (trước là "Có lỗi chưa rõ nguyên nhân"); chỗ khóa nút Lưu của tấm. Không đổi công thức tiền, migration, quyền, máy chủ.
+- **Bài thử:** thêm 123 mục có giữ chậm phản hồi vào `scripts/thu_trinh_duyet_ncc.cjs`. Mã `0829a27`: đạt 319, trượt 49. Mã mới: 383/383. Từng commit chạy riêng: lỗi 1 đạt 297/297; lỗi 2 còn trượt 6 mục vì gõ lý do trong lúc chờ (là lỗi 3); lỗi 3 đạt 357/357.
+- **Kết quả (mã ở `b9bfc52`):**
+  - 76 bộ thử app và kịch bản: 7.462 mục đạt, 0 trượt. Màn NCC 383/383 (có ca 5 thành 8 kg: nợ khách 1.086.800, nợ xưởng 800.000), màn Kho 256/256 (có `HH86_STOCK_NOTHING_LEFT`), các bộ logic đạt hết.
+  - `kho_sua_gop_kiem_thu.sql` (PostgreSQL 16): 145/145.
+  - Chuỗi ngẫu nhiên có kho (hạt giống 41225, 41325, 41425, 41525): 1.008 chuỗi, 13.476 bước, 0 vỡ quy tắc, 0 lỗi lạ; kiểm số từng dòng sau Sửa ghi sai 3.594 lần.
+- **Chưa chạy:** các bộ SQL khác, PostgreSQL 17, ba bài nối PostgREST (máy chủ và migration không đổi). Chưa thử trên bản thử, bản chính, điện thoại thật, dữ liệu thật.
