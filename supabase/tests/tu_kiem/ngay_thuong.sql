@@ -41,9 +41,9 @@ select public.hh86_kho_tra_xuong(t.x(423), t.lo(t.x(400)), 1, 'Hàng lỗi (gi�
 --# vay hàng, trả một phần, phần còn lại thành mua, bỏ rồi mua lại
 select public.hh86_kho_vay(t.x(430), 'T-6', 10, 'Quán giả');
 select public.hh86_kho_tra_vay(t.x(431), t.lo(t.x(430)), 4);
-select public.hh86_kho_chuyen_mua(t.x(432), t.lo(t.x(430)), t.ncc('Xưởng giả Hai'), 9500);
+select public.hh86_kho_chuyen_mua(t.x(432), t.lo(t.x(430)), t.ncc('Xưởng giả Hai'), 9500, thu.con(t.lo(t.x(430))));
 select public.hh86_kho_bo(t.x(433), t.x(432), 'Ghi nhầm (giả)');
-select public.hh86_kho_chuyen_mua(t.x(434), t.lo(t.x(430)), t.ncc('Xưởng giả Một'), 9400);
+select public.hh86_kho_chuyen_mua(t.x(434), t.lo(t.x(430)), t.ncc('Xưởng giả Một'), 9400, thu.con(t.lo(t.x(430))));
 --# vay rồi bỏ lần vay; nhập rồi bỏ lần nhập
 select public.hh86_kho_vay(t.x(435), 'T-6', 2, 'Quán giả');
 select public.hh86_kho_bo(t.x(436), t.x(435), 'Ghi nhầm (giả)');

@@ -271,7 +271,7 @@ window.HH86Kho = function (a) {
     if (f.type === "xuat") return !note ? bad("reason") : out("xuat_khac", { p_kind: f.kind, p_sku: sku, p_qty: q, p_reason: note }, t("kho.done.xuat", Object.assign({ kind: t("kho.k." + f.kind).toLowerCase() }, x)));
     if (f.type === "chuyen") return q > prod(sku).ton ? bad("tooMuch") : out("chuyen_loai", { p_from: sku, p_to: f.to, p_qty: q, p_note: note }, t("kho.done.chuyen", Object.assign({ to: prod(f.to).name }, x)));
     if (f.type === "travay") return q > v.con_no ? bad("vayOver") : out("tra_vay", { p_lot: v.lot_id, p_qty: q, p_note: note }, t("kho.done.travay", Object.assign({ party: v.party }, x)));
-    if (f.type === "mua") return !f.ncc ? bad("ncc") : c === null ? bad("cost") : out("chuyen_mua", { p_lot: v.lot_id, p_supplier: f.ncc, p_cost: c, p_note: note }, t("kho.done.mua", { name, qty: qty(v.con_no, sku), ncc: nccName(f.ncc) }), [line("cost", money(c))]);
+    if (f.type === "mua") return !f.ncc ? bad("ncc") : c === null ? bad("cost") : out("chuyen_mua", { p_lot: v.lot_id, p_supplier: f.ncc, p_cost: c, p_con: v.con_no, p_note: note }, t("kho.done.mua", { name, qty: qty(v.con_no, sku), ncc: nccName(f.ncc) }), [line("cost", money(c))]);
     if (f.type === "traxuong") return q > l.tra_duoc ? bad("returnOver") : !note ? bad("reason") : out("tra_xuong", { p_lot: l.id, p_qty: q, p_reason: note, p_supplier: l.supplier_id ? null : f.ncc || null }, t("kho.done.traxuong", x), [lotName(l), f.ncc ? line("ncc", nccName(f.ncc)) : ""]);
     if (f.type === "gia") return c === null ? bad("cost") : l.cost !== null && !note ? bad("reason") : out("sua_gia_lo", { p_lot: l.id, p_cost: c, p_note: note }, t("kho.done.gia", { name, amount: money(c) }), [lotName(l)]);
     return bad("gone");

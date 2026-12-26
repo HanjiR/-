@@ -124,7 +124,7 @@ class Kho {
       this.base[s] += q; const l = await this.k.json(`select to_json(lot_id) from public.stock_moves where op_id = '${op}' and kind = 'borrow_in' limit 1`); this.vay.push({ l, s, no: q }); }
     else if (x < 0.82) { const v = this.vay[this.I(0, this.vay.length - 1)]; if (!v) return;
       if (this.R() < 0.3) { const r = await this.goi(`public.hh86_kho_tra_vay('${op}', '${v.l}', 1)`); this.ghi("trả hàng vay", r); if (r.ok) { v.no -= 1; this.base[v.s] -= 1; if (v.no < 0) throw new Error("trả vay quá số nợ"); this.ton[v.s] = Number(await this.k.json(`select private.stock_balance('${v.s}')`)); } else if (!/HH86_STOCK/.test(r.err)) throw new Error(r.err); return; }
-      const r = await this.goi(`public.hh86_kho_chuyen_mua('${op}', '${v.l}', '${ncc}', ${c})`); this.ghi("chuyển vay thành mua", r); if (r.ok !== v.no > 0) throw new Error("chuyển mua: " + r.err);
+      const r = await this.goi(`public.hh86_kho_chuyen_mua('${op}', '${v.l}', '${ncc}', ${c}, thu.con('${v.l}'))`); this.ghi("chuyển vay thành mua", r); if (r.ok !== v.no > 0) throw new Error("chuyển mua: " + r.err);
       if (r.ok) { const z = L(v.l), n = v.no; (z.mua = z.mua || {})[ncc] = (z.mua[ncc] || 0) + n; v.no = 0; this.nccOp.push({ op, bo: () => { z.mua[ncc] -= n; v.no += n; } }); } }
     else { const i = this.I(0, this.nccOp.length - 1), y = this.nccOp[i]; if (!y) return; const r = await this.goi(`public.hh86_kho_bo('${op}', '${y.op}', 'giả')`); this.ghi("bỏ lần ghi kho", r);
       if (r.ok) { this.nccOp.splice(i, 1); y.bo(); } else if (!/HH86_STOCK/.test(r.err)) throw new Error(r.err); }

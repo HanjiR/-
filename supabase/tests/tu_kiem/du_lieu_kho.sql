@@ -15,7 +15,7 @@ select public.hh86_kho_bat(t.x(204), 'T-3', '[]');
 select public.hh86_kho_nhap_lo(t.x(205), 'T-1', 10, 47000, null, null, null, t.ncc('Xưởng giả Một'));
 select public.hh86_kho_nhap_lo(t.x(206), 'T-3', 9.333, 60007, null, null, null, t.ncc('Xưởng giả Hai'));
 select public.hh86_kho_vay(t.x(207), 'T-2', 3, 'Quán giả');
-select public.hh86_kho_chuyen_mua(t.x(208), t.lo(t.x(207)), t.ncc('Xưởng giả Một'), 68000);
+select public.hh86_kho_chuyen_mua(t.x(208), t.lo(t.x(207)), t.ncc('Xưởng giả Một'), 68000, thu.con(t.lo(t.x(207))));
 -- Trả hàng cho xưởng, trả tiền NCC, sửa giá lô, xuất khác, chuyển loại.
 select public.hh86_kho_tra_xuong(t.x(209), t.lo(t.x(205)), 2.5, 'Hàng lỗi (giả)');
 select public.hh86_ncc_ghi(t.x(210), t.ncc('Xưởng giả Một'), 'payment', 900000, private.vn_today(), 'cash', 'Giả', false, (select con_no from public.hh86_ncc_xem() where name = 'Xưởng giả Một'));

@@ -4,7 +4,7 @@
 --   hh86_kho_nhap_lo(op, sku, qty, cost, …)     nhập một lô.
 --   hh86_kho_vay(op, sku, qty, party, …)        vay hàng: thành một lô riêng, ghi vay của ai; giá vốn không bắt buộc.
 --   hh86_kho_tra_vay(op, lot, qty, note)        trả hàng vay, theo từng lần vay; không trả quá số còn nợ.
---   hh86_kho_chuyen_mua(op, lot, ncc, cost, note)  phần hàng vay còn nợ thành mua: hết nợ hàng, thành nợ tiền NCC.
+--   hh86_kho_chuyen_mua(op, lot, ncc, cost, con, note)  phần hàng vay còn nợ thành mua: hết nợ hàng, thành nợ tiền NCC; con = số còn vay màn hình đang hiện.
 --   hh86_kho_tra_xuong(op, lot, qty, reason, ncc)  trả hàng cho xưởng, đúng lô đã chọn; bắt buộc lý do.
 --   hh86_kho_chuyen_loai(op, from, to, qty, note)  trừ loại này, cộng loại kia trong một lần ghi; giá vốn từng lô đi theo.
 --   hh86_kho_xuat_khac(op, kind, sku, qty, reason)  hỏng, biếu, hàng mẫu; bắt buộc lý do.
@@ -325,9 +325,9 @@ end $$;
 
 -- 3b. Chuyển vay thành mua (chủ DUYỆT 22/12/2026): cả phần còn nợ của lần vay. Hết nợ hàng, thành nợ tiền NCC theo giá chủ nhập.
 -- Tồn không đổi; giá vốn của lô vay thành giá mua. Ghi nhầm thì bỏ lần ghi này bằng hh86_kho_bo.
-create or replace function public.hh86_kho_chuyen_mua(p_op uuid, p_lot uuid, p_supplier uuid, p_cost bigint, p_note text default null) returns json
+create or replace function public.hh86_kho_chuyen_mua(p_op uuid, p_lot uuid, p_supplier uuid, p_cost bigint, p_con numeric, p_note text default null) returns json
 language plpgsql security definer set search_path = '' as $$
-declare h text := private.stock_hash('chuyen_mua', p_lot::text, p_supplier::text, p_cost::text, p_note); l public.stock_lots; q numeric; nt text; td date := private.vn_today();
+declare h text := private.stock_hash('chuyen_mua', p_lot::text, p_supplier::text, p_cost::text, trim_scale(p_con)::text, p_note); l public.stock_lots; q numeric; nt text; td date := private.vn_today();
 begin
   if private.stock_begin(p_op, h) then return private.stock_result(p_op, true); end if;
   nt := private.stock_text(p_note, 500, null);
@@ -345,6 +345,10 @@ begin
   q := private.stock_borrow_left(p_lot);
   if q <= 0 then
     raise exception 'HH86_STOCK_BORROW_OVER';
+  end if;
+  -- Khóa xong mới so: máy khác vừa ghi hoặc vừa bỏ một lần trả thì số mua đã khác số chủ đang thấy (Codex soát b0efd1b mục 5, 26/12/2026).
+  if p_con is distinct from q then
+    raise exception 'HH86_STOCK_BORROW_CHANGED';
   end if;
   insert into public.stock_lot_costs (lot_id, unit_cost, note, op_id, op_hash) values (p_lot, p_cost, coalesce(nt, 'Chuyển vay thành mua'), p_op, h);
   insert into public.stock_moves (op_id, op_hash, kind, moved_on, sku, lot_id, qty, reason, borrow_lot_id, supplier_id) values

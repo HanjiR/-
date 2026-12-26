@@ -181,6 +181,16 @@ select t.lech(54, '6. Chuyển số giữa hai dòng, tổng tiền vẫn thế'
 select t.don(56, '{M6-A}', '{2}'); select t.chan('6. Không gửi số đang hiện: từ chối', 'HH86_STOCK_ORDER_CHANGED', $$select t.gt(156, 56, 17, '{1}', 80000, '{}')$$);
 select t.don(57, '{M6-A}', '{2}'); select t.runs('6. Đúng số đang hiện: giao được', $$select t.gt(157, 57, 17, '{1}', 80000)$$); select t.ok('6. Gửi lại cùng mã: báo đã ghi, không ghi thêm', (t.gt(157, 57, 17, '{1}', 80000) ->> 'repeat')::boolean and t.no(17) = 160000, t.no(17)::text);
 
+-- 7. Chuyển vay thành mua: số còn vay đã khác số app đang hiện thì từ chối (Codex 5) ----------------------------------------------------------------------
+create function t.mua(o integer, lo uuid, i integer, g bigint, con numeric) returns json language plpgsql as $$ declare r json; begin
+  if to_regprocedure('public.hh86_kho_chuyen_mua(uuid,uuid,uuid,bigint,text)') is not null then execute 'select public.hh86_kho_chuyen_mua($1, $2, $3, $4)' into r using t.op(o), lo, t.nid(i), g;
+  else execute 'select public.hh86_kho_chuyen_mua($1, $2, $3, $4, $5)' into r using t.op(o), lo, t.nid(i), g, con; end if; return r; end $$;
+create function t.lv(s text) returns uuid language sql as $$ select id from public.stock_lots where sku = s and source = 'borrow' limit 1 $$;
+select t.sp('M7-A', 0); select public.hh86_kho_vay(t.op(1800), 'M7-A', 5, 'Bạn giả'); select public.hh86_kho_tra_vay(t.op(1801), t.lv('M7-A'), 2); select t.bo(1801);
+select t.chan('7. App hiện còn vay 3, máy khác bỏ lần trả nên thật ra là 5: từ chối', 'HH86_STOCK_BORROW_CHANGED', $$select t.mua(1802, t.lv('M7-A'), 18, 100000, 3)$$); select t.xk('7. Chưa ghi gì', 'M7-A', 18, 'tồn 5, nợ 0');
+select t.chan('7. Không gửi số đang hiện: từ chối', 'HH86_STOCK_BORROW_CHANGED', $$select t.mua(1802, t.lv('M7-A'), 18, 100000, null)$$);
+select t.runs('7. Đúng số: ghi được', $$select t.mua(1803, t.lv('M7-A'), 18, 100000, 5)$$); select t.xk('7. Nợ xưởng 5 × 100.000', 'M7-A', 18, 'tồn 5, nợ 500000');
+
 --MỤC SAU--
 -- Kết quả -----------------------------------------------------------------------------------
 select t.vai(null);
