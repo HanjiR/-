@@ -81,7 +81,10 @@ function noi(pg, k, so) {
         if (!Number(await k.json(`select count(*) from public.order_adjustments a where a.nguon = 'kho' and a.order_line_id in (select id from public.order_lines where id in (${ds}) union select order_line_id from public.order_adjustments where id in (${ds}))`))) so.lech.push("từ chối vì nguồn hàng mà dòng đơn không có phần lấy từ kho · " + sach(sk).slice(-300));
         so.kho.ghi("dòng có phần lấy từ kho: lệnh không nói nguồn", { ok: false }); return kb; }
     }
+    // So từng lô ngay trước và ngay sau lệnh đưa về (27/12/2026): việc kho xen giữa hai bước của kịch bản không lẫn vào.
+    const chup = so.kho.chup && sql.includes("'undo_delivery'") && sql.includes(so.kho.chup.o) ? so.kho.chup : null; if (chup) { chup.truoc = await so.kho.tungLo(); chup.lay = await so.kho.donLay(chup.o); }
     const [a, b] = kb ? [await goc(sql), kb] : await Promise.all([goc(sql), k.run(sk)]); so.lenh++;
+    if (chup) chup.sau = await so.kho.tungLo();
     const ea = loi(a.err), eb = loi(b.err);
     // Giao thẳng một đơn đang giao rồi: nút Đã giao không làm gì, giao thẳng thì từ chối. Từ chối nhầm thì trạng thái đơn sẽ lệch ở bước sau.
     if (ea !== eb && !(thang && /HH86_STOCK_ORDER/.test(eb))) so.lech.push(`lỗi khác nhau: không kho [${ea}], có kho [${eb}] · ${sach(sk).slice(-300)}`);
@@ -102,7 +105,7 @@ class Kho {
   async goi(s) { const r = await this.goi1(s); if (!/HH86_NGHI_TRUNG/.test(r.err)) return r; this.ghi("nghi trùng, vẫn ghi", { ok: true }); return this.goi1(s.replace(/\)$/, ", p_dup_ok => true)")); }
   async goi1(s) { const r = await this.k.run(`begin; select set_config('request.jwt.claim.sub', '${CHU}', true); set local role authenticated;\nselect ${s};\ncommit;`); return { ok: !/ERROR/.test(r.err), err: loi(r.err) }; }
   // Mỗi chuỗi bắt đầu với kho trống (xóa thẳng trên cơ sở dữ liệu TẠM), chưa bật sản phẩm nào.
-  async dau(R) { this.R = R; this.ton = {}; this.base = {}; this.nhap = {}; this.so.bat = false; this.so.nguon = false; this.boThang = []; this.nhieu = R() < 0.6;
+  async dau(R) { this.R = R; this.ton = {}; this.base = {}; this.nhap = {}; this.so.bat = false; this.so.nguon = false; this.boThang = []; this.chup = null; this.nhieu = R() < 0.6;
     await this.k.run(`set session_replication_role = replica; delete from public.supplier_moves; delete from public.supplier_items; delete from public.stock_reviews; delete from public.stock_moves; delete from public.stock_lot_costs; delete from public.stock_lots; delete from public.stock_products; delete from public.suppliers;
       delete from public.audit_log where table_name in ('suppliers', 'supplier_moves', 'supplier_items', 'stock_products', 'stock_lots', 'stock_lot_costs', 'stock_moves', 'stock_reviews'); set session_replication_role = origin;`);
     // Ba NCC: hai NCC thường, NCC thứ ba bắt đầu từ ngày mai (mọi lô nhập đều thuộc "trước ngày bắt đầu"). Số 0: không chọn NCC.
@@ -139,6 +142,8 @@ class Kho {
     return con; }
   I(a, b) { return a + Math.floor(this.R() * (b - a + 1)); }
   ghi(v, r) { const k = v + (r.ok ? "" : " bị chặn"); this.dem[k] = (this.dem[k] || 0) + 1; }
+  async tungLo() { return this.k.json(`select coalesce(json_object_agg(k, q), '{}') from (select sku || '|' || coalesce(lot_id::text, 'chua') k, sum(qty)::float8 q from public.stock_moves group by 1 having sum(qty) <> 0) x`); }
+  async donLay(oid) { return this.k.json(`select coalesce(json_object_agg(k, q), '{}') from (select m.sku || '|' || coalesce(m.lot_id::text, 'chua') k, -sum(m.qty)::float8 q from public.stock_moves m where coalesce(m.for_op, m.op_id) in (select x.op_id from public.stock_moves x join public.order_lines l on l.id = x.order_line_id where l.order_id = '${oid}' and x.for_op is null) group by 1 having sum(m.qty) <> 0) z`); }
   async docTon(z) { this.ton[z] = Number(await this.k.json(`select private.stock_balance('${z}')`)); }
   // Chủ DUYỆT 23/12/2026: hàng khách trả về một lô, trả tiếp cho xưởng, rồi bỏ dòng hàng về hoặc hủy đơn vì hàng chưa đi. Nửa số lần là đơn giao trước khi bật
   // kho (hàng về thành lô riêng); nửa còn lại hàng về đúng lô xưởng vừa giao, lô đó vừa bán hết.
@@ -370,17 +375,16 @@ update public.orders set status = 'confirmed' where id = '{{${o}}}';\nupdate pub
     const d = st.orders.filter(o => o.st === "delivered" && env.tok(o.id)); if (queue.length || !d.length || this.R() > 0.3) return;
     const o = d[this.I(0, d.length - 1)], T = env.tok(o.id), l = st.lines.find(x => x.o === o.id && env.tok(x.id)); if (!l) return;
     const huy = (t, kind, ck) => k => ({ t, role: "owner", desc: `Chủ (kịch bản kho): ${kind} ${T}`, sql: wrap("owner", `select public.hh86_ghi_huy_giao('{{v${k}}}', '{{${T}}}', '${kind}', 'Giả', 'late', ${ck}, 'approved', null);`) });
-    if (this.R() < 0.6) { await this.demHet(); queue.push(huy("kho_dua_ve", "undo_delivery", "null"));
+    if (this.R() < 0.6) { await this.demHet(); queue.push(huy("kho_dua_ve", "undo_delivery", "null")); this.chup = null;
       // Codex soát 14db74e lỗi 2 (27/12/2026): kho vừa đếm xong thì đưa về không được đổi TỪNG lô (đơn không có dòng giao thẳng). Trả lời Có thì từng lô nhận lại đúng số đơn đã lấy.
-      if (this.R() < 0.6 && !await this.k.json(`select count(*) from public.stock_lots d join public.order_lines l on l.id = d.order_line_id where l.order_id = '${o.id}'`)) {
-        const lo = () => this.k.json(`select coalesce(json_object_agg(k, q), '{}') from (select sku || '|' || coalesce(lot_id::text, 'chua') k, sum(qty)::float8 q from public.stock_moves group by 1 having sum(qty) <> 0) x`), truoc = await lo(), khac = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(k => Math.abs((a[k] || 0) - (b[k] || 0)) > 1e-9);
-        const lay = await this.k.json(`select coalesce(json_object_agg(k, q), '{}') from (select m.sku || '|' || coalesce(m.lot_id::text, 'chua') k, -sum(m.qty)::float8 q from public.stock_moves m where coalesce(m.for_op, m.op_id) in (select x.op_id from public.stock_moves x join public.order_lines l on l.id = x.order_line_id where l.order_id = '${o.id}' and x.for_op is null) group by 1 having sum(m.qty) <> 0) z`);
-        this.tiep = async () => { if (await this.k.json(`select to_json(status = 'delivered') from public.orders where id = '${o.id}'`)) return false; const sau = await lo(), d = khac(truoc, sau); this.ghi("CHẠM đưa về ngay sau khi đếm, so từng lô", { ok: true });
+      if (this.R() < 0.75 && !await this.k.json(`select count(*) from public.stock_lots d join public.order_lines l on l.id = d.order_line_id where l.order_id = '${o.id}'`)) {
+        const khac = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(k => Math.abs((a[k] || 0) - (b[k] || 0)) > 1e-9), c = this.chup = { o: o.id };
+        this.tiep = async () => { if (await this.k.json(`select to_json(status = 'delivered') from public.orders where id = '${o.id}'`)) return false; this.chup = null; const { truoc, sau, lay } = c, d = khac(truoc, sau); this.ghi("CHẠM đưa về ngay sau khi đếm, so từng lô", { ok: true });
           if (d.length) { this.so.lech.push(`đưa về sau khi đếm mà lô đổi: ${JSON.stringify(d.map(k => [k, truoc[k] || 0, sau[k] || 0]))}`); return false; }
           const ds = await this.k.json(`select coalesce(json_agg(json_build_object('key', key, 'answer', 'yes', 'seen', count_id)), '[]') from private.stock_review_list('${o.id}') where state <> 'yes'`); if (!ds.length || this.R() < 0.4) return false;
-          const r = await this.goi(`public.hh86_kho_tra_loi(gen_random_uuid(), '${o.id}', '${JSON.stringify(ds)}')`); if (!r.ok) throw new Error(r.err); this.ghi("CHẠM trả lời Có, so từng lô", { ok: true }); for (const z of SKU) if (this.base[z] !== undefined) await this.docTon(z);
+          const t0 = await this.tungLo(), r = await this.goi(`public.hh86_kho_tra_loi(gen_random_uuid(), '${o.id}', '${JSON.stringify(ds)}')`); if (!r.ok) throw new Error(r.err); this.ghi("CHẠM trả lời Có, so từng lô", { ok: true }); for (const z of SKU) if (this.base[z] !== undefined) await this.docTon(z);
           // Chỗ thiếu lô có thể được bù ngay từ hàng vừa về, nên chỉ so khi không có phần chưa có lô.
-          const ra = await lo(), can = Object.assign({}, truoc); for (const k in lay) can[k] = (can[k] || 0) + lay[k]; if (![truoc, lay].some(m => Object.keys(m).some(k => k.endsWith("|chua"))) && khac(ra, can).length) this.so.lech.push(`trả lời Có mà lô không về đúng chỗ: ${JSON.stringify(khac(ra, can).map(k => [k, can[k] || 0, ra[k] || 0]))}`);
+          const ra = await this.tungLo(), can = Object.assign({}, t0); for (const k in lay) can[k] = (can[k] || 0) + lay[k]; if (![t0, lay].some(m => Object.keys(m).some(k => k.endsWith("|chua"))) && khac(ra, can).length) this.so.lech.push(`trả lời Có mà lô không về đúng chỗ: ${JSON.stringify(khac(ra, can).map(k => [k, can[k] || 0, ra[k] || 0]))}`);
           return false; };
         return; }
       if (this.R() < 0.5) queue.push(k => ({ t: "kho_hang_hong", role: "owner", desc: `Chủ (kịch bản kho): hàng hỏng về ${T}`, sql: wrap("owner", `insert into public.returned_goods (id, order_id, order_line_id, reversal_id, qty, condition, payer) select '{{kh${k}}}', d.order_id, '{{${env.tok(l.id)}}}', d.id, 1, 'discard', 'shop' from public.delivery_reversals d where d.order_id = '{{${T}}}' and d.kind = 'undo_delivery' and d.status = 'approved' order by d.created_at desc limit 1;`) }));

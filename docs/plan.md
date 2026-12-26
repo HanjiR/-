@@ -2834,3 +2834,10 @@ Nhánh `claude/sua-3-loi-may-chu`, tách từ `ebf0bc0`. Chỉ sửa máy chủ,
 - **Tự kiểm** (`20261228350000`): B1 kiểm từng dòng hàng hoàn đúng số, và mỗi lần trả đúng phần xưởng, phần kho.
 - **Giữ nguyên, để làm sau:** bỏ hai dòng hàng hoàn trong một câu lệnh. App chỉ gửi từng dòng.
 - **Có từ trước:** hai người cùng gửi nhiều đơn trong một câu, ngược thứ tự nhau, thì máy chủ có thể từ chối trọn một câu (khóa chéo). Không ghi nửa chừng. App không gửi kiểu này.
+
+### Kiểm lại cả ba lỗi (27/12/2026)
+
+- Mọi bộ thử SQL cũ, bộ kho, tự kiểm, bài trình duyệt Kho và Nhà cung cấp đều đạt. Riêng `dan_tay` trượt đúng một mục: `len_ban_thu.sql` chưa gồm sáu file mới. **Chủ ý chưa dựng lại**, dựng sau khi gộp với nhánh nợ đầu kỳ.
+- Dựng thử tệp đó ở thư mục tạm: đạt 64/65. Mục trượt là câu "Thêm 14" trong `len_ban_thu.md`, nay thành 20. Khi dựng bản cuối phải sửa số này trong `len_ban_thu.md` và bài thử.
+- Tự kiểm chậm thêm khoảng 20 phần nghìn giây (147 lên 168) trên 196 đơn giả.
+- Chuỗi ngẫu nhiên so từng lô chỉ ở lúc đưa đơn về và lúc trả lời Có; các bước khác vẫn so tồn, số từng dòng đơn và nợ nhà cung cấp. Giá vốn từng lô do bài thử cố định và tự kiểm lo.
