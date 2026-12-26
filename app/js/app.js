@@ -1820,7 +1820,7 @@
         if (my !== reloadSeq) return reloadLatest;
         staleData = true;
         document.body.classList.add("stale-data");
-        $("data-error").innerHTML = `${esc(reloadFailedText(write))} <span class="small">(${esc(write && write.status === "unknown" ? reasonPartial(er) : reason(er))})</span> <button type="button" class="secondary" data-reload-page>${esc(t("app.reloadPage"))}</button>`;
+        $("data-error").innerHTML = `${esc(reloadFailedText(write))} <span class="small">(${esc(write && write.status === "unknown" ? reasonPartial(er) : write && write.status === "none" && reason(er) === t("error.unknown") ? t("app.reloadNoReply") : reason(er))})</span> <button type="button" class="secondary" data-reload-page>${esc(t("app.reloadPage"))}</button>`;
         $("data-error").hidden = false;
         return false;
       }
@@ -2592,7 +2592,7 @@
   function openOform(mode, c, o, from) {
     // Còn lần ghi chưa rõ của đơn này (hủy giao, trả hàng, chi phí đơn): hiện lại ô đã khóa với đúng nội dung đã gửi, không mở ô mới.
     pendDrop("oform");   // ô cũ đã đóng: bản chụp của nó không còn (không khôi phục)
-    Object.assign(of, { mode, orderId: o.id, customerId: c.id, busy: false, wait: false, locked: false, error: "", from: null, pendKey: null, no: of.no + 1, tok: {} });   // tok: chữ sai trong ô tiền của lần mở này (moneyOwner)
+    Object.assign(of, { mode, orderId: o.id, customerId: c.id, busy: false, wait: false, locked: false, stale: false, error: "", from: null, pendKey: null, no: of.no + 1, tok: {} });   // tok: chữ sai trong ô tiền của lần mở này (moneyOwner)
     if (mode === "edit") {
       of.deliveryOn = o.deliveryOn || "";
       of.lines = o.lines.map(l => ({ id: l.id, sku: l.sku, qty: l.qty, price: l.price, source: "keep", removed: false, orig: { qty: l.qty, price: l.price } }));
@@ -2715,11 +2715,12 @@
       else tell(snap.ctx.cid, t("pend.checkSheet"), { name, own: at, w: lan });
     },
   };
-  // Ô chưa được lưu: đang gửi, đang tải lại, đã khóa, hoặc Sửa ghi sai mà chưa chọn dòng.
-  const oformHeld = o => of.busy || of.wait || of.locked || (of.mode === "adj" && !!o && fixGone(o));
+  // Ô chưa được lưu: đang gửi, đang tải lại, đã khóa, tải lại chưa được (số trên màn là số cũ: of.stale), hoặc Sửa ghi sai mà chưa chọn dòng.
+  const oformHeld = o => of.busy || of.wait || of.locked || of.stale || (of.mode === "adj" && !!o && fixGone(o));
   function oformOrder() { const f = findOrder(of.orderId); return f ? f.o : null; }
   function oformFoot(saveKey) {
     return `${of.error ? `<p class="error small" role="alert">${esc(of.error)}</p>` : ""}
+      ${of.stale ? `<p class="error small" role="alert" data-fix-stale>${esc(t("adj.fixReloadFail"))} <button type="button" class="link" data-fix-reload>${t("adj.fixReload")}</button></p>` : ""}
       <div class="stack"><button type="submit" class="primary big" id="oform-save"${oformHeld(oformOrder()) ? " disabled" : ""}>${t(of.busy ? "oform.saving" : saveKey)}</button>
       <button type="button" class="secondary" data-oclose>${t("oform.close")}</button></div>`;
   }
@@ -2728,9 +2729,11 @@
     // Ô đang khóa hiện ĐÚNG nội dung đã gửi (Codex 8083164..a073733 lỗi 3): chữ gõ, dán thêm trong lúc chờ (cả chữ sai) không được ở lại trong ô.
     if (sn && of.mode) { Object.assign(of, JSON.parse(JSON.stringify(sn.ctx.of))); if (of.tok) badText.delete(of.tok); }
     renderOformBody();
+    $("oform").classList.toggle("keep", !!of.stale);   // tải lại hỏng thì mọi tấm bị ẩn vì là số cũ; tấm này ở lại, không nêu số cũ, để bấm Tải lại
     moneyIn("oform-body");
     if (sn && of.mode) pendLock($("oform-body"), sn, of.busy);
   }
+  const adjReasonHtml = () => `<label class="field"><span>${t("adj.reason")}</span><textarea id="oadj-reason" rows="2" maxlength="500" placeholder="${esc(t("adj.reasonPh"))}">${esc(of.reason)}</textarea></label>`;
   function renderOformBody() {
     const c = findCustomer(of.customerId), o = oformOrder();
     if (!c || !o) { closeOform(); return; }
@@ -2862,6 +2865,7 @@
         <label class="field"><span>${t("rg.voidReason")}</span><textarea id="of-voidreason" rows="2" maxlength="500" placeholder="${esc(t("rg.voidReasonPh"))}">${esc(of.voidReason)}</textarea></label>`;
       return void ($("oform-body").innerHTML = head + body + oformFoot("rg.voidSave"));
     }
+    if (of.stale) return void ($("oform-body").innerHTML = head + (of.kind === "return" ? "" : adjReasonHtml()) + oformFoot("adj.save"));
     // Điều chỉnh
     const line = o.lines.find(l => l.id === of.lineId) || o.lines[0];
     const late = L.isLateAdjustment(of.kind, deliveredDateOf(o), D.today, D.returnDays);
@@ -2881,7 +2885,7 @@
           .map(d => `<button type="button" class="chip${of.dir === d ? " active" : ""}" data-odir="${d}">${t("adj.dir." + d)}</button>`).join("")}</div></div>
         <label class="field"><span>${t("adj.amount")}</span><input id="oadj-amount" type="number" inputmode="numeric" min="0" step="1000" value="${esc(of.amount)}"></label>` : ""}
       ${of.kind === "return" ? reasonFieldsHtml() + shipFieldsHtml(true)
-        : `<label class="field"><span>${t("adj.reason")}</span><textarea id="oadj-reason" rows="2" maxlength="500" placeholder="${esc(t("adj.reasonPh"))}">${esc(of.reason)}</textarea></label>`}
+        : adjReasonHtml()}
       <p class="row"><span>${t("adj.preview")}</span> <b class="money" id="oadj-pv">${pv === null ? t("common.na") : money(pv)}</b></p>
       <p class="warning small" id="oadj-one"${adjOnePriceBad(o, line) ? "" : " hidden"}>${t("adj.onePrice")}</p>
       ${late ? `<p class="warning small">${t(me.role === "owner" ? "adj.lateOwner" : "adj.late", { n: D.returnDays })}</p>` : ""}
@@ -2958,12 +2962,12 @@
   async function fixReload() {
     const no = of.no, key = of.fixKey, ref = of.fixRef, reason = of.reason, oid = of.orderId;
     of.wait = true; renderOform();
-    const fresh = await reloadAll();
+    const fresh = await reloadAll({ status: "none" });   // chưa ghi gì, chỉ đọc lại (lỗi 2)
     if (of.no !== no) return;
     of.wait = false;
     const f = fresh && findOrder(oid);
     if (f) { openOform("adj", f.c, f.o); of.kind = "entry_fix"; fixKeep(f.o, key, ref, reason); }
-    else of.error = t("adj.fixReloadFail");
+    else of.stale = true;
     renderOform();
   }
   // Từ hai nguồn trở lên thì mỗi nguồn một ô; một nguồn thì một ô như thường.

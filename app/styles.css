@@ -511,7 +511,7 @@ div.kpi { cursor: default; }
 .hist-detail { margin: 4px 0 0 12px; padding-left: 8px; border-left: 3px solid #ddd; list-style: none; overflow-wrap: anywhere; }
 
 /* Codex a4e581a mục 2: tải lại sau khi ghi thất bại thì ẩn mọi số cũ (màn chính, các bảng mở lên), chỉ để thông báo "đã lưu" và dòng báo lỗi. */
-body.stale-data main, body.stale-data .sheet:not(#saved) { display: none !important; }
+body.stale-data main, body.stale-data .sheet:not(#saved):not(.keep) { display: none !important; }
 
 /* Hỏi nghi trùng trước lần ghi đầu (18/12/2026): nằm trên mọi ô đang mở. */
 .dup-ask { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; z-index: 40; padding: 16px; }

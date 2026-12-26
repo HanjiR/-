@@ -440,6 +440,17 @@ async function moMan(browser, may, w = 390, h = 844) {
           // Mở lần đầu vẫn chọn sẵn dòng đầu.
           await ca("mở lần đầu", async giu => { const p = giu(await moG("1b")); ok("Mở lần đầu: vẫn chọn sẵn dòng đầu, Lưu dùng được", await p.inputValue("#oadj-fixline") !== "" && await p.co("#oadj-fixqty") && !await khoa(p) && !await p.co("[data-fix-gone]")); });
 
+          // Lỗi 2: tải lại không được. Không nói "Đã ghi", "chưa rõ"; không ghi được bằng số cũ; có mạng thì tải lại được.
+          let nl = 0; for (const [ten, kieu] of [["mất mạng", "failed"], ["hết giờ", "timedout"], ["502", 502], ["503", 503], ["504", 504], ["dữ liệu thiếu", "thieu"]]) await ca("Tải lại " + ten, async giu => { const g = "3" + "abcdef"[nl++]; lap(g, DON2); const p = giu(await moLech(g, { mayKhac: () => suaSo(g, 2, 1) })); await p.fill(LY, "Giữ câu này"); dongBoG(p, g);
+            let hong = true; await p.route("**/rest/v1/orders?*", rt => !hong ? rt.fallback() : typeof kieu === "number" ? rt.fulfill({ status: kieu, json: { message: "máy chủ giả bận" } }) : kieu === "thieu" ? rt.fulfill({ status: 200, headers: { "access-control-allow-origin": "*", "access-control-expose-headers": "content-range", "content-range": "0-0/99" }, json: [] }) : rt.abort(kieu));
+            await p.click("[data-fix-reload]"); await p.waitForFunction(() => !document.getElementById("data-error").hidden, null, { timeout: 40000 }); await p.waitForTimeout(200); const c = await chuTai(p);
+            ok(`Tải lại ${ten}: báo chưa tải được, không nói Đã ghi, chưa rõ`, /Chưa tải lại được/.test(c) && !XAUTAI.test(c) && !XAU.test(c), c);
+            const con = await p.isVisible("[data-fix-reload]"); ok(`… tấm còn mở, khóa Lưu, có đúng một nút Tải lại, giữ lý do, không hiện số cũ (${ten})`, con && await khoa(p) && await p.locator("[data-fix-reload]").count() === 1 && await p.inputValue(LY) === "Giữ câu này" && !/100[.,]000|120[.,]000/.test(await p.chu("#oform")), await chuTai(p));
+            await epLuu(p); ok(`… bấm Lưu: 0 lệnh ghi bằng số cũ (${ten})`, p.soGui === 0, p.gui); if (!con || p.soGui) return;
+            await p.click("[data-fix-reload]"); await p.waitForFunction(() => !document.getElementById("oform").innerText.includes("Đang tải") && document.querySelector("[data-fix-reload]"), null, { timeout: 20000 }); await p.waitForTimeout(kieu === "failed" || kieu === "timedout" ? 300 : 1500); await p.fill(LY, "Giữ câu này, sửa thêm");
+            hong = false; await p.click("[data-fix-reload]"); await p.waitForSelector("#oadj-fixline", { timeout: 40000 }); await doiXong(p); const s2 = [await p.inputValue("#oadj-fixqty"), await p.inputValue(LY), await khoa(p), await p.isHidden("#data-error"), await p.co("[data-fix-reload]")];
+            ok(`… có mạng: tải lại được, hiện số mới, mở Lưu (${ten})`, JSON.stringify(s2) === JSON.stringify(["3", "Giữ câu này, sửa thêm", false, true, false]), s2); await p.fill("#oadj-fixqty", "4"); await luuA3(p); ok(`… sửa 3 thành 4: gửi đúng +1 vào B (${ten})`, p.soGui === 1 && p.gui[0].order_line_id === id(g + 2) && p.gui[0].qty_change === 1 && p.gui[0].reason === "Giữ câu này, sửa thêm" && p.dap.status === 200, [p.gui, p.dap]); });
+
         } } }
 
     // Mục 5: điền giá lần đầu là 0 thì món vẫn còn trên màn, sửa giá lại được.
