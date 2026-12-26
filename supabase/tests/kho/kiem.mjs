@@ -200,6 +200,20 @@ console.log("== B3. Hai người cùng ghi sổ NCC");
     b2 = await goi(p2, th(5097, hien())); ok("… xem lại đúng 8 thì giao, nợ xưởng 8 kg", b2.ok && Number(no()) === Number(n5) + 8000, JSON.stringify([b2, n5, no()])); }
   p1.dong(); p2.dong(); }
 
+console.log("== B4. Hai người cùng chuyển kg giữa hai dòng của một đơn (Codex soát 14db74e lỗi 1, 27/12/2026)");
+{ const d = tao("goc", "chuyen_kg"), O = "84000000-0000-0000-0000-000000000001", L = i => "85000000-0000-0000-0000-00000000000" + i;
+  q(d, BOC + ` insert into public.products (sku, name, base_unit) values ('C-1', 'Giả', 'kg'); insert into public.customer_groups (code, name, default_cycle_days, default_pay_days) values ('g_ck', 'Nhóm giả', 7, 7);
+    insert into public.customers (id, code, name, group_code, owner_id, phone, status) values ('81000000-0000-0000-0000-000000000001', 'C-1', 'Khách giả', 'g_ck', '${CHU}', '0900 000 009', 'active'); insert into public.orders (id, customer_id, status, delivery_on, surcharge_bp) values ('${O}', '81000000-0000-0000-0000-000000000001', 'confirmed', private.vn_today(), 450);
+    insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values ('${L(1)}', '${O}', 'C-1', 4, 500000, 'manual'), ('${L(2)}', '${O}', 'C-1', 4, 500000, 'manual');
+    select set_config('request.jwt.claim.sub', '${CHU}', false); update public.orders set status = 'delivered' where id = '${O}'; insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status) values ('${L(1)}', 'price_change', -100000, 'Giả', 'approved');
+    create function public.t_chuyen(m uuid) returns json language plpgsql as $$ begin insert into public.order_adjustments (req_id, order_line_id, kind, sku, unit_price, qty_change, reason, status, base_qty, base_goods)
+      values (m, '${L(1)}', 'entry_fix', 'C-1', 500000, 1, 'Giả', 'approved', 4, 1900000), (m, '${L(2)}', 'entry_fix', 'C-1', 500000, -1, 'Giả', 'approved', 4, 2000000); return json_build_object('n', 2); end $$; grant execute on function public.t_chuyen(uuid) to authenticated;`);
+  const p1 = new Phien(d), p2 = new Phien(d); await p1.chay(dangNhap); await p2.chay(dangNhap);
+  const cung = async (a, b) => { await p1.chay("begin;"); const x = await goi(p1, a), h = goi(p2, b); await new Promise(z => setTimeout(z, 150)); await p1.chay("commit;"); return [x, await h]; };
+  const so = () => q(d, `select total_outstanding from public.receivable_balances where order_id = '${O}' and voided_at is null`);
+  let r = await cung(`public.t_chuyen('${id(9001)}')`, `public.t_chuyen('${id(9002)}')`); ok("Hai người cùng chuyển 1 kg, thêm trước bớt sau: một lần được, người sau được báo số đã đổi, nợ 4.075.500", r[0].ok && !r[1].ok && r[1].err === "HH86_DU_LIEU_DA_DOI" && so() === "4075500", JSON.stringify(r) + so());
+  r = await cung(`public.t_chuyen('${id(9001)}')`, `public.t_chuyen('${id(9001)}')`); ok("Gửi lại cùng mã: báo đã ghi, không ghi đôi", r.every(x => x.err === "HH86_REQ_ID_DONE") && so() === "4075500", JSON.stringify(r) + so());
+  ok("Tự kiểm sau đó: đạt", JSON.parse(q(d, "select public.hh86_tu_kiem()")).dieu.A1.ket_qua === "dat"); p1.dong(); p2.dong(); }
 console.log("== C. Chuỗi ngẫu nhiên so với mô hình độc lập");
 // Mô hình biết: tồn từng sản phẩm, tổng từng lần ghi, số còn nợ từng lần vay, và lần nào được phép. Việc chia lô kiểm bằng bất biến
 // (lô không âm; còn nợ lô thì mọi lô đã hết; dòng gán lô tổng 0); thứ tự lô cụ thể kiểm ở kho_kiem_thu.sql.

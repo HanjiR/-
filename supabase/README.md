@@ -29,6 +29,7 @@
 - `tests/gia_thuc_sua_ghi_sai_kiem_thu.sql`: giá thực khi Sửa ghi sai (24/12/2026, cách 1): thêm rồi bớt về đúng số cũ, chuyển kg giữa hai dòng không đổi tiền, duyệt muộn, dòng lệch từ trước, 60 đơn tự sinh (56 mục). Không cần phần kho.
 - `tests/ncc_kiem_thu.sql`: công nợ nhà cung cấp N1, N2 và tiền tuần N3 (22/12/2026), 209 mục. Màn hình (app thật, hàm SQL thật trên cụm tạm): `bash scripts/thu_trinh_duyet_ncc.sh`, 162 mục. Hai người cùng ghi: `tests/kho/chay.sh`; chuỗi ngẫu nhiên so với mô hình nợ độc lập: `HH86_NN_KHO=1 bash supabase/tests/ngau_nhien/chay.sh`.
 - `tests/kho_sua_gop_kiem_thu.sql`: các lỗi kho Codex, Antigravity nêu khi soát `b0efd1b` (26/12/2026), mỗi mục có ca trượt trên `20548ae`. Tự kiểm bắt được dữ liệu do mã cũ ghi ra: `tests/tu_kiem/ma_cu.sql`, chạy qua `tests/tu_kiem/chay.sh`.
+- `tests/chuyen_kg_kiem_thu.sql`: chuyển kg giữa hai dòng cùng giá ra cùng số tiền với mọi thứ tự bản ghi (27/12/2026, lỗi 1 Codex nêu khi soát `14db74e`), 53 mục, khoảng 3 phút.
 - `tests/kho_xem_kiem_thu.sql`: hai hàm đọc của màn Kho (24/12/2026), 48 mục. Màn hình (app thật, hàm SQL thật trên cụm tạm): `bash scripts/thu_trinh_duyet_kho.sh`, 228 mục. Bản bấm thử: `node scripts/thu_trinh_duyet_kho_bam_thu.cjs`, 19 mục.
 - `tests/kho/chay.sh`: kho trên cụm tạm: phần tiền không đổi, hai người ghi hoặc cùng giao, chuỗi ngẫu nhiên, đo thời gian bấm Đã giao, sao lưu rồi khôi phục.
 - `HH86_NN_KHO=1 bash tests/ngau_nhien/chay.sh 25 4 1`: cùng một chuỗi việc trên hai cơ sở dữ liệu tạm, một có kho, một không: nợ, thu, lãi, phiếu phải giống từng đồng; số kho so với mô hình riêng (`ngau_nhien/kho_doi.cjs`).
@@ -83,6 +84,8 @@
 | `20261225300000_tu_kiem_gia_thuc.sql` | Tự kiểm mỗi đêm tính lại tiền Sửa ghi sai theo giá thực (quy tắc của `20261224200000`), vẫn nhận số đã ghi theo cách cũ. Chỉ sửa hàm chỉ đọc `hh86_tu_kiem()`. **Chưa áp lên đâu.** |
 | `20261225400000_phieu_khong_chiet_khau.sql` | Phiếu của đơn không có chiết khấu thôi in "Chiết khấu" vài đồng do làm tròn sau Sửa ghi sai (lỗi của `20261224200000`). Chỉ sửa hàm dựng phiếu, không đổi tiền hàng, công nợ, QR. **Chưa áp lên đâu.** |
 | `20261226100000_tu_kiem_kho_ncc.sql` | Tự kiểm mỗi đêm thêm hai điều: B1 tồn kho, A13 nợ nhà cung cấp. Chỉ sửa hàm chỉ đọc `hh86_tu_kiem()`, kết quả lên phiên bản 2. Cần `Code.gs` phiên bản 5. **Chưa áp lên đâu.** |
+| `20261228000000_chuyen_kg_khong_theo_thu_tu.sql` | Sửa ghi sai chuyển kg giữa hai dòng cùng giá: tiền phần thêm luôn bằng tiền phần bớt, bản ghi nào trước cũng vậy. Thêm hai hàm private, hai chốt `b_pool_*` trên `order_adjustments`; không thêm bảng, cột, quyền; không tính lại lần ghi cũ. **Chưa áp lên đâu.** |
+| `20261228100000_tu_kiem_chuyen_kg.sql` | Tự kiểm A1, LAI bắt lần chuyển kg ghi sai tiền vì thứ tự bản ghi. Chỉ sửa hàm chỉ đọc. **Chưa áp lên đâu.** |
 | `ban-chay-thu/chep_bu_gia_von_20261206.sql` | CHỈ bản chạy thử: chép bù giá vốn cho dòng đơn cũ theo giá vốn tại ngày đặt; đơn cũ đã giao coi như đã duyệt lãi. Không chạy trên dự án chính thức. |
 
 ## Dữ liệu giả (chỉ cho project chạy thử)

@@ -396,6 +396,11 @@ console.log("== Codex soát b0efd1b mục 3, 4 (26/12/2026): cùng một chuỗi
   ok("Mã cũ, bỏ lần giao thẳng sau khi hàng đã về và đã đếm (ba lần): B1 báo đúng 3 chỗ, mỗi lần bỏ thêm đúng một", cuoi(c1) === "3 0" && giong([...new Set(c1.so)], ["0 0", "1 0", "2 0", "3 0"]), c1);
   ok("Mã cũ, giảm số giao thẳng mà nợ xưởng không giảm đủ (sáu đơn): B1 báo ngay từ lần giảm đầu", c2.so[0] === "0 0" && c2.so[1] === "1 0" && Number(cuoi(c2).split(" ")[0]) >= 6, c2);
   ok("Mã mới, cùng các việc đó: B1, A13 đạt sau từng việc", m1.so.length > 10 && m2.so.length > 10 && [...m1.so, ...m2.so].every(x => x === "0 0"), [m1, m2]); }
+console.log("== Codex soát 14db74e lỗi 1 (27/12/2026): chuyển kg giữa hai dòng, mã cũ ghi sai tiền thì A1 báo, mã mới thì đạt");
+{ const tep = readFileSync(new URL("../chuyen_kg_kiem_thu.sql", import.meta.url), "utf8"), dau = tep.slice(0, tep.indexOf("do $$ declare c record; k int := 0; n int; u int;")), CU = "drop trigger b_pool_ins on public.order_adjustments; drop trigger b_pool_upd on public.order_adjustments;";
+  for (const [ten, x, sai] of [["1A", "[[1002,-1],[1001,1]]", 0], ["1B", "[[1001,1],[1002,-1]]", 1], ["1C", "[[1001,-1],[1002,1]]", 0], ["1D", "[[1002,1],[1001,-1]]", 1]]) for (const cu of [1, 0]) {
+    const d = doc(psql([dau, "select t.vai(null);", cu ? CU : "", "select t.vai(:O); select t.codex(100, 1);", `select t.gui('L1-X', (select jsonb_agg(e || '["xuong"]'::jsonb order by i) from jsonb_array_elements('${x}') with ordinality y(e, i)));`, "select t.vai(null);", GOI, "rollback;"].join("\n"), "trong"));
+    ok(`${ten}, ${cu ? "mã cũ" : "mã mới"}: ${cu && sai ? "A1 báo 1 chỗ" : "đạt"}`, d && (cu && sai ? d.dieu.A1.so_loi === 1 && giong(loc(d, "khong_dat"), ["A1"]) : d.ket_qua === "dat"), d); } }
 console.log("== Lỗi giữa chừng: không bao giờ báo đạt");
 const gay = (ten, sql, mat) => { const r = psql(`begin; ${sql}\n${GOI} rollback;`), d = doc(r);
   ok(`Không kiểm được · ${ten}`, d && d.ket_qua === "khong_kiem_duoc" && giong(loc(d, "khong_kiem_duoc"), mat) && mat.every(m => (d.dieu[m] || {}).so_loi === null) && giong(loc(d, "dat"), MA.filter(m => !mat.includes(m))), d || r); };

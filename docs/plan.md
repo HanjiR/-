@@ -2806,3 +2806,15 @@ Câu chữ ở `app/messages/vi.js` 1157–1166. Không đổi công thức ti�
 **Hồi quy ở `f484b34`:** màn NCC 483/483, `kho_sua_gop_kiem_thu.sql` 145/145. Đủ bộ và chuỗi ngẫu nhiên **chưa chạy** ở mã này: chủ duyệt đợt 27 mục tiếp theo và dặn chỉ chạy đủ một lần ở mã cuối của đợt đó.
 - **Chưa chạy:** các bộ SQL khác, PostgreSQL 17, ba bài nối PostgREST (máy chủ và migration không đổi). Chưa thử trên bản thử, bản chính, điện thoại thật, dữ liệu thật.
 - **Để sau, chưa sửa (chủ dặn):** `hh86Changed` mở dòng đầu; gửi lại cùng `req_id` đổi nguồn; dòng gộp có hàng hỏng.
+
+## 27/12/2026 — Ba lỗi máy chủ Codex nêu khi soát `9cd7d82..14db74e` (chủ DUYỆT sửa)
+
+Nhánh `claude/sua-3-loi-may-chu`, tách từ `ebf0bc0`. Chỉ sửa máy chủ, bài thử, tài liệu; không sửa `app/js`, không thêm bảng hay cột, không tính lại số đã ghi. **Chưa áp lên bản thử, bản chính.** Mọi số dưới đây là số giả.
+
+### Lỗi 1. Chuyển kg giữa hai dòng cùng giá, thêm trước bớt sau thì sai nợ khách
+
+- **Vì sao:** tiền tính lúc từng bản ghi được thêm. Phần thêm đứng trước thì chưa thấy phần bớt, nên lấy giá thực của dòng nhận.
+- **Sửa** (`20261228000000`): xong cả câu lệnh thì tính lại phần thêm của lần chuyển, trước khi tiền dư, kho, nhà cung cấp chạy. Quy tắc giữ nguyên. App gửi phần bớt trước nên số app xem trước không đổi.
+- **Ca Codex** (A, B mỗi dòng 4 kg × 500.000, giảm giá A 100.000, thu thêm 4,5%, chuyển 1 kg): thêm A rồi bớt B trước ra nợ 4.049.375, thêm B rồi bớt A trước ra 4.101.625; nay cả bốn thứ tự đều 4.075.500.
+- **Một phần bớt chia cho nhiều phần thêm mà không đủ:** chia theo thứ tự dòng trong đơn (giờ tạo dòng, rồi mã dòng), không theo thứ tự bản ghi.
+- **Tự kiểm** (`20261228100000`): bắt cả hai ca sai. Phân biệt lần ghi cũ và mới bằng nhật ký: bản ghi có cột `nguon` trong nhật ký là ghi theo quy tắc giá thực, chỉ được khớp công thức mới. Dựa trên việc `20261222900000` và `20261224200000` lên máy chủ cùng một lượt (tệp dán tay làm đúng như vậy).

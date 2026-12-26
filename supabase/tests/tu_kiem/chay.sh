@@ -16,9 +16,9 @@ STARTED=1
 M="$ROOT/supabase/migrations"; TD="$ROOT/supabase/tests/tu_kiem"
 chay() { sudo -u postgres psql -X -q -h "$DATA" -p "$PORT" -d "$1" -v ON_ERROR_STOP=1; }
 # HH86_TK_SQL=<file.sql>: chỉ để đối chứng, dựng hàm tự kiểm bản cũ thay cho bản trong thư mục migrations.
-# HH86_TK_BO_GIA_THUC=1: chỉ để đối chứng, bỏ 20261225300000 (tự kiểm còn tính theo công thức cũ của Sửa ghi sai).
+# HH86_TK_BO_GIA_THUC=1: chỉ để đối chứng, bỏ 20261225300000, 20261228100000 (tự kiểm còn tính theo công thức cũ của Sửa ghi sai).
 ap() { local d=$1 f; shift; for f in "$@"; do
-  case "$f" in *_tu_kiem.sql) f=${HH86_TK_SQL:-$f};; *_tu_kiem_gia_thuc.sql) [ -n "${HH86_TK_BO_GIA_THUC:-}" ] && continue;; esac
+  case "$f" in *_tu_kiem.sql) f=${HH86_TK_SQL:-$f};; *_tu_kiem_gia_thuc.sql|*_tu_kiem_chuyen_kg.sql) [ -n "${HH86_TK_BO_GIA_THUC:-}" ] && continue;; esac
   chay "$d" < "$f" >/dev/null 2>&1 || { echo "LỖI dựng $d: $(basename "$f")"; exit 2; }; done; }
 nap() { chay "$1" < "$TD/$2" >/dev/null || { echo "LỖI nạp $2"; exit 2; }; }
 dung() { sudo -u postgres createdb -h "$DATA" -p "$PORT" "$1"; chay "$1" < "$ROOT/supabase/tests/dong_thoi/stub_supabase.sql" >/dev/null 2>&1; }
