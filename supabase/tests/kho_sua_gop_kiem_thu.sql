@@ -52,7 +52,7 @@ create function t.bat_bien() returns text language sql security definer as $$ se
     union all select 'đơn lệch' from public.orders o cross join lateral private.stock_order_want(o.id) w where w.want <> coalesce((select -sum(m.qty) from public.stock_moves m where m.order_line_id = w.line_id and m.sku = w.sku), 0)
     union all select 'xưởng giao ' || d.nhan || ', đã giao khách ' || g.giao from (select l.id, l.order_line_id, l.delivery_no, l.sku, sum(m.qty) as nhan from public.stock_lots l join public.stock_moves m on m.lot_id = l.id and m.kind in ('direct_in', 'direct_fix') where l.source = 'direct' group by l.id having sum(m.qty) > 0) d
       cross join lateral (select coalesce(-sum(m.qty), 0) as giao from public.stock_moves m where m.order_line_id = d.order_line_id and m.delivery_no = d.delivery_no and m.sku = d.sku and m.kind in ('sale', 'sale_fix') and not m.tu_kho) g where g.giao <> d.nhan) y $$;
-grant usage on schema t to authenticated; grant select on t.results to authenticated; grant execute on all functions in schema t to authenticated;
+grant usage, create on schema t to authenticated; grant select on t.results to authenticated; grant execute on all functions in schema t to authenticated;
 select t.vai(:O); select t.ncc(i) from generate_series(1, 30) i;
 
 -- 1. Lần xưởng giao thẳng đã có hàng về kho và đã kiểm đếm thì không bỏ được nữa (Codex 4, Antigravity A-1) --------------------------------
@@ -78,6 +78,41 @@ select t.ok('1đ. Tồn về 10, hết nợ xưởng', t.ton('M1-D') = 10 and t.
 select t.sp('M1-E', 10); select t.don(6, '{M1-E}', '{5}'); select t.gt(5, 6, 5, '{1}', 100000); select t.dc(61, 'entry_fix', 2, 'M1-E', 500000, 'kho'); select t.tra(50, 6, 61, 5, null);
 select t.huy(52, 6, 'cancel_order', 'before_delivery'); select t.runs('1đ. Chưa đếm lần nào: hủy đơn rồi bỏ được', 'select t.bo(5)'); select t.ok('1đ. Tồn 10, hết nợ', t.ton('M1-E') = 10 and t.no(5) = 0, t.ton('M1-E') || ' ' || t.no(5));
 select t.ok('1. Bất biến', t.bat_bien() = '', t.bat_bien());
+
+-- 2. Sửa giảm số giao thẳng thì nợ xưởng giảm đúng số đó (Codex 3) ----------------------------------------------------------------------------
+-- Dựng: tồn 0; đơn n giao thẳng 5 giá 100.000; khách trả 2 vào kho; đơn n + 1 bán b kg đó; nhập lô 5 giá 80.000 (không chọn xưởng); bỏ dòng hàng về (lần trả vẫn còn, nên khách đang giữ 3).
+create function t.ca2(n integer, i integer, s text, b numeric) returns void language plpgsql as $$ begin perform t.sp(s, 0); perform t.don(n, array[s], '{5}'); perform t.gt(100 + n, n, i, '{1}', 100000); perform t.tra(1000 + n * 10, n, n * 10 + 1, 2);
+  perform t.don(n + 1, array[s], array[b]); perform t.giao(n + 1); perform public.hh86_kho_nhap_lo(t.op(200 + n), s, 5, 80000); perform t.bo_ve(1001 + n * 10); end $$;
+create function t.xem(s text, i integer) returns text language sql as $$ select 'tồn ' || trim_scale(t.ton(s)) || ', nợ ' || t.no(i) $$;
+create function t.xk(name text, s text, i integer, can text) returns void language sql as $$ select t.ok(name, t.xem(s, i) = can and t.bat_bien() = '', t.xem(s, i) || ' ' || t.bat_bien()) $$;
+select t.ca2(10, 5, 'M2-A', 2); select t.xk('2a. Trước khi sửa', 'M2-A', 5, 'tồn 3, nợ 500000');
+select t.dc(101, 'entry_fix', -1); select t.xk('2a. Hàng hoàn đã bán hết, giảm 1', 'M2-A', 5, 'tồn 3, nợ 400000');
+select t.dc(101, 'entry_fix', -2); select t.xk('2a. Giảm thêm 2 (hết phần khách giữ)', 'M2-A', 5, 'tồn 3, nợ 200000');
+select t.dc(101, 'entry_fix', 1.5, null, null, 'xuong'); select t.xk('2a. Rồi tăng 1,5', 'M2-A', 5, 'tồn 3, nợ 350000');
+select t.dc(101, 'entry_fix', -0.5); select t.xk('2a. Lại giảm 0,5', 'M2-A', 5, 'tồn 3, nợ 300000');
+select t.ca2(12, 6, 'M2-B', 1); select t.xk('2b. Hàng hoàn bán một phần: trước khi sửa', 'M2-B', 6, 'tồn 4, nợ 500000');
+select t.dc(121, 'short', -2); select t.xk('2b. Giao thiếu 2', 'M2-B', 6, 'tồn 4, nợ 300000');
+select t.dc(121, 'entry_fix', -1); select t.xk('2b. Giảm hết', 'M2-B', 6, 'tồn 4, nợ 200000');
+select t.sp('M2-N', 4); select t.ca2(14, 7, 'M2-C', 2); insert into public.order_adjustments (order_line_id, kind, sku, unit_price, qty_change, reason, status) values (t.l(141), 'wrong_item', null, null, -3, 'Giả', 'approved'), (t.l(141), 'wrong_item', 'M2-N', 500000, 3, 'Giả', 'approved');
+select t.xk('2c. Giao nhầm 3 sang sản phẩm khác: hàng kia chờ giá', 'M2-C', 7, 'tồn 3, nợ 200000'); select t.ok('2c. Sản phẩm kia không đụng tồn', t.ton('M2-N') = 4, t.ton('M2-N')::text);
+select t.dc(141, 'entry_fix', -1, 'M2-N', 500000); select t.xk('2c. Bớt phần giao nhầm', 'M2-C', 7, 'tồn 3, nợ 200000');
+select t.huy(290, 14, 'cancel_order', 'before_delivery'); select t.xk('2c. Hủy đơn vì hàng chưa đi: hàng về kho, nợ xưởng giữ nguyên', 'M2-C', 7, 'tồn 5, nợ 200000');
+select t.ca2(16, 8, 'M2-D', 2); select t.dem('M2-D', 2); select t.dc(161, 'entry_fix', -1); select t.xk('2d. Đếm kho xen giữa, rồi giảm 1', 'M2-D', 8, 'tồn 2, nợ 400000');
+select t.dem('M2-D', 0); select t.dc(161, 'entry_fix', -2); select t.xk('2d. Đếm hết hàng, giảm thêm 2', 'M2-D', 8, 'tồn 0, nợ 200000');
+select t.ca2(18, 9, 'M2-E', 2); select t.dc(181, 'entry_fix', 2, null, null, 'kho'); select t.dc(181, 'entry_fix', -2, null, null, 'xuong'); select t.xk('2đ. Dòng có cả phần lấy từ kho: giảm phần xưởng', 'M2-E', 9, 'tồn 1, nợ 300000');
+select t.dc(181, 'entry_fix', -2, null, null, 'kho'); select t.xk('2đ. Giảm phần kho: không đụng nợ xưởng', 'M2-E', 9, 'tồn 3, nợ 300000');
+
+-- Lô xưởng không còn đủ vì hàng của nó đã bán cho đơn khác: chuyển phần đơn khác sang lô khác, nợ vẫn giảm đúng.
+select t.ca2(20, 10, 'M2-F', 2); select t.dc(201, 'entry_fix', 1.5, null, null, 'xuong'); insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition) values (t.op(1290), t.d(20), t.l(201), t.op(1200), 2, 'resell');
+select t.don(22, '{M2-F}', '{5}'); select t.giao(22); select t.xk('2e. Đơn khác bán hết kho', 'M2-F', 10, 'tồn 0, nợ 650000');
+select t.dc(201, 'entry_fix', -4.5); select t.xk('2e. Giảm hết 4,5', 'M2-F', 10, 'tồn 0, nợ 200000');
+-- Hàng của lô xưởng đã chuyển loại thì không lấy lại được: từ chối cả lần sửa, không để nợ lệch.
+select t.sp('M2-G', 0), t.sp('M2-H', 0); select t.don(24, '{M2-G}', '{5}'); select t.gt(124, 24, 11, '{1}', 100000); select t.tra(1240, 24, 241, 2); select public.hh86_kho_chuyen_loai(t.op(300), 'M2-G', 'M2-H', 2);
+select public.hh86_kho_nhap_lo(t.op(301), 'M2-G', 5, 80000); select t.bo_ve(1241); select t.dc(241, 'entry_fix', 1.5, null, null, 'xuong');
+insert into public.returned_goods (id, order_id, order_line_id, adjustment_id, qty, condition) values (t.op(1390), t.d(24), t.l(241), t.op(1240), 2, 'resell'); select public.hh86_kho_chuyen_loai(t.op(302), 'M2-G', 'M2-H', t.ton('M2-G'));
+select t.xk('2e. Chuyển loại hết', 'M2-G', 11, 'tồn 0, nợ 650000');
+select t.chan('2e. Lô xưởng đã chuyển loại: từ chối, không để nợ lệch', 'HH86_STOCK_LOT_USED', $$select t.dc(241, 'entry_fix', -4.5)$$); select t.xk('2e. Không đổi gì', 'M2-G', 11, 'tồn 0, nợ 650000');
+select t.dc(241, 'entry_fix', -3); select t.xk('2e. Phần còn lấy lại được thì vẫn sửa được', 'M2-G', 11, 'tồn 0, nợ 350000');
 
 --MỤC SAU--
 -- Kết quả -----------------------------------------------------------------------------------

@@ -81,7 +81,9 @@ begin
                       select k.op_id from public.stock_moves k where k.order_line_id = p_line and k.sku = p_sku and k.for_op is null and k.tu_kho = p_kho)
               group by 1, 2 having sum(m.qty) < 0) y left join public.stock_lots l on l.id = y.lot_id
             -- Bớt số đã giao thì trả về lô đã xuất bán; bỏ dòng hàng hỏng thì trả về lô đã trừ phần hỏng. Không lấy lẫn của nhau khi còn đúng loại.
-            order by exists (select 1 from public.stock_moves k where k.op_id = y.op and k.kind = 'return_spoiled') = (p_kind = 'return_spoiled') desc,
+            -- Sửa bớt số xưởng giao thẳng: trả vào đúng lô xưởng của dòng, lần giao này trước, để bớt được số nhận (Codex soát b0efd1b mục 3, 26/12/2026).
+            order by (p_kind = 'sale_fix' and not p_kho and l.source is not distinct from 'direct' and l.order_line_id = p_line and l.delivery_no = p_no) desc nulls last,
+                     exists (select 1 from public.stock_moves k where k.op_id = y.op and k.kind = 'return_spoiled') = (p_kind = 'return_spoiled') desc,
                      (select min(k.id) from public.stock_moves k where k.op_id = y.op) desc, l.received_on desc nulls first, l.seq desc loop
     exit when need = 0;
     x := least(need, -g.q);
@@ -280,14 +282,17 @@ begin
         insert into public.stock_moves (op_id, op_hash, kind, moved_on, sku, lot_id, qty, order_line_id, delivery_no, source_id)
         values (op, h, kd, private.vn_today(), r.sku, lid, con, r.line_id, no, p_source);
       elsif d.id is not null then
-        -- Mỗi lô giao thẳng của dòng: phần vừa trả về lô thì bớt khỏi số nhận.
+        -- Bớt số đã giao bao nhiêu thì bớt số nhận của xưởng bấy nhiêu. Dòng này có thể đang giữ hàng của lô khác (hàng xưởng khách trả đã bán cho đơn khác, rồi bỏ dòng
+        -- hàng về): khi đó lô xưởng không còn đủ, chuyển phần đơn khác đang giữ ở lô này sang lô khác. Không chuyển được (đã trả xưởng, chuyển loại) thì từ chối.
         for d in select x.* from public.stock_lots x where x.order_line_id = r.line_id and x.delivery_no = no and x.sku = r.sku order by x.seq desc loop
           exit when q = 0;
-          select least(q, coalesce(sum(m.qty), 0)) into con from public.stock_moves m where m.lot_id = d.id and m.source_id = p_source and m.kind = 'sale_fix' and m.qty > 0 and not m.tu_kho;
+          select least(q, coalesce(sum(m.qty), 0)) into con from public.stock_moves m where m.lot_id = d.id and m.kind in ('direct_in', 'direct_fix');
           continue when con <= 0;
+          op := gen_random_uuid();
+          perform private.stock_free(op, h, r.sku, d.id, con);
           select m.op_id into rop from public.stock_moves m where m.lot_id = d.id and m.kind = 'direct_in' and m.for_op is null;
           insert into public.stock_moves (op_id, op_hash, for_op, kind, moved_on, sku, lot_id, qty, source_id)
-          values (gen_random_uuid(), h, rop, 'direct_fix', private.vn_today(), r.sku, d.id, -con, p_source);
+          values (op, h, rop, 'direct_fix', private.vn_today(), r.sku, d.id, -con, p_source);
           q := q - con;
         end loop;
       elsif dem then
