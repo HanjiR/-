@@ -4085,7 +4085,7 @@
         if (Number(x.u.amount) > x.c.debt) { note = t("approve.duseOver", { amount: money(x.c.debt) }); can = false; }
       } else {
         text = t("approve.adj", { no: x.o.no, name: x.c.name, what: adjText(x.g), reason: x.g.reason });
-        const cu = priorOfGroup(x); if (cu.length) x.prior = t("adj.retPriorHead", { list: cu.map(priorText).join("; ") });
+        const cu = priorOfGroup(x); if (cu.length) x.prior = t("approve.prior", { list: cu.map(priorText).join("; ") });
         if (x.late) { note = t(me.role === "owner" ? "approve.lateOwner" : "approve.lateOnlyOwner", { n: D.returnDays }); can = me.role === "owner"; }
       }
       const dis = approveState.busy ? " disabled" : "";

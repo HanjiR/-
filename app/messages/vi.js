@@ -1192,6 +1192,7 @@ window.HH86_MESSAGES = {
   "adj.retPrior": "{qty} {unit} lúc {time}, {status}",
   "adj.retPriorHead": "Hàng này đã trả trước đó: {list}.",
   "adj.retAsk": "Hàng này đã trả {list}. Đây có phải là lần trả KHÁC, ghi thêm {qty} {unit} {name}?",
+  "approve.prior": "Hàng này còn lần trả khác: {list}. Kiểm có phải cùng một lần không rồi mới duyệt.",
   "approve.checkFail": "Chưa kiểm được với máy chủ nên CHƯA duyệt: {reason} Bấm Duyệt lại khi có mạng.",
   "approve.already": "Yêu cầu này đã được xử lý từ máy khác rồi ({status}). Lần bấm này không ghi gì.",
   "approve.moved": "Đơn #{no} vừa được sửa từ máy khác nên CHƯA duyệt. Danh sách đã lấy số mới: xem lại rồi bấm Duyệt lần nữa.",
