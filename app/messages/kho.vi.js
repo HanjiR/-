@@ -42,6 +42,8 @@ Object.assign(window.HH86_MESSAGES, {
   "kho.ncc": "Nhà cung cấp",
   "kho.nccNone": "Không chọn (không ghi nợ ai)",
   "kho.nccMust": "Mua của nhà cung cấp nào",
+  "kho.muaNoNcc": "Chưa có nhà cung cấp nào để ghi nợ. Thêm nhà cung cấp trước, rồi quay lại màn Kho bấm Chuyển vay thành mua.",
+  "kho.goNcc": "Sang màn Nhà cung cấp",
   "kho.nccPick": "Chọn nhà cung cấp",
   "kho.nccReturn": "Trả cho nhà cung cấp nào (nợ của họ sẽ giảm)",
   "kho.nccNoDebt": "Không chọn (không giảm nợ ai)",
