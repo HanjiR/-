@@ -3106,3 +3106,19 @@ Ba lỗi đã hết từ đợt trước trên nhánh này: nút Chuyển loại
 - **Mục "Agent đã ghi"** ở màn Hôm nay (chủ yêu cầu 27/12/2026): mọi nháp hai kênh gửi, có dấu mới, mở được đúng nháp hoặc đơn. Chỉ PTKD và check-hh86-app gửi được nháp; vai trò mới `assistant_check`, địa chỉ `/kiem-app/mcp`.
 - **Không đổi** cách tính tiền, giá, nợ, kho, lãi. Đơn gõ tay lưu y như cũ.
 - **Chờ chủ quyết:** câu 4, 5, 8 ở mục 7 của `docs/cua-duet.md` và hai điều luôn phải đúng ở mục 9.4 (chưa ghi vào `docs/quy-tac-so-lieu.md`).
+
+### 28/12/2026, Đợt hoàn thiện cuối: năm sửa nhỏ và một tệp dán bản chính (chủ yêu cầu 28/12: "các phần khác còn cần chạy gì e để chạy nốt đi cho xong"; điểm quay lại `4e4cc88`; **chỉ trên nhánh `claude/friendly-volta-bpi61a`, số giả, chưa dán, chưa đưa lên đâu**)
+
+- **Chủ chốt 28/12/2026: phần nhân viên để sau.** Đợt này không đụng.
+- **Không đổi** công thức tiền, nợ, lãi, kho, bảng hay quyền. Không migration mới.
+
+| Mục | Commit | Trước | Nay |
+|---|---|---|---|
+| a. Báo cáo "Đơn hủy và hoàn" | `da65293` | "Tiền hàng giảm" của lần đưa về, hủy đơn đã giao gồm cả phụ thu, còn trả hàng thì không | Cả ba loại chỉ tính tiền hàng |
+| b. "Giá vốn đã điều chỉnh" | `a27ac86` | Nhân với số lúc đặt | Nhân với số đã giao sau điều chỉnh đã duyệt, khớp "Giá vốn & lãi" của đơn |
+| c. Thêm khách | `0cef648` | Máy khác vừa thêm thì báo trùng mã, bấm lại vẫn lỗi | Tự lấy mã kế tiếp; khách vừa thêm đó trùng tên hoặc số điện thoại thì vẫn hỏi, chưa ghi |
+| d. Nhập đơn | `e94cdd5` | Gõ Số lượng rồi chạm Đơn giá phải chạm hai lần (tái hiện bằng WebKit thật) | Chạm một lần là gõ được |
+| e. Sổ nợ xưởng | `aed7d8d` | Dòng mua hàng chỉ có số tiền | Thêm số kg và tên hàng của đúng lần ghi đó |
+
+- **Mục e, còn thiếu:** dòng "Mua hàng không qua kho" ghi tay không có tên hàng, số kg, vì máy chủ không lưu; muốn có phải thêm cột. Dòng này vẫn hiện lý do đã gõ.
+- **Tệp dán bản chính** `supabase/dan-tay/cua_tat_ca_ban_chinh.sql` (`cac1fdb`): gộp hai tệp riêng, bảng kết quả ghi "Thêm 2", từng bước ở `cua_tat_ca.md`. Ra đúng như dán lần lượt hai tệp; dán nhầm thêm tệp riêng thì tự dừng.
