@@ -30,6 +30,7 @@
 - `tests/ncc_kiem_thu.sql`: công nợ nhà cung cấp N1, N2 và tiền tuần N3 (22/12/2026), 209 mục. Màn hình (app thật, hàm SQL thật trên cụm tạm): `bash scripts/thu_trinh_duyet_ncc.sh`, 162 mục. Hai người cùng ghi: `tests/kho/chay.sh`; chuỗi ngẫu nhiên so với mô hình nợ độc lập: `HH86_NN_KHO=1 bash supabase/tests/ngau_nhien/chay.sh`.
 - `tests/kho_sua_gop_kiem_thu.sql`: các lỗi kho Codex, Antigravity nêu khi soát `b0efd1b` (26/12/2026), mỗi mục có ca trượt trên `20548ae`. Tự kiểm bắt được dữ liệu do mã cũ ghi ra: `tests/tu_kiem/ma_cu.sql`, chạy qua `tests/tu_kiem/chay.sh`.
 - `tests/chuyen_kg_kiem_thu.sql`: chuyển kg giữa hai dòng cùng giá ra cùng số tiền với mọi thứ tự bản ghi (27/12/2026, lỗi 1 Codex nêu khi soát `14db74e`), 53 mục, khoảng 3 phút.
+- `tests/chuyen_kg_kem_kiem_thu.sql`: chuyển kg gửi cùng giao thiếu, trả hàng, giao nhầm, đổi giá, mọi thứ tự bản ghi ra cùng số, so với mô hình tính riêng (27/12/2026, lỗi Codex nêu khi soát `f7c470b`), 24 mục, khoảng 6 phút
 - `tests/kho_dung_lo_kiem_thu.sql`: kho đúng TỪNG LÔ khi sửa đơn sau kiểm đếm và khi ghi nhiều dòng hàng hoàn trong một câu lệnh (27/12/2026, lỗi 2, 3 Codex nêu khi soát `14db74e`), 67 mục.
 - `tests/gop_so_goc_kho_kiem_thu.sql`: chỗ hai đợt sửa 27/12/2026 cùng chạm: số gốc với bước tính lại chuyển kg, mã lần ghi và "Vẫn ghi" của hàng hoàn về với kho tính theo câu lệnh (45 mục).
 - `tests/so_da_xem_kiem_thu.sql`: máy chủ so đúng số đã xem khi duyệt điều chỉnh, đúng lần giao, đúng đơn giá (Codex soát 59e8932, 27/12/2026).
@@ -93,6 +94,8 @@
 | `20261228250000_tu_kiem_kho_bu_lo.sql` | Tự kiểm B1 bắt dòng bù nhầm lô. Chỉ sửa hàm chỉ đọc. Cần phần kho. **Chưa áp lên đâu.** |
 | `20261228300000_kho_hang_ve_nhieu_dong.sql` | Ghi nhiều dòng hàng hoàn trong một câu lệnh: kho tính lần lượt từng dòng, đúng nguồn, đúng lô, đúng giá vốn. Chốt `zz_stock_ins` của `returned_goods` chuyển sang chạy theo câu lệnh. Cần phần kho. **Chưa áp lên đâu.** |
 | `20261228350000_tu_kiem_kho_hang_ve.sql` | Tự kiểm B1 kiểm từng dòng hàng hoàn và nguồn của từng lần trả. Chỉ sửa hàm chỉ đọc. Cần phần kho. **Chưa áp lên đâu.** |
+| `20261228450000_chuyen_kg_kem_viec_khac.sql` | Một lần gửi có chuyển kg kèm việc khác: phần chuyển có hiệu lực trước, rồi tính lại mọi bản ghi phụ thuộc. Chỉ sửa hàm. **Chưa áp lên đâu.** |
+| `20261228460000_tu_kiem_chuyen_kg_kem.sql` | Tự kiểm A1, LAI kiểm lần gửi đó theo thứ tự chuẩn, chặt hơn trước. Chỉ sửa hàm chỉ đọc. **Chưa áp lên đâu.** |
 | `ban-chay-thu/chep_bu_gia_von_20261206.sql` | CHỈ bản chạy thử: chép bù giá vốn cho dòng đơn cũ theo giá vốn tại ngày đặt; đơn cũ đã giao coi như đã duyệt lãi. Không chạy trên dự án chính thức. |
 
 ## Dữ liệu giả (chỉ cho project chạy thử)

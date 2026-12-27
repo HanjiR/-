@@ -2967,3 +2967,17 @@ Cùng một gốc: máy chủ mới so kg và tiền của từng dòng. Hai s�
 - **Lỗi 2. Tấm mở từ lần giao cũ ghi vào lần giao mới** (migration `20261228410000`). Máy khác đưa đơn về rồi giao lại y hệt thì kg và tiền không đổi, nên lần trả của lần giao trước vẫn ghi được: 522.500 thành 313.500. Nay trả hàng, giao thiếu, giao nhầm, đổi giá, Sửa ghi sai đều gửi kèm lần giao và mọi điều chỉnh đã thấy (cột `order_adjustments.so_goc`, luôn trống sau khi ghi; tham số cuối `p_so_goc` của hàm trả hàng). Cước kèm nằm cùng giao dịch nên cũng không ghi. Mã lần ghi vẫn kiểm trước: gửi lại đúng `req_id` đã ghi thì nhận kết quả cũ. Tấm nói rõ "đưa về rồi giao lại lúc …".
   - Làm thêm vì cùng gốc lỗi, không nằm trong danh sách của Codex: **Hủy việc giao** mở từ lần giao cũ cũng bị từ chối, không hủy nhầm lần giao mới.
 - **Lỗi 3. Dòng rất nhẹ, giá đổi mà tiền làm tròn không đổi** (migration `20261228420000`). 0,010 kg × 100.000 và × 100.040 đều là 1.000 đ, nên sửa thành 100 kg thì máy chủ ghi 10.454.180 trong khi màn hiện 10.450.000. Nay số gốc của dòng có thêm `unit_price`, máy chủ so riêng; app báo giá cũ và giá mới. Lưu nhiều bước thì số gốc đi theo từng bước: máy khác đổi giá giữa hai bước thì các bước sau dừng lại.
+
+## 27/12/2026 — Lỗi thứ tư ở máy chủ: chuyển kg kèm giao thiếu (Codex soát `f7c470b`, chủ duyệt sửa)
+
+Nhánh `claude/sua-loi-4-may-chu`, tách từ `1b58319`. Số giả, chưa triển khai, không đụng app.
+
+- **Lỗi:** một câu ghi vừa chuyển 1 kg từ B sang A vừa báo A thiếu 1 kg. Nợ ra 3.579.125 hoặc 3.573.900 tùy bản ghi nào đứng trước. Thử đủ sáu thứ tự thì năm thứ tự sai, kể cả khi phần thiếu đứng trước phần chuyển.
+- **Vì sao:** bản sửa lỗi 1 chỉ tính lại phần chuyển, không tính lại phần thiếu lấy tiền theo chính dòng vừa đổi.
+- **Sửa** (`20261228450000`): trong một lần gửi có chuyển kg, phần chuyển có hiệu lực trước phần bớt và đổi giá cùng dòng, rồi tính lại mọi bản ghi phụ thuộc. Mọi thứ tự ra 3.573.900. Không từ chối thêm trường hợp nào.
+- **Tự kiểm** (`20261228460000`): dữ liệu 3.579.125 do mã cũ ghi đều bị báo ở A1, kể cả ca trước đây lọt.
+- **Giữ như trước:**
+  - Đổi giá và giao thiếu cùng một dòng vẫn theo thứ tự gửi với nhau, vì hai thứ tự là hai việc khác nhau.
+  - Bán hàng gửi chờ duyệt: mỗi loại duyệt riêng, tiền theo thứ tự duyệt. Duyệt giao thiếu trước rồi mới duyệt chuyển kg thì ra 3.579.125; số đã duyệt không bị sửa lại.
+  - Số bớt vượt số dòng đang có lúc ghi vẫn bị từ chối, dù phần thêm đứng sau trong cùng câu.
+- `len_ban_thu.sql` chưa gồm hai migration này, dựng lại sau khi gộp.
