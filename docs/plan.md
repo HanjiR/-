@@ -3040,3 +3040,17 @@ Ba lỗi đã hết từ đợt trước trên nhánh này: nút Chuyển loại
   - Mục TRA (gặp 3 lần): app vẫn hiện lời báo đúng, chậm thêm chưa tới nửa giây, bài thử đọc quá sớm. Đã cho bài thử chờ lời báo.
   - Mục Thường, đổi ngày giao (gặp 1 lần ở 1440): tấm đứng ở "Đang lưu…" hơn 8 giây. **Chưa rõ nguyên nhân.** Chạy lặp hơn 15 lần sau đó, cả trên app cũ, không gặp lại. Đợt này không đụng tới đường ghi đó.
 - **Kết quả thử:** bài của hai đợt 532 đạt, 0 trượt. Các bộ trình duyệt và logic có sẵn đạt ở 390 và 1440, sau khi đổi S1, T1 (hai bài này chạy lại riêng, 38 đạt). Trên hàm SQL thật: Kho 259, Nhà cung cấp 509, Hai máy 238 ở 390 và 238 ở 1440. Chưa thử trên máy thật.
+
+### 27/12/2026, Trước ngày mở tài khoản nhân viên: sửa R04, A2, C2, C02 (chủ DUYỆT; nhánh `claude/sua-truoc-nhan-vien`, điểm quay lại `faa578d`; **chỉ trên nhánh, số giả, chưa áp lên đâu**)
+
+| Mục | Trước | Nay |
+|---|---|---|
+| R04. Buộc đăng nhập lại | Người khác vừa đăng nhập ở tab bên thì bị xóa mất phiên | Nhớ mã phiên ngay từ đầu, chỉ xóa đúng phiên của tab này |
+| A2. Tab để yên | Tài khoản bị khóa mà tab vẫn xem được số liệu | 5 phút kiểm lại một lần, và kiểm ngay sau lỗi quyền hoặc hết phiên. Mất mạng hay máy chủ đăng nhập hỏng thì ở lại app, chữ đang gõ còn nguyên |
+| C2. Bỏ nợ đầu kỳ | Máy khác bỏ khoản mà app nói "lệnh bỏ trước đã có hiệu lực" | So với lý do đang lưu trên máy chủ. Không phải lệnh của tab này thì báo "đã được bỏ ở nơi khác với lý do: …" |
+| C02. App cũ và app mới cùng duyệt một điều chỉnh | Khóa chết (40P01): 27 trong 40 lượt bấm cùng lúc | Không còn lượt nào trong 60 lượt. Đúng một lần có hiệu lực, đơn thử còn nợ 313.500 |
+
+- **Cách sửa C02** (`20261229200000_duyet_khong_khoa_chet.sql`): app cũ khóa bản ghi điều chỉnh trước, dòng đơn sau, và không đổi được nữa. Nên phía app mới lấy đủ khóa một lượt; bản ghi nào máy khác đang giữ thì thả hết, đợi, rồi lấy lại từ đầu. Có đủ khóa mới đọc lại và so số gốc. Không nới chốt nào, không đổi quyền.
+- **Người thua lượt** nhận lời báo số đã đổi; yêu cầu không bị duyệt hai lần. Duyệt trong lúc máy khác vừa từ chối trước đây báo "đã khóa", nay báo đúng là số đã đổi.
+- **Khi lên thật:** áp migration trước, đưa app sau. **Tệp dán bản thử `len_ban_thu.sql` chưa gồm migration này**, vì tệp đang khóa để lên bản thử. Nên hai bài `kiem_dan_tay.mjs` và `dan_tay_ban_thu/chay.sh` trượt trên nhánh này cho tới khi dựng lại tệp (bỏ migration mới ra thì 65/65 đạt).
+- **Bài thử:** `scripts/thu_truoc_nhan_vien.sh`. R04 4/4, A2 11/11, C2 4/4, C02 18/18; cả bốn đều trượt trên mã cũ. Các mục khác trong bài vẫn trượt, vì là việc đổi bảng hoặc đổi quyền chưa làm, chủ duyệt riêng từng phần (danh sách ở `docs/truoc-nhan-vien.md`, nhánh `claude/chuan-bi-nhan-vien`).
