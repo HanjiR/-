@@ -1,0 +1,397 @@
+# Trước ngày mở tài khoản nhân viên
+
+Ghi 27/12/2026, trên mã `968ebc6`. **Chỉ là tài liệu và bài thử: chưa sửa mã app, chưa sửa máy chủ, chưa áp lên đâu.** Mọi số và tên trong bài thử là giả.
+
+**Kết luận: chưa mở được tài khoản cho nhân viên thật.** Phân quyền chính (ai thấy khách nào, đơn nào, giá vốn, Lương) đã đúng cho cả năm vai. Còn 13 việc ở mục 2, trong đó 4 việc mức cao, và 8 câu cần chủ quyết ở mục 1.
+
+| Mục | Hôm nay | Bằng chứng chạy thật |
+|---|---|---|
+| R01 Sửa ghi sai khi còn yêu cầu chờ duyệt | **Còn** | Đơn đúng ra 2 kg, 400.000 đ thành 3 kg, 600.000 đ, trên máy chủ và trên app |
+| R02 Dòng gộp ở Sửa ghi sai | **Hết với app mới**, còn với màn bản cũ chưa tải lại | App mới: người lưu sau bị từ chối. Màn cũ: ra 5 kg thay vì 4 kg |
+| R04 Đăng nhập lại xóa phiên tab khác | **Còn** | Tab 2 vừa đăng nhập xong thì bị mất phiên |
+| C1 Đè nguồn nợ đầu kỳ | **Còn** | Nguồn "sao kê" bị trả về "zalo", không báo gì |
+| C2 Lời báo "lệnh bỏ trước đã có hiệu lực" | **Còn** | Máy khác bỏ với lý do khác mà app vẫn nói là lệnh của mình |
+| C3 Khóa chết khi sửa hạn trả và bỏ khoản cùng lúc | **Còn** (trước chỉ nghi, nay tái hiện được) | `deadlock detected`; bỏ khoản xong, sửa hạn bị hủy, tiền đúng |
+| C4 Trừ cọc báo sai lý do | **Còn** | "Số trừ lớn hơn số cọc còn giữ"; tiền đúng |
+| A1 Chiết khấu của bán hàng | **Còn** | Bán hàng giảm 90% đơn đã chốt, có hiệu lực ngay |
+| A2 Khóa tài khoản khi tab đang mở | **Một phần** | Bấm lại vào tab: đã về đăng nhập. Tab để yên 30 phút: vẫn xem được |
+| A3 Lý do mở lại tháng | **Còn** | Kế toán đọc được qua hai hàm |
+| A4 Luồng riêng cho marketing | **Một phần** | Máy chủ đã chặn Cài đặt và bảng giá. App marketing không mở được |
+| A5 Ghi chú hoàn tiền | **Còn** | Bán hàng thấy lý do ngay trên hồ sơ khách |
+| A6 Kiểm vai trong hàm nhạy cảm, thu hồi quyền thừa | **Một phần** | Hàm giá vốn, lãi, Lương, sao lưu, nhật ký đều đã chặn. Hàm nội bộ và quyền thừa chưa dọn |
+| Cổng 04/12: A không thấy khách B, khoản thu chờ xác nhận, bảng vai trò x quyền | **Đạt** | Mục 3 |
+| Cổng 04/12: tắt tự đăng ký, mời qua email, agent độc lập thử | **Chưa thử** | Mục 4 |
+
+---
+
+## 1. Câu cần chủ quyết
+
+**Câu 1. Bán hàng được giảm giá tới đâu?** (A1)
+Hiện bán hàng tự giảm bao nhiêu cũng được. Hai cách: (a) đặt một mức tối đa, vượt thì app không cho lưu và nhân viên nhờ chủ ghi; (b) giảm vượt mức thì đơn chờ chủ duyệt.
+*Đề xuất: (a), vì ít bước và không có đơn treo.* Chủ cho biết mức tối đa là bao nhiêu phần trăm.
+
+**Câu 2. Có tính cả việc hạ đơn giá không?** (A1)
+Bán hàng cũng hạ được đơn giá từ 110.000 đ xuống 1.000 đ. Chỉ chặn chiết khấu thì vẫn lách được bằng đơn giá.
+*Đề xuất: có. Mức tối đa tính trên tổng tiền giảm so với bảng giá (hoặc giá riêng của khách), gồm cả hạ giá và chiết khấu.*
+
+**Câu 3. Khi một dòng hàng còn yêu cầu chờ duyệt, có khóa mọi cách sửa số lượng của dòng đó không?** (R01)
+Lỗi đã ghi là ở Sửa ghi sai. Đo thêm thì Giao thiếu cũng vậy: hai người cùng ghi thiếu 1 kg cho một việc, đơn 5 kg còn 3 kg. Nhưng cũng có khi là thiếu 1 kg hai lần thật.
+*Đề xuất: khóa cho mọi loại. Phải duyệt hoặc từ chối yêu cầu cũ trước, rồi mới ghi tiếp trên dòng đó.*
+
+**Câu 4. Ngày mở tài khoản, có bắt mọi máy tải lại app không?** (R02)
+Màn mở từ bản cũ không gửi đủ thông tin để máy chủ biết đơn đã đổi. Nếu máy chủ từ chối màn cũ, ai chưa tải lại sẽ không sửa đơn được cho tới khi tải lại.
+*Đề xuất: có. Lên app mới trước, vài ngày sau mới bật việc từ chối.*
+
+**Câu 5. Bán hàng thấy gì ở khoản hoàn tiền?** (A5)
+*Đề xuất: thấy số tiền, ngày và trạng thái của khách mình phụ trách. Không thấy lý do và ghi chú.*
+
+**Câu 6. Marketing có được đọc tên nhân viên, danh mục sản phẩm và nhóm khách không?** (A4)
+App không cần cho marketing, nhưng gọi thẳng máy chủ thì hiện vẫn đọc được. Không có giá, số điện thoại hay công nợ trong đó.
+*Đề xuất: không. Marketing chỉ thấy hồ sơ của chính mình và danh sách khách tiềm năng.*
+
+**Câu 7. Ai thêm người, khóa tài khoản và giao khách cho nhân viên, làm ở đâu?**
+App **chưa có màn nào** cho ba việc này. Chưa giao khách thì bán hàng mở app không thấy khách nào ngoài khách họ tự thêm.
+*Đề xuất: làm một màn "Nhân viên" chỉ chủ thấy: đổi vai trò, khóa, giao khách. Mời người mới vẫn làm trong Supabase.*
+
+**Câu 8. Tab để yên thì bao lâu kiểm lại tài khoản một lần?** (A2)
+*Đề xuất: 5 phút.* Mất mạng thì app chưa kiểm được và số cũ vẫn trên màn, như hiện nay.
+
+Riêng A3, A6 đã có quy tắc trong `docs/plan.md`, nhưng là đổi quyền nên vẫn cần chủ trả lời "duyệt" trước khi làm.
+
+---
+
+## 2. Còn phải sửa gì, xếp theo mức nguy hiểm
+
+Mỗi mục trả lời năm câu. **(đo)** là đã chạy thật đợt này. **(cách sửa)** là điều bản sửa phải bảo đảm: **chưa làm, chưa chạy**, khi làm phải có bài thử riêng.
+
+### Mức cao: sai tiền, mất tiền, hoặc người đã nghỉ vẫn xem được số
+
+#### 2.1. R01, sửa ghi sai bị cộng hai lần
+
+- **Vì sao:** ô nhập chỉ tính phần đã duyệt (hiện 1 kg), máy chủ tính cả phần chờ duyệt (2 kg) nên thấy khớp và nhận.
+- **Cách sửa:** máy chủ từ chối khi dòng còn yêu cầu chờ duyệt của lần gửi khác. App nói rõ "còn yêu cầu chờ duyệt" và khóa ô. Đã thử luật này trên máy chủ nháp, riêng cho Sửa ghi sai: 4/4 ca máy chủ đạt, kể cả màn bản cũ. Bản thử nháp không nằm trong repo.
+- **Đụng:** hàm `private.adjustments_base_check` của bảng `order_adjustments`; app. Không đổi quyền, không thêm cột.
+
+| Câu hỏi | Trả lời |
+|---|---|
+| Hai máy cùng ghi | Sai: 3 kg thay vì 2 kg (đo). Sửa: máy chủ khóa đơn rồi mới xem còn yêu cầu chờ không (cách sửa) |
+| Màn cũ | Chủ duyệt trên màn chưa thấy lần sửa của kế toán: đã bị từ chối, đúng. Màn bản app cũ: sai, 3 kg (đo) |
+| Bấm hai lần | Mỗi lần gửi có mã riêng; gửi lại cùng mã phải ra kết quả cũ, không bị coi là "còn chờ duyệt" (cách sửa) |
+| Đổi thứ tự | Chủ duyệt trước, kế toán lưu sau trên tấm cũ: bị từ chối, đúng (đo) |
+| Hỏng giữa chừng | Kiểm và ghi nằm trong cùng một giao dịch nên hoặc ghi hết hoặc không ghi (cách sửa) |
+
+#### 2.2. A1, bán hàng giảm giá không giới hạn
+
+- **Vì sao:** máy chủ chỉ chặn chiết khấu lớn hơn tiền hàng (`private.orders_before`).
+- **Cách sửa (theo đề xuất câu 1, 2):** thêm ô "mức giảm tối đa của bán hàng" ở Cài đặt. Máy chủ kiểm lại mỗi khi đổi chiết khấu, đơn giá, số lượng, thêm bớt dòng, và lúc chốt. Chủ không bị giới hạn.
+- **Đụng:** thêm cột ở `settings`; trigger của `orders` và `order_lines`; app. **Đổi quyền: bán hàng làm được ít hơn.**
+
+| Câu hỏi | Trả lời |
+|---|---|
+| Hai máy cùng ghi | Chưa đo. Một máy thêm chiết khấu, một máy bớt hàng: phải khóa đơn rồi tính trên số mới nhất (cách sửa) |
+| Màn cũ | Mức tối đa đọc ở máy chủ, không tin số màn gửi lên (cách sửa) |
+| Bấm hai lần | Chiết khấu là đặt thành một số, không cộng dồn, nên lần hai không giảm thêm |
+| Đổi thứ tự | Giảm giá trước rồi bớt hàng, hay ngược lại, đều phải kiểm trên cả đơn sau lần ghi cuối (cách sửa) |
+| Hỏng giữa chừng | App lưu đơn nhiều bước thì mỗi bước đều phải tự đạt mức; không để đơn dở dang vượt mức mà vẫn chốt được (cách sửa) |
+
+#### 2.3. R02, màn bản app cũ vẫn lọt
+
+- **Vì sao:** app mới gửi kèm lịch sử sửa của cả đơn; bản cũ không gửi, và máy chủ vẫn nhận để không làm hỏng bản đang chạy.
+- **Cách sửa:** sau khi mọi máy đã tải lại, máy chủ bắt buộc phải có phần đó khi ghi điều chỉnh và khi duyệt. Màn cũ nhận lời báo "tải lại trang".
+- **Đụng:** `private.adjustments_base_check`, đường duyệt thẳng trên `order_adjustments`. Không đổi quyền.
+
+| Câu hỏi | Trả lời |
+|---|---|
+| Hai máy cùng ghi | App mới, bấm cùng lúc: máy sau chờ rồi bị từ chối, đúng (đo) |
+| Màn cũ | Màn bản cũ: cả hai ghi được, 5 kg thay vì 4 kg (đo) |
+| Bấm hai lần | Như 2.1 |
+| Đổi thứ tự | App mới, ai lưu trước cũng được, người sau bị từ chối (đo) |
+| Hỏng giữa chừng | Bật quá sớm thì màn cũ không ghi được, nhưng không sai số. Lùi lại bằng cách bỏ điều kiện (cách sửa) |
+
+#### 2.4. A2, tài khoản đã khóa mà tab còn mở
+
+- **Vì sao:** `recheckRole` (`app/js/app.js:411`) chỉ chạy khi người dùng quay lại tab, không chạy định kỳ, không chạy khi ghi hay tải bị từ chối.
+- **Đã tốt:** tài khoản bị khóa đọc thẳng cả 45 bảng đều không ra dòng nào (đo). Số còn thấy là số đã tải từ trước.
+- **Cách sửa:** kiểm định kỳ và kiểm ngay sau lỗi quyền hoặc hết phiên. **Phải làm cùng 2.7**, vì kiểm nhiều hơn thì lỗi R04 cũng dễ gặp hơn.
+- **Đụng:** chỉ app.
+
+| Câu hỏi | Trả lời |
+|---|---|
+| Hai máy cùng ghi | Không ghi số liệu. Mỗi máy tự về màn đăng nhập (cách sửa) |
+| Màn cũ | Tab để yên 30 phút vẫn hiện danh sách khách (đo) |
+| Bấm hai lần | Đang kiểm thì không kiểm chồng, mã hiện có đã giữ điều này |
+| Đổi thứ tự | Khóa rồi mở lại giữa hai lần kiểm: vẫn dùng tiếp, không sai (cách sửa) |
+| Hỏng giữa chừng | Ghi bị từ chối vì mất quyền: hôm nay vẫn ở hồ sơ khách (đo). Mất mạng: không đăng xuất, lần sau kiểm lại |
+
+### Mức vừa: lộ thông tin riêng, hoặc nhân viên không làm việc được
+
+#### 2.5. A5, bán hàng thấy lý do hoàn tiền
+
+- **Cách sửa:** cho bán hàng đọc khoản hoàn qua một hàm không có `reason`, `note`, `decision_note`; đóng đường đọc thẳng bảng. App bỏ dòng lý do với bán hàng. Chỉ giấu trên màn thì chưa đủ, vì gọi thẳng vẫn đọc được.
+- **Đụng:** quyền đọc bảng `refunds`, một hàm mới, app. **Đổi quyền: bán hàng thấy ít hơn.** Phải kiểm lại công nợ, cọc còn lại và phiếu của bán hàng vẫn đúng.
+
+| Câu hỏi | Trả lời |
+|---|---|
+| Hai máy cùng ghi | Chỉ là đọc, không ảnh hưởng |
+| Màn cũ | Màn bản cũ còn đọc thẳng bảng sẽ không thấy khoản hoàn, có thể hiện thiếu. Nên lên app trước, đóng bảng sau (cách sửa) |
+| Bấm hai lần | Không áp dụng |
+| Đổi thứ tự | Đóng bảng trước khi lên app là hỏng màn; phải đúng thứ tự trên |
+| Hỏng giữa chừng | Hàm đọc lỗi thì app báo chưa tải đủ, không hiện công nợ thiếu khoản hoàn (cách sửa) |
+
+#### 2.6. A3, kế toán thấy lý do mở lại tháng
+
+- **Cách sửa:** `hh86_lan_chot_thang` và `hh86_nhat_ky` bỏ `reason` khi người gọi không phải chủ. Phải sửa **cả hai**; hàm che Lương trong nhật ký (`private.hide_salary`) hiện không bỏ cột này.
+- **Đụng:** hai hàm đọc. Không đổi bảng. **Đổi quyền: kế toán thấy ít hơn.**
+
+| Câu hỏi | Trả lời |
+|---|---|
+| Hai máy cùng ghi | Chỉ là đọc, không ảnh hưởng |
+| Màn cũ | Che ở máy chủ nên màn cũ tải lại cũng không thấy. Số đã tải sẵn còn tới khi tải lại (cách sửa) |
+| Bấm hai lần | Không áp dụng |
+| Đổi thứ tự | Lên máy chủ trước hay app trước đều được, app phải chịu được lý do trống (cách sửa) |
+| Hỏng giữa chừng | Sửa hai hàm trong cùng một lần áp, không để một đường còn hở (cách sửa) |
+
+#### 2.7. R04, xóa nhầm phiên của tab khác
+
+- **Cách sửa:** `forceRelogin` (`app/js/app.js:424`) nhớ mã phiên ngay từ đầu và chỉ xóa đúng phiên đó, như nút Đăng xuất đang làm. Đã thử trên bản sao app: 3/3 ca đạt.
+- **Đụng:** chỉ app, hai dòng.
+
+| Câu hỏi | Trả lời |
+|---|---|
+| Hai tab cùng lúc | Tab 2 mất phiên, dù đăng nhập tài khoản khác hay cùng tài khoản (đo) |
+| Màn cũ | Tab chưa tải lại vẫn còn lỗi tới khi tải lại |
+| Bấm hai lần | Chưa đo. Xóa đúng một mã phiên nên lần hai không xóa gì thêm (cách sửa) |
+| Đổi thứ tự | Không có tab nào khác: phiên cũ bị xóa, về màn đăng nhập, đúng (đo) |
+| Hỏng giữa chừng | Máy chủ trả lời đăng xuất chậm 10 giây: đúng là lúc xảy ra lỗi (đo); trên bản sao đã vá thì đạt |
+
+#### 2.8. A4, marketing không mở được app
+
+- **Vì sao:** app tải chung một bộ cho mọi vai. Marketing không đọc được Cài đặt nên app dừng với "Có lỗi chưa rõ nguyên nhân".
+- **Cách sửa:** vai marketing chỉ tải hồ sơ mình và `marketing_prospects`, có một màn danh sách riêng. Nếu chủ đồng ý câu 6 thì đóng thêm ba bảng.
+- **Đụng:** app; với câu 6 là quyền đọc `profiles`, `products`, `customer_groups`. **Đổi quyền: marketing thấy ít hơn.**
+- Có thể làm sau nếu chưa định mở tài khoản marketing.
+
+| Câu hỏi | Trả lời |
+|---|---|
+| Hai máy cùng ghi | Marketing không ghi được gì (đo) |
+| Màn cũ | App cũ không mở được cho marketing, không lộ số (đo với app hiện nay) |
+| Bấm hai lần | Không áp dụng |
+| Đổi thứ tự | Đổi vai khi đang mở: phải về đăng nhập rồi tải lại đúng bộ của vai mới (cách sửa) |
+| Hỏng giữa chừng | Tải danh sách lỗi thì báo lỗi, không hỏi sang bảng khác (cách sửa) |
+
+#### 2.9. A6, hàm nội bộ và quyền gọi thừa
+
+- **Đã hết:** hàm giá vốn, lãi, Lương, sao lưu, nhật ký đều tự kiểm vai (bảng hàm ở mục 3).
+- **Phát hiện mới:** vài hàm nội bộ không kiểm người gọi. Bán hàng A gọi thẳng thì đọc được tiền hàng, giá và tiền cọc còn lại của khách B, marketing cũng vậy. **Chỉ gọi được nếu Supabase mở schema `private` ra ngoài.** `docs/plan.md` yêu cầu chỉ mở `public`, nên đây là lớp chặn thứ hai. Đợt này không nối Supabase nên chưa kiểm được cài đặt thật.
+- **Cách sửa, trình chủ duyệt danh sách:**
+  - Đã thấy lộ, cần kiểm người gọi trong hàm: `order_net_approved`, `deposit_free`, `sku_replay`, `order_sku_qty`. Ba hàm đầu đang được trigger dùng bằng quyền người gọi, thu hồi thẳng sẽ hỏng việc ghi.
+  - Không thấy chỗ nào dùng bằng quyền người gọi, có thể thu hồi: `assert_money_reader`, `bucket_state`, `bucket_take`, `discount_share`, `line_discount`, `order_net_goods`, `order_sku_qty`, `order_sku_qty_cap`, `price_qty`, `same_text`.
+  - App hiện không gọi: `hh86_ncc_so`, `hh86_ncc_sua`. Hỏi lại trước khi thu hồi, vì có thể để dành cho màn sau. **Các hàm `hh86_kho_...` đều đang dùng** (app ghép tên lúc chạy, `app/js/kho.js:266`), đừng thu hồi vì tìm tên không thấy.
+  - Danh sách này từ đọc mã, **chưa thử thu hồi**.
+- **Đụng:** quyền chạy hàm, thân bốn hàm. **Đổi quyền.**
+
+| Câu hỏi | Trả lời |
+|---|---|
+| Hai máy cùng ghi | Không ảnh hưởng |
+| Màn cũ | Màn bản cũ có thể gọi hàm mà bản mới không gọi; phải dò cả bản đang chạy (cách sửa) |
+| Bấm hai lần | Không áp dụng |
+| Đổi thứ tự | Thêm kiểm trong hàm trước, thu hồi sau (cách sửa) |
+| Hỏng giữa chừng | Thu hồi nhầm thì việc ghi bị từ chối cả lần, không sai số; cấp lại quyền là xong (cách sửa) |
+
+### Mức thấp: tiền không sai, lời báo sai hoặc phải làm lại
+
+#### 2.10. C1, đè nguồn của nợ đầu kỳ
+
+- **Cách sửa:** làm chung với 2.11: một hàm máy chủ cho mọi lần sửa nợ đầu kỳ, nhận giá trị lúc mở ô, khác thì từ chối và app hiện giá trị mới.
+- **Đụng:** hàm mới trên `receivables`; app (`odEditSave`, `app/js/app.js:6943`). Đường sửa thẳng bảng chỉ đóng sau khi app mới đã lên.
+
+| Câu hỏi | Trả lời |
+|---|---|
+| Hai máy cùng ghi | Người sau đè nguồn của người trước, không ai được báo (đo) |
+| Màn cũ | Chính là ca này: tab B mở từ trước (đo) |
+| Bấm hai lần | Lần hai gửi giá trị cũ thì bị coi là đã đổi; phải nhận ra "đã đúng giá trị này" và báo xong (cách sửa) |
+| Đổi thứ tự | Ai lưu trước cũng được, người sau thấy giá trị mới rồi quyết (cách sửa) |
+| Hỏng giữa chừng | Nguồn và ghi chú ghi trong một lệnh, không có nửa cặp (cách sửa) |
+
+#### 2.11. C3, khóa chết khi sửa hạn trả và bỏ khoản
+
+- **Vì sao:** bỏ khoản khóa khách trước rồi mới tới khoản; sửa hạn khóa khoản trước rồi mới tới khách.
+- **Cách sửa:** sửa hạn đi qua hàm ở 2.10, khóa khách trước. Trigger không chữa được, vì lúc trigger chạy thì dòng đã bị khóa.
+- **Đụng:** như 2.10.
+
+| Câu hỏi | Trả lời |
+|---|---|
+| Hai máy cùng ghi | Một bên bị hủy với `deadlock detected`, tiền không sai (đo) |
+| Màn cũ | Màn cũ còn sửa thẳng bảng thì vẫn gặp, tới khi đóng đường đó |
+| Bấm hai lần | Bấm lại sau khi bị hủy: khoản đã bỏ thì báo đã bỏ, không sửa nữa (cách sửa) |
+| Đổi thứ tự | Sửa hạn trước rồi bỏ: cả hai xong. Bỏ trước: lần sửa bị từ chối rõ lý do (cách sửa) |
+| Hỏng giữa chừng | Bên bị hủy không ghi gì, không có nửa chừng |
+
+#### 2.12. C4, trừ cọc báo sai lý do
+
+- **Cách sửa:** app gửi số cọc còn lại lúc mở ô, máy chủ thấy khác thì báo "số đã đổi, mở lại ô", như đã làm với hoàn cọc.
+- **Đụng:** thêm cột `coc_con_luc_mo` ở `deposit_uses`; `private.deposit_uses_guard`; app.
+
+| Câu hỏi | Trả lời |
+|---|---|
+| Hai máy cùng ghi | Bị từ chối, không trừ quá số cọc; chỉ sai lời báo (đo) |
+| Màn cũ | Không gửi số lúc mở thì vẫn bị chặn như hôm nay (cách sửa) |
+| Bấm hai lần | Dùng mã lần gửi đang có, không trừ hai lần; đợt này không đo riêng |
+| Đổi thứ tự | Trừ cọc trước rồi hoàn: lần hoàn bị so số, luật đã có |
+| Hỏng giữa chừng | Từ chối là không ghi gì (đo) |
+
+#### 2.13. C2, lời báo nhận nhầm lệnh của mình
+
+- **Cách sửa:** app đọc lý do đang lưu trên máy chủ. Trùng lý do của mình thì báo như cũ; khác thì báo "Khoản này đã được bỏ ở nơi khác với lý do: …".
+- **Đụng:** chỉ app (`app/js/app.js:6661`) và lời báo.
+
+| Câu hỏi | Trả lời |
+|---|---|
+| Hai máy cùng ghi | Khoản chỉ bị bỏ một lần, lời báo sai (đo) |
+| Màn cũ | Lời báo sai tới khi tải lại |
+| Bấm hai lần | Cùng lý do: vẫn báo đã có hiệu lực, không bỏ lần hai (cách sửa) |
+| Đổi thứ tự | Ai bỏ trước thì lý do của người đó được giữ (cách sửa) |
+| Hỏng giữa chừng | Đúng là ca này: mạng hỏng, chưa rõ lệnh của mình đã ghi chưa (đo) |
+
+### Nên làm theo thứ tự nào
+
+1. **Chỉ app, không đổi quyền:** R04, A2, C2.
+2. **Máy chủ, không đổi quyền:** R01, rồi C1 + C3, rồi C4.
+3. **Đổi quyền, sau khi chủ trả lời mục 1:** A1, A5, A3, A6, A4 và màn Nhân viên.
+4. **Lên app mới, mọi máy tải lại, vài ngày sau** mới bật R02 và đóng các đường ghi cũ.
+5. Chạy lại toàn bộ bài thử, rồi cho agent độc lập thử trên bản chạy thử.
+
+---
+
+## 3. Bảng vai trò x quyền
+
+Từng phép thử đăng nhập bằng đúng vai rồi gọi thẳng máy chủ, không qua màn app. "Đạt (được)" là được phép và làm được; "đạt (chặn)" là không được phép và bị chặn. Có hai chữ trong ngoặc là quyền đó có nhiều phép thử ra hai kiểu. Tổng: 392 phép thử đạt, 15 không đạt (A1: 2, A3: 2, A5: 2, A6: 9).
+
+| Quyền | Chủ | Kế toán | Bán hàng A | Bán hàng B | Marketing |
+|---|---|---|---|---|---|
+| Xem khách mình phụ trách | đạt (được) | đạt (được) | đạt (được) | đạt (được) | đạt (chặn) |
+| Xem khách người khác phụ trách | đạt (được) | đạt (được) | đạt (chặn) | đạt (chặn) | đạt (chặn) |
+| Marketing: chỉ khách tiềm năng, không công nợ | đạt (được, chặn) | đạt (chặn) | đạt (chặn) | đạt (chặn) | đạt (được, chặn) |
+| Sửa thông tin xuất hóa đơn | đạt (được) | đạt (được) | đạt (chặn) | đạt (chặn) | đạt (chặn) |
+| Xem đơn khách mình phụ trách | đạt (được) | đạt (được) | đạt (được) | đạt (được) | đạt (chặn) |
+| Xem đơn khách người khác | đạt (được) | đạt (được) | đạt (chặn) | đạt (chặn) | đạt (chặn) |
+| Ghi đơn cho khách mình phụ trách | đạt (được) | đạt (chặn) | đạt (được) | đạt (được) | đạt (chặn) |
+| Ghi đơn cho khách người khác | đạt (được) | đạt (chặn) | đạt (chặn) | đạt (chặn) | đạt (chặn) |
+| Hủy đơn đã chốt | đạt (được, chờ duyệt) | đạt (chặn) | đạt (chặn, chờ duyệt) | đạt (chặn, chờ duyệt) | đạt (chặn) |
+| Ghi điều chỉnh đơn (khách mình) | đạt (được) | đạt (được) | đạt (chờ duyệt) | đạt (chờ duyệt) | đạt (chặn) |
+| Ghi điều chỉnh đơn (khách người khác) | đạt (được) | đạt (được) | đạt (chặn) | đạt (chặn) | đạt (chặn) |
+| Duyệt điều chỉnh | đạt (được) | đạt (được) | đạt (chặn) | đạt (chặn) | đạt (chặn) |
+| Xem công nợ khách mình phụ trách | đạt (được) | đạt (được) | đạt (được) | đạt (được) | đạt (chặn) |
+| Xem công nợ khách người khác | đạt (được) | đạt (được) | đạt (chặn) | đạt (chặn) | đạt (chặn) |
+| Xem tổng nợ toàn công ty | đạt (được) | đạt (được) | đạt (chặn) | đạt (chặn) | đạt (chặn) |
+| Sửa hạn trả, ngày khách hẹn trả | đạt (được) | đạt (được) | đạt (chặn) | đạt (chặn) | đạt (chặn) |
+| Ghi tiền thu (khách mình) | đạt (được) | đạt (được) | đạt (chờ duyệt) | đạt (chờ duyệt) | đạt (chặn) |
+| Ghi tiền thu (khách người khác) | đạt (được) | đạt (được) | đạt (chặn) | đạt (chặn) | đạt (chặn) |
+| Xác nhận tiền thu | đạt (được) | đạt (được) | đạt (chặn) | đạt (chặn) | đạt (chặn) |
+| Hoàn tiền cho khách | đạt (được) | đạt (chờ duyệt) | đạt (chặn) | đạt (chặn) | đạt (chặn) |
+| Xem giá vốn, lợi nhuận | đạt (được, chặn) | đạt (được, chặn) | đạt (chặn) | đạt (chặn) | đạt (chặn) |
+| Xem Lương | đạt (được) | đạt (chặn) | đạt (chặn) | đạt (chặn) | đạt (chặn) |
+| Sửa sản phẩm, bảng giá, tỉ lệ thu thêm mặc định | đạt (được) | đạt (chặn) | đạt (chặn) | đạt (chặn) | đạt (chặn) |
+| Sửa tỉ lệ thu thêm trên một đơn | đạt (được) | đạt (được) | đạt (chờ duyệt, chặn) | đạt (chờ duyệt, chặn) | đạt (chặn) |
+| Xem mốc doanh thu năm | đạt (được) | đạt (được) | đạt (chặn) | đạt (chặn) | đạt (chặn) |
+| Thêm người, đổi quyền | đạt (được) | đạt (chặn) | đạt (chặn) | đạt (chặn) | đạt (chặn) |
+| Xem và tải sao lưu, nhật ký gốc | đạt (được, chặn) | đạt (chặn) | đạt (chặn) | đạt (chặn) | đạt (chặn) |
+| Xóa dữ liệu (không ai được) | đạt (chặn) | đạt (chặn) | đạt (chặn) | đạt (chặn) | đạt (chặn) |
+| A1. Bán hàng chiết khấu sâu phải chờ duyệt hoặc bị chặn | đạt (được) | đạt (chặn) | **KHÔNG ĐẠT** (được) | **KHÔNG ĐẠT** (được) | đạt (chặn) |
+| Bán hàng hạ đơn giá sâu, cùng tác dụng với chiết khấu | đạt (được) | đạt (chặn) | chủ quyết (được) | chủ quyết (được) | đạt (chặn) |
+| A3. Lý do mở lại tháng chỉ chủ thấy | đạt (được) | **KHÔNG ĐẠT** (được) | đạt (chặn) | đạt (chặn) | đạt (chặn) |
+| A4. Marketing không đọc được bảng Cài đặt, bảng giá | đạt (được) | đạt (được) | đạt (được) | đạt (được) | đạt (chặn) |
+| Danh sách nhân viên, sản phẩm, nhóm khách | đạt (được) | đạt (được) | đạt (được) | đạt (được) | chủ quyết (được) |
+| A5. Bán hàng không thấy lý do, ghi chú hoàn tiền | đạt (được) | đạt (được) | **KHÔNG ĐẠT** (được) | **KHÔNG ĐẠT** (được) | đạt (chặn) |
+| A6. Hàm nội bộ không trả số của khách người khác | đạt (được) | đạt (được) | **KHÔNG ĐẠT** (được) | **KHÔNG ĐẠT** (được) | **KHÔNG ĐẠT** (được) |
+
+**Trên app thật**, năm vai cùng mở: chủ và kế toán thấy đủ khách; bán hàng A, B chỉ thấy khách mình; bán hàng không có nút hay chữ nào về lãi, giá vốn, Lương, Chờ duyệt; kế toán không thấy số Lương; khoản thu bán hàng ghi hiện "chờ xác nhận" ở chủ và kế toán. Không đạt: bán hàng thấy lý do hoàn tiền (A5), marketing không mở được app (A4).
+
+Tài khoản **đã khóa** và tài khoản **chưa có hồ sơ**: đọc thẳng cả 45 bảng, không ra dòng nào.
+
+### Hàm x vai trò
+
+- **chặn:** hàm từ chối. **rỗng:** chạy nhưng không trả gì.
+- **không chặn ở cửa hàm:** vai này qua được bước kiểm vai, dừng ở bước sau vì bài thử gửi dữ liệu trống. Với chủ, kế toán là đúng ý.
+- `hh86_ghi_duyet_dieu_chinh` và `hh86_nghi_trung` chạy bằng quyền của chính người gọi, nên quyền từng bảng vẫn chặn. Bán hàng, marketing duyệt điều chỉnh đã thử riêng ở bảng trên: bị chặn.
+- `hh86_hang_hoan_tu` chỉ trả một mốc thời gian, không có số của ai.
+- `hh86_phieu` gọi với mã trống nên cả chủ cũng bị từ chối; phiếu với mã đơn thật đã thử ở bảng trên.
+
+| Hàm | Chủ | Kế toán | Bán hàng A | Bán hàng B | Marketing | Đã khóa | Chưa có hồ sơ |
+|---|---|---|---|---|---|---|---|
+| `hh86_bo_no_dau_ky` | không chặn ở cửa hàm | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_cai_dat_rieng` | đọc được | đọc được | rỗng | rỗng | rỗng | rỗng | rỗng |
+| `hh86_cham_khach` | đọc được | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_cham_khach_cong_tac` | đọc được | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_ghi_duyet_dieu_chinh` | không chặn ở cửa hàm | không chặn ở cửa hàm | không chặn ở cửa hàm | không chặn ở cửa hàm | không chặn ở cửa hàm | không chặn ở cửa hàm | không chặn ở cửa hàm |
+| `hh86_ghi_huy_giao` | không chặn ở cửa hàm | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_ghi_no_dau_ky` | không chặn ở cửa hàm | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_ghi_tra_hang` | không chặn ở cửa hàm | không chặn ở cửa hàm | chặn | chặn | chặn | chặn | chặn |
+| `hh86_gia_von_hang_hoan` | rỗng | rỗng | chặn | chặn | chặn | chặn | chặn |
+| `hh86_hang_hoan_tu` | đọc được | đọc được | đọc được | đọc được | đọc được | đọc được | đọc được |
+| `hh86_kho_bat` | không chặn ở cửa hàm | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_kho_bo` | không chặn ở cửa hàm | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_kho_can_xem` | rỗng | rỗng | chặn | chặn | chặn | chặn | chặn |
+| `hh86_kho_chuyen_loai` | không chặn ở cửa hàm | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_kho_chuyen_mua` | không chặn ở cửa hàm | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_kho_con_ban` | rỗng | rỗng | rỗng | rỗng | chặn | chặn | chặn |
+| `hh86_kho_don` | rỗng | rỗng | chặn | chặn | chặn | chặn | chặn |
+| `hh86_kho_dong_xuong` | rỗng | rỗng | chặn | chặn | chặn | chặn | chặn |
+| `hh86_kho_giao_thang` | không chặn ở cửa hàm | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_kho_kiem_dem` | không chặn ở cửa hàm | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_kho_mo` | không chặn ở cửa hàm | không chặn ở cửa hàm | chặn | chặn | chặn | chặn | chặn |
+| `hh86_kho_nhap_lo` | không chặn ở cửa hàm | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_kho_sua_gia_lo` | không chặn ở cửa hàm | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_kho_ton` | rỗng | rỗng | rỗng | rỗng | chặn | chặn | chặn |
+| `hh86_kho_tra_loi` | không chặn ở cửa hàm | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_kho_tra_vay` | không chặn ở cửa hàm | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_kho_tra_xuong` | không chặn ở cửa hàm | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_kho_vay` | không chặn ở cửa hàm | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_kho_xem` | đọc được | đọc được | chặn | chặn | chặn | chặn | chặn |
+| `hh86_kho_xuat_khac` | không chặn ở cửa hàm | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_lan_chot_thang` | đọc được | đọc được | chặn | chặn | chặn | chặn | chặn |
+| `hh86_ncc_bo` | đọc được | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_ncc_dau_ky` | không chặn ở cửa hàm | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_ncc_ghi` | không chặn ở cửa hàm | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_ncc_gia` | không chặn ở cửa hàm | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_ncc_mo` | không chặn ở cửa hàm | không chặn ở cửa hàm | chặn | chặn | chặn | chặn | chặn |
+| `hh86_ncc_so` | rỗng | rỗng | chặn | chặn | chặn | chặn | chặn |
+| `hh86_ncc_sua` | không chặn ở cửa hàm | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_ncc_them` | đọc được | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_ncc_xem` | đọc được | đọc được | chặn | chặn | chặn | chặn | chặn |
+| `hh86_nghi_trung` | không chặn ở cửa hàm | không chặn ở cửa hàm | không chặn ở cửa hàm | không chặn ở cửa hàm | không chặn ở cửa hàm | không chặn ở cửa hàm | không chặn ở cửa hàm |
+| `hh86_nhap_duyet` | chặn | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_nhat_ky` | rỗng | rỗng | chặn | chặn | chặn | chặn | chặn |
+| `hh86_phan_hoi_duyet` | chặn | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_phieu` | chặn | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_sao_luu_ghi_nhat_ky` | chặn | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_sao_luu_xuat` | chặn | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_so_lieu_thang` | đọc được | đọc được | chặn | chặn | chặn | chặn | chặn |
+| `hh86_so_tong` | chặn | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_thang_da_chot` | đọc được | đọc được | đọc được | đọc được | đọc được | rỗng | rỗng |
+| `hh86_tien_tuan` | đọc được | đọc được | chặn | chặn | chặn | chặn | chặn |
+| `hh86_tro_ly_doc` | chặn | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_tro_ly_gui_nhap` | chặn | chặn | chặn | chặn | chặn | chặn | chặn |
+| `hh86_tu_kiem` | chặn | chặn | chặn | chặn | chặn | chặn | chặn |
+| `marketing_prospects` | đọc được | rỗng | rỗng | rỗng | đọc được | rỗng | rỗng |
+
+---
+
+## 4. Chưa thử, phải làm trước khi mở tài khoản
+
+- **Cài đặt trên Supabase:** đã tắt tự đăng ký, mời qua email chạy được, Data API chỉ mở `public`. Đợt này không nối Supabase.
+- **Agent độc lập** thử vượt quyền trên bản chạy thử (cổng 04/12/2026).
+- **Cửa mạng thật của Supabase (PostgREST)** và PostgreSQL 17. Đợt này dùng cửa giả `scripts/rest_that.cjs` trước PostgreSQL 16 thật.
+- **Hai dòng ở bảng quyền trong `docs/plan.md`** không tìm thấy trong app hôm nay nên không thử được: "Dùng AI" theo vai, xuất sổ S1a.
+- **Máy thật, điện thoại thật** của nhân viên.
+
+## 5. Chạy lại bài thử
+
+```
+bash scripts/thu_truoc_nhan_vien.sh                                  # tất cả, khoảng 30 giây
+BAI=quyen bash scripts/thu_truoc_nhan_vien.sh                        # bảng vai trò x quyền
+BAI=tai_hien MUC=R01 bash scripts/thu_truoc_nhan_vien.sh             # một mục ở máy chủ
+BAI=trinh_duyet MUC=R04 bash scripts/thu_truoc_nhan_vien.sh          # một mục trên app thật
+```
+
+**Bài thử cố ý trượt trên mã hôm nay** (thoát 1), mỗi dòng "KHÔNG ĐẠT" là một việc còn phải sửa. Vì vậy chưa đưa vào bộ chạy chung. Sửa xong mục nào thì mục đó phải đạt. Bài A1 đang coi "chờ duyệt" và "bị chặn" đều là đạt; chủ chọn cách và mức rồi thì viết thêm ca đúng mức đó.

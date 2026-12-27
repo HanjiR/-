@@ -2967,3 +2967,11 @@ Cùng một gốc: máy chủ mới so kg và tiền của từng dòng. Hai s�
 - **Lỗi 2. Tấm mở từ lần giao cũ ghi vào lần giao mới** (migration `20261228410000`). Máy khác đưa đơn về rồi giao lại y hệt thì kg và tiền không đổi, nên lần trả của lần giao trước vẫn ghi được: 522.500 thành 313.500. Nay trả hàng, giao thiếu, giao nhầm, đổi giá, Sửa ghi sai đều gửi kèm lần giao và mọi điều chỉnh đã thấy (cột `order_adjustments.so_goc`, luôn trống sau khi ghi; tham số cuối `p_so_goc` của hàm trả hàng). Cước kèm nằm cùng giao dịch nên cũng không ghi. Mã lần ghi vẫn kiểm trước: gửi lại đúng `req_id` đã ghi thì nhận kết quả cũ. Tấm nói rõ "đưa về rồi giao lại lúc …".
   - Làm thêm vì cùng gốc lỗi, không nằm trong danh sách của Codex: **Hủy việc giao** mở từ lần giao cũ cũng bị từ chối, không hủy nhầm lần giao mới.
 - **Lỗi 3. Dòng rất nhẹ, giá đổi mà tiền làm tròn không đổi** (migration `20261228420000`). 0,010 kg × 100.000 và × 100.040 đều là 1.000 đ, nên sửa thành 100 kg thì máy chủ ghi 10.454.180 trong khi màn hiện 10.450.000. Nay số gốc của dòng có thêm `unit_price`, máy chủ so riêng; app báo giá cũ và giá mới. Lưu nhiều bước thì số gốc đi theo từng bước: máy khác đổi giá giữa hai bước thì các bước sau dừng lại.
+
+### 27/12/2026, Chuẩn bị ngày mở tài khoản nhân viên (nhánh `claude/chuan-bi-nhan-vien`, từ `968ebc6`; **chỉ tài liệu và bài thử, chưa sửa app hay máy chủ, chưa áp lên đâu**)
+
+- Chạy thật từng điều kiện của cổng nhân viên, nhóm A, B, C trên máy chủ tạm, số giả. Kết quả, bảng vai trò x quyền, cách sửa và câu cần chủ quyết: **`docs/truoc-nhan-vien.md`**. Bài thử: `scripts/thu_truoc_nhan_vien.sh` (cố ý trượt trên mã hôm nay).
+- **Đã hết:** R02 với app mới; khách, đơn, công nợ, giá vốn, Lương đúng quyền cho năm vai; hàm giá vốn, lãi, Lương, sao lưu, nhật ký đều kiểm vai.
+- **Còn:** R01, R04, C1, C2, C3 (nay tái hiện được, trước chỉ nghi), C4, A1, A3, A5. **Hết một phần:** A2, A4, A6; R02 còn lọt với màn bản app cũ chưa tải lại.
+- **Mới thấy:** bán hàng hạ đơn giá không giới hạn; Giao thiếu do hai người ghi cũng cộng hai lần; vài hàm `private` không kiểm người gọi; app chưa có màn thêm người, khóa tài khoản, giao khách.
+- **Chưa quyết gì:** tám câu ở mục 1 của tài liệu chờ chủ trả lời. **Chưa mở tài khoản nhân viên thật nào.**
