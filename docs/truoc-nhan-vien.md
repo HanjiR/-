@@ -2,7 +2,7 @@
 
 Ghi 27/12/2026, trên mã `968ebc6`. **Chỉ là tài liệu và bài thử: chưa sửa mã app, chưa sửa máy chủ, chưa áp lên đâu.** Mọi số và tên trong bài thử là giả.
 
-**Kết luận: chưa mở được tài khoản cho nhân viên thật.** Phân quyền chính (ai thấy khách nào, đơn nào, giá vốn, Lương) đã đúng cho cả năm vai. Còn 13 việc ở mục 2, trong đó 4 việc mức cao, và 9 câu cần chủ quyết ở mục 1. Mức giảm giá của bán hàng (A1) chủ đã trả lời ngày 27/12/2026.
+**Kết luận: chưa mở được tài khoản cho nhân viên thật.** Phân quyền chính (ai thấy khách nào, đơn nào, giá vốn, Lương) đã đúng cho cả năm vai. Còn 13 việc ở mục 2, trong đó 4 việc mức cao, và 6 câu cần chủ quyết ở mục 1 (câu 3 đến câu 8). Mức giảm giá của bán hàng (A1) chủ đã chốt ngày 27/12/2026.
 
 | Mục | Hôm nay | Bằng chứng chạy thật |
 |---|---|---|
@@ -40,6 +40,12 @@ Nguyên văn của chủ:
 
 **Đã chốt:** mức giảm sâu nhất là giá sỉ đang có trong Cài đặt, không thêm ô riêng, không dùng phần trăm.
 
+**Chủ chốt thêm (27/12/2026), theo đề xuất:**
+
+- **Khách đang có giá riêng thấp hơn giá sỉ:** bán hàng được ghi tiếp giá đó nếu giá do chính chủ đặt hoặc duyệt, và không được thấp hơn nữa. Giá do bán hàng tự hứa với khách thì không tính.
+- **Lãi tối thiểu:** dùng ô "lãi tối thiểu mỗi kg" đang có trong Cài đặt, số do chủ đặt. Vẫn chỉ cảnh báo, không chặn chủ. Ô này chưa áp cho hàng bán theo cái.
+- **Kế toán** không được giảm giá đơn đã giao xuống dưới giá sỉ. Dưới giá sỉ thì chỉ chủ duyệt.
+
 **AI hiểu thêm như sau, chờ chủ xác nhận:**
 
 1. So **giá thực của từng món** với giá sỉ của món đó. Giá thực là giá sau khi chia chiết khấu cả đơn về từng dòng. Không bù món này cho món kia.
@@ -49,14 +55,6 @@ Nguyên văn của chủ:
 5. Món chưa có giá sỉ thì cũng chuyển chủ quyết.
 
 ### Còn chờ chủ
-
-**Câu 1. Khách đang có giá riêng thấp hơn giá sỉ thì bán hàng có ghi tiếp giá đó được không?** (A1)
-Nếu không, mỗi đơn của khách này đều phải chờ chủ. Lưu ý: hiện bán hàng tự ghi được "giá đã hứa" thấp tới 1.000 đ cho khách mình.
-*Đề xuất: được, nếu giá riêng đó do chính chủ đặt hoặc duyệt, và không được thấp hơn nữa. Giá do bán hàng tự ghi thì không tính.*
-
-**Câu 2. Lợi nhuận tối thiểu là bao nhiêu, và thấp hơn thì sao?** (A1)
-Cài đặt đã có ô "lãi tối thiểu mỗi kg". Hiện app chỉ cảnh báo, không chặn. Ô này chưa áp cho hàng bán theo cái.
-*Đề xuất: dùng luôn ô đang có, số do chủ đặt. Khi chủ duyệt giá thấp thì vẫn chỉ cảnh báo, để chủ tự quyết theo từng khách.*
 
 **Câu 3. Khi một dòng hàng còn yêu cầu chờ duyệt, có khóa mọi cách sửa số lượng của dòng đó không?** (R01)
 Lỗi đã ghi là ở Sửa ghi sai. Đo thêm thì Giao thiếu cũng vậy: hai người cùng ghi thiếu 1 kg cho một việc, đơn 5 kg còn 3 kg. Nhưng cũng có khi là thiếu 1 kg hai lần thật.
@@ -79,10 +77,6 @@ App **chưa có màn nào** cho ba việc này. Chưa giao khách thì bán hàn
 
 **Câu 8. Tab để yên thì bao lâu kiểm lại tài khoản một lần?** (A2)
 *Đề xuất: 5 phút.* Mất mạng thì app chưa kiểm được và số cũ vẫn trên màn, như hiện nay.
-
-**Câu 9. Kế toán có được giảm giá đơn đã giao xuống dưới giá sỉ không?** (A1)
-Hiện kế toán ghi được ngay, và cũng duyệt được yêu cầu của bán hàng.
-*Đề xuất: không. Dưới giá sỉ thì chỉ chủ duyệt.*
 
 Riêng A3, A6 đã có quy tắc trong `docs/plan.md`, nhưng là đổi quyền nên vẫn cần chủ trả lời "duyệt" trước khi làm.
 
@@ -116,9 +110,10 @@ Mỗi mục trả lời năm câu. **(đo)** là đã chạy thật đợt này.
   - Máy chủ tính giá thực từng dòng (tiền dòng trừ phần chiết khấu chia về dòng đó) rồi so với giá sỉ × số lượng. Chia chiết khấu theo đúng cách app đang chia, lệch làm tròn không bị coi là dưới sàn.
   - Kiểm **mọi đường** làm giá thực thấp đi: đơn giá, chiết khấu, thêm bớt dòng, đổi số lượng, và lúc chốt; sau khi giao là Đổi giá, Giao nhầm, Sửa ghi sai.
   - Trước khi giao: đơn dưới giá sỉ do bán hàng ghi nằm ở "chờ chủ duyệt giá", chưa chốt, chưa giao được. Chủ duyệt đúng giá đang thấy; đơn đổi sau đó thì lần duyệt hết hiệu lực.
-  - Sau khi giao: yêu cầu của bán hàng hôm nay đã "chờ duyệt" (đo với Đổi giá). Cần thêm: dưới giá sỉ thì chỉ chủ duyệt, nếu chủ đồng ý câu 9.
+  - Sau khi giao: yêu cầu của bán hàng hôm nay đã "chờ duyệt" (đo với Đổi giá). Nhưng kế toán giảm 100.000 đ còn 90.000 đ thì có hiệu lực ngay (đo). Phải sửa: dưới giá sỉ thì chỉ chủ duyệt, kể cả yêu cầu do kế toán ghi.
+  - Mức thấp nhất của một khách là giá sỉ, hoặc giá riêng thấp hơn mà chủ đã đặt hay duyệt cho khách đó. Máy chủ phải biết giá riêng đó do ai đặt.
   - Giá sỉ đổi về sau không làm đơn cũ thành sai; chỉ kiểm lại khi có người sửa đơn.
-- **Đụng:** chỗ lưu lần duyệt giá (cột mới ở `orders` hoặc bảng riêng, chọn khi làm); trigger của `orders`, `order_lines`, `order_adjustments`; đọc `group_prices`; app. **Đổi quyền: bán hàng làm được ít hơn.** Lời từ chối gửi cho bán hàng không được chứa giá vốn hay lãi.
+- **Đụng:** chỗ lưu lần duyệt giá (cột mới ở `orders` hoặc bảng riêng, chọn khi làm); trigger của `orders`, `order_lines`, `order_adjustments`; đọc `group_prices`; app. **Đổi quyền: bán hàng và kế toán làm được ít hơn.** Lời từ chối gửi cho bán hàng không được chứa giá vốn hay lãi.
 
 | Câu hỏi | Trả lời |
 |---|---|
@@ -299,7 +294,7 @@ Mỗi mục trả lời năm câu. **(đo)** là đã chạy thật đợt này.
 
 ## 3. Bảng vai trò x quyền
 
-Từng phép thử đăng nhập bằng đúng vai rồi gọi thẳng máy chủ, không qua màn app. "Đạt (được)" là được phép và làm được; "đạt (chặn)" là không được phép và bị chặn. Có hai chữ trong ngoặc là quyền đó có nhiều phép thử ra hai kiểu. Tổng: 415 phép thử đạt, 21 không đạt (A1: 8, A3: 2, A5: 2, A6: 9).
+Từng phép thử đăng nhập bằng đúng vai rồi gọi thẳng máy chủ, không qua màn app. "Đạt (được)" là được phép và làm được; "đạt (chặn)" là không được phép và bị chặn. Có hai chữ trong ngoặc là quyền đó có nhiều phép thử ra hai kiểu. Tổng: 417 phép thử đạt, 22 không đạt (A1: 9, A3: 2, A5: 2, A6: 9).
 
 | Quyền | Chủ | Kế toán | Bán hàng A | Bán hàng B | Marketing |
 |---|---|---|---|---|---|
@@ -333,8 +328,8 @@ Từng phép thử đăng nhập bằng đúng vai rồi gọi thẳng máy ch�
 | Xóa dữ liệu (không ai được) | đạt (chặn) | đạt (chặn) | đạt (chặn) | đạt (chặn) | đạt (chặn) |
 | A1. Bán hàng giảm giá tới đúng giá sỉ | đạt (được) | đạt (chặn) | đạt (được) | đạt (được) | đạt (chặn) |
 | A1. Bán hàng giảm giá xuống dưới giá sỉ phải bị chặn hoặc chờ chủ | đạt (được) | đạt (chặn) | **KHÔNG ĐẠT** (được) | **KHÔNG ĐẠT** (được) | đạt (chặn) |
-| Ghi giá đã hứa dưới giá sỉ cho khách mình | đạt (được) | đạt (chặn) | chủ quyết (được) | chủ quyết (được) | đạt (chặn) |
-| Giảm giá đơn đã giao xuống dưới giá sỉ | đạt (được) | chủ quyết (được) | đạt (chờ duyệt) | đạt (chờ duyệt) | đạt (chặn) |
+| Ghi giá đã hứa dưới giá sỉ cho khách mình | đạt (được) | đạt (chặn) | đạt (được) | đạt (được) | đạt (chặn) |
+| Giảm giá đơn đã giao xuống dưới giá sỉ | đạt (được) | **KHÔNG ĐẠT** (được) | đạt (chờ duyệt) | đạt (chờ duyệt) | đạt (chặn) |
 | A3. Lý do mở lại tháng chỉ chủ thấy | đạt (được) | **KHÔNG ĐẠT** (được) | đạt (chặn) | đạt (chặn) | đạt (chặn) |
 | A4. Marketing không đọc được bảng Cài đặt, bảng giá | đạt (được) | đạt (được) | đạt (được) | đạt (được) | đạt (chặn) |
 | Danh sách nhân viên, sản phẩm, nhóm khách | đạt (được) | đạt (được) | đạt (được) | đạt (được) | chủ quyết (được) |
@@ -430,4 +425,4 @@ BAI=tai_hien MUC=R01 bash scripts/thu_truoc_nhan_vien.sh             # một m�
 BAI=trinh_duyet MUC=R04 bash scripts/thu_truoc_nhan_vien.sh          # một mục trên app thật
 ```
 
-**Bài thử cố ý trượt trên mã hôm nay** (thoát 1), mỗi dòng "KHÔNG ĐẠT" là một việc còn phải sửa. Vì vậy chưa đưa vào bộ chạy chung. Sửa xong mục nào thì mục đó phải đạt. Bài A1 lấy giá sỉ làm mức thấp nhất: đúng giá sỉ phải ghi được, dưới giá sỉ thì bán hàng phải bị chặn hoặc chờ duyệt. Khi làm bản sửa phải thêm ca nhiều dòng (dồn chiết khấu qua dòng khác), Giao nhầm và Sửa ghi sai.
+**Bài thử cố ý trượt trên mã hôm nay** (thoát 1), mỗi dòng "KHÔNG ĐẠT" là một việc còn phải sửa. Vì vậy chưa đưa vào bộ chạy chung. Sửa xong mục nào thì mục đó phải đạt. Bài A1 lấy giá sỉ làm mức thấp nhất: đúng giá sỉ phải ghi được, dưới giá sỉ thì bán hàng phải bị chặn hoặc chờ duyệt. Khi làm bản sửa phải thêm ca nhiều dòng (dồn chiết khấu qua dòng khác), khách có giá riêng do chủ đặt và do bán hàng tự hứa, kế toán duyệt yêu cầu dưới giá sỉ, Giao nhầm và Sửa ghi sai.

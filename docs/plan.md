@@ -2975,4 +2975,5 @@ Cùng một gốc: máy chủ mới so kg và tiền của từng dòng. Hai s�
 - **Còn:** R01, R04, C1, C2, C3 (nay tái hiện được, trước chỉ nghi), C4, A1, A3, A5. **Hết một phần:** A2, A4, A6; R02 còn lọt với màn bản app cũ chưa tải lại.
 - **Mới thấy:** bán hàng hạ đơn giá không giới hạn; Giao thiếu do hai người ghi cũng cộng hai lần; vài hàm `private` không kiểm người gọi; app chưa có màn thêm người, khóa tài khoản, giao khách.
 - **Chủ trả lời 27/12/2026 (qua phiên khác, nguyên văn ở mục 1 của tài liệu):** chiết khấu, giá của bán hàng có mức trần, là **giá sỉ đang có trong Cài đặt**; không thêm ô riêng, không dùng phần trăm. Thấp hơn thì chủ chỉnh giá vốn và quyết theo từng khách. Chi tiết cách làm là cách AI hiểu, chờ chủ xác nhận.
-- **Chín câu còn lại** ở mục 1 của tài liệu chờ chủ trả lời. **Chưa mở tài khoản nhân viên thật nào.**
+- **Chủ chốt thêm 27/12/2026:** (1) khách có giá riêng thấp hơn giá sỉ do chủ đặt hoặc duyệt thì bán hàng ghi tiếp được giá đó, không thấp hơn; giá bán hàng tự hứa không tính. (2) Lãi tối thiểu dùng ô đang có trong Cài đặt, vẫn chỉ cảnh báo. (3) Dưới giá sỉ thì chỉ chủ duyệt, kế toán không giảm được, kể cả đơn đã giao.
+- **Sáu câu còn lại** (câu 3 đến câu 8) ở mục 1 của tài liệu chờ chủ trả lời. **Chưa mở tài khoản nhân viên thật nào.**
