@@ -67,14 +67,19 @@ function soBaoCao(vai, raw, app, from, to, sv, v, biet) {
   don.forEach(x => { const k = kgCua(x.order); kg[x.customerId] = (kg[x.customerId] || 0) + k; ngay[x.order.deliveryOn] = (ngay[x.order.deliveryOn] || 0) + k;
     L.effectiveLines(x.order, unitOf).rows.forEach(l => { const p = (sp[l.sku] = sp[l.sku] || [0, 0]); p[l.unit === "kg" ? 0 : 1] += l.qty; });
     if (k !== x.kg) biet.hop_thanh_kg = (biet.hop_thanh_kg || 0) + 1; });
+  // Đơn khách trả lại hết hàng không tính vào số đơn (chủ chọn 27/12/2026). Tính thẳng từ các dòng còn hàng, rồi so cả với số app hiện nếu logic.js đã có quy tắc này
+  // (app sửa ở nhánh claude/sua-loi-anti-2712; HH86_LOGIC trỏ tới logic.js đó để so trọn).
+  const conHang = x => x.order.lines.length === 0 || L.effectiveLines(x.order).rows.some(l => l.qty > 0), demDon = ds => ds.filter(conHang).length;
+  if (r.returnedAll !== undefined) moi.push(["số đơn app hiện", r.orders, sv.so_don], ["số đơn trả hết app hiện", r.returnedAll, sv.so_don_tra_het]);
+  if (demDon(don) < don.length) biet.ky_co_don_tra_het = (biet.ky_co_don_tra_het || 0) + 1;
   const tongKg = q3(Object.values(kg).reduce((x, y) => x + y, 0));
   if (tongKg !== r.kg) biet.ky_lech_kg = (biet.ky_lech_kg || 0) + 1;
-  moi.push(["số đơn", r.orders, sv.so_don], ["số khách", r.customers, sv.so_khach], ["kg", tongKg, sv.kg], ["tiền hàng", r.goods, sv.tien_hang], ["cước", r.shipping, sv.cuoc], ["số đơn có cước", r.shippingOrders, sv.so_don_co_cuoc],
+  moi.push(["số đơn", demDon(don), sv.so_don], ["số đơn trả hết", don.length - demDon(don), sv.so_don_tra_het], ["số khách", r.customers, sv.so_khach], ["kg", tongKg, sv.kg], ["tiền hàng", r.goods, sv.tien_hang], ["cước", r.shipping, sv.cuoc], ["số đơn có cước", r.shippingOrders, sv.so_don_co_cuoc],
     ["số ngày", r.days.length, sv.theo_ngay.length], ["số khách xếp hạng", r.byCustomer.length, sv.theo_khach.length],
     ["cộng từng ngày: tiền", sv.theo_ngay.reduce((x, d) => x + d.tien_hang, 0), sv.tien_hang], ["cộng từng ngày: số đơn", sv.theo_ngay.reduce((x, d) => x + d.so_don, 0), sv.so_don]);
-  r.days.forEach((d, i) => { const s = sv.theo_ngay[i] || {}; moi.push(["từng ngày: ngày", d.day, s.ngay], ["từng ngày: số đơn", d.orders.length, s.so_don], ["từng ngày: kg", q3(ngay[d.day]), s.kg], ["từng ngày: tiền", d.goods, s.tien_hang]); });
+  r.days.forEach((d, i) => { const s = sv.theo_ngay[i] || {}; moi.push(["từng ngày: ngày", d.day, s.ngay], ["từng ngày: số đơn", demDon(d.orders), s.so_don], ["từng ngày: số đơn trả hết", d.orders.length - demDon(d.orders), s.so_don_tra_het], ["từng ngày: kg", q3(ngay[d.day]), s.kg], ["từng ngày: tiền", d.goods, s.tien_hang]); });
   const k2 = Object.fromEntries(sv.theo_khach.map(x => [x.customer_id, x])), p2 = Object.fromEntries(sv.theo_san_pham.map(x => [x.sku, x]));
-  r.byCustomer.forEach(c => moi.push(["từng khách: kg", q3(kg[c.id]), (k2[c.id] || {}).kg]));
+  r.byCustomer.forEach(c => moi.push(["từng khách: kg", q3(kg[c.id]), (k2[c.id] || {}).kg], ["từng khách: số đơn", demDon(don.filter(x => x.customerId === c.id)), (k2[c.id] || {}).so_don]));
   const spa = Object.entries(sp).filter(([, x]) => q3(x[0]) || q3(x[1]));
   moi.push(["số sản phẩm", spa.length, sv.theo_san_pham.length]); spa.forEach(([s, x]) => moi.push(["từng sản phẩm: kg", q3(x[0]), (p2[s] || {}).kg], ["từng sản phẩm: hộp", q3(x[1]), (p2[s] || {}).hop]));
   if (vai !== "owner") moi.push(["lãi (chỉ chủ)", null, sv.lai_cac_don], ["lãi từng ngày (chỉ chủ)", 0, sv.theo_ngay.filter(d => d.lai !== null || d.so_don_thieu_gia_von !== null).length]);
@@ -100,7 +105,7 @@ function soBaoCao(vai, raw, app, from, to, sv, v, biet) {
 // Tháng: số có sẵn của máy chủ (hh86_so_lieu_thang) với app, và với hh86_bao_cao của đúng tháng đó (hai hàm máy chủ phải khớp nhau từng đồng).
 function soThang(app, from, to, f, bc, v, biet) {
   const a = L.monthlyProfit(app.D, from, to)[0], moi = [["số đơn", a.orders, f.orders_count], ["tiền hàng", a.revenue, f.revenue], ["chi phí", a.expenses, f.order_expenses], ["thiếu giá vốn", a.missing, f.missing_cost_lines],
-    ["phí ship", a.fee, f.ship_fee_income], ["hàng hoàn hỏng", a.discard, f.returned_discard], ["số đơn (báo cáo)", bc.so_don, f.orders_count], ["tiền hàng (báo cáo)", bc.tien_hang, f.revenue - f.damage_revenue]];
+    ["phí ship", a.fee, f.ship_fee_income], ["hàng hoàn hỏng", a.discard, f.returned_discard], ["số đơn (báo cáo, cộng đơn trả hết)", bc.so_don + bc.so_don_tra_het, f.orders_count], ["tiền hàng (báo cáo)", bc.tien_hang, f.revenue - f.damage_revenue]];
   const am = app.D.customers.reduce((x, c) => x + c.orders.reduce((y, o) => y + (o.status === "delivered" && o.deliveryOn >= from && o.deliveryOn <= to ? o.adjustments.filter(z => z.status === "approved" && z.qty < 0).length : 0), 0), 0);
   if (a.profit !== f.profit_after && a.profit !== null && f.profit_after !== null && Math.abs(a.profit - f.profit_after) <= am) biet.lam_tron_thang = (biet.lam_tron_thang || 0) + 1; else moi.push(["lãi", a.profit, f.profit_after]);
   if (f.cost !== null) moi.push(["lãi các đơn (báo cáo) = lãi tháng trừ phần ngoài đơn", bc.lai_cac_don.lai, (f.revenue - f.damage_revenue) - (f.cost - f.damage_cost) - f.delivered_expenses]);

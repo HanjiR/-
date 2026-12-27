@@ -5,7 +5,7 @@
 "use strict";
 const { spawn, fork } = require("child_process");
 const crypto = require("crypto"), fs = require("fs"), path = require("path");
-require("../../../app/js/logic.js");
+require(process.env.HH86_LOGIC || "../../../app/js/logic.js");   // HH86_LOGIC: đường dẫn đủ tới logic.js của nhánh khác
 const L = globalThis.HH86Logic;
 
 const ROLE = { owner: "00000000-0000-0000-0000-00000000000a", accountant: "00000000-0000-0000-0000-00000000000b", sales: "00000000-0000-0000-0000-00000000000c" };

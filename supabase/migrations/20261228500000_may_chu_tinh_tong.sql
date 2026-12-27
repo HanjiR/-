@@ -107,18 +107,19 @@ begin
       left join (select e.order_id, sum(e.amount) as tien from public.order_expenses e join don x on x.id = e.order_id where chu group by e.order_id) cp on cp.order_id = don.id
   )
   select json_build_object('tu', p_tu, 'den', p_den,
-    'so_don', count(*)::int, 'so_khach', count(distinct d.customer_id) filter (where d.co_hang)::int,
+    -- Đơn khách đã trả lại hết hàng: không tính vào số đơn (chủ chọn 27/12/2026), đếm riêng; tiền, kg, cước, lãi vẫn tính.
+    'so_don', count(*) filter (where d.co_hang)::int, 'so_don_tra_het', count(*) filter (where not d.co_hang)::int, 'so_khach', count(distinct d.customer_id) filter (where d.co_hang)::int,
     'kg', trim_scale(coalesce(sum(d.kg), 0)), 'tien_hang', coalesce(sum(d.tien), 0)::bigint,
     'cuoc', coalesce(sum(d.cuoc), 0)::bigint, 'so_don_co_cuoc', count(*) filter (where d.cuoc > 0)::int,
     -- Lãi các đơn giao trong kỳ (không phải lãi tháng: chưa có hàng hoàn hỏng, cước gửi/hoàn, đơn hủy, chi phí chung). Người khác chủ: null.
     'lai_cac_don', case when chu then json_build_object('lai', coalesce(sum(d.lai), 0)::bigint, 'so_don_thieu_gia_von', count(*) filter (where d.lai is null)::int,
         'so_don_lo', count(*) filter (where d.lai < 0)::int, 'lo', coalesce(-sum(d.lai) filter (where d.lai < 0), 0)::bigint) end,
     'theo_ngay', (select coalesce(json_agg(x order by x.ngay desc), '[]'::json) from (
-        select n.ngay, count(*)::int as so_don, trim_scale(sum(n.kg)) as kg, sum(n.tien)::bigint as tien_hang,
+        select n.ngay, count(*) filter (where n.co_hang)::int as so_don, count(*) filter (where not n.co_hang)::int as so_don_tra_het, trim_scale(sum(n.kg)) as kg, sum(n.tien)::bigint as tien_hang,
                sum(n.lai)::bigint as lai, case when chu then count(*) filter (where n.lai is null)::int end as so_don_thieu_gia_von
           from tung_don n group by n.ngay) x),
     'theo_khach', (select coalesce(json_agg(x order by x.kg desc, x.customer_id), '[]'::json) from (
-        select n.customer_id, trim_scale(sum(n.kg)) as kg, sum(n.tien)::bigint as tien_hang, count(*)::int as so_don
+        select n.customer_id, trim_scale(sum(n.kg)) as kg, sum(n.tien)::bigint as tien_hang, count(*) filter (where n.co_hang)::int as so_don
           from tung_don n group by n.customer_id having bool_or(n.co_hang)) x),
     'theo_san_pham', (select coalesce(json_agg(x order by x.kg desc, x.hop desc, x.sku), '[]'::json) from (
         select h.sku, trim_scale(coalesce(sum(h.qty) filter (where h.unit = 'kg'), 0)) as kg, trim_scale(coalesce(sum(h.qty) filter (where h.unit <> 'kg'), 0)) as hop

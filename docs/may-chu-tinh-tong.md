@@ -71,13 +71,14 @@ Migration `20261228500000_may_chu_tinh_tong.sql`. Chỉ đọc, không thêm b�
 
 ## 6. Câu hỏi cho chủ
 
-1. **Lỗi hộp cộng vào kg:** sửa ngay ở app, hay để tới lúc app chuyển sang số máy chủ? Đề xuất sửa ngay, vì hồ sơ khách và kg trung bình chưa chuyển ở đợt này.
+1. **Lỗi hộp cộng vào kg** (27/12/2026: để lại, làm cùng lúc với món hộp quà biếu)**:** sửa ngay ở app, hay để tới lúc app chuyển sang số máy chủ? Đề xuất sửa ngay, vì hồ sơ khách và kg trung bình chưa chuyển ở đợt này.
 2. **Làm tròn giá vốn:** có đổi máy chủ sang làm tròn đều hai chiều như app không? Đề xuất đổi, làm trước khi app chuyển sang số máy chủ. Đây là đổi công thức; tháng đã chốt giữ số cũ nhưng có thể hiện dòng vàng "đã thay đổi" vài đồng.
-3. **Khách trả lại hết hàng:** app đang đếm đơn đó vào "số đơn" nhưng không đếm khách đó vào "số khách". Hàm mới làm y như vậy. Có đúng ý chủ không?
+3. ~~Khách trả lại hết hàng có tính vào "số đơn" không?~~ **Đã trả lời 27/12/2026: chủ chọn "Bỏ ra".** `hh86_bao_cao` không tính đơn đó vào `so_don` (cả kỳ, từng ngày, từng khách), đếm riêng ở `so_don_tra_het`. Tiền, kg, cước, lãi vẫn tính. Trả một phần vẫn đếm. App sửa cùng quy tắc ở nhánh `claude/sua-loi-anti-2712`.
+   Số đơn ở Chốt tháng (`private.month_figures`) **chưa đổi**, vẫn đếm cả đơn trả hết: `orders_count` = `so_don` + `so_don_tra_het`.
 
 ## 7. Bước sau (chưa làm)
 
-1. Chủ trả lời ba câu trên.
+1. Chủ trả lời câu 2; hộp cộng vào kg làm cùng món hộp quà biếu.
 2. Chủ duyệt chạy migration lên bản thử.
 3. App hiện số máy chủ ở Hôm nay và Báo cáo. Vài ngày đầu app vẫn tự tính ngầm để so, lệch thì báo; không lấy được số máy chủ thì ghi rõ là chưa có số, không âm thầm hiện số cũ.
 4. Chuyển tiếp nhóm 5 và 6.
