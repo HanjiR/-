@@ -172,6 +172,24 @@ module.exports = ({ ok, q, so, ghi, may2, cua, themSp, themNcc, themDon, ton, gi
       d = await lap([[5, 100000]]); await p.ho(d); await p.bam(`[data-orev="${d.id}"]`); await p.selectOption("#of-code", "wrong_address"); await p.selectOption("#of-shipcase", ""); await veGiao(d); await p.luu(); await p.yen();
       ok("Hủy việc giao từ lần giao cũ: không hủy lần giao mới", await q(`select status from public.orders where id = '${d.id}'`) === "delivered" && /giao lại/.test(await bao(p)), [await q(`select status from public.orders where id = '${d.id}'`), await bao(p)]);
     },
+    // Dòng rất nhẹ: máy khác đổi giá mà tiền làm tròn không đổi (Codex soát 59e8932 lỗi 3, 27/12/2026). Đơn đã xác nhận, 0,010 kg × 100.000 = 1.000 đ, thu thêm 4,5%.
+    DONGIA: async p => {
+      const GIA0 = 100000, GIA1 = 100040, dg = d => q(`select string_agg(trim_scale(qty_ordered) || ' x ' || unit_price, ', ' order by unit_price desc) from public.order_lines where order_id = '${d.id}' and removed_at is null`), tong = d => so(`select grand_total from public.orders where id = '${d.id}'`);
+      const don1 = async ds => { const d = await themDon(ds || [[await themSp(), 0.01, GIA0]]); await q(`update public.orders set surcharge_bp = 450 where id = '${d.id}'`); return d; }, moDon = async d => { await p.ho(d); await p.bam(`[data-oedit="${d.id}"]`); };
+      const doiGia = (d, i = 0) => ghi(`update public.order_lines set unit_price = ${GIA1} where id = '${d.l[i]}'`), ghiDon = () => p.lan.filter(x => /^(orders|order_lines)$/.test(x.ten) && x.pt !== "GET" && x.kq.status < 300).length;
+      for (const giua of [false, true]) { const nhan = giua ? "Đổi giá đúng lúc lệnh ghi đang đi" : "Đổi giá trước khi bấm Lưu", d = await don1(), l0 = ghiDon(); await moDon(d); await p.fill('[data-oqty="0"]', "100"); let het1 = false;
+        if (giua) p.xen = async (t, pt) => { if (!het1 && t === "order_lines" && pt === "PATCH") { het1 = true; await doiGia(d); } return null; }; else await doiGia(d);
+        await p.luu(); p.xen = null; const c = await bao(p); ok(`${nhan}: 0,01 thành 100 kg không ghi (mã cũ ghi 10.454.180)`, await dg(d) === "0.01 x 100040" && ghiDon() === l0, [await dg(d), await tong(d)]);
+        ok("… báo giá cũ và giá mới, ô kg đã gõ còn nguyên, khóa Lưu", /100[.,]000/.test(c) && /100[.,]040/.test(c) && await khoa(p) && Number(await p.inputValue('[data-oqty="0"]')) === 100, c); if (!await p.co("[data-goc-seen]")) continue; if (!giua) await p.sach("Don gia");
+        await p.daXem(); ok("… màn hiện theo giá mới", /10[.,]004[.,]000/.test(await p.chu("#oedit-goods")), await p.chu("#oedit-goods")); await p.luu(); ok("… xem rồi lưu: 100 kg × 100.040, ghi một lần", await dg(d) === "100 x 100040" && ghiDon() === l0 + 1, [await dg(d), await p.chu("#oform-body")]); }
+      // Lưu nhiều bước, không ai chen: số gốc (cả đơn giá) đi theo từng bước.
+      const a = await themSp(), b = await themSp(), x = await themSp(), nhieu = async () => { const d = await don1([[a, 0.01, GIA0], [b, 5, 90000]]); await moDon(d); await p.fill('[data-oprice="0"]', "100040"); await p.fill('[data-oprice="1"]', "95000"); await p.fill('[data-oqty="1"]', "6"); await p.selectOption("#oedit-add", x); await p.click("[data-oadd]"); await p.waitForSelector('[data-oqty="2"]');
+        await p.fill('[data-oqty="2"]', "0.02"); await p.fill('[data-oprice="2"]', "80000"); await p.fill("#oedit-discount", "10000"); return d; };
+      let d = await nhieu(), l0 = ghiDon(); await p.luu(); ok("Thêm dòng, đổi giá hai dòng, chiết khấu, không ai chen: lưu một lần là xong, 4 bước", await dg(d) === "0.01 x 100040, 6 x 95000, 0.02 x 80000" && ghiDon() === l0 + 4 && await p.$eval("#oform", e => e.hidden), [await dg(d), ghiDon() - l0, await p.chu("#oform-body")]);
+      // Máy khác đổi giá giữa hai bước của một lần lưu: bước sau bị từ chối, nói rõ phần nào đã lưu, không đè.
+      d = await nhieu(); let buoc = 0; p.xen = async (t, pt) => { if (t === "order_lines" && pt === "PATCH" && ++buoc === 2) await ghi(`update public.order_lines set unit_price = 100080 where id = '${d.l[0]}'`); return null; }; await p.luu(); p.xen = null;
+      ok("Máy khác đổi giá giữa hai bước (tiền không đổi): dừng, không ghi các bước sau", (await dg(d)).includes("0.01 x 100080") && (await dg(d)).includes("5 x 90000") && await so(`select discount_total from public.orders where id = '${d.id}'`) === 0 && !await p.$eval("#oform", e => e.hidden), [await dg(d), await p.chu("#oform-body")]);
+    },
     // Mọi loại điều chỉnh: đổi loại, đổi dòng, đổi ô không mất khóa; xem rồi máy khác lại sửa thì vẫn chặn.
     KHOA: async p => {
       let d = await chung(); await moSua(p, d, A); await p.fill(SL, "6"); await p.fill(LY, "Giả"); await thieu(d, 1, 0.5); await nen(p); const k = [await khoa(p)]; await chonDong(p, "new"); k.push(await khoa(p)); await p.selectOption("#oadj-fixsku", d.a); await p.fill(GIA, "90000"); k.push(await khoa(p));

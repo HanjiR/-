@@ -108,7 +108,7 @@ async function r05() {
   // Lần gửi đầu: Sửa ghi sai +1 kg (có mã lần gửi, số gốc đúng). Gửi lại cùng mã với từng trường đổi.
   const cid = uid("c"), oid = uid("d"), l1 = uid("e"), l2 = uid("e"), req = uid("a");
   sql(`select nn.khach('${cid}', 0);
-insert into public.orders (id, customer_id, status, delivery_on) values ('${oid}', '${cid}', 'draft', private.vn_today());
+insert into public.orders (id, customer_id, status, shipping_payer, delivery_on) values ('${oid}', '${cid}', 'draft', 'shop', private.vn_today());
 insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values ('${l1}', '${oid}', 'T-1', 2, 100000, 'manual'), ('${l2}', '${oid}', 'T-2', 1, 120000, 'manual');
 update public.orders set status = 'confirmed' where id = '${oid}';
 update public.orders set status = 'delivered' where id = '${oid}';`);
@@ -143,6 +143,20 @@ update public.orders set status = 'delivered' where id = '${oid}';`);
     ok(`R05 gửi lại cùng mã, ${name}: máy chủ giả trả như máy chủ thật`, mm.msg === p, { pg: p, mock: mm.msg || mm.status });
   }
   ok("R05 máy chủ giả không ghi thêm dòng nào sau các lần gửi lại", m.db.order_adjustments.length === 1, m.db.order_adjustments.length);
+  // R08 (Codex soát 59e8932, 27/12/2026): số đã xem của điều chỉnh (lần giao, mọi điều chỉnh) và đơn giá trong số gốc của dòng.
+  const id0 = sql(`select id from public.order_adjustments where req_id = '${req}';`); m.db.order_adjustments[0].id = id0;
+  const xem = { giao: o.delivered_at, lich: [id0 + ":approved"] }, cu = new Date(Date.parse(o.delivered_at) - 1000).toISOString();
+  const insG = (r, g) => ins(r).replace("base_goods) values", "base_goods, so_goc) values").replace(/\);?\s*$/, `, ${lit(JSON.stringify(g))});`);
+  for (const [name, ch, g, want] of [["lần giao cũ", {}, { ...xem, giao: cu }, "HH86_DU_LIEU_DA_DOI"], ["thiếu một điều chỉnh", {}, { ...xem, lich: [] }, "HH86_DU_LIEU_DA_DOI"], ["trạng thái cũ", {}, { ...xem, lich: [id0 + ":pending"] }, "HH86_DU_LIEU_DA_DOI"],
+    ["khóa lạ", {}, { la: 1 }, "HH86_BAD_INPUT"], ["trống", {}, {}, "HH86_BAD_INPUT"], ["mã đã ghi, số đã xem cũ: kiểm mã trước", { req_id: req, base_qty: 2, base_goods: 200000 }, { ...xem, giao: cu }, "HH86_REQ_ID_DONE"], ["đúng", {}, xem, "OK"]]) {
+    const r = Object.assign({}, base, { req_id: uid("a"), base_qty: 3, base_goods: 300000 }, ch), p = sqlTry(insG(r, g)), mm = await call(m, "POST", "order_adjustments?select=id", Object.assign({ so_goc: g }, r));
+    ok(`R08 số đã xem, ${name}: máy chủ thật ${want}`, p === want, p); ok(`R08 số đã xem, ${name}: máy chủ giả như máy chủ thật`, (mm.msg || (mm.status === 201 ? "OK" : mm.status)) === p, { pg: p, mock: mm.msg || mm.status });
+  }
+  const dong = gia1 => ({ dong: [{ id: l1, sku: "T-1", qty: 4, goods: 400000, ...gia1 }, { id: l2, sku: "T-2", qty: 1, goods: 120000 }] });
+  for (const [name, g, want] of [["đơn giá cũ", dong({ unit_price: 99999 }), "HH86_DU_LIEU_DA_DOI"], ["không gửi đơn giá", dong({}), "OK"], ["đơn giá đúng", dong({ unit_price: 100000 }), "OK"], ["lần giao cũ", { giao: cu }, "HH86_DU_LIEU_DA_DOI"], ["đúng lần giao", { giao: o.delivered_at }, "OK"]]) {
+    const p = sqlTry(`update public.orders set shipping_cost = 0, so_goc = ${lit(JSON.stringify(g))} where id = '${oid}';`), mm = await call(m, "PATCH", `orders?id=eq.${oid}&select=id`, { shipping_cost: 0, so_goc: g });
+    ok(`R08 số gốc của đơn, ${name}: máy chủ thật ${want}`, p === want, p); ok(`R08 số gốc của đơn, ${name}: máy chủ giả như máy chủ thật`, (mm.msg || (mm.status === 200 ? "OK" : mm.status)) === p, { pg: p, mock: mm.msg || mm.status });
+  }
 }
 
 // R07: chỉ máy chủ giả (hành vi đúng là hành vi của đường thường / máy chủ thật đã thử ở các bộ SQL).
@@ -207,6 +221,6 @@ async function r07() {
 (async () => {
   if (PSQL) { await r06(); await r05(); } else console.log("(Không có PG_PSQL: bỏ phần R05, R06 đối chiếu PostgreSQL)");
   await r07();
-  console.log(`Máy chủ giả đối chiếu máy chủ thật (R05–R07): ${pass}/${pass + fail} đạt`);
+  console.log(`Máy chủ giả đối chiếu máy chủ thật (R05–R08): ${pass}/${pass + fail} đạt`);
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(2); });

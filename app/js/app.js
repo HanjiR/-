@@ -2652,7 +2652,8 @@
   const GOC = { edit: ["dong", "chiet_khau", "ngay"], cancel: ["tong", "dong"], reverse: ["giao", "tong", "dong"], shipcost: ["cuoc"], redate: ["ngay", "ly_do_ngay"], cost: ["dong", "gia_von", "cuoc"], direct: ["tong", "dong"], adj: ["dieu_chinh", "dong"] };
   const GIAO_GOC = ["tong", "dong"];
   // raw: đúng dạng máy chủ so (migration 20261227100000). see: chữ người dùng thấy, để báo cũ → mới.
-  const gocDong = (o, l) => { const b = L.lineBase(o, l.id); return { id: l.id, sku: l.sku, qty: b.qty, goods: b.goods }; };
+  // unit_price so riêng (migration 20261228420000): dòng rất nhẹ thì giá đổi mà tiền làm tròn không đổi (Codex soát 59e8932 lỗi 3).
+  const gocDong = (o, l) => { const b = L.lineBase(o, l.id); return { id: l.id, sku: l.sku, qty: b.qty, goods: b.goods, unit_price: l.price }; };
   function gocOf(o, keys) {
     const raw = {}, see = { tt: [t("goc.status"), t("dup.status." + o.status)] }, one = {
       giao: () => { raw.giao = o.deliveredAt; see.giao = [t("goc.delivered"), whenText(o.deliveredAt)]; },
@@ -3509,7 +3510,7 @@
     for (const l of of.lines.filter(x => !x.id && !x.removed)) {
       const r = await step(w, t("step.addLine", { name: pname(l.sku) }), sb.from("order_lines").insert({ order_id: o.id, sku: l.sku, unit: productOf(l.sku).unit, qty_ordered: l.qty,
         unit_price: l.price, price_source: L.sourceToSave(D, c, l.sku, l.price, l.source), so_goc: JSON.parse(JSON.stringify(goc)) }).select("id").single());
-      goc.dong.push({ id: r.id, sku: l.sku, qty: String(l.qty), goods: L.lineAmount(l.qty, l.price) });
+      goc.dong.push({ id: r.id, sku: l.sku, qty: String(l.qty), goods: L.lineAmount(l.qty, l.price), unit_price: l.price });
     }
     for (const l of of.lines.filter(x => x.id && !x.removed && (x.qty !== x.orig.qty || x.price !== x.orig.price))) {
       const upd = {};
@@ -3517,7 +3518,7 @@
       if (l.price !== l.orig.price) Object.assign(upd, { unit_price: l.price, price_source: L.sourceToSave(D, c, l.sku, l.price, "manual") });
       await send(t("step.editLine", { name: pname(l.sku) }), "order_lines", l.id, upd);
       const g = goc.dong.find(x => x.id === l.id);
-      Object.assign(g, { qty: String(L.qty3(Number(g.qty) + l.qty - l.orig.qty)), goods: g.goods + L.lineAmount(l.qty, l.price) - L.lineAmount(l.orig.qty, l.orig.price) });
+      Object.assign(g, { qty: String(L.qty3(Number(g.qty) + l.qty - l.orig.qty)), goods: g.goods + L.lineAmount(l.qty, l.price) - L.lineAmount(l.orig.qty, l.orig.price), unit_price: l.price });
     }
     for (const l of of.lines.filter(x => x.id && x.removed)) {
       await send(t("step.removeLine", { name: pname(l.sku) }), "order_lines", l.id, { removed_at: new Date().toISOString() });

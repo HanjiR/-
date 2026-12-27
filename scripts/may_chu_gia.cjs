@@ -107,7 +107,8 @@ module.exports = function mayChuGia(tables, opts) {
     const gia = l => { const c = (db.order_line_costs || []).filter(x => x.order_line_id === l.id && x.sku === l.sku && !x.adjustment_id).sort((a, b) => a.id - b.id).pop(); return c ? Number(c.unit_cost) : null; };
     const xep = xs => xs.sort((a, b) => String(a[0]).localeCompare(String(b[0])));
     const nay = { giao: () => (goc.giao ? Date.parse(goc.giao) : null) === (o.delivered_at ? Date.parse(o.delivered_at) : null), tong: () => eq(n(goc.tong), n(o.grand_total)), chiet_khau: () => eq(n(goc.chiet_khau), n(o.discount_total || 0)), cuoc: () => eq(n(goc.cuoc), n(o.shipping_cost)), ngay: () => eq(goc.ngay || null, o.delivery_on || null),
-      ly_do_ngay: () => (goc.ly_do_ngay || "") === (o.delivery_date_reason || ""), dong: () => eq(xep(goc.dong.map(d => [d.id, d.sku, Math.round(Number(d.qty) * 1000), Number(d.goods)])), xep(ls.map(dong))),
+      ly_do_ngay: () => (goc.ly_do_ngay || "") === (o.delivery_date_reason || ""), dong: () => eq(xep(goc.dong.map(d => [d.id, d.sku, Math.round(Number(d.qty) * 1000), Number(d.goods)])), xep(ls.map(dong)))
+        && goc.dong.every(d => !("unit_price" in d) || n(d.unit_price) === n((ls.find(l => l.id === d.id) || {}).unit_price)),
       gia_von: () => eq(xep(Object.entries(goc.gia_von).map(([k, v]) => [k, n(v)])), xep(ls.map(l => [l.id, gia(l)]))) };
     if (!Object.keys(goc).length || Object.keys(goc).some(k => !nay[k])) return pgErr("HH86_BAD_INPUT");
     return Object.keys(goc).every(k => nay[k]()) ? null : pgErr("HH86_DU_LIEU_DA_DOI");

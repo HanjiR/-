@@ -151,6 +151,27 @@ select t.vai(null); select t.don1(52); select t.vai(:O); select t.giao_lai(52); 
 select t.ok('223 App cũ (9cd7d82), 7 tham số, không gửi số đã xem: vẫn ghi như trước', (public.hh86_ghi_tra_hang(p_id => t.op(50), p_line => t.l(521), p_qty => 1, p_reason => 'Giả', p_code => 'other', p_status => 'approved', p_ship => null) ->> 'status') = 'approved');
 select t.runs('224 App cũ ghi Giao thiếu có mã lần gửi và số gốc của dòng: vẫn ghi', $$insert into public.order_adjustments (req_id, order_line_id, kind, qty_change, reason, status, base_qty, base_goods) values (t.op(51), t.l(521), 'short', -1, 'Giả', 'approved', 4, 400000)$$);
 
+-- 3. Đơn giá của dòng -------------------------------------------------------------------------------------------------------------------------------
+-- Đơn đã xác nhận, 0,010 kg × 100.000 (1.000 đ); máy khác đổi giá 100.040, tiền làm tròn vẫn 1.000 đ.
+select t.vai(null);
+create function t.dong(line integer, kg numeric, tien bigint, gia bigint) returns jsonb language sql as $$ select jsonb_build_object('dong', jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('id', t.l(line), 'sku', 'T-A', 'qty', kg, 'goods', tien, 'unit_price', gia)))) $$;
+create function t.nhe(n integer) returns void language plpgsql security definer as $$ begin
+  insert into public.orders (id, customer_id, status, shipping_payer, delivery_on, surcharge_bp) values (t.d(n), '10000000-0000-0000-0000-000000000001', 'confirmed', 'shop', private.vn_today(), 450);
+  insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values (t.l(n * 10 + 1), t.d(n), 'T-A', 0.010, 100000, 'manual'); end $$;
+create function t.dg(line integer) returns text language sql stable security definer as $$ select qty_ordered || ' ' || unit_price || ' ' || line_amount from public.order_lines where id = t.l(line) $$;
+grant execute on all functions in schema t to authenticated;
+select t.nhe(6); update public.order_lines set unit_price = 100040 where id = t.l(61);
+select t.vai(:O); select t.ok('301 Dựng ca: giá đã đổi mà tiền vẫn 1.000 đ', t.dg(61) = '0.010 100040 1000', t.dg(61));
+select t.chan('302 Sửa thành 100 kg theo giá cũ 100.000: từ chối', 'HH86_DU_LIEU_DA_DOI', $$update public.order_lines set qty_ordered = 100, so_goc = t.dong(61, 0.010, 1000, 100000) where id = t.l(61)$$);
+select t.ok('303 … dòng giữ nguyên', t.dg(61) = '0.010 100040 1000', t.dg(61));
+select t.runs('304 Đã xem giá mới: sửa được', $$update public.order_lines set qty_ordered = 100, so_goc = t.dong(61, 0.010, 1000, 100040) where id = t.l(61)$$);
+select t.ok('305 … 100 kg × 100.040 = 10.004.000', t.dg(61) = '100.000 100040 10004000', t.dg(61));
+select t.vai(null); select t.nhe(7); update public.order_lines set unit_price = 100040 where id = t.l(71); select t.vai(:O);
+select t.runs('306 App cũ (9cd7d82), app trước đợt này không gửi đơn giá: vẫn ghi như trước', $$update public.order_lines set qty_ordered = 100, so_goc = t.dong(71, 0.010, 1000, null) where id = t.l(71)$$);
+select t.runs('307 Không gửi số gốc: vẫn ghi', $$update public.order_lines set qty_ordered = 50 where id = t.l(71)$$);
+select t.chan('308 Đơn giá sai ở lệnh của đơn (chiết khấu): từ chối', 'HH86_DU_LIEU_DA_DOI', $$update public.orders set discount_total = 1000, so_goc = t.dong(71, 50, 5002000, 100000) where id = t.d(7)$$);
+select t.runs('309 … đúng thì ghi', $$update public.orders set discount_total = 1000, so_goc = t.dong(71, 50, 5002000, 100040) where id = t.d(7)$$);
+
 select t.vai(null);
 select n, case when ok then 'ĐẠT' else 'KHÔNG ĐẠT' end, name, detail from t.results where not ok order by n;
 select count(*) filter (where ok) as dat, count(*) filter (where not ok) as khong_dat from t.results;
