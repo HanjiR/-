@@ -94,7 +94,7 @@
     } catch (_) { return null; }
   }
   // Thao tác cần MỘT đối tượng (Codex 0785853..27d793e lỗi 8): .single() (Accept: pgrst.object) hoặc hàm ghi một lần trả đối tượng.
-  const ONE_RPC = ["rpc:hh86_ghi_tra_hang", "rpc:hh86_ghi_huy_giao", "rpc:hh86_ghi_no_dau_ky", "rpc:hh86_bo_no_dau_ky",
+  const ONE_RPC = ["rpc:hh86_ghi_duyet_dieu_chinh", "rpc:hh86_ghi_tra_hang", "rpc:hh86_ghi_huy_giao", "rpc:hh86_ghi_no_dau_ky", "rpc:hh86_bo_no_dau_ky",
     "rpc:hh86_ncc_them", "rpc:hh86_ncc_dau_ky", "rpc:hh86_ncc_ghi", "rpc:hh86_ncc_bo", "rpc:hh86_ncc_gia"];
   function wantsOne(q, table) {
     if (ONE_RPC.includes(table) || /^rpc:hh86_kho_/.test(table || "")) return true;   // mọi hàm ghi kho trả một đối tượng
@@ -2740,10 +2740,11 @@
   function gocEvents() {
     const o = oformOrder(); if (of.mode !== "adj" || !o || !of.goc) return [];
     const cu = new Set(of.goc.raw.lich);
-    return o.adjustments.filter(a => !cu.has(a.id + ":" + a.status)).map(a => ({ a, text: t(a.kind === "return" ? "goc.evReturn" : a.qty ? "goc.evQty" : "goc.evMoney", {
-      kind: t("adj.kind." + a.kind), name: productOf(a.sku).name, qty: (a.kind !== "return" && a.qty > 0 ? "+" : "") + nf.format(a.kind === "return" ? -a.qty : a.qty) + " " + unitText(a.unit),
-      amount: money(a.goods), from: a.nguon ? t("goc.evFrom." + a.nguon) : "", time: vnWhen(a.at), status: t("adj.status." + a.status) }) }));
+    return o.adjustments.filter(a => !cu.has(a.id + ":" + a.status)).map(a => ({ a, text: adjEvent(a) }));
   }
+  const adjEvent = a => t(a.kind === "return" ? "goc.evReturn" : a.qty ? "goc.evQty" : "goc.evMoney", {
+    kind: t("adj.kind." + a.kind), name: productOf(a.sku).name, qty: (a.kind !== "return" && a.qty > 0 ? "+" : "") + nf.format(a.kind === "return" ? -a.qty : a.qty) + " " + unitText(a.unit),
+    amount: money(a.goods), from: a.nguon ? t("goc.evFrom." + a.nguon) : "", time: vnWhen(a.at), status: t("adj.status." + a.status) });
   function gocHtml() {
     const all = gocMoved(); if (!all.length) return "";
     const ev = gocEvents(), rows = ev.length ? all.filter(x => x.label !== t("goc.other")) : all, o = oformOrder(), l = of.mode === "adj" && of.kind === "return" && o && adjLine(o), tra = l ? ev.filter(x => x.a.kind === "return" && x.a.lineId === l.id && x.a.status !== "rejected") : [];
@@ -4112,18 +4113,27 @@
   async function approveCheck(x) {
     let rows; const dung = (...a) => Object.assign(userErr(...a), { hh86Stop: true });
     try { rows = await adjNow(x.o); } catch (er) { if (er instanceof StaleSession) throw er; throw dung("approve.checkFail", { reason: reason(er) }); }
-    const xong = rows.find(a => x.g.rows.some(r => r.id === a.id) && a.status !== "pending");
-    if (xong) throw dung("approve.already", { status: t("adj.status." + xong.status) });
-    if (JSON.stringify(lichOf(rows)) !== JSON.stringify(lichOf(x.o.adjustments))) throw dung("approve.moved", { no: x.o.no });
+    if (JSON.stringify(lichOf(rows)) !== JSON.stringify(lichOf(x.o.adjustments))) throw Object.assign(dung("approve.movedOnly"), { hh86Moved: true });
     const cu = priorOfGroup(x);
     if (cu.length && !(await askDup(null, true, null, null, t("approve.retAsk", { list: cu.map(priorText).join("; "), what: adjText(x.g) })))) throw dung("approve.retNo", { no: x.o.no });
+  }
+  // Đơn như người duyệt đang thấy, gửi kèm lệnh duyệt: máy chủ khóa đơn, so rồi mới duyệt (migration 20261228400000). Máy khác ghi thêm lúc hộp hỏi đang mở,
+  // hay ngay trước khi lệnh tới nơi, thì máy chủ từ chối và yêu cầu vẫn chờ (Codex soát 59e8932 lỗi 1, 27/12/2026).
+  const adjGoc = o => ({ giao: o.deliveredAt, lich: lichOf(o.adjustments) });
+  // Không duyệt vì đơn đã khác, đã tải lại số mới: nói rõ yêu cầu đã được xử lý rồi, hay máy khác vừa ghi gì, lúc mấy giờ, mấy kg.
+  function approveMoved(x) {
+    const f = findOrder(x.o.id); if (!f) return t("approve.movedOnly");
+    const xong = f.o.adjustments.find(a => x.g.rows.some(r => r.id === a.id) && a.status !== "pending"); if (xong) return t("approve.already", { status: t("adj.status." + xong.status) });
+    const cu = new Set(lichOf(x.o.adjustments)), moi = f.o.adjustments.filter(a => !cu.has(a.id + ":" + a.status)).map(adjEvent);
+    if (f.o.deliveredAt !== x.o.deliveredAt) moi.unshift(t("goc.redelivered", { time: f.o.deliveredAt ? vnWhen(f.o.deliveredAt) : t("goc.none") }));
+    return moi.length ? t("approve.movedNew", { list: moi.join("; ") }) : t("approve.moved");
   }
   async function decide(i, yes) {
     const x = (approveState.items || [])[i];
     if (!x || approveState.busy) return;
     approveState.busy = true; clearApproveNotes(); renderApprovals();
     // Lời báo và khách của lần duyệt này nằm trong biến riêng, tính TRƯỚC khi chờ tải lại; lần duyệt khác không chạm tới được.
-    let writeResult, notice;
+    let writeResult, notice, moved = false;
     const cid = x.c.id, name = x.c.name, rowId = (x.g ? x.g.rows[0] : x.p || x.u || x.f || x.r || x.o).id;
     const one = x.p || x.f || x.u, w = sent(one || !x.o ? `duyet:${x.type}:${rowId}` : "don:" + x.o.id,
       t(yes ? "late.what.approve" : "late.what.reject", { what: one ? money(Number(one.amount)) : x.o ? t("late.what.order", { no: x.o.no }) : name }));
@@ -4145,8 +4155,9 @@
       else if (x.type === "duse")
         await mustW(sb.from("deposit_uses").update({ status: yes ? "approved" : "rejected" }).eq("id", x.u.id).select("id").single());
       else {
-        if (yes) await approveCheck(x);
-        await mustW(sb.from("order_adjustments").update({ status: yes ? "approved" : "rejected" }).in("id", x.g.rows.map(r => r.id)).select("id"));
+        const ids = x.g.rows.map(r => r.id);
+        if (yes) { await approveCheck(x); await mustW(sb.rpc("hh86_ghi_duyet_dieu_chinh", { p_ids: ids, p_so_goc: adjGoc(x.o) }), ["status"]); }
+        else await mustW(sb.from("order_adjustments").update({ status: "rejected" }).in("id", ids).select("id"));
       }
       notice = x.type === "pay" ? t(yes ? "approve.donePayYes" : "approve.donePayNo", { amount: money(Number(x.p.amount)), name: x.c.name })
         : x.type === "duse" ? t(yes ? "approve.doneDuseYes" : "approve.doneDuseNo", { amount: money(Number(x.u.amount)), name: x.c.name })
@@ -4158,7 +4169,8 @@
     } catch (er) {
       if (er instanceof StaleSession) return;
       const of1 = x.p || x.f || x.u;   // duyệt không được: nêu khoản nào, đơn nào
-      notice = er.hh86Stop ? er.message : failText("approve.failed", er);
+      moved = !!x.g && yes && (!!er.hh86Moved || errCodeOf(er) === "HH86_DU_LIEU_DA_DOI");
+      notice = moved ? t("approve.movedOnly") : er.hh86Stop ? er.message : failText("approve.failed", er);
       notice = of1 ? t("late.ofAmount", { amount: money(Number(of1.amount)), msg: notice }) : x.o ? t("late.ofOrder", { no: x.o.no, msg: notice }) : notice;
       writeResult = er.hh86Stop ? { status: "failed", text: notice } : { status: writeStatusOf(er), error: er };
     }
@@ -4174,7 +4186,8 @@
       return;
     }
     approveState.busy = false;
-    await reloadAll(writeResult);
+    const fresh = await reloadAll(moved ? { text: notice } : writeResult);
+    if (moved && fresh && D) notice = t("late.ofOrder", { no: x.o.no, msg: approveMoved(x) });
     if (D) say();
   }
 

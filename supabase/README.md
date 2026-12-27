@@ -32,6 +32,7 @@
 - `tests/chuyen_kg_kiem_thu.sql`: chuyển kg giữa hai dòng cùng giá ra cùng số tiền với mọi thứ tự bản ghi (27/12/2026, lỗi 1 Codex nêu khi soát `14db74e`), 53 mục, khoảng 3 phút.
 - `tests/kho_dung_lo_kiem_thu.sql`: kho đúng TỪNG LÔ khi sửa đơn sau kiểm đếm và khi ghi nhiều dòng hàng hoàn trong một câu lệnh (27/12/2026, lỗi 2, 3 Codex nêu khi soát `14db74e`), 67 mục.
 - `tests/gop_so_goc_kho_kiem_thu.sql`: chỗ hai đợt sửa 27/12/2026 cùng chạm: số gốc với bước tính lại chuyển kg, mã lần ghi và "Vẫn ghi" của hàng hoàn về với kho tính theo câu lệnh (45 mục).
+- `tests/so_da_xem_kiem_thu.sql`: máy chủ so đúng số đã xem khi duyệt điều chỉnh, đúng lần giao, đúng đơn giá (Codex soát 59e8932, 27/12/2026).
 - `tests/kho_xem_kiem_thu.sql`: hai hàm đọc của màn Kho (24/12/2026), 48 mục. Màn hình (app thật, hàm SQL thật trên cụm tạm): `bash scripts/thu_trinh_duyet_kho.sh`, 228 mục. Bản bấm thử: `node scripts/thu_trinh_duyet_kho_bam_thu.cjs`, 19 mục.
 - `tests/kho/chay.sh`: kho trên cụm tạm: phần tiền không đổi, hai người ghi hoặc cùng giao, chuỗi ngẫu nhiên, đo thời gian bấm Đã giao, sao lưu rồi khôi phục.
 - `HH86_NN_KHO=1 bash tests/ngau_nhien/chay.sh 25 4 1`: cùng một chuỗi việc trên hai cơ sở dữ liệu tạm, một có kho, một không: nợ, thu, lãi, phiếu phải giống từng đồng; số kho so với mô hình riêng (`ngau_nhien/kho_doi.cjs`).

@@ -2958,3 +2958,9 @@ Nhánh `claude/sua-3-loi-may-chu`, tách từ `ebf0bc0`. Chỉ sửa máy chủ,
 - Ngẫu nhiên có kho: hai lượt đầu báo trượt vì hai chỗ sai của bài thử nêu trên. Sửa rồi chạy lại cả bốn lượt: 1.008 chuỗi, 13.650 bước, 0 vỡ quy tắc, 0 lỗi lạ. Cài lại lỗi bù nhầm lô vào máy chủ thử thì bộ này báo trượt (nhờ tự kiểm).
 - **Còn mỏng:** so từng lô khi đưa về gặp 28 lần, khi trả lời Có cho cả đơn chỉ gặp 3 lần trong 1.008 chuỗi. Chỗ này dựa chính vào bài thử cố định `kho_dung_lo` (67 mục) và tự kiểm.
 - **Chưa chạy:** 3 bộ qua PostgREST (máy thử không có chương trình này); lên bản thử phải bấm tay một lượt.
+
+### 27/12/2026, Ba lỗi Codex nêu khi soát `59e8932` (chủ DUYỆT sửa; điểm quay lại `f8cc052`; **chỉ trên nhánh, số giả, chưa áp lên đâu**)
+
+Cùng một gốc: máy chủ mới so kg và tiền của từng dòng. Hai số đó giống nhau chưa chắc đơn chưa đổi. Nay máy chủ so thêm ba thứ, luôn SAU KHI đã khóa đơn và trong cùng giao dịch ghi: mọi điều chỉnh của đơn (mã và trạng thái), đúng lần giao (thời điểm giao), đơn giá của dòng. Khác thì `HH86_DU_LIEU_DA_DOI`, không ghi gì. Không đổi công thức tiền, nợ, tồn, lãi hay quyền. App cũ `9cd7d82` không gửi các số này thì máy chủ chạy như trước. Hàm `private.adjust_pool_settle` không đụng tới (phiên khác làm).
+
+- **Lỗi 1. Duyệt trả hàng khi hộp hỏi đang mở** (migration `20261228400000`). Máy khác ghi thêm lần trả lúc hộp "Vẫn duyệt?" đang mở, bấm Vẫn ghi vẫn duyệt: nợ 334.400 thành 125.400. Nay app duyệt điều chỉnh bằng hàm `hh86_ghi_duyet_dieu_chinh`, gửi kèm lần giao và mọi điều chỉnh người duyệt đang thấy. Khác thì yêu cầu vẫn chờ, app tải số mới và báo máy khác vừa ghi gì, mấy kg, lúc mấy giờ. Bắt cả khi tổng kg và tiền tình cờ bằng nhau, và khi hai máy cùng duyệt. Từ chối yêu cầu thì vẫn như cũ (không đổi số nào của khách).

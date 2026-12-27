@@ -89,7 +89,7 @@ const T = {
 const SECRET = { min_margin_per_kg: 65000, refund_approval_threshold: 200000, revenue_threshold: 1500000000 };
 const RPC = { hh86_so_lieu_thang: { revenue: 0, cost: 0, gross: 0, order_expenses: 0, profit_after: 0, general_expenses: 0, salary_total: 0, net: 0 }, hh86_tien_tuan: [{}], hh86_thang_da_chot: false,
   hh86_gia_von_hang_hoan: [], hh86_hang_hoan_tu: iso(now - 30 * 864e5), hh86_cai_dat_rieng: SECRET,
-  hh86_ghi_tra_hang: { status: "approved", repeat: false }, hh86_ghi_huy_giao: { status: "approved", repeat: false } };
+  hh86_ghi_tra_hang: { status: "approved", repeat: false }, hh86_ghi_huy_giao: { status: "approved", repeat: false }, hh86_ghi_duyet_dieu_chinh: { status: "approved" } };
 const SENSITIVE = /min_margin_per_kg|refund_approval_threshold|revenue_threshold/;
 
 const BAD = /\[object [A-Za-z]+\]|\bundefined\b|\bnull\b|\bNaN\b|\b(?:rg|rcode|ckind|reason|rev\.kind|slip|order|today|role|error|common|adj|pr|settings)\.[A-Za-z_.]+/;
@@ -137,6 +137,7 @@ async function run(browser, role) {
         if (arrayNext === fn) { arrayNext = null; return rt.fulfill({ json: [{ status: ex ? ex.status : body.p_status, repeat: !!ex }] }); }
         return rt.fulfill({ json: { status: ex ? ex.status : body.p_status, repeat: !!ex } });
       }
+      if (fn === "hh86_ghi_duyet_dieu_chinh" && splitNext) { splitNext = false; return rt.fulfill({ status: 400, json: { code: "P0001", message: "HH86_ADJUST_GROUP_SPLIT", details: null, hint: null } }); }
       if (dropNext === fn) { dropNext = null; return rt.abort("failed"); }
       if (conflictNext === fn) { conflictNext = null; return rt.fulfill({ status: 400, json: { code: "P0001", message: "HH86_REQUEST_CONFLICT", details: null, hint: null } }); }
       return rt.fulfill({ json: fn in RPC ? RPC[fn] : null });
@@ -436,10 +437,12 @@ async function run(browser, role) {
     let it = await items9();
     ok(`[${role}] ba bản ghi của một lần gửi hiện thành MỘT mục chờ duyệt`, it.length === 1, it.map(x => x.t));
     ok(`[${role}] mục chờ duyệt nêu đủ hai phần bớt và phần thêm`, it.length === 1 && /2 kg Cá viên giả/.test(it[0].t) && (it[0].t.match(/Chả giả/g) || []).length === 2, it[0] && it[0].t);
-    let w0 = writes.length;
+    let w0 = writes.length; const r0 = rpcs.length, lineOf = Object.fromEntries(Tr.order_lines.map(l => [l.id, l.order_id])), don9 = lineOf[Tr.order_adjustments.find(a => a.id === E9[0]).order_line_id];
     if (it.length) { await pg.click(`[data-approve="${it[0].idx}"]`); await pg.waitForTimeout(600); }
-    let pw = patches(w0);
-    ok(`[${role}] duyệt cả nhóm: một lần gọi, đủ 3 bản ghi, cùng "duyệt"`, pw.length === 1 && idsOf(pw[0]) === E9.join() && pw[0].body.status === "approved", pw);
+    let pw = patches(w0); const dv = rpcs.slice(r0).filter(r => r.fn === "hh86_ghi_duyet_dieu_chinh");
+    ok(`[${role}] duyệt cả nhóm: một lần gọi, đủ 3 bản ghi`, pw.length === 0 && dv.length === 1 && dv[0].body.p_ids.slice().sort().join() === E9.join(), [pw, dv]);
+    ok(`[${role}] … kèm lần giao và mọi điều chỉnh đang thấy của đơn`, dv.length === 1 && dv[0].body.p_so_goc.giao === (Tr.orders.find(o => o.id === don9).delivered_at || null)
+      && dv[0].body.p_so_goc.lich.join() === Tr.order_adjustments.filter(a => lineOf[a.order_line_id] === don9).map(a => a.id + ":" + a.status).sort().join(), dv[0] && dv[0].body);
     it = await items9(); w0 = writes.length;
     if (it.length) { await pg.click(`[data-reject="${it[0].idx}"]`); await pg.waitForTimeout(600); }
     pw = patches(w0);

@@ -295,6 +295,23 @@ T() { echo "insert into public.returned_goods (order_id, order_line_id, qty, con
 song_song $O "$(T 97)" $O "$(T 98)" 2
 ok "SG.06 Hai máy cùng ghi một lần hàng về: máy sau được hỏi lại, một dòng" "$(grep -q HH86_NGHI_TRUNG /tmp/dt2.out && q "select count(*) = 1 from public.returned_goods where order_id = '$OF'" || echo f)" "$(head -3 /tmp/dt2.out)"
 
+# ---- Duyệt, điều chỉnh theo đúng số đã xem (Codex soát 59e8932, 27/12/2026) ------------------------------------
+# Đơn 9f: 5 kg × 100.000, đã giao, có yêu cầu trả 2 kg chờ duyệt (a9). XEM: số cả hai máy đã thấy.
+YC=40000000-0000-0000-0000-0000000000a9
+TRA_KHAC="insert into public.order_adjustments (order_line_id, kind, qty_change, reason, reason_code, status) values ('$LF', 'return', -1.8, 'Trả (giả)', 'other', 'approved');"
+don_giao() { dung; q "insert into public.orders (id, customer_id, status, delivery_on) values ('$OF', '$C1', 'confirmed', private.vn_today()); insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values ('$LF', '$OF', 'T-CM-1', 5, 100000, 'manual'); update public.orders set status = 'delivered' where id = '$OF';
+  insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason, reason_code) values ('$YC', '$LF', 'return', -2, 'Trả (giả)', 'other');" >/dev/null
+  XEM=$(q "select jsonb_build_object('giao', delivered_at, 'lich', jsonb_build_array('$YC:pending')) from public.orders where id = '$OF'"); DUYET="select public.hh86_ghi_duyet_dieu_chinh('[\"$YC\"]', '$XEM');"; }
+con() { q "select 5 + coalesce(sum(qty_change) filter (where status = 'approved'), 0) from public.order_adjustments where order_line_id = '$LF'"; }
+don_giao; song_song $O "$TRA_KHAC" $O "$DUYET" 2
+ok "SX.01 Máy khác đang ghi trả 1,8 kg (chưa chốt) thì bấm duyệt trả 2 kg: chờ rồi từ chối, còn 3,2 kg" "$(grep -q HH86_DU_LIEU_DA_DOI /tmp/dt2.out && [ "$(con)" = 3.200 ] && echo t || echo f)" "$(con) $(head -3 /tmp/dt2.out)"
+don_giao; song_song_bo $O "$TRA_KHAC" $O "$DUYET" 2
+ok "SX.02 Lần trả kia bị hủy bỏ: duyệt được, còn 3 kg" "$([ "$(con)" = 3.000 ] && echo t || echo f)" "$(con) $(head -3 /tmp/dt2.out)"
+don_giao; song_song $O "$DUYET" $K "$DUYET" 2
+ok "SX.03 Hai máy cùng duyệt một yêu cầu: duyệt đúng một lần, máy sau bị từ chối, không khóa chết" "$(grep -q HH86_DU_LIEU_DA_DOI /tmp/dt2.out && ! grep -q ERROR /tmp/dt1.out && [ "$(con)" = 3.000 ] && echo t || echo f)" "$(con) $(hk)"
+don_giao; song_song $O "$DUYET" $K "set local lock_timeout = '1s'; update public.order_adjustments set status = 'rejected' where id = '$YC';" 2
+ok "SX.04 Đang duyệt thì máy kia từ chối đúng yêu cầu đó: chỉ một kết quả" "$([ "$(con)" = 3.000 ] && grep -q ERROR /tmp/dt2.out && echo t || echo f)" "$(con) $(hk)"
+
 echo "Thao tác đồng thời: $pass đạt, $fail không đạt"
 sudo -u postgres dropdb --if-exists $DB 2>/dev/null
 [ $fail -eq 0 ]

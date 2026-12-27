@@ -100,7 +100,7 @@
   const APPROVAL = ["pending", "approved", "rejected"];
   const STATUS_SETS = { payments: ["pending", "confirmed", "rejected"], deposit_uses: APPROVAL, refunds: APPROVAL, order_adjustments: APPROVAL,
     delivery_reversals: APPROVAL, orders: ["draft", "confirmed", "delivered", "cancelled"], customers: ["prospect", "active", "stopped"],
-    "rpc:hh86_ghi_tra_hang": APPROVAL, "rpc:hh86_ghi_huy_giao": APPROVAL };
+    "rpc:hh86_ghi_tra_hang": APPROVAL, "rpc:hh86_ghi_huy_giao": APPROVAL, "rpc:hh86_ghi_duyet_dieu_chinh": APPROVAL };
   function fieldOk(k, v, table) {
     if (v === undefined || v === null || v === "") return false;
     if (typeof v === "number" && !Number.isFinite(v)) return false;

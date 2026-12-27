@@ -45,6 +45,10 @@ module.exports = ({ ok, q, so, ghi, may2, cua, themSp, themNcc, themDon, ton, gi
   const nhapTra = async (p, kg) => { await p.fill("#oadj-qty", String(kg)); await p.selectOption("#of-code", "other"); await p.fill("#of-note", "Giả"); };
   const hoi = p => p.co("#dup-ask"), traLoi = async (p, y) => { await p.bam(`#dup-ask [data-dup-${y ? "yes" : "no"}]`); await p.yen(); await luuXong(p); };
 
+  const laDuyet = x => x.ten === "hh86_ghi_duyet_dieu_chinh" || (x.ten === "order_adjustments" && x.pt === "PATCH");   // lệnh duyệt; app trước 27/12/2026 sửa thẳng bảng
+  const homNay = async p => { await p.moLai(); await p.click('.tab[data-screen="today"]'); await p.waitForSelector("#today-approve:not([hidden])"); };
+  const theTra = (p, d) => p.locator(`#today-approve li:has-text("${d.ten}"):has-text("Trả hàng")`).last(), chuDuyet = p => p.chu("#today-approve > .notice, #late");
+
   const CA = {
     F01: async p => {
       for (const gia of ["", "110000"]) { const d = await chung(), t = `Thêm quên ghi, giá ${gia || "để trống"}`; await moSua(p, d, "new"); await nhapMoi(p, d, 6, gia);
@@ -115,11 +119,31 @@ module.exports = ({ ok, q, so, ghi, may2, cua, themSp, themNcc, themDon, ton, gi
     // Duyệt yêu cầu trả hàng ở màn Hôm nay: máy khác đã duyệt, hoặc dòng đó đã có lần trả khác.
     DUYET: async p => {
       const homNay = async () => { await p.moLai(); await p.click('.tab[data-screen="today"]'); await p.waitForSelector("#today-approve:not([hidden])"); }, the = d => p.locator(`#today-approve li:has-text("${d.ten}"):has-text("Trả hàng")`).last(), tt = d => q(`select string_agg(status, ',' order by status) from public.order_adjustments where order_line_id = '${d.l[0]}' and kind = 'return'`);
-      const duyet = async d => { await the(d).locator("[data-approve]").click(); await p.yen(); }, gui2 = () => p.lan.filter(x => x.ten === "order_adjustments" && x.pt === "PATCH").length;
+      const duyet = async d => { await the(d).locator("[data-approve]").click(); await p.yen(); }, gui2 = () => p.lan.filter(laDuyet).length;
       let d = await chung(); await traMay2(d, 0, 2, "08:30", "pending"); await homNay(); await ghi(`update public.order_adjustments set status = 'approved' where order_line_id = '${d.l[0]}' and kind = 'return'`); await duyet(d); ok("Máy khác đã duyệt: bấm Duyệt không gửi, báo đã xử lý rồi", gui2() === 0 && /đã được xử lý/.test(await p.chu("#today-approve, #late")) && await no(d) === 438900, [gui2(), await p.chu("#today-approve, #late"), await no(d)]);
       d = await chung(); await traMay2(d, 0, 2, "08:45", "pending"); await homNay(); await traMay2(d, 0, 2, "08:30"); await duyet(d); ok("Máy khác vừa ghi trả hàng đã duyệt: chưa duyệt, tải số mới", gui2() === 0 && await tt(d) === "approved,pending" && /CHƯA duyệt/.test(await p.chu("#today-approve, #late")), await p.chu("#today-approve")); ok("… thẻ hiện lần đã trả lúc 08:30", /2 kg lúc 08:30, đã duyệt/.test(await the(d).innerText()), await the(d).innerText()); await p.sach("Duyet");
       await duyet(d); ok("… bấm Duyệt lần nữa: hỏi", await hoi(p) && /08:30/.test(await p.chu("#dup-ask")) && await tt(d) === "approved,pending"); if (await hoi(p)) await traLoi(p, false); ok("… chọn Không ghi: vẫn chờ, 0 lệnh", gui2() === 0 && await tt(d) === "approved,pending"); await duyet(d); if (await hoi(p)) await traLoi(p, true); ok("… là lần trả khác thật: duyệt được một lần", gui2() === 1 && await tt(d) === "approved,approved", [gui2(), await tt(d)]);
       d = await chung(); await traMay2(d, 0, 2, "08:30", "pending"); await homNay(); p.xen = (b, pt) => b === "order_adjustments" && pt === "GET" ? CONG_HONG : null; await the(d).locator("[data-approve]").click(); await p.waitForTimeout(400); p.xen = null; await p.yen(); ok("Kiểm hỏng: chưa duyệt", gui2() === 1 && await tt(d) === "pending", await tt(d)); await homNay(); await duyet(d); ok("Không có lần trả nào khác: duyệt ngay, không hỏi", !await hoi(p) && await tt(d) === "approved" && gui2() === 2, await p.chu("#today-approve"));
+    },
+    // Hộp hỏi "Vẫn duyệt?" đang mở mà máy khác ghi vào đơn (Codex soát 59e8932 lỗi 1, 27/12/2026). Đơn 5 kg × 100.000, thu thêm 4,5%.
+    DUYET2: async (p, w) => {
+      const mot5 = async () => { const d = await lap([[5, 100000]]); await traMay2(d, 0, 1, "08:00"); await traMay2(d, 0, 2, "08:30", "pending"); return d; };
+      const tt = d => q(`select string_agg(-qty_change || ' ' || status, ', ' order by created_at) from public.order_adjustments where order_line_id = '${d.l[0]}' and kind = 'return'`), YC = "2.000 pending";
+      const bamDuyet = async (d, x = p) => { await theTra(x, d).locator("[data-approve]").click(); await x.waitForSelector("#dup-ask"); }, vanGhi = async (x = p) => { await x.bam("#dup-ask [data-dup-yes]"); await x.yen(); }, dem = x => x.lan.filter(laDuyet).filter(y => y.kq.status < 300).length;
+      let d = await mot5(); await homNay(p); await bamDuyet(d); await traMay2(d, 0, 0.8, "08:40"); await vanGhi(); let c = await chuDuyet(p);
+      ok("Hộp hỏi đang mở, máy khác trả thêm 0,8 kg, bấm Vẫn ghi: không duyệt, nợ giữ 334.400, yêu cầu vẫn chờ", await no(d) === 334400 && (await tt(d)).includes(YC), [await no(d), await tt(d)]);
+      ok("… báo lần trả mới: mấy kg, lúc mấy giờ", /CHƯA duyệt/.test(c) && /0,8 kg/.test(c) && /08:40/.test(c), c); ok("… thẻ còn đó, hiện cả lần trả mới", /0,8 kg lúc 08:40/.test(await theTra(p, d).innerText()), await theTra(p, d).innerText()); await p.sach("Duyet hop hoi");
+      await bamDuyet(d); ok("… duyệt lại: hỏi theo số mới", /08:40/.test(await p.chu("#dup-ask")), await p.chu("#dup-ask")); await vanGhi(); ok("… xác nhận thì duyệt đúng một lần, nợ 125.400", await no(d) === 125400 && dem(p) === 1, [await no(d), dem(p)]);
+      // Tổng kg, tiền không đổi: bớt 1 rồi thêm lại 1.
+      d = await mot5(); await homNay(p); await bamDuyet(d); await suaKg(d, 0, -1, "xuong"); await suaKg(d, 0, 1, "xuong"); await vanGhi(); ok("Máy khác bớt 1 kg rồi thêm lại 1 kg (tổng như cũ): không duyệt", (await tt(d)).includes(YC) && await no(d) === 418000 && /CHƯA duyệt/.test(await chuDuyet(p)), [await tt(d), await no(d), await chuDuyet(p)]);
+      // Chen giữa lần kiểm cuối của app và lệnh duyệt.
+      d = await lap([[5, 100000]]); await traMay2(d, 0, 2, "08:30", "pending"); await homNay(p); let het = false; p.xen = async (t, pt) => { if (!het && laDuyet({ ten: t, pt })) { het = true; await traMay2(d, 0, 1.8, "08:41"); } return null; }; await theTra(p, d).locator("[data-approve]").click(); await p.yen(); p.xen = null; c = await chuDuyet(p);
+      ok("Máy khác trả 1,8 kg đúng lúc lệnh duyệt đang đi: máy chủ từ chối, nợ giữ 334.400", het && await no(d) === 334400 && (await tt(d)).includes(YC) && /1,8 kg/.test(c) && /08:41/.test(c), [await no(d), await tt(d), c]);
+      // Hai máy cùng duyệt một yêu cầu.
+      d = await mot5(); await homNay(p); const m = await mo(w); try { await homNay(m); await bamDuyet(d); await bamDuyet(d, m); const n0 = dem(p) + dem(m); await vanGhi(); await vanGhi(m); c = await chuDuyet(m); ok("Hai máy cùng duyệt: ghi một lần, máy sau báo đã xử lý rồi", dem(p) + dem(m) === n0 + 1 && await no(d) === 209000 && /đã được xử lý/.test(c), [await no(d), c]); } finally { await m.close(); }
+      // Mất phản hồi: máy chủ đã duyệt, app nhận 504.
+      d = await mot5(); await homNay(p); await bamDuyet(d); let mat = false; p.sau = (t, pt) => !mat && laDuyet({ ten: t, pt }) ? (mat = true, CONG_HONG) : null; const n1 = p.lan.filter(laDuyet).length; await vanGhi(); p.sau = null; ok("Duyệt mà mất phản hồi (504): đã duyệt đúng một lần, thẻ không còn để bấm lại", mat && await no(d) === 209000 && p.lan.filter(laDuyet).length === n1 + 1 && await theTra(p, d).count() === 0, [await no(d), await chuDuyet(p)]);
+      // Đưa về rồi giao lại lúc hộp hỏi đang mở: xem máy chủ (so_da_xem_kiem_thu.sql mục 112). Không ai chen: bài DUYET.
     },
     // Mọi loại điều chỉnh: đổi loại, đổi dòng, đổi ô không mất khóa; xem rồi máy khác lại sửa thì vẫn chặn.
     KHOA: async p => {
