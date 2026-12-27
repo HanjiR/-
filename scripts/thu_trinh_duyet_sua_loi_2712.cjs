@@ -199,12 +199,13 @@ them(8, "Chưa có nhà cung cấp", async (w, h) => {
 // ---------- 9. Thanh dưới, 10. Bề rộng màn Kho ----------
 them(9, "Thanh dưới không đè chữ", async (w, h) => {
   const K = khoGia({ sp: [sp("SP01", "Chả giả", "kg", 5)] }), pg = await mo(w, h, { nut: K.nut });
-  for (const rong of w > 1000 ? [w] : [430, 412, 390, 375, 360, 320]) { await pg.setViewportSize({ width: rong, height: h }); await nghi(80);
+  // Chữ của từng máy rộng hẹp khác nhau (phông hệ thống), nên thử cả phông rất rộng: máy của người soát có chữ "Khách hàng" rộng hơn một phần năm màn.
+  for (const phong of ["", "DejaVu Sans"]) for (const rong of w > 1000 ? [w] : [430, 412, 390, 375, 360, 320]) { await pg.setViewportSize({ width: rong, height: h }); await pg.evaluate(p => document.querySelectorAll(".tab").forEach(e => { e.style.fontFamily = p ? `"${p}"` : ""; }), phong); await nghi(80);
     // Khoảng trống thật giữa hai chữ cạnh nhau, đo bằng khung chữ; dưới 6px thì mắt thấy hai chữ dính vào nhau.
     const k = await pg.evaluate(() => { const es = [...document.querySelectorAll(".tabbar .tab")].filter(e => e.checkVisibility()), r = es.map(e => { const n = e.querySelector("[data-i18n]") || e, g = document.createRange(); g.selectNodeContents(n); const b = g.getBoundingClientRect(), o = e.getBoundingClientRect(); return { chu: n.innerText.trim(), l: b.left, r: b.right, ol: o.left, or: o.right, c: b.height, cao: o.height, t: b.top, bt: b.bottom }; });
-      return { ho: r.slice(1).map((x, i) => Math.round((x.l - r[i].r) * 10) / 10), tran: r.filter(x => x.l < x.ol - 0.5 || x.r > x.or + 0.5).map(x => x.chu), dong: r.map(x => Math.round(x.c)), n: r.length, thap: r.filter(x => x.cao < 44).length, ngang: document.documentElement.scrollWidth > innerWidth }; });
-    ok(`${rong}: năm mục, chữ nằm trong mục, cách nhau từ 6px, một dòng`, k.n === 5 && !k.tran.length && (w > 1000 || k.ho.every(x => x >= 6)) && new Set(k.dong).size === 1 && !k.thap && !k.ngang, k);
-    if (ANH) await pg.screenshot({ path: `${ANH}/m9_${rong}.png` }); }
+      return { ho: r.slice(1).map((x, i) => Math.round((x.l - r[i].r) * 10) / 10), tran: r.filter(x => x.l < x.ol - 0.5 || x.r > x.or + 0.5).map(x => x.chu), dong: r.map(x => Math.round(x.c)), n: r.length, thap: r.filter(x => x.cao < 44).length, hep: Math.min(...r.map(x => x.or - x.ol)), ngang: document.documentElement.scrollWidth > innerWidth }; });
+    ok(`${rong} ${phong || "phông hệ thống"}: năm mục, chữ nằm trong mục, cách nhau từ 6px, một dòng`, k.n === 5 && !k.tran.length && (w > 1000 || k.ho.every(x => x >= 6)) && new Set(k.dong).size === 1 && !k.thap && !k.ngang && k.hep >= 44, k);
+    if (ANH) await pg.screenshot({ path: `${ANH}/m9_${rong}${phong ? "_rong" : ""}.png` }); }
   return pg;
 });
 them(10, "Màn Kho rộng tối đa 860 px", async (w, h) => {
