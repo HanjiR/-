@@ -110,7 +110,7 @@ Mỗi mục trả lời năm câu. **(đo)** là đã chạy thật đợt này.
 
 #### 2.2. A1, bán hàng giảm giá không giới hạn
 
-- **Vì sao:** máy chủ chỉ chặn chiết khấu lớn hơn tiền hàng (), không so với giá sỉ.
+- **Vì sao:** máy chủ chỉ chặn chiết khấu lớn hơn tiền hàng (`private.orders_before`), không so với giá sỉ.
 - **Đã đo:** đơn 2 kg, giá 110.000 đ, giá sỉ 100.000 đ. Bán hàng chiết khấu còn 95.000 đ/kg, chiết khấu 90%, hạ đơn giá còn 99.000 đ hay 1.000 đ: đều có hiệu lực ngay. Giảm vừa đúng 100.000 đ cũng ghi được, và **phải giữ như vậy** sau khi sửa.
 - **Cách sửa, theo câu trả lời của chủ:**
   - Máy chủ tính giá thực từng dòng (tiền dòng trừ phần chiết khấu chia về dòng đó) rồi so với giá sỉ × số lượng. Chia chiết khấu theo đúng cách app đang chia, lệch làm tròn không bị coi là dưới sàn.
@@ -118,7 +118,7 @@ Mỗi mục trả lời năm câu. **(đo)** là đã chạy thật đợt này.
   - Trước khi giao: đơn dưới giá sỉ do bán hàng ghi nằm ở "chờ chủ duyệt giá", chưa chốt, chưa giao được. Chủ duyệt đúng giá đang thấy; đơn đổi sau đó thì lần duyệt hết hiệu lực.
   - Sau khi giao: yêu cầu của bán hàng hôm nay đã "chờ duyệt" (đo với Đổi giá). Cần thêm: dưới giá sỉ thì chỉ chủ duyệt, nếu chủ đồng ý câu 9.
   - Giá sỉ đổi về sau không làm đơn cũ thành sai; chỉ kiểm lại khi có người sửa đơn.
-- **Đụng:** chỗ lưu lần duyệt giá (cột mới ở  hoặc bảng riêng, chọn khi làm); trigger của , , ; đọc ; app. **Đổi quyền: bán hàng làm được ít hơn.** Lời từ chối gửi cho bán hàng không được chứa giá vốn hay lãi.
+- **Đụng:** chỗ lưu lần duyệt giá (cột mới ở `orders` hoặc bảng riêng, chọn khi làm); trigger của `orders`, `order_lines`, `order_adjustments`; đọc `group_prices`; app. **Đổi quyền: bán hàng làm được ít hơn.** Lời từ chối gửi cho bán hàng không được chứa giá vốn hay lãi.
 
 | Câu hỏi | Trả lời |
 |---|---|
