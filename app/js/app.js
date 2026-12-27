@@ -2649,12 +2649,13 @@
   // Nay: of.goc là số NGƯỜI DÙNG ĐÃ THẤY (lúc mở, hoặc lần bấm "Đã xem số mới" gần nhất), of.gocMoi là số mới nhất đã đưa vào tấm. Hai bên khác nhau thì
   // tấm ghi rõ cũ → mới, khóa Lưu tới khi bấm "Đã xem số mới"; ô đã gõ giữ nguyên, ô chưa gõ lấy số mới (gocRebase). Gửi lên máy chủ luôn là of.goc
   // (cột so_goc, hoặc p_so_goc, p_seen của hàm): số vừa đổi mà app chưa kịp biết thì máy chủ từ chối, không ghi gì.
-  const GOC = { edit: ["dong", "chiet_khau", "ngay"], cancel: ["tong", "dong"], reverse: ["tong", "dong"], shipcost: ["cuoc"], redate: ["ngay", "ly_do_ngay"], cost: ["dong", "gia_von", "cuoc"], direct: ["tong", "dong"], adj: ["dieu_chinh", "dong"] };
+  const GOC = { edit: ["dong", "chiet_khau", "ngay"], cancel: ["tong", "dong"], reverse: ["giao", "tong", "dong"], shipcost: ["cuoc"], redate: ["ngay", "ly_do_ngay"], cost: ["dong", "gia_von", "cuoc"], direct: ["tong", "dong"], adj: ["dieu_chinh", "dong"] };
   const GIAO_GOC = ["tong", "dong"];
   // raw: đúng dạng máy chủ so (migration 20261227100000). see: chữ người dùng thấy, để báo cũ → mới.
   const gocDong = (o, l) => { const b = L.lineBase(o, l.id); return { id: l.id, sku: l.sku, qty: b.qty, goods: b.goods }; };
   function gocOf(o, keys) {
     const raw = {}, see = { tt: [t("goc.status"), t("dup.status." + o.status)] }, one = {
+      giao: () => { raw.giao = o.deliveredAt; see.giao = [t("goc.delivered"), whenText(o.deliveredAt)]; },
       tong: () => { raw.tong = o.total; see.tong = [t("goc.total"), money(o.status === "delivered" ? L.effectiveLines(o).total : o.total)]; },
       chiet_khau: () => { raw.chiet_khau = o.discount || 0; see.chiet_khau = [t("goc.discount"), money(o.discount || 0)]; },
       ngay: () => { raw.ngay = o.deliveryOn || null; see.ngay = [t("order.deliveryDate"), fmtDate(o.deliveryOn)]; },
@@ -2665,8 +2666,8 @@
       gia_von: () => { raw.gia_von = {}; o.lines.forEach(l => { raw.gia_von[l.id] = l.cost ? l.cost.cost : null; see["c:" + l.id] = [t("goc.cost", { name: productOf(l.sku).name }), l.cost ? money(l.cost.cost) : t("goc.none")]; }); },
       // Tấm Điều chỉnh (Codex 14db74e..f484b34, 27/12/2026): bản chụp CẢ ĐƠN. base là số gốc gửi kèm (adjBase); lich là mọi điều chỉnh và trạng thái, để
       // thấy cả thay đổi không làm đổi kg hay tiền của dòng (đổi nơi lấy hàng). Hàng hoàn về và lần giao lại cũng đổi số từng nơi.
-      dieu_chinh: () => { raw.base = adjBase(o); raw.giao = o.deliveredAt; raw.lich = lichOf(o.adjustments); raw.ve = (o.returned || []).map(g => g.id + ":" + !!g.voidedAt).sort();
-        see.giao = [t("goc.delivered"), whenText(o.deliveredAt)]; see.ve = [t("goc.returned"), nf.format(L.qty3((o.returned || []).reduce((x, g) => x + (g.voidedAt ? 0 : Number(g.qty)), 0)))]; },
+      dieu_chinh: () => { raw.base = adjBase(o); one.giao(); raw.lich = lichOf(o.adjustments); raw.ve = (o.returned || []).map(g => g.id + ":" + !!g.voidedAt).sort();
+        see.ve = [t("goc.returned"), nf.format(L.qty3((o.returned || []).reduce((x, g) => x + (g.voidedAt ? 0 : Number(g.qty)), 0)))]; },
     };
     keys.forEach(k => one[k]());
     return { raw, see, sig: JSON.stringify([raw, see]) };
@@ -2676,6 +2677,8 @@
     if (!a || !b || a.sig === b.sig) return [];
     const rows = [...new Set(Object.keys(a.see).concat(Object.keys(b.see)))].filter(k => !a.see[k] || !b.see[k] || a.see[k][1] !== b.see[k][1])
       .map(k => ({ label: (b.see[k] || a.see[k])[0], was: a.see[k] ? a.see[k][1] : t("goc.none"), now: b.see[k] ? b.see[k][1] : t("goc.none") }));
+    // Hai lần giao khác nhau thì luôn nói rõ là đưa về rồi giao lại (giao lại trong cùng một phút thì chữ giờ giống nhau).
+    if (a.raw.giao !== b.raw.giao && b.raw.giao && a.see.giao) return rows.filter(x => x.label !== a.see.giao[0]).concat({ label: a.see.giao[0], was: a.see.giao[1], now: t("goc.again", { time: b.see.giao[1] }) });
     return rows.length ? rows : [{ label: t("goc.other"), was: t("goc.before"), now: t("goc.after") }];
   }
   const gocText = rows => rows.map(x => t("goc.row", x)).join("; ");
@@ -3900,7 +3903,7 @@
         rejected: t("adj.rejectedOld", { no: o.no }) };
       const snap = oformSnap(o, { kind: "rpc", fn: "hh86_ghi_tra_hang", need: ["status", "repeat"],
         body: { p_id: of.reqId, p_line: line.id, p_qty: q, p_reason: r, p_code: of.code || null, p_status: st.status || "pending", p_ship: ship,
-          p_base_qty: base[line.id].qty, p_base_goods: base[line.id].goods },
+          p_base_qty: base[line.id].qty, p_base_goods: base[line.id].goods, p_so_goc: seenAdj() },
         notices, title: t("pend.kind.ret", { no: o.no, qty: q + " " + unitText(line.unit), sku: productOf(line.sku).name }),
         view: [["pend.v.kind", t("adj.kind.return")], ["pend.v.line", productOf(line.sku).name], ["pend.v.qty", q + " " + unitText(line.unit)], ["pend.v.reason", r]].concat(shipView(ship)) });
       const res = await pendSend(snap);
@@ -3916,12 +3919,15 @@
   // Giao thiếu, giao nhầm, đổi giá, Sửa ghi sai (Codex 70a3fe3..ae40cd8 lỗi 4, chủ DUYỆT 20/12/2026): mọi bản ghi của một lần gửi mang
   // cùng mã lần gửi và số gốc của dòng lúc mở ô. Máy chủ khóa dòng đơn, so với số hiện tại: khác thì HH86_DU_LIEU_DA_DOI ("đơn đã được
   // người khác sửa"); gửi lại cùng mã đã ghi thì HH86_REQ_ID_DONE: đọc lại các bản ghi đã có, coi là thành công.
+  // Kèm lần giao và mọi điều chỉnh đã thấy (migration 20261228410000): đưa về rồi giao lại y hệt thì kg và tiền không đổi, chỉ hai thứ này cho máy chủ biết
+  // lần ghi thuộc lần giao cũ (Codex soát 59e8932 lỗi 2, 27/12/2026).
+  const seenAdj = () => ({ giao: of.goc.raw.giao, lich: of.goc.raw.lich });
   async function insertAdj(rows) {
     const reqId = of.reqId;
     rows = rows.map(r => {
       const b = of.goc.raw.base[r.order_line_id];
       if (!b) throw Object.assign(userErr("adj.dataChanged"), { hh86Changed: true });
-      return Object.assign({}, r, { req_id: reqId, base_qty: b.qty, base_goods: b.goods });
+      return Object.assign({}, r, { req_id: reqId, base_qty: b.qty, base_goods: b.goods, so_goc: seenAdj() });
     });
     try { return await mustW(sb.from("order_adjustments").insert(rows).select("id, status")); }
     catch (er) {

@@ -312,6 +312,16 @@ ok "SX.03 Hai máy cùng duyệt một yêu cầu: duyệt đúng một lần, m
 don_giao; song_song $O "$DUYET" $K "set local lock_timeout = '1s'; update public.order_adjustments set status = 'rejected' where id = '$YC';" 2
 ok "SX.04 Đang duyệt thì máy kia từ chối đúng yêu cầu đó: chỉ một kết quả" "$([ "$(con)" = 3.000 ] && grep -q ERROR /tmp/dt2.out && echo t || echo f)" "$(con) $(hk)"
 
+# Trả hàng gửi đúng số của lần giao cũ trong lúc máy khác đang đưa đơn về rồi giao lại y hệt (lỗi 2).
+don_moi() { dung; q "insert into public.orders (id, customer_id, status, delivery_on) values ('$OF', '$C1', 'confirmed', private.vn_today()); insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values ('$LF', '$OF', 'T-CM-1', 5, 100000, 'manual'); update public.orders set status = 'delivered' where id = '$OF';" >/dev/null
+  XEM=$(q "select jsonb_build_object('giao', delivered_at, 'lich', '[]'::jsonb) from public.orders where id = '$OF'"); }
+VE_GIAO="insert into public.delivery_reversals (order_id, kind, reason, status) values ('$OF', 'undo_delivery', 'Giả', 'approved'); update public.orders set status = 'delivered' where id = '$OF';"
+tra2() { echo "select public.hh86_ghi_tra_hang('$YC', '$LF', 2, 'Trả (giả)', 'other', 'approved', null, 5, 500000, '$XEM');"; }
+don_moi; song_song $O "$VE_GIAO" $O "$(tra2)" 2
+ok "SX.05 Máy khác đang đưa về và giao lại y hệt (chưa chốt), máy này trả 2 kg theo lần giao cũ: chờ rồi từ chối, còn 5 kg" "$(grep -q HH86_DU_LIEU_DA_DOI /tmp/dt2.out && [ "$(con)" = 5 ] && echo t || echo f)" "$(con) $(hk)"
+don_moi; song_song $O "$(tra2)" $O "$VE_GIAO" 2
+ok "SX.06 Trả trước, đưa về sau: lần trả được ghi đúng một lần, không khóa chết" "$([ "$(q "select count(*) from public.order_adjustments where order_line_id = '$LF'")" = 1 ] && ! grep -qi deadlock /tmp/dt1.out /tmp/dt2.out && echo t || echo f)" "$(con) $(hk)"
+
 echo "Thao tác đồng thời: $pass đạt, $fail không đạt"
 sudo -u postgres dropdb --if-exists $DB 2>/dev/null
 [ $fail -eq 0 ]

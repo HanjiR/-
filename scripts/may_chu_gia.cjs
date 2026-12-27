@@ -98,7 +98,7 @@ module.exports = function mayChuGia(tables, opts) {
   // Số gốc của đơn, như private.don_khop (migration 20261227100000_so_goc.sql): chỉ so các mục được gửi. Trả câu trả lời từ chối, hoặc null.
   function gocSai(tbl, r, goc) {
     if (goc === undefined || goc === null) return null;
-    if (tbl === "balance_checks") return null;   // số nợ do bài thử tự dựng
+    if (tbl === "balance_checks" || tbl === "order_adjustments") return null;   // số nợ do bài thử tự dựng; điều chỉnh: xem dieuChinhSai
     const l0 = (db.order_lines || []).find(x => x.id === (tbl === "order_line_costs" ? r.order_line_id : r.id));
     const o = (db.orders || []).find(x => x.id === (tbl === "orders" ? r.id : tbl === "order_lines" ? r.order_id || (l0 && l0.order_id) : l0 && l0.order_id)); if (!o) return pgErr("HH86_BAD_INPUT");
     const ls = (db.order_lines || []).filter(x => x.order_id === o.id && !x.removed_at), n = v => v === null || v === undefined ? null : Number(v), eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -106,11 +106,19 @@ module.exports = function mayChuGia(tables, opts) {
       return [l.id, l.sku, Math.round(Number(l.qty_ordered) * 1000) + a.reduce((s, x) => s + Math.round(Number(x.qty_change || 0) * 1000), 0), Number(l.line_amount || 0) + a.reduce((s, x) => s + Number(x.goods_change || 0), 0)]; };
     const gia = l => { const c = (db.order_line_costs || []).filter(x => x.order_line_id === l.id && x.sku === l.sku && !x.adjustment_id).sort((a, b) => a.id - b.id).pop(); return c ? Number(c.unit_cost) : null; };
     const xep = xs => xs.sort((a, b) => String(a[0]).localeCompare(String(b[0])));
-    const nay = { tong: () => eq(n(goc.tong), n(o.grand_total)), chiet_khau: () => eq(n(goc.chiet_khau), n(o.discount_total || 0)), cuoc: () => eq(n(goc.cuoc), n(o.shipping_cost)), ngay: () => eq(goc.ngay || null, o.delivery_on || null),
+    const nay = { giao: () => (goc.giao ? Date.parse(goc.giao) : null) === (o.delivered_at ? Date.parse(o.delivered_at) : null), tong: () => eq(n(goc.tong), n(o.grand_total)), chiet_khau: () => eq(n(goc.chiet_khau), n(o.discount_total || 0)), cuoc: () => eq(n(goc.cuoc), n(o.shipping_cost)), ngay: () => eq(goc.ngay || null, o.delivery_on || null),
       ly_do_ngay: () => (goc.ly_do_ngay || "") === (o.delivery_date_reason || ""), dong: () => eq(xep(goc.dong.map(d => [d.id, d.sku, Math.round(Number(d.qty) * 1000), Number(d.goods)])), xep(ls.map(dong))),
       gia_von: () => eq(xep(Object.entries(goc.gia_von).map(([k, v]) => [k, n(v)])), xep(ls.map(l => [l.id, gia(l)]))) };
     if (!Object.keys(goc).length || Object.keys(goc).some(k => !nay[k])) return pgErr("HH86_BAD_INPUT");
     return Object.keys(goc).every(k => nay[k]()) ? null : pgErr("HH86_DU_LIEU_DA_DOI");
+  }
+  // Như private.dieu_chinh_khop (migration 20261228400000): lần giao và mọi điều chỉnh của đơn như người dùng đã thấy; bỏ qua các bản ghi cùng mã lần gửi.
+  const cungLuc = (a, b) => (a ? Date.parse(a) : null) === (b ? Date.parse(b) : null);
+  function dieuChinhSai(oid, goc, req) {
+    if (!goc || !Object.keys(goc).length || Object.keys(goc).some(k => !["giao", "lich"].includes(k)) || ("lich" in goc && !Array.isArray(goc.lich))) return pgErr("HH86_BAD_INPUT");
+    const o = (db.orders || []).find(x => x.id === oid), ls = new Set((db.order_lines || []).filter(l => l.order_id === oid).map(l => l.id));
+    const nay = (db.order_adjustments || []).filter(a => ls.has(a.order_line_id) && !(req && a.req_id === req)).map(a => a.id + ":" + a.status);
+    return ("giao" in goc && !cungLuc(goc.giao, o && o.delivered_at)) || ("lich" in goc && JSON.stringify([...new Set(goc.lich)].sort()) !== JSON.stringify(nay.sort())) ? pgErr("HH86_DU_LIEU_DA_DOI") : null;
   }
   // Tiền hàng của một điều chỉnh như máy chủ thật: dựng đơn (dòng, chiết khấu, các điều chỉnh đã có) bằng L.buildModel rồi gọi L.adjustGoods.
   // truoc: các bản ghi đứng trước trong cùng lần gửi (chuyển kg giữa hai dòng thì phần thêm lấy đúng tiền phần bớt).
@@ -202,6 +210,7 @@ module.exports = function mayChuGia(tables, opts) {
           }
           if (r.base_qty === undefined || r.base_qty === null || r.base_goods === undefined || r.base_goods === null) return fail(pgErr("HH86_BAD_INPUT"));
           const l = (db.order_lines || []).find(x => x.id === r.order_line_id); if (!l) return fail(pgErr("HH86_BAD_INPUT"));
+          const xem = rows0[i].so_goc; if (xem !== undefined && xem !== null) { const x = dieuChinhSai(l.order_id, xem, r.req_id); if (x) return fail(x); }
           const adj = prev.filter(x => x.order_line_id === l.id && (x.status === "approved" || x.status === "pending") && x.req_id !== r.req_id);
           const q = Math.round(Number(l.qty_ordered) * 1000) + adj.reduce((s, x) => s + Math.round(Number(x.qty_change || 0) * 1000), 0);
           const g = Number(l.line_amount || 0) + adj.reduce((s, x) => s + Number(x.goods_change || 0), 0);

@@ -1,5 +1,5 @@
 -- HH86 Food — Máy chủ so đúng số đã xem khi duyệt điều chỉnh, đúng lần giao, đúng đơn giá (Codex soát 59e8932, 3 lỗi; chủ DUYỆT sửa 27/12/2026).
--- Migration 20261228400000 (1xx). Mỗi mục "từ chối" trượt trên mã trước đợt này.
+-- Migration 20261228400000 (1xx), 20261228410000 (2xx), 20261228420000 (3xx). Mỗi mục "từ chối" trượt trên mã trước đợt này.
 -- CHỈ chạy trên cơ sở dữ liệu thử, dữ liệu giả. Chạy trong một giao dịch và ROLLBACK ở cuối. Hai kết nối cùng lúc: supabase/tests/dong_thoi/chay.sh.
 begin;
 create schema t;
@@ -104,6 +104,52 @@ select t.runs('121 Duyệt cả nhóm: được', $$select public.hh86_ghi_duyet
 select t.ok('122 … cả hai bản ghi đã duyệt', t.tt(20) = 'approved' and t.tt(21) = 'approved');
 select t.vai(null); select t.don1(4); select t.dc(30, 41, 'return', -2, 'pending'); select t.dc(31, 41, 'return', -1.8); select t.vai(:O);
 select t.runs('123 App cũ (9cd7d82) duyệt thẳng bảng: vẫn được như trước', $$update public.order_adjustments set status = 'approved' where id = t.op(30)$$);
+
+-- 2. Đúng lần giao đã xem ---------------------------------------------------------------------------------------------------------------------------
+-- Máy khác đưa đơn về rồi giao lại y hệt. Cả bài nằm trong một giao dịch nên now() đứng yên: số đã xem ở lần giao cũ lùi 1 giây.
+create function t.giao_lai(n integer) returns void language plpgsql security definer as $$ begin
+  insert into public.delivery_reversals (order_id, kind, reason, status) values (t.d(n), 'undo_delivery', 'Giả', 'approved'); update public.orders set status = 'delivered' where id = t.d(n);
+end $$;
+create function t.xem_cu(n integer) returns jsonb language sql stable security definer as $$ select t.xem(n) || jsonb_build_object('giao', (select delivered_at - interval '1 second' from public.orders where id = t.d(n))) $$;
+create function t.cuoc(n integer) returns bigint language sql stable security definer as $$ select count(*) from public.return_shippings where order_id = t.d(n) $$;
+-- Trả hàng kèm số đã xem k (máy chủ chưa nhận số này thì gửi như app trước đợt sửa).
+create function t.tra(ma integer, line integer, kg numeric, tien bigint, k text, q numeric default 5, cuoc jsonb default null) returns json language plpgsql as $$ declare r json; begin
+  if to_regprocedure('public.hh86_ghi_tra_hang(uuid, uuid, numeric, text, text, text, jsonb, numeric, bigint, jsonb)') is null
+  then execute 'select public.hh86_ghi_tra_hang(t.op($1), t.l($2), $3, ''Giả'', ''other'', ''approved'', $4, $5, $6)' into r using ma, line, kg, cuoc, q, tien;
+  else execute 'select public.hh86_ghi_tra_hang(t.op($1), t.l($2), $3, ''Giả'', ''other'', ''approved'', $4, $5, $6, t.g($7))' into r using ma, line, kg, cuoc, q, tien, k; end if; return r; end $$;
+grant execute on all functions in schema t to authenticated;
+select t.don1(5); select t.nho('5', t.xem_cu(5)); select t.nho('5h', t.goc(5, 'tong', 'dong') || jsonb_build_object('giao', t.g('5') -> 'giao')); select t.vai(:O); select t.giao_lai(5);
+select t.vai(:O); select t.ok('201 Dựng ca: giao lại y hệt, nợ 522.500', t.no(5) = 522500, t.no(5)::text);
+select t.chan('202 Trả 2 kg từ tấm mở ở lần giao cũ, kèm cước: từ chối', 'HH86_DU_LIEU_DA_DOI', $$select t.tra(40, 51, 2, 500000, '5', 5, '{"payer_case": "shop_absorbed", "amount": 20000, "method": "cash"}')$$);
+select t.ok('203 … nợ giữ 522.500 (mã cũ: 313.500), không ghi trả, không ghi cước', t.no(5) = 522500 and t.dem(5) = 0 and t.cuoc(5) = 0, t.no(5) || ' ' || t.dem(5) || ' ' || t.cuoc(5));
+select t.vai(null); select t.don1(50); select t.nho('50', t.xem_cu(50)); select t.vai(:O); select t.giao_lai(50); select t.vai(:O);
+select t.chan('204 Giao thiếu: từ chối', 'HH86_DU_LIEU_DA_DOI', $$insert into public.order_adjustments (req_id, order_line_id, kind, qty_change, reason, status, base_qty, base_goods, so_goc) values (t.op(41), t.l(501), 'short', -1, 'Giả', 'approved', 5, 500000, t.g('50'))$$);
+select t.chan('205 Giao nhầm: từ chối', 'HH86_DU_LIEU_DA_DOI', $$insert into public.order_adjustments (req_id, order_line_id, kind, sku, unit_price, qty_change, reason, status, base_qty, base_goods, so_goc) values (t.op(41), t.l(501), 'wrong_item', null, null, -1, 'Giả', 'approved', 5, 500000, t.g('50')), (t.op(41), t.l(501), 'wrong_item', 'T-X', 90000, 1, 'Giả', 'approved', 5, 500000, t.g('50'))$$);
+select t.chan('206 Đổi giá: từ chối', 'HH86_DU_LIEU_DA_DOI', $$insert into public.order_adjustments (req_id, order_line_id, kind, goods_change, reason, status, base_qty, base_goods, so_goc) values (t.op(41), t.l(501), 'price_change', -10000, 'Giả', 'approved', 5, 500000, t.g('50'))$$);
+select t.chan('207 Sửa ghi sai: từ chối', 'HH86_DU_LIEU_DA_DOI', $$insert into public.order_adjustments (req_id, order_line_id, kind, sku, unit_price, qty_change, reason, status, base_qty, base_goods, so_goc) values (t.op(41), t.l(501), 'entry_fix', 'T-A', 100000, -1, 'Giả', 'approved', 5, 500000, t.g('50'))$$);
+select t.ok('208 … không ghi gì, nợ giữ 522.500', t.no(50) = 522500 and t.dem(50) = 0, t.no(50)::text);
+select t.chan('209 Hủy việc giao từ tấm mở ở lần giao cũ: từ chối', 'HH86_DU_LIEU_DA_DOI', $$select public.hh86_ghi_huy_giao(p_id => t.op(42), p_order => t.d(5), p_kind => 'undo_delivery', p_reason => 'Giả', p_code => 'other', p_cancel_kind => null, p_status => 'approved', p_ship => null, p_so_goc => t.g('5h'))$$);
+select t.ok('210 … đơn vẫn Đã giao', t.st(5) = 'delivered' and t.no(5) = 522500);
+-- Đã xem lần giao mới thì ghi được, một lần. Gửi lại đúng mã đã ghi nhận kết quả cũ, dù sau đó đơn đã khác.
+select t.nho('5', t.xem(5)); select t.runs('211 Đã xem lần giao mới: trả 2 kg kèm cước, ghi được', $$select t.tra(40, 51, 2, 500000, '5', 5, '{"payer_case": "shop_absorbed", "amount": 20000, "method": "cash"}')$$);
+select t.ok('212 … một lần trả, một khoản cước, nợ 313.500', t.no(5) = 313500 and t.dem(5) = 1 and t.cuoc(5) = 1, t.no(5)::text);
+select t.vai(null); select t.dc(43, 51, 'short', -1); select t.vai(:O);
+select t.ok('213 Gửi lại đúng mã (mất phản hồi), đơn đã khác: kết quả cũ, không ghi thêm', (t.tra(40, 51, 2, 500000, '5', 5, '{"payer_case": "shop_absorbed", "amount": 20000, "method": "cash"}') ->> 'repeat')::boolean and t.dem(5) = 2 and t.cuoc(5) = 1);
+select t.nho('50', t.xem(50)); select t.runs('214 Giao nhầm hai bản ghi một lần gửi, số đúng: ghi được', $$insert into public.order_adjustments (req_id, order_line_id, kind, sku, unit_price, qty_change, reason, status, base_qty, base_goods, so_goc) values (t.op(44), t.l(501), 'wrong_item', null, null, -1, 'Giả', 'approved', 5, 500000, t.g('50')), (t.op(44), t.l(501), 'wrong_item', 'T-X', 90000, 1, 'Giả', 'approved', 5, 500000, t.g('50'))$$);
+select t.vai(null); select t.dc(45, 501, 'short', -1); select t.vai(:O); select set_config('hh86.adj_req', '', true);   -- lần gửi lại là giao dịch khác: xóa dấu của lần gửi trước
+select t.chan('215 Gửi lại đúng req_id đã ghi, đơn đã khác: báo đã ghi (app đọc lại kết quả cũ)', 'HH86_REQ_ID_DONE', $$insert into public.order_adjustments (req_id, order_line_id, kind, sku, unit_price, qty_change, reason, status, base_qty, base_goods, so_goc) values (t.op(44), t.l(501), 'wrong_item', null, null, -1, 'Giả', 'approved', 5, 500000, t.g('50')), (t.op(44), t.l(501), 'wrong_item', 'T-X', 90000, 1, 'Giả', 'approved', 5, 500000, t.g('50'))$$);
+-- Tổng không đổi mà lịch sử đã khác (máy khác bớt 1, thêm lại 1).
+select t.vai(null); select t.don1(51); select t.nho('51', t.xem(51)); select t.dc(46, 511, 'entry_fix', -1); select t.dc(47, 511, 'entry_fix', 1); select t.vai(:O);
+select t.chan('216 Máy khác bớt 1 rồi thêm 1, kg và tiền như cũ: trả hàng vẫn từ chối', 'HH86_DU_LIEU_DA_DOI', $$select t.tra(48, 511, 2, 500000, '51')$$); select t.ok('217 … nợ giữ 522.500', t.no(51) = 522500, t.no(51)::text);
+-- Bán hàng, người ngoài. Cột luôn trống. App cũ.
+select t.nho('51', t.xem(51)); select t.vai(:A); select t.runs('218 Bán hàng trả hàng, số đúng: ghi được', $$insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason, reason_code, base_qty, base_goods, so_goc) values (t.op(49), t.l(511), 'return', -1, 'Giả', 'other', 5, 500000, t.g('51'))$$); select t.ok('218b … chờ duyệt', t.tt(49) = 'pending');
+select t.vai('00000000-0000-0000-0000-00000000000d'); select t.chan('219 Marketing: chỉ nhận lỗi quyền, không biết số đúng hay sai', '42501', $$insert into public.order_adjustments (order_line_id, kind, qty_change, reason, reason_code, base_qty, base_goods, so_goc) values (t.l(511), 'return', -1, 'Giả', 'other', 5, 500000, '{"lich": []}')$$);
+select t.vai(:O); select t.chan('220 Khóa lạ trong số đã xem: từ chối', 'HH86_BAD_INPUT', $$insert into public.order_adjustments (order_line_id, kind, qty_change, reason, reason_code, status, base_qty, base_goods, so_goc) values (t.l(511), 'return', -1, 'Giả', 'other', 'approved', 4, 400000, '{"la": 1}')$$);
+select t.chan('221 Lệnh sửa không nhét được số đã xem vào bảng', 'HH86_ADJUSTMENT_LOCKED', $$update public.order_adjustments set so_goc = '{"lich": []}' where id = t.op(49)$$);
+select t.ok('222 Cột so_goc luôn trống, kể cả trong nhật ký', not exists (select 1 from public.order_adjustments x where to_jsonb(x) ->> 'so_goc' is not null) and not exists (select 1 from public.audit_log where table_name = 'order_adjustments' and new_data ->> 'so_goc' is not null));
+select t.vai(null); select t.don1(52); select t.vai(:O); select t.giao_lai(52); select t.vai(:O);
+select t.ok('223 App cũ (9cd7d82), 7 tham số, không gửi số đã xem: vẫn ghi như trước', (public.hh86_ghi_tra_hang(p_id => t.op(50), p_line => t.l(521), p_qty => 1, p_reason => 'Giả', p_code => 'other', p_status => 'approved', p_ship => null) ->> 'status') = 'approved');
+select t.runs('224 App cũ ghi Giao thiếu có mã lần gửi và số gốc của dòng: vẫn ghi', $$insert into public.order_adjustments (req_id, order_line_id, kind, qty_change, reason, status, base_qty, base_goods) values (t.op(51), t.l(521), 'short', -1, 'Giả', 'approved', 4, 400000)$$);
 
 select t.vai(null);
 select n, case when ok then 'ĐẠT' else 'KHÔNG ĐẠT' end, name, detail from t.results where not ok order by n;

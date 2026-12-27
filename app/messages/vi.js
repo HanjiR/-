@@ -1169,6 +1169,7 @@ window.HH86_MESSAGES = {
   "goc.evFrom.xuong": " (hàng xưởng giao thẳng)",
   "goc.when": "{time} ngày {date}",
   "goc.delivered": "Giao lúc",
+  "goc.again": "đưa về rồi giao lại lúc {time}",
   "goc.redelivered": "đơn đã được đưa về rồi giao lại (lần giao đang có: {time})",
   "goc.returned": "Hàng hoàn về",
   "goc.source": "Nơi lấy hàng {name}",
