@@ -2974,4 +2974,5 @@ Cùng một gốc: máy chủ mới so kg và tiền của từng dòng. Hai s�
 - **Đã hết:** R02 với app mới; khách, đơn, công nợ, giá vốn, Lương đúng quyền cho năm vai; hàm giá vốn, lãi, Lương, sao lưu, nhật ký đều kiểm vai.
 - **Còn:** R01, R04, C1, C2, C3 (nay tái hiện được, trước chỉ nghi), C4, A1, A3, A5. **Hết một phần:** A2, A4, A6; R02 còn lọt với màn bản app cũ chưa tải lại.
 - **Mới thấy:** bán hàng hạ đơn giá không giới hạn; Giao thiếu do hai người ghi cũng cộng hai lần; vài hàm `private` không kiểm người gọi; app chưa có màn thêm người, khóa tài khoản, giao khách.
-- **Chưa quyết gì:** tám câu ở mục 1 của tài liệu chờ chủ trả lời. **Chưa mở tài khoản nhân viên thật nào.**
+- **Chủ trả lời 27/12/2026 (qua phiên khác, nguyên văn ở mục 1 của tài liệu):** chiết khấu, giá của bán hàng có mức trần, là **giá sỉ đang có trong Cài đặt**; không thêm ô riêng, không dùng phần trăm. Thấp hơn thì chủ chỉnh giá vốn và quyết theo từng khách. Chi tiết cách làm là cách AI hiểu, chờ chủ xác nhận.
+- **Chín câu còn lại** ở mục 1 của tài liệu chờ chủ trả lời. **Chưa mở tài khoản nhân viên thật nào.**

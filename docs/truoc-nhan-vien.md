@@ -2,7 +2,7 @@
 
 Ghi 27/12/2026, trên mã `968ebc6`. **Chỉ là tài liệu và bài thử: chưa sửa mã app, chưa sửa máy chủ, chưa áp lên đâu.** Mọi số và tên trong bài thử là giả.
 
-**Kết luận: chưa mở được tài khoản cho nhân viên thật.** Phân quyền chính (ai thấy khách nào, đơn nào, giá vốn, Lương) đã đúng cho cả năm vai. Còn 13 việc ở mục 2, trong đó 4 việc mức cao, và 8 câu cần chủ quyết ở mục 1.
+**Kết luận: chưa mở được tài khoản cho nhân viên thật.** Phân quyền chính (ai thấy khách nào, đơn nào, giá vốn, Lương) đã đúng cho cả năm vai. Còn 13 việc ở mục 2, trong đó 4 việc mức cao, và 9 câu cần chủ quyết ở mục 1. Mức giảm giá của bán hàng (A1) chủ đã trả lời ngày 27/12/2026.
 
 | Mục | Hôm nay | Bằng chứng chạy thật |
 |---|---|---|
@@ -13,7 +13,7 @@ Ghi 27/12/2026, trên mã `968ebc6`. **Chỉ là tài liệu và bài thử: ch�
 | C2 Lời báo "lệnh bỏ trước đã có hiệu lực" | **Còn** | Máy khác bỏ với lý do khác mà app vẫn nói là lệnh của mình |
 | C3 Khóa chết khi sửa hạn trả và bỏ khoản cùng lúc | **Còn** (trước chỉ nghi, nay tái hiện được) | `deadlock detected`; bỏ khoản xong, sửa hạn bị hủy, tiền đúng |
 | C4 Trừ cọc báo sai lý do | **Còn** | "Số trừ lớn hơn số cọc còn giữ"; tiền đúng |
-| A1 Chiết khấu của bán hàng | **Còn** | Bán hàng giảm 90% đơn đã chốt, có hiệu lực ngay |
+| A1 Chiết khấu của bán hàng | **Còn** | Bán hàng tự bán dưới giá sỉ được, bằng chiết khấu hoặc hạ đơn giá, có hiệu lực ngay |
 | A2 Khóa tài khoản khi tab đang mở | **Một phần** | Bấm lại vào tab: đã về đăng nhập. Tab để yên 30 phút: vẫn xem được |
 | A3 Lý do mở lại tháng | **Còn** | Kế toán đọc được qua hai hàm |
 | A4 Luồng riêng cho marketing | **Một phần** | Máy chủ đã chặn Cài đặt và bảng giá. App marketing không mở được |
@@ -26,13 +26,37 @@ Ghi 27/12/2026, trên mã `968ebc6`. **Chỉ là tài liệu và bài thử: ch�
 
 ## 1. Câu cần chủ quyết
 
-**Câu 1. Bán hàng được giảm giá tới đâu?** (A1)
-Hiện bán hàng tự giảm bao nhiêu cũng được. Hai cách: (a) đặt một mức tối đa, vượt thì app không cho lưu và nhân viên nhờ chủ ghi; (b) giảm vượt mức thì đơn chờ chủ duyệt.
-*Đề xuất: (a), vì ít bước và không có đơn treo.* Chủ cho biết mức tối đa là bao nhiêu phần trăm.
+### Chủ đã trả lời (27/12/2026): bán hàng được giảm giá tới đâu
 
-**Câu 2. Có tính cả việc hạ đơn giá không?** (A1)
-Bán hàng cũng hạ được đơn giá từ 110.000 đ xuống 1.000 đ. Chỉ chặn chiết khấu thì vẫn lách được bằng đơn giá.
-*Đề xuất: có. Mức tối đa tính trên tổng tiền giảm so với bảng giá (hoặc giá riêng của khách), gồm cả hạ giá và chiết khấu.*
+Nguyên văn của chủ:
+
+> Có mức trần
+
+> Giá sỉ tối thiểu mà tôi đang bán đã là giá trần rồi em. Còn thấp hơn thì mình phải chỉnh cốt xuống em à, mục tiêu là đảm bảo lợi nhuận tối thiểu và tuỳ vào từng trường hợp khách để co biên lợi nhuận hợp lý
+
+> Là giá tối thiểu rồi
+
+(Câu cuối trả lời câu hỏi: giá sỉ mỗi món trong app đã là giá sỉ tối thiểu chưa, hay cần thêm ô riêng.)
+
+**Đã chốt:** mức giảm sâu nhất là giá sỉ đang có trong Cài đặt, không thêm ô riêng, không dùng phần trăm.
+
+**AI hiểu thêm như sau, chờ chủ xác nhận:**
+
+1. So **giá thực của từng món** với giá sỉ của món đó. Giá thực là giá sau khi chia chiết khấu cả đơn về từng dòng. Không bù món này cho món kia.
+2. Bằng hoặc cao hơn giá sỉ: bán hàng ghi được ngay. Thấp hơn: bán hàng không tự ghi được, chuyển chủ quyết cho từng khách.
+3. Lúc quyết, chủ thấy giá vốn, lãi của đơn, và chỉnh được giá vốn riêng cho khách đó (đã có trong app). Bán hàng chỉ thấy "chờ chủ duyệt giá", không thấy giá vốn, lãi hay lý do dính tới giá vốn.
+4. Khách lẻ cũng dùng giá sỉ làm mức thấp nhất, không phải giá lẻ.
+5. Món chưa có giá sỉ thì cũng chuyển chủ quyết.
+
+### Còn chờ chủ
+
+**Câu 1. Khách đang có giá riêng thấp hơn giá sỉ thì bán hàng có ghi tiếp giá đó được không?** (A1)
+Nếu không, mỗi đơn của khách này đều phải chờ chủ. Lưu ý: hiện bán hàng tự ghi được "giá đã hứa" thấp tới 1.000 đ cho khách mình.
+*Đề xuất: được, nếu giá riêng đó do chính chủ đặt hoặc duyệt, và không được thấp hơn nữa. Giá do bán hàng tự ghi thì không tính.*
+
+**Câu 2. Lợi nhuận tối thiểu là bao nhiêu, và thấp hơn thì sao?** (A1)
+Cài đặt đã có ô "lãi tối thiểu mỗi kg". Hiện app chỉ cảnh báo, không chặn. Ô này chưa áp cho hàng bán theo cái.
+*Đề xuất: dùng luôn ô đang có, số do chủ đặt. Khi chủ duyệt giá thấp thì vẫn chỉ cảnh báo, để chủ tự quyết theo từng khách.*
 
 **Câu 3. Khi một dòng hàng còn yêu cầu chờ duyệt, có khóa mọi cách sửa số lượng của dòng đó không?** (R01)
 Lỗi đã ghi là ở Sửa ghi sai. Đo thêm thì Giao thiếu cũng vậy: hai người cùng ghi thiếu 1 kg cho một việc, đơn 5 kg còn 3 kg. Nhưng cũng có khi là thiếu 1 kg hai lần thật.
@@ -55,6 +79,10 @@ App **chưa có màn nào** cho ba việc này. Chưa giao khách thì bán hàn
 
 **Câu 8. Tab để yên thì bao lâu kiểm lại tài khoản một lần?** (A2)
 *Đề xuất: 5 phút.* Mất mạng thì app chưa kiểm được và số cũ vẫn trên màn, như hiện nay.
+
+**Câu 9. Kế toán có được giảm giá đơn đã giao xuống dưới giá sỉ không?** (A1)
+Hiện kế toán ghi được ngay, và cũng duyệt được yêu cầu của bán hàng.
+*Đề xuất: không. Dưới giá sỉ thì chỉ chủ duyệt.*
 
 Riêng A3, A6 đã có quy tắc trong `docs/plan.md`, nhưng là đổi quyền nên vẫn cần chủ trả lời "duyệt" trước khi làm.
 
@@ -82,17 +110,23 @@ Mỗi mục trả lời năm câu. **(đo)** là đã chạy thật đợt này.
 
 #### 2.2. A1, bán hàng giảm giá không giới hạn
 
-- **Vì sao:** máy chủ chỉ chặn chiết khấu lớn hơn tiền hàng (`private.orders_before`).
-- **Cách sửa (theo đề xuất câu 1, 2):** thêm ô "mức giảm tối đa của bán hàng" ở Cài đặt. Máy chủ kiểm lại mỗi khi đổi chiết khấu, đơn giá, số lượng, thêm bớt dòng, và lúc chốt. Chủ không bị giới hạn.
-- **Đụng:** thêm cột ở `settings`; trigger của `orders` và `order_lines`; app. **Đổi quyền: bán hàng làm được ít hơn.**
+- **Vì sao:** máy chủ chỉ chặn chiết khấu lớn hơn tiền hàng (), không so với giá sỉ.
+- **Đã đo:** đơn 2 kg, giá 110.000 đ, giá sỉ 100.000 đ. Bán hàng chiết khấu còn 95.000 đ/kg, chiết khấu 90%, hạ đơn giá còn 99.000 đ hay 1.000 đ: đều có hiệu lực ngay. Giảm vừa đúng 100.000 đ cũng ghi được, và **phải giữ như vậy** sau khi sửa.
+- **Cách sửa, theo câu trả lời của chủ:**
+  - Máy chủ tính giá thực từng dòng (tiền dòng trừ phần chiết khấu chia về dòng đó) rồi so với giá sỉ × số lượng. Chia chiết khấu theo đúng cách app đang chia, lệch làm tròn không bị coi là dưới sàn.
+  - Kiểm **mọi đường** làm giá thực thấp đi: đơn giá, chiết khấu, thêm bớt dòng, đổi số lượng, và lúc chốt; sau khi giao là Đổi giá, Giao nhầm, Sửa ghi sai.
+  - Trước khi giao: đơn dưới giá sỉ do bán hàng ghi nằm ở "chờ chủ duyệt giá", chưa chốt, chưa giao được. Chủ duyệt đúng giá đang thấy; đơn đổi sau đó thì lần duyệt hết hiệu lực.
+  - Sau khi giao: yêu cầu của bán hàng hôm nay đã "chờ duyệt" (đo với Đổi giá). Cần thêm: dưới giá sỉ thì chỉ chủ duyệt, nếu chủ đồng ý câu 9.
+  - Giá sỉ đổi về sau không làm đơn cũ thành sai; chỉ kiểm lại khi có người sửa đơn.
+- **Đụng:** chỗ lưu lần duyệt giá (cột mới ở  hoặc bảng riêng, chọn khi làm); trigger của , , ; đọc ; app. **Đổi quyền: bán hàng làm được ít hơn.** Lời từ chối gửi cho bán hàng không được chứa giá vốn hay lãi.
 
 | Câu hỏi | Trả lời |
 |---|---|
-| Hai máy cùng ghi | Chưa đo. Một máy thêm chiết khấu, một máy bớt hàng: phải khóa đơn rồi tính trên số mới nhất (cách sửa) |
-| Màn cũ | Mức tối đa đọc ở máy chủ, không tin số màn gửi lên (cách sửa) |
-| Bấm hai lần | Chiết khấu là đặt thành một số, không cộng dồn, nên lần hai không giảm thêm |
-| Đổi thứ tự | Giảm giá trước rồi bớt hàng, hay ngược lại, đều phải kiểm trên cả đơn sau lần ghi cuối (cách sửa) |
-| Hỏng giữa chừng | App lưu đơn nhiều bước thì mỗi bước đều phải tự đạt mức; không để đơn dở dang vượt mức mà vẫn chốt được (cách sửa) |
+| Hai máy cùng ghi | Chưa đo. Một máy thêm chiết khấu, một máy bớt hàng, từng việc đều trên sàn mà gộp lại thì dưới: phải khóa đơn rồi tính trên số mới nhất (cách sửa) |
+| Màn cũ | Giá sỉ đọc ở máy chủ lúc ghi, không tin số màn gửi lên. Chủ duyệt trên màn cũ mà đơn đã đổi thì bị từ chối (cách sửa) |
+| Bấm hai lần | Chiết khấu, đơn giá là đặt thành một số nên không giảm thêm. Gửi xin duyệt hai lần chỉ ra một yêu cầu (cách sửa) |
+| Đổi thứ tự | Giảm giá trước rồi bớt hàng, hay ngược lại, đều kiểm trên cả đơn sau lần ghi cuối. Sửa đơn sau khi chủ duyệt thì phải duyệt lại (cách sửa) |
+| Hỏng giữa chừng | App lưu đơn nhiều bước: đơn dở dang dưới sàn thì chưa chốt được (cách sửa) |
 
 #### 2.3. R02, màn bản app cũ vẫn lọt
 
@@ -265,7 +299,7 @@ Mỗi mục trả lời năm câu. **(đo)** là đã chạy thật đợt này.
 
 ## 3. Bảng vai trò x quyền
 
-Từng phép thử đăng nhập bằng đúng vai rồi gọi thẳng máy chủ, không qua màn app. "Đạt (được)" là được phép và làm được; "đạt (chặn)" là không được phép và bị chặn. Có hai chữ trong ngoặc là quyền đó có nhiều phép thử ra hai kiểu. Tổng: 392 phép thử đạt, 15 không đạt (A1: 2, A3: 2, A5: 2, A6: 9).
+Từng phép thử đăng nhập bằng đúng vai rồi gọi thẳng máy chủ, không qua màn app. "Đạt (được)" là được phép và làm được; "đạt (chặn)" là không được phép và bị chặn. Có hai chữ trong ngoặc là quyền đó có nhiều phép thử ra hai kiểu. Tổng: 415 phép thử đạt, 21 không đạt (A1: 8, A3: 2, A5: 2, A6: 9).
 
 | Quyền | Chủ | Kế toán | Bán hàng A | Bán hàng B | Marketing |
 |---|---|---|---|---|---|
@@ -297,8 +331,10 @@ Từng phép thử đăng nhập bằng đúng vai rồi gọi thẳng máy ch�
 | Thêm người, đổi quyền | đạt (được) | đạt (chặn) | đạt (chặn) | đạt (chặn) | đạt (chặn) |
 | Xem và tải sao lưu, nhật ký gốc | đạt (được, chặn) | đạt (chặn) | đạt (chặn) | đạt (chặn) | đạt (chặn) |
 | Xóa dữ liệu (không ai được) | đạt (chặn) | đạt (chặn) | đạt (chặn) | đạt (chặn) | đạt (chặn) |
-| A1. Bán hàng chiết khấu sâu phải chờ duyệt hoặc bị chặn | đạt (được) | đạt (chặn) | **KHÔNG ĐẠT** (được) | **KHÔNG ĐẠT** (được) | đạt (chặn) |
-| Bán hàng hạ đơn giá sâu, cùng tác dụng với chiết khấu | đạt (được) | đạt (chặn) | chủ quyết (được) | chủ quyết (được) | đạt (chặn) |
+| A1. Bán hàng giảm giá tới đúng giá sỉ | đạt (được) | đạt (chặn) | đạt (được) | đạt (được) | đạt (chặn) |
+| A1. Bán hàng giảm giá xuống dưới giá sỉ phải bị chặn hoặc chờ chủ | đạt (được) | đạt (chặn) | **KHÔNG ĐẠT** (được) | **KHÔNG ĐẠT** (được) | đạt (chặn) |
+| Ghi giá đã hứa dưới giá sỉ cho khách mình | đạt (được) | đạt (chặn) | chủ quyết (được) | chủ quyết (được) | đạt (chặn) |
+| Giảm giá đơn đã giao xuống dưới giá sỉ | đạt (được) | chủ quyết (được) | đạt (chờ duyệt) | đạt (chờ duyệt) | đạt (chặn) |
 | A3. Lý do mở lại tháng chỉ chủ thấy | đạt (được) | **KHÔNG ĐẠT** (được) | đạt (chặn) | đạt (chặn) | đạt (chặn) |
 | A4. Marketing không đọc được bảng Cài đặt, bảng giá | đạt (được) | đạt (được) | đạt (được) | đạt (được) | đạt (chặn) |
 | Danh sách nhân viên, sản phẩm, nhóm khách | đạt (được) | đạt (được) | đạt (được) | đạt (được) | chủ quyết (được) |
@@ -394,4 +430,4 @@ BAI=tai_hien MUC=R01 bash scripts/thu_truoc_nhan_vien.sh             # một m�
 BAI=trinh_duyet MUC=R04 bash scripts/thu_truoc_nhan_vien.sh          # một mục trên app thật
 ```
 
-**Bài thử cố ý trượt trên mã hôm nay** (thoát 1), mỗi dòng "KHÔNG ĐẠT" là một việc còn phải sửa. Vì vậy chưa đưa vào bộ chạy chung. Sửa xong mục nào thì mục đó phải đạt. Bài A1 đang coi "chờ duyệt" và "bị chặn" đều là đạt; chủ chọn cách và mức rồi thì viết thêm ca đúng mức đó.
+**Bài thử cố ý trượt trên mã hôm nay** (thoát 1), mỗi dòng "KHÔNG ĐẠT" là một việc còn phải sửa. Vì vậy chưa đưa vào bộ chạy chung. Sửa xong mục nào thì mục đó phải đạt. Bài A1 lấy giá sỉ làm mức thấp nhất: đúng giá sỉ phải ghi được, dưới giá sỉ thì bán hàng phải bị chặn hoặc chờ duyệt. Khi làm bản sửa phải thêm ca nhiều dòng (dồn chiết khấu qua dòng khác), Giao nhầm và Sửa ghi sai.
