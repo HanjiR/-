@@ -2678,8 +2678,8 @@
     if (!a || !b || a.sig === b.sig) return [];
     const rows = [...new Set(Object.keys(a.see).concat(Object.keys(b.see)))].filter(k => !a.see[k] || !b.see[k] || a.see[k][1] !== b.see[k][1])
       .map(k => ({ label: (b.see[k] || a.see[k])[0], was: a.see[k] ? a.see[k][1] : t("goc.none"), now: b.see[k] ? b.see[k][1] : t("goc.none") }));
-    // Hai lần giao khác nhau thì luôn nói rõ là đưa về rồi giao lại (giao lại trong cùng một phút thì chữ giờ giống nhau).
-    if (a.raw.giao !== b.raw.giao && b.raw.giao && a.see.giao) return rows.filter(x => x.label !== a.see.giao[0]).concat({ label: a.see.giao[0], was: a.see.giao[1], now: t("goc.again", { time: b.see.giao[1] }) });
+    // Hai lần giao khác nhau thì luôn nói rõ là đưa về rồi giao lại (giao lại trong cùng một phút thì chữ giờ giống nhau). Bản chụp nơi lấy hàng không có giờ giao.
+    if (a.see.giao && b.see.giao && b.raw.giao && a.raw.giao !== b.raw.giao) return rows.filter(x => x.label !== a.see.giao[0]).concat({ label: a.see.giao[0], was: a.see.giao[1], now: t("goc.again", { time: b.see.giao[1] }) });
     return rows.length ? rows : [{ label: t("goc.other"), was: t("goc.before"), now: t("goc.after") }];
   }
   const gocText = rows => rows.map(x => t("goc.row", x)).join("; ");
