@@ -2979,7 +2979,8 @@ Mục 1 đến 10 không đụng migration, máy chủ, `logic.js`; mục 11 có
 - **Không đổi:** kg, tiền hàng, cước, lãi lỗ, số khách. Đơn vẫn nằm trong danh sách, có nhãn "đã trả hết, không tính vào số đơn", vẫn tìm và mở phiếu được. Thẻ đầu ghi thêm "Không tính … đơn khách trả lại hết hàng" để số đơn và danh sách không lệch nhau khó hiểu.
 - **Vẫn đếm:** trả một phần (dù còn rất ít), lần trả còn chờ duyệt, giao nhầm đã ghi sang hàng khác, đơn chỉ có hàng theo hộp, hàng hỏng khách chịu tiền.
 - **Khối "Lãi lỗ các đơn giao trong kỳ" giữ cách đếm cũ**, vì cước và chi phí của đơn trả hết vẫn nằm trong số lãi; khối có dòng ghi rõ điều đó.
-- **Chưa đổi, cần biết:** "Số đơn đã mua" ở hồ sơ khách (`orderCount`) vẫn đếm đơn trả hết. Số này còn dùng để tính chu kỳ mua lại, nên đổi thì phải tính cả ngày mua gần nhất. Để riêng, chờ chủ.
+- **Chưa đổi, cần biết:** "Số đơn đã giao" ở hồ sơ khách (`orderCount`) vẫn đếm đơn trả hết. Số này còn dùng để tính chu kỳ mua lại, nên đổi thì phải tính cả ngày mua gần nhất. Để riêng, chờ chủ.
 - **Màn Chốt tháng cũng chưa đổi:** số đơn ở đó do máy chủ tính (`private.month_figures`), vẫn đếm đơn trả hết, nên có thể nhiều hơn số đơn ở Báo cáo. Đổi thì phải sửa máy chủ và các tháng đã chốt giữ số cũ. Chờ chủ.
 - **Máy chủ:** `hh86_bao_cao` ở nhánh `claude/elegant-mayer-93h7gm` sửa cùng quy tắc, chưa áp lên đâu.
 - **Bài thử:** `scripts/kiem_don_tra_het.mjs` (18 phép; trên mã cũ trượt 6) và mục 11 của `scripts/thu_trinh_duyet_sua_loi_2712.cjs`.
+- **Kết quả thử mục 11:** bài đợt này 350 đạt, 0 trượt; mọi bộ trình duyệt và logic có sẵn đạt ở 390 và 1440, gồm Kho 259 và Nhà cung cấp 509 trên hàm SQL thật. Bộ Hai máy không chạy lại (chạy ở `645371c`: 476 đạt). So với hàm máy chủ đã sửa: 228 chuỗi ngẫu nhiên, số đơn khớp hết. Chưa thử trên máy thật.
