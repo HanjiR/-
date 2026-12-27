@@ -157,6 +157,13 @@ update public.orders set status = 'delivered' where id = '${oid}';`);
     const p = sqlTry(`update public.orders set shipping_cost = 0, so_goc = ${lit(JSON.stringify(g))} where id = '${oid}';`), mm = await call(m, "PATCH", `orders?id=eq.${oid}&select=id`, { shipping_cost: 0, so_goc: g });
     ok(`R08 số gốc của đơn, ${name}: máy chủ thật ${want}`, p === want, p); ok(`R08 số gốc của đơn, ${name}: máy chủ giả như máy chủ thật`, (mm.msg || (mm.status === 200 ? "OK" : mm.status)) === p, { pg: p, mock: mm.msg || mm.status });
   }
+  // R09 (27/12/2026): cước gửi/hoàn giống hệt trong 30 phút.
+  const c1 = uid("a"), c2 = uid("a"), cuoc = (id, them) => Object.assign({ order_id: oid, payer_case: "shop_billed", amount: 30000, method: "cash", req_id: id }, them), khach = { payer_case: "customer_paid", amount: null, method: null };
+  for (const [name, r, want] of [["lần đầu", cuoc(c1), "OK"], ["mã khác, giống hệt", cuoc(c2), "HH86_NGHI_TRUNG"], ["gửi lại mã đã ghi", cuoc(c1), "HH86_REQ_ID_DONE"], ["vẫn ghi", cuoc(c2, { dup_ok: true }), "OK"], ["khác số tiền", cuoc(uid("a"), { amount: 31000 }), "OK"],
+    ["khác trường hợp", cuoc(uid("a"), { payer_case: "shop_absorbed" }), "OK"], ["khách tự trả", cuoc(uid("a"), khach), "OK"], ["khách tự trả lần hai", cuoc(uid("a"), khach), "OK"]]) {
+    const ks = Object.keys(r), p = sqlTry(`insert into public.return_shippings (${ks.join(", ")}) values (${ks.map(k => r[k] === null ? "null" : lit(String(r[k]))).join(", ")});`), mm = await call(m, "POST", "return_shippings?select=id", r);
+    ok(`R09 cước, ${name}: máy chủ thật ${want}`, p === want, p); ok(`R09 cước, ${name}: máy chủ giả như máy chủ thật`, (mm.msg || (mm.status === 201 ? "OK" : mm.status)) === p, { pg: p, mock: mm.msg || mm.status });
+  }
 }
 
 // R07: chỉ máy chủ giả (hành vi đúng là hành vi của đường thường / máy chủ thật đã thử ở các bộ SQL).
@@ -221,6 +228,6 @@ async function r07() {
 (async () => {
   if (PSQL) { await r06(); await r05(); } else console.log("(Không có PG_PSQL: bỏ phần R05, R06 đối chiếu PostgreSQL)");
   await r07();
-  console.log(`Máy chủ giả đối chiếu máy chủ thật (R05–R08): ${pass}/${pass + fail} đạt`);
+  console.log(`Máy chủ giả đối chiếu máy chủ thật (R05–R09): ${pass}/${pass + fail} đạt`);
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(2); });

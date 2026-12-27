@@ -1581,6 +1581,7 @@
       }
     }
   }
+  const dupTime = er => { try { return clockText(JSON.parse(er.details).at); } catch (_) { return t("common.na"); } };   // giờ của dòng cũ trong lời hỏi nghi trùng
   const pendOf = key => (key && pend[key]) || null;
   // Công nợ của khách đọc thẳng từ máy chủ, đúng cách app và máy chủ tính (tổng còn nợ của các khoản còn nợ > 0).
   async function debtNow(cid) {
@@ -3654,8 +3655,11 @@
   }
   const shipSavedText = ship => ship ? " " + t("ship.savedWith." + ship.payer_case, { amount: ship.amount ? money(ship.amount) : "" }) : "";
   // Mã lần ghi (27/12/2026, A5): mất phản hồi (504) rồi gửi lại y nguyên thì máy chủ không ghi dòng thứ hai. Chưa rõ thì ô khóa như các ô có mã khác.
+  // Giống hệt một dòng vừa ghi trong 30 phút (kể cả cước ghi kèm trả hàng, đưa về) thì máy chủ báo, app hỏi lại; "Vẫn ghi" gửi cùng mã.
   async function insertShip(o, ship, notice, w) {
+    const what = (ship.amount ? money(ship.amount) + ", " : "") + t("ship.case." + ship.payer_case);
     const snap = oformSnap(o, { kind: "insert", table: "return_shippings", sel: "id", body: Object.assign({ order_id: o.id }, ship, { req_id: of.reqId }),
+      dup: { ok: "dup_ok", hoi: er => t("ship.dupAsk", { time: dupTime(er), what }), khong: ["ship.dupNo", { what }] },
       notices: { any: notice }, view: shipView(ship).concat(ship.note ? [["pend.v.note", ship.note]] : []) });
     await step(w, t("step.ship"), () => pendSend(snap));
     return notice;
@@ -3777,10 +3781,9 @@
     // Mã lần ghi và nghi trùng (27/12/2026, B12): giống hệt một dòng vừa ghi trong 30 phút thì máy chủ báo, app hỏi lại trước khi cộng kho; "Vẫn ghi" thì ghi.
     const what = t("rg.v.what", { qty: nf.format(L.qty3(q)), unit: unitText(ln.unit), name: productOf(ln.sku).name, cond: t("rg.cond." + of.cond) }), note = (of.rgNote || "").trim() || null;
     const notice = t("rg.saved." + (of.cond === "resell" ? "resell" : of.payer), { no: o.no });
-    const at = er => { try { return clockText(JSON.parse(er.details).at); } catch (_) { return t("common.na"); } };
     await pendSend(oformSnap(o, { kind: "insert", table: "returned_goods", sel: "id", body: { order_id: o.id, order_line_id: ln.lineId, adjustment_id: sc.adjustmentId, reversal_id: sc.reversalId,
       qty: L.qty3(q), condition: of.cond, payer: of.cond === "discard" ? of.payer : null, note, req_id: of.reqId },
-      dup: { ok: "dup_ok", hoi: er => t("rg.dupAsk", { time: at(er), what }), khong: ["rg.dupNo", { what }] },
+      dup: { ok: "dup_ok", hoi: er => t("rg.dupAsk", { time: dupTime(er), what }), khong: ["rg.dupNo", { what }] },
       notices: { any: notice }, view: [["pend.v.kind", what]].concat(note ? [["pend.v.note", note]] : []) }));
     return notice;
   }

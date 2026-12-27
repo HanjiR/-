@@ -322,6 +322,17 @@ ok "SX.05 Máy khác đang đưa về và giao lại y hệt (chưa chốt), má
 don_moi; song_song $O "$(tra2)" $O "$VE_GIAO" 2
 ok "SX.06 Trả trước, đưa về sau: lần trả được ghi đúng một lần, không khóa chết" "$([ "$(q "select count(*) from public.order_adjustments where order_line_id = '$LF'")" = 1 ] && ! grep -qi deadlock /tmp/dt1.out /tmp/dt2.out && echo t || echo f)" "$(con) $(hk)"
 
+# Cước gửi/hoàn ghi trùng từ hai máy cùng lúc (20261228470000, 27/12/2026): hai lần ghi riêng, và một lần ghi kèm trả hàng.
+cuoc() { echo "insert into public.return_shippings (order_id, payer_case, amount, method, req_id) values ('$OF', 'shop_billed', 30000, 'cash', '40000000-0000-0000-0000-0000000000$1');"; }
+phi() { q "select coalesce(sum(goods_due), 0) from public.receivable_balances where order_id = '$OF' and source_kind = 'fee'"; }
+TRA_CUOC="select public.hh86_ghi_tra_hang('$YC', '$LF', 2, 'Trả (giả)', 'other', 'approved', '{\"payer_case\": \"shop_billed\", \"amount\": 30000, \"method\": \"cash\"}');"
+don_moi; song_song $O "$(cuoc b1)" $O "$(cuoc b2)" 2
+ok "SX.07 Hai máy cùng ghi cước 30.000: máy sau được hỏi lại, khách nợ phí 30.000" "$(grep -q HH86_NGHI_TRUNG /tmp/dt2.out && [ "$(phi)" = 30000 ] && echo t || echo f)" "$(phi) $(hk)"
+don_moi; song_song $O "$TRA_CUOC" $O "$(cuoc b2)" 2
+ok "SX.08 Máy khác đang trả hàng kèm cước 30.000 (chưa chốt): máy này chờ rồi được hỏi lại" "$(grep -q HH86_NGHI_TRUNG /tmp/dt2.out && [ "$(phi)" = 30000 ] && echo t || echo f)" "$(phi) $(hk)"
+don_moi; song_song $O "$(cuoc b1)" $O "$TRA_CUOC" 2
+ok "SX.09 Ghi cước trước, trả hàng kèm cước sau: đường ghi kèm giữ như trước, không khóa chết" "$([ "$(phi)" = 60000 ] && [ "$(con)" = 3.000 ] && ! grep -qi deadlock /tmp/dt1.out /tmp/dt2.out && echo t || echo f)" "$(phi) $(con) $(hk)"
+
 echo "Thao tác đồng thời: $pass đạt, $fail không đạt"
 sudo -u postgres dropdb --if-exists $DB 2>/dev/null
 [ $fail -eq 0 ]

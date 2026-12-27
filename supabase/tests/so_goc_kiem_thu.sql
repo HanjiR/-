@@ -147,7 +147,7 @@ select t.vai(null); select t.don(40); update public.orders set status = 'cancell
 create function t.cuoc(op integer, tien bigint, gc text default null) returns text language sql immutable as $$ select format('insert into public.return_shippings (order_id, payer_case, amount, method, note, req_id) values (%L, ''shop_billed'', %s, ''cash'', %L, %L)', t.d(40), tien, gc, t.op(op)) $$;
 select t.runs('801 Ghi cước', t.cuoc(80, 30000)); select t.chan('802 Gửi lại sau 504: đã ghi rồi', 'HH86_REQ_ID_DONE', t.cuoc(80, 30000, ' ')); select t.chan('803 Cùng mã, khác số tiền', 'HH86_REQ_ID_CONFLICT', t.cuoc(80, 31000));
 select t.ok('804 Một dòng cước, một khoản nợ phí 30.000', (select count(*) = 1 from public.return_shippings where order_id = t.d(40)) and (select count(*) = 1 and sum(total_amount) = 30000 from public.receivables where order_id = t.d(40) and source_kind = 'fee'));
-select t.runs('805 Lần ghi khác (mã khác) thì vẫn ghi', t.cuoc(81, 30000));
+select t.runs('805 Lần ghi khác (mã khác, số tiền khác) thì vẫn ghi; giống hệt thì bị hỏi, xem cuoc_nghi_trung_kiem_thu.sql', t.cuoc(81, 31000));
 select t.chan('806 Mã lần ghi không sửa được', 'HH86_SHIPPING_LOCKED', $$update public.return_shippings set req_id = null where req_id = t.op(80)$$);
 
 -- 9. Hàng hoàn về ghi trùng (B12) ------------------------------------------------------------------------------------------------------------------------

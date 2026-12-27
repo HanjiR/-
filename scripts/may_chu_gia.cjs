@@ -78,7 +78,10 @@ module.exports = function mayChuGia(tables, opts) {
   const custOfPay = id => ((db.payments || []).find(p => p.id === id) || {}).customer_id;
   function dupOf(tbl, r, rows) {
     const since = Date.now() - 30 * 60e3, amt = Number(r.amount);
-    if (tbl === "return_shippings") return null;   // cước chỉ có mã lần ghi, không hỏi nghi trùng
+    if (tbl === "return_shippings") {   // 20261228470000; "Khách tự trả" không có số tiền thì không hỏi
+      const x = r.amount ? rows.filter(y => y.created_at && Date.parse(y.created_at) > since && !y.voided_at && y.order_id === r.order_id && y.payer_case === r.payer_case && Number(y.amount) === amt).pop() : null;
+      return x ? { at: x.created_at, amount: Number(x.amount), kind: "shipping" } : null;
+    }
     if (tbl === "returned_goods") {
       const x = rows.filter(y => y.created_at && Date.parse(y.created_at) > since && !y.voided_at && y.order_line_id === r.order_line_id && Number(y.qty) === Number(r.qty) && y.condition === r.condition).pop();
       return x ? { at: x.created_at, qty: Number(x.qty), kind: "returned" } : null;

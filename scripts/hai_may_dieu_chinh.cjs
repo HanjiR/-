@@ -161,6 +161,20 @@ module.exports = ({ ok, q, so, ghi, may2, cua, themSp, themNcc, themDon, ton, gi
         ok(hong ? "… lời báo: chưa duyệt, phải tải lại" : "… lời báo: chưa duyệt, máy khác vừa trả 1,8 kg lúc 08:41", /CHƯA duyệt/.test(c) && (hong ? /Tải lại/.test(c) && !/đã lấy số mới/.test(c) : /1,8 kg/.test(c) && /08:41/.test(c)), c);
         if (!hong) { await p.sach("Duyet khoa va doi"); await theTra(p, d).locator("[data-approve]").click(); await p.waitForSelector("#dup-ask"); await p.bam("#dup-ask [data-dup-yes]"); await p.yen(); ok("… xem số mới rồi duyệt: đúng một lần, nợ 125.400", await no(d) === 125400, await no(d)); } }
     },
+    // Cước gửi/hoàn giống hệt một dòng vừa ghi: máy chủ báo, app hỏi (chủ duyệt 27/12/2026).
+    CUOC: async p => {
+      const d = await lap([[5, 100000]]), dem = () => so(`select count(*) from public.return_shippings where order_id = '${d.id}'`), phi = () => so(`select coalesce(sum(goods_due), 0) from public.receivable_balances where order_id = '${d.id}' and source_kind = 'fee'`), laCuoc = x => x.ten === "return_shippings" && x.pt === "POST";
+      const nhap = async (n, ca = "shop_billed") => { await p.bam(`[data-oship="${d.id}"]`); await p.selectOption("#of-shipcase", ca); await p.fill("#of-shipamount", String(n)); await p.click('[data-oshipm="cash"]'); await p.bam("#oform-save"); }, cho = () => p.waitForSelector("#dup-ask", { timeout: 6000 }).then(() => true, () => false);
+      await traMay2(d, 0, 1, "08:30"); await p.ho(d); await ghi(`insert into public.return_shippings (order_id, payer_case, amount, method) values ('${d.id}', 'shop_billed', 30000, 'cash')`);
+      await nhap(30000); const co = await cho(), hoi = co ? await p.chu("#dup-ask") : ""; ok("Máy khác vừa ghi cước 30.000: hỏi lại, nêu giờ và số tiền, chưa ghi", /\d\d:\d\d/.test(hoi) && /30\.000/.test(hoi) && /khách chịu/.test(hoi) && /Có thể trùng/.test(hoi) && !/undefined|NaN/.test(hoi) && await dem() === 1 && await phi() === 30000, [hoi, await dem(), await phi()]);
+      if (!co) return; await p.sach("Hoi trung cuoc"); await p.bam("#dup-ask [data-dup-no]"); await p.yen(); const c = await p.chu("#oform-body"); ok("… Không ghi: báo rõ, còn một dòng, nợ phí 30.000", /không được ghi/.test(c) && await dem() === 1 && await phi() === 30000, [c, await dem()]);
+      if (!await p.$eval("#oform", e => e.hidden)) await p.bam("[data-oclose]"); const n0 = p.lan.length; await nhap(30000); await cho(); await p.bam("#dup-ask [data-dup-yes]"); await p.yen(); const g = p.lan.slice(n0).filter(laCuoc).map(x => x.than);
+      ok("… Vẫn ghi: thêm đúng một dòng, nợ phí 60.000, gửi cùng mã", await dem() === 2 && await phi() === 60000 && g.length === 2 && g[0].req_id === g[1].req_id && !g[0].dup_ok && g[1].dup_ok === true, [await dem(), await phi(), g]);
+      await nhap(31000); await p.yen(); ok("Khác số tiền: ghi luôn, không hỏi", !await p.co("#dup-ask") && await dem() === 3, await dem());
+      // "Vẫn ghi" mà mất phản hồi (máy chủ đã ghi): gửi lại không thêm dòng.
+      await nhap(31000); await cho(); let m = true; p.sau = (t, pt) => m && t === "return_shippings" && pt === "POST" ? (m = false, { status: 504, json: { message: "hết giờ" } }) : null; await p.bam("#dup-ask [data-dup-yes]"); await p.yen(); if (await p.co("[data-pend-resend]")) { await p.bam("[data-pend-resend]"); await p.yen(); } p.sau = null;
+      ok("Vẫn ghi mà mất phản hồi, gửi lại: một dòng", !m && await dem() === 4, [m, await dem()]);
+    },
     // Tấm mở từ lần giao cũ, máy khác đưa đơn về rồi giao lại y hệt: kg, tiền, danh sách điều chỉnh không đổi gì (Codex soát 59e8932 lỗi 2, 27/12/2026).
     GIAOLAI: async p => {
       const veGiao = async d => { await ghi(`insert into public.delivery_reversals (order_id, kind, reason, status) values ('${d.id}', 'undo_delivery', 'Giả', 'approved')`);

@@ -2129,6 +2129,8 @@ window.HH86_MESSAGES = {
   "ship.open": "Ghi cước gửi/hoàn",
   "ship.save": "Ghi cước",
   "ship.saved": "Đã ghi cước cho đơn #{no}.",
+  "ship.dupAsk": "Lúc {time} đơn này đã ghi một dòng cước giống hệt: {what}. Có thể trùng. Vẫn ghi?",
+  "ship.dupNo": "Bạn đã chọn không ghi: {what}. Lần này không được ghi, nợ và chi phí không đổi.",
   "ship.savedWith.customer_paid": "Cước: khách tự trả nhà xe.",
   "ship.savedWith.shop_billed": "Cước {amount}: HH86 trả hộ, đã cộng vào công nợ khách.",
   "ship.savedWith.shop_absorbed": "Cước {amount}: HH86 chịu.",
