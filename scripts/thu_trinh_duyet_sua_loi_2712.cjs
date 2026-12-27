@@ -115,6 +115,13 @@ for (const [id, x] of Object.entries(TAM)) them(3, `Khóa ô ${id}`, async (w, h
   return pg;
 });
 
+them(3, "Khóa thẻ khách trùng lúc đang thêm khách", async (w, h) => {
+  const pg = await mo(w, h, { nut: async (ten, pt) => { if (ten !== "customers" || pt !== "POST") return null; await nghi(900); return loiSql("HH86_NOT_ALLOWED", "42501", 403); } }), k = pg.T.customers.find(c => c.id === "c1"), x = TAM["new-customer"];
+  await x.mo(pg); await pg.fill("#nc-name", k.name); await pg.fill("#nc-phone", "0988777666"); await pg.waitForSelector("#nc-warning [data-pick]"); await pg.click("#nc-save"); await nghi(100); if (await pg.isDisabled("#nc-save") === false) await pg.click("#nc-save"); await nghi(150);
+  await pg.locator("#nc-warning [data-pick]").first().click(); await nghi(100); ok(`${w}: đang thêm thì bấm thẻ khách trùng không đóng tấm`, await pg.isVisible("#new-customer")); if (!await pg.isVisible("#new-customer")) return pg;
+  await pg.waitForSelector("#nc-error:not([hidden])"); await pg.locator("#nc-warning [data-pick]").first().click(); await nghi(200); ok(`${w}: lỗi xong thì chọn được khách trùng`, !await pg.isVisible("#new-customer")); return pg;
+});
+
 // ---------- 4. Máy chủ ghi xong mà trả 504, bấm lại không thành hai dòng ----------
 // Như máy chủ thật: ba bảng này có khóa chính id, cho gửi id khi thêm; trùng id thì 23505. them504: đã ghi rồi mới trả 504.
 const LAN = {

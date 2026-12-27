@@ -826,6 +826,7 @@
     const c = findCustomer(id);
     $("cinfo").dataset.id = id; $("cinfo").dataset.no = String(++boxSeq);
     $("cinfo-name").textContent = c.name;
+    boxLock("cinfo", false);
     INFO.forEach(([col, el, k]) => { $(el).value = c[k] || ""; infoState.base[col] = c[k] || ""; infoState.shown[col] = $(el).value; });
     infoHint();
     $("cinfo-error").hidden = true; $("cinfo-save").disabled = false; infoName();
@@ -845,9 +846,9 @@
     if (!oneLine($("cinfo-ten").value)) { infoName(); $("cinfo-ten").focus(); return; }
     if (!chg.length) { $("cinfo").hidden = true; return; }
     const row = Object.fromEntries(chg.map(([col, el]) => [col, (col === "other_contact" ? fbFix($(el).value) : col === "name" ? oneLine($(el).value) : $(el).value.trim()) || null]));
-    const unlock = msg => { $("cinfo-error").textContent = msg; $("cinfo-error").hidden = false; $("cinfo-save").disabled = false; $("cinfo-save").textContent = infoSaveText(); };
+    const unlock = msg => { boxLock("cinfo", false); $("cinfo-error").textContent = msg; $("cinfo-error").hidden = false; $("cinfo-save").disabled = false; $("cinfo-save").textContent = infoSaveText(); };
     if (row.name && infoDupAsk(id, row.name)) return;
-    $("cinfo-error").hidden = true; $("cinfo-save").disabled = true; $("cinfo-save").textContent = t("contact.saving");
+    $("cinfo-error").hidden = true; $("cinfo-save").disabled = true; $("cinfo-save").textContent = t("contact.saving"); boxLock("cinfo", true);
     const w = sent("tt:" + id, t("late.what.info"));
     const done = saved => {
       const c = findCustomer(id), newest = infoNewest(id, w), renamed = !!c && newest && (!!row.name || c.name !== saved.name);
@@ -2050,11 +2051,19 @@
   }
   // Ô hẹn / ghi phản hồi: mỗi lần mở có số riêng. Phản hồi về sau khi ô đã đóng (hoặc đã mở lại cho khách khác) thì không đụng ô đang mở.
   let boxSeq = 0;
+  // Đang gửi thì khóa mọi ô nhập, nút chọn của tấm, chừa nút Hủy (27/12/2026): chữ gõ thêm lúc đó không nằm trong lần gửi, để gõ được là mất. Nút Lưu do từng tấm tự
+  // khóa. Mở lại thì chỉ mở những ô chính chỗ này đã khóa; ô vốn đã khóa (câu trả lời khi chưa chọn loại) giữ nguyên. Mỗi lần mở tấm phải gọi boxLock(tấm, false).
+  function boxLock(dlg, on) {
+    document.querySelectorAll(`#${dlg} :is(input, select, textarea, button)`).forEach(e => {
+      if (on ? e.disabled || /-(save|cancel)$/.test(e.id) : !e.hasAttribute("data-box-lock")) return;
+      e.disabled = on; e.toggleAttribute("data-box-lock", on);
+    });
+  }
   const boxStill = (dlg, no) => !$(dlg).hidden && $(dlg).dataset.no === no;
   // Hẹn ngày gọi lại.
   function openSchedule(id, group) {
     const c = findCustomer(id);
-    $("csched").dataset.no = String(++boxSeq);
+    $("csched").dataset.no = String(++boxSeq); boxLock("csched", false);
     $("csched").dataset.id = id; $("csched").dataset.g = group;
     $("csched-name").textContent = c.name; $("csched-group").textContent = t("group." + group);
     $("csched-date").value = L.addDays(D.today, 1); $("csched-date").min = D.today;
@@ -2067,7 +2076,7 @@
     const id = $("csched").dataset.id, g = $("csched").dataset.g, date = $("csched-date").value;
     const err = !date ? t("contact.needDate") : date < D.today ? t("contact.pastDate") : tooLong([["csched-next", "contact.next", 500]]);
     if (err) { $("csched-error").textContent = err; $("csched-error").hidden = false; return; }
-    $("csched-save").disabled = true; $("csched-save").textContent = t("contact.saving");
+    $("csched-save").disabled = true; $("csched-save").textContent = t("contact.saving"); boxLock("csched", true);
     const no = $("csched").dataset.no, w = Object.assign(sent("lh:" + newReqId(), ""), { from: state.screen });
     try {
       await addContact({ customer_id: id, task_group: g, action: "scheduled", call_back_on: date, next_step: $("csched-next").value.trim() || null });
@@ -2077,7 +2086,7 @@
       if (er instanceof StaleSession) return;
       await contactFailed(id, er, w, msg => {
         if (!boxStill("csched", no)) return false;
-        $("csched-error").textContent = msg; $("csched-error").hidden = false;
+        boxLock("csched", false); $("csched-error").textContent = msg; $("csched-error").hidden = false;
         return true;
       });
       if (boxStill("csched", no)) { $("csched-save").disabled = false; $("csched-save").textContent = t("contact.save"); }
@@ -2110,7 +2119,7 @@
     const c = findCustomer(id), kinds = ask ? talkKinds(c) : [];
     if (kinds.length === 1) group = kinds[0][0];
     $("cresp").dataset.id = id;
-    $("cresp").dataset.no = String(++boxSeq);
+    $("cresp").dataset.no = String(++boxSeq); boxLock("cresp", false);
     $("cresp-name").textContent = c.name;
     const groups = GROUPS.filter(canWriteGroup);
     $("cresp-kind-row").hidden = !ask; $("cresp-group-row").hidden = !!ask;
@@ -2135,7 +2144,7 @@
       : !code && !said && !outcome ? t("contact.needSomething")
       : tooLong([["cresp-said", "contact.said", 1000], ["cresp-next", "contact.next", 500]].concat(outcome === "lost" ? [["cresp-lost", "contact.lostReason", 500]] : []));
     if (err) { $("cresp-error").textContent = err; $("cresp-error").hidden = false; return; }
-    $("cresp-save").disabled = true; $("cresp-save").textContent = t("contact.saving");
+    $("cresp-save").disabled = true; $("cresp-save").textContent = t("contact.saving"); boxLock("cresp", true);
     const no = $("cresp").dataset.no, w = Object.assign(sent("lh:" + newReqId(), ""), { from: state.screen });
     try {
       await addContact({ customer_id: id, task_group: g, action: "response", channel: respState.channel, response_code: code,
@@ -2149,7 +2158,7 @@
       if (er instanceof StaleSession) return;
       await contactFailed(id, er, w, msg => {
         if (!boxStill("cresp", no)) return false;
-        $("cresp-error").textContent = msg; $("cresp-error").hidden = false;
+        boxLock("cresp", false); $("cresp-error").textContent = msg; $("cresp-error").hidden = false;
         return true;
       });
       if (boxStill("cresp", no)) { $("cresp-save").disabled = false; $("cresp-save").textContent = t("contact.save"); }
@@ -5963,7 +5972,7 @@
     $("picker").dataset.no = String(++boxSeq);
     $("picker-main").hidden = true;
     $("new-customer").hidden = false;
-    $("nc-save").disabled = false;
+    boxLock("new-customer", false); $("nc-save").disabled = false;
     ncState.confirmed = false;
     updateNewCustomerWarning();
     $("nc-name").focus();
@@ -5991,7 +6000,7 @@
       return;
     }
     $("nc-save").disabled = true;
-    $("nc-save").textContent = t("newCustomer.saving");
+    $("nc-save").textContent = t("newCustomer.saving"); boxLock("new-customer", true);
     // Đã đóng ô (hoặc sang đơn khác) trong lúc chờ thì không chọn khách này cho đơn đang nhập, chỉ báo.
     const live = state.order, no = $("picker").dataset.no, still = () => state.order === live && boxStill("picker", no) && !$("new-customer").hidden;
     try {
@@ -6012,7 +6021,7 @@
       if (er instanceof StaleSession) return;
       const msg = failText("newCustomer.failed", er);
       if (!still()) tellLate(null, msg, name);
-      if (boxStill("picker", no)) { $("nc-error").textContent = msg; $("nc-error").hidden = false; }
+      if (boxStill("picker", no)) { boxLock("new-customer", false); $("nc-error").textContent = msg; $("nc-error").hidden = false; }
       if (unsure(er)) { await softReload(er); if (!D) return; }
       if (!boxStill("picker", no)) return;
       $("nc-save").disabled = false;
@@ -7840,6 +7849,7 @@
     $("picker").addEventListener("click", e => {
       if (e.target === $("picker")) $("picker").hidden = true;
       const li = e.target.closest("[data-pick]");
+      if (li && $("nc-save").disabled && li.closest("#nc-warning")) return;   // đang thêm khách mới: khóa như các ô khác, muốn chọn khách cũ thì bấm Hủy
       if (li) selectCustomerForOrder(li.dataset.pick);
     });
     $("picker-search").addEventListener("input", e => renderPicker(e.target.value));
