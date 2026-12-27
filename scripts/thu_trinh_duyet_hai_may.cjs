@@ -72,7 +72,9 @@ const ton = sku => so(`select coalesce(sum(qty), 0) from public.stock_moves wher
     p.ho = async d => { await p.moLai(); await p.click('.tab[data-screen="customers"]'); await p.fill("#customer-search", d.ten).catch(() => null); await p.click(`#customer-list [data-id="${d.kh}"]`); await p.waitForSelector("#sheet-body"); };
     p.bam = async s => { await p.locator(s).first().click(); };
     // Lưu tấm đơn. Nút khóa thì thôi (đúng ý mã mới), trả false.
-    p.luu = async (s = "#oform-save") => { if (await p.khoa(s)) return false; if (await p.co("[data-gt-review]")) await p.waitForTimeout(900); await p.bam(s); await p.yen(); return true; };   // xem lại giao thẳng: app bỏ cú bấm quá nhanh
+    p.luu = async (s = "#oform-save") => { if (await p.khoa(s)) return false; if (await p.co("[data-gt-review]")) await p.waitForTimeout(900); await p.bam(s); await p.yen(); await p.luuHet(s); return true; };   // xem lại giao thẳng: app bỏ cú bấm quá nhanh
+    // Máy chậm: giữa lần kiểm cuối và lệnh ghi, hay lúc tải số mới, có quãng không gọi mạng nên yen() tưởng đã xong. Chờ nút Lưu hết "Đang lưu…" và ô hết chờ tải.
+    p.luuHet = async s => { await p.waitForFunction(x => { const b = document.querySelector(x), f = document.getElementById("oform"); return document.getElementById("dup-ask") || !b || (f && f.hidden) || !/Đang (lưu|tải)/.test(b.textContent); }, s, { timeout: 20000 }).catch(() => null); await p.yen(); };
     p.daXem = async () => { for (const s of ["[data-goc-seen]", "[data-kh-seen]", "[data-nc-seen]", "[data-bseen]"]) if (await p.co(s)) { await p.bam(s); return true; } return false; };
     p.sach = async ten => { if (process.env.ANH) await p.screenshot({ path: `${process.env.ANH}/${nay.replace(/\W+/g, "_")}${ten.replace(/\s/g, "_")}.png` }); ok(`${ten}: không lỗi trang, không chữ lỗi, không tràn ngang`, !p.loi.length && !XAU.test(await p.chu("#oform-body, #kho-body, #ncc-body, #sheet-body")) && !await p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), [p.loi, (await p.chu("#oform-body, #kho-body, #ncc-body")).match(XAU)]); };
     return p;
