@@ -2972,3 +2972,4 @@ Không đụng migration, máy chủ, `logic.js`. Từng lỗi được làm l�
 
 - **Giới hạn:** app tải lại trang thì quên mã, khi đó phải xem hồ sơ trước khi ghi lại, như trước. Trong 30 phút sau một lần chưa rõ, ghi một việc khác nội dung cho đúng khách đó sẽ gặp câu báo "lần trước đã ghi" một lần.
 - **Một phép thử cũ đổi theo mục 2** (`thu_trinh_duyet_kho.cjs`, "Người khác vừa bấm Đã giao"): trước chờ câu lỗi trong tấm, nay chờ tấm đóng và lời báo ở hồ sơ.
+- **Kết quả thử:** bài mới 330 đạt, 0 trượt. Mọi bộ trình duyệt và logic có sẵn đều đạt ở 390 và 1440, gồm ba bộ chạy hàm SQL thật trên PostgreSQL tạm: Kho 259, Nhà cung cấp 509, Hai máy 476. Chưa thử trên máy thật.
