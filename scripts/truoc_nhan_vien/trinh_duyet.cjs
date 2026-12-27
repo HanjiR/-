@@ -8,7 +8,8 @@ const PORT = Number(process.env.CONG) || 8893, kq = {}; let muc = "", browser;
 const ok = (ten, c, that) => { const x = kq[muc] = kq[muc] || { dat: 0, hong: 0 }; c ? x.dat++ : x.hong++; console.log(`${c ? "đạt      " : "KHÔNG ĐẠT"} ${muc}: ${ten}${that === undefined ? "" : "  [thật: " + String(that).replace(/\s+/g, " ").slice(0, 300) + "]"}`); };
 const ngu = ms => new Promise(r => setTimeout(r, ms)), b64 = o => Buffer.from(JSON.stringify(o)).toString("base64url");
 let soPhien = 0;
-const phienMoi = uid => { const n = Math.floor(Date.now() / 1000) + 864000, s = "phien-" + (++soPhien);
+const chuPhien = new Map();   // mã làm mới -> { uid, s }: làm mới thì giữ nguyên người và session_id như Supabase
+const phienMoi = (uid, cu) => { const n = Math.floor(Date.now() / 1000) + 864000, s = cu || "phien-" + (++soPhien); chuPhien.set("lam-moi-" + s, { uid, s });
   return { access_token: `x.${b64({ sub: uid, session_id: s, exp: n })}.x`, token_type: "bearer", expires_in: 864000, expires_at: n, refresh_token: "lam-moi-" + s, user: { id: uid, aud: "authenticated", role: "authenticated", email: "nguoi@vidu.test" } }; };
 const nguoiCua = rq => { try { return JSON.parse(Buffer.from(rq.headers().authorization.split(".")[1], "base64url")).sub; } catch (_) { return null; } };
 // Một trình duyệt. x.xen(ten, than, uid): trả lời thay; x.cham: số mili giây máy chủ chậm khi đăng xuất; x.vao: tài khoản sẽ vào ở lần đăng nhập kế tiếp.
@@ -17,7 +18,9 @@ async function trinhDuyet() {
   await ctx.route("https://mock.supabase.co/**", async rt => {
     const rq = rt.request(), u = new URL(rq.url()), uid = nguoiCua(rq), H = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
     if (rq.method() === "OPTIONS") return rt.fulfill({ status: 200, headers: H });
-    if (u.pathname.endsWith("/token")) { const v = u.searchParams.get("grant_type") === "password" ? x.vao : uid || x.vao; return rt.fulfill({ json: phienMoi(v), headers: H }); }
+    if (x.matMang) return rt.abort();
+    if (u.pathname.endsWith("/token") && x.lamMoi) return x.lamMoi === "hong" ? rt.fulfill({ status: 500, json: { msg: "bận" }, headers: H }) : rt.fulfill({ status: 400, json: { code: 400, error_code: "refresh_token_not_found", msg: "Invalid Refresh Token: Refresh Token Not Found" }, headers: H });
+    if (u.pathname.endsWith("/token")) { if (u.searchParams.get("grant_type") === "password") return rt.fulfill({ json: phienMoi(x.vao), headers: H }); const c = chuPhien.get(rq.postDataJSON().refresh_token); return rt.fulfill({ json: phienMoi(c.uid, c.s), headers: H }); }
     if (u.pathname.endsWith("/user")) return rt.fulfill({ json: { id: uid, aud: "authenticated", role: "authenticated", email: "nguoi@vidu.test" }, headers: H });
     if (u.pathname.endsWith("/logout")) { x.logout++; if (x.cham) await ngu(x.cham); return rt.fulfill({ status: 204, body: "", headers: H }).catch(() => null); }
     if (u.pathname.startsWith("/auth/")) return rt.fulfill({ json: {}, headers: H });
@@ -68,6 +71,23 @@ const CA = {
     await t.close(); await khoa(true); t = await mo(); await hoSo(t, "Khách giả của B", KH.B); await khoa(false);
     const n0 = x.ghi.length; await t.locator("[data-bok]").first().click(); await ngu(2500);   // một lần ghi, máy chủ từ chối vì tài khoản đã khóa
     ok("ghi hỏng vì mất quyền: về màn đăng nhập ngay", x.ghi.length > n0 && await t.locator("#screen-login").isVisible(), await t.locator("#screen-login").isVisible() ? "đã về đăng nhập" : "vẫn ở hồ sơ khách"); await khoa(true); await x.ctx.close();
+    // Ô đang gõ dở: chỉ về đăng nhập khi máy chủ nói rõ là mất quyền hoặc hết phiên; mọi lúc khác phải còn nguyên chữ.
+    const y = await trinhDuyet(); let loi = null, hoiHoSo = 0; y.xen = (ten, pt) => { if (ten === "profiles" && pt === "GET") hoiHoSo++; return loi && loi(ten, pt); };
+    const moGo = async uid => { const t = await y.tab(uid); await t.clock.install(); await t.reload(); await vaoApp(t); await hoSo(t, "Khách giả của B", KH.B); await t.fill("#search", "Chữ đang gõ dở"); hoiHoSo = 0; return t; };
+    const con = async t => await t.locator("#screen-login").isHidden() && await t.inputValue("#search").catch(() => "") === "Chữ đang gõ dở";
+    t = await moGo(VAI.bhB); await t.clock.fastForward("04:30"); await ngu(300); const n1 = hoiHoSo; await t.clock.fastForward("01:00"); await ngu(600); ok("tab để yên: chưa tới 5 phút thì chưa hỏi, tới 5 phút thì hỏi đúng một lần, chữ đang gõ còn", n1 === 0 && hoiHoSo === 1 && await con(t), `${n1}, rồi ${hoiHoSo} lần`);
+    y.matMang = true; for (let i = 0; i < 6; i++) { await t.clock.fastForward("05:00"); await ngu(150); } await t.evaluate(() => window.dispatchEvent(new Event("focus"))); await ngu(500); ok("mất mạng 30 phút: không đăng xuất, chữ đang gõ còn", await con(t));
+    await khoa(false); y.matMang = false; await t.clock.fastForward("05:00"); for (let i = 0; i < 12 && !await t.locator("#screen-login").isVisible(); i++) { await ngu(300); await t.clock.fastForward("00:10").catch(() => null); } ok("có mạng lại, tài khoản đã bị khóa trong lúc mất mạng: lần kiểm kế về màn đăng nhập", await t.locator("#screen-login").isVisible()); await khoa(true); await t.close();
+    const jwt = () => ({ status: 401, json: { code: "PGRST301", message: "JWT expired", details: null, hint: null } });
+    t = await moGo(VAI.bhB); loi = jwt; y.lamMoi = "hong"; await t.clock.fastForward("05:00"); await ngu(1500); ok("mã đăng nhập hết hạn mà máy chủ đăng nhập đang hỏng (500): chưa đăng xuất, chữ còn", await con(t));
+    for (let i = 0; i < 8; i++) { await t.clock.fastForward("00:10"); await ngu(120); }   // cho thư viện thử lại xong hẳn lượt trước
+    { let treo = true; const n0 = hoiHoSo; loi = async ten => { if (ten === "profiles") while (treo) await ngu(20); return null; }; await t.clock.fastForward("05:00"); await ngu(200); const n1 = hoiHoSo; await t.clock.fastForward("05:00"); await ngu(300); await t.clock.fastForward("05:00"); await ngu(300);
+      ok("một lượt kiểm bị treo: không chặn các lượt sau, chữ còn", n1 > n0 && hoiHoSo > n1 && await con(t), `${n1 - n0}, rồi thêm ${hoiHoSo - n1}`); treo = false; await ngu(300); }
+    y.lamMoi = null; let lan = 0; loi = ten => ten === "profiles" && ++lan === 1 ? jwt() : null; await t.clock.fastForward("05:00"); await ngu(1500); ok("mã đăng nhập hết hạn, làm mới được: dùng tiếp, chữ còn", lan === 2 && await con(t), `hỏi hồ sơ ${lan} lần`);
+    loi = jwt; y.lamMoi = "het"; await t.clock.fastForward("05:00"); await ngu(2500); ok("hết phiên hẳn: về màn đăng nhập", await t.locator("#screen-login").isVisible(), await chu(t, "#login-error, #login-msg").catch(() => "")); loi = null; y.lamMoi = null; await t.close();
+    // Lỗi quyền thường (việc không được làm, tài khoản vẫn tốt): kiểm một lần rồi thôi, không đăng xuất.
+    t = await y.tab(VAI.bhB); await vaoApp(t); await hoSo(t, "Khách giả của B", KH.B); hoiHoSo = 0; loi = (ten, pt) => pt !== "GET" ? { status: 403, json: { code: "42501", message: "permission denied", details: null, hint: null } } : null;
+    await t.locator("[data-bok]").first().click(); await ngu(2000); ok("lỗi quyền mà tài khoản vẫn tốt: kiểm hồ sơ rồi ở lại app", hoiHoSo >= 1 && await t.locator("#screen-login").isHidden() && await t.locator("#sheet").isVisible(), `kiểm ${hoiHoSo} lần`); await y.ctx.close();
   },
   async A4() {
     const x = await trinhDuyet(), hoi = []; x.xen = (ten) => { hoi.push(ten); return null; }; const p = await x.tab(VAI.mkt), vao = await vaoApp(p); await chup(p, "A4_marketing");

@@ -72,6 +72,7 @@
       if (er.httpStatus === undefined) { try { er.httpStatus = status; } catch (_) { /* bỏ qua */ } }
       // Mã 2xx mà vẫn có lỗi: máy chủ đã làm xong nhưng app không đọc được phản hồi (JSON hỏng).
       if (status >= 200 && status < 300) { try { er.hh86Unreadable = true; } catch (_) { /* bỏ qua */ } }
+      noteAccess(er);
       throw er;
     }
     return data;
@@ -111,8 +112,10 @@
     const cols = need || selectedCols(promise), table = tableOf(promise);
     let data;
     try { data = await must(promise); } finally { wrote++; setTimeout(figsFresh, 0); }
-    if (data === null || data === undefined || (Array.isArray(data) && !data.length))
+    if (data === null || data === undefined || (Array.isArray(data) && !data.length)) {
+      noteAccess(null);
       throw Object.assign(new Error("HH86_NO_RESULT"), { hh86Unreadable: true });
+    }
     const miss = L.missingFields(data, cols, table, wantsOne(promise, table));
     if (miss.length) throw Object.assign(new Error("HH86_NO_RESULT"), { hh86Unreadable: true, hh86Missing: miss });
     return data;
@@ -439,18 +442,47 @@
   // và trạng thái tài khoản từ máy chủ. Khác lúc vào app (vai trò đổi, hoặc tài khoản bị khóa / không còn): đăng xuất trên máy này,
   // bỏ toàn bộ dữ liệu trong bộ nhớ và nội dung trên trang, rồi TẢI LẠI TRANG về màn đăng nhập. Không dọn từng phần: không còn
   // đường nào giữ lại số liệu, thông báo, ô đang nhập hay lần đối chiếu của phiên cũ. Mất mạng thì bỏ qua, lần sau kiểm lại.
-  let roleCheck = null;
-  function recheckRole() {
-    if (!entered || !me || roleCheck) return;
+  // A2 (chủ chọn 27/12/2026): tab để yên thì 5 phút kiểm lại một lần; lỗi quyền hoặc hết phiên thì kiểm ngay (noteAccess).
+  const RECHECK_MS = 5 * 60000;
+  let roleCheck = null, roleAgain = false;
+  // Máy chủ nói mã đăng nhập không dùng được (hết hạn, bị thu hồi), khác với "đăng nhập đúng nhưng không có quyền".
+  const sessionErr = (er, status) => !!er && ((status || er.httpStatus) === 401 || /^PGRST30[123]$/.test(String(er.code || "")) || /\bJWT\b/.test(String(er.message || "")));
+  // Lỗi có thể do tài khoản vừa bị khóa, đổi vai hoặc hết phiên. PGRST116: hỏi đúng một dòng mà không thấy dòng nào. er null: ghi mà không dòng nào đổi.
+  // Chỉ là dấu để đi kiểm; có đăng xuất hay không do recheckRole đọc hồ sơ rồi mới quyết, nên lỗi quyền thường (việc không được làm) không ảnh hưởng.
+  function noteAccess(er, status) {
+    if (!entered || (er && !(sessionErr(er, status) || (status || er.httpStatus) === 403 || /^(42501|PGRST116)$/.test(String(er.code || ""))
+      || /HH86_NOT_ALLOWED|permission denied|row-level security/i.test(String(er.message || ""))))) return;
+    const ep = epoch;
+    setTimeout(() => { if (ep === epoch) recheckRole(true); }, 0);
+  }
+  // Đọc hồ sơ của mình. Hết phiên thì xin làm mới phiên một lần rồi đọc lại. Trả { prof }, { gone: true } (phiên hết hẳn), hoặc null (chưa biết:
+  // mất mạng, máy chủ bận). Không đi qua must: lỗi ở đây không được gọi kiểm thêm lần nữa.
+  async function readMe(id) {
+    const ask = async () => { const x = await sb.from("profiles").select("id, full_name, role, is_active").eq("id", id).maybeSingle(); return x && typeof x === "object" ? x : { error: {} }; };
+    const x = await ask();
+    if (!x.error) return { prof: x.data };
+    if (!sessionErr(x.error, x.status)) return null;
+    const { error } = await sb.auth.refreshSession();
+    // Chỉ coi là hết phiên khi máy chủ đăng nhập trả lời rõ là từ chối. Mất mạng, quá nhiều lần hỏi (429), máy chủ hỏng (5xx): chưa biết.
+    if (error) return error.name === "AuthSessionMissingError" || [400, 401, 403].includes(error.status) ? { gone: true } : null;
+    const y = await ask();
+    return !y.error ? { prof: y.data } : sessionErr(y.error, y.status) ? { gone: true } : null;
+  }
+  // now: vừa có lỗi quyền. Đang có một lượt kiểm chạy dở thì lượt đó có thể đã đọc hồ sơ TRƯỚC khi tài khoản bị khóa: kiểm thêm một lượt sau đó.
+  function recheckRole(now) {
+    if (!entered || !me) return;
+    if (roleCheck) { if (now === true) roleAgain = true; return; }
     const ep = epoch, id = me.id, role = me.role;
-    roleCheck = (async () => {
-      let prof;
-      try { prof = await must(sb.from("profiles").select("id, full_name, role, is_active").eq("id", id).maybeSingle()); }
-      catch (_) { return; }
-      if (ep !== epoch || !entered || !me || me.id !== id) return;
-      if (!prof || !prof.is_active) return forceRelogin("login.noAccess");
-      if (prof.role !== role) return forceRelogin("role.changed");
-    })().finally(() => { roleCheck = null; });
+    const run = (async () => {
+      let x;
+      try { x = await readMe(id); } catch (_) { return; }
+      if (!x || ep !== epoch || !entered || !me || me.id !== id) return;
+      if (x.gone) return forceRelogin("error.session");
+      if (!x.prof || !x.prof.is_active) return forceRelogin("login.noAccess");
+      if (x.prof.role !== role) return forceRelogin("role.changed");
+    })();
+    // Một lượt treo quá 60 giây thì không chặn các lượt sau nữa; trả lời về muộn của nó vẫn được dùng.
+    roleCheck = withTimeout(run, 60000).catch(() => null).finally(() => { roleCheck = null; if (roleAgain) { roleAgain = false; recheckRole(); } });
   }
   // R04 (Codex soát ae40cd8..f9b676b, sửa 27/12/2026): nhớ mã phiên NGAY từ đầu và chỉ xóa đúng phiên đó. Trong lúc chờ máy chủ trả lời, tab khác
   // có thể đã đăng nhập phiên mới (tài khoản khác hoặc cùng tài khoản): phiên đó không phải của tab này.
@@ -490,9 +522,9 @@
   class Incomplete extends Error { constructor(what) { super("HH86_DATA_INCOMPLETE " + what); } }
   async function all(q, label) {
     const e = epoch;
-    const { data, error, count } = await q;
+    const { data, error, count, status } = await q;
     if (e !== epoch) throw new StaleSession("stale");
-    if (error) throw error;
+    if (error) { noteAccess(error, status); throw error; }
     if (typeof count !== "number") throw new Incomplete(label + " (không có số đếm)");
     const rows = data || [];
     if (rows.length !== count) throw new Incomplete(`${label} (${rows.length}/${count})`);
@@ -8139,6 +8171,7 @@
     window.addEventListener("focus", () => { recheckSession(); recheckRole(); });
     window.addEventListener("pageshow", () => { recheckSession(); recheckRole(); });
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { recheckSession(); recheckRole(); if (D && orderDay()) renderTotals(); } });
+    setInterval(() => { recheckSession(); recheckRole(); }, RECHECK_MS);
     // Hết phiên hoặc tab khác đăng nhập tài khoản khác: tải lại trang, không để dữ liệu của phiên cũ trên màn hình.
     sb.auth.onAuthStateChange((event, session) => {
       if (!entered) return;
