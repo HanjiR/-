@@ -157,23 +157,53 @@
         x.kich_ban ? `<div class="talk-said">${esc(x.kich_ban)}</div>` : ""}${x.ghi_chu ? `<div class="small talk-said">${t("care.note")}: ${esc(x.ghi_chu)}</div>` : ""}</li>`).join("")}</ul>${
         xs.length > n ? `<button type="button" class="link" data-ck-hist>${t("care.more", { n: xs.length - n })}</button>` : ""}` : "";
     }
-    const nick = { id: null, no: 0 };
+    // Tên gọi tắt, làm như tấm Sửa thông tin khách (27/12/2026): đang gửi thì khóa ô; đọc lại tên trên máy chủ trước khi ghi, nơi khác vừa sửa thì chưa ghi, báo tên cũ
+    // và tên mới; phản hồi của lần lưu cũ về sau lần mới thì không chép đè, đọc lại từ máy chủ. base: tên lúc mở ô; lost: tên đã gửi mà chưa rõ ghi được chưa.
+    const nick = { id: null, no: 0, base: "", lost: null, last: new Map() };
+    const nickLock = on => { $("cnick-input").disabled = $("cnick-save").disabled = on; $("cnick-save").textContent = t(on ? "contact.saving" : "contact.save"); };
+    const nickNewest = (id, w) => { const x = (nick.last.get(id) || 0) <= w.no; if (x) nick.last.set(id, w.no); return x; };
     function openNick(c) {
-      nick.id = c.id; nick.no++;
-      $("cnick-name").textContent = c.name; $("cnick-input").value = c.nick || ""; $("cnick-error").hidden = true; $("cnick-save").disabled = false; $("cnick").hidden = false; $("cnick-input").focus();
+      nick.id = c.id; nick.no++; nick.base = c.nick || ""; nick.lost = null;
+      $("cnick-name").textContent = c.name; $("cnick-input").value = c.nick || ""; $("cnick-error").hidden = true; nickLock(false); $("cnick").hidden = false; $("cnick-input").focus();
     }
     async function saveNick(e) {
       e.preventDefault();
-      const { id, no } = nick, v = $("cnick-input").value.replace(/\s+/g, " ").trim(), still = () => !$("cnick").hidden && nick.no === no;
-      $("cnick-error").hidden = true; $("cnick-save").disabled = true;
-      let msg = "";
+      if ($("cnick-save").disabled) return;   // lần lưu trước chưa có kết quả
+      const { id, no } = nick, name = nameOf(id), v = $("cnick-input").value.replace(/\s+/g, " ").trim(), still = () => !$("cnick").hidden && nick.no === no;
+      const unlock = msg => { nickLock(false); $("cnick-error").textContent = msg; $("cnick-error").hidden = false; };
+      const table = () => k.sb().from("customers"), need = ["id", "nickname?"], w = k.sent("nick:" + id, t("late.what.nick"));
+      const done = x => {
+        const c = cust(id), newest = nickNewest(id, w);
+        k.ended(w, "ok"); if (c && newest) c.nick = x.nickname || "";
+        if (still()) $("cnick").hidden = true;
+        draw(); if (!newest) k.reloadAll();
+      };
+      $("cnick-error").hidden = true; nickLock(true);
+      let cur;
       try {
-        const x = await mustW(k.sb().from("customers").update({ nickname: v || null }).eq("id", id).select("id, nickname").single(), ["id", "nickname?"]);
-        const c = cust(id); if (c) c.nick = x.nickname || "";
-      } catch (er) { if (er instanceof Stale) return; msg = failText("care.nickFailed", er); }
-      if (still()) { if (msg) { $("cnick-error").textContent = msg; $("cnick-error").hidden = false; $("cnick-save").disabled = false; } else $("cnick").hidden = true; }
-      else if (msg) k.tellLate(id, msg, nameOf(id), "nick:" + id);
-      draw();
+        cur = await must(table().select("id, nickname").eq("id", id).single());
+        if (!cur || cur.id !== id || (cur.nickname !== null && typeof cur.nickname !== "string")) throw new Error("HH86_NO_RESULT");
+      } catch (er) {   // mới chỉ đọc, chưa gửi lần ghi nào: chắc chắn chưa lưu
+        if (er instanceof Stale) return;
+        if (!still()) { k.unsent(w); return; }
+        k.ended(w, "failed"); unlock(t("cinfo.readFailed", { reason: reason(er) })); return;
+      }
+      if (!still()) { k.unsent(w); return; }   // đã bấm Hủy trong lúc còn đọc: chưa gửi gì, bỏ lần sửa này
+      const now = cur.nickname || "";
+      if (now === v) { k.readIn(); done(cur); return; }   // đã đúng tên đó rồi, kể cả khi lần trước chưa rõ mà thật ra đã lưu
+      if (now !== nick.base && now !== nick.lost) {
+        const show = x => x || t("cinfo.empty"), msg = t("care.nickMoved", { was: show(nick.base), now: show(now) }), c = cust(id);
+        nick.base = now; if (c) c.nick = now;
+        k.ended(w, "failed"); unlock(msg); draw(); return;
+      }
+      try { done(await mustW(table().update({ nickname: v || null }).eq("id", id).select("id, nickname").single(), need)); }
+      catch (er) {
+        if (er instanceof Stale) return;
+        const msg = failText("care.nickFailed", er), lost = unsure(er);
+        k.ended(w, k.writeStatusOf(er)); if (lost) nickNewest(id, w);
+        if (still()) { if (lost) nick.lost = v; unlock(msg); } else k.tellLate(id, msg, name, w);
+        draw(); if (lost) await k.softReload(er);
+      }
     }
 
     // Đổi màn: bỏ lời báo đã xem.
