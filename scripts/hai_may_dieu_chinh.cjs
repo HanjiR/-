@@ -11,8 +11,9 @@ module.exports = ({ ok, q, so, ghi, may2, cua, themSp, themNcc, themDon, ton, gi
   const doiNguon = async (d, i, kg, tu, den) => { await suaKg(d, i, -kg, tu); await suaKg(d, i, kg, den); };
   const quenGhi = (d, i, sku, gia, kg, nguon) => them(d, i, { kind: "entry_fix", sku, unit_price: gia, qty_change: kg, nguon });
   // Trả hàng từ máy khác lúc gio (giờ Việt Nam hôm nay). Giờ ghi đặt thẳng trong CSDL thử vì máy chủ tự ghi giờ thật.
-  const traMay2 = async (d, i, kg, gio, tt = "approved", ngay = today) => { await them(d, i, { kind: "return", qty_change: -kg, reason_code: "other", status: tt });
-    await q(`set session_replication_role = replica; update public.order_adjustments set created_at = '${ngay} ${gio}:00+07' where id = (select id from public.order_adjustments where order_line_id = '${d.l[i]}' and kind = 'return' order by ctid desc limit 1); set session_replication_role = origin`); };
+  // Dòng vừa thêm = dòng không có trước đó. Không dựa vào ctid: PostgreSQL dùng lại chỗ trống nên dòng mới có thể nằm trước dòng cũ (28/12/2026, DUYET3 báo trượt oan).
+  const traMay2 = async (d, i, kg, gio, tt = "approved", ngay = today) => { const maTra = `from public.order_adjustments where order_line_id = '${d.l[i]}' and kind = 'return'`, cu = await q(`select coalesce(string_agg(quote_literal(id::text), ','), quote_literal('')) ${maTra}`); await them(d, i, { kind: "return", qty_change: -kg, reason_code: "other", status: tt });
+    await q(`set session_replication_role = replica; update public.order_adjustments set created_at = '${ngay} ${gio}:00+07' where id = (select id ${maTra} and id::text not in (${cu})); set session_replication_role = origin`); };
   // dong: [[kg, giá, xưởng]]
   async function lap(dong, x7) {
     const a = await themSp(60, 70000), xs = { Bay: x7 || await themNcc(), Tam: await themNcc() }, d = await themDon(dong.map(([kg, gia]) => [a, kg, gia]));
@@ -144,7 +145,7 @@ module.exports = ({ ok, q, so, ghi, may2, cua, themSp, themNcc, themDon, ton, gi
       // Hai máy cùng duyệt một yêu cầu.
       d = await mot5(); await homNay(p); const m = await mo(w); try { await homNay(m); await bamDuyet(d); await bamDuyet(d, m); const n0 = dem(p) + dem(m); await vanGhi(); await vanGhi(m); c = await chuDuyet(m); ok("Hai máy cùng duyệt: ghi một lần, máy sau báo đã xử lý rồi", dem(p) + dem(m) === n0 + 1 && await no(d) === 209000 && /đã được xử lý/.test(c), [await no(d), c]); } finally { await m.close(); }
       // Mất phản hồi: máy chủ đã duyệt, app nhận 504.
-      d = await mot5(); await homNay(p); await bamDuyet(d); let mat = false; p.sau = (t, pt) => !mat && laDuyet({ ten: t, pt }) ? (mat = true, CONG_HONG) : null; const n1 = p.lan.filter(laDuyet).length; await vanGhi(); p.sau = null; ok("Duyệt mà mất phản hồi (504): đã duyệt đúng một lần, thẻ không còn để bấm lại", mat && await no(d) === 209000 && p.lan.filter(laDuyet).length === n1 + 1 && await theTra(p, d).count() === 0, [await no(d), await chuDuyet(p)]);
+      d = await mot5(); await homNay(p); await bamDuyet(d); let mat = false; p.sau = (t, pt) => !mat && laDuyet({ ten: t, pt }) ? (mat = true, CONG_HONG) : null; const n1 = p.lan.filter(laDuyet).length; await vanGhi(); p.sau = null; await theTra(p, d).waitFor({ state: "detached", timeout: 20000 }).catch(() => null); /* chờ app tải lại xong; thẻ còn mãi thì vẫn trượt */ ok("Duyệt mà mất phản hồi (504): đã duyệt đúng một lần, thẻ không còn để bấm lại", mat && await no(d) === 209000 && p.lan.filter(laDuyet).length === n1 + 1 && await theTra(p, d).count() === 0, [await no(d), await chuDuyet(p)]);
       // Đưa về rồi giao lại lúc hộp hỏi đang mở: xem máy chủ (so_da_xem_kiem_thu.sql mục 112). Không ai chen: bài DUYET.
     },
     // Đơn đã đổi (không duyệt) VÀ nút duyệt khóa tới khi tải lại xong, tải lại hỏng cũng mở (gộp hai đợt sửa 27/12/2026).

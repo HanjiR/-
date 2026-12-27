@@ -5,7 +5,7 @@
 // Mục T1..T6: Codex soát 3f8d9da..e80de0e (22/12/2026): lần làm trước về sau lần làm lại, tải lại hỏng, thanh báo khi đang cuộn.
 const { chromium } = require("playwright");
 const { taoMay, mo, ghiThu, today, ad } = require("./mock_bo_cuc.cjs");
-const PORT = Number(process.env.HH86_PORT) || 8798;
+const PORT = Number(process.env.HH86_PORT) || 8899;
 const MUC = (process.env.HH86_MUC || "1,2,3,4,5,6,S1,S2,S3,S4,S5,S6,S7,T1,T2,T3,T4,T5,T6,U1,U2,U3,X2,X3,X6").split(",");
 const kq = {};
 const ok = (ten, dung, them) => { const m = ten.slice(0, 2); kq[m] = kq[m] || [0, 0]; kq[m][dung ? 0 : 1]++;
