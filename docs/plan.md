@@ -3000,3 +3000,8 @@ Ba lỗi đã hết từ đợt trước trên nhánh này: nút Chuyển loại
 | 7. "Kỳ trước", "Kỳ sau" ở Đối chiếu tuần | Rớt dòng ở máy hẹp hoặc phông chữ rộng | Luôn một dòng, tên kỳ ở giữa tự xuống dòng. Áp cho cả Báo cáo và Chi phí tháng vì dùng chung thanh |
 
 - **Thấy thêm, chưa sửa:** thêm khách mới trùng tên hoặc số điện thoại, bấm Lưu lần đầu app chỉ cảnh báo, lần hai mới ghi. Bấm đúp thật nhanh thì lần hai coi như đã đồng ý, nên cảnh báo trôi qua. Vẫn chỉ ghi một lần. Đọc mã thấy, chưa làm lại.
+- **Phép thử cũ đổi theo mục 4** (`thu_trinh_duyet_phan_hoi_ve_muon.cjs`, S1 và T1): trước duyệt khoản thứ hai ngay lúc khoản đầu đang tải lại; nay phải thấy nút khóa, tải xong mới duyệt tiếp, lời báo vẫn đúng khách.
+- **Bộ Hai máy lúc đầu trượt lẻ hai chỗ khi chạy cả bộ:**
+  - Mục TRA (gặp 3 lần): app vẫn hiện lời báo đúng, chậm thêm chưa tới nửa giây, bài thử đọc quá sớm. Đã cho bài thử chờ lời báo.
+  - Mục Thường, đổi ngày giao (gặp 1 lần ở 1440): tấm đứng ở "Đang lưu…" hơn 8 giây. **Chưa rõ nguyên nhân.** Chạy lặp hơn 15 lần sau đó, cả trên app cũ, không gặp lại. Đợt này không đụng tới đường ghi đó.
+- **Kết quả thử:** bài của hai đợt 532 đạt, 0 trượt. Các bộ trình duyệt và logic có sẵn đạt ở 390 và 1440, sau khi đổi S1, T1 (hai bài này chạy lại riêng, 38 đạt). Trên hàm SQL thật: Kho 259, Nhà cung cấp 509, Hai máy 238 ở 390 và 238 ở 1440. Chưa thử trên máy thật.
