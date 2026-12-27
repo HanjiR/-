@@ -8055,13 +8055,15 @@
       if (e.target.dataset.qty !== undefined) {
         const l = o.lines[+e.target.dataset.qty];
         l.qty = qtyIn(l.sku, e.target.value);   // tính theo miếng thì không có số lẻ (làm tròn một lần)
+        e.target.value = e.target.defaultValue = l.qty;
+        e.target.closest("#order-lines > li").querySelector(".line-amount b").textContent = money(L.lineAmount(l.qty, l.price)); renderTotals();
       }
-      if (lineOf.has(e.target)) readLineMoney(e.target);
+      // Không vẽ lại dòng ở đây (28/12/2026): change báo đúng lúc người dùng chạm sang ô hoặc nút khác, vẽ lại thì chỗ vừa chạm mất, phải chạm lần hai.
+      if (lineOf.has(e.target) && readLineMoney(e.target)) showLineMoney(e.target);
       if (e.target.dataset.cnote !== undefined) {
         const l = o.lines[+e.target.dataset.cnote]; l.costNote = e.target.value;
-        l.noteTouched = l.costNote.trim() !== (L.costFor(D, findCustomer(o.customerId), l.sku).costNote || "").trim(); return;
+        l.noteTouched = l.costNote.trim() !== (L.costFor(D, findCustomer(o.customerId), l.sku).costNote || "").trim();
       }
-      setTimeout(renderOrder, 0);
     });
     // Rời ô tiền đã gõ: đọc lại một lần nữa (iPhone không có change). Rời ô mà không sửa gì: số liệu nền có thể đã đổi trong lúc con trỏ ở đó, nên
     // điền lại theo đơn.

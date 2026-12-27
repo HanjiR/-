@@ -44,6 +44,13 @@ const FETCH = `{ const that = window.fetch; window.fetch = async (u, o = {}) => 
     await phim(GIA, TAB); await new Promise(r => setTimeout(r, 200)); x = [await hien(GIA), await so(TIEN), await so(TONG), await so("#totals [data-profit-total]")]; ok("rời ô giá: ô, thành tiền, tổng, lãi đúng", JSON.stringify(x) === '["900.000",900000,900000,600000]', x);
     console.log("Sự kiện WebKit báo ở ô giá:", [...new Set(await js("return ev"))].join(", "));
     await bam('[data-ctoggle="0"]'); await bam(VON); await phim(VON, A + "310000" + TAB); await new Promise(r => setTimeout(r, 200)); x = [await hien(VON), await so("#totals [data-profit-total]")]; ok("giá vốn: rời ô còn nguyên, lãi đúng", JSON.stringify(x) === '["310.000",590000]', x);
+    // 28/12/2026: gõ Số lượng xong chạm thẳng Đơn giá: một lần chạm là gõ được (trước đây app vẽ lại dòng, ô vừa chạm mất con trỏ, phải chạm lần hai).
+    const LUONG = '[data-qty="0"]', go = async c => { const g = k => [{ type: "keyDown", value: k }, { type: "keyUp", value: k }]; await nhan([{ type: "keyDown", value: "\uE009" }, ...g("a"), { type: "keyUp", value: "\uE009" }, ...[...c].flatMap(g)]); await new Promise(r => setTimeout(r, 150)); };
+    const o = () => js("const e=document.activeElement;return e&&e.dataset&&e.dataset.price!==undefined?'gia':(e?e.id||e.tagName:'')");
+    await bam(LUONG); await phim(LUONG, A + "2"); await bam(GIA); await new Promise(r => setTimeout(r, 200)); ok("gõ số lượng rồi chạm Đơn giá một lần: con trỏ ở ô Đơn giá", await o() === "gia", await o());
+    ok("… số lượng, thành tiền đã theo số mới", (await so(TIEN)) === 2 * Number((await hien(GIA)).replace(/\D/g, "")), [await so(TIEN), await hien(GIA)]);
+    await go("800000"); x = [await hien(GIA), await so(TIEN), await so(TONG)]; ok("… gõ tiếp ngay vào Đơn giá: ăn đủ", JSON.stringify(x) === '["800.000",1600000,1600000]', x);
+    await bam(LUONG); await phim(LUONG, A + "1" + TAB); await new Promise(r => setTimeout(r, 200));
     await bam(GIA); await phim(GIA, A + "850000"); await bam("#save-order"); await cho(() => js('return !document.getElementById("saved").hidden'), "lưu xong").catch(() => null);
     const d = gui.find(g => g[0] === "order_lines"), v = gui.find(g => g[0] === "order_line_costs"); ok("gõ xong bấm Lưu ngay: gửi đúng giá và giá vốn vừa gõ", !!d && d[2][0].unit_price === 850000 && !!v && JSON.stringify(v).includes('"unit_cost":310000'), [d, v, await chu("#save-error")]);
   } catch (e) { ok("chạy hết bài", false, e.message.split("\n")[0]); }
