@@ -3064,7 +3064,7 @@ Ba lỗi đã hết từ đợt trước trên nhánh này: nút Chuyển loại
   - App: lúc 16:54 giờ Việt Nam, Worker `hh86-app`, dựng từ `bf227cf` (mã như `f99b5e3`): **Version `afc8a806`** (`afc8a806-311d-4186-8dc7-bc5a7c1c83f9`), mã phiên bản `9b18efa6e8feabe1`, **20/20 tệp khớp**, `env: thu`, dải vàng, màn đăng nhập mở được ở 390 và 1440, không lỗi trang. Chưa đăng nhập, không ghi gì. **Bản trước để quay lại:** `b4db98a5`.
   - Bản chính vẫn Version `d79b337e`, không đụng.
 
-### Sửa hai lỗi màn Nhập đơn (chủ cho phép trong ứng dụng 27/12/2026; nhánh `claude/eloquent-hamilton-aedpf3`, từ `8a10547`; chỉ app, **chưa triển khai**)
+### Sửa hai lỗi màn Nhập đơn (chủ cho phép trong ứng dụng 27/12/2026; nhánh `claude/eloquent-hamilton-aedpf3`, từ `8a10547`; chỉ app, **đã lên bản thử, chưa lên bản chính**)
 
 - **Lỗi 1, SAI TIỀN, có cả ở bản chính (`9cd7d82`):** trên iPhone gõ Đơn giá, Giá vốn thì ô hiện số mới nhưng Thành tiền, Tổng, lãi và đơn gửi đi vẫn là số cũ.
   - Nguyên nhân: app chấm lại số trong lúc gõ; WebKit khi đó không báo sự kiện `change` lúc rời ô, mà hai ô này chỉ đọc ở `change`. Đã tái hiện bằng WebKit thật: chỉ có `input`, `focusout`.
@@ -3073,3 +3073,4 @@ Ba lỗi đã hết từ đợt trước trên nhánh này: nút Chuyển loại
   - **Đã rà mọi ô tiền khác:** Nhập đơn (chiết khấu, trả ngay, cước, chi phí), Thu tiền, Dùng tiền trả trước, Trả tiền thừa, các tấm của đơn (sửa đơn, giá vốn, điều chỉnh, cước, giao thẳng), Chi phí tháng, Nợ đầu kỳ, Nhà cung cấp, Kho, Đối chiếu tuần, Cài đặt. Các ô này đọc ngay khi gõ hoặc đọc thẳng ô lúc bấm Lưu, không ô nào chỉ dựa vào `change`.
   - Bài thử: `scripts/thu_trinh_duyet_iphone_o_tien.cjs` (chặn `change` như iPhone), `scripts/thu_webkit_o_gia.cjs` (WebKit thật của Ubuntu); `HH86_IPHONE=1` bật cảnh đó cho mọi bộ dùng `mock_bo_cuc.cjs`.
 - **Lỗi 2, chặn Lưu đơn:** đơn mới, ô "Chi phí phát sinh" gõ 0 (khách không lấy xốp) thì báo lỗi. **Quy tắc mới:** ở đơn mới, 0 nghĩa là không có chi phí: không ghi dòng nào, Lưu đơn đi tiếp; bấm "Thêm chi phí" với 0 thì xóa ô (cả ghi chú), không báo lỗi. Số âm, chữ sai vẫn chặn. Chi phí của đơn đã lưu giữ quy tắc cũ (khác 0).
+- **ĐÃ LÊN BẢN THỬ (chủ DUYỆT 27/12/2026):** lúc 20:44 giờ Việt Nam, Worker `hh86-app`, dựng từ `5409107`: **Version `c69cd468`** (`c69cd468-154c-4c2d-afa5-7a2de288fc77`), mã phiên bản `d4b84a4fd29de1a9`, **20/20 tệp khớp** (lượt so đầu ngay sau khi lên lệch `sw.js`, ba lượt sau khớp đủ), `env: thu`, dải vàng, màn đăng nhập mở được. Không migration, không đổi dữ liệu. **Bản trước để quay lại:** `afc8a806`. Bản chính vẫn Version `d79b337e`, còn lỗi 1. Chưa thử trên iPhone thật.
