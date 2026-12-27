@@ -443,6 +443,8 @@ window.HH86_MESSAGES = {
   "newCustomer.dupSimilarName": "tên giống",
   "newCustomer.dupHint": "Nếu đúng là khách này, bấm vào tên để chọn. Nếu không, bấm \"Vẫn thêm khách mới\".",
   "newCustomer.badge": "Mới",
+  "newCustomer.justAdded": "Máy khác vừa thêm khách trùng tên hoặc số điện thoại, nên chưa thêm khách này. Xem khách ở trên rồi chọn, hoặc bấm \"Vẫn thêm khách mới\".",
+  "newCustomer.justAddedStale": "Máy khác vừa thêm khách trùng tên hoặc số điện thoại, nên chưa thêm khách này. Số liệu chưa tải lại được, hãy tải lại rồi kiểm tra.",
   "newCustomer.failed": "Chưa thêm được khách: {reason}",
 
   "error.HH86_TEN_GOI_TAT_SAI": "tên gọi tắt không được trùng tên thật, giống mã khách, hay có từ 4 chữ số liền nhau.",

@@ -6128,6 +6128,24 @@
     $("nc-warning").hidden = false;
     $("nc-save").textContent = t("newCustomer.saveAnyway");
   }
+  // Thêm khách với mã kế tiếp. Mã đã có người dùng (máy khác vừa thêm, hoặc khách mình không thấy) thì máy chủ từ chối, chưa ghi gì: đọc lại danh
+  // sách rồi lấy mã sau đó (28/12/2026). Danh sách mới có khách trùng tên hoặc số điện thoại chưa từng hiện (ngoài seen) thì trả null để hỏi.
+  async function insertCustomer(body, seen) {
+    let codes = D.customers.map(c => c.code);
+    for (let i = 0; ; i++) {
+      const code = L.nextCustomerCode(codes);
+      try {
+        return await mustW(sb.from("customers").insert(Object.assign({ code }, body))
+          .select("id, code, name, group_code, owner_id, status, phone, area, delivery_place, manual_cycle_days, pay_days, surcharge_bp").single(),
+          ["id", "code", "name", "group_code", "status"]);
+      } catch (er) {
+        if (er.code !== "23505" || i >= 100) throw er;
+        const now = await tbl("customers", "id, code, name, phone");
+        if (L.findDuplicates(now, body.name, body.phone).some(d => !seen.has(d.c.id))) return null;
+        codes = [...codes, code, ...now.map(x => x.code)];
+      }
+    }
+  }
   async function submitNewCustomer(e) {
     e.preventDefault();
     if ($("nc-save").disabled) return;
@@ -6145,11 +6163,16 @@
     // Đã đóng ô (hoặc sang đơn khác) trong lúc chờ thì không chọn khách này cho đơn đang nhập, chỉ báo.
     const live = state.order, no = $("picker").dataset.no, still = () => state.order === live && boxStill("picker", no) && !$("new-customer").hidden;
     try {
-      // Lấy toàn bộ mã đang có (kể cả khách mình không thấy thì máy chủ vẫn chặn trùng) rồi tạo mã kế tiếp.
-      const code = L.nextCustomerCode(D.customers.map(c => c.code));
-      const row = await mustW(sb.from("customers").insert({ code, name, phone, group_code: group, owner_id: me.id, status: "active" })
-        .select("id, code, name, group_code, owner_id, status, phone, area, delivery_place, manual_cycle_days, pay_days, surcharge_bp").single(),
-        ["id", "code", "name", "group_code", "status"]);
+      const seen = new Set(L.findDuplicates(D.customers, name, phone).map(d => d.c.id));   // khách giống đã hiện và người dùng đã chọn "Vẫn thêm"
+      const row = await insertCustomer({ name, phone, group_code: group, owner_id: me.id, status: "active" }, seen);
+      if (!row) {   // máy khác vừa thêm khách trùng tên hoặc số điện thoại: chưa ghi gì, hiện khách đó để chọn
+        const fresh = await reloadAll({ status: "none" }); if (!D) return;
+        if (!still()) return tellLate(null, t("newCustomer.justAdded"), name);
+        boxLock("new-customer", false); $("nc-save").disabled = false;
+        updateNewCustomerWarning();
+        $("nc-error").textContent = t(fresh ? "newCustomer.justAdded" : "newCustomer.justAddedStale"); $("nc-error").hidden = false;
+        return;
+      }
       const c = { id: row.id, code: row.code, name: row.name, group: row.group_code, phone: row.phone || "", area: row.area,
         status: row.status, owner: me.full_name, debt: 0, debtDue: null, lastBuy: null, orderCount: 0, medianCycle: null,
         manualCycle: null, surchargeBp: row.surcharge_bp, payDays: row.pay_days, usual: null, deliveryPlace: row.delivery_place,
