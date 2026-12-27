@@ -114,6 +114,8 @@ window.HH86Kho = function (a) {
   const skus = list => list.map(p => [p.sku, p.name]);
   // Chỉ chuyển được giữa hai sản phẩm cùng đơn vị: sản phẩm không có loại nào cùng đơn vị thì không có gì để chuyển (27/12/2026).
   const swaps = () => k.data.san_pham.filter(x => k.data.san_pham.some(y => y.sku !== x.sku && y.unit === x.unit));
+  // Nơi nhận được của một nguồn: khác chính nó và cùng đơn vị. Ô chọn, lúc đổi nguồn và lúc gửi cùng dùng một danh sách này (27/12/2026).
+  const dests = sku => k.data.san_pham.filter(x => x.sku !== sku && (!sku || x.unit === prod(sku).unit));
   const nccs = val => k.data.ncc.filter(n => n.is_active || n.id === val).map(n => [n.id, n.name]);
   const save = key => `${err()}${movedHtml(k.form)}<div class="stack"><button type="button" class="primary big" data-kh-save${locked() || k.loading || moved(k.form).length ? " disabled" : ""}>${t(k.busy ? "kho.saving" : key)}</button>
     <button type="button" class="link" data-kh-cancel${k.busy ? " disabled" : ""}>${t("kho.cancel")}</button></div>`;
@@ -169,7 +171,7 @@ window.HH86Kho = function (a) {
     if (f.type === "xuat") return box("xuat", t("kho.xuatTitle"), `<div class="field"><span>${t("kho.xuatKind")}</span><div class="chips kh-kinds" role="group">${["spoiled", "gift", "sample"].map(x =>
       `<button type="button" class="chip${f.kind === x ? " active" : ""}" data-kh-kind="${x}" aria-pressed="${f.kind === x}">${t("kho.k." + x)}</button>`).join("")}</div></div>`
       + pick("kh-sku", "kho.product", f.sku, skus(on), "kho.pickProduct") + qtyField(f) + `<p class="small warn-text" id="kh-minus">${esc(minus(f, f.sku))}</p>` + text("kh-note", "kho.reason", f.note, { ph: "kho.xuatPh" }));
-    if (f.type === "chuyen") return box("chuyen", t("kho.chuyenTitle"), pick("kh-sku", "kho.from", f.sku, skus(swaps()), "kho.pickProduct") + pick("kh-to", "kho.to", f.to, skus(on.filter(x => x.sku !== f.sku && (!p || x.unit === p.unit))), "kho.pickProduct") + qtyField(f)
+    if (f.type === "chuyen") return box("chuyen", t("kho.chuyenTitle"), pick("kh-sku", "kho.from", f.sku, skus(swaps()), "kho.pickProduct") + pick("kh-to", "kho.to", f.to, skus(dests(f.sku)), "kho.pickProduct") + qtyField(f)
       + (p ? `<p class="small muted">${t("kho.has", { qty: esc(qty(p.ton, f.sku)) })}</p>` : "") + text("kh-note", "kho.note", f.note) + `<p class="muted small">${t("kho.chuyenHint")}</p>`);
     if (f.type === "travay" && v) return box("travay", t("kho.travayTitle", { party: v.party }), `<p class="small">${t("kho.vayLeft", { qty: esc(qty(v.con_no, v.sku)), name: esc(prod(v.sku).name) })}</p>` + qtyField(f) + `<p class="small warn-text" id="kh-minus">${esc(minus(f, v.sku))}</p>` + text("kh-note", "kho.note", f.note));
     // Chưa có nhà cung cấp nào để chọn thì không lưu được: nhắc, cho sang màn thêm nhà cung cấp thay vì hiện ô trống (27/12/2026). [data-go] do app.js nghe.
@@ -291,7 +293,7 @@ window.HH86Kho = function (a) {
       return out("bat", { p_sku: sku, p_lots: lots }, t("kho.done.bat", { name, qty: qty(r3(lots.reduce((s, x) => s + x.qty, 0)), sku) }), lots.map((x, i) => t("kho.lotLine", { n: i + 1, qty: qty(x.qty, sku), amount: money(x.cost) })));
     }
     if (f.type === "xuat" && !f.kind) return bad("kind");
-    if (f.type === "chuyen" && !f.to) return bad("to");
+    if (f.type === "chuyen" && !dests(f.sku).some(x => x.sku === f.to)) return bad("to");
     if (!["gia", "mua"].includes(f.type) && q === null) return bad("qty");
     const x = { name, qty: q === null ? "" : qty(q, sku) };
     if (["nhap", "vay"].includes(f.type)) {
@@ -404,7 +406,7 @@ window.HH86Kho = function (a) {
     if (key === "sku" && was !== el.value) {
       const p = el.value ? prod(el.value) : null;
       if (f.type === "nhap") { f.cost = p && p.gia !== null && p.gia !== undefined ? String(p.gia) : ""; f.ncc = (p && p.ncc) || ""; }   // điền sẵn giá lô gần nhất, NCC lần trước
-      if (f.type === "chuyen" && f.to === f.sku) f.to = "";
+      if (f.type === "chuyen" && !dests(f.sku).some(x => x.sku === f.to)) f.to = "";   // khác đơn vị thì ô đích trống, không giữ lựa chọn cũ
       f.ack = null; k.error = ""; draw();
     }
     if (key === "on" && $("kh-exp")) $("kh-exp").min = el.value;   // không vẽ lại: bấm Lưu ngay sau khi sửa ngày thì cú bấm không bị mất
