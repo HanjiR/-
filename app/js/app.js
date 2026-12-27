@@ -4232,8 +4232,8 @@
       approveState.busy = false; if (D) renderApprovals();
       return;
     }
-    approveState.busy = false;
-    await reloadAll(writeResult);
+    // Khóa tới khi tải lại xong (27/12/2026): trước đây mở ngay, đổi màn rồi về Hôm nay thì mục vừa duyệt bấm được lần nữa. Tải hỏng cũng mở.
+    try { await reloadAll(writeResult); } finally { approveState.busy = false; }
     if (D) say();
   }
 
