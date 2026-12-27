@@ -3052,3 +3052,15 @@ Ba lỗi đã hết từ đợt trước trên nhánh này: nút Chuyển loại
 - **Bài thử theo Codex:** C01 (Sửa ghi sai đang gõ, máy khác trả hàng hoặc đổi nguồn xưởng sang kho; lỗi trang đã sửa ở `cd6eceb`), C03 (gửi lại mã trả hàng đã bị từ chối, mã đưa về, sau khi giao lại; đã trả hàng thì không đưa về). Cả hai đạt, không phải sửa mã. C02 ghi ở "Việc để làm sau".
 - **Mục F05 từng trượt ở 1440:** do bài thử đọc màn khi app còn "Đang lưu…" trên máy chậm, không phải lỗi app. Đã cho bài thử chờ lưu xong (`b60415a`).
 - **Lỗi do đợt trước gây ra, đã sửa ở `cd6eceb`:** tấm Sửa ghi sai trắng khi nơi lấy hàng đổi từ máy khác.
+
+### 27/12/2026, Tệp dán đưa máy chủ BẢN CHÍNH lên đủ (chuẩn bị trước; tách từ `f99b5e3`; **chỉ viết trên nhánh, CHƯA DÁN, chờ chủ duyệt riêng**)
+
+- **Tệp:** `supabase/dan-tay/len_ban_chinh.sql`, hướng dẫn `len_ban_chinh.md`. Dựng từ `len_ban_thu.sql`: cùng 31 migration, cùng phép kiểm. Không sửa migration, app hay tệp bản thử.
+- **Khác tệp bản thử:** chỉ nhận mã máy chủ bản chính; sổ phải có đủ 72 migration tới 22/12/2026; tự kiểm phải Đạt cả trước và sau, không thì hủy hết; bảng kết quả không hiện số tiền, vì ảnh chụp sẽ được gửi đi.
+- **Dòng Migration sẽ ghi "Thêm 29"** (đã có tự kiểm và ô màu). Nếu bản chính chưa có tự kiểm thì "Thêm 30"; tệp tự nhận cả hai.
+- **Chưa rõ, phải xem trước khi dán:**
+  - Tự kiểm `20261223100000` trên bản chính: mục 23/12 và `dan-tay/README.md` ghi "chờ chủ dán", mục 24/12 ghi "đã dán 15:28" theo phiên soát báo. `len_ban_chinh.md` có câu chỉ đọc để xem.
+  - Bản chính đang dùng `Code.gs` phiên bản mấy: kế hoạch không ghi lần dán phiên bản 4. Phải là phiên bản 5 trước khi dán tệp này.
+  - SQL Editor có nhận tệp 488 KB không. Lần dán bản thử sẽ trả lời.
+- **Bài thử** `supabase/tests/dan_tay_ban_chinh/chay.sh`, số giả: **82/82** trên PostgreSQL 16.16, **83/83** trên 17.12. Dựng như bản chính, "Automatically expose new tables" tắt. Có: lên đủ, dán hai lần, dán nhầm bản (cả hai chiều), đang có người dùng, lỗi giữa chừng, sổ giả nhập bằng bộ nhập sổ, sổ thiếu hoặc lạ, lỡ sửa hay xóa một dòng. `kiem_dan_tay.mjs` 18/18, tệp bản thử vẫn 65/65.
+- **Dựng lại** khi có thêm migration: dựng tệp bản thử trước, rồi `bash supabase/tests/dan_tay_ban_chinh/chay.sh --ghi`. Quên thì `scripts/kiem_dan_tay.mjs` báo.

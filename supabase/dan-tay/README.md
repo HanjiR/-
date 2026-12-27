@@ -24,6 +24,10 @@ Cách đọc bảng và chữ đỏ như trên, chỉ khác một điểm: bản
 
 Hướng dẫn ở `len_ban_thu.md`.
 
+## `len_ban_chinh.sql`: đưa máy chủ **bản chính** lên đủ (soạn 27/12/2026; **chưa dán, chờ chủ duyệt**)
+
+Chỉ dán sau khi bản thử đã lên đủ và dùng ổn. Hướng dẫn ở `len_ban_chinh.md`.
+
 ## Chung cho hai tệp tự kiểm
 
 **Sửa migration `20261223100000_tu_kiem.sql` thì phải chép lại vào cả hai tệp.** `node scripts/kiem_dan_tay.mjs` báo khi lệch, và báo khi hai tệp khác nhau ngoài các chỗ cho phép (mã máy chủ, chữ BẢN THỬ / BẢN CHÍNH).
