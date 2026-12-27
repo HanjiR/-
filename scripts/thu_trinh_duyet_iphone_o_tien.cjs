@@ -85,6 +85,18 @@ BAI.P6 = async (b, w, h, iphone, ten) => {
   ok(`${ten}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
   pg = await moDon(b, w, h, { iphone, role: "sales" }); await go(pg, GIA, "390000"); await roi(pg); await pg.click("#save-order"); await xong(pg); ok(`${ten}: nhân viên bán hàng sửa giá cũng đúng, không thấy giá vốn`, dong(pg)[0].unit_price === 390000 && !await pg.locator(VON).count(), dong(pg)); return pg;
 };
+BAI.X1 = async (b, w, h, iphone, ten) => {
+  // Khách không lấy xốp: gõ 0 rồi Lưu, mọi loại chi phí, kể cả loại Khác không ghi chú.
+  for (const loai of ["foam", "other"]) { const pg = await moDon(b, w, h, { iphone }), l0 = await chu(pg, LAI); await pg.selectOption("#exp-kind", loai); await go(pg, "#exp-amount", "0"); ok(`${ten} ${loai}: gõ 0 thì lãi không đổi`, await chu(pg, LAI) === l0);
+    await pg.click("#save-order"); await xong(pg).catch(() => null); ok(`${ten} ${loai}: chi phí 0 thì lưu thẳng, không hỏi, không ghi dòng chi phí nào`, cua(pg, "orders").length === 1 && !phi(pg).length && await pg.isHidden("#exp-error") && await pg.isHidden("#exp-ask"), [pg.gui.length, await chu(pg, "#exp-error")]); await pg.close(); }
+  let pg = await moDon(b, w, h, { iphone }); await go(pg, "#exp-amount", "20000"); await pg.click("#exp-add"); await go(pg, "#exp-amount", "0"); await pg.fill("#exp-note", "Khách không lấy xốp"); await pg.click("#exp-add");
+  ok(`${ten}: bấm Thêm với 0 thì xóa ô, không báo lỗi, không thêm dòng`, await hien(pg, "#exp-amount") === "" && await pg.inputValue("#exp-note") === "" && await pg.isHidden("#exp-error") && await pg.locator("#expense-list [data-exprm]").count() === 1, await chu(pg, "#exp-error"));
+  await pg.click("#exp-add"); ok(`${ten}: bấm Thêm khi ô trống vẫn báo như cũ`, await pg.isVisible("#exp-error"));
+  for (const sai of ["-5000", "200,000", "0,5", "abc"]) { await pg.click("#exp-amount"); await pg.keyboard.press("Control+A"); await pg.evaluate(c => document.execCommand("insertText", false, c), sai);
+    if (await hien(pg, "#exp-amount") === "") { ok(`${ten}: "${sai}" không vào được ô thì không gửi gì`, !pg.gui.length); continue; }
+    await pg.evaluate(() => document.getElementById("save-order").click()); await pg.waitForTimeout(150); ok(`${ten}: "${sai}" vẫn chặn Lưu đơn`, !pg.gui.length && (await pg.isVisible("#exp-error") || await pg.locator("#expense-block [data-money-err]").count() > 0), [pg.gui.length, await hien(pg, "#exp-amount")]); }
+  await go(pg, "#exp-amount", "0"); await pg.click("#save-order"); await xong(pg); ok(`${ten}: đã có khoản 20.000, ô đang là 0 thì chỉ ghi khoản 20.000`, phi(pg).map(x => x.amount).join() === "20000", phi(pg)); return pg;
+};
 (async () => {
   const may = taoMay(); await new Promise(r => may.listen(PORT, r)); const browser = await chromium.launch();
   try { for (const [ten, bai] of Object.entries(BAI)) { if (process.env.HH86_MUC && process.env.HH86_MUC !== ten) continue;

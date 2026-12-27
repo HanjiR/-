@@ -5993,17 +5993,20 @@
     if ((a < 0 || kind === "other") && !note.trim()) throw userErr(a < 0 ? "exp.needNoteAdjust" : "exp.needNoteOther");
     return { kind, amount: a, note: note.trim() };
   }
-  // Số tiền đang gõ ở ô thêm chi phí của đơn mới; trống hoặc số sai (kể cả 0, số âm) thì chưa tính.
+  // Số tiền đang gõ ở ô thêm chi phí của đơn mới; trống, 0 hoặc số sai (kể cả số âm) thì không tính.
   function typedExpense() {
     if (!isOwner() || moneyBad($("exp-amount"))) return 0;
     const a = Number($("exp-amount").value);
     return Number.isInteger(a) && a > 0 ? a : 0;
   }
-  // Đọc khoản đang gõ; sai thì báo tại ô như khi bấm Thêm và đưa con trỏ tới đó. Trả khoản đó, null (trống), hoặc false (sai).
+  // Đơn mới: gõ 0 nghĩa là không có chi phí (khách không lấy xốp), như ô trống (27/12/2026).
+  const expZero = () => { const v = $("exp-amount").value.trim(); return v !== "" && Number(v) === 0; };
+  // Đọc khoản đang gõ; sai thì báo tại ô như khi bấm Thêm và đưa con trỏ tới đó. Trả khoản đó, null (trống hoặc 0), hoặc false (sai).
   function typedExpenseRead() {
     $("exp-error").hidden = true;
     if (!isOwner()) return null;
     if (moneyStop($("exp-amount"))) return false;
+    if (expZero()) return null;
     try { return readExpense($("exp-kind").value, $("exp-amount").value, $("exp-note").value, false); }
     catch (er) {
       $("exp-error").textContent = er.message; $("exp-error").hidden = false;
@@ -8049,6 +8052,7 @@
       expAskHide();
       const x = typedExpenseRead();
       if (x) addTypedExpense(x);
+      else if (x === null && expZero()) { $("exp-amount").value = ""; $("exp-note").value = ""; }
       else if (x === null) { $("exp-error").textContent = t("exp.invalid"); $("exp-error").hidden = false; }
     });
     // Gõ tới đâu lãi đổi tới đó; sửa khoản đang gõ thì lời nhắc cũ (nêu số cũ) đóng lại, bấm Lưu sẽ hỏi lại.

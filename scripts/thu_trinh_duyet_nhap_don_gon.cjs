@@ -136,7 +136,7 @@ async function chiPhiGo(browser, w, h) {
     await pg.click("#exp-add"); const l2 = await lai(pg); ok(`K ${w}: bấm Thêm thì khoản vào danh sách, lãi không trừ hai lần`, l2 === l0 - 20000 && await pg.locator("#expense-list [data-exprm]").count() === 1 && await hien(pg, "#exp-amount") === "", l2);
     await goChu(pg, "#exp-amount", "5000"); ok(`K ${w}: khoản thứ hai đang gõ cũng tính ngay`, await lai(pg) === l0 - 25000, await lai(pg));
     await pg.fill("#exp-amount", ""); ok(`K ${w}: xóa ô thì lãi trở lại`, await lai(pg) === l0 - 20000, await lai(pg));
-    for (const sai of ["200,000", "-5000", "0"]) { await pg.evaluate(c => { const e = document.getElementById("exp-amount"); e.focus(); e.select(); document.execCommand("insertText", false, c); }, sai);
+    for (const sai of ["200,000", "-5000"]) { await pg.evaluate(c => { const e = document.getElementById("exp-amount"); e.focus(); e.select(); document.execCommand("insertText", false, c); }, sai);
       ok(`K ${w}: số sai "${sai}" không tính vào lãi`, await lai(pg) === l0 - 20000, await lai(pg)); await luu(pg); await pg.waitForTimeout(150); ok(`K ${w}: số sai "${sai}" thì báo, chưa lưu, chưa hỏi`, !pg.gui.length && !await hoi(pg) && (await pg.isVisible("#exp-error") || await pg.locator("#expense-block [data-money-err]").count() > 0), pg.gui.length); }
     ok(`K ${w} lãi: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close(); });
   await thu(`K ${w} nhắc`, async () => {
