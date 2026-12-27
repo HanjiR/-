@@ -425,6 +425,8 @@ div.kpi { cursor: default; }
 .mx-add select, .mx-add input { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
 .mx-add #mx-note { grid-column: 1 / -1; }
 .mx-add button { grid-column: 1 / -1; }
+/* Điện thoại: loại chi phí và số tiền mỗi ô một dòng, nửa màn thì tên loại bị cắt chữ (27/12/2026) */
+@media (max-width: 599px) { .mx-add { grid-template-columns: minmax(0, 1fr); } }
 .mx-list { margin: 2px 0 8px 16px; padding: 0; }
 .mx-hist { margin: 10px 0 0 16px; padding: 0; }
 .ecat-row { grid-template-columns: 1fr auto auto auto !important; }
