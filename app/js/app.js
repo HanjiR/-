@@ -6766,7 +6766,9 @@
         const vpaid = vb ? Number(vb.goods_paid || 0) + Number(vb.surcharge_paid || 0) : 0;
         if (!vr || vr.voided_at || !vb || vpaid > 0) {
           od.voidId = null; od.voidReason = "";
-          if (vr && vr.voided_at) { od.error = ""; od.notice = t("od.voidClosedVoided"); }
+          // C2 (Codex e033447..079417e mục 4b, sửa 27/12/2026): so lý do đang lưu trên máy chủ với lý do tab này ĐÃ GỬI cho khoản đó. Trùng: lệnh của mình.
+          // Khác, hoặc tab này chưa gửi lệnh nào: khoản được bỏ ở nơi khác, nói rõ lý do.
+          if (vr && vr.voided_at) { od.error = ""; od.notice = odVoidMine(vr) ? t("od.voidClosedVoided") : t("od.voidClosedOther", { reason: vr.void_reason || t("common.na") }); }
           else od.error = t("od.voidClosedPaid");
         }
       }
@@ -6804,6 +6806,9 @@
   // tải lại số dư dùng chung thành công; hoặc lệnh bỏ thất bại chắc chắn: lỗi HH86_…, hoặc 57014 (máy chủ hủy câu lệnh) rồi lượt đọc mới
   // thấy khoản còn. Mở ô sau đó luôn tự điền theo số mới.
   const odWaiting = cid => !!cid && od.wait.has(cid) && od.wait.get(cid).size > 0;
+  // Lý do của các lệnh bỏ khoản tab này đã gửi mà có thể đã có hiệu lực: mã khoản -> tập lý do (đã cắt khoảng trắng hai đầu, như máy chủ so).
+  const odVoidSent = new Map();
+  const odVoidMine = r => !!odVoidSent.get(r.id) && odVoidSent.get(r.id).has(String(r.void_reason || "").trim());
   function odMark(cid, id, x) {
     if (!od.wait.has(cid)) od.wait.set(cid, new Map());
     od.wait.get(cid).set(id, x);
@@ -7099,6 +7104,8 @@
     // Codex 079417e..aa5488b mục 2: từ lúc gửi tới khi đối chiếu xong, khách này "chờ đối chiếu bỏ khoản" (kể cả khi chủ chuyển màn).
     const cid = r.customer_id, m0 = od.wait.get(cid), had = m0 ? m0.get(id) : null;
     odMark(cid, id, { fly: true, at: Infinity, cancelled: false });
+    if (!odVoidSent.has(id)) odVoidSent.set(id, new Set());
+    const sent = odVoidSent.get(id), again = sent.has(why); sent.add(why);
     try {
       await mustW(sb.rpc("hh86_bo_no_dau_ky", { p_id: id, p_reason: why }), ["status", "repeat"]);
       const c = findCustomer(r.customer_id);
@@ -7107,6 +7114,7 @@
       odMark(cid, id, { fly: false, at: ++od.tick, cancelled: false });   // đã bỏ: còn chờ số dư dùng chung tải lại
     } catch (er) {
       if (er instanceof StaleSession) return;
+      if (!again && (certainFail(er) || String(er && er.code) === "57014")) sent.delete(why);   // chắc chắn lệnh này không có hiệu lực
       od.error = certainFail(er) ? t("od.voidFailed", { reason: reason(er) }) : t("od.voidUnknown");
       // Codex 5f69f6f..0905f78 mục 1, 0905f78..13d6053 mục 2: chưa rõ thì có thể máy chủ đã bỏ (kể cả bỏ xong SAU khi mất phản hồi):
       // theo dõi khoản này; lượt tải danh sách dưới đây và mỗi lần mở màn có số dư sẽ tải lại số dư dùng chung khi thấy khác.

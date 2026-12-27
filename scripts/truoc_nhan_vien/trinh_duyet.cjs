@@ -133,10 +133,20 @@ const CA = {
     ok("tab A đổi nguồn thành sao kê, tab B chỉ sửa ghi chú: nguồn của tab A còn nguyên", r.startsWith("bank"), `${r}; tab B báo: ${(await chu(b, "#screen-opening")).match(/Đã sửa[^\n]*/) || ""}`); await x.ctx.close();
   },
   async C2() {
-    const x = await trinhDuyet(), a = await x.tab(VAI.chu); await vaoApp(a); await noDauKy(a); const id = NODK.B; await a.click(`[data-od-void="${id}"]`); await a.fill("#od-v-reason", "Lý do giả của tab A"); let mot = true;
-    x.xen = async ten => { if (ten !== "hh86_bo_no_dau_ky" || !mot) return null; mot = false; await lam(VAI.chu, `select public.hh86_bo_no_dau_ky('${id}', 'Lý do giả của máy khác')`); return { status: 504, json: { message: "hết giờ" } }; };
-    await a.click(`[data-od-vsave="${id}"]`); await ngu(2500); const m = await chu(a, "#screen-opening"); await chup(a, "C2");
-    ok("lệnh của tab A chưa ghi, máy khác đã bỏ với lý do khác: không nói là lệnh của mình đã có hiệu lực", !/lệnh bỏ trước đã có hiệu lực/.test(m), (m.match(/[^\n]*lệnh bỏ trước[^\n]*/) || ["không có câu đó"])[0]); await x.ctx.close();
+    // Bốn ca: máy khác bỏ với lý do khác lúc lệnh của tab này mất phản hồi; lệnh của chính tab này có hiệu lực mà mất phản hồi;
+    // lệnh đầu về muộn, bấm lại với lý do khác; máy khác bỏ xong trước khi tab này bấm.
+    const MOT = "Lý do giả của tab A", KHAC = "Lý do giả của máy khác", mat = { status: 504, json: { message: "hết giờ" } }, NHAM = /lệnh bỏ trước đã có hiệu lực/;
+    const bo = (id, ly) => lam(VAI.chu, `select public.hh86_bo_no_dau_ky('${id}', '${ly}')`);
+    const khoan = async n => { const kh = d.id("8", n), op = d.id("9", n); await d.themKhach(kh, "G-C2" + n, "Khách giả C hai " + n, VAI.bhA); await lam(VAI.chu, `select public.hh86_ghi_no_dau_ky('${op}', '${kh}', ${50000 + n}, private.vn_today(), private.vn_today(), 'bank', 'Sao kê giả')`); return q(`select id from public.receivables where req_id = '${op}'`); };
+    const mo = async id => { const x = await trinhDuyet(), a = await x.tab(VAI.chu); await vaoApp(a); await noDauKy(a); await a.click(`[data-od-void="${id}"]`); return { x, a }; };
+    const gui = async (a, id, ly) => { await a.fill("#od-v-reason", ly); await a.click(`[data-od-vsave="${id}"]`); await ngu(2000); return chu(a, "#screen-opening [data-od-notice], #screen-opening [data-od-error]"); };
+    let id = await khoan(1), { x, a } = await mo(id), lan = 0; x.xen = async ten => { if (ten !== "hh86_bo_no_dau_ky" || lan++) return null; await bo(id, KHAC); return mat; };
+    let m = await gui(a, id, MOT); await chup(a, "C2"); ok("lệnh của tab A chưa ghi, máy khác đã bỏ với lý do khác: nói bỏ ở nơi khác, kèm đúng lý do", !NHAM.test(m) && /nơi khác/.test(m) && m.includes(KHAC), m); await x.ctx.close();
+    id = await khoan(2); ({ x, a } = await mo(id)); lan = 0; x.xen = async ten => { if (ten !== "hh86_bo_no_dau_ky" || lan++) return null; await bo(id, MOT); return mat; };
+    m = await gui(a, id, "  " + MOT + " "); ok("lệnh của chính tab này đã có hiệu lực, mất phản hồi: nói lệnh trước đã có hiệu lực", NHAM.test(m), m); await x.ctx.close();
+    id = await khoan(3); ({ x, a } = await mo(id)); lan = 0; x.xen = async ten => { if (ten !== "hh86_bo_no_dau_ky") return null; if (!lan++) return mat; await bo(id, MOT); return null; };
+    await gui(a, id, MOT); m = await gui(a, id, "Lý do đã gõ lại"); ok("lệnh đầu của tab này về muộn, bấm lại với lý do khác: vẫn nhận ra lệnh trước của mình", lan === 2 && NHAM.test(m), `gửi ${lan} lần: ${m}`); await x.ctx.close();
+    id = await khoan(4); ({ x, a } = await mo(id)); await bo(id, KHAC); m = await gui(a, id, MOT); ok("máy khác đã bỏ trước, tab này bấm bỏ và bị từ chối: nói bỏ ở nơi khác, kèm đúng lý do", !NHAM.test(m) && /nơi khác/.test(m) && m.includes(KHAC), m); await x.ctx.close();
   },
   async C4() {
     const x = await trinhDuyet(), p = await x.tab(VAI.chu); await vaoApp(p); await hoSo(p, "Khách giả của A", KH.A); await p.locator("[data-duse]").first().click(); await p.waitForSelector("#duse:not([hidden])"); const so = await p.inputValue("#duse-amount");
