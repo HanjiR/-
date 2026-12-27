@@ -1704,6 +1704,7 @@ window.HH86_MESSAGES = {
   "ncc.k.lot_price": "Sửa giá lô",
   "ncc.k.item": "Hàng giao nhầm, chưa theo dõi kho",
   "ncc.item": "{qty} {unit} {name} (đơn #{no})",
+  "ncc.goods": "{qty} {unit} {name}",
   "ncc.unit.kg": "kg",
   "ncc.unit.piece": "cái",
   "ncc.waitTitle": "Hàng giao nhầm chờ giá",

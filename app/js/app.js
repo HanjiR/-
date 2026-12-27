@@ -7244,7 +7244,7 @@
       const [list, one] = await Promise.all([rpcAll("hh86_ncc_xem"), sel ? must(sb.rpc("hh86_ncc_mo", { p_supplier: sel })) : null]);
       if (my !== nc.seq) return;
       if (one && (one.id !== sel || !Array.isArray(one.rows) || !Number.isSafeInteger(one.con_no))) throw new Incomplete("hh86_ncc_mo");
-      nc.list = list; nc.rows = one && one.rows; nc.items = one ? one.items || [] : []; nc.rowsOf = sel;
+      nc.goods = {}; nc.list = list; nc.rows = one && one.rows; nc.items = one ? one.items || [] : []; nc.rowsOf = sel;
       // Codex mục 5: số nợ ở đầu màn, nút Trả hết, lời báo trả dư đều lấy từ đúng lần đọc sổ này, không lấy từ danh sách (đọc lúc khác).
       if (one && nccOf(sel)) Object.assign(nccOf(sel), { con_no: one.con_no, cho_gia: one.cho_gia });
       if (sel && !nccOf(sel)) nc.sel = null;
@@ -7257,7 +7257,24 @@
     }
     nc.loading = false;
     if (state.screen === "ncc") keepFocus(renderNcc);
+    if (nc.rows) nccGoods(sel, nc.rows, my);
   }
+  // Hàng và số lượng của từng dòng sổ: đọc sau khi sổ đã hiện, điền thẳng vào dòng (không vẽ lại màn, không đụng ô đang gõ). Đọc hỏng thì chỉ thiếu
+  // phần này: tiền không phụ thuộc vào đây.
+  async function nccGoods(sid, rows, my) {
+    if (!rows.some(r => r.lot_id || r.item_id)) return;
+    try {
+      const [ops, moves, items] = await Promise.all([
+        tbl("supplier_moves", "id, op_id", { where: q => q.eq("supplier_id", sid) }),
+        tbl("stock_moves", "op_id, kind, sku, lot_id, borrow_lot_id, supplier_id, qty, created_at", { where: q => q.in("kind", ["purchase", "direct_in", "direct_fix", "borrow_buy", "supplier_return"]) }),
+        tbl("supplier_items", "id, op_id, root_id, sku, qty, created_at", { where: q => q.eq("supplier_id", sid) })]);
+      if (my !== nc.seq || !D) return;
+      nc.goods = L.supplierRowGoods(sid, rows, ops, moves, items);
+      if (state.screen === "ncc") Object.keys(nc.goods).forEach(id => { const el = document.querySelector(`#ncc-body [data-nc-row="${id}"] [data-nc-goods]`); if (el) { el.textContent = nccGoodsText(nc.goods[id]); el.hidden = false; } });
+    } catch (_) { /* thiếu tên hàng thì sổ vẫn đủ số */ }
+  }
+  const nccGoodsText = g => { const p = (D.raw.products || []).find(x => x.sku === g.sku) || { name: g.sku };   // gồm cả sản phẩm đã ẩn
+    return t("ncc.goods", { qty: String(g.qty).replace(".", ","), unit: t("ncc.unit." + (p.base_unit === "piece" ? "piece" : "kg")), name: p.name }); };
   const nccMoney = (id, key) => `<label class="field"><span>${t(key)}</span><input id="${id}" type="number" inputmode="numeric" min="0" step="1000" value="${esc(nc.form.amount)}"></label>`;
   const nccText = (id, key, k, max, ph) => `<label class="field"><span>${t(key)}</span><input id="${id}" type="text" maxlength="${max}" autocomplete="off" value="${esc(nc.form[k])}"${ph ? ` placeholder="${esc(t(ph))}"` : ""}></label>`;
   const nccMethod = () => `<div class="field"><span>${t("ncc.method")}</span><div class="chips method-pick" role="group">${["cash", "transfer"].map(m =>
@@ -7308,12 +7325,13 @@
         ${nccText("nc-note", atStart ? "ncc.evidence" : f.kind === "refund" ? "ncc.note" : "ncc.reason", "note", 500, atStart ? "ncc.evidencePh" : "")}${nccSave("ncc.save")}</section>`;
   }
   function nccRowHtml(r) {
-    const n = Number(r.amount), f = nc.form, voiding = f && f.type === "void" && f.move === r.id && !nccPend(), bal = Number(r.so_du);
+    const n = Number(r.amount), f = nc.form, voiding = f && f.type === "void" && f.move === r.id && !nccPend(), bal = Number(r.so_du), g = (nc.goods || {})[r.id];
     const can = isOwner() && !r.for_id && !r.da_bo;
     return `<li class="nc-row${r.da_bo || r.for_id ? " voided" : ""}" data-nc-row="${r.id}">
         <div class="card-top"><span><b>${esc((r.for_id ? t("ncc.voidPrefix") + " " : "") + t("ncc.k." + r.kind))}</b>${r.method ? " · " + t("pay.method." + r.method) : ""}${r.da_bo ? ` <span class="badge longAgo">${t("ncc.voided")}</span>` : ""}</span>
           <b class="money${n < 0 ? " nc-minus" : ""}" data-nc-amount>${nccSigned(n)}</b></div>
         <div class="card-top small"><span class="muted">${fmtDate(r.moved_on)}</span><span data-nc-after>${t(bal < 0 ? "ncc.afterAhead" : "ncc.after", { amount: money(Math.abs(bal)) })}</span></div>
+        ${r.lot_id || r.item_id ? `<div class="small" data-nc-goods${g ? "" : " hidden"}>${g ? esc(nccGoodsText(g)) : ""}</div>` : ""}
         ${r.note ? `<div class="small">${esc(r.note)}</div>` : ""}
         <div class="small muted">${t("ncc.by", { at: tsText(r.created_at), who: esc(mxWho(r.created_by)) })}</div>
         ${voiding ? `<div data-nc-form="void">${nccText("nc-reason", "ncc.voidReason", "reason", 500, "ncc.voidReasonPh")}<p class="muted small">${t("ncc.voidHint")}</p>

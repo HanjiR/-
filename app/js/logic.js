@@ -1432,6 +1432,24 @@
     });
     return out;
   }
+  // Sổ nợ xưởng (28/12/2026): mỗi dòng máy chủ ghi theo lô hoặc theo hàng giao nhầm là của hàng gì, bao nhiêu. Trả { [id dòng]: { sku, qty } }.
+  // rows: sổ (hh86_ncc_mo); ops: supplier_moves (id, op_id); moves: stock_moves; items: supplier_items. Chỉ để hiện, không tính tiền.
+  // Số lượng là phần của ĐÚNG lần ghi đó tính vào nợ xưởng (như private.supplier_lot_due). Lần chỉ ghi giá thì là số đang có của lô lúc đó.
+  function supplierRowGoods(supplier, rows, ops, moves, items) {
+    const opOf = Object.fromEntries(ops.map(x => [x.id, x.op_id])), out = {};
+    const parts = r => r.lot_id ? moves.map(m => ["purchase", "direct_in", "direct_fix"].includes(m.kind) && m.lot_id === r.lot_id ? { m, qty: Number(m.qty) }
+        : m.supplier_id !== supplier ? null : m.kind === "borrow_buy" && m.borrow_lot_id === r.lot_id ? { m, qty: -Number(m.qty) }
+        : m.kind === "supplier_return" && m.lot_id === r.lot_id ? { m, qty: Number(m.qty) } : null).filter(Boolean)
+      : items.filter(i => i.qty !== null && (i.root_id || i.id) === r.item_id).map(m => ({ m, qty: Number(m.qty) }));
+    rows.forEach(r => {
+      if (!r.lot_id && !r.item_id) return;
+      const all = parts(r); if (!all.length) return;
+      const at = tsKey(r.created_at), own = all.filter(x => x.m.op_id === opOf[r.id]), xs = own.length ? own : all.filter(x => tsKey(x.m.created_at) <= at);
+      const qty = Math.abs(Math.round(xs.reduce((s, x) => s + x.qty, 0) * 1000) / 1000);
+      out[r.id] = { sku: all[0].m.sku, qty };
+    });
+    return out;
+  }
   // Mã khách mới: KH-0001, KH-0002… (lớn hơn mã số lớn nhất đang có).
   function nextCustomerCode(codes) {
     const max = codes.map(c => /^KH-(\d+)$/.exec(c)).filter(Boolean).reduce((m, x) => Math.max(m, Number(x[1])), 0);
@@ -1570,7 +1588,7 @@
 
   root.HH86Logic = { BUILD: /* hh86-build */ "__HH86_BUILD__", writeStatus, missingFields, lateCheckDate, paidNowAmount, auditChanges, auditRange, cancelReturnReport, orderMatches, parseQuery, wideQuery, orderDates, ORDER_FILTERS, orderList, orderListDay, periodOrderProfit, orderKind, orderChanged, RETAIL_GROUP, BANK_BINS, crc16, transferInfo, transferNote, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
-    findDuplicates, nextCustomerCode, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
+    findDuplicates, nextCustomerCode, supplierRowGoods, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
     todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, suggestPayer, returnSources, missingReturned, customerEvents, timelineDays, adjustmentGroups, effectiveLines, effKg, adjustGoods, adjustBatch, activePrices, lineLeft, lineBase, qty3, qtyWhole, onePriceViolation, bearsGoods, tsKey, RETURN_DAYS,
     todayCollect, debtSchedule, deliveriesDue, latestBalanceChecks };
 })(typeof window !== "undefined" ? window : globalThis);
