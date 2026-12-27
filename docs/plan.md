@@ -1691,6 +1691,9 @@ Việc cần làm:
       - **Mục 1 (một lần gửi có cả bớt và thêm cùng dòng, cùng đơn giá):** hai yêu cầu Sửa ghi sai gửi trong cùng một giao dịch được coi là một lần gửi; duyệt chung một lệnh thì kết quả tùy thứ tự Postgres chọn (ví dụ Codex: 2 kg × 100.000, đã giảm 40.000, bớt 1 kg và thêm 1 kg: 180.000 hoặc 173.333). Máy chủ nay từ chối lệnh duyệt như vậy: `HH86_ADJUST_GROUP_ORDER` (có câu báo tiếng Việt). Chọn cách này vì gọn nhất: app không bao giờ gửi như vậy (Sửa ghi sai cùng giá chỉ tạo một bản ghi; đổi giá thì bớt ở giá cũ, thêm ở giá mới), nên app không bị chặn nhầm. Bài thử VD7a (mã cũ duyệt, ra 180.000) và VD7b (đổi giá cả dòng như app: vẫn duyệt được, nợ 180.000).
       - **Mục 2 (từ chối không khóa dòng đơn):** chỉ khi trạng thái mới là "đã duyệt" mới khóa dòng đơn và cấp giờ lớn hơn giờ duyệt đã lưu; từ chối dùng giờ thông thường, không chờ khóa. Bài thử đồng thời TC.01–02: chủ duyệt yêu cầu trả A và còn giữ giao dịch, kế toán từ chối yêu cầu trả B cùng đơn (chờ khóa tối đa 1 giây): mã cũ lỗi hết giờ chờ, nay chạy ngay.
 **Việc để làm sau:**
+- (ghi 27/12/2026, Antigravity soát `f484b34`; **chưa làm**) **Nút Giao thẳng ở màn Hôm nay.** Nay chỉ có trong hồ sơ khách, cạnh nút Đã giao.
+- (ghi 27/12/2026, Antigravity soát `f484b34`; **chưa làm**) **Lối tắt từ màn Kho sang màn Nhà cung cấp.** Nay chỉ có nút trong tấm Chuyển vay thành mua, và chỉ hiện khi chưa có nhà cung cấp nào.
+- (ghi 27/12/2026; **chủ để lại, chưa sửa**, làm cùng lúc với món hộp quà biếu) **Hộp cộng vào kg.** Khách đặt hàng cân, giao nhầm rồi ghi sang hàng bán theo hộp thì app tính 3 hộp là 3 kg ở Báo cáo, danh sách đơn, hồ sơ khách. Công nợ, tiền hàng, tổng lãi không sai. Chi tiết ở `docs/may-chu-tinh-tong.md` mục 4, nhánh `claude/elegant-mayer-93h7gm`.
 - (ghi 27/12/2026, chủ bảo để sau; **chưa làm**) **Máy chủ so thêm nơi lấy hàng khi ghi điều chỉnh.** Máy khác đổi nơi lấy hàng của một dòng (kho sang xưởng hoặc ngược lại), kg và tiền giữ nguyên, đúng khoảnh khắc giữa lần kiểm cuối của app và lệnh ghi thì máy chủ chưa thấy, vì số gốc chỉ có kg và tiền. Nợ xưởng hoặc tồn có thể lệch. Làm thì đụng bảng và hàm máy chủ, phải xin duyệt.
 - (ghi 26/12/2026, chủ yêu cầu chỉ kiểm; **chưa sửa**) **Lưu bị từ chối vì đơn đã đổi (`hh86Changed` trong `submitOform`) còn dính cả lỗi 1 và lỗi 4 của nút Tải lại.** Tấm mở lại chọn sẵn dòng đầu (hết dòng thì "Thêm sản phẩm quên ghi"), nút Lưu mở; đơn đã hủy hoặc đưa về chưa giao vẫn mở lại tấm. Nhẹ hơn nút Tải lại: có báo "đơn đã được người khác sửa", số và lý do đã làm mới nên bấm Lưu ngay thì app không gửi; đơn không còn Đã giao thì máy chủ từ chối. Máy chủ kiểm số gốc trước, kiểm Đã giao sau, nên lỗi 4 ở đây chỉ gặp khi đơn vừa đổi số vừa hủy. Dò bằng máy chủ giả ép trả mã `HH86_DU_LIEU_DA_DOI`. Gần đó: máy chủ trả `HH86_ADJUST_ONLY_DELIVERED` thì tấm báo rõ nhưng vẫn để mở nút Lưu.
 - (ghi 26/12/2026, thấy khi sửa mục 1 của phiên soát `5b167f7`; **chưa sửa**) **Dòng gộp có phần khách chịu hàng hỏng ở dòng đơn đầu thì có lúc không sửa tăng được.** Ca giả: A 2 kg × 100.000, khách trả hết, hàng hỏng khách chịu; ghi thêm vào A 1 kg × 110.000; B 5 kg đổi giá về 100.000 nên hiện dòng 7 × 100.000. Sửa 7 thành 8: app báo "Mỗi dòng đơn chỉ có một giá", không gửi gì. Sửa giảm vẫn được. Không ghi sai số, chỉ bị chặn. Hướng sửa: ghi phần thêm vào dòng đơn còn phần sửa được.
@@ -2981,3 +2984,59 @@ Nhánh `claude/sua-loi-4-may-chu`, tách từ `1b58319`. Số giả, chưa tri�
   - Bán hàng gửi chờ duyệt: mỗi loại duyệt riêng, tiền theo thứ tự duyệt. Duyệt giao thiếu trước rồi mới duyệt chuyển kg thì ra 3.579.125; số đã duyệt không bị sửa lại.
   - Số bớt vượt số dòng đang có lúc ghi vẫn bị từ chối, dù phần thêm đứng sau trong cùng câu.
 - `len_ban_thu.sql` chưa gồm hai migration này, dựng lại sau khi gộp.
+
+
+### 27/12/2026, Sửa 10 lỗi Antigravity báo trên `f484b34` (chủ cho phép trong ứng dụng; nhánh `claude/sua-loi-anti-2712`, điểm quay lại `3d9e149`; **chỉ app, số giả, chưa triển khai**)
+
+Mục 1 đến 10 không đụng migration, máy chủ, `logic.js`; mục 11 có sửa cách đếm trong `logic.js`. Từng lỗi được làm lại trên `3d9e149` trước khi sửa, bằng bài thử mới `scripts/thu_trinh_duyet_sua_loi_2712.cjs` (máy tính 1440, điện thoại 390; chạy riêng một mục bằng `MUC=`).
+
+| Mục | Làm lại trên mã cũ | Nay |
+|---|---|---|
+| 1. Tên gọi tắt (nặng) | Trượt đủ ba kiểu | Đang lưu thì khóa ô. App đọc lại tên trước khi ghi; máy khác vừa sửa thì chưa ghi, báo tên trước và tên nay. Phản hồi cũ về muộn không đè tên mới |
+| 2. Giao thẳng, đơn đã giao hoặc hủy ở máy khác | Trượt | Đóng tấm, hồ sơ báo đơn số mấy, đã giao hay đã hủy, chưa ghi gì. Đang gửi hoặc lần gửi chưa rõ thì vẫn như cũ |
+| 3. Bốn tấm nhập khách | Trượt | Đang gửi thì khóa mọi ô, chừa nút Hủy. Lỗi thì mở lại, giữ chữ |
+| 4. Mất phản hồi rồi bấm lại | Trượt, thành hai dòng | Chỉ một dòng. **Sửa được ở app**, xem dưới |
+| 5. Bật kho rồi quay lại hồ sơ | Đúng lối đã báo thì **đã hết**. Còn trượt ở hai lối: bật ở máy khác, và bật lúc hồ sơ đang đọc kho dở | Có nút Giao thẳng ở cả ba lối |
+| 6. "0 kg" | Trượt | Ghi "Tồn không đổi" ở dòng và ở câu báo bỏ dòng |
+| 7. Nút Chuyển loại | Trượt | Chỉ sáng khi có từ 2 sản phẩm cùng đơn vị; ô chọn cũng chỉ liệt kê các sản phẩm đó |
+| 8. Chưa có nhà cung cấp | Trượt | Nhắc, có nút sang màn Nhà cung cấp. Tính cả khi chỉ còn nơi đã ẩn |
+| 9. Thanh dưới | Phông thường thì cách nhau 10 px, **phông chữ rộng thì đè 4 px** | Năm mục rộng theo chữ, cách nhau từ 6 px ở mọi cỡ 320 tới 430 px với cả hai loại phông |
+| 10. Màn Kho | Trượt, rộng hết màn | Tối đa 860 px |
+
+**Mục 4 làm thế nào.** App tự đặt mã dòng (`id`) khi ghi liên hệ, đối chiếu số dư, đối chiếu tuần. Lần chưa rõ thì nhớ mã trong 30 phút. Bấm lại thì đọc theo mã trước: đã có đúng nội dung thì coi là đã lưu; chưa có thì ghi lại cùng mã, lần trước có về muộn cũng bị từ chối; đã có mà nội dung khác thì báo rõ, chưa ghi thêm, bấm lần nữa mới ghi dòng mới. Đã thử trên PostgreSQL tạm với vai trò chủ và bán hàng: máy chủ giữ mã app gửi và từ chối mã trùng (`23505`).
+
+- **Giới hạn:** app tải lại trang thì quên mã, khi đó phải xem hồ sơ trước khi ghi lại, như trước. Trong 30 phút sau một lần chưa rõ, ghi một việc khác nội dung cho đúng khách đó sẽ gặp câu báo "lần trước đã ghi" một lần.
+- **Một phép thử cũ đổi theo mục 2** (`thu_trinh_duyet_kho.cjs`, "Người khác vừa bấm Đã giao"): trước chờ câu lỗi trong tấm, nay chờ tấm đóng và lời báo ở hồ sơ.
+- **Kết quả thử:** bài mới 330 đạt, 0 trượt. Mọi bộ trình duyệt và logic có sẵn đều đạt ở 390 và 1440, gồm ba bộ chạy hàm SQL thật trên PostgreSQL tạm: Kho 259, Nhà cung cấp 509, Hai máy 476. Chưa thử trên máy thật.
+
+**Mục 11, đơn khách đã trả lại hết hàng (27/12/2026, chủ chọn "Bỏ ra").** Đơn đã giao mà không còn món nào thì không tính vào "số đơn" ở Báo cáo: thẻ đầu màn, từng ngày trong Danh sách đơn. Trước đây app vẫn đếm.
+
+- **Không đổi:** kg, tiền hàng, cước, lãi lỗ, số khách. Đơn vẫn nằm trong danh sách, có nhãn "đã trả hết, không tính vào số đơn", vẫn tìm và mở phiếu được. Thẻ đầu ghi thêm "Không tính … đơn khách trả lại hết hàng" để số đơn và danh sách không lệch nhau khó hiểu.
+- **Vẫn đếm:** trả một phần (dù còn rất ít), lần trả còn chờ duyệt, giao nhầm đã ghi sang hàng khác, đơn chỉ có hàng theo hộp, hàng hỏng khách chịu tiền.
+- **Khối "Lãi lỗ các đơn giao trong kỳ" giữ cách đếm cũ**, vì cước và chi phí của đơn trả hết vẫn nằm trong số lãi; khối có dòng ghi rõ điều đó.
+- **Chưa đổi, cần biết:** "Số đơn đã giao" ở hồ sơ khách (`orderCount`) vẫn đếm đơn trả hết. Số này còn dùng để tính chu kỳ mua lại, nên đổi thì phải tính cả ngày mua gần nhất. Để riêng, chờ chủ.
+- **Màn Chốt tháng cũng chưa đổi:** số đơn ở đó do máy chủ tính (`private.month_figures`), vẫn đếm đơn trả hết, nên có thể nhiều hơn số đơn ở Báo cáo. Đổi thì phải sửa máy chủ và các tháng đã chốt giữ số cũ. Chờ chủ.
+- **Máy chủ:** `hh86_bao_cao` ở nhánh `claude/elegant-mayer-93h7gm` sửa cùng quy tắc, chưa áp lên đâu.
+- **Bài thử:** `scripts/kiem_don_tra_het.mjs` (18 phép; trên mã cũ trượt 6) và mục 11 của `scripts/thu_trinh_duyet_sua_loi_2712.cjs`.
+- **Kết quả thử mục 11:** bài đợt này 350 đạt, 0 trượt; mọi bộ trình duyệt và logic có sẵn đạt ở 390 và 1440, gồm Kho 259 và Nhà cung cấp 509 trên hàm SQL thật. Bộ Hai máy không chạy lại (chạy ở `645371c`: 476 đạt). So với hàm máy chủ đã sửa: 228 chuỗi ngẫu nhiên, số đơn khớp hết. Chưa thử trên máy thật.
+
+### 27/12/2026, Đợt nối tiếp: 9 lỗi nhẹ Antigravity báo trên `59e8932` (chủ cho phép trong ứng dụng; nhánh `claude/sua-loi-anti-2712`, điểm quay lại `48a22c5`; **chỉ app, số giả, chưa triển khai**)
+
+Ba lỗi đã hết từ đợt trước trên nhánh này: nút Chuyển loại khi khác đơn vị, Tên gọi tắt gửi kép và 504, thanh dưới 390 px. Bảy lỗi còn lại đều làm lại được trên `48a22c5` bằng bài 12 đến 18 của `scripts/thu_trinh_duyet_sua_loi_2712.cjs`, rồi mới sửa. Không đụng migration, máy chủ, `logic.js`.
+
+| Mục | Trên mã cũ | Nay |
+|---|---|---|
+| 1. Chuyển loại, đổi nguồn sang hàng khác đơn vị | Ô đích trống mà Lưu vẫn gửi sản phẩm chọn trước đó | Xóa đích cũ. Đích trống thì báo tại chỗ, không gửi |
+| 2. Kiểm đếm, xóa trắng ô có tồn vừa đổi | Khung cũ → mới dính lại, Lưu khóa | Món đó ra khỏi khung; hết món thì ẩn khung, mở Lưu. Con trỏ và chữ đã gõ còn nguyên |
+| 3. Chăm khách, máy chủ trả thiếu `nhap_xong`, `da_gui` hoặc `goi` | Lỗi trang ở hồ sơ khách và Cài đặt | Không nhận câu trả lời thiếu, báo "Chưa đọc được" trong Cài đặt; đang có số thì giữ số cũ |
+| 4. Chờ duyệt ở Hôm nay | Đổi màn rồi quay lại lúc đang tải thì duyệt được lần hai, thành hai lệnh ghi | Khóa tới khi tải lại xong; tải hỏng cũng mở |
+| 5. Hẹn gọi, Phản hồi, Khách mới: gửi nhiều lần trong một nhịp | Gửi ba lần ra ba lệnh ghi | Một lệnh ghi |
+| 6. Ô "Chọn loại chi phí" trên điện thoại | Bị cắt chữ ở mọi cỡ 320 tới 430 px với tên loại dài | Loại chi phí và số tiền mỗi ô một dòng |
+| 7. "Kỳ trước", "Kỳ sau" ở Đối chiếu tuần | Rớt dòng ở máy hẹp hoặc phông chữ rộng | Luôn một dòng, tên kỳ ở giữa tự xuống dòng. Áp cho cả Báo cáo và Chi phí tháng vì dùng chung thanh |
+
+- **Thấy thêm, chưa sửa:** thêm khách mới trùng tên hoặc số điện thoại, bấm Lưu lần đầu app chỉ cảnh báo, lần hai mới ghi. Bấm đúp thật nhanh thì lần hai coi như đã đồng ý, nên cảnh báo trôi qua. Vẫn chỉ ghi một lần. Đọc mã thấy, chưa làm lại.
+- **Phép thử cũ đổi theo mục 4** (`thu_trinh_duyet_phan_hoi_ve_muon.cjs`, S1 và T1): trước duyệt khoản thứ hai ngay lúc khoản đầu đang tải lại; nay phải thấy nút khóa, tải xong mới duyệt tiếp, lời báo vẫn đúng khách.
+- **Bộ Hai máy lúc đầu trượt lẻ hai chỗ khi chạy cả bộ:**
+  - Mục TRA (gặp 3 lần): app vẫn hiện lời báo đúng, chậm thêm chưa tới nửa giây, bài thử đọc quá sớm. Đã cho bài thử chờ lời báo.
+  - Mục Thường, đổi ngày giao (gặp 1 lần ở 1440): tấm đứng ở "Đang lưu…" hơn 8 giây. **Chưa rõ nguyên nhân.** Chạy lặp hơn 15 lần sau đó, cả trên app cũ, không gặp lại. Đợt này không đụng tới đường ghi đó.
+- **Kết quả thử:** bài của hai đợt 532 đạt, 0 trượt. Các bộ trình duyệt và logic có sẵn đạt ở 390 và 1440, sau khi đổi S1, T1 (hai bài này chạy lại riêng, 38 đạt). Trên hàm SQL thật: Kho 259, Nhà cung cấp 509, Hai máy 238 ở 390 và 238 ở 1440. Chưa thử trên máy thật.

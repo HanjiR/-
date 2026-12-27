@@ -1141,13 +1141,16 @@
   // Gom các đơn đã giao trong [from, to] theo ngày giao: tổng kg, số đơn, xếp hạng khách và sản phẩm, tổng cước HH86 chịu.
   // Báo cáo theo kỳ: dùng số đã sửa (dòng đơn + điều chỉnh đã duyệt), cùng số với phiếu giao, công nợ và lãi theo tháng.
   // days: từng ngày giao trong kỳ (mới nhất trước), mỗi ngày có các đơn (để rà và sửa).
+  // Đơn đã giao mà khách đã trả lại hết hàng (27/12/2026, chủ chọn): không tính vào "số đơn"; tiền, kg, cước vẫn tính, đơn vẫn ở trong danh sách.
+  // Đơn không có dòng nào (dữ liệu bị cắt) không coi là trả hết. ef: kết quả effectiveLines(o).
+  const returnedAll = (o, ef) => o.status === "delivered" && o.lines.length > 0 && !ef.rows.some(r => r.qty > 0);
   function report(D, from, to) {
-    const byC = {}, byP = {}, byDay = {}; let kg = 0, orders = 0, ship = 0, shipN = 0, goods = 0;
+    const byC = {}, byP = {}, byDay = {}; let kg = 0, orders = 0, back = 0, ship = 0, shipN = 0, goods = 0;
     D.customers.forEach(c => c.orders.forEach(o => {
       if (o.status !== "delivered" || !o.deliveryOn || o.deliveryOn < from || o.deliveryOn > to) return;
-      orders++;
       if (o.shippingCost) { ship += o.shippingCost; shipN++; }
       const ef = effectiveLines(o), okg = effKg(o);
+      if (returnedAll(o, ef)) back++; else orders++;
       goods += ef.goods;
       const d = (byDay[o.deliveryOn] = byDay[o.deliveryOn] || { day: o.deliveryOn, orders: [], kg: 0, goods: 0 });
       d.orders.push({ customerId: c.id, order: o, kg: okg, goods: ef.goods, total: ef.total, rows: ef.rows, adjusted: ef.adjusted, pending: ef.pending });
@@ -1161,7 +1164,7 @@
     }));
     const r3 = v => Math.round(v * 1000) / 1000;
     return {
-      kg: r3(kg), orders, customers: Object.keys(byC).length, shipping: ship, shippingOrders: shipN, goods,
+      kg: r3(kg), orders, returnedAll: back, customers: Object.keys(byC).length, shipping: ship, shippingOrders: shipN, goods,
       days: Object.values(byDay).map(d => Object.assign(d, { kg: r3(d.kg), orders: d.orders.sort((a, b) => b.order.no - a.order.no) }))
         .sort((a, b) => b.day.localeCompare(a.day)),
       byCustomer: Object.entries(byC).map(([id, q]) => ({ id, kg: r3(q) })).sort((a, b) => b.kg - a.kg),
@@ -1193,13 +1196,14 @@
       if (f === "loss" && !(profit !== null && profit < 0)) return;
       const ef = effectiveLines(o), okg = effKg(o);
       const d = (byDay[day] = byDay[day] || { day, orders: [], kg: 0, goods: 0 });
-      d.orders.push({ customerId: c.id, order: o, kind, changed: orderChanged(o), kg: okg, goods: ef.goods, total: ef.total, rows: ef.rows, adjusted: ef.adjusted, pending: ef.pending, profit });
+      d.orders.push({ customerId: c.id, order: o, kind, changed: orderChanged(o), kg: okg, goods: ef.goods, total: ef.total, rows: ef.rows, adjusted: ef.adjusted, pending: ef.pending, profit, returnedAll: returnedAll(o, ef) });
       d.kg += okg; d.goods += ef.goods;
     }));
     const r3 = v => Math.round(v * 1000) / 1000;
     const days = Object.values(byDay).map(d => Object.assign(d, { kg: r3(d.kg), orders: d.orders.sort((a, b) => b.order.no - a.order.no) }))
       .sort((a, b) => b.day.localeCompare(a.day));
-    return { filter: f, days, count: days.reduce((x, d) => x + d.orders.length, 0) };
+    const all = days.reduce((x, d) => x + d.orders.length, 0), back = days.reduce((x, d) => x + d.orders.filter(y => y.returnedAll).length, 0);
+    return { filter: f, days, count: all - back, returnedAll: back };
   }
 
   // Lãi lỗ các đơn giao trong kỳ (17/12/2026, chủ duyệt; chỉ chủ thấy). Theo ngày giao của từng đơn, mỗi đơn đúng số "Giá vốn & lãi".

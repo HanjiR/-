@@ -95,7 +95,9 @@ module.exports = ({ ok, q, so, ghi, may2, cua, themSp, themNcc, themDon, ton, gi
     },
     // Yêu cầu của chủ 26/12/2026: đã trả lúc 8:30, tới 8:32 màn cũ chưa tải lại vẫn hiện chưa trả; bấm trả thì phải báo đã trả lúc 8:30 và không ghi thêm.
     TRA: async p => {
-      for (const [ten, kg, tt] of [["trả hết", 5, "approved"], ["trả một phần", 2, "approved"], ["đang chờ duyệt", 2, "pending"]]) { const d = await chung(); await p.ho(d); await moTra(p, d, 0, kg); await traMay2(d, 0, kg, "08:30", tt); const n = await soDc(d), l0 = gui(p).length; await p.luu(); if (await hoi(p)) await traLoi(p, true); const c = await bao(p), k = await khoa(p); await don(p);
+      // Sau khi máy chủ từ chối, app nghỉ một nhịp rồi mới đọc lại và hiện khung; máy chậm thì nhịp đó dài hơn khoảng lặng của yen(). Chờ khung hoặc câu hỏi hiện ra, tối đa 5 giây.
+      const thay = p => p.waitForFunction(() => document.querySelector("[data-goc-moved], #dup-ask"), null, { timeout: 5000 }).catch(() => null);
+      for (const [ten, kg, tt] of [["trả hết", 5, "approved"], ["trả một phần", 2, "approved"], ["đang chờ duyệt", 2, "pending"]]) { const d = await chung(); await p.ho(d); await moTra(p, d, 0, kg); await traMay2(d, 0, kg, "08:30", tt); const n = await soDc(d), l0 = gui(p).length; await p.luu(); await thay(p); if (await hoi(p)) { await traLoi(p, true); await thay(p); } const c = await bao(p), k = await khoa(p); await don(p);
         ok(`8:30 đã trả (${ten}), 8:32 bấm trả: báo đã trả lúc 08:30, không ghi thêm`, gui(p).length === l0 && await soDc(d) === n && k && c.includes(`Hàng này đã trả rồi: ${kg} kg`) && /08:30/.test(c) && c.includes(tt === "pending" ? "chờ duyệt" : "đã duyệt") && /CHƯA ghi/.test(c), [c, gui(p).length - l0]); await p.sach(`Da tra ${ten}`);
         await p.daXem(); await don(p); if (kg === 5) { ok("… đã trả hết thì xem rồi cũng không trả thêm được", await soDc(d) === n && !await hoi(p), await p.chu("#oform-body")); continue; }
         ok(`… xem rồi bấm Lưu: hỏi có phải lần trả khác (${ten})`, await hoi(p) && /08:30/.test(await p.chu("#dup-ask")) && await soDc(d) === n, await p.chu("#dup-ask")); if (!await hoi(p)) continue; await traLoi(p, false); ok("… chọn Không ghi: 0 lệnh", await soDc(d) === n && gui(p).length === l0);
@@ -144,6 +146,20 @@ module.exports = ({ ok, q, so, ghi, may2, cua, themSp, themNcc, themDon, ton, gi
       // Mất phản hồi: máy chủ đã duyệt, app nhận 504.
       d = await mot5(); await homNay(p); await bamDuyet(d); let mat = false; p.sau = (t, pt) => !mat && laDuyet({ ten: t, pt }) ? (mat = true, CONG_HONG) : null; const n1 = p.lan.filter(laDuyet).length; await vanGhi(); p.sau = null; ok("Duyệt mà mất phản hồi (504): đã duyệt đúng một lần, thẻ không còn để bấm lại", mat && await no(d) === 209000 && p.lan.filter(laDuyet).length === n1 + 1 && await theTra(p, d).count() === 0, [await no(d), await chuDuyet(p)]);
       // Đưa về rồi giao lại lúc hộp hỏi đang mở: xem máy chủ (so_da_xem_kiem_thu.sql mục 112). Không ai chen: bài DUYET.
+    },
+    // Đơn đã đổi (không duyệt) VÀ nút duyệt khóa tới khi tải lại xong, tải lại hỏng cũng mở (gộp hai đợt sửa 27/12/2026).
+    DUYET3: async p => {
+      const nut = "#today-approve [data-approve], #today-approve [data-reject]", khoaHet = async () => { const x = await p.$$eval(nut, es => es.map(e => e.disabled)); return x.length > 0 && x.every(Boolean); }, moHet = async () => { const x = await p.$$eval(nut, es => es.map(e => e.disabled)); return x.length > 0 && x.every(y => !y); };
+      for (const hong of [false, true]) { const nhan = hong ? "Tải lại hỏng" : "Tải lại chậm", d = await lap([[5, 100000]]); await traMay2(d, 0, 2, "08:30", "pending"); await homNay(p);
+        let mo1, het = false, tai = false; const cho = new Promise(r => { mo1 = r; });
+        p.xen = async (t, pt) => { if (!het && laDuyet({ ten: t, pt })) { het = true; await traMay2(d, 0, 1.8, "08:41"); return null; } if (het && t === "customers" && pt === "GET") { tai = true; await cho; return hong ? { status: 500, json: { code: "XX000", message: "giả" } } : null; } return null; };
+        await theTra(p, d).locator("[data-approve]").click(); for (let i = 0; i < 200 && !tai; i++) await p.waitForTimeout(50); await p.waitForTimeout(200); const n0 = p.lan.filter(laDuyet).length;
+        ok(`${nhan}: máy chủ đã từ chối, đang tải lại thì mọi nút duyệt còn khóa`, tai && await khoaHet()); await p.click('.tab[data-screen="customers"]'); await p.click('.tab[data-screen="today"]'); await p.waitForTimeout(100);
+        ok("… đổi màn rồi quay lại vẫn khóa, bấm nữa không gửi lệnh nào", await khoaHet() && (await p.evaluate(s => document.querySelectorAll(s).forEach(b => b.click()), nut), await p.waitForTimeout(200), p.lan.filter(laDuyet).length === n0) && !await hoi(p), p.lan.filter(laDuyet).length - n0);
+        mo1(); await p.waitForFunction(() => { const x = [...document.querySelectorAll("#today-approve [data-approve]")]; return x.length && x.every(e => !e.disabled); }, null, { timeout: 30000 }).catch(() => null); p.xen = null; await p.yen(); const c = await chuDuyet(p);
+        ok("… tải xong thì mở khóa, không duyệt, nợ giữ 334.400", await moHet() && await no(d) === 334400 && await q(`select status from public.order_adjustments where order_line_id = '${d.l[0]}' and qty_change = -2`) === "pending", [await no(d), c]);
+        ok(hong ? "… lời báo: chưa duyệt, phải tải lại" : "… lời báo: chưa duyệt, máy khác vừa trả 1,8 kg lúc 08:41", /CHƯA duyệt/.test(c) && (hong ? /Tải lại/.test(c) && !/đã lấy số mới/.test(c) : /1,8 kg/.test(c) && /08:41/.test(c)), c);
+        if (!hong) { await p.sach("Duyet khoa va doi"); await theTra(p, d).locator("[data-approve]").click(); await p.waitForSelector("#dup-ask"); await p.bam("#dup-ask [data-dup-yes]"); await p.yen(); ok("… xem số mới rồi duyệt: đúng một lần, nợ 125.400", await no(d) === 125400, await no(d)); } }
     },
     // Tấm mở từ lần giao cũ, máy khác đưa đơn về rồi giao lại y hệt: kg, tiền, danh sách điều chỉnh không đổi gì (Codex soát 59e8932 lỗi 2, 27/12/2026).
     GIAOLAI: async p => {

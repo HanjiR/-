@@ -112,8 +112,13 @@ window.HH86Kho = function (a) {
   const date = (id, key, val, min, max) => `<label class="field"><span>${t(key)}</span><input id="${id}" type="date"${min ? ` min="${esc(min)}"` : ""}${max ? ` max="${esc(max)}"` : ""} value="${esc(val)}"></label>`;
   const pick = (id, key, val, list, none) => `<label class="field"><span>${t(key)}</span><select id="${id}"><option value="">${t(none)}</option>${list.map(([v, n]) => `<option value="${esc(v)}"${v === val ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>`;
   const skus = list => list.map(p => [p.sku, p.name]);
+  // Chỉ chuyển được giữa hai sản phẩm cùng đơn vị: sản phẩm không có loại nào cùng đơn vị thì không có gì để chuyển (27/12/2026).
+  const swaps = () => k.data.san_pham.filter(x => k.data.san_pham.some(y => y.sku !== x.sku && y.unit === x.unit));
+  // Nơi nhận được của một nguồn: khác chính nó và cùng đơn vị. Ô chọn, lúc đổi nguồn và lúc gửi cùng dùng một danh sách này (27/12/2026).
+  const dests = sku => k.data.san_pham.filter(x => x.sku !== sku && (!sku || x.unit === prod(sku).unit));
   const nccs = val => k.data.ncc.filter(n => n.is_active || n.id === val).map(n => [n.id, n.name]);
-  const save = key => `${err()}${movedHtml(k.form)}<div class="stack"><button type="button" class="primary big" data-kh-save${locked() || k.loading || moved(k.form).length ? " disabled" : ""}>${t(k.busy ? "kho.saving" : key)}</button>
+  const saveOff = () => locked() || k.loading || moved(k.form).length > 0;
+  const save = key => `${err()}${movedHtml(k.form)}<div class="stack"><button type="button" class="primary big" data-kh-save${saveOff() ? " disabled" : ""}>${t(k.busy ? "kho.saving" : key)}</button>
     <button type="button" class="link" data-kh-cancel${k.busy ? " disabled" : ""}>${t("kho.cancel")}</button></div>`;
   const box = (type, title, body, key) => `<section class="block" data-kh-form="${type}"><div class="block-title">${esc(title)}</div>${body}${save(key || "kho.save")}</section>`;
   const uv = sku => ({ unit: sku ? unit(sku) : a.unit("kg") });
@@ -167,9 +172,12 @@ window.HH86Kho = function (a) {
     if (f.type === "xuat") return box("xuat", t("kho.xuatTitle"), `<div class="field"><span>${t("kho.xuatKind")}</span><div class="chips kh-kinds" role="group">${["spoiled", "gift", "sample"].map(x =>
       `<button type="button" class="chip${f.kind === x ? " active" : ""}" data-kh-kind="${x}" aria-pressed="${f.kind === x}">${t("kho.k." + x)}</button>`).join("")}</div></div>`
       + pick("kh-sku", "kho.product", f.sku, skus(on), "kho.pickProduct") + qtyField(f) + `<p class="small warn-text" id="kh-minus">${esc(minus(f, f.sku))}</p>` + text("kh-note", "kho.reason", f.note, { ph: "kho.xuatPh" }));
-    if (f.type === "chuyen") return box("chuyen", t("kho.chuyenTitle"), pick("kh-sku", "kho.from", f.sku, skus(on), "kho.pickProduct") + pick("kh-to", "kho.to", f.to, skus(on.filter(x => x.sku !== f.sku && (!p || x.unit === p.unit))), "kho.pickProduct") + qtyField(f)
+    if (f.type === "chuyen") return box("chuyen", t("kho.chuyenTitle"), pick("kh-sku", "kho.from", f.sku, skus(swaps()), "kho.pickProduct") + pick("kh-to", "kho.to", f.to, skus(dests(f.sku)), "kho.pickProduct") + qtyField(f)
       + (p ? `<p class="small muted">${t("kho.has", { qty: esc(qty(p.ton, f.sku)) })}</p>` : "") + text("kh-note", "kho.note", f.note) + `<p class="muted small">${t("kho.chuyenHint")}</p>`);
     if (f.type === "travay" && v) return box("travay", t("kho.travayTitle", { party: v.party }), `<p class="small">${t("kho.vayLeft", { qty: esc(qty(v.con_no, v.sku)), name: esc(prod(v.sku).name) })}</p>` + qtyField(f) + `<p class="small warn-text" id="kh-minus">${esc(minus(f, v.sku))}</p>` + text("kh-note", "kho.note", f.note));
+    // Chưa có nhà cung cấp nào để chọn thì không lưu được: nhắc, cho sang màn thêm nhà cung cấp thay vì hiện ô trống (27/12/2026). [data-go] do app.js nghe.
+    if (f.type === "mua" && v && !nccs(f.ncc).length) return `<section class="block" data-kh-form="mua"><div class="block-title">${t("kho.muaTitle")}</div><p class="warning small" data-kh-noncc>${t("kho.muaNoNcc")}</p>
+      ${err()}<div class="stack"><button type="button" class="primary big" data-go="ncc">${t("kho.goNcc")}</button><button type="button" class="link" data-kh-cancel>${t("kho.cancel")}</button></div></section>`;
     if (f.type === "mua" && v) return box("mua", t("kho.muaTitle"), `<p class="small">${t("kho.muaText", { qty: esc(qty(v.con_no, v.sku)), name: esc(prod(v.sku).name), party: esc(v.party) })}</p>` + pick("kh-ncc", "kho.nccMust", f.ncc, nccs(f.ncc), "kho.nccPick")
       + cash("kh-cost", "kho.cost", f.cost, uv(v.sku)) + text("kh-note", "kho.note", f.note));
     if (f.type === "traxuong" && l) return box("traxuong", t("kho.traxuongTitle"), `<p class="small">${esc(lotName(l))}. ${t("kho.returnable", { qty: esc(qty(l.tra_duoc, k.sel)) })}</p>` + qtyField(f)
@@ -197,7 +205,7 @@ window.HH86Kho = function (a) {
     const f = k.form && k.form.sel === null && !pending() && own ? k.form : null, big = f && !["travay", "mua", "traloi"].includes(f.type);
     const btn = (type, cls, off) => `<button type="button" class="${cls}" data-kh-open="${type}"${off ? " disabled" : dis}>${t("kho.do." + type)}</button>`, none = !d.san_pham.length;
     return `${ask.length ? `<section class="block" data-kh-asks><div class="block-title">${t("kho.askTitle")} <span class="count bad">${ask.length}</span></div><p class="muted small">${t("kho.askHint")}</p><ul class="kh-rows">${ask.map(askHtml).join("")}</ul></section>` : ""}
-      ${big ? formHtml() : own ? `<div class="kh-actions">${btn("nhap", "primary", none)}${btn("dem", "secondary", none)}${btn("xuat", "secondary", none)}${btn("vay", "secondary", none)}${btn("chuyen", "secondary", d.san_pham.length < 2)}${btn("bat", "secondary", !d.chua_bat.length)}</div>` : `<p class="muted small" data-kh-viewonly>${t("kho.viewOnly")}</p>`}
+      ${big ? formHtml() : own ? `<div class="kh-actions">${btn("nhap", "primary", none)}${btn("dem", "secondary", none)}${btn("xuat", "secondary", none)}${btn("vay", "secondary", none)}${btn("chuyen", "secondary", !swaps().length)}${btn("bat", "secondary", !d.chua_bat.length)}</div>` : `<p class="muted small" data-kh-viewonly>${t("kho.viewOnly")}</p>`}
       ${none ? `<p class="muted small" data-kh-empty>${t(own ? "kho.empty" : "kho.emptyView")}</p>` : `<ul class="cards" data-kh-list>${d.san_pham.map(p => `<li class="card"><button type="button" class="kh-item" data-kh-sel="${esc(p.sku)}"><span class="card-name">${esc(p.name)}</span>${three(p)}</button></li>`).join("")}</ul>`}
       ${d.vay.length ? `<section class="block" data-kh-loans><div class="block-title">${t("kho.loans")}</div><ul class="kh-rows">${d.vay.map(v => `<li class="kh-row" data-kh-loan="${esc(v.lot_id)}"><div><b>${esc(v.party)}</b></div><div class="small">${t("kho.vayLeft", { qty: esc(qty(v.con_no, v.sku)), name: esc(prod(v.sku).name) })} · ${t("kho.since", { date: fmtDate(v.received_on) })}</div>
           ${f && f.lot === v.lot_id ? formHtml() : own ? `<button type="button" class="link" data-kh-loanact="travay" data-lot="${esc(v.lot_id)}"${dis}>${t("kho.do.travay")}</button><button type="button" class="link" data-kh-loanact="mua" data-lot="${esc(v.lot_id)}"${dis}>${t("kho.do.mua")}</button>` : ""}</li>`).join("")}</ul></section>` : ""}
@@ -214,10 +222,12 @@ window.HH86Kho = function (a) {
     if (m.kind === "count") return t(m.hang_ve ? "kho.k.back" : m.bu ? "kho.k.countFix" : "kho.k.count");
     return (m.la_bo ? t("kho.voidPrefix") + " " : "") + t("kho.k." + m.kind);
   }
+  // Chuyển vay thành mua: hàng vẫn nằm trong kho, máy chủ trả số kg bằng 0. Nói "Tồn không đổi", không ghi "0 kg" (27/12/2026).
+  const same = m => m.kind === "borrow_buy" && Number(m.qty) === 0;
   function moveHtml(m, f) {
     const q = Number(m.qty), voiding = f && f.type === "bo" && f.target === m.op, dis = locked() || k.loading ? " disabled" : "";
     return `<li class="kh-row${m.la_bo || m.da_bo ? " voided" : ""}" data-kh-move="${esc(m.op)}"><div class="card-top"><span><b>${esc(moveName(m))}</b>${m.order_no ? " · " + t("kho.order", { no: esc(m.order_no) }) : ""}${m.doi_voi ? " · " + esc(m.doi_voi) : ""}${m.da_bo ? ` <span class="badge longAgo">${t("kho.voided")}</span>` : ""}</span>
-        <b class="${q < 0 ? "kh-neg" : "kh-pos"}" data-kh-qty>${q > 0 ? "+" : ""}${esc(qty(q, k.sel))}</b></div>
+        <b class="${same(m) ? "muted" : q < 0 ? "kh-neg" : "kh-pos"}" data-kh-qty>${same(m) ? t("kho.tonSame") : (q > 0 ? "+" : "") + esc(qty(q, k.sel))}</b></div>
       <div class="card-top small"><span class="muted">${esc(fmtDate(m.moved_on))}</span><span data-kh-after>${t("kho.after", { qty: esc(qty(m.sau, k.sel)) })}</span></div>
       ${m.counted === null || m.counted === undefined ? "" : `<div class="small">${t("kho.counted", { counted: esc(qty(m.counted, k.sel)), book: esc(qty(m.book, k.sel)) })}</div>`}
       ${m.reason ? `<div class="small">${esc(m.reason)}</div>` : ""}<div class="small muted">${t("kho.by", { at: a.tsText(m.created_at), who: esc(a.who(m.created_by)) })}</div>
@@ -284,7 +294,7 @@ window.HH86Kho = function (a) {
       return out("bat", { p_sku: sku, p_lots: lots }, t("kho.done.bat", { name, qty: qty(r3(lots.reduce((s, x) => s + x.qty, 0)), sku) }), lots.map((x, i) => t("kho.lotLine", { n: i + 1, qty: qty(x.qty, sku), amount: money(x.cost) })));
     }
     if (f.type === "xuat" && !f.kind) return bad("kind");
-    if (f.type === "chuyen" && !f.to) return bad("to");
+    if (f.type === "chuyen" && !dests(f.sku).some(x => x.sku === f.to)) return bad("to");
     if (!["gia", "mua"].includes(f.type) && q === null) return bad("qty");
     const x = { name, qty: q === null ? "" : qty(q, sku) };
     if (["nhap", "vay"].includes(f.type)) {
@@ -339,6 +349,7 @@ window.HH86Kho = function (a) {
     const news = a.ended(w, status);
     if (good) k.notice = msg; else k.error = msg;
     if (!here()) { k.carry = true; if (news) a.tellLate(null, msg, t("kho.title"), w); }
+    if (status !== "failed") a.stockRead();   // có thể vừa bật kho cho một sản phẩm: hồ sơ khách phải có nút Giao thẳng
     await load(status === "failed" ? "" : status);
     if (status === "failed" && here()) a.toMoved("#kho-body [data-kh-moved]");
   }
@@ -366,7 +377,7 @@ window.HH86Kho = function (a) {
     else if (d.khOpen) { fresh(d.khOpen); focus = true; if (["dem", "bat"].includes(d.khOpen)) load(); }   // đếm thì đọc lại số tồn và đơn chưa bấm giao ngay lúc mở
     else if (d.khLotact) { const l = lotOf(d.lot); fresh(d.khLotact, { lot: d.lot, sku: k.sel, seen: l ? l.cost : null, base: l ? l.cost : null, cost: d.khLotact === "gia" && l && l.cost !== null ? String(l.cost) : "" }); focus = true; }
     else if (d.khLoanact) { fresh(d.khLoanact, { lot: d.lot, sku: loanOf(d.lot).sku, seen: loanOf(d.lot).con_no }); focus = true; }
-    else if (d.khVoid) { const m = k.one.bien_dong.find(x => x.op === d.khVoid); fresh("bo", { target: d.khVoid, name: moveName(m).toLowerCase() + " " + qty(Math.abs(m.qty), k.sel) }); focus = true; }
+    else if (d.khVoid) { const m = k.one.bien_dong.find(x => x.op === d.khVoid); fresh("bo", { target: d.khVoid, name: moveName(m).toLowerCase() + (same(m) ? ", " + t("kho.tonSame").toLowerCase() : " " + qty(Math.abs(m.qty), k.sel)) }); focus = true; }
     else if (d.khYes) fresh("traloi", { key: d.khYes, answer: "yes", seen: askOf(d.khYes).count_id });
     else if (d.khNo) { fresh("traloi", { key: d.khNo, answer: "no", seen: askOf(d.khNo).count_id }); return submit(); }
     else if (has("data-kh-later")) { k.form = null; k.error = ""; k.notice = t("kho.laterNote"); k.warn = false; }
@@ -385,7 +396,11 @@ window.HH86Kho = function (a) {
     if (el.dataset.khDem !== undefined) {
       const sku = el.dataset.khDem; if (!el.value.trim()) delete f.seen[sku]; else if (!(sku in f.seen)) f.seen[sku] = prod(sku).ton;   // tồn đang hiện lúc bắt đầu gõ
       f.rows[sku] = el.value; const p = k.data.san_pham.find(x => x.sku === el.dataset.khDem), out = el.closest(".kh-row").querySelector("[data-kh-diff]");
-      const text = p ? diffText(p, el.value) : ""; if (out && out.textContent !== text) out.textContent = text; return;
+      const text = p ? diffText(p, el.value) : ""; if (out && out.textContent !== text) out.textContent = text;
+      // Xóa trắng ô của món có tồn vừa đổi: món đó ra khỏi khung cũ → mới; hết món thì ẩn khung, mở Lưu. Chỉ sửa đúng khung và nút, không vẽ lại, nên con trỏ và chữ còn nguyên (27/12/2026).
+      const box = $("kho-body").querySelector("[data-kh-moved]");
+      if (box && box.querySelectorAll("li").length !== moved(f).length) { const h = movedHtml(f), b = $("kho-body").querySelector("[data-kh-save]"); if (h) box.outerHTML = h; else box.remove(); if (b) b.disabled = saveOff(); }
+      return;
     }
     const m = id.match(/^kh-([qce])-(\d+)$/);
     if (m) { f.lots[+m[2]][{ q: "qty", c: "cost", e: "exp" }[m[1]]] = el.value; return; }
@@ -396,7 +411,7 @@ window.HH86Kho = function (a) {
     if (key === "sku" && was !== el.value) {
       const p = el.value ? prod(el.value) : null;
       if (f.type === "nhap") { f.cost = p && p.gia !== null && p.gia !== undefined ? String(p.gia) : ""; f.ncc = (p && p.ncc) || ""; }   // điền sẵn giá lô gần nhất, NCC lần trước
-      if (f.type === "chuyen" && f.to === f.sku) f.to = "";
+      if (f.type === "chuyen" && !dests(f.sku).some(x => x.sku === f.to)) f.to = "";   // khác đơn vị thì ô đích trống, không giữ lựa chọn cũ
       f.ack = null; k.error = ""; draw();
     }
     if (key === "on" && $("kh-exp")) $("kh-exp").min = el.value;   // không vẽ lại: bấm Lưu ngay sau khi sửa ngày thì cú bấm không bị mất

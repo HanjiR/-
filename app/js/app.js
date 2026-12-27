@@ -125,6 +125,37 @@
   // App không đoán theo tên ràng buộc trong chuỗi lỗi. Đọc lại không được (mất mạng…) thì vẫn là "chưa rõ".
   const newReqId = () => crypto.randomUUID();
   const errCodeOf = er => { const m = er && typeof er === "object" ? String(er.message || "") : ""; return (m.match(/^HH86_[A-Z_]+$/) || [])[0] || null; };
+  // Ghi một dòng mà mất phản hồi rồi bấm lại thì vẫn chỉ MỘT dòng (27/12/2026): dùng cho các bảng không có req_id (liên hệ, đối chiếu số dư, đối chiếu tuần).
+  // App tự đặt mã dòng (id), máy chủ từ chối mã trùng (23505). Lần chưa rõ thì nhớ mã theo việc (key) trong 30 phút; bấm lại thì đọc theo mã trước:
+  // đã có, đúng nội dung → coi là đã lưu; đã có, khác nội dung → báo rõ, chưa ghi thêm; chưa có → ghi lại đúng mã đó (lần trước có về muộn cũng bị từ chối).
+  // cols: cột đọc lại để so nội dung; got(dòng): so thêm phần không nằm trong nội dung gửi.
+  const lostRows = new Map(), LOST_MS = 30 * 60000;
+  const isLost = er => !!er && er.hh86Lost === true;   // lần trước đã ghi với nội dung cũ: app cần đọc lại để hiện dòng đó
+  async function addOnce(key, table, row, sel, need, cols, got) {
+    const old = lostRows.get(key), lost = old && Date.now() - old.at < LOST_MS ? old : null, id = lost ? lost.id : newReqId();
+    const same = r => Object.keys(row).every(k => k === "so_goc" || (typeof row[k] === "number" ? Number(r[k]) === row[k] : (r[k] ?? null) === (row[k] ?? null))) && (!got || got(r));
+    // Trả dòng đã ghi nếu đúng nội dung, null nếu máy chủ chưa có. Đọc không được thì vẫn là chưa rõ: lần trước có thể đã ghi.
+    const look = async () => {
+      let rows;
+      try { rows = await must(sb.from(table).select(cols).eq("id", id)); }
+      catch (er) { if (er instanceof StaleSession) throw er; throw Object.assign(new Error("HH86_NO_RESULT"), { hh86Unreadable: true }); }
+      const r = (Array.isArray(rows) ? rows : []).find(x => x.id === id);
+      if (!r) return null;
+      lostRows.delete(key); readIn();
+      if (!same(r)) throw Object.assign(new Error("HH86_LAN_TRUOC_DA_GHI"), { hh86Lost: true });
+      return r;
+    };
+    if (lost) { const r = await look(); if (r) return r; }
+    try {
+      const r = await mustW(sb.from(table).insert(Object.assign({ id }, row)).select(sel).single(), need);
+      lostRows.delete(key); return r;
+    } catch (er) {
+      if (er instanceof StaleSession) throw er;
+      if (writeStatusOf(er) === "unknown") lostRows.set(key, { id, at: Date.now() });
+      else if (lost) { const r = await look(); if (r) return r; }   // lần trước về đúng lúc này: mã đã có
+      throw er;
+    }
+  }
   async function insertOnce(table, row, sel) {
     try { return await mustW(sb.from(table).insert(row).select(sel).single()); }
     catch (er) {
@@ -145,7 +176,7 @@
     document.querySelectorAll("#app-shell, .sheet").forEach(el => { el.hidden = true; el.replaceChildren(); });
     document.body.classList.remove("has-sheet");
     lateList = []; lastSent.clear(); okIds.clear(); sheetState.by = todayState.by = custState.by = null; renderLate();
-    balDraft.clear(); colorBusy.clear();
+    balDraft.clear(); colorBusy.clear(); lostRows.clear();
   }
   function restart(msgKey) {
     wipe();
@@ -826,6 +857,7 @@
     const c = findCustomer(id);
     $("cinfo").dataset.id = id; $("cinfo").dataset.no = String(++boxSeq);
     $("cinfo-name").textContent = c.name;
+    boxLock("cinfo", false);
     INFO.forEach(([col, el, k]) => { $(el).value = c[k] || ""; infoState.base[col] = c[k] || ""; infoState.shown[col] = $(el).value; });
     infoHint();
     $("cinfo-error").hidden = true; $("cinfo-save").disabled = false; infoName();
@@ -845,9 +877,9 @@
     if (!oneLine($("cinfo-ten").value)) { infoName(); $("cinfo-ten").focus(); return; }
     if (!chg.length) { $("cinfo").hidden = true; return; }
     const row = Object.fromEntries(chg.map(([col, el]) => [col, (col === "other_contact" ? fbFix($(el).value) : col === "name" ? oneLine($(el).value) : $(el).value.trim()) || null]));
-    const unlock = msg => { $("cinfo-error").textContent = msg; $("cinfo-error").hidden = false; $("cinfo-save").disabled = false; $("cinfo-save").textContent = infoSaveText(); };
+    const unlock = msg => { boxLock("cinfo", false); $("cinfo-error").textContent = msg; $("cinfo-error").hidden = false; $("cinfo-save").disabled = false; $("cinfo-save").textContent = infoSaveText(); };
     if (row.name && infoDupAsk(id, row.name)) return;
-    $("cinfo-error").hidden = true; $("cinfo-save").disabled = true; $("cinfo-save").textContent = t("contact.saving");
+    $("cinfo-error").hidden = true; $("cinfo-save").disabled = true; $("cinfo-save").textContent = t("contact.saving"); boxLock("cinfo", true);
     const w = sent("tt:" + id, t("late.what.info"));
     const done = saved => {
       const c = findCustomer(id), newest = infoNewest(id, w), renamed = !!c && newest && (!!row.name || c.name !== saved.name);
@@ -1850,7 +1882,7 @@
         if (state.screen === "report") renderReport();
         if (state.screen === "recon") reconAgain();
       });
-      care.load();
+      care.load(); if (!$("sheet").hidden) stockRead();
       return true;
     })();
     reloadLatest = run;
@@ -2019,7 +2051,7 @@
   async function addContact(row) {
     // Codex 2316084..0785853 lỗi 5: chỉ đòi các cột NOT NULL của bảng contacts (migration phan1_lan_lien_he); cột được phép trống
     // (lời khách, bước tiếp, ngày hẹn…) phải có trong kết quả nhưng null là bình thường, không phải "chưa rõ".
-    const saved = await mustW(sb.from("contacts").insert(row).select(CONTACT_COLS).single(), CONTACT_NEED);
+    const saved = await addOnce("contacts:" + row.customer_id + ":" + row.action, "contacts", row, CONTACT_COLS, CONTACT_NEED, CONTACT_COLS);
     // Lượt tải vừa xong có thể đã đọc thấy dòng này trước khi phản hồi về: không thêm lần hai.
     if (!D.contacts.some(x => x.id === saved.id)) D.contacts.unshift(saved);
     return saved;
@@ -2040,7 +2072,7 @@
     const msg = failText("contact.failed", er), who = unsure(er) ? t("late.who", { name: nameOf(id) }) + " " : "";
     ended(w, writeStatusOf(er));
     if (!still || !still(msg)) tellToday(id, who + msg, { w, late: msg });
-    if (unsure(er)) await softReload(er);
+    if (unsure(er)) await softReload(er); else if (isLost(er)) await reloadAll();
   }
   // Đã ghi xong một lần liên hệ: dòng việc của khách đó thu lại (dòng khách khác đang mở giữ nguyên), hồ sơ khách đó đang mở thì có dòng mới.
   function contactDone(id, msg, w) {
@@ -2050,11 +2082,19 @@
   }
   // Ô hẹn / ghi phản hồi: mỗi lần mở có số riêng. Phản hồi về sau khi ô đã đóng (hoặc đã mở lại cho khách khác) thì không đụng ô đang mở.
   let boxSeq = 0;
+  // Đang gửi thì khóa mọi ô nhập, nút chọn của tấm, chừa nút Hủy (27/12/2026): chữ gõ thêm lúc đó không nằm trong lần gửi, để gõ được là mất. Nút Lưu do từng tấm tự
+  // khóa. Mở lại thì chỉ mở những ô chính chỗ này đã khóa; ô vốn đã khóa (câu trả lời khi chưa chọn loại) giữ nguyên. Mỗi lần mở tấm phải gọi boxLock(tấm, false).
+  function boxLock(dlg, on) {
+    document.querySelectorAll(`#${dlg} :is(input, select, textarea, button)`).forEach(e => {
+      if (on ? e.disabled || /-(save|cancel)$/.test(e.id) : !e.hasAttribute("data-box-lock")) return;
+      e.disabled = on; e.toggleAttribute("data-box-lock", on);
+    });
+  }
   const boxStill = (dlg, no) => !$(dlg).hidden && $(dlg).dataset.no === no;
   // Hẹn ngày gọi lại.
   function openSchedule(id, group) {
     const c = findCustomer(id);
-    $("csched").dataset.no = String(++boxSeq);
+    $("csched").dataset.no = String(++boxSeq); boxLock("csched", false);
     $("csched").dataset.id = id; $("csched").dataset.g = group;
     $("csched-name").textContent = c.name; $("csched-group").textContent = t("group." + group);
     $("csched-date").value = L.addDays(D.today, 1); $("csched-date").min = D.today;
@@ -2064,10 +2104,11 @@
   }
   async function submitSchedule(e) {
     e.preventDefault();
+    if ($("csched-save").disabled) return;   // lần lưu trước chưa có kết quả (gửi hai lần trong cùng một nhịp)
     const id = $("csched").dataset.id, g = $("csched").dataset.g, date = $("csched-date").value;
     const err = !date ? t("contact.needDate") : date < D.today ? t("contact.pastDate") : tooLong([["csched-next", "contact.next", 500]]);
     if (err) { $("csched-error").textContent = err; $("csched-error").hidden = false; return; }
-    $("csched-save").disabled = true; $("csched-save").textContent = t("contact.saving");
+    $("csched-save").disabled = true; $("csched-save").textContent = t("contact.saving"); boxLock("csched", true);
     const no = $("csched").dataset.no, w = Object.assign(sent("lh:" + newReqId(), ""), { from: state.screen });
     try {
       await addContact({ customer_id: id, task_group: g, action: "scheduled", call_back_on: date, next_step: $("csched-next").value.trim() || null });
@@ -2077,7 +2118,7 @@
       if (er instanceof StaleSession) return;
       await contactFailed(id, er, w, msg => {
         if (!boxStill("csched", no)) return false;
-        $("csched-error").textContent = msg; $("csched-error").hidden = false;
+        boxLock("csched", false); $("csched-error").textContent = msg; $("csched-error").hidden = false;
         return true;
       });
       if (boxStill("csched", no)) { $("csched-save").disabled = false; $("csched-save").textContent = t("contact.save"); }
@@ -2110,7 +2151,7 @@
     const c = findCustomer(id), kinds = ask ? talkKinds(c) : [];
     if (kinds.length === 1) group = kinds[0][0];
     $("cresp").dataset.id = id;
-    $("cresp").dataset.no = String(++boxSeq);
+    $("cresp").dataset.no = String(++boxSeq); boxLock("cresp", false);
     $("cresp-name").textContent = c.name;
     const groups = GROUPS.filter(canWriteGroup);
     $("cresp-kind-row").hidden = !ask; $("cresp-group-row").hidden = !!ask;
@@ -2127,6 +2168,7 @@
   }
   async function submitRespond(e) {
     e.preventDefault();
+    if ($("cresp-save").disabled) return;
     const id = $("cresp").dataset.id, c = findCustomer(id), g = $("cresp-group").value;
     const code = $("cresp-code").value || null, said = $("cresp-said").value.trim(), promise = $("cresp-promise").value || null,
       callback = $("cresp-callback").value || null, lost = $("cresp-lost").value.trim(), outcome = c.status === "prospect" ? respState.outcome : null;
@@ -2135,7 +2177,7 @@
       : !code && !said && !outcome ? t("contact.needSomething")
       : tooLong([["cresp-said", "contact.said", 1000], ["cresp-next", "contact.next", 500]].concat(outcome === "lost" ? [["cresp-lost", "contact.lostReason", 500]] : []));
     if (err) { $("cresp-error").textContent = err; $("cresp-error").hidden = false; return; }
-    $("cresp-save").disabled = true; $("cresp-save").textContent = t("contact.saving");
+    $("cresp-save").disabled = true; $("cresp-save").textContent = t("contact.saving"); boxLock("cresp", true);
     const no = $("cresp").dataset.no, w = Object.assign(sent("lh:" + newReqId(), ""), { from: state.screen });
     try {
       await addContact({ customer_id: id, task_group: g, action: "response", channel: respState.channel, response_code: code,
@@ -2149,7 +2191,7 @@
       if (er instanceof StaleSession) return;
       await contactFailed(id, er, w, msg => {
         if (!boxStill("cresp", no)) return false;
-        $("cresp-error").textContent = msg; $("cresp-error").hidden = false;
+        boxLock("cresp", false); $("cresp-error").textContent = msg; $("cresp-error").hidden = false;
         return true;
       });
       if (boxStill("cresp", no)) { $("cresp-save").disabled = false; $("cresp-save").textContent = t("contact.save"); }
@@ -2496,15 +2538,19 @@
   // ---------- Giao thẳng từ xưởng (chủ DUYỆT 24/12/2026, docs/kho-thanh-pham.md): nút cạnh Đã giao, chỉ chủ, chỉ khi đơn có sản phẩm đã bật kho ----------
   // Một lần ghi hh86_kho_giao_thang: nhập lô ở xưởng, xuất đúng lô đó cho đơn, chuyển đơn sang Đã giao (tạo nợ khách). Điền giá, NCC → Xem lại → Xác nhận.
   // Mã lần ghi là of.reqId của ô: bấm hai lần chỉ có một lệnh; chưa rõ thì ô khóa cứng, gửi lại y nguyên cùng mã (máy chủ không ghi thêm).
-  const stk = { skus: null, busy: false, bad: false };   // sản phẩm đã bật kho, đọc lại mỗi lần mở hồ sơ
+  // Sản phẩm đã bật kho: đọc lại mỗi lần mở hồ sơ, sau mỗi lần ghi ở màn Kho, và khi app tải lại số liệu lúc hồ sơ đang mở (27/12/2026).
+  // again: có lần gọi tới trong lúc đang đọc. Lượt đang đọc có thể đã đọc trước khi bật kho, nên đọc xong thì đọc thêm lượt nữa.
+  const stk = { skus: null, busy: false, bad: false, again: false };
   async function stockRead() {
-    if (!isOwner() || stk.busy) return;
+    if (!isOwner()) return;
+    if (stk.busy) { stk.again = true; return; }
     const ep = epoch, was = stk.skus && [...stk.skus].join(), wasBad = stk.bad;
     stk.busy = true;
     try { const rows = await rpcAll("hh86_kho_ton"); if (ep === epoch) { stk.skus = new Set(rows.map(r => r.sku)); stk.bad = false; } }
     catch (er) { if (er instanceof StaleSession) return; stk.skus = null; stk.bad = true; }
     finally { stk.busy = false; }
     if (ep === epoch && D && (stk.bad !== wasBad || (stk.skus ? [...stk.skus].join() : null) !== was)) refreshSheet();
+    if (stk.again) { stk.again = false; if (ep === epoch && D) await stockRead(); }
   }
   function directBtn(o) {
     if (!isOwner()) return "";
@@ -2523,6 +2569,17 @@
     });
     of.rows = rows;
   }
+  // Đơn không còn chờ giao (máy khác vừa giao, vừa hủy) thì không còn gì để xác nhận: đóng tấm, báo ở hồ sơ (27/12/2026). gone: máy chủ vừa từ chối đúng vì lý do đó.
+  // Đang gửi hoặc lần gửi chưa rõ thì thôi: đơn "đã giao" lúc đó có thể chính là lần gửi này.
+  function directGone(gone, w) {
+    if (of.mode !== "direct" || $("oform").hidden || of.busy || of.locked || pendOf(of.pendKey) || !D) return false;
+    const o = oformOrder(), st = o ? o.status : "", cid = of.customerId, name = nameOf(cid);
+    if (o && st !== "delivered" && st !== "cancelled" && !gone) return false;
+    const msg = t(st === "delivered" ? "gt.goneDelivered" : st === "cancelled" ? "gt.goneCancelled" : "gt.goneOther", { no: o ? o.no : of.gtNo });
+    closeOform(); tell(cid, msg, { name, own: true, w, key: "gt:" + of.orderId });
+    if (onProfile(cid)) $("sheet-body").scrollTop = 0;   // lời báo nằm đầu hồ sơ; hồ sơ đang cuộn ở đơn hàng: tấm tự đóng thì phải thấy ngay vì sao
+    return true;
+  }
   async function directLoad() {
     const no = of.no, mine = () => of.no === no && of.mode === "direct";
     const cu = of.kx, loi = of.error;
@@ -2532,7 +2589,8 @@
       const d = await must(sb.rpc("hh86_kho_xem"));
       if (!mine()) return;
       if (!d || !Array.isArray(d.san_pham) || !Array.isArray(d.ncc)) throw new Incomplete("hh86_kho_xem");
-      const o = oformOrder(); if (!o) return closeOform();
+      if (directGone()) return;
+      const o = oformOrder();
       const ncc = d.ncc.filter(n => n.is_active).map(n => [n.id, n.name]);
       of.kx = { ncc, dau: !of.gtMo, sp: Object.fromEntries(d.san_pham.map(p => [p.sku, { gia: p.gia === null || p.gia === undefined ? "" : String(p.gia), ncc: ncc.some(n => n[0] === p.ncc) ? p.ncc : "" }])) };
       directRows(o); of.kx.dau = false; of.gtMo = true;
@@ -2694,6 +2752,7 @@
   // App vừa tải số mới về trong lúc tấm đang mở: đơn này đổi thì hiện ngay cũ → mới (giữ ô đã gõ), không đổi thì không vẽ lại.
   function oformFresh() {
     if ($("oform").hidden || !of.mode || of.busy || of.wait || of.locked || pendOf(of.pendKey)) return;
+    if (directGone()) return;
     const o = oformOrder();
     if (!o) { if (of.mode === "adj" && !of.over) { of.over = adjOver(null); renderOform(); } return; }
     if (GOC[of.mode] && of.goc && !of.over && gocOf(o, GOC[of.mode]).sig !== of.gocMoi.sig) { readOformInputs(); keepFocus(renderOform); }
@@ -2782,6 +2841,7 @@
     const fresh = await reloadAll({ text: chua });
     if (of.no !== no) return gone(fresh);
     readOformInputs(); of.wait = false;
+    if (directGone(false, lan)) return;
     const f = fresh && findOrder(of.orderId);
     if (f) gocSync(f.o);
     of.error = !fresh ? chua : gocMoved().length ? "" : t("adj.dataChanged");
@@ -2813,7 +2873,7 @@
         if (D && of.mode === "reverse" && of.orderId === o.id && r && !r.error && of.monthClosed !== !!r.data) { readOformInputs(); of.monthClosed = !!r.data; keepFocus(renderOform); }
       });
     }
-    if (mode === "direct") { Object.assign(of, { step: "fill", rows: {}, kx: null, gtMo: false, since: 0 }); directLoad(); }
+    if (mode === "direct") { Object.assign(of, { step: "fill", rows: {}, kx: null, gtMo: false, since: 0, gtNo: o.no }); directLoad(); }
     if (mode === "shipcost") of.shipCost = of.origShipCost = shipCostText(o);
     if (mode === "redate") { Object.assign(of, { date: o.deliveryOn || D.today, reason: o.deliveryDateReason || "" }); of.origRedate = { date: of.date, reason: of.reason }; }
     if (mode === "adj") { Object.assign(of, { lineId: o.lines.length ? o.lines[0].id : "", kind: "short", qty: "", toSku: "", toPrice: "", dir: "down", amount: "", reason: "",
@@ -3350,7 +3410,7 @@
     gocSync(o);
     if (oformHeld(o)) { renderOform(); const el = document.querySelector("#oform-body [data-goc-moved]"); if (el) el.scrollIntoView({ block: "center" }); return; }
     if (of.mode === "direct") {
-      if (!o || !of.kx) return;
+      if (directGone() || !o || !of.kx) return;
       if (of.step !== "review") return directReview(o);
       if (Date.now() - of.since < 600) return;   // cú bấm thứ hai của một lần bấm đúp vào "Xem lại" không phải là xác nhận
     }
@@ -3411,6 +3471,7 @@
         // Codex 0ce183f..3f8d9da lỗi 6: trong lúc tải đã đóng tấm (hoặc mở tấm của khách khác): không vẽ lại tấm đang mở, chỉ báo.
         if (of.no !== no) return void tell(cid, msg, { name, w: lan, late: lateOf(msg) });
         of.wait = false;
+        if (directGone(errCodeOf(er) === "HH86_STOCK_ORDER", lan)) return;
         if (of.mode === mode) readOformInputs();   // nội dung gõ thêm trong lúc tải
         of.error = msg; renderOform(); return;
       }
@@ -4192,8 +4253,9 @@
       approveState.busy = false; if (D) renderApprovals();
       return;
     }
-    approveState.busy = false;
-    const fresh = await reloadAll(moved ? { text: notice } : writeResult);
+    // Khóa tới khi tải lại xong (27/12/2026): trước đây mở ngay, đổi màn rồi về Hôm nay thì mục vừa duyệt bấm được lần nữa. Tải hỏng cũng mở.
+    let fresh = false;
+    try { fresh = await reloadAll(moved ? { text: notice } : writeResult); } finally { approveState.busy = false; }
     if (moved && fresh && D) notice = t("late.ofOrder", { no: x.o.no, msg: approveMoved(x) });
     if (D) say();
   }
@@ -4236,7 +4298,8 @@
     balDraft.set(cid, x); refreshSheet();
     const w = sent("doi:" + cid, t("late.what.bcheck", { result: t(result === "ok" ? "bcheck.ok" : "bcheck.bad") }));
     try {
-      await mustW(sb.from("balance_checks").insert({ customer_id: cid, result, note: note.trim() || null, so_goc: { no } }).select("id").single());
+      await addOnce("balance_checks:" + cid, "balance_checks", { customer_id: cid, result, note: note.trim() || null, so_goc: { no } }, "id", undefined,
+        "id, customer_id, result, note, balance_app", r => Number(r.balance_app) === no);
       if (balDraft.get(cid) === x) balDraft.delete(cid);
       await reloadAll();
       if (ended(w, "ok")) tell(cid, t(result === "ok" ? "bcheck.savedOk" : "bcheck.savedBad"), { name, w });
@@ -4260,7 +4323,7 @@
       if (x.unk) {
         await unsureReload(cid, t("bcheck.title") + ". " + x.error, name, w, er);
         x.busy = false; if (D && onProfile(cid)) refreshSheet();
-      }
+      } else if (isLost(er)) await reloadAll();
     }
   }
   // Khách có lần đối chiếu gần nhất là "lệch": danh sách Cần xử lý (chủ, kế toán). Tự hết khi lần sau ghi "khớp".
@@ -4756,15 +4819,16 @@
     const w = Object.assign(sent("rc:" + newReqId(), ""), { week: from, who: t("late.whoRecon", { name: $("rc-label").textContent }) });
     const opens = rc.opens, still = () => state.screen === "recon" && rc.opens === opens;   // còn ở đúng lần mở đó: chưa rời màn, chưa đổi tuần
     try {
-      const r = await mustW(sb.from("cash_checks").insert({ week_start: from, transfer_actual: Math.round(Number($("rc-transfer").value)),
-        cash_actual: Math.round(Number($("rc-cash").value)), note: note || null }).select("id, " + CHECK_COLS.join(", ")).single(), ["id"]);
+      const cols = "id, " + CHECK_COLS.join(", ");
+      const r = await addOnce("cash_checks:" + from, "cash_checks", { week_start: from, transfer_actual: Math.round(Number($("rc-transfer").value)),
+        cash_actual: Math.round(Number($("rc-cash").value)), note: note || null }, cols, ["id"], cols + ", week_start, note");
       await reloadAll();
       rcSay(w, "ok", savedText(r, d));
     } catch (er) {
       if (er instanceof StaleSession) return;
       kept = true;
       rcSay(w, unsure(er) ? "unknown" : "failed", failText("recon.failed", er));
-      if (unsure(er)) { if (still()) { reconDraft(); renderRecon(); } await reloadAll({ status: "unknown", error: er }); if (!D) return; }
+      if (unsure(er) || isLost(er)) { if (still()) { reconDraft(); renderRecon(); } await reloadAll(unsure(er) ? { status: "unknown", error: er } : undefined); if (!D) return; }
     }
     rc.busy = false;
     if (state.screen === "recon") await loadReconApp(kept || !still());   // chưa lưu được, đã đổi tuần, hoặc rời rồi quay lại: giữ những gì đang gõ
@@ -5969,7 +6033,7 @@
     $("picker").dataset.no = String(++boxSeq);
     $("picker-main").hidden = true;
     $("new-customer").hidden = false;
-    $("nc-save").disabled = false;
+    boxLock("new-customer", false); $("nc-save").disabled = false;
     ncState.confirmed = false;
     updateNewCustomerWarning();
     $("nc-name").focus();
@@ -5987,6 +6051,7 @@
   }
   async function submitNewCustomer(e) {
     e.preventDefault();
+    if ($("nc-save").disabled) return;
     const name = $("nc-name").value.trim(), phone = $("nc-phone").value.trim(), group = $("nc-group").value;
     const n = L.digits(phone).length;
     const err = !name || !phone || !group ? t("newCustomer.required") : (n < 9 || n > 11) ? t("newCustomer.phoneInvalid") : "";
@@ -5997,7 +6062,7 @@
       return;
     }
     $("nc-save").disabled = true;
-    $("nc-save").textContent = t("newCustomer.saving");
+    $("nc-save").textContent = t("newCustomer.saving"); boxLock("new-customer", true);
     // Đã đóng ô (hoặc sang đơn khác) trong lúc chờ thì không chọn khách này cho đơn đang nhập, chỉ báo.
     const live = state.order, no = $("picker").dataset.no, still = () => state.order === live && boxStill("picker", no) && !$("new-customer").hidden;
     try {
@@ -6018,7 +6083,7 @@
       if (er instanceof StaleSession) return;
       const msg = failText("newCustomer.failed", er);
       if (!still()) tellLate(null, msg, name);
-      if (boxStill("picker", no)) { $("nc-error").textContent = msg; $("nc-error").hidden = false; }
+      if (boxStill("picker", no)) { boxLock("new-customer", false); $("nc-error").textContent = msg; $("nc-error").hidden = false; }
       if (unsure(er)) { await softReload(er); if (!D) return; }
       if (!boxStill("picker", no)) return;
       $("nc-save").disabled = false;
@@ -6326,10 +6391,11 @@
     return t("report.label.year", { y });
   }
   // Thẻ "Nhập thành phẩm" ẩn đến khi có kho thành phẩm (22/12/2026); chữ report.received, report.receivedNA giữ trong vi.js để dùng lại.
-  function statsHtml(kgText, orders, customers, goods) {
+  function statsHtml(kgText, orders, customers, goods, back) {
     return `<div class="stat-row">
       <div class="stat"><div class="small muted">${t("report.delivered")}</div><div class="stat-num" data-rep-kg>${kgText}</div>
-        <div class="small muted">${t("report.orders", { n: orders })} · ${t("report.customersCount", { n: customers })}</div>
+        <div class="small muted">${t("report.orders", { n: orders })} · ${t("report.customersCount", { n: customers })}</div>${back ? `
+        <div class="small muted" data-rep-returnedall>${t("report.returnedAll", { n: back })}</div>` : ""}
         <div class="small" data-rep-goods>${t("report.goods", { amount: money(goods || 0) })}</div></div></div>`;
   }
   // Lãi theo tháng (chỉ chủ): mỗi tháng trong kỳ đang xem một thẻ, các cột theo thứ tự chủ yêu cầu.
@@ -6444,7 +6510,7 @@
     return ` <span class="small" data-rdo-dayprofit>${[main, miss ? t("rdo.dayMissing", { n: miss }) : ""].filter(Boolean).join(" · ")}</span>`;
   }
   // Khối "Lãi lỗ các đơn giao trong kỳ": mọi kỳ (kể cả Tuần), chỉ chủ.
-  function periodProfitHtml(from, to) {
+  function periodProfitHtml(from, to, back) {
     const p = L.periodOrderProfit(D, from, to);
     const totalTxt = p.orders === p.missing ? t("common.na") : money(p.total);
     return `<div class="block" id="report-pprofit" data-pprofit><div class="block-title">${t("ppr.title")}</div>
@@ -6452,6 +6518,7 @@
       <div class="row"><span>${t("ppr.loss")}</span>${p.lossN ? `<button type="button" class="link loss-text" data-ploss>${t("ppr.lossValue", { n: p.lossN, amount: money(p.loss) })}</button>`
         : `<span class="muted" data-ploss-none>${t(p.orders && p.missing === p.orders ? "ppr.lossUnknown" : p.missing ? "ppr.lossNoneKnown" : "ppr.lossNone")}</span>`}</div>
       ${p.missing ? `<p class="warning small" data-pprofit-missing>${t("ppr.missing", { n: p.missing })}</p>` : ""}
+      ${back ? `<p class="muted small" data-pprofit-returnedall>${t("ppr.returnedAll", { n: back })}</p>` : ""}
       <p class="muted small">${t("ppr.basis")}</p></div>`;
   }
   const repScopeText = () => L.wideQuery(rep.dfilter || "") ? t("rdo.scopeWide") : "";
@@ -6493,14 +6560,17 @@
     return colHead + days.map(d => {
       // Đang tìm thì mở sẵn các ngày có kết quả, khỏi bấm từng ngày.
       const open = listAll || !!q.trim() || rep.openDay === d.day;
-      const head = wide ? cols([(listAll ? "" : open ? "▾ " : "▸ ") + fmtDate(d.day), nf.format(d.orders.length), kgText(d.kg), money(d.goods), dayProfitTag(d.orders)])
-        : t("rdo.dayRow", { date: fmtDate(d.day), n: d.orders.length, kg: kgText(d.kg), amount: money(d.goods) }) + (isOwner() ? dayProfitTag(d.orders) : "");
+      // Đơn khách trả lại hết: có trong danh sách, không tính vào số đơn của ngày (27/12/2026).
+      const back = d.orders.filter(x => x.returnedAll).length, n = d.orders.length - back;
+      const backTag = back ? ` <span class="small muted rdo-back" data-rdo-dayback>${t("rdo.dayReturnedAll", { n: back })}</span>` : "";
+      const head = wide ? cols([(listAll ? "" : open ? "▾ " : "▸ ") + fmtDate(d.day) + backTag, nf.format(n), kgText(d.kg), money(d.goods), dayProfitTag(d.orders)])
+        : t("rdo.dayRow", { date: fmtDate(d.day), n, kg: kgText(d.kg), amount: money(d.goods) }) + backTag + (isOwner() ? dayProfitTag(d.orders) : "");
       const list = open ? `<ul class="rdo-list">${d.orders.map(x => {
         const c = findCustomer(x.customerId), items = x.rows.filter(l => l.qty).map(l => `${productOf(l.sku).name} ${nf.format(l.qty)} ${unitText(l.unit)}`).join(", ");
         return `<li class="rdo-order" data-rorder="${esc(x.order.id)}" tabindex="0"><div class="rdo-top"><span><b>#${esc(x.order.no)}</b> · ${esc(c ? c.name : t("common.na"))}${c ? ` <span class="small muted" data-rdo-code>${esc(c.code)}</span>` : ""}</span>
           <b class="money" data-rdo-goods>${money(x.goods)}</b></div>${isOwner() && x.kind === "delivered" ? `<div>${profitTag(x.profit)}</div>` : ""}
           <div class="small muted">${esc(items)} · <span data-rdo-kg>${kgText(x.kg)}</span>
-          ${x.kind !== "delivered" ? ` <span class="badge ${x.kind === "cancelled" ? "overdue" : "warn"}" data-rdo-kind="${x.kind}">${t("rdo.kind." + x.kind)}</span>` : ""}${x.kind === "cancelled" && x.order.cancelKind ? ` <span class="small">${t("ckind." + x.order.cancelKind)}</span>` : ""}${x.order.undone && x.kind === "pending" ? ` <span class="badge adj" data-rdo-undone>${t("rdo.undone")}</span>` : ""}${x.adjusted ? ` <span class="badge adj" data-rdo-adjusted>${t("rdo.adjusted")}</span>` : ""}${x.pending ? ` <span class="badge warn" data-rdo-pending>${t("rdo.pending")}</span>` : ""}${(x.order.returned || []).some(g => !g.voidedAt) ? ` <span class="badge adj" data-rdo-returned>${t("rdo.returned")}</span>` : ""}</div>${x.kind === "cancelled" ? cancelInfoHtml(c, x.order) : ""}</li>`;
+          ${x.kind !== "delivered" ? ` <span class="badge ${x.kind === "cancelled" ? "overdue" : "warn"}" data-rdo-kind="${x.kind}">${t("rdo.kind." + x.kind)}</span>` : ""}${x.kind === "cancelled" && x.order.cancelKind ? ` <span class="small">${t("ckind." + x.order.cancelKind)}</span>` : ""}${x.order.undone && x.kind === "pending" ? ` <span class="badge adj" data-rdo-undone>${t("rdo.undone")}</span>` : ""}${x.returnedAll ? ` <span class="badge adj" data-rdo-returnedall>${t("rdo.returnedAll")}</span>` : ""}${x.adjusted ? ` <span class="badge adj" data-rdo-adjusted>${t("rdo.adjusted")}</span>` : ""}${x.pending ? ` <span class="badge warn" data-rdo-pending>${t("rdo.pending")}</span>` : ""}${(x.order.returned || []).some(g => !g.voidedAt) ? ` <span class="badge adj" data-rdo-returned>${t("rdo.returned")}</span>` : ""}</div>${x.kind === "cancelled" ? cancelInfoHtml(c, x.order) : ""}</li>`;
       }).join("")}</ul>` : "";
       return `<div class="rdo-day" data-rdo-day="${d.day}">${listAll ? `<div class="rdo-head">${head}</div>`
         : `<button type="button" class="rdo-head link" data-rday="${d.day}" aria-expanded="${open}">${wide ? "" : (open ? "▾" : "▸") + " "}${head}</button>`}${list}</div>`;
@@ -6537,7 +6607,7 @@
         <p class="small warn-text" id="rep-scope" data-rep-scope${repScopeText() ? "" : " hidden"}>${repScopeText()}</p>
         <div id="rep-orders-list">${repOrdersHtml(ol)}</div></div>`;
     const crBlock = canSeeCR() ? cancelReturnHtml(from, to) : "";
-    const pprofitBlock = isOwner() ? periodProfitHtml(from, to) : "";
+    const pprofitBlock = isOwner() ? periodProfitHtml(from, to, r.returnedAll) : "";
     const monthBlock = canSeeCost() ? monthlyProfitHtml(from, to) : "", costBlock = canSeeCost() ? costAdjHtml(from, to) + (isOwner() ? "" : costNowHtml()) : "";
     // Máy tính: đơn hàng bên trái; xếp hạng, sản phẩm, lãi bên phải (màn rất rộng: lãi theo tháng thành cột thứ ba). Điện thoại: một cột, lãi lên đầu
     // (25/12/2026): ngay dưới thẻ số kg và tiền hàng là lãi các đơn của kỳ, lãi theo tháng, rồi mới tới xếp hạng, sản phẩm, đơn hàng, giá vốn. Vai không xem lãi: như cũ.
@@ -6546,12 +6616,12 @@
     const lay = (top, sales) => isWide()
       ? `${top}<div class="rp-cols"><div>${ordersBlock}${crBlock}</div><div class="rp-side"><div>${sales}${pprofitBlock}</div><div>${monthBlock}${costBlock}</div></div></div>`
       : `${top}${pprofitBlock}${longTail ? "" : monthBlock}${sales}${ordersBlock}${crBlock}${longTail ? monthBlock : ""}${costBlock}`;
-    if (!r.orders) { $("report-body").innerHTML = lay(`${statsHtml(kgFmt(0), 0, 0, 0)}<p class="muted">${t("report.empty")}</p>`, ""); bindReportBody(); return; }
+    if (!r.orders && !r.returnedAll) { $("report-body").innerHTML = lay(`${statsHtml(kgFmt(0), 0, 0, 0)}<p class="muted">${t("report.empty")}</p>`, ""); bindReportBody(); return; }
     const max = r.byCustomer.length ? r.byCustomer[0].kg || 1 : 1;
     const share = v => r.kg ? Math.round(v / r.kg * 1000) / 10 : 0;
     const qtyText = p => p.kg || !p.pieces ? kgFmt(p.kg) : nf.format(p.pieces) + " " + unitText("piece");
     rep.last = r;
-    $("report-body").innerHTML = lay(statsHtml(kgFmt(r.kg), r.orders, r.customers, r.goods), `
+    $("report-body").innerHTML = lay(statsHtml(kgFmt(r.kg), r.orders, r.customers, r.goods, r.returnedAll), `
       <div class="block"><div class="block-title">${t("report.byCustomer")}</div>
         <ol class="rank">${r.byCustomer.map((x, i) => { const c = findCustomer(x.id);
           return `<li data-rep-cust="${esc(x.id)}"><div class="rank-top"><span><span class="n">${i + 1}.</span>${esc(c ? c.name : t("common.na"))}</span><b>${kgFmt(x.kg)}</b></div>
@@ -7307,13 +7377,13 @@
   const canStock = () => !!me && ["owner", "accountant", "sales"].includes(me.role);
   const kho = window.HH86Kho && window.HH86Kho({ $, t, esc, money, fmtDate, tsText, who: mxWho, unit: unitText, product: productOf, ready: () => !!D, today: () => D.today, screen: () => state.screen, show,
     owner: isOwner, canCost: canSeeCost, canStock, must, rpcAll, rpc: (fn, x) => sb.rpc(fn, x), incomplete: n => new Incomplete(n), StaleSession, reason, errCodeOf, keepFocus, moneyField, moneyStop, newId: newReqId, clockText,
-    pend: () => pend.kho, pendClear: () => pendClear("kho"), pendSend, sent, ended, tellLate, toMoved });
+    pend: () => pend.kho, pendClear: () => pendClear("kho"), pendSend, sent, ended, tellLate, toMoved, stockRead });
   if (kho) PEND.kho = { run: kho.run, close: kho.close };
 
   const hs = { from: null, to: null, table: "", actor: "", rows: null, loading: false, error: "", open: null };
   const has = key => M[key] !== undefined;
   // Chăm khách nối với Claude: tệp riêng js/cham_khach.js. Thiếu tệp hoặc lẫn bản thì start() dừng app, không chạy tới đây.
-  const care = window.HH86ChamKhach && window.HH86ChamKhach.tao({ $, t, has, esc, must, mustW, reason, unsure, failText, fmtDate, vnParts, keepFocus, refreshSheet, reloadAll, tellLate, once: stOnce, lock: () => { if (st.busy) stLock(); },
+  const care = window.HH86ChamKhach && window.HH86ChamKhach.tao({ $, t, has, esc, must, mustW, reason, unsure, failText, fmtDate, vnParts, keepFocus, refreshSheet, reloadAll, tellLate, sent, ended, unsent, readIn, softReload, writeStatusOf, once: stOnce, lock: () => { if (st.busy) stLock(); },
     Stale: StaleSession, sb: () => sb, me: () => me, D: () => D });
   const histTable = n => has("hist.table." + n) ? t("hist.table." + n) : n;
   function openHistory() {
@@ -7846,6 +7916,7 @@
     $("picker").addEventListener("click", e => {
       if (e.target === $("picker")) $("picker").hidden = true;
       const li = e.target.closest("[data-pick]");
+      if (li && $("nc-save").disabled && li.closest("#nc-warning")) return;   // đang thêm khách mới: khóa như các ô khác, muốn chọn khách cũ thì bấm Hủy
       if (li) selectCustomerForOrder(li.dataset.pick);
     });
     $("picker-search").addEventListener("input", e => renderPicker(e.target.value));

@@ -253,7 +253,10 @@ input[aria-invalid="true"] { border-color: var(--red) !important; box-shadow: 0 
 .tabbar { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 :root { --tab-h: 50px; }
 .tab { font-size: 14px; padding: 18px 2px 0; height: var(--tab-h); line-height: 20px; white-space: nowrap; }
-.period-nav { display: flex; justify-content: space-between; align-items: center; margin: 6px 0 10px; }
+.period-nav { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 6px 0 10px; }
+/* "‹ Kỳ trước", "Kỳ sau ›" luôn một dòng; hẹp quá thì tên kỳ ở giữa xuống dòng (27/12/2026) */
+.period-nav > .link { flex: none; white-space: nowrap; }
+.period-nav > b { min-width: 0; text-align: center; }
 /* Báo cáo, "Chọn ngày" (22/12/2026): hai ô lịch cạnh nhau; đủ 6 nút kỳ, không phải vuốt ngang */
 #report-periods { flex-wrap: wrap; overflow-x: visible; }
 .rep-range:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; }
@@ -425,12 +428,15 @@ div.kpi { cursor: default; }
 .mx-add select, .mx-add input { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
 .mx-add #mx-note { grid-column: 1 / -1; }
 .mx-add button { grid-column: 1 / -1; }
+/* Điện thoại: loại chi phí và số tiền mỗi ô một dòng, nửa màn thì tên loại bị cắt chữ (27/12/2026) */
+@media (max-width: 599px) { .mx-add { grid-template-columns: minmax(0, 1fr); } }
 .mx-list { margin: 2px 0 8px 16px; padding: 0; }
 .mx-hist { margin: 10px 0 0 16px; padding: 0; }
 .ecat-row { grid-template-columns: 1fr auto auto auto !important; }
 .ecat-new { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 /* Báo cáo: khối "Đơn đã giao" (06/12/2026). */
 .rdo-day { border-top: 1px solid var(--line); padding: 8px 0; }
+.rdo-back { white-space: nowrap; font-weight: 400; }
 .rdo-head { font-weight: 600; font-size: 14px; text-align: left; display: block; width: 100%; }
 .rdo-list { list-style: none; margin: 6px 0 0; padding: 0; }
 .rdo-order { padding: 8px 0 8px 10px; border-left: 3px solid var(--line); margin: 4px 0; cursor: pointer; }
@@ -685,14 +691,15 @@ body { padding-top: var(--late-h, 0px); }
   .rdo-cols { display: grid; grid-template-columns: 104px 60px 92px 1fr; gap: 0 10px; align-items: baseline; font-variant-numeric: tabular-nums; }
   .rdo-cols.p { grid-template-columns: 104px 56px 84px minmax(104px, 1fr) minmax(116px, 1.2fr); }
   .rdo-cols .n { text-align: right; }
+  .rdo-cols .rdo-back { display: block; }
   .rdo-colhead { color: var(--muted); font-size: 13px; font-weight: 600; padding: 0 6px 6px; }
   .rdo-head { padding: 0 6px; }
   .rdo-day { padding: 7px 0; }
   button.rdo-head:hover { background: #f3f8fd; }
   .rdo-order { padding: 7px 0 7px 12px; }
 
-  /* 4. Các màn phụ (Đối chiếu, Chi phí tháng, Lịch sử thao tác, Nợ đầu kỳ, Cài đặt): giữ nội dung và thứ tự, rộng vừa đọc */
-  #screen-recon, #screen-monthly, #screen-history, #screen-opening, #screen-ncc, #screen-settings { max-width: 860px; }
+  /* 4. Các màn phụ (Đối chiếu, Chi phí tháng, Lịch sử thao tác, Nợ đầu kỳ, Cài đặt; Kho từ 27/12/2026): giữ nội dung và thứ tự, rộng vừa đọc */
+  #screen-recon, #screen-monthly, #screen-history, #screen-opening, #screen-ncc, #screen-kho, #screen-settings { max-width: 860px; }
   .has-sheet #screen-recon { max-width: min(860px, calc(100vw - var(--side) - var(--panel) - 40px)); }
 }
 /* Mở hồ sơ bên cạnh: bảng khách thu lại còn các cột cần nhất; màn rất rộng thì đủ chỗ cho cả bảng */
