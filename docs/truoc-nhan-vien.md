@@ -2,7 +2,7 @@
 
 Ghi 27/12/2026, trên mã `968ebc6`. **Chỉ là tài liệu và bài thử: chưa sửa mã app, chưa sửa máy chủ, chưa áp lên đâu.** Mọi số và tên trong bài thử là giả.
 
-**Kết luận: chưa mở được tài khoản cho nhân viên thật.** Phân quyền chính (ai thấy khách nào, đơn nào, giá vốn, Lương) đã đúng cho cả năm vai. Còn 13 việc ở mục 2, trong đó 4 việc mức cao, và 6 câu cần chủ quyết ở mục 1 (câu 3 đến câu 8). Mức giảm giá của bán hàng (A1) chủ đã chốt ngày 27/12/2026.
+**Kết luận: chưa mở được tài khoản cho nhân viên thật.** Phân quyền chính (ai thấy khách nào, đơn nào, giá vốn, Lương) đã đúng cho cả năm vai. Còn 14 việc ở mục 2, trong đó 4 việc mức cao, Chủ đã trả lời hết các câu hỏi ngày 27/12/2026; mục 1 còn vài chỗ AI hiểu thêm, chờ chủ xác nhận trước khi làm.
 
 | Mục | Hôm nay | Bằng chứng chạy thật |
 |---|---|---|
@@ -19,12 +19,13 @@ Ghi 27/12/2026, trên mã `968ebc6`. **Chỉ là tài liệu và bài thử: ch�
 | A4 Luồng riêng cho marketing | **Một phần** | Máy chủ đã chặn Cài đặt và bảng giá. App marketing không mở được |
 | A5 Ghi chú hoàn tiền | **Còn** | Bán hàng thấy lý do ngay trên hồ sơ khách |
 | A6 Kiểm vai trong hàm nhạy cảm, thu hồi quyền thừa | **Một phần** | Hàm giá vốn, lãi, Lương, sao lưu, nhật ký đều đã chặn. Hàm nội bộ và quyền thừa chưa dọn |
+| Sửa đơn phải có vết và lý do (chủ thêm 27/12/2026) | **Một phần** | Mọi lần sửa đơn đã đo đều có vết. Sửa đơn đã chốt (số lượng, đơn giá, chiết khấu, ngày giao) không bị hỏi lý do |
 | Cổng 04/12: A không thấy khách B, khoản thu chờ xác nhận, bảng vai trò x quyền | **Đạt** | Mục 3 |
 | Cổng 04/12: tắt tự đăng ký, mời qua email, agent độc lập thử | **Chưa thử** | Mục 4 |
 
 ---
 
-## 1. Câu cần chủ quyết
+## 1. Chủ đã quyết gì, còn gì chờ xác nhận
 
 ### Chủ đã trả lời (27/12/2026): bán hàng được giảm giá tới đâu
 
@@ -54,29 +55,20 @@ Nguyên văn của chủ:
 4. Khách lẻ cũng dùng giá sỉ làm mức thấp nhất, không phải giá lẻ.
 5. Món chưa có giá sỉ thì cũng chuyển chủ quyết.
 
-### Còn chờ chủ
+### Chủ đã trả lời sáu câu còn lại (27/12/2026)
 
-**Câu 3. Khi một dòng hàng còn yêu cầu chờ duyệt, có khóa mọi cách sửa số lượng của dòng đó không?** (R01)
-Lỗi đã ghi là ở Sửa ghi sai. Đo thêm thì Giao thiếu cũng vậy: hai người cùng ghi thiếu 1 kg cho một việc, đơn 5 kg còn 3 kg. Nhưng cũng có khi là thiếu 1 kg hai lần thật.
-*Đề xuất: khóa cho mọi loại. Phải duyệt hoặc từ chối yêu cầu cũ trước, rồi mới ghi tiếp trên dòng đó.*
+- **Câu 3, sửa khi còn yêu cầu chờ duyệt (R01), sửa có lý do.** Nguyên văn: "chờ duyệt vẫn sửa được và lưu vết lịch sử sửa của đơn đó, mọi việc sửa đều cần có vết và lý do sửa." **Không theo đề xuất khóa ô của AI.**
+- **Câu 4 (R02):** ngày mở tài khoản, mọi máy phải tải lại app. Lên app mới trước, vài ngày sau máy chủ mới từ chối màn cũ.
+- **Câu 5 (A5):** bán hàng thấy số tiền, ngày, trạng thái khoản hoàn của khách mình; không thấy lý do, ghi chú.
+- **Câu 6 (A4):** marketing chỉ thấy hồ sơ của mình và danh sách khách tiềm năng. Không đọc tên nhân viên, sản phẩm, nhóm khách.
+- **Câu 7:** làm màn "Nhân viên" chỉ chủ thấy: đổi vai trò, khóa, giao khách. Mời người mới vẫn làm trong Supabase. Màn này **chưa có thiết kế**.
+- **Câu 8 (A2):** tab để yên thì 5 phút kiểm lại tài khoản một lần.
 
-**Câu 4. Ngày mở tài khoản, có bắt mọi máy tải lại app không?** (R02)
-Màn mở từ bản cũ không gửi đủ thông tin để máy chủ biết đơn đã đổi. Nếu máy chủ từ chối màn cũ, ai chưa tải lại sẽ không sửa đơn được cho tới khi tải lại.
-*Đề xuất: có. Lên app mới trước, vài ngày sau mới bật việc từ chối.*
+**AI hiểu câu 3 như sau, chờ chủ xác nhận:**
 
-**Câu 5. Bán hàng thấy gì ở khoản hoàn tiền?** (A5)
-*Đề xuất: thấy số tiền, ngày và trạng thái của khách mình phụ trách. Không thấy lý do và ghi chú.*
-
-**Câu 6. Marketing có được đọc tên nhân viên, danh mục sản phẩm và nhóm khách không?** (A4)
-App không cần cho marketing, nhưng gọi thẳng máy chủ thì hiện vẫn đọc được. Không có giá, số điện thoại hay công nợ trong đó.
-*Đề xuất: không. Marketing chỉ thấy hồ sơ của chính mình và danh sách khách tiềm năng.*
-
-**Câu 7. Ai thêm người, khóa tài khoản và giao khách cho nhân viên, làm ở đâu?**
-App **chưa có màn nào** cho ba việc này. Chưa giao khách thì bán hàng mở app không thấy khách nào ngoài khách họ tự thêm.
-*Đề xuất: làm một màn "Nhân viên" chỉ chủ thấy: đổi vai trò, khóa, giao khách. Mời người mới vẫn làm trong Supabase.*
-
-**Câu 8. Tab để yên thì bao lâu kiểm lại tài khoản một lần?** (A2)
-*Đề xuất: 5 phút.* Mất mạng thì app chưa kiểm được và số cũ vẫn trên màn, như hiện nay.
+1. **Lần sửa mới thay yêu cầu đang chờ, không cộng thêm vào.** Ví dụ bán hàng xin sửa 1 thành 2 kg, đang chờ; kế toán sửa thành 2 kg: đơn là 2 kg, yêu cầu cũ chuyển thành "đã được thay", không duyệt được nữa. Cả hai vẫn nằm trong lịch sử, có người, giờ, lý do.
+2. Với Giao thiếu, trả hàng, Giao nhầm, Đổi giá: màn hiện yêu cầu đang chờ và hỏi "thay yêu cầu này" hay "đây là lần khác". Vì thiếu hai lần thật cũng có.
+3. **Lý do bắt buộc từ lúc đơn đã chốt trở đi**, cho mọi người, kể cả chủ. Đơn nháp thì chỉ lưu vết, không hỏi lý do. App có vài lý do bấm sẵn để đỡ phải gõ.
 
 Riêng A3, A6 đã có quy tắc trong `docs/plan.md`, nhưng là đổi quyền nên vẫn cần chủ trả lời "duyệt" trước khi làm.
 
@@ -91,16 +83,20 @@ Mỗi mục trả lời năm câu. **(đo)** là đã chạy thật đợt này.
 #### 2.1. R01, sửa ghi sai bị cộng hai lần
 
 - **Vì sao:** ô nhập chỉ tính phần đã duyệt (hiện 1 kg), máy chủ tính cả phần chờ duyệt (2 kg) nên thấy khớp và nhận.
-- **Cách sửa:** máy chủ từ chối khi dòng còn yêu cầu chờ duyệt của lần gửi khác. App nói rõ "còn yêu cầu chờ duyệt" và khóa ô. Đã thử luật này trên máy chủ nháp, riêng cho Sửa ghi sai: 4/4 ca máy chủ đạt, kể cả màn bản cũ. Bản thử nháp không nằm trong repo.
-- **Đụng:** hàm `private.adjustments_base_check` của bảng `order_adjustments`; app. Không đổi quyền, không thêm cột.
+- **Cách sửa (theo câu trả lời của chủ, không khóa ô):**
+  - Màn hiện rõ yêu cầu đang chờ: ai gửi, giờ, sửa gì, lý do.
+  - Lưu lần sửa mới thì trong **cùng một giao dịch** máy chủ đánh dấu yêu cầu cũ là đã được thay, ghi nó được thay bởi lần nào, rồi mới ghi lần mới. Không xóa gì.
+  - App gửi kèm mã các yêu cầu đang chờ mà người sửa đã thấy. Máy chủ thấy còn yêu cầu chờ mà lần gửi không nhắc tới thì từ chối, báo mở lại ô. Màn bản cũ rơi vào trường hợp này.
+- **Đã thử:** trên máy chủ tạm, từ chối yêu cầu cũ và ghi lần mới trong một giao dịch: đơn 2 kg, 400.000 đ, còn đủ hai dòng lịch sử. Phần kiểm mã yêu cầu đã thấy thì chưa thử.
+- **Đụng:** `order_adjustments` thêm cột (được thay bởi lần nào); `private.adjustments_base_check`; hàm lưu một lần sửa; app. **Đổi quyền nhỏ:** người sửa được đóng yêu cầu đang chờ của người khác trên đơn mình được sửa. Bán hàng thay yêu cầu thì lần mới vẫn chờ duyệt.
 
 | Câu hỏi | Trả lời |
 |---|---|
-| Hai máy cùng ghi | Sai: 3 kg thay vì 2 kg (đo). Sửa: máy chủ khóa đơn rồi mới xem còn yêu cầu chờ không (cách sửa) |
+| Hai máy cùng ghi | Sai: 3 kg thay vì 2 kg (đo). Sửa: máy chủ khóa đơn rồi mới xem yêu cầu nào còn chờ. Hai người cùng thay một yêu cầu thì người sau bị báo mở lại ô (cách sửa) |
 | Màn cũ | Chủ duyệt trên màn chưa thấy lần sửa của kế toán: đã bị từ chối, đúng. Màn bản app cũ: sai, 3 kg (đo) |
-| Bấm hai lần | Mỗi lần gửi có mã riêng; gửi lại cùng mã phải ra kết quả cũ, không bị coi là "còn chờ duyệt" (cách sửa) |
+| Bấm hai lần | Mỗi lần gửi có mã riêng; gửi lại cùng mã phải ra kết quả cũ, không tự thay chính mình (cách sửa) |
 | Đổi thứ tự | Chủ duyệt trước, kế toán lưu sau trên tấm cũ: bị từ chối, đúng (đo) |
-| Hỏng giữa chừng | Kiểm và ghi nằm trong cùng một giao dịch nên hoặc ghi hết hoặc không ghi (cách sửa) |
+| Hỏng giữa chừng | Đóng yêu cầu cũ và ghi lần mới nằm trong một giao dịch: hỏng thì yêu cầu cũ vẫn còn chờ như trước (cách sửa) |
 
 #### 2.2. A1, bán hàng giảm giá không giới hạn
 
@@ -141,7 +137,7 @@ Mỗi mục trả lời năm câu. **(đo)** là đã chạy thật đợt này.
 
 - **Vì sao:** `recheckRole` (`app/js/app.js:411`) chỉ chạy khi người dùng quay lại tab, không chạy định kỳ, không chạy khi ghi hay tải bị từ chối.
 - **Đã tốt:** tài khoản bị khóa đọc thẳng cả 45 bảng đều không ra dòng nào (đo). Số còn thấy là số đã tải từ trước.
-- **Cách sửa:** kiểm định kỳ và kiểm ngay sau lỗi quyền hoặc hết phiên. **Phải làm cùng 2.7**, vì kiểm nhiều hơn thì lỗi R04 cũng dễ gặp hơn.
+- **Cách sửa:** kiểm mỗi 5 phút (chủ chọn) và kiểm ngay sau lỗi quyền hoặc hết phiên. **Phải làm cùng 2.7**, vì kiểm nhiều hơn thì lỗi R04 cũng dễ gặp hơn.
 - **Đụng:** chỉ app.
 
 | Câu hỏi | Trả lời |
@@ -196,8 +192,8 @@ Mỗi mục trả lời năm câu. **(đo)** là đã chạy thật đợt này.
 #### 2.8. A4, marketing không mở được app
 
 - **Vì sao:** app tải chung một bộ cho mọi vai. Marketing không đọc được Cài đặt nên app dừng với "Có lỗi chưa rõ nguyên nhân".
-- **Cách sửa:** vai marketing chỉ tải hồ sơ mình và `marketing_prospects`, có một màn danh sách riêng. Nếu chủ đồng ý câu 6 thì đóng thêm ba bảng.
-- **Đụng:** app; với câu 6 là quyền đọc `profiles`, `products`, `customer_groups`. **Đổi quyền: marketing thấy ít hơn.**
+- **Cách sửa:** vai marketing chỉ tải hồ sơ mình và `marketing_prospects`, có một màn danh sách riêng. Đóng thêm ba bảng ở dòng dưới (chủ chọn câu 6).
+- **Đụng:** app; quyền đọc `profiles`, `products`, `customer_groups`. **Đổi quyền: marketing thấy ít hơn.**
 - Có thể làm sau nếu chưa định mở tài khoản marketing.
 
 | Câu hỏi | Trả lời |
@@ -226,6 +222,21 @@ Mỗi mục trả lời năm câu. **(đo)** là đã chạy thật đợt này.
 | Bấm hai lần | Không áp dụng |
 | Đổi thứ tự | Thêm kiểm trong hàm trước, thu hồi sau (cách sửa) |
 | Hỏng giữa chừng | Thu hồi nhầm thì việc ghi bị từ chối cả lần, không sai số; cấp lại quyền là xong (cách sửa) |
+
+#### 2.14. Sửa đơn phải có vết và lý do (chủ thêm 27/12/2026)
+
+- **Đã có:** mọi bảng đơn, tiền, kho đều ghi nhật ký (ai, giờ, trước, sau). Điều chỉnh đơn đã giao bắt buộc có lý do.
+- **Còn thiếu:** sửa số lượng, đơn giá, chiết khấu, ngày giao của đơn đã chốt mà không có lý do vẫn ghi được (đo).
+- **Cách sửa:** máy chủ đòi lý do khi đơn đã chốt mà đổi các ô trên hoặc thêm bớt dòng; ghi lý do cùng lần sửa. Hồ sơ đơn có mục "Lịch sử sửa": ai, giờ, từ mấy thành mấy, lý do. Bán hàng xem được lịch sử của đơn mình phụ trách, nhưng không có giá vốn, lãi.
+- **Đụng:** chỗ lưu lý do (cột mới hoặc bảng riêng, chọn khi làm); trigger `orders`, `order_lines`; hàm đọc lịch sử một đơn; app. **Đổi quyền: bán hàng thấy thêm lịch sử sửa đơn của mình.**
+
+| Câu hỏi | Trả lời |
+|---|---|
+| Hai máy cùng ghi | Mỗi lần ghi được là một dòng lịch sử riêng; lần bị từ chối thì không có dòng (cách sửa) |
+| Màn cũ | Màn bản cũ không gửi lý do nên sẽ bị từ chối. Bật cùng đợt với 2.3, sau khi mọi máy đã tải lại (cách sửa) |
+| Bấm hai lần | Lần hai không đổi gì thì không thêm dòng lịch sử (cách sửa) |
+| Đổi thứ tự | Lịch sử xếp theo giờ máy chủ, không theo giờ máy người dùng (cách sửa) |
+| Hỏng giữa chừng | Lý do và lần sửa ghi trong cùng một giao dịch, không có lần sửa thiếu lý do (cách sửa) |
 
 ### Mức thấp: tiền không sai, lời báo sai hoặc phải làm lại
 
@@ -285,16 +296,16 @@ Mỗi mục trả lời năm câu. **(đo)** là đã chạy thật đợt này.
 ### Nên làm theo thứ tự nào
 
 1. **Chỉ app, không đổi quyền:** R04, A2, C2.
-2. **Máy chủ, không đổi quyền:** R01, rồi C1 + C3, rồi C4.
-3. **Đổi quyền, sau khi chủ trả lời mục 1:** A1, A5, A3, A6, A4 và màn Nhân viên.
-4. **Lên app mới, mọi máy tải lại, vài ngày sau** mới bật R02 và đóng các đường ghi cũ.
+2. **Máy chủ:** R01 cùng 2.14 (đều cần lịch sử sửa đơn), rồi C1 + C3, rồi C4.
+3. **Đổi quyền, sau khi chủ trả lời "duyệt":** A1, A5, A3, A6, A4 và màn Nhân viên.
+4. **Lên app mới, mọi máy tải lại, vài ngày sau** mới bật R02, bắt buộc lý do, và đóng các đường ghi cũ.
 5. Chạy lại toàn bộ bài thử, rồi cho agent độc lập thử trên bản chạy thử.
 
 ---
 
 ## 3. Bảng vai trò x quyền
 
-Từng phép thử đăng nhập bằng đúng vai rồi gọi thẳng máy chủ, không qua màn app. "Đạt (được)" là được phép và làm được; "đạt (chặn)" là không được phép và bị chặn. Có hai chữ trong ngoặc là quyền đó có nhiều phép thử ra hai kiểu. Tổng: 417 phép thử đạt, 22 không đạt (A1: 9, A3: 2, A5: 2, A6: 9).
+Từng phép thử đăng nhập bằng đúng vai rồi gọi thẳng máy chủ, không qua màn app. "Đạt (được)" là được phép và làm được; "đạt (chặn)" là không được phép và bị chặn. Có hai chữ trong ngoặc là quyền đó có nhiều phép thử ra hai kiểu. Tổng: 417 phép thử đạt, 25 không đạt (A1: 9, A3: 2, A4: 3, A5: 2, A6: 9).
 
 | Quyền | Chủ | Kế toán | Bán hàng A | Bán hàng B | Marketing |
 |---|---|---|---|---|---|
@@ -332,7 +343,7 @@ Từng phép thử đăng nhập bằng đúng vai rồi gọi thẳng máy ch�
 | Giảm giá đơn đã giao xuống dưới giá sỉ | đạt (được) | **KHÔNG ĐẠT** (được) | đạt (chờ duyệt) | đạt (chờ duyệt) | đạt (chặn) |
 | A3. Lý do mở lại tháng chỉ chủ thấy | đạt (được) | **KHÔNG ĐẠT** (được) | đạt (chặn) | đạt (chặn) | đạt (chặn) |
 | A4. Marketing không đọc được bảng Cài đặt, bảng giá | đạt (được) | đạt (được) | đạt (được) | đạt (được) | đạt (chặn) |
-| Danh sách nhân viên, sản phẩm, nhóm khách | đạt (được) | đạt (được) | đạt (được) | đạt (được) | chủ quyết (được) |
+| A4. Marketing không đọc tên nhân viên, sản phẩm, nhóm khách | đạt (được) | đạt (được) | đạt (được) | đạt (được) | **KHÔNG ĐẠT** (được) |
 | A5. Bán hàng không thấy lý do, ghi chú hoàn tiền | đạt (được) | đạt (được) | **KHÔNG ĐẠT** (được) | **KHÔNG ĐẠT** (được) | đạt (chặn) |
 | A6. Hàm nội bộ không trả số của khách người khác | đạt (được) | đạt (được) | **KHÔNG ĐẠT** (được) | **KHÔNG ĐẠT** (được) | **KHÔNG ĐẠT** (được) |
 

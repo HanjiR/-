@@ -2,7 +2,7 @@
 # Bài thử "trước ngày mở tài khoản nhân viên" (27/12/2026, docs/truoc-nhan-vien.md). Số giả, cụm PostgreSQL tạm, không nối mạng.
 # CÁC BÀI NÀY CỐ Ý TRƯỢT trên mã hiện nay: mỗi dòng "KHÔNG ĐẠT" là một việc còn phải sửa. Sửa xong mục nào thì mục đó phải đạt.
 #   quyen:      bảng vai trò x quyền và hàm x vai trò, gọi thẳng máy chủ
-#   tai_hien:   R01, R02, C3, C4 ở máy chủ, nhiều phiên thật
+#   tai_hien:   VET (vết, lý do sửa đơn), R01, R02, C3, C4 ở máy chủ, nhiều phiên thật
 #   trinh_duyet: năm vai mở app thật; A2, A4, R01, R04, C1, C2, C4 trên app thật
 # Chạy hết: bash scripts/thu_truoc_nhan_vien.sh     Chạy một bài: BAI=quyen bash scripts/thu_truoc_nhan_vien.sh   (trinh_duyet: thêm MUC=R04,C1; HH86_APP=<thư mục app khác>)
 set -u

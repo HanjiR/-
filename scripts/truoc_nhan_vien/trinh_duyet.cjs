@@ -79,9 +79,10 @@ const CA = {
     const xin = async (uid, kg) => { const x = await trinhDuyet(), p = await x.tab(uid); await vaoApp(p); await hoSo(p, "Khách giả R một", kh); await p.locator(`[data-oadj="${don}"]`).first().click(); await p.click('[data-okind="entry_fix"]'); await p.waitForSelector("#oadj-fixqty"); await ngu(400);
       const o = await p.inputValue("#oadj-fixqty"), chuTam = await chu(p, "#oform-body"); await p.fill("#oadj-fixqty", String(kg)); await p.fill("#oadj-reason", "Giả: cân lại"); await chup(p, "R01_" + (uid === VAI.bhA ? "bh" : "kt")); await p.click("#oform-save"); await ngu(1500); return { x, p, o, chuTam, sau: await p.locator("#oform").isVisible() ? await chu(p, "#oform-body") : "đã lưu" }; };
     const a = await xin(VAI.bhA, 2), b = await xin(VAI.ketoan, 2);
-    ok("kế toán mở Sửa ghi sai khi còn yêu cầu chờ duyệt: bị chặn, hoặc ô hiện đúng số gồm phần chờ", b.sau !== "đã lưu" || b.o === "2", `ô hiện ${b.o} kg, ${b.sau.slice(0, 80)}; tấm ${/chờ duyệt/i.test(b.chuTam) ? "có" : "không"} nhắc chờ duyệt`);
-    const x = await trinhDuyet(), p = await x.tab(VAI.chu); await vaoApp(p); const li = p.locator("#today-approve li", { hasText: "Khách giả R một" }).filter({ has: p.locator("[data-reject]") }); await chup(p, "R01_chu"); await li.locator("[data-approve]").first().click(); await ngu(2000);
-    const no = await q(`select sum(total_outstanding) from public.receivable_balances where order_id = '${don}'`); ok("chủ bấm Duyệt trong app: đơn vẫn 400.000 đ", no === "400000", `nợ ${no} đ; hộp hỏi: ${await p.locator("[role=dialog]:visible").count() ? "có" : "không"}`);
+    ok("kế toán mở Sửa ghi sai khi còn yêu cầu chờ duyệt: vẫn sửa được, và màn nói rõ đang có yêu cầu chờ", b.sau === "đã lưu" && /chờ duyệt/i.test(b.chuTam),   // chủ chọn 27/12/2026: không khóa ô
+       `ô hiện ${b.o} kg, ${b.sau.slice(0, 80)}; tấm ${/chờ duyệt/i.test(b.chuTam) ? "có" : "không"} nhắc chờ duyệt`);
+    const x = await trinhDuyet(), p = await x.tab(VAI.chu); await vaoApp(p); const li = p.locator("#today-approve li", { hasText: "Khách giả R một" }).filter({ has: p.locator("[data-reject]") }); await chup(p, "R01_chu"); if (await li.count()) { await li.locator("[data-approve]").first().click(); await ngu(2000); }   // sửa xong thì yêu cầu cũ có thể đã được thay, không còn để duyệt
+    const no = await q(`select sum(total_outstanding) from public.receivable_balances where order_id = '${don}'`); ok("chủ duyệt nốt nếu còn yêu cầu chờ: đơn vẫn 400.000 đ", no === "400000", `nợ ${no} đ; hộp hỏi: ${await p.locator("[role=dialog]:visible").count() ? "có" : "không"}`);
     for (const y of [a.x, b.x, x]) await y.ctx.close();
   },
   async R04() {

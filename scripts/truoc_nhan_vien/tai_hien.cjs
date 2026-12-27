@@ -19,6 +19,15 @@ const doiKhoa = async (it, ms = 4000) => { for (let t = 0; t < ms; t += 50) { if
 const phien = async () => { const p = moCua(JSON.parse(process.env.PG_PSQL)); await p.q("select 1"); return p; };   // mở lần lượt: mỗi phiên tự dựng hàm thử t_goi
 
 const CA = {
+  async VET() {
+    // Chủ trả lời 27/12/2026: mọi việc sửa đều cần có vết và lý do sửa. Đơn đã chốt, chưa giao; bán hàng sửa thẳng, không gửi lý do.
+    const nk = () => q("select count(*) from public.audit_log"), { DON, DONG } = d;
+    for (const [ten, sql] of [["số lượng", `update public.order_lines set qty_ordered = 3 where id = '${DONG.Achot}'`], ["đơn giá", `update public.order_lines set unit_price = 120000 where id = '${DONG.Achot}'`],
+      ["chiết khấu", `update public.orders set discount_total = 10000 where id = '${DON.Achot}'`], ["ngày giao", `update public.orders set delivery_on = delivery_on + 1 where id = '${DON.Achot}'`]]) {
+      const a = Number(await nk()), r = await thuGhi(VAI.bhA, sql), b = Number(await nk());
+      ok(`sửa ${ten} đơn đã chốt: ghi được thì phải có vết`, r !== "đã ghi" || b > a, `${r}, nhật ký thêm ${b - a} dòng`); ok(`sửa ${ten} đơn đã chốt không kèm lý do: bị từ chối`, r !== "đã ghi", r); }
+    const r = await thuGhi(VAI.bhA, `insert into public.order_adjustments (order_line_id, kind, qty_change, reason, status) values ('${DONG.Agiao}', 'short', -1, '', 'pending')`); ok("điều chỉnh đơn đã giao không kèm lý do: bị từ chối", r !== "đã ghi", r.slice(0, 60));
+  },
   async R01() {
     // Đơn đã giao 1 kg x 200.000, thật ra giao 2 kg. Bán hàng xin sửa 1 -> 2 (chờ duyệt). Kế toán cũng sửa 1 -> 2. Chủ duyệt yêu cầu của bán hàng.
     const dung = async () => { const don = moi(), dong = moi(); await d.taoDon(VAI.chu, don, dong, KH.A, 1, 200000); const xin = moi(); await ghi(VAI.bhA, suaSai(xin, dong, "G-1", 200000, 1, await nen(dong), await goc(don), "pending")); return { don, dong, xin }; };
