@@ -452,11 +452,17 @@
       if (prof.role !== role) return forceRelogin("role.changed");
     })().finally(() => { roleCheck = null; });
   }
+  // R04 (Codex soát ae40cd8..f9b676b, sửa 27/12/2026): nhớ mã phiên NGAY từ đầu và chỉ xóa đúng phiên đó. Trong lúc chờ máy chủ trả lời, tab khác
+  // có thể đã đăng nhập phiên mới (tài khoản khác hoặc cùng tài khoản): phiên đó không phải của tab này.
   async function forceRelogin(msgKey) {
+    const sid = storedSessionId(), isSid = x => typeof x === "string" && x.startsWith("sid:");
     wipe();
     try { sb.auth.stopAutoRefresh(); } catch (_) {}
+    // Phiên đang lưu đã là của tab khác: không gọi đăng xuất (thư viện đăng xuất phiên đang lưu), chỉ tải lại trang.
+    if (isSid(sid) && isSid(mySid) && sid !== mySid) return restart(null);
     try { await withTimeout(sb.auth.signOut({ scope: "local" }), 3000); } catch (_) { /* bỏ qua: xóa phiên trong trình duyệt ngay dưới */ }
-    if (!purgeSession(null)) return showLocked();
+    // sid null: lúc đầu không đọc được phiên nào (đã mất, hoặc hỏng). Chỉ dọn khi tới giờ vẫn không đọc được, để không xóa phiên vừa đăng nhập.
+    if (sid ? !purgeSession(sid) : !storedSessionId() && !purgeSession(null)) return showLocked();
     restart(msgKey);
   }
   async function logout() {
