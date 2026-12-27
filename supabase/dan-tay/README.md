@@ -24,7 +24,7 @@ Cách đọc bảng và chữ đỏ như trên, chỉ khác một điểm: bản
 
 Hướng dẫn ở `len_ban_thu.md`.
 
-## `cua_ke_hoach_ban_thu.sql`, `cua_ke_hoach_ban_chinh.sql`: mở cửa cho kênh PTKD đọc số (soạn 27/12/2026; **chưa dán, chờ chủ duyệt**)
+## `cua_ke_hoach_ban_thu.sql`, `cua_ke_hoach_ban_chinh.sql`: mở cửa cho kênh PTKD đọc số (soạn 27/12/2026; bản thử đã dán, bản chính dùng tệp gộp ở dưới)
 
 Từng bước ở `cua_ke_hoach.md`.
 
@@ -44,3 +44,7 @@ drop function public.hh86_tu_kiem();
 delete from supabase_migrations.schema_migrations where version = '20261223100000' and name = 'tu_kiem';
 commit;
 ```
+
+## `cua_tat_ca_ban_chinh.sql`: bản chính, cả cửa đọc số và đơn nháp trong một tệp (soạn 28/12/2026; **chưa dán, chờ chủ duyệt**)
+
+Từng bước ở `cua_tat_ca.md`.

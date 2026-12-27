@@ -2,7 +2,7 @@
 
 Hai tệp: `cua_don_nhap_ban_thu.sql` và `cua_don_nhap_ban_chinh.sql`.
 
-**CHƯA ĐƯỢC DÁN.** Chỉ dán sau khi cửa đọc số (`cua_ke_hoach.md`) đã lên cùng máy chủ đó. Làm trọn ở bản thử trước. Mỗi bước anh duyệt riêng.
+**Bản thử: đã dán (27/12/2026). Bản chính: nay dùng một tệp gộp `cua_tat_ca_ban_chinh.sql`, làm theo `cua_tat_ca.md`, không dán tệp bản chính ở đây nữa.** Chỉ dán sau khi cửa đọc số (`cua_ke_hoach.md`) đã lên cùng máy chủ đó. Làm trọn ở bản thử trước. Mỗi bước anh duyệt riêng.
 
 **Tệp làm gì:** thêm chỗ giữ đơn nháp, một công tắc riêng (đang **tắt**) và các hàm tra mã, gửi nháp, xem nháp, xem thông báo "Agent đã ghi". Đơn, tiền, nợ, kho đang có giữ nguyên. Cửa đọc số đang bật thì vẫn chạy, còn đơn nháp vẫn đóng.
 

@@ -1,8 +1,8 @@
 // Chỉ chạy qua chay.sh. nen_thu, nen_chinh: hai máy chủ sau lần lên 27/12/2026, chưa có khách. Mỗi phần cửa (GOI) thử trên cả hai, phần sau dán tiếp lên phần trước.
 import { spawn, spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { GOI, dungCap, migCua, tepCua, TRUOC } from "./tao.mjs";
-import { THU, CHINH } from "../dan_tay_ban_thu/tao.mjs";
+import { GOI, GOP, dungCap, migCua, tepCua, TRUOC } from "./tao.mjs";
+import { THU, CHINH, DEN } from "../dan_tay_ban_thu/tao.mjs";
 const { PGH, PGPT, GHI } = process.env, ROOT = new URL("../../../", import.meta.url), doc = f => readFileSync(new URL(f, ROOT), "utf8");
 let dat = 0, truot = 0, so = 0;
 const ok = (ten, d, them) => { d ? dat++ : (truot++, console.log("TRƯỢT", ten, them === undefined ? "" : JSON.stringify(them).slice(0, 1200))); };
@@ -36,18 +36,19 @@ console.log(sql("nen_thu", "select version()").split(" on ")[0]);
 nhan("nen_thu", "do_0"); nap("do_0", "supabase/tests/tu_kiem/du_lieu.sql", "supabase/tests/tu_kiem/du_lieu_kho.sql");
 for (const k of ["thu", "chinh"]) { nhan("nen_" + k, "mau_" + k); nap("mau_" + k, "supabase/tests/tu_kiem/du_lieu.sql", "supabase/tests/tu_kiem/du_lieu_kho.sql"); }
 
-for (const [gi, g] of GOI.entries()) {
+for (const [gi, g] of [...GOI, GOP].entries()) {
+  const tiep = g.tu !== DEN;   // dán tiếp lên phần trước; tệp gộp thì dán thẳng lên máy chủ chưa có cửa nào
   const mig = migCua(g), N = mig.length, HD = existsSync(new URL(`supabase/dan-tay/${g.ma}.md`, ROOT)) ? doc(`supabase/dan-tay/${g.ma}.md`) : "";
-  const doDb = "do_" + (gi + 1); nhan("do_0", doDb); for (const x of GOI.slice(0, gi)) for (const m of migCua(x)) ap(doDb, m);
+  const doDb = "do_" + (gi + 1); nhan("do_0", doDb); if (tiep) for (const x of GOI.slice(0, gi)) for (const m of migCua(x)) ap(doDb, m);
   const K = dungCap(sql, apTep, doDb, g);
   console.log(`== ${g.ma}: ${N} migration · bảng cũ được thêm dòng: ${K.them.join(", ") || "không"} · hàm cũ bị thay: ${Object.keys(K.cho).join(", ")} · hàm mới hoặc đổi: ${K.moi.length}`);
   ok(`${g.ma}: có migration, đúng khoảng`, N > 0 && mig[N - 1].so === g.den);
-  for (const k of ["thu", "chinh"]) {
+  for (const k of g.chi || ["thu", "chinh"]) {
     const T0 = tepCua(g, k), t = `${g.ma}, bản ${k}`, CHO = k === "thu" ? THU : CHINH, KIA = k === "thu" ? CHINH : THU;
     if (GHI === "--ghi") { writeFileSync(new URL(T0, ROOT), K[k]); console.log(`Đã dựng ${T0}: ${Math.round(Buffer.byteLength(K[k]) / 1024)} KB`); }
     const GOC = existsSync(new URL(T0, ROOT)) ? doc(T0) : ""; ok(`${t}: tệp trong repo khớp migration (lệch thì chạy lại với --ghi)`, GOC === K[k]); if (!GOC) continue;
     ok(`${t}: chứa nguyên văn migration, không thừa; mã máy chủ như xoa_ban_thu.sql`, GOC.split("insert into pg_temp.hh86_len_mig").length === N + 1 && mig.every(m => GOC.includes(`('${m.so}', '${m.ten}', $hh86_mig$${m.sql}$hh86_mig$);`)) && [THU, CHINH].every(m => GOC.includes(`constant text := '${m}'`) && doc("supabase/nhap-so/xoa_ban_thu.sql").includes(m)));
-    const T = GOC.replace(CHO, MA), mau = gi ? `sau_${gi - 1}_${k}` : "mau_" + k, nen = gi ? `trong_${gi - 1}_${k}` : "nen_" + k;   // chỉ để thử: coi cụm tạm là đúng máy chủ
+    const T = GOC.replace(CHO, MA), mau = tiep ? `sau_${gi - 1}_${k}` : "mau_" + k, nen = tiep ? `trong_${gi - 1}_${k}` : "nen_" + k;   // chỉ để thử: coi cụm tạm là đúng máy chủ
     const du = r => { const b = bang(r); return r.ok && r.out.split("\n").length === 11 && b[k === "thu" ? "KẾT QUẢ, BẢN THỬ" : "KẾT QUẢ, BẢN CHÍNH"]?.[2] === "ĐÃ LÊN ĐỦ" && b["Migration vừa thêm / có sẵn"][2] === `Thêm ${N}` && (r.out.match(/Bằng nhau/g) || []).length === 6 && !/KHÁC NHAU/.test(r.out) && b["Tự kiểm tồn kho (B1) / nợ nhà cung cấp (A13)"].slice(1).join("|") === "Đạt / Đạt|Đạt"; };
     // 1. Lên đủ
     const chuan = moi(mau); for (const m of mig) ap(chuan, m);
@@ -61,7 +62,7 @@ for (const [gi, g] of GOI.entries()) {
     { const db = moi(mau), r = dan(db, T.replace(/\n/g, "\r\n")); ok(`${t}: chép từ máy Windows vẫn lên đủ, cấu trúc giống hệt`, du(r) && cauTruc(db) === cauTruc(chuan), r); }
     { const db = moi(mau, "set session_replication_role = replica; delete from public.audit_log where table_name not like 'stock%' and table_name not like 'supplier%'"); if (k === "thu") { const r = dan(db, T); ok(`${t}: nhật ký từng bị xóa trước khi có kho (như bản thử) vẫn lên đủ`, du(r) && /^Tự kiểm\|Không kiểm được\|Không kiểm được/m.test(r.out), r); } }
     ok(`${t}: mọi công tắc cửa đang tắt`, sql(a, "select plan_share_on or care_share_on or coalesce((to_jsonb(s) ->> 'plan_draft_on')::boolean, false) from public.settings s") === "f");
-    if (gi) { const db = moi(mau, "set session_replication_role = replica; update public.settings set plan_share_on = true"), r = dan(db, T); ok(`${t}: cửa đọc số đang bật thì vẫn bật, đơn nháp vẫn tắt`, du(r) && sql(db, "select plan_share_on, plan_draft_on from public.settings") === "t|f", r); }
+    if (tiep) { const db = moi(mau, "set session_replication_role = replica; update public.settings set plan_share_on = true"), r = dan(db, T); ok(`${t}: cửa đọc số đang bật thì vẫn bật, đơn nháp vẫn tắt`, du(r) && sql(db, "select plan_share_on, plan_draft_on from public.settings") === "t|f", r); }
     ok(`${t}: người chưa đăng nhập không có quyền gì mới; mọi bảng bật khóa theo dòng`, sql(a, "select count(*) from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' and (not relrowsecurity or ((relname like 'plan\\_%' or relname = 'order_drafts') and (has_table_privilege('anon', oid, 'select, insert, update, delete') or has_table_privilege('authenticated', oid, 'select, insert, update, delete'))))") === "0" && sql(a, "select count(*) from pg_proc where pronamespace = 'public'::regnamespace and (proname like 'hh86\\_ke\\_hoach%' or proname like 'hh86\\_don\\_nhap%') and has_function_privilege('anon', oid, 'execute')") === "0");
     ok(`${t}: sao lưu, tự kiểm chạy được bằng khóa sao lưu`, sql(a, "set role service_role; select public.hh86_sao_luu_xuat() is not null, public.hh86_tu_kiem() ->> 'ket_qua'") === "t|dat");
 
@@ -90,6 +91,13 @@ for (const [gi, g] of GOI.entries()) {
   for (const k of ["thu", "chinh"]) { const n = TRUOC(GOI[1], k).length, r = chay("postgres", `sau_0_${k}`, ["-c", xem]); ok(`Đơn nháp, câu xem trước, bản ${k}: đúng số`, r.ok && r.out === `${n}|0` && HD.includes(`**${n}, 0**`), [r, n]); }
   const gan = [...HD.matchAll(/```sql\n([\s\S]*?)```/g)][1][1], id = "00000000-0000-0000-0000-0000000000e2", db = moi("sau_1_chinh", `insert into auth.users (id, email) values ('${id}', 'kiem@vidu.test')`), g = e => chay("postgres", db, ["-f", "-"], motCho(gan, "DIEN_EMAIL_O_DAY", e)), x = chup(db);
   ok("Gán kênh check-hh86-app: chưa điền, sai email, email của chủ đều dừng, không đổi gì", !chay("postgres", db, ["-f", "-"], gan).ok && !g("sai@vidu.test").ok && /đã có vai trò owner/.test(g("chu@vidu.test").err) && chup(db) === x); const r = g(" Kiem@vidu.test "); ok("Gán kênh check-hh86-app: đúng tài khoản, đúng vai trò; gán lần hai dừng", r.ok && r.out === "Trợ lý check-hh86-app (Claude)|assistant_check|t" && !g("kiem@vidu.test").ok, r); }
+// Tệp gộp bản chính (28/12/2026): ra đúng như dán lần lượt hai tệp riêng; dán lẫn với tệp riêng thì không bao giờ áp hai lần.
+{ const ma = f => doc(f).replace(CHINH, MA), G = ma(tepCua(GOP, "chinh")), [T1, T2] = GOI.map(g => ma(tepCua(g, "chinh")));
+  ok("Tệp gộp: cấu trúc, quyền, hàm, sổ giống hệt dán hai tệp riêng", cauTruc("sau_2_chinh") === cauTruc("sau_1_chinh"), khac(cauTruc("sau_2_chinh"), cauTruc("sau_1_chinh")));
+  for (const [ten, T] of [["tệp cửa đọc số", T1], ["tệp đơn nháp", T2]]) { const x = chup("sau_2_chinh"), r = dan("sau_2_chinh", T); ok(`Đã dán tệp gộp mà dán thêm ${ten}: tự dừng, không đổi gì`, !r.ok && /HH86_LEN_/.test(r.err) && chup("sau_2_chinh") === x, r); }
+  { const db = moi("sau_0_chinh"), x = chup(db), r = dan(db, G); ok("Lỡ dán tệp cửa đọc số trước rồi mới dán tệp gộp: hoặc thêm đúng phần còn thiếu, hoặc dừng không đổi gì", r.ok ? cauTruc(db) === cauTruc("sau_1_chinh") && /ĐÃ LÊN ĐỦ/.test(r.out) : /HH86_LEN_/.test(r.err) && chup(db) === x, r); console.log("Tệp gộp sau tệp cửa đọc số:", r.ok ? "thêm phần còn thiếu" : r.err.slice(0, 200)); }
+  const HD = doc("supabase/dan-tay/cua_tat_ca.md"), [xem] = [...HD.matchAll(/```sql\n([\s\S]*?)```/g)].map(m => m[1]), n = TRUOC(GOP, "chinh").length, x = chup("mau_chinh"), r = chay("postgres", "mau_chinh", ["-c", xem]);
+  ok("Tệp gộp, câu xem trước: đúng số, không đổi gì", r.ok && r.out === `${n}|0` && HD.includes(`**${n}, 0**`) && chup("mau_chinh") === x, [r, n]); }
 // 3. Các câu trong hướng dẫn: xem trước (chỉ đọc) và gán vai trò trợ lý.
 { const HD = doc("supabase/dan-tay/cua_ke_hoach.md"), [xem, gan] = [...HD.matchAll(/```sql\n([\s\S]*?)```/g)].map(m => m[1]);
   for (const [k, n] of [["thu", TRUOC(GOI[0], "thu").length], ["chinh", TRUOC(GOI[0], "chinh").length]]) { const x = chup("mau_" + k), r = chay("postgres", "mau_" + k, ["-c", xem]); ok(`Câu xem trước, bản ${k}: đúng số, không đổi gì`, r.ok && r.out === `${n}|0` && chup("mau_" + k) === x && HD.includes(`**${n}, 0**`), [r, n]); }

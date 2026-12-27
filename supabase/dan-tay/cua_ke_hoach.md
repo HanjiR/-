@@ -2,7 +2,7 @@
 
 Hai tệp: `cua_ke_hoach_ban_thu.sql` và `cua_ke_hoach_ban_chinh.sql`.
 
-**CHƯA ĐƯỢC DÁN.** Làm trọn ở bản thử trước, anh xem ổn rồi mới sang bản chính. Mỗi bước anh duyệt riêng.
+**Bản thử: đã dán (27/12/2026). Bản chính: nay dùng một tệp gộp `cua_tat_ca_ban_chinh.sql`, làm theo `cua_tat_ca.md`, không dán tệp bản chính ở đây nữa.** Làm trọn ở bản thử trước, anh xem ổn rồi mới sang bản chính. Mỗi bước anh duyệt riêng.
 
 **Tệp làm gì:** thêm vai trò "trợ lý kế hoạch", công tắc (đang **tắt**), nhật ký gọi và hàm đọc số. Đơn, tiền, nợ, kho giữ nguyên. Dán xong cửa vẫn đóng.
 
