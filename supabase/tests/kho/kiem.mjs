@@ -253,6 +253,25 @@ console.log("== B6. Hai người cùng ghi nhiều dòng hàng về (Codex soát
   let duoc = 0; const la = []; for (let v = 0; v < 8; v++) { r = await Promise.all([goi(p1, `public.t_ve('${id(9400 + 2 * v)}', 0, 0.5)`), goi(p2, `public.t_ve('${id(9401 + 2 * v)}', 1, 0.5)`)]); duoc += r.filter(x => x.ok).length; la.push(...r.filter(x => !x.ok && !/deadlock/.test(x.err))); }
   ok("Hai người gửi ngược thứ tự đơn: câu nào được thì kho cộng đủ, câu nào không thì không cộng gì", !la.length && duoc >= 8 && ton() === `${45 + duoc / 2} ${45 + duoc / 2}`, JSON.stringify(la[0]) + duoc + " " + ton());
   ok("Tự kiểm sau đó: đạt", JSON.parse(q(d, "select public.hh86_tu_kiem()")).ket_qua === "dat"); p1.dong(); p2.dong(); }
+console.log("== B7. Chuyển kg kèm giao thiếu, hai người ghi cùng lúc (Codex soát f7c470b, 27/12/2026)");
+{ const d = tao("goc", "chuyen_kem"), O = i => "84000000-0000-0000-0000-00000000000" + i, L = (o, i) => `85000000-0000-0000-0000-0000000000${o}${i}`;
+  q(d, BOC + ` insert into public.products (sku, name, base_unit) values ('C-1', 'Giả', 'kg'); insert into public.customer_groups (code, name, default_cycle_days, default_pay_days) values ('g_ck', 'Nhóm giả', 7, 7);
+    insert into public.customers (id, code, name, group_code, owner_id, phone, status) values ('81000000-0000-0000-0000-000000000001', 'C-1', 'Khách giả', 'g_ck', '${CHU}', '0900 000 011', 'active');
+    select set_config('request.jwt.claim.sub', '${CHU}', false);`);
+  for (let o = 1; o <= 9; o++) q(d, `select set_config('request.jwt.claim.sub', '${CHU}', false); insert into public.orders (id, customer_id, status, delivery_on, surcharge_bp) values ('${O(o)}', '81000000-0000-0000-0000-000000000001', 'confirmed', private.vn_today(), 450);
+    insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values ('${L(o, 1)}', '${O(o)}', 'C-1', 4, 500000, 'manual'), ('${L(o, 2)}', '${O(o)}', 'C-1', 4, 500000, 'manual'); update public.orders set status = 'delivered' where id = '${O(o)}';
+    insert into public.order_adjustments (order_line_id, kind, goods_change, reason, status) values ('${L(o, 1)}', 'price_change', -100000, 'Giả', 'approved');`);
+  q(d, `create function public.t_kem(r uuid, o int, thu int[]) returns json language plpgsql as $$ begin insert into public.order_adjustments (req_id, order_line_id, kind, sku, unit_price, qty_change, reason, status, base_qty, base_goods)
+      select r, ('85000000-0000-0000-0000-0000000000' || o || x.l)::uuid, x.k, 'C-1', 500000, x.q, 'Giả', 'approved', 4, case x.l when 1 then 1900000 else 2000000 end from (values (1, 1, 'entry_fix', 1), (2, 2, 'entry_fix', -1), (3, 1, 'short', -1)) x(i, l, k, q) order by array_position(thu, x.i); return json_build_object('ok', 1); end $$;
+    grant execute on function public.t_kem(uuid, int, int[]) to authenticated;`);
+  const p1 = new Phien(d), p2 = new Phien(d); await p1.chay(dangNhap); await p2.chay(dangNhap);
+  const no = o => q(d, `select total_outstanding || ' ' || (select count(*) from public.order_adjustments a join public.order_lines l on l.id = a.order_line_id where l.order_id = '${O(o)}') from public.receivable_balances where order_id = '${O(o)}'`), T = ["{1,2,3}", "{3,1,2}", "{2,3,1}", "{3,2,1}"], hong = [];
+  for (let o = 1; o <= 4; o++) { const r = await Promise.all([goi(p1, `public.t_kem('${id(9500 + o)}', ${o}, '${T[o - 1]}')`), goi(p2, `public.t_kem('${id(9600 + o)}', ${o}, '${T[4 - o]}')`)]);
+    if (r.filter(x => x.ok).length !== 1 || !/HH86_DU_LIEU_DA_DOI/.test(r.find(x => !x.ok)?.err) || no(o) !== "3573900 4") hong.push([o, r, no(o)]); }
+  ok("Hai người cùng sửa một đơn: đúng một lần được ghi, lần kia báo số đã đổi, nợ 3.573.900", !hong.length, JSON.stringify(hong));
+  const g = await Promise.all([goi(p1, `public.t_kem('${id(9700)}', 5, '{1,2,3}')`), goi(p2, `public.t_kem('${id(9700)}', 5, '{1,2,3}')`)]); ok("Gửi hai lần cùng mã cùng lúc: chỉ ghi một lần", g.filter(x => x.ok).length === 1 && /HH86_REQ_ID_DONE/.test(g.find(x => !x.ok).err) && no(5) === "3573900 4", JSON.stringify(g) + no(5));
+  const h = await Promise.all([goi(p1, `public.t_kem('${id(9710)}', 6, '{3,1,2}')`), goi(p2, `public.t_kem('${id(9711)}', 7, '{2,3,1}')`)]); ok("Hai đơn của cùng khách, cùng lúc: cả hai được ghi, đúng số", h.every(x => x.ok) && no(6) === "3573900 4" && no(7) === "3573900 4", JSON.stringify(h) + no(6) + no(7));
+  ok("Tự kiểm sau đó: đạt", JSON.parse(q(d, "select public.hh86_tu_kiem()")).ket_qua === "dat", q(d, "select public.hh86_tu_kiem()")); p1.dong(); p2.dong(); }
 console.log("== C. Chuỗi ngẫu nhiên so với mô hình độc lập");
 // Mô hình biết: tồn từng sản phẩm, tổng từng lần ghi, số còn nợ từng lần vay, và lần nào được phép. Việc chia lô kiểm bằng bất biến
 // (lô không âm; còn nợ lô thì mọi lô đã hết; dòng gán lô tổng 0); thứ tự lô cụ thể kiểm ở kho_kiem_thu.sql.

@@ -2950,3 +2950,17 @@ Nhánh `claude/sua-3-loi-may-chu`, tách từ `ebf0bc0`. Chỉ sửa máy chủ,
 - **Hai chỗ sai trong bài thử, lộ ra khi chạy ngẫu nhiên trên bản gộp; đã sửa bài thử, không sửa mã:**
   - `kho_doi.cjs` chụp từng lô sau khi lệnh đưa về đã chạy ở bên có kho, nên "trước" và "sau" luôn giống nhau: phần so từng lô ghi ở mục kiểm lại ba lỗi máy chủ **chưa từng kiểm được gì**. Nay chụp trước lệnh. Bốn lượt ngẫu nhiên được chạy lại từ đầu.
   - Kịch bản chuyển kg có thêm hàng từ kho nhưng không báo cho bộ thử, nên máy chủ từ chối đúng quy tắc (`HH86_STOCK_SOURCE`, dòng có cả hàng kho lẫn hàng xưởng) lại bị coi là lỗi.
+
+## 27/12/2026 — Lỗi thứ tư ở máy chủ: chuyển kg kèm giao thiếu (Codex soát `f7c470b`, chủ duyệt sửa)
+
+Nhánh `claude/sua-loi-4-may-chu`, tách từ `1b58319`. Số giả, chưa triển khai, không đụng app.
+
+- **Lỗi:** một câu ghi vừa chuyển 1 kg từ B sang A vừa báo A thiếu 1 kg. Nợ ra 3.579.125 hoặc 3.573.900 tùy bản ghi nào đứng trước. Thử đủ sáu thứ tự thì năm thứ tự sai, kể cả khi phần thiếu đứng trước phần chuyển.
+- **Vì sao:** bản sửa lỗi 1 chỉ tính lại phần chuyển, không tính lại phần thiếu lấy tiền theo chính dòng vừa đổi.
+- **Sửa** (`20261228450000`): trong một lần gửi có chuyển kg, phần chuyển có hiệu lực trước phần bớt và đổi giá cùng dòng, rồi tính lại mọi bản ghi phụ thuộc. Mọi thứ tự ra 3.573.900. Không từ chối thêm trường hợp nào.
+- **Tự kiểm** (`20261228460000`): dữ liệu 3.579.125 do mã cũ ghi đều bị báo ở A1, kể cả ca trước đây lọt.
+- **Giữ như trước:**
+  - Đổi giá và giao thiếu cùng một dòng vẫn theo thứ tự gửi với nhau, vì hai thứ tự là hai việc khác nhau.
+  - Bán hàng gửi chờ duyệt: mỗi loại duyệt riêng, tiền theo thứ tự duyệt. Duyệt giao thiếu trước rồi mới duyệt chuyển kg thì ra 3.579.125; số đã duyệt không bị sửa lại.
+  - Số bớt vượt số dòng đang có lúc ghi vẫn bị từ chối, dù phần thêm đứng sau trong cùng câu.
+- `len_ban_thu.sql` chưa gồm hai migration này, dựng lại sau khi gộp.
