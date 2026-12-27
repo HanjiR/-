@@ -3078,3 +3078,15 @@ Ba lỗi đã hết từ đợt trước trên nhánh này: nút Chuyển loại
   - Máy chủ: chủ tự dán `len_ban_chinh.sql` (nhánh `claude/tep-ban-chinh`, `e64e405`). Theo ảnh lúc 21:48 do phiên điều phối đọc: "ĐÃ LÊN ĐỦ", "Thêm 29", mọi tổng Bằng nhau, Tự kiểm Đạt, kho và nợ nhà cung cấp Đạt / Đạt. Sao lưu ngay trước đó lúc 21:38.
   - App: lúc 21:49 giờ Việt Nam, Worker `hh86-chinh-thuc`, dựng từ `ba5f723` (mã app như `5409107`): **Version `21a38cbf`** (`21a38cbf-8c54-4af8-9828-7dbbd50c790d`), mã phiên bản `d4b84a4fd29de1a9`, giống bản thử, **20/20 tệp khớp**, `env: chinh`, dải xanh, màn đăng nhập mở được. Không đăng nhập, không ghi gì. **Bản trước để quay lại:** `d79b337e-6725-4a0a-93da-96b54681649b` (còn lỗi giá trên iPhone).
   - `hh86-app` không đụng, vẫn `c69cd468`.
+
+### 27/12/2026, Cửa thật cho kênh kế hoạch kinh doanh và chăm sóc khách (chủ yêu cầu 27/12; điểm quay lại `a641578`; **chỉ trên nhánh `claude/friendly-volta-bpi61a`, số giả, chưa áp, chưa đưa lên đâu**)
+
+- **Làm gì:** hai cửa tách nhau, mỗi cửa một khóa, một tài khoản, một công tắc. Kế hoạch chỉ đọc số tổng; chăm khách đọc khách đã tích màu và gửi nháp chờ duyệt. Chi tiết: `docs/cua-duet.md` mục 9.
+- **Máy chủ:** một migration mới `20261229100000_cua_ke_hoach.sql`: vai trò `assistant_plan`, công tắc `plan_share_on` (mặc định tắt), nhật ký `plan_calls` (bảng thứ 43, có trong sao lưu), hàm đọc số. Không sửa migration cũ, không đổi đơn, tiền, nợ, kho.
+- **Worker mới** `cua-claude/`, tách khỏi `duet-thu`. **App:** thêm công tắc và nhật ký trong Cài đặt, chỉ chủ thấy; máy chủ chưa có phần này thì ẩn.
+- **Không làm:** đơn nháp qua cửa.
+- **Chưa dựng lại** `supabase/dan-tay/len_ban_thu.sql`, vì tệp đó đang được soát. Nên hai bộ thử tệp dán đang báo lệch (15/16 và 44/65); bỏ migration mới ra thì đạt đủ 16/16 và 65/65. Muốn đưa phần này lên bản thử thì phải dựng lại và soát lại tệp.
+- **Chờ chủ quyết:** 3 câu ở `docs/cua-duet.md` mục 9.3 (lãi tháng loại nào, có lưu kết quả tự kiểm không, hai kênh mở ở ứng dụng nào).
+- **Chủ chốt 27/12/2026: kênh kế hoạch đọc cả hai số lãi tháng**, lãi sau chi phí của đơn và lãi/lỗ thực (trừ thêm chi phí chung). Dùng đúng số app đang tính. Kênh này suy ra được tổng chi phí chung, không thấy từng khoản.
+- **Tạm dừng ở đây (27/12/2026)** để sửa 3 lỗi máy chủ Codex tìm ra. Số migration đổi thành `20261229100000` vì số cũ trùng với phiên nợ đầu kỳ.
+- **Chưa chạy:** `supabase/tests/dong_thoi` (cần PostgreSQL chạy sẵn), `ngau_nhien`, `phieu_may_chu`, `khop_lai_thang`, `ma_lan_ghi`, `khoa_khach`, `don_trung`, `trung_gio`, `nghi_trung`, `dan_tay_o_mau`, phần lớn bộ thử trình duyệt, PostgreSQL 17, PostgREST thật, Supabase và Cloudflare thật, Claude nối thật, điện thoại thật.

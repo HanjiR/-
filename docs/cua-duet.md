@@ -5,7 +5,7 @@ Ghi 23/12/2026. **Chưa đổi bảng, chưa triển khai.** Mới có mã của
 **Chủ đã chốt 23/12/2026 (3 trong 8 câu ở mục 7):**
 - Câu 1: Claude chỉ thấy **mã khách hoặc tên gọi tắt**.
 - Câu 2: thử đường nối bằng **số giả** trước phần kho.
-- Câu 3: chỉ đọc **tổng lãi tháng**.
+- Câu 3: chỉ đọc **tổng lãi tháng**. (27/12/2026 đổi: đọc cả hai số lãi, trước và sau chi phí chung; xem mục 9.3.)
 
 **Tóm tắt**
 - Claude Duet đọc cho anh các số máy chủ đã tính, và gửi **đơn nháp** vào app khi anh nhắn vài từ khóa.
@@ -196,7 +196,7 @@ Nếu Duet không chạy được bộ nối, vẫn thử cùng cửa này trong
 
 1. **Cho số thật ra Claude tới mức nào?** (a) chỉ tổng, không theo khách; (b) theo mã khách hoặc tên gọi tắt; (c) tên thật. **ĐÃ CHỐT 23/12/2026: (b)**, sau khi đã tắt cài đặt huấn luyện. Đã ghi vào kế hoạch.
 2. **Làm bước 1 (thử đường nối, số giả) trước phần kho không?** **ĐÃ CHỐT 23/12/2026: có.** Việc nhỏ, và biết sớm Duet có dùng được không. Các bước sau vẫn xếp sau kho.
-3. **Cho Duet đọc lãi không?** **ĐÃ CHỐT 23/12/2026: chỉ tổng lãi tháng**, không có giá vốn từng sản phẩm, không có lương.
+3. **Cho Duet đọc lãi không?** **ĐÃ CHỐT 23/12/2026: chỉ tổng lãi tháng**, không có giá vốn từng sản phẩm, không có lương. **Đổi 27/12/2026:** cả hai số lãi, xem mục 9.3.
 4. **Gửi nháp có cần bấm đồng ý trong Duet không?** **Đề xuất: không**, vì anh đang lái xe và nháp nào cũng phải duyệt trong app.
 5. **Nháp hết hạn sau bao lâu?** **Đề xuất: 7 ngày.**
 6. **Giờ đọc số?** **Đề xuất: 7:00 và 20:00.** Bản sáng đọc nợ, đơn giao, tự kiểm; bản tối đọc tiền thu, đơn mai giao.
@@ -299,6 +299,50 @@ Trên bản thử, dữ liệu giả, trước khi xin nối thật:
 3. **Phản hồi cũ:** không gửi. Chỉ những lần ghi từ lúc bật công tắc.
 4. **Gửi thêm:** nhóm khách và món hay lấy.
 5. **Duyệt nháp:** chỉ chủ.
+
+---
+
+## 9. Cửa thật cho hai kênh (viết mã 27/12/2026, chưa đưa lên đâu)
+
+**Chủ yêu cầu 27/12/2026:** mở cổng cho kênh kế hoạch kinh doanh (PTKD) và kênh chăm sóc khách nối trực tiếp với app. Mới viết mã trên nhánh, số giả. Đưa lên bản thử, bản chính, nối số thật: mỗi việc chủ duyệt riêng. Đơn nháp (mục 2) không làm đợt này.
+
+### 9.1 Hai cửa tách nhau
+
+| | Kế hoạch kinh doanh | Chăm sóc khách |
+|---|---|---|
+| Địa chỉ | `…/ke-hoach/mcp` | `…/cham-khach/mcp` |
+| Khóa cửa | Riêng | Riêng, phải khác khóa kia |
+| Tài khoản ở app | Vai trò `assistant_plan` | Vai trò `assistant` |
+| Làm được | Đọc các số tổng | Đọc khách đã tích màu; gửi nháp chờ duyệt |
+| Công tắc trong Cài đặt | Riêng, mặc định tắt | Riêng, mặc định tắt (mục 8) |
+| Giới hạn mỗi ngày | 100 lần đọc | 100 lần gọi, 50 nháp |
+
+Tách ở hai lớp: Worker không nhận khóa của cửa kia, và máy chủ không cho tài khoản này gọi hàm của kênh kia.
+
+### 9.2 Cửa kế hoạch trả gì, lấy từ đâu
+
+| Số | Giống chỗ nào trong app |
+|---|---|
+| Tổng nợ, nợ quá hạn, tối đa 10 khách quá hạn (mã hoặc tên gọi tắt) | Màn Hôm nay, Công nợ |
+| Đến hạn trong 7 ngày tới | Dòng "đến hạn trong 7 ngày tới" của app: toàn bộ nợ của khách có ngày hẹn trả trong 7 ngày, không hẹn thì lấy hạn sớm nhất |
+| Đơn chưa giao: hôm nay, mai, trễ, sau đó, chưa hẹn | Danh sách đơn sắp giao |
+| Tiền thu hôm nay: khách trả, cọc, chờ xác nhận | Tiền trong ngày |
+| Doanh thu, số đơn, số kg, hai số lãi tháng này | Báo cáo tháng. "Lãi sau chi phí" của đơn, **chưa** trừ chi phí chung; và "Lãi/lỗ thực" của app, đã trừ thêm chi phí chung đã ghi (chưa ghi khoản nào thì nói rõ). Thiếu giá vốn thì cả hai N/A |
+| Tồn kho từng loại, khách đã đặt, còn bán được | Màn Kho |
+| Tổng nợ xưởng, đang trả trước, số lần nhận chưa có giá | Màn Nhà cung cấp, không kèm tên xưởng |
+| Tự kiểm | Chưa có chỗ lưu kết quả trong app, nên cửa nói "chưa có số" |
+
+Không trả: tên thật, số điện thoại, địa chỉ, ghi chú, giá vốn, từng khoản chi phí chung, từng khoản lương, tên xưởng. Khách có mã lạ mà chưa có tên gọi tắt thì chỉ đếm, không nêu.
+
+### 9.3 Câu còn chờ chủ quyết
+
+1. **Lãi tháng đọc loại nào?** **ĐÃ CHỐT 27/12/2026: hiện cả hai số**, để kênh kế hoạch có cái nhìn tổng (thay câu 3 đã chốt 23/12/2026). Hệ quả: lấy hai số trừ nhau thì ra **tổng** chi phí chung, trong đó có lương. Từng khoản lương vẫn không trả.
+2. **Có lưu kết quả tự kiểm đêm vào app để cửa đọc được không?** Phải thêm bảng và đổi lịch chạy đêm, nên chưa làm.
+3. **Kênh chăm sóc khách và kênh PTKD mở ở ứng dụng nào?** Claude cho dán khóa vào bộ nối thì dùng được. Chưa thử với kênh thật.
+
+Chưa đọc được trang gốc về huấn luyện, thời gian lưu và giới hạn Worker miễn phí (nguồn 8, 9, 10). Phải đọc trước khi cho số thật đi qua.
+
+Mã: `cua-claude/`, `supabase/migrations/20261229100000_cua_ke_hoach.sql`. Bài thử: `supabase/tests/cua_claude/chay.sh`. Các bước chủ tự làm: `cua-claude/README.md`.
 
 ---
 

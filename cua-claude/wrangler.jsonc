@@ -1,0 +1,13 @@
+// CỬA THẬT cho Claude: Worker riêng, hiện chỉ khai cho BẢN CHẠY THỬ. CHƯA đưa lên; đưa lên, nối bản chính đều phải chủ duyệt riêng (docs/cua-duet.md mục 9).
+// Bảy giá trị chủ tự dán trên trang Cloudflare của Worker này (loại Secret), KHÔNG ghi ở đây: SUPABASE_KHOA_CONG_KHAI,
+//   KHOA_KE_HOACH, EMAIL_KE_HOACH, MAT_KHAU_KE_HOACH, KHOA_CHAM_KHACH, EMAIL_CHAM_KHACH, MAT_KHAU_CHAM_KHACH.
+{
+  "name": "hh86-cua-thu",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "vars": { "SUPABASE_URL": "https://dvqauolygeecxtdzzcqy.supabase.co", "HH86_ENV": "thu" },
+  "keep_vars": true,
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false }
+}

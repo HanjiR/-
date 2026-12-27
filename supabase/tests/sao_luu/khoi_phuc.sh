@@ -51,6 +51,7 @@ insert into public.contacts (id, customer_id, task_group, action, customer_said)
 insert into public.contact_shares (contact_id, status, shared_text, flags, decided_by) values ('00000000-0000-0000-0000-0000000000f2', 'shared', 'Chê gói to', '{ten}', '00000000-0000-0000-0000-00000000000a');
 insert into public.assistant_drafts (req_id, customer_id, call_on, script) select gen_random_uuid(), id, current_date + 3, 'Hỏi "gói nhỏ"' || chr(10) || 'được chưa' from public.customers order by code limit 1;
 insert into public.assistant_calls (fn, result, row_count) values ('doc', 'ok', 1), ('nhap', 'dang_tat', 0);
+insert into public.plan_calls (result, row_count) values ('ok', 3), ('dang_tat', 0);
 SQL
 P goc < "$DATA/so/cham.sql" >/dev/null
 # Sổ thứ hai (gộp nhánh kho, 24/12/2026): có kho, nhà cung cấp, trả NCC, giao thẳng, chiết khấu, giao nhầm; MỌI bảng đều có dòng.
