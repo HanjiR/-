@@ -286,12 +286,14 @@
     });
     Object.values(rgBy).forEach(list => list.sort((a, b) => (a.at || "").localeCompare(b.at || "")));
     // Yêu cầu Hủy việc giao của từng đơn (cũ trước, mới sau).
-    const revBy = {};
+    // old_amount máy chủ chụp là tiền hàng CỘNG phụ thu; phần phụ thu nằm ở khoản nợ đã bỏ của đúng yêu cầu đó.
+    const revBy = {}, voidSur = Object.fromEntries((raw.voidedRecs || []).map(x => [x.voided_reversal_id, Number(x.surcharge_amount) || 0]));
     (raw.reversals || []).forEach(r => (revBy[r.order_id] = revBy[r.order_id] || []).push({ id: r.id, kind: r.kind, reason: r.reason,
       reasonCode: r.reason_code || null, cancelKind: r.cancel_kind || null,
       status: r.status, at: r.created_at, by: r.created_by, decidedAt: r.decided_at || null, decidedBy: r.decided_by || null,
       note: r.decision_note || "", monthClosed: !!r.month_closed, oldDeliveredAt: r.old_delivered_at || null, oldDeliveryOn: r.old_delivery_on || null,
       oldAmount: r.old_amount === null || r.old_amount === undefined ? null : Number(r.old_amount),
+      oldSurcharge: voidSur[r.id] ?? null,
       oldShip: Number(r.old_shipping_cost) || 0, oldShipPayer: r.old_shipping_payer || null }));
     Object.values(revBy).forEach(list => list.sort((a, b) => (a.at || "").localeCompare(b.at || "")));
     const payById = Object.fromEntries((raw.payments || []).map(p => [p.id, p]));
@@ -1226,7 +1228,11 @@
   //  - events: lần hủy đơn (theo ngày hủy), lần trả hàng đã duyệt (theo ngày ghi), lần "Đưa về chưa giao" đã duyệt (theo ngày duyệt).
   //  - shippings: cước gửi/hoàn chưa bỏ (theo ngày ghi cước).  - returned: hàng hoàn về chưa bỏ (theo ngày ghi hàng về).
   // Tổng: cước HH86 trả = "cước gửi/hoàn" của lãi tháng; chi phí đơn hủy = "cước mất và chi phí của đơn hủy"; hàng hỏng HH86 chịu = "Hàng hoàn hỏng".
+  // Tiền hàng giảm chỉ tính tiền hàng (28/12/2026): số tiền cũ của lần Hủy đơn đã giao, Đưa về chưa giao có gồm phụ thu thì bớt phần đó ra,
+  // như dòng trả hàng. Đơn đã hủy thì khóa, phụ thu còn trên đơn và các điều chỉnh; đơn đưa về còn sửa được nên lấy ở khoản nợ đã bỏ
+  // (máy chủ không cho đưa về khi đơn có điều chỉnh đã duyệt).
   function cancelReturnReport(D, from, to) {
+    const cancelSur = o => (o.surcharge || 0) + (o.adjustments || []).filter(a => a.status === "approved").reduce((x, a) => x + (a.surcharge || 0), 0);
     const inR = d => !!d && d >= from && d <= to, events = [], shippings = [], returned = [];
     D.customers.forEach(c => c.orders.forEach(o => {
       const rv = (o.reversals || []).filter(r => r.kind === "cancel_order" && r.status === "approved").pop();
@@ -1236,7 +1242,7 @@
           const exp = (o.expenses || []).reduce((x, e) => x + e.amount, 0);
           events.push({ type: rv ? "cancel_delivered" : (o.cancelKind || "cancelled"), date: d, at: o.cancelledAt, customerId: c.id, order: o,
             reasonCode: (rv ? rv.reasonCode : o.cancelReasonCode) || "", reason: (rv ? rv.reason : o.cancelReason) || "",
-            goods: rv && rv.oldAmount !== null && rv.oldAmount !== undefined ? rv.oldAmount : o.goods,
+            goods: rv && rv.oldAmount !== null && rv.oldAmount !== undefined ? rv.oldAmount - cancelSur(o) : o.goods,
             lostShip: o.shippingCost || 0, otherExp: exp, cost: (o.shippingCost || 0) + exp });
         }
       }
@@ -1250,7 +1256,7 @@
       (o.reversals || []).filter(r => r.kind === "undo_delivery" && r.status === "approved").forEach(r => {
         const at = r.decidedAt || r.at, d = at ? todayLocal(new Date(at)) : null; if (!inR(d)) return;
         events.push({ type: "undo_delivery", date: d, at, customerId: c.id, order: o, reasonCode: r.reasonCode || "", reason: r.reason || "",
-          goods: r.oldAmount || 0, lostShip: r.oldShip || 0, otherExp: 0, cost: r.oldShip || 0 });
+          goods: (r.oldAmount || 0) - (r.oldSurcharge || 0), lostShip: r.oldShip || 0, otherExp: 0, cost: r.oldShip || 0 });
       });
       (o.shippings || []).forEach(x => { if (!x.voidedAt && inR(x.date)) shippings.push({ customerId: c.id, order: o, x }); });
       (o.returned || []).forEach(g => {

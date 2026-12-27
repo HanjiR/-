@@ -516,7 +516,7 @@
       tbl("receivable_balances", "id, order_id, customer_id, source_kind, arisen_on, due_on, goods_due, surcharge_due, total_outstanding, goods_paid, surcharge_paid, voided_at"),
       tbl("profiles", "id, full_name"),
     ]);
-    const [payments, allocations, credits, contacts, adjustments, depositUses, depositsHeld, balanceChecks, cashChecks, releases, reversals, refunds, shippings, feeLinks, returned, damageLinks] = await Promise.all([
+    const [payments, allocations, credits, contacts, adjustments, depositUses, depositsHeld, balanceChecks, cashChecks, releases, reversals, refunds, shippings, feeLinks, returned, damageLinks, voidedRecs] = await Promise.all([
       tbl("payments", "id, customer_id, order_id, paid_on, amount, method, status, is_deposit, created_at, created_by"),
       tbl("payment_allocations", "id, payment_id, receivable_id, goods_part, surcharge_part, release_id"),
       tbl("customer_credits", "customer_id, credit, refund_pending"),
@@ -536,6 +536,8 @@
       // Bước 3b (11/12/2026): Hàng hoàn về (không có cột giá vốn: chỉ chủ, kế toán đọc qua hàm riêng) và khoản nợ hàng hỏng khách chịu.
       tbl("returned_goods", "id, order_id, customer_id, order_line_id, adjustment_id, reversal_id, sku, unit, qty, condition, payer, charge_adjustment_id, recorded_on, note, voided_at, voided_by, void_reason, created_at, created_by"),
       tbl("receivables", "id, returned_goods_id", { where: q => q.eq("source_kind", "damage") }),
+      // Khoản nợ đã bỏ của lần Hủy việc giao: chỉ để tách phụ thu khỏi số tiền cũ trong báo cáo "Đơn hủy và hoàn".
+      tbl("receivables", "id, voided_reversal_id, surcharge_amount", { where: q => q.not("voided_reversal_id", "is", null) }),
     ]);
     // Giá vốn, giá vốn dòng đơn, chi phí phát sinh, chi phí tháng: chủ và kế toán (kế toán chỉ xem, từ 14/12/2026). Máy chủ cũng chặn người khác.
     const owner = !!me && me.role === "owner";
@@ -557,7 +559,7 @@
     const secret = costRole ? await must(sb.rpc("hh86_cai_dat_rieng")) : null;
     Object.assign(settings, { min_margin_per_kg: null, refund_approval_threshold: null, revenue_threshold: null }, secret || {});
     const N = L.buildModel({ settings, groups, products, groupPrices, customers, promises, orders, lines, balances, profiles, payments, allocations, credits, adjustments, releases, reversals, refunds,
-      productCosts, lineCosts, expenses, shippings, feeLinks, returned, damageLinks, rgCosts }, today);
+      productCosts, lineCosts, expenses, shippings, feeLinks, returned, damageLinks, voidedRecs, rgCosts }, today);
     // Liên hệ khác (link Facebook), ghi chú của khách: chỉ để hiện và sửa, không dùng để tính (24/12/2026).
     const info = Object.fromEntries(customers.map(x => [x.id, x]));
     N.customers.forEach(c => { c.other = info[c.id].other_contact || ""; c.note = info[c.id].note || ""; c.color = c.sortColor = info[c.id].lead_color || ""; c.nick = info[c.id].nickname || ""; });

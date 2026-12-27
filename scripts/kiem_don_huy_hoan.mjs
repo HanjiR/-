@@ -56,5 +56,22 @@ ok("Tháng 12: chỉ đơn #6 và dòng cước khách tự trả (không có ti
 const day = L.cancelReturnReport(D, "2026-11-12", "2026-11-12");
 ok("Kỳ một ngày (12/11): lần trả hàng, cước, 2 dòng hàng về", day.events.length === 1 && day.shippings.length === 1 && day.returned.length === 2);
 
+// 28/12/2026: đơn có phụ thu. "Tiền hàng giảm" chỉ gồm tiền hàng ở cả ba loại; số tiền cũ máy chủ chụp (old_amount) là tiền hàng cộng phụ thu.
+// Phụ thu 1,5%. P1: đưa về, tiền cũ 1.015.000, sau đó đơn được sửa còn 5 kg. P2: hủy đơn đã giao sau khi trả 2 kg, tiền cũ 812.000. P3: trả 1 kg.
+{ const o = (id, no, st, g, x) => Object.assign({ id, order_no: no, customer_id: "c1", status: st, goods_total: g, surcharge_total: g * 0.015, grand_total: g * 1.015, surcharge_bp: 150 }, x),
+    dong = (id, oid, q) => ({ id, order_id: oid, sku: "SP01", unit: "kg", qty_ordered: q, unit_price: 100000, line_amount: q * 100000, created_at: "2026-11-09T01:00:00Z" }),
+    tra = (id, lid, q) => ({ id, order_line_id: lid, kind: "return", sku: "SP01", unit_price: 100000, qty_change: -q, goods_change: -q * 100000, surcharge_change: -q * 1500, status: "approved", created_at: "2026-11-12T02:00:00Z", approved_at: "2026-11-12T02:00:00Z" }),
+    lui = (id, oid, kind, so) => ({ id, order_id: oid, kind, status: "approved", old_amount: so, created_at: "2026-11-15T03:00:00Z", decided_at: "2026-11-15T03:00:00Z" });
+  const raw = { orders: [o("p1", 11, "confirmed", 500000), o("p2", 12, "cancelled", 1000000, { cancelled_at: "2026-11-15T03:00:00Z" }), o("p3", 13, "delivered", 1000000, { delivery_on: "2026-11-10" })],
+    lines: [dong("k1", "p1", 5), dong("k2", "p2", 10), dong("k3", "p3", 10)], adjustments: [tra("t2", "k2", 2), tra("t3", "k3", 1)],
+    reversals: [lui("r1", "p1", "undo_delivery", 1015000), lui("r2", "p2", "cancel_order", 812000)],
+    voidedRecs: [{ id: "n1", voided_reversal_id: "r1", surcharge_amount: 15000 }, { id: "n2", voided_reversal_id: "r2", surcharge_amount: 15000 }] };
+  const h = L.buildHistory(raw, {}), rp = L.cancelReturnReport({ customers: [{ id: "c1", orders: h.orders.c1 }] }, "2026-11-01", "2026-11-30");
+  const so = (t, n) => (rp.events.find(e => e.type === t && e.order.no === n) || {}).goods;
+  ok("Có phụ thu, đưa về chưa giao: tiền hàng giảm 1.000.000, không gồm phụ thu", so("undo_delivery", 11) === 1000000, so("undo_delivery", 11));
+  ok("Có phụ thu, hủy đơn đã giao sau khi trả 2 kg: 800.000", so("cancel_delivered", 12) === 800000, so("cancel_delivered", 12));
+  ok("Có phụ thu, trả hàng: 100.000 và 200.000 như cũ", so("return", 13) === 100000 && so("return", 12) === 200000);
+  ok("Có phụ thu: tổng tiền hàng giảm 2.100.000", rp.totals.goods === 2100000, rp.totals.goods); }
+
 console.log(`Bộ thử Đơn hủy và hoàn: ${pass}/${pass + fail} đạt`);
 process.exit(fail ? 1 : 0);
