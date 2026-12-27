@@ -214,10 +214,12 @@ window.HH86Kho = function (a) {
     if (m.kind === "count") return t(m.hang_ve ? "kho.k.back" : m.bu ? "kho.k.countFix" : "kho.k.count");
     return (m.la_bo ? t("kho.voidPrefix") + " " : "") + t("kho.k." + m.kind);
   }
+  // Chuyển vay thành mua: hàng vẫn nằm trong kho, máy chủ trả số kg bằng 0. Nói "Tồn không đổi", không ghi "0 kg" (27/12/2026).
+  const same = m => m.kind === "borrow_buy" && Number(m.qty) === 0;
   function moveHtml(m, f) {
     const q = Number(m.qty), voiding = f && f.type === "bo" && f.target === m.op, dis = locked() || k.loading ? " disabled" : "";
     return `<li class="kh-row${m.la_bo || m.da_bo ? " voided" : ""}" data-kh-move="${esc(m.op)}"><div class="card-top"><span><b>${esc(moveName(m))}</b>${m.order_no ? " · " + t("kho.order", { no: esc(m.order_no) }) : ""}${m.doi_voi ? " · " + esc(m.doi_voi) : ""}${m.da_bo ? ` <span class="badge longAgo">${t("kho.voided")}</span>` : ""}</span>
-        <b class="${q < 0 ? "kh-neg" : "kh-pos"}" data-kh-qty>${q > 0 ? "+" : ""}${esc(qty(q, k.sel))}</b></div>
+        <b class="${same(m) ? "muted" : q < 0 ? "kh-neg" : "kh-pos"}" data-kh-qty>${same(m) ? t("kho.same") : (q > 0 ? "+" : "") + esc(qty(q, k.sel))}</b></div>
       <div class="card-top small"><span class="muted">${esc(fmtDate(m.moved_on))}</span><span data-kh-after>${t("kho.after", { qty: esc(qty(m.sau, k.sel)) })}</span></div>
       ${m.counted === null || m.counted === undefined ? "" : `<div class="small">${t("kho.counted", { counted: esc(qty(m.counted, k.sel)), book: esc(qty(m.book, k.sel)) })}</div>`}
       ${m.reason ? `<div class="small">${esc(m.reason)}</div>` : ""}<div class="small muted">${t("kho.by", { at: a.tsText(m.created_at), who: esc(a.who(m.created_by)) })}</div>
@@ -367,7 +369,7 @@ window.HH86Kho = function (a) {
     else if (d.khOpen) { fresh(d.khOpen); focus = true; if (["dem", "bat"].includes(d.khOpen)) load(); }   // đếm thì đọc lại số tồn và đơn chưa bấm giao ngay lúc mở
     else if (d.khLotact) { const l = lotOf(d.lot); fresh(d.khLotact, { lot: d.lot, sku: k.sel, seen: l ? l.cost : null, base: l ? l.cost : null, cost: d.khLotact === "gia" && l && l.cost !== null ? String(l.cost) : "" }); focus = true; }
     else if (d.khLoanact) { fresh(d.khLoanact, { lot: d.lot, sku: loanOf(d.lot).sku, seen: loanOf(d.lot).con_no }); focus = true; }
-    else if (d.khVoid) { const m = k.one.bien_dong.find(x => x.op === d.khVoid); fresh("bo", { target: d.khVoid, name: moveName(m).toLowerCase() + " " + qty(Math.abs(m.qty), k.sel) }); focus = true; }
+    else if (d.khVoid) { const m = k.one.bien_dong.find(x => x.op === d.khVoid); fresh("bo", { target: d.khVoid, name: moveName(m).toLowerCase() + (same(m) ? ", " + t("kho.same").toLowerCase() : " " + qty(Math.abs(m.qty), k.sel)) }); focus = true; }
     else if (d.khYes) fresh("traloi", { key: d.khYes, answer: "yes", seen: askOf(d.khYes).count_id });
     else if (d.khNo) { fresh("traloi", { key: d.khNo, answer: "no", seen: askOf(d.khNo).count_id }); return submit(); }
     else if (has("data-kh-later")) { k.form = null; k.error = ""; k.notice = t("kho.laterNote"); k.warn = false; }
