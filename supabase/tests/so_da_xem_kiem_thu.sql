@@ -151,6 +151,21 @@ select t.vai(null); select t.don1(52); select t.vai(:O); select t.giao_lai(52); 
 select t.ok('223 App cũ (9cd7d82), 7 tham số, không gửi số đã xem: vẫn ghi như trước', (public.hh86_ghi_tra_hang(p_id => t.op(50), p_line => t.l(521), p_qty => 1, p_reason => 'Giả', p_code => 'other', p_status => 'approved', p_ship => null) ->> 'status') = 'approved');
 select t.runs('224 App cũ ghi Giao thiếu có mã lần gửi và số gốc của dòng: vẫn ghi', $$insert into public.order_adjustments (req_id, order_line_id, kind, qty_change, reason, status, base_qty, base_goods) values (t.op(51), t.l(521), 'short', -1, 'Giả', 'approved', 4, 400000)$$);
 
+-- Gửi lại mã đã ghi ở lần giao cũ, sau khi đơn được đưa về rồi giao lại (Codex C03, 27/12/2026).
+create function t.ve(ma integer, n integer, k text) returns json language sql as $$ select public.hh86_ghi_huy_giao(p_id => t.op(ma), p_order => t.d(n), p_kind => 'undo_delivery', p_reason => 'Giả', p_code => 'other', p_cancel_kind => null, p_status => 'approved', p_ship => null, p_so_goc => t.g(k)) $$;
+grant execute on all functions in schema t to authenticated;
+select t.vai(null); select t.don1(53); select t.nho('53', t.xem_cu(53)); select t.dc(60, 531, 'return', -2, 'pending'); update public.order_adjustments set status = 'rejected' where id = t.op(60); select t.vai(:O); select t.giao_lai(53); select t.vai(:O);
+select t.ok('230 Gửi lại mã trả hàng đã bị từ chối, sau khi giao lại: báo đã bị từ chối', (select r ->> 'status' = 'rejected' and (r ->> 'repeat')::boolean from t.tra(60, 531, 2, 500000, '53') r));
+select t.ok('231 … không ghi thêm, nợ giữ 522.500', t.dem(53) = 1 and t.no(53) = 522500, t.dem(53) || ' ' || t.no(53));
+select t.vai(null); select t.don1(54); select t.nho('54h', t.goc(54, 'tong', 'dong') || jsonb_build_object('giao', t.xem(54) -> 'giao')); select t.vai(:O);
+select t.ok('232 Đưa về: ghi', t.ve(61, 54, '54h') ->> 'status' = 'approved' and t.st(54) = 'confirmed', t.st(54));
+select t.vai(null); update public.orders set status = 'delivered' where id = t.d(54); select t.nho('54h', t.g('54h') || jsonb_build_object('giao', t.xem_cu(54) -> 'giao')); select t.vai(:O);
+select t.ok('233 Gửi lại mã đưa về sau khi giao lại: nhận kết quả cũ', (t.ve(61, 54, '54h') ->> 'repeat')::boolean);
+select t.ok('234 … lần giao mới còn nguyên, nợ 522.500, một lần đưa về', t.st(54) = 'delivered' and t.no(54) = 522500 and (select count(*) = 1 from public.delivery_reversals where order_id = t.d(54)), t.st(54) || ' ' || t.no(54));
+select t.vai(null); select t.dc(62, 541, 'return', -2); select t.nho('54h', t.goc(54, 'tong', 'dong') || jsonb_build_object('giao', t.xem(54) -> 'giao')); select t.vai(:O);
+select t.chan('235 Đã duyệt trả hàng: không đưa về được', 'HH86_REVERSAL_HAS_ADJUSTMENTS', $$select t.ve(63, 54, '54h')$$);
+select t.ok('236 … đơn còn Đã giao, nợ 313.500', t.st(54) = 'delivered' and t.no(54) = 313500, t.st(54) || ' ' || t.no(54));
+
 -- 3. Đơn giá của dòng -------------------------------------------------------------------------------------------------------------------------------
 -- Đơn đã xác nhận, 0,010 kg × 100.000 (1.000 đ); máy khác đổi giá 100.040, tiền làm tròn vẫn 1.000 đ.
 select t.vai(null);
