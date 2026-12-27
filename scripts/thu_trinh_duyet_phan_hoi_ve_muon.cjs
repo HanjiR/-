@@ -343,7 +343,9 @@ const DA_LAM_SAU = /Sau đó đã có lần làm khác, mời mở hồ sơ xem 
 // d: các dòng trên thanh; can: từng dòng phải khớp mẫu nào, theo đúng thứ tự gửi. Chỉ dòng của lần gửi cuối (cuoi = true) được nói như trạng thái hiện tại.
 const dungThuTu = (d, can, cuoi) => d.length === can.length && d.every((x, i) => GIO.test(x) !== /: Lúc \d\d:\d\d đã ghi được/.test(x) && can[i].test(x) && DA_LAM_SAU.test(x) === !(cuoi !== false && i === d.length - 1));
 const dong = pg => pg.$$eval("#late .late-row p", es => es.map(e => e.textContent.replace(/\s+/g, " ").trim()));
-// S1. Hai lần duyệt xen nhau: lượt tải lại của lần sau xong trước. Lời báo nào đúng khách nấy.
+// S1. Hai lần duyệt nối nhau. Từ 27/12/2026 (Antigravity soát 59e8932 mục 4) nút duyệt khóa tới khi tải lại xong, đổi màn rồi quay lại cũng vậy, nên hai lượt tải không
+// còn xen nhau được: khoản thứ hai chỉ duyệt được sau khi khoản trước tải xong. Lời báo nào vẫn đúng khách nấy.
+const KHOA_DUYET = pg => pg.$$eval("#today-approve [data-approve], #today-approve [data-reject]", es => es.length > 0 && es.every(e => e.disabled));
 const CHO_DUYET = [["p_an", "c3", 310000, TEN.c3], ["p_binh", "c4", 420000, "Bếp Thử Nghiệm"]];
 async function duyetXen(browser, w, h, kieu, hong) {
   const R = `S1 ${w} ${kieu}${hong ? " hỏng" : ""}`;
@@ -356,8 +358,14 @@ async function duyetXen(browser, w, h, kieu, hong) {
     const ve = async () => { await pg.click('.tab[data-screen="customers"]'); await pg.click('.tab[data-screen="today"]'); };
     if (hong) chan = true;
     await duyet(TEN.c3, "p_an"); await pg.waitForTimeout(250); await ve();   // lần duyệt An đã ghi xong, lượt tải lại của An còn treo
-    await duyet("Bếp Thử Nghiệm", "p_binh"); if (kieu === "đi") await pg.click('.tab[data-screen="customers"]'); await pg.waitForTimeout(600); giu.mo(); await pg.waitForTimeout(700);
-    const d = kieu === "đi" ? await dong(pg) : await pg.$$eval("#today-approve .notice", es => es.map(e => e.textContent.trim()));
+    ok(`${R}: lượt tải của khoản trước còn treo thì mọi nút duyệt còn khóa`, await KHOA_DUYET(pg));
+    if (kieu === "đi") await pg.click('.tab[data-screen="customers"]'); giu.mo(); await pg.waitForTimeout(700); const d0 = kieu === "đi" ? [] : await pg.$$eval("#today-approve .notice", es => es.map(e => e.textContent.trim()));
+    if (kieu === "đi") await pg.click('.tab[data-screen="today"]'); await duyet("Bếp Thử Nghiệm", "p_binh"); if (kieu === "đi") await pg.click('.tab[data-screen="customers"]'); await pg.waitForTimeout(700);
+    if (kieu !== "đi") {   // còn đứng ở Hôm nay: mỗi lần một lời báo tại chỗ, lần sau thay lần trước
+      const d1 = await pg.$$eval("#today-approve .notice", es => es.map(e => e.textContent.trim())); ok(`${R}: lời báo tại chỗ đúng khoản vừa duyệt`, d0.length === 1 && d0[0].includes("310.000") && d0[0].includes(TEN.c3) && d1.length === 1 && d1[0].includes("420.000") && d1[0].includes("Bếp Thử Nghiệm"), [d0, d1]);
+      ok(`${R}: không lỗi trang`, !pg.loi.length, pg.loi); return pg.close();
+    }
+    const d = await dong(pg);
     const cua = (ten, so) => d.filter(x => x.includes("Khách " + ten + ":") && x.includes(so));
     ok(`${R}: đủ hai lời báo, mỗi lời đúng tên khách và số tiền của khách đó`, d.length === 2 && cua(TEN.c3, "310.000").length === 1 && cua("Bếp Thử Nghiệm", "420.000").length === 1 && d.every(x => hong ? /Chưa lưu được/.test(x) : /Đã xác nhận khoản thu/.test(x)), d);
     ok(`${R}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
@@ -539,10 +547,12 @@ BAI.T1 = async browser => {
     await pg.click("#sheet [data-bok]"); await pg.waitForSelector("#sheet .notice"); g.mo(); await pg.waitForTimeout(600); const n = await pg.innerText("#sheet .notice"), d = await dong(pg);
     ok("T1 việc khác: hồ sơ giữ lời báo của việc làm sau, việc trước báo trên thanh", /số dư khớp/.test(n) && d.length === 1 && CO.khong.test(d[0]), [n, d]); await pg.close();
   });
-  for (const roi of [true, false]) await thu("T1 duyệt " + roi, async () => {   // duyệt cùng một khoản hai lần: lần đầu hỏng, đang tải lại thì duyệt lại được
+  for (const roi of [true, false]) await thu("T1 duyệt " + roi, async () => {   // duyệt cùng một khoản hai lần: lần đầu hỏng, tải lại xong mới duyệt lại được (27/12/2026)
     const g = khoa(); let lan = 0, giu = false; const pg = await mo(browser, PORT, 1440, 900, { nut: async (bang, pt) => { if (bang === "payments" && pt === "PATCH") { if (!lan++) { giu = true; return TU_CHOI; } return { status: 200, json: { id: "pcho" } }; } if (giu && bang === "contacts" && pt === "GET") { giu = false; await g.p; } } });
     const duyet = () => pg.locator("#today-approve .approve-item", { hasText: "1.000.000" }).locator("[data-approve]").click({ timeout: 3000 });
-    await duyet(); await pg.waitForTimeout(400); await pg.click('.tab[data-screen="customers"]'); await pg.click('.tab[data-screen="today"]'); await duyet(); if (roi) await pg.click('.tab[data-screen="customers"]'); await pg.waitForTimeout(600); g.mo(); await pg.waitForTimeout(600);
+    await duyet(); await pg.waitForTimeout(400); await pg.click('.tab[data-screen="customers"]'); await pg.click('.tab[data-screen="today"]'); ok(`T1 duyệt ${roi}: đang tải lại thì nút còn khóa`, await KHOA_DUYET(pg) && lan === 1);
+    if (roi) await pg.click('.tab[data-screen="customers"]'); g.mo(); await pg.waitForTimeout(600); const d0 = await pg.locator("#today-approve .notice").allInnerTexts(); if (roi) await pg.click('.tab[data-screen="today"]'); await duyet(); if (roi) await pg.click('.tab[data-screen="customers"]'); await pg.waitForTimeout(600);
+    if (!roi) { const d1 = await pg.locator("#today-approve .notice").allInnerTexts(); ok("T1 duyệt còn ở Hôm nay: báo chưa lưu được, duyệt lại xong thì báo đã xác nhận", lan === 2 && d0.length === 1 && /Chưa lưu được/.test(d0[0]) && d1.length === 1 && /Đã xác nhận/.test(d1[0]), [lan, d0, d1]); return pg.close(); }
     const d = roi ? await dong(pg) : await pg.locator("#today-approve .notice").allInnerTexts();
     ok(`T1 duyệt ${roi ? "đã rời màn" : "còn ở Hôm nay"}: hai lời báo theo thứ tự bấm, lời cuối là đã xác nhận`, lan === 2 && d.length === 2 && /Chưa lưu được/.test(d[0]) && DA_LAM_SAU.test(d[0]) && /Đã xác nhận/.test(d[1]) && !DA_LAM_SAU.test(d[1]), [lan, d]); await pg.close();
   });

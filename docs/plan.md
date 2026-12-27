@@ -2984,3 +2984,19 @@ Mục 1 đến 10 không đụng migration, máy chủ, `logic.js`; mục 11 có
 - **Máy chủ:** `hh86_bao_cao` ở nhánh `claude/elegant-mayer-93h7gm` sửa cùng quy tắc, chưa áp lên đâu.
 - **Bài thử:** `scripts/kiem_don_tra_het.mjs` (18 phép; trên mã cũ trượt 6) và mục 11 của `scripts/thu_trinh_duyet_sua_loi_2712.cjs`.
 - **Kết quả thử mục 11:** bài đợt này 350 đạt, 0 trượt; mọi bộ trình duyệt và logic có sẵn đạt ở 390 và 1440, gồm Kho 259 và Nhà cung cấp 509 trên hàm SQL thật. Bộ Hai máy không chạy lại (chạy ở `645371c`: 476 đạt). So với hàm máy chủ đã sửa: 228 chuỗi ngẫu nhiên, số đơn khớp hết. Chưa thử trên máy thật.
+
+### 27/12/2026, Đợt nối tiếp: 9 lỗi nhẹ Antigravity báo trên `59e8932` (chủ cho phép trong ứng dụng; nhánh `claude/sua-loi-anti-2712`, điểm quay lại `48a22c5`; **chỉ app, số giả, chưa triển khai**)
+
+Ba lỗi đã hết từ đợt trước trên nhánh này: nút Chuyển loại khi khác đơn vị, Tên gọi tắt gửi kép và 504, thanh dưới 390 px. Bảy lỗi còn lại đều làm lại được trên `48a22c5` bằng bài 12 đến 18 của `scripts/thu_trinh_duyet_sua_loi_2712.cjs`, rồi mới sửa. Không đụng migration, máy chủ, `logic.js`.
+
+| Mục | Trên mã cũ | Nay |
+|---|---|---|
+| 1. Chuyển loại, đổi nguồn sang hàng khác đơn vị | Ô đích trống mà Lưu vẫn gửi sản phẩm chọn trước đó | Xóa đích cũ. Đích trống thì báo tại chỗ, không gửi |
+| 2. Kiểm đếm, xóa trắng ô có tồn vừa đổi | Khung cũ → mới dính lại, Lưu khóa | Món đó ra khỏi khung; hết món thì ẩn khung, mở Lưu. Con trỏ và chữ đã gõ còn nguyên |
+| 3. Chăm khách, máy chủ trả thiếu `nhap_xong`, `da_gui` hoặc `goi` | Lỗi trang ở hồ sơ khách và Cài đặt | Không nhận câu trả lời thiếu, báo "Chưa đọc được" trong Cài đặt; đang có số thì giữ số cũ |
+| 4. Chờ duyệt ở Hôm nay | Đổi màn rồi quay lại lúc đang tải thì duyệt được lần hai, thành hai lệnh ghi | Khóa tới khi tải lại xong; tải hỏng cũng mở |
+| 5. Hẹn gọi, Phản hồi, Khách mới: gửi nhiều lần trong một nhịp | Gửi ba lần ra ba lệnh ghi | Một lệnh ghi |
+| 6. Ô "Chọn loại chi phí" trên điện thoại | Bị cắt chữ ở mọi cỡ 320 tới 430 px với tên loại dài | Loại chi phí và số tiền mỗi ô một dòng |
+| 7. "Kỳ trước", "Kỳ sau" ở Đối chiếu tuần | Rớt dòng ở máy hẹp hoặc phông chữ rộng | Luôn một dòng, tên kỳ ở giữa tự xuống dòng. Áp cho cả Báo cáo và Chi phí tháng vì dùng chung thanh |
+
+- **Thấy thêm, chưa sửa:** thêm khách mới trùng tên hoặc số điện thoại, bấm Lưu lần đầu app chỉ cảnh báo, lần hai mới ghi. Bấm đúp thật nhanh thì lần hai coi như đã đồng ý, nên cảnh báo trôi qua. Vẫn chỉ ghi một lần. Đọc mã thấy, chưa làm lại.
