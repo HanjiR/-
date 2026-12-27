@@ -5299,7 +5299,10 @@
       y += 6;
       for (const [l, v, k] of m.sums) {
         if (k === "grand") { hline(y, INK); y += 5; text(l, PAD, y, F(15.5, true), INK); text(v, W - PAD, y, F(15.5, true), INK, "right"); y += 24; continue; }
-        text(l, PAD, y, F(13), INK); text(v, W - PAD, y, F(13, k === "bold"), INK, "right"); y += 19;
+        // Số bên phải không đủ chỗ cạnh nhãn (khách trả một phần) thì xuống dòng, ưu tiên ngắt ở dấu "·".
+        ctx.font = F(13); const w = W - PAD * 2 - ctx.measureText(l).width - 10, f = F(13, k === "bold"); ctx.font = f;
+        const vl = ctx.measureText(v).width <= w ? [v] : v.split(" · ").flatMap(p => wrap(p, f, w));
+        text(l, PAD, y, F(13), INK); vl.forEach((ln, i) => text(ln, W - PAD, y + i * 17, f, INK, "right")); y += 19 + (vl.length - 1) * 17;
       }
       if (m.adjusted) { y += 2; for (const ln of wrap(m.adjusted, F(11), W - PAD * 2)) { text(ln, PAD, y, F(11), MUTED); y += 14; } }
       if (m.pay) {

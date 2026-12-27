@@ -103,6 +103,26 @@ async function caseServer(browser) {
   ok(`${R} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
   await pg.close();
 }
+// Ảnh phiếu (canvas) không được có hai chữ đè nhau hay tràn mép (27/12/2026): khách trả một phần, dòng "Tình trạng" dài hơn chỗ còn lại.
+async function caseSlipImage(browser) {
+  for (const [ten, tong, tra, them] of [["số nhỏ", 600000, 250000, {}], ["số triệu", 6000000, 2500000, {}], ["số chục triệu, có thu thêm, chiết khấu, đổi giá, làm tròn", 125000000, 52500000, { surcharge_bp: 450, surcharge: 5625000, discount: 1000000, discount_applied: 1000000, price_change: -2000000, rounding: 1 }],
+    ["đã trả đủ", 600000, 600000, { qr: false, qr_amount: null }], ["chưa trả", 600000, 0, {}]]) for (const phong of ["", "DejaVu Sans"]) {
+    const nhan = `[ảnh phiếu, ${ten}${phong ? ", phông rộng" : ""}]`, no = tong + (them.surcharge || 0) - tra, gia = tong + (them.discount_applied || 0) - (them.price_change || 0) - (them.rounding || 0);
+    const { pg, errs } = await setup(browser, rt => rt.fulfill({ json: PH(Object.assign({ goods: tong, total: tong + (them.surcharge || 0), paid: tra, outstanding: no, qr_amount: no,
+      lines: [{ line_id: "l1", sku: "SP01", name: "Mực giả tên khá dài để xuống dòng", slip_name: null, unit: "kg", qty: 1, price: gia, gross: gia, amount: tong }] }, them)) }));
+    if (phong) await pg.evaluate(f => { document.body.style.fontFamily = `"${f}"`; }, phong);
+    await pg.evaluate(() => { const P = CanvasRenderingContext2D.prototype, cu = P.fillText; window.__chu = [];
+      P.fillText = function (s, x, y) { const w = this.measureText(s).width, c = parseFloat(this.font.match(/([\d.]+)px/)[1]), l = this.textAlign === "right" ? x - w : this.textAlign === "center" ? x - w / 2 : x; window.__chu.push({ s, l, r: l + w, t: y, b: y + c }); return cu.apply(this, arguments); };
+      const td = HTMLCanvasElement.prototype.toDataURL; HTMLCanvasElement.prototype.toDataURL = function () { window.__rong = this.width / 3; return window.__anh = td.apply(this, arguments); }; });
+    await pg.click("#slip [data-slip-save]"); await pg.waitForFunction(() => window.__anh, null, { timeout: 5000 }).catch(() => null);
+    const k = await pg.evaluate(() => { const c = window.__chu.filter(x => x.s.trim()), de = []; c.forEach((a, i) => c.slice(i + 1).forEach(b => { if (a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5) de.push([a.s, b.s]); })); return { n: c.length, de, tran: c.filter(x => x.l < 0 || x.r > window.__rong).map(x => x.s), chu: c.map(x => x.s).join(" | ") }; });
+    ok(`${nhan} không chữ nào đè nhau, không tràn mép`, k.n > 15 && !k.de.length && !k.tran.length, { de: k.de, tran: k.tran, n: k.n });
+    if (tra && no) ok(`${nhan} tình trạng còn đủ hai số`, /Tình trạng/.test(k.chu) && k.chu.replace(/ \| /g, " ").includes(`còn lại ${no.toLocaleString("vi-VN")} đ`.replace(/\u00a0/g, " ")) && k.chu.includes(`Đã trả ${tra.toLocaleString("vi-VN")}`), k.chu.slice(0, 900));
+    ok(`${nhan} không lỗi trên trang`, !errs.length, errs.slice(0, 3));
+    if (process.env.ANH && tra && no) require("fs").writeFileSync(`${process.env.ANH}/phieu_${tong}_${phong ? "rong" : "thuong"}.png`, Buffer.from((await pg.evaluate(() => window.__anh)).split(",")[1], "base64"));
+    await pg.close();
+  }
+}
 async function caseNoQr(browser) {
   const R = "[máy chủ không cho QR (đã thu đủ)]";
   const { pg } = await setup(browser, rt => rt.fulfill({ json: PH({ paid: 600000, outstanding: 0, qr: false, qr_amount: null }) }));
@@ -241,7 +261,7 @@ async function caseNoRounding(browser) {
 (async () => {
   await new Promise(r => srv.listen(PORT, r));
   const browser = await chromium.launch();
-  for (const c of [caseServer, caseNoQr, caseError, caseBad, caseQrFlagWithoutAmount, casePriceUp, casePriceDownOnly, casePriceDownAfterReturn, caseNotDelivered, caseNoReceivable, caseRoundingDisc, caseRoundingOnly, caseNoRounding]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
+  for (const c of [caseServer, caseSlipImage, caseNoQr, caseError, caseBad, caseQrFlagWithoutAmount, casePriceUp, casePriceDownOnly, casePriceDownAfterReturn, caseNotDelivered, caseNoReceivable, caseRoundingDisc, caseRoundingOnly, caseNoRounding]) { try { await c(browser); } catch (e) { fail++; console.log("LỖI:", c.name, e.message.split("\n")[0]); } }
   await browser.close(); srv.close();
   console.log(`Bộ thử trình duyệt Phiếu và QR do máy chủ tính: ${pass}/${pass + fail} đạt`);
   process.exit(fail ? 1 : 0);
