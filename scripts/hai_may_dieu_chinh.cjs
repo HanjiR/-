@@ -195,12 +195,24 @@ module.exports = ({ ok, q, so, ghi, may2, cua, themSp, themNcc, themDon, ton, gi
         ok("… khóa Lưu, nói rõ đơn đã đưa về rồi giao lại", await khoa(p) && /Giao lúc/.test(c) && /giao lại/.test(c), c); if (!await p.co("[data-goc-seen]")) continue; if (!giua) await p.sach("Giao lai " + ten);
         await p.daXem(); await het(p); if (ten === "Sửa ghi sai" && await p.inputValue(SL) !== "6") await p.fill(SL, "6"); await don(p); ok("… xem rồi lưu: ghi đúng một lần", await no(d) === sau && gui(p).length === l0 + 1 && await cuoc(d) === (/cước/.test(ten) ? 1 : 0), [await no(d), sau, await bao(p), await p.chu("#oform-body")]);
       }
-      // Đã ghi mà mất phản hồi, rồi máy khác đưa về, giao lại: gửi lại đúng mã vẫn nhận kết quả cũ, không ghi vào lần giao mới.
+      // Trả 2 kg đã ghi mà mất phản hồi, rồi máy khác ghi giao thiếu 1 kg: gửi lại đúng mã vẫn nhận kết quả cũ, không ghi thêm.
       let d = await lap([[5, 100000]]); await p.ho(d); await moTra(p, d, 0, 2); let mat = false; p.sau = t => t === "hh86_ghi_tra_hang" && !mat ? (mat = true, CONG_HONG) : null; await p.luu(); p.sau = null; const n = await soDc(d), n1 = await no(d); await thieu(d, 0, 1); await p.bam("[data-pend-resend]"); await p.waitForFunction(() => document.getElementById("oform").hidden, null, { timeout: 20000 }).catch(() => null); await p.yen();
       ok("Mất phản hồi, đơn đổi, gửi lại đúng mã: nhận kết quả cũ, không ghi thêm", mat && n === 1 && n1 === 313500 && await soDc(d) === 2 && await no(d) === 209000 && await p.$eval("#oform", e => e.hidden), [n, n1, await soDc(d), await no(d), await p.chu("#oform-body")]);
       // Hủy việc giao mở từ lần giao cũ (cùng gốc lỗi).
       d = await lap([[5, 100000]]); await p.ho(d); await p.bam(`[data-orev="${d.id}"]`); await p.selectOption("#of-code", "wrong_address"); await p.selectOption("#of-shipcase", ""); await veGiao(d); await p.luu(); await p.yen();
       ok("Hủy việc giao từ lần giao cũ: không hủy lần giao mới", await q(`select status from public.orders where id = '${d.id}'`) === "delivered" && /giao lại/.test(await bao(p)), [await q(`select status from public.orders where id = '${d.id}'`), await bao(p)]);
+    },
+    // Sửa ghi sai đang gõ, đơn giao thẳng hai dòng cùng hàng khác giá: máy khác trả 1 kg, hoặc đổi nguồn xưởng sang kho (Codex C01, 27/12/2026; lỗi trang đã sửa ở cd6eceb).
+    C01: async p => {
+      const nam = async (d, ten, gocNguon, viec, truoc, sau, re) => { const loi0 = p.loi.length; await moSua(p, d, A); await p.fill(SL, "6"); await p.fill(LY, "Giả"); await viec(d); await nen(p); await phaiXem(p, d, ten, truoc, re);
+        const o = await p.co("[data-fix-parts] input") ? await p.inputValue(oNoi(gocNguon(d))) : await p.inputValue(SL); ok(`${ten}: ô đã gõ còn 6, đúng nơi lấy hàng, không lỗi trang`, o === "6" && p.loi.length === loi0, [o, p.loi, await bao(p)]);
+        const l0 = gui(p).length; await p.daXem(); await het(p); await don(p); ok(`${ten}: xem rồi lưu, một lệnh ghi, không lỗi trang`, gui(p).length === l0 + 1 && p.loi.length === loi0, [gui(p).length - l0, p.loi, await p.chu("#oform-body")]); await xong(p, d, `… nợ khách, nợ xưởng, kho đúng`, sau); };
+      const bay = d => d.xs.Bay.ten;
+      await nam(await lap(DON2), "Máy khác trả 1 kg ở dòng kia", bay, d => traMay2(d, 1, 1, "08:30"), [647900, 560000, 0], [752400, 640000, 0], /1 kg/);
+      await nam(await lap(DON2), "Máy khác trả 1 kg ở đúng dòng đang sửa", bay, d => traMay2(d, 0, 1, "08:30"), [668800, 560000, 0], [877800, 720000, 0], /1 kg/);
+      await nam(await lap(DON2), "Máy khác đổi dòng kia từ xưởng sang kho", bay, d => doiNguon(d, 1, 2, "xuong", KHO), [773300, 400000, -2], [877800, 480000, -2], /Nơi lấy hàng|hàng kho/);
+      await nam(await lap(DON2), "Máy khác đổi 2 kg của dòng đang sửa từ xưởng sang kho", bay, d => doiNguon(d, 0, 2, "xuong", KHO), [773300, 400000, -2], [1086800, 640000, -2], /Nơi lấy hàng/);
+      const d = await lap(DON2), l0 = lenh(p).length; await moSua(p, d, A); await p.fill(SL, "6"); await p.fill(LY, "Giả"); await traMay2(d, 1, 1, "08:30"); await p.luu(); await het(p); ok("Chưa tải lại, bấm Lưu: không gửi gì, báo, ô còn 6, không lỗi trang", lenh(p).length === l0 && await khoa(p) && /1 kg/.test(await bao(p)) && await p.inputValue(SL) === "6" && !p.loi.length, [lenh(p).length - l0, await bao(p), p.loi]);
     },
     // Dòng rất nhẹ: máy khác đổi giá mà tiền làm tròn không đổi (Codex soát 59e8932 lỗi 3, 27/12/2026). Đơn đã xác nhận, 0,010 kg × 100.000 = 1.000 đ, thu thêm 4,5%.
     DONGIA: async p => {
