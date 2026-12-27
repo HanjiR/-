@@ -358,7 +358,7 @@ for (const [nguon, dich, soBang, sku] of [[dbs[0], "khoi_phuc", 4, "N-1"], ["gia
     const r = spawnSync("python3", [join(ROOT, "supabase/sao-luu/sao_luu.py"), "khoi_phuc", join(T, "a.json"), join(T, "b.sql")], { encoding: "utf8" }); ok("Sinh được tệp khôi phục", r.status === 0, r.stderr);
     q(dich, readFileSync(join(T, "b.sql"), "utf8"));
     const van = d => q(d, `select string_agg((f ->> 'bang') || ' ' || (f ->> 'so_dong') || ' ' || (f ->> 'ma_bam'), E'\\n') from json_array_elements(public.hh86_sao_luu_xuat() -> 'fingerprint') f`), a = van(nguon), b = van(dich);
-    ok("Khôi phục khớp dấu vân tay cả 43 bảng", a === b && a.split("\n").length === 43, a.split("\n").filter((x, i) => x !== b.split("\n")[i]).join("; "));
+    ok("Khôi phục khớp dấu vân tay cả 44 bảng", a === b && a.split("\n").length === 44, a.split("\n").filter((x, i) => x !== b.split("\n")[i]).join("; "));
     ok(`… trong đó ${soBang} bảng kho đều có dòng`, a.split("\n").filter(x => /^stock_\w+ [1-9]/.test(x)).length === soBang, a);
     if (soBang === 5) ok("… và ba bảng NCC đều có dòng", a.split("\n").filter(x => /^supplier\w+ [1-9]/.test(x)).length === 3, a);
     q(dich, BOC); const p = new Phien(dich); await p.chay(dangNhap);
@@ -386,7 +386,7 @@ sao_luu.export(sys.argv[1])
     const r = spawnSync("python3", [join(T, "chay.py"), join(T, "x.json")], { encoding: "utf8", maxBuffer: 1 << 28 }); ok("sao_luu.py xuất được", r.status === 0, r.stderr.slice(-600));
     const x = JSON.parse(readFileSync(join(T, "x.json"), "utf8")), b = n => JSON.parse(x.tables[n] || "[]"), nhap = b("stock_lots").filter(l => l.supplier_id).length, no = b("supplier_moves").filter(m => m.lot_id).length;
     ok("Bản xuất cùng một thời điểm: số lô có NCC = số dòng nợ của lô", nhap === no, [nhap, no]);
-    const lech = x.fingerprint.filter(f => b(f.bang).length !== Number(f.so_dong)).map(f => f.bang); ok("… và số dòng từng bảng đúng dấu vân tay, đủ 43 bảng", !lech.length && x.fingerprint.length === 43, lech.join());
+    const lech = x.fingerprint.filter(f => b(f.bang).length !== Number(f.so_dong)).map(f => f.bang); ok("… và số dòng từng bảng đúng dấu vân tay, đủ 44 bảng", !lech.length && x.fingerprint.length === 44, lech.join());
     ok("… giữ nguyên chữ số của Postgres (1.000, không thành 1)", nhap === 0 || /"qty":\s*1\.000/.test(x.tables.stock_moves));
     writeFileSync(join(T, "b.sql"), ""); const k = spawnSync("python3", [join(ROOT, "supabase/sao-luu/sao_luu.py"), "khoi_phuc", join(T, "x.json"), join(T, "b.sql")], { encoding: "utf8" }); ok("Tệp đó sinh được lệnh khôi phục", k.status === 0, k.stderr);
   } finally { rmSync(T, { recursive: true, force: true }); } }

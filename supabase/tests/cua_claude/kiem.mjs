@@ -115,14 +115,14 @@ const thuBang = ai => { const r = la("kho", ai, `do $$ declare t text; n bigint;
     begin execute 'delete from public.' || t; get diagnostics n = row_count; if n > 0 then r := r || ' xóa:' || t; end if; exception when others then null; end;
     begin execute 'truncate public.' || t; r := r || ' xóa sạch:' || t; exception when others then null; end;
   end loop; raise exception 'KQ[%]', r; end $$;`); const m = r.err.match(/KQ\[(.*?)\]/); if (!m) throw new Error(r.err); return m[1].trim(); };
-ok("đủ bảng để thử (43 bảng, 3 view)", BANG.length === 46, BANG.length);
+ok("đủ bảng để thử (44 bảng, 3 view)", BANG.length === 47, BANG.length);
 for (const ai of ["kh", "khKhoa", "cham", "khongHoSo", "la"]) ok(`${ai}: không đọc, thêm, sửa, xóa được bảng nào`, thuBang(ai) === "", thuBang(ai));
 for (const ai of ["chu", "ketoan", "banA", "mkt"]) ok(`${ai}: không chạm thẳng được nhật ký cửa kế hoạch`, !thuBang(ai).includes("plan_calls"));
 sql("kho", "set session_replication_role = replica; update public.plan_calls set called_at = called_at - interval '2 days'");
 const HAM = sql("kho", `select 'public.' || p.proname || '(' || coalesce((select string_agg('null::' || format_type(x, null), ', ' order by n) from unnest(p.proargtypes) with ordinality y(x, n)), '') || ')' || '#' || p.proname
   from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.prorettype <> 'trigger'::regtype order by 1`).split("\n").map(x => x.split("#"));
 ok("đủ hàm để thử", HAM.length >= 50, HAM.length);
-for (const [ai, duoc] of [["kh", "hh86_ke_hoach_doc"], ["cham", "hh86_tro_ly_doc,hh86_tro_ly_gui_nhap"], ["khKhoa", ""], ["khongHoSo", ""]]) {
+for (const [ai, duoc] of [["kh", "hh86_ke_hoach_doc,hh86_ke_hoach_gui_don,hh86_ke_hoach_tim,hh86_ke_hoach_xem_nhap"], ["cham", "hh86_tro_ly_doc,hh86_tro_ly_gui_nhap"], ["khKhoa", ""], ["khongHoSo", ""]]) {
   const qua = HAM.filter(([goi, ten]) => { const r = la("kho", ai, `select * from ${goi}`); return r.ok && !["", "{}", "[]", "f"].includes(r.out) && ten !== "hh86_hang_hoan_tu"; }).map(x => x[1]);   // hh86_hang_hoan_tu: một mốc ngày cố định, không phải số liệu
   ok(`${ai}: trong ${HAM.length} hàm chỉ gọi được: ${duoc || "không hàm nào"}`, qua.sort().join() === duoc, qua); }
 for (const ai of ["chu", "ketoan", "banA", "mkt", "cham", "khKhoa", "khongHoSo", "la"]) ok(`${ai}: không gọi được hàm đọc số của cửa`, /HH86_NOT_ALLOWED|permission denied/.test(js("kho", ai, CUA).loiSql), js("kho", ai, CUA));
@@ -138,7 +138,7 @@ bat("kho", true);
 const chup = () => sql("kho", "select md5(string_agg(t::text, '|' order by t::text)) from (select 'o', o::text from public.orders o union all select 'p', p::text from public.payments p union all select 'r', r::text from public.receivables r union all select 's', s::text from public.stock_moves s union all select 'k', c::text from public.customers c union all select 'l', c::text from public.contacts c) t"), truoc = chup();
 sql("kho", "set session_replication_role = replica; update public.plan_calls set called_at = called_at - interval '2 days'; insert into public.plan_calls (result) select 'ok' from generate_series(1, 97)");
 { const d = la("kho", "kh", Array(6).fill(`select ${CUA}`).join(";\n")).out.split("\n"); ok("100 lần mỗi ngày: lần 101 trở đi bị từ chối", d.filter(x => x.includes("qua_gioi_han")).length === 3 && d.length === 6, d.map(x => x.slice(0, 40)));
-  const x = js("kho", "chu", "public.hh86_ke_hoach()"); ok("vượt nhiều lần chỉ thêm một dòng nhật ký", x.so_goi_hom_nay === 101, x.so_goi_hom_nay); ok("nhật ký chỉ có giờ, kết quả, số dòng", Object.keys(x.goi[0]).join() === "luc,ket_qua,so_dong" && x.goi[0].ket_qua === "qua_gioi_han", x.goi[0]);
+  const x = js("kho", "chu", "public.hh86_ke_hoach()"); ok("vượt nhiều lần chỉ thêm một dòng nhật ký", x.so_goi_hom_nay === 101, x.so_goi_hom_nay); ok("nhật ký chỉ có giờ, việc, kết quả, số dòng", Object.keys(x.goi[0]).join() === "luc,viec,ket_qua,so_dong" && x.goi[0].ket_qua === "qua_gioi_han", x.goi[0]);
   ok("hết lượt kế hoạch thì kênh chăm khách vẫn gọi được", Array.isArray(js("kho", "cham", "public.hh86_tro_ly_doc()").khach)); }
 ok("đọc nhiều lần: đơn, tiền, nợ, kho, khách không đổi", chup() === truoc); ok("nhật ký không sửa, không xóa được", ["update public.plan_calls set row_count = 9", "delete from public.plan_calls", "truncate public.plan_calls"].every(q => !chay("kho", q).ok));
 ok("bảng nhật ký nằm trong sao lưu", /"plan_calls"/.test(sql("kho", "select public.hh86_sao_luu_xuat()"))); ok("tự kiểm vẫn đạt", /"ket_qua": ?"dat"/.test(sql("kho", "select public.hh86_tu_kiem()")));
@@ -210,6 +210,6 @@ ok("mọi câu trả lời: không lộ khóa, mật khẩu, thẻ, email", [KKH
 // nhãn của cửa giống chữ của app; mọi mã từ chối của máy chủ đều có câu tiếng Việt
 { globalThis.window = {}; (0, eval)(readFileSync(new URL("app/messages/vi.js", ROOT), "utf8")); const A = window.HH86_MESSAGES; ok("nhãn trùng chữ trong app", Object.entries(NHAN.mau).every(([k, v]) => A["color." + k] === v) && Object.entries(NHAN.kenh).every(([k, v]) => A["channel." + k] === v) && Object.entries(NHAN.tra_loi).every(([k, v]) => A["resp." + k] === v) && Object.keys(A).filter(k => /^resp\.[bc]\d$/.test(k)).every(k => NHAN.tra_loi[k.slice(5)]));
   ok("mọi mã từ chối có câu riêng", ["dang_tat", "qua_gioi_han", "khong_thay", "thieu_ma", "ma_trung", "thieu_noi_dung", "ngay_sai", "qua_dai", "dang_co_nhap", "qua_so_nhap"].every(x => !/máy chủ không nhận/.test(VI.nhap({ loi: x }).chu))); }
-ok("mỗi kênh chỉ khai đúng hàm của mình", bang2(Object.values(KENH).map(k => k.ham), [["hh86_ke_hoach_doc"], ["hh86_tro_ly_doc", "hh86_tro_ly_gui_nhap"]]));
+ok("mỗi kênh chỉ khai đúng hàm của mình", bang2(Object.values(KENH).map(k => k.ham), [["hh86_ke_hoach_doc", "hh86_ke_hoach_tim", "hh86_ke_hoach_gui_don", "hh86_ke_hoach_xem_nhap"], ["hh86_tro_ly_doc", "hh86_tro_ly_gui_nhap"]]));
 may.close(); if (process.env.HH86_IN) console.log("\n" + globalThis.VAN + "\n");
 console.log(`Cửa Claude: ${dat} đạt, ${truot} trượt`); process.exit(truot ? 1 : 0);

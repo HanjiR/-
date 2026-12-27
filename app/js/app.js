@@ -5895,8 +5895,16 @@
     const r = readPhieu(text);
     if (r.stop) return phieuStop(esc(r.stop));
     if (!r.items.length) return phieuStop(`${esc(t("phieu.stop.noGood"))}<ul>${r.issues.map(phIssueHtml).join("")}</ul>`);
+    if (sure !== true && orderDirty(state.order)) return phieuAsk(true);
+    useSlip(r);
+    ph.o = state.order;
+    $("phieu").hidden = true; phieuAsk(false);
+    renderOrder();
+    window.scrollTo(0, 0); $("phieu-result").focus({ preventScroll: true });
+  }
+  // Điền những gì đọc chắc (từ phiếu dán, hoặc từ đơn nháp của kênh kế hoạch) vào một đơn mới. Chỉ điền ô, không gửi gì.
+  function useSlip(r) {
     const old = state.order;
-    if (sure !== true && orderDirty(old)) return phieuAsk(true);
     // Đơn cũ đã gửi dở (khóa nút Lưu): lời báo của nó không được mất khi sang đơn mới.
     if (old && old.lockBy) { const x = old.lockBy; if (ended(x.w, "unknown")) tellLate(x.cid, x.text, x.name, x.w); $("save-error").prepend(t("order.earlierSave", { name: x.name }) + " "); }
     else $("save-error").hidden = true;
@@ -5917,12 +5925,30 @@
       if (x.cost !== undefined && isOwner()) { l.cost = x.cost; l.costTouched = true; }
       o.lines.push(l);
     });
-    o.phieu = { n: r.items.length, place: r.place, bp: r.bp, due: r.due, total: r.total, issues: r.issues, notes: r.notes, info: r.info,
+    o.phieu = { nhap: r.nhap || null, n: r.items.length, place: r.place, bp: r.bp, due: r.due, total: r.total, issues: r.issues, notes: r.notes, info: r.info,
       missing: ["deliver", "place", "ship", "discount", "rate"].filter(k => !r.seen.has(k) && !(k === "discount" && !canDiscount())) };
-    ph.o = o;
-    $("phieu").hidden = true; phieuAsk(false);
-    renderOrder();
+  }
+  // Duyệt một đơn nháp của kênh kế hoạch (docs/cua-duet.md mục 2): mở màn Nhập đơn đã điền sẵn. CHƯA ghi gì: bấm Lưu đơn mới có đơn, qua đúng saveOrder.
+  // Thiếu thì để trống và nêu ra, không tự đoán: chưa nói ngày giao thì không để "đã giao hôm nay" như đơn gõ tay, vì lưu là thành nợ ngay.
+  // Trả "busy" (đang lưu đơn khác), "ask" (đang có đơn nhập dở, chưa thay gì) hoặc "ok".
+  function openDraft(x, sure) {
+    if (state.busy) return "busy";
+    if (sure !== true && orderDirty(state.order)) return state.order.locked ? "askSent" : "ask";
+    const r = { nhap: { so: x.so, cau: x.cau }, items: [], issues: [], notes: x.ghi_chu ? [x.ghi_chu] : [], info: [], seen: new Set(["deliver"]) };
+    if (findCustomer(x.khach)) r.customerId = x.khach; else r.issues.push({ line: "", why: t("dnhap.noCustomer"), kind: "customer" });
+    x.dong.forEach(d => {
+      const p = D.products.find(y => y.sku === d.sku);
+      if (!p || p.unit !== d.don_vi) { r.issues.push({ line: d.ten, why: t("dnhap.noProduct") }); return; }
+      if (d.so_luong === null) r.issues.push({ line: d.ten, why: t("dnhap.noQty"), kind: "qty", sku: d.sku });
+      r.items.push({ sku: d.sku, qty: d.so_luong === null ? 0 : d.so_luong, price: d.gia === null ? undefined : d.gia });
+    });
+    if (!x.giao) r.issues.push({ line: "", why: t("dnhap.noDate"), kind: "deliver" });
+    else if (x.giao < D.today) r.issues.push({ line: "", why: t("dnhap.pastDate", { date: fmtDate(x.giao) }), kind: "past", date: x.giao });
+    useSlip(r);
+    const o = state.order; o.delivered = false; o.deliveryDate = x.giao || ""; o.draftId = x.id;
+    show("order"); renderOrder();
     window.scrollTo(0, 0); $("phieu-result").focus({ preventScroll: true });
+    return "ok";
   }
   // l.phPrice: giá bán phiếu ghi cho CHÍNH dòng này (nằm trên dòng; xóa dòng thì hết, chủ sửa tay ô giá thì bỏ). Trùng giá app tự điền cho khách thì lấy
   // nguồn giá của app, khác thì là giá gõ tay; chọn khách trước hay sau khi dán đều ra như nhau (Codex 5c95a8b..438455e lỗi 1, 7).
@@ -5942,7 +5968,8 @@
     const box = $("phieu-result"), o = state.order, p = o && o.phieu;
     let html = "", left = 0;
     if (p) {
-      const issues = p.issues.filter(x => !(x.kind === "customer" && o.customerId)), cmp = [];
+      const done = { customer: () => o.customerId, qty: x => !o.lines.some(l => l.sku === x.sku && !(l.qty > 0)), deliver: () => o.delivered || o.deliveryDate, past: x => o.delivered || o.deliveryDate !== x.date };
+      const issues = p.issues.filter(x => !(done[x.kind] && done[x.kind](x))), cmp = [], w = p.nhap ? "dnhap." : "phieu.";
       if (p.due && o.customerId) cmp.push([p.due === tt.due, t("phieu.due"), fmtDate(p.due), tt.due ? fmtDate(tt.due) : t("common.na")]);
       if (p.total !== undefined) cmp.push([p.total === tt.total, t("phieu.total"), money(p.total), money(tt.total)]);
       const off = cmp.filter(x => !x[0]), same = cmp.filter(x => x[0]);
@@ -5952,7 +5979,8 @@
       p.now = [...issues.map(x => x.line + "|" + x.why), ...off.map(x => x.slice(1).join("|")), ...free];
       if (p.seen) { if (p.now.some(x => !p.seen.includes(x))) p.seen = null; else p.seen = p.now; }
       // Đơn đã gửi mà chưa rõ kết quả (o.locked): không được nói "chưa lưu" hay bảo bấm Lưu đơn (Codex 5c95a8b..438455e lỗi 5).
-      html = `<p><b>${esc(t(o.locked ? "phieu.doneSent" : "phieu.done", { n: p.n }))}</b> ${esc(t(o.locked ? "phieu.checkSent" : "phieu.check"))}</p>
+      html = `<p><b>${esc(t(w + (o.locked ? "doneSent" : "done"), { n: p.n, no: p.nhap ? p.nhap.so : "" }))}</b> ${esc(t(w + (o.locked ? "checkSent" : "check")))}</p>
+        ${p.nhap ? `<p class="small" data-nhap-said>${esc(t("dnhap.said", { text: p.nhap.cau }))}</p>` : ""}
         ${issues.length ? `<p><b>${esc(t("phieu.left", { n: issues.length }))}</b></p><ul class="ph-bad">${issues.map(phIssueHtml).join("")}</ul>` : ""}
         ${issues.some(x => x.kind === "customer") ? `<button type="button" class="secondary" data-ph="pick">${t("order.pickCustomer")}</button>` : ""}
         ${free.length ? `<p class="ph-off">${esc(t("phieu.noPrice", { names: free.join("; ") }))}</p>` : ""}
@@ -5960,8 +5988,8 @@
         ${p.due && !o.customerId ? `<p class="small">${esc(t("phieu.dueWait", { date: fmtDate(p.due) }))}</p>` : ""}
         ${same.length ? `<p class="small">${esc(t("phieu.same", { what: same.map(x => `${x[1]} ${x[2]}`).join(", ") }))}</p>` : ""}
         ${p.info.map(x => `<p class="small">${esc(x)}</p>`).join("")}
-        ${p.notes.length ? `<p class="small">${esc(t("phieu.note", { note: p.notes.join(" / ") }))}</p>` : ""}
-        ${p.missing.length ? `<p class="small">${esc(t("phieu.missing", { what: p.missing.map(k => t("phieu.m." + k)).join(", ") }))}</p>` : ""}
+        ${p.notes.length ? `<p class="small">${esc(t(w + "note", { note: p.notes.join(" / ") }))}</p>` : ""}
+        ${p.missing.length ? `<p class="small">${esc(t(w + "missing", { what: p.missing.map(k => t("phieu.m." + k)).join(", ") }))}</p>` : ""}
         <button type="button" class="link" data-ph="hide">${t("phieu.hide")}</button>`;
       if (p.seen) { html = ""; left = 0; }
     }
@@ -5969,7 +5997,7 @@
     if (ph.html !== html) { ph.html = html; box.innerHTML = html; }   // số không đổi thì không vẽ lại (giữ con trỏ, máy đọc màn hình không đọc lặp)
     if (o && o.locked) left = 0;   // nút Lưu đang khóa: cạnh nút chỉ còn lời báo của lần lưu
     $("phieu-left").hidden = !left;
-    $("phieu-left").firstElementChild.textContent = left ? t("phieu.leftBar", { n: left }) : "";
+    $("phieu-left").firstElementChild.textContent = left ? t(p.nhap ? "dnhap.leftBar" : "phieu.leftBar", { n: left }) : "";
   }
 
   function newOrderProfit(o, tt) {
@@ -6219,6 +6247,7 @@
         delivery_place: o.deliveryPlace || null, shipping_payer: o.shippingPayer };
       if (o.shippingPayer === "shop" && o.shippingCost !== null) head.shipping_cost = o.shippingCost;
       if (tt.source === "order") head.surcharge_bp = tt.bp;
+      if (o.draftId) head.from_draft_id = o.draftId;   // đơn từ nháp của kênh kế hoạch: máy chủ giữ "một nháp nhiều nhất một đơn"
       if (tt.discount) head.discount_total = tt.discount;
       created = await step(w, t("step.createOrder"), sb.from("orders").insert(head).select("order_no").single());
       const lineIds = lines.map(() => crypto.randomUUID());
@@ -6716,7 +6745,7 @@
   // Đọc qua hàm máy chủ hh86_nhat_ky: chủ thấy hết; kế toán đã bỏ phần chỉ chủ xem (chi phí nhóm Lương, sao lưu, ô Lương của lần chốt).
   const HIST_LIMIT = 500;
   const HIST_TABLES = ["orders", "order_lines", "order_adjustments", "delivery_reversals", "payments", "payment_allocations", "receivables", "credit_releases",
-    "deposit_uses", "refunds", "return_shippings", "returned_goods", "customers", "contacts", "contact_shares", "assistant_drafts", "promises", "balance_checks", "cash_checks", "products",
+    "deposit_uses", "refunds", "return_shippings", "returned_goods", "customers", "contacts", "contact_shares", "assistant_drafts", "order_drafts", "promises", "balance_checks", "cash_checks", "products",
     "group_prices", "customer_groups", "product_costs", "order_line_costs", "order_expenses", "expense_categories", "monthly_expenses", "month_closes",
     "settings", "profiles", "roles", "backup_log", "suppliers", "supplier_moves", "supplier_items", "stock_products", "stock_lots", "stock_lot_costs", "stock_moves", "stock_reviews"];
   // ---------- Nợ đầu kỳ (chủ DUYỆT bản gọn 21/12/2026): chỉ chủ thấy và dùng ----------
@@ -7427,7 +7456,7 @@
   const has = key => M[key] !== undefined;
   // Chăm khách nối với Claude: tệp riêng js/cham_khach.js. Thiếu tệp hoặc lẫn bản thì start() dừng app, không chạy tới đây.
   const care = window.HH86ChamKhach && window.HH86ChamKhach.tao({ $, t, has, esc, must, mustW, reason, unsure, failText, fmtDate, vnParts, keepFocus, refreshSheet, reloadAll, tellLate, sent, ended, unsent, readIn, softReload, writeStatusOf, once: stOnce, lock: () => { if (st.busy) stLock(); },
-    Stale: StaleSession, sb: () => sb, me: () => me, D: () => D });
+    Stale: StaleSession, money, unitText, qty: v => nf.format(v), openDraft, sb: () => sb, me: () => me, D: () => D });
   const histTable = n => has("hist.table." + n) ? t("hist.table." + n) : n;
   function openHistory() {
     if (!canSeeCost()) return show("report");

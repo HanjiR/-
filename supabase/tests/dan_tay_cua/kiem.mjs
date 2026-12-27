@@ -60,8 +60,9 @@ for (const [gi, g] of GOI.entries()) {
     { const b = `trong_${gi}_${k}`; nhan(nen, b); const r = dan(b, T); ok(`${t}: chưa có khách vẫn lên đủ`, du(r), r); }
     { const db = moi(mau), r = dan(db, T.replace(/\n/g, "\r\n")); ok(`${t}: chép từ máy Windows vẫn lên đủ, cấu trúc giống hệt`, du(r) && cauTruc(db) === cauTruc(chuan), r); }
     { const db = moi(mau, "set session_replication_role = replica; delete from public.audit_log where table_name not like 'stock%' and table_name not like 'supplier%'"); if (k === "thu") { const r = dan(db, T); ok(`${t}: nhật ký từng bị xóa trước khi có kho (như bản thử) vẫn lên đủ`, du(r) && /^Tự kiểm\|Không kiểm được\|Không kiểm được/m.test(r.out), r); } }
-    ok(`${t}: mọi công tắc cửa đang tắt`, sql(a, "select plan_share_on or care_share_on from public.settings") === "f");
-    ok(`${t}: người chưa đăng nhập không có quyền gì mới; mọi bảng bật khóa theo dòng`, sql(a, "select count(*) from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' and (not relrowsecurity or (relname like 'plan\\_%' and (has_table_privilege('anon', oid, 'select, insert, update, delete') or has_table_privilege('authenticated', oid, 'select, insert, update, delete'))))") === "0" && sql(a, "select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname like 'hh86\\_ke\\_hoach%' and has_function_privilege('anon', oid, 'execute')") === "0");
+    ok(`${t}: mọi công tắc cửa đang tắt`, sql(a, "select plan_share_on or care_share_on or coalesce((to_jsonb(s) ->> 'plan_draft_on')::boolean, false) from public.settings s") === "f");
+    if (gi) { const db = moi(mau, "set session_replication_role = replica; update public.settings set plan_share_on = true"), r = dan(db, T); ok(`${t}: cửa đọc số đang bật thì vẫn bật, đơn nháp vẫn tắt`, du(r) && sql(db, "select plan_share_on, plan_draft_on from public.settings") === "t|f", r); }
+    ok(`${t}: người chưa đăng nhập không có quyền gì mới; mọi bảng bật khóa theo dòng`, sql(a, "select count(*) from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' and (not relrowsecurity or ((relname like 'plan\\_%' or relname = 'order_drafts') and (has_table_privilege('anon', oid, 'select, insert, update, delete') or has_table_privilege('authenticated', oid, 'select, insert, update, delete'))))") === "0" && sql(a, "select count(*) from pg_proc where pronamespace = 'public'::regnamespace and (proname like 'hh86\\_ke\\_hoach%' or proname like 'hh86\\_don\\_nhap%') and has_function_privilege('anon', oid, 'execute')") === "0");
     ok(`${t}: sao lưu, tự kiểm chạy được bằng khóa sao lưu`, sql(a, "set role service_role; select public.hh86_sao_luu_xuat() is not null, public.hh86_tu_kiem() ->> 'ket_qua'") === "t|dat");
 
     // 2. Phải tự dừng, không đổi gì
@@ -85,6 +86,8 @@ for (const [gi, g] of GOI.entries()) {
   }
 }
 
+{ const HD = doc("supabase/dan-tay/cua_don_nhap.md"), [xem] = [...HD.matchAll(/```sql\n([\s\S]*?)```/g)].map(m => m[1]);
+  for (const k of ["thu", "chinh"]) { const n = TRUOC(GOI[1], k).length, r = chay("postgres", `sau_0_${k}`, ["-c", xem]); ok(`Đơn nháp, câu xem trước, bản ${k}: đúng số`, r.ok && r.out === `${n}|0` && HD.includes(`**${n}, 0**`), [r, n]); } }
 // 3. Các câu trong hướng dẫn: xem trước (chỉ đọc) và gán vai trò trợ lý.
 { const HD = doc("supabase/dan-tay/cua_ke_hoach.md"), [xem, gan] = [...HD.matchAll(/```sql\n([\s\S]*?)```/g)].map(m => m[1]);
   for (const [k, n] of [["thu", TRUOC(GOI[0], "thu").length], ["chinh", TRUOC(GOI[0], "chinh").length]]) { const x = chup("mau_" + k), r = chay("postgres", "mau_" + k, ["-c", xem]); ok(`Câu xem trước, bản ${k}: đúng số, không đổi gì`, r.ok && r.out === `${n}|0` && chup("mau_" + k) === x && HD.includes(`**${n}, 0**`), [r, n]); }

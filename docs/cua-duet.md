@@ -304,7 +304,7 @@ Trên bản thử, dữ liệu giả, trước khi xin nối thật:
 
 ## 9. Cửa thật cho hai kênh (viết mã 27/12/2026, chưa đưa lên đâu)
 
-**Chủ yêu cầu 27/12/2026:** mở cổng cho kênh kế hoạch kinh doanh (PTKD) và kênh chăm sóc khách nối trực tiếp với app. Mới viết mã trên nhánh, số giả. Đưa lên bản thử, bản chính, nối số thật: mỗi việc chủ duyệt riêng. Đơn nháp (mục 2) không làm đợt này.
+**Chủ yêu cầu 27/12/2026:** mở cổng cho kênh kế hoạch kinh doanh (PTKD) và kênh chăm sóc khách nối trực tiếp với app. Mới viết mã trên nhánh, số giả. Đưa lên bản thử, bản chính, nối số thật: mỗi việc chủ duyệt riêng. Đơn nháp (mục 2) làm tiếp tối 27/12/2026, xem mục 9.4.
 
 ### 9.1 Hai cửa tách nhau
 
@@ -339,6 +339,31 @@ Không trả: tên thật, số điện thoại, địa chỉ, ghi chú, giá v�
 1. **Lãi tháng đọc loại nào?** **ĐÃ CHỐT 27/12/2026: hiện cả hai số**, để kênh kế hoạch có cái nhìn tổng (thay câu 3 đã chốt 23/12/2026). Hệ quả: lấy hai số trừ nhau thì ra **tổng** chi phí chung, trong đó có lương. Từng khoản lương vẫn không trả.
 2. **Có lưu kết quả tự kiểm đêm vào app để cửa đọc được không?** Phải thêm bảng và đổi lịch chạy đêm, nên chưa làm.
 3. **Kênh chăm sóc khách và kênh PTKD mở ở ứng dụng nào?** Claude cho dán khóa vào bộ nối thì dùng được. Chưa thử với kênh thật.
+4. **Ba câu của mục 7 về đơn nháp (câu 4, 5, 8) và hai bất biến ở mục 9.4.** Mã trên nhánh đang làm theo đề xuất; anh chưa chốt.
+
+### 9.4 Đơn nháp qua cửa kế hoạch (viết mã 27/12/2026, chưa đưa lên đâu)
+
+**Làm đúng mục 2.** Kênh PTKD có thêm ba công cụ: tra khách và hàng theo tên anh nói, gửi đơn nháp, xem lại nháp. Không có công cụ nào ghi thu tiền, giao hàng, hủy đơn, đổi giá, sửa khách hay duyệt.
+
+| Việc | Cách làm |
+|---|---|
+| Công tắc | Riêng ("Cho kênh kế hoạch gửi đơn nháp"), mặc định tắt, cần cả công tắc đọc số đang bật. Worker còn cần biến `DON_NHAP = bat`, nên lên phần đọc số trước được |
+| Tra khách | Trả tối đa 3 khách, chỉ mã hoặc tên gọi tắt, nhóm khách, ngày mua gần nhất. Không trả tên thật, số điện thoại, giá, nợ |
+| Thiếu khách, giá, số lượng, ngày giao | Để trống trong nháp, app nêu từng chỗ thiếu. Không đoán |
+| Duyệt | Mở màn Nhập đơn đã điền sẵn, chưa ghi gì. Bấm Lưu đơn mới có đơn, qua đúng đường lưu đơn đang dùng. Nháp chuyển sang "đã duyệt" trong cùng lần ghi với đơn |
+| Chưa nói ngày giao | App không tự đánh dấu "đã giao", vì lưu là thành nợ ngay |
+| Đang nhập dở đơn khác | App hỏi trước khi thay |
+| Gửi trùng | Cùng mã thì không tạo thêm. Cùng khách, cùng hàng trong 30 phút thì báo "đã có nháp này" |
+| Giới hạn mỗi ngày | 20 nháp; 100 lần gọi tính chung với đọc số |
+| Hết hạn | Sau 7 ngày, tính lúc mở. Không xóa |
+
+**Hai điều luôn phải đúng (đề xuất, chờ chủ duyệt mới ghi vào `quy-tac-so-lieu.md`):**
+1. Nháp không làm đổi một số nào về nợ, tiền, lãi, kho.
+2. Một nháp ra nhiều nhất một đơn, và chỉ chủ duyệt được.
+
+**Cần biết:** câu anh nói được giữ nguyên trong nháp. Nếu anh nói tên thật của khách thì tên đó đi qua Claude, vì chính anh gõ vào đó. App chưa có ô ghi chú cho đơn, nên ghi chú của nháp chỉ hiện để anh đọc.
+
+Mã: `supabase/migrations/20261229200000_cua_ke_hoach_don_nhap.sql`. Bài thử: `supabase/tests/cua_claude/don_nhap.mjs`, `scripts/thu_trinh_duyet_don_nhap.cjs`. Tệp dán: `supabase/dan-tay/cua_don_nhap.md`.
 
 Chưa đọc được trang gốc về huấn luyện, thời gian lưu và giới hạn Worker miễn phí (nguồn 8, 9, 10). Phải đọc trước khi cho số thật đi qua.
 

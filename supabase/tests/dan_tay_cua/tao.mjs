@@ -7,6 +7,7 @@ import { docMig, dung, DEN } from "../dan_tay_ban_thu/tao.mjs";
 const ROOT = new URL("../../../", import.meta.url);
 export const GOI = [
   { ma: "cua_ke_hoach", tu: DEN, den: "20261229100000", viec: "cửa cho kênh kế hoạch kinh doanh (PTKD) đọc số" },
+  { ma: "cua_don_nhap", tu: "20261229100000", den: "20261229200000", viec: "đơn nháp chờ duyệt cho kênh kế hoạch kinh doanh (PTKD)" },
 ];
 export const tepCua = (g, ban) => `supabase/dan-tay/${g.ma}_ban_${ban}.sql`;
 export const migCua = g => docMig(g.tu, g.den);

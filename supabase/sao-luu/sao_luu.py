@@ -22,11 +22,12 @@ import sys
 TABLES = ["roles", "profiles", "settings", "customer_groups", "customers", "products", "product_costs",
           "group_prices", "promises", "orders", "order_lines", "order_line_costs", "order_expenses", "order_adjustments",
           "expense_categories", "monthly_expenses", "month_closes", "receivables", "delivery_reversals", "return_shippings", "returned_goods", "payments",
-          "deposit_uses", "credit_releases", "refunds", "payment_allocations", "contacts", "contact_shares", "assistant_drafts", "assistant_calls", "plan_calls", "balance_checks", "cash_checks",
+          "deposit_uses", "credit_releases", "refunds", "payment_allocations", "contacts", "contact_shares", "assistant_drafts", "assistant_calls", "plan_calls", "order_drafts", "balance_checks", "cash_checks",
           "suppliers", "supplier_moves", "supplier_items", "stock_products", "stock_lots", "stock_lot_costs", "stock_moves", "stock_reviews", "backup_log", "audit_log"]
 # 22/12/2026 (Kho thành phẩm; công nợ NCC): thêm 5 bảng "stock_*", 3 bảng "supplier*": 39 bảng. File cũ chưa có 8 bảng này vẫn khôi phục được. stock_lots có số tự tăng "seq".
 # 24/12/2026 (chăm khách): thêm "contact_shares" (lời khách cho trợ lý đọc), "assistant_drafts" (nháp), "assistant_calls" (nhật ký gọi). Cùng kho và NCC là 42 bảng.
 # 27/12/2026 (cửa đọc số cho kênh kế hoạch): thêm "plan_calls" (nhật ký gọi). Là 43 bảng.
+# 27/12/2026 (đơn nháp qua cửa kế hoạch): thêm "order_drafts" và cột orders.from_draft_id trỏ tới nó. Là 44 bảng. Có số tự tăng "draft_no".
 # 11/12/2026 (Bước 3b): thêm "returned_goods" (Hàng hoàn về) sau "return_shippings": 31 bảng. receivables có cột returned_goods_id
 # trỏ tới bảng này (khoản nợ hàng hỏng khách chịu); khôi phục chạy ở chế độ replica nên thứ tự nạp không vướng.
 # 07/12/2026 (Bước 3a): thêm "return_shippings" (Cước gửi/hoàn) sau "delivery_reversals": 30 bảng. receivables có cột shipping_id trỏ tới bảng này;
@@ -115,6 +116,9 @@ def restore_sql(src, out):
     for t in [x for x in IDENTITY_ID if x in data["tables"]]:
         lines.append(f"select setval(pg_get_serial_sequence('public.{t}', 'id'), "
                      f"greatest((select coalesce(max(id), 0) from public.{t}), 1));")
+    if "order_drafts" in data["tables"]:
+        lines.append("select setval(pg_get_serial_sequence('public.order_drafts', 'draft_no'), "
+                     "greatest((select coalesce(max(draft_no), 0) from public.order_drafts), 1));")
     lines.append("select setval(pg_get_serial_sequence('public.orders', 'order_no'), "
                  "greatest((select coalesce(max(order_no), 0) from public.orders), 1));")
     if "stock_lots" in data["tables"]:   # máy chủ chưa có kho thì tệp không có bảng này: bỏ qua, không thì cả lần khôi phục bị hủy

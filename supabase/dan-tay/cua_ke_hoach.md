@@ -58,7 +58,7 @@ Phải hiện `assistant_plan`. Tài khoản này không mở được app, khô
 
 1. Trợ lý đưa app mới lên (có công tắc và nhật ký), rồi đưa Worker của cửa lên. Hai việc duyệt riêng.
 2. Anh dán khóa vào Cloudflare và thêm bộ nối trong Claude: làm theo `cua-claude/README.md`.
-3. Anh bật công tắc: **Báo cáo → Cài đặt → Cho kênh kế hoạch kinh doanh đọc số**.
+3. Anh bật công tắc: **Hôm nay → Cài đặt → Cho kênh kế hoạch kinh doanh đọc số**.
 
 App đang chạy vẫn dùng bình thường sau bước 2, chưa cần app mới.
 

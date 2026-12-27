@@ -52,6 +52,10 @@ insert into public.contact_shares (contact_id, status, shared_text, flags, decid
 insert into public.assistant_drafts (req_id, customer_id, call_on, script) select gen_random_uuid(), id, current_date + 3, 'Hỏi "gói nhỏ"' || chr(10) || 'được chưa' from public.customers order by code limit 1;
 insert into public.assistant_calls (fn, result, row_count) values ('doc', 'ok', 1), ('nhap', 'dang_tat', 0);
 insert into public.plan_calls (result, row_count) values ('ok', 3), ('dang_tat', 0);
+insert into public.order_drafts (req_id, customer_id, lines, said, note) select gen_random_uuid(), id, jsonb_build_array(jsonb_build_object('sku', (select min(sku) from public.products), 'unit', 'kg', 'qty', 1.5, 'price', null)), 'Câu "giả"' || chr(10) || 'hai dòng', 'Giả' from public.customers order by code limit 1;
+insert into public.order_drafts (req_id, lines, said) select gen_random_uuid(), jsonb_build_array(jsonb_build_object('sku', (select min(sku) from public.products), 'unit', 'kg', 'qty', null, 'price', 380000)), 'Chưa rõ khách';
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+insert into public.orders (id, customer_id, from_draft_id) select '00000000-0000-0000-0000-0000000000f9', customer_id, id from public.order_drafts where customer_id is not null;
 SQL
 P goc < "$DATA/so/cham.sql" >/dev/null
 # Sổ thứ hai (gộp nhánh kho, 24/12/2026): có kho, nhà cung cấp, trả NCC, giao thẳng, chiết khấu, giao nhầm; MỌI bảng đều có dòng.
@@ -80,6 +84,7 @@ for n in goc kho; do
   SB=$(P "$n" -c "select count(*) from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r'")
   [ "$(wc -l < "$DATA/so/a")" = "$SB" ] && [ -z "$lech" ] && r=1 || r=0; ok "$n: mọi bảng ($SB) khớp số dòng và mã băm" $r "$lech"
   a=$(P "kp_$n" -c "insert into public.assistant_calls (fn, result) values ('doc', 'ok') returning id"); [ "$a" = 3 ] && r=1 || r=0; ok "$n: nhật ký gọi đánh số tiếp sau khôi phục" $r "$a"
+  a=$(P "kp_$n" -c "begin; insert into public.order_drafts (req_id, lines, said) values (gen_random_uuid(), '[{}]', 'x') returning draft_no; rollback"); [ "$a" = 3 ] && r=1 || r=0; ok "$n: đơn nháp đánh số tiếp, đơn vẫn nối đúng nháp" $r "$a"
   if [ "$n" = kho ]; then
     r=$(cut -d'|' -f1,2 "$DATA/so/a" | grep '|0$' | tr '\n' ' ' || true); [ -z "$r" ] && k=1 || k=0; ok "$n: mọi bảng đều có dòng để so" $k "$r"
     # Mọi màn đọc của kho và NCC cho cùng câu trả lời; rồi cùng làm tiếp như nhau (nhập lô, bán, trả NCC) thì vẫn ra như nhau: số tự tăng, thứ tự lô còn đúng.

@@ -19,4 +19,5 @@ for f in "$ROOT"/supabase/migrations/*.sql; do $P -d mau < "$f" >/dev/null 2>&1 
 for d in cu kho; do $P -c "create database $d template mau"; $P -d $d < "$ROOT/supabase/tests/tu_kiem/du_lieu.sql" >/dev/null; done
 $P -d kho < "$ROOT/supabase/tests/tu_kiem/du_lieu_kho.sql" >/dev/null
 export PGH=$DATA PGPT=$PORT
-node "$H/kiem.mjs"
+$P -c "create database nhap template kho"
+LOI=0; node "$H/kiem.mjs" || LOI=1; node "$H/don_nhap.mjs" || LOI=1; exit $LOI

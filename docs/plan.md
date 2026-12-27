@@ -3098,3 +3098,10 @@ Ba lỗi đã hết từ đợt trước trên nhánh này: nút Chuyển loại
 - `len_ban_thu.sql` giữ nguyên từng chữ và dừng ở `20261228470000`, vì đã dán xong. Phần sau đi bằng tệp riêng.
 - **Worker** khai thêm bản chính (`hh86-cua-chinh`), chưa đưa lên. Chỉ mở kênh PTKD trước được: để trống ba giá trị của kênh chăm khách.
 - **Phần 2, đơn nháp qua cửa:** làm sau, migration và commit riêng.
+
+### 27/12/2026 (khuya), Mở cổng cho kênh PTKD, phần 2: đơn nháp chờ duyệt (điểm quay lại `8c62f39`; **chỉ trên nhánh `claude/friendly-volta-bpi61a`, số giả, chưa dán, chưa đưa lên đâu**)
+
+- **Kênh PTKD gửi được đơn nháp**, chủ bấm Duyệt trong app thì mở màn Nhập đơn đã điền sẵn, bấm Lưu đơn mới có đơn. Chi tiết: `docs/cua-duet.md` mục 9.4.
+- **Bảng mới** `order_drafts` (bảng thứ 44, có trong sao lưu), cột `orders.from_draft_id`, công tắc `settings.plan_draft_on` mặc định tắt. Migration riêng `20261229200000`, tệp dán riêng `supabase/dan-tay/cua_don_nhap_*.sql`; phần 1 lên trước được.
+- **Không đổi** cách tính tiền, giá, nợ, kho, lãi. Đơn gõ tay lưu y như cũ.
+- **Chờ chủ quyết:** câu 4, 5, 8 ở mục 7 của `docs/cua-duet.md` và hai điều luôn phải đúng ở mục 9.4 (chưa ghi vào `docs/quy-tac-so-lieu.md`).

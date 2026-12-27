@@ -1,5 +1,6 @@
 // CỬA THẬT cho Claude đọc app HH86 (docs/cua-duet.md mục 9). Worker RIÊNG, không dính duet-thu, hh86-app, hh86-chinh-thuc.
-//   /ke-hoach/mcp    kênh kế hoạch kinh doanh (PTKD): một công cụ, chỉ đọc các tổng.
+//   /ke-hoach/mcp    kênh kế hoạch kinh doanh (PTKD): đọc các tổng. Có thêm ba công cụ đơn nháp khi cài DON_NHAP = "bat" (máy chủ đã có 20261229200000).
+//                    Đơn nháp chỉ là nháp: không ghi thu, giao, hủy, đổi giá, sửa khách, không tự duyệt.
 //   /cham-khach/mcp  kênh chăm sóc khách: đọc khách đã tích màu, gửi nháp chờ chủ duyệt. Phía máy chủ: migration 20261225200000.
 // Hai kênh có khóa riêng, tài khoản trợ lý riêng, vai trò riêng ở máy chủ. Thiếu một cài đặt hay hai kênh dùng chung thứ gì thì cửa từ chối.
 // Không lưu, không ghi log. Hiểu hai kiểu giao thức MCP như duet-thu: "initialize" (2025-06-18, 2025-11-25) và khai báo từng yêu cầu (2026-07-28).
@@ -18,10 +19,18 @@ async function maUuid(s) {
   const b = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))).slice(0, 16); b[6] = (b[6] & 15) | 128; b[8] = (b[8] & 63) | 128;
   return [...b].map(x => x.toString(16).padStart(2, "0")).join("").replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
 }
-const K = VI.congCu;
+const K = VI.congCu, G = K.gui_don_nhap;
+const DONG = khung({ hang: chu(G.hang, 40), so_luong: { type: "number", exclusiveMinimum: 0, maximum: 99999, description: G.soLuong }, don_vi: { type: "string", enum: ["kg", "mieng"], description: G.donVi },
+  gia: { type: "integer", minimum: 1000, maximum: 100000000, description: G.gia } }, ["hang"]);
+const dongMayChu = d => ({ hang: d.hang, so_luong: d.so_luong ?? null, don_vi: d.don_vi === "mieng" ? "piece" : d.don_vi ?? null, gia: d.gia ?? null });
 export const KENH = {
-  "/ke-hoach/mcp": { ten: "ke_hoach", khoa: "KHOA_KE_HOACH", email: "EMAIL_KE_HOACH", matKhau: "MAT_KHAU_KE_HOACH", ham: ["hh86_ke_hoach_doc"], cong: [
+  "/ke-hoach/mcp": { ten: "ke_hoach", khoa: "KHOA_KE_HOACH", email: "EMAIL_KE_HOACH", matKhau: "MAT_KHAU_KE_HOACH", ham: ["hh86_ke_hoach_doc", "hh86_ke_hoach_tim", "hh86_ke_hoach_gui_don", "hh86_ke_hoach_xem_nhap"], cong: [
     congCu("doc_so_ke_hoach", K.doc_so_ke_hoach, khung({}), true, async goi => VI.keHoach(await goi("hh86_ke_hoach_doc", {}))),
+    { ...congCu("tim_khach_va_hang", K.tim_khach_va_hang, khung({ ten: chu(K.tim_khach_va_hang.ten, 100) }), true, async (goi, x) => VI.tim(await goi("hh86_ke_hoach_tim", { p_ten: x.ten ?? null }))), can: "DON_NHAP" },
+    { ...congCu("gui_don_nhap", G, khung({ ma_lan_gui: chu(G.maLanGui, 64), cau_chu_noi: chu(G.cau, 1000), hang: { type: "array", minItems: 1, maxItems: 20, items: DONG, description: G.dong }, khach: chu(G.khach, 60),
+      ngay_giao: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: G.ngayGiao }, ghi_chu: chu(G.ghiChu, 500), thay_nhap_so: { type: "integer", minimum: 1, maximum: 1000000000, description: G.thay }, van_gui: { type: "boolean", description: G.vanGui } }, ["ma_lan_gui", "cau_chu_noi", "hang"]), false,
+      async (goi, x) => VI.donNhap(await goi("hh86_ke_hoach_gui_don", { p_ma: await maUuid("DON\n" + x.ma_lan_gui.trim()), p_cau: x.cau_chu_noi, p_dong: x.hang.map(dongMayChu), p_khach: x.khach ?? null, p_giao: x.ngay_giao ?? null, p_ghi_chu: x.ghi_chu ?? null, p_thay: x.thay_nhap_so ?? null, p_van_gui: x.van_gui ?? false }))), can: "DON_NHAP" },
+    { ...congCu("xem_don_nhap", K.xem_don_nhap, khung({}), true, async goi => VI.xemNhap(await goi("hh86_ke_hoach_xem_nhap", {}))), can: "DON_NHAP" },
   ] },
   "/cham-khach/mcp": { ten: "cham_khach", khoa: "KHOA_CHAM_KHACH", email: "EMAIL_CHAM_KHACH", matKhau: "MAT_KHAU_CHAM_KHACH", ham: ["hh86_tro_ly_doc", "hh86_tro_ly_gui_nhap"], cong: [
     congCu("doc_khach", K.doc_khach, khung({ khach: chu(K.doc_khach.khach, 60), bo_qua: { type: "integer", minimum: 0, maximum: 100000, description: K.doc_khach.boQua } }), true,
@@ -34,15 +43,19 @@ export const KENH = {
 
 // Kiểm nội dung theo đúng khuôn đã khai cho Claude.
 const ngayThat = d => { const x = new Date(d + "T00:00:00Z"); return !Number.isNaN(+x) && x.toISOString().startsWith(d); };
-function kiem(k, v) {
+function kiem(k, v, o = "nội dung") {
   const S = VI.sai, loi = [];
-  if (v === null || typeof v !== "object" || Array.isArray(v)) return [S.kieu("nội dung")];
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return [S.kieu(o)];
   for (const r of k.required) if (!Object.hasOwn(v, r)) loi.push(S.thieu(r));
   for (const [ten, x] of Object.entries(v)) {
     const q = Object.hasOwn(k.properties, ten) ? k.properties[ten] : null;
     if (!q) loi.push(S.la(ten.slice(0, 40)));
+    else if (q.type === "array") { if (!Array.isArray(x)) loi.push(S.kieu(ten)); else if (x.length < q.minItems || x.length > q.maxItems) loi.push(S.khoang(ten)); else x.forEach((y, i) => loi.push(...kiem(q.items, y, S.dong(i + 1)).map(z => S.dong(i + 1) + ": " + z))); }
+    else if (q.type === "boolean") { if (typeof x !== "boolean") loi.push(S.kieu(ten)); }
+    else if (q.type === "number") { if (!Number.isFinite(x)) loi.push(S.kieu(ten)); else if (x <= q.exclusiveMinimum || x > q.maximum) loi.push(S.khoang(ten)); }
     else if (q.type === "integer") { if (!Number.isInteger(x)) loi.push(S.kieu(ten)); else if (x < q.minimum || x > q.maximum) loi.push(S.khoang(ten)); }
     else if (typeof x !== "string") loi.push(S.kieu(ten));
+    else if (q.enum) { if (!q.enum.includes(x)) loi.push(S.chon(ten, q.enum.join(", "))); }
     else if (q.pattern) { if (!new RegExp(q.pattern).test(x) || !ngayThat(x)) loi.push(S.ngay(ten)); }
     else if (!x.trim() || x.length > q.maxLength) loi.push(S.dai(ten));
   }
@@ -62,7 +75,7 @@ function caiDat(env, kenh) {
   const kia = Object.values(KENH).find(k => k !== kenh), email = g(kenh.email).toLowerCase(), matKhau = g(kenh.matKhau);
   if (!ban || !khoaCongKhai(khoa) || g(kenh.khoa).length < KHOA_NGAN_NHAT || !email || !matKhau) return null;
   if (g(kenh.khoa) === g(kia.khoa) || email === g(kia.email).toLowerCase()) return null;
-  return { cua: g(kenh.khoa), ban, cn: { url, khoa, email, matKhau, hamDuocGoi: kenh.ham } };
+  return { cua: g(kenh.khoa), ban, cong: kenh.cong.filter(c => !c.can || g(c.can) === "bat"), cn: { url, khoa, email, matKhau, hamDuocGoi: kenh.ham } };
 }
 
 const traLoi = (status, body, them) => new Response(body === null ? null : JSON.stringify(body), { status, headers: { ...(body === null ? {} : { "content-type": "application/json; charset=utf-8" }), "cache-control": "no-store", "x-content-type-options": "nosniff", ...them } });
@@ -109,16 +122,16 @@ export default {
       const kn = p._meta[META + "clientCapabilities"];
       if (kn === null || typeof kn !== "object") return loiRpc(400, id, -32602, VI.loi.thieuMeta);
     } else if (method !== "initialize" && dauPB !== null && !CU.includes(dauPB)) return loiRpc(400, id, -32022, VI.loi.phienBan, { supported: HO_TRO, requested: dauPB.slice(0, 40) });
-    const may = { name: "hh86-cua-" + kenh.ten.replace("_", "-"), title: VI.ten[kenh.ten], version: "1.0.0" }, huongDan = VI.ban[cd.ban] + " " + VI.huongDan[kenh.ten];
+    const may = { name: "hh86-cua-" + kenh.ten.replace("_", "-"), title: VI.ten[kenh.ten], version: "1.0.0" }, huongDan = VI.ban[cd.ban] + " " + VI.huongDan[kenh.ten] + (cd.cong.some(c => c.khai.name === "gui_don_nhap") ? " " + VI.huongDan.don_nhap : "");
     const xong = r => traLoi(200, { jsonrpc: "2.0", id, result: moi ? { resultType: "complete", ...r, _meta: { [META + "serverInfo"]: may } } : r });
     const nho = moi ? { ttlMs: 300000, cacheScope: "private" } : {};
 
     if (moi && method === "server/discover") return xong({ supportedVersions: HO_TRO, capabilities: { tools: {} }, instructions: huongDan, ...nho });
     if (!moi && method === "initialize") return xong({ protocolVersion: CU.includes(p.protocolVersion) ? p.protocolVersion : CU[0], capabilities: { tools: {} }, serverInfo: may, instructions: huongDan });
     if (!moi && method === "ping") return xong({});
-    if (method === "tools/list") return xong({ tools: kenh.cong.map(c => c.khai), ...nho });
+    if (method === "tools/list") return xong({ tools: cd.cong.map(c => c.khai), ...nho });
     if (method === "tools/call") {
-      const cc = kenh.cong.find(c => c.khai.name === p.name);
+      const cc = cd.cong.find(c => c.khai.name === p.name);
       return cc ? xong(await chay(cc, p.arguments ?? {}, cd.cn, cd.ban)) : loiRpc(200, id, -32602, VI.loi.khongCoCongCu);
     }
     return loiRpc(moi ? 404 : 200, id, -32601, VI.loi.khongCoLenh);
