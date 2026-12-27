@@ -2983,7 +2983,7 @@ Nhánh `claude/sua-loi-4-may-chu`, tách từ `1b58319`. Số giả, chưa tri�
   - Đổi giá và giao thiếu cùng một dòng vẫn theo thứ tự gửi với nhau, vì hai thứ tự là hai việc khác nhau.
   - Bán hàng gửi chờ duyệt: mỗi loại duyệt riêng, tiền theo thứ tự duyệt. Duyệt giao thiếu trước rồi mới duyệt chuyển kg thì ra 3.579.125; số đã duyệt không bị sửa lại.
   - Số bớt vượt số dòng đang có lúc ghi vẫn bị từ chối, dù phần thêm đứng sau trong cùng câu.
-- `len_ban_thu.sql` chưa gồm hai migration này, dựng lại sau khi gộp.
+- `len_ban_thu.sql` đã dựng lại sau khi gộp, gồm cả hai migration này.
 
 
 ### 27/12/2026, Sửa 10 lỗi Antigravity báo trên `f484b34` (chủ cho phép trong ứng dụng; nhánh `claude/sua-loi-anti-2712`, điểm quay lại `3d9e149`; **chỉ app, số giả, chưa triển khai**)
