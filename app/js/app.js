@@ -6367,10 +6367,11 @@
     return t("report.label.year", { y });
   }
   // Thẻ "Nhập thành phẩm" ẩn đến khi có kho thành phẩm (22/12/2026); chữ report.received, report.receivedNA giữ trong vi.js để dùng lại.
-  function statsHtml(kgText, orders, customers, goods) {
+  function statsHtml(kgText, orders, customers, goods, back) {
     return `<div class="stat-row">
       <div class="stat"><div class="small muted">${t("report.delivered")}</div><div class="stat-num" data-rep-kg>${kgText}</div>
-        <div class="small muted">${t("report.orders", { n: orders })} · ${t("report.customersCount", { n: customers })}</div>
+        <div class="small muted">${t("report.orders", { n: orders })} · ${t("report.customersCount", { n: customers })}</div>${back ? `
+        <div class="small muted" data-rep-returnedall>${t("report.returnedAll", { n: back })}</div>` : ""}
         <div class="small" data-rep-goods>${t("report.goods", { amount: money(goods || 0) })}</div></div></div>`;
   }
   // Lãi theo tháng (chỉ chủ): mỗi tháng trong kỳ đang xem một thẻ, các cột theo thứ tự chủ yêu cầu.
@@ -6485,7 +6486,7 @@
     return ` <span class="small" data-rdo-dayprofit>${[main, miss ? t("rdo.dayMissing", { n: miss }) : ""].filter(Boolean).join(" · ")}</span>`;
   }
   // Khối "Lãi lỗ các đơn giao trong kỳ": mọi kỳ (kể cả Tuần), chỉ chủ.
-  function periodProfitHtml(from, to) {
+  function periodProfitHtml(from, to, back) {
     const p = L.periodOrderProfit(D, from, to);
     const totalTxt = p.orders === p.missing ? t("common.na") : money(p.total);
     return `<div class="block" id="report-pprofit" data-pprofit><div class="block-title">${t("ppr.title")}</div>
@@ -6493,6 +6494,7 @@
       <div class="row"><span>${t("ppr.loss")}</span>${p.lossN ? `<button type="button" class="link loss-text" data-ploss>${t("ppr.lossValue", { n: p.lossN, amount: money(p.loss) })}</button>`
         : `<span class="muted" data-ploss-none>${t(p.orders && p.missing === p.orders ? "ppr.lossUnknown" : p.missing ? "ppr.lossNoneKnown" : "ppr.lossNone")}</span>`}</div>
       ${p.missing ? `<p class="warning small" data-pprofit-missing>${t("ppr.missing", { n: p.missing })}</p>` : ""}
+      ${back ? `<p class="muted small" data-pprofit-returnedall>${t("ppr.returnedAll", { n: back })}</p>` : ""}
       <p class="muted small">${t("ppr.basis")}</p></div>`;
   }
   const repScopeText = () => L.wideQuery(rep.dfilter || "") ? t("rdo.scopeWide") : "";
@@ -6534,14 +6536,17 @@
     return colHead + days.map(d => {
       // Đang tìm thì mở sẵn các ngày có kết quả, khỏi bấm từng ngày.
       const open = listAll || !!q.trim() || rep.openDay === d.day;
-      const head = wide ? cols([(listAll ? "" : open ? "▾ " : "▸ ") + fmtDate(d.day), nf.format(d.orders.length), kgText(d.kg), money(d.goods), dayProfitTag(d.orders)])
-        : t("rdo.dayRow", { date: fmtDate(d.day), n: d.orders.length, kg: kgText(d.kg), amount: money(d.goods) }) + (isOwner() ? dayProfitTag(d.orders) : "");
+      // Đơn khách trả lại hết: có trong danh sách, không tính vào số đơn của ngày (27/12/2026).
+      const back = d.orders.filter(x => x.returnedAll).length, n = d.orders.length - back;
+      const backTag = back ? ` <span class="small muted rdo-back" data-rdo-dayback>${t("rdo.dayReturnedAll", { n: back })}</span>` : "";
+      const head = wide ? cols([(listAll ? "" : open ? "▾ " : "▸ ") + fmtDate(d.day) + backTag, nf.format(n), kgText(d.kg), money(d.goods), dayProfitTag(d.orders)])
+        : t("rdo.dayRow", { date: fmtDate(d.day), n, kg: kgText(d.kg), amount: money(d.goods) }) + backTag + (isOwner() ? dayProfitTag(d.orders) : "");
       const list = open ? `<ul class="rdo-list">${d.orders.map(x => {
         const c = findCustomer(x.customerId), items = x.rows.filter(l => l.qty).map(l => `${productOf(l.sku).name} ${nf.format(l.qty)} ${unitText(l.unit)}`).join(", ");
         return `<li class="rdo-order" data-rorder="${esc(x.order.id)}" tabindex="0"><div class="rdo-top"><span><b>#${esc(x.order.no)}</b> · ${esc(c ? c.name : t("common.na"))}${c ? ` <span class="small muted" data-rdo-code>${esc(c.code)}</span>` : ""}</span>
           <b class="money" data-rdo-goods>${money(x.goods)}</b></div>${isOwner() && x.kind === "delivered" ? `<div>${profitTag(x.profit)}</div>` : ""}
           <div class="small muted">${esc(items)} · <span data-rdo-kg>${kgText(x.kg)}</span>
-          ${x.kind !== "delivered" ? ` <span class="badge ${x.kind === "cancelled" ? "overdue" : "warn"}" data-rdo-kind="${x.kind}">${t("rdo.kind." + x.kind)}</span>` : ""}${x.kind === "cancelled" && x.order.cancelKind ? ` <span class="small">${t("ckind." + x.order.cancelKind)}</span>` : ""}${x.order.undone && x.kind === "pending" ? ` <span class="badge adj" data-rdo-undone>${t("rdo.undone")}</span>` : ""}${x.adjusted ? ` <span class="badge adj" data-rdo-adjusted>${t("rdo.adjusted")}</span>` : ""}${x.pending ? ` <span class="badge warn" data-rdo-pending>${t("rdo.pending")}</span>` : ""}${(x.order.returned || []).some(g => !g.voidedAt) ? ` <span class="badge adj" data-rdo-returned>${t("rdo.returned")}</span>` : ""}</div>${x.kind === "cancelled" ? cancelInfoHtml(c, x.order) : ""}</li>`;
+          ${x.kind !== "delivered" ? ` <span class="badge ${x.kind === "cancelled" ? "overdue" : "warn"}" data-rdo-kind="${x.kind}">${t("rdo.kind." + x.kind)}</span>` : ""}${x.kind === "cancelled" && x.order.cancelKind ? ` <span class="small">${t("ckind." + x.order.cancelKind)}</span>` : ""}${x.order.undone && x.kind === "pending" ? ` <span class="badge adj" data-rdo-undone>${t("rdo.undone")}</span>` : ""}${x.returnedAll ? ` <span class="badge adj" data-rdo-returnedall>${t("rdo.returnedAll")}</span>` : ""}${x.adjusted ? ` <span class="badge adj" data-rdo-adjusted>${t("rdo.adjusted")}</span>` : ""}${x.pending ? ` <span class="badge warn" data-rdo-pending>${t("rdo.pending")}</span>` : ""}${(x.order.returned || []).some(g => !g.voidedAt) ? ` <span class="badge adj" data-rdo-returned>${t("rdo.returned")}</span>` : ""}</div>${x.kind === "cancelled" ? cancelInfoHtml(c, x.order) : ""}</li>`;
       }).join("")}</ul>` : "";
       return `<div class="rdo-day" data-rdo-day="${d.day}">${listAll ? `<div class="rdo-head">${head}</div>`
         : `<button type="button" class="rdo-head link" data-rday="${d.day}" aria-expanded="${open}">${wide ? "" : (open ? "▾" : "▸") + " "}${head}</button>`}${list}</div>`;
@@ -6578,7 +6583,7 @@
         <p class="small warn-text" id="rep-scope" data-rep-scope${repScopeText() ? "" : " hidden"}>${repScopeText()}</p>
         <div id="rep-orders-list">${repOrdersHtml(ol)}</div></div>`;
     const crBlock = canSeeCR() ? cancelReturnHtml(from, to) : "";
-    const pprofitBlock = isOwner() ? periodProfitHtml(from, to) : "";
+    const pprofitBlock = isOwner() ? periodProfitHtml(from, to, r.returnedAll) : "";
     const monthBlock = canSeeCost() ? monthlyProfitHtml(from, to) : "", costBlock = canSeeCost() ? costAdjHtml(from, to) + (isOwner() ? "" : costNowHtml()) : "";
     // Máy tính: đơn hàng bên trái; xếp hạng, sản phẩm, lãi bên phải (màn rất rộng: lãi theo tháng thành cột thứ ba). Điện thoại: một cột, lãi lên đầu
     // (25/12/2026): ngay dưới thẻ số kg và tiền hàng là lãi các đơn của kỳ, lãi theo tháng, rồi mới tới xếp hạng, sản phẩm, đơn hàng, giá vốn. Vai không xem lãi: như cũ.
@@ -6587,12 +6592,12 @@
     const lay = (top, sales) => isWide()
       ? `${top}<div class="rp-cols"><div>${ordersBlock}${crBlock}</div><div class="rp-side"><div>${sales}${pprofitBlock}</div><div>${monthBlock}${costBlock}</div></div></div>`
       : `${top}${pprofitBlock}${longTail ? "" : monthBlock}${sales}${ordersBlock}${crBlock}${longTail ? monthBlock : ""}${costBlock}`;
-    if (!r.orders) { $("report-body").innerHTML = lay(`${statsHtml(kgFmt(0), 0, 0, 0)}<p class="muted">${t("report.empty")}</p>`, ""); bindReportBody(); return; }
+    if (!r.orders && !r.returnedAll) { $("report-body").innerHTML = lay(`${statsHtml(kgFmt(0), 0, 0, 0)}<p class="muted">${t("report.empty")}</p>`, ""); bindReportBody(); return; }
     const max = r.byCustomer.length ? r.byCustomer[0].kg || 1 : 1;
     const share = v => r.kg ? Math.round(v / r.kg * 1000) / 10 : 0;
     const qtyText = p => p.kg || !p.pieces ? kgFmt(p.kg) : nf.format(p.pieces) + " " + unitText("piece");
     rep.last = r;
-    $("report-body").innerHTML = lay(statsHtml(kgFmt(r.kg), r.orders, r.customers, r.goods), `
+    $("report-body").innerHTML = lay(statsHtml(kgFmt(r.kg), r.orders, r.customers, r.goods, r.returnedAll), `
       <div class="block"><div class="block-title">${t("report.byCustomer")}</div>
         <ol class="rank">${r.byCustomer.map((x, i) => { const c = findCustomer(x.id);
           return `<li data-rep-cust="${esc(x.id)}"><div class="rank-top"><span><span class="n">${i + 1}.</span>${esc(c ? c.name : t("common.na"))}</span><b>${kgFmt(x.kg)}</b></div>

@@ -216,6 +216,34 @@ them(10, "Màn Kho rộng tối đa 860 px", async (w, h) => {
   return pg;
 });
 
+// ---------- 11. Đơn khách trả lại hết hàng: không tính vào số đơn, vẫn tìm và mở được ----------
+them(11, "Đơn trả lại hết hàng", async (w, h) => {
+  let het, phan, ngay; const pg = await mo(w, h, { truoc: T => {
+    // Ngày riêng, chỉ có hai đơn: một đơn trả hết (HH86 chịu cước), một đơn trả một phần.
+    ngay = M.ad(M.today, -1); T.orders.forEach(o => { if (o.delivery_on === ngay) o.delivery_on = M.ad(M.today, -2); });
+    [het, phan] = T.orders.filter(o => o.status === "delivered").slice(0, 2); [het, phan].forEach(o => { o.delivery_on = ngay; });
+    Object.assign(het, { shipping_payer: "hh86", shipping_cost: 40000 }); T.order_adjustments = [];
+    const tra = (o, l, q) => T.order_adjustments.push({ id: "dc" + T.order_adjustments.length, order_line_id: l.id, kind: "return", sku: l.sku, unit_price: l.unit_price, qty_change: -q, goods_change: -q * l.unit_price, surcharge_change: 0,
+      status: "approved", created_at: ngay + "T06:00:00Z", decided_at: ngay + "T06:00:00Z", created_by: M.U, decided_by: M.U, note: null });
+    T.order_lines.filter(l => l.order_id === het.id).forEach(l => tra(het, l, l.qty_ordered)); tra(phan, T.order_lines.find(l => l.order_id === phan.id), 1);
+  } });
+  const chon = async (k, d) => { await pg.click('.tab[data-screen="report"]'); await pg.click(`[data-period="${k}"]`); if (d) for (let i = 0; i < d; i++) await pg.click("#report-prev"); };
+  await chon("day", 1); const the = await chu(pg, "#report-body .stat"), ds = await chu(pg, "#rep-orders-list");
+  ok(`${w}: thẻ đầu chỉ đếm 1 đơn đã giao, ghi rõ 1 đơn trả lại hết`, /(^|\D)1 đơn đã giao/.test(the) && /Không tính 1 đơn khách trả lại hết hàng/.test(the), the);
+  const dau = await chu(pg, "#rep-orders-list .rdo-head"); ok(`${w}: dòng ngày cũng 1 đơn, ghi rõ 1 đơn trả hết`, (w > 1000 ? await pg.$eval("#rep-orders-list button.rdo-head .rdo-cols, #rep-orders-list .rdo-head .rdo-cols", e => e.children[1].textContent) === "1" : /· 1 đơn ·/.test(dau)) && /1 đơn trả hết/.test(dau), dau);
+  ok(`${w}: danh sách vẫn có cả hai đơn, đơn trả hết có nhãn`, ds.includes("#" + het.order_no) && ds.includes("#" + phan.order_no) && await pg.locator("[data-rdo-returnedall]").count() === 1, ds);
+  ok(`${w}: cước của đơn trả hết vẫn tính`, /40\.000/.test(await chu(pg, "#report-body")));
+  ok(`${w}: khối lãi ghi rõ gồm cả đơn trả hết`, /Gồm cả 1 đơn khách trả lại hết/.test(await chu(pg, "#report-pprofit")), await chu(pg, "#report-pprofit"));
+  ok(`${w}: không tràn ngang`, await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll("#rep-orders-list .rdo-cols > span")].every(e => e.scrollWidth <= e.clientWidth + 1)));
+  if (ANH) await pg.locator("#rep-orders").screenshot({ path: `${ANH}/m11_ds_${w}.png` }), await pg.screenshot({ path: `${ANH}/m11_${w}.png` });
+  await pg.click(`[data-rorder="${het.id}"]`); await pg.waitForSelector("#slip:not([hidden])"); ok(`${w}: bấm đơn trả hết vẫn mở phiếu`, true); await pg.click("#slip [data-close-slip]");
+  await chon("month"); await pg.fill("#rep-dfilter", "#" + het.order_no); await nghi(200); ok(`${w}: tìm theo số đơn vẫn ra`, await pg.locator(`[data-rorder="${het.id}"]`).count() === 1);
+  // Ngày chỉ có đơn trả hết: không được báo "chưa có đơn nào được giao".
+  pg.T.orders.find(o => o.id === phan.id).delivery_on = M.ad(M.today, -2); await pg.reload(); await pg.waitForSelector('.tab[data-screen="report"]'); await chon("day", 1);
+  const mot = await chu(pg, "#report-body"); ok(`${w}: ngày chỉ có đơn trả hết: 0 đơn, vẫn thấy đơn và cước, không báo trống`, /(^|\D)0 đơn đã giao/.test(mot) && mot.includes("#" + het.order_no) && /40\.000/.test(mot) && !/chưa có đơn nào/.test(mot), mot.slice(0, 400));
+  return pg;
+});
+
 (async () => {
   const may = M.taoMay(); await new Promise(r => may.listen(PORT, r)); browser = await chromium.launch();
   for (const x of muc.filter(y => !MUC.length || MUC.includes(y.so))) for (const [w, h] of CO) {

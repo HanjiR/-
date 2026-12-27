@@ -1693,7 +1693,7 @@ Việc cần làm:
 **Việc để làm sau:**
 - (ghi 27/12/2026, Antigravity soát `f484b34`; **chưa làm**) **Nút Giao thẳng ở màn Hôm nay.** Nay chỉ có trong hồ sơ khách, cạnh nút Đã giao.
 - (ghi 27/12/2026, Antigravity soát `f484b34`; **chưa làm**) **Lối tắt từ màn Kho sang màn Nhà cung cấp.** Nay chỉ có nút trong tấm Chuyển vay thành mua, và chỉ hiện khi chưa có nhà cung cấp nào.
-- (ghi 27/12/2026; **chờ chủ trả lời**, chưa sửa) **Hộp cộng vào kg.** Khách đặt hàng cân, giao nhầm rồi ghi sang hàng bán theo hộp thì app tính 3 hộp là 3 kg ở Báo cáo, danh sách đơn, hồ sơ khách. Công nợ, tiền hàng, tổng lãi không sai. Chi tiết ở `docs/may-chu-tinh-tong.md` mục 4, nhánh `claude/elegant-mayer-93h7gm`.
+- (ghi 27/12/2026; **chủ để lại, chưa sửa**, làm cùng lúc với món hộp quà biếu) **Hộp cộng vào kg.** Khách đặt hàng cân, giao nhầm rồi ghi sang hàng bán theo hộp thì app tính 3 hộp là 3 kg ở Báo cáo, danh sách đơn, hồ sơ khách. Công nợ, tiền hàng, tổng lãi không sai. Chi tiết ở `docs/may-chu-tinh-tong.md` mục 4, nhánh `claude/elegant-mayer-93h7gm`.
 - (ghi 27/12/2026, chủ bảo để sau; **chưa làm**) **Máy chủ so thêm nơi lấy hàng khi ghi điều chỉnh.** Máy khác đổi nơi lấy hàng của một dòng (kho sang xưởng hoặc ngược lại), kg và tiền giữ nguyên, đúng khoảnh khắc giữa lần kiểm cuối của app và lệnh ghi thì máy chủ chưa thấy, vì số gốc chỉ có kg và tiền. Nợ xưởng hoặc tồn có thể lệch. Làm thì đụng bảng và hàm máy chủ, phải xin duyệt.
 - (ghi 26/12/2026, chủ yêu cầu chỉ kiểm; **chưa sửa**) **Lưu bị từ chối vì đơn đã đổi (`hh86Changed` trong `submitOform`) còn dính cả lỗi 1 và lỗi 4 của nút Tải lại.** Tấm mở lại chọn sẵn dòng đầu (hết dòng thì "Thêm sản phẩm quên ghi"), nút Lưu mở; đơn đã hủy hoặc đưa về chưa giao vẫn mở lại tấm. Nhẹ hơn nút Tải lại: có báo "đơn đã được người khác sửa", số và lý do đã làm mới nên bấm Lưu ngay thì app không gửi; đơn không còn Đã giao thì máy chủ từ chối. Máy chủ kiểm số gốc trước, kiểm Đã giao sau, nên lỗi 4 ở đây chỉ gặp khi đơn vừa đổi số vừa hủy. Dò bằng máy chủ giả ép trả mã `HH86_DU_LIEU_DA_DOI`. Gần đó: máy chủ trả `HH86_ADJUST_ONLY_DELIVERED` thì tấm báo rõ nhưng vẫn để mở nút Lưu.
 - (ghi 26/12/2026, thấy khi sửa mục 1 của phiên soát `5b167f7`; **chưa sửa**) **Dòng gộp có phần khách chịu hàng hỏng ở dòng đơn đầu thì có lúc không sửa tăng được.** Ca giả: A 2 kg × 100.000, khách trả hết, hàng hỏng khách chịu; ghi thêm vào A 1 kg × 110.000; B 5 kg đổi giá về 100.000 nên hiện dòng 7 × 100.000. Sửa 7 thành 8: app báo "Mỗi dòng đơn chỉ có một giá", không gửi gì. Sửa giảm vẫn được. Không ghi sai số, chỉ bị chặn. Hướng sửa: ghi phần thêm vào dòng đơn còn phần sửa được.
@@ -2953,7 +2953,7 @@ Nhánh `claude/sua-3-loi-may-chu`, tách từ `ebf0bc0`. Chỉ sửa máy chủ,
 
 ### 27/12/2026, Sửa 10 lỗi Antigravity báo trên `f484b34` (chủ cho phép trong ứng dụng; nhánh `claude/sua-loi-anti-2712`, điểm quay lại `3d9e149`; **chỉ app, số giả, chưa triển khai**)
 
-Không đụng migration, máy chủ, `logic.js`. Từng lỗi được làm lại trên `3d9e149` trước khi sửa, bằng bài thử mới `scripts/thu_trinh_duyet_sua_loi_2712.cjs` (máy tính 1440, điện thoại 390; chạy riêng một mục bằng `MUC=`).
+Mục 1 đến 10 không đụng migration, máy chủ, `logic.js`; mục 11 có sửa cách đếm trong `logic.js`. Từng lỗi được làm lại trên `3d9e149` trước khi sửa, bằng bài thử mới `scripts/thu_trinh_duyet_sua_loi_2712.cjs` (máy tính 1440, điện thoại 390; chạy riêng một mục bằng `MUC=`).
 
 | Mục | Làm lại trên mã cũ | Nay |
 |---|---|---|
@@ -2973,3 +2973,13 @@ Không đụng migration, máy chủ, `logic.js`. Từng lỗi được làm l�
 - **Giới hạn:** app tải lại trang thì quên mã, khi đó phải xem hồ sơ trước khi ghi lại, như trước. Trong 30 phút sau một lần chưa rõ, ghi một việc khác nội dung cho đúng khách đó sẽ gặp câu báo "lần trước đã ghi" một lần.
 - **Một phép thử cũ đổi theo mục 2** (`thu_trinh_duyet_kho.cjs`, "Người khác vừa bấm Đã giao"): trước chờ câu lỗi trong tấm, nay chờ tấm đóng và lời báo ở hồ sơ.
 - **Kết quả thử:** bài mới 330 đạt, 0 trượt. Mọi bộ trình duyệt và logic có sẵn đều đạt ở 390 và 1440, gồm ba bộ chạy hàm SQL thật trên PostgreSQL tạm: Kho 259, Nhà cung cấp 509, Hai máy 476. Chưa thử trên máy thật.
+
+**Mục 11, đơn khách đã trả lại hết hàng (27/12/2026, chủ chọn "Bỏ ra").** Đơn đã giao mà không còn món nào thì không tính vào "số đơn" ở Báo cáo: thẻ đầu màn, từng ngày trong Danh sách đơn. Trước đây app vẫn đếm.
+
+- **Không đổi:** kg, tiền hàng, cước, lãi lỗ, số khách. Đơn vẫn nằm trong danh sách, có nhãn "đã trả hết, không tính vào số đơn", vẫn tìm và mở phiếu được. Thẻ đầu ghi thêm "Không tính … đơn khách trả lại hết hàng" để số đơn và danh sách không lệch nhau khó hiểu.
+- **Vẫn đếm:** trả một phần (dù còn rất ít), lần trả còn chờ duyệt, giao nhầm đã ghi sang hàng khác, đơn chỉ có hàng theo hộp, hàng hỏng khách chịu tiền.
+- **Khối "Lãi lỗ các đơn giao trong kỳ" giữ cách đếm cũ**, vì cước và chi phí của đơn trả hết vẫn nằm trong số lãi; khối có dòng ghi rõ điều đó.
+- **Chưa đổi, cần biết:** "Số đơn đã mua" ở hồ sơ khách (`orderCount`) vẫn đếm đơn trả hết. Số này còn dùng để tính chu kỳ mua lại, nên đổi thì phải tính cả ngày mua gần nhất. Để riêng, chờ chủ.
+- **Màn Chốt tháng cũng chưa đổi:** số đơn ở đó do máy chủ tính (`private.month_figures`), vẫn đếm đơn trả hết, nên có thể nhiều hơn số đơn ở Báo cáo. Đổi thì phải sửa máy chủ và các tháng đã chốt giữ số cũ. Chờ chủ.
+- **Máy chủ:** `hh86_bao_cao` ở nhánh `claude/elegant-mayer-93h7gm` sửa cùng quy tắc, chưa áp lên đâu.
+- **Bài thử:** `scripts/kiem_don_tra_het.mjs` (18 phép; trên mã cũ trượt 6) và mục 11 của `scripts/thu_trinh_duyet_sua_loi_2712.cjs`.
