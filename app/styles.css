@@ -691,8 +691,8 @@ body { padding-top: var(--late-h, 0px); }
   button.rdo-head:hover { background: #f3f8fd; }
   .rdo-order { padding: 7px 0 7px 12px; }
 
-  /* 4. Các màn phụ (Đối chiếu, Chi phí tháng, Lịch sử thao tác, Nợ đầu kỳ, Cài đặt): giữ nội dung và thứ tự, rộng vừa đọc */
-  #screen-recon, #screen-monthly, #screen-history, #screen-opening, #screen-ncc, #screen-settings { max-width: 860px; }
+  /* 4. Các màn phụ (Đối chiếu, Chi phí tháng, Lịch sử thao tác, Nợ đầu kỳ, Cài đặt; Kho từ 27/12/2026): giữ nội dung và thứ tự, rộng vừa đọc */
+  #screen-recon, #screen-monthly, #screen-history, #screen-opening, #screen-ncc, #screen-kho, #screen-settings { max-width: 860px; }
   .has-sheet #screen-recon { max-width: min(860px, calc(100vw - var(--side) - var(--panel) - 40px)); }
 }
 /* Mở hồ sơ bên cạnh: bảng khách thu lại còn các cột cần nhất; màn rất rộng thì đủ chỗ cho cả bảng */
