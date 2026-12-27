@@ -3122,3 +3122,9 @@ Ba lỗi đã hết từ đợt trước trên nhánh này: nút Chuyển loại
 
 - **Mục e, còn thiếu:** dòng "Mua hàng không qua kho" ghi tay không có tên hàng, số kg, vì máy chủ không lưu; muốn có phải thêm cột. Dòng này vẫn hiện lý do đã gõ.
 - **Tệp dán bản chính** `supabase/dan-tay/cua_tat_ca_ban_chinh.sql` (`cac1fdb`): gộp hai tệp riêng, bảng kết quả ghi "Thêm 2", từng bước ở `cua_tat_ca.md`. Ra đúng như dán lần lượt hai tệp; dán nhầm thêm tệp riêng thì tự dừng.
+- **Kết quả đủ bộ** (28/12/2026, mã app `e8d864b`; `a1d2222` chỉ sửa bài thử):
+  - Máy chủ, PostgreSQL 16: 41 tệp thử SQL (2.916 mục), 20 bộ chạy trên cơ sở dữ liệu tạm, 20 bộ kiểm logic: đạt hết, 0 trượt.
+  - Trình duyệt: Kho 259, NCC 513, Hai máy 672 (44 mục), Đơn đang nhập 1.134, Phản hồi về muộn 873 và 51 bộ khác đạt hết. Ô Đơn giá trên WebKit thật 7/7.
+  - Ngẫu nhiên có kho: 1.000 chuỗi, 13.437 bước, 0 vỡ quy tắc, 0 lỗi lạ. Hai trong 10 lượt không gặp ca chuyển kg ngược lại giữa hai xưởng; cả 10 lượt gặp 20 lần.
+  - **Phải nói rõ:** lần đầu Hai máy đạt 670/672 và bộ Phản hồi về muộn không khởi động được, đều do bài thử: đặt giờ nhầm dòng, đọc màn trước khi tải lại xong (làm chậm máy thì tái hiện được), trùng cổng. Sửa bài thử rồi chạy lại đủ hai bộ đó. Lần chạy chuỗi đầu dồn 250 chuỗi vào một cơ sở dữ liệu nên quá 2 giờ, bị ngắt; chạy lại từ đầu theo 10 lượt nhỏ.
+  - **Chưa chạy:** PostgreSQL 17 và 3 bộ qua PostgREST (máy thử không có), iPhone thật.
