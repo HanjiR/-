@@ -253,7 +253,10 @@ input[aria-invalid="true"] { border-color: var(--red) !important; box-shadow: 0 
 .tabbar { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 :root { --tab-h: 50px; }
 .tab { font-size: 14px; padding: 18px 2px 0; height: var(--tab-h); line-height: 20px; white-space: nowrap; }
-.period-nav { display: flex; justify-content: space-between; align-items: center; margin: 6px 0 10px; }
+.period-nav { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 6px 0 10px; }
+/* "‹ Kỳ trước", "Kỳ sau ›" luôn một dòng; hẹp quá thì tên kỳ ở giữa xuống dòng (27/12/2026) */
+.period-nav > .link { flex: none; white-space: nowrap; }
+.period-nav > b { min-width: 0; text-align: center; }
 /* Báo cáo, "Chọn ngày" (22/12/2026): hai ô lịch cạnh nhau; đủ 6 nút kỳ, không phải vuốt ngang */
 #report-periods { flex-wrap: wrap; overflow-x: visible; }
 .rep-range:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; }
