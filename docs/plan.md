@@ -1691,6 +1691,8 @@ Việc cần làm:
       - **Mục 1 (một lần gửi có cả bớt và thêm cùng dòng, cùng đơn giá):** hai yêu cầu Sửa ghi sai gửi trong cùng một giao dịch được coi là một lần gửi; duyệt chung một lệnh thì kết quả tùy thứ tự Postgres chọn (ví dụ Codex: 2 kg × 100.000, đã giảm 40.000, bớt 1 kg và thêm 1 kg: 180.000 hoặc 173.333). Máy chủ nay từ chối lệnh duyệt như vậy: `HH86_ADJUST_GROUP_ORDER` (có câu báo tiếng Việt). Chọn cách này vì gọn nhất: app không bao giờ gửi như vậy (Sửa ghi sai cùng giá chỉ tạo một bản ghi; đổi giá thì bớt ở giá cũ, thêm ở giá mới), nên app không bị chặn nhầm. Bài thử VD7a (mã cũ duyệt, ra 180.000) và VD7b (đổi giá cả dòng như app: vẫn duyệt được, nợ 180.000).
       - **Mục 2 (từ chối không khóa dòng đơn):** chỉ khi trạng thái mới là "đã duyệt" mới khóa dòng đơn và cấp giờ lớn hơn giờ duyệt đã lưu; từ chối dùng giờ thông thường, không chờ khóa. Bài thử đồng thời TC.01–02: chủ duyệt yêu cầu trả A và còn giữ giao dịch, kế toán từ chối yêu cầu trả B cùng đơn (chờ khóa tối đa 1 giây): mã cũ lỗi hết giờ chờ, nay chạy ngay.
 **Việc để làm sau:**
+
+- (ghi 27/12/2026, Codex C02; **chủ bảo chưa sửa, chỉ ghi**) **App cũ và app mới cùng lúc duyệt một điều chỉnh có thể khóa chết:** app cũ sửa thẳng bảng nên khóa dòng điều chỉnh trước, dòng đơn sau; app mới gọi `hh86_ghi_duyet_dieu_chinh` nên khóa ngược lại. Cơ sở dữ liệu hủy một bên, bên đó không ghi gì, bấm lại là được. Hết khi mọi máy đã dùng app mới.
 - (ghi 27/12/2026, Antigravity soát `f484b34`; **chưa làm**) **Nút Giao thẳng ở màn Hôm nay.** Nay chỉ có trong hồ sơ khách, cạnh nút Đã giao.
 - (ghi 27/12/2026, Antigravity soát `f484b34`; **chưa làm**) **Lối tắt từ màn Kho sang màn Nhà cung cấp.** Nay chỉ có nút trong tấm Chuyển vay thành mua, và chỉ hiện khi chưa có nhà cung cấp nào.
 - (ghi 27/12/2026; **chủ để lại, chưa sửa**, làm cùng lúc với món hộp quà biếu) **Hộp cộng vào kg.** Khách đặt hàng cân, giao nhầm rồi ghi sang hàng bán theo hộp thì app tính 3 hộp là 3 kg ở Báo cáo, danh sách đơn, hồ sơ khách. Công nợ, tiền hàng, tổng lãi không sai. Chi tiết ở `docs/may-chu-tinh-tong.md` mục 4, nhánh `claude/elegant-mayer-93h7gm`.
@@ -3040,3 +3042,13 @@ Ba lỗi đã hết từ đợt trước trên nhánh này: nút Chuyển loại
   - Mục TRA (gặp 3 lần): app vẫn hiện lời báo đúng, chậm thêm chưa tới nửa giây, bài thử đọc quá sớm. Đã cho bài thử chờ lời báo.
   - Mục Thường, đổi ngày giao (gặp 1 lần ở 1440): tấm đứng ở "Đang lưu…" hơn 8 giây. **Chưa rõ nguyên nhân.** Chạy lặp hơn 15 lần sau đó, cả trên app cũ, không gặp lại. Đợt này không đụng tới đường ghi đó.
 - **Kết quả thử:** bài của hai đợt 532 đạt, 0 trượt. Các bộ trình duyệt và logic có sẵn đạt ở 390 và 1440, sau khi đổi S1, T1 (hai bài này chạy lại riêng, 38 đạt). Trên hàm SQL thật: Kho 259, Nhà cung cấp 509, Hai máy 238 ở 390 và 238 ở 1440. Chưa thử trên máy thật.
+
+### 27/12/2026, Gộp đợt cuối trước bản thử, cước ghi trùng, ảnh phiếu (chủ cho phép trong ứng dụng; nhánh `claude/eloquent-hamilton-aedpf3`, điểm quay lại `b60415a`; **chưa triển khai**)
+
+- **Gộp:** `claude/sua-loi-4-may-chu` (`4b209cd`) và `claude/sua-loi-anti-2712` (`e82f5b5`). Số các file migration giữ nguyên.
+- **Duyệt ở Hôm nay giữ cả hai bên:** nút khóa tới khi tải lại xong (tải hỏng cũng mở), và lời báo khi đơn đã đổi. Bài thử DUYET3 trượt nếu bỏ một trong hai.
+- **Cước gửi/hoàn ghi trùng (chủ DUYỆT):** migration `20261228470000_cuoc_nghi_trung.sql`, thêm cột `return_shippings.dup_ok`. Cùng đơn, cùng trường hợp, cùng số tiền với một dòng còn hiệu lực trong 30 phút thì máy chủ báo nghi trùng, app hỏi "Vẫn ghi?". Dòng cũ gồm cả cước ghi kèm trả hàng, đưa về. "Khách tự trả nhà xe" không hỏi. Đường ghi kèm và app cũ ghi như trước. Máy khác đang trả hàng kèm cước chưa chốt thì chờ rồi mới so.
+- **Ảnh phiếu (chủ DUYỆT):** khách trả một phần, số tiền từ hàng triệu và phông chữ rộng thì dòng "Tình trạng" đè chữ. Nay không đủ chỗ thì xuống dòng.
+- **Bài thử theo Codex:** C01 (Sửa ghi sai đang gõ, máy khác trả hàng hoặc đổi nguồn xưởng sang kho; lỗi trang đã sửa ở `cd6eceb`), C03 (gửi lại mã trả hàng đã bị từ chối, mã đưa về, sau khi giao lại; đã trả hàng thì không đưa về). Cả hai đạt, không phải sửa mã. C02 ghi ở "Việc để làm sau".
+- **Mục F05 từng trượt ở 1440:** do bài thử đọc màn khi app còn "Đang lưu…" trên máy chậm, không phải lỗi app. Đã cho bài thử chờ lưu xong (`b60415a`).
+- **Lỗi do đợt trước gây ra, đã sửa ở `cd6eceb`:** tấm Sửa ghi sai trắng khi nơi lấy hàng đổi từ máy khác.
