@@ -3045,7 +3045,7 @@ Ba lỗi đã hết từ đợt trước trên nhánh này: nút Chuyển loại
   - Mục Thường, đổi ngày giao (gặp 1 lần ở 1440): tấm đứng ở "Đang lưu…" hơn 8 giây. **Chưa rõ nguyên nhân.** Chạy lặp hơn 15 lần sau đó, cả trên app cũ, không gặp lại. Đợt này không đụng tới đường ghi đó.
 - **Kết quả thử:** bài của hai đợt 532 đạt, 0 trượt. Các bộ trình duyệt và logic có sẵn đạt ở 390 và 1440, sau khi đổi S1, T1 (hai bài này chạy lại riêng, 38 đạt). Trên hàm SQL thật: Kho 259, Nhà cung cấp 509, Hai máy 238 ở 390 và 238 ở 1440. Chưa thử trên máy thật.
 
-### 27/12/2026, Gộp đợt cuối trước bản thử, cước ghi trùng, ảnh phiếu (chủ cho phép trong ứng dụng; nhánh `claude/eloquent-hamilton-aedpf3`, điểm quay lại `b60415a`; **đã lên bản thử, chưa lên bản chính**)
+### 27/12/2026, Gộp đợt cuối trước bản thử, cước ghi trùng, ảnh phiếu (chủ cho phép trong ứng dụng; nhánh `claude/eloquent-hamilton-aedpf3`, điểm quay lại `b60415a`; **đã lên bản thử và bản chính**)
 
 - **Gộp:** `claude/sua-loi-4-may-chu` (`4b209cd`) và `claude/sua-loi-anti-2712` (`e82f5b5`). Số các file migration giữ nguyên.
 - **Duyệt ở Hôm nay giữ cả hai bên:** nút khóa tới khi tải lại xong (tải hỏng cũng mở), và lời báo khi đơn đã đổi. Bài thử DUYET3 trượt nếu bỏ một trong hai.
@@ -3064,7 +3064,7 @@ Ba lỗi đã hết từ đợt trước trên nhánh này: nút Chuyển loại
   - App: lúc 16:54 giờ Việt Nam, Worker `hh86-app`, dựng từ `bf227cf` (mã như `f99b5e3`): **Version `afc8a806`** (`afc8a806-311d-4186-8dc7-bc5a7c1c83f9`), mã phiên bản `9b18efa6e8feabe1`, **20/20 tệp khớp**, `env: thu`, dải vàng, màn đăng nhập mở được ở 390 và 1440, không lỗi trang. Chưa đăng nhập, không ghi gì. **Bản trước để quay lại:** `b4db98a5`.
   - Bản chính vẫn Version `d79b337e`, không đụng.
 
-### Sửa hai lỗi màn Nhập đơn (chủ cho phép trong ứng dụng 27/12/2026; nhánh `claude/eloquent-hamilton-aedpf3`, từ `8a10547`; chỉ app, **đã lên bản thử, chưa lên bản chính**)
+### Sửa hai lỗi màn Nhập đơn (chủ cho phép trong ứng dụng 27/12/2026; nhánh `claude/eloquent-hamilton-aedpf3`, từ `8a10547`; chỉ app, **đã lên bản thử và bản chính**)
 
 - **Lỗi 1, SAI TIỀN, có cả ở bản chính (`9cd7d82`):** trên iPhone gõ Đơn giá, Giá vốn thì ô hiện số mới nhưng Thành tiền, Tổng, lãi và đơn gửi đi vẫn là số cũ.
   - Nguyên nhân: app chấm lại số trong lúc gõ; WebKit khi đó không báo sự kiện `change` lúc rời ô, mà hai ô này chỉ đọc ở `change`. Đã tái hiện bằng WebKit thật: chỉ có `input`, `focusout`.
@@ -3074,3 +3074,7 @@ Ba lỗi đã hết từ đợt trước trên nhánh này: nút Chuyển loại
   - Bài thử: `scripts/thu_trinh_duyet_iphone_o_tien.cjs` (chặn `change` như iPhone), `scripts/thu_webkit_o_gia.cjs` (WebKit thật của Ubuntu); `HH86_IPHONE=1` bật cảnh đó cho mọi bộ dùng `mock_bo_cuc.cjs`.
 - **Lỗi 2, chặn Lưu đơn:** đơn mới, ô "Chi phí phát sinh" gõ 0 (khách không lấy xốp) thì báo lỗi. **Quy tắc mới:** ở đơn mới, 0 nghĩa là không có chi phí: không ghi dòng nào, Lưu đơn đi tiếp; bấm "Thêm chi phí" với 0 thì xóa ô (cả ghi chú), không báo lỗi. Số âm, chữ sai vẫn chặn. Chi phí của đơn đã lưu giữ quy tắc cũ (khác 0).
 - **ĐÃ LÊN BẢN THỬ (chủ DUYỆT 27/12/2026):** lúc 20:44 giờ Việt Nam, Worker `hh86-app`, dựng từ `5409107`: **Version `c69cd468`** (`c69cd468-154c-4c2d-afa5-7a2de288fc77`), mã phiên bản `d4b84a4fd29de1a9`, **20/20 tệp khớp** (lượt so đầu ngay sau khi lên lệch `sw.js`, ba lượt sau khớp đủ), `env: thu`, dải vàng, màn đăng nhập mở được. Không migration, không đổi dữ liệu. **Bản trước để quay lại:** `afc8a806`. Bản chính vẫn Version `d79b337e`, còn lỗi 1. Chưa thử trên iPhone thật.
+- **ĐÃ LÊN BẢN CHÍNH (chủ DUYỆT bằng thẻ 27/12/2026):**
+  - Máy chủ: chủ tự dán `len_ban_chinh.sql` (nhánh `claude/tep-ban-chinh`, `e64e405`). Theo ảnh lúc 21:48 do phiên điều phối đọc: "ĐÃ LÊN ĐỦ", "Thêm 29", mọi tổng Bằng nhau, Tự kiểm Đạt, kho và nợ nhà cung cấp Đạt / Đạt. Sao lưu ngay trước đó lúc 21:38.
+  - App: lúc 21:49 giờ Việt Nam, Worker `hh86-chinh-thuc`, dựng từ `ba5f723` (mã app như `5409107`): **Version `21a38cbf`** (`21a38cbf-8c54-4af8-9828-7dbbd50c790d`), mã phiên bản `d4b84a4fd29de1a9`, giống bản thử, **20/20 tệp khớp**, `env: chinh`, dải xanh, màn đăng nhập mở được. Không đăng nhập, không ghi gì. **Bản trước để quay lại:** `d79b337e-6725-4a0a-93da-96b54681649b` (còn lỗi giá trên iPhone).
+  - `hh86-app` không đụng, vẫn `c69cd468`.
