@@ -108,6 +108,8 @@ async function mo(browser, cong, w, h, tuy = {}) {
   });
   await pg.addInitScript(([U, han]) => { const n = Math.floor(Date.now() / 1000);
     localStorage.setItem("sb-mock-auth-token", JSON.stringify({ access_token: "x.eyJzdWIiOiIxIn0.x", token_type: "bearer", expires_in: han, expires_at: n + han, refresh_token: "r", user: { id: U } })); }, [U, tuy.han || 3600]);   // han: phiên sống bao lâu (giây)
+  // Giả iPhone (27/12/2026): WebKit không báo "change" cho ô mà app tự viết lại chữ trong lúc gõ, tức mọi ô tiền. HH86_IPHONE=1 bật cho cả một bộ thử.
+  if (tuy.iphone || process.env.HH86_IPHONE) await pg.addInitScript(() => addEventListener("change", e => { if (e.target.matches && e.target.matches("input[data-money]")) e.stopImmediatePropagation(); }, true));
   await pg.goto(`http://localhost:${cong}/`);
   await pg.waitForSelector("#app-shell:not([hidden])", { timeout: 15000 });
   pg.setDefaultTimeout(6000); pg.loi = loi; pg.T = T; return pg;

@@ -5527,6 +5527,38 @@
 
   // Giá vốn trong đơn thu gọn một dòng, bấm mới mở để sửa. Chỉ là cách hiện: giá vốn, ghi chú vẫn nằm trong dòng đơn và gửi đi như cũ.
   const costOpen = new WeakSet();   // các dòng đơn đang mở ô giá vốn
+  // Phần chữ tính từ số của dòng (thành tiền, nguồn giá, giá vốn, lãi): thay tại chỗ, không đụng ô đang gõ.
+  const lineParts = (old, n) => [".line-amount", ".price-source", ".cost-head", ".cost-source"].forEach(k => { if (old.querySelector(k)) old.querySelector(k).replaceWith(n.querySelector(k)); });
+  // Ô Đơn giá, Giá vốn của đơn đang nhập (27/12/2026, SAI TIỀN): app chấm lại số trong lúc gõ, nên trên iPhone (WebKit) rời ô KHÔNG có sự kiện "change".
+  // Vì vậy đọc ô vào đơn ngay khi gõ (input), đọc lại lúc rời ô và lúc Lưu. Trả true nếu số trong đơn vừa đổi. Ô đang có chữ sai thì bỏ qua.
+  const lineOf = new WeakMap();   // ô -> dòng đơn của nó: dòng vừa bị xóa thì ô cũ không được ghi vào dòng khác
+  let priceWas = {};   // giá, nguồn giá trước lần gõ này: gõ rồi trả về đúng số cũ thì coi như chưa sửa
+  function readLineMoney(el) {
+    const o = state.order, l = lineOf.get(el), v = el.value.trim();
+    if (!o || !l || !o.lines.includes(l) || moneyBad(el)) return false;
+    const now = v === "" ? null : Math.max(0, Math.round(Number(v) || 0)), was = JSON.stringify(l);
+    if (el.dataset.price !== undefined) {
+      if (priceWas.el !== el) priceWas = { el, v: { price: l.price, source: l.source, phPrice: l.phPrice } };
+      if (v === el.defaultValue) Object.assign(l, priceWas.v); else { l.price = now || 0; l.source = "manual"; delete l.phPrice; }
+    } else {
+      l.cost = now;
+      // Sửa về đúng số tự điền thì coi như chưa sửa, không thì giá vốn này đi theo sang khách khác (Codex dbd7a88..06f4f03 lỗi 4).
+      const auto = L.costFor(D, findCustomer(o.customerId), l.sku), note = l.costNote; l.costTouched = l.cost !== auto.cost;
+      if (!l.costTouched) Object.assign(l, auto, l.noteTouched ? { costNote: note } : {});
+    }
+    return JSON.stringify(l) !== was;
+  }
+  function showLineMoney(el) {
+    const tmp = document.createElement("ul"), l = lineOf.get(el);
+    tmp.innerHTML = lineHtml(l, state.order.lines.indexOf(l));
+    lineParts(el.closest("#order-lines > li"), tmp.firstElementChild); renderTotals();
+  }
+  // Trước khi lưu: ô nào khác số trong đơn thì lấy số trong ô, hiện tổng mới, báo, chưa gửi gì. Ô chưa ai gõ (còn nguyên số app điền) thì không tính là khác.
+  function linesMoved() {
+    if (![...$("order-lines").querySelectorAll("[data-price], [data-cost]")].filter(x => x.value !== x.defaultValue && readLineMoney(x)).length) return false;
+    renderOrder(); $("save-error").textContent = t("order.lineMoved", { now: money(L.totals(D, state.order).total) }); $("save-error").hidden = false;
+    return true;
+  }
   // keep: vẽ lại do số liệu nền đổi, không phải do người dùng bấm: dòng hàng có ô đang gõ thì chỉ thay phần giá vốn, không thay ô đang gõ.
   function setOrderLines(html, keep) {
     const box = $("order-lines"), a = document.activeElement, li = keep && a && a.matches("input") ? a.closest("#order-lines > li") : null;
@@ -5535,13 +5567,40 @@
     [...tmp.children].forEach((n, i) => {
       const old = box.children[i];
       if (old !== li) return void box.replaceChild(n, old);
-      [".cost-head", ".cost-source"].forEach(k => { if (old.querySelector(k)) old.querySelector(k).replaceWith(n.querySelector(k)); });
+      lineParts(old, n);
       ["[data-cost]", "[data-cnote]"].forEach(k => {
         const x = old.querySelector(k), v = n.querySelector(k);
         // Ô đang có con trỏ (kể cả đang bôi đen để thay) thì không thay chữ, rời ô mới điền số mới: xem focusout (Codex dbd7a88..06f4f03 lỗi 6).
         if (x && x !== a && x.value === x.defaultValue) { x.defaultValue = v.defaultValue; x.value = v.defaultValue; }   // chưa gõ gì vào ô này
       });
     });
+  }
+  function lineHtml(l, i) {
+    const c = findCustomer(state.order.customerId);
+    const p = productOf(l.sku), step = stepOf(l.sku);
+    const src = l.source === "promised" || l.source === "remembered" ? t("order.priceSource." + l.source, { date: l.date ? fmtDate(l.date) : t("common.na") })
+      : l.source === "group" ? t(c && c.group === L.RETAIL_GROUP ? "order.priceSource.retail" : "order.priceSource.wholesale") : t("order.priceSource." + l.source);
+    return `<li class="line">
+      <div class="line-head"><span>${esc(p.name)}</span><button type="button" class="link" data-remove="${i}">${t("order.remove")}</button></div>
+      <div class="line-grid">
+        <div><div class="small muted">${t("order.qty")} (${unitText(p.unit)})</div>
+          <div class="stepper"><button type="button" data-step="${i}" data-d="-${step}">−</button>
+          <input type="number" inputmode="decimal" step="${step}" min="0" value="${l.qty}" data-qty="${i}">
+          <button type="button" data-step="${i}" data-d="${step}">+</button></div></div>
+        <div><div class="small muted">${t("order.unitPrice")}</div>
+          <input class="price" type="number" inputmode="numeric" step="1000" min="0" value="${l.price}" data-price="${i}">
+          <div class="price-source${l.source === "promised" || l.source === "remembered" ? " promised" : ""}">${src}</div></div>
+      </div>
+      <div class="line-amount">${t("order.lineAmount")}: <b class="money">${money(L.lineAmount(l.qty, l.price))}</b></div>
+      ${isOwner() ? `<div class="cost-row"><div class="cost-head">
+        <button type="button" class="cost-sum" data-ctoggle="${i}" aria-expanded="${costOpen.has(l)}">${l.cost === null || l.cost === undefined ? t("cost.cost") : t("cost.viewLine", { amount: money(l.cost), unit: unitText(p.unit) })}
+          <span aria-hidden="true">${costOpen.has(l) ? "▴" : "▾"}</span></button>
+        ${marginHtml(l.price, l.cost, p.unit)}${l.costNote && !costOpen.has(l) ? `<div class="small muted cost-noted">${esc(l.costNote)}</div>` : ""}</div>
+        <div class="cost-edit"${costOpen.has(l) ? "" : " hidden"}><label><span class="small muted">${t("cost.label", { unit: unitText(p.unit) })}</span>
+          <input class="price" type="number" inputmode="numeric" step="1000" min="0" value="${l.cost === null || l.cost === undefined ? "" : l.cost}" data-cost="${i}" aria-label="${esc(t("cost.label", { unit: unitText(p.unit) }) + " · " + p.name)}"></label>
+        <div class="small cost-source${l.costSource === "customer" ? " promised" : ""}">${esc(costSourceText(l.costTouched ? "edited" : l.costSource, l.costDate))}</div>
+        <input type="text" class="cost-note" maxlength="500" value="${esc(l.costNote || "")}" data-cnote="${i}" placeholder="${esc(t("cost.notePh"))}" aria-label="${esc(t("cost.notePh"))}"></div></div>` : ""}
+    </li>`;
   }
   function renderOrder(keep) {
     if (!state.order) newOrder(null);
@@ -5559,33 +5618,8 @@
       return `<button type="button" class="product-btn${inOrder ? " in-order" : ""}" data-sku="${esc(p.sku)}">${esc(p.name)}<small>${sub}</small></button>`;
     }).join("");
 
-    setOrderLines(o.lines.length ? o.lines.map((l, i) => {
-      const p = productOf(l.sku), step = stepOf(l.sku);
-      const src = l.source === "promised" || l.source === "remembered" ? t("order.priceSource." + l.source, { date: l.date ? fmtDate(l.date) : t("common.na") })
-        : l.source === "group" ? t(c && c.group === L.RETAIL_GROUP ? "order.priceSource.retail" : "order.priceSource.wholesale") : t("order.priceSource." + l.source);
-      return `<li class="line">
-        <div class="line-head"><span>${esc(p.name)}</span><button type="button" class="link" data-remove="${i}">${t("order.remove")}</button></div>
-        <div class="line-grid">
-          <div><div class="small muted">${t("order.qty")} (${unitText(p.unit)})</div>
-            <div class="stepper"><button type="button" data-step="${i}" data-d="-${step}">−</button>
-            <input type="number" inputmode="decimal" step="${step}" min="0" value="${l.qty}" data-qty="${i}">
-            <button type="button" data-step="${i}" data-d="${step}">+</button></div></div>
-          <div><div class="small muted">${t("order.unitPrice")}</div>
-            <input class="price" type="number" inputmode="numeric" step="1000" min="0" value="${l.price}" data-price="${i}">
-            <div class="price-source${l.source === "promised" || l.source === "remembered" ? " promised" : ""}">${src}</div></div>
-        </div>
-        <div class="line-amount">${t("order.lineAmount")}: <b class="money">${money(L.lineAmount(l.qty, l.price))}</b></div>
-        ${isOwner() ? `<div class="cost-row"><div class="cost-head">
-          <button type="button" class="cost-sum" data-ctoggle="${i}" aria-expanded="${costOpen.has(l)}">${l.cost === null || l.cost === undefined ? t("cost.cost") : t("cost.viewLine", { amount: money(l.cost), unit: unitText(p.unit) })}
-            <span aria-hidden="true">${costOpen.has(l) ? "▴" : "▾"}</span></button>
-          ${marginHtml(l.price, l.cost, p.unit)}${l.costNote && !costOpen.has(l) ? `<div class="small muted cost-noted">${esc(l.costNote)}</div>` : ""}</div>
-          <div class="cost-edit"${costOpen.has(l) ? "" : " hidden"}><label><span class="small muted">${t("cost.label", { unit: unitText(p.unit) })}</span>
-            <input class="price" type="number" inputmode="numeric" step="1000" min="0" value="${l.cost === null || l.cost === undefined ? "" : l.cost}" data-cost="${i}" aria-label="${esc(t("cost.label", { unit: unitText(p.unit) }) + " · " + p.name)}"></label>
-          <div class="small cost-source${l.costSource === "customer" ? " promised" : ""}">${esc(costSourceText(l.costTouched ? "edited" : l.costSource, l.costDate))}</div>
-          <input type="text" class="cost-note" maxlength="500" value="${esc(l.costNote || "")}" data-cnote="${i}" placeholder="${esc(t("cost.notePh"))}" aria-label="${esc(t("cost.notePh"))}"></div></div>` : ""}
-      </li>`;
-    }).join("") : `<li class="muted small">${t("order.noLines")}</li>`, keep === true);
-    $("order-lines").querySelectorAll("[data-price], [data-cost]").forEach(moneyField);
+    setOrderLines(o.lines.length ? o.lines.map(lineHtml).join("") : `<li class="muted small">${t("order.noLines")}</li>`, keep === true);
+    $("order-lines").querySelectorAll("[data-price], [data-cost]").forEach(x => { lineOf.set(x, o.lines[+(x.dataset.price ?? x.dataset.cost)]); moneyField(x); });
 
     $("delivered-now").checked = o.delivered;
     $("paid-now").checked = o.paidNow;
@@ -5998,7 +6032,7 @@
     const x = typedExpenseRead(), o = state.order;
     if (x === false) return;
     // Kiểm số đang hiện TRƯỚC khi đưa khoản đó vào đơn: vẽ lại đơn sẽ điền lại ô trả ngay, che mất chỗ cần báo (Codex 06f4f03..7b50231 lỗi 1).
-    const stop = moneyStop($("screen-order")) || totalMoved(o) || paidMoved(o);
+    const stop = moneyStop($("screen-order")) || linesMoved() || totalMoved(o) || paidMoved(o);
     if (x) addTypedExpense(x);
     if (!stop) saveOrder();
   }
@@ -6133,7 +6167,7 @@
       renderTotals();
       $("save-error").textContent = t("order.dayMoved", { date: fmtDate(live.deliveryDate) }); $("save-error").hidden = false; return;
     }
-    if (totalMoved(live) || paidMoved(live)) return;
+    if (linesMoved() || totalMoved(live) || paidMoved(live)) return;
     // Codex 27d793e..70a3fe3 lỗi 2: chụp TOÀN BỘ nội dung đơn lúc bấm Lưu (khách, dòng hàng, chiết khấu, khoản trả ngay, chi phí);
     // mọi bước sau chỉ dùng bản chụp này, sửa ô trong lúc chờ không lọt vào lần ghi. live chỉ dùng để biết người dùng còn ở đơn này
     // không và để khóa đúng đơn này.
@@ -7952,32 +7986,29 @@
       const rm = e.target.closest("[data-remove]");
       if (rm) { o.lines.splice(+rm.dataset.remove, 1); renderOrder(); }
     });
+    $("order-lines").addEventListener("input", e => { if (lineOf.has(e.target) && readLineMoney(e.target)) showLineMoney(e.target); });
     $("order-lines").addEventListener("change", e => {
       const o = state.order;
       if (e.target.dataset.qty !== undefined) {
         const l = o.lines[+e.target.dataset.qty];
         l.qty = qtyIn(l.sku, e.target.value);   // tính theo miếng thì không có số lẻ (làm tròn một lần)
       }
-      if (e.target.dataset.price !== undefined && !moneyBad(e.target)) { const l = o.lines[+e.target.dataset.price]; l.price = Math.max(0, Math.round(Number(e.target.value) || 0)); l.source = "manual"; delete l.phPrice; }
-      if (e.target.dataset.cost !== undefined && !moneyBad(e.target)) {
-        const l = o.lines[+e.target.dataset.cost], v = e.target.value.trim();
-        l.cost = v === "" ? null : Math.max(0, Math.round(Number(v) || 0));
-        // Sửa về đúng số tự điền thì coi như chưa sửa, không thì giá vốn này đi theo sang khách khác (Codex dbd7a88..06f4f03 lỗi 4).
-        const auto = L.costFor(D, findCustomer(o.customerId), l.sku), note = l.costNote; l.costTouched = l.cost !== auto.cost;
-        if (!l.costTouched) Object.assign(l, auto, l.noteTouched ? { costNote: note } : {});
-      }
+      if (lineOf.has(e.target)) readLineMoney(e.target);
       if (e.target.dataset.cnote !== undefined) {
         const l = o.lines[+e.target.dataset.cnote]; l.costNote = e.target.value;
         l.noteTouched = l.costNote.trim() !== (L.costFor(D, findCustomer(o.customerId), l.sku).costNote || "").trim(); return;
       }
       setTimeout(renderOrder, 0);
     });
-    // Rời ô giá vốn, ghi chú mà không sửa gì: số liệu nền có thể đã đổi trong lúc con trỏ ở đó, nên điền lại theo đơn. Sửa rồi thì change chạy trước.
+    // Rời ô tiền đã gõ: đọc lại một lần nữa (iPhone không có change). Rời ô mà không sửa gì: số liệu nền có thể đã đổi trong lúc con trỏ ở đó, nên
+    // điền lại theo đơn.
     $("order-lines").addEventListener("focusout", e => {
-      const x = e.target, k = x.dataset.cost !== undefined ? "cost" : x.dataset.cnote !== undefined ? "cnote" : null, l = k && state.order && state.order.lines[+x.dataset[k]];
-      if (!l || !x.isConnected || (k === "cost" && moneyBad(x))) return;
-      const v = String((k === "cost" ? l.cost : l.costNote) ?? "");
-      if (x.value !== v) { x.defaultValue = v; x.value = v; }
+      const x = e.target, tien = lineOf.has(x), l = tien ? lineOf.get(x) : x.dataset.cnote !== undefined && state.order && state.order.lines[+x.dataset.cnote];
+      if (!l || !state.order || !state.order.lines.includes(l) || !x.isConnected || (tien && moneyBad(x))) return;
+      if (tien && x.value !== x.defaultValue && readLineMoney(x)) showLineMoney(x);
+      if (tien) priceWas = {};
+      const v = String((!tien ? l.costNote : x.dataset.price !== undefined ? l.price : l.cost) ?? "");
+      if (x.value !== v || (tien && x.defaultValue !== v)) { x.defaultValue = v; x.value = v; }
     });
     $("delivery-date").addEventListener("change", e => { state.order.deliveryDate = e.target.value; renderTotals(); });
     $("delivery-place").addEventListener("input", e => { state.order.deliveryPlace = e.target.value; if (state.order.phieu) delete state.order.phieu.place; });

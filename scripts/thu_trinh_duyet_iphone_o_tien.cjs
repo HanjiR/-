@@ -1,0 +1,95 @@
+// Bộ thử "Ô tiền của đơn đang nhập trên iPhone" (27/12/2026, SAI TIỀN). App THẬT, máy chủ giả, dữ liệu giả (mock_bo_cuc.cjs).
+// App chấm lại số trong lúc gõ, nên trên iPhone (WebKit) rời ô KHÔNG có sự kiện "change". Bài này chặn "change" của mọi ô tiền để giả đúng cảnh đó
+// (tuy.iphone), rồi chạy lại y như vậy khi không chặn (Chrome). Bản chạy bằng WebKit thật: scripts/thu_webkit_o_gia.cjs.
+// P1: món chưa có giá. P2: món có giá sẵn rồi sửa. P3: giá vốn. P4: gõ xong bấm Lưu ngay. P5: ô khác số trong đơn lúc rời ô, lúc Lưu.
+// P6: giữ luật cũ (trả về số cũ thì coi như chưa sửa, chữ sai, xóa dòng, số liệu nền đổi giữa lúc gõ). X1: chi phí phát sinh gõ 0.
+// Các ô tiền ở màn khác: HH86_IPHONE=1 node scripts/thu_trinh_duyet_o_tien.cjs.
+// Chạy: node scripts/thu_trinh_duyet_iphone_o_tien.cjs · một mục: HH86_MUC=P1 · trên bản khác: HH86_APP=<thư mục app>
+const { chromium } = require("playwright");
+const { taoMay, mo } = require("./mock_bo_cuc.cjs");
+const PORT = Number(process.env.HH86_PORT) || 8871;
+let p = 0, f = 0; const ok = (ten, dung, them) => { if (dung) p++; else { f++; console.log("KHÔNG ĐẠT:", ten, them !== undefined ? JSON.stringify(them) : ""); } };
+const thu = async (ten, viec) => { try { await viec(); } catch (e) { ok(ten + ": chạy hết bài", false, String(e.message).split("\n")[0]); } };
+const so = s => Number(String(s).replace(/−/g, "-").replace(/[^\d-]/g, "")), chu = (pg, o) => pg.locator(o).first().innerText();
+const hien = (pg, o) => pg.$eval(o, e => Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").get.call(e));   // chữ người dùng nhìn thấy
+const GIA = '[data-price="0"]', VON = '[data-cost="0"]', TIEN = "#order-lines .line-amount b", TONG = "#grand-total", LAI = "#totals [data-profit-total]";
+const go = async (pg, o, c) => { await pg.click(o); await pg.keyboard.press("Control+A"); await pg.keyboard.type(c); };
+const roi = async pg => { await pg.keyboard.press("Tab"); await pg.waitForTimeout(80); };
+const cua = (pg, b) => pg.gui.filter(g => g[0] === b && g[1] === "POST").map(g => g[2]), dong = pg => cua(pg, "order_lines")[0] || [], phi = pg => cua(pg, "order_expenses");
+const xong = pg => pg.waitForSelector("#saved:not([hidden])", { timeout: 3000 });
+async function moDon(browser, w, h, tuy = {}, sp = ["SP01"]) {
+  const gui = [], von = []; const pg = await mo(browser, PORT, w, h, { iphone: tuy.iphone, role: tuy.role, truoc: T => {
+      T.customers.forEach(c => { c.surcharge_bp = null; }); Object.assign(T.settings[0] || T.settings, { default_surcharge_bp: 0 });
+      if (tuy.chuaGia) T.group_prices = T.group_prices.filter(x => x.sku !== "SP01"); },
+    nut: (bang, pt, x) => {
+      if (pt === "GET" && bang === "order_line_costs" && von.length) return { status: 200, json: von };
+      if (pt !== "POST" && pt !== "PATCH" || !/^(orders|order_lines|order_line_costs|order_expenses|payments)$/.test(bang)) return null;
+      gui.push([bang, pt, x]);
+      if (bang === "order_lines") x.forEach((r, i) => von.push({ id: i + 1, order_line_id: r.id, unit_cost: 300000, note: null }));
+      if (bang === "orders") return { status: pt === "POST" ? 201 : 200, json: { order_no: 999, grand_total: (dong(pg0.pg) || []).reduce((s, r) => s + r.qty_ordered * r.unit_price, 0) } };
+      return { status: 201, json: Array.isArray(x) ? x.map((r, i) => ({ id: r.id || i + 1 })) : { id: "mau-1", status: "confirmed" } }; } });
+  const pg0 = { pg }; pg.gui = gui; await pg.click('.tab[data-screen="order"]'); await pg.click("#pick-customer"); await pg.click('[data-pick="c3"]'); for (const s of sp) await pg.click(`[data-sku="${s}"]`); return pg;
+}
+const BAI = {};
+BAI.P1 = async (b, w, h, iphone, ten) => {
+  const pg = await moDon(b, w, h, { iphone, chuaGia: true }); ok(`${ten}: món chưa có giá thì ô là 0`, await hien(pg, GIA) === "0");
+  await pg.click(GIA); await pg.keyboard.press("Control+A"); const thay = [];
+  for (const c of "900000") { await pg.keyboard.type(c); thay.push([await hien(pg, GIA), so(await chu(pg, TIEN)), so(await chu(pg, TONG))]); }
+  ok(`${ten}: gõ tới đâu Thành tiền và Tổng theo tới đó`, thay.every(([o, t, g]) => so(o) === t && t === g), thay);
+  ok(`${ten}: con trỏ vẫn ở ô đang gõ`, await pg.evaluate(() => document.activeElement.dataset.price) === "0");
+  ok(`${ten}: nguồn giá thành Đã sửa tay, lãi theo giá mới`, /sửa tay/i.test(await chu(pg, "#order-lines .price-source")) && so(await chu(pg, LAI)) === 600000, [await chu(pg, "#order-lines .price-source"), await chu(pg, LAI)]);
+  await roi(pg); const x = [await hien(pg, GIA), so(await chu(pg, TIEN)), so(await chu(pg, TONG)), so(await chu(pg, "#save-total b"))];
+  ok(`${ten}: rời ô thì ô, thành tiền, tổng, tổng cạnh nút Lưu đều đúng`, JSON.stringify(x) === '["900.000",900000,900000,900000]', x);
+  await pg.click("#save-order"); await xong(pg); ok(`${ten}: gửi đúng 900.000, nguồn sửa tay`, dong(pg)[0].unit_price === 900000 && dong(pg)[0].price_source === "manual", dong(pg)); return pg;
+};
+BAI.P2 = async (b, w, h, iphone, ten) => {
+  const pg = await moDon(b, w, h, { iphone }, ["SP01", "SP02"]); await go(pg, GIA, "350000"); ok(`${ten}: đang gõ, thành tiền và tổng theo giá mới`, so(await chu(pg, TIEN)) === 350000 && so(await chu(pg, TONG)) === 670000, [await chu(pg, TIEN), await chu(pg, TONG)]);
+  await roi(pg); await pg.click('[data-step="0"][data-d="0.5"]'); await pg.waitForTimeout(80);
+  ok(`${ten}: bấm tăng số lượng sau đó thì giá vừa gõ còn nguyên`, await hien(pg, GIA) === "350.000" && so(await chu(pg, TIEN)) === 525000, [await hien(pg, GIA), await chu(pg, TIEN)]);
+  await go(pg, GIA, "250000"); ok(`${ten}: giá dưới giá vốn thì báo bán lỗ ngay`, /Bán lỗ.*50\.000/.test(await chu(pg, "#order-lines .cost-head")), await chu(pg, "#order-lines .cost-head"));
+  await pg.click('[data-sku="SP03"]'); await pg.waitForTimeout(80); ok(`${ten}: thêm món khác trong lúc đang gõ thì giá không mất`, await hien(pg, GIA) === "250.000", await hien(pg, GIA));
+  await pg.click("#save-order"); await xong(pg); ok(`${ten}: gửi đúng giá đã sửa, dòng khác giữ giá`, dong(pg).map(r => r.unit_price).join() === "250000,320000,180000", dong(pg).map(r => r.unit_price)); return pg;
+};
+BAI.P3 = async (b, w, h, iphone, ten) => {
+  const pg = await moDon(b, w, h, { iphone }); await pg.click('[data-ctoggle="0"]'); await go(pg, VON, "310000");
+  ok(`${ten}: đang gõ giá vốn thì lãi của dòng và của đơn theo ngay`, so(await chu(pg, LAI)) === 70000 && /310\.000/.test(await chu(pg, "#order-lines .cost-head")), [await chu(pg, LAI), await chu(pg, "#order-lines .cost-head")]);
+  await roi(pg); ok(`${ten}: rời ô thì giá vốn vừa gõ còn nguyên`, await hien(pg, VON) === "310.000" && so(await chu(pg, LAI)) === 70000, [await hien(pg, VON), await chu(pg, LAI)]);
+  await pg.click("#save-order"); await xong(pg); ok(`${ten}: gửi đúng giá vốn riêng`, JSON.stringify(cua(pg, "order_line_costs")).includes('"unit_cost":310000'), cua(pg, "order_line_costs")); return pg;
+};
+BAI.P4 = async (b, w, h, iphone, ten) => {
+  for (const [o, c, dung] of [[GIA, "900000", pg => dong(pg)[0].unit_price === 900000], [VON, "310000", pg => JSON.stringify(cua(pg, "order_line_costs")).includes('"unit_cost":310000')]]) for (const cach of ["bấm chuột", "bấm mà ô còn con trỏ"]) {
+    const pg = await moDon(b, w, h, { iphone }); if (o === VON) await pg.click('[data-ctoggle="0"]'); await go(pg, o, c);
+    if (cach === "bấm chuột") await pg.click("#save-order"); else await pg.evaluate(() => document.getElementById("save-order").click());   // iPhone: chạm nút thì ô vẫn giữ con trỏ
+    await xong(pg).catch(() => null); ok(`${ten} ${o} ${cach}: lưu thẳng, đúng số vừa gõ`, dong(pg).length === 1 && dung(pg), pg.gui); await pg.close(); }
+};
+BAI.P5 = async (b, w, h, iphone, ten) => {
+  // Chữ vào ô mà app không nhận được sự kiện nào (bàn phím tự điền): không được lưu số cũ.
+  const dien = (pg, o, c) => pg.$eval(o, (e, c) => { e.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(e, c); }, c);
+  let pg = await moDon(b, w, h, { iphone }); await dien(pg, GIA, "900000"); await pg.evaluate(() => document.activeElement.blur()); await pg.waitForTimeout(80);
+  ok(`${ten}: rời ô thì đơn theo số trong ô`, so(await chu(pg, TIEN)) === 900000 && so(await chu(pg, TONG)) === 900000 && await hien(pg, GIA) === "900.000", [await chu(pg, TIEN), await hien(pg, GIA)]); await pg.close();
+  for (const [o, c] of [[GIA, "900000"], [VON, "310000"]]) {
+    pg = await moDon(b, w, h, { iphone }); if (o === VON) await pg.click('[data-ctoggle="0"]'); await dien(pg, o, c); await pg.evaluate(() => document.getElementById("save-order").click()); await pg.waitForTimeout(200);
+    ok(`${ten} ${o}: lúc Lưu mà ô khác số trong đơn thì chưa gửi, hiện tổng mới, báo`, !pg.gui.length && so(await chu(pg, TONG)) === (o === GIA ? 900000 : 380000) && /Chưa lưu gì/.test(await chu(pg, "#save-error")), [pg.gui.length, await chu(pg, TONG), await chu(pg, "#save-error")]);
+    await pg.click("#save-order"); await xong(pg); ok(`${ten} ${o}: bấm Lưu lần nữa thì gửi đúng số đã hiện`, o === GIA ? dong(pg)[0].unit_price === 900000 : JSON.stringify(cua(pg, "order_line_costs")).includes('"unit_cost":310000'), pg.gui); if (o === GIA) await pg.close(); }
+  return pg;
+};
+BAI.P6 = async (b, w, h, iphone, ten) => {
+  let pg = await moDon(b, w, h, { iphone }, ["SP01", "SP02"]); const nguon = await chu(pg, "#order-lines .price-source");
+  await go(pg, GIA, "9"); await pg.keyboard.press("Control+A"); await pg.keyboard.type("380000"); await roi(pg); ok(`${ten}: gõ rồi trả về đúng giá cũ thì nguồn giá như cũ`, await chu(pg, "#order-lines .price-source") === nguon && so(await chu(pg, TIEN)) === 380000, await chu(pg, "#order-lines .price-source"));
+  await go(pg, GIA, "400000"); await roi(pg); await go(pg, GIA, "380000"); await roi(pg); ok(`${ten}: đã sửa một lần rồi gõ lại giá cũ thì vẫn là sửa tay`, /sửa tay/i.test(await chu(pg, "#order-lines .price-source")), await chu(pg, "#order-lines .price-source"));
+  await pg.click('[data-ctoggle="0"]'); await go(pg, VON, "310000"); await roi(pg); await go(pg, VON, "300000"); await roi(pg); ok(`${ten}: giá vốn về đúng số tự điền thì hết "đã sửa"`, !/sửa/i.test(await chu(pg, "#order-lines .cost-source")), await chu(pg, "#order-lines .cost-source"));
+  await pg.click(GIA); await pg.keyboard.press("Control+A"); await pg.evaluate(() => document.execCommand("insertText", false, "200,000")); await roi(pg); await pg.evaluate(() => document.getElementById("save-order").click()); await pg.waitForTimeout(150);
+  ok(`${ten}: chữ không ra số thì đơn giữ số cũ, báo tại ô, chưa gửi`, !pg.gui.length && so(await chu(pg, TIEN)) === 380000 && await hien(pg, GIA) === "200,000" && await pg.locator("#order-lines [data-money-err]").count() === 1, [await chu(pg, TIEN), await hien(pg, GIA)]);
+  await go(pg, GIA, "777000"); await pg.evaluate(() => document.querySelector('#order-lines [data-remove="0"]').click()); await pg.waitForTimeout(100);
+  ok(`${ten}: xóa dòng đang gõ thì giá đó không nhảy sang dòng còn lại`, await pg.locator("#order-lines > li").count() === 1 && await hien(pg, GIA) === "320.000" && so(await chu(pg, TONG)) === 320000, [await hien(pg, GIA), await chu(pg, TONG)]);
+  ok(`${ten}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
+  pg = await moDon(b, w, h, { iphone, role: "sales" }); await go(pg, GIA, "390000"); await roi(pg); await pg.click("#save-order"); await xong(pg); ok(`${ten}: nhân viên bán hàng sửa giá cũng đúng, không thấy giá vốn`, dong(pg)[0].unit_price === 390000 && !await pg.locator(VON).count(), dong(pg)); return pg;
+};
+(async () => {
+  const may = taoMay(); await new Promise(r => may.listen(PORT, r)); const browser = await chromium.launch();
+  try { for (const [ten, bai] of Object.entries(BAI)) { if (process.env.HH86_MUC && process.env.HH86_MUC !== ten) continue;
+    for (const [w, h] of [[390, 844], [1440, 900]]) for (const iphone of [true, false]) { const t = `${ten} ${w} ${iphone ? "iPhone" : "Chrome"}`;
+      await thu(t, async () => { const pg = await bai(browser, w, h, iphone, t); if (pg) { ok(`${t}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close(); } }); } }
+  } finally { await browser.close(); may.closeAllConnections(); may.close(); }
+  console.log(`Bộ thử Ô tiền của đơn đang nhập trên iPhone: ${p}/${p + f} đạt`); process.exit(f ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });

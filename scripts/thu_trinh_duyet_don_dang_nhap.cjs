@@ -140,7 +140,7 @@ BAI.L2 = async browser => {
     const giu = khoa(), pg = await moMay(browser, 1440, 900, { cd: "504", giu }); await nhap(pg, [SKU, "SP02"]); await pg.click('[data-ctoggle="0"]'); await doiGiaVon(pg, 70000); await pg.waitForTimeout(300); await sang(pg, "order");
     if (await pg.isHidden('[data-cost="0"]')) await pg.click('[data-ctoggle="0"]'); const chu = o === "#delivery-place" ? "Chỗ mẫu" : o === '[data-qty="0"]' ? "3" : "123456", thay = o === "#delivery-place" || o === '[data-qty="0"]' ? chu : "123.456";
     await pg.click(o); await pg.keyboard.press("Control+A"); await pg.keyboard.type(chu); giu.mo(); await pg.waitForTimeout(600);
-    ok(`L2 đang gõ ${o}: chữ và con trỏ còn nguyên`, await hien(pg, o) === thay && await pg.evaluate(c => document.activeElement === document.querySelector(c), o), await hien(pg, o)); ok(`L2 đang gõ ${o}: giá vốn dòng đó theo số mới`, /70\.000/.test(await dauVon(pg)), await dauVon(pg));
+    ok(`L2 đang gõ ${o}: chữ và con trỏ còn nguyên`, await hien(pg, o) === thay && await pg.evaluate(c => document.activeElement === document.querySelector(c), o), await hien(pg, o)); ok(`L2 đang gõ ${o}: giá vốn dòng đó theo số mới (đang gõ chính ô giá vốn thì theo số đang gõ)`, (o === '[data-cost="0"]' ? /123\.456/ : /70\.000/).test(await dauVon(pg)), await dauVon(pg));
     await pg.keyboard.press("Tab"); await pg.waitForTimeout(150); if (o === '[data-price="0"]') ok("L2: rời ô đang gõ thì giá mới vào đơn", (await pg.locator("#order-lines .line-amount b").first().innerText()).startsWith("123.456"));
     if (o === '[data-cost="0"]') ok("L2: rời ô đang gõ thì giá vốn chủ gõ vào đơn", /123\.456/.test(await dauVon(pg)), await dauVon(pg)); ok(`L2 đang gõ ${o}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
   });

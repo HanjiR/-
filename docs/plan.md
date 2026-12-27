@@ -3063,3 +3063,12 @@ Ba lỗi đã hết từ đợt trước trên nhánh này: nút Chuyển loại
   - Máy chủ: chủ tự dán `len_ban_thu.sql`, ảnh bảng do phiên điều phối đọc: "ĐÃ LÊN ĐỦ", "Thêm 29". Kiểm lại chỉ đọc cấu trúc: cột mới nhất `return_shippings.dup_ok` đã có. Muốn quay lại máy chủ thì khôi phục bản sao lưu.
   - App: lúc 16:54 giờ Việt Nam, Worker `hh86-app`, dựng từ `bf227cf` (mã như `f99b5e3`): **Version `afc8a806`** (`afc8a806-311d-4186-8dc7-bc5a7c1c83f9`), mã phiên bản `9b18efa6e8feabe1`, **20/20 tệp khớp**, `env: thu`, dải vàng, màn đăng nhập mở được ở 390 và 1440, không lỗi trang. Chưa đăng nhập, không ghi gì. **Bản trước để quay lại:** `b4db98a5`.
   - Bản chính vẫn Version `d79b337e`, không đụng.
+
+### Sửa hai lỗi màn Nhập đơn (chủ cho phép trong ứng dụng 27/12/2026; nhánh `claude/eloquent-hamilton-aedpf3`, từ `8a10547`; chỉ app, **chưa triển khai**)
+
+- **Lỗi 1, SAI TIỀN, có cả ở bản chính (`9cd7d82`):** trên iPhone gõ Đơn giá, Giá vốn thì ô hiện số mới nhưng Thành tiền, Tổng, lãi và đơn gửi đi vẫn là số cũ.
+  - Nguyên nhân: app chấm lại số trong lúc gõ; WebKit khi đó không báo sự kiện `change` lúc rời ô, mà hai ô này chỉ đọc ở `change`. Đã tái hiện bằng WebKit thật: chỉ có `input`, `focusout`.
+  - Sửa: đọc ô vào đơn ngay khi gõ, đọc lại lúc rời ô và lúc Lưu. Lúc Lưu mà ô khác số trong đơn thì hiện tổng mới, báo, chưa gửi. Luật cũ giữ nguyên: sửa tay, giá phiếu, trả giá vốn về số tự điền thì coi như chưa sửa.
+  - Sửa kèm vì cùng chỗ: xóa dòng đang gõ giá thì số đang gõ có thể nhảy sang dòng kế. Nay mỗi ô gắn với đúng dòng của nó.
+  - **Đã rà mọi ô tiền khác:** Nhập đơn (chiết khấu, trả ngay, cước, chi phí), Thu tiền, Dùng tiền trả trước, Trả tiền thừa, các tấm của đơn (sửa đơn, giá vốn, điều chỉnh, cước, giao thẳng), Chi phí tháng, Nợ đầu kỳ, Nhà cung cấp, Kho, Đối chiếu tuần, Cài đặt. Các ô này đọc ngay khi gõ hoặc đọc thẳng ô lúc bấm Lưu, không ô nào chỉ dựa vào `change`.
+  - Bài thử: `scripts/thu_trinh_duyet_iphone_o_tien.cjs` (chặn `change` như iPhone), `scripts/thu_webkit_o_gia.cjs` (WebKit thật của Ubuntu); `HH86_IPHONE=1` bật cảnh đó cho mọi bộ dùng `mock_bo_cuc.cjs`.
