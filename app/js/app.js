@@ -2104,6 +2104,7 @@
   }
   async function submitSchedule(e) {
     e.preventDefault();
+    if ($("csched-save").disabled) return;   // lần lưu trước chưa có kết quả (gửi hai lần trong cùng một nhịp)
     const id = $("csched").dataset.id, g = $("csched").dataset.g, date = $("csched-date").value;
     const err = !date ? t("contact.needDate") : date < D.today ? t("contact.pastDate") : tooLong([["csched-next", "contact.next", 500]]);
     if (err) { $("csched-error").textContent = err; $("csched-error").hidden = false; return; }
@@ -2167,6 +2168,7 @@
   }
   async function submitRespond(e) {
     e.preventDefault();
+    if ($("cresp-save").disabled) return;
     const id = $("cresp").dataset.id, c = findCustomer(id), g = $("cresp-group").value;
     const code = $("cresp-code").value || null, said = $("cresp-said").value.trim(), promise = $("cresp-promise").value || null,
       callback = $("cresp-callback").value || null, lost = $("cresp-lost").value.trim(), outcome = c.status === "prospect" ? respState.outcome : null;
@@ -6028,6 +6030,7 @@
   }
   async function submitNewCustomer(e) {
     e.preventDefault();
+    if ($("nc-save").disabled) return;
     const name = $("nc-name").value.trim(), phone = $("nc-phone").value.trim(), group = $("nc-group").value;
     const n = L.digits(phone).length;
     const err = !name || !phone || !group ? t("newCustomer.required") : (n < 9 || n > 11) ? t("newCustomer.phoneInvalid") : "";

@@ -90,7 +90,7 @@ async function mo(browser, cong, w, h, tuy = {}) {
     if (pt === "POST" && ten === "payments") return xong(ghiThu(T, than));
     if (pt === "POST" && ten === "balance_checks") { const x = Object.assign({ id: "bc" + (T.balance_checks.length + 1), balance_app: 0, created_at: new Date().toISOString(), created_by: U }, than);
       T.balance_checks.unshift(x); return xong({ status: 201, json: { id: x.id } }); }
-    if (pt === "POST" && ten === "contacts") { const x = Object.assign({ id: "ct" + (T.contacts.length + 1), contacted_at: new Date().toISOString(), created_by: U }, rt.request().postDataJSON());
+    if (pt === "POST" && ten === "contacts") { const x = Object.assign({ id: "ct" + (T.contacts.length + 1), channel: "call", contacted_at: new Date().toISOString(), created_by: U }, rt.request().postDataJSON());
       for (const k of ["response_code", "customer_said", "next_step", "call_back_on", "promised_pay_on", "outcome", "lost_reason"]) if (x[k] === undefined) x[k] = null;
       T.contacts.unshift(x); return xong({ status: 201, json: x }); }
     if (pt === "PATCH" && ten === "orders") { const x = T.orders.find(o => "eq." + o.id === u.searchParams.get("id")); Object.assign(x, rt.request().postDataJSON());
