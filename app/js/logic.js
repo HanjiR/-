@@ -529,6 +529,7 @@
 
   // Giá vốn đã điều chỉnh (chỉ chủ): các dòng của đơn đã giao trong [from, to] dùng giá vốn khác giá vốn sản phẩm tại ngày đặt đơn.
   // Gom theo sản phẩm + khách. Chênh lệch = số lượng × (mặc định − đã dùng): số dương là giá vốn đã dùng thấp hơn mặc định.
+  // Số lượng là số đã giao sau điều chỉnh đã duyệt (28/12/2026), đúng số mà "Giá vốn & lãi" của đơn nhân với giá vốn dòng này.
   function costAdjustments(D, from, to) {
     const rowsBy = {};
     (D.lineCostRows || []).forEach(r => (rowsBy[r.order_line_id] = rowsBy[r.order_line_id] || []).push(r));
@@ -548,8 +549,9 @@
         const k = l.sku + "|" + c.id;
         const g = (groups[k] = groups[k] || { sku: l.sku, customerId: c.id, lines: 0, qty: 0, unit: l.unit, defaultCost: def, usedCost: l.cost.cost,
           diff: 0, diffMissing: 0, note: "", lastAt: "", remembered: !!(c.costMemory && c.costMemory[l.sku]), events: [] });
-        g.lines++; g.qty += l.qty;
-        if (def === null) g.diffMissing++; else g.diff += lineAmount(l.qty, def) - lineAmount(l.qty, l.cost.cost);
+        const qs = [l.qty, ...(o.adjustments || []).filter(a => a.status === "approved" && a.lineId === l.id && a.sku === l.sku && a.qty).map(a => a.qty)];
+        g.lines++; g.qty += qs.reduce((x, q) => x + q, 0);
+        if (def === null) g.diffMissing++; else g.diff += qs.reduce((x, q) => x + lineAmount(q, def) - lineAmount(q, l.cost.cost), 0);
         if ((l.cost.at || "") >= g.lastAt) { g.lastAt = l.cost.at || ""; g.defaultCost = def; g.usedCost = l.cost.cost; if (l.cost.note) g.note = l.cost.note; }
         else if (!g.note && l.cost.note) g.note = l.cost.note;
         // Từng lần ghi giá vốn của dòng (bỏ lần tự điền giá vốn sản phẩm): số cũ → số mới.

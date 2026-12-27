@@ -2166,7 +2166,7 @@ window.HH86_MESSAGES = {
   "cadj.noEvents": "Không có lần chỉnh nào được ghi riêng.",
   "cadj.total": "Tổng chênh lệch ({n} dòng)",
   "cadj.none": "Trong kỳ này không có dòng nào dùng giá vốn khác mặc định.",
-  "cadj.basis": "Tính trên đơn đã giao trong kỳ. Mặc định = giá vốn sản phẩm tại ngày đặt đơn. Chênh lệch = số lượng × (mặc định − đã dùng); số dương là giá vốn đã dùng thấp hơn mặc định. Bấm vào từng dòng để xem từng lần chỉnh.",
+  "cadj.basis": "Tính trên đơn đã giao trong kỳ. Mặc định = giá vốn sản phẩm tại ngày đặt đơn. Chênh lệch = số lượng đã giao, sau trả hàng và điều chỉnh, × (mặc định − đã dùng); số dương là giá vốn đã dùng thấp hơn mặc định. Bấm vào từng dòng để xem từng lần chỉnh.",
 
   // Chờ duyệt: mỗi mục ghi người ghi (tên) và lúc ghi (chủ yêu cầu 06/12/2026).
   "approve.meta": "Người ghi: {who} · lúc {when}",
