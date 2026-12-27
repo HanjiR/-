@@ -3045,7 +3045,7 @@ Ba lỗi đã hết từ đợt trước trên nhánh này: nút Chuyển loại
   - Mục Thường, đổi ngày giao (gặp 1 lần ở 1440): tấm đứng ở "Đang lưu…" hơn 8 giây. **Chưa rõ nguyên nhân.** Chạy lặp hơn 15 lần sau đó, cả trên app cũ, không gặp lại. Đợt này không đụng tới đường ghi đó.
 - **Kết quả thử:** bài của hai đợt 532 đạt, 0 trượt. Các bộ trình duyệt và logic có sẵn đạt ở 390 và 1440, sau khi đổi S1, T1 (hai bài này chạy lại riêng, 38 đạt). Trên hàm SQL thật: Kho 259, Nhà cung cấp 509, Hai máy 238 ở 390 và 238 ở 1440. Chưa thử trên máy thật.
 
-### 27/12/2026, Gộp đợt cuối trước bản thử, cước ghi trùng, ảnh phiếu (chủ cho phép trong ứng dụng; nhánh `claude/eloquent-hamilton-aedpf3`, điểm quay lại `b60415a`; **chưa triển khai**)
+### 27/12/2026, Gộp đợt cuối trước bản thử, cước ghi trùng, ảnh phiếu (chủ cho phép trong ứng dụng; nhánh `claude/eloquent-hamilton-aedpf3`, điểm quay lại `b60415a`; **đã lên bản thử, chưa lên bản chính**)
 
 - **Gộp:** `claude/sua-loi-4-may-chu` (`4b209cd`) và `claude/sua-loi-anti-2712` (`e82f5b5`). Số các file migration giữ nguyên.
 - **Duyệt ở Hôm nay giữ cả hai bên:** nút khóa tới khi tải lại xong (tải hỏng cũng mở), và lời báo khi đơn đã đổi. Bài thử DUYET3 trượt nếu bỏ một trong hai.
@@ -3059,3 +3059,7 @@ Ba lỗi đã hết từ đợt trước trên nhánh này: nút Chuyển loại
   - Hai máy ở 390 và 1440: 671/672. Dòng trượt là DUYET3 do bài thử đặt giờ giả nhầm dòng, chạy riêng ba lượt đều 20/20.
   - Ngẫu nhiên: 1.008 chuỗi, 13.645 bước, 0 lần vỡ quy tắc, 356 lần chuyển kg kèm giao thiếu trong một lần ghi.
   - Chưa chạy: 3 bộ cần PostgREST, môi trường này không có.
+- **ĐÃ LÊN BẢN THỬ (chủ DUYỆT 27/12/2026):**
+  - Máy chủ: chủ tự dán `len_ban_thu.sql`, ảnh bảng do phiên điều phối đọc: "ĐÃ LÊN ĐỦ", "Thêm 29". Kiểm lại chỉ đọc cấu trúc: cột mới nhất `return_shippings.dup_ok` đã có. Muốn quay lại máy chủ thì khôi phục bản sao lưu.
+  - App: lúc 16:54 giờ Việt Nam, Worker `hh86-app`, dựng từ `bf227cf` (mã như `f99b5e3`): **Version `afc8a806`** (`afc8a806-311d-4186-8dc7-bc5a7c1c83f9`), mã phiên bản `9b18efa6e8feabe1`, **20/20 tệp khớp**, `env: thu`, dải vàng, màn đăng nhập mở được ở 390 và 1440, không lỗi trang. Chưa đăng nhập, không ghi gì. **Bản trước để quay lại:** `b4db98a5`.
+  - Bản chính vẫn Version `d79b337e`, không đụng.
