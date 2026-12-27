@@ -101,6 +101,9 @@ async function mo(browser, cong, w, h, tuy = {}) {
     if (pt !== "GET" && !u.pathname.includes("/rpc/")) return rt.fulfill({ status: 403, json: { message: "máy chủ giả không ghi" } });
     if (u.pathname.includes("/rpc/")) return rt.fulfill({ json: ten in RPC ? RPC[ten] : null });
     if (ten === "profiles") { const p = { id: U, full_name: role === "owner" ? "Chủ (mẫu)" : "Nhân viên (mẫu)", role, is_active: true }; return rt.fulfill({ json: /pgrst\.object/.test(rt.request().headers().accept || "") ? p : [p] }); }
+    // Đọc đúng một dòng theo id (.eq("id", …).single()): trả dòng đó, không thấy thì 406 như máy chủ thật.
+    if (Array.isArray(T[ten]) && /pgrst\.object/.test(rt.request().headers().accept || "") && u.searchParams.get("id")) { const x = T[ten].find(y => "eq." + y.id === u.searchParams.get("id"));
+      return rt.fulfill(x ? { json: x } : { status: 406, json: { code: "PGRST116", message: "không có dòng nào" } }); }
     return rt.fulfill({ json: T[ten] !== undefined ? T[ten] : [] });
   });
   await pg.addInitScript(([U, han]) => { const n = Math.floor(Date.now() / 1000);
