@@ -117,7 +117,8 @@ window.HH86Kho = function (a) {
   // Nơi nhận được của một nguồn: khác chính nó và cùng đơn vị. Ô chọn, lúc đổi nguồn và lúc gửi cùng dùng một danh sách này (27/12/2026).
   const dests = sku => k.data.san_pham.filter(x => x.sku !== sku && (!sku || x.unit === prod(sku).unit));
   const nccs = val => k.data.ncc.filter(n => n.is_active || n.id === val).map(n => [n.id, n.name]);
-  const save = key => `${err()}${movedHtml(k.form)}<div class="stack"><button type="button" class="primary big" data-kh-save${locked() || k.loading || moved(k.form).length ? " disabled" : ""}>${t(k.busy ? "kho.saving" : key)}</button>
+  const saveOff = () => locked() || k.loading || moved(k.form).length > 0;
+  const save = key => `${err()}${movedHtml(k.form)}<div class="stack"><button type="button" class="primary big" data-kh-save${saveOff() ? " disabled" : ""}>${t(k.busy ? "kho.saving" : key)}</button>
     <button type="button" class="link" data-kh-cancel${k.busy ? " disabled" : ""}>${t("kho.cancel")}</button></div>`;
   const box = (type, title, body, key) => `<section class="block" data-kh-form="${type}"><div class="block-title">${esc(title)}</div>${body}${save(key || "kho.save")}</section>`;
   const uv = sku => ({ unit: sku ? unit(sku) : a.unit("kg") });
@@ -395,7 +396,11 @@ window.HH86Kho = function (a) {
     if (el.dataset.khDem !== undefined) {
       const sku = el.dataset.khDem; if (!el.value.trim()) delete f.seen[sku]; else if (!(sku in f.seen)) f.seen[sku] = prod(sku).ton;   // tồn đang hiện lúc bắt đầu gõ
       f.rows[sku] = el.value; const p = k.data.san_pham.find(x => x.sku === el.dataset.khDem), out = el.closest(".kh-row").querySelector("[data-kh-diff]");
-      const text = p ? diffText(p, el.value) : ""; if (out && out.textContent !== text) out.textContent = text; return;
+      const text = p ? diffText(p, el.value) : ""; if (out && out.textContent !== text) out.textContent = text;
+      // Xóa trắng ô của món có tồn vừa đổi: món đó ra khỏi khung cũ → mới; hết món thì ẩn khung, mở Lưu. Chỉ sửa đúng khung và nút, không vẽ lại, nên con trỏ và chữ còn nguyên (27/12/2026).
+      const box = $("kho-body").querySelector("[data-kh-moved]");
+      if (box && box.querySelectorAll("li").length !== moved(f).length) { const h = movedHtml(f), b = $("kho-body").querySelector("[data-kh-save]"); if (h) box.outerHTML = h; else box.remove(); if (b) b.disabled = saveOff(); }
+      return;
     }
     const m = id.match(/^kh-([qce])-(\d+)$/);
     if (m) { f.lots[+m[2]][{ q: "qty", c: "cost", e: "exp" }[m[1]]] = el.value; return; }
