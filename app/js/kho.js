@@ -339,6 +339,7 @@ window.HH86Kho = function (a) {
     const news = a.ended(w, status);
     if (good) k.notice = msg; else k.error = msg;
     if (!here()) { k.carry = true; if (news) a.tellLate(null, msg, t("kho.title"), w); }
+    if (status !== "failed") a.stockRead();   // có thể vừa bật kho cho một sản phẩm: hồ sơ khách phải có nút Giao thẳng
     await load(status === "failed" ? "" : status);
     if (status === "failed" && here()) a.toMoved("#kho-body [data-kh-moved]");
   }

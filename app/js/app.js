@@ -1882,7 +1882,7 @@
         if (state.screen === "report") renderReport();
         if (state.screen === "recon") reconAgain();
       });
-      care.load();
+      care.load(); if (!$("sheet").hidden) stockRead();
       return true;
     })();
     reloadLatest = run;
@@ -2536,15 +2536,19 @@
   // ---------- Giao thẳng từ xưởng (chủ DUYỆT 24/12/2026, docs/kho-thanh-pham.md): nút cạnh Đã giao, chỉ chủ, chỉ khi đơn có sản phẩm đã bật kho ----------
   // Một lần ghi hh86_kho_giao_thang: nhập lô ở xưởng, xuất đúng lô đó cho đơn, chuyển đơn sang Đã giao (tạo nợ khách). Điền giá, NCC → Xem lại → Xác nhận.
   // Mã lần ghi là of.reqId của ô: bấm hai lần chỉ có một lệnh; chưa rõ thì ô khóa cứng, gửi lại y nguyên cùng mã (máy chủ không ghi thêm).
-  const stk = { skus: null, busy: false, bad: false };   // sản phẩm đã bật kho, đọc lại mỗi lần mở hồ sơ
+  // Sản phẩm đã bật kho: đọc lại mỗi lần mở hồ sơ, sau mỗi lần ghi ở màn Kho, và khi app tải lại số liệu lúc hồ sơ đang mở (27/12/2026).
+  // again: có lần gọi tới trong lúc đang đọc. Lượt đang đọc có thể đã đọc trước khi bật kho, nên đọc xong thì đọc thêm lượt nữa.
+  const stk = { skus: null, busy: false, bad: false, again: false };
   async function stockRead() {
-    if (!isOwner() || stk.busy) return;
+    if (!isOwner()) return;
+    if (stk.busy) { stk.again = true; return; }
     const ep = epoch, was = stk.skus && [...stk.skus].join(), wasBad = stk.bad;
     stk.busy = true;
     try { const rows = await rpcAll("hh86_kho_ton"); if (ep === epoch) { stk.skus = new Set(rows.map(r => r.sku)); stk.bad = false; } }
     catch (er) { if (er instanceof StaleSession) return; stk.skus = null; stk.bad = true; }
     finally { stk.busy = false; }
     if (ep === epoch && D && (stk.bad !== wasBad || (stk.skus ? [...stk.skus].join() : null) !== was)) refreshSheet();
+    if (stk.again) { stk.again = false; if (ep === epoch && D) await stockRead(); }
   }
   function directBtn(o) {
     if (!isOwner()) return "";
@@ -7343,7 +7347,7 @@
   const canStock = () => !!me && ["owner", "accountant", "sales"].includes(me.role);
   const kho = window.HH86Kho && window.HH86Kho({ $, t, esc, money, fmtDate, tsText, who: mxWho, unit: unitText, product: productOf, ready: () => !!D, today: () => D.today, screen: () => state.screen, show,
     owner: isOwner, canCost: canSeeCost, canStock, must, rpcAll, rpc: (fn, x) => sb.rpc(fn, x), incomplete: n => new Incomplete(n), StaleSession, reason, errCodeOf, keepFocus, moneyField, moneyStop, newId: newReqId, clockText,
-    pend: () => pend.kho, pendClear: () => pendClear("kho"), pendSend, sent, ended, tellLate, toMoved });
+    pend: () => pend.kho, pendClear: () => pendClear("kho"), pendSend, sent, ended, tellLate, toMoved, stockRead });
   if (kho) PEND.kho = { run: kho.run, close: kho.close };
 
   const hs = { from: null, to: null, table: "", actor: "", rows: null, loading: false, error: "", open: null };
