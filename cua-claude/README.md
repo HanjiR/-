@@ -1,10 +1,11 @@
-# Cửa thật cho Claude (hai kênh)
+# Cửa thật cho Claude (ba kênh)
 
 Thiết kế: `docs/cua-duet.md` mục 9. **Tình trạng 27/12/2026: chỉ có mã trên nhánh, CHƯA đưa lên đâu, chưa nối gì.** Worker này tách khỏi `duet-thu` và hai Worker của app.
 
 - `/ke-hoach/mcp`: kênh kế hoạch kinh doanh, chỉ đọc số tổng. Có `DON_NHAP = bat` thì thêm tra khách, gửi đơn nháp, xem nháp; nháp chờ chủ duyệt trong app.
+- `/kiem-app/mcp`: kênh check-hh86-app, chỉ tra mã, gửi và xem đơn nháp; không đọc số tổng. Chỉ kênh này và PTKD gửi được đơn nháp.
 - `/cham-khach/mcp`: kênh chăm sóc khách, đọc khách đã tích màu và gửi nháp chờ chủ duyệt.
-- Không lưu, không ghi log. Thiếu một cài đặt, hai kênh chung khóa hay chung tài khoản, hoặc lỡ dán khóa quản trị Supabase: cửa từ chối tất cả.
+- Không lưu, không ghi log. Thiếu một cài đặt, các kênh chung khóa hay chung tài khoản, hoặc lỡ dán khóa quản trị Supabase: cửa từ chối tất cả.
 
 ## Thứ tự nối (bản thử trước, bản chính sau; mỗi bước chờ chủ duyệt)
 
@@ -30,7 +31,7 @@ Thiết kế: `docs/cua-duet.md` mục 9. **Tình trạng 27/12/2026: chỉ có 
 4. **Bật công tắc** trong app: Hôm nay → Cài đặt, hai công tắc riêng.
 5. **Thử:** trong kênh PTKD hỏi "đọc số kế hoạch kinh doanh". Tổng công nợ phải bằng số ở màn Hôm nay.
 
-**D. Đơn nháp, làm sau khi đọc số đã chạy ổn:** theo `supabase/dan-tay/cua_don_nhap.md`. Chỉ thêm biến `DON_NHAP` (loại Text, giá trị `bat`) và bật công tắc thứ hai trong app; không cần khóa hay tài khoản mới.
+**D. Đơn nháp, làm sau khi đọc số đã chạy ổn:** theo `supabase/dan-tay/cua_don_nhap.md`. Chỉ thêm biến `DON_NHAP` (loại Text, giá trị `bat`) và bật công tắc thứ hai trong app; kênh PTKD không cần khóa hay tài khoản mới. Kênh check-hh86-app: thêm `KHOA_KIEM_APP`, `EMAIL_KIEM_APP`, `MAT_KHAU_KIEM_APP` (loại Secret), theo bước 4 của tệp đó.
 
 Bản thử và bản chính không dùng chung khóa, tài khoản hay bộ nối.
 

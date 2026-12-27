@@ -3103,5 +3103,6 @@ Ba lỗi đã hết từ đợt trước trên nhánh này: nút Chuyển loại
 
 - **Kênh PTKD gửi được đơn nháp**, chủ bấm Duyệt trong app thì mở màn Nhập đơn đã điền sẵn, bấm Lưu đơn mới có đơn. Chi tiết: `docs/cua-duet.md` mục 9.4.
 - **Bảng mới** `order_drafts` (bảng thứ 44, có trong sao lưu), cột `orders.from_draft_id`, công tắc `settings.plan_draft_on` mặc định tắt. Migration riêng `20261229200000`, tệp dán riêng `supabase/dan-tay/cua_don_nhap_*.sql`; phần 1 lên trước được.
+- **Mục "Agent đã ghi"** ở màn Hôm nay (chủ yêu cầu 27/12/2026): mọi nháp hai kênh gửi, có dấu mới, mở được đúng nháp hoặc đơn. Chỉ PTKD và check-hh86-app gửi được nháp; vai trò mới `assistant_check`, địa chỉ `/kiem-app/mcp`.
 - **Không đổi** cách tính tiền, giá, nợ, kho, lãi. Đơn gõ tay lưu y như cũ.
 - **Chờ chủ quyết:** câu 4, 5, 8 ở mục 7 của `docs/cua-duet.md` và hai điều luôn phải đúng ở mục 9.4 (chưa ghi vào `docs/quy-tac-so-lieu.md`).

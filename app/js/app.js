@@ -5478,6 +5478,12 @@
     for (const c of D.customers) { const o = c.orders.find(x => x.id === id); if (o) return { c, o }; }
     return null;
   }
+  // Mở một đơn từ nơi khác: đã giao thì mở phiếu, chưa giao hoặc đã hủy thì mở hồ sơ khách. Trả false nếu app chưa có đơn đó.
+  function openOrder(id) {
+    const f = findOrder(id); if (!f) return false;
+    if (f.o.status === "delivered") openSlip(f.c, f.o); else openCustomer(f.c.id);
+    return true;
+  }
   const orderNoOf = id => { const f = findOrder(id); return f ? f.o.no : null; };
 
   // ---------- Màn 2: nhập đơn ----------
@@ -7456,7 +7462,7 @@
   const has = key => M[key] !== undefined;
   // Chăm khách nối với Claude: tệp riêng js/cham_khach.js. Thiếu tệp hoặc lẫn bản thì start() dừng app, không chạy tới đây.
   const care = window.HH86ChamKhach && window.HH86ChamKhach.tao({ $, t, has, esc, must, mustW, reason, unsure, failText, fmtDate, vnParts, keepFocus, refreshSheet, reloadAll, tellLate, sent, ended, unsent, readIn, softReload, writeStatusOf, once: stOnce, lock: () => { if (st.busy) stLock(); },
-    Stale: StaleSession, money, unitText, qty: v => nf.format(v), openDraft, sb: () => sb, me: () => me, D: () => D });
+    Stale: StaleSession, money, unitText, qty: v => nf.format(v), openDraft, openOrder, sb: () => sb, me: () => me, D: () => D });
   const histTable = n => has("hist.table." + n) ? t("hist.table." + n) : n;
   function openHistory() {
     if (!canSeeCost()) return show("report");

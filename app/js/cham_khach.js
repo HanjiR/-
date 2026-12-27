@@ -1,6 +1,7 @@
 // Chăm khách nối với Claude (docs/cua-duet.md mục 8; chủ chốt 24/12/2026). Chỉ chủ thấy và dùng.
 //   Hôm nay: lời khách chờ gửi (bản gốc, bản sẽ gửi), nháp Claude chờ duyệt. Hồ sơ khách: tên gọi tắt, kịch bản "Claude soạn, anh duyệt".
 //   Đơn nháp của kênh kế hoạch chờ duyệt (mục 2): Duyệt mở màn Nhập đơn đã điền sẵn (openDraft trong app.js), Bỏ thì bỏ nháp.
+//   "Agent đã ghi" (chủ yêu cầu 27/12/2026): mọi nháp hai kênh PTKD, check-hh86-app gửi, có dấu mới. Đọc thẳng bảng nháp, không giữ thêm ở đâu.
 //   Cài đặt: công tắc (mặc định tắt), lời đã cho gửi (thu lại được), nháp đã xong, nhật ký gọi.
 // Tệp này chỉ hiện và gọi hàm máy chủ hh86_cham_khach…; lọc chữ, quyền, giới hạn, "duyệt một lần" đều do máy chủ giữ. Không tính tiền.
 // Máy chủ chưa có các hàm đó (bản app lên trước) thì mọi phần ở đây ẩn hết, app chạy như cũ.
@@ -11,7 +12,7 @@
   // k: đồ dùng chung của app.js (xem chỗ gọi tao trong app.js). k.once, k.lock: khóa chung của màn Cài đặt, mỗi lúc chỉ một lần ghi.
   function tao(k) {
     const { $, t, has, esc, must, mustW, reason, unsure, failText, fmtDate, vnParts, keepFocus, Stale, money, unitText, qty } = k;
-    const S = { ask: null, plan: null, planErr: "", data: null, none: false, err: "", no: 0, busy: new Set(), text: {}, msg: {}, more: {}, sw: "", hold: false };   // hold: lời báo "chưa rõ" ở Hôm nay, đổi màn vẫn giữ
+    const S = { ask: null, seeing: false, plan: null, planErr: "", data: null, none: false, err: "", no: 0, busy: new Set(), text: {}, msg: {}, more: {}, sw: "", hold: false };   // hold: lời báo "chưa rõ" ở Hôm nay, đổi màn vẫn giữ
     const owner = () => { const me = k.me(); return !!me && me.role === "owner"; };
     const cust = id => { const D = k.D(); return D ? D.customers.find(c => c.id === id) : null; };
     const nameOf = id => { const c = cust(id); return c ? c.name : t("care.unknown"); };
@@ -107,14 +108,46 @@
     }
     function orderDrop(id) {
       const x = orders().find(y => y.id === id); if (!x) return;
-      return act(id, () => k.sb().rpc("hh86_don_nhap_bo", { p_id: id }), ["ket_qua"], () => { S.plan.don_nhap = orders().filter(y => y.id !== id); S.msg.today = t("dnhap.dropped", { no: x.so }); });
+      return act(id, () => k.sb().rpc("hh86_don_nhap_bo", { p_id: id }), ["ket_qua"], () => { S.plan.don_nhap = orders().filter(y => y.id !== id); if (x.moi && S.plan.chua_xem > 0) S.plan.chua_xem--; S.plan.don_nhap_xong = [{ ...x, moi: false, trang_thai: "dropped" }].concat(S.plan.don_nhap_xong || []); S.msg.today = t("dnhap.dropped", { no: x.so }); });
+    }
+    // ---------- Agent đã ghi ----------
+    const agentRows = () => orders().concat(S.plan && Array.isArray(S.plan.don_nhap_xong) ? S.plan.don_nhap_xong : []).sort((a, b) => b.so - a.so);
+    function agentRow(x) {
+      const st = x.trang_thai, go = st === "pending" ? t("agent.openDraft") : st === "approved" && x.don_id ? t("agent.openOrder", { no: x.don }) : "";
+      return `<li class="approve-item" data-ck-agent="${esc(x.id)}"><div>${x.moi ? `<span class="badge prospect" data-ck-new>${t("agent.new")}</span> ` : ""}<b>${esc(has("agent.ch." + x.kenh) ? t("agent.ch." + x.kenh) : x.kenh)}</b> <span class="small muted">${esc(t("dnhap.no", { no: x.so }))} · ${esc(when(x.luc))}</span></div>
+        <div class="small">${esc(orderWho(x))} · <b>${esc(st === "pending" ? t("agent.pending") : t("dnhap.st." + st, { no: x.don || "", by: x.thay_bang || "" }))}</b></div>
+        ${orderBody(x)}${note("a-" + x.id)}${go ? `<button type="button" class="link" data-ck-agentopen>${esc(go)}</button>` : ""}</li>`;
+    }
+    function agentHtml() {
+      const xs = agentRows(); if (!xs.length || typeof S.plan.chua_xem !== "number") return "";
+      const n = S.plan.chua_xem;
+      return `<details data-ck-agents${S.more["f-agent"] ? " open" : ""}><summary><b>${t("agent.title")}</b>${n ? ` <span class="badge prospect" data-ck-newcount>${esc(t("agent.count", { n }))}</span>` : ""}</summary>${note("agent")}
+        <ul class="tasks">${xs.slice(0, S.more.agent ? xs.length : FIRST).map(agentRow).join("")}</ul>${!S.more.agent && xs.length > FIRST ? `<button type="button" class="link" data-ck-more="agent">${t("care.more", { n: xs.length - FIRST })}</button>` : ""}</details>`;
+    }
+    // Mở mục ra là đã xem, tới nháp mới nhất đang thấy. Dòng vừa xem vẫn giữ chữ "Mới" cho tới lần đọc sau. Ghi hỏng thì còn "mới", không thử lại liên tục.
+    async function agentSeen() {
+      const p = S.plan; if (S.seeing || !p || !p.chua_xem || S.msg.agent) return;
+      S.seeing = true;
+      try { const kq = await must(k.sb().rpc("hh86_don_nhap_da_xem", { p_den: Math.max(...agentRows().map(x => x.so)) })); if (kq && typeof kq.chua_xem === "number") p.chua_xem = kq.chua_xem; else throw new Error("HH86_NO_RESULT"); }
+      catch (er) { if (er instanceof Stale) return; S.msg.agent = t("agent.seenFailed", { reason: reason(er) }); }
+      finally { S.seeing = false; }
+      draw();
+    }
+    function agentOpen(id) {
+      const x = agentRows().find(y => y.id === id); if (!x) return;
+      delete S.msg["a-" + id];
+      if (x.trang_thai !== "pending") { if (!k.openOrder(x.don_id)) { S.msg["a-" + id] = t("agent.noOrder"); draw(); } return; }
+      S.more.don_nhap = true; draw();
+      const el = [...document.querySelectorAll("[data-ck-order]")].find(y => y.dataset.ckOrder === id), b = el && el.querySelector("button");
+      if (el) { el.scrollIntoView({ block: "center" }); if (b) b.focus({ preventScroll: true }); }
     }
     function drawToday() {
       const box = $("today-care"), d = S.data, od = orders(); if (!box) return;
       const ph = d && d.bat ? d.phan_hoi : [], nh = d ? d.nhap : [], say = S.msg.today || "", err = d && S.err ? S.err : "";
-      box.hidden = !owner() || (!od.length && !ph.length && !nh.length && !say && !err);
+      const ag = owner() ? agentHtml() : "";
+      box.hidden = !owner() || (!ag && !od.length && !ph.length && !nh.length && !say && !err);
       box.innerHTML = box.hidden ? "" : `${say ? `<p class="notice" role="status">${esc(say)}</p>` : ""}${err ? `<p class="error small" role="alert">${esc(err)}</p>` : ""}
-        ${part("don_nhap", od, od.length, orderRow, "dnhap.title")}${od.length ? `<p class="small muted">${t("dnhap.hint")}</p>` : ""}
+        ${ag}${part("don_nhap", od, od.length, orderRow, "dnhap.title")}${od.length ? `<p class="small muted">${t("dnhap.hint")}</p>` : ""}
         ${part("nhap", nh, nh.length, draftRow, "care.drafts")}
         ${part("phan_hoi", ph, d ? d.so_cho : 0, replyRow, "care.replies")}
         ${ph.length ? `<p class="small muted">${t("care.refuseHint")}</p>` : ""}`;
@@ -207,9 +240,8 @@
         ${typeof d.bat_nhap === "boolean" ? `<div class="block-title section">${t("dnhap.setTitle")}</div>
         <p><span class="badge ${d.bat_nhap ? "prospect" : "longAgo"}" data-ck-orderstate>${t(d.bat_nhap ? "care.on" : "care.off")}</span></p><p class="small muted">${t("dnhap.explain")}</p>
         ${d.bat_nhap && !d.bat ? `<p class="small warn-text">${t("dnhap.needShare")}</p>` : ""}${note("osw")}
-        <button type="button" class="${d.bat_nhap ? "secondary" : "primary"}" data-ck-ordersw${S.busy.has("osw") ? " disabled" : ""}>${t(d.bat_nhap ? "care.turnOff" : "care.turnOn")}</button>
-        ${fold("orders", (d.don_nhap_xong || []).length, `<ul class="contact-list">${(d.don_nhap_xong || []).map(x => `<li class="small"><b>${esc(orderWho(x))}</b> <span class="muted">${esc(t("dnhap.no", { no: x.so }))} · ${esc(when(x.luc))}</span> ${esc(t("dnhap.st." + x.trang_thai, { no: x.don || "", by: x.thay_bang || "" }))}${orderBody(x)}</li>`).join("")}</ul>`)}` : ""}
-        ${fold("plan", d.goi.length, `<p class="small muted">${t("care.callsToday", { n: d.so_goi_hom_nay })}</p><ul class="contact-list">${d.goi.map(x => `<li class="small"><span class="muted">${esc(when(x.luc))}</span> ${x.viec && has("dnhap.fn." + x.viec) ? esc(t("dnhap.fn." + x.viec)) + " · " : ""}${esc(has("care.res." + x.ket_qua) ? t("care.res." + x.ket_qua) : x.ket_qua)}</li>`).join("")}</ul>`)}`;
+        <button type="button" class="${d.bat_nhap ? "secondary" : "primary"}" data-ck-ordersw${S.busy.has("osw") ? " disabled" : ""}>${t(d.bat_nhap ? "care.turnOff" : "care.turnOn")}</button>` : ""}
+        ${fold("plan", d.goi.length, `<p class="small muted">${t("care.callsToday", { n: d.so_goi_hom_nay })}</p><ul class="contact-list">${d.goi.map(x => `<li class="small"><span class="muted">${esc(when(x.luc))}</span> ${x.kenh && has("agent.ch." + x.kenh) ? esc(t("agent.ch." + x.kenh)) + " · " : ""}${x.viec && has("dnhap.fn." + x.viec) ? esc(t("dnhap.fn." + x.viec)) + " · " : ""}${esc(has("care.res." + x.ket_qua) ? t("care.res." + x.ket_qua) : x.ket_qua)}</li>`).join("")}</ul>`)}`;
     }
 
     // ---------- hồ sơ khách ----------
@@ -279,10 +311,12 @@
     function wire() {
       const onText = e => { const key = e.target.dataset && e.target.dataset.ckText; if (key) S.text[key] = e.target.value; };
       const box = $("today-care"), set = $("settings-body");
+      box.addEventListener("toggle", e => { if (e.target.dataset && e.target.dataset.ckAgents !== undefined) { S.more["f-agent"] = e.target.open; if (e.target.open) agentSeen(); else delete S.msg.agent; } }, true);
       box.addEventListener("input", onText); box.addEventListener("change", onText);
       box.addEventListener("click", e => {
         const b = e.target.closest("button"); if (!b) return;
         const more = b.dataset.ckMore; if (more) { S.more[more] = true; draw(); return; }
+        const a = b.closest("[data-ck-agent]"); if (a) { agentOpen(a.dataset.ckAgent); return; }
         const o = b.closest("[data-ck-order]");
         if (o) { const id = o.dataset.ckOrder, h = x => b.hasAttribute(x); if (h("data-ck-oopen")) orderOpen(id); else if (h("data-ck-oyes")) orderOpen(id, true); else if (h("data-ck-okeep")) { S.ask = null; draw(); } else if (h("data-ck-odrop")) orderDrop(id); return; }
         const r = b.closest("[data-ck-reply]"), d = b.closest("[data-ck-draft]");

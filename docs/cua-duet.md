@@ -339,7 +339,8 @@ Không trả: tên thật, số điện thoại, địa chỉ, ghi chú, giá v�
 1. **Lãi tháng đọc loại nào?** **ĐÃ CHỐT 27/12/2026: hiện cả hai số**, để kênh kế hoạch có cái nhìn tổng (thay câu 3 đã chốt 23/12/2026). Hệ quả: lấy hai số trừ nhau thì ra **tổng** chi phí chung, trong đó có lương. Từng khoản lương vẫn không trả.
 2. **Có lưu kết quả tự kiểm đêm vào app để cửa đọc được không?** Phải thêm bảng và đổi lịch chạy đêm, nên chưa làm.
 3. **Kênh chăm sóc khách và kênh PTKD mở ở ứng dụng nào?** Claude cho dán khóa vào bộ nối thì dùng được. Chưa thử với kênh thật.
-4. **Ba câu của mục 7 về đơn nháp (câu 4, 5, 8) và hai bất biến ở mục 9.4.** Mã trên nhánh đang làm theo đề xuất; anh chưa chốt.
+4. **Kênh chăm khách có còn được gửi nháp không?** Chủ nói chỉ hai kênh được ghi; mã chăm khách viết trước đó vẫn gửi được nháp khi bật công tắc. Đang tắt, chưa bỏ gì.
+5. **Ba câu của mục 7 về đơn nháp (câu 4, 5, 8) và hai bất biến ở mục 9.4.** Mã trên nhánh đang làm theo đề xuất; anh chưa chốt.
 
 ### 9.4 Đơn nháp qua cửa kế hoạch (viết mã 27/12/2026, chưa đưa lên đâu)
 
@@ -356,6 +357,16 @@ Không trả: tên thật, số điện thoại, địa chỉ, ghi chú, giá v�
 | Gửi trùng | Cùng mã thì không tạo thêm. Cùng khách, cùng hàng trong 30 phút thì báo "đã có nháp này" |
 | Giới hạn mỗi ngày | 20 nháp; 100 lần gọi tính chung với đọc số |
 | Hết hạn | Sau 7 ngày, tính lúc mở. Không xóa |
+
+**Mục "Agent đã ghi" và hai kênh (chủ yêu cầu 27/12/2026: "để 1 phần hiện noti những dữ liệu mà Agent ghi lên", "chỉ tag PTKD và em được mở tag đó").** "Em" được hiểu là kênh check-hh86-app, theo phiên chuyển lời; chờ chủ xác nhận.
+
+- **Ở đâu:** màn Hôm nay, chỉ chủ thấy. Có số dòng mới. Mở mục ra là đã xem, máy nào mở cũng tính chung.
+- **Mỗi dòng:** kênh, giờ, khách, hàng, số lượng, giá nếu có, câu đã nói, và tình trạng: chờ duyệt, thành đơn số mấy, đã bỏ, đã thay, hết hạn. Bấm vào thì tới đúng nháp hoặc đơn. App hiện mọi nháp đang chờ và 30 nháp đã xong gần nhất.
+- **Không giữ hai nơi:** mục này đọc thẳng bảng nháp. Nội dung, kênh, giờ xem không sửa, không xóa được.
+- **Đúng hai kênh:** PTKD (`/ke-hoach/mcp`, vai trò `assistant_plan`) và check-hh86-app (`/kiem-app/mcp`, vai trò mới `assistant_check`). Khóa riêng, tài khoản riêng. Máy chủ lấy tên kênh từ tài khoản và từ chối vai trò khác. Kênh check-hh86-app không đọc được số tổng.
+- **Giới hạn chung hai kênh:** 20 nháp và 100 lần gọi mỗi ngày.
+- **Chưa bảo đảm được:** cửa chỉ nhận ra khóa, không biết cuộc chat nào. Bộ nối bật ở cuộc chat khác thì cuộc chat đó cũng dùng được, nên chủ chỉ bật trong đúng kênh.
+- **Chưa làm:** đẩy thông báo ra ngoài app. Nháp chăm khách (mục 8) vẫn ở chỗ cũ, công tắc tắt, chưa vào mục này.
 
 **Hai điều luôn phải đúng (đề xuất, chờ chủ duyệt mới ghi vào `quy-tac-so-lieu.md`):**
 1. Nháp không làm đổi một số nào về nợ, tiền, lãi, kho.

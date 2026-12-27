@@ -21,12 +21,25 @@ insert into pg_temp.hh86_len_mig (so, ten, noi_dung) values ('20261229200000', '
 alter table public.settings add column plan_draft_on boolean not null default false;
 comment on column public.settings.plan_draft_on is 'Cho kênh kế hoạch kinh doanh gửi đơn nháp chờ chủ duyệt. Mặc định tắt; chỉ có tác dụng khi plan_share_on cũng bật. Chỉ chủ bật.';
 
+-- Chỉ HAI kênh được gửi nháp (chủ yêu cầu 27/12/2026): PTKD (vai trò assistant_plan) và check-hh86-app (vai trò mới assistant_check). Kênh lấy từ tài khoản
+-- đang gọi, không lấy từ lời kênh tự khai; vai trò khác, kể cả trợ lý chăm khách, bị từ chối. assistant_check không đọc được số tổng.
+insert into public.roles (code) values ('assistant_check') on conflict (code) do nothing;
+create or replace function private.my_role() returns text
+language sql stable security definer set search_path = '' as $$
+  select p.role from public.profiles p where p.id = auth.uid() and p.is_active and p.role not in ('assistant', 'assistant_plan', 'assistant_check')
+$$;
+create function private.plan_channel() returns text
+language sql stable security definer set search_path = '' as $$
+  select case p.role when 'assistant_plan' then 'ptkd' when 'assistant_check' then 'check_app' end from public.profiles p where p.id = auth.uid() and p.is_active
+$$;
+
 -- 2. Bảng nháp ----------------------------------------------------------------------------------------------------------
 -- Trống nghĩa là "chưa nói tới", app và chủ điền sau; máy chủ không đoán. lines: [{"sku", "unit", "qty", "price"}], qty và price có thể trống.
 create table public.order_drafts (
   id           uuid primary key default gen_random_uuid(),
   draft_no     bigint generated always as identity unique,
   req_id       uuid not null unique,
+  channel      text not null check (channel in ('ptkd', 'check_app')),
   customer_id  uuid references public.customers (id),
   lines        jsonb not null check (jsonb_typeof(lines) = 'array' and jsonb_array_length(lines) between 1 and 20),
   deliver_on   date,
@@ -38,12 +51,14 @@ create table public.order_drafts (
   decided_at   timestamptz,
   created_at   timestamptz not null default now(),
   created_by   uuid default auth.uid(),
+  seen_at      timestamptz,
   check ((status in ('approved', 'dropped')) = (decided_by is not null)),
   check ((status = 'pending') = (decided_at is null)),
   check (replaces <> id)
 );
 create index order_drafts_customer_idx on public.order_drafts (customer_id, created_at desc);
 create index order_drafts_decided_by_idx on public.order_drafts (decided_by);
+comment on column public.order_drafts.seen_at is 'Lúc chủ xem dòng này trong mục "Agent đã ghi", hoặc bấm Duyệt, Bỏ. Trống = còn mới. Ghi một lần, không đổi lại.';
 comment on table public.order_drafts is 'Đơn nháp kênh kế hoạch gửi. Không phải đơn, không tính vào số nào. approved = chủ đã lưu thành đơn (orders.from_draft_id). Quá 7 ngày còn pending = hết hạn.';
 alter table public.order_drafts enable row level security;
 revoke all on table public.order_drafts from public, anon, authenticated;
@@ -55,14 +70,17 @@ create trigger z_audit after insert or update on public.order_drafts for each ro
 -- Nội dung nháp đã nhận thì không sửa được; chỉ đổi trạng thái, và chỉ từ "đang chờ".
 create function private.order_drafts_keep() returns trigger language plpgsql set search_path = '' as $$
 begin
-  if (new.id, new.draft_no, new.req_id, new.customer_id, new.lines, new.deliver_on, new.said, new.note, new.replaces) is distinct from
-     (old.id, old.draft_no, old.req_id, old.customer_id, old.lines, old.deliver_on, old.said, old.note, old.replaces) then raise exception 'HH86_FIELD_NOT_ALLOWED'; end if;
+  if (new.id, new.draft_no, new.req_id, new.channel, new.customer_id, new.lines, new.deliver_on, new.said, new.note, new.replaces) is distinct from
+     (old.id, old.draft_no, old.req_id, old.channel, old.customer_id, old.lines, old.deliver_on, old.said, old.note, old.replaces) then raise exception 'HH86_FIELD_NOT_ALLOWED'; end if;
+  if old.seen_at is not null and new.seen_at is distinct from old.seen_at then raise exception 'HH86_FIELD_NOT_ALLOWED'; end if;
   if new.status <> old.status and old.status <> 'pending' then raise exception 'HH86_DA_XU_LY'; end if;
   return new;
 end $$;
 create trigger c_keep before update on public.order_drafts for each row execute function private.order_drafts_keep();
 
--- Nhật ký gọi: thêm cột "việc". Dòng cũ đều là đọc số.
+-- Nhật ký gọi: thêm cột "việc" và "kênh". Dòng cũ đều là PTKD đọc số.
+alter table public.plan_calls add column channel text not null default 'ptkd' check (channel in ('ptkd', 'check_app'));
+alter table public.plan_calls alter column channel set default coalesce(private.plan_channel(), 'ptkd');
 alter table public.plan_calls add column fn text not null default 'doc' check (fn in ('doc', 'tim', 'gui', 'xem'));
 alter table public.plan_calls drop constraint plan_calls_result_check;
 alter table public.plan_calls add constraint plan_calls_result_check check (length(result) between 1 and 40);
@@ -94,7 +112,7 @@ create trigger a0_from_draft before insert or update of from_draft_id on public.
 create function private.order_from_draft_done() returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   if not private.has_role('owner') then raise exception 'HH86_NOT_ALLOWED'; end if;
-  update public.order_drafts set status = 'approved', decided_by = auth.uid(), decided_at = now() where id = new.from_draft_id and status = 'pending';
+  update public.order_drafts set status = 'approved', decided_by = auth.uid(), decided_at = now(), seen_at = coalesce(seen_at, now()) where id = new.from_draft_id and status = 'pending';
   if not found then raise exception 'HH86_DON_NHAP_XONG'; end if;
   return new;
 end $$;
@@ -149,7 +167,7 @@ create function public.hh86_ke_hoach_tim(p_ten text default null) returns json
 language plpgsql volatile security definer set search_path = '' as $$
 declare tu_choi text; q text; ds json := '[]'; n integer := 0; an integer := 0;
 begin
-  if not private.is_plan_assistant() then raise exception 'HH86_NOT_ALLOWED'; end if;
+  if private.plan_channel() is null then raise exception 'HH86_NOT_ALLOWED'; end if;
   tu_choi := private.ke_hoach_cua('tim');
   if tu_choi is not null then return json_build_object('loi', tu_choi); end if;
   q := btrim(regexp_replace(private.cs_bo_dau(left(coalesce(p_ten, ''), 200)), '[^a-z0-9]+', ' ', 'g'));
@@ -196,7 +214,7 @@ create function public.hh86_ke_hoach_gui_don(p_ma uuid, p_cau text, p_dong jsonb
 returns json language plpgsql volatile security definer set search_path = '' as $$
 declare tu_choi text; cid uuid; d public.order_drafts; cu public.order_drafts; giong uuid; x jsonb; p public.products; ds jsonb := '[]'; hang text[] := '{}'; sl numeric; gia numeric; moi uuid; nay date := private.vn_today(); s7 timestamptz := now() - interval '7 days';
 begin
-  if not private.is_plan_assistant() then raise exception 'HH86_NOT_ALLOWED'; end if;
+  if private.plan_channel() is null then raise exception 'HH86_NOT_ALLOWED'; end if;
   tu_choi := private.ke_hoach_cua('gui');
   if tu_choi is not null then return json_build_object('loi', tu_choi); end if;
   p_cau := nullif(btrim(p_cau), ''); p_ghi_chu := nullif(btrim(p_ghi_chu), ''); p_khach := nullif(btrim(p_khach), '');
@@ -240,7 +258,7 @@ begin
   if tu_choi is null then
     select * into d from public.order_drafts z where z.req_id = p_ma;
     if d.id is not null then
-      if (d.customer_id, d.lines, d.deliver_on, d.said, d.note, d.replaces) is distinct from (cid, ds, p_giao, p_cau, p_ghi_chu, cu.id) then tu_choi := 'ma_trung'; end if;
+      if (d.channel, d.customer_id, d.lines, d.deliver_on, d.said, d.note, d.replaces) is distinct from (private.plan_channel(), cid, ds, p_giao, p_cau, p_ghi_chu, cu.id) then tu_choi := 'ma_trung'; end if;
     elsif cu.id is not null and (cu.status <> 'pending' or cu.created_at <= s7) then tu_choi := 'nhap_cu_da_xong';
     elsif (select count(*) from public.order_drafts z where z.created_at >= private.vn_day_start()) >= 20 then tu_choi := 'qua_so_nhap';
     elsif p_van_gui is not true then
@@ -258,7 +276,7 @@ begin
   end if;
   if d.id is null then
     if cu.id is not null then update public.order_drafts set status = 'replaced', decided_at = now() where id = cu.id; end if;
-    insert into public.order_drafts (req_id, customer_id, lines, deliver_on, said, note, replaces) values (p_ma, cid, ds, p_giao, p_cau, p_ghi_chu, cu.id) returning id into moi;
+    insert into public.order_drafts (req_id, channel, customer_id, lines, deliver_on, said, note, replaces) values (p_ma, private.plan_channel(), cid, ds, p_giao, p_cau, p_ghi_chu, cu.id) returning id into moi;
   end if;
   insert into public.plan_calls (fn, result, row_count) values ('gui', 'ok', 1);
   return json_build_object('ket_qua', case when d.id is null then 'cho_chu_duyet' else 'da_nhan_truoc_do' end, 'nhap', private.ke_hoach_nhap_xem(coalesce(d.id, moi)));
@@ -269,7 +287,7 @@ create function public.hh86_ke_hoach_xem_nhap() returns json
 language plpgsql volatile security definer set search_path = '' as $$
 declare tu_choi text; ds json; n integer;
 begin
-  if not private.is_plan_assistant() then raise exception 'HH86_NOT_ALLOWED'; end if;
+  if private.plan_channel() is null then raise exception 'HH86_NOT_ALLOWED'; end if;
   tu_choi := private.ke_hoach_cua('xem');
   if tu_choi is not null then return json_build_object('loi', tu_choi); end if;
   select coalesce(json_agg(private.ke_hoach_nhap_xem(z.id) order by z.draft_no desc), '[]'::json), count(*) into ds, n
@@ -285,21 +303,31 @@ begin
   if not private.has_role('owner') then raise exception 'HH86_NOT_ALLOWED'; end if;
   return json_build_object('bat', (select s.plan_share_on from public.settings s where s.id = 1), 'bat_nhap', (select s.plan_draft_on from public.settings s where s.id = 1),
     'so_goi_hom_nay', (select count(*) from public.plan_calls c where c.called_at >= private.vn_day_start()),
-    'goi', (select coalesce(json_agg(json_build_object('luc', c.called_at, 'viec', c.fn, 'ket_qua', c.result, 'so_dong', c.row_count) order by c.id desc), '[]'::json)
+    'goi', (select coalesce(json_agg(json_build_object('luc', c.called_at, 'kenh', c.channel, 'viec', c.fn, 'ket_qua', c.result, 'so_dong', c.row_count) order by c.id desc), '[]'::json)
               from (select * from public.plan_calls order by id desc limit 20) c),
+    'chua_xem', (select count(*) from public.order_drafts d where d.seen_at is null),
     'don_nhap', (select coalesce(json_agg(z.j order by z.so), '[]'::json) from (select d.draft_no as so, private.don_nhap_app(d) as j from public.order_drafts d where d.status = 'pending' and d.created_at > now() - interval '7 days') z),
     'don_nhap_xong', (select coalesce(json_agg(z.j order by z.so desc), '[]'::json) from (select d.draft_no as so, private.don_nhap_app(d) as j from public.order_drafts d
         where d.status <> 'pending' or d.created_at <= now() - interval '7 days' order by d.draft_no desc limit 30) z));
 end $$;
 create function private.don_nhap_app(d public.order_drafts) returns json
 language sql stable security definer set search_path = '' as $$
-  select json_build_object('id', d.id, 'so', d.draft_no, 'luc', d.created_at, 'khach', d.customer_id, 'giao', d.deliver_on, 'cau', d.said, 'ghi_chu', d.note,
+  select json_build_object('id', d.id, 'so', d.draft_no, 'kenh', d.channel, 'moi', d.seen_at is null, 'luc', d.created_at, 'khach', d.customer_id, 'giao', d.deliver_on, 'cau', d.said, 'ghi_chu', d.note,
     'trang_thai', case when d.status = 'pending' and d.created_at <= now() - interval '7 days' then 'expired' else d.status end,
     'thay_cho', (select r.draft_no from public.order_drafts r where r.id = d.replaces), 'thay_bang', (select r.draft_no from public.order_drafts r where r.replaces = d.id),
-    'don', (select o.order_no from public.orders o where o.from_draft_id = d.id and o.status <> 'draft' and d.status = 'approved' order by o.status = 'cancelled', o.order_no limit 1),
+    'don', x.order_no, 'don_id', x.id,
     'dong', (select json_agg(json_build_object('sku', l.x->>'sku', 'ten', p.name, 'don_vi', l.x->>'unit', 'so_luong', l.x->'qty', 'gia', l.x->'price') order by l.i)
                from jsonb_array_elements(d.lines) with ordinality l(x, i) join public.products p on p.sku = l.x->>'sku'))
+    from (select 1) z left join lateral (select o.id, o.order_no from public.orders o where o.from_draft_id = d.id and o.status <> 'draft' and d.status = 'approved' order by o.status = 'cancelled', o.order_no limit 1) x on true
 $$;
+-- Chủ vừa mở mục "Agent đã ghi": các dòng tới số p_den hết "mới". Dòng gửi vào sau lúc app đọc vẫn còn mới.
+create function public.hh86_don_nhap_da_xem(p_den bigint) returns json
+language plpgsql volatile security definer set search_path = '' as $$
+begin
+  if p_den is null or not private.has_role('owner') then raise exception 'HH86_NOT_ALLOWED'; end if;
+  update public.order_drafts set seen_at = now() where seen_at is null and draft_no <= p_den;
+  return json_build_object('chua_xem', (select count(*) from public.order_drafts d where d.seen_at is null));
+end $$;
 create function public.hh86_don_nhap_cong_tac(p_bat boolean) returns json
 language plpgsql volatile security definer set search_path = '' as $$
 begin
@@ -318,17 +346,17 @@ begin
   if d.status = 'dropped' then return json_build_object('ket_qua', 'dropped'); end if;
   if d.status <> 'pending' then raise exception 'HH86_DON_NHAP_XONG'; end if;
   if d.created_at <= now() - interval '7 days' then raise exception 'HH86_NHAP_HET_HAN'; end if;
-  update public.order_drafts set status = 'dropped', decided_by = auth.uid(), decided_at = now() where id = d.id;
+  update public.order_drafts set status = 'dropped', decided_by = auth.uid(), decided_at = now(), seen_at = coalesce(seen_at, now()) where id = d.id;
   return json_build_object('ket_qua', 'dropped');
 end $$;
 
 -- 6. Quyền --------------------------------------------------------------------------------------------------------------
-revoke all on function private.order_drafts_keep(), private.order_from_draft_first(), private.order_from_draft_done(), private.ke_hoach_cua(text), private.ke_hoach_khach(),
+revoke all on function private.order_drafts_keep(), private.order_from_draft_first(), private.order_from_draft_done(), private.ke_hoach_cua(text), private.ke_hoach_khach(), private.plan_channel(),
   private.ke_hoach_nhap_xem(uuid), private.don_nhap_app(public.order_drafts) from public, anon, authenticated;
 revoke all on function public.hh86_ke_hoach_tim(text), public.hh86_ke_hoach_gui_don(uuid, text, jsonb, text, date, text, bigint, boolean), public.hh86_ke_hoach_xem_nhap(),
-  public.hh86_don_nhap_cong_tac(boolean), public.hh86_don_nhap_bo(uuid) from public, anon;
+  public.hh86_don_nhap_cong_tac(boolean), public.hh86_don_nhap_bo(uuid), public.hh86_don_nhap_da_xem(bigint) from public, anon;
 grant execute on function public.hh86_ke_hoach_tim(text), public.hh86_ke_hoach_gui_don(uuid, text, jsonb, text, date, text, bigint, boolean), public.hh86_ke_hoach_xem_nhap(),
-  public.hh86_don_nhap_cong_tac(boolean), public.hh86_don_nhap_bo(uuid) to authenticated;
+  public.hh86_don_nhap_cong_tac(boolean), public.hh86_don_nhap_bo(uuid), public.hh86_don_nhap_da_xem(bigint) to authenticated;
 $hh86_mig$);
 
 do $len$
@@ -336,12 +364,12 @@ declare
   ma_ban_thu   constant text := '7709921036448056681';   -- mã máy chủ của bản thử, cùng số với supabase/nhap-so/xoa_ban_thu.sql
   ma_ban_chinh constant text := '7720368535670470033';   -- mã máy chủ của bản chính
   ma_day  text := (select system_identifier::text from pg_control_system());
-  -- Hàm đang có mà migration sẽ thay: mã băm được phép trước khi áp (3 hàm).
-  ham_truoc constant jsonb := '{"hh86_ke_hoach()":["1c3a8e3f5cf25f655cfd5cca5d4e06f9","feaa51333c1c3206e3b04cf69c8a4135"],"hh86_sao_luu_xuat()":["533a3b94655c624129fac313042c7278","a164b014e0fc52a96ccd2b9610bc8061"],"private.ke_hoach_so()":["3b547f6492066d9e162fd02a5327026e","7629a2529dd9c812200c36a2d19b2820"]}';
-  -- Mọi hàm mới hoặc đã đổi: mã băm phải có sau khi áp (15 hàm).
-  ham_sau constant jsonb := '{"hh86_don_nhap_bo(uuid)":"890b9e2e8a0517d66e0829d10f29e949","hh86_don_nhap_cong_tac(boolean)":"7c0903cba5318209a95db41efb0b731d","hh86_ke_hoach()":"feaa51333c1c3206e3b04cf69c8a4135","hh86_ke_hoach_gui_don(uuid,text,jsonb,text,date,text,bigint,boolean)":"c92f62f05d291bc92392e7d023204cfe","hh86_ke_hoach_tim(text)":"50cc50ac609ac4f115dfbf3a4ae5e28d","hh86_ke_hoach_xem_nhap()":"092606f475d6f9e2440a074380d92c25","hh86_sao_luu_xuat()":"a164b014e0fc52a96ccd2b9610bc8061","private.don_nhap_app(order_drafts)":"3793182080ad5460b1b50f563e2205e6","private.ke_hoach_cua(text)":"292e00768e7b9b0a7a34da973fb3a0eb","private.ke_hoach_khach()":"f6dba42d5a5b5d07823c8c612e3866a0","private.ke_hoach_nhap_xem(uuid)":"20ce51172a7fe5a971cea5582b3788f7","private.ke_hoach_so()":"7629a2529dd9c812200c36a2d19b2820","private.order_drafts_keep()":"2c46da76cef0fb440413ed1df64d39ee","private.order_from_draft_done()":"a12472872c42a090a2f8cf0da9005bc6","private.order_from_draft_first()":"66a923341f93215bd4cca5ea9881c071"}';
+  -- Hàm đang có mà migration sẽ thay: mã băm được phép trước khi áp (4 hàm).
+  ham_truoc constant jsonb := '{"hh86_ke_hoach()":["1c3a8e3f5cf25f655cfd5cca5d4e06f9","207ce77f421bb23bde4a58d993820982"],"hh86_sao_luu_xuat()":["533a3b94655c624129fac313042c7278","a164b014e0fc52a96ccd2b9610bc8061"],"private.ke_hoach_so()":["3b547f6492066d9e162fd02a5327026e","7629a2529dd9c812200c36a2d19b2820"],"private.my_role()":["118ccc809a106f73649efba73f58f795","74ee28ef54b0a4c4c43082c5493a3fb5"]}';
+  -- Mọi hàm mới hoặc đã đổi: mã băm phải có sau khi áp (18 hàm).
+  ham_sau constant jsonb := '{"hh86_don_nhap_bo(uuid)":"9bd5542b9cfae3f92ec90745928d44ff","hh86_don_nhap_cong_tac(boolean)":"7c0903cba5318209a95db41efb0b731d","hh86_don_nhap_da_xem(bigint)":"a938b7b96dad70329bef3cacda8d7a30","hh86_ke_hoach()":"207ce77f421bb23bde4a58d993820982","hh86_ke_hoach_gui_don(uuid,text,jsonb,text,date,text,bigint,boolean)":"ae3bb8fb334ec64301c849b536647978","hh86_ke_hoach_tim(text)":"132f65f4878e07756680d713ce265775","hh86_ke_hoach_xem_nhap()":"89bee97ef2d6cfa249bc9c726ccdf85b","hh86_sao_luu_xuat()":"a164b014e0fc52a96ccd2b9610bc8061","private.don_nhap_app(order_drafts)":"291eedc29dbcf84fb042905c8a772791","private.ke_hoach_cua(text)":"292e00768e7b9b0a7a34da973fb3a0eb","private.ke_hoach_khach()":"f6dba42d5a5b5d07823c8c612e3866a0","private.ke_hoach_nhap_xem(uuid)":"20ce51172a7fe5a971cea5582b3788f7","private.ke_hoach_so()":"7629a2529dd9c812200c36a2d19b2820","private.my_role()":"74ee28ef54b0a4c4c43082c5493a3fb5","private.order_drafts_keep()":"768727bed2d98974c19c01ad4caa6c7b","private.order_from_draft_done()":"f6bc79c8b8066d485758952fe60c8452","private.order_from_draft_first()":"66a923341f93215bd4cca5ea9881c071","private.plan_channel()":"986610528877fbea09eb3abd3e880b3d"}';
   -- Bảng đang có được migration thêm dòng (vai trò, cài đặt, nhật ký…). Bảng khác không được thêm, sửa, mất dòng nào.
-  duoc_them constant text[] := '{}';
+  duoc_them constant text[] := '{audit_log,roles}';
   la text; b record; m record; so_moi int := 0; so_cu int := 0; truoc jsonb; sau jsonb; kiem0 jsonb; kiem1 jsonb; bo text[]; mat bigint; them bigint;
 begin
   if ma_day is distinct from ma_ban_chinh then

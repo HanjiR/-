@@ -87,7 +87,9 @@ for (const [gi, g] of GOI.entries()) {
 }
 
 { const HD = doc("supabase/dan-tay/cua_don_nhap.md"), [xem] = [...HD.matchAll(/```sql\n([\s\S]*?)```/g)].map(m => m[1]);
-  for (const k of ["thu", "chinh"]) { const n = TRUOC(GOI[1], k).length, r = chay("postgres", `sau_0_${k}`, ["-c", xem]); ok(`Đơn nháp, câu xem trước, bản ${k}: đúng số`, r.ok && r.out === `${n}|0` && HD.includes(`**${n}, 0**`), [r, n]); } }
+  for (const k of ["thu", "chinh"]) { const n = TRUOC(GOI[1], k).length, r = chay("postgres", `sau_0_${k}`, ["-c", xem]); ok(`Đơn nháp, câu xem trước, bản ${k}: đúng số`, r.ok && r.out === `${n}|0` && HD.includes(`**${n}, 0**`), [r, n]); }
+  const gan = [...HD.matchAll(/```sql\n([\s\S]*?)```/g)][1][1], id = "00000000-0000-0000-0000-0000000000e2", db = moi("sau_1_chinh", `insert into auth.users (id, email) values ('${id}', 'kiem@vidu.test')`), g = e => chay("postgres", db, ["-f", "-"], motCho(gan, "DIEN_EMAIL_O_DAY", e)), x = chup(db);
+  ok("Gán kênh check-hh86-app: chưa điền, sai email, email của chủ đều dừng, không đổi gì", !chay("postgres", db, ["-f", "-"], gan).ok && !g("sai@vidu.test").ok && /đã có vai trò owner/.test(g("chu@vidu.test").err) && chup(db) === x); const r = g(" Kiem@vidu.test "); ok("Gán kênh check-hh86-app: đúng tài khoản, đúng vai trò; gán lần hai dừng", r.ok && r.out === "Trợ lý check-hh86-app (Claude)|assistant_check|t" && !g("kiem@vidu.test").ok, r); }
 // 3. Các câu trong hướng dẫn: xem trước (chỉ đọc) và gán vai trò trợ lý.
 { const HD = doc("supabase/dan-tay/cua_ke_hoach.md"), [xem, gan] = [...HD.matchAll(/```sql\n([\s\S]*?)```/g)].map(m => m[1]);
   for (const [k, n] of [["thu", TRUOC(GOI[0], "thu").length], ["chinh", TRUOC(GOI[0], "chinh").length]]) { const x = chup("mau_" + k), r = chay("postgres", "mau_" + k, ["-c", xem]); ok(`Câu xem trước, bản ${k}: đúng số, không đổi gì`, r.ok && r.out === `${n}|0` && chup("mau_" + k) === x && HD.includes(`**${n}, 0**`), [r, n]); }

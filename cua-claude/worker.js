@@ -1,8 +1,9 @@
 // CỬA THẬT cho Claude đọc app HH86 (docs/cua-duet.md mục 9). Worker RIÊNG, không dính duet-thu, hh86-app, hh86-chinh-thuc.
 //   /ke-hoach/mcp    kênh kế hoạch kinh doanh (PTKD): đọc các tổng. Có thêm ba công cụ đơn nháp khi cài DON_NHAP = "bat" (máy chủ đã có 20261229200000).
 //                    Đơn nháp chỉ là nháp: không ghi thu, giao, hủy, đổi giá, sửa khách, không tự duyệt.
+//   /kiem-app/mcp    kênh check-hh86-app: chỉ ba công cụ đơn nháp, không đọc số tổng. Chỉ hai kênh này gửi được đơn nháp (chủ yêu cầu 27/12/2026).
 //   /cham-khach/mcp  kênh chăm sóc khách: đọc khách đã tích màu, gửi nháp chờ chủ duyệt. Phía máy chủ: migration 20261225200000.
-// Hai kênh có khóa riêng, tài khoản trợ lý riêng, vai trò riêng ở máy chủ. Thiếu một cài đặt hay hai kênh dùng chung thứ gì thì cửa từ chối.
+// Mỗi kênh có khóa riêng, tài khoản trợ lý riêng, vai trò riêng ở máy chủ. Thiếu một cài đặt hay các kênh dùng chung thứ gì thì cửa từ chối.
 // Không lưu, không ghi log. Hiểu hai kiểu giao thức MCP như duet-thu: "initialize" (2025-06-18, 2025-11-25) và khai báo từng yêu cầu (2026-07-28).
 import { banNao } from "../cloudflare/du-an.mjs";
 import { goiHam, khoaCongKhai } from "./may_chu.js";
@@ -23,15 +24,21 @@ const K = VI.congCu, G = K.gui_don_nhap;
 const DONG = khung({ hang: chu(G.hang, 40), so_luong: { type: "number", exclusiveMinimum: 0, maximum: 99999, description: G.soLuong }, don_vi: { type: "string", enum: ["kg", "mieng"], description: G.donVi },
   gia: { type: "integer", minimum: 1000, maximum: 100000000, description: G.gia } }, ["hang"]);
 const dongMayChu = d => ({ hang: d.hang, so_luong: d.so_luong ?? null, don_vi: d.don_vi === "mieng" ? "piece" : d.don_vi ?? null, gia: d.gia ?? null });
-export const KENH = {
-  "/ke-hoach/mcp": { ten: "ke_hoach", khoa: "KHOA_KE_HOACH", email: "EMAIL_KE_HOACH", matKhau: "MAT_KHAU_KE_HOACH", ham: ["hh86_ke_hoach_doc", "hh86_ke_hoach_tim", "hh86_ke_hoach_gui_don", "hh86_ke_hoach_xem_nhap"], cong: [
-    congCu("doc_so_ke_hoach", K.doc_so_ke_hoach, khung({}), true, async goi => VI.keHoach(await goi("hh86_ke_hoach_doc", {}))),
+// Ba công cụ đơn nháp, dùng chung cho đúng hai kênh được gửi nháp. Máy chủ tự biết kênh nào theo tài khoản, cửa không khai hộ.
+const HAM_NHAP = ["hh86_ke_hoach_tim", "hh86_ke_hoach_gui_don", "hh86_ke_hoach_xem_nhap"];
+const congNhap = dau => [
     { ...congCu("tim_khach_va_hang", K.tim_khach_va_hang, khung({ ten: chu(K.tim_khach_va_hang.ten, 100) }), true, async (goi, x) => VI.tim(await goi("hh86_ke_hoach_tim", { p_ten: x.ten ?? null }))), can: "DON_NHAP" },
     { ...congCu("gui_don_nhap", G, khung({ ma_lan_gui: chu(G.maLanGui, 64), cau_chu_noi: chu(G.cau, 1000), hang: { type: "array", minItems: 1, maxItems: 20, items: DONG, description: G.dong }, khach: chu(G.khach, 60),
       ngay_giao: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: G.ngayGiao }, ghi_chu: chu(G.ghiChu, 500), thay_nhap_so: { type: "integer", minimum: 1, maximum: 1000000000, description: G.thay }, van_gui: { type: "boolean", description: G.vanGui } }, ["ma_lan_gui", "cau_chu_noi", "hang"]), false,
-      async (goi, x) => VI.donNhap(await goi("hh86_ke_hoach_gui_don", { p_ma: await maUuid("DON\n" + x.ma_lan_gui.trim()), p_cau: x.cau_chu_noi, p_dong: x.hang.map(dongMayChu), p_khach: x.khach ?? null, p_giao: x.ngay_giao ?? null, p_ghi_chu: x.ghi_chu ?? null, p_thay: x.thay_nhap_so ?? null, p_van_gui: x.van_gui ?? false }))), can: "DON_NHAP" },
+      async (goi, x) => VI.donNhap(await goi("hh86_ke_hoach_gui_don", { p_ma: await maUuid(dau + "\n" + x.ma_lan_gui.trim()), p_cau: x.cau_chu_noi, p_dong: x.hang.map(dongMayChu), p_khach: x.khach ?? null, p_giao: x.ngay_giao ?? null, p_ghi_chu: x.ghi_chu ?? null, p_thay: x.thay_nhap_so ?? null, p_van_gui: x.van_gui ?? false }))), can: "DON_NHAP" },
     { ...congCu("xem_don_nhap", K.xem_don_nhap, khung({}), true, async goi => VI.xemNhap(await goi("hh86_ke_hoach_xem_nhap", {}))), can: "DON_NHAP" },
+];
+export const KENH = {
+  "/ke-hoach/mcp": { ten: "ke_hoach", khoa: "KHOA_KE_HOACH", email: "EMAIL_KE_HOACH", matKhau: "MAT_KHAU_KE_HOACH", ham: ["hh86_ke_hoach_doc", ...HAM_NHAP], cong: [
+    congCu("doc_so_ke_hoach", K.doc_so_ke_hoach, khung({}), true, async goi => VI.keHoach(await goi("hh86_ke_hoach_doc", {}))),
+    ...congNhap("DON"),
   ] },
+  "/kiem-app/mcp": { ten: "kiem_app", khoa: "KHOA_KIEM_APP", email: "EMAIL_KIEM_APP", matKhau: "MAT_KHAU_KIEM_APP", ham: HAM_NHAP, cong: congNhap("DON KIEM APP") },
   "/cham-khach/mcp": { ten: "cham_khach", khoa: "KHOA_CHAM_KHACH", email: "EMAIL_CHAM_KHACH", matKhau: "MAT_KHAU_CHAM_KHACH", ham: ["hh86_tro_ly_doc", "hh86_tro_ly_gui_nhap"], cong: [
     congCu("doc_khach", K.doc_khach, khung({ khach: chu(K.doc_khach.khach, 60), bo_qua: { type: "integer", minimum: 0, maximum: 100000, description: K.doc_khach.boQua } }), true,
       async (goi, x) => VI.khach(await goi("hh86_tro_ly_doc", { p_khach: x.khach ?? null, p_bo_qua: x.bo_qua ?? 0 }), x)),
@@ -69,13 +76,15 @@ async function chay(cc, thamSo, cn, ban) {
   catch (e) { return ra(VI.hong(e?.ma, cc.khai.annotations.readOnlyHint), true); }   // lỗi lạ cũng chỉ ra một câu chung, không lộ gì
 }
 
-// Cài đặt của một kênh, hoặc null nếu thiếu, sai, hoặc hai kênh dùng chung khóa hay tài khoản.
+// Cài đặt của một kênh, hoặc null nếu thiếu, sai, hoặc các kênh dùng chung khóa hay tài khoản.
 function caiDat(env, kenh) {
   const g = x => typeof env?.[x] === "string" ? env[x].trim() : "", url = g("SUPABASE_URL").replace(/\/+$/, ""), khoa = g("SUPABASE_KHOA_CONG_KHAI"), ban = banNao(url, g("HH86_ENV"));
-  const kia = Object.values(KENH).find(k => k !== kenh), email = g(kenh.email).toLowerCase(), matKhau = g(kenh.matKhau);
+  const kia = Object.values(KENH).filter(k => k !== kenh), email = g(kenh.email).toLowerCase(), matKhau = g(kenh.matKhau);
   if (!ban || !khoaCongKhai(khoa) || g(kenh.khoa).length < KHOA_NGAN_NHAT || !email || !matKhau) return null;
-  if (g(kenh.khoa) === g(kia.khoa) || email === g(kia.email).toLowerCase()) return null;
-  return { cua: g(kenh.khoa), ban, cong: kenh.cong.filter(c => !c.can || g(c.can) === "bat"), cn: { url, khoa, email, matKhau, hamDuocGoi: kenh.ham } };
+  if (kia.some(k => g(kenh.khoa) === g(k.khoa) || email === g(k.email).toLowerCase())) return null;
+  const cong = kenh.cong.filter(c => !c.can || g(c.can) === "bat");
+  if (!cong.length) return null;   // kênh check-hh86-app chỉ có phần nháp: chưa cài DON_NHAP thì coi như chưa mở
+  return { cua: g(kenh.khoa), ban, cong, cn: { url, khoa, email, matKhau, hamDuocGoi: kenh.ham } };
 }
 
 const traLoi = (status, body, them) => new Response(body === null ? null : JSON.stringify(body), { status, headers: { ...(body === null ? {} : { "content-type": "application/json; charset=utf-8" }), "cache-control": "no-store", "x-content-type-options": "nosniff", ...them } });

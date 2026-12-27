@@ -4,6 +4,7 @@
 // Bảy giá trị chủ tự dán trên trang Cloudflare của TỪNG Worker, hai Worker không dùng chung khóa (loại Secret), KHÔNG ghi ở đây: SUPABASE_KHOA_CONG_KHAI,
 //   KHOA_KE_HOACH, EMAIL_KE_HOACH, MAT_KHAU_KE_HOACH, KHOA_CHAM_KHACH, EMAIL_CHAM_KHACH, MAT_KHAU_CHAM_KHACH.
 // Biến DON_NHAP (loại Text) = "bat" mở ba công cụ đơn nháp của kênh kế hoạch. Chỉ thêm sau khi máy chủ có 20261229200000; không có thì cửa chỉ đọc số.
+// Kênh check-hh86-app cần thêm ba giá trị Secret: KHOA_KIEM_APP, EMAIL_KIEM_APP, MAT_KHAU_KIEM_APP. Thiếu thì chỉ kênh đó đóng.
 {
   "name": "hh86-cua-thu",
   "main": "worker.js",
