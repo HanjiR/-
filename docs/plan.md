@@ -2950,3 +2950,11 @@ Nhánh `claude/sua-3-loi-may-chu`, tách từ `ebf0bc0`. Chỉ sửa máy chủ,
 - **Hai chỗ sai trong bài thử, lộ ra khi chạy ngẫu nhiên trên bản gộp; đã sửa bài thử, không sửa mã:**
   - `kho_doi.cjs` chụp từng lô sau khi lệnh đưa về đã chạy ở bên có kho, nên "trước" và "sau" luôn giống nhau: phần so từng lô ghi ở mục kiểm lại ba lỗi máy chủ **chưa từng kiểm được gì**. Nay chụp trước lệnh. Bốn lượt ngẫu nhiên được chạy lại từ đầu.
   - Kịch bản chuyển kg có thêm hàng từ kho nhưng không báo cho bộ thử, nên máy chủ từ chối đúng quy tắc (`HH86_STOCK_SOURCE`, dòng có cả hàng kho lẫn hàng xưởng) lại bị coi là lỗi.
+
+**Kết quả trên bản gộp** (đủ bộ chạy ở `3d9e149`; sau đó chỉ đổi 3 tệp bài thử và docs, không đổi app hay migration; bài hai máy và ngẫu nhiên chạy lại ở mã bài thử đã sửa):
+
+- 106 bộ thử đạt hết, 11.582 mục; thêm 38 tệp thử SQL, 2.800 mục, 0 trượt. Kho màn hình 258/258, NCC 509/509, kho máy chủ 89/89, tự kiểm 788/788, tệp dán bản thử 65/65 (PostgreSQL 16) và 66/66 (17).
+- Hai máy: lượt đầu 474/476, chạy lại riêng từng khổ thì trượt thêm một mục khác; đều do bài thử đọc màn trước khi máy chậm vẽ xong. Sửa bài thử rồi chạy lại trọn bài: 476/476.
+- Ngẫu nhiên có kho: hai lượt đầu báo trượt vì hai chỗ sai của bài thử nêu trên. Sửa rồi chạy lại cả bốn lượt: 1.008 chuỗi, 13.650 bước, 0 vỡ quy tắc, 0 lỗi lạ. Cài lại lỗi bù nhầm lô vào máy chủ thử thì bộ này báo trượt (nhờ tự kiểm).
+- **Còn mỏng:** so từng lô khi đưa về gặp 28 lần, khi trả lời Có cho cả đơn chỉ gặp 3 lần trong 1.008 chuỗi. Chỗ này dựa chính vào bài thử cố định `kho_dung_lo` (67 mục) và tự kiểm.
+- **Chưa chạy:** 3 bộ qua PostgREST (máy thử không có chương trình này); lên bản thử phải bấm tay một lượt.
