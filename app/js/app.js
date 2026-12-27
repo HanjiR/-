@@ -2523,6 +2523,16 @@
     });
     of.rows = rows;
   }
+  // Đơn không còn chờ giao (máy khác vừa giao, vừa hủy) thì không còn gì để xác nhận: đóng tấm, báo ở hồ sơ (27/12/2026). gone: máy chủ vừa từ chối đúng vì lý do đó.
+  // Đang gửi hoặc lần gửi chưa rõ thì thôi: đơn "đã giao" lúc đó có thể chính là lần gửi này.
+  function directGone(gone, w) {
+    if (of.mode !== "direct" || $("oform").hidden || of.busy || of.locked || pendOf(of.pendKey) || !D) return false;
+    const o = oformOrder(), st = o ? o.status : "", cid = of.customerId, name = nameOf(cid);
+    if (o && st !== "delivered" && st !== "cancelled" && !gone) return false;
+    const msg = t(st === "delivered" ? "gt.goneDelivered" : st === "cancelled" ? "gt.goneCancelled" : "gt.goneOther", { no: o ? o.no : of.gtNo });
+    closeOform(); tell(cid, msg, { name, own: true, w, key: "gt:" + of.orderId });
+    return true;
+  }
   async function directLoad() {
     const no = of.no, mine = () => of.no === no && of.mode === "direct";
     const cu = of.kx, loi = of.error;
@@ -2532,7 +2542,8 @@
       const d = await must(sb.rpc("hh86_kho_xem"));
       if (!mine()) return;
       if (!d || !Array.isArray(d.san_pham) || !Array.isArray(d.ncc)) throw new Incomplete("hh86_kho_xem");
-      const o = oformOrder(); if (!o) return closeOform();
+      if (directGone()) return;
+      const o = oformOrder();
       const ncc = d.ncc.filter(n => n.is_active).map(n => [n.id, n.name]);
       of.kx = { ncc, dau: !of.gtMo, sp: Object.fromEntries(d.san_pham.map(p => [p.sku, { gia: p.gia === null || p.gia === undefined ? "" : String(p.gia), ncc: ncc.some(n => n[0] === p.ncc) ? p.ncc : "" }])) };
       directRows(o); of.kx.dau = false; of.gtMo = true;
@@ -2690,6 +2701,7 @@
   // App vừa tải số mới về trong lúc tấm đang mở: đơn này đổi thì hiện ngay cũ → mới (giữ ô đã gõ), không đổi thì không vẽ lại.
   function oformFresh() {
     if ($("oform").hidden || !of.mode || of.busy || of.wait || of.locked || pendOf(of.pendKey)) return;
+    if (directGone()) return;
     const o = oformOrder();
     if (!o) { if (of.mode === "adj" && !of.over) { of.over = adjOver(null); renderOform(); } return; }
     if (GOC[of.mode] && of.goc && !of.over && gocOf(o, GOC[of.mode]).sig !== of.gocMoi.sig) { readOformInputs(); keepFocus(renderOform); }
@@ -2777,6 +2789,7 @@
     const fresh = await reloadAll({ text: chua });
     if (of.no !== no) return gone(fresh);
     readOformInputs(); of.wait = false;
+    if (directGone(false, lan)) return;
     const f = fresh && findOrder(of.orderId);
     if (f) gocSync(f.o);
     of.error = !fresh ? chua : gocMoved().length ? "" : t("adj.dataChanged");
@@ -2808,7 +2821,7 @@
         if (D && of.mode === "reverse" && of.orderId === o.id && r && !r.error && of.monthClosed !== !!r.data) { readOformInputs(); of.monthClosed = !!r.data; keepFocus(renderOform); }
       });
     }
-    if (mode === "direct") { Object.assign(of, { step: "fill", rows: {}, kx: null, gtMo: false, since: 0 }); directLoad(); }
+    if (mode === "direct") { Object.assign(of, { step: "fill", rows: {}, kx: null, gtMo: false, since: 0, gtNo: o.no }); directLoad(); }
     if (mode === "shipcost") of.shipCost = of.origShipCost = shipCostText(o);
     if (mode === "redate") { Object.assign(of, { date: o.deliveryOn || D.today, reason: o.deliveryDateReason || "" }); of.origRedate = { date: of.date, reason: of.reason }; }
     if (mode === "adj") { Object.assign(of, { lineId: o.lines.length ? o.lines[0].id : "", kind: "short", qty: "", toSku: "", toPrice: "", dir: "down", amount: "", reason: "",
@@ -3345,7 +3358,7 @@
     gocSync(o);
     if (oformHeld(o)) { renderOform(); const el = document.querySelector("#oform-body [data-goc-moved]"); if (el) el.scrollIntoView({ block: "center" }); return; }
     if (of.mode === "direct") {
-      if (!o || !of.kx) return;
+      if (directGone() || !o || !of.kx) return;
       if (of.step !== "review") return directReview(o);
       if (Date.now() - of.since < 600) return;   // cú bấm thứ hai của một lần bấm đúp vào "Xem lại" không phải là xác nhận
     }
@@ -3406,6 +3419,7 @@
         // Codex 0ce183f..3f8d9da lỗi 6: trong lúc tải đã đóng tấm (hoặc mở tấm của khách khác): không vẽ lại tấm đang mở, chỉ báo.
         if (of.no !== no) return void tell(cid, msg, { name, w: lan, late: lateOf(msg) });
         of.wait = false;
+        if (directGone(errCodeOf(er) === "HH86_STOCK_ORDER", lan)) return;
         if (of.mode === mode) readOformInputs();   // nội dung gõ thêm trong lúc tải
         of.error = msg; renderOform(); return;
       }
