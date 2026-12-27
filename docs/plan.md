@@ -1692,6 +1692,8 @@ Việc cần làm:
       - **Mục 2 (từ chối không khóa dòng đơn):** chỉ khi trạng thái mới là "đã duyệt" mới khóa dòng đơn và cấp giờ lớn hơn giờ duyệt đã lưu; từ chối dùng giờ thông thường, không chờ khóa. Bài thử đồng thời TC.01–02: chủ duyệt yêu cầu trả A và còn giữ giao dịch, kế toán từ chối yêu cầu trả B cùng đơn (chờ khóa tối đa 1 giây): mã cũ lỗi hết giờ chờ, nay chạy ngay.
 **Việc để làm sau:**
 
+- (ghi 27/12/2026) **Bài thử hai máy đặt giờ giả nhầm dòng:** `traMay2` trong `scripts/hai_may_dieu_chinh.cjs` chọn "dòng cuối bảng" (`ctid`), khi cơ sở dữ liệu dùng lại chỗ trống thì không phải dòng vừa ghi, nên DUYET3 trượt lẻ. App đúng. Hướng sửa: chọn dòng chưa có trước lúc ghi (đã thử, đạt).
+- (ghi 27/12/2026) **Bài thử dựng cơ sở dữ liệu tạm chọn cổng ngẫu nhiên** trong dải trình duyệt cũng dùng, đôi khi trùng nên không khởi động được. Hướng sửa: chọn cổng ngoài dải 32768 tới 60999, hoặc thử cổng khác.
 - (ghi 27/12/2026, Codex C02; **chủ bảo chưa sửa, chỉ ghi**) **App cũ và app mới cùng lúc duyệt một điều chỉnh có thể khóa chết:** app cũ sửa thẳng bảng nên khóa dòng điều chỉnh trước, dòng đơn sau; app mới gọi `hh86_ghi_duyet_dieu_chinh` nên khóa ngược lại. Cơ sở dữ liệu hủy một bên, bên đó không ghi gì, bấm lại là được. Hết khi mọi máy đã dùng app mới.
 - (ghi 27/12/2026, Antigravity soát `f484b34`; **chưa làm**) **Nút Giao thẳng ở màn Hôm nay.** Nay chỉ có trong hồ sơ khách, cạnh nút Đã giao.
 - (ghi 27/12/2026, Antigravity soát `f484b34`; **chưa làm**) **Lối tắt từ màn Kho sang màn Nhà cung cấp.** Nay chỉ có nút trong tấm Chuyển vay thành mua, và chỉ hiện khi chưa có nhà cung cấp nào.
@@ -3052,3 +3054,8 @@ Ba lỗi đã hết từ đợt trước trên nhánh này: nút Chuyển loại
 - **Bài thử theo Codex:** C01 (Sửa ghi sai đang gõ, máy khác trả hàng hoặc đổi nguồn xưởng sang kho; lỗi trang đã sửa ở `cd6eceb`), C03 (gửi lại mã trả hàng đã bị từ chối, mã đưa về, sau khi giao lại; đã trả hàng thì không đưa về). Cả hai đạt, không phải sửa mã. C02 ghi ở "Việc để làm sau".
 - **Mục F05 từng trượt ở 1440:** do bài thử đọc màn khi app còn "Đang lưu…" trên máy chậm, không phải lỗi app. Đã cho bài thử chờ lưu xong (`b60415a`).
 - **Lỗi do đợt trước gây ra, đã sửa ở `cd6eceb`:** tấm Sửa ghi sai trắng khi nơi lấy hàng đổi từ máy khác.
+- **Kết quả thử trên `f99b5e3`:**
+  - 107 bộ của lượt chính: không bộ nào trượt vì mã. Bộ làm tròn R10 không khởi động được cơ sở dữ liệu tạm, chạy lại riêng đạt 6/6. Trong đó 41 tệp SQL 0 lỗi; dán tay bản chính 44/44, bản thử 65/65 (PostgreSQL 16) và 66/66 (17).
+  - Hai máy ở 390 và 1440: 671/672. Dòng trượt là DUYET3 do bài thử đặt giờ giả nhầm dòng, chạy riêng ba lượt đều 20/20.
+  - Ngẫu nhiên: 1.008 chuỗi, 13.645 bước, 0 lần vỡ quy tắc, 356 lần chuyển kg kèm giao thiếu trong một lần ghi.
+  - Chưa chạy: 3 bộ cần PostgREST, môi trường này không có.
