@@ -1691,6 +1691,7 @@ Việc cần làm:
       - **Mục 1 (một lần gửi có cả bớt và thêm cùng dòng, cùng đơn giá):** hai yêu cầu Sửa ghi sai gửi trong cùng một giao dịch được coi là một lần gửi; duyệt chung một lệnh thì kết quả tùy thứ tự Postgres chọn (ví dụ Codex: 2 kg × 100.000, đã giảm 40.000, bớt 1 kg và thêm 1 kg: 180.000 hoặc 173.333). Máy chủ nay từ chối lệnh duyệt như vậy: `HH86_ADJUST_GROUP_ORDER` (có câu báo tiếng Việt). Chọn cách này vì gọn nhất: app không bao giờ gửi như vậy (Sửa ghi sai cùng giá chỉ tạo một bản ghi; đổi giá thì bớt ở giá cũ, thêm ở giá mới), nên app không bị chặn nhầm. Bài thử VD7a (mã cũ duyệt, ra 180.000) và VD7b (đổi giá cả dòng như app: vẫn duyệt được, nợ 180.000).
       - **Mục 2 (từ chối không khóa dòng đơn):** chỉ khi trạng thái mới là "đã duyệt" mới khóa dòng đơn và cấp giờ lớn hơn giờ duyệt đã lưu; từ chối dùng giờ thông thường, không chờ khóa. Bài thử đồng thời TC.01–02: chủ duyệt yêu cầu trả A và còn giữ giao dịch, kế toán từ chối yêu cầu trả B cùng đơn (chờ khóa tối đa 1 giây): mã cũ lỗi hết giờ chờ, nay chạy ngay.
 **Việc để làm sau:**
+- (ghi 27/12/2026, chủ bảo để sau; **chưa làm**) **Máy chủ so thêm nơi lấy hàng khi ghi điều chỉnh.** Máy khác đổi nơi lấy hàng của một dòng (kho sang xưởng hoặc ngược lại), kg và tiền giữ nguyên, đúng khoảnh khắc giữa lần kiểm cuối của app và lệnh ghi thì máy chủ chưa thấy, vì số gốc chỉ có kg và tiền. Nợ xưởng hoặc tồn có thể lệch. Làm thì đụng bảng và hàm máy chủ, phải xin duyệt.
 - (ghi 26/12/2026, chủ yêu cầu chỉ kiểm; **chưa sửa**) **Lưu bị từ chối vì đơn đã đổi (`hh86Changed` trong `submitOform`) còn dính cả lỗi 1 và lỗi 4 của nút Tải lại.** Tấm mở lại chọn sẵn dòng đầu (hết dòng thì "Thêm sản phẩm quên ghi"), nút Lưu mở; đơn đã hủy hoặc đưa về chưa giao vẫn mở lại tấm. Nhẹ hơn nút Tải lại: có báo "đơn đã được người khác sửa", số và lý do đã làm mới nên bấm Lưu ngay thì app không gửi; đơn không còn Đã giao thì máy chủ từ chối. Máy chủ kiểm số gốc trước, kiểm Đã giao sau, nên lỗi 4 ở đây chỉ gặp khi đơn vừa đổi số vừa hủy. Dò bằng máy chủ giả ép trả mã `HH86_DU_LIEU_DA_DOI`. Gần đó: máy chủ trả `HH86_ADJUST_ONLY_DELIVERED` thì tấm báo rõ nhưng vẫn để mở nút Lưu.
 - (ghi 26/12/2026, thấy khi sửa mục 1 của phiên soát `5b167f7`; **chưa sửa**) **Dòng gộp có phần khách chịu hàng hỏng ở dòng đơn đầu thì có lúc không sửa tăng được.** Ca giả: A 2 kg × 100.000, khách trả hết, hàng hỏng khách chịu; ghi thêm vào A 1 kg × 110.000; B 5 kg đổi giá về 100.000 nên hiện dòng 7 × 100.000. Sửa 7 thành 8: app báo "Mỗi dòng đơn chỉ có một giá", không gửi gì. Sửa giảm vẫn được. Không ghi sai số, chỉ bị chặn. Hướng sửa: ghi phần thêm vào dòng đơn còn phần sửa được.
 - (ghi 26/12/2026, phiên soát `5b167f7` mục 3; **chủ DUYỆT chỉ ghi, chưa sửa**) **Gửi lại nhiều bản ghi cùng `req_id` mà chỉ bản ghi thứ hai đổi nguồn hàng: vẫn báo `HH86_REQ_ID_DONE`.** Đúng ra phải báo khác nội dung. App không tạo ra ca này (gửi lại đúng nội dung đã chụp). Sửa phải đụng hàm đang chạy ở bản chính nên để riêng một lần duyệt.
@@ -2888,7 +2889,7 @@ Câu chữ ở `app/messages/vi.js` 1157–1166. Không đổi công thức ti�
 - Tải lại xong rồi lưu luôn: "B trả hết", "B đổi giá", "B chỉ đổi số", 6 ca tải lại hỏng rồi được, 7 ca gõ trong lúc chờ (lý do, dòng, loại, bấm hai lần, phản hồi ngược), "giao lại y như cũ", "nơi lấy hàng đổi", "tải hỏng rồi được, giữ ô". Số ghi ra, nợ khách, nợ xưởng trong các ca này giữ nguyên như cũ.
 - `thu_trinh_duyet_ma_lan_ghi`, ca "Sửa ghi sai trên số cũ": người khác nay chen đúng lúc giữa lần kiểm cuối và lệnh ghi, vì chen sớm hơn thì app đã tự dừng.
 
-**Còn hở, rất hẹp:** nơi lấy hàng của một dòng đổi (kg và tiền không đổi) đúng trong khoảnh khắc giữa lần kiểm cuối của app và lệnh ghi thì máy chủ chưa thấy, vì số gốc máy chủ so chỉ có kg và tiền. **Hỏi chủ:** có cho máy chủ so thêm nơi lấy hàng không (đụng bảng và hàm máy chủ)? Mọi trường hợp kg hoặc tiền đổi thì máy chủ đã chặn.
+**Còn hở, rất hẹp:** nơi lấy hàng của một dòng đổi (kg và tiền không đổi) đúng trong khoảnh khắc giữa lần kiểm cuối của app và lệnh ghi thì máy chủ chưa thấy, vì số gốc máy chủ so chỉ có kg và tiền. Chủ bảo để sau (27/12/2026), đã ghi ở "Việc để làm sau". Mọi trường hợp kg hoặc tiền đổi thì máy chủ đã chặn.
 
 **Việc để làm sau:** 4 máy dồn lệnh liên tục vào cùng một đơn thì khoảng 5 trên 3.681 lần bị cơ sở dữ liệu từ chối vì khóa chéo (deadlock); lần đó không ghi gì, số vẫn khớp, bấm lại là được. Chưa sửa.
 
@@ -2934,3 +2935,15 @@ Nhánh `claude/sua-3-loi-may-chu`, tách từ `ebf0bc0`. Chỉ sửa máy chủ,
 - Dựng thử tệp đó ở thư mục tạm: đạt 64/65. Mục trượt là câu "Thêm 14" trong `len_ban_thu.md`, nay thành 20. Khi dựng bản cuối phải sửa số này trong `len_ban_thu.md` và bài thử.
 - Tự kiểm chậm thêm khoảng 20 phần nghìn giây (147 lên 168) trên 196 đơn giả.
 - Chuỗi ngẫu nhiên so từng lô chỉ ở lúc đưa đơn về và lúc trả lời Có; các bước khác vẫn so tồn, số từng dòng đơn và nợ nhà cung cấp. Giá vốn từng lô do bài thử cố định và tự kiểm lo.
+
+### 27/12/2026, Gộp nhánh ba lỗi máy chủ vào nhánh số gốc (chủ DUYỆT; điểm quay lại `59e8932`; **chỉ trên nhánh, số giả, chưa áp lên đâu**)
+
+- Gộp `claude/sua-3-loi-may-chu` (`f7c470b`, 6 migration `20261228000000` tới `20261228350000`) bằng commit `83dbce4`. Chỉ `docs/plan.md` phải ghép tay, giữ đủ hai phần. Không đổi migration nào.
+- **Chưa gộp** nhánh cửa Claude và nhánh tính tổng.
+- **Tệp dán bản thử** dựng lại, gồm 25 migration. Bản thử đã có tự kiểm và ô màu nên dòng Migration ghi **"Thêm 23"**. Bài thử nay tự lấy số này từ kết quả chạy tệp rồi so với `len_ban_thu.md`, quên sửa hướng dẫn thì trượt.
+- **Chỗ hai nhánh cùng chạm** có bài thử riêng `supabase/tests/gop_so_goc_kho_kiem_thu.sql`, 45 mục:
+  - Chuyển kg có số gốc và mã lần ghi, thêm trước bớt sau: nợ đúng 4.075.500; gửi lại không ghi đôi; máy kia còn số cũ thì bị từ chối; số gốc của lần sau là số đã tính lại; trả hàng, hủy đơn, đối chiếu nợ cũng so với số đó.
+  - Hàng hoàn về nhiều dòng một câu có mã lần ghi: đúng nguồn từng dòng; một dòng trùng thì từ chối cả câu, kho không đổi; "Vẫn ghi" thì ghi đủ.
+  - Đưa về chưa giao có số gốc, sau kiểm đếm: từng lô đứng yên.
+- **Một bài thử của nhánh kia vỡ khi gộp** (`kho_dung_lo`): bài giao thẳng một phần đơn mà không nói dòng còn lại lấy từ kho, quy tắc mới từ chối. Sửa bài thử, không sửa mã.
+- **Thứ tự khi lên thật:** 23 migration trước, app sau, mỗi bước xin duyệt riêng.
