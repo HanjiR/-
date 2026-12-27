@@ -1048,6 +1048,7 @@ window.HH86_MESSAGES = {
   "oform.reloadedCheck": "Đã tải lại số mới trên máy chủ: kiểm tra đơn này trước khi ghi tiếp.",
   "write.stepUnknown": "Chưa rõ bước \"{step}\" đã ghi hay chưa (mất kết nối hoặc máy chủ không trả lời kịp). Chưa rõ, kiểm tra lại trước khi ghi lại.",
   "write.unknown": "Chưa rõ đã ghi hay chưa (mất kết nối hoặc máy chủ không trả lời kịp). Chưa rõ, kiểm tra lại trước khi ghi lại.",
+  "error.HH86_LAN_TRUOC_DA_GHI": "Lần trước thật ra đã ghi xong, với nội dung cũ. Nội dung lần này chưa ghi. Muốn ghi thêm một dòng mới thì bấm lại lần nữa.",
   "step.discount": "chiết khấu",
   "step.addLine": "thêm dòng {name}",
   "step.editLine": "sửa dòng {name}",

@@ -125,6 +125,37 @@
   // App không đoán theo tên ràng buộc trong chuỗi lỗi. Đọc lại không được (mất mạng…) thì vẫn là "chưa rõ".
   const newReqId = () => crypto.randomUUID();
   const errCodeOf = er => { const m = er && typeof er === "object" ? String(er.message || "") : ""; return (m.match(/^HH86_[A-Z_]+$/) || [])[0] || null; };
+  // Ghi một dòng mà mất phản hồi rồi bấm lại thì vẫn chỉ MỘT dòng (27/12/2026): dùng cho các bảng không có req_id (liên hệ, đối chiếu số dư, đối chiếu tuần).
+  // App tự đặt mã dòng (id), máy chủ từ chối mã trùng (23505). Lần chưa rõ thì nhớ mã theo việc (key) trong 30 phút; bấm lại thì đọc theo mã trước:
+  // đã có, đúng nội dung → coi là đã lưu; đã có, khác nội dung → báo rõ, chưa ghi thêm; chưa có → ghi lại đúng mã đó (lần trước có về muộn cũng bị từ chối).
+  // cols: cột đọc lại để so nội dung; got(dòng): so thêm phần không nằm trong nội dung gửi.
+  const lostRows = new Map(), LOST_MS = 30 * 60000;
+  const isLost = er => !!er && er.hh86Lost === true;   // lần trước đã ghi với nội dung cũ: app cần đọc lại để hiện dòng đó
+  async function addOnce(key, table, row, sel, need, cols, got) {
+    const old = lostRows.get(key), lost = old && Date.now() - old.at < LOST_MS ? old : null, id = lost ? lost.id : newReqId();
+    const same = r => Object.keys(row).every(k => k === "so_goc" || (typeof row[k] === "number" ? Number(r[k]) === row[k] : (r[k] ?? null) === (row[k] ?? null))) && (!got || got(r));
+    // Trả dòng đã ghi nếu đúng nội dung, null nếu máy chủ chưa có. Đọc không được thì vẫn là chưa rõ: lần trước có thể đã ghi.
+    const look = async () => {
+      let rows;
+      try { rows = await must(sb.from(table).select(cols).eq("id", id)); }
+      catch (er) { if (er instanceof StaleSession) throw er; throw Object.assign(new Error("HH86_NO_RESULT"), { hh86Unreadable: true }); }
+      const r = (Array.isArray(rows) ? rows : []).find(x => x.id === id);
+      if (!r) return null;
+      lostRows.delete(key); readIn();
+      if (!same(r)) throw Object.assign(new Error("HH86_LAN_TRUOC_DA_GHI"), { hh86Lost: true });
+      return r;
+    };
+    if (lost) { const r = await look(); if (r) return r; }
+    try {
+      const r = await mustW(sb.from(table).insert(Object.assign({ id }, row)).select(sel).single(), need);
+      lostRows.delete(key); return r;
+    } catch (er) {
+      if (er instanceof StaleSession) throw er;
+      if (writeStatusOf(er) === "unknown") lostRows.set(key, { id, at: Date.now() });
+      else if (lost) { const r = await look(); if (r) return r; }   // lần trước về đúng lúc này: mã đã có
+      throw er;
+    }
+  }
   async function insertOnce(table, row, sel) {
     try { return await mustW(sb.from(table).insert(row).select(sel).single()); }
     catch (er) {
@@ -145,7 +176,7 @@
     document.querySelectorAll("#app-shell, .sheet").forEach(el => { el.hidden = true; el.replaceChildren(); });
     document.body.classList.remove("has-sheet");
     lateList = []; lastSent.clear(); okIds.clear(); sheetState.by = todayState.by = custState.by = null; renderLate();
-    balDraft.clear(); colorBusy.clear();
+    balDraft.clear(); colorBusy.clear(); lostRows.clear();
   }
   function restart(msgKey) {
     wipe();
@@ -2020,7 +2051,7 @@
   async function addContact(row) {
     // Codex 2316084..0785853 lỗi 5: chỉ đòi các cột NOT NULL của bảng contacts (migration phan1_lan_lien_he); cột được phép trống
     // (lời khách, bước tiếp, ngày hẹn…) phải có trong kết quả nhưng null là bình thường, không phải "chưa rõ".
-    const saved = await mustW(sb.from("contacts").insert(row).select(CONTACT_COLS).single(), CONTACT_NEED);
+    const saved = await addOnce("contacts:" + row.customer_id + ":" + row.action, "contacts", row, CONTACT_COLS, CONTACT_NEED, CONTACT_COLS);
     // Lượt tải vừa xong có thể đã đọc thấy dòng này trước khi phản hồi về: không thêm lần hai.
     if (!D.contacts.some(x => x.id === saved.id)) D.contacts.unshift(saved);
     return saved;
@@ -2041,7 +2072,7 @@
     const msg = failText("contact.failed", er), who = unsure(er) ? t("late.who", { name: nameOf(id) }) + " " : "";
     ended(w, writeStatusOf(er));
     if (!still || !still(msg)) tellToday(id, who + msg, { w, late: msg });
-    if (unsure(er)) await softReload(er);
+    if (unsure(er)) await softReload(er); else if (isLost(er)) await reloadAll();
   }
   // Đã ghi xong một lần liên hệ: dòng việc của khách đó thu lại (dòng khách khác đang mở giữ nguyên), hồ sơ khách đó đang mở thì có dòng mới.
   function contactDone(id, msg, w) {
@@ -4239,7 +4270,8 @@
     balDraft.set(cid, x); refreshSheet();
     const w = sent("doi:" + cid, t("late.what.bcheck", { result: t(result === "ok" ? "bcheck.ok" : "bcheck.bad") }));
     try {
-      await mustW(sb.from("balance_checks").insert({ customer_id: cid, result, note: note.trim() || null, so_goc: { no } }).select("id").single());
+      await addOnce("balance_checks:" + cid, "balance_checks", { customer_id: cid, result, note: note.trim() || null, so_goc: { no } }, "id", undefined,
+        "id, customer_id, result, note, balance_app", r => Number(r.balance_app) === no);
       if (balDraft.get(cid) === x) balDraft.delete(cid);
       await reloadAll();
       if (ended(w, "ok")) tell(cid, t(result === "ok" ? "bcheck.savedOk" : "bcheck.savedBad"), { name, w });
@@ -4263,7 +4295,7 @@
       if (x.unk) {
         await unsureReload(cid, t("bcheck.title") + ". " + x.error, name, w, er);
         x.busy = false; if (D && onProfile(cid)) refreshSheet();
-      }
+      } else if (isLost(er)) await reloadAll();
     }
   }
   // Khách có lần đối chiếu gần nhất là "lệch": danh sách Cần xử lý (chủ, kế toán). Tự hết khi lần sau ghi "khớp".
@@ -4759,15 +4791,16 @@
     const w = Object.assign(sent("rc:" + newReqId(), ""), { week: from, who: t("late.whoRecon", { name: $("rc-label").textContent }) });
     const opens = rc.opens, still = () => state.screen === "recon" && rc.opens === opens;   // còn ở đúng lần mở đó: chưa rời màn, chưa đổi tuần
     try {
-      const r = await mustW(sb.from("cash_checks").insert({ week_start: from, transfer_actual: Math.round(Number($("rc-transfer").value)),
-        cash_actual: Math.round(Number($("rc-cash").value)), note: note || null }).select("id, " + CHECK_COLS.join(", ")).single(), ["id"]);
+      const cols = "id, " + CHECK_COLS.join(", ");
+      const r = await addOnce("cash_checks:" + from, "cash_checks", { week_start: from, transfer_actual: Math.round(Number($("rc-transfer").value)),
+        cash_actual: Math.round(Number($("rc-cash").value)), note: note || null }, cols, ["id"], cols + ", week_start, note");
       await reloadAll();
       rcSay(w, "ok", savedText(r, d));
     } catch (er) {
       if (er instanceof StaleSession) return;
       kept = true;
       rcSay(w, unsure(er) ? "unknown" : "failed", failText("recon.failed", er));
-      if (unsure(er)) { if (still()) { reconDraft(); renderRecon(); } await reloadAll({ status: "unknown", error: er }); if (!D) return; }
+      if (unsure(er) || isLost(er)) { if (still()) { reconDraft(); renderRecon(); } await reloadAll(unsure(er) ? { status: "unknown", error: er } : undefined); if (!D) return; }
     }
     rc.busy = false;
     if (state.screen === "recon") await loadReconApp(kept || !still());   // chưa lưu được, đã đổi tuần, hoặc rời rồi quay lại: giữ những gì đang gõ
