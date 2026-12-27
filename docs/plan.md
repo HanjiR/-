@@ -3078,3 +3078,10 @@ Ba lỗi đã hết từ đợt trước trên nhánh này: nút Chuyển loại
   - Máy chủ: chủ tự dán `len_ban_chinh.sql` (nhánh `claude/tep-ban-chinh`, `e64e405`). Theo ảnh lúc 21:48 do phiên điều phối đọc: "ĐÃ LÊN ĐỦ", "Thêm 29", mọi tổng Bằng nhau, Tự kiểm Đạt, kho và nợ nhà cung cấp Đạt / Đạt. Sao lưu ngay trước đó lúc 21:38.
   - App: lúc 21:49 giờ Việt Nam, Worker `hh86-chinh-thuc`, dựng từ `ba5f723` (mã app như `5409107`): **Version `21a38cbf`** (`21a38cbf-8c54-4af8-9828-7dbbd50c790d`), mã phiên bản `d4b84a4fd29de1a9`, giống bản thử, **20/20 tệp khớp**, `env: chinh`, dải xanh, màn đăng nhập mở được. Không đăng nhập, không ghi gì. **Bản trước để quay lại:** `d79b337e-6725-4a0a-93da-96b54681649b` (còn lỗi giá trên iPhone).
   - `hh86-app` không đụng, vẫn `c69cd468`.
+
+### 27/12/2026, Đưa mã `4e4cc88` (nhánh `claude/friendly-volta-bpi61a`) lên bản thử (chủ DUYỆT bằng thẻ; bản chính không đụng)
+
+- **Máy chủ bản thử:** chủ đã dán `20261229100000` và `20261229200000`. Kiểm lại chỉ đọc cấu trúc: các hàm của cả hai tệp đã có, người chưa đăng nhập bị từ chối.
+- **App:** lúc 23:40, Worker `hh86-app`: **Version `44c76979`** (`44c76979-398f-4e18-b2a6-0355a7f24925`), mã phiên bản `3dc7f4d6715c27ee`, 20/20 tệp khớp (ngay sau khi lên có một lượt lệch hai tệp, các lượt sau khớp đủ), `env: thu`, dải vàng, màn đăng nhập mở được. **Bản trước để quay lại:** `c69cd468`.
+- **Cửa Claude:** lúc 23:42, Worker mới `hh86-cua-thu`: **Version `9947ca53`** (`9947ca53-8e5a-4fdb-bf89-bc808b45e4a9`), địa chỉ `https://hh86-cua-thu.vutienhungbillionaire.workers.dev`. Chưa đặt khóa, tài khoản hay `DON_NHAP`. Gọi thử `/ke-hoach/mcp`, `/kiem-app/mcp`, `/cham-khach/mcp`: không khóa, khóa sai đều 503; nguồn lạ 403; không lộ gì.
+- Môi trường đám mây của AI thêm địa chỉ cửa bản thử vào danh sách mạng được phép (chủ duyệt bằng thẻ).
