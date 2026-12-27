@@ -85,7 +85,7 @@ const ton = sku => so(`select coalesce(sum(qty), 0) from public.stock_moves wher
   const LOI = { status: 400, json: { code: "P0001", message: "máy chủ giả từ chối", details: null, hint: null } }, CONG_HONG = { status: 504, json: { message: "hết giờ" } };
   const vaoKho = async p => { await p.click('.tab[data-screen="kho"]'); await p.waitForSelector("#kho-body [data-kh-list], #kho-body [data-kh-lots]"); await p.yen(); };
   const vaoNcc = async (p, ten) => { await p.click('.tab[data-screen="report"]'); await p.click('#report-tools [data-go="ncc"]'); await p.click(`#ncc-body [data-nc-sel]:has-text("${ten}")`); await p.waitForSelector("[data-nc-debt]"); await p.yen(); };
-  const nhac = async p => { await p.waitForSelector("[data-kh-ack], [data-kh-dem]"); if (await p.co("[data-kh-ack]")) await p.$eval("[data-kh-ack]", b => { b.disabled = false; b.click(); }); await p.waitForSelector("[data-kh-dem]"); };   // nhắc đơn chưa bấm giao của các mục khác
+  const nhac = async p => { await p.waitForSelector("[data-kh-ack], [data-kh-dem]"); for (let i = 0; i < 40 && !await p.co("[data-kh-dem]"); i++) { await p.evaluate(() => { const b = document.querySelector("[data-kh-ack]:not([disabled])"); if (b) b.click(); }); await p.waitForTimeout(200); } await p.waitForSelector("[data-kh-dem]"); };   // nhắc đơn chưa bấm giao của các mục khác
   const coGoc = async (p, a, b) => { const c = await p.chu("[data-goc-moved], [data-kh-moved], [data-nc-moved], [data-bcheck-moved]"); return a.test(c) && b.test(c); };
 
   const CA = {
@@ -275,7 +275,7 @@ const ton = sku => so(`select coalesce(sum(qty), 0) from public.stock_moves wher
       // Sửa đơn: tải lại nền trong lúc gõ dở, đơn không đổi.
       const a = await themSp(), d = await themDon([[a, 5, 100000]]); await p.ho(d); const nen = await taiNen(p); await p.bam(`[data-oedit="${d.id}"]`); k = await go("#oedit-date", nen); ok("Sửa đơn, tải lại nền: cũng giữ, gõ tiếp ra đúng ngày", k.con && k.ra === k.dung, k);
       // … đơn đổi: tấm vẽ lại để báo cũ → mới, ngày gõ dở vẫn còn.
-      const e = await themDon([[a, 5, 100000]]); await p.ho(e); const nen2 = await taiNen(p); await p.bam(`[data-oedit="${e.id}"]`); k = await go("#oedit-date", async () => { await ghi(`update public.order_lines set qty_ordered = 8 where id = '${e.l[0]}'`); await nen2(); });
+      const e = await themDon([[a, 5, 100000]]); await p.ho(e); const nen2 = await taiNen(p); await p.bam(`[data-oedit="${e.id}"]`); k = await go("#oedit-date", async () => { await ghi(`update public.order_lines set qty_ordered = 8 where id = '${e.l[0]}'`); await nen2(); await p.waitForSelector("#oform [data-goc-moved]").catch(() => null); });
       ok("Sửa đơn, máy khác vừa đổi: báo cũ → mới, ngày gõ dở còn nguyên, gõ tiếp ra đúng ngày", await coGoc(p, /trước 5 kg/, /nay 8 kg/) && k.con && k.ra === k.dung, [k, await p.chu("#oform-body")]); await p.sach("Ô ngày");
     },
     // Không ai chen: mọi đường ghi của 27 mục vẫn ghi ngay. Chạy được cả với app cũ (HH86_APP=thư mục app của 9cd7d82): app cũ không gửi số gốc, máy chủ mới vẫn nhận.

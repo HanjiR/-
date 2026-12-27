@@ -2947,3 +2947,6 @@ Nhánh `claude/sua-3-loi-may-chu`, tách từ `ebf0bc0`. Chỉ sửa máy chủ,
   - Đưa về chưa giao có số gốc, sau kiểm đếm: từng lô đứng yên.
 - **Một bài thử của nhánh kia vỡ khi gộp** (`kho_dung_lo`): bài giao thẳng một phần đơn mà không nói dòng còn lại lấy từ kho, quy tắc mới từ chối. Sửa bài thử, không sửa mã.
 - **Thứ tự khi lên thật:** 23 migration trước, app sau, mỗi bước xin duyệt riêng.
+- **Hai chỗ sai trong bài thử, lộ ra khi chạy ngẫu nhiên trên bản gộp; đã sửa bài thử, không sửa mã:**
+  - `kho_doi.cjs` chụp từng lô sau khi lệnh đưa về đã chạy ở bên có kho, nên "trước" và "sau" luôn giống nhau: phần so từng lô ghi ở mục kiểm lại ba lỗi máy chủ **chưa từng kiểm được gì**. Nay chụp trước lệnh. Bốn lượt ngẫu nhiên được chạy lại từ đầu.
+  - Kịch bản chuyển kg có thêm hàng từ kho nhưng không báo cho bộ thử, nên máy chủ từ chối đúng quy tắc (`HH86_STOCK_SOURCE`, dòng có cả hàng kho lẫn hàng xưởng) lại bị coi là lỗi.
