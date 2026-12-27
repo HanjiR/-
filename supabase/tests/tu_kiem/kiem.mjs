@@ -396,6 +396,23 @@ console.log("== Codex soát b0efd1b mục 3, 4 (26/12/2026): cùng một chuỗi
   ok("Mã cũ, bỏ lần giao thẳng sau khi hàng đã về và đã đếm (ba lần): B1 báo đúng 3 chỗ, mỗi lần bỏ thêm đúng một", cuoi(c1) === "3 0" && giong([...new Set(c1.so)], ["0 0", "1 0", "2 0", "3 0"]), c1);
   ok("Mã cũ, giảm số giao thẳng mà nợ xưởng không giảm đủ (sáu đơn): B1 báo ngay từ lần giảm đầu", c2.so[0] === "0 0" && c2.so[1] === "1 0" && Number(cuoi(c2).split(" ")[0]) >= 6, c2);
   ok("Mã mới, cùng các việc đó: B1, A13 đạt sau từng việc", m1.so.length > 10 && m2.so.length > 10 && [...m1.so, ...m2.so].every(x => x === "0 0"), [m1, m2]); }
+console.log("== Codex soát 14db74e lỗi 1 (27/12/2026): chuyển kg giữa hai dòng, mã cũ ghi sai tiền thì A1 báo, mã mới thì đạt");
+{ const tep = readFileSync(new URL("../chuyen_kg_kiem_thu.sql", import.meta.url), "utf8"), dau = tep.slice(0, tep.indexOf("do $$ declare c record; k int := 0; n int; u int;")), CU = "drop trigger b_pool_ins on public.order_adjustments; drop trigger b_pool_upd on public.order_adjustments;";
+  for (const [ten, x, sai] of [["1A", "[[1002,-1],[1001,1]]", 0], ["1B", "[[1001,1],[1002,-1]]", 1], ["1C", "[[1001,-1],[1002,1]]", 0], ["1D", "[[1002,1],[1001,-1]]", 1]]) for (const cu of [1, 0]) {
+    const d = doc(psql([dau, "select t.vai(null);", cu ? CU : "", "select t.vai(:O); select t.codex(100, 1);", `select t.gui('L1-X', (select jsonb_agg(e || '["xuong"]'::jsonb order by i) from jsonb_array_elements('${x}') with ordinality y(e, i)));`, "select t.vai(null);", GOI, "rollback;"].join("\n"), "trong"));
+    ok(`${ten}, ${cu ? "mã cũ" : "mã mới"}: ${cu && sai ? "A1 báo 1 chỗ" : "đạt"}`, d && (cu && sai ? d.dieu.A1.so_loi === 1 && giong(loc(d, "khong_dat"), ["A1"]) : d.ket_qua === "dat"), d); } }
+console.log("== Codex soát 14db74e lỗi 2 (27/12/2026): sửa đơn sau khi đếm, dòng bù nhầm lô thì B1 báo, dù tổng vẫn đúng");
+{ const tep = readFileSync(new URL("../kho_dung_lo_kiem_thu.sql", import.meta.url), "utf8"), dau = tep.slice(0, tep.indexOf("select t.l2(10, 'L2-A');")), CU = readFileSync(new URL("ma_cu_bu_lo.sql", import.meta.url), "utf8");
+  for (const [ten, x] of [["đưa về, chưa rõ", "t.dv(12)"], ["đưa về, Không, rồi giao đơn khác", "t.dv(12), t.tl(12, 'no'), t.don(13, '{L2-A}', '{3}'), t.giao(13)"], ["giao thiếu", "t.dc(121, 'short', -1)"], ["sửa ghi sai thêm", "t.dc(121, 'entry_fix', 2, 'L2-A', 500000)"],
+    ["hủy vì hàng chưa đi", "t.huy(4000, 12, 'cancel_order', 'before_delivery')"]]) for (const cu of [1, 0]) {
+    const d = doc(psql([dau, "select t.vai(null);", cu ? CU : "", `select t.vai(:O); select t.l2(10, 'L2-A'); select ${x}; select t.vai(null);`, GOI, "rollback;"].join("\n"), "trong"));
+    ok(`${ten}, ${cu ? "mã cũ: B1 báo 1 chỗ" : "mã mới: đạt"}`, d && (cu ? d.dieu.B1.so_loi === 1 && giong(loc(d, "khong_dat"), ["B1"]) : d.ket_qua === "dat"), d); } }
+console.log("== Codex soát 14db74e lỗi 3 (27/12/2026): hai dòng hàng về trong một câu lệnh, mã cũ nhầm nguồn thì B1 báo, dù tổng vẫn đúng");
+{ const tep = readFileSync(new URL("../kho_dung_lo_kiem_thu.sql", import.meta.url), "utf8"), i3 = tep.indexOf("-- ==== Lỗi 3"), dau = tep.slice(0, tep.indexOf("select t.l2(10, 'L2-A');")) + tep.slice(i3, tep.indexOf("do $$", i3)), CU = readFileSync(new URL("ma_cu_hang_ve.sql", import.meta.url), "utf8");
+  const mot = (a, b, m) => `t.hv('[[30011,302,3021,3000${a},1,"resell"],[30012,302,3021,3000${b},1,"resell"]]', ${m})`;
+  for (const [ten, x, sai] of [["một câu, thứ tự xuôi", mot(1, 2, true), 1], ["một câu, thứ tự ngược", mot(2, 1, true), 1], ["hai câu riêng", mot(1, 2, false), 0]]) for (const cu of [1, 0]) {
+    const d = doc(psql([dau, "select t.vai(null);", cu ? CU : "", `select t.vai(:O); select t.l3(302, 'L3-1', 3, 30000); select ${x}; select t.vai(null);`, GOI, "rollback;"].join("\n"), "trong"));
+    ok(`${ten}, ${cu ? "mã cũ" : "mã mới"}: ${cu && sai ? "B1 báo" : "đạt"}`, d && (cu && sai ? d.dieu.B1.so_loi > 0 && giong(loc(d, "khong_dat"), ["B1"]) : d.ket_qua === "dat"), d); } }
 console.log("== Lỗi giữa chừng: không bao giờ báo đạt");
 const gay = (ten, sql, mat) => { const r = psql(`begin; ${sql}\n${GOI} rollback;`), d = doc(r);
   ok(`Không kiểm được · ${ten}`, d && d.ket_qua === "khong_kiem_duoc" && giong(loc(d, "khong_kiem_duoc"), mat) && mat.every(m => (d.dieu[m] || {}).so_loi === null) && giong(loc(d, "dat"), MA.filter(m => !mat.includes(m))), d || r); };

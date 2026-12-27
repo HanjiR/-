@@ -2899,3 +2899,38 @@ Câu chữ ở `app/messages/vi.js` 1157–1166. Không đổi công thức ti�
 - Ngẫu nhiên hai máy trên app thật (mới): lượt cuối 90 chuỗi, 192 lệnh được nhận, 183 lần bị giữ lại, 0 lệnh gửi khi người dùng chưa xem số mới. Mã cũ `f484b34`: 12 chuỗi có 16 lệnh sai.
 - **Phải nói rõ:** lượt lớn lần đầu có 4 bộ web và cả 4 lượt ngẫu nhiên báo trượt, không cái nào do app: hai bộ bị trùng cổng; `ghi_mot_lan` gặp câu hỏi mới "lần trả khác" nên phải thêm bước trả lời; bài hai máy đọc màn quá sớm khi máy chạy chậm và quá giờ cho phép; bộ ngẫu nhiên rút hàm theo tên cũ trong `app.js`. Đã sửa bài thử rồi chạy lại các bộ đó, không chạy lại cả lượt.
 - **Chưa chạy:** 3 bộ qua PostgREST (máy thử không có chương trình này), nên khi lên bản thử phải bấm tay một lượt.
+
+## 27/12/2026 — Ba lỗi máy chủ Codex nêu khi soát `9cd7d82..14db74e` (chủ DUYỆT sửa)
+
+Nhánh `claude/sua-3-loi-may-chu`, tách từ `ebf0bc0`. Chỉ sửa máy chủ, bài thử, tài liệu; không sửa `app/js`, không thêm bảng hay cột, không tính lại số đã ghi. **Chưa áp lên bản thử, bản chính.** Mọi số dưới đây là số giả.
+
+### Lỗi 1. Chuyển kg giữa hai dòng cùng giá, thêm trước bớt sau thì sai nợ khách
+
+- **Vì sao:** tiền tính lúc từng bản ghi được thêm. Phần thêm đứng trước thì chưa thấy phần bớt, nên lấy giá thực của dòng nhận.
+- **Sửa** (`20261228000000`): xong cả câu lệnh thì tính lại phần thêm của lần chuyển, trước khi tiền dư, kho, nhà cung cấp chạy. Quy tắc giữ nguyên. App gửi phần bớt trước nên số app xem trước không đổi.
+- **Ca Codex** (A, B mỗi dòng 4 kg × 500.000, giảm giá A 100.000, thu thêm 4,5%, chuyển 1 kg): thêm A rồi bớt B trước ra nợ 4.049.375, thêm B rồi bớt A trước ra 4.101.625; nay cả bốn thứ tự đều 4.075.500.
+- **Một phần bớt chia cho nhiều phần thêm mà không đủ:** chia theo thứ tự dòng trong đơn (giờ tạo dòng, rồi mã dòng), không theo thứ tự bản ghi.
+- **Tự kiểm** (`20261228100000`): bắt cả hai ca sai. Phân biệt lần ghi cũ và mới bằng nhật ký: bản ghi có cột `nguon` trong nhật ký là ghi theo quy tắc giá thực, chỉ được khớp công thức mới. Dựa trên việc `20261222900000` và `20261224200000` lên máy chủ cùng một lượt (tệp dán tay làm đúng như vậy).
+
+### Lỗi 2. Đưa đơn về chưa giao sau kiểm đếm, dòng bù lấy nhầm lô
+
+- **Vì sao:** hàng trả về đúng lô đã xuất, còn dòng bù kiểm đếm lấy theo lô cũ trước. Tổng vẫn đúng nhưng từng lô sai, nên đơn sau sai giá vốn.
+- **Sửa** (`20261228200000`): bù đúng những lô vừa nhận lại; thêm hàng cho đơn sau khi đếm thì xuất ở đúng lô vừa bù. Áp dụng cho mọi đường dùng chung: giao thiếu, giao nhầm, sửa ghi sai, hủy vì hàng chưa đi, đưa về chưa giao. Tồn tổng, câu hỏi "Hàng có về kho không?" không đổi.
+- **Ca Codex** (lô A 5 kg × 90.000, lô B 5 kg × 190.000): đưa đơn 2 về, giao đơn 3 là 3 kg. Trước: giá vốn đơn 3 là 370.000, còn A 0, B 4. Nay: 270.000, còn A 2, B 2; đổi câu trả lời sang Có thì A 2, B 5.
+- **Tự kiểm** (`20261228250000`): B1 so từng lô của dòng bù với lần trả hoặc lần xuất ngay cạnh nó trong sổ kho, không gọi hàm ghi.
+
+### Lỗi 3. Hai dòng hàng hoàn trong một câu lệnh, mất nguồn kho và giá vốn
+
+- **Vì sao:** kho chạy cho dòng đầu thì đã thấy cả dòng sau, nên tính luôn phần của dòng sau theo nguồn và lô của dòng đầu.
+- **Sửa** (`20261228300000`): ghi xong cả câu lệnh mới tính kho, lần lượt từng dòng theo thứ tự các lần trả. Đơn giao trước khi bật kho vẫn sinh lô "khách trả hàng", nay mỗi dòng một lô như ghi riêng. Không từ chối thêm trường hợp nào.
+- **Ca Codex** (1 kg xưởng 80.000 và 1 kg kho 90.000, trả cả hai trong một câu, rồi giao đơn mới 2 kg). Trước: giá vốn 80.000 và 1 kg chưa có giá. Nay: 170.000, đủ giá.
+- **Tự kiểm** (`20261228350000`): B1 kiểm từng dòng hàng hoàn đúng số, và mỗi lần trả đúng phần xưởng, phần kho.
+- **Giữ nguyên, để làm sau:** bỏ hai dòng hàng hoàn trong một câu lệnh. App chỉ gửi từng dòng.
+- **Có từ trước:** hai người cùng gửi nhiều đơn trong một câu, ngược thứ tự nhau, thì máy chủ có thể từ chối trọn một câu (khóa chéo). Không ghi nửa chừng. App không gửi kiểu này.
+
+### Kiểm lại cả ba lỗi (27/12/2026)
+
+- Mọi bộ thử SQL cũ, bộ kho, tự kiểm, bài trình duyệt Kho và Nhà cung cấp đều đạt. Riêng `dan_tay` trượt đúng một mục: `len_ban_thu.sql` chưa gồm sáu file mới. **Chủ ý chưa dựng lại**, dựng sau khi gộp với nhánh nợ đầu kỳ.
+- Dựng thử tệp đó ở thư mục tạm: đạt 64/65. Mục trượt là câu "Thêm 14" trong `len_ban_thu.md`, nay thành 20. Khi dựng bản cuối phải sửa số này trong `len_ban_thu.md` và bài thử.
+- Tự kiểm chậm thêm khoảng 20 phần nghìn giây (147 lên 168) trên 196 đơn giả.
+- Chuỗi ngẫu nhiên so từng lô chỉ ở lúc đưa đơn về và lúc trả lời Có; các bước khác vẫn so tồn, số từng dòng đơn và nợ nhà cung cấp. Giá vốn từng lô do bài thử cố định và tự kiểm lo.
