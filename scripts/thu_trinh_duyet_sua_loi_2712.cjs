@@ -244,6 +244,95 @@ them(11, "Đơn trả lại hết hàng", async (w, h) => {
   return pg;
 });
 
+// ========== Đợt nối tiếp (Antigravity soát 59e8932): bài 12 đến 18 là mục 1 đến 7 của đợt đó ==========
+// ---------- 12. Chuyển loại: đổi nguồn sang đơn vị khác ----------
+them(12, "Chuyển loại, đổi nguồn khác đơn vị", async (w, h) => {
+  const K = khoGia({ sp: [sp("SP01", "Chả giả", "kg", 5), sp("SP02", "Nem giả", "kg", 9), sp("SP03", "Hộp giả một", "piece", 6), sp("SP04", "Hộp giả hai", "piece", 7), sp("SP05", "Mực giả", "kg", 8)] }), pg = await mo(w, h, { nut: K.nut });
+  await vaoKho(pg); await pg.click('[data-kh-open="chuyen"]'); const gt = s => pg.$eval(s, e => e.value);
+  await pg.selectOption("#kh-sku", "SP01"); await pg.selectOption("#kh-to", "SP02"); await pg.selectOption("#kh-sku", "SP05"); ok(`${w}: đổi nguồn cùng đơn vị thì giữ đích`, await gt("#kh-to") === "SP02", await gt("#kh-to"));
+  await pg.selectOption("#kh-sku", "SP03"); ok(`${w}: đổi nguồn sang hàng tính miếng thì ô đích trống`, await gt("#kh-to") === "");
+  await pg.fill("#kh-qty", "2"); await pg.click("[data-kh-save]"); await nghi(300); const e = await chu(pg, "[data-kh-error]");
+  ok(`${w}: đích trống thì không gửi máy chủ, báo tại chỗ`, K.ghi.length === 0 && /Chọn sản phẩm chuyển sang/.test(e), [K.ghi, e]); if (ANH) await pg.screenshot({ path: `${ANH}/m12_${w}.png` });
+  if (!await pg.locator("#kh-to").count()) return pg;
+  ok(`${w}: giữ số lượng đã gõ`, await gt("#kh-qty") === "2"); await pg.selectOption("#kh-to", "SP04"); await pg.click("[data-kh-save]"); await pg.waitForSelector("[data-kh-notice]");
+  ok(`${w}: chọn đích cùng đơn vị thì ghi đúng`, K.ghi.length === 1 && K.ghi[0].than.p_from === "SP03" && K.ghi[0].than.p_to === "SP04" && K.ghi[0].than.p_qty === 2, K.ghi); return pg;
+});
+// ---------- 13. Kiểm đếm: xóa trắng ô có tồn vừa đổi ----------
+them(13, "Kiểm đếm, xóa trắng ô có tồn vừa đổi", async (w, h) => {
+  const K = khoGia({ sp: [sp("SP01", "Chả giả", "kg", 5), sp("SP02", "Nem giả", "kg", 9), sp("SP03", "Mực giả", "kg", 4)] }), pg = await mo(w, h, { nut: K.nut }); await vaoKho(pg);
+  await pg.click('[data-kh-open="dem"]'); await xong(pg); const o = x => `[data-kh-dem="${x}"]`, khung = () => pg.locator("[data-kh-moved]").count(), khoaLuu = () => pg.isDisabled("[data-kh-save]"), dang = () => pg.evaluate(() => document.activeElement.dataset.khDem);
+  await pg.fill(o("SP01"), "4"); await pg.fill(o("SP02"), "8,5"); await pg.fill(o("SP03"), "3"); [[0, 7], [2, 6]].forEach(([i, n]) => { K.sp[i].ton = K.sp[i].con_ban = n; }); K.tuChoi = loiSql("HH86_STOCK_CHANGED");
+  await pg.click("[data-kh-save]"); await pg.waitForSelector("[data-kh-moved]"); K.tuChoi = null; const g0 = K.ghi.length;
+  ok(`${w}: máy khác đổi tồn hai món thì hiện khung, khóa Lưu`, /Chả giả/.test(await chu(pg, "[data-kh-moved]")) && /Mực giả/.test(await chu(pg, "[data-kh-moved]")) && await khoaLuu());
+  await pg.fill(o("SP02"), "8,6"); await pg.click(o("SP01")); await pg.keyboard.press("End"); await pg.keyboard.press("Backspace"); await nghi(100); const k1 = await chu(pg, "[data-kh-moved]");
+  ok(`${w}: xóa trắng một món thì khung chỉ còn món kia, Lưu còn khóa, con trỏ vẫn ở ô đó`, !/Chả giả/.test(k1) && /Mực giả/.test(k1) && await khoaLuu() && await dang() === "SP01", k1);
+  await pg.click(o("SP03")); await pg.keyboard.press("End"); await pg.keyboard.press("Backspace"); await nghi(100);
+  ok(`${w}: xóa trắng nốt thì ẩn khung, mở Lưu`, await khung() === 0 && !await khoaLuu()); ok(`${w}: giữ con trỏ và chữ đã gõ ở món còn lại`, await dang() === "SP03" && await pg.inputValue(o("SP02")) === "8,6");
+  if (ANH) await pg.screenshot({ path: `${ANH}/m13_${w}.png` }); if (await khoaLuu()) return pg;
+  await pg.keyboard.type("6"); await nghi(80); ok(`${w}: gõ lại thì so với tồn đang hiện, không khóa`, await khung() === 0 && !await khoaLuu()); await pg.keyboard.press("Backspace");
+  await pg.click("[data-kh-save]"); await pg.waitForSelector("[data-kh-notice]"); const r = K.ghi.slice(g0); ok(`${w}: lưu đúng một món còn lại`, r.length === 1 && JSON.stringify(r[0].than.p_rows) === JSON.stringify([{ sku: "SP02", counted: 8.6, seen: 9 }]), r); return pg;
+});
+// ---------- 14. Phần Chăm khách: máy chủ trả thiếu mảng ----------
+them(14, "Chăm khách trả thiếu mảng", async (w, h) => {
+  const du = () => ({ bat: false, tu: null, so_cho: 0, phan_hoi: [], nhap: [], da_gui: [], nhap_xong: [], goi: [], so_goi_hom_nay: 0 }), caiDat = async pg => { await pg.click('.tab[data-screen="report"]'); await pg.click('[data-go="settings"]'); await nghi(200); };
+  for (const thieu of ["nhap_xong", "da_gui", "goi"]) for (const sau of [false, true]) {
+    let hong = !sau, lan = 0; const pg = await mo(w, h, { truoc: T => T.customers.forEach(c => { c.lead_color = null; c.nickname = null; }), nut: async (ten, pt) => { if (ten === "payments" && pt === "PATCH") { pg.T.payments.find(x => x.id === "pcho").status = "confirmed"; return { status: 200, json: { id: "pcho" } }; } if (ten !== "hh86_cham_khach") return null; lan++; const x = du(); if (hong) x[thieu] = lan % 2 ? null : undefined; return { status: 200, json: x }; } });
+    await nghi(300); if (sau) { hong = true; await caiDat(pg); ok(`${w} ${thieu}: lần đọc đầu đủ thì Cài đặt hiện như thường`, await pg.isVisible("[data-ck-switch]")); const n0 = lan;
+      await pg.click('.tab[data-screen="today"]'); await pg.locator("#today-approve [data-approve]").first().click(); for (let i = 0; i < 80 && lan === n0; i++) await nghi(50); ok(`${w} ${thieu}: có lần đọc sau`, lan > n0); await nghi(200); }
+    const nhan = `${w} thiếu ${thieu}${sau ? " ở lần đọc sau" : ""}`;
+    if (await pg.isVisible("#sheet")) await pg.keyboard.press("Escape"); await hoSo(pg, "c1").catch(() => null); ok(`${nhan}: mở hồ sơ khách được`, await pg.isVisible("#sheet .hist")); if (await pg.isVisible("#sheet [data-close]")) await pg.click("#sheet [data-close]");
+    await caiDat(pg); const c = await chu(pg, "#set-care"); ok(`${nhan}: Cài đặt mở được, báo chưa đọc được phần này`, await pg.isVisible("#screen-settings") && /Chưa đọc|không đọc|chưa tải/i.test(c), c); ok(`${nhan}: không lỗi trang`, !pg.loi.length, pg.loi);
+    if (ANH && thieu === "goi" && !sau) await pg.screenshot({ path: `${ANH}/m14_${w}.png` }); await pg.close(); }
+  return mo(w, h);
+});
+// ---------- 15. Duyệt ở Hôm nay: khóa tới khi tải lại xong ----------
+them(15, "Duyệt, khóa tới khi tải lại xong", async (w, h) => {
+  let pgCuoi; for (const hong of [false, true]) {
+    const tt = {}, ghi = []; let pg; pg = await mo(w, h, { truoc: T => { const p = T.payments.find(x => x.id === "pcho"); T.payments.push(Object.assign({}, p, { id: "pcho2", customer_id: "c9", amount: 2000000 })); }, nut: async (ten, pt, than, q) => {
+      if (ten === "payments" && pt === "PATCH") { const id = q.get("id").slice(3); ghi.push(id); pg.T.payments.find(x => x.id === id).status = than.status; tt.cho = true; return { status: 200, json: { id } }; }
+      if (tt.cho && pt === "GET" && ten === "customers") { if (tt.giu) await tt.giu; if (hong && !tt.het) return { status: 500, json: { code: "XX000", message: "giả" } }; } return null; } });
+    const tha = giuTai(tt), nut = "#today-approve [data-approve], #today-approve [data-reject]", khoa = async () => { const a = await pg.$$eval(nut, es => es.map(e => e.disabled)); return a.length > 0 && a.every(Boolean); }, ten = `${w}${hong ? " tải lại hỏng" : ""}`;
+    ok(`${ten}: có hai khoản chờ duyệt, nút đang mở`, await pg.locator("#today-approve [data-approve]").count() >= 2 && !await khoa());
+    await pg.locator("#today-approve li", { hasText: "1.000.000" }).locator("[data-approve]").click(); for (let i = 0; i < 40 && !ghi.length; i++) await nghi(25); await nghi(150);
+    ok(`${ten}: đang tải lại thì nút duyệt còn khóa`, await khoa()); await pg.click('.tab[data-screen="customers"]'); await pg.click('.tab[data-screen="today"]'); await nghi(100);
+    ok(`${ten}: đổi màn rồi về Hôm nay vẫn khóa`, await khoa()); await pg.evaluate(s => document.querySelectorAll(s).forEach(b => b.click()), nut); await nghi(150); ok(`${ten}: bấm nữa cũng chỉ một lệnh ghi`, ghi.length === 1, ghi);
+    tha(); await nghi(700); const b = await pg.$$eval(nut, es => es.map(e => e.disabled)); ok(`${ten}: xong thì mở khóa`, b.length > 0 && b.every(x => !x), b);
+    if (hong) ok(`${ten}: có báo chưa tải được số mới`, await pg.isVisible("#data-error")); else { ok(`${ten}: mục vừa duyệt đã mất, còn khoản kia`, !/1\.000\.000/.test(await chu(pg, "#today-approve .tasks")) && /2\.000\.000/.test(await chu(pg, "#today-approve .tasks"))); ok(`${ten}: có lời báo đã duyệt`, /1\.000\.000/.test(await chu(pg, "#today-approve .notice") + await chu(pg, "#late")));
+      await pg.locator("#today-approve li", { hasText: "2.000.000" }).locator("[data-approve]").click(); await nghi(700); ok(`${ten}: duyệt tiếp khoản kia được`, ghi.join() === "pcho,pcho2", ghi); }
+    if (pgCuoi) { ok(`${w}: không lỗi trang`, !pgCuoi.loi.length, pgCuoi.loi); await pgCuoi.close(); } pgCuoi = pg; }
+  return pgCuoi;
+});
+// ---------- 16. Gửi hai lần trong cùng một nhịp ----------
+them(16, "Gửi hai lần trong cùng một nhịp", async (w, h) => {
+  for (const ten of ["csched", "cresp", "new-customer"]) { const x = TAM[ten], ghi = []; let loi = null;
+    const pg = await mo(w, h, { truoc: T => { T.customers.push(Object.assign({}, T.customers[0], { id: "tn1", code: "KH-0901", name: "Mẫu Tiềm Năng", status: "prospect", phone: "0955000001" })); }, nut: async (b, pt, than) => { if (b !== x.bang || pt !== "POST") return null; ghi.push(than); await nghi(200); if (loi) { return loiSql("HH86_NOT_ALLOWED", "42501", 403); }
+      if (b !== "customers") return null; const c = Object.assign({ id: "moi" + ghi.length, area: null, delivery_place: null, manual_cycle_days: null, pay_days: null, surcharge_bp: null }, than); pg.T.customers.push(c); return { status: 201, json: c }; } });
+    const gui = () => pg.evaluate(s => { const f = document.querySelector(s).closest("form"); f.requestSubmit(); f.requestSubmit(); f.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }, x.luu);
+    await x.mo(pg); for (const [o, v] of Object.entries(x.dien)) await pg.fill(o, v); loi = 1; await gui(); await pg.waitForSelector(x.loi + ":not([hidden])"); await nghi(300); ok(`${w} ${ten}: lần bị từ chối cũng chỉ một lệnh ghi`, ghi.length === 1, ghi.length);
+    ghi.length = 0; loi = null; await gui(); await nghi(900); ok(`${w} ${ten}: gửi ba lần cùng nhịp chỉ ra một lệnh ghi`, ghi.length === 1, ghi.length); ok(`${w} ${ten}: lưu xong đóng tấm, không lỗi trang`, !await pg.isVisible(x.luu) && !pg.loi.length, pg.loi); await pg.close(); }
+  return mo(w, h);
+});
+// ---------- 17, 18. Bố cục 390 px ----------
+const PHONG = ["", "DejaVu Sans"], doPhong = (pg, p) => pg.evaluate(f => { document.body.style.fontFamily = f ? `"${f}"` : ""; }, p), chiPhi = async pg => { await pg.click('.tab[data-screen="report"]'); await pg.click('[data-go="monthly"]'); await pg.waitForSelector("#monthly-body .period-nav"); await nghi(300); };
+them(17, "Ô chọn loại chi phí không bị cắt chữ", async (w, h) => {
+  const pg = await mo(w, h, { truoc: T => { T.expense_categories = [{ id: 1, name: "Điện nước, thuê mặt bằng", is_salary: false, note_required: false, is_active: true, sort_order: 1 }]; } }); await chiPhi(pg);
+  for (const p of PHONG) for (const rong of w > 1000 ? [1200, 1440, 1920] : [430, 390, 360, 320]) { await pg.setViewportSize({ width: rong, height: h }); await doPhong(pg, p); await nghi(80);
+    // Bề rộng cần để hiện đủ chữ: một ô chọn cùng kiểu, để rộng tự nhiên, chỉ có đúng dòng chữ đó.
+    const k = await pg.evaluate(() => { const o = document.getElementById("mx-cat"), can = [...o.options].map(x => { const c = o.cloneNode(false); c.removeAttribute("id"); c.append(x.cloneNode(true)); c.style.cssText = "width:auto;position:absolute;visibility:hidden"; o.parentNode.append(c); const r = c.offsetWidth; c.remove(); return r; }), a = document.getElementById("mx-amount");
+      return { co: o.offsetWidth, can, tien: a.offsetWidth, ngang: document.documentElement.scrollWidth > innerWidth }; });
+    ok(`${rong} ${p || "phông hệ thống"}: ô chọn đủ chỗ cho cả chữ gợi ý và tên loại dài`, k.can.every(x => x <= k.co) && k.tien >= 120 && !k.ngang, k); }
+  await doPhong(pg, ""); await pg.setViewportSize({ width: w, height: h }); if (ANH) await pg.locator("#mx-general").screenshot({ path: `${ANH}/m17_${w}.png` }); return pg;
+});
+them(18, "Nút Kỳ trước, Kỳ sau nằm một dòng", async (w, h) => {
+  const pg = await mo(w, h); const man = { "Đối chiếu tuần": ["#screen-recon", async () => { await pg.click('.tab[data-screen="report"]'); await pg.click('[data-go="recon"]'); }], "Chi phí tháng": ["#monthly-body", () => chiPhi(pg)], "Báo cáo tuần": ["#screen-report", async () => { await pg.click('.tab[data-screen="report"]'); await pg.click('[data-period="week"]'); }] };
+  for (const [ten, [goc, vao]] of Object.entries(man)) { await pg.setViewportSize({ width: w, height: h }); await vao(); await nghi(300);
+    for (const p of PHONG) for (const rong of w > 1000 ? [1200, 1440] : [430, 390, 360, 320]) { await pg.setViewportSize({ width: rong, height: h }); await doPhong(pg, p); await nghi(80);
+      const k = await pg.$eval(goc + " .period-nav", e => { const r = [...e.children].map(x => { const g = document.createRange(); g.selectNodeContents(x); const b = g.getBoundingClientRect(); return { chu: x.innerText, dong: new Set([...g.getClientRects()].map(y => Math.round(y.top))).size, l: b.left, r: b.right }; }); return { r, de: r.slice(1).some((x, i) => x.l < r[i].r + 4), tran: r[0].l < 0 || r[2].r > innerWidth || document.documentElement.scrollWidth > innerWidth }; });
+      ok(`${ten} ${rong} ${p || "phông hệ thống"}: mũi tên và chữ cùng một dòng, không đè nhau`, k.r[0].dong === 1 && k.r[2].dong === 1 && !k.de && !k.tran, k);
+      if (ANH && !p && (rong === 390 || rong === 1440)) await pg.screenshot({ path: `${ANH}/m18_${goc.slice(1)}_${rong}.png` }); } await doPhong(pg, ""); }
+  return pg;
+});
+
 (async () => {
   const may = M.taoMay(); await new Promise(r => may.listen(PORT, r)); browser = await chromium.launch();
   for (const x of muc.filter(y => !MUC.length || MUC.includes(y.so))) for (const [w, h] of CO) {
