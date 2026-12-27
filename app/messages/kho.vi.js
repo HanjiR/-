@@ -169,7 +169,7 @@ Object.assign(window.HH86_MESSAGES, {
   "kho.k.countFix": "Bù lần đếm trước",
   "kho.k.back": "Hàng đã về kho",
   "kho.void": "Bỏ lần ghi",
-  "kho.same": "Tồn không đổi",
+  "kho.tonSame": "Tồn không đổi",
   "kho.voided": "đã bỏ",
   "kho.voidPrefix": "Bỏ:",
   "kho.voidReason": "Lý do bỏ (bắt buộc)",
