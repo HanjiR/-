@@ -21,13 +21,15 @@
 
     // ---------- đọc ----------
     // Chỉ lần đọc mới nhất được dùng. Đọc hỏng thì giữ số đang có và báo tại chỗ, không đụng tới phần còn lại của app.
+    // Thiếu một danh sách nào thì không nhận cả câu trả lời: hồ sơ khách và Cài đặt đọc thẳng các danh sách này (27/12/2026).
+    const LISTS = ["phan_hoi", "nhap", "nhap_xong", "da_gui", "goi"];
     async function load() {
       if (!owner() || S.none || !k.D() || !k.D().hasNick) return;   // máy chủ chưa có cột tên gọi tắt thì cũng chưa có phần này: không gọi
       const no = ++S.no;
       try {
         const x = await must(k.sb().rpc("hh86_cham_khach"));
         if (no !== S.no) return;
-        if (!x || typeof x !== "object" || !Array.isArray(x.phan_hoi) || !Array.isArray(x.nhap)) { S.none = x === null; if (!S.none) throw new Error("HH86_NO_RESULT"); S.data = null; }
+        if (!x || typeof x !== "object" || !LISTS.every(y => Array.isArray(x[y]))) { S.none = x === null; if (!S.none) throw new Error("HH86_NO_RESULT"); S.data = null; }
         else { S.data = x; S.err = ""; }
       } catch (er) {
         if (er instanceof Stale || no !== S.no) return;
