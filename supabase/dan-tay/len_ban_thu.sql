@@ -5439,6 +5439,269 @@ begin
   execute s;
 end $mig$;
 $hh86_mig$);
+insert into pg_temp.hh86_len_mig (so, ten, noi_dung) values ('20261228400000', 'duyet_theo_so_da_xem', $hh86_mig$-- Duyệt điều chỉnh theo đúng số người duyệt đã xem (Codex soát 59e8932 lỗi 1, chủ DUYỆT sửa 27/12/2026; docs/plan.md).
+-- Lỗi: hộp hỏi "Vẫn duyệt?" đang mở, máy khác ghi thêm một lần trả hàng; bấm Vẫn ghi thì vẫn duyệt, khách bị trừ nợ hai lần (334.400 còn 125.400).
+-- App có đọc lại trước khi hỏi, nhưng từ lúc đọc tới lúc máy chủ ghi vẫn hở. Nay máy chủ khóa đơn, so rồi mới duyệt, trong cùng một giao dịch.
+-- App cũ duyệt bằng lệnh sửa thẳng bảng order_adjustments: vẫn chạy như trước. Không đổi công thức tiền, không đổi quyền, không sửa dữ liệu đang có.
+
+-- Số đã xem của một đơn, dùng cho điều chỉnh. Một đối tượng, chỉ so các khóa có gửi:
+--   giao   thời điểm giao của đơn (orders.delivered_at): đưa về rồi giao lại y hệt thì thời điểm này khác, dù kg và tiền không đổi
+--   lich   mọi điều chỉnh của đơn: ["mã:trạng thái", …]; thêm, duyệt, từ chối đều làm danh sách khác đi, dù tổng kg, tiền tình cờ bằng nhau
+-- p_req: bỏ qua các bản ghi mang mã lần gửi này (các bản ghi trước của cùng một lần gửi). Nơi gọi đã khóa các dòng của đơn và đã kiểm quyền.
+create function private.dieu_chinh_khop(p_order uuid, p jsonb, p_req uuid default null) returns void
+language plpgsql volatile security definer set search_path = '' as $$
+begin
+  if jsonb_typeof(p) is distinct from 'object' or p = '{}' or exists (select 1 from jsonb_object_keys(p) k where k not in ('giao', 'lich'))
+     or (p ? 'lich' and jsonb_typeof(p -> 'lich') <> 'array') then
+    raise exception 'HH86_BAD_INPUT';
+  end if;
+  if p ? 'giao' and (p ->> 'giao')::timestamptz is distinct from (select o.delivered_at from public.orders o where o.id = p_order) then
+    raise exception 'HH86_DU_LIEU_DA_DOI';
+  end if;
+  if p ? 'lich' and exists (
+       select 1 from (select a.id || ':' || a.status as x from public.order_adjustments a join public.order_lines l on l.id = a.order_line_id
+                       where l.order_id = p_order and (p_req is null or a.req_id is distinct from p_req)) a
+         full join (select e as x from jsonb_array_elements_text(p -> 'lich') e) e on e.x = a.x
+        where a.x is null or e.x is null) then
+    raise exception 'HH86_DU_LIEU_DA_DOI';
+  end if;
+end $$;
+
+-- Khóa các dòng của đơn (cùng khóa với ghi điều chỉnh và hủy giao, cùng thứ tự) rồi mới so: lần ghi nào xong trước lúc khóa đều thấy, lần ghi sau phải chờ.
+create function private.duyet_khop(p_ids uuid[], p jsonb) returns void
+language plpgsql volatile security definer set search_path = '' as $$
+declare oid uuid; n integer; m integer;
+begin
+  if not private.has_role('owner', 'accountant') then
+    raise exception 'HH86_NOT_ALLOWED' using errcode = '42501';
+  end if;
+  select count(*), count(distinct l.order_id), min(l.order_id::text)::uuid into n, m, oid
+    from public.order_adjustments a join public.order_lines l on l.id = a.order_line_id where a.id = any (p_ids);
+  if n = 0 or n <> cardinality(p_ids) or m <> 1 then
+    raise exception 'HH86_BAD_INPUT';
+  end if;
+  perform 1 from public.order_lines l where l.order_id = oid order by l.id for update;
+  perform private.dieu_chinh_khop(oid, p);
+end $$;
+
+-- Duyệt một yêu cầu điều chỉnh (p_ids: đủ các bản ghi của yêu cầu, một danh sách mã). p_so_goc bắt buộc có cả giao và lich: đơn như người duyệt đang thấy.
+-- Khác thì HH86_DU_LIEU_DA_DOI, yêu cầu vẫn chờ duyệt. Yêu cầu đã được máy khác xử lý cũng là "khác": không bao giờ duyệt hai lần.
+create function public.hh86_ghi_duyet_dieu_chinh(p_ids jsonb, p_so_goc jsonb) returns json
+language plpgsql security invoker set search_path = '' as $$
+declare ids uuid[]; n integer;
+begin
+  if jsonb_typeof(p_ids) is distinct from 'array' or p_so_goc is null or not (p_so_goc ? 'giao' and p_so_goc ? 'lich') then
+    raise exception 'HH86_BAD_INPUT';
+  end if;
+  ids := array(select distinct e::uuid from jsonb_array_elements_text(p_ids) e);
+  perform private.duyet_khop(ids, p_so_goc);
+  -- Quyền từng dòng và mọi chốt của bảng (trần số lượng, quá hạn, duyệt đủ nhóm, kho, nhà cung cấp) chạy như lệnh duyệt trước nay.
+  update public.order_adjustments set status = 'approved' where id = any (ids);
+  get diagnostics n = row_count;
+  if n <> cardinality(ids) then
+    raise exception 'HH86_NOT_ALLOWED' using errcode = '42501';
+  end if;
+  return json_build_object('status', 'approved');
+end $$;
+
+revoke all on function private.dieu_chinh_khop(uuid, jsonb, uuid), private.duyet_khop(uuid[], jsonb) from public, anon, authenticated;
+grant execute on function private.duyet_khop(uuid[], jsonb) to authenticated;
+revoke all on function public.hh86_ghi_duyet_dieu_chinh(jsonb, jsonb) from public, anon;
+grant execute on function public.hh86_ghi_duyet_dieu_chinh(jsonb, jsonb) to authenticated;
+$hh86_mig$);
+insert into pg_temp.hh86_len_mig (so, ten, noi_dung) values ('20261228410000', 'so_goc_dung_lan_giao', $hh86_mig$-- Điều chỉnh gắn với đúng lần giao đã xem (Codex soát 59e8932 lỗi 2, chủ DUYỆT sửa 27/12/2026; docs/plan.md).
+-- Lỗi: tấm Trả hàng mở từ lần giao cũ; máy khác đưa đơn về rồi giao lại y hệt. Kg, tiền của dòng không đổi nên số gốc cũ vẫn khớp, và lần trả của lần giao trước
+-- bị ghi vào lần giao mới (5 kg × 100.000, thu thêm 4,5%, trả 2 kg: nợ 522.500 thành 313.500). Trả, thiếu, nhầm, đổi giá, Sửa ghi sai đều vậy.
+-- Nay app gửi kèm số đã xem (cột so_goc: giao, lich; xem private.dieu_chinh_khop). Máy chủ khóa các dòng của đơn rồi so; khác thì HH86_DU_LIEU_DA_DOI, không ghi gì, kể cả cước kèm.
+-- Mã lần ghi vẫn kiểm TRƯỚC: gửi lại đúng req_id đã ghi thì nhận kết quả cũ, dù đơn đã khác. Không gửi so_goc (app cũ) thì ghi như trước.
+alter table public.order_adjustments add column so_goc jsonb;
+comment on column public.order_adjustments.so_goc is 'Số người dùng đã thấy, gửi kèm lệnh ghi để máy chủ so. Luôn trống sau khi ghi.';
+
+-- Chép nguyên hàm của 20261227100000, chỉ thêm phần so_goc.
+create or replace function private.adjustments_base_check() returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  oid   uuid;
+  hit   boolean := false;
+  cur_q numeric;
+  cur_g bigint;
+  p     jsonb := new.so_goc;
+begin
+  new.so_goc := null;
+  if new.kind = 'return' then
+    if p is null and new.base_qty is null and new.base_goods is null then return new; end if;
+  elsif p is null and (new.req_id is null or new.kind not in ('entry_fix', 'short', 'wrong_item', 'price_change')) then return new; end if;
+  if not (private.has_role('owner', 'accountant') or (private.has_role('sales') and private.can_see_line(new.order_line_id))) then
+    raise exception 'new row violates row-level security policy for table "order_adjustments"' using errcode = '42501';
+  end if;
+  if new.req_id is not null then
+    perform pg_advisory_xact_lock(hashtext('hh86_req_id'), hashtext(new.req_id::text));
+    -- Bản ghi đầu của một lần gửi đánh dấu mã trong giao dịch; các bản ghi sau của cùng lần gửi không bị coi là "đã có".
+    if coalesce(current_setting('hh86.adj_req', true), '') <> new.req_id::text then
+      if exists (select 1 from public.order_adjustments x where x.req_id = new.req_id) then
+        select true into hit from public.order_adjustments x
+         where x.req_id = new.req_id and x.order_line_id = new.order_line_id and x.kind = new.kind and x.qty_change = new.qty_change
+           and (new.sku is null or x.sku = new.sku) and (new.unit_price is null or x.unit_price = new.unit_price)
+           and (new.goods_change is null or x.goods_change = new.goods_change) and private.same_text(x.reason, new.reason)
+           and x.nguon is not distinct from new.nguon
+         limit 1;
+        if coalesce(hit, false) then raise exception 'HH86_REQ_ID_DONE'; end if;
+        raise exception 'HH86_REQ_ID_CONFLICT';
+      end if;
+      perform set_config('hh86.adj_req', new.req_id::text, true);
+    end if;
+  end if;
+  if new.base_qty is null or new.base_goods is null then raise exception 'HH86_BAD_INPUT'; end if;
+  select l.order_id into oid from public.order_lines l where l.id = new.order_line_id;
+  if oid is null then raise exception 'HH86_BAD_INPUT'; end if;
+  perform private.lock_order_lines(oid);
+  if p is not null then
+    perform private.dieu_chinh_khop(oid, p, new.req_id);
+  end if;
+  select l.qty_ordered + coalesce(a.q, 0), l.line_amount + coalesce(a.g, 0) into cur_q, cur_g
+    from public.order_lines l
+    left join lateral (select sum(x.qty_change) as q, sum(x.goods_change) as g from public.order_adjustments x
+                        where x.order_line_id = l.id and x.status in ('approved', 'pending')
+                          and (new.req_id is null or x.req_id is distinct from new.req_id)) a on true
+   where l.id = new.order_line_id;
+  if cur_q <> new.base_qty or cur_g <> new.base_goods then
+    raise exception 'HH86_DU_LIEU_DA_DOI';
+  end if;
+  return new;
+end $$;
+
+-- Thêm tham số ở cuối, mặc định trống: app cũ gọi như trước. Phải bỏ bản cũ (hai bản cùng tên thì lệnh gọi của app cũ thành mơ hồ). Nội dung chép nguyên từ 20261227100000.
+drop function public.hh86_ghi_tra_hang(uuid, uuid, numeric, text, text, text, jsonb, numeric, bigint);
+create function public.hh86_ghi_tra_hang(p_id uuid, p_line uuid, p_qty numeric, p_reason text, p_code text,
+                                         p_status text, p_ship jsonb, p_base_qty numeric default null, p_base_goods bigint default null,
+                                         p_so_goc jsonb default null)
+returns json language plpgsql security invoker set search_path = '' as $$
+declare
+  a   public.order_adjustments;
+  st  text;
+  oid uuid;
+begin
+  -- Codex 70a3fe3 lỗi 8: số lượng chuẩn hóa về 3 chữ số thập phân (như cột numeric(12, 3)) TRƯỚC khi so với lần ghi trước và khi ghi.
+  p_qty := round(p_qty, 3);
+  -- Hai lần gửi cùng mã cùng lúc: lần sau chờ lần trước xong rồi mới kiểm mã (thấy dòng đã có, trả kết quả cũ).
+  perform pg_advisory_xact_lock(hashtext('hh86_req_id'), hashtext(p_id::text));
+  select * into a from public.order_adjustments x where x.id = p_id;
+  if found then
+    if a.order_line_id is distinct from p_line or a.kind <> 'return' or a.qty_change <> -abs(p_qty)
+       or a.reason is distinct from p_reason or a.reason_code is distinct from p_code
+       or not private.same_ship(p_ship, p_id, null) then
+      raise exception 'HH86_REQUEST_CONFLICT';
+    end if;
+    return json_build_object('status', a.status, 'repeat', true);
+  end if;
+  insert into public.order_adjustments (id, order_line_id, kind, qty_change, reason, reason_code, status, base_qty, base_goods, so_goc)
+  values (p_id, p_line, 'return', -abs(p_qty), p_reason, p_code, coalesce(p_status, 'pending'), p_base_qty, p_base_goods, p_so_goc)
+  returning status into st;
+  if p_ship is not null then
+    select l.order_id into oid from public.order_lines l where l.id = p_line;
+    insert into public.return_shippings (order_id, adjustment_id, payer_case, amount, method, note)
+    values (oid, p_id, p_ship ->> 'payer_case', (p_ship ->> 'amount')::bigint, p_ship ->> 'method', nullif(p_ship ->> 'note', ''));
+  end if;
+  return json_build_object('status', st, 'repeat', false);
+end $$;
+revoke all on function public.hh86_ghi_tra_hang(uuid, uuid, numeric, text, text, text, jsonb, numeric, bigint, jsonb) from public, anon;
+grant execute on function public.hh86_ghi_tra_hang(uuid, uuid, numeric, text, text, text, jsonb, numeric, bigint, jsonb) to authenticated;
+
+-- Cùng gốc lỗi: tấm Hủy việc giao mở từ lần giao cũ thì hủy nhầm lần giao mới. Số gốc của đơn nhận thêm khóa giao. Chép nguyên hàm của 20261227100000, chỉ thêm khóa này.
+create or replace function private.don_khop(p_order uuid, p jsonb) returns void
+language plpgsql stable security definer set search_path = '' as $$
+declare o public.orders;
+begin
+  if jsonb_typeof(p) is distinct from 'object' or p = '{}'
+     or exists (select 1 from jsonb_object_keys(p) k where k not in ('giao', 'tong', 'chiet_khau', 'cuoc', 'ngay', 'ly_do_ngay', 'trang_thai', 'dong', 'gia_von'))
+     or (p ? 'dong' and jsonb_typeof(p -> 'dong') <> 'array') or (p ? 'gia_von' and jsonb_typeof(p -> 'gia_von') <> 'object') then
+    raise exception 'HH86_BAD_INPUT';
+  end if;
+  select * into o from public.orders x where x.id = p_order;
+  if (p ? 'giao' and (p ->> 'giao')::timestamptz is distinct from o.delivered_at)
+     or (p ? 'tong' and (p ->> 'tong')::bigint is distinct from o.grand_total)
+     or (p ? 'chiet_khau' and (p ->> 'chiet_khau')::bigint is distinct from o.discount_total)
+     or (p ? 'cuoc' and (p ->> 'cuoc')::bigint is distinct from o.shipping_cost)
+     or (p ? 'ngay' and (p ->> 'ngay')::date is distinct from o.delivery_on)
+     or (p ? 'ly_do_ngay' and coalesce(p ->> 'ly_do_ngay', '') <> coalesce(o.delivery_date_reason, ''))
+     or (p ? 'trang_thai' and p ->> 'trang_thai' is distinct from o.status) then
+    raise exception 'HH86_DU_LIEU_DA_DOI';
+  end if;
+  if p ? 'dong' and exists (
+       select 1 from (select l.id, l.sku, l.qty_ordered + coalesce(a.q, 0) as qty, l.line_amount + coalesce(a.g, 0) as goods
+                        from public.order_lines l
+                        left join lateral (select sum(x.qty_change) as q, sum(x.goods_change) as g from public.order_adjustments x
+                                            where x.order_line_id = l.id and x.status in ('approved', 'pending')) a on true
+                       where l.order_id = p_order and l.removed_at is null) l
+         full join (select (e ->> 'id')::uuid as id, e ->> 'sku' as sku, (e ->> 'qty')::numeric as qty, (e ->> 'goods')::numeric as goods
+                      from jsonb_array_elements(p -> 'dong') e) e on e.id = l.id
+        where l.id is null or e.id is null or l.sku is distinct from e.sku or l.qty is distinct from e.qty or l.goods is distinct from e.goods) then
+    raise exception 'HH86_DU_LIEU_DA_DOI';
+  end if;
+  if p ? 'gia_von' then
+    -- Giá vốn chỉ chủ thấy: người khác không dò được bằng cách gửi số đoán.
+    if not private.has_role('owner') then
+      raise exception 'HH86_NOT_ALLOWED' using errcode = '42501';
+    end if;
+    if exists (select 1 from (select l.id, (select c.unit_cost from public.order_line_costs c where c.order_line_id = l.id and c.sku = l.sku and c.adjustment_id is null order by c.id desc limit 1) as gia
+                                from public.order_lines l where l.order_id = p_order and l.removed_at is null) l
+                 full join (select g.key::uuid as id, (g.value #>> '{}')::bigint as gia from jsonb_each(p -> 'gia_von') g) e on e.id = l.id
+                where l.id is null or e.id is null or l.gia is distinct from e.gia) then
+      raise exception 'HH86_DU_LIEU_DA_DOI';
+    end if;
+  end if;
+end $$;
+$hh86_mig$);
+insert into pg_temp.hh86_len_mig (so, ten, noi_dung) values ('20261228420000', 'so_goc_don_gia', $hh86_mig$-- Số gốc của dòng đơn so thêm đơn giá (Codex soát 59e8932 lỗi 3, chủ DUYỆT sửa 27/12/2026; docs/plan.md).
+-- Lỗi: dòng rất nhẹ thì giá đổi mà tiền làm tròn không đổi (0,010 kg × 100.000 và × 100.040 đều là 1.000 đ), nên số gốc kg và tiền vẫn khớp. Sửa thành 100 kg
+-- thì máy chủ ghi 10.004.000 tiền hàng (nợ 10.454.180) trong khi màn hình hiện 10.450.000.
+-- Nay mỗi phần tử của "dong" nhận thêm khóa unit_price, so riêng với đơn giá của dòng. Không gửi khóa này (app cũ) thì so như trước.
+-- Chép nguyên hàm của 20261228410000, chỉ thêm phần đơn giá.
+create or replace function private.don_khop(p_order uuid, p jsonb) returns void
+language plpgsql stable security definer set search_path = '' as $$
+declare o public.orders;
+begin
+  if jsonb_typeof(p) is distinct from 'object' or p = '{}'
+     or exists (select 1 from jsonb_object_keys(p) k where k not in ('giao', 'tong', 'chiet_khau', 'cuoc', 'ngay', 'ly_do_ngay', 'trang_thai', 'dong', 'gia_von'))
+     or (p ? 'dong' and jsonb_typeof(p -> 'dong') <> 'array') or (p ? 'gia_von' and jsonb_typeof(p -> 'gia_von') <> 'object') then
+    raise exception 'HH86_BAD_INPUT';
+  end if;
+  select * into o from public.orders x where x.id = p_order;
+  if (p ? 'giao' and (p ->> 'giao')::timestamptz is distinct from o.delivered_at)
+     or (p ? 'tong' and (p ->> 'tong')::bigint is distinct from o.grand_total)
+     or (p ? 'chiet_khau' and (p ->> 'chiet_khau')::bigint is distinct from o.discount_total)
+     or (p ? 'cuoc' and (p ->> 'cuoc')::bigint is distinct from o.shipping_cost)
+     or (p ? 'ngay' and (p ->> 'ngay')::date is distinct from o.delivery_on)
+     or (p ? 'ly_do_ngay' and coalesce(p ->> 'ly_do_ngay', '') <> coalesce(o.delivery_date_reason, ''))
+     or (p ? 'trang_thai' and p ->> 'trang_thai' is distinct from o.status) then
+    raise exception 'HH86_DU_LIEU_DA_DOI';
+  end if;
+  if p ? 'dong' and exists (
+       select 1 from (select l.id, l.sku, l.qty_ordered + coalesce(a.q, 0) as qty, l.line_amount + coalesce(a.g, 0) as goods, l.unit_price
+                        from public.order_lines l
+                        left join lateral (select sum(x.qty_change) as q, sum(x.goods_change) as g from public.order_adjustments x
+                                            where x.order_line_id = l.id and x.status in ('approved', 'pending')) a on true
+                       where l.order_id = p_order and l.removed_at is null) l
+         full join (select (e ->> 'id')::uuid as id, e ->> 'sku' as sku, (e ->> 'qty')::numeric as qty, (e ->> 'goods')::numeric as goods,
+                          e ? 'unit_price' as co_gia, (e ->> 'unit_price')::numeric as unit_price
+                      from jsonb_array_elements(p -> 'dong') e) e on e.id = l.id
+        where l.id is null or e.id is null or l.sku is distinct from e.sku or l.qty is distinct from e.qty or l.goods is distinct from e.goods
+              or (e.co_gia and l.unit_price is distinct from e.unit_price)) then
+    raise exception 'HH86_DU_LIEU_DA_DOI';
+  end if;
+  if p ? 'gia_von' then
+    -- Giá vốn chỉ chủ thấy: người khác không dò được bằng cách gửi số đoán.
+    if not private.has_role('owner') then
+      raise exception 'HH86_NOT_ALLOWED' using errcode = '42501';
+    end if;
+    if exists (select 1 from (select l.id, (select c.unit_cost from public.order_line_costs c where c.order_line_id = l.id and c.sku = l.sku and c.adjustment_id is null order by c.id desc limit 1) as gia
+                                from public.order_lines l where l.order_id = p_order and l.removed_at is null) l
+                 full join (select g.key::uuid as id, (g.value #>> '{}')::bigint as gia from jsonb_each(p -> 'gia_von') g) e on e.id = l.id
+                where l.id is null or e.id is null or l.gia is distinct from e.gia) then
+      raise exception 'HH86_DU_LIEU_DA_DOI';
+    end if;
+  end if;
+end $$;
+$hh86_mig$);
 
 do $len$
 declare
@@ -5446,9 +5709,9 @@ declare
   ma_ban_chinh constant text := '7720368535670470033';   -- mã máy chủ của bản chính
   ma_day  text := (select system_identifier::text from pg_control_system());
   -- Hàm đang có mà migration sẽ thay: mã băm được phép trước khi áp (18 hàm).
-  ham_truoc constant jsonb := '{"hh86_ghi_huy_giao(uuid,uuid,text,text,text,text,text,jsonb)":["2c929fabd83c73b2d15491ce93ad9d7f"],"hh86_ghi_tra_hang(uuid,uuid,numeric,text,text,text,jsonb)":["2d63689fbfc096661aab3b8fa1f7948d"],"hh86_phieu(uuid)":["dfbb197ee836a5e5de112a80f575335a","9d786f4cd2979124c98513dbc4c0fc83"],"hh86_sao_luu_xuat()":["f57ec21b4f6583df7b99dc79548c54bf","bd444232abee623879445a92b789bd93","cd3cee5f14c427b6b3a2389a074582e6"],"hh86_tien_tuan(date)":["d2fe0030a6f76c82232a277bcd4b0e07","c5b8d86e9a309362a2ad23fa7b844e3e"],"private.adjust_amounts(order_adjustments)":["d8d49a44d2d8ba86e93e78f248980eb1","bf88ea1a79965580b134eae698c72d99"],"private.adjust_reprice()":["dfa1585a061346e5d326558143280829","f7262e6b4c48512dab816f03aa185f37"],"private.adjustments_base_check()":["9f9a70475254fb555252c6ba4a7c5397","d6d1bf1f1750cd90656a5824b0fc0063","153fad04f7b15477d47c8fb39775535e"],"private.adjustments_before()":["94df145f82f3a9f3e235728d86c17e67","16bec8d8b94f748d124a4356ac306341"],"private.adjustments_release()":["15a728f5eb4b01c41e6548affb428a46","5833bbd23e97e72cd425d3da6d52944c"],"private.cash_checks_guard()":["15811bc72e0751822a13f9dd6b9037f9","8a7490501624d792f632a626be8c00a1"],"private.customers_guard()":["780e1e9200241559c4d61d701b9151ad","d75a59019c4b400c37d51c556643aece"],"private.my_role()":["ea21b34db6a5da5dff210c0b188faf76","d31a7f5a1b5a20d465d2d822cec69086"],"private.order_net_check()":["4fd0799502325eb9ee5b2aa485a01ca1","2a592c8b1ded9bdd5a2fd16bb1ee5f67"],"private.phieu_disc_replay(uuid,text)":["6bda2b30e38a413bb785f27c3d326df9","5aaeffd0c0906f56074f4e79e8d0eb34"],"private.phieu_pc_replay(uuid,text)":["fd903d0f8b516f062d3b13f41cef669b","ff5cbe493fec3d0ecf0b390ac4290806"],"private.sku_replay_x(uuid,text,uuid,numeric,bigint,uuid)":["04e865c95081e03e7ff937d646fe161f","c0b9c633d8003d6fce11941e537f503a","b7e320adb589e3eb2da64e0528402395"],"private.week_cash(date)":["b2a0c59ad7d8bc829765dafae69be064","d385be0e732fb7ec770fbcb02fb49cfb"]}';
-  -- Mọi hàm mới hoặc đã đổi: mã băm phải có sau khi áp (138 hàm).
-  ham_sau constant jsonb := '{"hh86_cham_khach()":"e93678fe2a363d853993ae6f4298f94f","hh86_cham_khach_cong_tac(boolean)":"8c65b0b5662e089b59adc132acba3359","hh86_ghi_huy_giao(uuid,uuid,text,text,text,text,text,jsonb,jsonb)":"bf9c8d05926ebbfdda5c3f5afcc39cc5","hh86_ghi_tra_hang(uuid,uuid,numeric,text,text,text,jsonb,numeric,bigint)":"0f07494ef757af4d9437117ec5ff3fc6","hh86_kho_bat(uuid,text,jsonb)":"0c1e9588dc722a5fd5146bc591b216c3","hh86_kho_bo(uuid,uuid,text)":"88fd167bed16660e38b8d69032311e47","hh86_kho_can_xem(boolean)":"ec07ac80e7008d95341abfb54d8e038d","hh86_kho_chuyen_loai(uuid,text,text,numeric,text,boolean)":"1b7b338b4d3dd64eca66914783de8695","hh86_kho_chuyen_mua(uuid,uuid,uuid,bigint,numeric,text)":"b90142bb93c8eebd4591ab8d2e813a47","hh86_kho_con_ban()":"d813bd9225459decb85fc33b4ccf4953","hh86_kho_don(uuid)":"b0a2bfe30b14c9426060090a8ea19c38","hh86_kho_dong_xuong(uuid)":"0dc185700c33fcc1547438a8d7eb3409","hh86_kho_giao_thang(uuid,uuid,jsonb,jsonb,text)":"498eb5bbc85191c305b4c58d1bc9e07f","hh86_kho_kiem_dem(uuid,jsonb,text)":"8e9a64ae1729a70ba7b441d6f6b7c41b","hh86_kho_mo(text,integer)":"9744e13f7d1a1f2435c0234b96ba21e5","hh86_kho_nhap_lo(uuid,text,numeric,bigint,date,date,text,uuid,boolean)":"1c84621a4ed8fcb2a83b83f8aa4f5e3c","hh86_kho_sua_gia_lo(uuid,uuid,bigint,text,jsonb)":"ed05d58e5b6fbeeaa57d2a327f726e0d","hh86_kho_ton()":"d8f68f3d013a88e214ad9fff583470e1","hh86_kho_tra_loi(uuid,uuid,jsonb)":"06afbd4f4bac63372dc066101c86fea3","hh86_kho_tra_vay(uuid,uuid,numeric,text,boolean)":"50c1afdcd2b1dfec2045d5babbca3191","hh86_kho_tra_xuong(uuid,uuid,numeric,text,uuid,boolean)":"dd437ac56dbbb490b8e28249c0ad81a6","hh86_kho_vay(uuid,text,numeric,text,bigint,date,date,text,boolean)":"d207406580e82261ac22ebab53505e58","hh86_kho_xem()":"617084503a07ffb1ef492351d7989dbc","hh86_kho_xuat_khac(uuid,text,text,numeric,text,boolean)":"590bea35988e0c87a51de01e1dcc3884","hh86_ncc_bo(uuid,bigint,text)":"973811070c4e9b2da44b98b60b75cf40","hh86_ncc_dau_ky(uuid,uuid,bigint,text)":"3e7b5e582a42172d0603f79db629128f","hh86_ncc_ghi(uuid,uuid,text,bigint,date,text,text,boolean,bigint)":"1dba77ea2682bf2d1b26bc8592c65a5a","hh86_ncc_gia(uuid,bigint,bigint,text,jsonb)":"8f0f39772d9efa13a1ce0de7a2206e46","hh86_ncc_mo(uuid)":"e8d1bc723c5e669002a87af6105d606b","hh86_ncc_so(uuid)":"9c42883c0c580aeacce15b8ab251de71","hh86_ncc_sua(uuid,text,text,boolean)":"7c957f7409c1677ea9459eba0a357876","hh86_ncc_them(uuid,text,text,date,bigint,text)":"b55f72ea073acc77c9b75246ec52a776","hh86_ncc_xem()":"69767fc69fc71993283b3234ed934b2e","hh86_nhap_duyet(uuid,boolean,date,text,text)":"fcbdaa49c216ce076409f44ec5bbd91a","hh86_phan_hoi_duyet(uuid,boolean,text)":"ec882c8f200bdc382998bf55ff50563b","hh86_phieu(uuid)":"9d786f4cd2979124c98513dbc4c0fc83","hh86_sao_luu_xuat()":"cd3cee5f14c427b6b3a2389a074582e6","hh86_tien_tuan(date)":"c5b8d86e9a309362a2ad23fa7b844e3e","hh86_tro_ly_doc(text,integer)":"c9aefabebd65df7361ee99e957bcf223","hh86_tro_ly_gui_nhap(uuid,text,date,text,text,text)":"8e7d38ebde7d91097e96c0d5ca2880ba","hh86_tu_kiem()":"ced46d4a1044a28984397c482b5920bf","private.adjust_add_before(uuid)":"710f591184d9b842658e0e1b0da2be50","private.adjust_amounts(order_adjustments)":"bf88ea1a79965580b134eae698c72d99","private.adjust_pool_settle()":"c352a2fd0916ca6f84e389b7f41fa01c","private.adjust_reprice()":"f7262e6b4c48512dab816f03aa185f37","private.adjustments_base_check()":"153fad04f7b15477d47c8fb39775535e","private.adjustments_before()":"16bec8d8b94f748d124a4356ac306341","private.adjustments_release()":"5833bbd23e97e72cd425d3da6d52944c","private.balance_so_goc()":"e4cb5d743210f7fd7b282efe1308438e","private.care_share_guard()":"f7e318d7a1fcc90adab28abb8ef95f69","private.cash_checks_guard()":"8a7490501624d792f632a626be8c00a1","private.cs_bo_dau(text)":"35a69df13338b33c9b26cd6af68502ba","private.cs_che(text,text,text,text,integer)":"60663981dfeeaf986ad33188b386c4fd","private.cs_che_ten(text,text,text[],text,text,boolean,text)":"db581d609097546db0bb1922fa80a828","private.cs_giu(text,text,text,integer)":"9481fad881830b9e48578a99d20381c3","private.cs_loc(text)":"c274df7e89f1df58faa519a17d1d6649","private.cs_loc_an_toan(text)":"a7c63cbd20fa62e986e46af6cab4ab42","private.cs_thuong(text)":"2979bf3e0998d9428a3e7552ce6daf8e","private.customers_guard()":"d75a59019c4b400c37d51c556643aece","private.don_khop(uuid,jsonb)":"fbffbebd722df5de4598d2e015f029b9","private.fix_pool(order_adjustments)":"2d614aa22eba0c71548c8b60279e8c84","private.is_assistant()":"1ec8544fc4eaf9d3cfa794b85805f8ab","private.level_add(numeric,bigint,numeric,bigint,numeric)":"f8257b6c0879794a24faef4f137e8945","private.my_role()":"d31a7f5a1b5a20d465d2d822cec69086","private.nickname_guard()":"2442cefb9cca7e27287bb9b19d504a62","private.order_net_check()":"2a592c8b1ded9bdd5a2fd16bb1ee5f67","private.phieu_disc_replay(uuid,text)":"5aaeffd0c0906f56074f4e79e8d0eb34","private.phieu_pc_replay(uuid,text)":"ff5cbe493fec3d0ecf0b390ac4290806","private.phieu_replay(uuid)":"9d4449cf9b6c6cf20b486a2feb144ba8","private.req_hoan_first()":"f145afacb712b17fdc1e19be8545ee17","private.sku_replay_x(uuid,text,uuid,numeric,bigint,uuid)":"b7e320adb589e3eb2da64e0528402395","private.so_goc_check()":"727df6fca1816bea6226f2d8d07a8ca8","private.stock_balance(text)":"c6df43050842096ddf2a94a79beab26c","private.stock_begin(uuid,text)":"8322950de43036f69a59badfaddcf71c","private.stock_borrow_left(uuid)":"bea98a367693a2f3ba43ab832da4d211","private.stock_counted_after(uuid)":"552145e466d3dbb9dfeb4fe27a495a0f","private.stock_day(stock_products,date)":"e9183668f71485eb6adf630e1586fcc3","private.stock_delivery_no(uuid)":"2057ab554250a5eccaa13515d50c4844","private.stock_direct_delivered(uuid)":"2a1ecfc03e78f6923ce6d7b35674838e","private.stock_dup(uuid,text,text,boolean)":"217512cde5e244c3a20fcb5eec2d0614","private.stock_fill(uuid,text,text)":"5bd6897c973625d7607101a78ce545b1","private.stock_free(uuid,text,text,uuid,numeric)":"fa36d24553658ee3bae04299e858cd5c","private.stock_goods_guard(uuid,text,uuid)":"ce4231176d0173f839aab422a537368f","private.stock_hash(text[])":"92acae62c0d11453dab942285cebd6ab","private.stock_kinds()":"d04a6978bc809664178ead93da8cdcd8","private.stock_last_lot(text)":"57f03dd4559f1a4c1f3c7e4a68160ed8","private.stock_lock(text)":"0f640b9ec514277cbd831e5853999bc4","private.stock_locked()":"02f47eaeb473ad1956e2758d443005b2","private.stock_lot_returnable(uuid)":"3b02f34a3008861b8722aac0617cf235","private.stock_moves_guard()":"feb6f6294208a58cbc4f1aa066f56501","private.stock_new_lot(uuid,text,text,text,text,numeric,bigint,date,date,text,text,uuid)":"8d2b707b208fbb12e1bd167a35142818","private.stock_on_adjustment()":"4746fd5bbe6100bca01eb5f9768a444f","private.stock_on_order()":"d91b24f6eff03736912bc9d1a9ab4a46","private.stock_on_returned()":"78731cf30b66c549c3e14abf16122b57","private.stock_on_returned_all()":"e530cc4d4f8d580f621fab7be0033f01","private.stock_op_fixed(uuid,uuid)":"f6d897da4daeea8994d64e3075c51153","private.stock_open_lots(text)":"8f1de8cba9141d1beccfa816c3d66074","private.stock_order_deliver(uuid)":"726b3a51cb24c24d5ccc4ff98a36c547","private.stock_order_give(text,uuid,smallint,uuid,text,numeric,boolean)":"8fea6cff695cbe81003046e5c79c0de2","private.stock_order_lock(uuid,uuid[])":"e9596e7bcbeedb6554ee668e07a6ecdc","private.stock_order_sync(uuid,text,uuid)":"8a9c7e152d035cb20844886ba074ad9e","private.stock_order_take(text,uuid,smallint,uuid,text,numeric,uuid[],uuid[],boolean)":"f124bca0d44fac95a3c85552af4f0a94","private.stock_order_want(uuid)":"bdba44a2b36cdabafe6357a87fd6ae09","private.stock_qty_check(text,numeric,boolean)":"a97e1a34c3423ae42fc03ddfaa31af97","private.stock_result(uuid,boolean)":"0a1c7d150edd873f5863e53beec8e57d","private.stock_review_list(uuid)":"81ba793514244bed43e2525defeaa2eb","private.stock_source_check()":"786f91f6ec11d3f808eb81a851ff9bec","private.stock_source_keep()":"e5c5b3bedc0c7d7555a85334120efc34","private.stock_source_left(uuid,text,uuid)":"6dd570307091a229354364f889c4d2cb","private.stock_supplier(uuid)":"f91c3073cff8a9571993bb2bd6f3272e","private.stock_take(uuid,text,text,text,numeric,text,uuid,uuid)":"e5a0fc1e318cf0868a63c350dc5144f9","private.stock_text(text,integer,text)":"dba6ca68305e0cb7442bedf7c5143bf4","private.stock_unit_guard()":"2ffc50d4600d0aff50f4c619b7179d50","private.stock_void_block(uuid)":"1aac8fe1c4dc9bbd1752b5c9ac8f9ee7","private.supplier_balance(uuid)":"e6a5bc6c69ed0dd1b2dc383783fd8056","private.supplier_begin(uuid,text)":"a25d36fcbeda8882a480b450ae92c7e3","private.supplier_hash(text[])":"92acae62c0d11453dab942285cebd6ab","private.supplier_item_due(uuid,bigint)":"584c99c7fcc6379716b2d72884db6480","private.supplier_item_sync(uuid,bigint,uuid,text,text)":"2e2862fc86904bfd70633806acde3637","private.supplier_lock(uuid)":"4b87cf8c90b356251144da8b33995c15","private.supplier_lock_all(uuid[])":"29a2ccb0f0014242b1b2bed1154c58fc","private.supplier_locked()":"57b1963a7e22f44bc4c3098b85a7e07a","private.supplier_lot_due(uuid)":"b5ad1770d045f60989f7a95805376ac9","private.supplier_lot_sync(uuid,uuid,text,text,date,text)":"1d6d558275b89c1427b868901e001511","private.supplier_lots_waiting(uuid)":"b7897e25af00af17b5a99b36cf6365b5","private.supplier_on_adjustment()":"c1ca2594e7f59d36bec346b45b289123","private.supplier_on_cost()":"cc3fe5b7d5a8cbde2efd37305195bd9e","private.supplier_on_move()":"abdb7ce6f3a7b938df98c53ccb759c67","private.supplier_opening(uuid,text,suppliers,bigint,text)":"c3a0fb76a2773755271431cf2502a185","private.supplier_result(uuid,uuid,boolean)":"5549cc3109e0c719ee4d502b97f18218","private.supplier_text(text,integer,text)":"b2b28fea1e4615593f43bb7bb0843366","private.supplier_waiting(uuid)":"61c5122d22c77226240282f16ce98e82","private.tro_ly_cua(text)":"f52660b5edec0fbbc863da827591109b","private.tro_ly_khach()":"fd63d26591f78c30eee7fdf4a5032cbd","private.tro_ly_loi_khach()":"5e74d8a5a06123d3ad2bbbec14d0074f","private.tro_ly_tim(text)":"91b2577e967156824f397b9b55b22c97","private.vn_day_start()":"2aa3d3994d985c7e03c97e60370141e3","private.week_cash(date)":"d385be0e732fb7ec770fbcb02fb49cfb"}';
+  ham_truoc constant jsonb := '{"hh86_ghi_huy_giao(uuid,uuid,text,text,text,text,text,jsonb)":["2c929fabd83c73b2d15491ce93ad9d7f"],"hh86_ghi_tra_hang(uuid,uuid,numeric,text,text,text,jsonb)":["2d63689fbfc096661aab3b8fa1f7948d"],"hh86_phieu(uuid)":["dfbb197ee836a5e5de112a80f575335a","9d786f4cd2979124c98513dbc4c0fc83"],"hh86_sao_luu_xuat()":["f57ec21b4f6583df7b99dc79548c54bf","bd444232abee623879445a92b789bd93","cd3cee5f14c427b6b3a2389a074582e6"],"hh86_tien_tuan(date)":["d2fe0030a6f76c82232a277bcd4b0e07","c5b8d86e9a309362a2ad23fa7b844e3e"],"private.adjust_amounts(order_adjustments)":["d8d49a44d2d8ba86e93e78f248980eb1","bf88ea1a79965580b134eae698c72d99"],"private.adjust_reprice()":["dfa1585a061346e5d326558143280829","f7262e6b4c48512dab816f03aa185f37"],"private.adjustments_base_check()":["9f9a70475254fb555252c6ba4a7c5397","d6d1bf1f1750cd90656a5824b0fc0063","153fad04f7b15477d47c8fb39775535e","f700c41f4eead106358eaee124510b0d"],"private.adjustments_before()":["94df145f82f3a9f3e235728d86c17e67","16bec8d8b94f748d124a4356ac306341"],"private.adjustments_release()":["15a728f5eb4b01c41e6548affb428a46","5833bbd23e97e72cd425d3da6d52944c"],"private.cash_checks_guard()":["15811bc72e0751822a13f9dd6b9037f9","8a7490501624d792f632a626be8c00a1"],"private.customers_guard()":["780e1e9200241559c4d61d701b9151ad","d75a59019c4b400c37d51c556643aece"],"private.my_role()":["ea21b34db6a5da5dff210c0b188faf76","d31a7f5a1b5a20d465d2d822cec69086"],"private.order_net_check()":["4fd0799502325eb9ee5b2aa485a01ca1","2a592c8b1ded9bdd5a2fd16bb1ee5f67"],"private.phieu_disc_replay(uuid,text)":["6bda2b30e38a413bb785f27c3d326df9","5aaeffd0c0906f56074f4e79e8d0eb34"],"private.phieu_pc_replay(uuid,text)":["fd903d0f8b516f062d3b13f41cef669b","ff5cbe493fec3d0ecf0b390ac4290806"],"private.sku_replay_x(uuid,text,uuid,numeric,bigint,uuid)":["04e865c95081e03e7ff937d646fe161f","c0b9c633d8003d6fce11941e537f503a","b7e320adb589e3eb2da64e0528402395"],"private.week_cash(date)":["b2a0c59ad7d8bc829765dafae69be064","d385be0e732fb7ec770fbcb02fb49cfb"]}';
+  -- Mọi hàm mới hoặc đã đổi: mã băm phải có sau khi áp (141 hàm).
+  ham_sau constant jsonb := '{"hh86_cham_khach()":"e93678fe2a363d853993ae6f4298f94f","hh86_cham_khach_cong_tac(boolean)":"8c65b0b5662e089b59adc132acba3359","hh86_ghi_duyet_dieu_chinh(jsonb,jsonb)":"20391a20827dea8e79f7e66adda788da","hh86_ghi_huy_giao(uuid,uuid,text,text,text,text,text,jsonb,jsonb)":"bf9c8d05926ebbfdda5c3f5afcc39cc5","hh86_ghi_tra_hang(uuid,uuid,numeric,text,text,text,jsonb,numeric,bigint,jsonb)":"c40150dbb37f0390434d5a44004edcea","hh86_kho_bat(uuid,text,jsonb)":"0c1e9588dc722a5fd5146bc591b216c3","hh86_kho_bo(uuid,uuid,text)":"88fd167bed16660e38b8d69032311e47","hh86_kho_can_xem(boolean)":"ec07ac80e7008d95341abfb54d8e038d","hh86_kho_chuyen_loai(uuid,text,text,numeric,text,boolean)":"1b7b338b4d3dd64eca66914783de8695","hh86_kho_chuyen_mua(uuid,uuid,uuid,bigint,numeric,text)":"b90142bb93c8eebd4591ab8d2e813a47","hh86_kho_con_ban()":"d813bd9225459decb85fc33b4ccf4953","hh86_kho_don(uuid)":"b0a2bfe30b14c9426060090a8ea19c38","hh86_kho_dong_xuong(uuid)":"0dc185700c33fcc1547438a8d7eb3409","hh86_kho_giao_thang(uuid,uuid,jsonb,jsonb,text)":"498eb5bbc85191c305b4c58d1bc9e07f","hh86_kho_kiem_dem(uuid,jsonb,text)":"8e9a64ae1729a70ba7b441d6f6b7c41b","hh86_kho_mo(text,integer)":"9744e13f7d1a1f2435c0234b96ba21e5","hh86_kho_nhap_lo(uuid,text,numeric,bigint,date,date,text,uuid,boolean)":"1c84621a4ed8fcb2a83b83f8aa4f5e3c","hh86_kho_sua_gia_lo(uuid,uuid,bigint,text,jsonb)":"ed05d58e5b6fbeeaa57d2a327f726e0d","hh86_kho_ton()":"d8f68f3d013a88e214ad9fff583470e1","hh86_kho_tra_loi(uuid,uuid,jsonb)":"06afbd4f4bac63372dc066101c86fea3","hh86_kho_tra_vay(uuid,uuid,numeric,text,boolean)":"50c1afdcd2b1dfec2045d5babbca3191","hh86_kho_tra_xuong(uuid,uuid,numeric,text,uuid,boolean)":"dd437ac56dbbb490b8e28249c0ad81a6","hh86_kho_vay(uuid,text,numeric,text,bigint,date,date,text,boolean)":"d207406580e82261ac22ebab53505e58","hh86_kho_xem()":"617084503a07ffb1ef492351d7989dbc","hh86_kho_xuat_khac(uuid,text,text,numeric,text,boolean)":"590bea35988e0c87a51de01e1dcc3884","hh86_ncc_bo(uuid,bigint,text)":"973811070c4e9b2da44b98b60b75cf40","hh86_ncc_dau_ky(uuid,uuid,bigint,text)":"3e7b5e582a42172d0603f79db629128f","hh86_ncc_ghi(uuid,uuid,text,bigint,date,text,text,boolean,bigint)":"1dba77ea2682bf2d1b26bc8592c65a5a","hh86_ncc_gia(uuid,bigint,bigint,text,jsonb)":"8f0f39772d9efa13a1ce0de7a2206e46","hh86_ncc_mo(uuid)":"e8d1bc723c5e669002a87af6105d606b","hh86_ncc_so(uuid)":"9c42883c0c580aeacce15b8ab251de71","hh86_ncc_sua(uuid,text,text,boolean)":"7c957f7409c1677ea9459eba0a357876","hh86_ncc_them(uuid,text,text,date,bigint,text)":"b55f72ea073acc77c9b75246ec52a776","hh86_ncc_xem()":"69767fc69fc71993283b3234ed934b2e","hh86_nhap_duyet(uuid,boolean,date,text,text)":"fcbdaa49c216ce076409f44ec5bbd91a","hh86_phan_hoi_duyet(uuid,boolean,text)":"ec882c8f200bdc382998bf55ff50563b","hh86_phieu(uuid)":"9d786f4cd2979124c98513dbc4c0fc83","hh86_sao_luu_xuat()":"cd3cee5f14c427b6b3a2389a074582e6","hh86_tien_tuan(date)":"c5b8d86e9a309362a2ad23fa7b844e3e","hh86_tro_ly_doc(text,integer)":"c9aefabebd65df7361ee99e957bcf223","hh86_tro_ly_gui_nhap(uuid,text,date,text,text,text)":"8e7d38ebde7d91097e96c0d5ca2880ba","hh86_tu_kiem()":"ced46d4a1044a28984397c482b5920bf","private.adjust_add_before(uuid)":"710f591184d9b842658e0e1b0da2be50","private.adjust_amounts(order_adjustments)":"bf88ea1a79965580b134eae698c72d99","private.adjust_pool_settle()":"c352a2fd0916ca6f84e389b7f41fa01c","private.adjust_reprice()":"f7262e6b4c48512dab816f03aa185f37","private.adjustments_base_check()":"f700c41f4eead106358eaee124510b0d","private.adjustments_before()":"16bec8d8b94f748d124a4356ac306341","private.adjustments_release()":"5833bbd23e97e72cd425d3da6d52944c","private.balance_so_goc()":"e4cb5d743210f7fd7b282efe1308438e","private.care_share_guard()":"f7e318d7a1fcc90adab28abb8ef95f69","private.cash_checks_guard()":"8a7490501624d792f632a626be8c00a1","private.cs_bo_dau(text)":"35a69df13338b33c9b26cd6af68502ba","private.cs_che(text,text,text,text,integer)":"60663981dfeeaf986ad33188b386c4fd","private.cs_che_ten(text,text,text[],text,text,boolean,text)":"db581d609097546db0bb1922fa80a828","private.cs_giu(text,text,text,integer)":"9481fad881830b9e48578a99d20381c3","private.cs_loc(text)":"c274df7e89f1df58faa519a17d1d6649","private.cs_loc_an_toan(text)":"a7c63cbd20fa62e986e46af6cab4ab42","private.cs_thuong(text)":"2979bf3e0998d9428a3e7552ce6daf8e","private.customers_guard()":"d75a59019c4b400c37d51c556643aece","private.dieu_chinh_khop(uuid,jsonb,uuid)":"a530c47f79da84e3fbf3b80c72743586","private.don_khop(uuid,jsonb)":"18233ce1ff8f9eec67a2ed23aa746857","private.duyet_khop(uuid[],jsonb)":"bf1f2626eaf6949225a8ee31ab275eff","private.fix_pool(order_adjustments)":"2d614aa22eba0c71548c8b60279e8c84","private.is_assistant()":"1ec8544fc4eaf9d3cfa794b85805f8ab","private.level_add(numeric,bigint,numeric,bigint,numeric)":"f8257b6c0879794a24faef4f137e8945","private.my_role()":"d31a7f5a1b5a20d465d2d822cec69086","private.nickname_guard()":"2442cefb9cca7e27287bb9b19d504a62","private.order_net_check()":"2a592c8b1ded9bdd5a2fd16bb1ee5f67","private.phieu_disc_replay(uuid,text)":"5aaeffd0c0906f56074f4e79e8d0eb34","private.phieu_pc_replay(uuid,text)":"ff5cbe493fec3d0ecf0b390ac4290806","private.phieu_replay(uuid)":"9d4449cf9b6c6cf20b486a2feb144ba8","private.req_hoan_first()":"f145afacb712b17fdc1e19be8545ee17","private.sku_replay_x(uuid,text,uuid,numeric,bigint,uuid)":"b7e320adb589e3eb2da64e0528402395","private.so_goc_check()":"727df6fca1816bea6226f2d8d07a8ca8","private.stock_balance(text)":"c6df43050842096ddf2a94a79beab26c","private.stock_begin(uuid,text)":"8322950de43036f69a59badfaddcf71c","private.stock_borrow_left(uuid)":"bea98a367693a2f3ba43ab832da4d211","private.stock_counted_after(uuid)":"552145e466d3dbb9dfeb4fe27a495a0f","private.stock_day(stock_products,date)":"e9183668f71485eb6adf630e1586fcc3","private.stock_delivery_no(uuid)":"2057ab554250a5eccaa13515d50c4844","private.stock_direct_delivered(uuid)":"2a1ecfc03e78f6923ce6d7b35674838e","private.stock_dup(uuid,text,text,boolean)":"217512cde5e244c3a20fcb5eec2d0614","private.stock_fill(uuid,text,text)":"5bd6897c973625d7607101a78ce545b1","private.stock_free(uuid,text,text,uuid,numeric)":"fa36d24553658ee3bae04299e858cd5c","private.stock_goods_guard(uuid,text,uuid)":"ce4231176d0173f839aab422a537368f","private.stock_hash(text[])":"92acae62c0d11453dab942285cebd6ab","private.stock_kinds()":"d04a6978bc809664178ead93da8cdcd8","private.stock_last_lot(text)":"57f03dd4559f1a4c1f3c7e4a68160ed8","private.stock_lock(text)":"0f640b9ec514277cbd831e5853999bc4","private.stock_locked()":"02f47eaeb473ad1956e2758d443005b2","private.stock_lot_returnable(uuid)":"3b02f34a3008861b8722aac0617cf235","private.stock_moves_guard()":"feb6f6294208a58cbc4f1aa066f56501","private.stock_new_lot(uuid,text,text,text,text,numeric,bigint,date,date,text,text,uuid)":"8d2b707b208fbb12e1bd167a35142818","private.stock_on_adjustment()":"4746fd5bbe6100bca01eb5f9768a444f","private.stock_on_order()":"d91b24f6eff03736912bc9d1a9ab4a46","private.stock_on_returned()":"78731cf30b66c549c3e14abf16122b57","private.stock_on_returned_all()":"e530cc4d4f8d580f621fab7be0033f01","private.stock_op_fixed(uuid,uuid)":"f6d897da4daeea8994d64e3075c51153","private.stock_open_lots(text)":"8f1de8cba9141d1beccfa816c3d66074","private.stock_order_deliver(uuid)":"726b3a51cb24c24d5ccc4ff98a36c547","private.stock_order_give(text,uuid,smallint,uuid,text,numeric,boolean)":"8fea6cff695cbe81003046e5c79c0de2","private.stock_order_lock(uuid,uuid[])":"e9596e7bcbeedb6554ee668e07a6ecdc","private.stock_order_sync(uuid,text,uuid)":"8a9c7e152d035cb20844886ba074ad9e","private.stock_order_take(text,uuid,smallint,uuid,text,numeric,uuid[],uuid[],boolean)":"f124bca0d44fac95a3c85552af4f0a94","private.stock_order_want(uuid)":"bdba44a2b36cdabafe6357a87fd6ae09","private.stock_qty_check(text,numeric,boolean)":"a97e1a34c3423ae42fc03ddfaa31af97","private.stock_result(uuid,boolean)":"0a1c7d150edd873f5863e53beec8e57d","private.stock_review_list(uuid)":"81ba793514244bed43e2525defeaa2eb","private.stock_source_check()":"786f91f6ec11d3f808eb81a851ff9bec","private.stock_source_keep()":"e5c5b3bedc0c7d7555a85334120efc34","private.stock_source_left(uuid,text,uuid)":"6dd570307091a229354364f889c4d2cb","private.stock_supplier(uuid)":"f91c3073cff8a9571993bb2bd6f3272e","private.stock_take(uuid,text,text,text,numeric,text,uuid,uuid)":"e5a0fc1e318cf0868a63c350dc5144f9","private.stock_text(text,integer,text)":"dba6ca68305e0cb7442bedf7c5143bf4","private.stock_unit_guard()":"2ffc50d4600d0aff50f4c619b7179d50","private.stock_void_block(uuid)":"1aac8fe1c4dc9bbd1752b5c9ac8f9ee7","private.supplier_balance(uuid)":"e6a5bc6c69ed0dd1b2dc383783fd8056","private.supplier_begin(uuid,text)":"a25d36fcbeda8882a480b450ae92c7e3","private.supplier_hash(text[])":"92acae62c0d11453dab942285cebd6ab","private.supplier_item_due(uuid,bigint)":"584c99c7fcc6379716b2d72884db6480","private.supplier_item_sync(uuid,bigint,uuid,text,text)":"2e2862fc86904bfd70633806acde3637","private.supplier_lock(uuid)":"4b87cf8c90b356251144da8b33995c15","private.supplier_lock_all(uuid[])":"29a2ccb0f0014242b1b2bed1154c58fc","private.supplier_locked()":"57b1963a7e22f44bc4c3098b85a7e07a","private.supplier_lot_due(uuid)":"b5ad1770d045f60989f7a95805376ac9","private.supplier_lot_sync(uuid,uuid,text,text,date,text)":"1d6d558275b89c1427b868901e001511","private.supplier_lots_waiting(uuid)":"b7897e25af00af17b5a99b36cf6365b5","private.supplier_on_adjustment()":"c1ca2594e7f59d36bec346b45b289123","private.supplier_on_cost()":"cc3fe5b7d5a8cbde2efd37305195bd9e","private.supplier_on_move()":"abdb7ce6f3a7b938df98c53ccb759c67","private.supplier_opening(uuid,text,suppliers,bigint,text)":"c3a0fb76a2773755271431cf2502a185","private.supplier_result(uuid,uuid,boolean)":"5549cc3109e0c719ee4d502b97f18218","private.supplier_text(text,integer,text)":"b2b28fea1e4615593f43bb7bb0843366","private.supplier_waiting(uuid)":"61c5122d22c77226240282f16ce98e82","private.tro_ly_cua(text)":"f52660b5edec0fbbc863da827591109b","private.tro_ly_khach()":"fd63d26591f78c30eee7fdf4a5032cbd","private.tro_ly_loi_khach()":"5e74d8a5a06123d3ad2bbbec14d0074f","private.tro_ly_tim(text)":"91b2577e967156824f397b9b55b22c97","private.vn_day_start()":"2aa3d3994d985c7e03c97e60370141e3","private.week_cash(date)":"d385be0e732fb7ec770fbcb02fb49cfb"}';
   -- Bảng đang có được migration thêm dòng (vai trò, cài đặt, nhật ký…). Bảng khác không được thêm, sửa, mất dòng nào.
   duoc_them constant text[] := '{audit_log,roles}';
   la text; b record; m record; so_moi int := 0; so_cu int := 0; truoc jsonb; sau jsonb; kiem0 jsonb; kiem1 jsonb; bo text[]; mat bigint; them bigint;
@@ -5554,8 +5817,8 @@ commit;
 with k as (select d, d -> 'truoc' t, d -> 'sau' s from (select current_setting('hh86.len_ban_thu')::jsonb d) x)
 select b.muc as "Mục", b.truoc as "Trước", b.sau as "Sau", b.kl as "Kết luận"
   from k, lateral (
-    select 1 tt, 'KẾT QUẢ, BẢN THỬ' muc, null truoc, null sau, case when (select count(*) from supabase_migrations.schema_migrations where version > '20261222600000') = 25 then 'ĐÃ LÊN ĐỦ' else 'CHƯA ĐỦ' end kl
-    union all select 2, 'Migration vừa thêm / có sẵn', d ->> 'cu', (25)::text, 'Thêm ' || (d ->> 'moi') || coalesce('. Có sẵn, bỏ qua: ' || (d ->> 'ds_cu'), '')
+    select 1 tt, 'KẾT QUẢ, BẢN THỬ' muc, null truoc, null sau, case when (select count(*) from supabase_migrations.schema_migrations where version > '20261222600000') = 28 then 'ĐÃ LÊN ĐỦ' else 'CHƯA ĐỦ' end kl
+    union all select 2, 'Migration vừa thêm / có sẵn', d ->> 'cu', (28)::text, 'Thêm ' || (d ->> 'moi') || coalesce('. Có sẵn, bỏ qua: ' || (d ->> 'ds_cu'), '')
     union all select 2 + v.tt, v.ten, t ->> v.k, s ->> v.k, case when t -> v.k = s -> v.k then 'Bằng nhau' else 'KHÁC NHAU' end
       from (values (1, 'Tổng nợ khách (đồng)', 'no'), (2, 'Số đơn', 'don'), (3, 'Tổng tiền đơn (đồng)', 'tien_don'), (4, 'Số lần thu', 'so_thu'), (5, 'Tổng tiền thu (đồng)', 'tien_thu'), (6, 'Số khách', 'khach')) v(tt, ten, k)
     union all select 9, 'Dữ liệu cũ, mọi bảng', null, null, 'Giữ nguyên từng dòng'
