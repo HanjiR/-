@@ -2,7 +2,7 @@
 
 Ghi 27/12/2026, trên mã `968ebc6`. **Chỉ là tài liệu và bài thử: chưa sửa mã app, chưa sửa máy chủ, chưa áp lên đâu.** Mọi số và tên trong bài thử là giả.
 
-**Kết luận: chưa mở được tài khoản cho nhân viên thật.** Phân quyền chính (ai thấy khách nào, đơn nào, giá vốn, Lương) đã đúng cho cả năm vai. Còn 14 việc ở mục 2, trong đó 4 việc mức cao, Chủ đã trả lời hết các câu hỏi ngày 27/12/2026; mục 1 còn vài chỗ AI hiểu thêm, chờ chủ xác nhận trước khi làm.
+**Kết luận: chưa mở được tài khoản cho nhân viên thật.** Phân quyền chính (ai thấy khách nào, đơn nào, giá vốn, Lương) đã đúng cho cả năm vai. Còn 14 việc ở mục 2, trong đó 4 việc mức cao, Chủ đã trả lời hết các câu hỏi ngày 27/12/2026; cách làm cũng đã được xác nhận (mục 1). Từng phần đổi bảng hoặc đổi quyền vẫn trình chủ "duyệt" trước khi sửa.
 
 | Mục | Hôm nay | Bằng chứng chạy thật |
 |---|---|---|
@@ -25,7 +25,7 @@ Ghi 27/12/2026, trên mã `968ebc6`. **Chỉ là tài liệu và bài thử: ch�
 
 ---
 
-## 1. Chủ đã quyết gì, còn gì chờ xác nhận
+## 1. Chủ đã quyết gì
 
 ### Chủ đã trả lời (27/12/2026): bán hàng được giảm giá tới đâu
 
@@ -47,7 +47,7 @@ Nguyên văn của chủ:
 - **Lãi tối thiểu:** dùng ô "lãi tối thiểu mỗi kg" đang có trong Cài đặt, số do chủ đặt. Vẫn chỉ cảnh báo, không chặn chủ. Ô này chưa áp cho hàng bán theo cái.
 - **Kế toán** không được giảm giá đơn đã giao xuống dưới giá sỉ. Dưới giá sỉ thì chỉ chủ duyệt.
 
-**AI hiểu thêm như sau, chờ chủ xác nhận:**
+**Cách làm chi tiết, chủ xác nhận đúng 27/12/2026:**
 
 1. So **giá thực của từng món** với giá sỉ của món đó. Giá thực là giá sau khi chia chiết khấu cả đơn về từng dòng. Không bù món này cho món kia.
 2. Bằng hoặc cao hơn giá sỉ: bán hàng ghi được ngay. Thấp hơn: bán hàng không tự ghi được, chuyển chủ quyết cho từng khách.
@@ -64,7 +64,7 @@ Nguyên văn của chủ:
 - **Câu 7:** làm màn "Nhân viên" chỉ chủ thấy: đổi vai trò, khóa, giao khách. Mời người mới vẫn làm trong Supabase. Màn này **chưa có thiết kế**.
 - **Câu 8 (A2):** tab để yên thì 5 phút kiểm lại tài khoản một lần.
 
-**AI hiểu câu 3 như sau, chờ chủ xác nhận:**
+**Cách làm câu 3, chủ xác nhận đúng 27/12/2026:**
 
 1. **Lần sửa mới thay yêu cầu đang chờ, không cộng thêm vào.** Ví dụ bán hàng xin sửa 1 thành 2 kg, đang chờ; kế toán sửa thành 2 kg: đơn là 2 kg, yêu cầu cũ chuyển thành "đã được thay", không duyệt được nữa. Cả hai vẫn nằm trong lịch sử, có người, giờ, lý do.
 2. Với Giao thiếu, trả hàng, Giao nhầm, Đổi giá: màn hiện yêu cầu đang chờ và hỏi "thay yêu cầu này" hay "đây là lần khác". Vì thiếu hai lần thật cũng có.
