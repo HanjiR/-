@@ -2575,6 +2575,7 @@
     if (o && st !== "delivered" && st !== "cancelled" && !gone) return false;
     const msg = t(st === "delivered" ? "gt.goneDelivered" : st === "cancelled" ? "gt.goneCancelled" : "gt.goneOther", { no: o ? o.no : of.gtNo });
     closeOform(); tell(cid, msg, { name, own: true, w, key: "gt:" + of.orderId });
+    if (onProfile(cid)) $("sheet-body").scrollTop = 0;   // lời báo nằm đầu hồ sơ; hồ sơ đang cuộn ở đơn hàng: tấm tự đóng thì phải thấy ngay vì sao
     return true;
   }
   async function directLoad() {

@@ -86,6 +86,7 @@ for (const [viec, tenMay] of [["delivered", "đã giao"], ["cancelled", "đã h�
   await nghi(1500); const s = await chu(pg, "#sheet");
   ok(`${w} ${tenMay}, ${luc}: tấm đóng, không còn nút xác nhận`, !await pg.isVisible("#oform"), await chu(pg, "#oform"));
   ok(`${w} ${tenMay}, ${luc}: hồ sơ báo đơn số mấy, ${tenMay} ở máy khác, chưa ghi gì`, new RegExp(`Đơn #${o.order_no}.*${tenMay}.*máy khác`, "s").test(s) && /chưa ghi gì/.test(s), [await chu(pg, "#sheet .notice"), await chu(pg, "#late")]);
+  ok(`${w} ${tenMay}, ${luc}: lời báo nằm trong tầm nhìn, không phải cuộn`, await pg.evaluate(() => { const e = document.querySelector("#sheet .notice"), b = e && e.getBoundingClientRect(); if (!b) return false; const x = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!x && (e.contains(x) || x.contains(e)) && b.top >= 0 && b.bottom <= innerHeight; }), await chu(pg, "#sheet .notice"));
   if (ANH && luc === "đang điền") await pg.screenshot({ path: `${ANH}/m2_${viec}_${w}.png` });
   ok(`${w} ${tenMay}, ${luc}: chỉ gửi khi người dùng bấm xác nhận`, K.ghi.length === (luc === "lúc gửi" ? 1 : 0), K.ghi.length); return pg;
 });
