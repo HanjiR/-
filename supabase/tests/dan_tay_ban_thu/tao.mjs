@@ -1,16 +1,18 @@
-// Dựng supabase/dan-tay/len_ban_thu.sql: mọi migration sau 20261222600000, nguyên văn, đúng thứ tự số. Chỉ chạy qua chay.sh (cần cụm PostgreSQL tạm để đo hàm nào đổi).
-// Có thêm migration mới thì chạy: bash supabase/tests/dan_tay_ban_thu/chay.sh --ghi
+// Dựng supabase/dan-tay/len_ban_thu.sql: mọi migration sau 20261222600000 tới 20261228470000, nguyên văn, đúng thứ tự số. Chỉ chạy qua chay.sh (cần cụm PostgreSQL tạm để đo hàm nào đổi).
+// Tệp này ĐÃ DÁN xong ở bản thử 27/12/2026 nên dừng ở DEN. Migration sau DEN đi bằng tệp riêng: supabase/tests/dan_tay_cua. Sửa migration cũ thì chạy: bash supabase/tests/dan_tay_ban_thu/chay.sh --ghi
 import { readFileSync, readdirSync } from "node:fs";
 const ROOT = new URL("../../../", import.meta.url);
 export const MOC = "20261222600000";                       // migration cuối của lần lên bản thử 22/12/2026
+export const DEN = "20261228470000";                       // migration cuối của lần lên bản thử, bản chính 27/12/2026
 export const TEP = "supabase/dan-tay/len_ban_thu.sql", THE = "$hh86_mig$";
 export const THU = "7709921036448056681", CHINH = "7720368535670470033";
-export const conThieu = () => readdirSync(new URL("supabase/migrations/", ROOT)).filter(f => f.endsWith(".sql") && f.split("_")[0] > MOC).sort()
+export const docMig = (tu, den) => readdirSync(new URL("supabase/migrations/", ROOT)).filter(f => f.endsWith(".sql") && f.split("_")[0] > tu && f.split("_")[0] <= den).sort()
   .map(f => ({ so: f.split("_")[0], ten: f.slice(f.indexOf("_") + 1, -4), sql: readFileSync(new URL("supabase/migrations/" + f, ROOT), "utf8") }));
 
+export const conThieu = () => docMig(MOC, DEN);
+
 // q(db, sql): chạy một câu, trả chữ. nen: cơ sở dữ liệu như bản thử trước khi dán, có dữ liệu giả; sẽ bị áp hết migration để đo.
-export function dung(q, apTep, nen) {
-  const mig = conThieu();
+export function dung(q, apTep, nen, moc = MOC, mig = conThieu()) {
   for (const m of mig) if (m.sql.includes(THE) || /^\s*(begin|commit|rollback)\s*;/im.test(m.sql) || /^\\/m.test(m.sql) || /\bconcurrently\b/i.test(m.sql)) throw new Error("migration không gộp được vào một giao dịch: " + m.so);
   const HAM = "select p.oid::regprocedure::text || '|' || md5(replace(p.prosrc, chr(13), '')) from pg_proc p where p.pronamespace in ('public'::regnamespace, 'private'::regnamespace) order by 1";
   const ham = () => Object.fromEntries(q(nen, HAM).split("\n").map(x => x.split("|")));
@@ -25,7 +27,7 @@ export function dung(q, apTep, nen) {
   const moi = Object.keys(ht).filter(k => ht[k] !== dau[k]), sau = dem(), them = bangCu.filter(b => sau[b] !== truoc[b]);
   const n = Object.values(cho).length;
   const L = s => "'" + s.replace(/'/g, "''") + "'";
-  const tep = `-- CHỈ DÀNH CHO BẢN THỬ (project dvqauolygeecxtdzzcqy, dữ liệu giả). Đưa máy chủ bản thử lên đủ các migration sau ${MOC}.
+  const tep = `-- CHỈ DÀNH CHO BẢN THỬ (project dvqauolygeecxtdzzcqy, dữ liệu giả). Đưa máy chủ bản thử lên đủ các migration sau ${moc}.
 -- CHƯA ĐƯỢC DÁN: chỉ dán khi chủ đã gõ "duyệt" riêng cho đúng tệp này. Cách làm và cách đọc kết quả: len_ban_thu.md.
 -- Thứ tự: 1. Code.gs phiên bản 5 của sao lưu; 2. tệp này; 3. app mới.
 -- Cách làm: chép NGUYÊN tệp, dán vào SQL Editor của project bản thử (một tab mới, còn trống), vai "postgres", bấm Run một lần.
@@ -63,11 +65,11 @@ begin
   if to_regclass('supabase_migrations.schema_migrations') is null then
     raise exception 'HH86_LEN_KHONG_CO_SO: không thấy sổ migration. Đã dừng, chưa đổi gì, báo lại để xem.';
   end if;
-  if not exists (select 1 from supabase_migrations.schema_migrations where version = '${MOC}') then
-    raise exception 'HH86_LEN_THIEU_BAN_TRUOC: sổ chưa có ${MOC} (lần lên bản thử 22/12/2026). Đã dừng, chưa đổi gì, báo lại để xem.';
+  if not exists (select 1 from supabase_migrations.schema_migrations where version = '${moc}') then
+    raise exception 'HH86_LEN_THIEU_BAN_TRUOC: sổ chưa có ${moc} (lần lên bản thử 22/12/2026). Đã dừng, chưa đổi gì, báo lại để xem.';
   end if;
   select string_agg(s.version, ', ' order by s.version) into la from supabase_migrations.schema_migrations s
-   where s.version > '${MOC}' and not exists (select 1 from pg_temp.hh86_len_mig x where x.so = s.version);
+   where s.version > '${moc}' and not exists (select 1 from pg_temp.hh86_len_mig x where x.so = s.version);
   if la is not null then
     raise exception 'HH86_LEN_CO_BAN_LA: sổ có migration không nằm trong tệp này: %. Đã dừng, chưa đổi gì, báo lại để xem.', la;
   end if;
@@ -155,7 +157,7 @@ commit;
 with k as (select d, d -> 'truoc' t, d -> 'sau' s from (select current_setting('hh86.len_ban_thu')::jsonb d) x)
 select b.muc as "Mục", b.truoc as "Trước", b.sau as "Sau", b.kl as "Kết luận"
   from k, lateral (
-    select 1 tt, 'KẾT QUẢ, BẢN THỬ' muc, null truoc, null sau, case when (select count(*) from supabase_migrations.schema_migrations where version > '${MOC}') = ${mig.length} then 'ĐÃ LÊN ĐỦ' else 'CHƯA ĐỦ' end kl
+    select 1 tt, 'KẾT QUẢ, BẢN THỬ' muc, null truoc, null sau, case when (select count(*) from supabase_migrations.schema_migrations where version > '${moc}') = ${mig.length} then 'ĐÃ LÊN ĐỦ' else 'CHƯA ĐỦ' end kl
     union all select 2, 'Migration vừa thêm / có sẵn', d ->> 'cu', (${mig.length})::text, 'Thêm ' || (d ->> 'moi') || coalesce('. Có sẵn, bỏ qua: ' || (d ->> 'ds_cu'), '')
     union all select 2 + v.tt, v.ten, t ->> v.k, s ->> v.k, case when t -> v.k = s -> v.k then 'Bằng nhau' else 'KHÁC NHAU' end
       from (values (1, 'Tổng nợ khách (đồng)', 'no'), (2, 'Số đơn', 'don'), (3, 'Tổng tiền đơn (đồng)', 'tien_don'), (4, 'Số lần thu', 'so_thu'), (5, 'Tổng tiền thu (đồng)', 'tien_thu'), (6, 'Số khách', 'khach')) v(tt, ten, k)

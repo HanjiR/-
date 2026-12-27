@@ -6,26 +6,31 @@ Thiết kế: `docs/cua-duet.md` mục 9. **Tình trạng 27/12/2026: chỉ có 
 - `/cham-khach/mcp`: kênh chăm sóc khách, đọc khách đã tích màu và gửi nháp chờ chủ duyệt.
 - Không lưu, không ghi log. Thiếu một cài đặt, hai kênh chung khóa hay chung tài khoản, hoặc lỡ dán khóa quản trị Supabase: cửa từ chối tất cả.
 
-## Thứ tự nối vào bản thử (mỗi bước chờ chủ duyệt)
+## Thứ tự nối (bản thử trước, bản chính sau; mỗi bước chờ chủ duyệt)
 
-**Trợ lý làm sau khi được duyệt:** đưa phần máy chủ lên bản thử (kho, chăm khách, rồi `20261229100000`); đưa Worker lên (`cd cua-claude && npx wrangler@4.171.0 deploy`); gửi anh địa chỉ.
+**A. Máy chủ:** làm bước 1 tới 3 của `supabase/dan-tay/cua_ke_hoach.md`: xem trước, dán tệp SQL, tạo tài khoản cho kênh PTKD. Kênh chăm khách cũng cần một tài khoản riêng: làm lại đúng bước 3 với email khác và đổi `'assistant_plan'` thành `'assistant'`.
 
-**Anh tự làm, không gửi khóa hay mật khẩu nào vào chat:**
+**B. Trợ lý làm sau khi được duyệt:** đưa Worker lên rồi gửi anh địa chỉ. Bản thử: `cd cua-claude && npx wrangler@4.171.0 deploy --env=""`. Bản chính: `… deploy --env chinh`.
 
-1. **Tạo 4 mật khẩu** trong app mật khẩu, mỗi cái 40 chữ và số: khóa cửa kế hoạch, khóa cửa chăm khách, mật khẩu tài khoản trợ lý kế hoạch, mật khẩu tài khoản trợ lý chăm khách. Cả 4 phải khác nhau.
-2. **Tạo 2 tài khoản trợ lý** trong Supabase bản thử: Authentication → Users → Add user, hai email khác nhau. Sau đó gán vai trò `assistant_plan` và `assistant` cho đúng tài khoản; trợ lý đưa anh câu lệnh lúc đó.
-3. **Dán 7 giá trị** vào Cloudflare: Workers & Pages → `hh86-cua-thu` → Settings → Variables and Secrets, loại **Secret**:
+**C. Anh tự làm, không gửi khóa hay mật khẩu nào vào chat:**
+
+1. **Dán 7 giá trị** vào Cloudflare: Workers & Pages → `hh86-cua-thu` (bản chính: `hh86-cua-chinh`) → Settings → Variables and Secrets, loại **Secret**:
 
 | Tên | Là gì |
 |---|---|
-| `SUPABASE_KHOA_CONG_KHAI` | Khóa công khai (publishable) của bản thử. Không bao giờ dán khóa secret hay service_role |
-| `KHOA_KE_HOACH`, `KHOA_CHAM_KHACH` | Hai khóa cửa |
+| `SUPABASE_KHOA_CONG_KHAI` | Khóa công khai (publishable) của đúng bản đó. Không bao giờ dán khóa secret hay service_role |
+| `KHOA_KE_HOACH`, `KHOA_CHAM_KHACH` | Hai khóa cửa, mỗi khóa 40 chữ và số, tự tạo trong app mật khẩu |
 | `EMAIL_KE_HOACH`, `MAT_KHAU_KE_HOACH` | Tài khoản trợ lý kế hoạch |
 | `EMAIL_CHAM_KHACH`, `MAT_KHAU_CHAM_KHACH` | Tài khoản trợ lý chăm khách |
 
-4. **Tắt cho phép huấn luyện** trong cài đặt quyền riêng tư của Claude, nếu đang bật.
-5. **Thêm 2 bộ nối trong Claude**, mỗi kênh một cái: Add custom connector → dán địa chỉ → API key → dán đúng khóa của kênh đó → Send as **Authorization: Bearer**.
-6. **Bật công tắc** trong app: Báo cáo → Cài đặt, hai công tắc riêng.
+   Chỉ mở kênh PTKD trước thì bỏ trống ba giá trị `…_CHAM_KHACH`: kênh chăm khách tự từ chối mọi lần gọi.
+
+2. **Tắt cho phép huấn luyện** trong cài đặt quyền riêng tư của Claude, nếu đang bật.
+3. **Thêm bộ nối trong Claude**, mỗi kênh một cái: Add custom connector → dán địa chỉ (`…/ke-hoach/mcp` hoặc `…/cham-khach/mcp`) → API key → dán đúng khóa của kênh đó → Send as **Authorization: Bearer**.
+4. **Bật công tắc** trong app: Báo cáo → Cài đặt, hai công tắc riêng.
+5. **Thử:** trong kênh PTKD hỏi "đọc số kế hoạch kinh doanh". Tổng công nợ phải bằng số ở màn Hôm nay.
+
+Bản thử và bản chính không dùng chung khóa, tài khoản hay bộ nối.
 
 ## Ngắt
 

@@ -32,5 +32,5 @@ $A -d postgres -c "create database mau template trong owner postgres"
 $A -d mau < "$ROOT/supabase/tests/tu_kiem/du_lieu.sql" >/dev/null || { echo "LỖI nạp dữ liệu giả"; exit 2; }
 $A -d postgres -c "create database nen_do template thieu_tu_kiem owner postgres"
 $A -d nen_do < "$ROOT/supabase/tests/tu_kiem/du_lieu.sql" >/dev/null || { echo "LỖI nạp dữ liệu giả để đo"; exit 2; }
-for f in "$ROOT"/supabase/migrations/*.sql; do [[ $f == */20261221100000_* ]] || ap chuan "$f"; done
+for f in "$ROOT"/supabase/migrations/*.sql; do [[ $f == */20261221100000_* || "$(basename "$f" | cut -c1-14)" > 20261228470000 ]] || ap chuan "$f"; done   # tệp này dừng ở DEN (tao.mjs)
 PGH="$DATA" PGPT="$PORT" GHI="${1:-}" node "$ROOT/supabase/tests/dan_tay_ban_thu/kiem.mjs"

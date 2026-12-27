@@ -3090,3 +3090,11 @@ Ba lỗi đã hết từ đợt trước trên nhánh này: nút Chuyển loại
 - **Chủ chốt 27/12/2026: kênh kế hoạch đọc cả hai số lãi tháng**, lãi sau chi phí của đơn và lãi/lỗ thực (trừ thêm chi phí chung). Dùng đúng số app đang tính. Kênh này suy ra được tổng chi phí chung, không thấy từng khoản.
 - **Tạm dừng ở đây (27/12/2026)** để sửa 3 lỗi máy chủ Codex tìm ra. Số migration đổi thành `20261229100000` vì số cũ trùng với phiên nợ đầu kỳ.
 - **Chưa chạy:** `supabase/tests/dong_thoi` (cần PostgreSQL chạy sẵn), `ngau_nhien`, `phieu_may_chu`, `khop_lai_thang`, `ma_lan_ghi`, `khoa_khach`, `don_trung`, `trung_gio`, `nghi_trung`, `dan_tay_o_mau`, phần lớn bộ thử trình duyệt, PostgreSQL 17, PostgREST thật, Supabase và Cloudflare thật, Claude nối thật, điện thoại thật.
+
+### 27/12/2026 (tối), Mở cổng cho kênh PTKD, phần 1: cửa đọc số trên bản app đang chạy (chủ yêu cầu 27/12; điểm quay lại `8d30031`; **chỉ trên nhánh `claude/friendly-volta-bpi61a`, số giả, chưa dán, chưa đưa lên đâu**)
+
+- **Gộp** phần cửa vào `8d30031` (bản đang chạy ở bản chính). `app.js`, `logic.js` không đổi một chữ, nên bản sửa giá iPhone và chi phí 0 đ còn nguyên.
+- **Tệp dán riêng:** `supabase/dan-tay/cua_ke_hoach_ban_thu.sql`, `cua_ke_hoach_ban_chinh.sql`, từng bước ở `cua_ke_hoach.md`. Cùng khung an toàn với `len_ban_chinh.sql`: sai project thì dừng, thiếu hoặc lạ migration thì dừng, đổi một dòng cũ hay lệch một tổng thì hủy cả tệp. Bài thử: `supabase/tests/dan_tay_cua/chay.sh`.
+- `len_ban_thu.sql` giữ nguyên từng chữ và dừng ở `20261228470000`, vì đã dán xong. Phần sau đi bằng tệp riêng.
+- **Worker** khai thêm bản chính (`hh86-cua-chinh`), chưa đưa lên. Chỉ mở kênh PTKD trước được: để trống ba giá trị của kênh chăm khách.
+- **Phần 2, đơn nháp qua cửa:** làm sau, migration và commit riêng.

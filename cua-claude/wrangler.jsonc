@@ -1,5 +1,7 @@
-// CỬA THẬT cho Claude: Worker riêng, hiện chỉ khai cho BẢN CHẠY THỬ. CHƯA đưa lên; đưa lên, nối bản chính đều phải chủ duyệt riêng (docs/cua-duet.md mục 9).
-// Bảy giá trị chủ tự dán trên trang Cloudflare của Worker này (loại Secret), KHÔNG ghi ở đây: SUPABASE_KHOA_CONG_KHAI,
+// CỬA THẬT cho Claude: hai Worker riêng, cùng mã. CHƯA đưa lên cái nào; mỗi lần đưa lên đều phải chủ duyệt riêng (docs/cua-duet.md mục 9).
+//   - --env="" (mặc định): Worker "hh86-cua-thu"   → project CHẠY THỬ (dữ liệu giả).
+//   - --env chinh:         Worker "hh86-cua-chinh" → project "HH86 chính thức" (dữ liệu thật).
+// Bảy giá trị chủ tự dán trên trang Cloudflare của TỪNG Worker, hai Worker không dùng chung khóa (loại Secret), KHÔNG ghi ở đây: SUPABASE_KHOA_CONG_KHAI,
 //   KHOA_KE_HOACH, EMAIL_KE_HOACH, MAT_KHAU_KE_HOACH, KHOA_CHAM_KHACH, EMAIL_CHAM_KHACH, MAT_KHAU_CHAM_KHACH.
 {
   "name": "hh86-cua-thu",
@@ -9,5 +11,14 @@
   "keep_vars": true,
   "workers_dev": true,
   "preview_urls": false,
-  "observability": { "enabled": false }
+  "observability": { "enabled": false },
+  "env": {
+    "chinh": {
+      "name": "hh86-cua-chinh",
+      "vars": { "SUPABASE_URL": "https://gxzivzfmajnqfpwasiuf.supabase.co", "HH86_ENV": "chinh" },
+      "workers_dev": true,
+      "preview_urls": false,
+      "observability": { "enabled": false }
+    }
+  }
 }

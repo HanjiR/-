@@ -20,9 +20,13 @@ Dùng khi phiên làm việc không có khóa quản lý Supabase. **Chỉ dán 
 
 Cách đọc bảng và chữ đỏ như trên, chỉ khác một điểm: bản chính chưa từng xóa nhật ký, nên dòng LAI phải là **Đạt**. Không phải thì gửi trợ lý xem, chưa sửa gì vội. Dán nhầm vào bản thử thì tệp tự dừng, chưa đổi gì.
 
-## `len_ban_thu.sql`: đưa máy chủ **bản thử** lên đủ (soạn 25/12/2026; **chưa dán, chờ chủ duyệt**)
+## `len_ban_thu.sql`: đưa máy chủ **bản thử** lên đủ (**đã dán 27/12/2026**)
 
 Hướng dẫn ở `len_ban_thu.md`.
+
+## `cua_ke_hoach_ban_thu.sql`, `cua_ke_hoach_ban_chinh.sql`: mở cửa cho kênh PTKD đọc số (soạn 27/12/2026; **chưa dán, chờ chủ duyệt**)
+
+Từng bước ở `cua_ke_hoach.md`.
 
 ## Chung cho hai tệp tự kiểm
 

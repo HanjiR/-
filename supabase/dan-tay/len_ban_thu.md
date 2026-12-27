@@ -1,6 +1,6 @@
 # Tệp `len_ban_thu.sql`: đưa máy chủ bản thử lên đủ
 
-**CHƯA ĐƯỢC DÁN.** Chỉ dán khi chủ gõ "duyệt" riêng cho tệp này. Tệp chỉ chạy được ở **bản thử**; dán nhầm vào bản chính thì tự dừng.
+**ĐÃ DÁN ở bản thử 27/12/2026, không dán lại.** Tệp dừng ở `20261228470000`; phần cửa cho Claude đi bằng tệp riêng (`cua_ke_hoach.md`). Tệp chỉ chạy được ở **bản thử**; dán nhầm vào bản chính thì tự dừng.
 
 ## Thứ tự, không đổi được
 
