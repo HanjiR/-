@@ -19,3 +19,17 @@ begin
     end if;');
   execute m;
 end $$;
+
+-- 2. C02: nội dung đơn nháp chỉ chủ thấy --------------------------------------------------------------------------------------
+-- Bảng nháp đã khóa với mọi vai trò, nhưng trigger nhật ký chép nội dung (câu chủ nói, ghi chú, giá) sang audit_log và kế toán đọc được qua hàm này.
+-- Bảng khác thêm từ 20261229100000: plan_calls không ghi vào audit_log.
+do $$
+declare d text; m text; cu constant text := 'a.table_name <> ''backup_log''';
+begin
+  select replace(pg_get_functiondef('public.hh86_nhat_ky(timestamptz, timestamptz, text, uuid, integer)'::regprocedure), chr(13), '') into d;
+  if (length(d) - length(replace(d, cu, ''))) <> length(cu) then raise exception 'HH86_CUA: không tìm thấy đúng một chỗ lọc nhật ký'; end if;
+  m := replace(d, cu, 'a.table_name not in (''backup_log'', ''order_drafts'')');
+  execute m;
+end $$;
+comment on function public.hh86_nhat_ky(timestamptz, timestamptz, text, uuid, integer) is
+  'Nhật ký thay đổi (mới nhất trước). Chủ: đủ. Kế toán: bỏ chi phí nhóm Lương (theo loại hiện tại), sao lưu và đơn nháp của Agent; lần chốt tháng bỏ ô chi phí chung, Lương, lãi ròng.';

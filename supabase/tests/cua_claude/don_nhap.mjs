@@ -128,6 +128,12 @@ sql(`insert into public.customers (id, code, name, group_code) values ('${K(305)
   ok("C01 lần bị từ chối có trong nhật ký gọi", app().goi[0].ket_qua === "nhieu_khach"); ok("C01 một khách khớp thì vẫn nhận mã thiếu gạch, tên gọi tắt", khachCuaNhap(gui({ khach: "kh0202", van: true }).nhap.so) === K(202) && khachCuaNhap(gui({ khach: "quan goc", van: true }).nhap.so) === K(201)); }
 // Một nháp thành đơn: nợ vào đúng khách của mã đã gửi
 { const n = nhapMoi({ khach: "KH0301" }), a = uid(), kh = app().don_nhap.find(x => x.id === n).khach; lam("chu", dau(a, n, kh), dongD(a), xn(a, "delivered")); const no = k => Number(sql(`select coalesce(sum(total_outstanding), 0) from public.receivable_balances where customer_id = '${K(k)}'`)); ok("C01 đơn từ nháp KH0301: nợ vào KH0301, KH-0301 không đồng nào", no(301) >= 300000 && no(302) === 0, [no(301), no(302)]); }
+// C02: nội dung nháp chỉ chủ thấy
+{ gui({ van: true, cau: "Giao 3kg nháp riêng", ghi: "ghi chú nháp riêng" }); const nk = (ai, b = "null") => { const r = la(ai, `select coalesce(json_agg(x), '[]') from public.hh86_nhat_ky(null, null, ${b}, null, 5000) x`); return r.ok ? JSON.parse(r.out) : ma(r.err); };
+  const c = nk("chu", "'order_drafts'"), k = nk("ketoan"), k2 = nk("ketoan", "'order_drafts'"); ok("C02 chủ vẫn thấy nháp trong Lịch sử thao tác", c.length > 0 && JSON.stringify(c).includes("ghi chú nháp riêng"), c.length);
+  ok("C02 kế toán không thấy dòng nháp nào, kể cả khi lọc đúng bảng", k.length > 0 && k2.length === 0 && !k.some(x => x.table_name === "order_drafts") && !JSON.stringify(k).includes("nháp riêng"), [k.length, k2.length]);
+  ok("C02 kế toán vẫn thấy đơn, khách, khoản thu như trước", ["orders", "customers", "order_lines"].every(b => nk("ketoan", `'${b}'`).length > 0)); ok("C02 vai khác vẫn bị từ chối", ["banA", "mkt", "kh", "kt", "cham"].every(ai => typeof nk(ai) === "string"));
+  const moi = sql("select string_agg(distinct c.relname, ',') from pg_trigger t join pg_class c on c.oid = t.tgrelid where t.tgname = 'z_audit' and c.relname in ('plan_calls', 'order_drafts')"); ok("C02 bảng thêm từ 20261229100000: chỉ order_drafts chép sang nhật ký thay đổi", moi === "order_drafts", moi); }
 
 // ---------- 6. Worker ----------
 cuKy("8 days"); lui();
