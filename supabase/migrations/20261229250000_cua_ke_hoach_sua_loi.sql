@@ -55,3 +55,18 @@ begin
     execute replace(d, cu, 'private.ten_goi_ra_ngoai(c.id, c.nickname, c.name)');
   end loop;
 end $$;
+
+-- 4. Số đơn đã giao trong tháng: đơn khách trả lại hết, hoặc giao thiếu hết, thì không đếm (chủ chọn "Bỏ ra" 27/12/2026) ------------------
+-- Như returnedAll trong app/js/logic.js: có dòng hàng mà không món nào còn số lượng sau điều chỉnh đã duyệt. Đơn không có dòng nào thì vẫn đếm.
+-- Chỉ số của cửa. private.month_figures (chốt tháng) giữ nguyên; tiền, kg, lãi giữ nguyên.
+do $$
+declare d text; m text; cu constant text := '''so_don'', f->''orders_count''';
+begin
+  select replace(pg_get_functiondef('private.ke_hoach_so()'::regprocedure), chr(13), '') into d;
+  if (length(d) - length(replace(d, cu, ''))) <> length(cu) then raise exception 'HH86_CUA: không tìm thấy đúng một chỗ đếm đơn'; end if;
+  m := replace(d, cu, '''so_don'', (select count(*) from giao g where not exists (select 1 from public.order_lines l where l.order_id = g.id and l.removed_at is null)
+                  or exists (select 1 from (select l.id, l.sku, l.qty_ordered as q from public.order_lines l where l.order_id = g.id and l.removed_at is null
+                                            union all select l.id, a.sku, a.qty_change from public.order_adjustments a join public.order_lines l on l.id = a.order_line_id where l.order_id = g.id and l.removed_at is null and a.status = ''approved'') x
+                              group by x.id, x.sku having sum(x.q) > 0))');
+  execute m;
+end $$;
