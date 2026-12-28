@@ -3151,3 +3151,22 @@ Cả bốn đều tái hiện được trên `d04ee36`. Migration mới `2026122
 - **II.1:** kênh PTKD và check-hh86-app xem, thay được nháp của nhau. Cả hai đều là kênh của chủ.
 - **II.3:** tên gọi tắt chứa địa chỉ ngắn (ví dụ "Số 12 đường A") vẫn được gửi, nếu chính chủ nhập như vậy.
 - **Thấy thêm khi sửa:** cửa chăm khách (`private.tro_ly_tim`) cũng bỏ gạch rồi lấy khách đầu tiên, cùng kiểu với C01. Nháp chăm khách không tạo đơn hay nợ, và chủ duyệt mới có hiệu lực.
+
+### 28/12/2026, Codex soát `59be613`: C05, N01, C06 và bộ thử cố định của màn Nhập đơn (chủ duyệt; điểm quay lại `59be613`; **chỉ trên nhánh, số giả, chưa dán, chưa đưa lên đâu**)
+
+Chỉ sửa app. Không migration, không bảng, không đổi công thức tiền hay nợ.
+
+| Mục | Commit | Trước | Nay |
+|---|---|---|---|
+| C06 | `2ef96a0` | Bán hàng gửi yêu cầu hủy, chủ sửa đơn rồi mới duyệt: "Tiền hàng giảm" sai (trả hoặc giao thiếu 1 kg ra 304.500, tăng giá ra 295.500) | Tính theo tiền hàng của đơn cộng điều chỉnh đã duyệt ngay trước lúc hủy: 200.000, 200.000, 400.000. Đúng cả đơn hủy cũ. Đưa về chưa giao giữ cách tính cũ |
+| C05 | `967b69a` | "Trả ngay" tự điền vừa đổi mà bấm thẳng Lưu: ghi thu số mới, không báo | Dừng, báo số cũ và số mới, chưa ghi gì; bấm Lưu lần nữa mới ghi. Số chủ gõ tay thì giữ nguyên |
+| N01 | `495b52a` | Số lượng chỉ tính khi rời ô: 1 → 0 → 3 kg mà con trỏ còn trong ô thì tổng vẫn 0, nút Lưu khóa | Tính ngay khi gõ như ô giá, không vẽ lại dòng, rời ô mới làm tròn |
+
+- **C05 áp dụng cho mọi ô làm đổi tổng** (số lượng, đơn giá, chiết khấu, thu thêm), vì cùng một nguyên nhân. Đã chuyển sang ô khác hay bấm chỗ khác, tức là đã thấy số mới, thì Lưu đi thẳng, không hỏi thêm.
+- **N01, sửa kèm:** iPhone chạm Lưu mà chưa rời ô, chữ trong ô khác số đơn sẽ tính (ví dụ gõ 1,5 miếng, đơn tính 2) thì cũng dừng và báo.
+- **Bài thử cũ phải chỉnh một dữ liệu giả:** đơn #4 của `scripts/kiem_don_huy_hoan.mjs` ghi tiền cũ 900.000 cho đơn 1.000.000 mà không có dòng nào giải thích phần chênh. Đã thêm dòng giảm giá 100.000 cho khớp; số phải ra vẫn là 900.000.
+
+**QUY TẮC (28/12/2026): sửa màn Nhập đơn thì phải chạy `bash scripts/thu_go_so_nhap_don.sh` và đạt hết ở cả ba trình duyệt.** Mã trả về 77 (thiếu WebKit) chưa tính là đạt.
+
+- Bộ này gõ bằng phím thật và bấm chuột thật trên app thật, PostgreSQL thật, ở Chrome 390, Chrome 1440 và WebKit thật. Tám ô (số lượng, đơn giá, giá vốn, thu thêm, chiết khấu, cước, chi phí, Trả ngay) nhân bốn cách rời ô (chạm ô khác, bấm thẳng Lưu, Enter, không rời).
+- Mỗi ca so số tính tay với màn đang hiện, nội dung gửi, PostgreSQL và công nợ. Cuối bài chạy `hh86_tu_kiem` trên các đơn vừa tạo.

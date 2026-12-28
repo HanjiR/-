@@ -3,7 +3,7 @@
 // Gõ bằng phím thật, bấm bằng chuột thật: không gán value, không gọi focus() hay blur(). Tám ô x bốn cách rời ô:
 //   cham: chạm ô khác rồi Lưu · luu: con trỏ còn trong ô, bấm thẳng Lưu · enter: bấm Enter rồi Lưu · khong: không rời ô (iPhone chạm Lưu mà ô vẫn giữ con trỏ).
 // Mỗi ca so số TÍNH TAY (bảng CA dưới đây, không gọi hàm nào của app) với: màn đang hiện lúc còn gõ, màn sau khi rời ô, nội dung gửi, bản ghi trong PostgreSQL,
-// công nợ trong PostgreSQL và công nợ app hiện sau khi lưu. "Trả ngay" tự điền vừa đổi mà bấm thẳng Lưu: phải dừng, báo số cũ và mới, 0 lệnh ghi.
+// công nợ trong PostgreSQL và công nợ app hiện sau khi lưu. Cuối bài chạy hh86_tu_kiem trên các đơn vừa tạo. "Trả ngay" tự điền vừa đổi mà bấm thẳng Lưu: phải dừng, báo số cũ và mới, 0 lệnh ghi.
 // Chạy: bash scripts/thu_go_so_nhap_don.sh     (MAY=chrome390,chrome1440,webkit; CA=luong/luu,...; HH86_APP=<thư mục app> để thử bản app khác)
 const http = require("http"), fs = require("fs"), crypto = require("crypto"), { spawn, spawnSync } = require("child_process");
 const { chromium } = require("playwright");
@@ -170,6 +170,9 @@ async function laiWebkit() {
     });
     await t.dong();
   }
+  // Mọi đơn, khoản thu bài này vừa tạo qua app: tự kiểm của máy chủ phải sạch.
+  nay = "tukiem"; const tk = JSON.parse(await q("select public.hh86_tu_kiem()")), dieu = Object.entries(tk.dieu || {});
+  ok("hh86_tu_kiem trên các đơn vừa tạo: đủ điều, không lỗi nào", dieu.length >= 10 && dieu.every(([, x]) => x.so_loi === 0), tk);
   may.closeAllConnections(); may.close(); cua.dong();
   console.log(Object.entries(ket).map(([k, v]) => v ? `${k} ${v[0]}/${v[0] + v[1]}` : `${k} CHƯA CHẠY`).join(" · "));
   console.log(`Bộ thử "Gõ số nào, tiền theo số đó" (Nhập đơn): ${dat}/${dat + hong} đạt${ket.webkit === null ? ", THIẾU WebKit" : ""}`); process.exit(hong ? 1 : ket.webkit === null ? 77 : 0);
