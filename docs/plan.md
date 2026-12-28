@@ -3085,3 +3085,10 @@ Ba lỗi đã hết từ đợt trước trên nhánh này: nút Chuyển loại
 - **App:** lúc 23:40, Worker `hh86-app`: **Version `44c76979`** (`44c76979-398f-4e18-b2a6-0355a7f24925`), mã phiên bản `3dc7f4d6715c27ee`, 20/20 tệp khớp (ngay sau khi lên có một lượt lệch hai tệp, các lượt sau khớp đủ), `env: thu`, dải vàng, màn đăng nhập mở được. **Bản trước để quay lại:** `c69cd468`.
 - **Cửa Claude:** lúc 23:42, Worker mới `hh86-cua-thu`: **Version `9947ca53`** (`9947ca53-8e5a-4fdb-bf89-bc808b45e4a9`), địa chỉ `https://hh86-cua-thu.vutienhungbillionaire.workers.dev`. Chưa đặt khóa, tài khoản hay `DON_NHAP`. Gọi thử `/ke-hoach/mcp`, `/kiem-app/mcp`, `/cham-khach/mcp`: không khóa, khóa sai đều 503; nguồn lạ 403; không lộ gì.
 - Môi trường đám mây của AI thêm địa chỉ cửa bản thử vào danh sách mạng được phép (chủ duyệt bằng thẻ).
+
+### 28/12/2026, Đưa mã `59be613` (nhánh `claude/friendly-volta-bpi61a`) lên bản thử (chủ nhắn "Duyệt lên bản thử"; bản chính không đụng)
+
+- **App:** lúc 10:07, Worker `hh86-app`: **Version `c48c2a8f`** (`c48c2a8f-6de3-4005-8898-3d6b22fec45c`), mã phiên bản `1f602867d22c912a`, ba lượt đều 20/20 tệp khớp, `env: thu`, dải vàng, màn đăng nhập mở được. **Bản trước để quay lại:** `44c76979`.
+- **Cửa Claude:** lúc 10:07, Worker `hh86-cua-thu`: **Version `768aaaef`** (`768aaaef-0609-47b2-850f-960b412fbb63`). Các khóa và biến chủ đặt trên Cloudflare còn đủ. **Bản trước để quay lại:** `d738f700` (bản có khóa của chủ), không phải `9947ca53` (bản chưa có khóa).
+- Gọi thử cửa không khóa và khóa sai: kênh PTKD 401; hai kênh chưa cài đặt 503; nguồn lạ 403. Không lộ gì.
+- **Máy chủ:** `cua_sua_loi_ban_thu.sql` do chủ tự dán; lần này không chạy SQL và chưa kiểm tệp đó đã dán hay chưa.
