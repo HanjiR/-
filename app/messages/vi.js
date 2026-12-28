@@ -409,7 +409,7 @@ window.HH86_MESSAGES = {
   "error.HH86_COST_UNREAD": "không đọc lại được giá vốn máy chủ vừa điền, nên chưa ghi giá vốn hay ghi chú bạn sửa.",
   "order.paidMoved": "Số tiền khách trả ngay vừa cập nhật theo tổng đơn: từ {was} thành {now}. Chưa lưu gì. Xem lại rồi bấm Lưu đơn lần nữa.",
   "order.paidBlank": "ô trống",
-  "order.lineMoved": "Đơn giá hoặc giá vốn vừa cập nhật theo số trong ô. Tổng phải thu là {now}. Chưa lưu gì. Xem lại rồi bấm Lưu đơn lần nữa.",
+  "order.lineMoved": "Số lượng, đơn giá hoặc giá vốn vừa cập nhật theo số trong ô. Tổng phải thu là {now}. Chưa lưu gì. Xem lại rồi bấm Lưu đơn lần nữa.",
   "order.totalMoved": "Tỉ lệ khoản thu thêm vừa đổi từ {from}% thành {to}% trong lúc đang nhập đơn: tổng phải thu từ {was} thành {now}. Chưa lưu gì. Xem lại rồi bấm Lưu đơn lần nữa.",
   "order.partialNo": "Đơn #{no}:",
   "order.partialDraft": "Đơn chưa xác nhận xong thì vẫn ở trạng thái Nháp; báo chủ kiểm tra.",

@@ -3,7 +3,7 @@
 // (tuy.iphone), rồi chạy lại y như vậy khi không chặn (Chrome). Bản chạy bằng WebKit thật: scripts/thu_webkit_o_gia.cjs.
 // P1: món chưa có giá. P2: món có giá sẵn rồi sửa. P3: giá vốn. P4: gõ xong bấm Lưu ngay. P5: ô khác số trong đơn lúc rời ô, lúc Lưu.
 // P6: giữ luật cũ (trả về số cũ thì coi như chưa sửa, chữ sai, xóa dòng, số liệu nền đổi giữa lúc gõ). X1: chi phí phát sinh gõ 0.
-// P7: "Trả ngay" tự điền đổi theo lúc đang gõ thì phải dừng và báo (C05).
+// P7: "Trả ngay" tự điền đổi theo lúc đang gõ thì phải dừng và báo (C05). P8: Số lượng tính ngay khi gõ (N01).
 // Các ô tiền ở màn khác: HH86_IPHONE=1 node scripts/thu_trinh_duyet_o_tien.cjs.
 // Chạy: node scripts/thu_trinh_duyet_iphone_o_tien.cjs · một mục: HH86_MUC=P1 · trên bản khác: HH86_APP=<thư mục app>
 const { chromium } = require("playwright");
@@ -113,6 +113,22 @@ BAI.P7 = async (b, w, h, iphone, ten) => {
   }
   const pg = await mot(); await go(pg, LUONG, "3"); await pg.keyboard.press("Enter"); await luu(pg); ok(`${ten}: Enter trong ô rồi bấm Lưu cũng dừng`, !pg.gui.length && /300\.000/.test(await loi(pg)), [pg.gui, await loi(pg)]);
   await go(pg, LUONG, "2"); await luu(pg); ok(`${ten}: đã dừng rồi sửa tiếp thì lại dừng, báo 300.000 thành 200.000`, !pg.gui.length && /300\.000.*200\.000/s.test(await loi(pg)), await loi(pg)); return pg;
+};
+// N01 (28/12/2026, Codex soát 59be613): Số lượng tính ngay khi gõ như ô giá; rời ô mới làm tròn; không vẽ lại dòng (ô đang gõ là đúng ô cũ, con trỏ còn).
+BAI.P8 = async (b, w, h, iphone, ten) => {
+  const LUONG = '[data-qty="0"]', so2 = async pg => [so(await chu(pg, TIEN)), so(await chu(pg, TONG)), so(await chu(pg, "#save-total b"))].join(), khoa = pg => pg.$eval("#save-order", e => e.disabled);
+  const pg = await moDon(b, w, h, { iphone }); await go(pg, GIA, "100000"); await roi(pg); await pg.$eval(LUONG, e => { window.oCu = e; });
+  await go(pg, LUONG, "0"); ok(`${ten}: gõ 0 thì tổng 0, nút Lưu khóa`, await so2(pg) === "0,0,0" && await khoa(pg), await so2(pg));
+  await go(pg, LUONG, "3"); ok(`${ten}: 1 → 0 → 3, con trỏ còn trong ô: tổng 300.000, nút Lưu mở`, await so2(pg) === "300000,300000,300000" && !await khoa(pg), [await so2(pg), await khoa(pg)]);
+  await pg.keyboard.press("Control+A"); const thay = []; for (const c of "12.345") { await pg.keyboard.type(c); thay.push(so(await chu(pg, TONG))); }
+  ok(`${ten}: gõ 12.345 từng phím, tổng theo từng phím`, thay[0] === 100000 && thay[1] === 1200000 && thay.slice(3).join() === "1230000,1234000,1234500", thay);
+  ok(`${ten}: vẫn đúng ô cũ, con trỏ còn đó, chữ chưa bị viết lại`, await pg.evaluate(() => document.activeElement === window.oCu && window.oCu.value === "12.345"));
+  await pg.keyboard.type("6"); ok(`${ten}: gõ 12.3456 thì ô còn nguyên lúc đang gõ, tiền theo 12.346`, await pg.inputValue(LUONG) === "12.3456" && so(await chu(pg, TONG)) === 1234600, [await pg.inputValue(LUONG), await chu(pg, TONG)]);
+  await roi(pg); ok(`${ten}: rời ô thì làm tròn 12.346, tiền không đổi`, await pg.inputValue(LUONG) === "12.346" && await so2(pg) === "1234600,1234600,1234600", [await pg.inputValue(LUONG), await so2(pg)]);
+  await go(pg, LUONG, "2"); await pg.click("#save-order"); await xong(pg); ok(`${ten}: gõ xong bấm thẳng Lưu thì gửi 2 kg`, dong(pg)[0].qty_ordered === 2, dong(pg)); await pg.close();
+  // iPhone chạm Lưu mà ô chưa rời: ô còn chữ khác số trong đơn thì dừng, báo.
+  const p2 = await moDon(b, w, h, { iphone }); await go(p2, GIA, "100000"); await roi(p2); await go(p2, LUONG, "2.0004"); await p2.evaluate(() => document.getElementById("save-order").click()); await p2.waitForTimeout(150);
+  ok(`${ten}: ô ghi 2.0004 mà đơn tính 2, chưa rời ô: dừng, ô thành 2, báo`, !p2.gui.length && await p2.inputValue(LUONG) === "2" && /Số lượng.*200\.000.*Chưa lưu gì/s.test(await chu(p2, "#save-error")), [p2.gui.length, await p2.inputValue(LUONG), await chu(p2, "#save-error")]); return p2;
 };
 (async () => {
   const may = taoMay(); await new Promise(r => may.listen(PORT, r)); const browser = await chromium.launch();

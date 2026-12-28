@@ -5561,9 +5561,18 @@
     tmp.innerHTML = lineHtml(l, state.order.lines.indexOf(l));
     lineParts(el.closest("#order-lines > li"), tmp.firstElementChild); renderTotals();
   }
+  // Ô Số lượng (N01, 28/12/2026): đọc vào đơn, tính thành tiền và tổng NGAY khi gõ như ô giá. Không vẽ lại dòng, không viết lại chữ trong ô: rời ô mới làm tròn.
+  // Tính theo miếng thì không có số lẻ: tiền đã theo số làm tròn từ lúc gõ.
+  function readQty(el) {
+    const l = state.order && state.order.lines[+el.dataset.qty]; if (!l) return;
+    l.qty = qtyIn(l.sku, el.value);
+    el.closest("#order-lines > li").querySelector(".line-amount b").textContent = money(L.lineAmount(l.qty, l.price)); renderTotals();
+  }
   // Trước khi lưu: ô nào khác số trong đơn thì lấy số trong ô, hiện tổng mới, báo, chưa gửi gì. Ô chưa ai gõ (còn nguyên số app điền) thì không tính là khác.
   function linesMoved() {
-    if (![...$("order-lines").querySelectorAll("[data-price], [data-cost]")].filter(x => x.value !== x.defaultValue && readLineMoney(x)).length) return false;
+    // Số lượng: ô còn chữ khác số trong đơn (iPhone chạm Lưu mà chưa rời ô: gõ 1,5 miếng, đơn tính 2) thì cũng báo.
+    const qty = [...$("order-lines").querySelectorAll("[data-qty]")].filter(x => x.value !== x.defaultValue && (readQty(x), Number(x.value) !== state.order.lines[+x.dataset.qty].qty));
+    if (!qty.concat([...$("order-lines").querySelectorAll("[data-price], [data-cost]")].filter(x => x.value !== x.defaultValue && readLineMoney(x))).length) return false;
     renderOrder(); $("save-error").textContent = t("order.lineMoved", { now: money(L.totals(D, state.order).total) }); $("save-error").hidden = false; seePaid();
     return true;
   }
@@ -8075,14 +8084,14 @@
       const rm = e.target.closest("[data-remove]");
       if (rm) { o.lines.splice(+rm.dataset.remove, 1); renderOrder(); }
     });
-    $("order-lines").addEventListener("input", e => { if (lineOf.has(e.target) && readLineMoney(e.target)) showLineMoney(e.target); });
+    $("order-lines").addEventListener("input", e => {
+      if (e.target.dataset.qty !== undefined) return readQty(e.target);
+      if (lineOf.has(e.target) && readLineMoney(e.target)) showLineMoney(e.target);
+    });
     $("order-lines").addEventListener("change", e => {
       const o = state.order;
       if (e.target.dataset.qty !== undefined) {
-        const l = o.lines[+e.target.dataset.qty];
-        l.qty = qtyIn(l.sku, e.target.value);   // tính theo miếng thì không có số lẻ (làm tròn một lần)
-        e.target.value = e.target.defaultValue = l.qty;
-        e.target.closest("#order-lines > li").querySelector(".line-amount b").textContent = money(L.lineAmount(l.qty, l.price)); renderTotals();
+        readQty(e.target); e.target.value = e.target.defaultValue = o.lines[+e.target.dataset.qty].qty;   // rời ô mới viết số đã làm tròn vào ô
       }
       // Không vẽ lại dòng ở đây (28/12/2026): change báo đúng lúc người dùng chạm sang ô hoặc nút khác, vẽ lại thì chỗ vừa chạm mất, phải chạm lần hai.
       if (lineOf.has(e.target) && readLineMoney(e.target)) showLineMoney(e.target);
