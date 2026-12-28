@@ -3,6 +3,7 @@
 // (tuy.iphone), rồi chạy lại y như vậy khi không chặn (Chrome). Bản chạy bằng WebKit thật: scripts/thu_webkit_o_gia.cjs.
 // P1: món chưa có giá. P2: món có giá sẵn rồi sửa. P3: giá vốn. P4: gõ xong bấm Lưu ngay. P5: ô khác số trong đơn lúc rời ô, lúc Lưu.
 // P6: giữ luật cũ (trả về số cũ thì coi như chưa sửa, chữ sai, xóa dòng, số liệu nền đổi giữa lúc gõ). X1: chi phí phát sinh gõ 0.
+// P7: "Trả ngay" tự điền đổi theo lúc đang gõ thì phải dừng và báo (C05).
 // Các ô tiền ở màn khác: HH86_IPHONE=1 node scripts/thu_trinh_duyet_o_tien.cjs.
 // Chạy: node scripts/thu_trinh_duyet_iphone_o_tien.cjs · một mục: HH86_MUC=P1 · trên bản khác: HH86_APP=<thư mục app>
 const { chromium } = require("playwright");
@@ -96,6 +97,22 @@ BAI.X1 = async (b, w, h, iphone, ten) => {
     if (await hien(pg, "#exp-amount") === "") { ok(`${ten}: "${sai}" không vào được ô thì không gửi gì`, !pg.gui.length); continue; }
     await pg.evaluate(() => document.getElementById("save-order").click()); await pg.waitForTimeout(150); ok(`${ten}: "${sai}" vẫn chặn Lưu đơn`, !pg.gui.length && (await pg.isVisible("#exp-error") || await pg.locator("#expense-block [data-money-err]").count() > 0), [pg.gui.length, await hien(pg, "#exp-amount")]); }
   await go(pg, "#exp-amount", "0"); await pg.click("#save-order"); await xong(pg); ok(`${ten}: đã có khoản 20.000, ô đang là 0 thì chỉ ghi khoản 20.000`, phi(pg).map(x => x.amount).join() === "20000", phi(pg)); return pg;
+};
+// C05 (28/12/2026, Codex soát 59be613, SAI TIỀN THU): "Trả ngay" tự điền theo tổng. Con trỏ còn trong ô mà bấm thẳng Lưu thì dừng, báo số cũ và mới, 0 lệnh ghi;
+// bấm Lưu lần nữa mới ghi. Sang ô khác rồi (đã thấy số mới) thì lưu thẳng. Số chủ gõ tay thì giữ nguyên.
+BAI.P7 = async (b, w, h, iphone, ten) => {
+  const LUONG = '[data-qty="0"]', TRA = "#paid-amount", thu = pg => cua(pg, "payments").map(x => x.amount).join(), loi = pg => chu(pg, "#save-error"), luu = async pg => { await pg.click("#save-order"); await pg.waitForTimeout(150); };
+  const mot = async tay => { const pg = await moDon(b, w, h, { iphone }); await go(pg, GIA, "100000"); await roi(pg); await pg.check("#delivered-now"); await pg.check("#paid-now"); if (tay) await go(pg, TRA, tay); await pg.click('#paid-method [data-pm="cash"]'); return pg; };
+  // [ô, chữ gõ, số tự điền mới]
+  for (const [o, c, moi] of [[LUONG, "3", "300.000"], [GIA, "120000", "120.000"], ["#order-discount", "20000", "80.000"], ["#surcharge-rate", "10", "110.000"]]) {
+    let pg = await mot(); ok(`${ten} ${o}: Trả ngay tự điền 100.000`, await hien(pg, TRA) === "100.000", await hien(pg, TRA)); await go(pg, o, c); await luu(pg);
+    ok(`${ten} ${o}: con trỏ còn trong ô, bấm thẳng Lưu thì dừng, 0 lệnh ghi`, !pg.gui.length, pg.gui); ok(`${ten} ${o}: báo số cũ và số mới`, /100\.000/.test(await loi(pg)) && (await loi(pg)).includes(moi) && /Chưa lưu gì/.test(await loi(pg)) && await hien(pg, TRA) === moi, [await loi(pg), await hien(pg, TRA)]);
+    await luu(pg); await xong(pg).catch(() => null); ok(`${ten} ${o}: bấm Lưu lần nữa thì thu đúng ${moi}`, thu(pg) === moi.replace(/\./g, ""), [thu(pg), await loi(pg)]); await pg.close();
+    pg = await mot(); await go(pg, o, c); await pg.click("#delivery-place"); await luu(pg); await xong(pg).catch(() => null); ok(`${ten} ${o}: sang ô khác rồi mới Lưu thì lưu thẳng, thu ${moi}`, thu(pg) === moi.replace(/\./g, ""), [thu(pg), await loi(pg)]); await pg.close();
+    pg = await mot("100000"); await go(pg, o, c); await luu(pg); await xong(pg).catch(() => null); ok(`${ten} ${o}: số trả ngay chủ gõ tay thì giữ 100.000, lưu thẳng`, thu(pg) === "100000", [thu(pg), await loi(pg)]); await pg.close();
+  }
+  const pg = await mot(); await go(pg, LUONG, "3"); await pg.keyboard.press("Enter"); await luu(pg); ok(`${ten}: Enter trong ô rồi bấm Lưu cũng dừng`, !pg.gui.length && /300\.000/.test(await loi(pg)), [pg.gui, await loi(pg)]);
+  await go(pg, LUONG, "2"); await luu(pg); ok(`${ten}: đã dừng rồi sửa tiếp thì lại dừng, báo 300.000 thành 200.000`, !pg.gui.length && /300\.000.*200\.000/s.test(await loi(pg)), await loi(pg)); return pg;
 };
 (async () => {
   const may = taoMay(); await new Promise(r => may.listen(PORT, r)); const browser = await chromium.launch();

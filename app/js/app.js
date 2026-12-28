@@ -5564,7 +5564,7 @@
   // Trước khi lưu: ô nào khác số trong đơn thì lấy số trong ô, hiện tổng mới, báo, chưa gửi gì. Ô chưa ai gõ (còn nguyên số app điền) thì không tính là khác.
   function linesMoved() {
     if (![...$("order-lines").querySelectorAll("[data-price], [data-cost]")].filter(x => x.value !== x.defaultValue && readLineMoney(x)).length) return false;
-    renderOrder(); $("save-error").textContent = t("order.lineMoved", { now: money(L.totals(D, state.order).total) }); $("save-error").hidden = false;
+    renderOrder(); $("save-error").textContent = t("order.lineMoved", { now: money(L.totals(D, state.order).total) }); $("save-error").hidden = false; seePaid();
     return true;
   }
   // keep: vẽ lại do số liệu nền đổi, không phải do người dùng bấm: dòng hàng có ô đang gõ thì chỉ thay phần giá vốn, không thay ô đang gõ.
@@ -5675,7 +5675,7 @@
     const bp = o.bpWas, was = L.totals(D, Object.assign({}, o, { rateOverrideBp: bp })).total; delete o.bpWas;
     if (was === tt.total) return false;
     renderOrder(); showPaid(o, tt);
-    $("save-error").textContent = t("order.totalMoved", { from: pct(bp), to: pct(tt.bp), was: money(was), now: money(tt.total) }); $("save-error").hidden = false;
+    $("save-error").textContent = t("order.totalMoved", { from: pct(bp), to: pct(tt.bp), was: money(was), now: money(tt.total) }); $("save-error").hidden = false; seePaid();
     return true;
   }
 
@@ -5684,10 +5684,18 @@
   // Ô bị xóa trống (o.paidBlank) thì vẽ lại vẫn để trống, tới khi gõ số hoặc bấm Lưu: không tự điền lại sau lưng người dùng.
   const paidFull = (o, tt) => String(o.paidAmount === null ? tt.total : o.paidAmount), paidText = (o, tt) => o.paidBlank ? "" : paidFull(o, tt);
   const showPaid = (o, tt) => { $("paid-amount").value = paidText(o, tt); };
+  // C05 (28/12/2026, SAI TIỀN THU): số tự điền đổi theo số lượng, giá, chiết khấu... NGAY trong lúc gõ hoặc lúc ngón tay chạm Lưu, nên nhìn ô thì
+  // không biết nó vừa đổi. Nhớ số tự điền ở lần gần nhất người dùng chuyển sang ô khác hay bấm chỗ khác (paidSeen); đang ở trong ô mà bấm thẳng Lưu
+  // thì so với số đó. Số chủ gõ tay (paidAmount khác null) thì giữ, không so.
+  let paidSeen = null;   // { o: đơn, v: số tự điền đã thấy }
+  const paidAuto = o => o.delivered && o.paidNow && o.paidAmount === null && !o.paidBlank ? String(L.totals(D, o).total) : null;
+  function seePaid() { const o = state.order; paidSeen = D && o ? { o, v: paidAuto(o) } : null; }
   function paidMoved(o) {
-    const tt = L.totals(D, o), was = $("paid-amount").value;
+    const tt = L.totals(D, o), auto = paidAuto(o), seen = auto !== null && paidSeen && paidSeen.o === o ? paidSeen.v : null;
+    let was = $("paid-amount").value;
+    if (was === paidFull(o, tt) && seen !== null) was = seen;
     if (!(o.delivered && o.paidNow) || was === paidFull(o, tt)) return false;
-    o.paidBlank = false; showPaid(o, tt);
+    o.paidBlank = false; showPaid(o, tt); seePaid();
     $("save-error").textContent = t("order.paidMoved", { was: was === "" ? t("order.paidBlank") : money(Number(was)), now: money(Number(paidFull(o, tt))) }); $("save-error").hidden = false;
     return true;
   }
@@ -8110,6 +8118,13 @@
       state.order.rateOverrideBp = e.target.value === "" ? null : Math.max(0, Math.min(10000, L.percentToBp(e.target.value)));
       renderTotals();
     });
+    // Số "Trả ngay" tự điền mà người dùng đã thấy (C05): chốt lại mỗi khi họ vào một ô khác hoặc bấm chỗ khác, TRỪ nút Lưu đơn. Bấm vào ô chữ đang gõ
+    // thì không tính; nghe ở document nên chạy sau các chỗ xử lý ở trên.
+    ["focusin", "click"].forEach(k => document.addEventListener(k, e => {
+      const x = e.target; if (x.closest && x.closest("#save-order")) return;
+      if (k === "click" && x.matches && x.matches("input:not([type=checkbox]):not([type=radio]), textarea")) return;
+      seePaid();
+    }));
     $("save-order").addEventListener("click", saveOrder);
     $("save-error").addEventListener("click", async e => {
       const b = e.target.closest("[data-view-draft]"); if (!b) return;
