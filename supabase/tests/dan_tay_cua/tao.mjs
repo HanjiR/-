@@ -8,9 +8,11 @@ const ROOT = new URL("../../../", import.meta.url);
 export const GOI = [
   { ma: "cua_ke_hoach", tu: DEN, den: "20261229100000", viec: "cửa cho kênh kế hoạch kinh doanh (PTKD) đọc số" },
   { ma: "cua_don_nhap", tu: "20261229100000", den: "20261229200000", viec: "đơn nháp chờ duyệt cho kênh kế hoạch kinh doanh (PTKD)" },
+  // Bản thử đã dán hai phần trên (27/12/2026) nên phần sửa đi bằng tệp riêng; bản chính chưa dán gì nên có sẵn trong tệp gộp.
+  { ma: "cua_sua_loi", tu: "20261229200000", den: "20261229250000", chi: ["thu"], viec: "bốn chỗ sửa của cửa kế hoạch và đơn nháp (Codex soát 28/12/2026)" },
 ];
-// Chủ muốn bản chính dán MỘT tệp (28/12/2026): gộp cả hai phần, chỉ có bản chính. Bản thử đã dán hai tệp riêng nên không cần.
-export const GOP = { ma: "cua_tat_ca", tu: DEN, den: GOI[1].den, chi: ["chinh"], viec: "cửa đọc số cho kênh PTKD và đơn nháp chờ duyệt cho hai kênh PTKD, check-hh86-app" };
+// Chủ muốn bản chính dán MỘT tệp (28/12/2026): gộp mọi phần, chỉ có bản chính. Bản thử đã dán từng tệp riêng nên không cần.
+export const GOP = { ma: "cua_tat_ca", tu: DEN, den: GOI.at(-1).den, chi: ["chinh"], viec: "cửa đọc số cho kênh PTKD và đơn nháp chờ duyệt cho hai kênh PTKD, check-hh86-app" };
 export const tepCua = (g, ban) => `supabase/dan-tay/${g.ma}_ban_${ban}.sql`;
 export const migCua = g => docMig(g.tu, g.den);
 // Sổ phải có đủ các migration này trước khi dán. Bản thử chưa có 20261221100000 (chủ để sau, 22/12/2026): có hay không đều được.

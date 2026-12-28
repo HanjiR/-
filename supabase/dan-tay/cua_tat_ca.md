@@ -1,6 +1,6 @@
 # Bản chính: mở cửa đọc số và đơn nháp bằng một tệp
 
-Tệp: `cua_tat_ca_ban_chinh.sql`. Gộp hai tệp bản chính `cua_ke_hoach` và `cua_don_nhap`, dán một lần thay cho hai.
+Tệp: `cua_tat_ca_ban_chinh.sql`. Gộp cửa đọc số, đơn nháp và bốn chỗ sửa ngày 28/12/2026 (ba migration), dán một lần.
 
 **CHƯA ĐƯỢC DÁN.** Chỉ dán khi anh đã thử ổn ở bản thử và gõ duyệt riêng cho bản chính.
 
@@ -24,7 +24,7 @@ Phải ra **103, 0**. Khác vậy thì chưa dán, chụp gửi trợ lý.
 2. Chép **nguyên** tệp, dán vào tab mới, vai để là `postgres`, bấm **Run** một lần. Supabase hỏi lại thì đồng ý.
 3. Hiện bảng 11 dòng, dòng đầu ghi **ĐÃ LÊN ĐỦ** là xong. Chụp gửi trợ lý.
 
-**Đọc bảng:** dòng Migration ghi "Thêm 2". Sáu dòng tổng ghi "Bằng nhau". Tự kiểm, tồn kho và nợ nhà cung cấp đều ghi "Đạt". Bảng không hiện số tiền, tên khách hay số điện thoại.
+**Đọc bảng:** dòng Migration ghi "Thêm 3". Sáu dòng tổng ghi "Bằng nhau". Tự kiểm, tồn kho và nợ nhà cung cấp đều ghi "Đạt". Bảng không hiện số tiền, tên khách hay số điện thoại.
 
 **Hiện chữ đỏ:** tệp đã tự dừng và không đổi gì. Chụp dòng chữ đỏ gửi trợ lý. Riêng `HH86_LEN_DANG_BAN` là đang có người dùng app: chờ một phút rồi bấm Run lại.
 

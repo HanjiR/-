@@ -47,4 +47,8 @@ commit;
 
 ## `cua_tat_ca_ban_chinh.sql`: bản chính, cả cửa đọc số và đơn nháp trong một tệp (soạn 28/12/2026; **chưa dán, chờ chủ duyệt**)
 
-Từng bước ở `cua_tat_ca.md`.
+Gồm cả phần sửa ngày 28/12/2026 (ba migration, bảng kết quả ghi "Thêm 3"). Từng bước ở `cua_tat_ca.md`.
+
+## `cua_sua_loi_ban_thu.sql`: chỉ bản thử, bốn chỗ sửa của cửa (soạn 28/12/2026; **chưa dán, chờ chủ duyệt**)
+
+Bảng kết quả ghi "Thêm 1". Từng bước ở `cua_sua_loi.md`.

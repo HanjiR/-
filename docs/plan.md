@@ -3121,10 +3121,33 @@ Ba lỗi đã hết từ đợt trước trên nhánh này: nút Chuyển loại
 | e. Sổ nợ xưởng | `aed7d8d` | Dòng mua hàng chỉ có số tiền | Thêm số kg và tên hàng của đúng lần ghi đó |
 
 - **Mục e, còn thiếu:** dòng "Mua hàng không qua kho" ghi tay không có tên hàng, số kg, vì máy chủ không lưu; muốn có phải thêm cột. Dòng này vẫn hiện lý do đã gõ.
-- **Tệp dán bản chính** `supabase/dan-tay/cua_tat_ca_ban_chinh.sql` (`cac1fdb`): gộp hai tệp riêng, bảng kết quả ghi "Thêm 2", từng bước ở `cua_tat_ca.md`. Ra đúng như dán lần lượt hai tệp; dán nhầm thêm tệp riêng thì tự dừng.
+- **Tệp dán bản chính** `supabase/dan-tay/cua_tat_ca_ban_chinh.sql` (`cac1fdb`): gộp hai tệp riêng, bảng kết quả ghi "Thêm 2" (**nay là "Thêm 3", xem mục Codex soát ngay dưới**), từng bước ở `cua_tat_ca.md`. Ra đúng như dán lần lượt hai tệp; dán nhầm thêm tệp riêng thì tự dừng.
 - **Kết quả đủ bộ** (28/12/2026, mã app `e8d864b`; `a1d2222` chỉ sửa bài thử):
   - Máy chủ, PostgreSQL 16: 41 tệp thử SQL (2.916 mục), 20 bộ chạy trên cơ sở dữ liệu tạm, 20 bộ kiểm logic: đạt hết, 0 trượt.
   - Trình duyệt: Kho 259, NCC 513, Hai máy 672 (44 mục), Đơn đang nhập 1.134, Phản hồi về muộn 873 và 50 bộ khác đạt hết. Ô Đơn giá trên WebKit thật 7/7.
   - Ngẫu nhiên có kho: 1.000 chuỗi, 13.437 bước, 0 vỡ quy tắc, 0 lỗi lạ. Hai trong 10 lượt không gặp ca chuyển kg ngược lại giữa hai xưởng; cả 10 lượt gặp 20 lần.
   - **Phải nói rõ:** lần đầu Hai máy đạt 670/672 và bộ Phản hồi về muộn không khởi động được, đều do bài thử: đặt giờ nhầm dòng, đọc màn trước khi tải lại xong (làm chậm máy thì tái hiện được), trùng cổng. Sửa bài thử rồi chạy lại đủ hai bộ đó. Lần chạy chuỗi đầu dồn 250 chuỗi vào một cơ sở dữ liệu nên quá 2 giờ, bị ngắt; chạy lại từ đầu theo 10 lượt nhỏ.
   - **Chưa chạy:** PostgreSQL 17 và 3 bộ qua PostgREST (máy thử không có), iPhone thật.
+
+### 28/12/2026, Codex soát cửa kế hoạch và đơn nháp (`8d30031..4e4cc88`): sửa bốn chỗ (điểm quay lại `d04ee36`; **chỉ trên nhánh, số giả, chưa dán, chưa đưa lên đâu**)
+
+Cả bốn đều tái hiện được trên `d04ee36`. Migration mới `20261229250000_cua_ke_hoach_sua_loi.sql` chỉ thay hàm; hai migration đã dán lên bản thử giữ nguyên. Không bảng, không cột, không đổi công thức tiền, không mở thêm quyền.
+
+| Mục | Commit | Trước | Nay |
+|---|---|---|---|
+| C01 | `2434940` | Có KH0201 và KH-0201 thì nháp gửi cho KH0201 vào KH-0201 | Mã đúng nguyên văn thì đúng khách đó. Không thì phải ra đúng một khách; từ hai khách trở lên thì không ghi, Agent hỏi lại chủ |
+| C02 | `cc9c494` | Kế toán đọc được nội dung nháp trong Lịch sử thao tác | Chỉ chủ thấy. Bảng khác thêm từ `20261229100000` không chép sang nhật ký thay đổi |
+| C04 | `fd3d088` | Tên gọi tắt trùng tên thật cũ vẫn được đưa ra | Trùng tên thật hiện tại hay từng dùng thì che, ở cả đọc số, đơn nháp và chăm khách |
+| II.2 | `923e4e9` | Cửa đếm cả đơn khách trả lại hết hoặc giao thiếu hết | Không đếm, bằng số ở Báo cáo (chủ chọn "Bỏ ra" 27/12/2026). Số của lần chốt tháng giữ nguyên |
+
+- **Giới hạn của C04:** tên cũ lấy từ nhật ký thay đổi. Bản thử từng xóa nhật ký nên tên cũ trước đó không còn để so.
+- **Tệp dán:** bản thử `cua_sua_loi_ban_thu.sql` ("Thêm 1"); bản chính vẫn một tệp `cua_tat_ca_ban_chinh.sql`, nay đủ ba migration ("Thêm 3"). Worker và app có thêm câu báo "hơn một khách cùng khớp".
+- **Kết quả (PostgreSQL 16):** mã cũ trượt 32 mục ở bộ đọc số, 11 mục ở bộ đơn nháp. Mã mới: đọc số 384/384, đơn nháp 168/168, tệp dán cửa 283/283, các tệp dán khác 44, 65, 63; chăm khách 286 mục bộ lọc; quyền kế toán 58, nhật ký và quyền 80 + 53 + 55; giao diện đơn nháp 76, lịch sử 60, chăm khách 129, kế toán 68. Không trượt mục nào.
+- **Chưa chạy ở mã này:** 1.000 chuỗi, Hai máy, WebKit và các bộ trình duyệt khác (phần này không chạm tới), PostgreSQL 17, PostgREST, Worker thật trên Cloudflare.
+
+**Việc để làm sau** (Codex nêu, đợt này không sửa):
+
+- **C03:** nháp hết hạn đúng lúc chủ đang bấm Lưu thì đơn vẫn thành. Đơn là do chủ chủ động lưu; chặn giữa chừng sẽ để lại đơn dở.
+- **II.1:** kênh PTKD và check-hh86-app xem, thay được nháp của nhau. Cả hai đều là kênh của chủ.
+- **II.3:** tên gọi tắt chứa địa chỉ ngắn (ví dụ "Số 12 đường A") vẫn được gửi, nếu chính chủ nhập như vậy.
+- **Thấy thêm khi sửa:** cửa chăm khách (`private.tro_ly_tim`) cũng bỏ gạch rồi lấy khách đầu tiên, cùng kiểu với C01. Nháp chăm khách không tạo đơn hay nợ, và chủ duyệt mới có hiệu lực.

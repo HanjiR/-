@@ -513,16 +513,89 @@ revoke all on function public.hh86_ke_hoach_tim(text), public.hh86_ke_hoach_gui_
 grant execute on function public.hh86_ke_hoach_tim(text), public.hh86_ke_hoach_gui_don(uuid, text, jsonb, text, date, text, bigint, boolean), public.hh86_ke_hoach_xem_nhap(),
   public.hh86_don_nhap_cong_tac(boolean), public.hh86_don_nhap_bo(uuid), public.hh86_don_nhap_da_xem(bigint) to authenticated;
 $hh86_mig$);
+insert into pg_temp.hh86_len_mig (so, ten, noi_dung) values ('20261229250000', 'cua_ke_hoach_sua_loi', $hh86_mig$-- Sửa bốn chỗ của cửa kế hoạch và đơn nháp (28/12/2026; Codex soát 8d30031..4e4cc88). Chưa chạy lên đâu.
+-- 20261229100000 và 20261229200000 đã dán lên bản thử nên giữ nguyên; tệp này chỉ thay hàm. Không bảng, không cột, không đổi dữ liệu, không mở thêm quyền.
+-- Hàm dài thì thay đúng đoạn cần sửa trong bản ĐANG CÓ; không thấy đúng một chỗ thì dừng, không đổi gì.
+
+-- 1. C01: gửi nháp phải ra đúng MỘT khách ------------------------------------------------------------------------------------
+-- Trước đây bỏ dấu gạch rồi lấy dòng đầu, nên có cả KH0201 và KH-0201 thì nháp vào nhầm khách. Nay mã đúng nguyên văn thì lấy đúng khách đó;
+-- không thì mới so bỏ gạch hoặc tên gọi tắt, từ hai khách trở lên thì trả lỗi 'nhieu_khach', không ghi, không tự chọn.
+do $$
+declare d text; m text; cu constant text := '    select k.id into cid from private.ke_hoach_khach() k
+     where upper(replace(k.ma, ''-'', '''')) = upper(replace(p_khach, ''-'', '''')) or private.cs_bo_dau(k.ten_goi) = private.cs_bo_dau(p_khach) order by k.ma nulls last limit 1;
+    if cid is null then tu_choi := ''khong_thay''; end if;';
+begin
+  select replace(pg_get_functiondef('public.hh86_ke_hoach_gui_don(uuid, text, jsonb, text, date, text, bigint, boolean)'::regprocedure), chr(13), '') into d;
+  if (length(d) - length(replace(d, cu, ''))) <> length(cu) then raise exception 'HH86_CUA: không tìm thấy đúng một chỗ chọn khách'; end if;
+  m := replace(d, cu, '    select k.id into cid from private.ke_hoach_khach() k where k.ma = upper(p_khach);
+    if cid is null then
+      select case when count(*) = 1 then min(k.id::text)::uuid end, case count(*) when 0 then ''khong_thay'' when 1 then null else ''nhieu_khach'' end into cid, tu_choi from private.ke_hoach_khach() k
+       where upper(replace(k.ma, ''-'', '''')) = upper(replace(p_khach, ''-'', '''')) or private.cs_bo_dau(k.ten_goi) = private.cs_bo_dau(p_khach);
+    end if;');
+  execute m;
+end $$;
+
+-- 2. C02: nội dung đơn nháp chỉ chủ thấy --------------------------------------------------------------------------------------
+-- Bảng nháp đã khóa với mọi vai trò, nhưng trigger nhật ký chép nội dung (câu chủ nói, ghi chú, giá) sang audit_log và kế toán đọc được qua hàm này.
+-- Bảng khác thêm từ 20261229100000: plan_calls không ghi vào audit_log.
+do $$
+declare d text; m text; cu constant text := 'a.table_name <> ''backup_log''';
+begin
+  select replace(pg_get_functiondef('public.hh86_nhat_ky(timestamptz, timestamptz, text, uuid, integer)'::regprocedure), chr(13), '') into d;
+  if (length(d) - length(replace(d, cu, ''))) <> length(cu) then raise exception 'HH86_CUA: không tìm thấy đúng một chỗ lọc nhật ký'; end if;
+  m := replace(d, cu, 'a.table_name not in (''backup_log'', ''order_drafts'')');
+  execute m;
+end $$;
+comment on function public.hh86_nhat_ky(timestamptz, timestamptz, text, uuid, integer) is
+  'Nhật ký thay đổi (mới nhất trước). Chủ: đủ. Kế toán: bỏ chi phí nhóm Lương (theo loại hiện tại), sao lưu và đơn nháp của Agent; lần chốt tháng bỏ ô chi phí chung, Lương, lãi ròng.';
+
+-- 3. C04: tên gọi tắt trùng tên thật, hiện tại hay TỪNG dùng, thì không đưa ra ngoài --------------------------------------------------
+-- Tên cũ lấy từ nhật ký thay đổi của chính khách đó. So bỏ dấu, bỏ hoa thường, bỏ khoảng trắng và dấu câu như lúc chủ đặt tên gọi tắt.
+-- Dùng ở cả ba nơi trả tên gọi tắt: đọc số, đơn nháp, chăm khách. Nhật ký từng bị xóa (bản thử) thì không còn tên cũ để so.
+create function private.ten_goi_ra_ngoai(p_id uuid, p_goi text, p_ten text) returns text
+language sql stable security definer set search_path = '' as $$
+  with g as (select regexp_replace(private.cs_bo_dau(p_goi), '[^a-z0-9]', '', 'g') as goi)
+  select p_goi from g
+   where g.goi <> regexp_replace(private.cs_bo_dau(p_ten), '[^a-z0-9]', '', 'g')
+     and not exists (select 1 from public.audit_log a cross join lateral (values (a.old_data ->> 'name'), (a.new_data ->> 'name')) t(ten)
+                      where a.table_name = 'customers' and a.row_key = p_id::text and regexp_replace(private.cs_bo_dau(t.ten), '[^a-z0-9]', '', 'g') = g.goi)
+$$;
+revoke all on function private.ten_goi_ra_ngoai(uuid, text, text) from public, anon, authenticated;
+do $$
+declare d text; f regprocedure; cu constant text := 'case when private.cs_bo_dau(btrim(c.nickname)) <> private.cs_bo_dau(btrim(c.name)) then c.nickname end';
+begin
+  foreach f in array array['private.ke_hoach_so()', 'private.ke_hoach_khach()', 'private.tro_ly_khach()']::regprocedure[] loop
+    select replace(pg_get_functiondef(f), chr(13), '') into d;
+    if (length(d) - length(replace(d, cu, ''))) <> length(cu) then raise exception 'HH86_CUA: không tìm thấy đúng một chỗ che tên gọi tắt ở %', f; end if;
+    execute replace(d, cu, 'private.ten_goi_ra_ngoai(c.id, c.nickname, c.name)');
+  end loop;
+end $$;
+
+-- 4. Số đơn đã giao trong tháng: đơn khách trả lại hết, hoặc giao thiếu hết, thì không đếm (chủ chọn "Bỏ ra" 27/12/2026) ------------------
+-- Như returnedAll trong app/js/logic.js: có dòng hàng mà không món nào còn số lượng sau điều chỉnh đã duyệt. Đơn không có dòng nào thì vẫn đếm.
+-- Chỉ số của cửa. private.month_figures (chốt tháng) giữ nguyên; tiền, kg, lãi giữ nguyên.
+do $$
+declare d text; m text; cu constant text := '''so_don'', f->''orders_count''';
+begin
+  select replace(pg_get_functiondef('private.ke_hoach_so()'::regprocedure), chr(13), '') into d;
+  if (length(d) - length(replace(d, cu, ''))) <> length(cu) then raise exception 'HH86_CUA: không tìm thấy đúng một chỗ đếm đơn'; end if;
+  m := replace(d, cu, '''so_don'', (select count(*) from giao g where not exists (select 1 from public.order_lines l where l.order_id = g.id and l.removed_at is null)
+                  or exists (select 1 from (select l.id, l.sku, l.qty_ordered as q from public.order_lines l where l.order_id = g.id and l.removed_at is null
+                                            union all select l.id, a.sku, a.qty_change from public.order_adjustments a join public.order_lines l on l.id = a.order_line_id where l.order_id = g.id and l.removed_at is null and a.status = ''approved'') x
+                              group by x.id, x.sku having sum(x.q) > 0))');
+  execute m;
+end $$;
+$hh86_mig$);
 
 do $len$
 declare
   ma_ban_thu   constant text := '7709921036448056681';   -- mã máy chủ của bản thử, cùng số với supabase/nhap-so/xoa_ban_thu.sql
   ma_ban_chinh constant text := '7720368535670470033';   -- mã máy chủ của bản chính
   ma_day  text := (select system_identifier::text from pg_control_system());
-  -- Hàm đang có mà migration sẽ thay: mã băm được phép trước khi áp (2 hàm).
-  ham_truoc constant jsonb := '{"hh86_sao_luu_xuat()":["cd3cee5f14c427b6b3a2389a074582e6","533a3b94655c624129fac313042c7278","a164b014e0fc52a96ccd2b9610bc8061"],"private.my_role()":["d31a7f5a1b5a20d465d2d822cec69086","118ccc809a106f73649efba73f58f795","74ee28ef54b0a4c4c43082c5493a3fb5"]}';
-  -- Mọi hàm mới hoặc đã đổi: mã băm phải có sau khi áp (21 hàm).
-  ham_sau constant jsonb := '{"hh86_don_nhap_bo(uuid)":"9bd5542b9cfae3f92ec90745928d44ff","hh86_don_nhap_cong_tac(boolean)":"7c0903cba5318209a95db41efb0b731d","hh86_don_nhap_da_xem(bigint)":"a938b7b96dad70329bef3cacda8d7a30","hh86_ke_hoach()":"207ce77f421bb23bde4a58d993820982","hh86_ke_hoach_cong_tac(boolean)":"f15f63a65b5ee60b93bdd73a92cd3664","hh86_ke_hoach_doc()":"9492307654152c673664830e0816765a","hh86_ke_hoach_gui_don(uuid,text,jsonb,text,date,text,bigint,boolean)":"ae3bb8fb334ec64301c849b536647978","hh86_ke_hoach_tim(text)":"132f65f4878e07756680d713ce265775","hh86_ke_hoach_xem_nhap()":"89bee97ef2d6cfa249bc9c726ccdf85b","hh86_sao_luu_xuat()":"a164b014e0fc52a96ccd2b9610bc8061","private.don_nhap_app(order_drafts)":"291eedc29dbcf84fb042905c8a772791","private.is_plan_assistant()":"ed28f09fbcc87ce55f607570957eebc2","private.ke_hoach_cua(text)":"292e00768e7b9b0a7a34da973fb3a0eb","private.ke_hoach_khach()":"f6dba42d5a5b5d07823c8c612e3866a0","private.ke_hoach_nhap_xem(uuid)":"20ce51172a7fe5a971cea5582b3788f7","private.ke_hoach_so()":"7629a2529dd9c812200c36a2d19b2820","private.my_role()":"74ee28ef54b0a4c4c43082c5493a3fb5","private.order_drafts_keep()":"768727bed2d98974c19c01ad4caa6c7b","private.order_from_draft_done()":"f6bc79c8b8066d485758952fe60c8452","private.order_from_draft_first()":"66a923341f93215bd4cca5ea9881c071","private.plan_channel()":"986610528877fbea09eb3abd3e880b3d"}';
+  -- Hàm đang có mà migration sẽ thay: mã băm được phép trước khi áp (4 hàm).
+  ham_truoc constant jsonb := '{"hh86_nhat_ky(timestamp with time zone,timestamp with time zone,text,uuid,integer)":["b9764577402ff6135fee2cd99cb52727","cc5a3427bfbe102e82e5600a0f6dcce5"],"hh86_sao_luu_xuat()":["cd3cee5f14c427b6b3a2389a074582e6","533a3b94655c624129fac313042c7278","a164b014e0fc52a96ccd2b9610bc8061"],"private.my_role()":["d31a7f5a1b5a20d465d2d822cec69086","118ccc809a106f73649efba73f58f795","74ee28ef54b0a4c4c43082c5493a3fb5"],"private.tro_ly_khach()":["fd63d26591f78c30eee7fdf4a5032cbd","208182d94a4debf6503f47cf7f530dc1"]}';
+  -- Mọi hàm mới hoặc đã đổi: mã băm phải có sau khi áp (24 hàm).
+  ham_sau constant jsonb := '{"hh86_don_nhap_bo(uuid)":"9bd5542b9cfae3f92ec90745928d44ff","hh86_don_nhap_cong_tac(boolean)":"7c0903cba5318209a95db41efb0b731d","hh86_don_nhap_da_xem(bigint)":"a938b7b96dad70329bef3cacda8d7a30","hh86_ke_hoach()":"207ce77f421bb23bde4a58d993820982","hh86_ke_hoach_cong_tac(boolean)":"f15f63a65b5ee60b93bdd73a92cd3664","hh86_ke_hoach_doc()":"9492307654152c673664830e0816765a","hh86_ke_hoach_gui_don(uuid,text,jsonb,text,date,text,bigint,boolean)":"3467bcd2430468f1f76367dd58b68792","hh86_ke_hoach_tim(text)":"132f65f4878e07756680d713ce265775","hh86_ke_hoach_xem_nhap()":"89bee97ef2d6cfa249bc9c726ccdf85b","hh86_nhat_ky(timestamp with time zone,timestamp with time zone,text,uuid,integer)":"cc5a3427bfbe102e82e5600a0f6dcce5","hh86_sao_luu_xuat()":"a164b014e0fc52a96ccd2b9610bc8061","private.don_nhap_app(order_drafts)":"291eedc29dbcf84fb042905c8a772791","private.is_plan_assistant()":"ed28f09fbcc87ce55f607570957eebc2","private.ke_hoach_cua(text)":"292e00768e7b9b0a7a34da973fb3a0eb","private.ke_hoach_khach()":"7ad6314947aee52ec47e1defb304a0cf","private.ke_hoach_nhap_xem(uuid)":"20ce51172a7fe5a971cea5582b3788f7","private.ke_hoach_so()":"4b9f458b81bd6939cb2d82cbd0fbcf5a","private.my_role()":"74ee28ef54b0a4c4c43082c5493a3fb5","private.order_drafts_keep()":"768727bed2d98974c19c01ad4caa6c7b","private.order_from_draft_done()":"f6bc79c8b8066d485758952fe60c8452","private.order_from_draft_first()":"66a923341f93215bd4cca5ea9881c071","private.plan_channel()":"986610528877fbea09eb3abd3e880b3d","private.ten_goi_ra_ngoai(uuid,text,text)":"8bebe8bf90986f746b105c6b79e1ffd9","private.tro_ly_khach()":"208182d94a4debf6503f47cf7f530dc1"}';
   -- Bảng đang có được migration thêm dòng (vai trò, cài đặt, nhật ký…). Bảng khác không được thêm, sửa, mất dòng nào.
   duoc_them constant text[] := '{audit_log,roles}';
   la text; b record; m record; so_moi int := 0; so_cu int := 0; truoc jsonb; sau jsonb; kiem0 jsonb; kiem1 jsonb; bo text[]; mat bigint; them bigint;
@@ -639,8 +712,8 @@ commit;
 with k as (select d, d -> 'truoc' t, d -> 'sau' s from (select current_setting('hh86.len_ban_chinh')::jsonb d) x)
 select b.muc as "Mục", b.truoc as "Trước", b.sau as "Sau", b.kl as "Kết luận"
   from k, lateral (
-    select 1 tt, 'KẾT QUẢ, BẢN CHÍNH' muc, null truoc, null sau, case when (select count(*) from supabase_migrations.schema_migrations where version > '20261228470000') = 2 then 'ĐÃ LÊN ĐỦ' else 'CHƯA ĐỦ' end kl
-    union all select 2, 'Migration vừa thêm / có sẵn', d ->> 'cu', (2)::text, 'Thêm ' || (d ->> 'moi') || coalesce('. Có sẵn, bỏ qua: ' || (d ->> 'ds_cu'), '')
+    select 1 tt, 'KẾT QUẢ, BẢN CHÍNH' muc, null truoc, null sau, case when (select count(*) from supabase_migrations.schema_migrations where version > '20261228470000') = 3 then 'ĐÃ LÊN ĐỦ' else 'CHƯA ĐỦ' end kl
+    union all select 2, 'Migration vừa thêm / có sẵn', d ->> 'cu', (3)::text, 'Thêm ' || (d ->> 'moi') || coalesce('. Có sẵn, bỏ qua: ' || (d ->> 'ds_cu'), '')
     union all select 2 + v.tt, v.ten, t ->> v.k, s ->> v.k, case when t -> v.k = s -> v.k then 'Bằng nhau' else 'KHÁC NHAU' end
       from (values (1, 'Tổng nợ khách (đồng)', 'no'), (2, 'Số đơn', 'don'), (3, 'Tổng tiền đơn (đồng)', 'tien_don'), (4, 'Số lần thu', 'so_thu'), (5, 'Tổng tiền thu (đồng)', 'tien_thu'), (6, 'Số khách', 'khach')) v(tt, ten, k)
     union all select 9, 'Dữ liệu cũ, mọi bảng', null, null, 'Giữ nguyên từng dòng'
