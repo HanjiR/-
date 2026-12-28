@@ -134,6 +134,15 @@ sql(`insert into public.customers (id, code, name, group_code) values ('${K(305)
   ok("C02 kế toán không thấy dòng nháp nào, kể cả khi lọc đúng bảng", k.length > 0 && k2.length === 0 && !k.some(x => x.table_name === "order_drafts") && !JSON.stringify(k).includes("nháp riêng"), [k.length, k2.length]);
   ok("C02 kế toán vẫn thấy đơn, khách, khoản thu như trước", ["orders", "customers", "order_lines"].every(b => nk("ketoan", `'${b}'`).length > 0)); ok("C02 vai khác vẫn bị từ chối", ["banA", "mkt", "kh", "kt", "cham"].every(ai => typeof nk(ai) === "string"));
   const moi = sql("select string_agg(distinct c.relname, ',') from pg_trigger t join pg_class c on c.oid = t.tgrelid where t.tgname = 'z_audit' and c.relname in ('plan_calls', 'order_drafts')"); ok("C02 bảng thêm từ 20261229100000: chỉ order_drafts chép sang nhật ký thay đổi", moi === "order_drafts", moi); }
+// C04: tên gọi tắt trùng tên thật hiện tại hay từng dùng thì không ra khỏi cửa, ở cả ba cửa
+{ const id = K(305), doiTen = x => sql(`select set_config('request.jwt.claim.sub', '${NG.chu}', false) \\g /dev/null\nset role authenticated; update public.customers set ${x} where id = '${id}'`), goi = () => sql(`select coalesce(k.ten_goi, '-') || '|' || coalesce((select t.ten_goi from private.tro_ly_khach() t where t.id = k.id), '-') from private.ke_hoach_khach() k where k.id = '${id}'`);
+  const maNo = () => { const r = js("kh", "public.hh86_ke_hoach_doc()").no.qua_han_theo_khach.find(x => x.ma === "KH-0305"); return r && r.ten_goi; }; lui();
+  la("chu", `select public.hh86_ghi_no_dau_ky(gen_random_uuid(), '${id}', 900000000, private.vn_today() - 20, private.vn_today() - 10, 'zalo', 'Tin giả', null)`);
+  doiTen("nickname = 'Quán thử', lead_color = 'hot_a'"); ok("C04 tên gọi tắt bình thường: cả ba cửa đưa ra", goi() === "Quán thử|Quán thử" && maNo() === "Quán thử", [goi(), maNo()]);
+  doiTen("name = 'QUÁN  Thử'"); ok("C04 đang trùng tên thật: che", goi() === "-|-" && maNo() === null, [goi(), maNo()]);
+  doiTen("name = 'Mới Hai'"); ok("C04 đổi tên thật lần nữa: vẫn che, vì là tên thật cũ", goi() === "-|-" && maNo() === null && tim("KH-0305").khach[0].ten_goi === null && gui({ khach: "Quán thử", van: true }).loi === "khong_thay" && gui({ khach: "KH-0305", van: true }).nhap.ten_goi === null, [goi(), maNo()]);
+  doiTen("nickname = 'Quán đầu ngõ'"); ok("C04 chủ đặt tên gọi tắt khác: lại đưa ra", goi() === "Quán đầu ngõ|Quán đầu ngõ" && maNo() === "Quán đầu ngõ", [goi(), maNo()]);
+  doiTen("nickname = 'quan kin muoi'"); ok("C04 đặt đúng tên thật lúc mới tạo khách (có trong nhật ký): che", goi() === "-|-", goi()); }
 
 // ---------- 6. Worker ----------
 cuKy("8 days"); lui();

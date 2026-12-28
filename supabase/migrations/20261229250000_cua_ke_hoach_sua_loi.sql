@@ -33,3 +33,25 @@ begin
 end $$;
 comment on function public.hh86_nhat_ky(timestamptz, timestamptz, text, uuid, integer) is
   'Nhật ký thay đổi (mới nhất trước). Chủ: đủ. Kế toán: bỏ chi phí nhóm Lương (theo loại hiện tại), sao lưu và đơn nháp của Agent; lần chốt tháng bỏ ô chi phí chung, Lương, lãi ròng.';
+
+-- 3. C04: tên gọi tắt trùng tên thật, hiện tại hay TỪNG dùng, thì không đưa ra ngoài --------------------------------------------------
+-- Tên cũ lấy từ nhật ký thay đổi của chính khách đó. So bỏ dấu, bỏ hoa thường, bỏ khoảng trắng và dấu câu như lúc chủ đặt tên gọi tắt.
+-- Dùng ở cả ba nơi trả tên gọi tắt: đọc số, đơn nháp, chăm khách. Nhật ký từng bị xóa (bản thử) thì không còn tên cũ để so.
+create function private.ten_goi_ra_ngoai(p_id uuid, p_goi text, p_ten text) returns text
+language sql stable security definer set search_path = '' as $$
+  with g as (select regexp_replace(private.cs_bo_dau(p_goi), '[^a-z0-9]', '', 'g') as goi)
+  select p_goi from g
+   where g.goi <> regexp_replace(private.cs_bo_dau(p_ten), '[^a-z0-9]', '', 'g')
+     and not exists (select 1 from public.audit_log a cross join lateral (values (a.old_data ->> 'name'), (a.new_data ->> 'name')) t(ten)
+                      where a.table_name = 'customers' and a.row_key = p_id::text and regexp_replace(private.cs_bo_dau(t.ten), '[^a-z0-9]', '', 'g') = g.goi)
+$$;
+revoke all on function private.ten_goi_ra_ngoai(uuid, text, text) from public, anon, authenticated;
+do $$
+declare d text; f regprocedure; cu constant text := 'case when private.cs_bo_dau(btrim(c.nickname)) <> private.cs_bo_dau(btrim(c.name)) then c.nickname end';
+begin
+  foreach f in array array['private.ke_hoach_so()', 'private.ke_hoach_khach()', 'private.tro_ly_khach()']::regprocedure[] loop
+    select replace(pg_get_functiondef(f), chr(13), '') into d;
+    if (length(d) - length(replace(d, cu, ''))) <> length(cu) then raise exception 'HH86_CUA: không tìm thấy đúng một chỗ che tên gọi tắt ở %', f; end if;
+    execute replace(d, cu, 'private.ten_goi_ra_ngoai(c.id, c.nickname, c.name)');
+  end loop;
+end $$;
