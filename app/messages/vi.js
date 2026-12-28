@@ -220,6 +220,7 @@ window.HH86_MESSAGES = {
   "care.res.qua_gioi_han": "bị từ chối: quá số lần trong ngày",
   "care.res.qua_so_nhap": "bị từ chối: quá số nháp trong ngày",
   "care.res.khong_thay": "không có khách này",
+  "care.res.nhieu_khach": "hơn một khách cùng khớp",
   "care.res.ma_trung": "mã lần gửi đã dùng cho nháp khác",
   "care.res.thieu_ma": "thiếu mã lần gửi",
   "care.res.thieu_noi_dung": "nháp trống",

@@ -17,6 +17,7 @@ const TU_CHOI = {
   dang_tat: "Chủ đang tắt phần này trong app. Không có số nào được trả. Báo cho chủ biết, không đọc số cũ.",
   qua_gioi_han: "Đã quá số lần gọi trong ngày. Mai gọi lại được. Không đọc số cũ.",
   khong_thay: "Không có khách nào khớp mà kênh này được thấy. Hỏi lại người dùng mã hoặc tên gọi tắt, không tự đoán.",
+  nhieu_khach: "CHƯA gửi: mã hoặc tên này khớp hơn một khách. Hỏi lại chủ là khách nào, rồi gửi bằng đúng mã khách như tim_khach_va_hang đã nêu (giữ cả dấu gạch nếu có). Không tự chọn.",
   thieu_ma: "Thiếu mã lần gửi.", ma_trung: "Mã lần gửi này đã dùng cho nháp khác. Nháp mới thì đặt mã mới.", thieu_noi_dung: "Nháp trống: cần ngày gọi, kịch bản hoặc ghi chú.",
   ngay_sai: "Ngày gọi phải từ hôm nay tới 90 ngày nữa.", qua_dai: "Nháp quá dài.", dang_co_nhap: "Khách này đang có một nháp chờ chủ duyệt. Chưa nhận nháp mới.", qua_so_nhap: "Đã quá số nháp trong ngày.",
   // đơn nháp

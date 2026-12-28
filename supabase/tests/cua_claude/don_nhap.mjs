@@ -117,6 +117,18 @@ ok("nháp có trong sao lưu và nhật ký thay đổi", /"order_drafts"/.test(
   ok("đã xem không phải đã duyệt: nháp vẫn chờ", app().don_nhap.some(y => y.so === b.nhap.so)); ok("không sửa được kênh, không xóa dấu đã xem, kể cả quyền cao", ["channel = 'ptkd'", "seen_at = null"].every(q => !chay(`update public.order_drafts set ${q} where draft_no = ${b.nhap.so}`).ok));
   const c = nhapMoi(); js("chu", `public.hh86_don_nhap_bo('${c}')`); const e = nhapMoi(), o = uid(); lam("chu", dau(o, e), dongD(e && o), xn(o)); ok("Duyệt hoặc Bỏ rồi thì không còn báo mới; dòng đã duyệt mở đúng đơn", app().chua_xem === 0 && app().don_nhap_xong.find(y => y.id === e).don_id === o); }
 
+// ---------- 5c. Codex soát 4e4cc88 (28/12/2026) ----------
+const RIENG = "set session_replication_role = replica;", khachCuaNhap = so => sql(`select customer_id from public.order_drafts where draft_no = ${so}`);
+sql(`${RIENG} insert into public.customers (id, code, name, group_code) values ('${K(301)}', 'KH0301', 'Quán Kín Sáu', 't_rest'), ('${K(302)}', 'KH-0301', 'Quán Kín Bảy', 't_rest'), ('${K(303)}', 'KH-0303', 'Quán Kín Tám', 't_rest'), ('${K(304)}', 'KH-0304', 'Quán Kín Chín', 't_rest');
+  update public.customers set nickname = 'Bếp chung' where id = '${K(303)}'; update public.customers set nickname = 'Bếp Chùng' where id = '${K(304)}'`);
+sql(`insert into public.customers (id, code, name, group_code) values ('${K(305)}', 'KH-0305', 'Quán Kín Mười', 't_rest')`);
+// C01: mã đúng nguyên văn thì đúng khách đó; không thì phải ra đúng một khách
+{ cuKy("8 days"); lui(); for (const [m, k] of [["KH0301", 301], ["KH-0301", 302], [" kh0301 ", 301], ["kh-0301", 302]]) { const r = gui({ khach: m, van: true }); ok(`C01 ${m}: đúng khách mang mã đó`, r.ket_qua === "cho_chu_duyet" && khachCuaNhap(r.nhap.so) === K(k), r); }
+  const n = dem(); for (const [t, m] of [["mã viết kiểu khác, hai khách cùng khớp", "K-H0301"], ["hai khách trùng tên gọi tắt", "bếp chung"]]) { const r = gui({ khach: m, van: true }); ok(`C01 ${t}: báo lỗi riêng, không ghi, không kèm khách nào`, r.loi === "nhieu_khach" && r.nhap === null && dem() === n, r); }
+  ok("C01 lần bị từ chối có trong nhật ký gọi", app().goi[0].ket_qua === "nhieu_khach"); ok("C01 một khách khớp thì vẫn nhận mã thiếu gạch, tên gọi tắt", khachCuaNhap(gui({ khach: "kh0202", van: true }).nhap.so) === K(202) && khachCuaNhap(gui({ khach: "quan goc", van: true }).nhap.so) === K(201)); }
+// Một nháp thành đơn: nợ vào đúng khách của mã đã gửi
+{ const n = nhapMoi({ khach: "KH0301" }), a = uid(), kh = app().don_nhap.find(x => x.id === n).khach; lam("chu", dau(a, n, kh), dongD(a), xn(a, "delivered")); const no = k => Number(sql(`select coalesce(sum(total_outstanding), 0) from public.receivable_balances where customer_id = '${K(k)}'`)); ok("C01 đơn từ nháp KH0301: nợ vào KH0301, KH-0301 không đồng nào", no(301) >= 300000 && no(302) === 0, [no(301), no(302)]); }
+
 // ---------- 6. Worker ----------
 cuKy("8 days"); lui();
 const { default: worker } = await import(new URL("cua-claude/worker.js", ROOT).href), { VI } = await import(new URL("cua-claude/vi.js", ROOT).href); let hong = null, nk = [], aiGoi = "kh";
@@ -142,6 +154,7 @@ const N = { ma_lan_gui: "n-1", cau_chu_noi: "Quán góc, 3 ký rưỡi chả m�
   ok("cửa check-hh86-app: đúng ba công cụ nháp, không đọc số", ten((await goi2(KKT, E2, "tools/list")).j) === "tim_khach_va_hang,gui_don_nhap,xem_don_nhap"); ok("khóa kênh này không mở được kênh kia", (await goi2(KKH, E2, "tools/list")).s === 401 && (await goi2(KKT, E2, "tools/list", {}, "/ke-hoach/mcp")).s === 401);
   ok("chưa cài, chưa mở phần nháp, chung khóa hay chung tài khoản: từ chối", (await goi2(KKT, ENV, "tools/list")).s === 503 && (await goi2(KKT, { ...E2, DON_NHAP: "" }, "tools/list")).s === 503 && (await goi2(KKH, { ...E2, KHOA_KIEM_APP: KKH }, "tools/list")).s === 503 && (await goi2(KKT, { ...E2, EMAIL_KIEM_APP: "KE-HOACH@vidu.test" }, "tools/list")).s === 503);
   const r = await goi2(KKT, E2, "tools/call", { name: "gui_don_nhap", arguments: { ...N, van_gui: true } }); ok("gửi qua cửa check-hh86-app, cùng mã lần gửi với PTKD: vẫn là nháp riêng, ghi đúng kênh", !r.j.result.isError && sql("select channel from public.order_drafts order by draft_no desc limit 1") === "check_app", r.j); aiGoi = "kh"; }
+{ const n = dem(), r = await cc("gui_don_nhap", { ...N, ma_lan_gui: "n-8", khach: "bếp chung", van_gui: true }); ok("C01 qua cửa: câu dễ hiểu, bảo hỏi lại chủ, không tự chọn, không ghi", r.loi && /hơn một khách/.test(r.text) && /[Hh]ỏi (lại )?chủ/.test(r.text) && dem() === n, r.text); }
 batN(false); { const z = await cc("gui_don_nhap", { ...N, ma_lan_gui: "n-9" }); ok("tắt công tắc nháp: không nhận nháp, đọc số vẫn chạy", z.loi && /tắt phần đơn nháp/.test(z.text) && !(await cc("doc_so_ke_hoach")).loi); } 
 const MA_LOI = [...new Set([...sql("select string_agg(pg_get_functiondef(oid), ' ') from pg_proc where proname in ('hh86_ke_hoach_tim', 'hh86_ke_hoach_gui_don', 'ke_hoach_cua')").matchAll(/(?:then|:=|'loi',|return) '([a-z][a-z0-9_]+)'/g)].map(m => m[1]))].filter(x => !["da_co_nhap", "ok", "cho_chu_duyet"].includes(x));
 ok("mọi mã từ chối có câu riêng", MA_LOI.length >= 15 && MA_LOI.every(x => !/máy chủ không nhận/.test(VI.donNhap({ loi: x }).chu)), MA_LOI.filter(x => /máy chủ không nhận/.test(VI.donNhap({ loi: x }).chu)));
