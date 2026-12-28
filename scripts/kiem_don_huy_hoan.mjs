@@ -18,7 +18,7 @@ const toModel = r => ({ id: r.id, payerCase: r.payer_case, amount: r.amount, dat
 //  #1 hủy trước giao 05/11 (Khách đổi ý), cước chiều đi 30.000, chi phí phát sinh 12.000.
 //  #2 giao không thành, hủy 23:30 ngày 30/11 giờ VN (vẫn tháng 11), cước 25.000 HH86 trả và chịu; hàng về hỏng 2 kg HH86 chịu (giá vốn 80.000).
 //  #3 đã giao 10/11, trả 3 kg ngày 12/11 (Hàng lỗi); cước hoàn 40.000 HH86 trả hộ khách chịu; hàng về 1 kg bán lại, 2 kg hỏng khách chịu.
-//  #4 hủy đơn đã giao qua "Hủy việc giao" ngày 15/11 (tiền cũ 900.000). #5 đưa về chưa giao ngày 16/11 (tiền cũ 500.000).
+//  #4 giảm giá 100.000 ngày 11/11, hủy đơn đã giao qua "Hủy việc giao" ngày 15/11 (tiền cũ 900.000). #5 đưa về chưa giao ngày 16/11 (tiền cũ 500.000).
 //  #6 hủy ngày 02/12 (tháng sau): không vào tháng 11. Một dòng cước đã bỏ: không tính.
 const S = [sh("s2", "o2", "shop_absorbed", 25000, "2026-11-30"), sh("s3", "o3", "shop_billed", 40000, "2026-11-12"),
   sh("s9", "o3", "shop_absorbed", 99000, "2026-11-12", { voided_at: "2026-11-13T00:00:00Z" }), sh("s6", "o6", "customer_paid", null, "2026-12-02")];
@@ -32,7 +32,7 @@ const D = { shippings: S, customers: [{ id: "c1", orders: [
     adjustments: [{ id: "a3", lineId: "l3", kind: "return", sku: "SP01", price: 100000, qty: -3, goods: -300000, surcharge: 0, status: "approved", at: "2026-11-12T02:00:00Z", reasonCode: "defective", reason: "" }],
     returned: [{ id: "g3", sku: "SP01", unit: "kg", qty: 1, condition: "resell", payer: null, cost: 80000, date: "2026-11-12", voidedAt: null },
       { id: "g4", sku: "SP01", unit: "kg", qty: 2, condition: "discard", payer: "customer", cost: 80000, date: "2026-11-12", voidedAt: null }] }),
-  base("o4", 4, "cancelled", { cancelledAt: "2026-11-15T04:00:00Z", reversals: [{ id: "r4", kind: "cancel_order", status: "approved", reasonCode: "wrong_order", reason: "", oldAmount: 900000, at: "2026-11-15T03:00:00Z", decidedAt: "2026-11-15T04:00:00Z" }] }),
+  base("o4", 4, "cancelled", { adjustments: [{ id: "a4", lineId: "l4", kind: "price_change", sku: "SP01", price: 100000, qty: 0, goods: -100000, surcharge: 0, status: "approved", at: "2026-11-11T02:00:00Z" }], cancelledAt: "2026-11-15T04:00:00Z", reversals: [{ id: "r4", kind: "cancel_order", status: "approved", reasonCode: "wrong_order", reason: "", oldAmount: 900000, at: "2026-11-15T03:00:00Z", decidedAt: "2026-11-15T04:00:00Z" }] }),
   base("o5", 5, "confirmed", { reversals: [{ id: "r5", kind: "undo_delivery", status: "approved", reasonCode: "wrong_customer", reason: "", oldAmount: 500000, at: "2026-11-16T03:00:00Z", decidedAt: "2026-11-16T03:10:00Z" }] }),
   base("o6", 6, "cancelled", { cancelledAt: "2026-12-02T03:00:00Z", cancelKind: "before_delivery", cancelReasonCode: "changed_mind", shippings: shipsOf("o6"), deliveredAt: null }),
 ] }] };
@@ -72,6 +72,25 @@ ok("Kỳ một ngày (12/11): lần trả hàng, cước, 2 dòng hàng về", d
   ok("Có phụ thu, hủy đơn đã giao sau khi trả 2 kg: 800.000", so("cancel_delivered", 12) === 800000, so("cancel_delivered", 12));
   ok("Có phụ thu, trả hàng: 100.000 và 200.000 như cũ", so("return", 13) === 100000 && so("return", 12) === 200000);
   ok("Có phụ thu: tổng tiền hàng giảm 2.100.000", rp.totals.goods === 2100000, rp.totals.goods); }
+
+// C06 (28/12/2026, Codex soát 59be613): bán hàng gửi yêu cầu hủy, chủ sửa đơn RỒI MỚI duyệt. old_amount chụp lúc gửi nên không theo lần sửa đó.
+// Số tính tay: đơn 3 kg x 100.000, thu thêm 4,5% (13.500), old_amount 313.500 lúc gửi 14/11; sửa 15/11 08:00, duyệt hủy 15/11 10:00.
+{ const thu = (ten, dc, dung, them = {}) => {
+    const raw = { orders: [{ id: "q", order_no: 21, customer_id: "c1", status: "cancelled", goods_total: them.tien || 300000, discount_total: them.ck || 0, surcharge_total: them.phu ?? 13500, grand_total: 313500, surcharge_bp: 450, cancelled_at: "2026-11-15T03:00:00.5+00:00" }],
+      lines: [{ id: "kq", order_id: "q", sku: "SP01", unit: "kg", qty_ordered: 3, unit_price: 100000, line_amount: 300000, created_at: "2026-11-09T01:00:00Z" }],
+      adjustments: dc.map(([kind, kg, tien, phu, duyet, st], i) => ({ id: "d" + i, order_line_id: "kq", kind, sku: "SP01", unit_price: 100000, qty_change: kg, goods_change: tien, surcharge_change: phu, status: st || "approved", created_at: duyet, approved_at: st ? null : duyet })),
+      reversals: [{ id: "r", order_id: "q", kind: "cancel_order", status: "approved", old_amount: them.cu || 313500, created_at: "2026-11-14T03:00:00Z", decided_at: "2026-11-15T03:00:00.5+00:00" }], voidedRecs: [{ id: "n", voided_reversal_id: "r", surcharge_amount: 13500 }] };
+    const g = L.cancelReturnReport({ customers: [{ id: "c1", orders: L.buildHistory(raw, {}).orders.c1 }] }, "2026-11-01", "2026-11-30").events.find(e => e.type === "cancel_delivered").goods;
+    ok(`C06 ${ten}: tiền hàng giảm ${dung}`, g === dung, g); }, T = "2026-11-15T01:00:00+00:00";
+  thu("không sửa gì", [], 300000);
+  thu("chờ duyệt thì trả 1 kg", [["return", -1, -100000, -4500, T]], 200000);
+  thu("chờ duyệt thì ghi giao thiếu 1 kg", [["short", -1, -100000, -4500, T]], 200000);
+  thu("chờ duyệt thì tăng giá 100.000", [["price_change", 0, 100000, 4500, T]], 400000);
+  thu("sửa cả trước lúc gửi và lúc chờ", [["return", -1, -100000, -4500, "2026-11-12T01:00:00Z"], ["return", -1, -100000, -4500, T]], 100000, { cu: 209000 });
+  thu("có chiết khấu 30.000, trả 1 kg lúc chờ (còn 2 kg x 90.000)", [["return", -1, -90000, -4050, T]], 180000, { tien: 270000, ck: 30000, phu: 12150, cu: 282150 });
+  thu("điều chỉnh bị từ chối thì không tính", [["return", -1, -100000, -4500, T, "rejected"]], 300000);
+  thu("dòng ghi sau lúc hủy thì không tính vào lần hủy", [["return", -1, -100000, -4500, T], ["customer_bears", 1, 100000, 4500, "2026-11-20T01:00:00Z"]], 200000);
+  thu("đơn cũ không có số tiền cũ", [["return", -1, -100000, -4500, T]], 200000, { cu: null }); }
 
 console.log(`Bộ thử Đơn hủy và hoàn: ${pass}/${pass + fail} đạt`);
 process.exit(fail ? 1 : 0);

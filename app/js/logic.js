@@ -1230,11 +1230,13 @@
   //  - events: lần hủy đơn (theo ngày hủy), lần trả hàng đã duyệt (theo ngày ghi), lần "Đưa về chưa giao" đã duyệt (theo ngày duyệt).
   //  - shippings: cước gửi/hoàn chưa bỏ (theo ngày ghi cước).  - returned: hàng hoàn về chưa bỏ (theo ngày ghi hàng về).
   // Tổng: cước HH86 trả = "cước gửi/hoàn" của lãi tháng; chi phí đơn hủy = "cước mất và chi phí của đơn hủy"; hàng hỏng HH86 chịu = "Hàng hoàn hỏng".
-  // Tiền hàng giảm chỉ tính tiền hàng (28/12/2026): số tiền cũ của lần Hủy đơn đã giao, Đưa về chưa giao có gồm phụ thu thì bớt phần đó ra,
-  // như dòng trả hàng. Đơn đã hủy thì khóa, phụ thu còn trên đơn và các điều chỉnh; đơn đưa về còn sửa được nên lấy ở khoản nợ đã bỏ
-  // (máy chủ không cho đưa về khi đơn có điều chỉnh đã duyệt).
+  // Tiền hàng giảm chỉ tính tiền hàng, không gồm phụ thu, như dòng trả hàng (28/12/2026).
+  //  - Hủy đơn đã giao: tiền hàng của đơn cộng các điều chỉnh đã duyệt tới lúc hủy (C06). KHÔNG dùng số tiền cũ: số đó máy chủ chụp lúc GỬI yêu cầu,
+  //    chủ còn sửa đơn được tới lúc duyệt. Đơn đã hủy thì khóa, nên tính lại lúc nào cũng ra đúng số, kể cả đơn hủy từ trước.
+  //  - Đưa về chưa giao: đơn còn sửa được nên lấy số tiền cũ, bớt phụ thu ở khoản nợ đã bỏ (máy chủ không cho đưa về khi đơn có điều chỉnh đã duyệt).
   function cancelReturnReport(D, from, to) {
-    const cancelSur = o => (o.surcharge || 0) + (o.adjustments || []).filter(a => a.status === "approved").reduce((x, a) => x + (a.surcharge || 0), 0);
+    const beforeCancel = (o, at) => o.goods + (o.adjustments || []).filter(a => a.status === "approved" && (!at || tsKey(a.approvedAt || a.at) <= tsKey(at)))
+      .reduce((x, a) => x + a.goods, 0);
     const inR = d => !!d && d >= from && d <= to, events = [], shippings = [], returned = [];
     D.customers.forEach(c => c.orders.forEach(o => {
       const rv = (o.reversals || []).filter(r => r.kind === "cancel_order" && r.status === "approved").pop();
@@ -1244,7 +1246,7 @@
           const exp = (o.expenses || []).reduce((x, e) => x + e.amount, 0);
           events.push({ type: rv ? "cancel_delivered" : (o.cancelKind || "cancelled"), date: d, at: o.cancelledAt, customerId: c.id, order: o,
             reasonCode: (rv ? rv.reasonCode : o.cancelReasonCode) || "", reason: (rv ? rv.reason : o.cancelReason) || "",
-            goods: rv && rv.oldAmount !== null && rv.oldAmount !== undefined ? rv.oldAmount - cancelSur(o) : o.goods,
+            goods: rv ? beforeCancel(o, rv.decidedAt || o.cancelledAt) : o.goods,
             lostShip: o.shippingCost || 0, otherExp: exp, cost: (o.shippingCost || 0) + exp });
         }
       }

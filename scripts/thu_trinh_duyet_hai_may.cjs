@@ -303,6 +303,21 @@ const ton = sku => so(`select coalesce(sum(qty), 0) from public.stock_moves wher
       await vaoKho(p); await p.click(`[data-kh-sel="${a}"]`); await p.yen(); const lot = await p.locator('[data-kh-lotact="gia"]').first().getAttribute("data-lot"); await p.bam('[data-kh-lotact="gia"]'); await p.fill("#kh-cost", "52000"); await p.fill("#kh-note", "Giả"); await p.luu("[data-kh-save]"); ok("Sửa giá lô", (await may2(`select public.hh86_kho_mo('${a}', 50)`)).lo.find(l => l.id === lot).cost === 52000, await p.chu("#kho-body"));
       await p.click("[data-kh-back]"); await p.click('[data-kh-open="dem"]'); await nhac(p); await p.fill(`[data-kh-dem="${a}"]`, "12"); await p.luu("[data-kh-save]"); ok("Kiểm đếm", await ton(a) === 12, [await ton(a), await p.chu("#kho-body")]);
     },
+    // C06 (28/12/2026, Codex soát 59be613): bán hàng gửi yêu cầu hủy, chủ sửa đơn rồi mới duyệt. "Tiền hàng giảm" ở báo cáo Đơn hủy và hoàn theo tiền hàng ngay trước khi hủy.
+    // Số tính tay: 3 kg x 100.000, thu thêm 4,5%.
+    HUY: async p => {
+      const a = await themSp();
+      for (const [ten, cot, dung] of [["không sửa gì", null, 300000], ["trả 1 kg", { kind: "return", qty_change: -1, reason_code: "other" }, 200000], ["giao thiếu 1 kg", { kind: "short", qty_change: -1 }, 200000], ["tăng giá 100.000", { kind: "price_change", goods_change: 100000 }, 400000]]) {
+        const d = await themDon([[a, 3, 100000]]); await q(`update public.orders set surcharge_bp = 450 where id = '${d.id}'`); await giao(d.id);
+        await ghi(`insert into public.delivery_reversals (order_id, kind, cancel_kind, reason, status) values ('${d.id}', 'cancel_order', 'failed_delivery', 'Giả', 'pending')`);
+        if (cot) { const y = Object.assign({ order_line_id: d.l[0], reason: "Giả", status: "approved" }, cot); await ghi(`insert into public.order_adjustments (${Object.keys(y).join(", ")}) values (${Object.values(y).map(js).join(", ")})`); }
+        await ghi(`update public.delivery_reversals set status = 'approved' where order_id = '${d.id}'`); const cu = await so(`select old_amount from public.delivery_reversals where order_id = '${d.id}'`);
+        await p.moLai(); await p.click('.tab[data-screen="report"]'); await p.waitForSelector("#rep-cr"); const chu = await p.locator(`#rep-cr [data-cr-event="cancel_delivered"]:has-text("${d.ten}") .money`).innerText();
+        ok(`Hủy khi đang chờ duyệt, ${ten}: tiền hàng giảm ${dung}`, Number(chu.replace(/\D/g, "")) === dung && cu === 313500, [chu, cu]); ok(`${ten}: công nợ của đơn đã hủy vẫn là 0`, await no(d) === 0, await no(d));
+      }
+      const e = await themDon([[a, 3, 100000]]); await q(`update public.orders set surcharge_bp = 450 where id = '${e.id}'`); await giao(e.id); await huyGiao(e.id, "undo_delivery"); await p.moLai(); await p.click('.tab[data-screen="report"]'); await p.waitForSelector("#rep-cr");
+      const c = await p.locator(`#rep-cr [data-cr-event="undo_delivery"]:has-text("${e.ten}") .money`).innerText(); ok("Đưa về chưa giao: vẫn 300.000 như trước", Number(c.replace(/\D/g, "")) === 300000, c); await p.sach("Báo cáo hủy hoàn");
+    },
   };
   Object.assign(CA, require("./hai_may_dieu_chinh.cjs")({ ok, q, so, ghi, may2, cua, themSp, themNcc, themDon, ton, giu, mot, today, ad, U, LOI, CONG_HONG, uid, mo }));
   for (const w of KHO) for (const [ten, chay] of Object.entries(CA)) {
