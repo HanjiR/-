@@ -3170,3 +3170,6 @@ Chỉ sửa app. Không migration, không bảng, không đổi công thức ti�
 
 - Bộ này gõ bằng phím thật và bấm chuột thật trên app thật, PostgreSQL thật, ở Chrome 390, Chrome 1440 và WebKit thật. Tám ô (số lượng, đơn giá, giá vốn, thu thêm, chiết khấu, cước, chi phí, Trả ngay) nhân bốn cách rời ô (chạm ô khác, bấm thẳng Lưu, Enter, không rời).
 - Mỗi ca so số tính tay với màn đang hiện, nội dung gửi, PostgreSQL và công nợ. Cuối bài chạy `hh86_tu_kiem` trên các đơn vừa tạo.
+- **Kết quả bộ cố định:** mã mới 1.354/1.354. Mã cũ trượt đúng chỗ: trước C05 đạt 1.266/1.353, trước N01 đạt 1.305/1.353, trước `0f1f6ba` (lỗi giá iPhone) đạt 1.169/1.350.
+- **Kết quả các bộ khác (mã app cuối):** cả 56 bộ trình duyệt đạt hết, trong đó Hai máy 692, đơn đang nhập 1.134, Trả ngay và ô tiền iPhone 332, phản hồi muộn 134, phản hồi về muộn 873, ghi một lần 149, đơn nháp 76, dán phiếu 250, kế toán giá vốn 68, Kho 259, nhà cung cấp 513, WebKit ô giá 7. 20 bộ tính toán đạt, gồm hủy hoàn 27 (mã cũ 20/27) và điều chỉnh giá vốn 8. `hh86_tu_kiem` 804.
+- **Chưa chạy ở mã này:** các bộ máy chủ khác và 1.000 chuỗi (không đổi máy chủ), PostgreSQL 17, PostgREST, Supabase thật, iPhone thật.
