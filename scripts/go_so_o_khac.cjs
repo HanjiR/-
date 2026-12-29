@@ -47,7 +47,7 @@ module.exports = async ({ t, chay, ok, bang, q, U, cho, nghi, chu, hien, thay, d
     "Trả hàng": { o: "#oadj-qty", mo: async k => { await vao(k, "data-oadj"); await t.bam('[data-okind="return"]'); await t.chon("#of-code", "other"); await t.go("#of-note", "Gia"); }, dung: v => SAU(6 - v, null, 94), trong: /số lượng/i },
     "Sửa ghi sai": { o: "#oadj-fixqty", mo: async k => { await vao(k, "data-oadj"); await t.bam('[data-okind="entry_fix"]'); await cho(() => thay("#oadj-fixqty"), "ô số lượng đúng"); await yen("#oform-body"); await lyDo(); }, dung: v => SAU(v, null, 100 - v), trong: /số lượng/i },
     // Từng xưởng: ô của xưởng Bảy từ 2 thành v. Đơn 12 kg thành 10 + v. Nợ Bảy (4 + v) x 80.000, nợ Tám 6 x 80.000 giữ nguyên. Thêm một dòng điều chỉnh vào 4 dòng đã có.
-    "Từng xưởng": { o: "#oadj-fixpart-0", lap: { xuong: true }, mo: async k => { await vao(k, "data-oadj"); await t.bam('[data-okind="entry_fix"]');
+    "Từng xưởng": { o: "#oadj-fixpart-0", lap: { xuong: true }, mo: async k => { await vao(k, "data-oadj"); await t.bam('[data-okind="entry_fix"]'); await yen("#oform-body");
         await t.chon("#oadj-fixline", await t.js(`return [...document.querySelectorAll("#oadj-fixline option")].find(x=>/Hàng gộp/.test(x.textContent)).value`)); await cho(() => thay("#oadj-fixpart-0"), "ô từng xưởng", 60); await yen("#oform-body");
         ok("hai ô, ô đầu là xưởng Bảy, đang ghi 2 kg", /Xưởng Bảy.*2 kg/.test(await t.js('return document.getElementById("oadj-fixpart-0").closest("label").innerText')) && await hien("#oadj-fixpart-0") === "2" && await thay("#oadj-fixpart-1")); await lyDo(); },
       dung: v => SAU(10 + v, null, 100, { xuong: [(4 + v) * 80000, 480000], dc: 5 }), trong: /số lượng/i },

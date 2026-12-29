@@ -5622,10 +5622,11 @@
     qtyMark(x);
   }
   // Nút −, + và nút sản phẩm cộng vào số ĐANG HIỆN. Ô đang có chữ chưa rõ thì không biết cộng vào số nào: giữ nguyên chữ, báo, đưa tới ô đó (N03, 29/12/2026).
+  // Chữ không có chữ số nào ("abc") thì không thể là một số lượng khác: nút đưa ô về số như trước.
   function setQty(l, q) {
     const el = $("order-lines").querySelector(`[data-qty="${state.order.lines.indexOf(l)}"]`);
-    if (el && qtyMark(el)) return void el.focus();
-    l.qty = q; renderOrder();
+    if (el && qtyMark(el) && /\d/.test(qtySee(el))) return void el.focus();
+    l.qty = q; moneyHold(l, "qty", ""); renderOrder();
   }
   function readQty(el) {
     const l = state.order && state.order.lines[+el.dataset.qty]; if (!l) return;
