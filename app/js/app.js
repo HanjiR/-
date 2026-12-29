@@ -6137,26 +6137,38 @@
   let expAskTimer = 0;
   // C07 (29/12/2026, SAI TIỀN THU): lời báo "số đã đổi" hiện ngay trên nút Lưu và bấm Lưu lần nữa là đồng ý, nên cú thứ hai của một lần bấm đúp thành
   // đồng ý khi chưa ai kịp đọc. Mọi lời báo loại này (số lượng, giá, thu thêm, trả ngay, ngày giao) đi qua một chỗ: trong ASK_MS sau khi báo, lần bấm nào
-  // vào Lưu cũng bỏ qua và tính lại giờ chờ, kể cả lần nhấn BẮT ĐẦU trong lúc chờ rồi mới thả. Giữ phím Enter thì các lần tự lặp không tính.
+  // vào Lưu cũng bỏ qua và tính lại giờ chờ, kể cả lần nhấn BẮT ĐẦU trong lúc chờ rồi mới thả (xem presses). Giữ phím Enter thì các lần tự lặp không tính.
   // So bằng đồng hồ và gắn với đúng đơn đang mở (ask.o). Hẹn giờ chỉ để vẽ lại nút cho sáng lên, không mở khóa: disabled vẫn do renderTotals quyết định,
   // nên hẹn giờ của đơn cũ không mở được đơn mới hay đơn đang gửi, và hẹn giờ có chậm thì nút cũng không kẹt.
   const ASK_MS = 600;
-  let ask = null, askEarly = false, askTimer = 0;   // ask: { o: đơn, until }
+  let ask = null, askTimer = 0;   // ask: { o: đơn, until }
   const askWait = () => !!ask && ask.o === state.order && performance.now() < ask.until;
   function askLook() {
     clearTimeout(askTimer); const b = $("save-order"), w = askWait(); if (!b) return;
     if (w) { b.setAttribute("aria-disabled", "true"); askTimer = setTimeout(askLook, ask.until - performance.now() + 5); } else b.removeAttribute("aria-disabled");
   }
   function askAgain() { ask = { o: state.order, until: performance.now() + ASK_MS }; askLook(); }
-  function askPress(e) {
-    if (!e.target.closest || !e.target.closest("#save-order")) return;
-    if (e.repeat) { if (e.key === "Enter") e.preventDefault(); return; }
-    askEarly = askWait();
+  // C10 (29/12/2026, SAI TIỀN THU): trước đây chỉ nhớ MỘT cờ "nhấn sớm", nhấn thêm phím bất kỳ (Shift) là cờ bị xóa rồi thả ra thành đồng ý. Nay nhớ từng lần
+  // nhấn theo đúng con trỏ hoặc phím của nó: lúc bắt đầu và đơn đang mở lúc đó. Cú bấm chỉ được tính khi MỌI lần nhấn đang giữ (hoặc vừa thả, click tới sau
+  // lúc thả) đều bắt đầu sau khi hết giờ chờ và trên đúng đơn này. Phím khác phím cách và Enter không bấm được nút nên không ghi vào đây.
+  const PRESS_TAIL = 500;     // ms: màn cảm ứng gửi click sau lúc nhấc ngón tay
+  const presses = new Map();  // mã con trỏ hoặc phím -> { o, t: lúc nhấn, up: lúc thả }
+  const pressKey = e => e.type.startsWith("pointer") ? "con trỏ " + e.pointerId : e.key === "Enter" || e.key === " " ? "phím " + (e.code || e.key) : null;
+  function pressDown(e) {
+    const k = pressKey(e); if (!k) return;
+    // Phím đang giữ tự lặp: không phải lần nhấn mới. Chưa thấy lúc nhấn (vừa đổi cửa sổ) thì coi như nhấn từ trước.
+    if (e.repeat) { if (!presses.has(k)) presses.set(k, { o: state.order, t: -Infinity }); if (e.key === "Enter" && e.target.closest && e.target.closest("#save-order, #exp-ask")) e.preventDefault(); return; }
+    // Lần nhấn mới: bỏ các lần đã thả. Mỗi loại con trỏ chỉ có một ngón chính, còn sót (menu chuột phải nuốt lúc thả) thì cũng bỏ.
+    presses.forEach((x, n) => { if (x.up !== undefined || (e.isPrimary && x.kind === e.pointerType)) presses.delete(n); });
+    const now = performance.now(); presses.set(k, { o: state.order, t: e.timeStamp > 0 ? Math.min(now, e.timeStamp) : now, kind: e.pointerType });
   }
-  function savePress() {
-    const wait = askEarly || askWait(); askEarly = false;
-    if (wait) askAgain(); else saveOrder();
+  function pressUp(e) {
+    if (e.key === "Meta") return presses.forEach((x, n) => { if (!x.kind) presses.delete(n); });   // máy Mac không báo thả các phím khác khi đang giữ Command
+    const k = pressKey(e), x = k && presses.get(k); if (!x) return;
+    if (e.type === "pointercancel") presses.delete(k); else x.up = performance.now();
   }
+  const pressEarly = () => [...presses.values()].some(x => !(x.up < performance.now() - PRESS_TAIL) && (x.o !== state.order || (!!ask && ask.o === state.order && x.t < ask.until)));
+  function savePress() { if (askWait() || pressEarly()) askAgain(); else saveOrder(); }
   // Số đang hiện đã đổi so với số người dùng thấy: báo, chưa gửi gì. Dùng chung cho nút Lưu và nút đồng ý khoản chi phí.
   function movedStop(o) { const stop = linesMoved() || totalMoved(o) || paidMoved(o); if (stop) askAgain(); return stop; }
   // C09 (29/12/2026, SAI TIỀN THU): khoản chi phí được hỏi trên một số "Trả ngay" nhất định. Nhớ số tự điền lúc hỏi; đang hỏi mà nó đổi (số lượng, giá, chiết khấu,
@@ -6167,12 +6179,17 @@
     $("exp-ask-text").textContent = t("exp.ask", { item: expenseName(x.kind) + " " + money(x.amount) + (x.note ? " · " + x.note : "") });
     expAsked = { o: state.order, v: paidAuto(state.order) };
     $("save-error").hidden = true; $("save-order").hidden = true; $("exp-ask").hidden = false; $("exp-ask").focus();
-    // Khóa cả hai nút: màn rộng thì cú thứ hai của bấm đúp rơi vào "Quay lại" và lời hỏi mất ngay, chủ không kịp thấy (C07, 29/12/2026).
-    const nut = ["exp-ask-yes", "exp-ask-no"]; nut.forEach(k => { $(k).disabled = true; });
+    expAskLock();
+  }
+  // Khóa cả hai nút: màn rộng thì cú thứ hai của bấm đúp rơi vào "Quay lại" và lời hỏi mất ngay, chủ không kịp thấy (C07, 29/12/2026). Cùng giờ chờ với nút Lưu
+  // (askAgain) nên lần nhấn bắt đầu lúc còn khóa rồi thả sau khi mở cũng không tính (C10).
+  function expAskLock() {
+    askAgain(); const nut = ["exp-ask-yes", "exp-ask-no"]; nut.forEach(k => { $(k).disabled = true; });
     clearTimeout(expAskTimer); expAskTimer = setTimeout(() => { if (D) nut.forEach(k => { $(k).disabled = false; }); }, ASK_MS);
   }
   function expAskYes() {
     if ($("exp-ask").hidden || $("exp-ask-yes").disabled) return;
+    if (askWait() || pressEarly()) { expAskLock(); $("exp-ask").focus(); return; }
     expAskHide();
     const x = typedExpenseRead(), o = state.order;
     if (x === false) return;
@@ -8228,7 +8245,9 @@
       if (k === "click" && x.matches && x.matches("input:not([type=checkbox]):not([type=radio]), textarea")) return;
       seePaid();
     }));
-    ["pointerdown", "keydown"].forEach(k => document.addEventListener(k, askPress, true));
+    ["pointerdown", "keydown"].forEach(k => document.addEventListener(k, pressDown, true));
+    ["pointerup", "pointercancel", "keyup"].forEach(k => document.addEventListener(k, pressUp, true));
+    addEventListener("blur", e => { if (e.target === window) presses.forEach((x, n) => { if (!x.kind) presses.delete(n); }); });   // rời cửa sổ thì không còn thấy lúc thả phím
     $("save-order").addEventListener("click", savePress);
     $("save-error").addEventListener("click", async e => {
       const b = e.target.closest("[data-view-draft]"); if (!b) return;

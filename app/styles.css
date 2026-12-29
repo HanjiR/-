@@ -246,6 +246,7 @@ input[aria-invalid="true"] { border-color: var(--red) !important; box-shadow: 0 
 .exp-ask { grid-column: 1 / -1; display: grid; gap: 8px; margin: 0 0 6px; }
 .exp-ask p { margin: 0; }
 .exp-ask .secondary:disabled { opacity: .5; }
+.exp-ask button:disabled { pointer-events: none; } /* nhấn lúc còn khóa rồi thả sau khi mở thì không thành cú bấm vào nút (C10) */
 .save-bar #save-total[hidden] + .big { grid-column: 1 / -1; }
 .save-total { display: grid; line-height: 1.25; }
 .save-total b { font-size: 18px; }
