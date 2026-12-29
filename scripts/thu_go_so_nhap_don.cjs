@@ -123,6 +123,18 @@ async function laiWebkit() {
       if (hoi) { const l = await chu("#exp-ask"); ok("bấm Lưu: hỏi khoản chi phí đang gõ, 0 lệnh ghi", !ghi.length && l.includes(hoi), [ghi.map(g => g.ten), l]); await nghi(700); await t.bam("#exp-ask-yes"); }
       await cho(() => thay("#saved"), "lưu xong").catch(async () => ok("lưu xong", false, [await chu("#save-error"), ghi.map(g => g.ten + g.status)]));
     }
+    // N04 (29/12/2026): đọc ĐÚNG ô công nợ trên thẻ khách, cả ô phải là một số tiền "1.234.567 đ" hoặc đúng chữ "Không nợ"; so bằng tuyệt đối. Trước đây bài gom mọi chữ số
+    // trên cả thẻ rồi tìm chuỗi con: nợ 2.090.000 vẫn "chứa" 209000, số điện thoại hay tên khách có số cũng qua được. no: null là không đọc được, không bao giờ bằng số nào.
+    const docNo = async id => { const o = await t.js(`const li=document.querySelector('#customer-list [data-id="'+arguments[0]+'"]');if(!li)return null;const x=li.querySelector(".cells")?[li.querySelector(".cells > .n")]:[li.querySelector(".card-top > .card-name + *")];
+        return x[0]&&x[0].getClientRects().length?x[0].innerText:null`, id), c = String(o ?? "").replace(/\s+/g, " ").trim(); return { o, no: c === "Không nợ" ? 0 : /^\d{1,3}(\.\d{3})* đ$/.test(c) ? Number(c.replace(/\D/g, "")) : null }; };
+    // Ca kiểm âm: cố ý làm sai ô công nợ trên màn (gấp 10, thừa số, bằng 0, mất ô, số đúng nằm ở tên khách) thì chính cách đọc trên phải bắt được. Xong thì trả lại như cũ.
+    const daKiemAm = new Set(), kiemAm = async (k, no) => {
+      const dat = (chu, ten) => t.js(`const li=document.querySelector('#customer-list [data-id="'+arguments[0]+'"]'),o=li.querySelector(".cells > .n")||li.querySelector(".card-top > .card-name + *"),n=li.querySelector(".card-name, .nm b");
+        if(!window.goc)window.goc=[o.innerHTML,n.textContent];if(arguments[1]===null){o.innerHTML=goc[0];n.textContent=goc[1];}else{o.textContent=arguments[1];n.textContent=arguments[2]||goc[1];}`, k.kh, chu, ten);
+      const dung = no ? chuTien(no) + " đ" : "Không nợ", sai = no ? [chuTien(no * 10) + " đ", "1" + chuTien(no) + " đ", chuTien(no) + "5 đ", chuTien(no + 1) + " đ", "Không nợ", "", "Trả trước " + dung, "−" + dung] : ["1 đ", "500 đ", "209.000 đ", "", "Trả trước 209.000 đ"];
+      for (const x of sai) { await dat(x, `Khách ${dung} ${no}`); const y = await docNo(k.kh); ok(`kiểm âm: ô công nợ bị sửa thành "${x}", tên khách có số đúng, thì không được coi là ${no}`, y.no !== no, y); }
+      await dat(null); ok("kiểm âm: trả lại như cũ thì đọc đúng", (await docNo(k.kh)).no === no, await docNo(k.kh));
+    };
     // So nội dung gửi, PostgreSQL và công nợ với số tính tay.
     async function soat(k, d, sp = "G-1") {
       const lay = b => ghi.filter(g => g.ten === b && g.pt === "POST").flatMap(g => [].concat(g.than)), o = lay("orders")[0] || {}, l = lay("order_lines"), v = lay("order_line_costs"), e = lay("order_expenses"), p = lay("payments");
@@ -135,8 +147,8 @@ async function laiWebkit() {
           'tra', (select sum(amount) from public.payments where customer_id = '${k.kh}' and status = 'confirmed'),
           'no', (select coalesce(sum(total_outstanding), 0) from public.receivable_balances where customer_id = '${k.kh}')) from public.orders o where o.customer_id = '${k.kh}'`));
       bang("PostgreSQL và công nợ", db, { don: 1, tt: "delivered", hang: d.hang, phu: d.phu, tong: d.tong, ck: d.ck, cuoc: d.cuoc, bp: d.bp, dong: [[d.kg, d.gia, d.tien]], von: d.von, phi: d.phi, tra: d.tra, no: d.no });
-      await t.bam("#saved [data-tocustomers]"); const the = await cho(() => chu(`#customer-list [data-id="${k.kh}"]`), "thẻ khách");
-      ok(`app hiện công nợ của khách: ${d.no}`, d.no ? the.replace(/\D/g, " ").replace(/ +/g, "").includes(String(d.no)) : !/\d\d\.\d{3}\s*đ/.test(the), the); ok("không lỗi trang", !(await t.js("return window.loiTrang")).length, await t.js("return window.loiTrang"));
+      await t.bam("#saved [data-tocustomers]"); await cho(() => chu(`#customer-list [data-id="${k.kh}"]`), "thẻ khách"); const no = await docNo(k.kh);
+      ok(`ô công nợ trên thẻ khách đúng bằng ${d.no}`, no.no === d.no, no); if (!daKiemAm.has(m + !!d.no)) { daKiemAm.add(m + !!d.no); await kiemAm(k, d.no); } ok("không lỗi trang", !(await t.js("return window.loiTrang")).length, await t.js("return window.loiTrang"));
     }
     const chay = async (ten, viec) => { if (CHI.length && !CHI.some(c => ten.startsWith(c))) return; nay = `${m} ${ten}`; tre = 0; try { await viec(); } catch (e) { ok("chạy hết ca", false, String(e.message).split("\n").slice(0, 12).join(" / ")); } };
 
