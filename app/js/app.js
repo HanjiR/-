@@ -5563,15 +5563,45 @@
   }
   // Ô Số lượng (N01, 28/12/2026): đọc vào đơn, tính thành tiền và tổng NGAY khi gõ như ô giá. Không vẽ lại dòng, không viết lại chữ trong ô: rời ô mới làm tròn.
   // Tính theo miếng thì không có số lẻ: tiền đã theo số làm tròn từ lúc gõ.
+  // N02 (29/12/2026, SAI TIỀN 10 LẦN): ô type="number" ở Chrome tiếng Anh bỏ mất dấu phẩy, gõ 1,5 kg thành 15 kg. Nay ô là ô chữ, app tự đọc: phẩy hay chấm đều
+  // là phần lẻ. Không chắc thì không đoán: báo tại ô, chặn Lưu, đơn giữ số gần nhất đọc được. "1.500" (chấm rồi đúng ba số) có thể là 1,5 hay một nghìn
+  // rưỡi nên phải viết lại, như ô số lượng ở màn Kho; "1,500" và "0.501" thì rõ. Trả { v: chữ số chuẩn cho L.qty3 } hoặc { bad: lời báo }; ô trống là 0 như trước.
+  const qtyShow = q => String(q).replace(".", ",");
+  function qtyParse(text, now) {
+    const s = String(text).trim(), n = s.replace(",", ".");
+    if (s === "") return { v: "0" };
+    if (now !== undefined && s === String(now)) return { v: s };   // đúng số app đang có
+    if (/^[1-9]\d{0,2}\.\d{3}$/.test(s)) return { bad: t("order.qtyUnsure", { text: s, a: qtyShow(Number(s)), b: s.replace(".", "") }) };
+    if (/^\+?(\d{1,6}([.,]\d*)?|[.,]\d+)$/.test(s) || /^(\d+\.?\d*|\.\d+)e[+-]?\d+$/i.test(s) && Number.isFinite(L.qty3(n))) return { v: n };
+    return { bad: t("order.qtyUnreadable", { text: s.slice(0, 40) }) };
+  }
+  // Như ô tiền: chỉ đổi cách HIỆN. Chỗ khác đọc .value vẫn nhận "1.5" như khi ô còn là type="number" (chữ sai thì ""); chữ người dùng thấy đọc bằng qtySee.
+  const qtySee = el => nativeValue.get.call(el);
+  function qtyField(el) {
+    if (el.dataset.qtyText) return;
+    el.dataset.qtyText = "1"; Object.defineProperty(el, "value", { configurable: true, get: () => qtySee(el).trim() === "" ? "" : qtyOf(el).v || "", set: v => nativeValue.set.call(el, v) });
+  }
+  const qtyOf = el => qtyParse(qtySee(el), ((state.order || {}).lines || [])[+el.dataset.qty]?.qty);
+  function qtyMark(el) {
+    const box = el.closest(".stepper"), old = box.nextElementSibling, bad = qtyOf(el).bad;
+    if (old && old.hasAttribute("data-qty-err")) old.remove();
+    if (!bad) { el.removeAttribute("aria-invalid"); return false; }
+    const p = document.createElement("p"); p.className = "error small money-err"; p.setAttribute("role", "alert"); p.dataset.qtyErr = ""; p.textContent = bad;
+    el.setAttribute("aria-invalid", "true"); box.insertAdjacentElement("afterend", p); return true;
+  }
+  // Trước khi lưu: còn ô số lượng không đọc được thì báo tại ô, đưa tới ô đó, trả true để dừng.
+  function qtyStop() { const bad = [...$("order-lines").querySelectorAll("[data-qty]")].filter(qtyMark); if (bad.length) bad[0].focus(); return bad.length > 0; }
+  const setQty = (l, q) => { l.qty = q; moneyHold(l, "qty", ""); };   // số do bấm nút: bỏ chữ sai đang giữ
   function readQty(el) {
     const l = state.order && state.order.lines[+el.dataset.qty]; if (!l) return;
-    l.qty = qtyIn(l.sku, el.value);
+    const x = qtyOf(el); moneyHold(l, "qty", x.bad ? qtySee(el) : ""); qtyMark(el);
+    if (!x.bad) l.qty = qtyIn(l.sku, x.v);
     el.closest("#order-lines > li").querySelector(".line-amount b").textContent = money(L.lineAmount(l.qty, l.price)); renderTotals();
   }
   // Trước khi lưu: ô nào khác số trong đơn thì lấy số trong ô, hiện tổng mới, báo, chưa gửi gì. Ô chưa ai gõ (còn nguyên số app điền) thì không tính là khác.
   function linesMoved() {
     // Số lượng: ô còn chữ khác số trong đơn (iPhone chạm Lưu mà chưa rời ô: gõ 1,5 miếng, đơn tính 2) thì cũng báo.
-    const qty = [...$("order-lines").querySelectorAll("[data-qty]")].filter(x => x.value !== x.defaultValue && (readQty(x), Number(x.value) !== state.order.lines[+x.dataset.qty].qty));
+    const qty = [...$("order-lines").querySelectorAll("[data-qty]")].filter(x => qtySee(x) !== x.defaultValue && (readQty(x), Number(qtyOf(x).v) !== state.order.lines[+x.dataset.qty].qty));
     if (!qty.concat([...$("order-lines").querySelectorAll("[data-price], [data-cost]")].filter(x => x.value !== x.defaultValue && readLineMoney(x))).length) return false;
     renderOrder(); $("save-error").textContent = t("order.lineMoved", { now: money(L.totals(D, state.order).total) }); $("save-error").hidden = false; seePaid();
     return true;
@@ -5602,7 +5632,7 @@
       <div class="line-grid">
         <div><div class="small muted">${t("order.qty")} (${unitText(p.unit)})</div>
           <div class="stepper"><button type="button" data-step="${i}" data-d="-${step}">−</button>
-          <input type="number" inputmode="decimal" step="${step}" min="0" value="${l.qty}" data-qty="${i}">
+          <input type="text" inputmode="decimal" autocomplete="off" maxlength="40" value="${esc(heldText(l, "qty") || qtyShow(l.qty))}" data-qty="${i}">
           <button type="button" data-step="${i}" data-d="${step}">+</button></div></div>
         <div><div class="small muted">${t("order.unitPrice")}</div>
           <input class="price" type="number" inputmode="numeric" step="1000" min="0" value="${l.price}" data-price="${i}">
@@ -5637,6 +5667,7 @@
 
     setOrderLines(o.lines.length ? o.lines.map(lineHtml).join("") : `<li class="muted small">${t("order.noLines")}</li>`, keep === true);
     $("order-lines").querySelectorAll("[data-price], [data-cost]").forEach(x => { lineOf.set(x, o.lines[+(x.dataset.price ?? x.dataset.cost)]); moneyField(x); });
+    $("order-lines").querySelectorAll("[data-qty]").forEach(x => { qtyField(x); qtyMark(x); });
 
     $("delivered-now").checked = o.delivered;
     $("paid-now").checked = o.paidNow;
@@ -6114,7 +6145,7 @@
     const x = typedExpenseRead(), o = state.order;
     if (x === false) return;
     // Kiểm số đang hiện TRƯỚC khi đưa khoản đó vào đơn: vẽ lại đơn sẽ điền lại ô trả ngay, che mất chỗ cần báo (Codex 06f4f03..7b50231 lỗi 1).
-    const stop = moneyStop($("screen-order")) || movedStop(o);
+    const stop = moneyStop($("screen-order")) || qtyStop() || movedStop(o);
     if (x) addTypedExpense(x);
     if (!stop) saveOrder();
   }
@@ -6266,7 +6297,7 @@
   async function saveOrder() {
     const live = state.order, c = findCustomer(live.customerId);
     if (!c || !live.lines.some(l => l.qty > 0) || state.busy || live.locked) return;
-    if (moneyStop($("screen-order"))) return;   // ô tiền có chữ không ra số nguyên: báo tại ô, không ghi gì
+    if (moneyStop($("screen-order")) || qtyStop()) return;   // ô tiền, ô số lượng có chữ không đọc ra số: báo tại ô, không ghi gì
     // Vừa sang ngày mới: màn còn hiện ngày giao, hạn trả của hôm trước. Hiện số mới, chưa lưu, để người dùng xem lại rồi bấm Lưu.
     if (orderDay()) {
       renderTotals();
@@ -8095,7 +8126,7 @@
       markOrderStart();
       const o = state.order, c = findCustomer(o.customerId);
       const line = o.lines.find(l => l.sku === b.dataset.sku);
-      if (line) line.qty += 1;
+      if (line) setQty(line, line.qty + 1);
       else o.lines.push(Object.assign({ sku: b.dataset.sku, qty: 1 }, L.priceFor(D, c, b.dataset.sku),
         isOwner() ? Object.assign(L.costFor(D, c, b.dataset.sku), { costTouched: false }) : {}));
       renderOrder();
@@ -8103,7 +8134,7 @@
     $("order-lines").addEventListener("click", e => {
       const o = state.order;
       const st = e.target.closest("[data-step]");
-      if (st) { const l = o.lines[+st.dataset.step]; const s = stepOf(l.sku); l.qty = Math.max(0, Math.round((l.qty + Number(st.dataset.d)) / s) * s); renderOrder(); }
+      if (st) { const l = o.lines[+st.dataset.step]; const s = stepOf(l.sku); setQty(l, Math.max(0, Math.round((l.qty + Number(st.dataset.d)) / s) * s)); renderOrder(); }
       const ct = e.target.closest("[data-ctoggle]");
       if (ct) { const l = o.lines[+ct.dataset.ctoggle]; if (costOpen.has(l)) costOpen.delete(l); else costOpen.add(l); renderOrder();
         const b = document.querySelector(`#order-lines [data-ctoggle="${ct.dataset.ctoggle}"]`); if (b) b.focus({ preventScroll: true }); }
@@ -8117,7 +8148,9 @@
     $("order-lines").addEventListener("change", e => {
       const o = state.order;
       if (e.target.dataset.qty !== undefined) {
-        readQty(e.target); e.target.value = e.target.defaultValue = o.lines[+e.target.dataset.qty].qty;   // rời ô mới viết số đã làm tròn vào ô
+        // Rời ô mới viết số đã làm tròn vào ô. Chữ không đọc được thì để nguyên cho người dùng sửa; số đã đúng thì giữ cách viết của họ.
+        const x = e.target; readQty(x); const y = qtyOf(x), q = o.lines[+x.dataset.qty].qty;
+        if (!y.bad) { const c = qtySee(x).trim(), v = /^\d(.*\d)?$/.test(c) && Number(y.v) === q ? c : qtyShow(q); x.value = v; x.defaultValue = v; }
       }
       // Không vẽ lại dòng ở đây (28/12/2026): change báo đúng lúc người dùng chạm sang ô hoặc nút khác, vẽ lại thì chỗ vừa chạm mất, phải chạm lần hai.
       if (lineOf.has(e.target) && readLineMoney(e.target)) showLineMoney(e.target);

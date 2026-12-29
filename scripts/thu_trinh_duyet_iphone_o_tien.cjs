@@ -4,6 +4,7 @@
 // P1: món chưa có giá. P2: món có giá sẵn rồi sửa. P3: giá vốn. P4: gõ xong bấm Lưu ngay. P5: ô khác số trong đơn lúc rời ô, lúc Lưu.
 // P6: giữ luật cũ (trả về số cũ thì coi như chưa sửa, chữ sai, xóa dòng, số liệu nền đổi giữa lúc gõ). X1: chi phí phát sinh gõ 0.
 // P7: "Trả ngay" tự điền đổi theo lúc đang gõ thì phải dừng và báo (C05). P8: Số lượng tính ngay khi gõ (N01).
+// P9: Số lượng nhận cả phẩy và chấm; chữ không rõ thì báo tại ô, chặn Lưu, 0 lệnh ghi (N02).
 // Các ô tiền ở màn khác: HH86_IPHONE=1 node scripts/thu_trinh_duyet_o_tien.cjs.
 // Chạy: node scripts/thu_trinh_duyet_iphone_o_tien.cjs · một mục: HH86_MUC=P1 · trên bản khác: HH86_APP=<thư mục app>
 const { chromium } = require("playwright");
@@ -21,6 +22,7 @@ const xong = pg => pg.waitForSelector("#saved:not([hidden])", { timeout: 3000 })
 async function moDon(browser, w, h, tuy = {}, sp = ["SP01"]) {
   const gui = [], von = []; const pg = await mo(browser, PORT, w, h, { iphone: tuy.iphone, role: tuy.role, truoc: T => {
       T.customers.forEach(c => { c.surcharge_bp = null; }); Object.assign(T.settings[0] || T.settings, { default_surcharge_bp: 0 });
+      if (tuy.mieng) T.products.find(x => x.sku === tuy.mieng).base_unit = "piece";
       if (tuy.chuaGia) T.group_prices = T.group_prices.filter(x => x.sku !== "SP01"); },
     nut: (bang, pt, x) => {
       if (pt === "GET" && bang === "order_line_costs" && von.length) return { status: 200, json: von };
@@ -120,15 +122,32 @@ BAI.P8 = async (b, w, h, iphone, ten) => {
   const pg = await moDon(b, w, h, { iphone }); await go(pg, GIA, "100000"); await roi(pg); await pg.$eval(LUONG, e => { window.oCu = e; });
   await go(pg, LUONG, "0"); ok(`${ten}: gõ 0 thì tổng 0, nút Lưu khóa`, await so2(pg) === "0,0,0" && await khoa(pg), await so2(pg));
   await go(pg, LUONG, "3"); ok(`${ten}: 1 → 0 → 3, con trỏ còn trong ô: tổng 300.000, nút Lưu mở`, await so2(pg) === "300000,300000,300000" && !await khoa(pg), [await so2(pg), await khoa(pg)]);
-  await pg.keyboard.press("Control+A"); const thay = []; for (const c of "12.345") { await pg.keyboard.type(c); thay.push(so(await chu(pg, TONG))); }
-  ok(`${ten}: gõ 12.345 từng phím, tổng theo từng phím`, thay[0] === 100000 && thay[1] === 1200000 && thay.slice(3).join() === "1230000,1234000,1234500", thay);
-  ok(`${ten}: vẫn đúng ô cũ, con trỏ còn đó, chữ chưa bị viết lại`, await pg.evaluate(() => document.activeElement === window.oCu && window.oCu.value === "12.345"));
-  await pg.keyboard.type("6"); ok(`${ten}: gõ 12.3456 thì ô còn nguyên lúc đang gõ, tiền theo 12.346`, await pg.inputValue(LUONG) === "12.3456" && so(await chu(pg, TONG)) === 1234600, [await pg.inputValue(LUONG), await chu(pg, TONG)]);
-  await roi(pg); ok(`${ten}: rời ô thì làm tròn 12.346, tiền không đổi`, await pg.inputValue(LUONG) === "12.346" && await so2(pg) === "1234600,1234600,1234600", [await pg.inputValue(LUONG), await so2(pg)]);
+  await pg.keyboard.press("Control+A"); const thay = []; for (const c of "12,345") { await pg.keyboard.type(c); thay.push(so(await chu(pg, TONG))); }
+  ok(`${ten}: gõ 12,345 từng phím, tổng theo từng phím`, thay[0] === 100000 && thay[1] === 1200000 && thay.slice(3).join() === "1230000,1234000,1234500", thay);
+  ok(`${ten}: vẫn đúng ô cũ, con trỏ còn đó, chữ chưa bị viết lại`, await pg.evaluate(() => document.activeElement === window.oCu && Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").get.call(window.oCu) === "12,345"));
+  await pg.keyboard.type("6"); ok(`${ten}: gõ 12,3456 thì ô còn nguyên lúc đang gõ, tiền theo 12,346`, await hien(pg, LUONG) === "12,3456" && so(await chu(pg, TONG)) === 1234600, [await pg.inputValue(LUONG), await chu(pg, TONG)]);
+  await roi(pg); ok(`${ten}: rời ô thì làm tròn 12,346, tiền không đổi`, await hien(pg, LUONG) === "12,346" && await so2(pg) === "1234600,1234600,1234600", [await pg.inputValue(LUONG), await so2(pg)]);
   await go(pg, LUONG, "2"); await pg.click("#save-order"); await xong(pg); ok(`${ten}: gõ xong bấm thẳng Lưu thì gửi 2 kg`, dong(pg)[0].qty_ordered === 2, dong(pg)); await pg.close();
   // iPhone chạm Lưu mà ô chưa rời: ô còn chữ khác số trong đơn thì dừng, báo.
   const p2 = await moDon(b, w, h, { iphone }); await go(p2, GIA, "100000"); await roi(p2); await go(p2, LUONG, "2.0004"); await p2.evaluate(() => document.getElementById("save-order").click()); await p2.waitForTimeout(150);
   ok(`${ten}: ô ghi 2.0004 mà đơn tính 2, chưa rời ô: dừng, ô thành 2, báo`, !p2.gui.length && await p2.inputValue(LUONG) === "2" && /Số lượng.*200\.000.*Chưa lưu gì/s.test(await chu(p2, "#save-error")), [p2.gui.length, await p2.inputValue(LUONG), await chu(p2, "#save-error")]); return p2;
+};
+// N02 (29/12/2026, Codex soát 59be613..4a5bedf, SAI TIỀN 10 LẦN): ô type="number" ở Chrome tiếng Anh nuốt dấu phẩy, 1,5 kg thành 15 kg. Giá 100.000 một kg, một miếng.
+BAI.P9 = async (b, w, h, iphone, ten) => {
+  const LUONG = '[data-qty="0"]', LOI = "#order-lines [data-qty-err]", dan = (pg, c) => pg.evaluate(c => document.execCommand("insertText", false, c), c);
+  const mo = async sp => { const pg = await moDon(b, w, h, { iphone, mieng: "SP04" }, [sp]); await go(pg, GIA, "100000"); await roi(pg); return pg; };
+  const vao = async (pg, cach, c) => { await pg.click(LUONG); await pg.keyboard.press("Control+A"); if (cach === "gõ") await pg.keyboard.type(c); else await dan(pg, c); };
+  // [hàng, chữ, số gửi đi, tiền, chữ còn trong ô sau khi rời]
+  for (const [sp, c, kg, tien, sau] of [["SP01", "1,5", 1.5, 150000, "1,5"], ["SP01", "1.5", 1.5, 150000, "1.5"], ["SP01", "0,5", 0.5, 50000, "0,5"], ["SP01", ",5", 0.5, 50000, "0,5"], ["SP01", "2,", 2, 200000, "2"], ["SP01", "1,250", 1.25, 125000, "1,250"], ["SP01", "0.501", 0.501, 50100, "0.501"],
+    ["SP01", "2,0004", 2, 200000, "2"], ["SP01", "1500", 1500, 150000000, "1500"], ["SP04", "1,5", 2, 200000, "2"], ["SP04", "1,4999", 1, 100000, "1"], ["SP04", "3", 3, 300000, "3"]]) for (const cach of ["gõ", "dán"]) {
+    const t = `${ten} ${sp === "SP04" ? "miếng" : "kg"} ${cach} "${c}"`, pg = await mo(sp); await vao(pg, cach, c); ok(`${t}: còn trong ô đã ra ${tien}`, so(await chu(pg, TIEN)) === tien && so(await chu(pg, TONG)) === tien && !await pg.locator(LOI).count(), [await chu(pg, TIEN), await hien(pg, LUONG)]);
+    await roi(pg); ok(`${t}: rời ô thì ô là "${sau}", tiền không đổi`, await hien(pg, LUONG) === sau && so(await chu(pg, TONG)) === tien, [await hien(pg, LUONG), await chu(pg, TONG)]); await pg.click("#save-order"); await xong(pg); ok(`${t}: gửi ${kg}`, dong(pg)[0].qty_ordered === kg, dong(pg)); await pg.close(); }
+  for (const [c, chuLoi] of [["1.500", /1,5 hay 1500/], ["12.345", /12,345 hay 12345/], ["1.234,5", /Không đọc được "1\.234,5"/], ["1,2,3", /Không đọc được/], ["1..5", /Không đọc được/], ["abc", /Không đọc được "abc"/], ["-2", /Không đọc được "-2"/], ["1 5", /Không đọc được "1 5"/]]) for (const cach of ["gõ", "dán"]) for (const luu of ["bấm", "còn trong ô"]) {
+    const t = `${ten} ${cach} "${c}" rồi ${luu === "bấm" ? "rời ô, bấm Lưu" : "Lưu khi còn trong ô"}`, pg = await mo("SP01"); await vao(pg, cach, c); if (luu === "bấm") { await roi(pg); await pg.click("#save-order"); } else await pg.evaluate(() => document.getElementById("save-order").click()); await pg.waitForTimeout(150);
+    ok(`${t}: báo tại ô, giữ nguyên chữ, 0 lệnh ghi`, !pg.gui.length && await hien(pg, LUONG) === c && chuLoi.test(await pg.locator(LOI).innerText().catch(() => "")) && await pg.evaluate(() => document.activeElement.dataset.qty) === "0", [pg.gui.length, await hien(pg, LUONG), await pg.locator(LOI).allInnerTexts()]);
+    if (cach === "dán" && luu === "bấm") { await pg.click('[data-sku="SP02"]'); await pg.waitForTimeout(80); ok(`${t}: thêm món khác thì chữ sai và lời báo vẫn còn`, await hien(pg, LUONG) === c && await pg.locator(LOI).count() === 1, await hien(pg, LUONG)); await go(pg, LUONG, "2,5"); await roi(pg); ok(`${t}: sửa đúng thì hết báo`, !await pg.locator(LOI).count()); await pg.click("#save-order"); await xong(pg); ok(`${t}: rồi lưu 2,5 kg`, dong(pg)[0].qty_ordered === 2.5, dong(pg)); }
+    await pg.close(); }
+  const pg = await mo("SP01"); await vao(pg, "gõ", "abc"); await pg.click('[data-step="0"][data-d="0.5"]'); await pg.waitForTimeout(80); ok(`${ten}: chữ sai rồi bấm + thì ô về số, hết báo`, /^\d+(,5)?$/.test(await hien(pg, LUONG)) && !await pg.locator(LOI).count(), await hien(pg, LUONG)); return pg;
 };
 (async () => {
   const may = taoMay(); await new Promise(r => may.listen(PORT, r)); const browser = await chromium.launch();

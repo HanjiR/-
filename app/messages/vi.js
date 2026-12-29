@@ -370,6 +370,8 @@ window.HH86_MESSAGES = {
   "order.lines": "Trong đơn",
   "order.noLines": "Chưa có sản phẩm nào. Bấm sản phẩm ở trên để thêm.",
   "order.qty": "Số lượng",
+  "order.qtyUnsure": "Chưa rõ \"{text}\" là {a} hay {b}. Phần lẻ viết bằng dấu phẩy ({a}), số tròn thì viết liền ({b}).",
+  "order.qtyUnreadable": "Không đọc được \"{text}\" thành số lượng. Nhập số, ví dụ 3 hoặc 1,5.",
   "order.unitPrice": "Đơn giá",
   "order.priceSource.promised": "Giá đã hứa · {date}",
   "order.priceSource.remembered": "Giá riêng đã bán cho khách này · {date}",
