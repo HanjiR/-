@@ -5730,7 +5730,7 @@
     $("save-total").hidden = !o.lines.length;
     $("save-total").innerHTML = `<span class="small muted">${t("order.grandTotal")}</span><b class="money">${money(tt.total)}</b>`;
     const ok = !!c && o.lines.some(l => l.qty > 0) && !state.busy && !o.locked;
-    $("save-order").disabled = !ok;
+    $("save-order").disabled = !ok; askLook();
     if (!ok) expAskHide();
     $("save-hint").textContent = c && o.lines.some(l => l.qty > 0) ? "" : t("order.saveDisabled");
   }
@@ -6074,13 +6074,39 @@
   }
   // Lời nhắc trước khi lưu đơn (chủ, 22/12/2026: "có lời nhắc cho cẩn thận"): ô chi phí còn khoản chưa bấm Thêm thì nêu khoản đó, chờ xác nhận
   // rồi mới gửi. Đồng ý = bấm Thêm rồi Lưu: khoản đó vào danh sách của đơn, ô gõ trống, nên lưu lại sau một lần hỏng không ghi hai lần.
-  // Nút đồng ý hiện đúng chỗ nút Lưu đơn: khóa thấy rõ 600 ms đầu để cú bấm đúp vào Lưu không thành đồng ý, rồi tự mở (Codex a073733..dbd7a88 lỗi 8).
+  // Nút đồng ý hiện đúng chỗ nút Lưu đơn: khóa thấy rõ ASK_MS đầu để cú bấm đúp vào Lưu không thành đồng ý, rồi tự mở (Codex a073733..dbd7a88 lỗi 8).
   let expAskTimer = 0;
+  // C07 (29/12/2026, SAI TIỀN THU): lời báo "số đã đổi" hiện ngay trên nút Lưu và bấm Lưu lần nữa là đồng ý, nên cú thứ hai của một lần bấm đúp thành
+  // đồng ý khi chưa ai kịp đọc. Mọi lời báo loại này (số lượng, giá, thu thêm, trả ngay, ngày giao) đi qua một chỗ: trong ASK_MS sau khi báo, lần bấm nào
+  // vào Lưu cũng bỏ qua và tính lại giờ chờ, kể cả lần nhấn BẮT ĐẦU trong lúc chờ rồi mới thả. Giữ phím Enter thì các lần tự lặp không tính.
+  // So bằng đồng hồ và gắn với đúng đơn đang mở (ask.o). Hẹn giờ chỉ để vẽ lại nút cho sáng lên, không mở khóa: disabled vẫn do renderTotals quyết định,
+  // nên hẹn giờ của đơn cũ không mở được đơn mới hay đơn đang gửi, và hẹn giờ có chậm thì nút cũng không kẹt.
+  const ASK_MS = 600;
+  let ask = null, askEarly = false, askTimer = 0;   // ask: { o: đơn, until }
+  const askWait = () => !!ask && ask.o === state.order && performance.now() < ask.until;
+  function askLook() {
+    clearTimeout(askTimer); const b = $("save-order"), w = askWait(); if (!b) return;
+    if (w) { b.setAttribute("aria-disabled", "true"); askTimer = setTimeout(askLook, ask.until - performance.now() + 5); } else b.removeAttribute("aria-disabled");
+  }
+  function askAgain() { ask = { o: state.order, until: performance.now() + ASK_MS }; askLook(); }
+  function askPress(e) {
+    if (!e.target.closest || !e.target.closest("#save-order")) return;
+    if (e.repeat) { if (e.key === "Enter") e.preventDefault(); return; }
+    askEarly = askWait();
+  }
+  function savePress() {
+    const wait = askEarly || askWait(); askEarly = false;
+    if (wait) askAgain(); else saveOrder();
+  }
+  // Số đang hiện đã đổi so với số người dùng thấy: báo, chưa gửi gì. Dùng chung cho nút Lưu và nút đồng ý khoản chi phí.
+  function movedStop(o) { const stop = linesMoved() || totalMoved(o) || paidMoved(o); if (stop) askAgain(); return stop; }
   function expAskHide() { clearTimeout(expAskTimer); $("exp-ask").hidden = true; $("save-order").hidden = false; }
   function expAskShow(x) {
     $("exp-ask-text").textContent = t("exp.ask", { item: expenseName(x.kind) + " " + money(x.amount) + (x.note ? " · " + x.note : "") });
     $("save-error").hidden = true; $("save-order").hidden = true; $("exp-ask").hidden = false; $("exp-ask").focus();
-    $("exp-ask-yes").disabled = true; clearTimeout(expAskTimer); expAskTimer = setTimeout(() => { if (D) $("exp-ask-yes").disabled = false; }, 600);
+    // Khóa cả hai nút: màn rộng thì cú thứ hai của bấm đúp rơi vào "Quay lại" và lời hỏi mất ngay, chủ không kịp thấy (C07, 29/12/2026).
+    const nut = ["exp-ask-yes", "exp-ask-no"]; nut.forEach(k => { $(k).disabled = true; });
+    clearTimeout(expAskTimer); expAskTimer = setTimeout(() => { if (D) nut.forEach(k => { $(k).disabled = false; }); }, ASK_MS);
   }
   function expAskYes() {
     if ($("exp-ask").hidden || $("exp-ask-yes").disabled) return;
@@ -6088,7 +6114,7 @@
     const x = typedExpenseRead(), o = state.order;
     if (x === false) return;
     // Kiểm số đang hiện TRƯỚC khi đưa khoản đó vào đơn: vẽ lại đơn sẽ điền lại ô trả ngay, che mất chỗ cần báo (Codex 06f4f03..7b50231 lỗi 1).
-    const stop = moneyStop($("screen-order")) || linesMoved() || totalMoved(o) || paidMoved(o);
+    const stop = moneyStop($("screen-order")) || movedStop(o);
     if (x) addTypedExpense(x);
     if (!stop) saveOrder();
   }
@@ -6244,9 +6270,9 @@
     // Vừa sang ngày mới: màn còn hiện ngày giao, hạn trả của hôm trước. Hiện số mới, chưa lưu, để người dùng xem lại rồi bấm Lưu.
     if (orderDay()) {
       renderTotals();
-      $("save-error").textContent = t("order.dayMoved", { date: fmtDate(live.deliveryDate) }); $("save-error").hidden = false; return;
+      $("save-error").textContent = t("order.dayMoved", { date: fmtDate(live.deliveryDate) }); $("save-error").hidden = false; askAgain(); return;
     }
-    if (linesMoved() || totalMoved(live) || paidMoved(live)) return;
+    if (movedStop(live)) return;
     // Codex 27d793e..70a3fe3 lỗi 2: chụp TOÀN BỘ nội dung đơn lúc bấm Lưu (khách, dòng hàng, chiết khấu, khoản trả ngay, chi phí);
     // mọi bước sau chỉ dùng bản chụp này, sửa ô trong lúc chờ không lọt vào lần ghi. live chỉ dùng để biết người dùng còn ở đơn này
     // không và để khóa đúng đơn này.
@@ -8134,7 +8160,8 @@
       if (k === "click" && x.matches && x.matches("input:not([type=checkbox]):not([type=radio]), textarea")) return;
       seePaid();
     }));
-    $("save-order").addEventListener("click", saveOrder);
+    ["pointerdown", "keydown"].forEach(k => document.addEventListener(k, askPress, true));
+    $("save-order").addEventListener("click", savePress);
     $("save-error").addEventListener("click", async e => {
       const b = e.target.closest("[data-view-draft]"); if (!b) return;
       const box = b.parentElement.querySelector("[data-draft-view]"), id = b.dataset.viewDraft;
