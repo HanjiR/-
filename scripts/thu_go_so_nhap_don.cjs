@@ -41,6 +41,7 @@ const CACH = ["cham", "luu", "enter", "khong"];
 // ---------- Máy chủ: trang app + cửa PostgreSQL ----------
 const doc = r => new Promise(x => { let s = ""; r.on("data", d => { s += d; }); r.on("end", () => x(s)); });
 let tre = 0;   // ms chờ mỗi lệnh ghi: máy chủ thật ở xa, cú bấm thứ hai rơi vào lúc đang gửi chứ không vào màn "Đã lưu" (chỉ mục C07 đặt)
+const loiMay = { giu: null, mat: null };   // giu: lệnh ghi Cài đặt chờ tới khi lời hứa này xong; mat: tên bảng mà máy chủ ghi xong rồi trả lời 504 (một lần)
 const ghi = [];   // mọi lệnh ghi app gửi: { ten, pt, than, status }
 const MAU = `(() => { const n = Math.floor(Date.now() / 1000); localStorage.setItem("sb-mock-auth-token", JSON.stringify({ access_token: "x.eyJzdWIiOiIxIn0.x", token_type: "bearer", expires_in: 3600, expires_at: n + 3600, refresh_token: "r", user: { id: "${U}" } }));
   window.loiTrang = []; addEventListener("error", e => loiTrang.push(e.message)); addEventListener("unhandledrejection", e => loiTrang.push(String(e.reason)));
@@ -53,7 +54,7 @@ const tep = taoMay(), may = http.createServer(async (rq, rs) => {
     if (u.pathname.startsWith("/auth/v1/user")) return tra({ json: { id: U, aud: "authenticated", role: "authenticated", email: "chu@vidu.test" } });
     if (u.pathname.startsWith("/auth/")) return tra({ json: {} });
     const rt = { request: () => ({ url: () => x.url, method: () => x.pt, headers: () => x.dau, postDataJSON: () => x.than ? JSON.parse(x.than) : null }), fulfill: async k => tra(k) };
-    try { if (tre && x.pt !== "GET" && x.pt !== "HEAD") await nghi(tre); const y = cua.xuLy(rt), kq = await y.chay(U); if (x.pt !== "GET" && x.pt !== "HEAD" && !u.pathname.includes("/rpc/")) ghi.push({ ten: y.ten, pt: x.pt, than: y.than, status: kq.status }); return void await cua.tra(rt, kq); }
+    try { if (tre && x.pt !== "GET" && x.pt !== "HEAD") await nghi(tre); if (loiMay.giu && x.pt === "PATCH" && u.pathname.endsWith("/settings")) await loiMay.giu; const y = cua.xuLy(rt), kq = await y.chay(U); if (x.pt !== "GET" && x.pt !== "HEAD" && !u.pathname.includes("/rpc/")) ghi.push({ ten: y.ten, pt: x.pt, than: y.than, status: loiMay.mat === y.ten && x.pt === "POST" ? 504 : kq.status }); if (loiMay.mat === y.ten && x.pt === "POST") { loiMay.mat = null; return tra({ status: 504, json: { message: "Gateway Timeout" } }); } return void await cua.tra(rt, kq); }
     catch (e) { return tra({ status: 500, json: { message: e.message } }); }
   }
   if (rq.url === "/" || rq.url === "/index.html") { const g = rs.end.bind(rs); rs.end = b => g(String(b).replace(/<head[^>]*>/, m => `${m}<script>${MAU}</script>`)); }
@@ -64,18 +65,25 @@ const tep = taoMay(), may = http.createServer(async (rq, rs) => {
 const tam = async (p, s) => { await p.locator(s).scrollIntoViewIfNeeded(); const b = await p.locator(s).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
 // Phím tắt thật: ctrl("a" | "c" | "v"); xoa: vào ô, bôi đen hết, phím xóa.
 const phimChrome = p => ({ ctrl: k => p.keyboard.press("Control+" + k.toUpperCase()), xoa: async s => { await p.focus(s); await p.keyboard.press("Control+A"); await p.keyboard.press("Delete"); } });
+// Nhấn rồi giữ, dời, thả từng bước một (C10): nhan(ô), doi(ô, lệch x, lệch y), tha(). lap: có tạo được phím tự lặp hay không.
+const phimTay = p => ({ lap: true, phimXuong: k => p.keyboard.down(k), phimLen: k => p.keyboard.up(k), tab: () => p.keyboard.press("Tab") });
+const diem = async (p, s) => { const b = await p.locator(s).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
 async function laiChrome(w) {
   const b = await chromium.launch(), c = await b.newContext({ viewport: { width: w, height: w < 600 ? 844 : 900 }, locale: "vi-VN" }), p = await c.newPage(); p.setDefaultTimeout(8000);
   return { mo: () => p.goto(`http://localhost:${PORT}/`), bam: s => p.click(s), chon: (s, v) => p.selectOption(s, v), js: (than, ...a) => p.evaluate(([t, a]) => new Function(t).apply(null, a), [than, a]),
     // Hai cú bấm vào đúng một điểm, cách nhau ms (đo từ lúc nhấn tới lúc nhấn), như tay người: không chờ nút sáng, không tìm lại nút (N03).
     dup: async (s, ms) => { const [x, y] = await tam(p, s); await p.mouse.move(x, y); const t0 = Date.now(); await p.mouse.down({ clickCount: 1 }); await p.mouse.up({ clickCount: 1 }); await nghi(Math.max(0, ms - (Date.now() - t0))); await p.mouse.down({ clickCount: 2 }); await p.mouse.up({ clickCount: 2 }); },
-    go: async (s, c) => { await p.click(s); await p.keyboard.press("Control+A"); await p.keyboard.type(c); }, them: c => p.keyboard.type(c), enter: () => p.keyboard.press("Enter"), ...phimChrome(p), dong: () => b.close() };
+    go: async (s, c) => { await p.click(s); await p.keyboard.press("Control+A"); await p.keyboard.type(c); }, them: c => p.keyboard.type(c), enter: () => p.keyboard.press("Enter"), ...phimChrome(p), ...phimTay(p), dong: () => b.close(),
+    nhan: async s => { await p.mouse.move(...await diem(p, s)); await p.mouse.down(); }, doi: async (s, dx, dy) => { const [x, y] = await diem(p, s); await p.mouse.move(x + dx, y + dy, { steps: 3 }); }, tha: () => p.mouse.up() };
 }
 // Điện thoại cảm ứng: chạm thật, không có chuột. go chạm vào ô rồi gõ; dup là chạm đúp vào một điểm.
 async function laiCham() {
   const b = await chromium.launch(), c = await b.newContext({ viewport: { width: 390, height: 844 }, locale: "vi-VN", hasTouch: true, isMobile: true }), p = await c.newPage(); p.setDefaultTimeout(8000);
   await p.addInitScript(() => { window.cuCham = { touch: 0, khac: 0 }; addEventListener("pointerdown", e => { if (e.isTrusted) cuCham[e.pointerType === "touch" ? "touch" : "khac"]++; }, true); });
-  return { cham: true, mo: () => p.goto(`http://localhost:${PORT}/`), bam: s => p.tap(s), chon: (s, v) => p.selectOption(s, v), js: (than, ...a) => p.evaluate(([t, a]) => new Function(t).apply(null, a), [than, a]),
+  const cdp = await c.newCDPSession(p), gui = (type, ds) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: ds }); let ngon = null;
+  return { ...phimTay(p), nhan: async s => { const [x, y] = await diem(p, s); ngon = { x, y, id: 0 }; await gui("touchStart", [ngon]); }, doi: async (s, dx, dy) => { const [x, y] = await diem(p, s); ngon = { x: x + dx, y: y + dy, id: 0 }; await gui("touchMove", [ngon]); }, tha: () => gui("touchEnd", []), huy: () => gui("touchCancel", []),
+    nhan2: async () => { await gui("touchStart", [ngon, { x: 6, y: 300, id: 1 }]); await nghi(40); await gui("touchEnd", [ngon]); },
+    cham: true, mo: () => p.goto(`http://localhost:${PORT}/`), bam: s => p.tap(s), chon: (s, v) => p.selectOption(s, v), js: (than, ...a) => p.evaluate(([t, a]) => new Function(t).apply(null, a), [than, a]),
     dup: async (s, ms) => { const [x, y] = await tam(p, s), t0 = Date.now(); await p.touchscreen.tap(x, y); await nghi(Math.max(0, ms - (Date.now() - t0))); await p.touchscreen.tap(x, y); },
     go: async (s, c) => { await p.tap(s); await p.keyboard.press("Control+A"); await p.keyboard.type(c); }, them: c => p.keyboard.type(c), enter: () => p.keyboard.press("Enter"), ...phimChrome(p), dong: () => b.close() };
 }
@@ -94,7 +102,10 @@ async function laiWebkit() {
   // Hai cú nằm trong một chuỗi lệnh: trình duyệt tự giữ nhịp, không phụ thuộc đường gọi.
   const dup = async (o, ms) => { await js("document.querySelector(arguments[0]).scrollIntoView({block:'center'})", o); const [x, y] = await js("const b=document.querySelector(arguments[0]).getBoundingClientRect();return [Math.round(b.x+b.width/2),Math.round(b.y+b.height/2)]", o);
     const cu = [{ type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }]; await goi("POST", s + "/actions", { actions: [{ type: "pointer", id: "chuot", parameters: { pointerType: "mouse" }, actions: [{ type: "pointerMove", duration: 0, x, y }, ...cu, { type: "pause", duration: ms }, ...cu] }] }); };
-  return { mo: () => goi("POST", s + "/url", { url: `http://localhost:${PORT}/` }), bam, dup, chon, js, them, enter: () => them("\uE007"), ctrl, xoa: async o => { await bam(o); await ctrl("a"); await them("\uE017"); },
+  const PHIM = { Shift: "\uE008", Control: "\uE009", Alt: "\uE00A", Enter: "\uE007", Tab: "\uE004" }, chuot = ds => goi("POST", s + "/actions", { actions: [{ type: "pointer", id: "chuot", parameters: { pointerType: "mouse" }, actions: ds }] });
+  const toa = (o, dx = 0, dy = 0) => js("const b=document.querySelector(arguments[0]).getBoundingClientRect();return [Math.round(b.x+b.width/2+arguments[1]),Math.round(b.y+b.height/2+arguments[2])]", o, dx, dy), toi = async (...a) => { const [x, y] = await toa(...a); return { type: "pointerMove", duration: 0, x, y }; };
+  const tay = { phimXuong: k => nhan([{ type: "keyDown", value: PHIM[k] || k }]), phimLen: k => nhan([{ type: "keyUp", value: PHIM[k] || k }]), tab: () => nhan(phim(PHIM.Tab)), nhan: async o => chuot([await toi(o), { type: "pointerDown", button: 0 }]), doi: async (...a) => chuot([await toi(...a)]), tha: () => chuot([{ type: "pointerUp", button: 0 }]) };
+  return { ...tay, mo: () => goi("POST", s + "/url", { url: `http://localhost:${PORT}/` }), bam, dup, chon, js, them, enter: () => them("\uE007"), ctrl, xoa: async o => { await bam(o); await ctrl("a"); await them("\uE017"); },
     go: async (o, c) => { await bam(o); await ctrl("a"); await them(c); }, dong: async () => { await goi("DELETE", s).catch(() => null); wd.kill(); } };
 }
 
@@ -212,7 +223,9 @@ async function laiWebkit() {
       for (const [o, x] of Object.entries(CA)) await t.go(O[o], x[0]); bang("mọi số trên màn", await man(), manDung(d)); await luuHet("luu", { hoi: "12.000" }); await soat(k, d);
     });
     // Các ô số có phần lẻ ở màn khác, cùng một chỗ đọc số (29/12/2026).
-    await require("./go_so_o_khac.cjs")({ t, chay, ok, bang, q, U, cho, nghi, chu, hien, thay, dung, luuHet });
+    const khac = await require("./go_so_o_khac.cjs")({ t, chay, ok, bang, q, U, cho, nghi, chu, hien, thay, dung, luuHet });
+    // Sáu lỗi Codex soát 330aadd: C09, C10, C11, N03, N04, N05 (29/12/2026).
+    await require("./go_so_sau_loi.cjs")({ t, m, chay, ok, bang, q, U, cho, nghi, chu, hien, thay, dung, soat, ghi, BA, loiMay, khac });
     await t.dong();
   }
   // Mọi đơn, khoản thu bài này vừa tạo qua app: tự kiểm của máy chủ phải sạch.

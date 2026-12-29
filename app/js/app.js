@@ -6159,9 +6159,13 @@
   }
   // Số đang hiện đã đổi so với số người dùng thấy: báo, chưa gửi gì. Dùng chung cho nút Lưu và nút đồng ý khoản chi phí.
   function movedStop(o) { const stop = linesMoved() || totalMoved(o) || paidMoved(o); if (stop) askAgain(); return stop; }
+  // C09 (29/12/2026, SAI TIỀN THU): khoản chi phí được hỏi trên một số "Trả ngay" nhất định. Nhớ số tự điền lúc hỏi; đang hỏi mà nó đổi (số lượng, giá, chiết khấu,
+  // thêm bớt hàng, số liệu nền) thì "Ghi kèm" không phải đồng ý số mới: phải dừng, báo số cũ và mới.
+  let expAsked = null;   // { o: đơn, v: số tự điền lúc hỏi, null nếu gõ tay hoặc không trả ngay }
   function expAskHide() { clearTimeout(expAskTimer); $("exp-ask").hidden = true; $("save-order").hidden = false; }
   function expAskShow(x) {
     $("exp-ask-text").textContent = t("exp.ask", { item: expenseName(x.kind) + " " + money(x.amount) + (x.note ? " · " + x.note : "") });
+    expAsked = { o: state.order, v: paidAuto(state.order) };
     $("save-error").hidden = true; $("save-order").hidden = true; $("exp-ask").hidden = false; $("exp-ask").focus();
     // Khóa cả hai nút: màn rộng thì cú thứ hai của bấm đúp rơi vào "Quay lại" và lời hỏi mất ngay, chủ không kịp thấy (C07, 29/12/2026).
     const nut = ["exp-ask-yes", "exp-ask-no"]; nut.forEach(k => { $(k).disabled = true; });
@@ -6173,6 +6177,7 @@
     const x = typedExpenseRead(), o = state.order;
     if (x === false) return;
     // Kiểm số đang hiện TRƯỚC khi đưa khoản đó vào đơn: vẽ lại đơn sẽ điền lại ô trả ngay, che mất chỗ cần báo (Codex 06f4f03..7b50231 lỗi 1).
+    if (expAsked && expAsked.o === o && expAsked.v !== null) paidSeen = expAsked;
     const stop = moneyStop($("screen-order")) || decStop($("screen-order")) || movedStop(o);
     if (x) addTypedExpense(x);
     if (!stop) saveOrder();
@@ -8215,10 +8220,11 @@
       state.order.rateOverrideBp = e.target.value === "" ? null : Math.max(0, Math.min(10000, L.percentToBp(e.target.value)));
       renderTotals();
     });
-    // Số "Trả ngay" tự điền mà người dùng đã thấy (C05): chốt lại mỗi khi họ vào một ô khác hoặc bấm chỗ khác, TRỪ nút Lưu đơn. Bấm vào ô chữ đang gõ
+    // Số "Trả ngay" tự điền mà người dùng đã thấy (C05): chốt lại mỗi khi họ vào một ô khác hoặc bấm chỗ khác, TRỪ nút Lưu đơn và nút Ghi kèm khoản chi phí
+    // (C09: con trỏ vào nút đó xảy ra trước cú bấm, chốt ở đây là nuốt mất lời báo; Safari đưa con trỏ vào cả khung hỏi). Bấm vào ô chữ đang gõ
     // thì không tính; nghe ở document nên chạy sau các chỗ xử lý ở trên.
     ["focusin", "click"].forEach(k => document.addEventListener(k, e => {
-      const x = e.target; if (x.closest && x.closest("#save-order")) return;
+      const x = e.target; if (x.closest && (x.closest("#save-order") || x.closest("#exp-ask") && !x.closest("#exp-ask-no"))) return;
       if (k === "click" && x.matches && x.matches("input:not([type=checkbox]):not([type=radio]), textarea")) return;
       seePaid();
     }));

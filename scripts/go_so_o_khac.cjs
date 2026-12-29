@@ -10,13 +10,13 @@ module.exports = async ({ t, chay, ok, bang, q, U, cho, nghi, chu, hien, thay, d
     await t.bam("#nguon-dan"); await t.ctrl("a"); await t.ctrl("c"); await t.js('document.getElementById("nguon-dan").remove()'); await t.bam(o); await t.ctrl("a"); await t.ctrl("v"); await nghi(60); } };
 
   // Một khách, một sản phẩm có kho 100 kg, một đơn. xuong: hai dòng 6 kg, mỗi dòng một xưởng giao thẳng (giá xưởng 80.000).
-  async function lap({ giao = true, tra = false, xuong = false } = {}) {
+  async function lap({ giao = true, tra = false, xuong = false, kg = 6 } = {}) {
     const m = uid().slice(0, 6).toUpperCase(), k = { kh: uid(), don: uid(), l: xuong ? [uid(), uid()].sort() : [uid()], sku: "O-" + m, ncc: [] };
     await q(`insert into public.customers (id, code, name, group_code, owner_id, phone, status, surcharge_bp) values ('${k.kh}', 'O-${m}', 'Khách ô ${m}', 'g', '${U}', '0900 000 001', 'active', 450);
       insert into public.products (sku, name, base_unit) values ('${k.sku}', 'Hàng ô ${m}', 'kg'); insert into public.product_costs (sku, cost, effective_from) values ('${k.sku}', 60000, '2026-01-01')`);
     await ghi(`select public.hh86_kho_bat(gen_random_uuid(), '${k.sku}', '[{"qty":100,"cost":60000}]') \\g /dev/null`);
     await ghi(`insert into public.orders (id, customer_id, status, delivery_on) values ('${k.don}', '${k.kh}', 'draft', private.vn_today());
-      insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values ${k.l.map(x => `('${x}', '${k.don}', '${k.sku}', 6, 100000, 'manual')`).join(", ")}; update public.orders set status = 'confirmed' where id = '${k.don}'`);
+      insert into public.order_lines (id, order_id, sku, qty_ordered, unit_price, price_source) values ${k.l.map(x => `('${x}', '${k.don}', '${k.sku}', ${kg}, 100000, 'manual')`).join(", ")}; update public.orders set status = 'confirmed' where id = '${k.don}'`);
     if (xuong) {
       for (const x of ["Bảy", "Tám"]) { await ghi(`select public.hh86_ncc_them(gen_random_uuid(), 'Xưởng ${x} ${m}', null, private.vn_today() - 40, 0) \\g /dev/null`); k.ncc.push(await q(`select id from public.suppliers where name = 'Xưởng ${x} ${m}'`)); }
       await ghi(`select public.hh86_kho_giao_thang(gen_random_uuid(), '${k.don}', '${JSON.stringify(k.l.map((x, i) => ({ line_id: x, cost: 80000, supplier_id: k.ncc[i] })))}', thu.thay('${k.don}')) \\g /dev/null`);
@@ -82,12 +82,12 @@ module.exports = async ({ t, chay, ok, bang, q, U, cho, nghi, chu, hien, thay, d
   });
   // Cài đặt: ô, cột. Các ô khác của khối phải giữ nguyên.
   const CD = { "#s-rate": "default_surcharge_bp", "#s-alert": "revenue_alert_bp", "#s-longago": "long_ago_factor_pct" }, caiDat = async () => JSON.parse(await q(`select json_build_object(${Object.values(CD).map(c => `'${c}', ${c}`).join(", ")}, 'khac', json_build_array(revenue_threshold, today_limit, hide_days, refund_approval_threshold, return_days)) from public.settings where id = 1`));
-  const goc = await caiDat(), traVe = () => q(`update public.settings set ${Object.values(CD).map(c => `${c} = ${goc[c]}`).join(", ")} where id = 1`), moCd = async () => { await t.mo(); await cho(() => t.js('return !document.getElementById("app-shell").hidden'), "app mở"); await t.bam('.tab[data-screen="report"]'); await t.bam('[data-go="settings"]'); await cho(() => thay("#s-rate"), "Cài đặt"); };
+  const goc = await caiDat(), traVe = (g = goc) => q(`update public.settings set ${Object.values(CD).map(c => `${c} = ${g[c]}`).join(", ")} where id = 1`), moCd = async () => { await t.mo(); await cho(() => t.js('return !document.getElementById("app-shell").hidden'), "app mở"); await t.bam('.tab[data-screen="report"]'); await t.bam('[data-go="settings"]'); await cho(() => thay("#s-rate"), "Cài đặt"); };
   const LUU = '[data-sset="money"]';
   for (const [o, cot] of Object.entries(CD)) {
     for (const [c, v] of SO) for (const cach of ["gõ", "dán"]) await chay(`O/Cài đặt ${o}/${cach} ${c}`, async () => { try {
       await moCd(); await go[cach](o, c); ok("chữ còn nguyên trong ô", await hien(o) === c, await hien(o)); await t.bam(LUU); await cho(async () => /Đã lưu/.test(await chu("#set-money")), "lưu xong", 60).catch(async () => ok("lưu xong", false, (await chu("#set-money")).slice(-200)));
       bang("PostgreSQL: đúng ô đó đổi, ô khác nguyên", await caiDat(), Object.assign({}, goc, { [cot]: v * 100 })); } finally { await traVe(); } });
     await chay(`O/Cài đặt ${o}/sai`, async () => { await moCd(); await saiHet(o, LUU, caiDat); await t.xoa(o); await t.bam(LUU); await nghi(250); ok("ô trống: báo như trước", !/Đã lưu/.test(await chu("#set-money")) && !!await chu("#set-money [role=alert], #set-money .error"), (await chu("#set-money")).slice(-200)); bang("ô trống: PostgreSQL không đổi", await caiDat(), goc); });
-  }
+  }  return { go, lap, vao, baoO, moCd, caiDat, CD, traVe };   // go_so_sau_loi.cjs dùng chung
 };

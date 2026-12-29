@@ -1,0 +1,51 @@
+// Phần "sáu lỗi Codex soát 330aadd" của bộ cố định thu_go_so_nhap_don (29/12/2026): C09, C10, C11, N03, N04, N05. Không chạy riêng: bash scripts/thu_go_so_nhap_don.sh (CA=S/).
+// Gõ, dán, giữ chuột, giữ phím, chạm cảm ứng đều là thao tác thật của trình duyệt, không gán thẳng vào ô. Số kỳ vọng TÍNH TAY, so tới PostgreSQL.
+const crypto = require("crypto");
+module.exports = async ({ t, m, chay, ok, bang, q, U, cho, nghi, chu, hien, thay, dung, soat, ghi, BA, loiMay, khac }) => {
+  const SL = '[data-qty="0"]', GIA = '[data-price="0"]', TRA = "#paid-amount", PHI = "#exp-amount", LUU = "#save-order", KEM = "#exp-ask-yes", TL = "#surcharge-rate", CK = "#order-discount", { go, lap, vao, baoO, moCd, caiDat, CD, traVe } = khac;
+  const loi = () => chu("#save-error"), tenGhi = () => ghi.map(g => `${g.ten} ${g.pt} ${g.status}`), xong = () => cho(() => thay("#saved"), "lưu xong"), chuTien = x => String(x).replace(/\B(?=(\d{3})+$)/g, ".");
+  // Trong PostgreSQL của khách này: số đơn, tổng đơn đã giao, các khoản thu, các chi phí, công nợ.
+  const db = async kh => JSON.parse(await q(`select json_build_object('don', (select count(*) from public.orders where customer_id = '${kh}'), 'thu', (select coalesce(json_agg(amount order by created_at), '[]') from public.payments where customer_id = '${kh}'),
+    'phi', (select coalesce(json_agg(x.amount), '[]') from public.order_expenses x join public.orders o on o.id = x.order_id where o.customer_id = '${kh}'), 'no', (select coalesce(sum(total_outstanding), 0) from public.receivable_balances where customer_id = '${kh}'))`));
+  const TRONG = { don: 0, thu: [], phi: [], no: 0 };
+  // [C09
+  // Codex: 1 kg x 100.000, Trả ngay tự điền 100.000, gõ chi phí 12.000, Lưu; đang hỏi thì đổi đơn rồi bấm "Ghi kèm": phải dừng, báo số cũ và mới.
+  const hoi = async k => { await t.go(PHI, "12000"); await t.bam(LUU); await cho(() => thay("#exp-ask"), "câu hỏi chi phí"); await nghi(750); return k; };
+  const DOI = {   // cách đổi, số khác BA sau khi đổi: vốn 60.000/kg, chi phí 12.000
+    "số lượng": [() => t.go(SL, "3"), {}],
+    "đơn giá": [() => t.go(GIA, "300000"), { kg: 1, gia: 300000, lai: 240000 }],
+    "chiết khấu": [() => t.go(CK, "20000"), { kg: 1, tien: 100000, hang: 80000, tong: 80000, ck: 20000, lai: 20000 }],
+    "bấm thêm hàng": [() => t.bam('#product-buttons [data-sku="G-1"]'), { kg: 2, tien: 200000, hang: 200000, tong: 200000, lai: 80000 }],
+    "bấm nút +": [async () => { await t.bam('[data-step="0"]:not([data-d^="-"])'); await t.bam('[data-step="0"]:not([data-d^="-"])'); }, { kg: 2, tien: 200000, hang: 200000, tong: 200000, lai: 80000 }],
+  };
+  for (const [ten, [doi, so]] of Object.entries(DOI)) for (const sau of [`nhập lại ${so.ck ? "50.000" : "100.000"}`, "đồng ý số mới"]) await chay(`S/C09/${ten}/${sau}`, async () => {
+    const k = await dung({ bp: 0, lan: 1 }), d = Object.assign({}, BA, so, { phi: 12000 }); await hoi(k); await doi(); await nghi(60); ok("vẫn đang hỏi khoản chi phí", await thay(KEM)); await t.bam(KEM); await nghi(400);
+    const l = await loi(); ok(`bấm Ghi kèm: dừng, báo 100.000 thành ${chuTien(d.tong)}, 0 lệnh ghi`, !ghi.length && l.includes("100.000") && l.includes(chuTien(d.tong)) && /Chưa lưu gì/.test(l) && await hien(TRA) === chuTien(d.tong), [tenGhi(), l]);
+    bang("PostgreSQL chưa có gì", await db(k.kh), TRONG); if (ghi.length) return;
+    const tra = sau === "đồng ý số mới" ? d.tong : so.ck ? 50000 : 100000; await nghi(400); if (tra !== d.tong) await t.go(TRA, String(tra)); await t.bam(LUU); await xong(); await soat(k, Object.assign(d, { tra, no: d.tong - tra }));
+  });
+  for (const ms of [60, 300]) await chay(`S/C09/bấm đúp Ghi kèm ${ms}ms`, async () => {
+    const k = await dung({ bp: 0, lan: 1 }); await hoi(k); await t.go(SL, "3"); await t.dup(KEM, ms); await nghi(400); const l = await loi(); ok("dừng, báo 100.000 thành 300.000, 0 lệnh ghi", !ghi.length && l.includes("100.000") && l.includes("300.000"), [tenGhi(), l]); bang("PostgreSQL chưa có gì", await db(k.kh), TRONG); if (ghi.length) return;
+    await nghi(400); await t.go(TRA, "100000"); await t.bam(LUU); await xong(); await soat(k, Object.assign({}, BA, { phi: 12000, lai: 108000, tra: 100000, no: 200000 }));
+  });
+  await chay("S/C09/không đổi gì", async () => { const k = await dung({ bp: 0, lan: 1 }); await hoi(k); await t.bam(KEM); await xong(); bang("một lần bấm là ghi: một đơn, thu 100.000, một chi phí", await db(k.kh), { don: 1, thu: [100000], phi: [12000], no: 0 }); });
+  await chay("S/C09/gõ tay số trả", async () => { const k = await dung({ bp: 0, lan: 1, tra: "100000" }); await hoi(k); await t.go(SL, "3"); await t.bam(KEM); await xong(); bang("số gõ tay giữ nguyên, không dừng thừa: thu 100.000, nợ 200.000", await db(k.kh), { don: 1, thu: [100000], phi: [12000], no: 200000 }); });
+  // Tải lại nền: lưu Cài đặt (thu thêm 0 → 4,5%) còn treo, sang Nhập đơn, tới lúc đang hỏi thì mới xong và tải lại. 100.000 → 104.500.
+  await chay("S/C09/tải lại nền", async () => { const goc = await caiDat(); let nha; try {
+    await q("update public.settings set default_surcharge_bp = 0 where id = 1"); const k = await dung({ bp: "null", lan: 1 }); loiMay.giu = new Promise(r => { nha = r; });
+    await t.bam('.tab[data-screen="report"]'); await t.bam('[data-go="settings"]'); await cho(() => thay("#s-rate"), "Cài đặt"); await t.go("#s-rate", "4,5"); await t.bam('[data-sset="money"]'); await nghi(200); ghi.length = 0; await t.bam('.tab[data-screen="order"]'); await hoi(k); nha(); loiMay.giu = null;
+    await cho(async () => /104\.500/.test(await chu("#grand-total")), "tổng mới sau tải lại"); ghi.length = 0; await nghi(200); await t.bam(await thay(KEM) ? KEM : LUU); await nghi(400); const l = await loi();
+    ok("dừng, báo 100.000 thành 104.500, 0 lệnh ghi", !ghi.length && l.includes("100.000") && l.includes("104.500"), [tenGhi(), l]); bang("PostgreSQL chưa có gì", await db(k.kh), TRONG);
+    if (!ghi.length) { await nghi(700); await t.bam(LUU); await xong(); bang("đồng ý: một đơn, thu 104.500, một chi phí", await db(k.kh), { don: 1, thu: [104500], phi: [12000], no: 0 }); }
+  } finally { if (nha) nha(); loiMay.giu = null; await traVe(goc); } });
+  // 504: máy chủ ĐÃ ghi mà trả lời mất. Bấm lại, và gửi lại đúng nội dung cũ (mạng tự gửi lại), không sinh thêm dòng nào.
+  for (const [buoc, dungDb] of [["orders", { don: 1, thu: [], phi: [], no: 0 }], ["order_expenses", { don: 1, thu: [], phi: [12000], no: 0 }], ["payments", { don: 1, thu: [100000], phi: [12000], no: 200000 }]]) await chay(`S/C09/504 ở ${buoc}`, async () => {
+    const k = await dung({ bp: 0, lan: 1 }); await hoi(k); await t.go(SL, "3"); await t.bam(KEM); await nghi(700); ok("dừng trước đã", !ghi.length && /300\.000/.test(await loi()), tenGhi()); if (ghi.length) return;
+    await t.go(TRA, "100000"); loiMay.mat = buoc; await t.bam(LUU); await cho(async () => ghi.some(g => g.ten === buoc && g.status === 504), "504"); await nghi(900); loiMay.mat = null;
+    if (!await thay("#saved")) { ok("sau 504 nút Lưu khóa", await t.js('return document.getElementById("save-order").disabled')); await t.js('document.getElementById("save-order").click()'); await nghi(300); }
+    bang("PostgreSQL: không trùng", await db(k.kh), dungDb); const g = ghi.find(x => x.ten === buoc && x.status === 504);
+    const lai = await t.js(`window.guiLai=null;fetch("https://mock.supabase.co/rest/v1/${buoc}",{method:"POST",headers:{"content-type":"application/json",prefer:"return=representation"},body:arguments[0]}).then(r=>{window.guiLai=r.status});return 1`, JSON.stringify(g.than)) && await cho(() => t.js("return window.guiLai"), "gửi lại");
+    bang(`gửi lại y nguyên (máy chủ trả ${lai}): PostgreSQL vẫn vậy`, await db(k.kh), dungDb);
+  });
+  // C09]
+};
