@@ -93,4 +93,14 @@ module.exports = async ({ t, m, chay, ok, bang, q, U, cho, nghi, chu, hien, thay
   for (const [o, cot] of Object.entries(CD)) for (const [c, v] of TRON) if (!(o === "#s-longago" && v < 100)) for (const cach of ["gõ", "dán"]) await chay(`S/C11/Cài đặt ${o}/${cach} ${c}`, async () => { const goc = await caiDat(); try {
     await moCd(); await go[cach](o, c); await t.bam('[data-sset="money"]'); await cho(async () => /Đã lưu/.test(await chu("#set-money")), "lưu xong"); bang("PostgreSQL: đúng ô đó đổi", await caiDat(), Object.assign({}, goc, { [cot]: v })); } finally { await traVe(goc); } });
   // C11]
+  // [N03
+  // Chữ mơ hồ hoặc sai thì nút −, + và nút sản phẩm không cộng trừ vào số cũ: giữ chữ, báo tại ô, 0 lệnh ghi.
+  const BAM = { "nút +": '[data-step="0"]:not([data-d^="-"])', "nút −": '[data-step="0"][data-d^="-"]', "nút sản phẩm": '#product-buttons [data-sku="G-1"]' };
+  for (const [ten, nut] of Object.entries(BAM)) for (const cach of ["gõ", "dán"]) for (const c of ["1.500", "1,2,3"]) await chay(`S/N03/${ten}/${cach} ${c}`, async () => {
+    const k = await dung({ bp: 0, lan: 2, tra: null }); await go[cach](SL, c); await t.bam(nut); await nghi(80); const b = await baoO(SL); ok("giữ nguyên chữ, vẫn báo tại ô", await hien(SL) === c && b.includes(`"${c}"`), [await hien(SL), b]);
+    await t.bam(LUU); await nghi(300); ok("Lưu: 0 lệnh ghi", !ghi.length, tenGhi()); bang("PostgreSQL chưa có gì", await db(k.kh), TRONG); if (ghi.length) return;
+    // Viết lại cho rõ thì nút cộng lại như thường: 1,5 + 0,5 = 2; 1,5 − 0,5 = 1; nút sản phẩm 1,5 + 1 = 2,5 kg.
+    await t.go(SL, "1,5"); await t.bam(nut); await nghi(80); await t.bam(LUU); await xong(); const kg = { "nút +": 2, "nút −": 1, "nút sản phẩm": 2.5 }[ten]; bang("viết 1,5 rồi bấm nút: công nợ", (await db(k.kh)).no, kg * 100000);
+  });
+  // N03]
 };

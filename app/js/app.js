@@ -5619,7 +5619,12 @@
     if (held) { if (qtySee(x) !== held) x.value = held; } else if (qtySee(x).trim() === "" || decBad(x) || Number(x.value) !== v) x.value = qtyShow(v);
     qtyMark(x);
   }
-  const setQty = (l, q) => { l.qty = q; moneyHold(l, "qty", ""); };   // số do bấm nút: bỏ chữ sai đang giữ
+  // Nút −, + và nút sản phẩm cộng vào số ĐANG HIỆN. Ô đang có chữ chưa rõ thì không biết cộng vào số nào: giữ nguyên chữ, báo, đưa tới ô đó (N03, 29/12/2026).
+  function setQty(l, q) {
+    const el = $("order-lines").querySelector(`[data-qty="${state.order.lines.indexOf(l)}"]`);
+    if (el && qtyMark(el)) return void el.focus();
+    l.qty = q; renderOrder();
+  }
   function readQty(el) {
     const l = state.order && state.order.lines[+el.dataset.qty]; if (!l) return;
     const x = qtyOf(el); decHold(el);
@@ -8176,15 +8181,15 @@
       markOrderStart();
       const o = state.order, c = findCustomer(o.customerId);
       const line = o.lines.find(l => l.sku === b.dataset.sku);
-      if (line) setQty(line, line.qty + 1);
-      else o.lines.push(Object.assign({ sku: b.dataset.sku, qty: 1 }, L.priceFor(D, c, b.dataset.sku),
+      if (line) return setQty(line, line.qty + 1);
+      o.lines.push(Object.assign({ sku: b.dataset.sku, qty: 1 }, L.priceFor(D, c, b.dataset.sku),
         isOwner() ? Object.assign(L.costFor(D, c, b.dataset.sku), { costTouched: false }) : {}));
       renderOrder();
     });
     $("order-lines").addEventListener("click", e => {
       const o = state.order;
       const st = e.target.closest("[data-step]");
-      if (st) { const l = o.lines[+st.dataset.step]; const s = stepOf(l.sku); setQty(l, Math.max(0, Math.round((l.qty + Number(st.dataset.d)) / s) * s)); renderOrder(); }
+      if (st) { const l = o.lines[+st.dataset.step]; const s = stepOf(l.sku); setQty(l, Math.max(0, Math.round((l.qty + Number(st.dataset.d)) / s) * s)); }
       const ct = e.target.closest("[data-ctoggle]");
       if (ct) { const l = o.lines[+ct.dataset.ctoggle]; if (costOpen.has(l)) costOpen.delete(l); else costOpen.add(l); renderOrder();
         const b = document.querySelector(`#order-lines [data-ctoggle="${ct.dataset.ctoggle}"]`); if (b) b.focus({ preventScroll: true }); }
