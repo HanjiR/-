@@ -62,12 +62,14 @@ const tep = taoMay(), may = http.createServer(async (rq, rs) => {
 
 // ---------- Hai tay lái: Chrome (Playwright) và WebKit (WebDriver). Cùng một bộ việc: bam, go, phim, js. ----------
 const tam = async (p, s) => { await p.locator(s).scrollIntoViewIfNeeded(); const b = await p.locator(s).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+// Phím tắt thật: ctrl("a" | "c" | "v"); xoa: vào ô, bôi đen hết, phím xóa.
+const phimChrome = p => ({ ctrl: k => p.keyboard.press("Control+" + k.toUpperCase()), xoa: async s => { await p.focus(s); await p.keyboard.press("Control+A"); await p.keyboard.press("Delete"); } });
 async function laiChrome(w) {
   const b = await chromium.launch(), c = await b.newContext({ viewport: { width: w, height: w < 600 ? 844 : 900 }, locale: "vi-VN" }), p = await c.newPage(); p.setDefaultTimeout(8000);
   return { mo: () => p.goto(`http://localhost:${PORT}/`), bam: s => p.click(s), chon: (s, v) => p.selectOption(s, v), js: (than, ...a) => p.evaluate(([t, a]) => new Function(t).apply(null, a), [than, a]),
     // Hai cú bấm vào đúng một điểm, cách nhau ms (đo từ lúc nhấn tới lúc nhấn), như tay người: không chờ nút sáng, không tìm lại nút (N03).
     dup: async (s, ms) => { const [x, y] = await tam(p, s); await p.mouse.move(x, y); const t0 = Date.now(); await p.mouse.down({ clickCount: 1 }); await p.mouse.up({ clickCount: 1 }); await nghi(Math.max(0, ms - (Date.now() - t0))); await p.mouse.down({ clickCount: 2 }); await p.mouse.up({ clickCount: 2 }); },
-    go: async (s, c) => { await p.click(s); await p.keyboard.press("Control+A"); await p.keyboard.type(c); }, them: c => p.keyboard.type(c), enter: () => p.keyboard.press("Enter"), dong: () => b.close() };
+    go: async (s, c) => { await p.click(s); await p.keyboard.press("Control+A"); await p.keyboard.type(c); }, them: c => p.keyboard.type(c), enter: () => p.keyboard.press("Enter"), ...phimChrome(p), dong: () => b.close() };
 }
 // Điện thoại cảm ứng: chạm thật, không có chuột. go chạm vào ô rồi gõ; dup là chạm đúp vào một điểm.
 async function laiCham() {
@@ -75,7 +77,7 @@ async function laiCham() {
   await p.addInitScript(() => { window.cuCham = { touch: 0, khac: 0 }; addEventListener("pointerdown", e => { if (e.isTrusted) cuCham[e.pointerType === "touch" ? "touch" : "khac"]++; }, true); });
   return { cham: true, mo: () => p.goto(`http://localhost:${PORT}/`), bam: s => p.tap(s), chon: (s, v) => p.selectOption(s, v), js: (than, ...a) => p.evaluate(([t, a]) => new Function(t).apply(null, a), [than, a]),
     dup: async (s, ms) => { const [x, y] = await tam(p, s), t0 = Date.now(); await p.touchscreen.tap(x, y); await nghi(Math.max(0, ms - (Date.now() - t0))); await p.touchscreen.tap(x, y); },
-    go: async (s, c) => { await p.tap(s); await p.keyboard.press("Control+A"); await p.keyboard.type(c); }, them: c => p.keyboard.type(c), enter: () => p.keyboard.press("Enter"), dong: () => b.close() };
+    go: async (s, c) => { await p.tap(s); await p.keyboard.press("Control+A"); await p.keyboard.type(c); }, them: c => p.keyboard.type(c), enter: () => p.keyboard.press("Enter"), ...phimChrome(p), dong: () => b.close() };
 }
 async function laiWebkit() {
   const MB = ["/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/MiniBrowser", "/usr/lib/x86_64-linux-gnu/webkitgtk-6.0/MiniBrowser"].find(x => fs.existsSync(x));
@@ -87,12 +89,13 @@ async function laiWebkit() {
   const bam = async o => { await cho(() => js("const e=document.querySelector(arguments[0]);if(!e||e.disabled||!e.getClientRects().length)return false;e.scrollIntoView({block:'center'});return true", o), "nút " + o);
     const id = Object.values(await goi("POST", s + "/element", { using: "css selector", value: o }))[0]; return goi("POST", `${s}/element/${id}/click`, {}); };
   const chon = async (o, v) => { await js("document.querySelector(arguments[0]).scrollIntoView({block:'center'})", o); const id = Object.values(await goi("POST", s + "/element", { using: "css selector", value: `${o} option[value="${v}"]` }))[0]; await goi("POST", `${s}/element/${id}/click`, {}); };
+  const ctrl = k => nhan([{ type: "keyDown", value: "\uE009" }, ...phim(k), { type: "keyUp", value: "\uE009" }]);
   const them = async c => { for (const k of c) await nhan(phim(k)); await nghi(60); };
   // Hai cú nằm trong một chuỗi lệnh: trình duyệt tự giữ nhịp, không phụ thuộc đường gọi.
   const dup = async (o, ms) => { await js("document.querySelector(arguments[0]).scrollIntoView({block:'center'})", o); const [x, y] = await js("const b=document.querySelector(arguments[0]).getBoundingClientRect();return [Math.round(b.x+b.width/2),Math.round(b.y+b.height/2)]", o);
     const cu = [{ type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }]; await goi("POST", s + "/actions", { actions: [{ type: "pointer", id: "chuot", parameters: { pointerType: "mouse" }, actions: [{ type: "pointerMove", duration: 0, x, y }, ...cu, { type: "pause", duration: ms }, ...cu] }] }); };
-  return { mo: () => goi("POST", s + "/url", { url: `http://localhost:${PORT}/` }), bam, dup, chon, js, them, enter: () => them("\uE007"),
-    go: async (o, c) => { await bam(o); await nhan([{ type: "keyDown", value: "\uE009" }, ...phim("a"), { type: "keyUp", value: "\uE009" }]); await them(c); }, dong: async () => { await goi("DELETE", s).catch(() => null); wd.kill(); } };
+  return { mo: () => goi("POST", s + "/url", { url: `http://localhost:${PORT}/` }), bam, dup, chon, js, them, enter: () => them("\uE007"), ctrl, xoa: async o => { await bam(o); await ctrl("a"); await them("\uE017"); },
+    go: async (o, c) => { await bam(o); await ctrl("a"); await them(c); }, dong: async () => { await goi("DELETE", s).catch(() => null); wd.kill(); } };
 }
 
 (async () => {
@@ -208,6 +211,8 @@ async function laiWebkit() {
       const d = { kg: 3.5, gia: 123456, von: 71000, bp: 325, bpGui: 325, ck: 15000, cuoc: 25000, phi: 12000, tien: 432096, hang: 417096, phu: 13556, tong: 430652, lai: 131596, tra: 150000, no: 280652 }, k = await dung({ cuoc: true, von: true });
       for (const [o, x] of Object.entries(CA)) await t.go(O[o], x[0]); bang("mọi số trên màn", await man(), manDung(d)); await luuHet("luu", { hoi: "12.000" }); await soat(k, d);
     });
+    // Các ô số có phần lẻ ở màn khác, cùng một chỗ đọc số (29/12/2026).
+    await require("./go_so_o_khac.cjs")({ t, chay, ok, bang, q, U, cho, nghi, chu, hien, thay, dung, luuHet });
     await t.dong();
   }
   // Mọi đơn, khoản thu bài này vừa tạo qua app: tự kiểm của máy chủ phải sạch.

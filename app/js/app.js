@@ -2987,7 +2987,7 @@
     gocSync(D && of.mode ? oformOrder() : null);
     renderOformBody();
     $("oform").classList.toggle("keep", !!of.stale);   // tải lại hỏng thì mọi tấm bị ẩn vì là số cũ; tấm này ở lại, không nêu số cũ, để bấm Tải lại
-    moneyIn("oform-body");
+    moneyIn("oform-body"); decIn("oform-body");
     if (sn && of.mode) pendLock($("oform-body"), sn, of.busy);
     // Đang gửi: nội dung gửi đi đã chốt, chữ gõ thêm sẽ mất. Khóa mọi ô tới khi có trả lời (27/12/2026, C1).
     else if (of.busy) $("oform-body").querySelectorAll("input, select, textarea, button").forEach(el => { el.disabled = true; });
@@ -3015,7 +3015,7 @@
         return `<li class="line"><div class="line-head"><span>${esc(p.name)}${l.id ? "" : ` <span class="badge new">${t("oedit.new")}</span>`}</span>
           <button type="button" class="link danger" data-oremove="${i}">${t("oedit.remove")}</button></div>
           <div class="line-grid"><label><span class="small muted">${t("order.qty")} (${unitText(p.unit)})</span>
-            <input type="number" inputmode="decimal" min="0" step="${stepOf(l.sku)}" value="${l.qty}" data-oqty="${i}"></label>
+            <input ${DEC} value="${esc(qtyShow(l.qty))}" data-oqty="${i}"></label>
           <label><span class="small muted">${t("order.unitPrice")}</span>
             <input class="price" type="number" inputmode="numeric" min="0" step="1000" value="${l.price}" data-oprice="${i}"></label></div>
           <div class="line-amount">${t("order.lineAmount")}: <b class="money" data-lamt="${i}">${money(L.lineAmount(l.qty, l.price))}</b></div></li>`;
@@ -3138,7 +3138,7 @@
       <p class="muted small">${t("adj.kindHint." + of.kind)}</p>
       ${of.kind === "entry_fix" ? fixFormHtml(o) : ""}
       ${of.kind !== "price_change" && of.kind !== "entry_fix" ? `<label class="field"><span>${t(of.kind === "wrong_item" ? "adj.qtyWrong" : "adj.qty")} (${unitText(line ? line.unit : "kg")})</span>
-        <input id="oadj-qty" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(of.qty)}"></label>` : ""}
+        <input id="oadj-qty" ${DEC} value="${esc(qtyShow(of.qty))}"></label>` : ""}
       ${of.kind === "wrong_item" ? `<label class="field"><span>${t("adj.toSku")}</span><select id="oadj-tosku"><option value="">${t("oedit.pickProduct")}</option>${D.products
           .filter(p => line && p.sku !== line.sku).map(p => `<option value="${esc(p.sku)}"${of.toSku === p.sku ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
         <label class="field"><span>${t("adj.toPrice")}</span><input id="oadj-toprice" type="number" inputmode="numeric" min="0" step="1000" value="${esc(of.toPrice)}"></label>` : ""}
@@ -3164,7 +3164,7 @@
   const fixRowOf = o => of.fixKey === "new" ? null : fixRows(o).find(r => r.key === of.fixKey) || null;
   // key: "" mở lần đầu, chọn sẵn dòng đầu; "new" thêm sản phẩm quên ghi; "none" chưa chọn dòng nào.
   function fixSelect(o, key) {
-    moneyHold(of.tok, "oadj-fixprice", "");   // đổi dòng: đơn giá điền lại theo dòng mới
+    moneyHold(of.tok, "oadj-fixprice", ""); Object.keys(badText.get(of.tok) || {}).filter(k => k.startsWith("fixq:")).forEach(k => moneyHold(of.tok, k, ""));   // đổi dòng: đơn giá, số lượng điền lại theo dòng mới
     const r = (key ? fixRows(o).find(x => x.key === key) : fixRows(o)[0]) || null;
     Object.assign(of, { fixKey: r ? r.key : key && key !== "new" ? "none" : "new", fixRef: r ? fixSame(r) : "", fixSku: r ? r.sku : "", fixPrice: r ? String(r.price) : "", fixVal: {}, fixFrom: "" });
   }
@@ -3293,12 +3293,12 @@
     const gs = r ? fixParts(o, r) : [];
     gs.concat(!r && fixDirect() ? fixFroms() : []).forEach(g => { of.fixTen[g.key] = g.name; });
     if (gs.length > 1) return `<div class="field" data-fix-parts><span>${t("adj.fixQtyNcc", { unit })}</span>${gs.map((g, i) => `<label class="field"><span>${esc(t("adj.fixPart", { name: g.name, qty: nf.format(g.qty), unit: unitText(r.unit) }))}</span>
-        <input id="oadj-fixpart-${i}" data-fixpart="${esc(g.key)}" data-fixq="${esc(g.key)}" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(fixPartOf(g))}"></label>`).join("")}</div>
+        <input id="oadj-fixpart-${i}" data-fixpart="${esc(g.key)}" data-fixq="${esc(g.key)}" ${DEC} value="${esc(qtyShow(fixPartOf(g)))}"></label>`).join("")}</div>
       <p class="muted small">${t("adj.fixNccHint")}</p>`;
     const hoi = !r && fixDirect() ? `<label class="field"><span>${t("adj.fixFrom")}</span><select id="oadj-fixfrom"><option value="">${t("adj.fixFromPick")}</option>${fixFroms()
         .map(x => `<option value="${esc(x.key)}"${of.fixFrom === x.key ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label><p class="muted small">${t("adj.fixFromHint")}</p>` : "";
     return `${hoi}<label class="field"><span>${t("adj.fixQty")} (${unit})</span>
-        <input id="oadj-fixqty" data-fixq="${r ? esc(gs[0].key) : "new"}" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(r ? fixPartOf(gs[0]) : fixQtyOf(o))}"></label>
+        <input id="oadj-fixqty" data-fixq="${r ? esc(gs[0].key) : "new"}" ${DEC} value="${esc(qtyShow(r ? fixPartOf(gs[0]) : fixQtyOf(o)))}"></label>
       ${of.fixKey === "new" ? "" : `<p class="muted small">${t("adj.fixQtyHint")}</p>`}`;
   }
   function fixFormHtml(o) {
@@ -3359,9 +3359,10 @@
   // hàng theo kg: 3 chữ số.
   const qtyIn = (sku, v) => Math.max(0, (productOf(sku).unit === "piece" ? L.qtyWhole(v) : L.qty3(v)) || 0);
   function readOformInputs() {
-    const v = id => $(id) && !moneyBad($(id)) ? $(id).value : undefined;   // ô tiền đang sai: giữ số cũ trong bộ nhớ, submitOform chặn
+    const v = id => $(id) && !moneyBad($(id)) && !decBad($(id)) ? $(id).value : undefined;   // ô tiền, ô số lượng đang sai: giữ số cũ trong bộ nhớ, submitOform chặn
     if (of.mode === "edit") {
       document.querySelectorAll("[data-oqty]").forEach(el => {
+        if (decBad(el)) return;
         const l = of.lines[+el.dataset.oqty];
         l.qty = qtyIn(l.sku, el.value);
       });
@@ -3399,14 +3400,14 @@
       if (v("oadj-fixline") !== undefined) of.fixKey = v("oadj-fixline");
       if (v("oadj-fixsku") !== undefined) of.fixSku = v("oadj-fixsku");
       if (v("oadj-fixfrom") !== undefined) of.fixFrom = v("oadj-fixfrom");
-      document.querySelectorAll("#oform-body [data-fixq]").forEach(el => { if (el.value !== el.defaultValue || el.validity.badInput || of.fixVal[el.dataset.fixq] !== undefined) of.fixVal[el.dataset.fixq] = qty3(el.value); });
+      document.querySelectorAll("#oform-body [data-fixq]").forEach(el => { if (!decBad(el) && (qtySee(el) !== el.defaultValue || of.fixVal[el.dataset.fixq] !== undefined)) of.fixVal[el.dataset.fixq] = qty3(el.value); });
       if (v("oadj-fixprice") !== undefined) of.fixPrice = v("oadj-fixprice");
     }
   }
   async function submitOform(e) {
     e.preventDefault();
     if (oformHeld(oformOrder()) || pendOf(of.pendKey)) return;
-    if (moneyStop($("oform-body"))) return;
+    if (moneyStop($("oform-body")) || decStop($("oform-body"))) return;
     readOformInputs();
     const o = oformOrder(), c = findCustomer(of.customerId);
     of.error = ""; if (!gocMoved().length) of.tuChoi = false;
@@ -3756,7 +3757,7 @@
       <label class="field"><span>${t("rg.lineLabel")}</span><select id="of-rgline">${ln && ln.left > 0 ? "" : `<option value="" selected>${t("adj.pickLine")}</option>`}${sc.lines.filter(l => l.left > 0).map(l =>
         `<option value="${esc(l.lineId)}"${l.lineId === of.lineId ? " selected" : ""}>${esc(productOf(l.sku).name)} · ${esc(t("rg.left", { n: nf.format(l.left), unit: unitText(l.unit) }))}</option>`).join("")}</select></label>
       <label class="field"><span>${t("rg.qty")} (${unitText(ln ? ln.unit : "kg")})</span>
-        <input id="of-rgqty" type="number" inputmode="decimal" min="0" step="${ln ? stepOf(ln.sku) : "0.5"}" value="${esc(of.qty)}"></label>
+        <input id="of-rgqty" ${DEC} value="${esc(qtyShow(of.qty))}"></label>
       <p class="muted small">${t("rg.splitHint")}</p>
       <div class="field"><span>${t("rg.condTitle")}</span><div class="chips" role="group">${["resell", "discard"].map(k =>
         `<button type="button" class="chip${of.cond === k ? " active" : ""}" data-orgcond="${k}">${t("rg.cond." + k)}</button>`).join("")}</div></div>
@@ -4877,15 +4878,16 @@
     const costNow = L.currentCosts(D.raw.costs || [], D.today);
     const nowText = vs => !vs.length ? t("common.na") : vs.length === 1 ? money(vs[0]) : t("settings.mixed", { min: money(vs[0]), max: money(vs[vs.length - 1]) });
     const num = (id, v, attrs) => `<input id="${id}" type="number" inputmode="decimal" value="${v === null || v === undefined ? "" : esc(String(v))}" ${attrs || ""}>`;
+    const dec = (id, v) => `<input id="${id}" ${DEC}="num" value="${esc(qtyShow(v))}">`;   // ô nhận số lẻ
     $("settings-body").innerHTML = `
       <section class="block" id="set-money">
         <div class="block-title">${t("settings.money")}</div>
-        <label class="field"><span>${t("settings.defaultRate")}</span>${num("s-rate", S.default_surcharge_bp / 100, 'min="0" max="100" step="0.1"')}</label>
+        <label class="field"><span>${t("settings.defaultRate")}</span>${dec("s-rate", S.default_surcharge_bp / 100)}</label>
         <label class="field"><span>${t("settings.milestone")}</span>${num("s-threshold", S.revenue_threshold, 'min="1" step="1000000"')}</label>
-        <label class="field"><span>${t("settings.warnPct")}</span>${num("s-alert", S.revenue_alert_bp / 100, 'min="0.01" max="100" step="1"')}</label>
+        <label class="field"><span>${t("settings.warnPct")}</span>${dec("s-alert", S.revenue_alert_bp / 100)}</label>
         <label class="field"><span>${t("settings.todayLimit")}</span>${num("s-limit", S.today_limit, 'min="3" max="50" step="1"')}</label>
         <label class="field"><span>${t("settings.hideDays")}</span>${num("s-hide", S.hide_days, 'min="0" max="30" step="1"')}</label>
-        <label class="field"><span>${t("settings.longAgo")}</span>${num("s-longago", S.long_ago_factor_pct / 100, 'min="1" step="0.1"')}</label>
+        <label class="field"><span>${t("settings.longAgo")}</span>${dec("s-longago", S.long_ago_factor_pct / 100)}</label>
         <label class="field"><span>${t("settings.refundLimit")}</span>${num("s-refund", S.refund_approval_threshold, 'min="0" step="1000"')}</label>
         <p class="muted small">${t("settings.refundLimitHint")}</p>
         <label class="field"><span>${t("settings.returnDays")}</span>${num("s-returndays", S.return_days, 'min="1" max="365" step="1"')}</label>
@@ -4968,7 +4970,7 @@
         ${msgHtml("ecats")}
       </section>
       <section class="block" id="set-care" hidden></section>
-`; moneyIn("settings-body"); care.drawSettings();
+`; moneyIn("settings-body"); decIn("settings-body"); care.drawSettings();
     if (st.busy) stLock();   // vẽ lại giữa lúc đang ghi: nút vẫn khóa
   }
   // Thông tin cửa hàng (07/12/2026): in trên Phiếu giao hàng; chỉ chủ sửa, nhật ký ghi ở máy chủ. Không ghi cứng trong code.
@@ -5018,7 +5020,7 @@
     try { await f(); } finally { st.busy = false; stLock(); }
   }
   async function saveSettings(sec) {
-    if (moneyStop(document.querySelector(`#settings-body [data-sset="${sec}"]`).closest(".block"))) return;   // không vẽ lại màn: giữ mọi thứ đang nhập
+    const khoi = document.querySelector(`#settings-body [data-sset="${sec}"]`).closest(".block"); if (moneyStop(khoi) || decStop(khoi)) return;   // không vẽ lại màn: giữ mọi thứ đang nhập
     stClear();
     if (sec !== "shop") st.shopDraft = null;
     const sec2 = sec === "names" || sec === "add" ? "products" : sec === "ecadd" ? "ecats" : sec;
@@ -5508,7 +5510,7 @@
   function applyCustomerToOrder(prev) {
     const o = state.order, c = findCustomer(o.customerId);
     if (c.deliveryPlace) o.deliveryPlace = c.deliveryPlace;
-    o.rateOverrideBp = null;
+    o.rateOverrideBp = null; moneyHold(o, "surcharge-rate", "");
     o.lines.forEach(l => {
       if (l.source !== "manual") Object.assign(l, L.priceFor(D, c, l.sku));
       if (!isOwner()) return;
@@ -5571,30 +5573,56 @@
     const s = String(text).trim(), n = s.replace(",", ".");
     if (s === "") return { v: "0" };
     if (now !== undefined && s === String(now)) return { v: s };   // đúng số app đang có
-    if (/^[1-9]\d{0,2}\.\d{3}$/.test(s)) return { bad: t("order.qtyUnsure", { text: s, a: qtyShow(Number(s)), b: s.replace(".", "") }) };
+    if (/^[1-9]\d{0,2}\.\d{3}$/.test(s)) return { bad: t("order.qtyUnsure", { text: s, a: qtyShow(Number(s)), b: s.replace(".", "") }), unsure: true };
     if (/^\+?(\d{1,6}([.,]\d*)?|[.,]\d+)$/.test(s) || /^(\d+\.?\d*|\.\d+)e[+-]?\d+$/i.test(s) && Number.isFinite(L.qty3(n))) return { v: n };
     return { bad: t("order.qtyUnreadable", { text: s.slice(0, 40) }) };
   }
+  // Mọi ô số có phần lẻ (data-dec) dùng chung chỗ đọc này: Số lượng ở Nhập đơn, Sửa đơn, Điều chỉnh, Sửa ghi sai, hàng hoàn về; tỉ lệ thu thêm; ba ô ở Cài đặt.
   // Như ô tiền: chỉ đổi cách HIỆN. Chỗ khác đọc .value vẫn nhận "1.5" như khi ô còn là type="number" (chữ sai thì ""); chữ người dùng thấy đọc bằng qtySee.
+  // Mọi chỗ GHI phải gọi decStop(khung chứa ô) trước; mọi chỗ đọc ô vào bộ nhớ phải bỏ qua ô đang sai (decBad), như moneyStop và moneyBad.
+  const DEC = 'type="text" inputmode="decimal" autocomplete="off" maxlength="40" data-dec';
   const qtySee = el => nativeValue.get.call(el);
-  function qtyField(el) {
-    if (el.dataset.qtyText) return;
-    el.dataset.qtyText = "1"; Object.defineProperty(el, "value", { configurable: true, get: () => qtySee(el).trim() === "" ? "" : qtyOf(el).v || "", set: v => nativeValue.set.call(el, v) });
+  const qtyOf = el => {
+    const x = qtyParse(qtySee(el), el.dataset.qty === undefined ? undefined : ((state.order || {}).lines || [])[+el.dataset.qty]?.qty);
+    return x.bad && el.dataset.dec === "num" && !x.unsure ? { bad: t("num.unreadable", { text: qtySee(el).trim().slice(0, 40) }) } : x;
+  };
+  const decBad = el => !!el && el.dataset.dec !== undefined && !!qtyOf(el).bad;
+  // Chữ sai được giữ theo đối tượng đang nhập, màn vẽ lại vẫn còn (cùng chỗ giữ với ô tiền).
+  function decOwner(el) {
+    const o = state.order;
+    if (el.dataset.qty !== undefined) return [o && o.lines[+el.dataset.qty], "qty"];
+    if (el.id === "surcharge-rate") return [o, el.id];
+    if (el.closest("#oform-body")) return [of.tok, el.dataset.oqty !== undefined ? "oqty:" + el.dataset.oqty : el.dataset.fixq !== undefined ? "fixq:" + el.dataset.fixq : el.id];
+    return [null, ""];
   }
-  const qtyOf = el => qtyParse(qtySee(el), ((state.order || {}).lines || [])[+el.dataset.qty]?.qty);
+  function decField(el) {
+    if (el.dataset.decOn) return;
+    el.dataset.decOn = "1"; Object.defineProperty(el, "value", { configurable: true, get: () => qtySee(el).trim() === "" ? "" : qtyOf(el).v || "", set: v => nativeValue.set.call(el, v) });
+    const held = heldText(...decOwner(el)); if (held) nativeValue.set.call(el, held);
+    el.addEventListener("input", () => decHold(el), true);   // pha bắt: chạy trước mọi chỗ đọc .value
+    qtyMark(el);
+  }
+  function decHold(el) { moneyHold(...decOwner(el), decBad(el) ? qtySee(el) : ""); qtyMark(el); }
   function qtyMark(el) {
-    const box = el.closest(".stepper"), old = box.nextElementSibling, bad = qtyOf(el).bad;
+    const box = el.closest(".stepper") || el, old = box.nextElementSibling, bad = qtyOf(el).bad;
     if (old && old.hasAttribute("data-qty-err")) old.remove();
     if (!bad) { el.removeAttribute("aria-invalid"); return false; }
     const p = document.createElement("p"); p.className = "error small money-err"; p.setAttribute("role", "alert"); p.dataset.qtyErr = ""; p.textContent = bad;
     el.setAttribute("aria-invalid", "true"); box.insertAdjacentElement("afterend", p); return true;
   }
-  // Trước khi lưu: còn ô số lượng không đọc được thì báo tại ô, đưa tới ô đó, trả true để dừng.
-  function qtyStop() { const bad = [...$("order-lines").querySelectorAll("[data-qty]")].filter(qtyMark); if (bad.length) bad[0].focus(); return bad.length > 0; }
+  // Trước khi lưu: còn ô không đọc được trong khung này (không tính ô đang ẩn, ô khóa) thì báo tại ô, đưa tới ô đó, trả true để dừng.
+  function decStop(root) { const bad = [...root.querySelectorAll("[data-dec]")].filter(el => !el.disabled && !el.closest("[hidden]") && qtyMark(el)); if (bad.length) bad[0].focus(); return bad.length > 0; }
+  const decIn = id => $(id).querySelectorAll("[data-dec]").forEach(decField);
+  // Tỉ lệ thu thêm của đơn đang nhập: chữ đang sai thì giữ; đúng số rồi thì giữ cách viết của người dùng ("3.25" hay "3,25").
+  function showRate(o, bp) {
+    const x = $("surcharge-rate"), held = heldText(o, "surcharge-rate"), v = bp / 100;
+    if (held) { if (qtySee(x) !== held) x.value = held; } else if (qtySee(x).trim() === "" || decBad(x) || Number(x.value) !== v) x.value = qtyShow(v);
+    qtyMark(x);
+  }
   const setQty = (l, q) => { l.qty = q; moneyHold(l, "qty", ""); };   // số do bấm nút: bỏ chữ sai đang giữ
   function readQty(el) {
     const l = state.order && state.order.lines[+el.dataset.qty]; if (!l) return;
-    const x = qtyOf(el); moneyHold(l, "qty", x.bad ? qtySee(el) : ""); qtyMark(el);
+    const x = qtyOf(el); decHold(el);
     if (!x.bad) l.qty = qtyIn(l.sku, x.v);
     el.closest("#order-lines > li").querySelector(".line-amount b").textContent = money(L.lineAmount(l.qty, l.price)); renderTotals();
   }
@@ -5632,7 +5660,7 @@
       <div class="line-grid">
         <div><div class="small muted">${t("order.qty")} (${unitText(p.unit)})</div>
           <div class="stepper"><button type="button" data-step="${i}" data-d="-${step}">−</button>
-          <input type="text" inputmode="decimal" autocomplete="off" maxlength="40" value="${esc(heldText(l, "qty") || qtyShow(l.qty))}" data-qty="${i}">
+          <input ${DEC} value="${esc(heldText(l, "qty") || qtyShow(l.qty))}" data-qty="${i}">
           <button type="button" data-step="${i}" data-d="${step}">+</button></div></div>
         <div><div class="small muted">${t("order.unitPrice")}</div>
           <input class="price" type="number" inputmode="numeric" step="1000" min="0" value="${l.price}" data-price="${i}">
@@ -5667,7 +5695,7 @@
 
     setOrderLines(o.lines.length ? o.lines.map(lineHtml).join("") : `<li class="muted small">${t("order.noLines")}</li>`, keep === true);
     $("order-lines").querySelectorAll("[data-price], [data-cost]").forEach(x => { lineOf.set(x, o.lines[+(x.dataset.price ?? x.dataset.cost)]); moneyField(x); });
-    $("order-lines").querySelectorAll("[data-qty]").forEach(x => { qtyField(x); qtyMark(x); });
+    decIn("order-lines");
 
     $("delivered-now").checked = o.delivered;
     $("paid-now").checked = o.paidNow;
@@ -5746,7 +5774,7 @@
     const o = state.order, c = findCustomer(o.customerId);
     const tt = L.totals(D, o);
     noteRate(o, tt);
-    if (document.activeElement !== $("surcharge-rate")) $("surcharge-rate").value = tt.bp / 100;
+    if (document.activeElement !== $("surcharge-rate")) showRate(o, tt.bp);
     $("surcharge-source").textContent = t("order.surchargeRateSource." + tt.source);
     $("totals").innerHTML = `
       ${tt.discount ? `<div class="row"><span>${t("order.goodsGross")}</span><span class="money" id="goods-gross">${money(tt.gross)}</span></div>
@@ -5930,7 +5958,7 @@
   // Đơn đang nhập dở: có khách, có hàng, hoặc đã sửa ô nào khác lúc mở đơn mới.
   function orderDirty(o) {
     return !!o && (!!o.customerId || o.lines.length > 0 || !o.delivered || o.paidNow || !!o.deliveryPlace || o.shippingPayer !== "unknown" || !!o.discount || o.rateOverrideBp !== null || o.expenses.length > 0
-      || !!$("exp-amount").value || !!$("exp-note").value.trim() || !!heldText(o, "order-discount"));
+      || !!$("exp-amount").value || !!$("exp-note").value.trim() || !!heldText(o, "order-discount") || !!heldText(o, "surcharge-rate"));
   }
   function openPhieu() {
     if (ph.o !== state.order) $("phieu-text").value = "";   // phiếu lần trước đã lưu hoặc đã sang đơn khác
@@ -5972,7 +6000,7 @@
     if (r.payer) o.shippingPayer = r.payer;
     if (r.shipCost !== undefined) o.shippingCost = r.shipCost;
     if (r.discount !== undefined) o.discount = r.discount;
-    if (r.bp !== undefined) o.rateOverrideBp = r.bp;
+    if (r.bp !== undefined) { o.rateOverrideBp = r.bp; moneyHold(o, "surcharge-rate", ""); }
     r.items.forEach(x => {
       const l = Object.assign({ sku: x.sku, qty: x.qty, phPrice: x.price }, L.priceFor(D, c, x.sku), isOwner() ? Object.assign(L.costFor(D, c, x.sku), { costTouched: false }) : {});
       phieuPrice(l, c);
@@ -6145,7 +6173,7 @@
     const x = typedExpenseRead(), o = state.order;
     if (x === false) return;
     // Kiểm số đang hiện TRƯỚC khi đưa khoản đó vào đơn: vẽ lại đơn sẽ điền lại ô trả ngay, che mất chỗ cần báo (Codex 06f4f03..7b50231 lỗi 1).
-    const stop = moneyStop($("screen-order")) || qtyStop() || movedStop(o);
+    const stop = moneyStop($("screen-order")) || decStop($("screen-order")) || movedStop(o);
     if (x) addTypedExpense(x);
     if (!stop) saveOrder();
   }
@@ -6297,7 +6325,7 @@
   async function saveOrder() {
     const live = state.order, c = findCustomer(live.customerId);
     if (!c || !live.lines.some(l => l.qty > 0) || state.busy || live.locked) return;
-    if (moneyStop($("screen-order")) || qtyStop()) return;   // ô tiền, ô số lượng có chữ không đọc ra số: báo tại ô, không ghi gì
+    if (moneyStop($("screen-order")) || decStop($("screen-order"))) return;   // ô tiền, ô số lượng, ô tỉ lệ có chữ không đọc ra số: báo tại ô, không ghi gì
     // Vừa sang ngày mới: màn còn hiện ngày giao, hạn trả của hôm trước. Hiện số mới, chưa lưu, để người dùng xem lại rồi bấm Lưu.
     if (orderDay()) {
       renderTotals();
@@ -7753,7 +7781,7 @@
 
   // ---------- sự kiện ----------
   function bind() {
-    ["shipping-cost", "order-discount", "exp-amount", "paid-amount", "pay-amount", "duse-amount", "refund-amount"].forEach(id => moneyField($(id)));   // trước mọi chỗ nghe khác
+    ["shipping-cost", "order-discount", "exp-amount", "paid-amount", "pay-amount", "duse-amount", "refund-amount"].forEach(id => moneyField($(id))); decField($("surcharge-rate"));   // trước mọi chỗ nghe khác
     applyLayout();
     new MutationObserver(markSheet).observe($("sheet"), { attributes: true, attributeFilter: ["hidden"] });
     if (wideMq && wideMq.addEventListener) wideMq.addEventListener("change", onWideChange);
@@ -7964,7 +7992,7 @@
     // Gõ số: chỉ cập nhật số tiền xem trước (không vẽ lại cả tấm, để cú bấm Lưu ngay sau đó không bị mất).
     $("oform").addEventListener("input", e => {
       if (of.busy || !e.target.matches("input, textarea")) return;
-      readOformInputs(); if (e.target.dataset.fixq) of.fixVal[e.target.dataset.fixq] = qty3(e.target.value);   // gõ lại đúng số cũ cũng là đã gõ
+      readOformInputs(); if (e.target.dataset.fixq && !decBad(e.target)) of.fixVal[e.target.dataset.fixq] = qty3(e.target.value);   // gõ lại đúng số cũ cũng là đã gõ
       const o = oformOrder(); if (!o) return;
       if (of.mode === "edit") {
         document.querySelectorAll("[data-lamt]").forEach(el => { const l = of.lines[+el.dataset.lamt]; el.textContent = money(L.lineAmount(l.qty, l.price)); });
@@ -8182,6 +8210,7 @@
       if (isOwner()) renderTotals();
     });
     $("surcharge-rate").addEventListener("input", e => {
+      if (decBad(e.target)) return;   // chữ không ra số: đơn giữ tỉ lệ gần nhất đọc được; saveOrder chặn
       if (state.order.phieu) delete state.order.phieu.bp;   // chủ sửa tay: thôi theo phiếu
       state.order.rateOverrideBp = e.target.value === "" ? null : Math.max(0, Math.min(10000, L.percentToBp(e.target.value)));
       renderTotals();

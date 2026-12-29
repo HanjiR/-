@@ -8,7 +8,7 @@ const PORT = Number(process.env.HH86_PORT || 8829);
 let pass = 0, total = 0;
 const ok = (ten, dung, ct) => { total++; if (dung) pass++; else console.log("KHÔNG ĐẠT: " + ten + (ct !== undefined ? "  " + JSON.stringify(ct) : "")); };
 const vn = iso => iso.split("-").reverse().join("/"), MAI = M.ad(M.today, 2);
-const chu = (pg, s) => pg.$eval(s, e => e.hidden ? "" : e.innerText), so = (pg, s) => pg.inputValue(s);
+const chu = (pg, s) => pg.$eval(s, e => e.hidden ? "" : e.innerText), so = (pg, s) => s === "#surcharge-rate" ? pg.$eval(s, e => e.value) : pg.inputValue(s);   // ô tỉ lệ đọc như app đọc: hiện "4,5" thì ra "4.5" (29/12/2026)
 async function moNhap(browser, w, h, tuy = {}) {
   const gui = [], pg = await M.mo(browser, PORT, w, h, Object.assign({}, tuy, { nut: async (bang, pt, than, q) => { gui.push([bang, pt, than]); return tuy.nut ? tuy.nut(bang, pt, than, q) : null; } }));
   pg.gui = gui; await pg.click('.tab[data-screen="order"]'); await pg.waitForSelector("#product-buttons button"); await pg.waitForTimeout(300); gui.length = 0; return pg;
