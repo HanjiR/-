@@ -3191,7 +3191,7 @@ Chỉ sửa app và bài thử. Không migration, không đổi quyền, không 
 - **C08, nguyên nhân:** app so giờ duyệt điều chỉnh (giờ đồng hồ) với giờ duyệt hủy (giờ mở giao dịch) để đoán cái nào trước. Nay không so giờ: máy chủ từ chối mọi điều chỉnh trên đơn đã hủy, nên điều chỉnh nào đã duyệt trên đơn hủy đều có trước lúc hủy. Giao đơn, trả hàng và "Đưa về chưa giao" giữ cách tính cũ.
 - **C07, cách làm:** một giờ chờ 600 ms dùng chung cho mọi lời báo (số trong ô khác số đơn, tổng đổi, Trả ngay đổi, ngày giao đổi); câu hỏi chi phí có khóa riêng cùng 600 ms. Giờ chờ gắn với đúng đơn đang mở. Trong lúc chờ nút Lưu mờ đi; bấm sớm thì chờ lại từ đầu. Cú nhấn bắt đầu trong lúc chờ, hay giữ phím Enter, cũng không tính.
 - **N02, quy ước:** "1.500" (chấm rồi đúng ba số, phần trước khác 0) có thể là 1,5 hay 1500 nên app hỏi lại, như màn Kho. "1,500" và "0.501" thì rõ.
-- **Ô khác cũng dính lỗi dấu phẩy, CHƯA SỬA, chờ chủ chọn** (đã gõ thử trên Chrome): số lượng ở Sửa đơn, Điều chỉnh, Sửa ghi sai (1,5 thành 15); tỉ lệ thu thêm ở Nhập đơn, và tỉ lệ thu thêm, mức cảnh báo, số ngày lâu chưa mua ở Cài đặt (4,5 thành 45). Cùng loại ô nhưng chưa gõ thử: số lượng hàng hoàn về, ô sửa từng phần. Màn Kho dùng ô chữ, không dính theo mã.
+- **Ô khác cũng dính lỗi dấu phẩy:** đã sửa cùng ngày, xem mục "N02 nốt" ngay dưới.
 - **Bài thử cũ phải chỉnh, nói rõ để soát:**
   - `kiem_don_huy_hoan.mjs`: bỏ một ca có dòng khách chịu ghi 5 ngày sau lúc hủy. PostgreSQL thật từ chối dòng đó nên ca này sai từ đầu. Thay bằng các ca C08.
   - Ca G3 của `thu_trinh_duyet_don_dang_nhap.cjs` và bộ cố định bấm lại sau 0,15 đến 0,4 giây. Nay chờ thêm 0,7 giây; điều kiện kiểm giữ nguyên.
@@ -3203,3 +3203,19 @@ Chỉ sửa app và bài thử. Không migration, không đổi quyền, không 
 - **Chạy lại toàn bộ:** 57 bộ trình duyệt (Hai máy 692, đơn đang nhập, Kho 259, nhà cung cấp 513 và các bộ khác, gồm các ca 502, 503, 504), các bộ máy chủ (`hh86_tu_kiem` 804, đồng thời 54) và các bộ tính toán đều đạt. Lần đầu bộ đơn đang nhập trượt 2 ca G3 vì lý do trên; chỉnh xong chạy lại cả bộ thì đạt 1.134/1.134.
 - **Còn giới hạn:** đơn lưu xong nhanh hơn 0,4 giây thì cú thứ hai của bấm đúp rơi vào màn "Đã lưu", đóng màn đó và mở đơn trống. Không ghi thêm tiền; có từ trước, chưa sửa.
 - **Chưa chạy:** iPhone thật; chạm trên WebKit/Safari (WebKit ở máy thử chỉ nhận chuột); 1.000 chuỗi; PostgreSQL 17; PostgREST; Supabase thật.
+
+### 29/12/2026, N02 nốt: mọi ô số có phần lẻ (chủ duyệt: "Sửa nốt luôn đi em"; điểm quay lại `9706091`; **chỉ trên nhánh, số giả, chưa dán, chưa đưa lên đâu**)
+
+Commit `330aadd`. Chỉ sửa app và bài thử. Không migration, không đổi quyền, không đổi công thức hay quy tắc máy chủ.
+
+- **Ô đã sửa:** số lượng ở Sửa đơn, Điều chỉnh (giao thiếu, trả hàng, giao nhầm dùng chung một ô), Sửa ghi sai, Sửa ghi sai từng xưởng, hàng hoàn về; tỉ lệ thu thêm ở Nhập đơn; phụ thu mặc định, mức báo trước, nhắc khách lâu chưa đặt ở Cài đặt. Hai ô trước đây chưa gõ thử (từng xưởng, hàng hoàn về) gõ thử thì đúng là dính.
+- **Một chỗ đọc số:** mọi ô này và ô Số lượng ở Nhập đơn dùng chung `qtyParse` trong `app/js/app.js` (dấu `data-dec`). Phẩy và chấm đều là phần lẻ. Chữ sai, hoặc "1.500", thì báo tại ô, giữ nguyên chữ, chặn Lưu. Làm tròn, giới hạn và cách hiểu ô trống giữ như cũ.
+- **Khác trước:** số âm ở ô số lượng và ô tỉ lệ trước bị hiểu lặng lẽ thành 0, nay báo tại ô. Số lẻ app điền sẵn hiện dấu phẩy (4,5 thay vì 4.5).
+- **QUY TẮC:** ô số có phần lẻ thêm mới thì dùng `data-dec`, chỗ ghi phải gọi `decStop` trước, không dùng `type="number"`.
+- **Bài thử:** `scripts/go_so_o_khac.cjs`, chạy trong bộ cố định `bash scripts/thu_go_so_nhap_don.sh` (riêng phần này: `CA=O/`). Mỗi ô gõ thật và dán thật 1,5, 1.5, 4,5, 4.5, năm chữ sai và ô trống, so tới PostgreSQL: kg, tiền hàng, thu thêm, công nợ, tồn kho, nợ từng xưởng. Giao nhầm dùng chung ô với giao thiếu nên không có ca riêng.
+- **Bản cũ `9706091`** trượt đúng chỗ, phần này đạt 558/1.145 (WebKit của lượt này còn lẫn vài ca trượt do tay lái bấm lúc màn đang vẽ lại, đã sửa bài). Ví dụ Sửa ghi sai gõ 1,5 kg: ghi 15 kg, nợ 1.567.500 thay vì 156.750, kho còn 85 thay vì 98,5.
+- **Kết quả bộ cố định:** 3.537/3.537 (Chrome 390 870, Chrome 1440 870, chạm 390 926, WebKit thật 870, tự kiểm 1).
+- **Chạy lại:** 57 bộ trình duyệt đạt (Hai máy: lượt đủ 690/692, hai ca còn lại đạt sau khi chỉnh bài như dưới; đơn đang nhập 1.134, ghi một lần 149, mã lần ghi 177, hàng hoàn về 73, Kho 259, nhà cung cấp 513, iPhone ô tiền 852 giả lập, và các bộ khác, gồm 502, 503, 504). Các bộ máy chủ (`hh86_tu_kiem` 804, đồng thời 54, hủy cùng lúc 86) và các bộ tính toán đều đạt. Ba bộ máy chủ lúc đầu không dựng được vì PostgreSQL ở máy thử bị tắt; bật lại rồi chạy thì đạt.
+- **Bài thử cũ phải chỉnh:** ca F03 của bộ Hai máy gõ "6.125", nay là chữ chưa rõ; đổi sang "6,125", số tiền phải ra giữ nguyên (lượt đầu trượt 2/692 vì lý do này, chạy lại mục F03 đạt 22/22). `thu_trinh_duyet_dan_phieu.cjs` đọc ô tỉ lệ bằng giá trị app đọc, vì ô nay hiện dấu phẩy; số phải ra giữ nguyên.
+- **Còn giới hạn:** bàn phím số chỉ có dấu chấm thì số có đúng ba số lẻ (6.125) phải thêm số 0 (6.1250) mới nhận; một, hai số lẻ gõ như thường. Ba ô số nguyên ở Cài đặt (số việc, số ngày ẩn, hạn trả hàng), chu kỳ và hạn trả của nhóm khách vẫn là `type="number"`: gõ 1,5 vẫn thành 15. Chưa sửa vì ngoài phần được duyệt.
+- **Chưa chạy:** iPhone thật; chạm trên WebKit/Safari; 1.000 chuỗi; PostgreSQL 17; PostgREST; Supabase thật.
