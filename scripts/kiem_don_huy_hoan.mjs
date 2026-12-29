@@ -89,7 +89,12 @@ ok("Kỳ một ngày (12/11): lần trả hàng, cước, 2 dòng hàng về", d
   thu("sửa cả trước lúc gửi và lúc chờ", [["return", -1, -100000, -4500, "2026-11-12T01:00:00Z"], ["return", -1, -100000, -4500, T]], 100000, { cu: 209000 });
   thu("có chiết khấu 30.000, trả 1 kg lúc chờ (còn 2 kg x 90.000)", [["return", -1, -90000, -4050, T]], 180000, { tien: 270000, ck: 30000, phu: 12150, cu: 282150 });
   thu("điều chỉnh bị từ chối thì không tính", [["return", -1, -100000, -4500, T, "rejected"]], 300000);
-  thu("dòng ghi sau lúc hủy thì không tính vào lần hủy", [["return", -1, -100000, -4500, T], ["customer_bears", 1, 100000, 4500, "2026-11-20T01:00:00Z"]], 200000);
+  // C08 (29/12/2026): dữ liệu giả cũ ở đây có một dòng khách chịu ghi 5 ngày SAU lúc hủy. Máy chủ không bao giờ để có dòng đó (kiểm bằng PostgreSQL thật ở
+  // scripts/kiem_huy_cung_luc.cjs: từ chối, HH86_ADJUST_ONLY_DELIVERED). Còn điều chỉnh mang giờ sau lúc duyệt hủy vài giây là có thật: duyệt cùng lúc, có trước khi hủy.
+  thu("C08 trả 1 kg cùng lúc duyệt hủy, giờ duyệt trả SAU giờ duyệt hủy", [["return", -1, -100000, -4500, "2026-11-15T03:00:01.2+00:00"]], 200000);
+  thu("C08 tăng giá cùng lúc duyệt hủy", [["price_change", 0, 100000, 4500, "2026-11-15T03:00:02+00:00"]], 400000);
+  thu("C08 khách chịu 1 kg rồi bỏ cùng lúc duyệt hủy", [["return", -1, -100000, -4500, T], ["customer_bears", 1, 100000, 4500, "2026-11-15T01:30:00Z"], ["customer_bears", -1, -100000, -4500, "2026-11-15T03:00:01Z"]], 200000);
+  thu("C08 khách chịu 1 kg, bỏ sau khi hủy (máy chủ không ghi điều chỉnh)", [["return", -1, -100000, -4500, T], ["customer_bears", 1, 100000, 4500, "2026-11-15T01:30:00Z"]], 300000);
   thu("đơn cũ không có số tiền cũ", [["return", -1, -100000, -4500, T]], 200000, { cu: null }); }
 
 console.log(`Bộ thử Đơn hủy và hoàn: ${pass}/${pass + fail} đạt`);
