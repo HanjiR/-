@@ -5572,7 +5572,7 @@
   function qtyParse(text, now) {
     const s = String(text).trim(), n = s.replace(",", ".");
     if (s === "") return { v: "0" };
-    if (now !== undefined && s === String(now)) return { v: s };   // đúng số app đang có
+    if (s === now && !s.includes(".")) return { v: n };   // đúng chữ app đã điền (có thể dài hơn 6 chữ số); chữ có dấu chấm thì app không bao giờ tự điền, luôn phải kiểm (N04)
     if (/^[1-9]\d{0,2}\.\d{3}$/.test(s)) return { bad: t("order.qtyUnsure", { text: s, a: qtyShow(Number(s)), b: s.replace(".", "") }), unsure: true };
     if (/^\+?(\d{1,6}([.,]\d*)?|[.,]\d+)$/.test(s) || /^(\d+\.?\d*|\.\d+)e[+-]?\d+$/i.test(s) && Number.isFinite(L.qty3(n))) return { v: n };
     return { bad: t("order.qtyUnreadable", { text: s.slice(0, 40) }) };
@@ -5583,7 +5583,7 @@
   const DEC = 'type="text" inputmode="decimal" autocomplete="off" maxlength="40" data-dec';
   const qtySee = el => nativeValue.get.call(el);
   const qtyOf = el => {
-    const x = qtyParse(qtySee(el), el.dataset.qty === undefined ? undefined : ((state.order || {}).lines || [])[+el.dataset.qty]?.qty);
+    const l = el.dataset.qty === undefined ? null : ((state.order || {}).lines || [])[+el.dataset.qty], x = qtyParse(qtySee(el), l ? qtyShow(l.qty) : el.defaultValue);
     return x.bad && el.dataset.dec === "num" && !x.unsure ? { bad: t("num.unreadable", { text: qtySee(el).trim().slice(0, 40) }) } : x;
   };
   const decBad = el => !!el && el.dataset.dec !== undefined && !!qtyOf(el).bad;

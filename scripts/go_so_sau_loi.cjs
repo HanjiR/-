@@ -103,4 +103,19 @@ module.exports = async ({ t, m, chay, ok, bang, q, U, cho, nghi, chu, hien, thay
     await t.go(SL, "1,5"); await t.bam(nut); await nghi(80); await t.bam(LUU); await xong(); const kg = { "nút +": 2, "nút −": 1, "nút sản phẩm": 2.5 }[ten]; bang("viết 1,5 rồi bấm nút: công nợ", (await db(k.kh)).no, kg * 100000);
   });
   // N03]
+  // [N04
+  // Ô đang 1,234 (đã đọc được). Gõ hoặc dán 1.234: chữ người dùng nhập luôn phải kiểm, dù trùng số đơn đang giữ. 1,234 x 100.000 = 123.400.
+  for (const cach of ["gõ", "dán"]) for (const roi of ["rời ô", "còn trong ô"]) await chay(`S/N04/${cach} 1.234/${roi}`, async () => {
+    const k = await dung({ bp: 0, lan: 1, tra: null }); await t.go(SL, "1,234"); await t.bam("#delivery-place"); ok("1,234 đọc được", !await baoO(SL) && await chu("#grand-total") === "123.400 đ", await chu("#grand-total"));
+    await go[cach](SL, "1.234"); if (roi === "rời ô") await t.bam("#delivery-place"); const b = await baoO(SL); ok("1.234: báo chưa rõ tại ô, giữ chữ", /1,234 hay 1234/.test(b) && await hien(SL) === "1.234", [b, await hien(SL)]);
+    await t.bam(LUU); await nghi(300); ok("Lưu: 0 lệnh ghi", !ghi.length, tenGhi()); bang("PostgreSQL chưa có gì", await db(k.kh), TRONG); if (ghi.length) return;
+    await t.go(SL, "1,234"); await t.bam(LUU); await xong(); bang("viết lại 1,234: công nợ", (await db(k.kh)).no, 123400);
+  });
+  // Số app tự điền từ đơn cũ (1,234 kg; 1.234.567 kg dài hơn sáu chữ số) không bị chặn: chỉ sửa đơn giá 90.000 rồi lưu.
+  for (const [kg, chuKg, tien] of [[1.234, "1,234", 111060], [1234567, "1234567", 111111030000]]) await chay(`S/N04/đơn cũ ${chuKg}`, async () => {
+    const k = await lap({ giao: false, kg }); await vao(k, "data-oedit"); ok("ô hiện số cũ, không báo", await hien('[data-oqty="0"]') === chuKg && !await baoO('[data-oqty="0"]'), [await hien('[data-oqty="0"]'), await baoO('[data-oqty="0"]')]);
+    await t.go('[data-oprice="0"]', "90000"); await t.bam("#oform-save"); await cho(async () => !await thay("#oform"), "lưu xong", 60).catch(async () => ok("lưu xong", false, (await chu("#oform-body")).slice(0, 400)));
+    bang("PostgreSQL: kg giữ nguyên, giá mới", JSON.parse(await q(`select json_build_array(qty_ordered::float8, unit_price, line_amount) from public.order_lines where id = '${k.l[0]}'`)), [kg, 90000, tien]);
+  });
+  // N04]
 };
