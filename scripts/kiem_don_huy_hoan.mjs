@@ -75,11 +75,14 @@ ok("Kỳ một ngày (12/11): lần trả hàng, cước, 2 dòng hàng về", d
 
 // C06 (28/12/2026, Codex soát 59be613): bán hàng gửi yêu cầu hủy, chủ sửa đơn RỒI MỚI duyệt. old_amount chụp lúc gửi nên không theo lần sửa đó.
 // Số tính tay: đơn 3 kg x 100.000, thu thêm 4,5% (13.500), old_amount 313.500 lúc gửi 14/11; sửa 15/11 08:00, duyệt hủy 15/11 10:00.
-{ const thu = (ten, dc, dung, them = {}) => {
-    const raw = { orders: [{ id: "q", order_no: 21, customer_id: "c1", status: "cancelled", goods_total: them.tien || 300000, discount_total: them.ck || 0, surcharge_total: them.phu ?? 13500, grand_total: 313500, surcharge_bp: 450, cancelled_at: "2026-11-15T03:00:00.5+00:00" }],
+{ const THIEU = Symbol("thiếu trường"), thu = (ten, dc, dung, them = {}) => {
+    const raw = { orders: [{ id: "q", order_no: 21, customer_id: "c1", status: "cancelled", goods_total: them.tien ?? 300000, discount_total: them.ck || 0, surcharge_total: them.phu ?? 13500, grand_total: 313500, surcharge_bp: 450, cancelled_at: "2026-11-15T03:00:00.5+00:00" }],
       lines: [{ id: "kq", order_id: "q", sku: "SP01", unit: "kg", qty_ordered: 3, unit_price: 100000, line_amount: 300000, created_at: "2026-11-09T01:00:00Z" }],
       adjustments: dc.map(([kind, kg, tien, phu, duyet, st], i) => ({ id: "d" + i, order_line_id: "kq", kind, sku: "SP01", unit_price: 100000, qty_change: kg, goods_change: tien, surcharge_change: phu, status: st || "approved", created_at: duyet, approved_at: st ? null : duyet })),
-      reversals: [{ id: "r", order_id: "q", kind: "cancel_order", status: "approved", old_amount: them.cu || 313500, created_at: "2026-11-14T03:00:00Z", decided_at: "2026-11-15T03:00:00.5+00:00" }], voidedRecs: [{ id: "n", voided_reversal_id: "r", surcharge_amount: 13500 }] };
+      reversals: [{ id: "r", order_id: "q", kind: "cancel_order", status: "approved", ...(them.cu === THIEU ? {} : { old_amount: "cu" in them ? them.cu : 313500 }), created_at: "2026-11-14T03:00:00Z", decided_at: "2026-11-15T03:00:00.5+00:00" }], voidedRecs: [{ id: "n", voided_reversal_id: "r", surcharge_amount: 13500 }] };
+    // N05: bài thử phải đưa vào ĐÚNG thứ định thử. Trước đây viết "them.cu || 313500" nên null, 0 và thiếu đều lặng lẽ thành 313.500.
+    if ("cu" in them) { const v = raw.reversals[0]; ok(`${ten}: dữ liệu giả đúng là ${String(them.cu)}`, them.cu === THIEU ? !("old_amount" in v) : "old_amount" in v && v.old_amount === them.cu, v);
+      const doc = L.buildHistory(raw, {}).orders.c1[0].reversals[0].oldAmount; ok(`${ten}: app đọc ra ${them.cu === THIEU ? null : them.cu}`, doc === (them.cu === THIEU ? null : them.cu), doc); }
     const g = L.cancelReturnReport({ customers: [{ id: "c1", orders: L.buildHistory(raw, {}).orders.c1 }] }, "2026-11-01", "2026-11-30").events.find(e => e.type === "cancel_delivered").goods;
     ok(`C06 ${ten}: tiền hàng giảm ${dung}`, g === dung, g); }, T = "2026-11-15T01:00:00+00:00";
   thu("không sửa gì", [], 300000);
@@ -89,6 +92,9 @@ ok("Kỳ một ngày (12/11): lần trả hàng, cước, 2 dòng hàng về", d
   thu("sửa cả trước lúc gửi và lúc chờ", [["return", -1, -100000, -4500, "2026-11-12T01:00:00Z"], ["return", -1, -100000, -4500, T]], 100000, { cu: 209000 });
   thu("có chiết khấu 30.000, trả 1 kg lúc chờ (còn 2 kg x 90.000)", [["return", -1, -90000, -4050, T]], 180000, { tien: 270000, ck: 30000, phu: 12150, cu: 282150 });
   thu("điều chỉnh bị từ chối thì không tính", [["return", -1, -100000, -4500, T, "rejected"]], 300000);
+  thu("N05 old_amount 0 mà đơn có tiền hàng (số hỏng), không sửa gì", [], 300000, { cu: 0 });
+  for (const [ten, cu] of [["old_amount null (đơn hủy trước khi có cột)", null], ["old_amount 0 (đơn chiết khấu hết)", 0], ["thiếu hẳn old_amount", THIEU]]) {
+    thu(`N05 ${ten}, không sửa gì`, [], cu === 0 ? 0 : 300000, cu === 0 ? { tien: 0, ck: 300000, phu: 0, cu } : { cu }); if (cu !== 0) thu(`N05 ${ten}, chờ duyệt thì trả 1 kg`, [["return", -1, -100000, -4500, T]], 200000, { cu }); }
   // C08 (29/12/2026): dữ liệu giả cũ ở đây có một dòng khách chịu ghi 5 ngày SAU lúc hủy. Máy chủ không bao giờ để có dòng đó (kiểm bằng PostgreSQL thật ở
   // scripts/kiem_huy_cung_luc.cjs: từ chối, HH86_ADJUST_ONLY_DELIVERED). Còn điều chỉnh mang giờ sau lúc duyệt hủy vài giây là có thật: duyệt cùng lúc, có trước khi hủy.
   thu("C08 trả 1 kg cùng lúc duyệt hủy, giờ duyệt trả SAU giờ duyệt hủy", [["return", -1, -100000, -4500, "2026-11-15T03:00:01.2+00:00"]], 200000);
