@@ -22,7 +22,9 @@
     const m = Math.round(Number(qty) * 1000) * Math.round(Number(price));
     return (m < 0 ? -1 : 1) * Math.floor((Math.abs(m) + 500) / 1000);
   }
-  function percentToBp(p) { return Math.round(Number(p) * 100); }
+  // Phần trăm (hoặc số lần) người dùng nhập -> số nguyên phần trăm của nó, tính trên chữ số thập phân, nửa ra xa số 0 như máy chủ. Nhân số thực thì 1,005 × 100
+  // = 100,4999… ra 100 thay vì 101 (C11, 29/12/2026). Không phải số thì NaN.
+  function percentToBp(p) { return Math.round(roundQty(p, 2) * 100); }
 
   function median(xs) {
     if (!xs.length) return null;

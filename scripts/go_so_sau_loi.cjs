@@ -85,4 +85,12 @@ module.exports = async ({ t, m, chay, ok, bang, q, U, cho, nghi, chu, hien, thay
     await nghi(700); await t.bam(LUU); await xong(); bang("bấm lại: chỉ khách B thêm một đơn 100.000", [await db(a.kh), await db(b.kh)], [TRONG, { don: 2, thu: [], phi: [], no: 300000 }]);
   });
   // C10]
+  // [C11
+  // Làm tròn tới 0,01%, đúng nửa thì lên: 1,005 → 1,01%; 4,515 → 4,52%; 0,285 → 0,29%; 1,0049 → 1,00%. Đơn 2 kg x 100.000: tiền thu thêm = 200.000 x tỉ lệ.
+  const TRON = [["1,005", 101, 2020], ["4,515", 452, 9040], ["0,285", 29, 580], ["1,0049", 100, 2000]], donCua = kh => q(`select coalesce(json_agg(json_build_array(surcharge_bp, surcharge_total, grand_total)), '[]') from public.orders where customer_id = '${kh}'`).then(JSON.parse);
+  for (const [c, bp, phu] of TRON) for (const cach of ["gõ", "dán"]) await chay(`S/C11/Nhập đơn/${cach} ${c}`, async () => {
+    const k = await dung({ bp: 0, tra: null }); await go[cach](TL, c); bang("tiền thu thêm trên màn", await chu("#surcharge-total"), chuTien(phu) + " đ"); await t.bam(LUU); await xong(); bang("PostgreSQL: tỉ lệ, thu thêm, tổng", await donCua(k.kh), [[bp, phu, 200000 + phu]]); bang("công nợ", (await db(k.kh)).no, 200000 + phu); });
+  for (const [o, cot] of Object.entries(CD)) for (const [c, v] of TRON) if (!(o === "#s-longago" && v < 100)) for (const cach of ["gõ", "dán"]) await chay(`S/C11/Cài đặt ${o}/${cach} ${c}`, async () => { const goc = await caiDat(); try {
+    await moCd(); await go[cach](o, c); await t.bam('[data-sset="money"]'); await cho(async () => /Đã lưu/.test(await chu("#set-money")), "lưu xong"); bang("PostgreSQL: đúng ô đó đổi", await caiDat(), Object.assign({}, goc, { [cot]: v })); } finally { await traVe(goc); } });
+  // C11]
 };
