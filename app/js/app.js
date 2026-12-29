@@ -4878,13 +4878,13 @@
     const costNow = L.currentCosts(D.raw.costs || [], D.today);
     const nowText = vs => !vs.length ? t("common.na") : vs.length === 1 ? money(vs[0]) : t("settings.mixed", { min: money(vs[0]), max: money(vs[vs.length - 1]) });
     const num = (id, v, attrs) => `<input id="${id}" type="number" inputmode="decimal" value="${v === null || v === undefined ? "" : esc(String(v))}" ${attrs || ""}>`;
-    const dec = (id, v) => `<input id="${id}" ${DEC}="num" value="${esc(qtyShow(v))}">`;   // ô nhận số lẻ
+    const dec = (id, v, max) => `<input id="${id}" ${DEC}="num"${max ? ` data-max="${max}"` : ""} value="${esc(qtyShow(v))}">`;   // ô nhận số lẻ
     $("settings-body").innerHTML = `
       <section class="block" id="set-money">
         <div class="block-title">${t("settings.money")}</div>
-        <label class="field"><span>${t("settings.defaultRate")}</span>${dec("s-rate", S.default_surcharge_bp / 100)}</label>
+        <label class="field"><span>${t("settings.defaultRate")}</span>${dec("s-rate", S.default_surcharge_bp / 100, 100)}</label>
         <label class="field"><span>${t("settings.milestone")}</span>${num("s-threshold", S.revenue_threshold, 'min="1" step="1000000"')}</label>
-        <label class="field"><span>${t("settings.warnPct")}</span>${dec("s-alert", S.revenue_alert_bp / 100)}</label>
+        <label class="field"><span>${t("settings.warnPct")}</span>${dec("s-alert", S.revenue_alert_bp / 100, 100)}</label>
         <label class="field"><span>${t("settings.todayLimit")}</span>${num("s-limit", S.today_limit, 'min="3" max="50" step="1"')}</label>
         <label class="field"><span>${t("settings.hideDays")}</span>${num("s-hide", S.hide_days, 'min="0" max="30" step="1"')}</label>
         <label class="field"><span>${t("settings.longAgo")}</span>${dec("s-longago", S.long_ago_factor_pct / 100)}</label>
@@ -5584,6 +5584,8 @@
   const qtySee = el => nativeValue.get.call(el);
   const qtyOf = el => {
     const l = el.dataset.qty === undefined ? null : ((state.order || {}).lines || [])[+el.dataset.qty], x = qtyParse(qtySee(el), l ? qtyShow(l.qty) : el.defaultValue);
+    // Ô phần trăm: quá 100 thì báo, không tự hạ xuống 100 (N05). So trên số gốc, trước khi làm tròn: 100,001 cũng là quá.
+    if (!x.bad && el.dataset.max && Number(x.v) > Number(el.dataset.max)) return { bad: t("num.overMax", { text: qtySee(el).trim(), max: el.dataset.max }) };
     return x.bad && el.dataset.dec === "num" && !x.unsure ? { bad: t("num.unreadable", { text: qtySee(el).trim().slice(0, 40) }) } : x;
   };
   const decBad = el => !!el && el.dataset.dec !== undefined && !!qtyOf(el).bad;
@@ -8239,7 +8241,7 @@
     $("surcharge-rate").addEventListener("input", e => {
       if (decBad(e.target)) return;   // chữ không ra số: đơn giữ tỉ lệ gần nhất đọc được; saveOrder chặn
       if (state.order.phieu) delete state.order.phieu.bp;   // chủ sửa tay: thôi theo phiếu
-      state.order.rateOverrideBp = e.target.value === "" ? null : Math.max(0, Math.min(10000, L.percentToBp(e.target.value)));
+      state.order.rateOverrideBp = e.target.value === "" ? null : L.percentToBp(e.target.value);
       renderTotals();
     });
     // Số "Trả ngay" tự điền mà người dùng đã thấy (C05): chốt lại mỗi khi họ vào một ô khác hoặc bấm chỗ khác, TRỪ nút Lưu đơn và nút Ghi kèm khoản chi phí

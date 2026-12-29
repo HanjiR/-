@@ -1060,6 +1060,7 @@ window.HH86_MESSAGES = {
   "late.what.order": "yêu cầu của đơn #{no}",
   "late.what.approve": "duyệt {what}",
   "late.what.reject": "từ chối {what}",
+  "num.overMax": "\"{text}\" lớn hơn {max}%. Chỉ nhập từ 0 đến {max}.",
   "num.unreadable": "Không đọc được \"{text}\" thành số. Nhập số, ví dụ 3 hoặc 4,5.",
   "money.tooBig": "Số \"{text}\" quá lớn, có thể dán nhầm. Kiểm tra lại số tiền.",
   "money.unreadable": "Không đọc được \"{text}\" thành số tiền. Nhập số nguyên đồng, ví dụ 200.000.",

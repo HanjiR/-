@@ -118,4 +118,14 @@ module.exports = async ({ t, m, chay, ok, bang, q, U, cho, nghi, chu, hien, thay
     bang("PostgreSQL: kg giữ nguyên, giá mới", JSON.parse(await q(`select json_build_array(qty_ordered::float8, unit_price, line_amount) from public.order_lines where id = '${k.l[0]}'`)), [kg, 90000, tien]);
   });
   // N04]
+  // [N05
+  // Quá 100% thì báo tại ô, giữ chữ, 0 lệnh ghi; không tự hạ xuống 100. Đúng 100 thì vẫn nhận.
+  const QUA = ["101,5", "100,01", "100,001", "1000"];
+  for (const cach of ["gõ", "dán"]) await chay(`S/N05/Nhập đơn/${cach}`, async () => {
+    const k = await dung({ bp: 0, tra: null }); for (const c of QUA) { await go[cach](TL, c); const b = await baoO(TL); await t.bam(LUU); await nghi(250); ok(`${c}: báo tại ô khi nhập và khi Lưu, giữ chữ, 0 lệnh ghi`, /lớn hơn 100%/.test(b) && b.includes(`"${c}"`) && b === await baoO(TL) && await hien(TL) === c && !ghi.length, [b, await hien(TL), tenGhi()]); bang(`${c}: PostgreSQL chưa có gì`, await db(k.kh), TRONG); if (ghi.length) return; }
+    await go[cach](TL, "100"); ok("100: hết báo", !await baoO(TL)); await t.bam(LUU); await xong(); bang("100%: PostgreSQL", await donCua(k.kh), [[10000, 200000, 400000]]); });
+  for (const o of ["#s-rate", "#s-alert"]) for (const cach of ["gõ", "dán"]) await chay(`S/N05/Cài đặt ${o}/${cach}`, async () => { const goc = await caiDat(); try {
+    await moCd(); for (const c of QUA) { await go[cach](o, c); const b = await baoO(o); await t.bam('[data-sset="money"]'); await nghi(250); ok(`${c}: báo tại ô, giữ chữ`, /lớn hơn 100%/.test(b) && await hien(o) === c, [b, await hien(o)]); bang(`${c}: PostgreSQL không đổi`, await caiDat(), goc); }
+    await go[cach](o, "100"); await t.bam('[data-sset="money"]'); await cho(async () => /Đã lưu/.test(await chu("#set-money")), "lưu xong"); bang("100: PostgreSQL", await caiDat(), Object.assign({}, goc, { [CD[o]]: 10000 })); } finally { await traVe(goc); } });
+  // N05]
 };
