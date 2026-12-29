@@ -338,6 +338,7 @@ BAI.G3 = async browser => {
     ok(`G3 ${w}: tải lại không thay chữ, không mất vùng chọn trong ô trả ngay`, await hien(pg, "#paid-amount") === "104.500" && await pg.$eval("#paid-amount", e => e.selectionEnd - e.selectionStart) === 7);
     const luu = () => phim ? pg.evaluate(() => document.getElementById("save-order").click()) : pg.click("#save-order"); await luu(); await pg.waitForTimeout(400); const d = await loiLuu(pg);
     ok(`G3 ${w} ${phim}: lần Lưu đầu chưa gửi gì, ô thành 100.000, có báo`, !pg.gui.length && await hien(pg, "#paid-amount") === "100.000" && /104\.500/.test(d) && /100\.000/.test(d) && /Chưa lưu gì/.test(d), [pg.gui.length, await hien(pg, "#paid-amount"), d]);
+    await pg.waitForTimeout(700);   // C07 (29/12/2026): bấm lại trong 600 ms đầu là bấm đúp, app bỏ qua; người đọc lời báo xong mới bấm
     await luu(); await pg.waitForSelector("#saved:not([hidden])"); ok(`G3 ${w} ${phim}: xem lại rồi lưu thì ghi thu 100.000`, pg.cua("payments").map(x => x.amount).join() === "100000", pg.cua("payments")); ok(`G3 ${w}: không lỗi trang`, !pg.loi.length, pg.loi); await pg.close();
   });
   await thu("G3 xóa trống ô", async () => {   // ô trống mà gửi tổng đơn là gửi số không hiện trên màn

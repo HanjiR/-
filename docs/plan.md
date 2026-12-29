@@ -3166,10 +3166,40 @@ Chỉ sửa app. Không migration, không bảng, không đổi công thức ti�
 - **N01, sửa kèm:** iPhone chạm Lưu mà chưa rời ô, chữ trong ô khác số đơn sẽ tính (ví dụ gõ 1,5 miếng, đơn tính 2) thì cũng dừng và báo.
 - **Bài thử cũ phải chỉnh một dữ liệu giả:** đơn #4 của `scripts/kiem_don_huy_hoan.mjs` ghi tiền cũ 900.000 cho đơn 1.000.000 mà không có dòng nào giải thích phần chênh. Đã thêm dòng giảm giá 100.000 cho khớp; số phải ra vẫn là 900.000.
 
-**QUY TẮC (28/12/2026): sửa màn Nhập đơn thì phải chạy `bash scripts/thu_go_so_nhap_don.sh` và đạt hết ở cả ba trình duyệt.** Mã trả về 77 (thiếu WebKit) chưa tính là đạt.
+**QUY TẮC (28/12/2026): sửa màn Nhập đơn thì phải chạy `bash scripts/thu_go_so_nhap_don.sh` và đạt hết ở mọi trình duyệt của bộ (từ 29/12/2026 có thêm Chrome chạm cảm ứng).** Mã trả về 77 (thiếu WebKit) chưa tính là đạt.
 
 - Bộ này gõ bằng phím thật và bấm chuột thật trên app thật, PostgreSQL thật, ở Chrome 390, Chrome 1440 và WebKit thật. Tám ô (số lượng, đơn giá, giá vốn, thu thêm, chiết khấu, cước, chi phí, Trả ngay) nhân bốn cách rời ô (chạm ô khác, bấm thẳng Lưu, Enter, không rời).
 - Mỗi ca so số tính tay với màn đang hiện, nội dung gửi, PostgreSQL và công nợ. Cuối bài chạy `hh86_tu_kiem` trên các đơn vừa tạo.
 - **Kết quả bộ cố định:** mã mới 1.354/1.354. Mã cũ trượt đúng chỗ: trước C05 đạt 1.266/1.353, trước N01 đạt 1.305/1.353, trước `0f1f6ba` (lỗi giá iPhone) đạt 1.169/1.350.
 - **Kết quả các bộ khác (mã app cuối):** cả 56 bộ trình duyệt đạt hết, trong đó Hai máy 692, đơn đang nhập 1.134, Trả ngay và ô tiền iPhone 332, phản hồi muộn 134, phản hồi về muộn 873, ghi một lần 149, đơn nháp 76, dán phiếu 250, kế toán giá vốn 68, Kho 259, nhà cung cấp 513, WebKit ô giá 7. 20 bộ tính toán đạt, gồm hủy hoàn 27 (mã cũ 20/27) và điều chỉnh giá vốn 8. `hh86_tu_kiem` 804.
 - **Chưa chạy ở mã này:** các bộ máy chủ khác và 1.000 chuỗi (không đổi máy chủ), PostgreSQL 17, PostgREST, Supabase thật, iPhone thật.
+
+### 29/12/2026, Codex soát `59be613..4a5bedf`: C07, C08, N02 đến N06 (chủ duyệt; điểm quay lại `699509d`; **chỉ trên nhánh, số giả, chưa dán, chưa đưa lên đâu**)
+
+Chỉ sửa app và bài thử. Không migration, không đổi quyền, không đổi quy tắc máy chủ, không tính lại số đã ghi.
+
+| Mục | Commit | Trước | Nay |
+|---|---|---|---|
+| C08 | `a82f919` | Đơn 3 kg x 100.000 chờ duyệt hủy, trả 1 kg cùng lúc duyệt hủy: báo cáo giảm 400.000 | Giảm 300.000 (hủy 200.000 cộng trả 100.000) |
+| C07 | `4ae87f8` | Trả ngay tự điền 100.000, sửa thành 3 kg, nhấp đúp Lưu: cú hai thành đồng ý, ghi thu 300.000 | Dừng ở lời báo, 0 lệnh ghi. Bấm lại sau 0,6 giây mới ghi, đúng một lần |
+| N02 | `6667b3d` | Chrome gõ 1,5 kg thành 15 kg (1.500.000 thay vì 150.000) | Phẩy và chấm đều là phần lẻ. Không rõ thì báo tại ô, chặn Lưu |
+| N03 | `0131946` | Bộ cố định chưa bấm đúp | Bấm đúp thật, cách 50 đến 400 ms |
+| N04 | `cb01e0b` | Tìm chuỗi số trong cả thẻ khách | Đọc đúng ô công nợ, so tuyệt đối, có ca kiểm âm |
+| N05 | `aae57c2` | `old_amount` null, 0 hay thiếu đều thành 313.500 trong bài thử | Ba ca riêng, đều đúng |
+| N06 | `f9cbae5` | Chưa có chạm thật | Thêm `cham390`: Chrome 390, mọi cú bấm là chạm cảm ứng thật |
+
+- **C08, nguyên nhân:** app so giờ duyệt điều chỉnh (giờ đồng hồ) với giờ duyệt hủy (giờ mở giao dịch) để đoán cái nào trước. Nay không so giờ: máy chủ từ chối mọi điều chỉnh trên đơn đã hủy, nên điều chỉnh nào đã duyệt trên đơn hủy đều có trước lúc hủy. Giao đơn, trả hàng và "Đưa về chưa giao" giữ cách tính cũ.
+- **C07, cách làm:** một giờ chờ 600 ms dùng chung cho mọi lời báo (số trong ô khác số đơn, tổng đổi, Trả ngay đổi, ngày giao đổi); câu hỏi chi phí có khóa riêng cùng 600 ms. Giờ chờ gắn với đúng đơn đang mở. Trong lúc chờ nút Lưu mờ đi; bấm sớm thì chờ lại từ đầu. Cú nhấn bắt đầu trong lúc chờ, hay giữ phím Enter, cũng không tính.
+- **N02, quy ước:** "1.500" (chấm rồi đúng ba số, phần trước khác 0) có thể là 1,5 hay 1500 nên app hỏi lại, như màn Kho. "1,500" và "0.501" thì rõ.
+- **Ô khác cũng dính lỗi dấu phẩy, CHƯA SỬA, chờ chủ chọn** (đã gõ thử trên Chrome): số lượng ở Sửa đơn, Điều chỉnh, Sửa ghi sai (1,5 thành 15); tỉ lệ thu thêm ở Nhập đơn, và tỉ lệ thu thêm, mức cảnh báo, số ngày lâu chưa mua ở Cài đặt (4,5 thành 45). Cùng loại ô nhưng chưa gõ thử: số lượng hàng hoàn về, ô sửa từng phần. Màn Kho dùng ô chữ, không dính theo mã.
+- **Bài thử cũ phải chỉnh, nói rõ để soát:**
+  - `kiem_don_huy_hoan.mjs`: bỏ một ca có dòng khách chịu ghi 5 ngày sau lúc hủy. PostgreSQL thật từ chối dòng đó nên ca này sai từ đầu. Thay bằng các ca C08.
+  - Ca G3 của `thu_trinh_duyet_don_dang_nhap.cjs` và bộ cố định bấm lại sau 0,15 đến 0,4 giây. Nay chờ thêm 0,7 giây; điều kiện kiểm giữ nguyên.
+  - Ca P8 của `thu_trinh_duyet_iphone_o_tien.cjs` gõ "12.345", nay là chữ chưa rõ. Đổi sang "12,345", số tiền phải ra giữ nguyên; "12.345" thành ca phải báo và chặn.
+  - Mục C07 của bộ cố định cho mỗi lệnh ghi chậm 200 ms như máy chủ ở xa.
+- **Kết quả bộ cố định:** 2.105/2.105 (Chrome 390, Chrome 1440, chạm 390, WebKit thật).
+- **Bản cũ `4a5bedf` trượt đúng chỗ:** bấm đúp trong bộ cố định 97/109 với chuột và 56/60 với chạm; bộ Bấm Lưu hai lần 202/314 (bản mới 398/398; bản cũ dừng giữa chừng ở ca trượt nên tổng ít hơn); số lượng 120/304 (bản mới 520/520); hủy cùng lúc 68/86 (bản mới 86/86).
+- **C08 trên PostgreSQL thật, hai kết nối:** trả hàng, giao thiếu, đổi giá, Sửa ghi sai, nhiều dòng, chiết khấu, chiết khấu 100%, giao lại, khách chịu bỏ trước, sau và cùng lúc hủy: 86/86.
+- **Chạy lại toàn bộ:** 57 bộ trình duyệt (Hai máy 692, đơn đang nhập, Kho 259, nhà cung cấp 513 và các bộ khác, gồm các ca 502, 503, 504), các bộ máy chủ (`hh86_tu_kiem` 804, đồng thời 54) và các bộ tính toán đều đạt. Lần đầu bộ đơn đang nhập trượt 2 ca G3 vì lý do trên; chỉnh xong chạy lại cả bộ thì đạt 1.134/1.134.
+- **Còn giới hạn:** đơn lưu xong nhanh hơn 0,4 giây thì cú thứ hai của bấm đúp rơi vào màn "Đã lưu", đóng màn đó và mở đơn trống. Không ghi thêm tiền; có từ trước, chưa sửa.
+- **Chưa chạy:** iPhone thật; chạm trên WebKit/Safari (WebKit ở máy thử chỉ nhận chuột); 1.000 chuỗi; PostgreSQL 17; PostgREST; Supabase thật.
