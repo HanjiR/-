@@ -1,7 +1,9 @@
 // BỘ THỬ CỐ ĐỊNH "Gõ số nào, tiền theo số đó" của màn Nhập đơn (28/12/2026, sau lỗi giá iPhone, C05, N01). SỬA MÀN NHẬP ĐƠN THÌ PHẢI CHẠY BỘ NÀY.
-// App THẬT, PostgreSQL THẬT (cụm tạm) qua scripts/rest_that.cjs, ba trình duyệt: Chrome 390, Chrome 1440, WebKit thật (cùng nhân với Safari trên iPhone).
+// App THẬT, PostgreSQL THẬT (cụm tạm) qua scripts/rest_that.cjs, bốn máy: Chrome 390, Chrome 1440, Chrome 390 CHẠM cảm ứng (cham390), WebKit thật (cùng nhân với Safari trên iPhone).
 // Gõ bằng phím thật, bấm bằng chuột thật: không gán value, không gọi focus() hay blur(). Tám ô x bốn cách rời ô:
 //   cham: chạm ô khác rồi Lưu · luu: con trỏ còn trong ô, bấm thẳng Lưu · enter: bấm Enter rồi Lưu · khong: không rời ô (iPhone chạm Lưu mà ô vẫn giữ con trỏ).
+// cham390 (N06): mọi cú bấm là chạm cảm ứng thật của trình duyệt (touchstart, touchend, con trỏ kiểu "touch"), bài tự kiểm lại điều đó. WebKit trên máy này chỉ có chuột: lệnh chạm
+// gửi vào vẫn ra "mouse", nên chạm trên Safari và iPhone thật CHƯA CHẠY; dòng kết quả luôn ghi rõ.
 // Mỗi ca so số TÍNH TAY (bảng CA dưới đây, không gọi hàm nào của app) với: màn đang hiện lúc còn gõ, màn sau khi rời ô, nội dung gửi, bản ghi trong PostgreSQL,
 // công nợ trong PostgreSQL và công nợ app hiện sau khi lưu. Cuối bài chạy hh86_tu_kiem trên các đơn vừa tạo. "Trả ngay" tự điền vừa đổi mà bấm thẳng Lưu: phải dừng, báo số cũ và mới, 0 lệnh ghi.
 // Chạy: bash scripts/thu_go_so_nhap_don.sh     (MAY=chrome390,chrome1440,webkit; CA=luong/luu,...; HH86_APP=<thư mục app> để thử bản app khác)
@@ -11,7 +13,7 @@ const { taoMay, today, U } = require("./mock_bo_cuc.cjs");
 const moCua = require("./rest_that.cjs");
 if (!process.env.PG_PSQL) { console.log("BỎ QUA: chạy qua bash scripts/thu_go_so_nhap_don.sh"); process.exit(77); }
 const cua = moCua(JSON.parse(process.env.PG_PSQL)), q = cua.q, PORT = Number(process.env.CONG) || 8881, WD = PORT + 1;
-const MAY = (process.env.MAY || "chrome390,chrome1440,webkit").split(","), CHI = (process.env.CA || "").split(",").filter(Boolean);
+const MAY = (process.env.MAY || "chrome390,chrome1440,cham390,webkit").split(","), CHI = (process.env.CA || "").split(",").filter(Boolean);
 let dat = 0, hong = 0; const ket = {}; let nay = "";
 const ok = (ten, dung, them) => { const k = ket[nay.split(" ")[0]] = ket[nay.split(" ")[0]] || [0, 0]; if (dung) { dat++; k[0]++; } else { hong++; k[1]++; console.log(`KHÔNG ĐẠT: ${nay}: ${ten}`, them === undefined ? "" : JSON.stringify(them).slice(0, 700)); } };
 const bang = (ten, co, dung) => ok(ten, JSON.stringify(co) === JSON.stringify(dung), { co, dung });
@@ -67,6 +69,14 @@ async function laiChrome(w) {
     dup: async (s, ms) => { const [x, y] = await tam(p, s); await p.mouse.move(x, y); const t0 = Date.now(); await p.mouse.down({ clickCount: 1 }); await p.mouse.up({ clickCount: 1 }); await nghi(Math.max(0, ms - (Date.now() - t0))); await p.mouse.down({ clickCount: 2 }); await p.mouse.up({ clickCount: 2 }); },
     go: async (s, c) => { await p.click(s); await p.keyboard.press("Control+A"); await p.keyboard.type(c); }, them: c => p.keyboard.type(c), enter: () => p.keyboard.press("Enter"), dong: () => b.close() };
 }
+// Điện thoại cảm ứng: chạm thật, không có chuột. go chạm vào ô rồi gõ; dup là chạm đúp vào một điểm.
+async function laiCham() {
+  const b = await chromium.launch(), c = await b.newContext({ viewport: { width: 390, height: 844 }, locale: "vi-VN", hasTouch: true, isMobile: true }), p = await c.newPage(); p.setDefaultTimeout(8000);
+  await p.addInitScript(() => { window.cuCham = { touch: 0, khac: 0 }; addEventListener("pointerdown", e => { if (e.isTrusted) cuCham[e.pointerType === "touch" ? "touch" : "khac"]++; }, true); });
+  return { cham: true, mo: () => p.goto(`http://localhost:${PORT}/`), bam: s => p.tap(s), chon: (s, v) => p.selectOption(s, v), js: (than, ...a) => p.evaluate(([t, a]) => new Function(t).apply(null, a), [than, a]),
+    dup: async (s, ms) => { const [x, y] = await tam(p, s), t0 = Date.now(); await p.touchscreen.tap(x, y); await nghi(Math.max(0, ms - (Date.now() - t0))); await p.touchscreen.tap(x, y); },
+    go: async (s, c) => { await p.tap(s); await p.keyboard.press("Control+A"); await p.keyboard.type(c); }, them: c => p.keyboard.type(c), enter: () => p.keyboard.press("Enter"), dong: () => b.close() };
+}
 async function laiWebkit() {
   const MB = ["/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/MiniBrowser", "/usr/lib/x86_64-linux-gnu/webkitgtk-6.0/MiniBrowser"].find(x => fs.existsSync(x));
   if (spawnSync("which", ["WebKitWebDriver"]).status || !MB || !process.env.DISPLAY) return null;
@@ -94,7 +104,7 @@ async function laiWebkit() {
   await new Promise(r => may.listen(PORT, r));
   let n = 0;
   for (const m of MAY) {
-    nay = m; const t = m === "webkit" ? await laiWebkit() : await laiChrome(Number(m.replace("chrome", "")));
+    nay = m; const t = m === "webkit" ? await laiWebkit() : m === "cham390" ? await laiCham() : await laiChrome(Number(m.replace("chrome", "")));
     if (!t) { console.log("BỎ QUA webkit: máy này chưa có WebKit (gói webkit2gtk-driver, xvfb, openbox)"); ket.webkit = null; continue; }
     if (m === "webkit") console.log("WebKit:", await t.js("return navigator.userAgent"));
     const so = s => Number(String(s).replace(/−/g, "-").replace(/[^\d-]/g, ""));
@@ -147,6 +157,7 @@ async function laiWebkit() {
           'tra', (select sum(amount) from public.payments where customer_id = '${k.kh}' and status = 'confirmed'),
           'no', (select coalesce(sum(total_outstanding), 0) from public.receivable_balances where customer_id = '${k.kh}')) from public.orders o where o.customer_id = '${k.kh}'`));
       bang("PostgreSQL và công nợ", db, { don: 1, tt: "delivered", hang: d.hang, phu: d.phu, tong: d.tong, ck: d.ck, cuoc: d.cuoc, bp: d.bp, dong: [[d.kg, d.gia, d.tien]], von: d.von, phi: d.phi, tra: d.tra, no: d.no });
+      if (t.cham) { const c = await t.js("return window.cuCham"); ok("mọi cú bấm từ đầu ca là chạm cảm ứng thật, không có chuột", c.touch >= 5 && c.khac === 0, c); }
       await t.bam("#saved [data-tocustomers]"); await cho(() => chu(`#customer-list [data-id="${k.kh}"]`), "thẻ khách"); const no = await docNo(k.kh);
       ok(`ô công nợ trên thẻ khách đúng bằng ${d.no}`, no.no === d.no, no); if (!daKiemAm.has(m + !!d.no)) { daKiemAm.add(m + !!d.no); await kiemAm(k, d.no); } ok("không lỗi trang", !(await t.js("return window.loiTrang")).length, await t.js("return window.loiTrang"));
     }
@@ -203,6 +214,7 @@ async function laiWebkit() {
   nay = "tukiem"; const tk = JSON.parse(await q("select public.hh86_tu_kiem()")), dieu = Object.entries(tk.dieu || {});
   ok("hh86_tu_kiem trên các đơn vừa tạo: đủ điều, không lỗi nào", dieu.length >= 10 && dieu.every(([, x]) => x.so_loi === 0), tk);
   may.closeAllConnections(); may.close(); cua.dong();
+  console.log("CHƯA CHẠY: iPhone thật; chạm cảm ứng trên WebKit/Safari (WebKit ở máy này chỉ nhận chuột). Phải thử tay trên iPhone.");
   console.log(Object.entries(ket).map(([k, v]) => v ? `${k} ${v[0]}/${v[0] + v[1]}` : `${k} CHƯA CHẠY`).join(" · "));
   console.log(`Bộ thử "Gõ số nào, tiền theo số đó" (Nhập đơn): ${dat}/${dat + hong} đạt${ket.webkit === null ? ", THIẾU WebKit" : ""}`); process.exit(hong ? 1 : ket.webkit === null ? 77 : 0);
 })().catch(e => { console.log("LỖI bài thử:", e); process.exit(1); });
