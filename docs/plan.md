@@ -3219,3 +3219,19 @@ Commit `330aadd`. Chỉ sửa app và bài thử. Không migration, không đổ
 - **Bài thử cũ phải chỉnh:** ca F03 của bộ Hai máy gõ "6.125", nay là chữ chưa rõ; đổi sang "6,125", số tiền phải ra giữ nguyên (lượt đầu trượt 2/692 vì lý do này, chạy lại mục F03 đạt 22/22). `thu_trinh_duyet_dan_phieu.cjs` đọc ô tỉ lệ bằng giá trị app đọc, vì ô nay hiện dấu phẩy; số phải ra giữ nguyên.
 - **Còn giới hạn:** bàn phím số chỉ có dấu chấm thì số có đúng ba số lẻ (6.125) phải thêm số 0 (6.1250) mới nhận; một, hai số lẻ gõ như thường. Ba ô số nguyên ở Cài đặt (số việc, số ngày ẩn, hạn trả hàng), chu kỳ và hạn trả của nhóm khách vẫn là `type="number"`: gõ 1,5 vẫn thành 15. Chưa sửa vì ngoài phần được duyệt.
 - **Chưa chạy:** iPhone thật; chạm trên WebKit/Safari; 1.000 chuỗi; PostgreSQL 17; PostgREST; Supabase thật.
+
+### 29/12/2026, sáu lỗi Codex soát `330aadd` (chủ chuyển; điểm quay lại `840a90c`; **chỉ trên nhánh, số giả, chưa dán, chưa đưa lên đâu**)
+
+Chỉ sửa app và bài thử. Không migration, không đổi quyền, không đổi công thức tiền hay quy tắc máy chủ. Giờ chờ sau lời báo vẫn là 600 ms.
+
+- **C09, SAI TIỀN THU** (`07028ab`). Đang hỏi khoản chi phí mà sửa đơn rồi bấm "Ghi kèm" thì thu luôn số mới (1 kg thành 3 kg: thu 300.000). Nguyên nhân: con trỏ vào nút "Ghi kèm" làm app chốt số mới là "đã thấy" ngay trước cú bấm. Nay app nhớ số tự điền lúc hỏi; số đó đổi vì bất cứ lý do gì thì dừng, báo số cũ và mới. Khoản chi phí vào đơn đúng một lần. Số trả gõ tay thì giữ nguyên, không dừng.
+- **C10, SAI TIỀN THU** (`a8b3de7`). Nhấn giữ nút Lưu lúc còn chờ, nhấn thêm Shift rồi thả thì vẫn ghi. Nguyên nhân: chỉ có một cờ "nhấn sớm", phím khác xóa mất. Nay nhớ riêng từng con trỏ, từng phím: lúc bắt đầu nhấn và đơn đang mở lúc đó. "Ghi kèm" dùng chung luật; trước đây nhấn lúc nút còn khóa rồi thả sau khi sáng là đã ghi, kể cả không xen phím nào.
+- **C11** (`feb027c`). 1,005 lưu thành 1,00%, 4,515 thành 4,51% vì nhân số thực. Nay tính trên chữ số thập phân, làm tròn tới 0,01%, đúng nửa thì lên như máy chủ: 1,01% và 4,52%. Áp cho tỉ lệ ở Nhập đơn và ba ô ở Cài đặt. Đơn đã lưu không tính lại.
+- **N03** (`ba8a970`). Ô số lượng đang là "1.500" (chưa rõ) hoặc chữ sai thì nút +, − và nút sản phẩm không cộng trừ: giữ chữ, báo, đưa tới ô.
+- **N04** (`ae954be`). Ô đang 1,234 mà dán "1.234" thì nay vẫn báo chưa rõ. Số app tự điền từ đơn cũ không bị chặn, kể cả số dài hơn sáu chữ số ở Sửa đơn (trước đây bị chặn nhầm).
+- **N05** (`b039c18`). Tỉ lệ quá 100% (101,5; 100,01; 100,001) báo tại ô, giữ chữ, không ghi; trước đây Nhập đơn tự hạ xuống 100. Áp cho thu thêm ở Nhập đơn, phụ thu mặc định và mức báo trước ở Cài đặt. Đúng 100 vẫn nhận.
+- **QUY TẮC:** nút nào bấm một cái là ghi tiền sau một lời báo thì phải qua `askWait()` và `pressEarly()`. Phần trăm người dùng nhập phải qua `L.percentToBp`.
+- **Bài thử:** `scripts/go_so_sau_loi.cjs`, trong bộ cố định `bash scripts/thu_go_so_nhap_don.sh` (riêng phần này: `CA=S/`). Gõ, dán, giữ chuột, giữ phím, chạm đều là thao tác thật; so tới PostgreSQL. Bản `330aadd` trên Chrome 390 đạt 98/278, trượt ở cả sáu lỗi.
+- **Kết quả bộ cố định:** ĐANG CHẠY LẠI, chưa có kết quả cuối.
+- **Chạy lại:** ĐANG CHẠY LẠI các bộ hồi quy, chưa có kết quả cuối.
+- **Chưa chạy:** iPhone thật; chạm và hủy chạm (pointercancel) trên WebKit/Safari; phím cách tự lặp trên WebKit (bộ điều khiển không tạo được); 1.000 chuỗi; PostgreSQL 17; PostgREST; Supabase thật.
