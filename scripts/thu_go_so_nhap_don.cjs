@@ -38,6 +38,7 @@ const CACH = ["cham", "luu", "enter", "khong"];
 
 // ---------- Máy chủ: trang app + cửa PostgreSQL ----------
 const doc = r => new Promise(x => { let s = ""; r.on("data", d => { s += d; }); r.on("end", () => x(s)); });
+let tre = 0;   // ms chờ mỗi lệnh ghi: máy chủ thật ở xa, cú bấm thứ hai rơi vào lúc đang gửi chứ không vào màn "Đã lưu" (chỉ mục C07 đặt)
 const ghi = [];   // mọi lệnh ghi app gửi: { ten, pt, than, status }
 const MAU = `(() => { const n = Math.floor(Date.now() / 1000); localStorage.setItem("sb-mock-auth-token", JSON.stringify({ access_token: "x.eyJzdWIiOiIxIn0.x", token_type: "bearer", expires_in: 3600, expires_at: n + 3600, refresh_token: "r", user: { id: "${U}" } }));
   window.loiTrang = []; addEventListener("error", e => loiTrang.push(e.message)); addEventListener("unhandledrejection", e => loiTrang.push(String(e.reason)));
@@ -50,7 +51,7 @@ const tep = taoMay(), may = http.createServer(async (rq, rs) => {
     if (u.pathname.startsWith("/auth/v1/user")) return tra({ json: { id: U, aud: "authenticated", role: "authenticated", email: "chu@vidu.test" } });
     if (u.pathname.startsWith("/auth/")) return tra({ json: {} });
     const rt = { request: () => ({ url: () => x.url, method: () => x.pt, headers: () => x.dau, postDataJSON: () => x.than ? JSON.parse(x.than) : null }), fulfill: async k => tra(k) };
-    try { const y = cua.xuLy(rt), kq = await y.chay(U); if (x.pt !== "GET" && x.pt !== "HEAD" && !u.pathname.includes("/rpc/")) ghi.push({ ten: y.ten, pt: x.pt, than: y.than, status: kq.status }); return void await cua.tra(rt, kq); }
+    try { if (tre && x.pt !== "GET" && x.pt !== "HEAD") await nghi(tre); const y = cua.xuLy(rt), kq = await y.chay(U); if (x.pt !== "GET" && x.pt !== "HEAD" && !u.pathname.includes("/rpc/")) ghi.push({ ten: y.ten, pt: x.pt, than: y.than, status: kq.status }); return void await cua.tra(rt, kq); }
     catch (e) { return tra({ status: 500, json: { message: e.message } }); }
   }
   if (rq.url === "/" || rq.url === "/index.html") { const g = rs.end.bind(rs); rs.end = b => g(String(b).replace(/<head[^>]*>/, m => `${m}<script>${MAU}</script>`)); }
@@ -58,9 +59,12 @@ const tep = taoMay(), may = http.createServer(async (rq, rs) => {
 });
 
 // ---------- Hai tay lái: Chrome (Playwright) và WebKit (WebDriver). Cùng một bộ việc: bam, go, phim, js. ----------
+const tam = async (p, s) => { await p.locator(s).scrollIntoViewIfNeeded(); const b = await p.locator(s).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
 async function laiChrome(w) {
   const b = await chromium.launch(), c = await b.newContext({ viewport: { width: w, height: w < 600 ? 844 : 900 }, locale: "vi-VN" }), p = await c.newPage(); p.setDefaultTimeout(8000);
   return { mo: () => p.goto(`http://localhost:${PORT}/`), bam: s => p.click(s), chon: (s, v) => p.selectOption(s, v), js: (than, ...a) => p.evaluate(([t, a]) => new Function(t).apply(null, a), [than, a]),
+    // Hai cú bấm vào đúng một điểm, cách nhau ms (đo từ lúc nhấn tới lúc nhấn), như tay người: không chờ nút sáng, không tìm lại nút (N03).
+    dup: async (s, ms) => { const [x, y] = await tam(p, s); await p.mouse.move(x, y); const t0 = Date.now(); await p.mouse.down({ clickCount: 1 }); await p.mouse.up({ clickCount: 1 }); await nghi(Math.max(0, ms - (Date.now() - t0))); await p.mouse.down({ clickCount: 2 }); await p.mouse.up({ clickCount: 2 }); },
     go: async (s, c) => { await p.click(s); await p.keyboard.press("Control+A"); await p.keyboard.type(c); }, them: c => p.keyboard.type(c), enter: () => p.keyboard.press("Enter"), dong: () => b.close() };
 }
 async function laiWebkit() {
@@ -74,7 +78,10 @@ async function laiWebkit() {
     const id = Object.values(await goi("POST", s + "/element", { using: "css selector", value: o }))[0]; return goi("POST", `${s}/element/${id}/click`, {}); };
   const chon = async (o, v) => { await js("document.querySelector(arguments[0]).scrollIntoView({block:'center'})", o); const id = Object.values(await goi("POST", s + "/element", { using: "css selector", value: `${o} option[value="${v}"]` }))[0]; await goi("POST", `${s}/element/${id}/click`, {}); };
   const them = async c => { for (const k of c) await nhan(phim(k)); await nghi(60); };
-  return { mo: () => goi("POST", s + "/url", { url: `http://localhost:${PORT}/` }), bam, chon, js, them, enter: () => them("\uE007"),
+  // Hai cú nằm trong một chuỗi lệnh: trình duyệt tự giữ nhịp, không phụ thuộc đường gọi.
+  const dup = async (o, ms) => { await js("document.querySelector(arguments[0]).scrollIntoView({block:'center'})", o); const [x, y] = await js("const b=document.querySelector(arguments[0]).getBoundingClientRect();return [Math.round(b.x+b.width/2),Math.round(b.y+b.height/2)]", o);
+    const cu = [{ type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }]; await goi("POST", s + "/actions", { actions: [{ type: "pointer", id: "chuot", parameters: { pointerType: "mouse" }, actions: [{ type: "pointerMove", duration: 0, x, y }, ...cu, { type: "pause", duration: ms }, ...cu] }] }); };
+  return { mo: () => goi("POST", s + "/url", { url: `http://localhost:${PORT}/` }), bam, dup, chon, js, them, enter: () => them("\uE007"),
     go: async (o, c) => { await bam(o); await nhan([{ type: "keyDown", value: "\uE009" }, ...phim("a"), { type: "keyUp", value: "\uE009" }]); await them(c); }, dong: async () => { await goi("DELETE", s).catch(() => null); wd.kill(); } };
 }
 
@@ -112,7 +119,7 @@ async function laiWebkit() {
     // Bấm Lưu tới khi xong. dung: phải dừng một lần với [số cũ, số mới]. hoi: phải hỏi khoản chi phí đang gõ.
     async function luuHet(cach, { dung, hoi }) {
       await luu(cach);
-      if (dung) { const l = await chu("#save-error"); ok(`bấm Lưu: dừng, báo ${dung[0]} thành ${dung[1]}, 0 lệnh ghi`, !ghi.length && l.includes(dung[0]) && l.includes(dung[1]) && /Chưa lưu gì/.test(l) && await hien(O.tra) === dung[1], [ghi.map(g => g.ten), l]); if (!ghi.length) await luu(cach); }
+      if (dung) { const l = await chu("#save-error"); ok(`bấm Lưu: dừng, báo ${dung[0]} thành ${dung[1]}, 0 lệnh ghi`, !ghi.length && l.includes(dung[0]) && l.includes(dung[1]) && /Chưa lưu gì/.test(l) && await hien(O.tra) === dung[1], [ghi.map(g => g.ten), l]); if (!ghi.length) { await nghi(700); await luu(cach); } }   // chủ đọc lời báo rồi mới bấm lại; bấm ngay trong 600 ms là bấm đúp, thử riêng ở "C07"
       if (hoi) { const l = await chu("#exp-ask"); ok("bấm Lưu: hỏi khoản chi phí đang gõ, 0 lệnh ghi", !ghi.length && l.includes(hoi), [ghi.map(g => g.ten), l]); await nghi(700); await t.bam("#exp-ask-yes"); }
       await cho(() => thay("#saved"), "lưu xong").catch(async () => ok("lưu xong", false, [await chu("#save-error"), ghi.map(g => g.ten + g.status)]));
     }
@@ -131,7 +138,7 @@ async function laiWebkit() {
       await t.bam("#saved [data-tocustomers]"); const the = await cho(() => chu(`#customer-list [data-id="${k.kh}"]`), "thẻ khách");
       ok(`app hiện công nợ của khách: ${d.no}`, d.no ? the.replace(/\D/g, " ").replace(/ +/g, "").includes(String(d.no)) : !/\d\d\.\d{3}\s*đ/.test(the), the); ok("không lỗi trang", !(await t.js("return window.loiTrang")).length, await t.js("return window.loiTrang"));
     }
-    const chay = async (ten, viec) => { if (CHI.length && !CHI.some(c => ten.startsWith(c))) return; nay = `${m} ${ten}`; try { await viec(); } catch (e) { ok("chạy hết ca", false, String(e.message).split("\n").slice(0, 12).join(" / ")); } };
+    const chay = async (ten, viec) => { if (CHI.length && !CHI.some(c => ten.startsWith(c))) return; nay = `${m} ${ten}`; tre = 0; try { await viec(); } catch (e) { ok("chạy hết ca", false, String(e.message).split("\n").slice(0, 12).join(" / ")); } };
 
     for (const [o, [chuGo, chuHien, khac, sang]] of Object.entries(CA)) for (const cach of CACH) await chay(`${o}/${cach}`, async () => {
       const d = Object.assign({}, GOC, khac, o === "phu" ? { bpGui: khac.bp } : {}), k = await dung({ cuoc: o === "cuoc", von: o === "von" });
@@ -152,6 +159,16 @@ async function laiWebkit() {
       const k = await dung({ bp: 0, lan: 1, tra: tay ? "100000" : undefined }), d = tay ? Object.assign({}, BA, { tra: 100000, no: 200000 }) : BA; ok("Trả ngay là 100.000", await hien(O.tra) === "100.000", await hien(O.tra));
       await t.go(O.luong, "3"); if (cach === "cham") await t.bam(O.noi); if (cach === "enter") await t.enter(); await nghi(120);
       await luuHet(cach, { dung: !tay && cach !== "cham" ? ["100.000", "300.000"] : null }); await soat(k, d);
+    });
+    // N03 (29/12/2026, C07): bấm đúp thật vào Lưu lúc con trỏ còn trong ô số lượng. Bộ này trước chỉ bấm từng cú rồi chờ nên không thấy cú hai thành đồng ý.
+    for (const ms of [50, 150, 300, 400]) for (const tay of [false, true]) await chay(`C07/${ms}ms/${tay ? "tra go tay" : "tra tu dien"}`, async () => {
+      const k = await dung({ bp: 0, lan: 1, tra: tay ? "100000" : undefined }), d = tay ? Object.assign({}, BA, { tra: 100000, no: 200000 }) : BA; await t.go(O.luong, "3"); tre = 200; await t.dup("#save-order", ms); await nghi(500);
+      if (!tay) { const l = await chu("#save-error"); ok("bấm đúp Lưu: dừng ở lời báo 100.000 thành 300.000, 0 lệnh ghi", !ghi.length && l.includes("100.000") && l.includes("300.000") && /Chưa lưu gì/.test(l), [ghi.map(g => g.ten + " " + (g.than.amount || "")), l]); if (!ghi.length) { await nghi(300); await t.bam("#save-order"); } }
+      await cho(() => thay("#saved"), "lưu xong"); tre = 0; await soat(k, d);
+    });
+    // N02: phẩy và chấm đều là phần lẻ. 1,5 x 100.000 = 150.000; vốn 90.000; lãi 60.000.
+    for (const c of ["1,5", "1.5"]) await chay(`N02/${c}`, async () => {
+      const d = Object.assign({}, BA, { kg: 1.5, tien: 150000, hang: 150000, tong: 150000, lai: 60000, tra: null, no: 150000 }), k = await dung({ bp: 0, lan: 1, tra: null }); await t.go(O.luong, c); bang("còn trong ô: mọi số trên màn", await man(), manDung(d)); await luuHet("luu", {}); await soat(k, d);
     });
     await chay("N01", async () => {
       const k = await dung({ bp: 0, lan: 1, tra: null }), khoa = () => t.js('return document.getElementById("save-order").disabled'), tong = async () => { const x = await man(); return [x.tien, x.tong, x.tongLuu, await khoa()]; };
