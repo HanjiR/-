@@ -57,6 +57,10 @@
     if (/Failed to fetch|NetworkError|network/i.test(msg)) return t("error.network");
     return t("error.unknown");
   }
+  // Lượt TẢI SỐ LIỆU cả app bị máy chủ ngắt vì chạy quá hạn (Supabase: 8 giây, mã 57014): nói rõ, thay cho "lỗi chưa rõ nguyên nhân" (30/12/2026).
+  // Chỉ dùng cho loadData. Lần GHI bị ngắt vẫn báo qua reason như cũ: ở đó "chưa hiện số nào, tải lại" là sai việc.
+  const tooSlow = err => !!err && (String(err.code) === "57014" || /statement timeout/i.test(String(err.message || err)));
+  const loadReason = err => tooSlow(err) ? t("app.loadTooSlow") : reason(err);
   // Mục 6 (15/12/2026): mỗi phiên đăng nhập một "lượt". Phản hồi về sau khi đã rời phiên (đăng xuất, đổi tài khoản) bị bỏ,
   // không ghi vào trạng thái của phiên mới. Rời phiên thì tải lại hẳn trang để không còn sót dữ liệu của người trước.
   let epoch = 0, entered = false;
@@ -614,7 +618,8 @@
       D = await loadData();
     } catch (err) {
       $("boot").hidden = true;
-      $("load-error").textContent = reason(err);
+      $("load-error").textContent = loadReason(err);
+      if (tooSlow(err)) $("load-error").insertAdjacentHTML("beforeend", ` <button type="button" class="secondary" data-reload-page>${esc(t("app.reloadPage"))}</button>`);
       $("load-error").hidden = false;
       return;
     }
@@ -1867,7 +1872,7 @@
         if (my !== reloadSeq) return reloadLatest;
         staleData = true;
         document.body.classList.add("stale-data");
-        $("data-error").innerHTML = `${esc(reloadFailedText(write))} <span class="small">(${esc(write && write.status === "unknown" ? reasonPartial(er) : write && write.status === "none" && reason(er) === t("error.unknown") ? t("app.reloadNoReply") : reason(er))})</span> <button type="button" class="secondary" data-reload-page>${esc(t("app.reloadPage"))}</button>`;
+        $("data-error").innerHTML = `${esc(reloadFailedText(write))} <span class="small">(${esc(tooSlow(er) ? loadReason(er) : write && write.status === "unknown" ? reasonPartial(er) : write && write.status === "none" && reason(er) === t("error.unknown") ? t("app.reloadNoReply") : reason(er))})</span> <button type="button" class="secondary" data-reload-page>${esc(t("app.reloadPage"))}</button>`;
         $("data-error").hidden = false;
         return false;
       }
