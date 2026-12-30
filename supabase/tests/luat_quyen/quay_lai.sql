@@ -1,0 +1,36 @@
+-- Quay lại đúng 32 luật xem trước 20261230100000_luat_xem_nhanh.sql. Không đụng dữ liệu, chạy lại nhiều lần được. Chạy trong một giao dịch.
+-- Bài thử supabase/tests/luat_quyen kiểm file này đưa mọi luật về y như cũ.
+begin;
+alter policy contacts_select on public.contacts using (private.can_see_customer(customer_id));
+alter policy credit_releases_select on public.credit_releases using (private.can_see_customer(customer_id));
+alter policy delivery_reversals_select on public.delivery_reversals using (private.can_see_customer(customer_id));
+alter policy deposit_uses_select on public.deposit_uses using (private.can_see_customer(customer_id));
+alter policy orders_select on public.orders using (private.can_see_customer(customer_id));
+alter policy payments_select on public.payments using (private.can_see_customer(customer_id));
+alter policy promises_select on public.promises using (private.can_see_customer(customer_id));
+alter policy receivables_select on public.receivables using (private.can_see_customer(customer_id));
+alter policy refunds_select on public.refunds using (private.can_see_customer(customer_id));
+alter policy return_shippings_select on public.return_shippings using (private.can_see_customer(customer_id));
+alter policy returned_goods_select on public.returned_goods using (private.can_see_customer(customer_id));
+alter policy order_lines_select on public.order_lines using (private.can_see_order(order_id));
+alter policy order_adjustments_select on public.order_adjustments using (private.can_see_line(order_line_id));
+alter policy payment_allocations_select on public.payment_allocations using (private.can_see_receivable(receivable_id));
+alter policy balance_checks_select on public.balance_checks using (private.can_see_customer(customer_id) and private.has_role('owner', 'accountant', 'sales'));
+alter policy group_prices_select on public.group_prices using (private.has_role('owner', 'accountant', 'sales'));
+alter policy settings_select on public.settings using (private.has_role('owner', 'accountant', 'sales'));
+alter policy cash_checks_select on public.cash_checks using (private.has_role('owner', 'accountant'));
+alter policy expense_categories_select on public.expense_categories using (private.has_role('owner', 'accountant'));
+alter policy order_expenses_select on public.order_expenses using (private.has_role('owner', 'accountant'));
+alter policy order_line_costs_select on public.order_line_costs using (private.has_role('owner', 'accountant'));
+alter policy product_costs_select on public.product_costs using (private.has_role('owner', 'accountant'));
+alter policy stock_lot_costs_select on public.stock_lot_costs using (private.has_role('owner', 'accountant'));
+alter policy stock_lots_select on public.stock_lots using (private.has_role('owner', 'accountant'));
+alter policy stock_moves_select on public.stock_moves using (private.has_role('owner', 'accountant'));
+alter policy stock_products_select on public.stock_products using (private.has_role('owner', 'accountant'));
+alter policy stock_reviews_select on public.stock_reviews using (private.has_role('owner', 'accountant'));
+alter policy supplier_items_select on public.supplier_items using (private.has_role('owner', 'accountant'));
+alter policy supplier_moves_select on public.supplier_moves using (private.has_role('owner', 'accountant'));
+alter policy suppliers_select on public.suppliers using (private.has_role('owner', 'accountant'));
+alter policy audit_log_select on public.audit_log using (private.has_role('owner'));
+alter policy month_closes_select on public.month_closes using (private.has_role('owner'));
+commit;
