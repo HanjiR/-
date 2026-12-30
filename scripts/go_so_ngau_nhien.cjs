@@ -4,8 +4,8 @@
 // So với một MÔ HÌNH riêng, tính tay ở đây, không gọi hàm nào của app: tổng = kg x giá - chiết khấu + thu thêm. "biet" là số trả ngay tự điền mà app đã cho người dùng thấy lần cuối:
 //   lúc hỏi, lúc báo, lúc bật Trả ngay; ở bước Lưu thì cả lúc bấm chỗ khác sau khi hết giờ chờ (quy tắc C05). Luật: số tự điền khác "biet" thì phải dừng, báo, 0 lệnh ghi; nhấn sớm không
 //   bao giờ ghi; xong thì đúng một đơn, tối đa một khoản thu đúng số, một chi phí.
-module.exports = async ({ t, ok, bang, cho, nghi, thay, dung, ghi, tre, sau }) => {
-  const { db, TRONG, loi, tenGhi, chuTien, ghiNhan, dauTien, chayC, batTra } = sau, LUU = "#save-order", KEM = "#exp-ask-yes", TRA = "#paid-amount";
+module.exports = async ({ ok, bang, cho, nghi, thay, dung, ghi, tre, sau }) => {
+  const { t, db, TRONG, loi, tenGhi, chuTien, ghiNhan, dauTien, chayC, batTra } = sau, LUU = "#save-order", KEM = "#exp-ask-yes", TRA = "#paid-amount";
   const [tu, den] = (process.env.HAT || "1-24").split("-").map(Number);
   for (let hat = tu; hat <= den; hat++) await chayC(`R/hạt ${hat}/`, async () => {
     let a = hat * 2654435761 >>> 0; const rnd = () => { a = a + 0x6D2B79F5 >>> 0; let x = Math.imul(a ^ a >>> 15, 1 | a); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; }, chon = xs => xs[Math.floor(rnd() * xs.length)];

@@ -1,9 +1,9 @@
-// Phần "sáu lỗi Codex soát 330aadd" của bộ cố định thu_go_so_nhap_don (29/12/2026): C09, C10, C11, N03, N04, N05; và bốn lỗi Codex soát b039c18 (30/12/2026): C12, C13, N06, N07. Không chạy riêng: bash scripts/thu_go_so_nhap_don.sh (CA=S/).
+// Phần "sáu lỗi Codex soát 330aadd" của bộ cố định thu_go_so_nhap_don (29/12/2026): C09, C10, C11, N03, N04, N05; và bốn lỗi Codex soát b039c18 (30/12/2026): C12, C13, N06, N07; và ba mục soát f011240 (30/12/2026): N08, N09, C14 (Quay lại). Không chạy riêng: bash scripts/thu_go_so_nhap_don.sh (CA=S/).
 // Gõ, dán, giữ chuột, giữ phím, chạm cảm ứng đều là thao tác thật của trình duyệt, không gán thẳng vào ô. Số kỳ vọng TÍNH TAY, so tới PostgreSQL.
 const crypto = require("crypto");
-module.exports = async ({ t, m, chay, ok, bang, q, U, cho, nghi, chu, hien, thay, dung, soat, ghi, BA, loiMay, khac }) => {
+module.exports = async ({ t: t0, m, chay, ok, bang, q, U, cho, nghi, chu, hien, thay, dung, soat, ghi, BA, loiMay, khac }) => {
   const SL = '[data-qty="0"]', GIA = '[data-price="0"]', TRA = "#paid-amount", PHI = "#exp-amount", LUU = "#save-order", KEM = "#exp-ask-yes", TL = "#surcharge-rate", CK = "#order-discount", { go, lap, vao, baoO, moCd, caiDat, CD, traVe } = khac;
-  const loi = () => chu("#save-error"), tenGhi = () => ghi.map(g => `${g.ten} ${g.pt} ${g.status}`), xong = () => cho(() => thay("#saved"), "lưu xong"), chuTien = x => String(x).replace(/\B(?=(\d{3})+$)/g, ".");
+  const loi = () => chu("#save-error"), tenGhi0 = () => ghi.map(g => `${g.ten} ${g.pt} ${g.status}`), xong = () => cho(() => thay("#saved"), "lưu xong"), chuTien = x => String(x).replace(/\B(?=(\d{3})+$)/g, ".");
   // Trong PostgreSQL của khách này: số đơn, tổng đơn đã giao, các khoản thu, các chi phí, công nợ.
   const db = async kh => JSON.parse(await q(`select json_build_object('don', (select count(*) from public.orders where customer_id = '${kh}'), 'thu', (select coalesce(json_agg(amount order by created_at), '[]') from public.payments where customer_id = '${kh}'),
     'phi', (select coalesce(json_agg(x.amount), '[]') from public.order_expenses x join public.orders o on o.id = x.order_id where o.customer_id = '${kh}'), 'no', (select coalesce(sum(total_outstanding), 0) from public.receivable_balances where customer_id = '${kh}'))`));
@@ -51,10 +51,18 @@ module.exports = async ({ t, m, chay, ok, bang, q, U, cho, nghi, chu, hien, thay
   // [C10
   // Nhấn lúc còn trong 600 ms chờ, giữ quá 600 ms, xen một việc khác rồi mới thả: không bao giờ là đồng ý.
   // Đo đúng lúc nhấn cách lời báo bao nhiêu ms (không nhìn màu nút: hẹn giờ vẽ nút có thể trễ). Máy thử bận mà nhấn sau 600 ms thì đó là lần nhấn hợp lệ, không phải ca
-  // cần thử: làm lại từ đầu, tối đa bốn lần, không tính là đạt.
-  const ghiNhan = () => t.js(`window.nhanLuc=[];window.baoLuc=null;if(!window.daNghe){window.daNghe=1;const g=id=>document.getElementById(id);new MutationObserver(()=>{if(window.baoLuc===null&&(!g("save-error").hidden||!g("exp-ask").hidden))window.baoLuc=performance.now()}).observe(g("save-bar"),{subtree:true,attributes:true,childList:true});const f=e=>{if(!e.repeat&&window.baoLuc!==null)nhanLuc.push([e.type,e.key||e.pointerType,Math.round(performance.now()-window.baoLuc)])};addEventListener("pointerdown",f,true);addEventListener("keydown",f,true)}`);
-  const MUON = "nhấn muộn", dauTien = async loai => { const n = await t.js("return window.nhanLuc"), x = n.find(y => loai === " " ? y[1] === " " : y[0] === "pointerdown"); if (x && x[2] >= 580) throw new Error(MUON); ok("lần nhấn bắt đầu trong lúc chờ", !!x, n); };
-  const chayC = (ten, viec) => chay(ten, async () => { for (let i = 1; ; i++) try { return await viec(); } catch (e) { if (e.message !== MUON || i === 4) throw e; console.log(`làm lại ${ten}: máy bận, nhấn sau 600 ms`); } });
+  // cần thử: làm lại từ đầu, tối đa bốn lần, không tính là đạt; hết lượt thì báo CHƯA KIỂM ĐƯỢC và tính là trượt.
+  // N09 (30/12/2026): phải đo đúng lần NHẤN GIỮ đang kiểm, không phải lần nhấn đầu tiên sau lời báo (đó có thể là cú thứ hai của bấm đúp). Tay lái dưới đây tự đánh dấu ngay
+  // trước lần nhấn giữ đầu tiên sau ghiNhan(); nhấn kiểu khác (bam) thì gọi danhDau(). Thời điểm lấy từ sự kiện. Lỗi nào cũng in đủ mốc: [loại, phím hoặc con trỏ, ms sau lời báo].
+  let daDanhDau = true, lanDo = null;
+  const ghiNhan = async () => { await t0.js(`window.nhanLuc=[];window.baoLuc=null;window.nhanTu=null;if(!window.daNghe){window.daNghe=1;const g=id=>document.getElementById(id);new MutationObserver(()=>{if(window.baoLuc===null&&(!g("save-error").hidden||!g("exp-ask").hidden))window.baoLuc=performance.now()}).observe(g("save-bar"),{subtree:true,attributes:true,childList:true});const f=e=>{if(!e.repeat)nhanLuc.push([e.type,e.key||e.pointerType||"",e.timeStamp>0?Math.min(e.timeStamp,performance.now()):performance.now()])};for(const n of ["pointerdown","keydown","pointerup","keyup","click"])addEventListener(n,f,true)}`); daDanhDau = false; lanDo = null; };
+  const danhDau = async () => { if (daDanhDau) return; daDanhDau = true; await t0.js("window.nhanTu=window.nhanLuc.length"); };
+  const t = { ...t0, nhan: async (...a) => { await danhDau(); return t0.nhan(...a); }, phimXuong: async (...a) => { if (a[0] === " ") await danhDau(); return t0.phimXuong(...a); } };
+  const doMoc = async () => { lanDo = await t0.js('return {tu:window.nhanTu,moc:window.nhanLuc.map(x=>[x[0],x[1],window.baoLuc===null?null:Math.round(x[2]-window.baoLuc)])}'); return lanDo; };
+  const tenGhi = () => lanDo ? [...tenGhi0(), `mốc (đo từ lần thứ ${lanDo.tu}): ${JSON.stringify(lanDo.moc)}`] : tenGhi0();
+  // 560: chừa 40 ms cho khoảng lệch giữa lúc app bắt đầu chờ và lúc bài thấy lời báo.
+  const MUON = "nhấn muộn", dauTien = async loai => { const { tu, moc } = await doMoc(), x = tu === null ? null : moc.slice(tu).find(y => loai ? y[0] === "keydown" && y[1] === loai : y[0] === "pointerdown"); if (x && x[2] >= 560) throw new Error(MUON); ok("lần nhấn giữ bắt đầu trong lúc chờ", !!x && x[2] !== null, tenGhi()); };
+  const chayC = (ten, viec) => chay(ten, async () => { for (let i = 1; ; i++) try { return await viec(); } catch (e) { if (e.message !== MUON) throw e; const m = JSON.stringify(lanDo.moc); if (i === 4) return ok("CHƯA KIỂM ĐƯỢC: máy bận, bốn lần đều nhấn sau 600 ms", false, m); console.log(`làm lại ${ten}: máy bận, nhấn sau 600 ms ${m}`); } });
   const TAY = t.cham ? "chạm" : "chuột";
   const XEN = { "không xen gì": [], Shift: ["Shift"], Ctrl: ["Control"], Alt: ["Alt"], Enter: ["Enter"], "Shift hai lần": ["Shift", "Shift"], "phím a": ["a"] };
   const NUT = { "Lưu": [LUU, { lan: 1, bp: 0 }, async () => { await t.go(SL, "3"); }, { don: 1, thu: [300000], phi: [], no: 0 }], "Ghi kèm": [KEM, { lan: 1, bp: 0 }, async () => { await t.go(PHI, "12000"); }, { don: 1, thu: [100000], phi: [12000], no: 0 }] };
@@ -163,7 +171,7 @@ module.exports = async ({ t, m, chay, ok, bang, q, U, cho, nghi, chu, hien, thay
     const g = ghi.find(x => x.ten === buoc && x.status === 504); await t.js(`window.guiLai=null;fetch("https://mock.supabase.co/rest/v1/${buoc}",{method:"POST",headers:{"content-type":"application/json",prefer:"return=representation"},body:arguments[0]}).then(r=>{window.guiLai=r.status})`, JSON.stringify(g.than)); await cho(() => t.js("return window.guiLai"), "gửi lại"); bang("gửi lại y nguyên: PostgreSQL vẫn vậy", await db(k.kh), dungDb);
   });
   // Vừa báo 100.000 thành 300.000, chưa hết 600 ms đã bấm + (thành 350.000): chưa ai kịp đọc, lần Lưu sau phải báo tiếp.
-  await chayC("S/C12/đổi trong lúc chờ", async () => { const k = await dung({ bp: 0, lan: 1 }); await t.go(SL, "3"); await ghiNhan(); await t.bam(LUU); await t.bam(CONG); await dauTien(); await nghi(750); await t.bam(LUU); if (!await dung12(k, "300.000", "350.000", "bấm Lưu")) return; await nghi(400); await t.bam(LUU); await xong(); bang("thu 350.000 một lần", await db(k.kh), { don: 1, thu: [350000], phi: [], no: 0 }); });
+  await chayC("S/C12/đổi trong lúc chờ", async () => { const k = await dung({ bp: 0, lan: 1 }); await t.go(SL, "3"); await ghiNhan(); await t.bam(LUU); await danhDau(); await t.bam(CONG); await dauTien(); await nghi(750); await t.bam(LUU); if (!await dung12(k, "300.000", "350.000", "bấm Lưu")) return; await nghi(400); await t.bam(LUU); await xong(); bang("thu 350.000 một lần", await db(k.kh), { don: 1, thu: [350000], phi: [], no: 0 }); });
   // C12]
   // [C13
   // Phím Meta (Command, Windows), đổi cửa sổ, mất lúc thả phím: lần nhấn bắt đầu trong 600 ms vẫn không thành đồng ý; lần nhấn mới sau đó thì lưu đúng một lần.
@@ -213,5 +221,10 @@ module.exports = async ({ t, m, chay, ok, bang, q, U, cho, nghi, chu, hien, thay
   }
   await chay("S/N07/hệ số lâu chưa đặt không áp", async () => { await moCd(); await go["gõ"]("#s-longago", "101,5"); ok("không báo quá 100", !await baoO("#s-longago"), await baoO("#s-longago")); });
   // N07]
-  return { db, TRONG, hoi, loi, tenGhi, xong, chuTien, ghiNhan, dauTien, chayC, batTra: async () => { await t.bam("#paid-now"); await t.bam('#paid-method [data-pm="cash"]'); } };   // go_so_ngau_nhien.cjs dùng chung
+  // [N09
+  // Kiểm chính bộ đo: bấm đúp Lưu rồi nhấn giữ. Cú thứ hai của bấm đúp nằm trong lúc chờ nhưng không phải lần nhấn đang kiểm.
+  for (const [ten, ms, muon] of [["nhấn giữ muộn", 800, true], ["nhấn giữ sớm", 0, false]]) await chayC(`S/N09/${ten}`, async () => { await dung({ lan: 1, bp: 0 }); await t.go(SL, "3"); await ghiNhan(); await t.dup(LUU, 60); await nghi(ms); await t.nhan(LUU); await nghi(muon ? 0 : 750); await t.tha(); await nghi(300);
+    if (muon) ok("bộ đo nhận ra là muộn", await dauTien().then(() => false, e => e.message === MUON), tenGhi()); else { await dauTien(); ok("0 lệnh ghi", !ghi.length, tenGhi()); } });
+  // N09]
+  return { t, db, TRONG, hoi, loi, tenGhi, xong, chuTien, ghiNhan, dauTien, chayC, batTra: async () => { await t.bam("#paid-now"); await t.bam('#paid-method [data-pm="cash"]'); } };   // go_so_ngau_nhien.cjs dùng chung
 };
