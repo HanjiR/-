@@ -1372,6 +1372,15 @@
     return { badges, next, cycle: cy };
   }
 
+  // Danh sách Đã mua: quá hạn trả, rồi lâu chưa mua, rồi sắp mua lại, rồi còn lại; cùng hạng thì theo tên, trùng tên thì giữ thứ tự đang có.
+  // Trạng thái tính một lần cho mỗi khách rồi mới xếp (30/12/2026). Trả [{ c, st }], không đổi mảng đưa vào.
+  function boughtRows(D, list, longAgoPct) {
+    return list.map(c => {
+      const st = statusOf(D, c, longAgoPct), b = st.badges;
+      return { c, st, rank: b.includes("overdue") ? 0 : b.includes("longAgo") ? 1 : b.includes("dueSoon") ? 2 : 3 };
+    }).sort((x, y) => x.rank - y.rank || x.c.name.localeCompare(y.c.name, "vi"));
+  }
+
   function rateFor(D, c) {
     if (c && c.surchargeBp !== null && c.surchargeBp !== undefined) return { bp: c.surchargeBp, source: "customer" };
     return { bp: D.defaultBp, source: "default" };
@@ -1601,7 +1610,7 @@
     return { name: v("shop_name"), address: v("shop_address"), phone: v("shop_phone"), tax: v("shop_tax_code"), bank };
   }
 
-  root.HH86Logic = { BUILD: /* hh86-build */ "__HH86_BUILD__", writeStatus, missingFields, lateCheckDate, paidNowAmount, auditChanges, auditRange, cancelReturnReport, orderMatches, parseQuery, wideQuery, orderDates, ORDER_FILTERS, orderList, orderListDay, periodOrderProfit, orderKind, orderChanged, RETAIL_GROUP, BANK_BINS, crc16, transferInfo, transferNote, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
+  root.HH86Logic = { BUILD: /* hh86-build */ "__HH86_BUILD__", boughtRows, writeStatus, missingFields, lateCheckDate, paidNowAmount, auditChanges, auditRange, cancelReturnReport, orderMatches, parseQuery, wideQuery, orderDates, ORDER_FILTERS, orderList, orderListDay, periodOrderProfit, orderKind, orderChanged, RETAIL_GROUP, BANK_BINS, crc16, transferInfo, transferNote, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, supplierRowGoods, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
     todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, suggestPayer, returnSources, missingReturned, customerEvents, timelineDays, adjustmentGroups, effectiveLines, effKg, adjustGoods, adjustBatch, activePrices, lineLeft, lineBase, qty3, decOver, qtyWhole, onePriceViolation, bearsGoods, tsKey, RETURN_DAYS,

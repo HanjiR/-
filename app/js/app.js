@@ -965,14 +965,11 @@
     }).join("");
   }
   function boughtHtml(list) {
-    const rank = c => { const b = statusOf(c).badges; return b.includes("overdue") ? 0 : b.includes("longAgo") ? 1 : b.includes("dueSoon") ? 2 : 3; };
-    list.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, "vi"));
     // Máy tính: mỗi khách một hàng của bảng nhiều cột (cùng số liệu với thẻ ở điện thoại). Cột c-extra ẩn khi hồ sơ mở bên cạnh.
     const wide = isWide();
     const head = !wide ? "" : `<li class="cells-head">${colHead("order.customer")}${colHead("customers.colGroup", "c-extra")}${colHead("customers.phone", "c-extra")}${colHead("customers.debt", "n")}${colHead("customers.colDue", "n")}${
       colHead("customers.lastBuy", "n c-extra")}${colHead("customers.nextBuy", "n c-extra")}${colHead("customers.colStatus")}</li>`;
-    return head + list.map(c => {
-      const st = statusOf(c);
+    return head + L.boughtRows(D, list, D.longAgoPct).map(({ c, st }) => {
       const debt = c.debt > 0 ? `<span class="money debt">${money(c.debt)}</span>`
         : c.credit > 0 ? `<span class="small">${t("customers.credit", { amount: money(c.credit) })}</span>` : `<span class="muted small">${t("customers.noDebt")}</span>`;
       const next = st.cycle.source === "event" ? t("customers.eventOnly") : fmtDate(st.next);
