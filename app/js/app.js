@@ -6220,7 +6220,16 @@
   // C09 (29/12/2026, SAI TIỀN THU): khoản chi phí được hỏi trên một số "Trả ngay" nhất định. Nhớ số tự điền lúc hỏi; đang hỏi mà nó đổi (số lượng, giá, chiết khấu,
   // thêm bớt hàng, số liệu nền) thì "Ghi kèm" không phải đồng ý số mới: phải dừng, báo số cũ và mới.
   let expAsked = null;   // { o: đơn, v: số tự điền lúc hỏi (hoặc lúc bật Trả ngay trong khi hỏi), null nếu gõ tay hoặc không trả ngay }
-  function expAskHide() { clearTimeout(expAskTimer); $("exp-ask").hidden = true; $("save-order").hidden = false; }
+  // C14 (30/12/2026, quy tắc mới, chủ duyệt): đang hỏi mà số tự điền đổi thì chưa ai đồng ý số mới, dù câu hỏi đóng bằng Ghi kèm, Quay lại hay sửa ô chi phí.
+  // Đóng câu hỏi là trả mốc về số lúc hỏi; lần Lưu sau so với số đó.
+  const expAsking = () => !$("exp-ask").hidden;
+  let askTouch = false;   // thao tác đang làm bắt đầu lúc còn đang hỏi: bấm hay con trỏ do nó sinh ra (kể cả app tự đưa về ô chi phí) không tính là đã thấy số mới
+  let askBack = 0;        // bấm đúp Quay lại: màn cuộn tới ô chi phí, cú thứ hai rơi vào chỗ khác. Trong ASK_MS sau khi đóng câu hỏi, bấm chỗ khác cũng chưa tính
+  function expAskHide() {
+    clearTimeout(expAskTimer);
+    if (expAsking() && expAsked && expAsked.o === state.order && expAsked.v !== null) paidSeen = { o: expAsked.o, v: expAsked.v };
+    $("exp-ask").hidden = true; $("save-order").hidden = false;
+  }
   function expAskShow(x) {
     $("exp-ask-text").textContent = t("exp.ask", { item: expenseName(x.kind) + " " + money(x.amount) + (x.note ? " · " + x.note : "") });
     expAsked = { o: state.order, v: paidAuto(state.order) };
@@ -6242,7 +6251,6 @@
     const x = typedExpenseRead(), o = state.order;
     if (x === false) return;
     // Kiểm số đang hiện TRƯỚC khi đưa khoản đó vào đơn: vẽ lại đơn sẽ điền lại ô trả ngay, che mất chỗ cần báo (Codex 06f4f03..7b50231 lỗi 1).
-    if (expAsked && expAsked.o === o && expAsked.v !== null) paidSeen = expAsked;
     const stop = moneyStop($("screen-order")) || decStop($("screen-order")) || movedStop(o);
     if (x) addTypedExpense(x);
     if (!stop) saveOrder();
@@ -8285,11 +8293,12 @@
       state.order.rateOverrideBp = e.target.value === "" ? null : L.percentToBp(e.target.value);
       renderTotals();
     });
-    // Số "Trả ngay" tự điền mà người dùng đã thấy (C05): chốt lại mỗi khi họ vào một ô khác hoặc bấm chỗ khác, TRỪ nút Lưu đơn và nút Ghi kèm khoản chi phí
+    ["pointerdown", "keydown", "click"].forEach(k => document.addEventListener(k, () => { askTouch = expAsking() || performance.now() < askBack; }, true));
+    // Số "Trả ngay" tự điền mà người dùng đã thấy (C05): chốt lại mỗi khi họ vào một ô khác hoặc bấm chỗ khác, TRỪ nút Lưu đơn và mọi thao tác lúc đang hỏi chi phí
     // (C09: con trỏ vào nút đó xảy ra trước cú bấm, chốt ở đây là nuốt mất lời báo; Safari đưa con trỏ vào cả khung hỏi). Bấm vào ô chữ đang gõ
     // thì không tính; nghe ở document nên chạy sau các chỗ xử lý ở trên.
     ["focusin", "click"].forEach(k => document.addEventListener(k, e => {
-      const x = e.target; if (x.closest && (x.closest("#save-order") || x.closest("#exp-ask") && !x.closest("#exp-ask-no"))) return;
+      const x = e.target; if (x.closest && (x.closest("#save-order") || x.closest("#exp-ask")) || askTouch || expAsking()) return;
       if (k === "click" && x.matches && x.matches("input:not([type=checkbox]):not([type=radio]), textarea")) return;
       // Vừa báo số đã đổi mà chưa hết giờ chờ thì chưa ai kịp đọc: số đổi thêm lúc này chưa tính là đã thấy, lần Lưu sau báo tiếp (C12).
       if (!askWait()) seePaid();
@@ -8328,7 +8337,7 @@
       $("exp-error").hidden = true; expAskHide(); if (k === "exp-amount") renderTotals();
     }));
     $("exp-ask-yes").addEventListener("click", expAskYes);
-    $("exp-ask-no").addEventListener("click", () => { expAskHide(); $("exp-amount").focus(); });
+    $("exp-ask-no").addEventListener("click", () => { askBack = performance.now() + ASK_MS; expAskHide(); $("exp-amount").focus(); });
     $("expense-list").addEventListener("click", e => {
       const b = e.target.closest("[data-exprm]"); if (!b) return;
       state.order.expenses.splice(+b.dataset.exprm, 1); renderOrderExpenses(); renderTotals();

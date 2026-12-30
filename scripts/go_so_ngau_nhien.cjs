@@ -2,12 +2,14 @@
 // Chạy riêng: CA=R/ bash scripts/thu_go_so_nhap_don.sh · nhiều hạt hơn: HAT=1-200. Ca trượt thì in đủ các bước, chạy lại bằng CA="R/hạt 7/" HAT=7-7. IN=1: in các bước của từng hạt.
 // Lệnh ghi được đếm khi máy chủ xử lý xong, nên chỗ phải "0 lệnh ghi" thì không làm chậm máy chủ (tre 0): chậm mà đếm sớm là đếm sót.
 // So với một MÔ HÌNH riêng, tính tay ở đây, không gọi hàm nào của app: tổng = kg x giá - chiết khấu + thu thêm. "biet" là số trả ngay tự điền mà app đã cho người dùng thấy lần cuối:
-//   lúc hỏi, lúc báo, lúc bật Trả ngay; ở bước Lưu thì cả lúc bấm chỗ khác sau khi hết giờ chờ (quy tắc C05). Luật: số tự điền khác "biet" thì phải dừng, báo, 0 lệnh ghi; nhấn sớm không
+//   lúc hỏi, lúc báo, lúc bật Trả ngay (Quay lại không tính, C14); ở bước Lưu thì cả lúc bấm chỗ khác sau khi hết giờ chờ (quy tắc C05). Luật: số tự điền khác "biet" thì phải dừng, báo, 0 lệnh ghi; nhấn sớm không
 //   bao giờ ghi; xong thì đúng một đơn, tối đa một khoản thu đúng số, một chi phí.
 module.exports = async ({ ok, bang, cho, nghi, thay, dung, ghi, tre, sau }) => {
   const { t, db, TRONG, loi, tenGhi, chuTien, ghiNhan, dauTien, chayC, batTra } = sau, LUU = "#save-order", KEM = "#exp-ask-yes", TRA = "#paid-amount";
   const [tu, den] = (process.env.HAT || "1-24").split("-").map(Number);
-  for (let hat = tu; hat <= den; hat++) await chayC(`R/hạt ${hat}/`, async () => {
+  // Hai kiểu cùng một mô hình: "hạt" như cũ (các bước của từng hạt giữ nguyên), "quay" có thêm nút Quay lại (C14, dùng dãy ngẫu nhiên riêng).
+  for (const kieu of ["hạt", "quay"]) for (let hat = tu; hat <= den; hat++) await chayC(`R/${kieu} ${hat}/`, async () => {
+    let b = hat * 40503 % 65521; const quay = p => kieu === "quay" && (b = b * 75 % 65537) / 65537 < p;
     let a = hat * 2654435761 >>> 0; const rnd = () => { a = a + 0x6D2B79F5 >>> 0; let x = Math.imul(a ^ a >>> 15, 1 | a); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; }, chon = xs => xs[Math.floor(rnd() * xs.length)];
     const s = { kg: 1, gia: 100000, ck: 0, bp: 0, tra: chon(["tat", "tat", "tat", "auto", "auto", "tay"]), tay: 50000, phi: rnd() < .8, phiXong: false }, buoc = [], ghiBuoc = x => buoc.push(x);
     const tong = () => { const h = Math.round(s.kg * s.gia) - s.ck; return h + Math.round(h * s.bp / 10000); }; let biet = 100000, o = "";   // o: ô chữ đang có con trỏ
@@ -41,8 +43,10 @@ module.exports = async ({ ok, bang, cho, nghi, thay, dung, ghi, tre, sau }) => {
         if (phim) await t.phimXuong(" "); else await t.nhan(nut); await go1(xen[0]); await nghi(720); await go1(xen[1]); if (phim) await t.phimLen(" "); else await t.tha(); await nghi(250); await dauTien(phim ? " " : ""); ok("nhấn sớm: 0 lệnh ghi", !ghi.length, loiGi()); if (ghi.length) return;
       }
       await nghi(750); ok("hết giờ chờ: vẫn 0 lệnh ghi", !ghi.length, loiGi()); if (ghi.length) return; if (rnd() < (h ? .85 : vong < 5 ? .6 : 0)) await doiThem(h);
+      // Quay lại: không phải đồng ý, "biet" giữ nguyên số lúc hỏi (hoặc lúc bật Trả ngay trong khi hỏi). App tự đưa con trỏ về ô chi phí.
+      if (h && vong < 5 && quay(.6)) { await t.bam("#exp-ask-no"); o = "#exp-amount"; nut = LUU; ghiBuoc("Quay lại"); await nghi(60); ok("Quay lại: 0 lệnh ghi, hết hỏi", !ghi.length && !await dangHoi(), loiGi()); if (quay(.4)) { await nghi(700); await doiThem(false); } }
     }
-    if (process.env.IN) console.log(`hạt ${hat}: ${buoc.join(" > ")}`);
+    if (process.env.IN) console.log(`${kieu} ${hat}: ${buoc.join(" > ")}`);
     ok("xong trong chín lần bấm, không báo hoài", xong, buoc.join(" > ")); if (!xong) bang("PostgreSQL chưa có gì", await db(k.kh), TRONG); tre(0);
   });
 };
