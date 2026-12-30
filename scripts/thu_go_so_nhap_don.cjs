@@ -74,7 +74,8 @@ async function laiChrome(w) {
     // Hai cú bấm vào đúng một điểm, cách nhau ms (đo từ lúc nhấn tới lúc nhấn), như tay người: không chờ nút sáng, không tìm lại nút (N03).
     dup: async (s, ms) => { const [x, y] = await tam(p, s); await p.mouse.move(x, y); const t0 = Date.now(); await p.mouse.down({ clickCount: 1 }); await p.mouse.up({ clickCount: 1 }); await nghi(Math.max(0, ms - (Date.now() - t0))); await p.mouse.down({ clickCount: 2 }); await p.mouse.up({ clickCount: 2 }); },
     go: async (s, c) => { await p.click(s); await p.keyboard.press("Control+A"); await p.keyboard.type(c); }, them: c => p.keyboard.type(c), enter: () => p.keyboard.press("Enter"), ...phimChrome(p), ...phimTay(p), dong: () => b.close(),
-    nhan: async s => { await p.mouse.move(...await diem(p, s)); await p.mouse.down(); }, doi: async (s, dx, dy) => { const [x, y] = await diem(p, s); await p.mouse.move(x + dx, y + dy, { steps: 3 }); }, tha: () => p.mouse.up() };
+    nhan: async s => { await p.mouse.move(...await diem(p, s)); await p.mouse.down(); }, doi: async (s, dx, dy) => { const [x, y] = await diem(p, s); await p.mouse.move(x + dx, y + dy, { steps: 3 }); }, tha: () => p.mouse.up(),
+    phai: async s => { await p.mouse.move(...await diem(p, s)); await p.mouse.down({ button: "right" }); await p.mouse.up({ button: "right" }); } };
 }
 // Điện thoại cảm ứng: chạm thật, không có chuột. go chạm vào ô rồi gõ; dup là chạm đúp vào một điểm.
 async function laiCham() {
@@ -85,7 +86,8 @@ async function laiCham() {
     nhan2: async () => { await gui("touchStart", [ngon, { x: 6, y: 300, id: 1 }]); await nghi(40); await gui("touchEnd", [ngon]); },
     cham: true, mo: () => p.goto(`http://localhost:${PORT}/`), bam: s => p.tap(s), chon: (s, v) => p.selectOption(s, v), js: (than, ...a) => p.evaluate(([t, a]) => new Function(t).apply(null, a), [than, a]),
     dup: async (s, ms) => { const [x, y] = await tam(p, s), t0 = Date.now(); await p.touchscreen.tap(x, y); await nghi(Math.max(0, ms - (Date.now() - t0))); await p.touchscreen.tap(x, y); },
-    go: async (s, c) => { await p.tap(s); await p.keyboard.press("Control+A"); await p.keyboard.type(c); }, them: c => p.keyboard.type(c), enter: () => p.keyboard.press("Enter"), ...phimChrome(p), dong: () => b.close() };
+    // Ngay sau cú chạm (2 ms) Chrome có khi chưa đặt con trỏ vào ô, Ctrl+A không chọn được chữ nào và "3" thành "31": chọn đủ chữ rồi mới gõ.
+    go: async (s, c) => { await p.tap(s); await cho(async () => { await p.keyboard.press("Control+A"); return p.evaluate(s => { const e = document.querySelector(s); return document.activeElement === e && (e.selectionStart === null || (e.selectionStart === 0 && e.selectionEnd === e.value.length)); }, s); }, "chọn hết chữ trong " + s); await p.keyboard.type(c); }, them: c => p.keyboard.type(c), enter: () => p.keyboard.press("Enter"), ...phimChrome(p), dong: () => b.close() };
 }
 async function laiWebkit() {
   const MB = ["/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/MiniBrowser", "/usr/lib/x86_64-linux-gnu/webkitgtk-6.0/MiniBrowser"].find(x => fs.existsSync(x));
@@ -102,7 +104,7 @@ async function laiWebkit() {
   // Hai cú nằm trong một chuỗi lệnh: trình duyệt tự giữ nhịp, không phụ thuộc đường gọi.
   const dup = async (o, ms) => { await js("document.querySelector(arguments[0]).scrollIntoView({block:'center'})", o); const [x, y] = await js("const b=document.querySelector(arguments[0]).getBoundingClientRect();return [Math.round(b.x+b.width/2),Math.round(b.y+b.height/2)]", o);
     const cu = [{ type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }]; await goi("POST", s + "/actions", { actions: [{ type: "pointer", id: "chuot", parameters: { pointerType: "mouse" }, actions: [{ type: "pointerMove", duration: 0, x, y }, ...cu, { type: "pause", duration: ms }, ...cu] }] }); };
-  const PHIM = { Shift: "\uE008", Control: "\uE009", Alt: "\uE00A", Enter: "\uE007", Tab: "\uE004" }, chuot = ds => goi("POST", s + "/actions", { actions: [{ type: "pointer", id: "chuot", parameters: { pointerType: "mouse" }, actions: ds }] });
+  const PHIM = { Shift: "\uE008", Control: "\uE009", Alt: "\uE00A", Meta: "\uE03D", Enter: "\uE007", Tab: "\uE004" }, chuot = ds => goi("POST", s + "/actions", { actions: [{ type: "pointer", id: "chuot", parameters: { pointerType: "mouse" }, actions: ds }] });
   const toa = (o, dx = 0, dy = 0) => js("const b=document.querySelector(arguments[0]).getBoundingClientRect();return [Math.round(b.x+b.width/2+arguments[1]),Math.round(b.y+b.height/2+arguments[2])]", o, dx, dy), toi = async (...a) => { const [x, y] = await toa(...a); return { type: "pointerMove", duration: 0, x, y }; };
   const tay = { phimXuong: k => nhan([{ type: "keyDown", value: PHIM[k] || k }]), phimLen: k => nhan([{ type: "keyUp", value: PHIM[k] || k }]), tab: () => nhan(phim(PHIM.Tab)), nhan: async o => chuot([await toi(o), { type: "pointerDown", button: 0 }]), doi: async (...a) => chuot([await toi(...a)]), tha: () => chuot([{ type: "pointerUp", button: 0 }]) };
   return { ...tay, mo: () => goi("POST", s + "/url", { url: `http://localhost:${PORT}/` }), bam, dup, chon, js, them, enter: () => them("\uE007"), ctrl, xoa: async o => { await bam(o); await ctrl("a"); await them("\uE017"); },

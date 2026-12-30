@@ -5766,6 +5766,9 @@
   let paidSeen = null;   // { o: đơn, v: số tự điền đã thấy }
   const paidAuto = o => o.delivered && o.paidNow && o.paidAmount === null && !o.paidBlank ? String(L.totals(D, o).total) : null;
   function seePaid() { const o = state.order; paidSeen = D && o ? { o, v: paidAuto(o) } : null; }
+  // Bật (hoặc tắt) Trả ngay: số vừa hiện ra là mốc mới, lấy NGAY trong chỗ xử lý đó. Không chờ click hay focusin: click của ô chọn tới trước khi đơn đổi, còn Safari không
+  // đưa con trỏ vào nút khi bấm. Đang hỏi khoản chi phí thì mốc của câu hỏi cũng theo số này (C12, 30/12/2026, SAI TIỀN THU).
+  function paidTurned() { seePaid(); if (expAsked && expAsked.o === state.order) expAsked.v = paidAuto(state.order); }
   function paidMoved(o) {
     const tt = L.totals(D, o), auto = paidAuto(o), seen = auto !== null && paidSeen && paidSeen.o === o ? paidSeen.v : null;
     let was = $("paid-amount").value;
@@ -6181,7 +6184,7 @@
   function movedStop(o) { const stop = linesMoved() || totalMoved(o) || paidMoved(o); if (stop) askAgain(); return stop; }
   // C09 (29/12/2026, SAI TIỀN THU): khoản chi phí được hỏi trên một số "Trả ngay" nhất định. Nhớ số tự điền lúc hỏi; đang hỏi mà nó đổi (số lượng, giá, chiết khấu,
   // thêm bớt hàng, số liệu nền) thì "Ghi kèm" không phải đồng ý số mới: phải dừng, báo số cũ và mới.
-  let expAsked = null;   // { o: đơn, v: số tự điền lúc hỏi, null nếu gõ tay hoặc không trả ngay }
+  let expAsked = null;   // { o: đơn, v: số tự điền lúc hỏi (hoặc lúc bật Trả ngay trong khi hỏi), null nếu gõ tay hoặc không trả ngay }
   function expAskHide() { clearTimeout(expAskTimer); $("exp-ask").hidden = true; $("save-order").hidden = false; }
   function expAskShow(x) {
     $("exp-ask-text").textContent = t("exp.ask", { item: expenseName(x.kind) + " " + money(x.amount) + (x.note ? " · " + x.note : "") });
@@ -8144,7 +8147,7 @@
       if (box.id === "pay-method") $("pay-error").hidden = true;
     });
     $("order-discount").addEventListener("input", e => { if (moneyBad(e.target)) return; state.order.discount = e.target.value === "" ? 0 : Number(e.target.value); renderTotals(); });
-    $("paid-now").addEventListener("change", e => { if (e.target.checked) markOrderStart(); moneyHold(state.order, "paid-amount", ""); state.order.paidNow = e.target.checked; state.order.paidAmount = null; state.order.paidBlank = false; renderOrder(); });
+    $("paid-now").addEventListener("change", e => { if (e.target.checked) markOrderStart(); moneyHold(state.order, "paid-amount", ""); state.order.paidNow = e.target.checked; state.order.paidAmount = null; state.order.paidBlank = false; renderOrder(); paidTurned(); });
     $("paid-amount").addEventListener("input", e => {
       if (moneyBad(e.target)) return;   // chữ không ra số: KHÔNG hiểu thành trả đủ; saveOrder chặn
       state.order.paidBlank = e.target.value === "";
@@ -8251,7 +8254,8 @@
     ["focusin", "click"].forEach(k => document.addEventListener(k, e => {
       const x = e.target; if (x.closest && (x.closest("#save-order") || x.closest("#exp-ask") && !x.closest("#exp-ask-no"))) return;
       if (k === "click" && x.matches && x.matches("input:not([type=checkbox]):not([type=radio]), textarea")) return;
-      seePaid();
+      // Vừa báo số đã đổi mà chưa hết giờ chờ thì chưa ai kịp đọc: số đổi thêm lúc này chưa tính là đã thấy, lần Lưu sau báo tiếp (C12).
+      if (!askWait()) seePaid();
     }));
     ["pointerdown", "keydown"].forEach(k => document.addEventListener(k, pressDown, true));
     ["pointerup", "pointercancel", "keyup"].forEach(k => document.addEventListener(k, pressUp, true));
