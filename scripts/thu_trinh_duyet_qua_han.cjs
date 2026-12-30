@@ -3,7 +3,7 @@
 //   Cuối bài có ca phá: sửa sai app trong bộ nhớ thì phép kiểm phải thấy.
 // Chạy: node scripts/thu_trinh_duyet_qua_han.cjs. Thư mục app khác: HH86_APP; cổng: HH86_PORT; ANH=<thư mục> để chụp màn.
 const { chromium } = require("playwright"), M = require("./mock_bo_cuc.cjs"), fs = require("fs"), path = require("path");
-const PORT = Number(process.env.HH86_PORT || 8857), CO = [[1440, 900], [390, 844]], APP = process.env.HH86_APP || path.join(__dirname, "../app");
+const PORT = Number(process.env.HH86_PORT || 8896), CO = [[1440, 900], [390, 844]], APP = process.env.HH86_APP || path.join(__dirname, "../app");
 const CAU = "Máy chủ trả lời quá lâu nên đã ngắt lượt tải này, chưa hiện số nào. Bấm Tải lại trang.", LA = "Có lỗi chưa rõ nguyên nhân.";
 const NGAT = { status: 500, json: { code: "57014", message: "canceling statement due to statement timeout", details: null, hint: null } };
 let pass = 0, total = 0;
