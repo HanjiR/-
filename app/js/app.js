@@ -172,6 +172,7 @@
   // mọi lần chờ mạng (Codex 785524d..0ce183f lỗi 2: hồ sơ có giá vốn, lãi còn hiện trong lúc chờ đăng xuất). Sau đó trang luôn tải lại.
   function wipe() {
     epoch++; entered = false; D = null; me = null; state.order = null; pend = {};
+    holdDrop();   // N08: đang chờ 700 ms mà rời phiên thì bỏ, không ghi, không vẽ lại
     const dup = $("dup-ask"); if (dup) dup.remove();
     document.querySelectorAll("#app-shell, .sheet").forEach(el => { el.hidden = true; el.replaceChildren(); });
     document.body.classList.remove("has-sheet");
@@ -6222,7 +6223,7 @@
   let expAsked = null;   // { o: đơn, v: số tự điền lúc hỏi (hoặc lúc bật Trả ngay trong khi hỏi), null nếu gõ tay hoặc không trả ngay }
   // C14 (30/12/2026, quy tắc mới, chủ duyệt): đang hỏi mà số tự điền đổi thì chưa ai đồng ý số mới, dù câu hỏi đóng bằng Ghi kèm, Quay lại hay sửa ô chi phí.
   // Đóng câu hỏi là trả mốc về số lúc hỏi; lần Lưu sau so với số đó.
-  const expAsking = () => !$("exp-ask").hidden;
+  const expAsking = () => { const b = $("exp-ask"); return !!b && !b.hidden; };   // đăng xuất dọn trống màn trước khi tải lại: khung hỏi không còn
   let askTouch = false;   // thao tác đang làm bắt đầu lúc còn đang hỏi: bấm hay con trỏ do nó sinh ra (kể cả app tự đưa về ô chi phí) không tính là đã thấy số mới
   let askBack = 0;        // bấm đúp Quay lại: màn cuộn tới ô chi phí, cú thứ hai rơi vào chỗ khác. Trong ASK_MS sau khi đóng câu hỏi, bấm chỗ khác cũng chưa tính
   function expAskHide() {
