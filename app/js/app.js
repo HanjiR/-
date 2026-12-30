@@ -6156,6 +6156,7 @@
   const askWait = () => !!ask && ask.o === state.order && performance.now() < ask.until;
   function askLook() {
     clearTimeout(askTimer); const b = $("save-order"), w = askWait(); if (!b) return;
+    if (hold && !w) return b.setAttribute("aria-disabled", "true");
     if (w) { b.setAttribute("aria-disabled", "true"); askTimer = setTimeout(askLook, ask.until - performance.now() + 5); } else b.removeAttribute("aria-disabled");
   }
   function askAgain() { ask = { o: state.order, until: performance.now() + ASK_MS }; askLook(); }
@@ -6168,9 +6169,10 @@
   function pressDown(e) {
     const k = pressKey(e); if (!k) return;
     // Phím đang giữ tự lặp: không phải lần nhấn mới. Chưa thấy lúc nhấn (vừa đổi cửa sổ) thì coi như nhấn từ trước.
-    if (e.repeat) { if (!presses.has(k)) presses.set(k, { o: state.order, t: -Infinity }); if (e.key === "Enter" && e.target.closest && e.target.closest("#save-order, #exp-ask")) e.preventDefault(); return; }
+    if (e.repeat) { if (!presses.has(k)) presses.set(k, { o: state.order, t: -Infinity }); const x = presses.get(k); x.rep = performance.now(); holdSeen(x); if (e.key === "Enter" && e.target.closest && e.target.closest("#save-order, #exp-ask")) e.preventDefault(); return; }
     // Lần nhấn mới: bỏ các lần đã thả. Mỗi loại con trỏ chỉ có một ngón chính, còn sót (menu chuột phải nuốt lúc thả) thì cũng bỏ.
     presses.forEach((x, n) => { if (x.up !== undefined || (e.isPrimary && x.kind === e.pointerType)) presses.delete(n); });
+    holdDrop();
     const now = performance.now(); presses.set(k, { o: state.order, t: e.timeStamp > 0 ? Math.min(now, e.timeStamp) : now, kind: e.pointerType });
     if (e.key === "Enter") pressCause = { x: presses.get(k), at: now };
   }
@@ -6181,17 +6183,38 @@
   function pressUp(e) {
     if (e.key === "Meta") return pressLost(x => !x.kind);
     const k = pressKey(e); if (!k) return;
+    holdSeen(presses.get(k));
     if (e.type === "pointercancel") return void presses.delete(k);
     const now = performance.now(), x = presses.get(k) || { o: state.order, t: -Infinity, kind: e.pointerType };   // thả mà chưa thấy lúc nhấn: coi như nhấn từ trước
     x.up = now; if (e.key !== "Enter") pressCause = { x, at: now };
   }
-  function pressEarly() {
+  // N08 (30/12/2026): nhấn sớm rồi mất lúc thả mà KHÔNG có dấu hiệu gì, sau đó bấm bằng phím khác, chuột hay ngón tay thì trước đây bị chặn mãi. Lúc đó "đã thả mà không báo" và
+  // "còn đang giữ" trông y hệt nhau. Lần nhấn mới hợp lệ thì chờ thêm HOLD_MS: thấy phím cũ thả ra hoặc tự lặp là nó còn giữ thật, không ghi; không thấy gì thì coi như đã
+  // mất, ghi một lần. Không xóa lần nhấn cũ: nó mà thả muộn hơn thì cú bấm của chính nó vẫn là nhấn sớm. Nhấn thêm hay đổi đơn trong lúc chờ thì bỏ, không ghi.
+  const HOLD_MS = 700;
+  let hold = null;            // { xs: các lần nhấn cũ chưa rõ còn giữ không, lai: việc làm khi hóa ra còn giữ, timer }
+  function pressCheck() {     // "duoc", "som", hoặc mảng các lần nhấn cũ chưa rõ
     const now = performance.now(), sai = x => x.o !== state.order || (!!ask && ask.o === state.order && x.t < ask.until), c = pressCause && now - pressCause.at < PRESS_TAIL ? pressCause.x : null;
-    if (c && sai(c)) return true;
+    if (c && sai(c)) return "som";
     // Cú bấm bằng chuột hay ngón tay thì không vướng phím đang giữ: phím mất lúc thả không làm kẹt nút.
-    return [...presses.values()].some(x => !x.lost && !(x.up < now - PRESS_TAIL) && !(c && c.kind && !x.kind) && sai(x));
+    const cu = [...presses.values()].filter(x => !x.lost && !(x.up < now - PRESS_TAIL) && !(c && c.kind && !x.kind) && sai(x));
+    return !cu.length ? "duoc" : c && cu.every(x => x.up === undefined && !(x.rep > now - PRESS_TAIL)) ? cu : "som";
   }
-  function savePress() { if (askWait() || pressEarly()) askAgain(); else saveOrder(); }
+  function holdDrop() { if (!hold) return null; const h = hold; clearTimeout(h.timer); hold = null; askLook(); return h; }
+  const holdSeen = x => { if (hold && hold.xs.includes(x)) holdDrop().lai(); };   // lần nhấn cũ vừa thả hoặc tự lặp: nó còn giữ thật
+  // Mọi nút bấm một cái là ghi tiền đi qua đây. nut: mã nút; lam: việc ghi; lai: việc làm khi là nhấn sớm.
+  function pressGate(nut, lam, lai) {
+    holdDrop(); const k = askWait() ? "som" : pressCheck();
+    if (k === "som") return lai();
+    if (k === "duoc") return lam();
+    const o = state.order, chup = () => JSON.stringify([state.order, $("exp-amount").value, $("exp-note").value]), luc = chup();
+    hold = { xs: k, lai, timer: setTimeout(() => {
+      holdDrop(); k.forEach(x => { x.lost = true; });
+      if (D && state.order === o && chup() === luc && !askWait() && !$(nut).disabled && $(nut).getClientRects().length) lam();
+    }, HOLD_MS) };
+    askLook();
+  }
+  function savePress() { pressGate("save-order", saveOrder, askAgain); }
   // Số đang hiện đã đổi so với số người dùng thấy: báo, chưa gửi gì. Dùng chung cho nút Lưu và nút đồng ý khoản chi phí.
   function movedStop(o) { const stop = linesMoved() || totalMoved(o) || paidMoved(o); if (stop) askAgain(); return stop; }
   // C09 (29/12/2026, SAI TIỀN THU): khoản chi phí được hỏi trên một số "Trả ngay" nhất định. Nhớ số tự điền lúc hỏi; đang hỏi mà nó đổi (số lượng, giá, chiết khấu,
@@ -6212,7 +6235,9 @@
   }
   function expAskYes() {
     if ($("exp-ask").hidden || $("exp-ask-yes").disabled) return;
-    if (askWait() || pressEarly()) { expAskLock(); $("exp-ask").focus(); return; }
+    pressGate("exp-ask-yes", expAskGo, () => { expAskLock(); $("exp-ask").focus(); });
+  }
+  function expAskGo() {
     expAskHide();
     const x = typedExpenseRead(), o = state.order;
     if (x === false) return;
