@@ -201,4 +201,14 @@ module.exports = async ({ t, m, chay, ok, bang, q, U, cho, nghi, chu, hien, thay
     for (const [o, cot] of Object.entries(CD)) if (!(o === "#s-longago" && (bp < 100 || bp === 10000))) await chay(`S/N06/Cài đặt ${o}/${cach2} ${c}`, async () => { const goc = await caiDat(); try { await moCd(); await go[cach2](o, c); await t.bam('[data-sset="money"]'); await cho(async () => /Đã lưu/.test(await chu("#set-money")), "lưu xong"); bang("PostgreSQL: đúng ô đó đổi", await caiDat(), Object.assign({}, goc, { [cot]: bp })); } finally { await traVe(goc); } });
   }
   // N06]
+  // [N07
+  const HON = ["100,000000000000001", "100.0000000000000000001", "1.0000000000000001e2"], DU = ["100", "100,00", "1e2"];
+  for (const cach2 of ["gõ", "dán"]) {
+    await chay(`S/N07/Nhập đơn/${cach2}`, async () => { const k = await dung({ bp: 0, tra: null }); for (const c of HON) { await go[cach2](TL, c); const b = await baoO(TL); await t.bam(LUU); await nghi(250); ok(`${c}: báo tại ô, giữ chữ, 0 lệnh ghi`, /lớn hơn 100%/.test(b) && await hien(TL) === c && !ghi.length, [b, await hien(TL), tenGhi()]); bang(`${c}: PostgreSQL chưa có gì`, await db(k.kh), TRONG); if (ghi.length) return; }
+      for (const c of DU) { await go[cach2](TL, c); ok(`${c}: vẫn nhận`, !await baoO(TL), await baoO(TL)); } await t.bam(LUU); await xong(); bang("100%: PostgreSQL", await donCua(k.kh), [[10000, 200000, 400000]]); });
+    for (const o of ["#s-rate", "#s-alert"]) await chay(`S/N07/Cài đặt ${o}/${cach2}`, async () => { const goc = await caiDat(); try { await moCd(); for (const c of HON) { await go[cach2](o, c); const b = await baoO(o); await t.bam('[data-sset="money"]'); await nghi(250); ok(`${c}: báo tại ô, giữ chữ`, /lớn hơn 100%/.test(b) && await hien(o) === c, [b, await hien(o)]); bang(`${c}: PostgreSQL không đổi`, await caiDat(), goc); }
+      await go[cach2](o, "100,00"); await t.bam('[data-sset="money"]'); await cho(async () => /Đã lưu/.test(await chu("#set-money")), "lưu xong"); bang("100,00: PostgreSQL", await caiDat(), Object.assign({}, goc, { [CD[o]]: 10000 })); } finally { await traVe(goc); } });
+  }
+  await chay("S/N07/hệ số lâu chưa đặt không áp", async () => { await moCd(); await go["gõ"]("#s-longago", "101,5"); ok("không báo quá 100", !await baoO("#s-longago"), await baoO("#s-longago")); });
+  // N07]
 };

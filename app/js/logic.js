@@ -1040,6 +1040,14 @@
     const s = k.toString().padStart(d + 1, "0"), v = d ? Number(s.slice(0, -d) + "." + s.slice(-d)) : Number(s);
     return m[1] === "-" && v !== 0 ? -v : v;
   }
+  // Số thập phân viết trong chuỗi x có lớn hơn số nguyên max không, so đúng từng chữ số (kể cả dạng 1e2). Number() làm mất chữ số thứ 17 trở đi (N07, 30/12/2026).
+  function decOver(x, max) {
+    const m = /^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(String(x).trim()), so = m && (m[2] + (m[3] || "")).replace(/^0+/, "");
+    if (!so || m[1] === "-") return false;
+    const nguyen = so.length + (m[4] ? Number(m[4]) : 0) - (m[3] || "").length, tran = String(max);   // số chữ số trước dấu phẩy
+    if (nguyen !== tran.length) return nguyen > tran.length;
+    const a = so.slice(0, nguyen).padEnd(nguyen, "0"); return a !== tran ? a > tran : /[1-9]/.test(so.slice(nguyen));
+  }
   function lineBase(o, lineId) {
     const l = (o.lines || []).concat(o.removedLines || []).find(x => x.id === lineId); if (!l) return null;
     let q = Math.round(Number(l.qty) * 1000), g = Number(l.amount);
@@ -1594,6 +1602,6 @@
   root.HH86Logic = { BUILD: /* hh86-build */ "__HH86_BUILD__", writeStatus, missingFields, lateCheckDate, paidNowAmount, auditChanges, auditRange, cancelReturnReport, orderMatches, parseQuery, wideQuery, orderDates, ORDER_FILTERS, orderList, orderListDay, periodOrderProfit, orderKind, orderChanged, RETAIL_GROUP, BANK_BINS, crc16, transferInfo, transferNote, vietQrPayload, shopInfo, profitDay, monthGeneral, closeState, monthShift, costAdjustments, costFor, profitOf, orderProfit, monthlyProfit, rememberedCosts, latestLineCosts, currentCosts, rememberedPrices, groupPriceFor, sourceToSave, todayLocal, addDays, daysBetween, surchargeOf, lineAmount, percentToBp, median, currentPrices,
     buildModel, groupOf, cycleOf, statusOf, rateFor, priceFor, totals, normalize, digits, similarName,
     findDuplicates, nextCustomerCode, supplierRowGoods, buildHistory, kgPerMonth, payAfter, rangeOf, shiftAnchor, report,
-    todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, suggestPayer, returnSources, missingReturned, customerEvents, timelineDays, adjustmentGroups, effectiveLines, effKg, adjustGoods, adjustBatch, activePrices, lineLeft, lineBase, qty3, qtyWhole, onePriceViolation, bearsGoods, tsKey, RETURN_DAYS,
+    todayTasks, contactInfo, customerContacts, dateOf, isLateAdjustment, suggestPayer, returnSources, missingReturned, customerEvents, timelineDays, adjustmentGroups, effectiveLines, effKg, adjustGoods, adjustBatch, activePrices, lineLeft, lineBase, qty3, decOver, qtyWhole, onePriceViolation, bearsGoods, tsKey, RETURN_DAYS,
     todayCollect, debtSchedule, deliveriesDue, latestBalanceChecks };
 })(typeof window !== "undefined" ? window : globalThis);

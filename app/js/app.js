@@ -5584,8 +5584,8 @@
   const qtySee = el => nativeValue.get.call(el);
   const qtyOf = el => {
     const l = el.dataset.qty === undefined ? null : ((state.order || {}).lines || [])[+el.dataset.qty], x = qtyParse(qtySee(el), l ? qtyShow(l.qty) : el.defaultValue);
-    // Ô phần trăm: quá 100 thì báo, không tự hạ xuống 100 (N05). So trên số gốc, trước khi làm tròn: 100,001 cũng là quá.
-    if (!x.bad && el.dataset.max && Number(x.v) > Number(el.dataset.max)) return { bad: t("num.overMax", { text: qtySee(el).trim(), max: el.dataset.max }) };
+    // Ô phần trăm: quá 100 thì báo, không tự hạ xuống 100 (N05). So trên từng chữ số, trước khi làm tròn: 100,000000000000001 cũng là quá (N07).
+    if (!x.bad && el.dataset.max && L.decOver(x.v, el.dataset.max)) return { bad: t("num.overMax", { text: qtySee(el).trim(), max: el.dataset.max }) };
     return x.bad && el.dataset.dec === "num" && !x.unsure ? { bad: t("num.unreadable", { text: qtySee(el).trim().slice(0, 40) }) } : x;
   };
   const decBad = el => !!el && el.dataset.dec !== undefined && !!qtyOf(el).bad;
