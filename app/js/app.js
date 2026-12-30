@@ -6172,13 +6172,25 @@
     // Lần nhấn mới: bỏ các lần đã thả. Mỗi loại con trỏ chỉ có một ngón chính, còn sót (menu chuột phải nuốt lúc thả) thì cũng bỏ.
     presses.forEach((x, n) => { if (x.up !== undefined || (e.isPrimary && x.kind === e.pointerType)) presses.delete(n); });
     const now = performance.now(); presses.set(k, { o: state.order, t: e.timeStamp > 0 ? Math.min(now, e.timeStamp) : now, kind: e.pointerType });
+    if (e.key === "Enter") pressCause = { x: presses.get(k), at: now };
   }
+  // C13 (30/12/2026, SAI TIỀN THU): máy Mac không báo thả các phím khác khi đang giữ Command; rời cửa sổ hay mở menu chuột phải cũng có thể mất lúc thả. Khi đó KHÔNG xóa lần
+  // nhấn, chỉ đánh dấu lost (không chắc còn giữ): nó không chặn lần nhấn khác nên nút không kẹt, nhưng cú bấm do chính nó sinh ra thì vẫn xét như thường.
+  const pressLost = ok => presses.forEach(x => { if (ok(x)) x.lost = true; });
+  let pressCause = null;      // { x: lần nhấn gây ra cú bấm sắp tới, at }: phím cách và con trỏ là lúc thả, Enter là lúc nhấn
   function pressUp(e) {
-    if (e.key === "Meta") return presses.forEach((x, n) => { if (!x.kind) presses.delete(n); });   // máy Mac không báo thả các phím khác khi đang giữ Command
-    const k = pressKey(e), x = k && presses.get(k); if (!x) return;
-    if (e.type === "pointercancel") presses.delete(k); else x.up = performance.now();
+    if (e.key === "Meta") return pressLost(x => !x.kind);
+    const k = pressKey(e); if (!k) return;
+    if (e.type === "pointercancel") return void presses.delete(k);
+    const now = performance.now(), x = presses.get(k) || { o: state.order, t: -Infinity, kind: e.pointerType };   // thả mà chưa thấy lúc nhấn: coi như nhấn từ trước
+    x.up = now; if (e.key !== "Enter") pressCause = { x, at: now };
   }
-  const pressEarly = () => [...presses.values()].some(x => !(x.up < performance.now() - PRESS_TAIL) && (x.o !== state.order || (!!ask && ask.o === state.order && x.t < ask.until)));
+  function pressEarly() {
+    const now = performance.now(), sai = x => x.o !== state.order || (!!ask && ask.o === state.order && x.t < ask.until), c = pressCause && now - pressCause.at < PRESS_TAIL ? pressCause.x : null;
+    if (c && sai(c)) return true;
+    // Cú bấm bằng chuột hay ngón tay thì không vướng phím đang giữ: phím mất lúc thả không làm kẹt nút.
+    return [...presses.values()].some(x => !x.lost && !(x.up < now - PRESS_TAIL) && !(c && c.kind && !x.kind) && sai(x));
+  }
   function savePress() { if (askWait() || pressEarly()) askAgain(); else saveOrder(); }
   // Số đang hiện đã đổi so với số người dùng thấy: báo, chưa gửi gì. Dùng chung cho nút Lưu và nút đồng ý khoản chi phí.
   function movedStop(o) { const stop = linesMoved() || totalMoved(o) || paidMoved(o); if (stop) askAgain(); return stop; }
@@ -8259,7 +8271,8 @@
     }));
     ["pointerdown", "keydown"].forEach(k => document.addEventListener(k, pressDown, true));
     ["pointerup", "pointercancel", "keyup"].forEach(k => document.addEventListener(k, pressUp, true));
-    addEventListener("blur", e => { if (e.target === window) presses.forEach((x, n) => { if (!x.kind) presses.delete(n); }); });   // rời cửa sổ thì không còn thấy lúc thả phím
+    addEventListener("blur", e => { if (e.target === window) pressLost(() => true); });   // rời cửa sổ thì có thể không thấy lúc thả
+    document.addEventListener("contextmenu", () => pressLost(x => !!x.kind), true);
     $("save-order").addEventListener("click", savePress);
     $("save-error").addEventListener("click", async e => {
       const b = e.target.closest("[data-view-draft]"); if (!b) return;
