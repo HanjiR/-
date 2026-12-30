@@ -27,7 +27,7 @@ for f in "$ROOT"/supabase/migrations/*.sql; do
 # Các file sau phần kho mà không thuộc kho (tên không có _ncc, _kho_; gồm tự kiểm và chăm khách từ 24/12/2026): chạy cả trên bản chưa có kho, để so đúng phần kho có đổi hàm cũ nào không.
 # Cũng chứng minh các file đó đưa lên riêng được khi chưa có kho.
 for f in "$ROOT"/supabase/migrations/*.sql; do [ "$(basename "$f" | cut -c1-14)" \< 20261222650000 ] && continue
-  case "$f" in *_kho_*|*_ncc*|*_cua_ke_hoach*) continue ;; esac   # file của kho và cửa kế hoạch (đọc số kho): cần có bảng kho
+  case "$f" in *_kho_*|*_ncc*|*_cua_ke_hoach*|*_luat_xem_nhanh.sql) continue ;; esac   # file của kho, cửa kế hoạch (đọc số kho), luật xem 30/12 (sửa cả luật bảng kho): cần có bảng kho
   sudo -u postgres psql -X -q -h $DATA -p $PORT -d truoc_kho -v ON_ERROR_STOP=1 < "$f" >/dev/null 2>&1 || { echo "LỖI dựng trên bản chưa có kho: $(basename "$f")"; exit 2; }; done
 $CDB -T goc khoi_phuc
 $P < "$ROOT/supabase/tests/dong_thoi/du_lieu_gia.sql" >/dev/null
