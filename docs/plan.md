@@ -3257,3 +3257,10 @@ Chỉ sửa app và bài thử. Không migration, không đổi bảng, quyền 
   1. Đang hỏi khoản chi phí, đổi đơn rồi bấm "Quay lại": app coi là đã thấy số mới, lần Lưu sau không báo nữa (quy tắc C05).
   2. Khách hẹn trả hôm qua mà chưa trả, nợ chưa tới hạn: không nằm trong số tiền "Cần thu hôm nay" (quy tắc 24/12/2026 chỉ tính hẹn đúng hôm nay).
 - **Chưa chạy:** iPhone thật; máy Mac thật với phím Command; đổi cửa sổ thật (mới giả lập sự kiện); chạm, pointercancel, phím tự lặp và menu chuột phải trên WebKit; 1.000 chuỗi; PostgreSQL 17; PostgREST; Supabase thật.
+
+### 30/12/2026, app nhanh hơn khi nhiều đơn, đợt 1 (chủ duyệt; điểm quay lại `f011240`; **chỉ trên nhánh `claude/app-nhanh`, số giả, chưa gộp, chưa đưa lên đâu**)
+
+- **Ngày giờ:** `todayLocal`, `vnParts` dùng lại một bộ định dạng. **Danh sách Đã mua:** tính trạng thái mỗi khách một lần rồi mới xếp. Kết quả y hệt cũ.
+- **Câu báo khi máy chủ ngắt lượt tải vì quá 8 giây:** nói rõ lý do, chưa hiện số nào, có nút Tải lại trang. Lần ghi bị ngắt giữ câu cũ.
+- **Kết quả ở 1.000 đơn, điện thoại giả lập:** mở Khách 2,0 còn 0,2 giây; tìm khách 3,5 còn 0,3; Hôm nay 1,2 còn 0,2.
+- Không đổi cách tính tiền, nợ, lãi, kho, không migration. Chi tiết, bài thử: `docs/app-nhanh.md`.
