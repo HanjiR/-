@@ -227,7 +227,9 @@ async function laiWebkit() {
     // Các ô số có phần lẻ ở màn khác, cùng một chỗ đọc số (29/12/2026).
     const khac = await require("./go_so_o_khac.cjs")({ t, chay, ok, bang, q, U, cho, nghi, chu, hien, thay, dung, luuHet });
     // Sáu lỗi Codex soát 330aadd: C09, C10, C11, N03, N04, N05 (29/12/2026).
-    await require("./go_so_sau_loi.cjs")({ t, m, chay, ok, bang, q, U, cho, nghi, chu, hien, thay, dung, soat, ghi, BA, loiMay, khac });
+    const sau = await require("./go_so_sau_loi.cjs")({ t, m, chay, ok, bang, q, U, cho, nghi, chu, hien, thay, dung, soat, ghi, BA, loiMay, khac });
+    // Trộn ngẫu nhiên, hạt giống cố định (30/12/2026).
+    await require("./go_so_ngau_nhien.cjs")({ t, ok, bang, cho, nghi, thay, dung, ghi, sau, tre: ms => { tre = ms; } });
     await t.dong();
   }
   // Mọi đơn, khoản thu bài này vừa tạo qua app: tự kiểm của máy chủ phải sạch.

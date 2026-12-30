@@ -211,4 +211,5 @@ module.exports = async ({ t, m, chay, ok, bang, q, U, cho, nghi, chu, hien, thay
   }
   await chay("S/N07/hệ số lâu chưa đặt không áp", async () => { await moCd(); await go["gõ"]("#s-longago", "101,5"); ok("không báo quá 100", !await baoO("#s-longago"), await baoO("#s-longago")); });
   // N07]
+  return { db, TRONG, hoi, loi, tenGhi, xong, chuTien, ghiNhan, dauTien, chayC, batTra: async () => { await t.bam("#paid-now"); await t.bam('#paid-method [data-pm="cash"]'); } };   // go_so_ngau_nhien.cjs dùng chung
 };

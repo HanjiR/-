@@ -1,0 +1,48 @@
+// Bài NGẪU NHIÊN có hạt giống cố định của bộ thu_go_so_nhap_don (30/12/2026): trộn các thao tác lúc đang chờ 600 ms và lúc đang hỏi khoản chi phí (C05, C07, C09, C10, C12, C13).
+// Chạy riêng: CA=R/ bash scripts/thu_go_so_nhap_don.sh · nhiều hạt hơn: HAT=1-200. Ca trượt thì in đủ các bước, chạy lại bằng CA="R/hạt 7/" HAT=7-7. IN=1: in các bước của từng hạt.
+// Lệnh ghi được đếm khi máy chủ xử lý xong, nên chỗ phải "0 lệnh ghi" thì không làm chậm máy chủ (tre 0): chậm mà đếm sớm là đếm sót.
+// So với một MÔ HÌNH riêng, tính tay ở đây, không gọi hàm nào của app: tổng = kg x giá - chiết khấu + thu thêm. "biet" là số trả ngay tự điền mà app đã cho người dùng thấy lần cuối:
+//   lúc hỏi, lúc báo, lúc bật Trả ngay; ở bước Lưu thì cả lúc bấm chỗ khác sau khi hết giờ chờ (quy tắc C05). Luật: số tự điền khác "biet" thì phải dừng, báo, 0 lệnh ghi; nhấn sớm không
+//   bao giờ ghi; xong thì đúng một đơn, tối đa một khoản thu đúng số, một chi phí.
+module.exports = async ({ t, ok, bang, cho, nghi, thay, dung, ghi, tre, sau }) => {
+  const { db, TRONG, loi, tenGhi, chuTien, ghiNhan, dauTien, chayC, batTra } = sau, LUU = "#save-order", KEM = "#exp-ask-yes", TRA = "#paid-amount";
+  const [tu, den] = (process.env.HAT || "1-24").split("-").map(Number);
+  for (let hat = tu; hat <= den; hat++) await chayC(`R/hạt ${hat}/`, async () => {
+    let a = hat * 2654435761 >>> 0; const rnd = () => { a = a + 0x6D2B79F5 >>> 0; let x = Math.imul(a ^ a >>> 15, 1 | a); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; }, chon = xs => xs[Math.floor(rnd() * xs.length)];
+    const s = { kg: 1, gia: 100000, ck: 0, bp: 0, tra: chon(["tat", "tat", "tat", "auto", "auto", "tay"]), tay: 50000, phi: rnd() < .8, phiXong: false }, buoc = [], ghiBuoc = x => buoc.push(x);
+    const tong = () => { const h = Math.round(s.kg * s.gia) - s.ck; return h + Math.round(h * s.bp / 10000); }; let biet = 100000, o = "";   // o: ô chữ đang có con trỏ
+    const k = await dung({ bp: 0, lan: 1, tra: s.tra === "tat" ? null : s.tra === "tay" ? "50000" : undefined }); ghiBuoc(`${s.tra}${s.phi ? ", chi phí 12.000" : ""}`);
+    const loiGi = () => [buoc.join(" > "), tenGhi()], dangHoi = () => thay(KEM);
+    // Đổi đơn. hoi: đang hỏi chi phí, mốc chỉ đổi khi bật tắt Trả ngay.
+    const go = async (ten, sel, c, dat, hoi) => { if (!hoi && o !== sel) biet = tong(); o = sel; await t.go(sel, c); dat(); ghiBuoc(`${ten} ${c}`); };
+    const bam = async (ten, sel, dat, hoi) => { o = ""; await t.bam(sel); dat(); if (!hoi) biet = tong(); ghiBuoc(ten); };
+    const DOI = {
+      them: h => bam("nút sản phẩm", '#product-buttons [data-sku="G-1"]', () => { s.kg += 1; }, h), cong: h => bam("nút +", '[data-step="0"]:not([data-d^="-"])', () => { s.kg += .5; }, h),
+      kg: h => { const c = chon(["1", "2", "3", "1,5", "4.5"]); return go("số lượng", '[data-qty="0"]', c, () => { s.kg = Number(c.replace(",", ".")); }, h); }, gia: h => { const c = chon(["100000", "120000", "90000"]); return go("giá", '[data-price="0"]', c, () => { s.gia = Number(c); }, h); },
+      ck: h => { const c = chon(["10000", "20000"]); return go("chiết khấu", "#order-discount", c, () => { s.ck = Number(c); }, h); }, bp: h => { const c = chon(["0", "4,5", "10"]); return go("thu thêm", "#surcharge-rate", c, () => { s.bp = { 0: 0, "4,5": 450, 10: 1000 }[c]; }, h); },
+      tra: async () => { o = ""; if (s.tra === "tat") { await batTra(); s.tra = "auto"; } else { await t.bam("#paid-now"); s.tra = "tat"; } biet = tong(); ghiBuoc("Trả ngay: " + s.tra); },
+      tay: async h => { if (s.tra === "tat") return; const c = chon(["30000", "50000"]); await go("trả ngay gõ tay", TRA, c, () => { s.tra = "tay"; s.tay = Number(c); }, h); },
+    };
+    if (s.phi) { await t.go("#exp-amount", "12000"); biet = tong(); o = "#exp-amount"; } else await DOI.kg(false);
+    const ghiDuoc = () => s.tra === "auto" && biet !== tong() ? "dung" : s.phi && !s.phiXong ? "hoi" : "ghi";
+    let nut = LUU, xong = false;
+    const doiThem = async h => { for (let i = (h && s.tra === "tat" ? 2 : 1) + Math.floor(rnd() * 3); i > 0; i--) await DOI[h && s.tra === "tat" && rnd() < .75 ? "tra" : chon(["them", "them", "them", "cong", "cong", "kg", "gia", "ck", "bp", "tra", "tra", "tay"])](h); await nghi(60); };
+    for (let vong = 0; vong < 9 && !xong; vong++) {
+      // Một lần bấm đàng hoàng (hoặc bấm đúp): mô hình nói phải dừng, phải hỏi, hay phải ghi.
+      const dup = rnd() < .3, hoi = nut === KEM; let mong = hoi ? (s.tra === "auto" && biet !== tong() ? "dung" : "ghi") : ghiDuoc(); const phiGhi = s.phi && (s.phiXong || hoi); await ghiNhan(); tre(mong === "ghi" ? 250 : 0); ghiBuoc(`${dup ? "bấm đúp" : "bấm"} ${hoi ? "Ghi kèm" : "Lưu"} (${mong})`);
+      if (dup) await t.dup(nut, 60); else await t.bam(nut); if (hoi) s.phiXong = true;
+      if (mong === "ghi") { await cho(() => thay("#saved"), "lưu xong").catch(async e => { ok("phải ghi mà không ghi", false, [...loiGi(), await loi()]); throw e; }); xong = true; const T = tong(), thu = s.tra === "auto" ? [T] : s.tra === "tay" ? [s.tay] : []; bang(`PostgreSQL: ${buoc.join(" > ")}`, await db(k.kh), { don: 1, thu, phi: phiGhi ? [12000] : [], no: T - (thu[0] || 0) }); break; }
+      await nghi(120); const l = await loi(), h = await dangHoi();
+      ok(mong === "dung" ? "phải dừng, báo số mới, 0 lệnh ghi" : "phải hỏi khoản chi phí, 0 lệnh ghi", !ghi.length && (mong === "dung" ? l.includes(chuTien(tong())) && !h : h), [...loiGi(), l]); if (ghi.length || (mong === "hoi") !== h) return;
+      biet = tong(); o = ""; nut = h ? KEM : LUU;
+      // Nhấn giữ ngay trong lúc chờ, xen phím, thả sau khi hết giờ: không bao giờ ghi.
+      if (rnd() < (h ? .45 : .9)) {
+        const phim = !h && rnd() < .9 && await t.js('return document.activeElement.id==="save-order"'), xen = [chon(["Meta", "Meta", "Shift", ""]), chon(["Meta", "Control", ""])], go1 = async p => { if (p) { await t.phimXuong(p); await nghi(20); await t.phimLen(p); } }; ghiBuoc(`giữ sớm ${phim ? "phím cách" : "nút"}, xen ${xen.join("/") || "không"}`);
+        if (phim) await t.phimXuong(" "); else await t.nhan(nut); await go1(xen[0]); await nghi(720); await go1(xen[1]); if (phim) await t.phimLen(" "); else await t.tha(); await nghi(250); await dauTien(phim ? " " : ""); ok("nhấn sớm: 0 lệnh ghi", !ghi.length, loiGi()); if (ghi.length) return;
+      }
+      await nghi(750); ok("hết giờ chờ: vẫn 0 lệnh ghi", !ghi.length, loiGi()); if (ghi.length) return; if (rnd() < (h ? .85 : vong < 5 ? .6 : 0)) await doiThem(h);
+    }
+    if (process.env.IN) console.log(`hạt ${hat}: ${buoc.join(" > ")}`);
+    ok("xong trong chín lần bấm, không báo hoài", xong, buoc.join(" > ")); if (!xong) bang("PostgreSQL chưa có gì", await db(k.kh), TRONG); tre(0);
+  });
+};
