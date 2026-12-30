@@ -3236,3 +3236,10 @@ Chỉ sửa app và bài thử. Không migration, không đổi quyền, không 
 - **Kết quả bộ cố định:** đạt hết (Chrome 390 1.261, Chrome 1440 1.260, chạm 390 1.344, WebKit thật 1.257, mỗi lượt tự kiểm 1 đạt; WebKit và ba máy Chrome chạy ở hai lượt, cùng một mã app).
 - **Chạy lại:** 57 bộ trình duyệt chạy ở `b039c18`: 55 đạt (Hai máy 692, Kho 259, nhà cung cấp 513...), hai bộ trượt lượt đầu rồi đạt. Ô tiền iPhone giả lập 848/852: N03 sửa rộng quá, chữ không có số ("abc") cũng chặn nút +; thu hẹp ở `d4e5de2`, đạt 852/852, bài cũ giữ nguyên. Ghi giữa lượt tải 36/40: chạy đúng lúc sang ngày mới giờ Việt Nam; chạy lại 42/42. Sau `d4e5de2` chạy lại thêm: đơn đang nhập 1.134, Bấm Lưu hai lần 398, Dán phiếu 250, nhập đơn gọn 186, khóa Lưu 26, xem trước sửa đơn 24, ghi một lần 149; các bộ trình duyệt khác không chạy lại. Máy chủ và tính toán: 40 bộ đạt (`hh86_tu_kiem` 804, đơn hủy hoàn 54), hủy cùng lúc 86.
 - **Chưa chạy:** iPhone thật; chạm và hủy chạm (pointercancel) trên WebKit/Safari; phím cách tự lặp trên WebKit (bộ điều khiển không tạo được); 1.000 chuỗi; PostgreSQL 17; PostgREST; Supabase thật.
+
+### 30/12/2026, luật xem hỏi vai một lần cho cả câu (chủ duyệt viết và thử; điểm quay lại `e6789a8`; **chỉ trên nhánh `claude/luat-quyen-nhanh`, số giả, chưa dán, chưa đưa lên đâu**)
+
+- **Vì sao:** đo tải lớn thấy 10.000 đơn thì mở app mất hơn 12 giây, phần lớn do luật quyền hỏi lại vai ở từng dòng.
+- **Làm gì:** `20261230100000_luat_xem_nhanh.sql` đổi điều kiện của 32 luật xem. Không đổi ai xem được gì, không đổi luật ghi, hàm, bảng, công thức tiền.
+- **Kết quả ở 10.000 đơn, máy tính:** mở app 13,2 còn 2,6 giây; lưu đơn 13,0 còn 2,1 giây. Vai bán hàng chưa nhanh lên.
+- **Chi tiết, bài thử, cách quay lại:** `docs/luat-quyen-nhanh.md`. Đưa lên bản thử hay bản chính phải duyệt riêng.
