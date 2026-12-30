@@ -5030,9 +5030,9 @@
     const w = stSent(sec2), bad = key => { unsent(w); setMsg(sec2, false, t(key)); renderSettings(); };
     try {
       if (sec === "money") {
-        const v = id => $(id).value.trim() === "" ? NaN : Number($(id).value);
-        const rate = L.percentToBp(v("s-rate")), th = Math.round(v("s-threshold")), al = L.percentToBp(v("s-alert")),
-          lim = v("s-limit"), hide = v("s-hide"), la = L.percentToBp(v("s-longago")), rd = v("s-returndays");
+        const v = id => $(id).value.trim() === "" ? NaN : Number($(id).value), pt = id => L.percentToBp($(id).value);   // phần trăm: đưa nguyên chuỗi, qua Number là mất chữ số cuối (N06)
+        const rate = pt("s-rate"), th = Math.round(v("s-threshold")), al = pt("s-alert"),
+          lim = v("s-limit"), hide = v("s-hide"), la = pt("s-longago"), rd = v("s-returndays");
         const rl = $("s-refund").value.trim() === "" ? null : Number($("s-refund").value);
         if ((rl !== null && !(Number.isInteger(rl) && rl >= 0)) || !(rate >= 0 && rate <= 10000) || !(th > 0) || !(al >= 1 && al <= 10000) || !Number.isInteger(lim) || lim < 3 || lim > 50
           || !Number.isInteger(hide) || hide < 0 || hide > 30 || !(la >= 100) || !Number.isInteger(rd) || rd < 1 || rd > 365) return bad("settings.moneyInvalid");

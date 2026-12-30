@@ -193,4 +193,12 @@ module.exports = async ({ t, m, chay, ok, bang, q, U, cho, nghi, chu, hien, thay
   // Menu chuột phải nuốt lúc thả: sau đó bấm chuột trái, phím cách đều lưu được, một lần.
   if (t.phai) for (const [lai, bam] of [["bấm nút", () => t.bam(LUU)], ["phím cách", cach]]) await chayC(`S/C13/Lưu/menu chuột phải/lại bằng ${lai}`, async () => { const k = await luu13(); await t.phai(LUU); await nghi(750); if (!await chan13(k, "")) return; await bam(); await xong(); bang("thu 300.000 đúng một lần", await db(k.kh), XONG13); });
   // C13]
+  // [N06
+  // Cài đặt và Nhập đơn phải ra cùng một số, làm tròn trên từng chữ số người dùng nhập.
+  const DAI = [["1,00499999999999999", 100], ["1,005", 101], ["1,00500000000000001", 101], ["4,5149999999999999", 451], ["4,515", 452], ["4,5150000000000001", 452], ["0,285", 29], ["99,995", 10000]];
+  for (const cach2 of ["gõ", "dán"]) for (const [c, bp] of DAI) {
+    await chay(`S/N06/Nhập đơn/${cach2} ${c}`, async () => { const k = await dung({ bp: 0, tra: null }); await go[cach2](TL, c); await t.bam(LUU); await xong(); bang("PostgreSQL: tỉ lệ, thu thêm, tổng", await donCua(k.kh), [[bp, bp * 20, 200000 + bp * 20]]); });
+    for (const [o, cot] of Object.entries(CD)) if (!(o === "#s-longago" && (bp < 100 || bp === 10000))) await chay(`S/N06/Cài đặt ${o}/${cach2} ${c}`, async () => { const goc = await caiDat(); try { await moCd(); await go[cach2](o, c); await t.bam('[data-sset="money"]'); await cho(async () => /Đã lưu/.test(await chu("#set-money")), "lưu xong"); bang("PostgreSQL: đúng ô đó đổi", await caiDat(), Object.assign({}, goc, { [cot]: bp })); } finally { await traVe(goc); } });
+  }
+  // N06]
 };
