@@ -3230,7 +3230,7 @@ Chỉ sửa app và bài thử. Không migration, không đổi quyền, không 
 - **N03** (`ba8a970`). Ô số lượng đang là "1.500" (chưa rõ) hoặc chữ sai thì nút +, − và nút sản phẩm không cộng trừ: giữ chữ, báo, đưa tới ô. Chữ không có chữ số nào ("abc") thì nút vẫn đưa ô về số như trước (`d4e5de2`).
 - **N04** (`ae954be`). Ô đang 1,234 mà dán "1.234" thì nay vẫn báo chưa rõ. Số app tự điền từ đơn cũ không bị chặn, kể cả số dài hơn sáu chữ số ở Sửa đơn (trước đây bị chặn nhầm).
 - **N05** (`b039c18`). Tỉ lệ quá 100% (101,5; 100,01; 100,001) báo tại ô, giữ chữ, không ghi; trước đây Nhập đơn tự hạ xuống 100. Áp cho thu thêm ở Nhập đơn, phụ thu mặc định và mức báo trước ở Cài đặt. Đúng 100 vẫn nhận.
-- **QUY TẮC:** nút nào bấm một cái là ghi tiền sau một lời báo thì phải qua `askWait()` và `pressEarly()`. Phần trăm người dùng nhập phải qua `L.percentToBp`.
+- **QUY TẮC:** nút nào bấm một cái là ghi tiền sau một lời báo thì phải qua `pressGate()` (từ 30/12/2026; trước đó là `askWait()` và `pressEarly()`). Phần trăm người dùng nhập phải qua `L.percentToBp`.
 - **Bài C10 tự đo lúc nhấn:** máy thử bận có khi nhấn sau 600 ms, lần đó là hợp lệ nên app ghi. Bài làm lại ca đó (tối đa bốn lần), không tính là đạt.
 - **Bài thử:** `scripts/go_so_sau_loi.cjs`, trong bộ cố định `bash scripts/thu_go_so_nhap_don.sh` (riêng phần này: `CA=S/`). Gõ, dán, giữ chuột, giữ phím, chạm đều là thao tác thật; so tới PostgreSQL. Bản `330aadd` trên Chrome 390 đạt 98/278, trượt ở cả sáu lỗi.
 - **Kết quả bộ cố định:** đạt hết (Chrome 390 1.261, Chrome 1440 1.260, chạm 390 1.344, WebKit thật 1.257, mỗi lượt tự kiểm 1 đạt; WebKit và ba máy Chrome chạy ở hai lượt, cùng một mã app).
@@ -3254,6 +3254,21 @@ Chỉ sửa app và bài thử. Không migration, không đổi bảng, quyền 
 - **`thu_trinh_duyet_ghi_giua_luot_tai.cjs` trượt 4 mục lúc 0 giờ: do bài thử.** Bài chốt "hôm nay" lúc bắt đầu; qua 0 giờ thì thành hôm qua và app từ chối đúng: "Ngày hẹn không được trước hôm nay". Giả lập đồng hồ 23:59:57 dựng lại đúng 36/40. Bài nay lấy ngày lúc điền và chờ qua 0 giờ nếu sát giờ (`e6789a8`): 42/42 ở bốn mốc giờ quanh nửa đêm.
 - **Bài thử phải chỉnh, nói rõ để soát** (`dfab1ef`, `2bfe391`): tay lái cảm ứng chạm ba chỗ trong 0,1 giây thì Chrome không chọn được chữ, gõ 3 thành 31; nay chờ, chạm lại, chọn đủ chữ rồi mới gõ. Bước Tab tới nút đi tối đa 400 lần thay vì 60, vì các ca trước tạo nhiều sản phẩm giả. Số phải ra không đổi. Hai lượt chạy đủ trước đó trượt vì các lý do này.
 - **CẦN CHỦ QUYẾT, chưa đổi gì:**
-  1. Đang hỏi khoản chi phí, đổi đơn rồi bấm "Quay lại": app coi là đã thấy số mới, lần Lưu sau không báo nữa (quy tắc C05).
+  1. Đang hỏi khoản chi phí, đổi đơn rồi bấm "Quay lại": app coi là đã thấy số mới, lần Lưu sau không báo nữa (quy tắc C05). **Chủ đã quyết 30/12/2026: Quay lại không phải là đồng ý; xem C14 ở mục dưới.**
   2. Khách hẹn trả hôm qua mà chưa trả, nợ chưa tới hạn: không nằm trong số tiền "Cần thu hôm nay" (quy tắc 24/12/2026 chỉ tính hẹn đúng hôm nay).
 - **Chưa chạy:** iPhone thật; máy Mac thật với phím Command; đổi cửa sổ thật (mới giả lập sự kiện); chạm, pointercancel, phím tự lặp và menu chuột phải trên WebKit; 1.000 chuỗi; PostgreSQL 17; PostgREST; Supabase thật.
+
+### 30/12/2026, ba mục Codex soát `b039c18..f011240` (chủ duyệt; điểm quay lại `f011240`; **chỉ trên nhánh, số giả, chưa dán, chưa đưa lên đâu**)
+
+Chỉ sửa app và bài thử. Không migration, không đổi bảng, quyền, công thức. Giờ chờ 600 ms giữ nguyên.
+
+- **C14, QUY TẮC MỚI, chủ duyệt 30/12/2026** (`b731726`): bấm Quay lại ở câu hỏi chi phí **không phải** là đồng ý số Trả ngay mới, kể cả sau 600 ms và khi app tự đưa con trỏ về ô chi phí. Đang hỏi mà số tự điền đổi thì giữ mốc lúc hỏi; lần Lưu sau dừng, báo số cũ và mới, 0 lệnh ghi. Ví dụ 100.000 thành 200.000: gõ lại 100.000 thì thu 100.000, nợ 100.000; đồng ý thì thu 200.000, nợ 0; chi phí 12.000 đúng một lần. Số gõ tay giữ nguyên; không đổi, hoặc đổi rồi đổi lại như cũ, thì không báo. Bấm chỗ khác sau giờ chờ vẫn theo quy tắc cũ.
+  - Trước khi sửa (`f011240`): lần Lưu sau Quay lại thu luôn 200.000, không báo.
+  - Tự tìm thêm: bấm đúp Quay lại thì cú thứ hai rơi vào chỗ khác và bị tính là đã thấy số mới. Đã chặn trong 600 ms sau khi đóng câu hỏi.
+- **N08** (`a92b125`): nhấn phím cách sớm, trình duyệt không báo lúc thả, sau đó bấm Enter thì bị chặn mãi. Lúc đó "đã thả" và "còn giữ" trông y hệt nhau, nên lần nhấn mới hợp lệ chờ thêm 700 ms: thấy phím cũ thả ra hoặc tự lặp thì là nhấn sớm, 0 lệnh ghi; không thấy gì thì ghi đúng một lần. Không xóa lần nhấn cũ. Nhấn thêm, sửa đơn, đổi đơn hay rời phiên trong lúc chờ thì bỏ. Chỉ gặp khi mất lúc thả; bấm bình thường không chậm thêm.
+- **N09, bài thử** (`46bc0e3`, chỉnh ở `d300009`): bài đo nhầm cú thứ hai của bấm đúp thay vì lần nhấn giữ. Nay đánh dấu đúng lần đang kiểm; nhấn sau 600 ms thì làm lại, bốn lần không được thì báo "CHƯA KIỂM ĐƯỢC" và tính là trượt. Lỗi in đủ mốc thời gian. Không bỏ hạt, không bỏ kiểm 0 lệnh ghi. Ép máy chậm 700 ms trước lần nhấn: bài cũ báo trượt oan, bài mới nhận ra và làm lại.
+- **Lỗi do chính bản sửa C14, bắt được khi chạy rộng, sửa ở `7f6d5e5`:** đăng xuất dọn trống màn mà mã vẫn tìm khung hỏi chi phí nên trang báo lỗi ngầm; thả phím sau khi đăng xuất trong lúc chờ 700 ms cũng vậy. Các ca thử không ghi lệnh nào. Bộ Nhập đơn không bắt được vì chưa có ca đăng xuất; đã thêm 6 ca.
+- **QUY TẮC:** nút nào bấm một cái là ghi tiền thì đi qua `pressGate()`. Đóng câu hỏi chi phí ở bất cứ đâu thì gọi `expAskHide()` để trả mốc về số lúc hỏi. Mã nghe sự kiện cả trang phải chịu được lúc màn đã dọn trống.
+- **Bài thử:** `scripts/go_so_sau_loi.cjs` (N08, N09, C14), `scripts/go_so_ngau_nhien.cjs` thêm chuỗi `R/quay` có Quay lại, mô hình riêng; chuỗi cũ giữ nguyên.
+- **Bài mới trên bản cũ `f011240`** (`S/N08,S/C14,R/`): Chrome 390 531/589, cảm ứng 531/589, WebKit 526/583; trượt ở N08, C14 và tám hạt `quay` 3, 6, 7, 9, 12, 14, 21, 23.
+- **Kết quả bộ cố định** (`7f6d5e5`): Chrome 390 2.380/2.380, Chrome 1440 2.364/2.364, cảm ứng 2.439/2.439, WebKit thật 2.331/2.331. Gồm C05 đến C14, N01 đến N09, hạt 1 đến 24.
