@@ -27,9 +27,10 @@
   const pct = bp => nf.format(bp / 100);
   const esc = s => String(s === null || s === undefined ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   // Giờ và ngày theo giờ Việt Nam từ một mốc thời gian của máy chủ.
+  const VN_FMT = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit",
+    day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });   // dựng một lần, dùng lại (như todayLocal ở logic.js)
   const vnParts = ts => {
-    const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit",
-      day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(ts)).map(x => [x.type, x.value]));
+    const p = Object.fromEntries(VN_FMT.formatToParts(new Date(ts)).map(x => [x.type, x.value]));
     return { date: `${p.year}-${p.month}-${p.day}`, hm: `${p.hour}:${p.minute}` };
   };
   const fmtDate = s => { if (!s) return t("common.na"); const [y, m, d] = s.split("-"); return d + "/" + m + "/" + y; };

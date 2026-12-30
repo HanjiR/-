@@ -4,10 +4,12 @@
 (function (root) {
   const TZ = "Asia/Ho_Chi_Minh";
 
+  // Dựng bộ định dạng một lần rồi dùng lại (30/12/2026): dựng mới mỗi lần gọi thì vẽ danh sách khách chậm hẳn. Múi giờ ghi cứng nên máy đổi múi giờ
+  // không ảnh hưởng; "bây giờ" vẫn lấy ở mỗi lần gọi, nên app để mở qua 0 giờ vẫn sang ngày mới.
+  const DAY_FMT = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
   function todayLocal(now) {
     // Ngày hôm nay theo giờ Việt Nam, dạng yyyy-mm-dd.
-    return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" })
-      .format(now || new Date());
+    return DAY_FMT.format(now || new Date());
   }
   function parseDate(s) { const [y, m, d] = s.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d)); }
   function isoDate(dt) { return dt.toISOString().slice(0, 10); }
