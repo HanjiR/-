@@ -70,7 +70,8 @@ module.exports = async ({ t, m, chay, ok, bang, q, U, cho, nghi, chu, hien, thay
     if (t.cham) await chayC(`S/C10/${nut}/hai ngón`, async () => { const k = await san(); await t.nhan(o); await nghi(750); await t.nhan2(); await t.tha(); await sach(k, "giữ một ngón, ngón khác chạm chỗ trống"); await roiGhi(k); });
   }
   // Phím cách giữ trên nút Lưu (con trỏ tới nút bằng Tab): ô Trả ngay để trống thì tới nút vẫn còn phải báo.
-  const denNut = async o => { for (let i = 0; i < 60; i++) { if (await t.js("return document.activeElement===document.querySelector(arguments[0])", o)) return true; await t.tab(); } throw new Error("Tab không tới " + o); };
+  // Các ca trước tạo thêm sản phẩm giả nên màn có thể có hàng trăm nút phải đi qua.
+  const denNut = async o => { const qua = []; for (let i = 0; i < 400; i++) { if (await t.js("return document.activeElement===document.querySelector(arguments[0])", o)) return true; qua.push(await t.js("const e=document.activeElement;return e.id||e.tagName+JSON.stringify(e.dataset)")); await t.tab(); } throw new Error("Tab không tới " + o + ": " + qua.join(" ")); };
   for (const [ten, phim] of Object.entries(XEN)) await chayC(`S/C10/Lưu/giữ phím cách/${ten}`, async () => {
     const k = await dung({ lan: 1, bp: 0 }); await t.xoa(TRA); await denNut(LUU); await ghiNhan(); await t.enter(); await nghi(120); ok("dừng, báo", !ghi.length && /100\.000/.test(await loi()), await loi()); await t.phimXuong(" "); await nghi(750); for (const p of phim) { await t.phimXuong(p); await nghi(30); await t.phimLen(p); } await t.phimLen(" "); await nghi(300);
     await dauTien(" "); ok("0 lệnh ghi", !ghi.length, tenGhi()); bang("PostgreSQL chưa có gì", await db(k.kh), TRONG); if (ghi.length) return;
