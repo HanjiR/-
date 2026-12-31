@@ -320,5 +320,29 @@ module.exports = async ({ t: t0, m, chay, ok, bang, q, U, cho, nghi, chu, hien, 
     });
   }
   // N10]
+  // [N11
+  // Thu thêm NỀN (Cài đặt) đổi 0 → 4,5% trong lúc nhập, đơn cũng đổi (31/12/2026): lời báo phải nêu số khách trả ngay đã hiện lúc hỏi, không phải một số tính lại chưa từng hiện. Số tính tay:
+  //   2 x 100.000 x 1,045 = 209.000; 120.000 x 1,045 = 125.400; (100.000 - 20.000) x 1,045 = 83.600; (100.000 + 50.000) x 1,045 = 156.750; bỏ món 50.000: 100.000 x 1,045 = 104.500.
+  const DOI11 = { "thêm hàng": [() => t.bam(THEM), 209000], "đổi giá": [() => t.go(GIA, "120000"), 125400], "chiết khấu": [() => t.go(CK, "20000"), 83600], "thêm món": [async () => { await t.bam('#product-buttons [data-sku="G-2"]'); await t.go('[data-price="1"]', "50000"); }, 156750], "bỏ hàng": [() => t.bam('[data-remove="1"]'), 104500, { hai: true }] };
+  // Giữ lần lưu Cài đặt lại; vào đơn, làm viec(nen); nen() cho Cài đặt xong và chờ tổng tính theo 4,5%.
+  const voiNen = async (x, viec) => { const goc = await caiDat(); let nha; try {
+    await q("update public.settings set default_surcharge_bp = 0 where id = 1"); const k = await dung({ bp: "null", lan: 1, ...x }); if (x.hai) { await t.bam('#product-buttons [data-sku="G-2"]'); await t.go('[data-price="1"]', "50000"); } loiMay.giu = new Promise(r => { nha = r; });
+    await t.bam('.tab[data-screen="report"]'); await t.bam('[data-go="settings"]'); await cho(() => thay("#s-rate"), "Cài đặt"); await t.go("#s-rate", "4,5"); await t.bam('[data-sset="money"]'); await nghi(200); await t.bam('.tab[data-screen="order"]');
+    await viec(k, async () => { nha(); loiMay.giu = null; await cho(async () => /4,5/.test(await chu("#totals")), "thu thêm nền 4,5%"); await nghi(150); for (let i = ghi.length - 1; i >= 0; i--) if (ghi[i].ten === "settings") ghi.splice(i, 1); });
+  } finally { if (nha) nha(); loiMay.giu = null; await traVe(goc); } };
+  const DONG11 = { "Quay lại": [async () => { await quayLai(); await t.bam(LUU); }, 12000], "Ghi kèm": [() => t.bam(KEM), 12000], "Thêm": [async () => { await t.bam("#exp-add"); await nghi(60); await t.bam(LUU); }, 12000], "sửa ô chi phí": [async () => { await t.go(PHI, "15000"); await t.bam(LUU); }, 15000] };
+  const ca11 = (ten, doiTen, dongTen, sau, nenTruoc) => chay(`S/N11/${ten}/${doiTen}/${dongTen}/${sau}`, () => voiNen(DOI11[doiTen][2] || {}, async (k, nen) => {
+    const [doi, tong, x = {}] = DOI11[doiTen], cu = x.hai ? 150000 : 100000, [dong, phi] = DONG11[dongTen]; await hoi(k); if (nenTruoc) { await nen(); await doi(); } else { await doi(); await nghi(60); await nen(); } await nghi(60); await dong();
+    if (!await dung12(k, chuTien(cu), chuTien(tong), dongTen)) return; const l = await loi(); ok("lời báo chỉ nêu số đã hiện và số mới", JSON.stringify(l.match(/\d{1,3}(\.\d{3})+/g)) === JSON.stringify([chuTien(cu), chuTien(tong)]), l); await nghi(400);
+    const thu = sau === "đồng ý" ? tong : Math.min(cu, tong - 10000); if (sau !== "đồng ý") await t.go(TRA, String(thu)); const lan = await luuXong(); ok("không báo lần nữa", lan === 0, [lan, await loi()]); bang(`thu ${thu}, chi phí một lần`, await db(k.kh), { don: 1, thu: [thu], phi: [phi], no: tong - thu });
+  }));
+  for (const doiTen of Object.keys(DOI11)) { await ca11("nền trước", doiTen, "Quay lại", "đồng ý", true); await ca11("nền sau", doiTen, "Quay lại", "gõ lại số cũ", false); }
+  for (const dongTen of Object.keys(DONG11)) for (const [ten, truoc, sau] of [["nền trước", true, "gõ lại số cũ"], ["nền sau", false, "đồng ý"]]) await ca11(ten, "thêm hàng", dongTen, sau, truoc);
+  // Không có câu hỏi chi phí: đang ở trong ô số lượng, số khách trả ngay đã thấy là 100.000.
+  await chay("S/N11/Lưu thẳng, không chi phí", () => voiNen({}, async (k, nen) => { await t.bam(SL); await nen(); await t.go(SL, "2"); await t.bam(LUU); if (!await dung12(k, "100.000", "209.000", "Lưu")) return; await nghi(400); ok("không báo lần nữa", await luuXong() === 0); bang("thu 209.000", await db(k.kh), { don: 1, thu: [209000], phi: [], no: 0 }); }));
+  for (const [ten, tra, d] of [["số gõ tay giữ nguyên", "100000", { don: 1, thu: [100000], phi: [12000], no: 109000 }], ["không trả ngay", null, { don: 1, thu: [], phi: [12000], no: 209000 }]]) await chay(`S/N11/${ten}`, () => voiNen({ tra }, async (k, nen) => {
+    await hoi(k); await nen(); await t.bam(THEM); await quayLai(); await t.bam(LUU); await nghi(300); const l = await loi(); ok("báo tổng 100.000 thành 209.000, không nêu 200.000, 0 lệnh ghi", !ghi.length && l.includes("100.000") && l.includes("209.000") && !l.includes("200.000"), [tenGhi(), l]); if (tra) ok("ô Trả ngay vẫn 100.000", await hien(TRA) === "100.000", await hien(TRA));
+    if (ghi.length) return; await nghi(700); ok("không báo lần nữa", await luuXong() === 0, await loi()); bang("PostgreSQL", await db(k.kh), d); }));
+  // N11]
   return { t, db, TRONG, hoi, loi, tenGhi, xong, chuTien, ghiNhan, dauTien, chayC, batTra: async () => { await t.bam("#paid-now"); await t.bam('#paid-method [data-pm="cash"]'); } };   // go_so_ngau_nhien.cjs dùng chung
 };

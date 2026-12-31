@@ -5736,21 +5736,24 @@
   }
   // Tỉ lệ thu thêm của đơn đang nhập đổi vì số liệu nền (Cài đặt, hồ sơ khách), không phải do người dùng sửa ô tỉ lệ hay đổi khách: nhớ tỉ lệ người
   // dùng thấy NGAY TRƯỚC lần đổi gần nhất (o.bpWas) để lúc Lưu báo tổng đã đổi (Codex a073733..dbd7a88 lỗi 1, dbd7a88..06f4f03 lỗi 3, SAI TIỀN).
+  // o.totalWas: tổng ĐÃ HIỆN ngay trước lần đổi đó; lời báo nêu số này, không tính lại theo hàng mới (N11, 31/12/2026: 200.000 chưa từng hiện).
   // seenRate: tỉ lệ ở lần hiện gần nhất; vẽ lúc màn Nhập đơn đang ẩn thì không tính là đã thấy.
   let seenRate = null;
   function noteRate(o, tt) {
     if (state.screen !== "order") return;
-    const now = { o, cid: o.customerId, own: o.rateOverrideBp !== null && o.rateOverrideBp !== undefined, bp: tt.bp, hang: o.lines.some(l => l.qty > 0) }, s = seenRate;
+    const now = { o, cid: o.customerId, own: o.rateOverrideBp !== null && o.rateOverrideBp !== undefined, bp: tt.bp, tong: tt.total, hang: o.lines.some(l => l.qty > 0) }, s = seenRate;
     if (now.own || (s && s.o === o && s.cid !== now.cid)) delete o.bpWas;
-    else if (s && s.o === o && !s.own && s.hang && s.bp !== now.bp) o.bpWas = s.bp;
+    else if (s && s.o === o && !s.own && s.hang && s.bp !== now.bp) { o.bpWas = s.bp; o.totalWas = s.tong; }
     seenRate = now;
   }
   // Trước khi lưu: tổng đã đổi so với số người dùng thấy lúc nhập thì vẽ lại, báo, chưa gửi gì; bấm Lưu lần nữa là đồng ý tổng mới. Trả true để dừng.
   function totalMoved(o) {
     const tt = L.totals(D, o); noteRate(o, tt);
     if (o.bpWas === undefined) return false;
-    const bp = o.bpWas, was = L.totals(D, Object.assign({}, o, { rateOverrideBp: bp })).total; delete o.bpWas;
-    if (was === tt.total) return false;
+    const bp = o.bpWas, doi = L.totals(D, Object.assign({}, o, { rateOverrideBp: bp })).total !== tt.total, auto = paidAuto(o), seen = auto !== null && paidSeen && paidSeen.o === o ? paidSeen.v : null;
+    // Số cũ trong lời báo: số trả ngay tự điền đã thấy (hoặc đã hiện lúc hỏi chi phí) nếu nó khác số mới; không thì tổng đã hiện trước khi tỉ lệ đổi. Trùng số mới thì không có gì để báo.
+    const was = seen !== null && seen !== auto ? Number(seen) : o.totalWas; delete o.bpWas; delete o.totalWas;
+    if (!doi || was === tt.total) return false;
     renderOrder(); showPaid(o, tt);
     $("save-error").textContent = t("order.totalMoved", { from: pct(bp), to: pct(tt.bp), was: money(was), now: money(tt.total) }); $("save-error").hidden = false; seePaid();
     return true;
