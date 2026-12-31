@@ -3278,3 +3278,18 @@ Chỉ sửa app và bài thử. Không migration, không đổi bảng, quyền,
 - **Việc để làm sau (bài thử):** cổng PostgreSQL thử (53000 đến 54899) nằm trong dải máy tự cấp cho kết nối khác (32768 đến 60999) nên thỉnh thoảng trùng, không dựng được. Đã dựng lại được kiểu hỏng này; chưa đổi vì ngoài phần được duyệt.
 - **Còn CẦN CHỦ QUYẾT:** khách hẹn trả hôm qua mà chưa trả, nợ chưa tới hạn, có vào "Cần thu hôm nay" không (mục 2 ở phần trên).
 - **Chưa chạy:** iPhone thật; máy Mac thật với phím Command; đổi cửa sổ thật; chạm, pointercancel, phím tự lặp và menu chuột phải trên WebKit; 1.000 chuỗi; PostgreSQL 17; PostgREST; Supabase thật.
+
+### 31/12/2026, ba lỗi nhẹ Codex soát `f011240..e100edb` (chủ duyệt; điểm quay lại `e100edb`; **chỉ trên nhánh, số giả, chưa dán, chưa đưa lên đâu**)
+
+Chỉ sửa app và bài thử. Không migration, không đổi bảng, quyền, công thức. Giờ chờ 600 ms và 700 ms giữ nguyên.
+
+- **N10** (`3ac64eb`): sau lời báo, phím giữ sớm có tự lặp rồi mất lúc thả thì lần nhấn mới trong 500 ms sau lần lặp cuối bị chặn, 0 lệnh ghi. Nay chờ 700 ms như N08 rồi ghi đúng một lần; phím cũ còn lặp hoặc thả ra trong lúc chờ thì 0 lệnh ghi. PostgreSQL: Lưu thu 300.000 một lần; Ghi kèm thu 100.000, chi phí 12.000 một lần; phím cũ thả muộn không ghi thêm.
+  - Lần nhấn mới tới trong vòng một nhịp lặp (45 ms) sau lần lặp cuối thì phím cũ chắc còn giữ: chưa ghi, bấm lại là được. Nhờ vậy bài cũ "còn giữ thật, tự lặp" giữ nguyên.
+- **N11** (`c83ad80`): 1 kg x 100.000, Trả ngay, đang hỏi chi phí 12.000 thì thu thêm nền đổi 0 thành 4,5%, thêm 1 kg, Quay lại, Lưu. Trước: báo 200.000 thành 209.000, dù 200.000 chưa từng hiện. Nay báo 100.000 thành 209.000, 0 lệnh ghi. Đồng ý: thu 209.000, nợ 0. Gõ lại 100.000: nợ 109.000. Chi phí một lần.
+  - Cùng gốc: không Trả ngay, số gõ tay, hoặc Lưu thẳng không có chi phí cũng báo số tính lại chưa từng hiện. Nay nêu tổng đã hiện ngay trước lúc tỉ lệ đổi (`o.totalWas`).
+- **N12** (`7abf37b`): đang chờ 700 ms mà nhấn Escape, Tab, Shift+Tab thì vẫn ghi. Nay bỏ lần lưu đang chờ: 0 lệnh ghi, đơn giữ nguyên, nút không kẹt, bấm lại ghi một lần. Nhấn riêng Shift, Ctrl, Alt, Meta trong lúc chờ cũng bỏ. Chỉ áp trong lúc đang chờ.
+- **QUY TẮC:** lời báo "từ ... thành ..." chỉ được nêu số đã hiện cho người dùng, không tính lại số cũ theo hàng mới.
+- **Bài thử** (`3ac64eb`, `c83ad80`, `7abf37b`, `6b25fa8`, `3d3ca05`): nhóm S/N10, S/N11, S/N12 và hai loại chuỗi ngẫu nhiên mới `R/chờ`, `R/nền` có mô hình riêng. Không sửa bài cũ.
+- **Bài mới trên bản cũ `e100edb`** (kèm mọi chuỗi `R/`): cảm ứng 875/1.049, WebKit 875/1.049; chỉ trượt ở N10, N11, N12 và chuỗi `chờ`, `nền`. Chrome 390 riêng từng nhóm: N10 139/175, N11 77/116, N12 74/142 (kể cả tự kiểm).
+- **Kết quả bộ cố định** (mã app `7abf37b`): Chrome 390 3.140/3.142, Chrome 1440 3.138/3.140, cảm ứng 3.212/3.214, WebKit thật 3.111/3.113. Mỗi máy chỉ thiếu hai chuỗi `chờ` 16 và 22, báo "CHƯA KIỂM ĐƯỢC" vì bài tính cả lúc màn chuyển xong; bài sửa ở `3d3ca05`, chạy lại nhóm `chờ` đạt 124/124 trên cả bốn. Mã app không đổi.
+- **Hạt nhiều hơn:** Chrome 1440 hạt 301 đến 400: 2.610/2.610. Hạt mới 401 đến 440: cảm ứng 1.089/1.089, WebKit 1.089/1.089.
