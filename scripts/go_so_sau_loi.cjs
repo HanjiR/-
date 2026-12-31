@@ -364,5 +364,5 @@ module.exports = async ({ t: t0, m, chay, ok, bang, q, U, cho, nghi, chu, hien, 
   }
   await chayC("S/N12/Lưu/sửa kg", async () => { const k = await dangCho12("Lưu"); await t.enter(); await t.go(SL, "2"); await nghi(1000); ok("0 lệnh ghi", !ghi.length, tenGhi()); bang("PostgreSQL chưa có gì", await db(k.kh), TRONG); });
   // N12]
-  return { t, db, TRONG, hoi, loi, tenGhi, xong, chuTien, ghiNhan, dauTien, chayC, batTra: async () => { await t.bam("#paid-now"); await t.bam('#paid-method [data-pm="cash"]'); }, cho7: { vua, toiNut, giuLap, lapPhim, matTha, danhDau, ngheLap, cachLap, chenPhim, luuLai, motDon, DB8, MUON, cach, KEM }, nen11: { voiNen, DONG11, luuXong } };   // go_so_ngau_nhien.cjs dùng chung
+  return { t, db, TRONG, hoi, loi, tenGhi, xong, chuTien, ghiNhan, dauTien, chayC, doMoc, batTra: async () => { await t.bam("#paid-now"); await t.bam('#paid-method [data-pm="cash"]'); }, cho7: { vua, toiNut, giuLap, lapPhim, matTha, danhDau, ngheLap, cachLap, chenPhim, luuLai, motDon, DB8, MUON, cach, KEM }, nen11: { voiNen, DONG11, luuXong } };   // go_so_ngau_nhien.cjs dùng chung
 };
