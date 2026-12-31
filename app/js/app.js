@@ -6650,8 +6650,7 @@
   // C16 (31/12/2026): màn "Đã lưu" (và phiếu giao mở từ đó) đang che thì phần phía sau không nhận con trỏ, chuột hay ngón tay; Tab đi vòng trong màn. Con trỏ đặt ở khung
   // chứ không ở nút: Enter hay phím cách còn giữ, hay cú thứ hai của bấm đúp, không bấm nhầm "Nhập đơn mới". Tự chuyển con trỏ vì Safari bỏ qua nút khi bấm Tab.
   const savedBehind = on => document.querySelectorAll("#app-shell, .sheet:not(#saved):not(#slip)").forEach(x => { x.inert = on; });
-  function savedOpen() { savedBehind(true); $("saved").hidden = false; $("saved-body").focus(); }
-  function savedClose() { $("saved").hidden = true; savedBehind(false); }
+  function savedOpen() { $("saved").hidden = false; savedBehind(true); $("saved-body").focus(); }
   function savedTab(e) {
     if (e.key !== "Tab" || e.ctrlKey || e.metaKey || !$("saved") || $("saved").hidden) return;
     const xs = [...($("slip").hidden ? $("saved") : $("slip")).querySelectorAll("button, a[href], input, select, textarea")].filter(x => !x.disabled && x.getClientRects().length);
@@ -8346,12 +8345,13 @@
       state.order.expenses.splice(+b.dataset.exprm, 1); renderOrderExpenses(); renderTotals();
     });
     document.addEventListener("keydown", savedTab, true);
+    new MutationObserver(() => savedBehind(!$("saved").hidden)).observe($("saved"), { attributes: true, attributeFilter: ["hidden"] });   // đóng bằng đường nào thì phía sau cũng mở lại
     $("saved").addEventListener("click", e => {
       const sv = e.target.closest("[data-slip-saved]");
       if (sv) { const f = findOrder(sv.dataset.slipSaved); if (f) openSlip(f.c, f.o); return; }
       if (e.target.closest("[data-again]") || e.target.closest("[data-tocustomers]")) {
         const back = !!e.target.closest("[data-tocustomers]");
-        savedClose();
+        $("saved").hidden = true;
         newOrder(null);
         show(back ? "customers" : "order");
       }
