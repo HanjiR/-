@@ -6167,14 +6167,15 @@
   const PRESS_TAIL = 500;     // ms: màn cảm ứng gửi click sau lúc nhấc ngón tay
   const presses = new Map();  // mã con trỏ hoặc phím -> { o, t: lúc nhấn, up: lúc thả }
   const pressKey = e => e.type.startsWith("pointer") ? "con trỏ " + e.pointerId : e.key === "Enter" || e.key === " " ? "phím " + (e.code || e.key) : null;
+  const pressAt = e => { const now = performance.now(); return e.timeStamp > 0 ? Math.min(now, e.timeStamp) : now; };
   function pressDown(e) {
     const k = pressKey(e); if (!k) return;
     // Phím đang giữ tự lặp: không phải lần nhấn mới. Chưa thấy lúc nhấn (vừa đổi cửa sổ) thì coi như nhấn từ trước.
-    if (e.repeat) { if (!presses.has(k)) presses.set(k, { o: state.order, t: -Infinity }); const x = presses.get(k); x.rep = performance.now(); holdSeen(x); if (e.key === "Enter" && e.target.closest && e.target.closest("#save-order, #exp-ask")) e.preventDefault(); return; }
+    if (e.repeat) { if (!presses.has(k)) presses.set(k, { o: state.order, t: -Infinity }); const x = presses.get(k); x.rep = pressAt(e); holdSeen(x); if (e.key === "Enter" && e.target.closest && e.target.closest("#save-order, #exp-ask")) e.preventDefault(); return; }
     // Lần nhấn mới: bỏ các lần đã thả. Mỗi loại con trỏ chỉ có một ngón chính, còn sót (menu chuột phải nuốt lúc thả) thì cũng bỏ.
     presses.forEach((x, n) => { if (x.up !== undefined || (e.isPrimary && x.kind === e.pointerType)) presses.delete(n); });
     holdDrop();
-    const now = performance.now(); presses.set(k, { o: state.order, t: e.timeStamp > 0 ? Math.min(now, e.timeStamp) : now, kind: e.pointerType });
+    const now = performance.now(); presses.set(k, { o: state.order, t: pressAt(e), kind: e.pointerType });
     if (e.key === "Enter") pressCause = { x: presses.get(k), at: now };
   }
   // C13 (30/12/2026, SAI TIỀN THU): máy Mac không báo thả các phím khác khi đang giữ Command; rời cửa sổ hay mở menu chuột phải cũng có thể mất lúc thả. Khi đó KHÔNG xóa lần
@@ -6192,6 +6193,9 @@
   // N08 (30/12/2026): nhấn sớm rồi mất lúc thả mà KHÔNG có dấu hiệu gì, sau đó bấm bằng phím khác, chuột hay ngón tay thì trước đây bị chặn mãi. Lúc đó "đã thả mà không báo" và
   // "còn đang giữ" trông y hệt nhau. Lần nhấn mới hợp lệ thì chờ thêm HOLD_MS: thấy phím cũ thả ra hoặc tự lặp là nó còn giữ thật, không ghi; không thấy gì thì coi như đã
   // mất, ghi một lần. Không xóa lần nhấn cũ: nó mà thả muộn hơn thì cú bấm của chính nó vẫn là nhấn sớm. Nhấn thêm hay đổi đơn trong lúc chờ thì bỏ, không ghi.
+  // N10 (31/12/2026): phím giữ sớm có tự lặp rồi mất lúc thả cũng phải chờ như vậy, không chặn hẳn. Chỉ khi lần nhấn mới tới trước khi hết MỘT nhịp lặp (máy lặp khoảng 33 ms một
+  // lần) hoặc phím cũ còn lặp sau đó thì mới chắc là nó còn giữ. So bằng giờ của sự kiện, máy bận không làm lệch.
+  const PRESS_BEAT = 45;
   const HOLD_MS = 700;
   let hold = null;            // { xs: các lần nhấn cũ chưa rõ còn giữ không, lai: việc làm khi hóa ra còn giữ, timer }
   function pressCheck() {     // "duoc", "som", hoặc mảng các lần nhấn cũ chưa rõ
@@ -6199,7 +6203,7 @@
     if (c && sai(c)) return "som";
     // Cú bấm bằng chuột hay ngón tay thì không vướng phím đang giữ: phím mất lúc thả không làm kẹt nút.
     const cu = [...presses.values()].filter(x => !x.lost && !(x.up < now - PRESS_TAIL) && !(c && c.kind && !x.kind) && sai(x));
-    return !cu.length ? "duoc" : c && cu.every(x => x.up === undefined && !(x.rep > now - PRESS_TAIL)) ? cu : "som";
+    return !cu.length ? "duoc" : c && cu.every(x => x.up === undefined && !(x.rep > c.t - PRESS_BEAT)) ? cu : "som";
   }
   function holdDrop() { if (!hold) return null; const h = hold; clearTimeout(h.timer); hold = null; askLook(); return h; }
   const holdSeen = x => { if (hold && hold.xs.includes(x)) holdDrop().lai(); };   // lần nhấn cũ vừa thả hoặc tự lặp: nó còn giữ thật
