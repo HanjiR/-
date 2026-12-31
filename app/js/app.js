@@ -6172,7 +6172,8 @@
   const pressKey = e => e.type.startsWith("pointer") ? "con trỏ " + e.pointerId : e.key === "Enter" || e.key === " " ? "phím " + (e.code || e.key) : null;
   const pressAt = e => { const now = performance.now(); return e.timeStamp > 0 ? Math.min(now, e.timeStamp) : now; };
   function pressDown(e) {
-    const k = pressKey(e); if (!k) return;
+    // N12 (31/12/2026): đang chờ HOLD_MS mà nhấn phím khác (Escape, Tab, phím bổ trợ, gõ chữ) là đã làm việc khác: bỏ lần lưu đang chờ. Bấm lại thì ghi.
+    const k = pressKey(e); if (!k) return void holdDrop();
     // Phím đang giữ tự lặp: không phải lần nhấn mới. Chưa thấy lúc nhấn (vừa đổi cửa sổ) thì coi như nhấn từ trước.
     if (e.repeat) { if (!presses.has(k)) presses.set(k, { o: state.order, t: -Infinity }); const x = presses.get(k); x.rep = pressAt(e); holdSeen(x); if (e.key === "Enter" && e.target.closest && e.target.closest("#save-order, #exp-ask")) e.preventDefault(); return; }
     // Lần nhấn mới: bỏ các lần đã thả. Mỗi loại con trỏ chỉ có một ngón chính, còn sót (menu chuột phải nuốt lúc thả) thì cũng bỏ.
