@@ -388,5 +388,45 @@ module.exports = async ({ t: t0, m, chay, ok, bang, q, U, cho, nghi, chu, hien, 
     ok("đơn B chưa có lời báo", !await loi(), await loi()); await denNut(LUU); await t.enter(); await nghi(1100); ok("còn nghi: 0 lệnh ghi", !ghi.length, tenGhi()); ok("có lời báo chưa lưu cạnh nút", /Chưa lưu gì/.test(await loi()), await loi()); bang("A, B: PostgreSQL không đổi", [await db(a.kh), await db(b.kh)], [TRONG, B1]); if (ghi.length) return;
     await denNut(LUU); await t.enter(); await xong(); bang("bấm lại: chỉ B thêm một đơn", [await db(a.kh), await db(b.kh)], [TRONG, { don: 2, thu: [], phi: [], no: 400000 }]); });
   // C15]
+  // [C16
+  // Codex soát a409481 (31/12/2026): màn Đã lưu mở mà nút Lưu phía sau còn bật; Tab tới rồi Enter là gửi lại đơn: trong 30 phút thừa một đơn nháp trống, sau 30 phút thành đơn thật thứ hai.
+  // Số tính tay: 1 kg x 100.000, không thu thêm. Nợ: thu 0, còn nợ 100.000. Trả một phần: thu 40.000, chi phí 12.000, còn nợ 60.000. Hàng có kho 100 kg, mỗi đơn trừ 1 kg.
+  const SKU16 = "C16-" + crypto.randomUUID().slice(0, 6).toUpperCase(); let coKho = false;
+  const kho16 = async () => { if (coKho) return; coKho = true; await q(`insert into public.products (sku, name, base_unit) values ('${SKU16}', 'Hàng giả ${SKU16}', 'kg'); insert into public.group_prices (group_code, sku, price, effective_from) values ('g', '${SKU16}', 100000, '2026-01-01'); insert into public.product_costs (sku, cost, effective_from) values ('${SKU16}', 60000, '2026-01-01')`);
+    await q(`begin; set local role authenticated; select set_config('request.jwt.claim.sub', '${U}', true) \\g /dev/null\nselect public.hh86_kho_bat(gen_random_uuid(), '${SKU16}', '[{"qty":100,"cost":60000}]') \\g /dev/null\n commit`); };
+  const ton16 = async () => Number(await q(`select coalesce(sum(qty), 0)::float8 from public.stock_moves where sku = '${SKU16}'`));
+  const so16 = async (k, dau) => ({ ...await db(k.kh), nhapTrong: Number(await q(`select count(*) from public.orders o where customer_id = '${k.kh}' and status = 'draft'`)), ton: await ton16() - dau });
+  const DON16 = { "nợ": [null, { don: 1, thu: [], phi: [], no: 100000, nhapTrong: 0, ton: -1 }], "trả một phần, có chi phí": ["40000", { don: 1, thu: [40000], phi: [12000], no: 60000, nhapTrong: 0, ton: -1 }] };
+  const TRONGMAN = `const a=document.activeElement;return a.id==="save-order"?"LƯU":document.querySelector("#saved").contains(a)||document.querySelector("#slip").contains(a)?"trong":a===document.body?"trống":(a.id||a.tagName)`;
+  // Dựng một đơn, lưu xong, trả lại { k, dau, sauLuu: số lệnh ghi của lần lưu }. hong: tải lại hỏng ngay sau lần ghi cuối.
+  const lap16 = async (loai, hong) => {
+    await kho16(); const [tra] = DON16[loai], k = await dung({ sp: SKU16, lan: 1, bp: 0, tra }), dau = await ton16(); if (tra) { await t.go(PHI, "12000"); await t.bam("#exp-add"); }
+    if (hong) loiMay.docHong = tra ? "payments" : "orders"; await denNut(LUU); await t.enter(); await xong(); await nghi(200); ok(hong ? "tải lại hỏng: màn chỉ mời tải lại trang" : "màn Đã lưu đủ nút", await thay("#saved [data-reload-page]") === !!hong && await thay("#saved [data-again]") === !hong); return { k, dau, sauLuu: ghi.length };
+  };
+  const soat16 = async (x, loai, ten) => { await nghi(500); ok(`${ten}: 0 lệnh ghi thêm`, ghi.length === x.sauLuu, tenGhi0().slice(x.sauLuu)); bang(`${ten}: PostgreSQL vẫn một đơn, không đơn nháp trống, thu, chi phí, nợ, tồn không đổi`, await so16(x.k, x.dau), DON16[loai][1]); };
+  const buoc16 = { "Tab": () => t.tab(), "Shift+Tab": () => chenPhim("Shift+Tab") };
+  // Đi bằng phím tới nút Lưu phía sau rồi nhấn. Trả lại các chỗ con trỏ đã qua.
+  const toiLuu16 = async (cach16, phim) => { const qua = []; for (let i = 0; i < 60; i++) { await buoc16[cach16](); const a = await t.js(TRONGMAN); qua.push(a); if (a === "LƯU") { await nghi(700); if (phim === "Enter") await t.enter(); else await cach(); break; } if (i > 12 && !qua.some(y => y !== "trong")) break; } return qua; };
+  const huy16 = () => { loiMay.docHong = null; };
+  for (const hong of [false, true]) for (const loai of Object.keys(DON16)) for (const cach16 of Object.keys(buoc16)) for (const phim of ["Enter", "phím cách"]) await chay(`S/C16/${hong ? "tải lại hỏng" : "lưu xong"}/${loai}/${cach16} rồi ${phim}`, async () => { try {
+    const x = await lap16(loai, hong), qua = await toiLuu16(cach16, phim); ok("con trỏ chỉ đi trong màn Đã lưu", qua.every(y => y === "trong"), qua); await soat16(x, loai, `${cach16} rồi ${phim}`);
+  } finally { huy16(); } });
+  for (const hong of [false, true]) await chay(`S/C16/${hong ? "tải lại hỏng" : "lưu xong"}/cách khác`, async () => { try {
+    const x = await lap16("nợ", hong); for (let i = 0; i < 3; i++) await t.enter(); await cach(); await soat16(x, "nợ", "Enter ba lần, phím cách ngay sau khi lưu"); ok("màn Đã lưu còn mở, không bấm nhầm nút nào", await thay("#saved"));
+    ok("nút Lưu phía sau tắt", await t.js('return document.getElementById("save-order").disabled')); ok("chỗ nút Lưu không bấm xuyên được", await t.js('const b=document.getElementById("save-order"),r=b.getBoundingClientRect(),e=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return e!==b&&!b.contains(e)'));
+    await nghi(700); await t.js('const b=document.getElementById("save-order");b.focus();b.click()'); await nghi(700); await t.js('const b=document.getElementById("save-order");b.disabled=false;b.click()'); await soat16(x, "nợ", "bật nút bằng mã rồi bấm: app từ chối đơn đã xong");
+    if (hong) { huy16(); await t.bam("#saved [data-reload-page]"); await cho(() => t.js('return document.readyState==="complete"&&!document.getElementById("app-shell").hidden&&document.getElementById("saved").hidden'), "trang tải lại"); await t.bam('.tab[data-screen="customers"]'); await soat16(x, "nợ", "tải lại trang"); return; }
+    await t.bam("#saved [data-again]"); ok("nhập đơn mới: phía sau dùng lại được", !await t.js('return document.getElementById("app-shell").inert')); ghi.length = 0;
+    await t.bam("#pick-customer"); await t.bam(`#picker-list [data-pick="${x.k.kh}"]`); await t.bam(`#product-buttons [data-sku="${SKU16}"]`); await t.bam(`#product-buttons [data-sku="${SKU16}"]`); await denNut(LUU); await t.enter(); await xong(); bang("đơn mới 2 kg lưu bình thường, một lần", await so16(x.k, x.dau), { don: 2, thu: [], phi: [], no: 300000, nhapTrong: 0, ton: -3 });
+  } finally { huy16(); } });
+  await chay("S/C16/phiếu giao mở từ màn Đã lưu", async () => { const x = await lap16("nợ"); await t.bam("#saved [data-slip-saved]"); await cho(() => t.js('return !document.getElementById("slip").hidden&&!document.querySelector("[data-slip-loading]")'), "phiếu giao"); for (const b of Object.keys(buoc16)) { const qua = await toiLuu16(b, "Enter"); ok(`phiếu mở, ${b}: con trỏ chỉ đi trong màn`, qua.every(y => y === "trong"), qua); } await t.bam("#slip [data-close-slip]"); const qua = await toiLuu16("Tab", "Enter"); ok("đóng phiếu: con trỏ vẫn chỉ đi trong màn Đã lưu", qua.every(y => y === "trong"), qua); await soat16(x, "nợ", "mở phiếu rồi đóng"); await t.bam("#saved [data-tocustomers]"); ok("về danh sách: phía sau dùng lại được", !await t.js('return document.getElementById("app-shell").inert')); });
+  // Chờ THẬT quá 30 phút (mốc nghi trùng của máy chủ): bản cũ thành đơn thật thứ hai. Lâu nên chỉ chạy khi CHO30=1; không chạy thì in rõ, không tính là đạt.
+  if (!process.env.CHO30) console.log(`CHƯA CHẠY S/C16/chờ thật 31 phút (${m}): cần CHO30=1`);
+  else for (const hong of [false, true].slice(0, process.env.CHO30 === "2" ? 2 : 1)) await chay(`S/C16/chờ thật 31 phút${hong ? ", tải lại hỏng" : ""}`, async () => { try {
+    const x = await lap16("nợ", hong), luc = Date.now(); while (Date.now() - luc < 31 * 60000) { await nghi(30000); await t.js("return 1"); }
+    ok("đơn đầu đã quá 30 phút theo giờ máy chủ", await q(`select now() - min(created_at) > interval '30 minutes' from public.orders where customer_id = '${x.k.kh}'`) === "t"); const qua = await toiLuu16("Tab", "Enter"); await nghi(1500); await t.js('const b=document.getElementById("save-order");b.disabled=false;b.click()'); await nghi(1500);
+    ok("con trỏ chỉ đi trong màn Đã lưu", qua.every(y => y === "trong"), qua); await soat16(x, "nợ", "sau 31 phút");
+  } finally { huy16(); } });
+  // C16]
   return { t, db, TRONG, hoi, loi, tenGhi, xong, chuTien, ghiNhan, dauTien, chayC, doMoc, batTra: async () => { await t.bam("#paid-now"); await t.bam('#paid-method [data-pm="cash"]'); }, cho7: { vua, toiNut, giuLap, lapPhim, matTha, danhDau, ngheLap, cachLap, chenPhim, luuLai, motDon, DB8, MUON, cach, KEM }, nen11: { voiNen, DONG11, luuXong } };   // go_so_ngau_nhien.cjs dùng chung
 };

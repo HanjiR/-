@@ -5525,7 +5525,7 @@
   let savingOrder = null;
   function syncOrder() {
     const o = state.order;
-    if (!o || o.locked || o === savingOrder) return;
+    if (!o || o.locked || o.done || o === savingOrder) return;
     const c = findCustomer(o.customerId);
     if (isOwner()) o.lines.forEach(l => {
       // Chủ sửa ô nào thì giữ ô đó, ô kia theo số mới: chỉ sửa giá vốn thì ghi chú vẫn theo ghi chú mới (Codex 06f4f03..7b50231 lỗi 4).
@@ -5729,7 +5729,7 @@
   // (Codex 7334225 mục 8). Trả về true nếu vừa đổi. Đơn đang lưu hoặc đã khóa thì giữ nguyên như lúc bấm Lưu.
   function orderDay() {
     const o = state.order;
-    if (!o || !o.delivered || state.busy || o.locked || o.deliveryDate === D.today) return false;
+    if (!o || !o.delivered || state.busy || o.locked || o.done || o.deliveryDate === D.today) return false;
     o.deliveryDate = D.today; $("delivery-date").value = o.deliveryDate;
     return true;
   }
@@ -5802,7 +5802,7 @@
     renderPhieu(tt);
     $("save-total").hidden = !o.lines.length;
     $("save-total").innerHTML = `<span class="small muted">${t("order.grandTotal")}</span><b class="money">${money(tt.total)}</b>`;
-    const ok = !!c && o.lines.some(l => l.qty > 0) && !state.busy && !o.locked;
+    const ok = !!c && o.lines.some(l => l.qty > 0) && !state.busy && !o.locked && !o.done;
     $("save-order").disabled = !ok; askLook();
     if (!ok) expAskHide();
     $("save-hint").textContent = c && o.lines.some(l => l.qty > 0) ? "" : t("order.saveDisabled");
@@ -6391,7 +6391,7 @@
   }
   async function saveOrder() {
     const live = state.order, c = findCustomer(live.customerId);
-    if (!c || !live.lines.some(l => l.qty > 0) || state.busy || live.locked) return;
+    if (!c || !live.lines.some(l => l.qty > 0) || state.busy || live.locked || live.done) return;
     if (moneyStop($("screen-order")) || decStop($("screen-order"))) return;   // ô tiền, ô số lượng, ô tỉ lệ có chữ không đọc ra số: báo tại ô, không ghi gì
     // Vừa sang ngày mới: màn còn hiện ngày giao, hạn trả của hôm trước. Hiện số mới, chưa lưu, để người dùng xem lại rồi bấm Lưu.
     if (orderDay()) {
@@ -6492,6 +6492,8 @@
         }
       saved = await step(w, t(delivered ? "step.deliverOrder" : "step.confirmOrder"), sb.from("orders").update(delivered ? { status: "delivered" } : { status: "confirmed" })
         .eq("id", id).select("order_no, grand_total").single());
+      // C16 (31/12/2026, SAI TIỀN): đơn đã lưu là lần nhập này xong, ghi dấu NGAY, trước cả khoản trả và lúc tải lại (tải lại có thể hỏng). Từ đây saveOrder từ chối đơn này.
+      live.done = true;
       if (paidNow) {
         try {
           // Tiền trả ngay gắn với đơn này: máy chủ trừ vào đơn này trước, dư thì trừ nợ cũ, còn dư là tiền trả trước.
@@ -6561,6 +6563,7 @@
     if (!saved) return;
     let fresh;
     try { fresh = await reloadAll(); }
+    catch (er) { fresh = false; setTimeout(() => { throw er; }); }   // tải lại hỏng ngoài dự kiến: vẫn phải báo là đơn đã lưu, lỗi vẫn hiện ra ngoài
     finally { savingOrder = null; if (D) { state.busy = false; orderFormLock(false); $("save-order").textContent = t("order.save"); renderTotals(); } }
     if (!D) return;   // đã rời phiên
     showSaved(saved, tt, { id, delivered, deliveryDate: o.deliveryDate, paidNow, payErr, payPending, paidAmount, creditBefore, customerId: c.id, name: c.name, live, fresh, lan });
@@ -6598,7 +6601,7 @@
         <h2>${t("order.saved.titleNo", { no: saved.order_no })}</h2>
         <p>${esc(msg)}</p>
         <div class="stack"><button type="button" class="primary big" data-reload-page>${t("app.reloadPage")}</button></div>`;
-      $("saved").hidden = false;
+      savedOpen();
       return;
     }
     const mismatch = Number(saved.grand_total) !== tt.total
@@ -6642,7 +6645,18 @@
         <button type="button" class="primary big" data-again>${t("order.saved.newOrder")}</button>
         <button type="button" class="secondary" data-tocustomers>${t("order.saved.backToCustomers")}</button>
       </div>`;
-    $("saved").hidden = false;
+    savedOpen();
+  }
+  // C16 (31/12/2026): màn "Đã lưu" (và phiếu giao mở từ đó) đang che thì phần phía sau không nhận con trỏ, chuột hay ngón tay; Tab đi vòng trong màn. Con trỏ đặt ở khung
+  // chứ không ở nút: Enter hay phím cách còn giữ, hay cú thứ hai của bấm đúp, không bấm nhầm "Nhập đơn mới". Tự chuyển con trỏ vì Safari bỏ qua nút khi bấm Tab.
+  const savedBehind = on => document.querySelectorAll("#app-shell, .sheet:not(#saved):not(#slip)").forEach(x => { x.inert = on; });
+  function savedOpen() { savedBehind(true); $("saved").hidden = false; $("saved-body").focus(); }
+  function savedClose() { $("saved").hidden = true; savedBehind(false); }
+  function savedTab(e) {
+    if (e.key !== "Tab" || e.ctrlKey || e.metaKey || !$("saved") || $("saved").hidden) return;
+    const xs = [...($("slip").hidden ? $("saved") : $("slip")).querySelectorAll("button, a[href], input, select, textarea")].filter(x => !x.disabled && x.getClientRects().length);
+    e.preventDefault(); if (!xs.length) return;
+    const i = xs.indexOf(document.activeElement); xs[e.shiftKey ? (i < 1 ? xs.length : i) - 1 : (i + 1) % xs.length].focus();
   }
 
   // ---------- Màn 3: báo cáo tổng hợp (phần Giao; phần Nhập làm cùng kho thành phẩm) ----------
@@ -8331,12 +8345,13 @@
       const b = e.target.closest("[data-exprm]"); if (!b) return;
       state.order.expenses.splice(+b.dataset.exprm, 1); renderOrderExpenses(); renderTotals();
     });
+    document.addEventListener("keydown", savedTab, true);
     $("saved").addEventListener("click", e => {
       const sv = e.target.closest("[data-slip-saved]");
       if (sv) { const f = findOrder(sv.dataset.slipSaved); if (f) openSlip(f.c, f.o); return; }
       if (e.target.closest("[data-again]") || e.target.closest("[data-tocustomers]")) {
         const back = !!e.target.closest("[data-tocustomers]");
-        $("saved").hidden = true;
+        savedClose();
         newOrder(null);
         show(back ? "customers" : "order");
       }

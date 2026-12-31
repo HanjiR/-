@@ -41,7 +41,7 @@ const CACH = ["cham", "luu", "enter", "khong"];
 // ---------- Máy chủ: trang app + cửa PostgreSQL ----------
 const doc = r => new Promise(x => { let s = ""; r.on("data", d => { s += d; }); r.on("end", () => x(s)); });
 let tre = 0;   // ms chờ mỗi lệnh ghi: máy chủ thật ở xa, cú bấm thứ hai rơi vào lúc đang gửi chứ không vào màn "Đã lưu" (chỉ mục C07 đặt)
-const loiMay = { giu: null, mat: null };   // giu: lệnh ghi Cài đặt chờ tới khi lời hứa này xong; mat: tên bảng mà máy chủ ghi xong rồi trả lời 504 (một lần)
+const loiMay = { giu: null, mat: null, docHong: null };   // giu: lệnh ghi Cài đặt chờ tới khi lời hứa này xong; mat: tên bảng mà máy chủ ghi xong rồi trả lời 504 (một lần); docHong: tên bảng, ghi thành công vào bảng đó lúc hoàn tất đơn thì mọi lần đọc sau trả lỗi 500
 const ghi = [];   // mọi lệnh ghi app gửi: { ten, pt, than, status }
 const MAU = `(() => { const n = Math.floor(Date.now() / 1000); localStorage.setItem("sb-mock-auth-token", JSON.stringify({ access_token: "x.eyJzdWIiOiIxIn0.x", token_type: "bearer", expires_in: 3600, expires_at: n + 3600, refresh_token: "r", user: { id: "${U}" } }));
   window.loiTrang = []; addEventListener("error", e => loiTrang.push(e.message)); addEventListener("unhandledrejection", e => loiTrang.push(String(e.reason)));
@@ -54,7 +54,7 @@ const tep = taoMay(), may = http.createServer(async (rq, rs) => {
     if (u.pathname.startsWith("/auth/v1/user")) return tra({ json: { id: U, aud: "authenticated", role: "authenticated", email: "chu@vidu.test" } });
     if (u.pathname.startsWith("/auth/")) return tra({ json: {} });
     const rt = { request: () => ({ url: () => x.url, method: () => x.pt, headers: () => x.dau, postDataJSON: () => x.than ? JSON.parse(x.than) : null }), fulfill: async k => tra(k) };
-    try { if (tre && x.pt !== "GET" && x.pt !== "HEAD") await nghi(tre); if (loiMay.giu && x.pt === "PATCH" && u.pathname.endsWith("/settings")) await loiMay.giu; const y = cua.xuLy(rt), kq = await y.chay(U); if (x.pt !== "GET" && x.pt !== "HEAD" && !u.pathname.includes("/rpc/")) ghi.push({ ten: y.ten, pt: x.pt, than: y.than, status: loiMay.mat === y.ten && x.pt === "POST" ? 504 : kq.status }); if (loiMay.mat === y.ten && x.pt === "POST") { loiMay.mat = null; return tra({ status: 504, json: { message: "Gateway Timeout" } }); } return void await cua.tra(rt, kq); }
+    try { if (loiMay.docHong === true && x.pt === "GET") return tra({ status: 500, json: { message: "đọc hỏng (giả)" } }); if (tre && x.pt !== "GET" && x.pt !== "HEAD") await nghi(tre); if (loiMay.giu && x.pt === "PATCH" && u.pathname.endsWith("/settings")) await loiMay.giu; const y = cua.xuLy(rt), kq = await y.chay(U); if (x.pt !== "GET" && x.pt !== "HEAD" && !u.pathname.includes("/rpc/")) ghi.push({ ten: y.ten, pt: x.pt, than: y.than, status: loiMay.mat === y.ten && x.pt === "POST" ? 504 : kq.status }); if (loiMay.docHong === y.ten && kq.status < 300 && (y.ten === "orders" ? x.pt === "PATCH" : x.pt === "POST")) loiMay.docHong = true; if (loiMay.mat === y.ten && x.pt === "POST") { loiMay.mat = null; return tra({ status: 504, json: { message: "Gateway Timeout" } }); } return void await cua.tra(rt, kq); }
     catch (e) { return tra({ status: 500, json: { message: e.message } }); }
   }
   if (rq.url === "/" || rq.url === "/index.html") { const g = rs.end.bind(rs); rs.end = b => g(String(b).replace(/<head[^>]*>/, m => `${m}<script>${MAU}</script>`)); }
