@@ -1602,6 +1602,7 @@ window.HH86_MESSAGES = {
   "recon.note": "Ghi chú (bắt buộc khi lệch)",
   "recon.hint": "Lưu rồi không sửa được. Ghi sai thì ghi lần mới, lần mới nhất được dùng.",
   "recon.save": "Lưu đối chiếu tuần",
+  "order.pressAgain": "Chưa lưu gì. App chưa rõ phím vừa nhấn trước đó đã thả ra chưa. Bấm Lưu đơn lần nữa.",
   "order.dayMoved": "Đã sang ngày mới nên chưa lưu: ngày giao đổi thành {date}, hạn trả tính lại theo ngày này. Xem lại rồi bấm Lưu đơn lần nữa.",
   "recon.saved": "Đã lưu: tiền tuần này khớp.",
   "recon.savedBad": "Đã lưu đối chiếu có lệch. Sửa khoản thu bằng các nút sẵn có nếu cần.",

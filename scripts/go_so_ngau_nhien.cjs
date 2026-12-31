@@ -51,7 +51,7 @@ module.exports = async ({ ok, bang, cho, nghi, thay, dung, ghi, tre, sau }) => {
   });
   // Hai loại chuỗi thêm 31/12/2026, cùng số hạt. rnd riêng, mô hình tính tay.
   const rndOf = hat => { let a = (hat * 2654435761 ^ 0x5bd1e995) >>> 0; return () => { a = a + 0x6D2B79F5 >>> 0; let x = Math.imul(a ^ a >>> 15, 1 | a); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; }; };
-  // "chờ": phím nhấn sớm (có hay không tự lặp) mất lúc thả hoặc còn giữ, rồi lần nhấn mới, rồi có thể chen một việc trong 700 ms (N08, N10, N12). Luật: chỉ ghi khi phím cũ im lặng và không chen gì.
+  // "chờ": phím nhấn sớm (có hay không tự lặp) mất lúc thả hoặc còn giữ, rồi lần nhấn mới, rồi có thể chen một việc trong 700 ms (N08, N10, N12). Luật (đổi 31/12/2026, C15): lần nhấn mới đó không bao giờ tự ghi; bấm lại một lần thì ghi đúng một lần.
   const { vua, toiNut, lapPhim, matTha, danhDau, ngheLap, cachLap, chenPhim, luuLai, motDon, DB8, MUON, cach } = sau.cho7;
   for (let hat = tu; hat <= den; hat++) await chayC(`R/chờ ${hat}/`, async () => {
     const rnd = rndOf(hat), chon = xs => xs[Math.floor(rnd() * xs.length)], nut = chon(["Lưu", "Ghi kèm"]), [cu, moi] = chon([[" ", "Enter"], ["Enter", " "]]), lap = rnd() < .7, ms = Math.round(50 + rnd() * 500), phimCu = chon(["mất", "mất", "mất", "thả lúc chờ", ...(lap ? ["lặp lúc chờ"] : [])]);
@@ -62,7 +62,6 @@ module.exports = async ({ ok, bang, cho, nghi, thay, dung, ghi, tre, sau }) => {
       // Đo bằng giờ của sự kiện: việc chen vào (hay lúc thả phím cũ) phải tới trong 700 ms sau lần nhấn mới. Màn chuyển lâu không tính.
       const m = (await sau.doMoc()).moc, i = m.map(x => x[0] === "keydown" && x[1] === moi).lastIndexOf(true), y = m.slice(i + 1).find(x => x[0] === "pointerdown" || x[0] === "keydown" || (x[0] === "keyup" && x[1] === cu)); if (phimCu !== "lặp lúc chờ" && !(y && y[2] - m[i][2] < 690)) { await dauTien(cu); throw new Error(MUON); } }
     await nghi(1100); await dauTien(cu); if (phimCu === "lặp lúc chờ") await t.phimLen(cu);
-    if (phimCu === "mất" && !chen) { await cho(() => thay("#saved"), "lưu xong").catch(() => 0); ok("phải ghi đúng một lần", motDon() === 1, [ten, ...tenGhi()]); bang(`PostgreSQL: ${ten}`, await db(k.kh), DB8[nut]); return; }
     ok("0 lệnh ghi", !ghi.length, [ten, ...tenGhi()]); bang(`PostgreSQL chưa có gì: ${ten}`, await db(k.kh), TRONG); if (!ghi.length) await luuLai(nut, k, DB8[nut]);
   });
   // "nền": đang hỏi chi phí, thu thêm nền 0 → 4,5% xen giữa một đến ba lần sửa đơn, đóng câu hỏi bằng một trong bốn cách (N11). Số cũ luôn là 100.000 đã hiện lúc hỏi.

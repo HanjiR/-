@@ -227,7 +227,8 @@ module.exports = async ({ t: t0, m, chay, ok, bang, q, U, cho, nghi, chu, hien, 
     if (muon) ok("bộ đo nhận ra là muộn", await dauTien().then(() => false, e => e.message === MUON), tenGhi()); else { await dauTien(); ok("0 lệnh ghi", !ghi.length, tenGhi()); } });
   // N09]
   // [N08
-  // Nhấn sớm rồi MẤT lúc thả, không có Meta hay đổi cửa sổ: sau giờ chờ, một lần nhấn mới bằng phím khác, chuột hay ngón tay phải ghi đúng một lần.
+  // Nhấn sớm rồi MẤT lúc thả, không có Meta hay đổi cửa sổ: sau giờ chờ, một lần nhấn mới bằng chuột, ngón tay hay đúng phím đó phải ghi đúng một lần.
+  // ĐỔI QUY TẮC 31/12/2026 (chủ duyệt, C15): nhấn mới bằng PHÍM KHÁC thì còn nghi phím cũ đang giữ: 0 lệnh ghi, giữ lời báo; bấm lại một lần nữa thì ghi đúng một lần. Trước đó app tự ghi sau 700 ms.
   const MOI = { Enter: () => t.enter(), "phím cách": cach, [TAY]: null };
   const nuotTha = () => t.js('window.nuotTha=e=>{e.stopImmediatePropagation();e.preventDefault()};for(const n of ["pointerup","keyup","click"])addEventListener(n,window.nuotTha,true)'), nhaTha = () => t.js('for(const n of ["pointerup","keyup","click"])removeEventListener(n,window.nuotTha,true)');
   const DB8 = { "Lưu": XONG13, "Ghi kèm": { don: 1, thu: [100000], phi: [12000], no: 0 } };
@@ -237,16 +238,21 @@ module.exports = async ({ t: t0, m, chay, ok, bang, q, U, cho, nghi, chu, hien, 
   const SOM = {   // [nhấn sớm, thả]
     "phím cách": [() => t.phimXuong(" "), () => t.phimLen(" "), " "], Enter: [async () => { await danhDau(); await t.phimXuong("Enter"); }, () => t.phimLen("Enter"), "Enter"], [TAY]: [o => t.nhan(o), () => t.tha(), ""],
   };
+  // Lần nhấn mới bằng phím mà lần nhấn cũ (phím khác hay con trỏ) chưa rõ đã thả: phải bấm lại một lần.
+  const conNghi = (loai, moi) => moi !== TAY && loai !== (moi === "Enter" ? "Enter" : " ");
+  const khongTuGhi = async (nut, k, cho = 1100) => { await nghi(cho); await doMoc(); ok("còn nghi phím cũ: app không tự ghi", !ghi.length, tenGhi()); bang("PostgreSQL chưa có gì", await db(k.kh), TRONG); ok("lời báo hoặc câu hỏi còn đó", nut === "Lưu" ? !!await loi() : await thay(KEM), await loi()); return !ghi.length; };
   const motDon = () => ghi.filter(g => g.ten === "orders" && g.pt === "POST").length;
   for (const [nut, o] of [["Lưu", LUU], ["Ghi kèm", KEM]]) for (const [som, [xuong, len, loai]] of Object.entries(SOM)) for (const [moi, bam] of Object.entries(MOI)) await chayC(`S/N08/${nut}/${som} mất lúc thả/${moi}`, async () => {
     const k = await vua(nut); await xuong(o); await nuotTha(); await len(); await nhaTha(); await nghi(750); await dauTien(loai); ok("nhấn sớm: 0 lệnh ghi", !ghi.length, tenGhi()); bang("PostgreSQL chưa có gì", await db(k.kh), TRONG); if (ghi.length) return;
-    await toiNut(nut, moi); await nghi(700); if (bam) await bam(); else await t.bam(o); await cho(() => thay("#saved"), "lưu xong").catch(() => 0); await doMoc(); ok("lần nhấn mới: ghi", await thay("#saved") && motDon() === 1, tenGhi()); bang("PostgreSQL: đúng một lần", await db(k.kh), DB8[nut]);
+    await toiNut(nut, moi); await nghi(700); if (bam) await bam(); else await t.bam(o);
+    if (conNghi(loai, moi)) { if (!await khongTuGhi(nut, k)) return; await toiNut(nut, moi); await nghi(700); await bam(); }
+    await cho(() => thay("#saved"), "lưu xong").catch(() => 0); await doMoc(); ok("lần nhấn mới: ghi", await thay("#saved") && motDon() === 1, tenGhi()); bang("PostgreSQL: đúng một lần", await db(k.kh), DB8[nut]);
   });
   // Phím cũ còn giữ THẬT, Enter xen vào, rồi mới thả: vẫn là nhấn sớm. Lần sau bấm đàng hoàng thì ghi một lần.
   for (const [nut, o] of [["Lưu", LUU], ["Ghi kèm", KEM]]) for (const tre of [0, 250]) await chayC(`S/N08/${nut}/còn giữ thật, thả sau ${tre} ms`, async () => { const k = await vua(nut); await t.phimXuong(" "); await nghi(750); await toiNut(nut, "Enter"); await t.enter(); if (tre) await nghi(tre); await t.phimLen(" "); await nghi(1000); await dauTien(" "); ok("0 lệnh ghi", !ghi.length, tenGhi()); bang("PostgreSQL chưa có gì", await db(k.kh), TRONG); if (ghi.length) return; await toiNut(nut, "Enter"); await nghi(700); await t.enter(); await xong(); bang("Enter lần nữa: ghi một lần", await db(k.kh), DB8[nut]); });
   if (t.lap) await chayC("S/N08/Lưu/còn giữ thật, tự lặp", async () => { const k = await luu13(); await t.phimXuong(" "); for (let i = 0; i < 22; i++) { await nghi(35); await t.phimXuong(" "); } await t.enter(); await nghi(1000); await dauTien(" "); ok("đang tự lặp mà bấm Enter: 0 lệnh ghi", !ghi.length, tenGhi()); await t.phimLen(" "); await nghi(300); ok("thả ra: 0 lệnh ghi", !ghi.length, tenGhi()); bang("PostgreSQL chưa có gì", await db(k.kh), TRONG); if (ghi.length) return; await nghi(700); await t.enter(); await xong(); bang("Enter lần nữa: ghi một lần", await db(k.kh), XONG13); });
-  await chayC("S/N08/Lưu/thả sau khi đã ghi", async () => { const k = await luu13(); await t.phimXuong(" "); await nghi(750); await t.enter(); await xong(); await t.phimLen(" "); await nghi(500); await dauTien(" "); ok("chỉ một đơn", motDon() === 1, tenGhi()); bang("PostgreSQL: đúng một lần", await db(k.kh), XONG13); });
-  await chayC("S/N08/Lưu/Enter ba lần liền", async () => { const k = await luu13(); await t.phimXuong(" "); await nuotTha(); await t.phimLen(" "); await nhaTha(); await nghi(750); await dauTien(" "); for (let i = 0; i < 3; i++) await t.enter(); await xong(); await nghi(400); ok("chỉ một đơn", motDon() === 1, tenGhi()); bang("PostgreSQL: đúng một lần", await db(k.kh), XONG13); });
+  await chayC("S/N08/Lưu/thả sau khi đã ghi", async () => { const k = await luu13(); await t.phimXuong(" "); await nghi(750); await t.enter(); if (!await khongTuGhi("Lưu", k)) return; await t.enter(); await xong(); await t.phimLen(" "); await nghi(500); await dauTien(" "); ok("chỉ một đơn", motDon() === 1, tenGhi()); bang("PostgreSQL: đúng một lần", await db(k.kh), XONG13); });
+  await chayC("S/N08/Lưu/Enter ba lần liền", async () => { const k = await luu13(); await t.phimXuong(" "); await nuotTha(); await t.phimLen(" "); await nhaTha(); await nghi(750); await dauTien(" "); for (let i = 0; i < 3; i++) await t.enter(); if (!await khongTuGhi("Lưu", k)) return; for (let i = 0; i < 3; i++) await t.enter(); await xong(); await nghi(400); ok("chỉ một đơn", motDon() === 1, tenGhi()); bang("PostgreSQL: đúng một lần", await db(k.kh), XONG13); });
   await chayC("S/N08/Lưu/đổi đơn ngay sau Enter", async () => { const k = await luu13(); await t.phimXuong(" "); await nuotTha(); await t.phimLen(" "); await nhaTha(); await nghi(750); await dauTien(" "); await t.enter(); await t.bam(THEM); await nghi(1000); ok("0 lệnh ghi", !ghi.length, tenGhi()); bang("PostgreSQL chưa có gì", await db(k.kh), TRONG); if (ghi.length) return; await t.bam(LUU); await nghi(300); if (!ghi.length) { await nghi(750); await t.bam(LUU); } await xong(); bang("bấm lại: thu 400.000 một lần", await db(k.kh), { don: 1, thu: [400000], phi: [], no: 0 }); });
   await chayC("S/N08/đổi sang khách khác", async () => {   // phím sớm của đơn A mất lúc thả: không lưu gì cho B; bấm mới ở B thì B lưu một lần
     const b = await dung({ lan: 3, bp: 0, tra: null }); await t.bam(LUU); await xong(); const a = await luu13(), B1 = { don: 1, thu: [], phi: [], no: 300000 }; await t.phimXuong(" "); await nuotTha(); await t.phimLen(" "); await nhaTha(); await nghi(750); await dauTien(" "); await t.enter();
@@ -296,7 +302,7 @@ module.exports = async ({ t: t0, m, chay, ok, bang, q, U, cho, nghi, chu, hien, 
   for (const nut of ["Lưu", "Ghi kèm"]) for (const tha of ["thả phím sau", "không thả"]) await chayC(`S/N08/${nut}/đăng xuất trong lúc chờ/${tha}`, async () => { const k = await vua(nut); await t.phimXuong(" "); await nghi(750); await toiNut(nut, "Enter"); await dauTien(" "); await nghe(); await t.enter(); await raPhim(); if (tha !== "không thả") await t.phimLen(" "); await raHet(k); if (tha === "không thả") await t.phimLen(" "); });
   // C14]
   // [N10
-  // Phím giữ sớm có TỰ LẶP rồi mất lúc thả (31/12/2026): lần nhấn mới chờ 700 ms rồi ghi đúng một lần. Phím cũ còn lặp hoặc thả ra trong lúc chờ thì nó còn giữ thật: 0 lệnh ghi.
+  // Phím giữ sớm có TỰ LẶP rồi mất lúc thả (31/12/2026). ĐỔI QUY TẮC cùng ngày (chủ duyệt, C15): lần nhấn phím khác đầu tiên KHÔNG ghi, bấm lại một lần thì ghi đúng một lần; trước đó app tự ghi sau 700 ms.
   // WebKit không tạo được phím tự lặp thật: lần nhấn là thật, các lần lặp là sự kiện giả lập. Khoảng cách đo bằng giờ của sự kiện; máy bận làm lệch thì làm lại, không tính là đạt.
   const lapPhim = p => t.lap ? t.phimXuong(p) : t.js('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:arguments[0],code:arguments[0]===" "?"Space":arguments[0],repeat:true,bubbles:true,cancelable:true}))', p);
   const ngheLap = () => t.js('window.lapCuoi=0;window.nhanMoi=[];if(!window.daNgheLap){window.daNgheLap=1;addEventListener("keydown",e=>{if(e.repeat)window.lapCuoi=e.timeStamp;else window.nhanMoi.push([e.key,e.timeStamp])},true)}');
@@ -309,7 +315,8 @@ module.exports = async ({ t: t0, m, chay, ok, bang, q, U, cho, nghi, chu, hien, 
       // Con trỏ phải ở nút sẵn, vì từ lần lặp cuối tới lần nhấn mới chỉ có ms.
       const k = await vua(nut); if (nut === "Ghi kèm") { await ngheLap(); if (cu === "Enter") await danhDau(); await t.phimXuong(cu); await nghi(650); await toiNut(nut, moi); for (let i = 0; i < 4; i++) { await nghi(33); await lapPhim(cu); } } else await giuLap(cu);
       ok("còn giữ: 0 lệnh ghi", !ghi.length, tenGhi()); if (ghi.length) return; const luc = Date.now(); await matTha(cu); await nghi(Math.max(0, ms - (Date.now() - luc))); await bam(); const c = await cachLap(moi); await dauTien(cu); if (c < 45 || c > ms + 120) throw new Error(MUON);
-      await cho(() => thay("#saved"), "lưu xong", 25).catch(() => 0); ok(`lần nhấn mới (cách lần lặp ${c} ms): ghi đúng một lần`, await thay("#saved") && motDon() === 1, [c, ...tenGhi()]); bang("PostgreSQL: đúng một lần", await db(k.kh), DB8[nut]);
+      if (!await khongTuGhi(nut, k)) return; await toiNut(nut, moi); await nghi(700); await bam();
+      await cho(() => thay("#saved"), "lưu xong", 25).catch(() => 0); ok(`bấm lại sau lần nhấn mới (cách lần lặp ${c} ms): ghi đúng một lần`, await thay("#saved") && motDon() === 1, [c, ...tenGhi()]); bang("PostgreSQL: đúng một lần", await db(k.kh), DB8[nut]);
       await t.phimXuong(cu); await t.phimLen(cu); await nghi(400); ok("phím cũ thả muộn sau khi ghi: không ghi thêm", motDon() === 1, tenGhi()); bang("PostgreSQL: vẫn một lần", await db(k.kh), DB8[nut]);
     });
     // Còn giữ thật: lặp tiếp, hoặc thả ra trong lúc chờ 700 ms.
@@ -345,7 +352,7 @@ module.exports = async ({ t: t0, m, chay, ok, bang, q, U, cho, nghi, chu, hien, 
     if (ghi.length) return; await nghi(700); ok("không báo lần nữa", await luuXong() === 0, await loi()); bang("PostgreSQL", await db(k.kh), d); }));
   // N11]
   // [N12
-  // Đang chờ 700 ms mà nhấn phím khác (Escape, Tab, Shift+Tab, phím bổ trợ), đổi màn, sửa kg thì bỏ lần lưu đang chờ (31/12/2026): 0 lệnh ghi, đơn giữ nguyên, nút không kẹt.
+  // Lần nhấn mới vừa bị bỏ qua vì còn nghi phím cũ, rồi nhấn phím khác (Escape, Tab, Shift+Tab, phím bổ trợ), đổi màn, sửa kg (31/12/2026): 0 lệnh ghi, đơn giữ nguyên, nút không kẹt.
   const CHEN = { Escape: "Escape", Tab: "Tab", "Shift+Tab": "Tab", Shift: "Shift", Control: "Control", Alt: "Alt", Meta: "Meta" }, chenPhim = async ten => { if (ten === "Shift+Tab") { await t.phimXuong("Shift"); await t.phimXuong("Tab"); await t.phimLen("Tab"); await t.phimLen("Shift"); } else { await t.phimXuong(CHEN[ten]); await t.phimLen(CHEN[ten]); } };
   const dangCho12 = async nut => { const k = await vua(nut); await t.phimXuong(" "); await nuotTha(); await t.phimLen(" "); await nhaTha(); await nghi(750); await dauTien(" "); await toiNut(nut, "Enter"); await nghi(100); await ngheLap(); return k; };
   const donMan = () => t.js('const v=s=>document.querySelector(s);return [v("[data-qty=\\"0\\"]").value,v("#grand-total").textContent,v("#paid-amount").value,v("#exp-amount").value]');
@@ -359,10 +366,27 @@ module.exports = async ({ t: t0, m, chay, ok, bang, q, U, cho, nghi, chu, hien, 
   // Phím cũ còn giữ thật: phím bổ trợ xen vào lúc chờ không làm nó thành hợp lệ, thả ra cũng không ghi.
   for (const nut of ["Lưu", "Ghi kèm"]) for (const ten of ["Shift", "Control", "Alt", "Meta"]) await chayC(`S/N12/${nut}/còn giữ, xen ${ten}`, async () => { const k = await vua(nut); await t.phimXuong(" "); await nghi(750); await toiNut(nut, "Enter"); await t.enter(); await nghi(150); await chenPhim(ten); await nghi(900); await t.phimLen(" "); await nghi(300); await dauTien(" "); ok("0 lệnh ghi", !ghi.length, tenGhi()); bang("PostgreSQL chưa có gì", await db(k.kh), TRONG); if (ghi.length) return; await luuLai(nut, k, DB8[nut]); });
   for (const nut of ["Lưu", "Ghi kèm"]) {
-    await chayC(`S/N12/${nut}/không chen gì`, async () => { const k = await dangCho12(nut); await t.enter(); await nghi(400); ok("đang chờ: chưa ghi", !ghi.length, tenGhi()); await cho(() => thay("#saved"), "lưu xong"); bang("PostgreSQL: đúng một lần", await db(k.kh), DB8[nut]); });
+    await chayC(`S/N12/${nut}/không chen gì`, async () => { const k = await dangCho12(nut); await t.enter(); if (!await khongTuGhi(nut, k)) return; await luuLai(nut, k, DB8[nut]); });
     await chayC(`S/N12/${nut}/đổi màn rồi quay lại`, async () => { const k = await dangCho12(nut); await t.enter(); await t.bam('.tab[data-screen="customers"]'); await t.bam('.tab[data-screen="order"]'); await nghi(1000); ok("0 lệnh ghi", !ghi.length, tenGhi()); bang("PostgreSQL chưa có gì", await db(k.kh), TRONG); if (ghi.length) return; await luuLai(nut, k, DB8[nut]); });
   }
   await chayC("S/N12/Lưu/sửa kg", async () => { const k = await dangCho12("Lưu"); await t.enter(); await t.go(SL, "2"); await nghi(1000); ok("0 lệnh ghi", !ghi.length, tenGhi()); bang("PostgreSQL chưa có gì", await db(k.kh), TRONG); });
   // N12]
+  // [C15
+  // Codex soát a409481 (31/12/2026): phím giữ sớm còn giữ THẬT nhưng ngừng tự lặp (hệ điều hành ngừng lặp phím cũ khi nhấn phím mới), nhấn phím kia sau lần lặp cuối 80-150 ms: hết 700 ms app tự ghi. Đúng: 0 lệnh ghi, giữ đơn.
+  for (const [nut] of [["Lưu"], ["Ghi kèm"]]) for (const [ten, [cu, moi, bam]] of Object.entries(PHIM10)) for (const ms of [80, 110, 150]) for (const tha of [200, 650, 900, 0]) await chayC(`S/C15/${nut}/${ten}/nhấn sau ${ms} ms/${tha ? `thả ở ${tha} ms` : "giữ mãi"}`, async () => {
+    const k = await vua(nut); await ngheLap(); if (cu === "Enter") await danhDau(); await t.phimXuong(cu); await nghi(650); await toiNut(nut, moi); for (let i = 0; i < 4; i++) { await nghi(33); await lapPhim(cu); }
+    const truoc = await donMan(), bao = await loi(), luc = Date.now(); ok("còn giữ: 0 lệnh ghi", !ghi.length, tenGhi()); if (ghi.length) return;
+    await nghi(Math.max(0, ms - 15 - (Date.now() - luc))); await bam(); const b = Date.now(), c = await cachLap(moi); if (c < 60 || c > 260) { await t.phimLen(cu); throw new Error(MUON); }
+    if (tha) { await nghi(Math.max(0, tha - (tha < 700 ? 90 : 0) - (Date.now() - b))); await t.phimLen(cu); const x = (await doMoc()).moc, i = x.map(y => y[0] === "keydown" && y[1] === moi).lastIndexOf(true), y = x.slice(i + 1).find(z => z[0] === "keyup" && z[1] === cu), d = y ? y[2] - x[i][2] : null; if (d === null || (tha < 700 ? d >= 695 : d <= 720)) throw new Error(MUON); }
+    const lai = await khongTuGhi(nut, k, 1200); await dauTien(cu); bang("đơn trên màn giữ nguyên", await donMan(), truoc); if (nut === "Lưu") ok("lời báo giữ nguyên chữ", bao && await loi() === bao, [bao, await loi()]); if (!lai) { if (!tha) await t.phimLen(cu); return; }
+    await toiNut(nut, moi); await nghi(300); await bam(); await cho(() => thay("#saved"), "lưu xong").catch(() => 0); ok("bấm mới: ghi đúng một lần", await thay("#saved") && motDon() === 1, tenGhi()); if (!tha) await t.phimLen(cu); await nghi(300); bang("PostgreSQL: đúng một lần", await db(k.kh), DB8[nut]);
+  });
+  // Tự nghĩ thêm: phím sớm mất lúc thả ở đơn trước, sang đơn khác bấm Lưu bằng phím khác: không tự ghi, và phải có lời báo vì đơn mới chưa có lời nào.
+  await chayC("S/C15/đơn khác, chưa có lời báo", async () => {
+    const b = await dung({ lan: 3, bp: 0, tra: null }); await t.bam(LUU); await xong(); const a = await dung({ lan: 1, bp: 0 }), B1 = { don: 1, thu: [], phi: [], no: 300000 }; await denNut(LUU); await t.phimXuong(" "); await nuotTha(); await t.phimLen(" "); await nhaTha(); await nghi(300); ok("mất lúc thả: đơn A chưa ghi", !ghi.length, tenGhi());
+    await t.bam('.tab[data-screen="customers"]'); await cho(() => t.js(`return !!document.querySelector('#customer-list [data-id="${b.kh}"]')`), "thẻ khách B"); await t.js(`document.querySelector('#customer-list [data-id="${b.kh}"]').click()`); await cho(() => t.js('return !!document.querySelector("#sheet [data-order]")'), "hồ sơ khách B"); await t.js('document.querySelector("#sheet [data-order]").click()'); await nghi(100); await t.bam(THEM); await nghi(200);
+    ok("đơn B chưa có lời báo", !await loi(), await loi()); await denNut(LUU); await t.enter(); await nghi(1100); ok("còn nghi: 0 lệnh ghi", !ghi.length, tenGhi()); ok("có lời báo chưa lưu cạnh nút", /Chưa lưu gì/.test(await loi()), await loi()); bang("A, B: PostgreSQL không đổi", [await db(a.kh), await db(b.kh)], [TRONG, B1]); if (ghi.length) return;
+    await denNut(LUU); await t.enter(); await xong(); bang("bấm lại: chỉ B thêm một đơn", [await db(a.kh), await db(b.kh)], [TRONG, { don: 2, thu: [], phi: [], no: 400000 }]); });
+  // C15]
   return { t, db, TRONG, hoi, loi, tenGhi, xong, chuTien, ghiNhan, dauTien, chayC, doMoc, batTra: async () => { await t.bam("#paid-now"); await t.bam('#paid-method [data-pm="cash"]'); }, cho7: { vua, toiNut, giuLap, lapPhim, matTha, danhDau, ngheLap, cachLap, chenPhim, luuLai, motDon, DB8, MUON, cach, KEM }, nen11: { voiNen, DONG11, luuXong } };   // go_so_ngau_nhien.cjs dùng chung
 };
