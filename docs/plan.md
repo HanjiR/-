@@ -3092,3 +3092,9 @@ Ba lỗi đã hết từ đợt trước trên nhánh này: nút Chuyển loại
 - **Cửa Claude:** lúc 10:07, Worker `hh86-cua-thu`: **Version `768aaaef`** (`768aaaef-0609-47b2-850f-960b412fbb63`). Các khóa và biến chủ đặt trên Cloudflare còn đủ. **Bản trước để quay lại:** `d738f700` (bản có khóa của chủ), không phải `9947ca53` (bản chưa có khóa).
 - Gọi thử cửa không khóa và khóa sai: kênh PTKD 401; hai kênh chưa cài đặt 503; nguồn lạ 403. Không lộ gì.
 - **Máy chủ:** `cua_sua_loi_ban_thu.sql` do chủ tự dán; lần này không chạy SQL và chưa kiểm tệp đó đã dán hay chưa.
+
+### 01/01/2027, Đưa app mã `7351f1c` (nhánh `claude/friendly-volta-bpi61a`) lên bản thử (chủ nhắn "Duyệt lên bản thử"; bản chính không đụng)
+
+- **App:** lúc 17:38, Worker `hh86-app`: **Version `c145875a`** (`c145875a-b8dc-4bc4-b50f-a2e46877dc57`), mã phiên bản `9ad45a29eda15379`, ba lượt đều 20/20 tệp khớp gói, `env: thu`, dải vàng, màn đăng nhập mở được. So với commit: `app.js`, `logic.js`, `vi.js` chỉ khác dòng mã phiên bản do bước đóng gói điền. **Bản trước để quay lại:** `c48c2a8f`.
+- Chỉ app: từ `59be613` không đổi migration, tệp dán hay cửa Claude, nên không chạy SQL, cửa giữ `768aaaef`.
+- Chưa chạy lại bộ thử trong lần này. Chờ chủ gõ thử một đơn trên iPhone thật.
