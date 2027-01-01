@@ -3316,3 +3316,32 @@ Chỉ sửa app và bài thử. Không migration, không đổi bảng, quyền,
 - **Lượt hỏng trên đường:** chạy quá nhiều bộ cùng lúc làm máy thử hết bộ nhớ hai lần, Chrome 1440 bị tắt giữa chừng; chạy lại nguyên bộ, không ghép kết quả. Hai máy có hai lượt 691/692 (DUYET2, lời báo chưa kịp hiện lúc đọc, số trong PostgreSQL đúng) khi máy đang chạy nhiều bộ; chạy lại cả bộ đạt 692/692. Bài Khách tiềm năng bắt được lỗi của chính bản sửa C16 (phía sau không mở lại nếu màn đóng bằng đường khác), sửa ở `820aa25`.
 - **Bài phụ thuộc ngày:** Bố cục và Gọn màn trượt vào ngày đầu tháng (giờ Việt Nam đã sang 01/01/2027), trên bản cũ cũng y hệt; lùi giờ về 31/12 thì đạt 261/261 và 128/128. Chưa sửa bài.
 - **Chưa chạy:** iPhone thật; máy Mac thật với phím Command; phím tự lặp thật trên WebKit (nhấn thật, phần lặp là sự kiện giả lập); chạm trên WebKit; các bộ SQL máy chủ khác ngoài `hh86_tu_kiem` (không đổi máy chủ); 1.000 chuỗi; PostgreSQL 17; PostgREST; Supabase thật.
+
+### 02/01/2027, chạy bù bộ ngẫu nhiên có kho 1.000 chuỗi trên `7351f1c` (chủ duyệt; **chỉ chạy và ghi, không sửa mã, không triển khai**)
+
+Chạy từ 22:38 đến 23:40 ngày 01/01/2027 giờ Việt Nam, PostgreSQL 16 biệt lập, số giả. 10 lượt, mỗi lượt 100 chuỗi chia 4 cơ sở dữ liệu, hạt mới.
+
+- **Kết quả: 1.000 chuỗi, 13.576 bước, 1 lần vỡ quy tắc, 0 lỗi lạ.** Máy chủ từ chối đúng quy tắc 967 bước. So 117.382 câu trả lời giữa bản có kho và bản không kho.
+
+| Lượt | Hạt | Bước | Vỡ | Lỗi lạ |
+|---|---|---|---|---|
+| 1 | 20270101 | 1.351 | 0 | 0 |
+| 2 | 20271101 | 1.353 | 0 | 0 |
+| 3 | 20272101 | 1.387 | 0 | 0 |
+| 4 | 20273101 | 1.374 | 0 | 0 |
+| 5 | 20274101 | 1.306 | 0 | 0 |
+| 6 | 20275101 | 1.351 | 0 | 0 |
+| 7 | 20276101 | 1.355 | **1** | 0 |
+| 8 | 20277101 | 1.427 | 0 | 0 |
+| 9 | 20278101 | 1.369 | 0 | 0 |
+| 10 | 20279101 | 1.303 | 0 | 0 |
+
+- **Lượt 2 bài thử ghi "KHÔNG ĐẠT"** vì không gặp ca chuyển kg ngược lại giữa hai xưởng (không phải vỡ). Cả 10 lượt gặp 25 lần.
+- **Chỗ vỡ: hạt 21276125, `K5_tien_khac`, bước 13:** hai phiên chủ cùng lúc bỏ hai dòng hàng hoàn về. Bản không kho không lỗi; bản có kho trả "giao dịch đã hủy". Lượt này không báo lệch tiền, nợ hay kg.
+  - **Nguyên nhân: bài thử, không phải máy chủ.** Hàng khách trả đã được trả tiếp cho xưởng nên kho chặn đúng (`HH86_STOCK_GOODS_SENT`). Bài thử gỡ lần trả xưởng rồi gửi lại lệnh ngay trong giao dịch vừa bị chặn (`kho_doi.cjs` dòng 78 đến 83), PostgreSQL từ chối mọi lệnh trong giao dịch đó.
+  - **Cách kiểm:** lặp hạt này trên bản sao ngoài repo. Giữ nguyên cách gửi lại: 18/18 lần bị chặn đều ra đúng lỗi của lượt 7. Chỉ thêm hủy giao dịch trước khi gửi lại: 19/19 lần đều bỏ được, không lỗi.
+  - **Số sai, số đúng:** ở lượt lặp, sau chỗ vỡ bản có kho còn 1 dòng hàng hoàn về (1,5 kg T-2) chưa bỏ; đúng ra là 0 dòng.
+  - **Chuỗi tối thiểu:** bộ có kho không tự rút gọn. Theo mã, phần cần có là: một đơn có hai dòng hàng hoàn về, hàng của dòng phiên 2 bỏ đã trả tiếp cho xưởng, rồi hai phiên cùng bỏ. Chưa chạy riêng chuỗi ngắn này.
+- **Thấy thêm khi lặp, ngoài 1.000 chuỗi:** chuỗi đang chạy đúng lúc qua 0 giờ Việt Nam thì vỡ `K7_no_ncc` (NCC 3: máy chủ 451.998, mô hình -90.000). Đẩy đồng hồ trong cơ sở dữ liệu tạm sang ngày mới giữa lượt thì dựng lại được, chỉ ở chuỗi đang chạy lúc đó, 74 chuỗi kia sạch. Mô hình của bài đặt NCC 3 "bắt đầu từ ngày mai" và không tính việc sang ngày. 10 lượt chính không chạy qua 0 giờ.
+- **Chưa sửa gì.** Hai chỗ trên của bài thử chờ chủ duyệt. Theo quy trình đưa lên mạng ("bộ chuỗi ngẫu nhiên không vỡ") thì lượt này **chưa đạt**; sửa bài thử xong phải chạy lại.
+- **Chưa chạy:** PostgreSQL 17, PostgREST, Supabase thật, iPhone thật.
