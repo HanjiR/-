@@ -3098,3 +3098,11 @@ Ba lỗi đã hết từ đợt trước trên nhánh này: nút Chuyển loại
 - **App:** lúc 17:38, Worker `hh86-app`: **Version `c145875a`** (`c145875a-b8dc-4bc4-b50f-a2e46877dc57`), mã phiên bản `9ad45a29eda15379`, ba lượt đều 20/20 tệp khớp gói, `env: thu`, dải vàng, màn đăng nhập mở được. So với commit: `app.js`, `logic.js`, `vi.js` chỉ khác dòng mã phiên bản do bước đóng gói điền. **Bản trước để quay lại:** `c48c2a8f`.
 - Chỉ app: từ `59be613` không đổi migration, tệp dán hay cửa Claude, nên không chạy SQL, cửa giữ `768aaaef`.
 - Chưa chạy lại bộ thử trong lần này. Chờ chủ gõ thử một đơn trên iPhone thật.
+
+### 02/01/2027, Đưa app mã `7351f1c` lên BẢN CHÍNH (chủ duyệt: "Duyệt lên bản chính" 01/01, "Cho lên bản chính" 02/01 và thẻ Cho phép)
+
+- **App:** lúc 09:15, Worker `hh86-chinh-thuc`: **Version `ad273051`** (`ad273051-efa9-4110-b1a4-c9ade19ebb04`), mã phiên bản `9ad45a29eda15379`, ba lượt đều 20/20 tệp khớp, `env: chinh`, dải xanh, màn đăng nhập mở được, `sw.js` đúng bản mới. **Bản trước để quay lại:** `21a38cbf` (`21a38cbf-8c54-4af8-9828-7dbbd50c790d`).
+- **Máy chủ:** chủ đã sao lưu và tự dán SQL tối 01/01 (ĐÃ LÊN ĐỦ, Thêm 3, các tổng bằng nhau; theo phiên khác báo, phiên đưa app không nhìn được). Lần này không chạy SQL.
+- **QUYẾT ĐỊNH của chủ 02/01/2027:** chấp nhận lên bản chính khi bộ 1.000 chuỗi có 999 sạch, 1 chuỗi báo lỗi do bài thử (hạt 21276125). Sửa bài thử là việc để làm sau.
+- Cửa Claude bản chính chưa có. Bản thử giữ `c145875a`, cửa bản thử giữ `768aaaef`.
+- **Chưa kiểm:** phần sau đăng nhập ở bản chính, chờ chủ xem theo danh sách kiểm tra.
